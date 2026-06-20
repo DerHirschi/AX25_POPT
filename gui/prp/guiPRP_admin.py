@@ -1,0 +1,280 @@
+import json
+import tkinter as tk
+from tkinter import ttk, scrolledtext
+from datetime import datetime
+from cfg.logger_config import PRP_ADMIN_LOG
+from cfg.popt_config import POPT_CFG
+from cfg.string_tab import get_strTab
+from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME
+
+logger = PRP_ADMIN_LOG
+
+
+class PRP_AdminGUI(tk.Toplevel):
+    def __init__(self, root_cl):
+        super().__init__(master=root_cl.main_win)
+        self._get_str = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        self._root = root_cl
+        self.style = self._root.style
+        self.guiIcon = self._root.guiIcon
+
+        self.title('PRP-Admin')
+        self.geometry(f"900x550+{self._root.main_win.winfo_x() + 50}+{self._root.main_win.winfo_y() + 50}")
+        self.protocol("WM_DELETE_WINDOW", self._destroy_win)
+        self.resizable(True, True)
+        try:
+            self.iconbitmap("favicon.ico")
+        except tk.TclError:
+            try:
+                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+            except Exception:
+                pass
+        self.lift()
+
+        self._active_conn = None
+        self._active_prp = None
+
+        self._build_ui()
+        self._refresh_connections()
+
+        self._root.toplevel_manager.prp_admin_win = self
+
+    def _build_ui(self):
+        main_f = ttk.Frame(self)
+        main_f.pack(expand=True, fill='both', padx=5, pady=5)
+
+        # === Connection selection
+        top_f = ttk.Frame(main_f)
+        top_f.pack(fill='x', pady=(0, 5))
+
+        ttk.Label(top_f, text="Ziel-Call:").pack(side='left')
+        self._conn_var = tk.StringVar()
+        self._conn_cb = ttk.Combobox(top_f, textvariable=self._conn_var, width=25, state='readonly')
+        self._conn_cb.pack(side='left', padx=5)
+        self._conn_cb.bind('<<ComboboxSelected>>', self._on_conn_selected)
+        ttk.Button(top_f, text="Aktualisieren", command=self._refresh_connections).pack(side='left', padx=2)
+
+        # Status icons
+        self._status_label = ttk.Label(top_f, text="[Keine Verbindung]")
+        self._status_label.pack(side='left', padx=10)
+
+        # === Log area
+        log_f = ttk.LabelFrame(main_f, text="Aktions-Log")
+        log_f.pack(expand=True, fill='both', pady=(0, 5))
+        self._log_text = scrolledtext.ScrolledText(log_f, height=8, state='disabled', wrap='word')
+        self._log_text.pack(expand=True, fill='both', padx=2, pady=2)
+
+        # === Button groups
+        btn_f = ttk.Frame(main_f)
+        btn_f.pack(fill='x')
+
+        left_f = ttk.LabelFrame(btn_f, text="Konfiguration")
+        left_f.pack(side='left', fill='both', expand=True, padx=(0, 2))
+
+        ttk.Button(left_f, text="Config Get", command=lambda: self._send('GET_CONFIG', {"op": "get", "key": ""})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(left_f, text="Config Set", command=lambda: self._send('SET_CONFIG', {"op": "set", "key": "", "value": {}})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(left_f, text="Log anzeigen", command=lambda: self._send('GET_LOGS', {"op": "get", "log": "admin"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(left_f, text="Logs löschen", command=lambda: self._send('CLEAR_LOGS', {"op": "clear", "log": "admin"})).pack(fill='x', padx=2, pady=1)
+
+        mid_f = ttk.LabelFrame(btn_f, text="System")
+        mid_f.pack(side='left', fill='both', expand=True, padx=2)
+
+        ttk.Button(mid_f, text="Sysinfo", command=lambda: self._send('SYS_INFO', {"op": "sysinfo"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Ping", command=self._do_ping).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Run Cmd", command=self._do_run_cmd).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Restart", command=lambda: self._send('RESTART_POPT', {"op": "restart"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Reboot", command=lambda: self._send('REBOOT', {"op": "reboot"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Shutdown", command=lambda: self._send('SHUTDOWN', {"op": "shutdown"})).pack(fill='x', padx=2, pady=1)
+
+        right_f = ttk.LabelFrame(btn_f, text="Daten / Benutzer")
+        right_f.pack(side='left', fill='both', expand=True, padx=(2, 0))
+
+        ttk.Button(right_f, text="UserDB get", command=lambda: self._send('GET_USERDB', {"op": "get"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(right_f, text="UserDB set", command=lambda: self._send('SET_USERDB', {"op": "set", "call": "", "data": {}})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(right_f, text="Stats", command=lambda: self._send('GET_STATS', {"op": "get"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(right_f, text="File Download", command=self._do_file_dl).pack(fill='x', padx=2, pady=1)
+        ttk.Button(right_f, text="Disco All", command=lambda: self._send('DISCONNECT_ALL', {"op": "disconnect_all"})).pack(fill='x', padx=2, pady=1)
+
+        # === CLI input
+        cli_f = ttk.Frame(main_f)
+        cli_f.pack(fill='x', pady=(5, 0))
+        ttk.Label(cli_f, text="CLI:").pack(side='left')
+        self._cli_var = tk.StringVar()
+        self._cli_entry = ttk.Entry(cli_f, textvariable=self._cli_var)
+        self._cli_entry.pack(side='left', fill='x', expand=True, padx=5)
+        self._cli_entry.bind('<Return>', self._on_cli_send)
+        ttk.Button(cli_f, text="Senden", command=self._on_cli_send).pack(side='left')
+
+    def _refresh_connections(self):
+        ph = self._root.get_PH_mainGUI()
+        if not hasattr(ph, 'connection_manager'):
+            return
+        conn_mgr = ph.connection_manager
+        all_conns = conn_mgr.get_all_connections(with_null=True)
+        prp_conns = []
+        for ch_idx, conn in all_conns.items():
+            if hasattr(conn, 'prp') and conn.prp() is not None:
+                prp_conns.append(str(conn.uid))
+        self._conn_cb['values'] = prp_conns
+        if prp_conns and not self._conn_var.get():
+            self._conn_cb.current(0)
+            self._on_conn_selected()
+
+    def _on_conn_selected(self, event=None):
+        uid = self._conn_var.get()
+        if not uid:
+            self._active_conn = None
+            self._active_prp = None
+            self._status_label.config(text="[Keine Verbindung]")
+            return
+        ph = self._root.get_PH_mainGUI()
+        if not hasattr(ph, 'connection_manager'):
+            return
+        conn = ph.connection_manager.get_connections_by_uid(uid)
+        if conn and hasattr(conn, 'prp'):
+            self._active_conn = conn
+            self._active_prp = conn.prp()
+            hs = self._active_prp.is_handshake
+            aa = self._active_prp.prp_admin.has_admin_access if hs else False
+            self._status_label.config(
+                text=f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Admin: {'ja' if aa else 'nein'}")
+        else:
+            self._active_conn = None
+            self._active_prp = None
+            self._status_label.config(text="[Keine Verbindung]")
+
+    def _log(self, msg):
+        ts = datetime.now().strftime('%H:%M:%S')
+        self._log_text.configure(state='normal')
+        self._log_text.insert('end', f"{ts}  {msg}\n")
+        self._log_text.see('end')
+        self._log_text.configure(state='disabled')
+
+    def _send(self, sub_op_name, payload_dict):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        sub_op_id = ADMIN_SUB_OP.get(sub_op_name)
+        if sub_op_id is None:
+            self._log(f"FEHLER: Unbekannte Sub-OP {sub_op_name}")
+            return
+        payload = json.dumps(payload_dict).encode('utf-8')
+        ok = self._active_prp.prp_admin.send_admin_request(
+            sub_op_id, payload,
+            callback=lambda sid, data: self._on_response(sid, data, sub_op_name))
+        if ok:
+            self._log(f"{sub_op_name} -> gesendet")
+        else:
+            self._log(f"FEHLER: {sub_op_name} konnte nicht gesendet werden")
+
+    def _on_response(self, sub_op_id, data):
+        try:
+            resp = json.loads(data.decode('utf-8'))
+            status = resp.get('status', '?')
+            if status == 'ok':
+                self._log(f"OK [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {json.dumps(resp, ensure_ascii=False)[:200]}")
+            else:
+                reason = resp.get('reason', 'unbekannt')
+                self._log(f"FEHLER [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {reason}")
+        except Exception:
+            self._log(f"Response [{sub_op_id}]: {len(data)} Bytes (binär)")
+
+    def _do_ping(self):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        import time
+        ts = time.time()
+        payload = json.dumps({"op": "ping", "ts": ts}).encode('utf-8')
+        ok = self._active_prp.prp_admin.send_admin_request(
+            15, payload,
+            callback=lambda sid, data: self._on_ping_response(sid, data, ts))
+        if ok:
+            self._log(f"PING -> gesendet (ts={ts})")
+        else:
+            self._log("FEHLER: PING konnte nicht gesendet werden")
+
+    def _on_ping_response(self, sub_op_id, data, ts_sent):
+        try:
+            resp = json.loads(data.decode('utf-8'))
+            ts_server = resp.get('ts_server', 0)
+            ts_client = resp.get('ts_client', 0)
+            import time
+            now = time.time()
+            rtt = now - ts_sent
+            server_delta = ts_server - ts_client
+            self._log(f"PONG: RTT={rtt*1000:.0f}ms, Server-Delta={server_delta*1000:.0f}ms")
+        except Exception as e:
+            self._log(f"PING Response Fehler: {e}")
+
+    def _do_run_cmd(self):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        from tkinter import simpledialog
+        cmd = simpledialog.askstring("Run Command", "CLI-Befehl:", parent=self)
+        if cmd:
+            payload = json.dumps({"op": "run", "cmd": cmd}).encode('utf-8')
+            ok = self._active_prp.prp_admin.send_admin_request(
+                16, payload, callback=self._on_run_cmd_response)
+            if ok:
+                self._log(f"RUN: {cmd}")
+            else:
+                self._log("FEHLER: CMD konnte nicht gesendet werden")
+
+    def _on_run_cmd_response(self, sub_op_id, data):
+        try:
+            resp = json.loads(data.decode('utf-8'))
+            output = resp.get('output', '')
+            self._log(f"CMD Output: {output[:300]}")
+        except Exception as e:
+            self._log(f"CMD Response Fehler: {e}")
+
+    def _do_file_dl(self):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        from tkinter import simpledialog
+        path = simpledialog.askstring("File Download", "Dateipfad (relativ zu PoPT):", parent=self)
+        if path:
+            payload = json.dumps({"op": "info", "path": path}).encode('utf-8')
+            ok = self._active_prp.prp_admin.send_admin_request(
+                12, payload, callback=self._on_file_info_response)
+            if ok:
+                self._log(f"FILE INFO: {path}")
+            else:
+                self._log("FEHLER: FILE INFO konnte nicht gesendet werden")
+
+    def _on_file_info_response(self, sub_op_id, data):
+        try:
+            resp = json.loads(data.decode('utf-8'))
+            if resp.get('status') == 'ok':
+                info = f"Datei: {resp['name']}, {resp['size']} Bytes, {resp['chunks']} Chunks"
+                self._log(info)
+            else:
+                self._log(f"FILE INFO Fehler: {resp.get('reason', '')}")
+        except Exception as e:
+            self._log(f"FILE Response Fehler: {e}")
+
+    def _on_cli_send(self, event=None):
+        txt = self._cli_var.get().strip()
+        if not txt:
+            return
+        self._cli_var.set('')
+        if self._active_prp:
+            result = self._active_prp.prp_admin.handle_cli_input(txt)
+            self._log(f"CLI> {txt}")
+            self._log(f"CLI< {result}")
+        else:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+
+    def tasker(self):
+        """Called from ToplevelManager every 250ms"""
+        return True
+
+    def _destroy_win(self):
+        self.destroy()
+        self._root.toplevel_manager.prp_admin_win = None
+
+    def close(self):
+        self._destroy_win()

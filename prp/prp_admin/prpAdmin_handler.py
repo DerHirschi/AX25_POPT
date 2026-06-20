@@ -61,6 +61,11 @@ ADMIN_SUB_OP = {
     'RESTART_POPT':     9,
     'REBOOT':           10,
     'SHUTDOWN':         11,
+    'FILE_DOWNLOAD':    12,
+    'FILE_CHUNK_REQ':   13,
+    'SYS_INFO':         14,
+    'PING':             15,
+    'RUN_COMMAND':      16,
 }
 
 SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
@@ -88,12 +93,31 @@ class PRPAdminHandler:
     def _register_modules(self):
         from .prp_admin_modules.prpAdminMod_config import AdminConfigModule
         from .prp_admin_modules.prpAdminMod_log import AdminLogModule
+        from .prp_admin_modules.prpAdminMod_userdb import AdminUserDBModule
+        from .prp_admin_modules.prpAdminMod_stats import AdminStatsModule
+        from .prp_admin_modules.prpAdminMod_system import AdminSystemModule
+        from .prp_admin_modules.prpAdminMod_files import AdminFileModule
+        log_mod = AdminLogModule(self)
+        sys_mod = AdminSystemModule(self)
+        file_mod = AdminFileModule(self)
         self._modules = [
             AdminConfigModule(self),
-            AdminLogModule(self),
+            log_mod,
+            AdminUserDBModule(self),
+            AdminStatsModule(self),
+            sys_mod,
+            file_mod,
         ]
         self._module_map = {mod.get_sub_op_id(): mod for mod in self._modules}
-        logger.info(f"PRP Admin: {len(self._modules)} Module registriert")
+        self._module_map[7] = log_mod     # CLEAR_LOGS
+        self._module_map[9] = sys_mod     # RESTART_POPT
+        self._module_map[10] = sys_mod    # REBOOT
+        self._module_map[11] = sys_mod    # SHUTDOWN
+        self._module_map[13] = file_mod   # FILE_CHUNK_REQ
+        self._module_map[14] = sys_mod    # SYS_INFO
+        self._module_map[15] = sys_mod    # PING
+        self._module_map[16] = sys_mod    # RUN_COMMAND
+        logger.info(f"PRP Admin: {len(self._module_map)} Sub-OPs registriert")
 
     @property
     def prp_root(self):
@@ -207,8 +231,10 @@ class PRPAdminHandler:
             return
 
         try:
+            module._response_sent = False
             response = module.handle(payload)
-            self.send_response(response, sub_op_id=sub_op_id)
+            if not module._response_sent:
+                self.send_response(response, sub_op_id=sub_op_id)
         except Exception as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
             self.send_nack()
