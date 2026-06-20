@@ -4,7 +4,7 @@ from tkinter import ttk, scrolledtext
 from datetime import datetime
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
-from cfg.string_tab import get_strTab
+from fnc.str_fnc import get_strTab
 from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME
 
 logger = PRP_ADMIN_LOG
@@ -113,7 +113,7 @@ class PRP_AdminGUI(tk.Toplevel):
         all_conns = conn_mgr.get_all_connections(with_null=True)
         prp_conns = []
         for ch_idx, conn in all_conns.items():
-            if hasattr(conn, 'prp') and conn.prp() is not None:
+            if hasattr(conn, 'prp') and conn.prp is not None:
                 prp_conns.append(str(conn.uid))
         self._conn_cb['values'] = prp_conns
         if prp_conns and not self._conn_var.get():
@@ -133,7 +133,7 @@ class PRP_AdminGUI(tk.Toplevel):
         conn = ph.connection_manager.get_connections_by_uid(uid)
         if conn and hasattr(conn, 'prp'):
             self._active_conn = conn
-            self._active_prp = conn.prp()
+            self._active_prp = conn.prp
             hs = self._active_prp.is_handshake
             aa = self._active_prp.prp_admin.has_admin_access if hs else False
             self._status_label.config(
