@@ -1,6 +1,7 @@
 # prp/prp_admin/prp_admin_modules/prpAdminMod_config.py
 
 from cfg.logger_config import PRP_ADMIN_LOG
+from cfg.popt_config import POPT_CFG
 from .prpAdminMod_Base import PRPAdminModuleBase
 import json
 
@@ -13,23 +14,24 @@ class AdminConfigModule(PRPAdminModuleBase):
         return self.SUB_OP_ID
 
     def handle(self, payload: bytes):
-        if not self.has_admin_rights():
+        if not self.has_admin_rights:
+            self.send_nack()
             return b""
-        # TODO !!!!!!!
         try:
             req = json.loads(payload.decode('utf-8'))
             op = req.get('op')
             key = req.get('key')
 
             if op == 'get':
-                value = self._prp_root.port_handler.get_config_value(key)  # Beispiel
-                return json.dumps({"status": "ok", "value": value}).encode('utf-8')
+                value = POPT_CFG.get_CFG_by_key(key)
+                return json.dumps({"status": "ok", "key": key, "value": value}).encode('utf-8')
             elif op == 'set':
-                value = req.get('value')
-                success = self._prp_root.port_handler.set_config_value(key, value)
-                return json.dumps({"status": "ok" if success else "error"}).encode('utf-8')
+                POPT_CFG.set_CFG_by_key(key, req.get('value'))
+                POPT_CFG.save_MAIN_CFG_to_file()
+                return json.dumps({"status": "ok"}).encode('utf-8')
         except Exception as e:
             logger.error(f"AdminConfig: Fehler: {e}")
+            self.send_nack()
             return b""
 
-        return b"invalid"
+        return json.dumps({"status": "error", "reason": "invalid_op"}).encode('utf-8')

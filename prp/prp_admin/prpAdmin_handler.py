@@ -77,12 +77,23 @@ class PRPAdminHandler:
         self._decoder   = PRPAdminDecoder()
         self._processor = PRPAdminProcessor(self)
 
-        # Module (später befüllen)
+        # Module
         self._modules = []
         self._module_map = {}
+        self._register_modules()
 
         # Pending Requests (Client-Seite)
         self._pending_requests = {}
+
+    def _register_modules(self):
+        from .prp_admin_modules.prpAdminMod_config import AdminConfigModule
+        from .prp_admin_modules.prpAdminMod_log import AdminLogModule
+        self._modules = [
+            AdminConfigModule(self),
+            AdminLogModule(self),
+        ]
+        self._module_map = {mod.get_sub_op_id(): mod for mod in self._modules}
+        logger.info(f"PRP Admin: {len(self._modules)} Module registriert")
 
     @property
     def prp_root(self):
@@ -105,14 +116,13 @@ class PRPAdminHandler:
     # ===================================================================
     def handle_admin_frame(self, payload: bytes, is_tx: bool, prio=True):
         """is_tx = True → eingehender Request (Server), False → Response (Client)"""
-        seq_nr = self._prp_root.prp_transport.get_current_seq(
-                                                              prio=prio,)
         if not self.has_admin_access and is_tx:
             self.send_nack()
             return
 
         decoded = self._decoder.decode_payload(payload)
         data    = decoded['data']
+        seq     = decoded['seq']
 
         if decoded['encrypted']:
             try:
@@ -126,51 +136,57 @@ class PRPAdminHandler:
 
         if is_tx:
             # Server: Request empfangen
-            self._processor.process_request(self.uid, decoded['sub_op_id'], seq_nr, data)
+            self._processor.process_request(self.uid, decoded['sub_op_id'], seq, data)
         else:
             # Client: Response empfangen
-            self._handle_response(seq_nr, decoded['sub_op_id'], data)
+            self._handle_response(seq, decoded['sub_op_id'], data)
 
     def handle_cli_input(self, payload):
         if not self.has_admin_access:
             logger.warning(f"PRP Admin [{self.uid}]: Zugriff verweigert (keine Admin-Rechte)")
             return ''
-        # TODO: CLI-Parser später
-        return ''
+        try:
+            import json
+            msg = json.loads(payload) if isinstance(payload, (str, bytes)) else payload
+            sub_op_name = msg.get('sub_op', '').upper()
+            sub_op_id = ADMIN_SUB_OP.get(sub_op_name)
+            if sub_op_id is None:
+                return json.dumps({"status": "error", "reason": f"unbekannte Sub-OP: {sub_op_name}"})
+            payload_bytes = json.dumps(msg.get('args', {})).encode('utf-8')
+            ok = self.send_admin_request(sub_op_id, payload_bytes)
+            return json.dumps({"status": "ok" if ok else "error"})
+        except Exception as e:
+            logger.error(f"PRP Admin CLI [{self.uid}]: Fehler: {e}")
+            return ''
 
     # ===================================================================
     # Client: Admin-Request senden
     # ===================================================================
-    def send_admin_request(self, sub_op_id, payload=b'', encrypted=False):
+    def send_admin_request(self, sub_op_id, payload=b'', encrypted=False, callback=None):
         if sub_op_id not in self._module_map:
             logger.error(f"PRP Admin: Unbekannte Sub-OP {sub_op_id}")
             return False
 
         # Seq vom Processor holen (Client-Seite verwendet expected_seq als next send)
-        #seq = self._processor.get_next_seq(self.uid)
+        seq = self._processor.get_next_seq(self.uid)
         admin_flag = (0x80 if encrypted else 0x00) | (sub_op_id & 0x1F)
 
         full_payload = bytearray()
         full_payload.append(admin_flag)
-        #full_payload.append(seq)
+        full_payload.append(seq)
         full_payload.extend(payload)
 
         if encrypted:
             # TODO Crypto
-            full_payload[1:] = self._prp_root.auth.encrypt_payload(full_payload[1:])
+            full_payload[2:] = self._prp_root.auth.encrypt_payload(full_payload[2:])
 
         success = self._send_admin_frame(request=True, data=bytes(full_payload))
-        if isinstance(success, int):
-            seq     = int(success)
-            success = True # int 0 = True
-        else:
-            seq = 0
 
         if success:
             self._pending_requests[seq] = {
                 'op': sub_op_id,
                 'ts': datetime.now(),
-                'callback': self._default_response_callback
+                'callback': callback or self._default_response_callback
             }
 
         return success
@@ -192,7 +208,7 @@ class PRPAdminHandler:
 
         try:
             response = module.handle(payload)
-            self.send_response(response)
+            self.send_response(response, sub_op_id=sub_op_id)
         except Exception as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
             self.send_nack()
@@ -216,9 +232,9 @@ class PRPAdminHandler:
     # ===================================================================
     # Response/NACK senden (Server)
     # ===================================================================
-    def send_response(self, data=b'', encrypted=False):
-        # Seq = 0 für Responses
-        admin_flag = (0x80 if encrypted else 0x00)
+    def send_response(self, data=b'', encrypted=False, sub_op_id=0):
+        # Seq = 0 für Responses; Sub-OP-ID im Flag für Client-Zuordnung
+        admin_flag = (0x80 if encrypted else 0x00) | (sub_op_id & 0x1F)
         full_payload = bytearray([admin_flag, 0]) + data
         self._send_admin_frame(request=False, data=bytes(full_payload))
 
@@ -238,7 +254,7 @@ class PRPAdminHandler:
         :param request:
         :param data:
         :param prio:
-        :return: seq(int) or None
+        :return: bool
         """
         return self._prp_root.prp_tx_reliable(opt_id=PRP_OPT_PRP_ADMIN, tx_flag=request, data=data, prio=prio)
 
