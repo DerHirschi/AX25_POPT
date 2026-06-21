@@ -272,7 +272,10 @@ class Main_CFG:
 
     def get_CFG_by_key(self, cfg_key: str):
         if cfg_key not in self._config.keys():
-            self._config[cfg_key] = dict(self.get_default_CFG_by_key(cfg_key))
+            default = self.get_default_CFG_by_key(cfg_key)
+            if default is None:
+                return None
+            self._config[cfg_key] = dict(default)
         return self._config[cfg_key]
 
     def set_CFG_by_key(self, cfg_key: str, data):

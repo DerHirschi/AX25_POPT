@@ -126,13 +126,19 @@ class AdminSystemModule(PRPAdminModuleBase):
         if not cmd:
             return json.dumps({"status": "error", "reason": "cmd fehlt"}).encode('utf-8')
 
-        cli = self._prp_root.cli
-        if cli is None:
-            return json.dumps({"status": "error", "reason": "kein CLI verfügbar"}).encode('utf-8')
         try:
-            cli.cli_exec(cmd.encode('utf-8', errors='replace'))
-            output = cli.output_buffer if hasattr(cli, 'output_buffer') else ''
-            return json.dumps({"status": "ok", "output": str(output)}).encode('utf-8')
+            import shlex
+            if sys.platform == 'win32':
+                args = cmd
+            else:
+                args = shlex.split(cmd)
+            result = subprocess.run(args, capture_output=True, timeout=30, shell=isinstance(args, str))
+            output = result.stdout.decode('utf-8', errors='replace')
+            if result.stderr:
+                output += '\nSTDERR:\n' + result.stderr.decode('utf-8', errors='replace')
+            return json.dumps({"status": "ok", "output": output, "rc": result.returncode}).encode('utf-8')
+        except subprocess.TimeoutExpired:
+            return json.dumps({"status": "error", "reason": "Timeout (30s)"}).encode('utf-8')
         except Exception as e:
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
 

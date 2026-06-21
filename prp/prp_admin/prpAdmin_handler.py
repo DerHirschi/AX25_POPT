@@ -89,6 +89,8 @@ class PRPAdminHandler:
 
         # Pending Requests (Client-Seite)
         self._pending_requests = {}
+        self._cleanup_interval = 30  # seconds
+        self._last_cleanup = datetime.now()
 
     def _register_modules(self):
         from .prp_admin_modules.prpAdminMod_config import AdminConfigModule
@@ -139,11 +141,24 @@ class PRPAdminHandler:
             return False
         return self._prp_rights_manager.is_function_allowed(self._prp_root.to_call_str, PRP_FNC_PRP_ADMIN)
 
+    def _cleanup_pending(self):
+        now = datetime.now()
+        if (now - self._last_cleanup).total_seconds() < self._cleanup_interval:
+            return
+        self._last_cleanup = now
+        timeout = 60
+        expired = [seq for seq, p in self._pending_requests.items()
+                   if (now - p['ts']).total_seconds() > timeout]
+        for seq in expired:
+            logger.warning(f"PRP Admin [{self.uid}]: Pending-Request Seq {seq} timeout")
+            del self._pending_requests[seq]
+
     # ===================================================================
     # Oeffentliche API
     # ===================================================================
     def handle_admin_frame(self, payload: bytes, is_tx: bool, prio=True):
         """is_tx = True -> eingehender Request (Server), False -> Response (Client)"""
+        self._cleanup_pending()
         try:
             decoded = self._decoder.decode_payload(payload)
         except ValueError:
@@ -151,22 +166,23 @@ class PRPAdminHandler:
             return
         data    = decoded['data']
         seq     = decoded['seq']
+        sub_op_id = decoded['sub_op_id']
 
         if decoded['encrypted']:
             try:
                 data = self._prp_root.auth.decrypt_payload(data)
             except Exception:
                 if is_tx:
-                    self.send_nack(seq=seq)
+                    self.send_nack(seq=seq, sub_op_id=sub_op_id)
                 return
 
         if is_tx:
             if not self.has_admin_access:
-                self.send_nack(seq=seq)
+                self.send_nack(seq=seq, sub_op_id=sub_op_id)
                 return
             self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
         else:
-            self._handle_response(seq, decoded['sub_op_id'], data)
+            self._handle_response(seq, sub_op_id, data)
 
     def handle_cli_input(self, payload):
         if not self.has_admin_access:
@@ -223,12 +239,12 @@ class PRPAdminHandler:
         module = self._module_map.get(sub_op_id)
         if not module:
             logger.warning(f"PRP Admin [{uid}]: Unbekannte Sub-OP {sub_op_id}")
-            self.send_nack(seq=request_seq)
+            self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
             return
 
         if not self.has_admin_access:
             logger.warning(f"PRP Admin [{uid}]: Zugriff verweigert")
-            self.send_nack(seq=request_seq)
+            self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
             return
 
         try:
@@ -238,7 +254,7 @@ class PRPAdminHandler:
                 self.send_response(response, sub_op_id=sub_op_id, seq=request_seq)
         except Exception as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
-            self.send_nack(seq=request_seq)
+            self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
 
     # ===================================================================
     # Client: Response empfangen
@@ -250,7 +266,8 @@ class PRPAdminHandler:
             return
 
         try:
-            pending['callback'](sub_op_id, payload)
+            orig_op = pending['op']
+            pending['callback'](orig_op, payload)
         except Exception as e:
             logger.error(f"PRP Admin [{self.uid}]: Callback-Fehler: {e}")
 
@@ -264,9 +281,10 @@ class PRPAdminHandler:
         full_payload = bytearray([admin_flag, seq]) + data
         self._send_admin_frame(request=False, data=bytes(full_payload))
 
-    def send_nack(self, seq=0):
-        # admin_flag=0, seq=<request_seq>
-        self._send_admin_frame(request=False, data=bytes([0, seq]))
+    def send_nack(self, seq=0, sub_op_id=0):
+        # admin_flag with original sub_op_id, seq=<request_seq>
+        admin_flag = sub_op_id & 0x1F
+        self._send_admin_frame(request=False, data=bytes([admin_flag, seq]))
 
     def _default_response_callback(self, sub_op_id, payload):
         op_name = SUB_OP_NAME.get(sub_op_id, "UNKNOWN_OP")

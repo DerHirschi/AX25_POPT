@@ -25,7 +25,7 @@ class PRPAdminModuleBase(ABC):
         self._response_sent = True
 
     def send_nack(self):
-        self._prp_admin_root.send_nack()
+        self._prp_admin_root.send_nack(sub_op_id=self.SUB_OP_ID)
 
     @abstractmethod
     def get_sub_op_id(self):

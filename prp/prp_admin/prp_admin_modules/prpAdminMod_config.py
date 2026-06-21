@@ -20,10 +20,15 @@ class AdminConfigModule(PRPAdminModuleBase):
         try:
             req = json.loads(payload.decode('utf-8'))
             op = req.get('op')
-            key = req.get('key')
+            key = req.get('key', '')
+
+            if not key:
+                return json.dumps({"status": "error", "reason": "key fehlt"}).encode('utf-8')
 
             if op == 'get':
                 value = POPT_CFG.get_CFG_by_key(key)
+                if value is None:
+                    return json.dumps({"status": "error", "reason": f"key '{key}' nicht gefunden"}).encode('utf-8')
                 return json.dumps({"status": "ok", "key": key, "value": value}).encode('utf-8')
             elif op == 'set':
                 POPT_CFG.set_CFG_by_key(key, req.get('value'))

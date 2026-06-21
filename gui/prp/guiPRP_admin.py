@@ -71,8 +71,8 @@ class PRP_AdminGUI(tk.Toplevel):
         left_f = ttk.LabelFrame(btn_f, text="Konfiguration")
         left_f.pack(side='left', fill='both', expand=True, padx=(0, 2))
 
-        ttk.Button(left_f, text="Config Get", command=lambda: self._send('GET_CONFIG', {"op": "get", "key": ""})).pack(fill='x', padx=2, pady=1)
-        ttk.Button(left_f, text="Config Set", command=lambda: self._send('SET_CONFIG', {"op": "set", "key": "", "value": {}})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(left_f, text="Config Get", command=self._do_config_get).pack(fill='x', padx=2, pady=1)
+        ttk.Button(left_f, text="Config Set", command=self._do_config_set).pack(fill='x', padx=2, pady=1)
         ttk.Button(left_f, text="Log anzeigen", command=lambda: self._send('GET_LOGS', {"op": "get", "log": "admin"})).pack(fill='x', padx=2, pady=1)
         ttk.Button(left_f, text="Logs löschen", command=lambda: self._send('CLEAR_LOGS', {"op": "clear", "log": "admin"})).pack(fill='x', padx=2, pady=1)
 
@@ -258,13 +258,51 @@ class PRP_AdminGUI(tk.Toplevel):
         except Exception as e:
             self._log(f"FILE Response Fehler: {e}")
 
+    def _do_config_get(self):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        from tkinter import simpledialog
+        key = simpledialog.askstring("Config Get", "Config-Key (z.B. bbs_main):", parent=self)
+        if key:
+            self._send('GET_CONFIG', {"op": "get", "key": key})
+
+    def _do_config_set(self):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        from tkinter import simpledialog
+        key = simpledialog.askstring("Config Set", "Config-Key (z.B. bbs_main):", parent=self)
+        if key:
+            value_str = simpledialog.askstring("Config Set", "Wert (JSON):", parent=self)
+            if value_str:
+                try:
+                    import json as _json
+                    value = _json.loads(value_str)
+                    self._send('SET_CONFIG', {"op": "set", "key": key, "value": value})
+                except Exception as e:
+                    self._log(f"FEHLER: Ungültiger JSON-Wert: {e}")
+
     def _on_cli_send(self, event=None):
         txt = self._cli_var.get().strip()
         if not txt:
             return
         self._cli_var.set('')
         if self._active_prp:
-            result = self._active_prp.prp_admin.handle_cli_input(txt)
+            import json as _json
+            parts = txt.split(None, 1)
+            sub_op = parts[0].upper()
+            args = {}
+            if len(parts) > 1:
+                try:
+                    args = _json.loads(parts[1])
+                except Exception:
+                    for kv in parts[1].split():
+                        if '=' in kv:
+                            k, v = kv.split('=', 1)
+                            args[k] = v
+            payload = _json.dumps({"sub_op": sub_op, "args": args})
+            result = self._active_prp.prp_admin.handle_cli_input(payload)
             self._log(f"CLI> {txt}")
             self._log(f"CLI< {result}")
         else:
