@@ -424,6 +424,7 @@ class PRPAdminEditor(tk.Toplevel):
             row += 1
 
         self._form_frame.grid_columnconfigure(1, weight=1)
+        return row
 
     def _build_leaf_form(self, path, value):
         self._clear_form()

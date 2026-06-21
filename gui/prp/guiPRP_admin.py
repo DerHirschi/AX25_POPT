@@ -271,12 +271,15 @@ class PRP_AdminGUI(tk.Toplevel):
                     self._config_cache['__keys__'] = resp['keys']
                 elif 'value' in resp:
                     key = resp.get('key', '?')
-                    if key == '*':
-                        # Vollabruf in Einzelsektionen zerlegen
-                        for section_key, section_value in resp.get('value', {}).items():
-                            self._config_cache[section_key] = section_value
+                    val = resp['value']
+                    if val is None:
+                        pass
+                    elif key == '*':
+                        if isinstance(val, dict):
+                            for section_key, section_value in val.items():
+                                self._config_cache[section_key] = section_value
                     else:
-                        self._config_cache[key] = resp['value']
+                        self._config_cache[key] = val
 
             text = json.dumps(resp, ensure_ascii=False, indent=2)
             if status == 'ok':
@@ -401,12 +404,13 @@ class PRP_AdminGUI(tk.Toplevel):
             self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
             return
         keys = self._config_cache.get('__keys__', [])
-        if not keys:
-            self._log("Keine Config-Keys im Cache – bitte erst Config-Editor öffnen")
-            return
-        dlg = ConfigKeyDialog(self, keys, title="Config Get", prompt="Config-Key auswählen:")
-        self.wait_window(dlg)
-        key = dlg.result
+        if keys:
+            dlg = ConfigKeyDialog(self, keys, title="Config Get", prompt="Config-Key auswählen:")
+            self.wait_window(dlg)
+            key = dlg.result
+        else:
+            from tkinter import simpledialog
+            key = simpledialog.askstring("Config Get", "Config-Key (z.B. bbs_main):\n(Keine Keys im Cache – Config-Editor öffnet Liste)", parent=self)
         if key:
             self._send('GET_CONFIG', {"op": "get", "key": key})
 

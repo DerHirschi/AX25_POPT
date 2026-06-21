@@ -271,7 +271,8 @@ class PRPAdminHandler:
             orig_op = pending['op']
             pending['callback'](orig_op, payload)
         except Exception as e:
-            logger.error(f"PRP Admin [{self.uid}]: Callback-Fehler: {e}")
+            import traceback
+            logger.error(f"PRP Admin [{self.uid}]: Callback-Fehler: {e}\n{traceback.format_exc()}")
 
         del self._pending_requests[seq]
 
