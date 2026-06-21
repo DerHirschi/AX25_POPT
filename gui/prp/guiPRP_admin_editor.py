@@ -1,6 +1,8 @@
 import json
 import copy
 import tkinter as tk
+from datetime import datetime, timedelta
+from collections import OrderedDict
 from tkinter import ttk, messagebox, simpledialog
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
@@ -15,6 +17,50 @@ def _decode_response(data):
     except Exception as e:
         logger.error(f"JSON decode error: {e} – raw: {data[:200]}")
         return None
+
+
+_TT = "__t__"
+_TV = "v"
+
+
+def _decode_typed(obj):
+    if isinstance(obj, dict) and _TT in obj:
+        t = obj[_TT]
+        v = obj[_TV]
+        if t == 't':
+            return tuple(_decode_typed(x) for x in v)
+        if t == 's':
+            return set(_decode_typed(x) for x in v)
+        if t == 'od':
+            return OrderedDict((_decode_typed(k), _decode_typed(x)) for k, x in v)
+        if t == 'dt':
+            return datetime.fromisoformat(v)
+        if t == 'td':
+            return timedelta(seconds=v)
+        if t == 'b':
+            return v.encode('utf-8') if isinstance(v, str) else v
+        return v
+    if isinstance(obj, dict):
+        return {_decode_typed(k): _decode_typed(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_decode_typed(x) for x in obj]
+    return obj
+
+
+def _encode_for_save(value):
+    if isinstance(value, tuple):
+        return {_TT: 't', _TV: list(value)}
+    if isinstance(value, set):
+        return {_TT: 's', _TV: sorted(value)}
+    if isinstance(value, OrderedDict):
+        return {_TT: 'od', _TV: list(value.items())}
+    if isinstance(value, datetime):
+        return {_TT: 'dt', _TV: value.isoformat()}
+    if isinstance(value, timedelta):
+        return {_TT: 'td', _TV: value.total_seconds()}
+    if isinstance(value, bytes):
+        return {_TT: 'b', _TV: value.decode('utf-8', errors='replace')}
+    return value
 
 
 def _nested_set(d, path, value):
@@ -142,7 +188,7 @@ class PRPAdminEditor(tk.Toplevel):
             item_id = key
             self._tree.insert("", "end", iid=item_id, text=f"{icon} {key}", open=False)
 
-    def _on_tree_select(self, event):
+    def _on_tree_select(self, event=None):
         sel = self._tree.selection()
         if not sel or sel[0] == "__loading__":
             return
@@ -173,7 +219,7 @@ class PRPAdminEditor(tk.Toplevel):
             self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
             return
 
-        value = resp.get('value', {})
+        value = _decode_typed(resp.get('value', {}))
         self._loaded_paths.add(key)
         self._path_label.config(text=f"Pfad: {key}")
 
@@ -189,14 +235,16 @@ class PRPAdminEditor(tk.Toplevel):
             self._build_leaf_form(key, value)
 
     def _load_user_entry(self, call):
-        if call in self._loaded_paths:
+        base_call = call.split('.')[0]
+        if base_call in self._loaded_paths:
+            self._path_label.config(text=f"User: {call}")
             return
 
         self._clear_form()
-        self._path_label.config(text=f"Lade: {call} ...")
+        self._path_label.config(text=f"Lade: {base_call} ...")
         self._prp_admin.send_admin_request(
-            self._sub_op_get, self._get_payload_tpl(call),
-            callback=lambda sid, data: self._on_user_loaded(call, data))
+            self._sub_op_get, self._get_payload_tpl(base_call),
+            callback=lambda sid, data: self._on_user_loaded(base_call, data))
 
     def _on_user_loaded(self, call, data):
         resp = _decode_response(data)
@@ -207,7 +255,7 @@ class PRPAdminEditor(tk.Toplevel):
             self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
             return
 
-        user = resp.get('user', {})
+        user = _decode_typed(resp.get('user', {}))
         self._loaded_paths.add(call)
         self._path_label.config(text=f"User: {call}")
 
@@ -270,7 +318,7 @@ class PRPAdminEditor(tk.Toplevel):
                 row += 1
                 continue
 
-            # List || simple value
+            # Tuple, List || simple value
             if isinstance(value, bool):
                 var = tk.BooleanVar(self._form_frame, value=value)
                 cb = ttk.Checkbutton(self._form_frame, variable=var)
@@ -287,6 +335,14 @@ class PRPAdminEditor(tk.Toplevel):
                 entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
                 var.trace_add('write', lambda *a, p=full_key, v=var, t=type(value): self._on_value_changed(p, v.get(), t))
                 self._form_widgets[full_key] = (var, type(value))
+
+            elif isinstance(value, tuple):
+                str_val = ", ".join(map(str, value))
+                var = tk.StringVar(self._form_frame, value=str_val)
+                entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
+                entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
+                var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), tuple))
+                self._form_widgets[full_key] = (var, tuple)
 
             elif isinstance(value, list):
                 str_val = ", ".join(map(str, value))
@@ -334,6 +390,8 @@ class PRPAdminEditor(tk.Toplevel):
                 self._changes[path] = float(raw_value)
             except ValueError:
                 return
+        elif expected_type == tuple:
+            self._changes[path] = tuple(x.strip() for x in raw_value.split(",") if x.strip())
         elif expected_type == list:
             self._changes[path] = [x.strip() for x in raw_value.split(",") if x.strip()]
         else:
@@ -373,7 +431,7 @@ class PRPAdminEditor(tk.Toplevel):
         errors = []
 
         for path, value in sorted(self._changes.items()):
-            payload = json.dumps({"op": "set", "key": path, "value": value}).encode('utf-8')
+            payload = json.dumps({"op": "set", "key": path, "value": _encode_for_save(value)}).encode('utf-8')
             ok = self._prp_admin.send_admin_request(
                 1, payload,
                 callback=lambda sid, data, p=path: self._on_set_config_done(sid, data, p))
@@ -413,7 +471,8 @@ class PRPAdminEditor(tk.Toplevel):
         errors = []
 
         for call, fields in sorted(changes_by_user.items()):
-            payload = json.dumps({"op": "set", "call": call, "data": fields, "merge": True}).encode('utf-8')
+            encoded_fields = {k: _encode_for_save(v) for k, v in fields.items()}
+            payload = json.dumps({"op": "set", "call": call, "data": encoded_fields, "merge": True}).encode('utf-8')
             ok = self._prp_admin.send_admin_request(
                 3, payload,
                 callback=lambda sid, data, c=call: self._on_set_userdb_done(sid, data, c))
@@ -442,8 +501,10 @@ class PRPAdminEditor(tk.Toplevel):
         if not sel:
             return
         path = sel[0]
-        if path in self._loaded_paths:
-            self._loaded_paths.discard(path)
+        base = path.split('.')[0]
+        for loaded in list(self._loaded_paths):
+            if loaded == base or loaded.startswith(base + '.'):
+                self._loaded_paths.discard(loaded)
         self._on_tree_select()
 
     def _refresh_tree_marks(self):
