@@ -1,10 +1,11 @@
 import json
+import time as _time
 import tkinter as tk
 from tkinter import ttk, scrolledtext
-from datetime import datetime
+from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import get_strTab
+from fnc.str_fnc import get_strTab, conv_timestamp_delta
 from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME
 
 logger = PRP_ADMIN_LOG
@@ -33,6 +34,9 @@ class PRP_AdminGUI(tk.Toplevel):
 
         self._active_conn = None
         self._active_prp = None
+        self._frame_start_time = 0.0
+        self._prev_npm = None
+        self._last_comp_time = 0.0
 
         self._build_ui()
         self._refresh_connections()
@@ -82,6 +86,13 @@ class PRP_AdminGUI(tk.Toplevel):
         self._tx_meta.pack(side='left', padx=(0, 15))
         self._rx_meta = ttk.Label(meta_f, text="RX: ---")
         self._rx_meta.pack(side='left')
+
+        time_f = ttk.Frame(status_f)
+        time_f.pack(fill='x', padx=2, pady=1)
+        self._speed_label = ttk.Label(time_f, text="Geschw: ---")
+        self._speed_label.pack(side='left', padx=(0, 15))
+        self._eta_label = ttk.Label(time_f, text="ETA: ---")
+        self._eta_label.pack(side='left')
 
         # === Button groups
         btn_f = ttk.Frame(main_f)
@@ -145,6 +156,9 @@ class PRP_AdminGUI(tk.Toplevel):
             self._active_conn = None
             self._active_prp = None
             self._status_label.config(text="[Keine Verbindung]")
+            self._frame_start_time = 0.0
+            self._prev_npm = None
+            self._last_comp_time = 0.0
             return
         ph = self._root.get_PH_mainGUI()
         if not hasattr(ph, 'connection_manager'):
@@ -332,6 +346,7 @@ class PRP_AdminGUI(tk.Toplevel):
         if not self._active_prp:
             return True
         prp = self._active_prp
+        now = _time.time()
 
         # Verbindungs-Status
         hs = prp.is_handshake
@@ -346,21 +361,38 @@ class PRP_AdminGUI(tk.Toplevel):
         # PRP-Packet-Metadaten
         rxp = prp.prp_rx_processor
 
-        # RX-Progress (aktuell eingehender Frame)
-        if rxp.next_pack_meta:
-            opt_id, exp_len = rxp.next_pack_meta
+        # RX-Progress (aktuell eingehender Frame) + Frame-Start-Timing
+        npm = rxp.next_pack_meta
+        if npm:
+            opt_id, exp_len = npm
             buf = rxp.rest_buffer_len
             total = 7 + exp_len
+            if npm != self._prev_npm:
+                self._frame_start_time = now
+                self._prev_npm = npm
+
+            elapsed = now - self._frame_start_time
+            bps = (buf / elapsed) if elapsed > 0 else 0
             if total > 0 and buf < total:
                 pct = min(int(buf / total * 100), 99)
                 self._rx_progress['value'] = pct
-                self._rx_status.config(text=f"OPT-{opt_id}  {buf}/{total} Bytes ({pct}%)")
+                rem_bytes = total - buf
+                eta = rem_bytes / bps if bps > 0 else 0
+                eta_str = str(timedelta(seconds=int(eta))) if bps > 0 else "-"
+                self._rx_status.config(
+                    text=f"OPT-{opt_id}  {buf}/{total} Bytes ({pct}%)")
+                self._speed_label.config(
+                    text=f"Geschw: {bps/1024*8:.1f} kBit/s")
+                self._eta_label.config(
+                    text=f"ETA: {eta_str}")
             else:
                 self._rx_progress['value'] = 100
                 self._rx_status.config(text="Frame komplett – warte auf Verarbeitung")
         else:
             self._rx_progress['value'] = 0
             self._rx_status.config(text="-")
+            self._prev_npm = None
+            self._frame_start_time = 0.0
 
         # Letzte TX-Metadaten
         if rxp.last_pack_meta:
@@ -369,11 +401,12 @@ class PRP_AdminGUI(tk.Toplevel):
             self._tx_meta.config(text=f"TX: {comp}/{org} Bytes ({ratio})")
             rxp.clear_last_pack_meta()
 
-        # Letzte RX-Metadaten
+        # Letzte RX-Metadaten – FIX: prp_len/pay_len (richtige Kompressionsrate)
         if rxp.comp_pack_meta:
             opt_id, prp_len, pay_len = rxp.comp_pack_meta
-            ratio = f"{round(pay_len / prp_len * 100)}%" if prp_len > 0 else "-"
+            ratio = f"{round(prp_len / pay_len * 100)}%" if pay_len > 0 else "-"
             self._rx_meta.config(text=f"RX: OPT-{opt_id}  {prp_len}→{pay_len} Bytes ({ratio})")
+            self._last_comp_time = now
             rxp.clear_comp_pack_meta()
 
         return True
