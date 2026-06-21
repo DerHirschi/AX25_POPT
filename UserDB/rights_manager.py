@@ -92,12 +92,16 @@ class PRPRightsManager:
             return True
 
         allowed = function in rights.get(key, [])
+        if not allowed and custom:
+            # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
+            # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
+            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            allowed = function in predefined.get(key, [])
         if not allowed:
             # == Automatischer Admin-Zugriff für eingeloggte User
             if function == PRP_ADMIN_FNC and is_logged_in:
                 allowed = True
         if not allowed:
-            # == Nein, nein, nein, nein.
             msg = f"Function <{function}> not allowed for your access level"
             self._send_denied_response(msg)
         return allowed
@@ -117,6 +121,16 @@ class PRPRightsManager:
             is_logged_in = is_auth
         else:
             is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str) or is_auth
+
+        # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung)
+        if custom:
+            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            for k in ('no_login', 'with_login'):
+                if k not in rights:
+                    rights[k] = []
+                for cmd in predefined.get(k, []):
+                    if cmd not in rights[k]:
+                        rights[k].append(cmd)
 
         allowed = list(rights.get('no_login', []))
         if is_logged_in:
