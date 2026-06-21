@@ -135,7 +135,7 @@ class PRP_AdminGUI(tk.Toplevel):
             self._active_conn = conn
             self._active_prp = conn.prp
             hs = self._active_prp.is_handshake
-            login_ok = self._active_prp.get_own_states.get('login_ok', False)
+            login_ok = self._active_prp.get_rem_states.get('login_ok', False)
             aa = login_ok if hs else False
             self._status_label.config(
                 text=f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Login: {'ja' if login_ok else 'nein'} | Admin: {'ja' if aa else 'nein'}")
