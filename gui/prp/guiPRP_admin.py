@@ -1,7 +1,7 @@
 import json
 import time as _time
 import tkinter as tk
-from tkinter import ttk, scrolledtext
+from tkinter import ttk, scrolledtext, messagebox
 from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
@@ -42,6 +42,13 @@ class PRP_AdminGUI(tk.Toplevel):
         self._refresh_connections()
 
         self._root.toplevel_manager.prp_admin_win = self
+
+        # Tastaturkürzel
+        self.bind('<Control-g>', lambda e: self._do_config_get())
+        self.bind('<Control-s>', lambda e: self._do_config_set())
+        self.bind('<Control-f>', lambda e: self._do_file_dl())
+        self.bind('<Control-r>', lambda e: self._do_run_cmd())
+        self.bind('<Control-p>', lambda e: self._do_ping())
 
     def _build_ui(self):
         main_f = ttk.Frame(self)
@@ -112,9 +119,9 @@ class PRP_AdminGUI(tk.Toplevel):
         ttk.Button(mid_f, text="Sysinfo", command=lambda: self._send('SYS_INFO', {"op": "sysinfo"})).pack(fill='x', padx=2, pady=1)
         ttk.Button(mid_f, text="Ping", command=self._do_ping).pack(fill='x', padx=2, pady=1)
         ttk.Button(mid_f, text="Run Cmd", command=self._do_run_cmd).pack(fill='x', padx=2, pady=1)
-        ttk.Button(mid_f, text="Restart", command=lambda: self._send('RESTART_POPT', {"op": "restart"})).pack(fill='x', padx=2, pady=1)
-        ttk.Button(mid_f, text="Reboot", command=lambda: self._send('REBOOT', {"op": "reboot"})).pack(fill='x', padx=2, pady=1)
-        ttk.Button(mid_f, text="Shutdown", command=lambda: self._send('SHUTDOWN', {"op": "shutdown"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Restart", command=lambda: self._confirm_and_send("Restart", "PoPT wirklich neustarten?", 'RESTART_POPT', {"op": "restart"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Reboot", command=lambda: self._confirm_and_send("Reboot", "System wirklich neu starten?", 'REBOOT', {"op": "reboot"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(mid_f, text="Shutdown", command=lambda: self._confirm_and_send("Shutdown", "System wirklich herunterfahren?", 'SHUTDOWN', {"op": "shutdown"})).pack(fill='x', padx=2, pady=1)
 
         right_f = ttk.LabelFrame(btn_f, text="Daten / Benutzer")
         right_f.pack(side='left', fill='both', expand=True, padx=(2, 0))
@@ -123,7 +130,7 @@ class PRP_AdminGUI(tk.Toplevel):
         ttk.Button(right_f, text="UserDB set", command=lambda: self._send('SET_USERDB', {"op": "set", "call": "", "data": {}})).pack(fill='x', padx=2, pady=1)
         ttk.Button(right_f, text="Stats", command=lambda: self._send('GET_STATS', {"op": "get"})).pack(fill='x', padx=2, pady=1)
         ttk.Button(right_f, text="File Download", command=self._do_file_dl).pack(fill='x', padx=2, pady=1)
-        ttk.Button(right_f, text="Disco All", command=lambda: self._send('DISCONNECT_ALL', {"op": "disconnect_all"})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(right_f, text="Disco All", command=lambda: self._confirm_and_send("Disconnect All", "Alle Verbindungen wirklich trennen?", 'DISCONNECT_ALL', {"op": "disconnect_all"})).pack(fill='x', padx=2, pady=1)
 
         # === CLI input
         cli_f = ttk.Frame(main_f)
@@ -290,6 +297,12 @@ class PRP_AdminGUI(tk.Toplevel):
                 self._log(f"FILE INFO Fehler: {resp.get('reason', '')}")
         except Exception as e:
             self._log(f"FILE Response Fehler: {e}")
+
+    def _confirm_and_send(self, title, msg, sub_op_name, payload):
+        if not messagebox.askyesno(title, msg, parent=self):
+            self._log(f"{sub_op_name} -> abgebrochen")
+            return
+        self._send(sub_op_name, payload)
 
     def _do_config_get(self):
         if not self._active_prp:
