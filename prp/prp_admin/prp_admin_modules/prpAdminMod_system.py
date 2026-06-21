@@ -130,7 +130,8 @@ class AdminSystemModule(PRPAdminModuleBase):
         if cli is None:
             return json.dumps({"status": "error", "reason": "kein CLI verfügbar"}).encode('utf-8')
         try:
-            output = cli.execute(cmd)
+            cli.cli_exec(cmd.encode('utf-8', errors='replace'))
+            output = cli.output_buffer if hasattr(cli, 'output_buffer') else ''
             return json.dumps({"status": "ok", "output": str(output)}).encode('utf-8')
         except Exception as e:
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')

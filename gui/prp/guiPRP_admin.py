@@ -172,11 +172,12 @@ class PRP_AdminGUI(tk.Toplevel):
         try:
             resp = json.loads(data.decode('utf-8'))
             status = resp.get('status', '?')
+            text = json.dumps(resp, ensure_ascii=False, indent=2)
             if status == 'ok':
-                self._log(f"OK [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {json.dumps(resp, ensure_ascii=False)[:200]}")
+                self._log(f"OK [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {text}")
             else:
                 reason = resp.get('reason', 'unbekannt')
-                self._log(f"FEHLER [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {reason}")
+                self._log(f"FEHLER [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {reason}\n{text}")
         except Exception:
             self._log(f"Response [{sub_op_id}]: {len(data)} Bytes (binär)")
 
@@ -270,7 +271,16 @@ class PRP_AdminGUI(tk.Toplevel):
             self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
 
     def tasker(self):
-        """Called from ToplevelManager every 250ms"""
+        """Called from ToplevelManager every 250ms – live status"""
+        if self._active_prp:
+            hs = self._active_prp.is_handshake
+            login_ok = self._active_prp.get_rem_states.get('login_ok', False)
+            uid = self._conn_var.get()
+            aa = login_ok if hs else False
+            current_text = self._status_label.cget('text')
+            expected = f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Login: {'ja' if login_ok else 'nein'} | Admin: {'ja' if aa else 'nein'}"
+            if current_text != expected:
+                self._status_label.config(text=expected)
         return True
 
     def _destroy_win(self):
