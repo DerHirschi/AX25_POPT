@@ -70,6 +70,9 @@ ADMIN_SUB_OP = {
 
 SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
 
+# Timeout in Sekunden für ausstehende Admin-Requests (600s = 10min bei 1200 Baud)
+ADMIN_PENDING_TIMEOUT = 600
+
 
 class PRPAdminHandler:
     def __init__(self, prp_root):
@@ -146,9 +149,8 @@ class PRPAdminHandler:
         if (now - self._last_cleanup).total_seconds() < self._cleanup_interval:
             return
         self._last_cleanup = now
-        timeout = 60
         expired = [seq for seq, p in self._pending_requests.items()
-                   if (now - p['ts']).total_seconds() > timeout]
+                   if (now - p['ts']).total_seconds() > ADMIN_PENDING_TIMEOUT]
         for seq in expired:
             logger.warning(f"PRP Admin [{self.uid}]: Pending-Request Seq {seq} timeout")
             del self._pending_requests[seq]

@@ -185,25 +185,24 @@ class PRPRightsManager:
 
     def _send_denied_response(self, message: str):
         """Sendet eine NACK-Response oder Error-MSG via PRP (z. B. bei State-Update)"""
-        if self._prp_root:
-            try:
-                logger.warning(f"PoPT Rights: Access denied - {message}")
-            except Exception as ex:
-                null = ex
-                pass
-            # Rekursionsschutz: Wenn wir bereits in _send_denied_response sind,
-            # kein CLI-ESC mehr senden (sonst Endlos-Loop bei fehlenden cli_esc-Rechten)
-            if getattr(self, '_denied_recursion_guard', False):
-                return
-            self._denied_recursion_guard = True
-            try:
-                # Beispiel: NACK senden, z. B. bei State-Update
-                if self._prp_root.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE):
-                    self._prp_root.prp_tx(PRP_OPT_STATE_UPDATE, tx_flag=False, data=PRP_NACK, prio=True)
-                # Oder allgemein: Sende Error-Text via CLI-ESC
+        if not self._prp_root:
+            return
+        # Rekursionsschutz VOR dem Log, um doppelte WARN-Einträge zu vermeiden
+        if getattr(self, '_denied_recursion_guard', False):
+            return
+        self._denied_recursion_guard = True
+        try:
+            logger.warning(f"PoPT Rights: Access denied - {message}")
+            # NACK senden bei State-Update
+            if self._prp_root.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE):
+                self._prp_root.prp_tx(PRP_OPT_STATE_UPDATE, tx_flag=False, data=PRP_NACK, prio=True)
+            # Error-Text nur via CLI-ESC senden, wenn CLI-ESC aktiv ist
+            if self._prp_root.prp_state_manager.own.get('cli_esc', False):
                 error_payload = f" # Access denied: {message}\r\n".encode('utf-8')
-                self._prp_root.prp_tx_esc_cli(error_payload)
-            finally:
-                self._denied_recursion_guard = False
+                self._prp_root.prp_cli_esc.send_cli_data(error_payload)
+        except Exception:
+            pass
+        finally:
+            self._denied_recursion_guard = False
 
 
