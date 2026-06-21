@@ -64,6 +64,25 @@ class PRP_AdminGUI(tk.Toplevel):
         self._log_text = scrolledtext.ScrolledText(log_f, height=8, state='disabled', wrap='word')
         self._log_text.pack(expand=True, fill='both', padx=2, pady=2)
 
+        # === PRP-Status (Metadaten)
+        status_f = ttk.LabelFrame(main_f, text="PRP-Status")
+        status_f.pack(fill='x', pady=(0, 5))
+
+        rx_f = ttk.Frame(status_f)
+        rx_f.pack(fill='x', padx=2, pady=1)
+        ttk.Label(rx_f, text="RX:").pack(side='left')
+        self._rx_progress = ttk.Progressbar(rx_f, length=200, mode='determinate')
+        self._rx_progress.pack(side='left', padx=5)
+        self._rx_status = ttk.Label(rx_f, text="-", width=55, anchor='w')
+        self._rx_status.pack(side='left')
+
+        meta_f = ttk.Frame(status_f)
+        meta_f.pack(fill='x', padx=2, pady=1)
+        self._tx_meta = ttk.Label(meta_f, text="TX: ---")
+        self._tx_meta.pack(side='left', padx=(0, 15))
+        self._rx_meta = ttk.Label(meta_f, text="RX: ---")
+        self._rx_meta.pack(side='left')
+
         # === Button groups
         btn_f = ttk.Frame(main_f)
         btn_f.pack(fill='x')
@@ -310,15 +329,53 @@ class PRP_AdminGUI(tk.Toplevel):
 
     def tasker(self):
         """Called from ToplevelManager every 250ms – live status"""
-        if self._active_prp:
-            hs = self._active_prp.is_handshake
-            login_ok = self._active_prp.get_rem_states.get('login_ok', False)
-            uid = self._conn_var.get()
-            aa = login_ok if hs else False
-            current_text = self._status_label.cget('text')
-            expected = f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Login: {'ja' if login_ok else 'nein'} | Admin: {'ja' if aa else 'nein'}"
-            if current_text != expected:
-                self._status_label.config(text=expected)
+        if not self._active_prp:
+            return True
+        prp = self._active_prp
+
+        # Verbindungs-Status
+        hs = prp.is_handshake
+        login_ok = prp.get_rem_states.get('login_ok', False)
+        uid = self._conn_var.get()
+        aa = login_ok if hs else False
+        current_text = self._status_label.cget('text')
+        expected = f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Login: {'ja' if login_ok else 'nein'} | Admin: {'ja' if aa else 'nein'}"
+        if current_text != expected:
+            self._status_label.config(text=expected)
+
+        # PRP-Packet-Metadaten
+        rxp = prp.prp_rx_processor
+
+        # RX-Progress (aktuell eingehender Frame)
+        if rxp.next_pack_meta:
+            opt_id, exp_len = rxp.next_pack_meta
+            buf = rxp.rest_buffer_len
+            total = 7 + exp_len
+            if total > 0 and buf < total:
+                pct = min(int(buf / total * 100), 99)
+                self._rx_progress['value'] = pct
+                self._rx_status.config(text=f"OPT-{opt_id}  {buf}/{total} Bytes ({pct}%)")
+            else:
+                self._rx_progress['value'] = 100
+                self._rx_status.config(text="Frame komplett – warte auf Verarbeitung")
+        else:
+            self._rx_progress['value'] = 0
+            self._rx_status.config(text="-")
+
+        # Letzte TX-Metadaten
+        if rxp.last_pack_meta:
+            org, comp = rxp.last_pack_meta
+            ratio = f"{round(comp / org * 100)}%" if org > 0 else "-"
+            self._tx_meta.config(text=f"TX: {comp}/{org} Bytes ({ratio})")
+            rxp.clear_last_pack_meta()
+
+        # Letzte RX-Metadaten
+        if rxp.comp_pack_meta:
+            opt_id, prp_len, pay_len = rxp.comp_pack_meta
+            ratio = f"{round(pay_len / prp_len * 100)}%" if prp_len > 0 else "-"
+            self._rx_meta.config(text=f"RX: OPT-{opt_id}  {prp_len}→{pay_len} Bytes ({ratio})")
+            rxp.clear_comp_pack_meta()
+
         return True
 
     def _destroy_win(self):
