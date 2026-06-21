@@ -1,5 +1,5 @@
 import json
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
@@ -34,6 +34,8 @@ def _cfg_encode(value):
         return {_TT: _T_BYTES, _TV: value.decode('utf-8', errors='replace')}
     if isinstance(value, dict):
         return {_cfg_encode(k): _cfg_encode(v) for k, v in value.items()}
+    if isinstance(value, deque):
+        return [_cfg_encode(v) for v in value]
     if isinstance(value, (list,)):
         return [_cfg_encode(v) for v in value]
     return value
