@@ -1,9 +1,34 @@
 import json
+from collections import OrderedDict
+from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from .prpAdminMod_Base import PRPAdminModuleBase
 
 logger = PRP_ADMIN_LOG
+
+
+def _json_clean(obj):
+    if isinstance(obj, (datetime,)):
+        return obj.isoformat()
+    if isinstance(obj, (timedelta,)):
+        return obj.total_seconds()
+    if isinstance(obj, (OrderedDict,)):
+        return {k: _json_clean(v) for k, v in obj.items()}
+    if isinstance(obj, (tuple, set,)):
+        return [_json_clean(v) for v in obj]
+    if isinstance(obj, bytes):
+        return obj.decode('utf-8', errors='replace')
+    if isinstance(obj, dict):
+        return {k: _json_clean(v) for k, v in obj.items()}
+    if isinstance(obj, (list,)):
+        return [_json_clean(v) for v in obj]
+    if obj is None:
+        return None
+    if isinstance(obj, (str, int, float, bool)):
+        return obj
+    # Fallback: anything else (e.g. custom objects) -> string repr
+    return str(obj)
 
 
 def _nested_get(d, path):
@@ -55,7 +80,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                     value = _nested_get(value, '.'.join(key.split('.')[1:]))
                     if value is None:
                         return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
-                return json.dumps({"status": "ok", "key": key, "value": value}).encode('utf-8')
+                return json.dumps({"status": "ok", "key": key, "value": _json_clean(value)}).encode('utf-8')
 
             elif op == 'set':
                 value = req.get('value')
@@ -74,7 +99,6 @@ class AdminConfigModule(PRPAdminModuleBase):
 
         except Exception as e:
             logger.error(f"AdminConfig: Fehler: {e}")
-            self.send_nack()
-            return b""
+            return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
 
         return json.dumps({"status": "error", "reason": "invalid_op"}).encode('utf-8')

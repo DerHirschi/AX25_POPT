@@ -9,6 +9,14 @@ from fnc.str_fnc import get_strTab, conv_timestamp_delta
 logger = PRP_ADMIN_LOG
 
 
+def _decode_response(data):
+    try:
+        return json.loads(data.decode('utf-8'))
+    except Exception as e:
+        logger.error(f"JSON decode error: {e} – raw: {data[:200]}")
+        return None
+
+
 def _nested_set(d, path, value):
     parts = path.split('.')
     for part in parts[:-1]:
@@ -120,20 +128,19 @@ class PRPAdminEditor(tk.Toplevel):
 
     def _on_list_response(self, data):
         self._tree.delete("__loading__")
-        try:
-            resp = json.loads(data.decode('utf-8'))
-            if resp.get('status') != 'ok':
-                self._tree.insert("", "end", iid="__error__", text=f"Fehler: {resp.get('reason', '?')}")
-                return
+        resp = _decode_response(data)
+        if resp is None:
+            self._tree.insert("", "end", iid="__error__", text="Fehler: Ungültige Response (kein JSON)")
+            return
+        if resp.get('status') != 'ok':
+            self._tree.insert("", "end", iid="__error__", text=f"Fehler: {resp.get('reason', '?')}")
+            return
 
-            items = resp.get('keys') if self.mode == self.MODE_CONFIG else resp.get('calls', [])
-            for key in items:
-                icon = "📁" if self.mode == self.MODE_CONFIG else "👤"
-                item_id = key
-                self._tree.insert("", "end", iid=item_id, text=f"{icon} {key}", open=False)
-
-        except Exception as e:
-            self._tree.insert("", "end", iid="__error__", text=f"Fehler: {e}")
+        items = resp.get('keys') if self.mode == self.MODE_CONFIG else resp.get('calls', [])
+        for key in items:
+            icon = "📁" if self.mode == self.MODE_CONFIG else "👤"
+            item_id = key
+            self._tree.insert("", "end", iid=item_id, text=f"{icon} {key}", open=False)
 
     def _on_tree_select(self, event):
         sel = self._tree.selection()
@@ -158,30 +165,28 @@ class PRPAdminEditor(tk.Toplevel):
             callback=lambda sid, data: self._on_config_loaded(key, data))
 
     def _on_config_loaded(self, key, data):
-        try:
-            resp = json.loads(data.decode('utf-8'))
-            if resp.get('status') != 'ok':
-                self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
-                return
+        resp = _decode_response(data)
+        if resp is None:
+            self._path_label.config(text="Fehler: Ungültige Response (kein JSON)")
+            return
+        if resp.get('status') != 'ok':
+            self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
+            return
 
-            value = resp.get('value', {})
-            self._loaded_paths.add(key)
-            self._path_label.config(text=f"Pfad: {key}")
+        value = resp.get('value', {})
+        self._loaded_paths.add(key)
+        self._path_label.config(text=f"Pfad: {key}")
 
-            # Remove existing tree children and expand
-            existing = self._tree.get_children(key)
-            for child in existing:
-                self._tree.delete(child)
+        existing = self._tree.get_children(key)
+        for child in existing:
+            self._tree.delete(child)
 
-            if isinstance(value, dict):
-                self._add_dict_to_tree(value, key, key)
-                self._tree.item(key, open=True)
-                self._build_form(value, key, 0)
-            else:
-                self._build_leaf_form(key, value)
-
-        except Exception as e:
-            self._path_label.config(text=f"Fehler: {e}")
+        if isinstance(value, dict):
+            self._add_dict_to_tree(value, key, key)
+            self._tree.item(key, open=True)
+            self._build_form(value, key, 0)
+        else:
+            self._build_leaf_form(key, value)
 
     def _load_user_entry(self, call):
         if call in self._loaded_paths:
@@ -194,26 +199,25 @@ class PRPAdminEditor(tk.Toplevel):
             callback=lambda sid, data: self._on_user_loaded(call, data))
 
     def _on_user_loaded(self, call, data):
-        try:
-            resp = json.loads(data.decode('utf-8'))
-            if resp.get('status') != 'ok':
-                self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
-                return
+        resp = _decode_response(data)
+        if resp is None:
+            self._path_label.config(text="Fehler: Ungültige Response (kein JSON)")
+            return
+        if resp.get('status') != 'ok':
+            self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
+            return
 
-            user = resp.get('user', {})
-            self._loaded_paths.add(call)
-            self._path_label.config(text=f"User: {call}")
+        user = resp.get('user', {})
+        self._loaded_paths.add(call)
+        self._path_label.config(text=f"User: {call}")
 
-            existing = self._tree.get_children(call)
-            for child in existing:
-                self._tree.delete(child)
+        existing = self._tree.get_children(call)
+        for child in existing:
+            self._tree.delete(child)
 
-            self._add_dict_to_tree(user, call, call)
-            self._tree.item(call, open=True)
-            self._build_form(user, call, 0)
-
-        except Exception as e:
-            self._path_label.config(text=f"Fehler: {e}")
+        self._add_dict_to_tree(user, call, call)
+        self._tree.item(call, open=True)
+        self._build_form(user, call, 0)
 
     # ===================================================================
     # Tree Population
@@ -384,14 +388,14 @@ class PRPAdminEditor(tk.Toplevel):
         self._refresh_tree_marks()
 
     def _on_set_config_done(self, sub_op_id, data, path):
-        try:
-            resp = json.loads(data.decode('utf-8'))
-            if resp.get('status') == 'ok':
-                logger.info(f"Config gesetzt: {path}")
-            else:
-                logger.warning(f"Config-Fehler [{path}]: {resp.get('reason', '?')}")
-        except Exception as e:
-            logger.error(f"Config-Response-Fehler [{path}]: {e}")
+        resp = _decode_response(data)
+        if resp is None:
+            logger.error(f"Config-Response [{path}]: ungültiges JSON")
+            return
+        if resp.get('status') == 'ok':
+            logger.info(f"Config gesetzt: {path}")
+        else:
+            logger.warning(f"Config-Fehler [{path}]: {resp.get('reason', '?')}")
 
     def _save_userdb_changes(self):
         changes_by_user = {}
@@ -424,14 +428,14 @@ class PRPAdminEditor(tk.Toplevel):
         self._refresh_tree_marks()
 
     def _on_set_userdb_done(self, sub_op_id, data, call):
-        try:
-            resp = json.loads(data.decode('utf-8'))
-            if resp.get('status') == 'ok':
-                logger.info(f"UserDB updated: {call}")
-            else:
-                logger.warning(f"UserDB-Fehler [{call}]: {resp.get('reason', '?')}")
-        except Exception as e:
-            logger.error(f"UserDB-Response-Fehler [{call}]: {e}")
+        resp = _decode_response(data)
+        if resp is None:
+            logger.error(f"UserDB-Response [{call}]: ungültiges JSON")
+            return
+        if resp.get('status') == 'ok':
+            logger.info(f"UserDB updated: {call}")
+        else:
+            logger.warning(f"UserDB-Fehler [{call}]: {resp.get('reason', '?')}")
 
     def _refresh_selected(self):
         sel = self._tree.selection()
