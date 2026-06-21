@@ -76,7 +76,7 @@ class PRPAdminEditor(tk.Toplevel):
     MODE_CONFIG = 'config'
     MODE_USERDB = 'userdb'
 
-    def __init__(self, root_cl, mode, active_prp):
+    def __init__(self, root_cl, mode, active_prp, user_cache=None):
         super().__init__(master=root_cl.main_win)
         self._root = root_cl
         self._get_str = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
@@ -86,6 +86,8 @@ class PRPAdminEditor(tk.Toplevel):
         self._changes = {}
         self._loaded_paths = set()
         self._form_widgets = {}  # path -> (var, type)
+        self._alive = True
+        self._user_cache = user_cache or {}
 
         if mode == self.MODE_CONFIG:
             self.title('PRP-Admin – Config-Editor')
@@ -103,25 +105,28 @@ class PRPAdminEditor(tk.Toplevel):
             self._set_payload_tpl = lambda path, value: json.dumps({"op": "set", "call": path, "data": value, "merge": True}).encode('utf-8')
 
         self.geometry(f"1250x800+{self._root.main_win.winfo_x() + 80}+{self._root.main_win.winfo_y() + 80}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.resizable(True, True)
         try:
             self.iconbitmap("favicon.ico")
         except tk.TclError:
             try:
                 self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception:
+            except tk.TclError:
                 pass
         self.lift()
 
         self._build_ui()
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
         self._populate_tree()
+
+    def destroy(self):
+        self._alive = False
+        tk.Toplevel.destroy(self)
 
     def _build_ui(self):
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True)
 
-        # === Left: Tree Navigation
         left_frame = ttk.Frame(paned)
         paned.add(left_frame, weight=1)
 
@@ -135,7 +140,6 @@ class PRPAdminEditor(tk.Toplevel):
         self._tree.configure(yscrollcommand=sb_tree.set)
         sb_tree.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # === Right: Form / Data Display
         right_frame = ttk.Frame(paned)
         paned.add(right_frame, weight=3)
 
@@ -148,7 +152,6 @@ class PRPAdminEditor(tk.Toplevel):
         ttk.Button(top_bar, text="Änderungen senden", command=self._save_changes).pack(side=tk.RIGHT, padx=5)
         ttk.Button(top_bar, text="Aktualisieren", command=self._refresh_selected).pack(side=tk.RIGHT, padx=5)
 
-        # Scrollable form area
         canvas = tk.Canvas(right_frame, background="#fdfdfd")
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -167,12 +170,21 @@ class PRPAdminEditor(tk.Toplevel):
     # ===================================================================
     def _populate_tree(self):
         self._tree.delete(*self._tree.get_children())
+
+        if self.mode == self.MODE_USERDB and self._user_cache:
+            for call in sorted(self._user_cache.keys()):
+                self._tree.insert("", "end", iid=call, text=f"👤 {call}", open=False)
+            self._path_label.config(text=f"UserDB ({len(self._user_cache)} User aus Cache)")
+            return
+
         self._tree.insert("", "end", iid="__loading__", text="Lade...", open=False)
         self._prp_admin.send_admin_request(
             self._sub_op_get, self._list_op_payload,
             callback=lambda sid, data: self._on_list_response(data))
 
     def _on_list_response(self, data):
+        if not self._alive:
+            return
         self._tree.delete("__loading__")
         resp = _decode_response(data)
         if resp is None:
@@ -211,6 +223,8 @@ class PRPAdminEditor(tk.Toplevel):
             callback=lambda sid, data: self._on_config_loaded(key, data))
 
     def _on_config_loaded(self, key, data):
+        if not self._alive:
+            return
         resp = _decode_response(data)
         if resp is None:
             self._path_label.config(text="Fehler: Ungültige Response (kein JSON)")
@@ -240,22 +254,33 @@ class PRPAdminEditor(tk.Toplevel):
             self._path_label.config(text=f"User: {call}")
             return
 
+        # Cache nutzen falls vorhanden
+        cached = self._user_cache.get(base_call)
+        if cached is not None:
+            self._on_user_loaded(base_call, cached, from_cache=True)
+            return
+
         self._clear_form()
         self._path_label.config(text=f"Lade: {base_call} ...")
         self._prp_admin.send_admin_request(
             self._sub_op_get, self._get_payload_tpl(base_call),
             callback=lambda sid, data: self._on_user_loaded(base_call, data))
 
-    def _on_user_loaded(self, call, data):
-        resp = _decode_response(data)
-        if resp is None:
-            self._path_label.config(text="Fehler: Ungültige Response (kein JSON)")
+    def _on_user_loaded(self, call, data, from_cache=False):
+        if not self._alive:
             return
-        if resp.get('status') != 'ok':
-            self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
-            return
+        if from_cache:
+            user = _decode_typed(data)
+        else:
+            resp = _decode_response(data)
+            if resp is None:
+                self._path_label.config(text="Fehler: Ungültige Response (kein JSON)")
+                return
+            if resp.get('status') != 'ok':
+                self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
+                return
+            user = _decode_typed(resp.get('user', {}))
 
-        user = _decode_typed(resp.get('user', {}))
         self._loaded_paths.add(call)
         self._path_label.config(text=f"User: {call}")
 

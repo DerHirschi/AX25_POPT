@@ -40,6 +40,7 @@ class PRP_AdminGUI(tk.Toplevel):
         self._last_comp_time = 0.0
         self._config_editor = None
         self._userdb_editor = None
+        self._userdb_cache = {}
 
         self._build_ui()
         self._refresh_connections()
@@ -216,14 +217,25 @@ class PRP_AdminGUI(tk.Toplevel):
         try:
             resp = json.loads(data.decode('utf-8'))
             status = resp.get('status', '?')
+            sub_op_name = SUB_OP_NAME.get(sub_op_id, sub_op_id)
+
+            # Cache vollstaendige UserDB-Daten fuer Editor
+            if (sub_op_name == 'GET_USERDB'
+                    and resp.get('status') == 'ok'
+                    and 'users' in resp
+                    and 'call' not in resp.get('user', {})):
+                self._userdb_cache.clear()
+                for u in resp.get('users', []):
+                    self._userdb_cache[u.get('Call', u.get('call_str', '?'))] = u
+
             text = json.dumps(resp, ensure_ascii=False, indent=2)
             if status == 'ok':
-                self._log(f"OK [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {text}")
+                self._log(f"OK [{sub_op_name}]: {text}")
             else:
                 reason = resp.get('reason', 'unbekannt')
-                self._log(f"FEHLER [{SUB_OP_NAME.get(sub_op_id, sub_op_id)}]: {reason}\n{text}")
-        except Exception:
-            self._log(f"Response [{sub_op_id}]: {len(data)} Bytes (binär)")
+                self._log(f"FEHLER [{sub_op_name}]: {reason}\n{text}")
+        except Exception as e:
+            self._log(f"Response [{sub_op_id}]: {len(data)} Bytes (binär) – {e}")
 
     def _do_ping(self):
         if not self._active_prp:
@@ -330,7 +342,8 @@ class PRP_AdminGUI(tk.Toplevel):
                 return
             except tk.TclError:
                 self._userdb_editor = None
-        self._userdb_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_USERDB, self._active_prp)
+        self._userdb_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_USERDB,
+                                             self._active_prp, user_cache=self._userdb_cache)
 
     def _do_config_get(self):
         if not self._active_prp:
