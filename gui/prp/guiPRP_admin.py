@@ -7,6 +7,7 @@ from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, conv_timestamp_delta
 from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME
+from gui.prp.guiPRP_admin_editor import PRPAdminEditor
 
 logger = PRP_ADMIN_LOG
 
@@ -37,6 +38,8 @@ class PRP_AdminGUI(tk.Toplevel):
         self._frame_start_time = 0.0
         self._prev_npm = None
         self._last_comp_time = 0.0
+        self._config_editor = None
+        self._userdb_editor = None
 
         self._build_ui()
         self._refresh_connections()
@@ -110,6 +113,7 @@ class PRP_AdminGUI(tk.Toplevel):
 
         ttk.Button(left_f, text="Config Get", command=self._do_config_get).pack(fill='x', padx=2, pady=1)
         ttk.Button(left_f, text="Config Set", command=self._do_config_set).pack(fill='x', padx=2, pady=1)
+        ttk.Button(left_f, text="Config Editor", command=self._open_config_editor).pack(fill='x', padx=2, pady=1)
         ttk.Button(left_f, text="Log anzeigen", command=lambda: self._send('GET_LOGS', {"op": "get", "log": "admin"})).pack(fill='x', padx=2, pady=1)
         ttk.Button(left_f, text="Logs löschen", command=lambda: self._send('CLEAR_LOGS', {"op": "clear", "log": "admin"})).pack(fill='x', padx=2, pady=1)
 
@@ -127,7 +131,7 @@ class PRP_AdminGUI(tk.Toplevel):
         right_f.pack(side='left', fill='both', expand=True, padx=(2, 0))
 
         ttk.Button(right_f, text="UserDB get", command=lambda: self._send('GET_USERDB', {"op": "get"})).pack(fill='x', padx=2, pady=1)
-        ttk.Button(right_f, text="UserDB set", command=lambda: self._send('SET_USERDB', {"op": "set", "call": "", "data": {}})).pack(fill='x', padx=2, pady=1)
+        ttk.Button(right_f, text="UserDB Editor", command=self._open_userdb_editor).pack(fill='x', padx=2, pady=1)
         ttk.Button(right_f, text="Stats", command=lambda: self._send('GET_STATS', {"op": "get"})).pack(fill='x', padx=2, pady=1)
         ttk.Button(right_f, text="File Download", command=self._do_file_dl).pack(fill='x', padx=2, pady=1)
         ttk.Button(right_f, text="Disco All", command=lambda: self._confirm_and_send("Disconnect All", "Alle Verbindungen wirklich trennen?", 'DISCONNECT_ALL', {"op": "disconnect_all"})).pack(fill='x', padx=2, pady=1)
@@ -304,6 +308,30 @@ class PRP_AdminGUI(tk.Toplevel):
             return
         self._send(sub_op_name, payload)
 
+    def _open_config_editor(self):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        if self._config_editor is not None:
+            try:
+                self._config_editor.lift()
+                return
+            except tk.TclError:
+                self._config_editor = None
+        self._config_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_CONFIG, self._active_prp)
+
+    def _open_userdb_editor(self):
+        if not self._active_prp:
+            self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
+            return
+        if self._userdb_editor is not None:
+            try:
+                self._userdb_editor.lift()
+                return
+            except tk.TclError:
+                self._userdb_editor = None
+        self._userdb_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_USERDB, self._active_prp)
+
     def _do_config_get(self):
         if not self._active_prp:
             self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
@@ -425,6 +453,14 @@ class PRP_AdminGUI(tk.Toplevel):
         return True
 
     def _destroy_win(self):
+        for editor in (self._config_editor, self._userdb_editor):
+            if editor is not None:
+                try:
+                    editor.destroy()
+                except tk.TclError:
+                    pass
+        self._config_editor = None
+        self._userdb_editor = None
         self.destroy()
         self._root.toplevel_manager.prp_admin_win = None
 

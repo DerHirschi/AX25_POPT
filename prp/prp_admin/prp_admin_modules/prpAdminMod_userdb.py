@@ -28,6 +28,11 @@ class AdminUserDBModule(PRPAdminModuleBase):
             req = json.loads(payload.decode('utf-8'))
             op = req.get('op', 'get')
 
+            if op == 'list':
+                db = USER_DB.get_database()
+                calls = sorted(db.keys())
+                return json.dumps({"status": "ok", "count": len(calls), "calls": calls}).encode('utf-8')
+
             if op == 'get':
                 return self._handle_get(req)
             elif op == 'set':
@@ -73,8 +78,18 @@ class AdminUserDBModule(PRPAdminModuleBase):
             return json.dumps({"status": "error", "reason": "user konnte nicht angelegt werden"}).encode('utf-8')
 
         data = req.get('data', {})
+        merge = req.get('merge', False)
+
         for key, val in data.items():
-            if hasattr(entry, key):
+            if not hasattr(entry, key):
+                continue
+            if merge:
+                existing = getattr(entry, key, None)
+                if isinstance(existing, dict) and isinstance(val, dict):
+                    existing.update(val)
+                else:
+                    setattr(entry, key, val)
+            else:
                 setattr(entry, key, val)
 
         USER_DB.save_data()
