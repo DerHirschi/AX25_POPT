@@ -2,6 +2,7 @@ import json
 from cfg.logger_config import PRP_ADMIN_LOG
 from UserDB.UserDBmain import USER_DB
 from .prpAdminMod_Base import PRPAdminModuleBase
+from .prpAdminMod_config import _cfg_decode
 
 logger = PRP_ADMIN_LOG
 
@@ -83,6 +84,7 @@ class AdminUserDBModule(PRPAdminModuleBase):
         for key, val in data.items():
             if not hasattr(entry, key):
                 continue
+            val = _cfg_decode(val)
             if merge:
                 existing = getattr(entry, key, None)
                 if isinstance(existing, dict) and isinstance(val, dict):

@@ -105,15 +105,21 @@ class PRPAdminHandler:
         log_mod = AdminLogModule(self)
         sys_mod = AdminSystemModule(self)
         file_mod = AdminFileModule(self)
+        config_mod = AdminConfigModule(self)
+        userdb_mod = AdminUserDBModule(self)
+        stats_mod = AdminStatsModule(self)
         self._modules = [
-            AdminConfigModule(self),
+            config_mod,
             log_mod,
-            AdminUserDBModule(self),
-            AdminStatsModule(self),
+            userdb_mod,
+            stats_mod,
             sys_mod,
             file_mod,
         ]
         self._module_map = {mod.get_sub_op_id(): mod for mod in self._modules}
+        self._module_map[1] = config_mod  # SET_CONFIG
+        self._module_map[3] = userdb_mod  # SET_USERDB
+        self._module_map[5] = stats_mod   # CLEAR_STATS
         self._module_map[7] = log_mod     # CLEAR_LOGS
         self._module_map[9] = sys_mod     # RESTART_POPT
         self._module_map[10] = sys_mod    # REBOOT
