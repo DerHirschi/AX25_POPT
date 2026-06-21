@@ -104,6 +104,13 @@ class AdminConfigModule(PRPAdminModuleBase):
                 return json.dumps({"status": "error", "reason": "key fehlt"}).encode('utf-8')
 
             if op == 'get':
+                if key == '*':
+                    all_cfg = {}
+                    for k in sorted(POPT_CFG._default_cfg_tab.keys()):
+                        v = POPT_CFG.get_CFG_by_key(k)
+                        if v is not None:
+                            all_cfg[k] = _cfg_encode(v)
+                    return json.dumps({"status": "ok", "key": "*", "value": all_cfg}).encode('utf-8')
                 top_key = key.split('.')[0]
                 value = POPT_CFG.get_CFG_by_key(top_key)
                 if value is None:

@@ -76,7 +76,7 @@ class PRPAdminEditor(tk.Toplevel):
     MODE_CONFIG = 'config'
     MODE_USERDB = 'userdb'
 
-    def __init__(self, root_cl, mode, active_prp, user_cache=None):
+    def __init__(self, root_cl, mode, active_prp, user_cache=None, config_cache=None):
         super().__init__(master=root_cl.main_win)
         self._root = root_cl
         self._get_str = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
@@ -88,6 +88,7 @@ class PRPAdminEditor(tk.Toplevel):
         self._form_widgets = {}  # path -> (var, type)
         self._alive = True
         self._user_cache = user_cache or {}
+        self._config_cache = config_cache or {}
 
         if mode == self.MODE_CONFIG:
             self.title('PRP-Admin – Config-Editor')
@@ -164,6 +165,7 @@ class PRPAdminEditor(tk.Toplevel):
         self._form_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
 
         self._tree.bind("<<TreeviewSelect>>", self._on_tree_select)
+        self._tree.bind("<<TreeviewOpen>>", self._on_tree_open)
 
     # ===================================================================
     # Data Fetching
@@ -173,8 +175,15 @@ class PRPAdminEditor(tk.Toplevel):
 
         if self.mode == self.MODE_USERDB and self._user_cache:
             for call in sorted(self._user_cache.keys()):
-                self._tree.insert("", "end", iid=call, text=f"👤 {call}", open=False)
+                node = self._tree.insert("", "end", iid=call, text=f"👤 {call}", open=False)
+                self._tree.insert(node, "end", iid=f"{call}__dummy__", text="", open=False)
             self._path_label.config(text=f"UserDB ({len(self._user_cache)} User aus Cache)")
+            return
+
+        if self.mode == self.MODE_CONFIG and self._config_cache.get('__keys__'):
+            for key in sorted(self._config_cache['__keys__']):
+                self._tree.insert("", "end", iid=key, text=f"📁 {key}", open=False)
+            self._path_label.config(text=f"Config ({len(self._config_cache['__keys__'])} Bereiche aus Cache)")
             return
 
         self._tree.insert("", "end", iid="__loading__", text="Lade...", open=False)
@@ -212,8 +221,20 @@ class PRPAdminEditor(tk.Toplevel):
         else:
             self._load_user_entry(path)
 
+    def _on_tree_open(self, event=None):
+        item = self._tree.focus()
+        if not item or item.startswith("__") or not self._tree.exists(item):
+            return
+        if self.mode == self.MODE_USERDB:
+            self._load_user_entry(item)
+
     def _load_config_section(self, key):
         if key in self._loaded_paths:
+            return
+
+        cached_value = self._config_cache.get(key)
+        if cached_value is not None:
+            self._on_config_loaded(key, cached_value, from_cache=True)
             return
 
         self._clear_form()
@@ -222,18 +243,20 @@ class PRPAdminEditor(tk.Toplevel):
             self._sub_op_get, self._get_payload_tpl(key),
             callback=lambda sid, data: self._on_config_loaded(key, data))
 
-    def _on_config_loaded(self, key, data):
+    def _on_config_loaded(self, key, data, from_cache=False):
         if not self._alive:
             return
-        resp = _decode_response(data)
-        if resp is None:
-            self._path_label.config(text="Fehler: Ungültige Response (kein JSON)")
-            return
-        if resp.get('status') != 'ok':
-            self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
-            return
-
-        value = _decode_typed(resp.get('value', {}))
+        if from_cache:
+            value = _decode_typed(data)
+        else:
+            resp = _decode_response(data)
+            if resp is None:
+                self._path_label.config(text="Fehler: Ungültige Response (kein JSON)")
+                return
+            if resp.get('status') != 'ok':
+                self._path_label.config(text=f"Fehler: {resp.get('reason', '?')}")
+                return
+            value = _decode_typed(resp.get('value', {}))
         self._loaded_paths.add(key)
         self._path_label.config(text=f"Pfad: {key}")
 
@@ -298,20 +321,27 @@ class PRPAdminEditor(tk.Toplevel):
     def _add_dict_to_tree(self, data, parent_node, base_path):
         if not isinstance(data, dict):
             return
-        for key in sorted(data.keys()):
-            value = data[key]
-            path = f"{base_path}.{key}" if base_path else key
-            if isinstance(value, dict):
-                child = self._tree.insert(parent_node, "end", iid=path, text=f"📁 {key}", open=False)
-                self._add_dict_to_tree(value, child, path)
-            elif isinstance(value, (list, tuple)):
-                count = len(value)
-                self._tree.insert(parent_node, "end", iid=path, text=f"📄 {key} [{count}]", open=False)
-            else:
-                preview = str(value)[:60].replace("\n", " ")
-                if len(str(value)) > 60:
-                    preview += "..."
-                self._tree.insert(parent_node, "end", iid=path, text=f"🔹 {key}: {preview}", open=False)
+        try:
+            keys = sorted(data.keys())
+        except Exception:
+            keys = list(data.keys())
+        for key in keys:
+            try:
+                value = data[key]
+                path = f"{base_path}.{key}" if base_path else key
+                if isinstance(value, dict):
+                    child = self._tree.insert(parent_node, "end", iid=path, text=f"📁 {key}", open=False)
+                    self._add_dict_to_tree(value, child, path)
+                elif isinstance(value, (list, tuple)):
+                    count = len(value)
+                    self._tree.insert(parent_node, "end", iid=path, text=f"📄 {key} [{count}]", open=False)
+                else:
+                    preview = str(value)[:60].replace("\n", " ")
+                    if len(str(value)) > 60:
+                        preview += "..."
+                    self._tree.insert(parent_node, "end", iid=path, text=f"🔹 {key}: {preview}", open=False)
+            except tk.TclError:
+                pass
 
     # ===================================================================
     # Form Building (recursive, following user template)
@@ -322,10 +352,17 @@ class PRPAdminEditor(tk.Toplevel):
         self._form_widgets.clear()
 
     def _build_form(self, data, base_path, depth=0):
+        if not isinstance(data, dict):
+            self._build_leaf_form(base_path, data)
+            return
         row = self._form_frame.grid_size()[1]
         indent = "    " * depth
 
-        for key in sorted(data.keys()):
+        try:
+            keys = sorted(data.keys())
+        except Exception:
+            keys = list(data.keys())
+        for key in keys:
             value = data[key]
             full_key = f"{base_path}.{key}" if base_path else key
             display_key = f"{indent}{key}"

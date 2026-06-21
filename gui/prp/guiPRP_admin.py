@@ -12,6 +12,41 @@ from gui.prp.guiPRP_admin_editor import PRPAdminEditor
 logger = PRP_ADMIN_LOG
 
 
+class ConfigKeyDialog(tk.Toplevel):
+    def __init__(self, parent, keys, title="Config Get", prompt="Config-Key auswählen:"):
+        super().__init__(master=parent)
+        self.title(title)
+        self.geometry(f"+{parent.winfo_x() + 100}+{parent.winfo_y() + 100}")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        self.result = None
+
+        ttk.Label(self, text=prompt, font=("TkDefaultFont", 10)).pack(padx=15, pady=(15, 5))
+
+        choices = sorted(keys) + ["* (ALL)"]
+        self._var = tk.StringVar()
+        self._cb = ttk.Combobox(self, textvariable=self._var, values=choices, width=35, state="normal")
+        self._cb.pack(padx=15, pady=5)
+        self._cb.bind("<Return>", self._on_ok)
+
+        btn_f = ttk.Frame(self)
+        btn_f.pack(pady=(5, 15))
+        ttk.Button(btn_f, text="OK", command=self._on_ok).pack(side=tk.LEFT, padx=5)
+        ttk.Button(btn_f, text="Abbrechen", command=self.destroy).pack(side=tk.LEFT, padx=5)
+
+        self._cb.focus_set()
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+
+    def _on_ok(self, event=None):
+        val = self._var.get().strip()
+        if val == "* (ALL)":
+            self.result = "*"
+        elif val:
+            self.result = val
+        self.destroy()
+
+
 class PRP_AdminGUI(tk.Toplevel):
     def __init__(self, root_cl):
         super().__init__(master=root_cl.main_win)
@@ -41,6 +76,7 @@ class PRP_AdminGUI(tk.Toplevel):
         self._config_editor = None
         self._userdb_editor = None
         self._userdb_cache = {}
+        self._config_cache = {}
 
         self._build_ui()
         self._refresh_connections()
@@ -228,6 +264,20 @@ class PRP_AdminGUI(tk.Toplevel):
                 for u in resp.get('users', []):
                     self._userdb_cache[u.get('Call', u.get('call_str', '?'))] = u
 
+            # Cache Config-Daten fuer Editor + Combobox
+            if (sub_op_name == 'GET_CONFIG'
+                    and resp.get('status') == 'ok'):
+                if 'keys' in resp:
+                    self._config_cache['__keys__'] = resp['keys']
+                elif 'value' in resp:
+                    key = resp.get('key', '?')
+                    if key == '*':
+                        # Vollabruf in Einzelsektionen zerlegen
+                        for section_key, section_value in resp.get('value', {}).items():
+                            self._config_cache[section_key] = section_value
+                    else:
+                        self._config_cache[key] = resp['value']
+
             text = json.dumps(resp, ensure_ascii=False, indent=2)
             if status == 'ok':
                 self._log(f"OK [{sub_op_name}]: {text}")
@@ -330,7 +380,8 @@ class PRP_AdminGUI(tk.Toplevel):
                 return
             except tk.TclError:
                 self._config_editor = None
-        self._config_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_CONFIG, self._active_prp)
+        self._config_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_CONFIG, self._active_prp,
+                                             config_cache=self._config_cache)
 
     def _open_userdb_editor(self):
         if not self._active_prp:
@@ -349,8 +400,13 @@ class PRP_AdminGUI(tk.Toplevel):
         if not self._active_prp:
             self._log("FEHLER: Keine PRP-Verbindung ausgewählt")
             return
-        from tkinter import simpledialog
-        key = simpledialog.askstring("Config Get", "Config-Key (z.B. bbs_main):", parent=self)
+        keys = self._config_cache.get('__keys__', [])
+        if not keys:
+            self._log("Keine Config-Keys im Cache – bitte erst Config-Editor öffnen")
+            return
+        dlg = ConfigKeyDialog(self, keys, title="Config Get", prompt="Config-Key auswählen:")
+        self.wait_window(dlg)
+        key = dlg.result
         if key:
             self._send('GET_CONFIG', {"op": "get", "key": key})
 
