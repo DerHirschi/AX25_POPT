@@ -71,7 +71,7 @@ ADMIN_SUB_OP = {
 SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
 
 # Timeout in Sekunden für ausstehende Admin-Requests (600s = 10min bei 1200 Baud)
-ADMIN_PENDING_TIMEOUT = 600
+ADMIN_PENDING_TIMEOUT = 3600
 
 
 class PRPAdminHandler:

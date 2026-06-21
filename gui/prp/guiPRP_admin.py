@@ -55,7 +55,7 @@ class PRP_AdminGUI(tk.Toplevel):
 
     def _build_ui(self):
         main_f = ttk.Frame(self)
-        main_f.pack(expand=True, fill='both', padx=5, pady=5)
+        main_f.pack(expand=True, fill='both')
 
         # === Connection selection
         top_f = ttk.Frame(main_f)
