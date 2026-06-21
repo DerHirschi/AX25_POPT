@@ -58,7 +58,14 @@ class PRPTransportLayer:
             },
             'ax25_l3': {
                 'use_transport': False,
-
+                'retry_limit': 1000,
+                'retry_timer': 0.8,
+                'timeout': 1800,
+                'pac_size': 180,
+                'window_size': 128,
+                'keepalive_interval': 600,
+                'ack_mode': 'always',
+                'ack_delay': 0.08,
             },
 
             'pr_mail': {

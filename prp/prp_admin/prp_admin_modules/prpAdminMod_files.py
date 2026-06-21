@@ -3,7 +3,7 @@ import json
 import base64
 import zlib
 from cfg.logger_config import PRP_ADMIN_LOG
-from cfg.constant import CFG_root_path
+from cfg.constant import CFG_data_path
 from .prpAdminMod_Base import PRPAdminModuleBase
 
 logger = PRP_ADMIN_LOG
@@ -48,9 +48,9 @@ class AdminFileModule(PRPAdminModuleBase):
                 break
         if not allowed:
             return None
-        full_path = os.path.join(CFG_root_path, norm)
+        full_path = os.path.join(CFG_data_path, norm)
         full_path = os.path.abspath(full_path)
-        if not full_path.startswith(os.path.abspath(CFG_root_path)):
+        if not full_path.startswith(os.path.abspath(CFG_data_path)):
             return None
         return full_path
 

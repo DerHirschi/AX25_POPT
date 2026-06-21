@@ -792,5 +792,17 @@ class Main_CFG:
     def set_right_level_tab(self, new_tab: dict):
         self._config['right_level_tab'] = copy.deepcopy(new_tab)
 
+    def merge_into_right_level_tab(self, level: str, key: str, items: list):
+        """Fügt fehlende Items in ein bestehendes Level ein (ohne Default zu überschreiben)"""
+        tab = self.right_level_tab
+        if level not in tab:
+            tab[level] = {}
+        if key not in tab[level]:
+            tab[level][key] = []
+        if isinstance(tab[level][key], list):
+            for item in items:
+                if item not in tab[level][key]:
+                    tab[level][key].append(item)
+
 
 POPT_CFG = Main_CFG()

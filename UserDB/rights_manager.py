@@ -8,6 +8,7 @@ from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVE
 #from prp.prp_const import PRP_NACK, PRP_OPT_STATE_UPDATE  # Für NACK-Responses
 PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
+PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
 class PRPRightsManager:
     """
@@ -31,8 +32,20 @@ class PRPRightsManager:
         # Vordefinierte Levels (erweiterbar)
         self._predefined_levels = POPT_CFG.right_level_tab
 
+        # prp_admin in alle Levels mergen (auch für bestehende Configs)
+        self._ensure_prp_admin_rights()
+
         # Globale Defaults aus POPT_CFG (erweitere dein POPT_CFG-Dict damit)
         self._global_rights     = POPT_CFG.global_rights
+
+    def _ensure_prp_admin_rights(self):
+        """Stellt sicher dass prp_admin in with_login aller Levels vorhanden ist"""
+        for level, rights in self._predefined_levels.items():
+            if not isinstance(rights, dict):
+                continue
+            items = rights.get('with_login')
+            if isinstance(items, list) and PRP_ADMIN_FNC not in items:
+                items.append(PRP_ADMIN_FNC)
 
     # ===================================================================
     # Öffentliche API
@@ -79,6 +92,10 @@ class PRPRightsManager:
             return True
 
         allowed = function in rights.get(key, [])
+        if not allowed:
+            # == Automatischer Admin-Zugriff für eingeloggte User
+            if function == PRP_ADMIN_FNC and is_logged_in:
+                allowed = True
         if not allowed:
             # == Nein, nein, nein, nein.
             msg = f"Function <{function}> not allowed for your access level"
@@ -174,11 +191,19 @@ class PRPRightsManager:
             except Exception as ex:
                 null = ex
                 pass
-            # Beispiel: NACK senden, z. B. bei State-Update
-            if self._prp_root.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE):
-                self._prp_root.prp_tx(PRP_OPT_STATE_UPDATE, tx_flag=False, data=PRP_NACK, prio=True)
-            # Oder allgemein: Sende Error-Text via CLI-ESC
-            error_payload = f" # Access denied: {message}\r\n".encode('utf-8')
-            self._prp_root.prp_tx_esc_cli(error_payload)
+            # Rekursionsschutz: Wenn wir bereits in _send_denied_response sind,
+            # kein CLI-ESC mehr senden (sonst Endlos-Loop bei fehlenden cli_esc-Rechten)
+            if getattr(self, '_denied_recursion_guard', False):
+                return
+            self._denied_recursion_guard = True
+            try:
+                # Beispiel: NACK senden, z. B. bei State-Update
+                if self._prp_root.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE):
+                    self._prp_root.prp_tx(PRP_OPT_STATE_UPDATE, tx_flag=False, data=PRP_NACK, prio=True)
+                # Oder allgemein: Sende Error-Text via CLI-ESC
+                error_payload = f" # Access denied: {message}\r\n".encode('utf-8')
+                self._prp_root.prp_tx_esc_cli(error_payload)
+            finally:
+                self._denied_recursion_guard = False
 
 

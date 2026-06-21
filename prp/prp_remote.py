@@ -224,6 +224,10 @@ class PRPremote:
 
     def prp_tx_reliable(self, opt_id: int, tx_flag: bool, data: bytes, prio=False, pac_size=None):
         """ PRP Frame encode ohne len und weiter an prp._transport """
+        # Wenn L3-Transport für diese OPT-ID nicht aktiv, direkt als L4 senden
+        if not self._transport.is_transport_enabled(opt_id):
+            return self.prp_tx(opt_id, tx_flag, data, prio=prio)
+
         frame = self._protocol.encode_frame(opt_id,
                                             tx_flag,
                                             data,

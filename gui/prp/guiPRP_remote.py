@@ -283,8 +283,8 @@ class PRP_Tab(ttk.Frame):
 
 
     def _cmd_open_admin(self):
-        self._rem_gui_root._root.toplevel_manager.open_window('prp_admin')
-        admin_win = self._rem_gui_root._root.toplevel_manager.prp_admin_win
+        self._root_cl._root.toplevel_manager.open_window('prp_admin')
+        admin_win = self._root_cl._root.toplevel_manager.prp_admin_win
         if admin_win and hasattr(admin_win, '_on_conn_selected'):
             admin_win._conn_var.set(self._uid)
             admin_win._on_conn_selected()

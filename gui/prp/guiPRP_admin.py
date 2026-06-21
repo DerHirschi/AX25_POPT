@@ -135,9 +135,10 @@ class PRP_AdminGUI(tk.Toplevel):
             self._active_conn = conn
             self._active_prp = conn.prp
             hs = self._active_prp.is_handshake
-            aa = self._active_prp.prp_admin.has_admin_access if hs else False
+            login_ok = self._active_prp.get_own_states.get('login_ok', False)
+            aa = login_ok if hs else False
             self._status_label.config(
-                text=f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Admin: {'ja' if aa else 'nein'}")
+                text=f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Login: {'ja' if login_ok else 'nein'} | Admin: {'ja' if aa else 'nein'}")
         else:
             self._active_conn = None
             self._active_prp = None
@@ -161,7 +162,7 @@ class PRP_AdminGUI(tk.Toplevel):
         payload = json.dumps(payload_dict).encode('utf-8')
         ok = self._active_prp.prp_admin.send_admin_request(
             sub_op_id, payload,
-            callback=lambda sid, data: self._on_response(sid, data, sub_op_name))
+            callback=lambda sid, data: self._on_response(sid, data))
         if ok:
             self._log(f"{sub_op_name} -> gesendet")
         else:
