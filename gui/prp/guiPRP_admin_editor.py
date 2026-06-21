@@ -234,6 +234,7 @@ class PRPAdminEditor(tk.Toplevel):
 
         cached_value = self._config_cache.get(key)
         if cached_value is not None:
+            self._clear_form()
             self._on_config_loaded(key, cached_value, from_cache=True)
             return
 
@@ -280,6 +281,7 @@ class PRPAdminEditor(tk.Toplevel):
         # Cache nutzen falls vorhanden
         cached = self._user_cache.get(base_call)
         if cached is not None:
+            self._clear_form()
             self._on_user_loaded(base_call, cached, from_cache=True)
             return
 
