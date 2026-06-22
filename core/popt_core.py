@@ -52,7 +52,6 @@ class PoPTCore(object):
         #######################################################
         self._monitor_buffer            = ListBuffer()
         self._remote_monitor_buffer_tx  = ListBuffer()
-        #self._remote_monitor_buffer_rx  = []
         #######################################################
         # Init UserDB
         self._userDB        = USER_DB
