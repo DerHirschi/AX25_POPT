@@ -168,13 +168,28 @@ class AdminConfigModule(PRPAdminModuleBase):
                 value = POPT_CFG.get_CFG_by_key(top_key)
                 if value is None:
                     return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
+                if top_key == 'stat_cfgs' and key.count('.') >= 1:
+                    parts = key.split('.')
+                    call = parts[1]
+                    if len(parts) == 3 and parts[2] in self._TEXT_FILE_KEYS:
+                        path = self._stat_text_path(call, self._TEXT_FILE_KEYS[parts[2]])
+                        text = get_str_fm_file(path) if os.path.isfile(path) else ''
+                        return json.dumps({"status": "ok", "key": key, "value": text}).encode('utf-8')
+                    cfg = _nested_get(value, call) if call else None
+                    if cfg is None:
+                        return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
+                    if len(parts) == 2:
+                        cfg = self._augment_stat_cfg(call, dict(cfg) if isinstance(cfg, dict) else cfg)
+                        return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(cfg)}).encode('utf-8')
+                    rest = '.'.join(parts[2:])
+                    sub = _nested_get(cfg, rest)
+                    if sub is None:
+                        return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
+                    return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(sub)}).encode('utf-8')
                 if '.' in key:
                     value = _nested_get(value, '.'.join(key.split('.')[1:]))
                     if value is None:
                         return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
-                if top_key == 'stat_cfgs' and key.count('.') == 1:
-                    call = key.split('.')[1]
-                    value = self._augment_stat_cfg(call, dict(value) if isinstance(value, dict) else value)
                 return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(value)}).encode('utf-8')
 
             elif op == 'set':
