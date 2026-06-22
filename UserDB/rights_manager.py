@@ -85,18 +85,26 @@ class PRPRightsManager:
 
         # == PRP Auth-Check
         is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str)  # Auth-Check
-        key = 'with_login' if is_logged_in else 'no_login'
 
-        # == God mode
-        if 'all' in rights.get(key, []):
-            return True
+        # == God mode (logged-in user hat Zugriff auf no_login UND with_login)
+        if is_logged_in:
+            if 'all' in rights.get('no_login', []) or 'all' in rights.get('with_login', []):
+                return True
+        else:
+            if 'all' in rights.get('no_login', []):
+                return True
 
-        allowed = function in rights.get(key, [])
+        # == Rechte-Prüfung: eingeloggte User erben no_login + with_login
+        def _check_rights(src):
+            return function in src.get('no_login', []) or \
+                   (is_logged_in and function in src.get('with_login', []))
+
+        allowed = _check_rights(rights)
         if not allowed and custom:
             # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
             # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
             predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
-            allowed = function in predefined.get(key, [])
+            allowed = _check_rights(predefined)
         if not allowed:
             # == Automatischer Admin-Zugriff für eingeloggte User
             if function == PRP_ADMIN_FNC and is_logged_in:
