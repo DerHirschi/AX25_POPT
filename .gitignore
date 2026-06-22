@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.pyo
+data/logs/
+data/userdata/
+data/awthemes-10.4.0/
+data/mh_data.popt
+data/popt_cfg.popt
+data/popt_db
+data/popt_db_ln
+data/port*.popt
+data/speech.mp3
+data/Network.png
+data/UserDB.json
+data/UserDB.popt
+gui/prp/data/logs/
+.idea/
