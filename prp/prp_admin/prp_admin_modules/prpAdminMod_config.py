@@ -4,7 +4,8 @@ from collections import OrderedDict, deque
 from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
-from cfg.constant import CFG_data_path
+from cfg.constant import CFG_data_path, CFG_usertxt_path
+from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from .prpAdminMod_Base import PRPAdminModuleBase
 
 logger = PRP_ADMIN_LOG
@@ -87,8 +88,14 @@ def _cfg_decode(value):
 
 def _nested_get(d, path):
     for part in path.split('.'):
-        if isinstance(d, dict) and part in d:
-            d = d[part]
+        if isinstance(d, dict):
+            if part in d:
+                d = d[part]
+            else:
+                try:
+                    d = d[int(part)]
+                except (ValueError, KeyError, IndexError, TypeError):
+                    return None
         else:
             return None
     return d
@@ -97,10 +104,19 @@ def _nested_get(d, path):
 def _nested_set(d, path, value):
     parts = path.split('.')
     for part in parts[:-1]:
-        if part not in d or not isinstance(d[part], dict):
-            d[part] = {}
-        d = d[part]
-    d[parts[-1]] = value
+        try:
+            key = int(part) if part.lstrip('-').isdigit() else part
+        except (ValueError, AttributeError):
+            key = part
+        if key not in d or not isinstance(d[key], dict):
+            d[key] = {}
+        d = d[key]
+    last = parts[-1]
+    try:
+        last = int(last) if last.lstrip('-').isdigit() else last
+    except (ValueError, AttributeError):
+        pass
+    d[last] = value
 
 
 class AdminConfigModule(PRPAdminModuleBase):
@@ -156,13 +172,37 @@ class AdminConfigModule(PRPAdminModuleBase):
                     value = _nested_get(value, '.'.join(key.split('.')[1:]))
                     if value is None:
                         return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
+                if top_key == 'stat_cfgs' and key.count('.') == 1:
+                    call = key.split('.')[1]
+                    value = self._augment_stat_cfg(call, dict(value) if isinstance(value, dict) else value)
                 return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(value)}).encode('utf-8')
 
             elif op == 'set':
                 value = _cfg_decode(req.get('value'))
+                top_key = key.split('.')[0]
+                if top_key == 'stat_cfgs' and '.' in key:
+                    parts = key.split('.')
+                    call = parts[1]
+                    if len(parts) == 3:
+                        field = parts[2]
+                        suffix = self._TEXT_FILE_KEYS.get(field)
+                        if suffix:
+                            path = self._stat_text_path(call, suffix)
+                            os.makedirs(os.path.dirname(path), exist_ok=True)
+                            save_str_to_file(path, str(value))
+                            return json.dumps({"status": "ok"}).encode('utf-8')
+                        stat_dict = POPT_CFG._config.setdefault('stat_cfgs', {}).setdefault(call, {})
+                        _nested_set(stat_dict, '.'.join(parts[2:]), value)
+                        POPT_CFG.save_MAIN_CFG_to_file()
+                        return json.dumps({"status": "ok"}).encode('utf-8')
+                    if isinstance(value, dict):
+                        value = self._save_stat_texts(value)
+                        sub_key = '.'.join(parts[1:])
+                        _nested_set(POPT_CFG._config['stat_cfgs'], sub_key, value)
+                        POPT_CFG.save_MAIN_CFG_to_file()
+                        return json.dumps({"status": "ok"}).encode('utf-8')
                 if '.' in key:
                     parts = key.split('.')
-                    top_key = parts[0]
                     full_section = POPT_CFG.get_CFG_by_key(top_key)
                     if full_section is None:
                         return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
@@ -178,6 +218,45 @@ class AdminConfigModule(PRPAdminModuleBase):
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
 
         return json.dumps({"status": "error", "reason": "invalid_op"}).encode('utf-8')
+
+    _TEXT_FILE_KEYS = {
+        'stat_parm_ctext': '.ctx',
+        'stat_parm_btext': '.btx',
+        'stat_parm_itext': '.itx',
+        'stat_parm_litext': '.litx',
+        'stat_parm_atext': '.atx',
+    }
+
+    @staticmethod
+    def _stat_text_path(call, suffix):
+        return os.path.join(CFG_data_path, CFG_usertxt_path, call, f'stat{call}{suffix}')
+
+    def _augment_stat_cfg(self, call, cfg_dict):
+        if not isinstance(cfg_dict, dict):
+            return cfg_dict
+        for field, suffix in self._TEXT_FILE_KEYS.items():
+            path = self._stat_text_path(call, suffix)
+            if os.path.isfile(path):
+                content = get_str_fm_file(path)
+            else:
+                content = ''
+            cfg_dict[field] = content
+        return cfg_dict
+
+    def _save_stat_texts(self, cfg_dict):
+        if not isinstance(cfg_dict, dict):
+            return cfg_dict
+        call = cfg_dict.get('stat_parm_Call', '')
+        cleaned = {}
+        for k, v in cfg_dict.items():
+            suffix = self._TEXT_FILE_KEYS.get(k)
+            if suffix and call:
+                path = self._stat_text_path(call, suffix)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                save_str_to_file(path, v)
+            else:
+                cleaned[k] = v
+        return cleaned
 
     def _entry_meta(self, value):
         typ = type(value).__name__
