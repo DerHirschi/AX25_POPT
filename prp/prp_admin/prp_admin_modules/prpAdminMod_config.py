@@ -7,6 +7,15 @@ from .prpAdminMod_Base import PRPAdminModuleBase
 
 logger = PRP_ADMIN_LOG
 
+# Keys whose content is runtime data/statistics, not configuration.
+# These can grow very large and would overflow the PRP frame (max 65535 bytes).
+_LARGE_NON_CFG_KEYS = frozenset({
+    'conn_history',
+    'bbs_fwd_statistics',
+    'aprs_node_tab',
+    'netplan',
+})
+
 # Type-annotation keys used in JSON to preserve Python type info
 _TT = "__t__"
 _TV = "v"
@@ -109,11 +118,20 @@ class AdminConfigModule(PRPAdminModuleBase):
                 if key == '*':
                     all_cfg = {}
                     for k in sorted(POPT_CFG._default_cfg_tab.keys()):
+                        if k in _LARGE_NON_CFG_KEYS:
+                            all_cfg[k] = None
+                            continue
                         v = POPT_CFG.get_CFG_by_key(k)
                         if v is not None:
                             all_cfg[k] = _cfg_encode(v)
                     return json.dumps({"status": "ok", "key": "*", "value": all_cfg}).encode('utf-8')
+                if key in _LARGE_NON_CFG_KEYS:
+                    return json.dumps({"status": "error",
+                                       "reason": f"'{key}' ist Laufzeitdaten/Statistik und kein Config-Wert – zu groß für PRP-Transfer"}).encode('utf-8')
                 top_key = key.split('.')[0]
+                if top_key in _LARGE_NON_CFG_KEYS:
+                    return json.dumps({"status": "error",
+                                       "reason": f"'{top_key}' ist Laufzeitdaten/Statistik – kann nicht übertragen werden"}).encode('utf-8')
                 value = POPT_CFG.get_CFG_by_key(top_key)
                 if value is None:
                     return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')

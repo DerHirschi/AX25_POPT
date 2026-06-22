@@ -151,8 +151,14 @@ class PRP_AdminGUI(tk.Toplevel):
         ttk.Button(left_f, text="Config Get", command=self._do_config_get).pack(fill='x', padx=2, pady=1)
         ttk.Button(left_f, text="Config Set", command=self._do_config_set).pack(fill='x', padx=2, pady=1)
         ttk.Button(left_f, text="Config Editor", command=self._open_config_editor).pack(fill='x', padx=2, pady=1)
-        ttk.Button(left_f, text="Log anzeigen", command=lambda: self._send('GET_LOGS', {"op": "get", "log": "admin"})).pack(fill='x', padx=2, pady=1)
-        ttk.Button(left_f, text="Logs löschen", command=lambda: self._send('CLEAR_LOGS', {"op": "clear", "log": "admin"})).pack(fill='x', padx=2, pady=1)
+        log_sel_f = ttk.Frame(left_f)
+        log_sel_f.pack(fill='x', padx=2, pady=1)
+        ttk.Label(log_sel_f, text="Log:").pack(side='left')
+        self._log_type_var = tk.StringVar(value='admin')
+        log_choices = ['admin', 'popt', 'bbs']
+        ttk.Combobox(log_sel_f, textvariable=self._log_type_var, values=log_choices, width=10, state='readonly').pack(side='left', padx=2)
+        ttk.Button(log_sel_f, text="Anzeigen", command=self._do_show_log).pack(side='right')
+        ttk.Button(log_sel_f, text="Löschen", command=self._do_clear_log).pack(side='right', padx=2)
 
         mid_f = ttk.LabelFrame(btn_f, text="System")
         mid_f.pack(side='left', fill='both', expand=True, padx=2)
@@ -317,6 +323,14 @@ class PRP_AdminGUI(tk.Toplevel):
             self._log(f"PONG: RTT={rtt*1000:.0f}ms, Server-Delta={server_delta*1000:.0f}ms")
         except Exception as e:
             self._log(f"PING Response Fehler: {e}")
+
+    def _do_show_log(self):
+        log_type = self._log_type_var.get()
+        self._send('GET_LOGS', {"op": "get", "log": log_type})
+
+    def _do_clear_log(self):
+        log_type = self._log_type_var.get()
+        self._send('CLEAR_LOGS', {"op": "clear", "log": log_type})
 
     def _do_run_cmd(self):
         if not self._active_prp:
