@@ -365,88 +365,104 @@ class PRPAdminEditor(tk.Toplevel):
         except Exception:
             keys = list(data.keys())
         for key in keys:
-            value = data[key]
-            full_key = f"{base_path}.{key}" if base_path else key
-            display_key = f"{indent}{key}"
-
-            ttk.Label(self._form_frame, text=f"{display_key}:",
-                      font=("TkDefaultFont", 10, "bold" if depth == 0 else "normal")).grid(
-                row=row, column=0, sticky="w", padx=20 + depth * 25, pady=6)
-
-            if isinstance(value, dict):
-                ttk.Label(self._form_frame, text="(Unterbereich – Werte unten bearbeitbar)",
-                          foreground="gray", font=("TkDefaultFont", 9, "italic")).grid(
-                    row=row, column=1, sticky="w", padx=15, pady=6)
+            try:
+                row = self._build_form_row(key, data[key], base_path, depth, row)
+            except tk.TclError as e:
+                logger.error(f"X/TclError beim Erstellen von Widget für '{base_path}.{key}': {e}")
+                str_val = str(data[key])
+                if len(str_val) > 200:
+                    str_val = str_val[:200] + " …"
+                ttk.Label(self._form_frame,
+                          text=f"[Render-Fehler: {e}] {str_val}",
+                          foreground="red").grid(row=row, column=1, sticky="w", padx=15, pady=6)
+                self._form_widgets[f"{base_path}.{key}"] = None
                 row += 1
-                row = self._build_form(value, full_key, depth + 1)
-                row += 1
-                continue
-
-            # Tuple, List || simple value
-            if isinstance(value, bool):
-                var = tk.BooleanVar(self._form_frame, value=value)
-                cb = ttk.Checkbutton(self._form_frame, variable=var)
-                cb.grid(row=row, column=1, sticky="w", padx=15, pady=6)
-
-                def _on_bool_change(v=var, p=full_key):
-                    self._on_value_changed(p, v.get())
-                var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get()))
-                self._form_widgets[full_key] = (var, bool)
-
-            elif isinstance(value, (int, float)):
-                var = tk.StringVar(self._form_frame, value=str(value))
-                entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
-                entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
-                var.trace_add('write', lambda *a, p=full_key, v=var, t=type(value): self._on_value_changed(p, v.get(), t))
-                self._form_widgets[full_key] = (var, type(value))
-
-            elif isinstance(value, tuple):
-                if len(value) > 100:
-                    ttk.Label(self._form_frame, text=f"({len(value)} Einträge – zu groß zum Bearbeiten)",
-                              foreground="gray").grid(row=row, column=1, sticky="w", padx=15, pady=6)
-                    self._form_widgets[full_key] = None
-                else:
-                    str_val = ", ".join(map(str, value))
-                    var = tk.StringVar(self._form_frame, value=str_val)
-                    entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
-                    entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
-                    var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), tuple))
-                    self._form_widgets[full_key] = (var, tuple)
-
-            elif isinstance(value, list):
-                if len(value) > 100:
-                    ttk.Label(self._form_frame, text=f"[{len(value)} Einträge – zu groß zum Bearbeiten]",
-                              foreground="gray").grid(row=row, column=1, sticky="w", padx=15, pady=6)
-                    self._form_widgets[full_key] = None
-                else:
-                    str_val = ", ".join(map(str, value))
-                    var = tk.StringVar(self._form_frame, value=str_val)
-                    entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
-                    entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
-                    var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), list))
-                    self._form_widgets[full_key] = (var, list)
-
-            else:
-                var = tk.StringVar(self._form_frame, value=str(value))
-                entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
-                entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
-                var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), str))
-                self._form_widgets[full_key] = (var, str)
-
-            row += 1
 
         self._form_frame.grid_columnconfigure(1, weight=1)
+        return row
+
+    def _build_form_row(self, key, value, base_path, depth, row):
+        full_key = f"{base_path}.{key}" if base_path else key
+        display_key = f"{'    ' * depth}{key}"
+
+        ttk.Label(self._form_frame, text=f"{display_key}:",
+                  font=("TkDefaultFont", 10, "bold" if depth == 0 else "normal")).grid(
+            row=row, column=0, sticky="w", padx=20 + depth * 25, pady=6)
+
+        if isinstance(value, dict):
+            ttk.Label(self._form_frame, text="(Unterbereich – Werte unten bearbeitbar)",
+                      foreground="gray", font=("TkDefaultFont", 9, "italic")).grid(
+                row=row, column=1, sticky="w", padx=15, pady=6)
+            row += 1
+            row = self._build_form(value, full_key, depth + 1)
+            row += 1
+            return row
+
+        str_val = str(value)
+        if len(str_val) > 5000:
+            str_val = str_val[:5000] + " … [gekürzt]"
+
+        if isinstance(value, bool):
+            var = tk.BooleanVar(self._form_frame, value=value)
+            cb = ttk.Checkbutton(self._form_frame, variable=var)
+            cb.grid(row=row, column=1, sticky="w", padx=15, pady=6)
+
+            def _on_bool_change(v=var, p=full_key):
+                self._on_value_changed(p, v.get())
+            var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get()))
+            self._form_widgets[full_key] = (var, bool)
+
+        elif isinstance(value, (int, float)):
+            var = tk.StringVar(self._form_frame, value=str_val)
+            entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
+            entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
+            var.trace_add('write', lambda *a, p=full_key, v=var, t=type(value): self._on_value_changed(p, v.get(), t))
+            self._form_widgets[full_key] = (var, type(value))
+
+        elif isinstance(value, (tuple, list)):
+            if len(value) > 100:
+                ttk.Label(self._form_frame, text=f"{'(' if isinstance(value, tuple) else '['}{len(value)} Einträge – zu groß zum Bearbeiten]",
+                          foreground="gray").grid(row=row, column=1, sticky="w", padx=15, pady=6)
+                self._form_widgets[full_key] = None
+            else:
+                joined = ", ".join(map(str, value))
+                if len(joined) > 5000:
+                    joined = joined[:5000] + " … [gekürzt]"
+                var = tk.StringVar(self._form_frame, value=joined)
+                entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
+                entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
+                typ = tuple if isinstance(value, tuple) else list
+                var.trace_add('write', lambda *a, p=full_key, v=var, t=typ: self._on_value_changed(p, v.get(), t))
+                self._form_widgets[full_key] = (var, typ)
+
+        else:
+            var = tk.StringVar(self._form_frame, value=str_val)
+            entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
+            entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
+            var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), str))
+            self._form_widgets[full_key] = (var, str)
+
+        row += 1
         return row
 
     def _build_leaf_form(self, path, value):
         self._clear_form()
         ttk.Label(self._form_frame, text=f"{path}:",
                   font=("TkDefaultFont", 10, "bold")).grid(row=0, column=0, sticky="w", padx=20, pady=6)
-        var = tk.StringVar(self._form_frame, value=str(value))
-        entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
-        entry.grid(row=0, column=1, sticky="ew", padx=15, pady=6)
-        var.trace_add('write', lambda *a, p=path, v=var: self._on_value_changed(p, v.get(), type(value)))
-        self._form_widgets[path] = (var, type(value))
+        str_val = str(value)
+        if len(str_val) > 5000:
+            str_val = str_val[:5000] + " … [gekürzt]"
+        try:
+            var = tk.StringVar(self._form_frame, value=str_val)
+            entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
+            entry.grid(row=0, column=1, sticky="ew", padx=15, pady=6)
+            var.trace_add('write', lambda *a, p=path, v=var: self._on_value_changed(p, v.get(), type(value)))
+            self._form_widgets[path] = (var, type(value))
+        except tk.TclError as e:
+            logger.error(f"X/TclError in leaf form '{path}': {e}")
+            ttk.Label(self._form_frame, text=f"[Render-Fehler: {e}]",
+                      foreground="red").grid(row=0, column=1, sticky="w", padx=15, pady=6)
+            self._form_widgets[path] = None
         self._form_frame.grid_columnconfigure(1, weight=1)
 
     # ===================================================================
@@ -580,6 +596,7 @@ class PRPAdminEditor(tk.Toplevel):
         for loaded in list(self._loaded_paths):
             if loaded == base or loaded.startswith(base + '.'):
                 self._loaded_paths.discard(loaded)
+        self._config_cache.pop(base, None)
         self._on_tree_select()
 
     def _refresh_tree_marks(self):
