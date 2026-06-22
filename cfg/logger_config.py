@@ -25,15 +25,12 @@ dt_str = datetime.now().strftime('%y%m%d-%H%M')
 if DEBUG_LOG:
     log_level = logging.DEBUG
     log_format = "%(asctime)s - %(levelname)s - %(name)s: %(filename)s.%(funcName)s()> %(message)s"
-    # log_format = "%(asctime)s - %(levelname)s - %(name)s: %(message)s"
-    f_name = f'{CFG_logging_path}popt.log'
-    f_mode = 'w'
 else:
     log_level = logging.INFO
-    # log_format = "%(asctime)s - %(levelname)s - %(name)s: %(filename)s> %(message)s"
     log_format = "%(asctime)s - %(levelname)s - %(name)s: %(message)s"
-    f_name = f'{CFG_logging_path}popt{dt_str}.log'
-    f_mode = 'a'
+
+f_name = f'{CFG_logging_path}popt{dt_str}.log'
+f_mode = 'a'
 
 logging.getLogger("matplotlib").setLevel(logging.WARNING)
 logging.getLogger("chardet").setLevel(logging.WARNING)

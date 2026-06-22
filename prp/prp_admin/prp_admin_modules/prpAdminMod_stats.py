@@ -40,7 +40,16 @@ class AdminStatsModule(PRPAdminModuleBase):
             return json.dumps({"status": "ok", "call": call, "stats": stats}).encode('utf-8')
         else:
             all_stats = POPT_CFG._config.get('bbs_fwd_statistics', {})
-            return json.dumps({"status": "ok", "stats": all_stats}).encode('utf-8')
+            entries = len(all_stats)
+            total_raw = len(str(all_stats))
+            return json.dumps({
+                "status": "ok",
+                "meta": {
+                    "entries": entries,
+                    "total_size": total_raw,
+                },
+                "stats": all_stats,
+            }).encode('utf-8')
 
     def _handle_clear(self, req):
         call = req.get('call', '')

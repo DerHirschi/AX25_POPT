@@ -1,8 +1,10 @@
 import json
+import os
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
+from cfg.constant import CFG_data_path
 from .prpAdminMod_Base import PRPAdminModuleBase
 
 logger = PRP_ADMIN_LOG
@@ -14,6 +16,15 @@ _LARGE_NON_CFG_KEYS = frozenset({
     'bbs_fwd_statistics',
     'aprs_node_tab',
     'netplan',
+})
+
+# Keys that are safe to reset to default (runtime data, not user config)
+_RESETTABLE_KEYS = frozenset({
+    'conn_history',
+    'bbs_fwd_statistics',
+    'aprs_node_tab',
+    'netplan',
+    'beacon_tasks',
 })
 
 # Type-annotation keys used in JSON to preserve Python type info
@@ -110,6 +121,12 @@ class AdminConfigModule(PRPAdminModuleBase):
                 keys = sorted(POPT_CFG._default_cfg_tab.keys())
                 return json.dumps({"status": "ok", "keys": keys}).encode('utf-8')
 
+            if op == 'info':
+                return self._handle_info(req)
+
+            if op == 'reset':
+                return self._handle_reset(req)
+
             key = req.get('key', '')
             if not key:
                 return json.dumps({"status": "error", "reason": "key fehlt"}).encode('utf-8')
@@ -161,3 +178,51 @@ class AdminConfigModule(PRPAdminModuleBase):
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
 
         return json.dumps({"status": "error", "reason": "invalid_op"}).encode('utf-8')
+
+    def _entry_meta(self, value):
+        typ = type(value).__name__
+        if isinstance(value, dict):
+            count = len(value)
+        elif isinstance(value, (list, tuple, set, deque)):
+            count = len(value)
+        else:
+            count = None
+        raw_size = len(str(value)) if value is not None else 0
+        return {"type": typ, "entries": count, "raw_size": raw_size}
+
+    def _handle_info(self, req):
+        key = req.get('key', '*')
+        if key == '*':
+            sections = []
+            for k in sorted(POPT_CFG._default_cfg_tab.keys()):
+                v = POPT_CFG.get_CFG_by_key(k)
+                meta = self._entry_meta(v)
+                meta['key'] = k
+                meta['runtime'] = k in _LARGE_NON_CFG_KEYS
+                sections.append(meta)
+            cfg_file = os.path.join(CFG_data_path, 'popt_cfg.popt')
+            file_size = os.path.getsize(cfg_file) if os.path.isfile(cfg_file) else 0
+            return json.dumps({
+                "status": "ok",
+                "sections": sections,
+                "total_sections": len(sections),
+                "cfg_file_size": file_size,
+            }).encode('utf-8')
+        v = POPT_CFG.get_CFG_by_key(key)
+        if v is None:
+            return json.dumps({"status": "error", "reason": f"key '{key}' nicht gefunden"}).encode('utf-8')
+        meta = self._entry_meta(v)
+        meta['key'] = key
+        meta['runtime'] = key in _LARGE_NON_CFG_KEYS
+        return json.dumps({"status": "ok", "section": meta}).encode('utf-8')
+
+    def _handle_reset(self, req):
+        key = req.get('key', '')
+        if not key:
+            return json.dumps({"status": "error", "reason": "key fehlt"}).encode('utf-8')
+        if key not in _RESETTABLE_KEYS:
+            return json.dumps({"status": "error",
+                               "reason": f"'{key}' kann nicht zurückgesetzt werden (kein Laufzeitdatensatz)"}).encode('utf-8')
+        POPT_CFG._config[key] = POPT_CFG.get_default_CFG_by_key(key)
+        POPT_CFG.save_MAIN_CFG_to_file()
+        return json.dumps({"status": "ok", "reset": key}).encode('utf-8')
