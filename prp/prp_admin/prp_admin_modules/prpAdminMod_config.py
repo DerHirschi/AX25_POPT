@@ -138,7 +138,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 POPT_CFG.save_MAIN_CFG_to_file()
                 return json.dumps({"status": "ok"}).encode('utf-8')
 
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"AdminConfig: Fehler: {e}")
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
 

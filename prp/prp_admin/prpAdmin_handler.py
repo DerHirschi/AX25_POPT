@@ -179,7 +179,7 @@ class PRPAdminHandler:
         if decoded['encrypted']:
             try:
                 data = self._prp_root.auth.decrypt_payload(data)
-            except Exception:
+            except ValueError:
                 if is_tx:
                     self.send_nack(seq=seq, sub_op_id=sub_op_id)
                 return
@@ -206,7 +206,7 @@ class PRPAdminHandler:
             payload_bytes = json.dumps(msg.get('args', {})).encode('utf-8')
             ok = self.send_admin_request(sub_op_id, payload_bytes)
             return json.dumps({"status": "ok" if ok else "error"})
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"PRP Admin CLI [{self.uid}]: Fehler: {e}")
             return ''
 
@@ -260,7 +260,7 @@ class PRPAdminHandler:
             response = module.handle(payload)
             if not module._response_sent:
                 self.send_response(response, sub_op_id=sub_op_id, seq=request_seq)
-        except Exception as e:
+        except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
             self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
 

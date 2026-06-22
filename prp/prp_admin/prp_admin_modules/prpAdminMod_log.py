@@ -33,11 +33,11 @@ class AdminLogModule(PRPAdminModuleBase):
                 return self._handle_clear(req)
             else:
                 return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
-
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"AdminLog: Fehler: {e}")
             self.send_nack()
             return b""
+
 
     def _handle_get(self, req):
         log_name = req.get('log', 'admin')
@@ -67,7 +67,7 @@ class AdminLogModule(PRPAdminModuleBase):
             try:
                 os.remove(os.path.join(CFG_logging_path, fname))
                 deleted += 1
-            except Exception as e:
+            except OSError as e:
                 logger.warning(f"AdminLog: Konnte {fname} nicht löschen: {e}")
 
         return json.dumps({"status": "ok", "deleted": deleted, "files": to_delete}).encode('utf-8')

@@ -32,7 +32,7 @@ class AdminFileModule(PRPAdminModuleBase):
                 return self._handle_chunk(req)
             else:
                 return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"AdminFile: Fehler: {e}")
             self.send_nack()
             return b""
@@ -112,5 +112,5 @@ class AdminFileModule(PRPAdminModuleBase):
                 "last": is_last
             }).encode('utf-8')
 
-        except Exception as e:
+        except (OSError, ValueError, IndexError) as e:
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')

@@ -234,7 +234,7 @@ class Simulator:
         self._ran_cfg = list(ran_cfg)
         try:
             self.run_main()
-        except Exception as ex:
+        except (TypeError, ValueError, OSError, AttributeError, KeyError) as ex:
             self.app_running = False
             logger.error(ex)
             breakpoint()
@@ -348,7 +348,7 @@ class Simulator:
 
                 if self.prp_test_results['CLIENT']['recv_data']:
                     self._check_diff()
-            except Exception as ex:
+            except (TypeError, ValueError, OSError, AttributeError, KeyError) as ex:
                 self.app_running = False
                 logger.error(f"== Client Exchange-Tasker Error: {ex}")
                 raise ex
@@ -362,7 +362,7 @@ class Simulator:
                 self._wait_step()  # STEP
                 self.prp_client.tasker()
 
-            except Exception as ex:
+            except (TypeError, ValueError, OSError, AttributeError, KeyError) as ex:
                 self.app_running = False
                 logger.error(f"== Client PRP-Tasker Error: {ex}")
                 raise ex
@@ -385,7 +385,7 @@ class Simulator:
                 if self.prp_test_results['SERVER']['recv_data']:
                     self._check_diff()
 
-            except Exception as ex:
+            except (TypeError, ValueError, OSError, AttributeError, KeyError) as ex:
                 self.app_running = False
                 logger.error(f"== Server Exchange-Tasker Error: {ex}")
                 raise ex
@@ -399,7 +399,7 @@ class Simulator:
                 self._wait_step()  # STEP
                 self.prp_server.tasker()
 
-            except Exception as ex:
+            except (TypeError, ValueError, OSError, AttributeError, KeyError) as ex:
                 self.app_running = False
                 logger.error(f"== Server PRP-Tasker Error: {ex}")
                 raise ex

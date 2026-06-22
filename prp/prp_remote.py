@@ -298,7 +298,7 @@ class PRPremote:
             return self._protocol.decode_and_dispatch(frame)
         except EncodingWarning:
             raise
-        except Exception as e:
+        except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"Unexpected error in protocol handler: {e}")
             raise
 

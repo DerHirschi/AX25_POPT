@@ -174,7 +174,7 @@ class PRPProtocolHandler:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
-            except Exception as e:
+            except (IndexError, ValueError, KeyError, TypeError) as e:
 
                 logger.warning(f"PRP Remote Monitor: Decoding error UID: {self._prp_root.uid}")
                 logger.warning(e)
@@ -242,7 +242,7 @@ class PRPProtocolHandler:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
-            except Exception as e:
+            except (IndexError, ValueError, KeyError, TypeError) as e:
 
                 logger.warning(f"PRP Remote Monitor: Decoding error UID: {self._prp_root.uid}")
                 logger.warning(e)
@@ -285,12 +285,7 @@ class PRPProtocolHandler:
         rx_time = unpack_time_hms_to_datetime(ax25_data[:3])
         payload = ax25_data[3:]
         ax25frame = AX25Frame()
-        try:
-            ax25frame.decode_ax25frame(payload)
-        #except AX25DecodingERROR:
-            #raise AX25DecodingERROR
-        except Exception as ex:
-            raise ex
+        ax25frame.decode_ax25frame(payload)
         ax25frame_conf = ax25frame.get_frame_conf()
         ax25frame_conf['tx']      = tx
         ax25frame_conf['rx_time'] = rx_time

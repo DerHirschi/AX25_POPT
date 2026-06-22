@@ -38,7 +38,7 @@ class AdminSystemModule(PRPAdminModuleBase):
             req = json.loads(payload.decode('utf-8'))
             op = req.get('op', '')
             return self._dispatch(op, req)
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"AdminSystem: Fehler: {e}")
             self.send_nack()
             return b""
@@ -66,7 +66,7 @@ class AdminSystemModule(PRPAdminModuleBase):
             try:
                 conn.conn_disco()
                 count += 1
-            except Exception as e:
+            except (OSError, AttributeError) as e:
                 logger.warning(f"AdminSystem: disconnect CH{ch_idx}: {e}")
         return json.dumps({"status": "ok", "disconnected": count}).encode('utf-8')
 
@@ -139,7 +139,7 @@ class AdminSystemModule(PRPAdminModuleBase):
             return json.dumps({"status": "ok", "output": output, "rc": result.returncode}).encode('utf-8')
         except subprocess.TimeoutExpired:
             return json.dumps({"status": "error", "reason": "Timeout (30s)"}).encode('utf-8')
-        except Exception as e:
+        except (OSError, ValueError) as e:
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
 
     @staticmethod
@@ -159,7 +159,7 @@ class AdminSystemModule(PRPAdminModuleBase):
                 hours = int((uptime_sec % 86400) // 3600)
                 mins = int((uptime_sec % 3600) // 60)
                 return f"{days} days, {hours}:{mins:02d}"
-        except Exception:
+        except (OSError, ValueError):
             return "unknown"
 
     @staticmethod
@@ -172,7 +172,7 @@ class AdminSystemModule(PRPAdminModuleBase):
                 available = int([l for l in lines if l.startswith('MemAvailable:')][0].split()[1])
                 return {"total_kb": total, "available_kb": available, "used_kb": total - available}
             return {}
-        except Exception:
+        except OSError:
             return {}
 
     @staticmethod
@@ -197,5 +197,5 @@ class AdminSystemModule(PRPAdminModuleBase):
                     "used_bytes": total - free
                 })
             return result
-        except Exception:
+        except (OSError, AttributeError):
             return []

@@ -41,7 +41,7 @@ class AdminUserDBModule(PRPAdminModuleBase):
             else:
                 return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
 
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"AdminUserDB: Fehler: {e}")
             self.send_nack()
             return b""

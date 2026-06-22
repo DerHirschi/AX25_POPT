@@ -606,7 +606,7 @@ class PRPTransportLayer:
         # Weiterleiten an normale PRP-Verarbeitung
         try:
             return self._prp_root.prp_protocol.l3_decode_and_dispatch(full_payload)
-        except Exception as e:
+        except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"PRP L3 [{self._prp_root.uid}]: Fehler beim Dispatch rekonstruierten Pakets: {e}")
 
         return b''
