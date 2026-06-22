@@ -244,7 +244,7 @@ class AdminConfigModule(PRPAdminModuleBase):
 
     @staticmethod
     def _stat_text_path(call, suffix):
-        return os.path.join(CFG_data_path, CFG_usertxt_path, call, f'stat{call}{suffix}')
+        return os.path.join(CFG_data_path, CFG_usertxt_path, call, f'{call}{suffix}')
 
     def _augment_stat_cfg(self, call, cfg_dict):
         if not isinstance(cfg_dict, dict):
