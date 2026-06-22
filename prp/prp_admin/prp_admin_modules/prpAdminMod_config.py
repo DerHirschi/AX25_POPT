@@ -17,6 +17,7 @@ _LARGE_NON_CFG_KEYS = frozenset({
     'bbs_fwd_statistics',
     'aprs_node_tab',
     'netplan',
+    'MH_cfg',
 })
 
 # Keys that are safe to reset to default (runtime data, not user config)
@@ -26,6 +27,7 @@ _RESETTABLE_KEYS = frozenset({
     'aprs_node_tab',
     'netplan',
     'beacon_tasks',
+    'MH_cfg',
 })
 
 # Type-annotation keys used in JSON to preserve Python type info

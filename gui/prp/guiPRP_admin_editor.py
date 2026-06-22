@@ -401,20 +401,30 @@ class PRPAdminEditor(tk.Toplevel):
                 self._form_widgets[full_key] = (var, type(value))
 
             elif isinstance(value, tuple):
-                str_val = ", ".join(map(str, value))
-                var = tk.StringVar(self._form_frame, value=str_val)
-                entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
-                entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
-                var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), tuple))
-                self._form_widgets[full_key] = (var, tuple)
+                if len(value) > 100:
+                    ttk.Label(self._form_frame, text=f"({len(value)} Einträge – zu groß zum Bearbeiten)",
+                              foreground="gray").grid(row=row, column=1, sticky="w", padx=15, pady=6)
+                    self._form_widgets[full_key] = None
+                else:
+                    str_val = ", ".join(map(str, value))
+                    var = tk.StringVar(self._form_frame, value=str_val)
+                    entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
+                    entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
+                    var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), tuple))
+                    self._form_widgets[full_key] = (var, tuple)
 
             elif isinstance(value, list):
-                str_val = ", ".join(map(str, value))
-                var = tk.StringVar(self._form_frame, value=str_val)
-                entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
-                entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
-                var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), list))
-                self._form_widgets[full_key] = (var, list)
+                if len(value) > 100:
+                    ttk.Label(self._form_frame, text=f"[{len(value)} Einträge – zu groß zum Bearbeiten]",
+                              foreground="gray").grid(row=row, column=1, sticky="w", padx=15, pady=6)
+                    self._form_widgets[full_key] = None
+                else:
+                    str_val = ", ".join(map(str, value))
+                    var = tk.StringVar(self._form_frame, value=str_val)
+                    entry = ttk.Entry(self._form_frame, textvariable=var, width=80)
+                    entry.grid(row=row, column=1, sticky="ew", padx=15, pady=6)
+                    var.trace_add('write', lambda *a, p=full_key, v=var: self._on_value_changed(p, v.get(), list))
+                    self._form_widgets[full_key] = (var, list)
 
             else:
                 var = tk.StringVar(self._form_frame, value=str(value))
