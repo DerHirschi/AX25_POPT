@@ -46,7 +46,8 @@ class AdminUserDBModule(PRPAdminModuleBase):
             self.send_nack()
             return b""
 
-    def _client_to_dict(self, client):
+    @staticmethod
+    def _client_to_dict(client):
         result = {}
         for attr in _CLIENT_ATTRS:
             val = getattr(client, attr, None)
@@ -69,7 +70,8 @@ class AdminUserDBModule(PRPAdminModuleBase):
             users.append(self._client_to_dict(client))
         return json.dumps({"status": "ok", "count": len(users), "users": users}).encode('utf-8')
 
-    def _handle_set(self, req):
+    @staticmethod
+    def _handle_set(req):
         call = req.get('call', '').upper()
         if not call:
             return json.dumps({"status": "error", "reason": "call fehlt"}).encode('utf-8')

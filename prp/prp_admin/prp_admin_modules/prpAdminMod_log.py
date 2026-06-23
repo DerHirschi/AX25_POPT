@@ -12,7 +12,8 @@ class AdminLogModule(PRPAdminModuleBase):
     def get_sub_op_id(self):
         return self.SUB_OP_ID
 
-    def _get_log_files(self, log_name):
+    @staticmethod
+    def _get_log_files(log_name):
         return {
             'admin': sorted(f for f in os.listdir(CFG_logging_path) if f.startswith('admin') and f.endswith('.log')),
             'popt':  sorted(f for f in os.listdir(CFG_logging_path) if f.startswith('popt') and f.endswith('.log')),
