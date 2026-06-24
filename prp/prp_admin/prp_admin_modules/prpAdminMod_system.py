@@ -113,7 +113,8 @@ class AdminSystemModule(PRPAdminModuleBase):
         }
         return json.dumps({"status": "ok", "sysinfo": info}).encode('utf-8')
 
-    def _handle_ping(self, req):
+    @staticmethod
+    def _handle_ping(req):
         ts_client = req.get('ts', 0)
         return json.dumps({
             "status": "ok",
@@ -121,7 +122,8 @@ class AdminSystemModule(PRPAdminModuleBase):
             "ts_server": time.time()
         }).encode('utf-8')
 
-    def _handle_run_command(self, req):
+    @staticmethod
+    def _handle_run_command(req):
         cmd = req.get('cmd', '')
         if not cmd:
             return json.dumps({"status": "error", "reason": "cmd fehlt"}).encode('utf-8')

@@ -37,7 +37,8 @@ class AdminFileModule(PRPAdminModuleBase):
             self.send_nack()
             return b""
 
-    def _sanitize_path(self, requested_path):
+    @staticmethod
+    def _sanitize_path(requested_path):
         norm = os.path.normpath(requested_path).replace('\\', '/')
         if '..' in norm.split('/'):
             return None
