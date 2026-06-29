@@ -115,7 +115,6 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._tasker_1wire)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
-            self._add_task_to_q(self._routing_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -237,23 +236,4 @@ class PoPTCoreTasker:
             update_1wire_th = threading.Thread(target=oneWire_task, name=th_name)
             self._thread_manager().add_thread(update_1wire_th)
             self._1wire_timer = time.time() + POPT_CFG.get_1wire_loop_timer()
-
-    #######################################################################
-    # Routing Engine Heartbeat
-    _routing_ip_stats_tick = 0
-
-    def _routing_task(self):
-        routing_engine = getattr(self._popt_handler, '_routing_engine', None)
-        if routing_engine is None:
-            return
-        routing_engine.heartbeat_tick()
-        PoPTCoreTasker._routing_ip_stats_tick += 1
-        if PoPTCoreTasker._routing_ip_stats_tick >= 60:
-            PoPTCoreTasker._routing_ip_stats_tick = 0
-            try:
-                ip_stats = routing_engine.get_ip_stats()
-                if any(v > 0 for v in ip_stats.values()):
-                    logger.debug(f"[Routing] IP stats: {ip_stats}")
-            except Exception:
-                pass
 

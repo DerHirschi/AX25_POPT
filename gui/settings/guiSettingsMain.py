@@ -20,7 +20,6 @@ from gui.settings.guiMCastSettings import MulticastSettings
 from gui.settings.guiPortSettings import PortSettingsWin
 from gui.settings.guiRxEchoSettings import RxEchoSettings
 from gui.settings.guiStationSettings import StationSettingsWin
-from gui.routing.guiRoutingSettings import RoutingSettings
 
 
 class SettingsMain(tk.Toplevel):
@@ -63,7 +62,6 @@ class SettingsMain(tk.Toplevel):
             'F-Text'            : FTextSettings,
             'MCast'             : MulticastSettings,
             'RX-Echo'           : RxEchoSettings,
-            'routing'           : RoutingSettings,
         }
         # 1-Wire
         if is_1wire_device():
