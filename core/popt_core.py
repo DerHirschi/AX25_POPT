@@ -5,6 +5,11 @@ from cli.LocalConverse import LocalConverse
 from cli.cliMonitorManager import CliMonitorManager
 from ax25.ax25_ports.ax25Multicast import ax25Multicast
 #from ax25.ax25_netrom.ax25RoutingTable import RoutingTable
+from ax25.ax25_routing import RoutingEngine
+from ax25.ax25_netrom.ax25NetRomRouter import NetRomProtocol
+from ax25.ax25_inp.ax25InpRouter import InpProtocol
+from ax25.ax25_flexnet.ax25FlexNetRouter import FlexNetProtocol
+from ax25.ax25_rose.ax25RoseRouter import RoseProtocol
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from classes.CLbuffers import ListBuffer
@@ -70,9 +75,10 @@ class PoPTCore(object):
         self._local_conv_obj    = LocalConverse(self)
         self._cliMon_manager    = CliMonitorManager()
         #######################################################
-        # Init Routing Table
-        #logger.info("PH: Routing Table Init")
-        #self._routingTable      = RoutingTable() # NetRom TODO
+        # Init Routing Engine
+        logger.info("PH: Routing Engine Init")
+        self._routing_engine = None
+        self._init_routing()
         #######################################################
         # Init Ports/Devices with Config and running as Thread
         logger.info(f"PH: Port Init Max-Ports {MAX_PORTS}")
@@ -126,11 +132,68 @@ class PoPTCore(object):
         self._thread_manager.add_thread(thread)
 
     #######################################################################
+    # Routing Engine
+    def _init_routing(self):
+        try:
+            routing_cfg = POPT_CFG.get_CFG_routing()
+            if not routing_cfg.get('enabled', False):
+                logger.info("PH: Routing Engine disabled by config")
+                return
+            from ax25.ax25_netrom import ax25NetRomMonitor  # noqa: F401
+            from ax25.ax25_inp import ax25InpMonitor  # noqa: F401
+            from ax25.ax25_flexnet import ax25FlexNetMonitor  # noqa: F401
+            from ax25.ax25_rose import ax25RoseMonitor  # noqa: F401
+            from ax25.ax25_routing.ax25CircuitMonitor import (
+                CircuitTable, StatisticCollector, ParameterControl,
+            )
+            circuit_table = CircuitTable()
+            stats = StatisticCollector()
+            params = ParameterControl()
+            engine = RoutingEngine(popt_handler=self, config=routing_cfg)
+            engine.routing_config = routing_cfg
+            for proto_cfg_name, proto_cls in [
+                ('netrom', NetRomProtocol),
+                ('inp', InpProtocol),
+                ('flexnet', FlexNetProtocol),
+                ('rose', RoseProtocol),
+            ]:
+                proto_cfg = routing_cfg.get(proto_cfg_name, {})
+                if proto_cfg.get('enabled', False):
+                    try:
+                        proto = proto_cls(engine, proto_cfg)
+                        proto._wire(
+                            circuit_table=circuit_table,
+                            stats=stats,
+                            params=params,
+                            route_filter=engine.filter,
+                        )
+                        engine.register_protocol(proto)
+                        logger.info(f"PH: Routing protocol {proto.name} registered")
+                    except Exception as e:
+                        logger.error(f"PH: Failed to register {proto_cfg_name}: {e}")
+            engine.start()
+            self._routing_engine = engine
+            logger.info("PH: Routing Engine started")
+        except Exception as e:
+            logger.error(f"PH: Routing Engine init failed: {e}")
+            self._routing_engine = None
+
+    def get_routing_engine(self):
+        return self._routing_engine
+
+    #######################################################################
     # Closing
     def close_popt(self):
         logger.info("PH: Closing PoPT")
         # self.block_all_ports(1)
         self.is_running = False
+        # Routing Engine
+        if self._routing_engine is not None:
+            logger.info("PH: Stopping Routing Engine")
+            try:
+                self._routing_engine.stop()
+            except Exception as e:
+                logger.error(f"PH: Routing Engine stop error: {e}")
         if self.close_sound_PH():
             logger.info("PH: Sound Modul closed")
         else:
@@ -328,6 +391,10 @@ class PoPTCore(object):
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
         self._cliMon_manager.add_mon_to_buffer(dict(ax25frame_conf))
+        # Routing Engine
+        if self._routing_engine is not None:
+            port = ax25frame_conf.get('port', 0)
+            self._routing_engine.handle_rx_frame(ax25frame_conf, port)
 
     def get_monitor_data(self):
         data = self._monitor_buffer.buffer_read_n(MON_BATCH_TO_PROCESS)

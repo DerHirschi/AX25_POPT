@@ -10,6 +10,7 @@ from cli.cli_commands.cli_cmd_help import CliCmdHelp
 from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
 from cli.cli_commands.cli_cmd_path import CliCmdPath
 from cli.cli_commands.cli_cmd_poker import CliCmdPoker
+from cli.cli_commands.cli_cmd_routing import CliCmdRouting
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
@@ -129,6 +130,7 @@ class DefaultCLI(object):
         self._BaycomAuth_srv  = BaycomLoginServer(self)
         self._CliMonitor      = CliCmdMonitor(self)
         self._admin_cmds      = CliCmdAdmin(self)
+        self._routing_cmds    = CliCmdRouting(self)
 
         # Standard Commands ( GLOBAL )
         self._command_set = {
@@ -211,6 +213,14 @@ class DefaultCLI(object):
             # ==== Monitor
             'MONITOR':  (2, self._CliMonitor.cmd_monitor,               self._CliMonitor.short_help_str, False),
             'ADMIN':    (2, self._admin_cmds.cmd_admin,                 'Admin functions (PRP)',           False),
+
+            # ==== Routing
+            'NODES':    (2, self._routing_cmds.cmd_nodes,              'NET/ROM nodes table',           False),
+            'LINKS':    (2, self._routing_cmds.cmd_local_links,        'Local routing links',           False),
+            'CIRCUITS': (2, self._routing_cmds.cmd_circuits,           'Active circuits',               False),
+            'HEARD':    (2, self._routing_cmds.cmd_heard,              'Heard stations (routing)',      False),
+            'RSTATUS':  (2, self._routing_cmds.cmd_routing_status,     'Routing engine status',         False),
+            'RINFO':    (2, self._routing_cmds.cmd_info,               'Routing summary',               False),
 
         }
 
