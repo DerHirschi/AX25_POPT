@@ -23,6 +23,7 @@ from gui.guiRightLevelEditor import RightLevelEditor
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.guiPlotPort import PlotWindow
 from gui.prp.guiPRP_remote import PRP_remoteGUI
+from gui.prp.guiPRP_admin import PRP_AdminGUI
 from gui.settings.guiDualPortSettings import DualPortSettingsWin
 from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
@@ -56,6 +57,7 @@ class ToplevelManager:
         self.block_list_win         = None
         self.routingTab_win         = None
         self.prp_remote_win         = None
+        self.prp_admin_win          = None
         self.right_level_win        = None
         # ================================
 
@@ -122,9 +124,12 @@ class ToplevelManager:
             self.wx_window.update_tree_data()
 
     def _prp_gui_tasker(self):
+        ret = False
         if hasattr(self.prp_remote_win, 'tasker'):
-            return self.prp_remote_win.tasker()
-        return False
+            ret = self.prp_remote_win.tasker() or ret
+        if hasattr(self.prp_admin_win, 'tasker'):
+            ret = self.prp_admin_win.tasker() or ret
+        return ret
 
     def _dualPort_monitor_task(self):
         if not hasattr(self.dualPortMon_win, 'dB_mon_tasker'):
@@ -210,6 +215,7 @@ class ToplevelManager:
             'dualPort_settings': (self.dualPort_settings_win, DualPortSettingsWin),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'remote_monitor': (self.prp_remote_win, PRP_remoteGUI),
+            'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
 
             # TODO .......
@@ -296,6 +302,7 @@ class ToplevelManager:
             self.block_list_win,
             self.routingTab_win,
             self.prp_remote_win,
+            self.prp_admin_win,
             self.right_level_win,
         ]:
             if hasattr(wn, 'destroy_win'):

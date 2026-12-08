@@ -269,9 +269,25 @@ class PRP_Tab(ttk.Frame):
         )
 
 
+        self._admin_btn = ttk.Button(
+            btn_f2,
+            text="Admin",
+            command=lambda: self._cmd_open_admin(),
+            state='disabled'
+        )
+
         self._stop_btn.pack(  side='left', padx=15)
         self._disco_btn.pack( side='left', padx=15)
         self._logout_btn.pack(side='left', padx=15)
+        self._admin_btn.pack( side='left', padx=15)
+
+
+    def _cmd_open_admin(self):
+        self._root_cl._root.toplevel_manager.open_window('prp_admin')
+        admin_win = self._root_cl._root.toplevel_manager.prp_admin_win
+        if admin_win and hasattr(admin_win, '_on_conn_selected'):
+            admin_win._conn_var.set(self._uid)
+            admin_win._on_conn_selected()
 
 
     def _init_txt_mon_ctl_frame(self, frame: ttk.Frame):
@@ -847,6 +863,7 @@ class PRP_Tab(ttk.Frame):
             self._disco_btn.configure( state='disabled')
             self._login_btn.configure( state='disabled')
             self._logout_btn.configure(state='disabled')
+            self._admin_btn.configure( state='disabled')
             # == Status Frame Pending
             if prp is not None:
                 self._status_frame.set_icon_alarm_state('pending', True)
@@ -903,6 +920,7 @@ class PRP_Tab(ttk.Frame):
         disco_btn_state     = 'normal'
         login_btn_state     = 'disabled'
         logout_btn_state    = 'disabled'
+        admin_btn_state     = 'normal'
         """ Eingeloggt ? """
         if self._get_prp_remote_stat_by_key('login_ok'):
             logout_btn_state = 'normal'
@@ -922,6 +940,7 @@ class PRP_Tab(ttk.Frame):
         self._disco_btn.configure( state=disco_btn_state)
         self._login_btn.configure( state=login_btn_state)
         self._logout_btn.configure(state=logout_btn_state)
+        self._admin_btn.configure( state=admin_btn_state)
 
     ########################################
     # == Helper

@@ -161,8 +161,7 @@ def decode_prp_metadata(raw_ax25_payload: bytes):
             })
             i = i + total_len
 
-        except Exception as ex:
-            null       = ex   # Make my IDE happy :-)
+        except (IndexError, ValueError, struct.error):
             rest_data += raw_ax25_payload[i].to_bytes(1, 'big')
             i         += 1
             continue

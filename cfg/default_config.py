@@ -559,7 +559,7 @@ def getNew_RightLevelTab():
             },
             'basic': {
                 'no_login': ['cli_esc'] + CLI_DEF_CMD_ALL,
-                'with_login': ['gui_rem_mon']
+                'with_login': ['gui_rem_mon', 'prp_admin']
             },
             'extended': {
                 'no_login': ['gui_rem_mon', 'cli_rem_mon', 'cli_esc'] + CLI_DEF_CMD_ALL,

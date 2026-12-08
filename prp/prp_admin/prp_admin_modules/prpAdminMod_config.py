@@ -1,10 +1,125 @@
-# prp/prp_admin/prp_admin_modules/prpAdminMod_config.py
-
-from cfg.logger_config import PRP_ADMIN_LOG
-from .prpAdminMod_Base import PRPAdminModuleBase
 import json
+import os
+from collections import OrderedDict, deque
+from datetime import datetime, timedelta
+from cfg.logger_config import PRP_ADMIN_LOG
+from cfg.popt_config import POPT_CFG
+from cfg.constant import CFG_data_path, CFG_usertxt_path
+from fnc.file_fnc import get_str_fm_file, save_str_to_file
+from .prpAdminMod_Base import PRPAdminModuleBase
 
 logger = PRP_ADMIN_LOG
+
+# Keys whose content is runtime data/statistics, not configuration.
+# These can grow very large and would overflow the PRP frame (max 65535 bytes).
+_LARGE_NON_CFG_KEYS = frozenset({
+    'conn_history',
+    'bbs_fwd_statistics',
+    'aprs_node_tab',
+    'netplan',
+    'MH_cfg',
+})
+
+# Keys that are safe to reset to default (runtime data, not user config)
+_RESETTABLE_KEYS = frozenset({
+    'conn_history',
+    'bbs_fwd_statistics',
+    'aprs_node_tab',
+    'netplan',
+    'beacon_tasks',
+    'MH_cfg',
+})
+
+# Type-annotation keys used in JSON to preserve Python type info
+_TT = "__t__"
+_TV = "v"
+_T_TUPLE = "t"
+_T_SET = "s"
+_T_DATETIME = "dt"
+_T_TIMEDELTA = "td"
+_T_BYTES = "b"
+_T_ORDEREDDICT = "od"
+
+
+def _cfg_encode(value):
+    if isinstance(value, OrderedDict):
+        return {_TT: _T_ORDEREDDICT, _TV: [[_cfg_encode(k), _cfg_encode(v)]
+                                           for k, v in value.items()]}
+    if isinstance(value, tuple):
+        return {_TT: _T_TUPLE, _TV: [_cfg_encode(x) for x in value]}
+    if isinstance(value, set):
+        return {_TT: _T_SET, _TV: [_cfg_encode(x) for x in value]}
+    if isinstance(value, datetime):
+        return {_TT: _T_DATETIME, _TV: value.isoformat()}
+    if isinstance(value, timedelta):
+        return {_TT: _T_TIMEDELTA, _TV: value.total_seconds()}
+    if isinstance(value, bytes):
+        return {_TT: _T_BYTES, _TV: value.decode('utf-8', errors='replace')}
+    if isinstance(value, dict):
+        return {_cfg_encode(k): _cfg_encode(v) for k, v in value.items()}
+    if isinstance(value, deque):
+        return [_cfg_encode(v) for v in value]
+    if isinstance(value, (list,)):
+        return [_cfg_encode(v) for v in value]
+    return value
+
+
+def _cfg_decode(value):
+    if isinstance(value, dict) and _TT in value:
+        t = value[_TT]
+        v = value[_TV]
+        if t == _T_TUPLE:
+            return tuple(_cfg_decode(x) for x in v)
+        if t == _T_SET:
+            return set(_cfg_decode(x) for x in v)
+        if t == _T_DATETIME:
+            return datetime.fromisoformat(v)
+        if t == _T_TIMEDELTA:
+            return timedelta(seconds=v)
+        if t == _T_BYTES:
+            return v.encode('utf-8') if isinstance(v, str) else v
+        if t == _T_ORDEREDDICT:
+            return OrderedDict((_cfg_decode(k), _cfg_decode(x)) for k, x in v)
+        return v
+    if isinstance(value, dict):
+        return {_cfg_decode(k): _cfg_decode(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_cfg_decode(x) for x in value]
+    return value
+
+
+def _nested_get(d, path):
+    for part in path.split('.'):
+        if isinstance(d, dict):
+            if part in d:
+                d = d[part]
+            else:
+                try:
+                    d = d[int(part)]
+                except (ValueError, KeyError, IndexError, TypeError):
+                    return None
+        else:
+            return None
+    return d
+
+
+def _nested_set(d, path, value):
+    parts = path.split('.')
+    for part in parts[:-1]:
+        try:
+            key = int(part) if part.lstrip('-').isdigit() else part
+        except (ValueError, AttributeError):
+            key = part
+        if key not in d or not isinstance(d[key], dict):
+            d[key] = {}
+        d = d[key]
+    last = parts[-1]
+    try:
+        last = int(last) if last.lstrip('-').isdigit() else last
+    except (ValueError, AttributeError):
+        pass
+    d[last] = value
+
 
 class AdminConfigModule(PRPAdminModuleBase):
     SUB_OP_ID = 0  # GET/SET_CONFIG
@@ -13,23 +128,197 @@ class AdminConfigModule(PRPAdminModuleBase):
         return self.SUB_OP_ID
 
     def handle(self, payload: bytes):
-        if not self.has_admin_rights():
+        if not self.has_admin_rights:
+            self.send_nack()
             return b""
-        # TODO !!!!!!!
         try:
             req = json.loads(payload.decode('utf-8'))
             op = req.get('op')
-            key = req.get('key')
+
+            if op == 'list':
+                keys = sorted(POPT_CFG._default_cfg_tab.keys())
+                return json.dumps({"status": "ok", "keys": keys}).encode('utf-8')
+
+            if op == 'info':
+                return self._handle_info(req)
+
+            if op == 'reset':
+                return self._handle_reset(req)
+
+            key = req.get('key', '')
+            if not key:
+                return json.dumps({"status": "error", "reason": "key fehlt"}).encode('utf-8')
 
             if op == 'get':
-                value = self._prp_root.port_handler.get_config_value(key)  # Beispiel
-                return json.dumps({"status": "ok", "value": value}).encode('utf-8')
-            elif op == 'set':
-                value = req.get('value')
-                success = self._prp_root.port_handler.set_config_value(key, value)
-                return json.dumps({"status": "ok" if success else "error"}).encode('utf-8')
-        except Exception as e:
-            logger.error(f"AdminConfig: Fehler: {e}")
-            return b""
+                if key == '*':
+                    all_cfg = {}
+                    for k in sorted(POPT_CFG._default_cfg_tab.keys()):
+                        if k in _LARGE_NON_CFG_KEYS:
+                            all_cfg[k] = None
+                            continue
+                        v = POPT_CFG.get_CFG_by_key(k)
+                        if v is not None:
+                            all_cfg[k] = _cfg_encode(v)
+                    return json.dumps({"status": "ok", "key": "*", "value": all_cfg}).encode('utf-8')
+                if key in _LARGE_NON_CFG_KEYS:
+                    return json.dumps({"status": "error",
+                                       "reason": f"'{key}' ist Laufzeitdaten/Statistik und kein Config-Wert – zu groß für PRP-Transfer"}).encode('utf-8')
+                top_key = key.split('.')[0]
+                if top_key in _LARGE_NON_CFG_KEYS:
+                    return json.dumps({"status": "error",
+                                       "reason": f"'{top_key}' ist Laufzeitdaten/Statistik – kann nicht übertragen werden"}).encode('utf-8')
+                value = POPT_CFG.get_CFG_by_key(top_key)
+                if value is None:
+                    return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
+                if top_key == 'stat_cfgs' and key.count('.') >= 1:
+                    parts = key.split('.')
+                    call = parts[1]
+                    if len(parts) == 3 and parts[2] in self._TEXT_FILE_KEYS:
+                        path = self._stat_text_path(call, self._TEXT_FILE_KEYS[parts[2]])
+                        text = get_str_fm_file(path) if os.path.isfile(path) else ''
+                        return json.dumps({"status": "ok", "key": key, "value": text}).encode('utf-8')
+                    cfg = _nested_get(value, call) if call else None
+                    if cfg is None:
+                        return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
+                    if len(parts) == 2:
+                        cfg = self._augment_stat_cfg(call, dict(cfg) if isinstance(cfg, dict) else cfg)
+                        return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(cfg)}).encode('utf-8')
+                    rest = '.'.join(parts[2:])
+                    sub = _nested_get(cfg, rest)
+                    if sub is None:
+                        return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
+                    return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(sub)}).encode('utf-8')
+                if '.' in key:
+                    value = _nested_get(value, '.'.join(key.split('.')[1:]))
+                    if value is None:
+                        return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
+                return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(value)}).encode('utf-8')
 
-        return b"invalid"
+            elif op == 'set':
+                value = _cfg_decode(req.get('value'))
+                top_key = key.split('.')[0]
+                if top_key == 'stat_cfgs' and '.' in key:
+                    parts = key.split('.')
+                    call = parts[1]
+                    if len(parts) == 3:
+                        field = parts[2]
+                        suffix = self._TEXT_FILE_KEYS.get(field)
+                        if suffix:
+                            path = self._stat_text_path(call, suffix)
+                            os.makedirs(os.path.dirname(path), exist_ok=True)
+                            save_str_to_file(path, str(value))
+                            return json.dumps({"status": "ok"}).encode('utf-8')
+                        stat_dict = POPT_CFG._config.setdefault('stat_cfgs', {}).setdefault(call, {})
+                        _nested_set(stat_dict, '.'.join(parts[2:]), value)
+                        POPT_CFG.save_MAIN_CFG_to_file()
+                        return json.dumps({"status": "ok"}).encode('utf-8')
+                    if isinstance(value, dict):
+                        value = self._save_stat_texts(value)
+                        sub_key = '.'.join(parts[1:])
+                        _nested_set(POPT_CFG._config['stat_cfgs'], sub_key, value)
+                        POPT_CFG.save_MAIN_CFG_to_file()
+                        return json.dumps({"status": "ok"}).encode('utf-8')
+                if '.' in key:
+                    parts = key.split('.')
+                    full_section = POPT_CFG.get_CFG_by_key(top_key)
+                    if full_section is None:
+                        return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
+                    _nested_set(full_section, '.'.join(parts[1:]), value)
+                    POPT_CFG.set_CFG_by_key(top_key, full_section)
+                else:
+                    POPT_CFG.set_CFG_by_key(key, value)
+                POPT_CFG.save_MAIN_CFG_to_file()
+                return json.dumps({"status": "ok"}).encode('utf-8')
+
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+            logger.error(f"AdminConfig: Fehler: {e}")
+            return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
+
+        return json.dumps({"status": "error", "reason": "invalid_op"}).encode('utf-8')
+
+    _TEXT_FILE_KEYS = {
+        'stat_parm_ctext': '.ctx',
+        'stat_parm_btext': '.btx',
+        'stat_parm_itext': '.itx',
+        'stat_parm_litext': '.litx',
+        'stat_parm_atext': '.atx',
+    }
+
+    @staticmethod
+    def _stat_text_path(call, suffix):
+        return os.path.join(CFG_data_path, CFG_usertxt_path, call, f'{call}{suffix}')
+
+    def _augment_stat_cfg(self, call, cfg_dict):
+        if not isinstance(cfg_dict, dict):
+            return cfg_dict
+        for field, suffix in self._TEXT_FILE_KEYS.items():
+            path = self._stat_text_path(call, suffix)
+            if os.path.isfile(path):
+                content = get_str_fm_file(path)
+            else:
+                content = ''
+            cfg_dict[field] = content
+        return cfg_dict
+
+    def _save_stat_texts(self, cfg_dict):
+        if not isinstance(cfg_dict, dict):
+            return cfg_dict
+        call = cfg_dict.get('stat_parm_Call', '')
+        cleaned = {}
+        for k, v in cfg_dict.items():
+            suffix = self._TEXT_FILE_KEYS.get(k)
+            if suffix and call:
+                path = self._stat_text_path(call, suffix)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                save_str_to_file(path, v)
+            else:
+                cleaned[k] = v
+        return cleaned
+
+    def _entry_meta(self, value):
+        typ = type(value).__name__
+        if isinstance(value, dict):
+            count = len(value)
+        elif isinstance(value, (list, tuple, set, deque)):
+            count = len(value)
+        else:
+            count = None
+        raw_size = len(str(value)) if value is not None else 0
+        return {"type": typ, "entries": count, "raw_size": raw_size}
+
+    def _handle_info(self, req):
+        key = req.get('key', '*')
+        if key == '*':
+            sections = []
+            for k in sorted(POPT_CFG._default_cfg_tab.keys()):
+                v = POPT_CFG.get_CFG_by_key(k)
+                meta = self._entry_meta(v)
+                meta['key'] = k
+                meta['runtime'] = k in _LARGE_NON_CFG_KEYS
+                sections.append(meta)
+            cfg_file = os.path.join(CFG_data_path, 'popt_cfg.popt')
+            file_size = os.path.getsize(cfg_file) if os.path.isfile(cfg_file) else 0
+            return json.dumps({
+                "status": "ok",
+                "sections": sections,
+                "total_sections": len(sections),
+                "cfg_file_size": file_size,
+            }).encode('utf-8')
+        v = POPT_CFG.get_CFG_by_key(key)
+        if v is None:
+            return json.dumps({"status": "error", "reason": f"key '{key}' nicht gefunden"}).encode('utf-8')
+        meta = self._entry_meta(v)
+        meta['key'] = key
+        meta['runtime'] = key in _LARGE_NON_CFG_KEYS
+        return json.dumps({"status": "ok", "section": meta}).encode('utf-8')
+
+    def _handle_reset(self, req):
+        key = req.get('key', '')
+        if not key:
+            return json.dumps({"status": "error", "reason": "key fehlt"}).encode('utf-8')
+        if key not in _RESETTABLE_KEYS:
+            return json.dumps({"status": "error",
+                               "reason": f"'{key}' kann nicht zurückgesetzt werden (kein Laufzeitdatensatz)"}).encode('utf-8')
+        POPT_CFG._config[key] = POPT_CFG.get_default_CFG_by_key(key)
+        POPT_CFG.save_MAIN_CFG_to_file()
+        return json.dumps({"status": "ok", "reset": key}).encode('utf-8')

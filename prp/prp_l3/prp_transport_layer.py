@@ -58,7 +58,14 @@ class PRPTransportLayer:
             },
             'ax25_l3': {
                 'use_transport': False,
-
+                'retry_limit': 1000,
+                'retry_timer': 0.8,
+                'timeout': 1800,
+                'pac_size': 180,
+                'window_size': 128,
+                'keepalive_interval': 600,
+                'ack_mode': 'always',
+                'ack_delay': 0.08,
             },
 
             'pr_mail': {
@@ -599,7 +606,7 @@ class PRPTransportLayer:
         # Weiterleiten an normale PRP-Verarbeitung
         try:
             return self._prp_root.prp_protocol.l3_decode_and_dispatch(full_payload)
-        except Exception as e:
+        except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"PRP L3 [{self._prp_root.uid}]: Fehler beim Dispatch rekonstruierten Pakets: {e}")
 
         return b''

@@ -272,7 +272,10 @@ class Main_CFG:
 
     def get_CFG_by_key(self, cfg_key: str):
         if cfg_key not in self._config.keys():
-            self._config[cfg_key] = dict(self.get_default_CFG_by_key(cfg_key))
+            default = self.get_default_CFG_by_key(cfg_key)
+            if default is None:
+                return None
+            self._config[cfg_key] = dict(default)
         return self._config[cfg_key]
 
     def set_CFG_by_key(self, cfg_key: str, data):
@@ -791,6 +794,18 @@ class Main_CFG:
 
     def set_right_level_tab(self, new_tab: dict):
         self._config['right_level_tab'] = copy.deepcopy(new_tab)
+
+    def merge_into_right_level_tab(self, level: str, key: str, items: list):
+        """Fügt fehlende Items in ein bestehendes Level ein (ohne Default zu überschreiben)"""
+        tab = self.right_level_tab
+        if level not in tab:
+            tab[level] = {}
+        if key not in tab[level]:
+            tab[level][key] = []
+        if isinstance(tab[level][key], list):
+            for item in items:
+                if item not in tab[level][key]:
+                    tab[level][key].append(item)
 
 
 POPT_CFG = Main_CFG()

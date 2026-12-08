@@ -8,6 +8,7 @@ from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVE
 #from prp.prp_const import PRP_NACK, PRP_OPT_STATE_UPDATE  # Für NACK-Responses
 PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
+PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
 class PRPRightsManager:
     """
@@ -31,8 +32,20 @@ class PRPRightsManager:
         # Vordefinierte Levels (erweiterbar)
         self._predefined_levels = POPT_CFG.right_level_tab
 
+        # prp_admin in alle Levels mergen (auch für bestehende Configs)
+        self._ensure_prp_admin_rights()
+
         # Globale Defaults aus POPT_CFG (erweitere dein POPT_CFG-Dict damit)
         self._global_rights     = POPT_CFG.global_rights
+
+    def _ensure_prp_admin_rights(self):
+        """Stellt sicher dass prp_admin in with_login aller Levels vorhanden ist"""
+        for level, rights in self._predefined_levels.items():
+            if not isinstance(rights, dict):
+                continue
+            items = rights.get('with_login')
+            if isinstance(items, list) and PRP_ADMIN_FNC not in items:
+                items.append(PRP_ADMIN_FNC)
 
     # ===================================================================
     # Öffentliche API
@@ -72,15 +85,31 @@ class PRPRightsManager:
 
         # == PRP Auth-Check
         is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str)  # Auth-Check
-        key = 'with_login' if is_logged_in else 'no_login'
 
-        # == God mode
-        if 'all' in rights.get(key, []):
-            return True
+        # == God mode (logged-in user hat Zugriff auf no_login UND with_login)
+        if is_logged_in:
+            if 'all' in rights.get('no_login', []) or 'all' in rights.get('with_login', []):
+                return True
+        else:
+            if 'all' in rights.get('no_login', []):
+                return True
 
-        allowed = function in rights.get(key, [])
+        # == Rechte-Prüfung: eingeloggte User erben no_login + with_login
+        def _check_rights(src):
+            return function in src.get('no_login', []) or \
+                   (is_logged_in and function in src.get('with_login', []))
+
+        allowed = _check_rights(rights)
+        if not allowed and custom:
+            # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
+            # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
+            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            allowed = _check_rights(predefined)
         if not allowed:
-            # == Nein, nein, nein, nein.
+            # == Automatischer Admin-Zugriff für eingeloggte User
+            if function == PRP_ADMIN_FNC and is_logged_in:
+                allowed = True
+        if not allowed:
             msg = f"Function <{function}> not allowed for your access level"
             self._send_denied_response(msg)
         return allowed
@@ -100,6 +129,16 @@ class PRPRightsManager:
             is_logged_in = is_auth
         else:
             is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str) or is_auth
+
+        # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung)
+        if custom:
+            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            for k in ('no_login', 'with_login'):
+                if k not in rights:
+                    rights[k] = []
+                for cmd in predefined.get(k, []):
+                    if cmd not in rights[k]:
+                        rights[k].append(cmd)
 
         allowed = list(rights.get('no_login', []))
         if is_logged_in:
@@ -168,13 +207,24 @@ class PRPRightsManager:
 
     def _send_denied_response(self, message: str):
         """Sendet eine NACK-Response oder Error-MSG via PRP (z. B. bei State-Update)"""
-        if self._prp_root:
+        if not self._prp_root:
+            return
+        # Rekursionsschutz VOR dem Log, um doppelte WARN-Einträge zu vermeiden
+        if getattr(self, '_denied_recursion_guard', False):
+            return
+        self._denied_recursion_guard = True
+        try:
             logger.warning(f"PoPT Rights: Access denied - {message}")
-            # Beispiel: NACK senden, z. B. bei State-Update
+            # NACK senden bei State-Update
             if self._prp_root.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE):
                 self._prp_root.prp_tx(PRP_OPT_STATE_UPDATE, tx_flag=False, data=PRP_NACK, prio=True)
-            # Oder allgemein: Sende Error-Text via CLI-ESC
-            error_payload = f" # Access denied: {message}\r\n".encode('utf-8')
-            self._prp_root.prp_tx_esc_cli(error_payload)
+            # Error-Text nur via CLI-ESC senden, wenn CLI-ESC aktiv ist
+            if self._prp_root.prp_state_manager.own.get('cli_esc', False):
+                error_payload = f" # Access denied: {message}\r\n".encode('utf-8')
+                self._prp_root.prp_cli_esc.send_cli_data(error_payload)
+        except Exception:
+            pass
+        finally:
+            self._denied_recursion_guard = False
 
 

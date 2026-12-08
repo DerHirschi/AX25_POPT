@@ -88,8 +88,7 @@ class PRPCLIStreamHandler:
             # Optional: Kompressionsrate berechnen (wenn möglich)
             try:
                 comp_ratio = f"{round(payload_len / prp_payload_len * 100)}"
-            except Exception as ex:
-                null = ex
+            except (ZeroDivisionError, TypeError):
                 comp_ratio = "?"
 
             status_msg = f"PRP ▼ [{'#' * 10}](100%) - Compressed({comp_ratio}%) - Data:{prp_payload_len}/{payload_len} Bytes"
