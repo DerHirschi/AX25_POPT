@@ -169,11 +169,7 @@ class PRPRightsManager:
     def _send_denied_response(self, message: str):
         """Sendet eine NACK-Response oder Error-MSG via PRP (z. B. bei State-Update)"""
         if self._prp_root:
-            try:
-                logger.warning(f"PoPT Rights: Access denied - {message}")
-            except Exception as ex:
-                null = ex
-                pass
+            logger.warning(f"PoPT Rights: Access denied - {message}")
             # Beispiel: NACK senden, z. B. bei State-Update
             if self._prp_root.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE):
                 self._prp_root.prp_tx(PRP_OPT_STATE_UPDATE, tx_flag=False, data=PRP_NACK, prio=True)

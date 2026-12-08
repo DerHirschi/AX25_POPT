@@ -1,4 +1,3 @@
-import gc
 import tkinter as tk
 from tkinter import ttk
 from math import radians, sin, cos, sqrt, atan2
@@ -392,7 +391,6 @@ class LocatorCalculator(tk.Toplevel):
         if all_dead:
             # Alle Threads sind tot – jetzt safe zerstören
             self._map_widget.clean_cache()
-            gc.collect()
             self.destroy()
             self.is_destroyed = True
 
