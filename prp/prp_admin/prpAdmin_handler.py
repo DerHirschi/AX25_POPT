@@ -23,7 +23,8 @@ Bit 7 6 5 4 3 2 1 0
     |E  |R  |R  | Sub-OP-ID (0-31)  |
     +---+---+---+---+---+---+---+---+
     Bit 7 = E (Encrypted: Payload ab Byte 7 verschlüsselt)
-    Bit 6-5 = Reserved (für Zukunft: Multi-Part, Priority, etc.)
+    Bit 6 = N (NACK: Antwort ist eine Ablehnung/Fehler, Payload ggf. leer)
+    Bit 5 = Reserved (für Zukunft: Multi-Part, Priority, etc.)
     Bit 4-0 = Sub-OP-ID (0-31 -> 32 Admin-Funktionen)
 
 SEQ-Byte (Byte 6):
@@ -36,6 +37,7 @@ PAYLOAD (ab Byte 7):
 
 
 """
+import json
 from datetime import datetime
 
 from cfg.logger_config import PRP_ADMIN_LOG
@@ -177,12 +179,12 @@ class PRPAdminHandler:
         sub_op_id = decoded['sub_op_id']
 
         if decoded['encrypted']:
-            try:
-                data = self._prp_root.auth.decrypt_payload(data)
-            except ValueError:
-                if is_tx:
-                    self.send_nack(seq=seq, sub_op_id=sub_op_id)
-                return
+            # Es gibt (noch) keinen Crypto-Backend/Key-Austausch im PRP-Stack.
+            # Statt mit AttributeError im RX-Task abzustuerzen, sauber ablehnen.
+            logger.error(f"PRP-Admin [{self.uid}]: Verschuesselte Admin-Frames werden nicht unterstuetzt")
+            if is_tx:
+                self.send_nack(seq=seq, sub_op_id=sub_op_id)
+            return
 
         if is_tx:
             if not self.has_admin_access:
@@ -190,7 +192,7 @@ class PRPAdminHandler:
                 return
             self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
         else:
-            self._handle_response(seq, sub_op_id, data)
+            self._handle_response(seq, sub_op_id, data, nack=decoded.get('nack', False))
 
     def handle_cli_input(self, payload):
         if not self.has_admin_access:
@@ -217,6 +219,9 @@ class PRPAdminHandler:
         if sub_op_id not in self._module_map:
             logger.error(f"PRP Admin: Unbekannte Sub-OP {sub_op_id}")
             return False
+        if encrypted:
+            logger.error("PRP Admin: Verschuesselung wird nicht unterstuetzt (kein Crypto-Backend)")
+            return False
 
         seq = self._processor.get_next_seq(self.uid)
         admin_flag = (0x80 if encrypted else 0x00) | (sub_op_id & 0x1F)
@@ -225,9 +230,6 @@ class PRPAdminHandler:
         full_payload.append(admin_flag)
         full_payload.append(seq)
         full_payload.extend(payload)
-
-        if encrypted:
-            full_payload[2:] = self._prp_root.auth.encrypt_payload(full_payload[2:])
 
         success = self._send_admin_frame(request=True, data=bytes(full_payload))
 
@@ -257,6 +259,7 @@ class PRPAdminHandler:
 
         try:
             module._response_sent = False
+            module._request_seq = request_seq
             response = module.handle(payload)
             if not module._response_sent:
                 self.send_response(response, sub_op_id=sub_op_id, seq=request_seq)
@@ -267,11 +270,19 @@ class PRPAdminHandler:
     # ===================================================================
     # Client: Response empfangen
     # ===================================================================
-    def _handle_response(self, seq, sub_op_id, payload):
+    def _handle_response(self, seq, sub_op_id, payload, nack=False):
         pending = self._pending_requests.get(seq)
         if not pending:
             logger.debug(f"PRP Admin [{self.uid}]: Unerwartete Response Seq {seq}")
             return
+
+        if nack:
+            logger.warning(f"PRP Admin [{self.uid}]: NACK fuer Sub-OP {sub_op_id} (Seq {seq})")
+            payload = json.dumps({
+                "status": "error",
+                "reason": SUB_OP_NAME.get(sub_op_id, "unknown") + ": NACK (Zugriff verweigert oder Fehler)",
+                "nack": True,
+            }).encode('utf-8')
 
         try:
             orig_op = pending['op']
@@ -291,8 +302,8 @@ class PRPAdminHandler:
         self._send_admin_frame(request=False, data=bytes(full_payload))
 
     def send_nack(self, seq=0, sub_op_id=0):
-        # admin_flag with original sub_op_id, seq=<request_seq>
-        admin_flag = sub_op_id & 0x1F
+        # admin_flag mit NACK-Bit (0x40) + original sub_op_id, seq=<request_seq>
+        admin_flag = 0x40 | (sub_op_id & 0x1F)
         self._send_admin_frame(request=False, data=bytes([admin_flag, seq]))
 
     def _default_response_callback(self, sub_op_id, payload):

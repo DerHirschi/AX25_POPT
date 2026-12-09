@@ -1,4 +1,5 @@
 import json
+import queue
 import time as _time
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox
@@ -51,12 +52,12 @@ class PRP_AdminGUI(tk.Toplevel):
     def __init__(self, root_cl):
         super().__init__(master=root_cl.main_win)
         self._get_str = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        self._root = root_cl
-        self.style = self._root.style
-        self.guiIcon = self._root.guiIcon
+        self._gui_root = root_cl
+        self.style = self._gui_root.style
+        self.guiIcon = self._gui_root.guiIcon
 
         self.title('PRP-Admin')
-        self.geometry(f"900x550+{self._root.main_win.winfo_x() + 50}+{self._root.main_win.winfo_y() + 50}")
+        self.geometry(f"900x550+{self._gui_root.main_win.winfo_x() + 50}+{self._gui_root.main_win.winfo_y() + 50}")
         self.protocol("WM_DELETE_WINDOW", self._destroy_win)
         self.resizable(True, True)
         try:
@@ -77,11 +78,14 @@ class PRP_AdminGUI(tk.Toplevel):
         self._userdb_editor = None
         self._userdb_cache = {}
         self._config_cache = {}
+        # Admin-Antworten kommen im PRP-RX-Thread an. Tk darf nur im
+        # Main-Thread angefasst werden -> thread-sichere Queue, Drain in tasker().
+        self._response_queue = queue.Queue()
 
         self._build_ui()
         self._refresh_connections()
 
-        self._root.toplevel_manager.prp_admin_win = self
+        self._gui_root.toplevel_manager.prp_admin_win = self
 
         # Tastaturkürzel
         self.bind('<Control-g>', lambda e: self._do_config_get())
@@ -190,7 +194,7 @@ class PRP_AdminGUI(tk.Toplevel):
         ttk.Button(cli_f, text="Senden", command=self._on_cli_send).pack(side='left')
 
     def _refresh_connections(self):
-        ph = self._root.get_PH_mainGUI()
+        ph = self._gui_root.get_PH_mainGUI()
         if not hasattr(ph, 'connection_manager'):
             return
         conn_mgr = ph.connection_manager
@@ -214,7 +218,7 @@ class PRP_AdminGUI(tk.Toplevel):
             self._prev_npm = None
             self._last_comp_time = 0.0
             return
-        ph = self._root.get_PH_mainGUI()
+        ph = self._gui_root.get_PH_mainGUI()
         if not hasattr(ph, 'connection_manager'):
             return
         conn = ph.connection_manager.get_connections_by_uid(uid)
@@ -230,6 +234,22 @@ class PRP_AdminGUI(tk.Toplevel):
             self._active_conn = None
             self._active_prp = None
             self._status_label.config(text="[Keine Verbindung]")
+
+    def _queue_response(self, func, *args):
+        """Thread-safe: wird aus dem PRP-RX-Thread aufgerufen. Kein Tk-Zugriff."""
+        self._response_queue.put((func, args))
+
+    def _drain_responses(self):
+        """Main-Thread: queued Antworten/Callbacks ausfuehren."""
+        while True:
+            try:
+                func, args = self._response_queue.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                func(*args)
+            except tk.TclError:
+                pass
 
     def _log(self, msg):
         ts = datetime.now().strftime('%H:%M:%S')
@@ -249,7 +269,7 @@ class PRP_AdminGUI(tk.Toplevel):
         payload = json.dumps(payload_dict).encode('utf-8')
         ok = self._active_prp.prp_admin.send_admin_request(
             sub_op_id, payload,
-            callback=lambda sid, data: self._on_response(sid, data))
+            callback=lambda sid, data: self._queue_response(self._on_response, sid, data))
         if ok:
             self._log(f"{sub_op_name} -> gesendet")
         else:
@@ -305,7 +325,7 @@ class PRP_AdminGUI(tk.Toplevel):
         payload = json.dumps({"op": "ping", "ts": ts}).encode('utf-8')
         ok = self._active_prp.prp_admin.send_admin_request(
             15, payload,
-            callback=lambda sid, data: self._on_ping_response(sid, data, ts))
+            callback=lambda sid, data: self._queue_response(self._on_ping_response, sid, data, ts))
         if ok:
             self._log(f"PING -> gesendet (ts={ts})")
         else:
@@ -341,7 +361,8 @@ class PRP_AdminGUI(tk.Toplevel):
         if cmd:
             payload = json.dumps({"op": "run", "cmd": cmd}).encode('utf-8')
             ok = self._active_prp.prp_admin.send_admin_request(
-                16, payload, callback=self._on_run_cmd_response)
+                16, payload,
+                callback=lambda sid, data: self._queue_response(self._on_run_cmd_response, sid, data))
             if ok:
                 self._log(f"RUN: {cmd}")
             else:
@@ -364,7 +385,8 @@ class PRP_AdminGUI(tk.Toplevel):
         if path:
             payload = json.dumps({"op": "info", "path": path}).encode('utf-8')
             ok = self._active_prp.prp_admin.send_admin_request(
-                12, payload, callback=self._on_file_info_response)
+                12, payload,
+                callback=lambda sid, data: self._queue_response(self._on_file_info_response, sid, data))
             if ok:
                 self._log(f"FILE INFO: {path}")
             else:
@@ -397,8 +419,8 @@ class PRP_AdminGUI(tk.Toplevel):
                 return
             except tk.TclError:
                 self._config_editor = None
-        self._config_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_CONFIG, self._active_prp,
-                                             config_cache=self._config_cache)
+        self._config_editor = PRPAdminEditor(self._gui_root, PRPAdminEditor.MODE_CONFIG, self._active_prp,
+                                             config_cache=self._config_cache, admin_win=self)
 
     def _open_userdb_editor(self):
         if not self._active_prp:
@@ -410,8 +432,9 @@ class PRP_AdminGUI(tk.Toplevel):
                 return
             except tk.TclError:
                 self._userdb_editor = None
-        self._userdb_editor = PRPAdminEditor(self._root, PRPAdminEditor.MODE_USERDB,
-                                             self._active_prp, user_cache=self._userdb_cache)
+        self._userdb_editor = PRPAdminEditor(self._gui_root, PRPAdminEditor.MODE_USERDB,
+                                             self._active_prp, user_cache=self._userdb_cache,
+                                             admin_win=self)
 
     def _do_config_get(self):
         if not self._active_prp:
@@ -471,6 +494,7 @@ class PRP_AdminGUI(tk.Toplevel):
 
     def tasker(self):
         """Called from ToplevelManager every 250ms – live status"""
+        self._drain_responses()
         if not self._active_prp:
             return True
         prp = self._active_prp
@@ -549,7 +573,7 @@ class PRP_AdminGUI(tk.Toplevel):
         self._config_editor = None
         self._userdb_editor = None
         self.destroy()
-        self._root.toplevel_manager.prp_admin_win = None
+        self._gui_root.toplevel_manager.prp_admin_win = None
 
     def close(self):
         self._destroy_win()

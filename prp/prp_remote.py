@@ -360,8 +360,12 @@ class PRPremote:
             logger.warning("PRP Auth: Login-Request ohne Handshake")
             return
         if not password:
+            # Server prueft auth_password (PRP-Login), nicht sys_pw.
+            password = self._rights.get_auth_password(self._to_call_str)
+        if not password:
             password = self._rights.get_sys_password(self._to_call_str)
         if not password:
+            logger.warning(f"PRP Auth: Kein Login-Passwort fuer {self._to_call_str}")
             return
         self._prp_auth.request_login(password)
 

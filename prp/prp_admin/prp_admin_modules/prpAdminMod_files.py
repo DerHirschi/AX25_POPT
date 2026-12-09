@@ -10,8 +10,6 @@ logger = PRP_ADMIN_LOG
 
 CHUNK_SIZE = 2000
 
-ALLOWED_PREFIXES = ['data', 'cfg']
-
 
 class AdminFileModule(PRPAdminModuleBase):
     SUB_OP_ID = 12  # FILE_DOWNLOAD
@@ -39,19 +37,21 @@ class AdminFileModule(PRPAdminModuleBase):
 
     @staticmethod
     def _sanitize_path(requested_path):
-        norm = os.path.normpath(requested_path).replace('\\', '/')
-        if '..' in norm.split('/'):
+        if not requested_path:
             return None
-        allowed = False
-        for prefix in ALLOWED_PREFIXES:
-            if norm.startswith(prefix) or norm.startswith('/' + prefix):
-                allowed = True
-                break
-        if not allowed:
+        norm = os.path.normpath(str(requested_path)).replace('\\', '/')
+        if os.path.isabs(norm) or '..' in norm.split('/'):
             return None
-        full_path = os.path.join(CFG_data_path, norm)
-        full_path = os.path.abspath(full_path)
-        if not full_path.startswith(os.path.abspath(CFG_data_path)):
+        # Pfade werden relativ zu data/ interpretiert. Ein optionales
+        # fuehrendes "data/" wird entfernt, damit sowohl "port1.popt" als
+        # auch "data/port1.popt" funktionieren (kein data/data/... mehr).
+        if norm.startswith('data/'):
+            norm = norm[len('data/'):]
+        if not norm or norm == '.':
+            return None
+        data_root = os.path.abspath(CFG_data_path)
+        full_path = os.path.abspath(os.path.join(data_root, norm))
+        if full_path != data_root and not full_path.startswith(data_root + os.sep):
             return None
         return full_path
 

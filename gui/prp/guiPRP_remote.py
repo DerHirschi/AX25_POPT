@@ -15,7 +15,7 @@ from fnc.str_fnc import get_strTab, tk_filter_bad_chars
 class PRP_Tab(ttk.Frame):
     def __init__(self, root, tabclt: ttk.Notebook, mon_data: list, uid: str):
         super().__init__(tabclt)
-        self._root_cl     = root
+        self._gui_root_cl     = root
         self._uid         = uid
         self._getTabStr   = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._rx_tx_icons = root.guiIcon.get_rx_tx_icons()
@@ -283,8 +283,8 @@ class PRP_Tab(ttk.Frame):
 
 
     def _cmd_open_admin(self):
-        self._root_cl._root.toplevel_manager.open_window('prp_admin')
-        admin_win = self._root_cl._root.toplevel_manager.prp_admin_win
+        self._gui_root_cl._gui_root.toplevel_manager.open_window('prp_admin')
+        admin_win = self._gui_root_cl._gui_root.toplevel_manager.prp_admin_win
         if admin_win and hasattr(admin_win, '_on_conn_selected'):
             admin_win._conn_var.set(self._uid)
             admin_win._on_conn_selected()
@@ -945,7 +945,7 @@ class PRP_Tab(ttk.Frame):
     ########################################
     # == Helper
     def _get_prp(self):
-        conn = self._root_cl.get_conn_by_uid(self._uid)
+        conn = self._gui_root_cl.get_conn_by_uid(self._uid)
         if hasattr(conn, 'prp'):
             return conn.prp
         return None
@@ -1067,12 +1067,12 @@ class PRP_remoteGUI(tk.Toplevel):
     def __init__(self, root_cl):
         super().__init__(master=root_cl.main_win)
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        self._root      = root_cl
-        self.style      = self._root.style
-        self.guiIcon    = self._root.guiIcon
+        self._gui_root      = root_cl
+        self.style      = self._gui_root.style
+        self.guiIcon    = self._gui_root.guiIcon
         # ========================================
         self.title('PRP-Remote')
-        self.geometry(f"1200x600+{self._root.main_win.winfo_x()}+{self._root.main_win.winfo_y()}")
+        self.geometry(f"1200x600+{self._gui_root.main_win.winfo_x()}+{self._gui_root.main_win.winfo_y()}")
         self.protocol("WM_DELETE_WINDOW", self._destroy_win)
         self.resizable(True, True)
         # self.attributes("-topmost", True)
@@ -1085,7 +1085,7 @@ class PRP_remoteGUI(tk.Toplevel):
                 logger.warning(ex)
         self.lift()
         ##################################################################
-        self._rem_mon_data: dict = self._root.get_remote_monitor_pack_buffer()
+        self._rem_mon_data: dict = self._gui_root.get_remote_monitor_pack_buffer()
         self._tab_list           = {}
         ##################################################################
         main_f = ttk.Frame(self)
@@ -1104,7 +1104,7 @@ class PRP_remoteGUI(tk.Toplevel):
             self._tab_list[uid] = tab
 
         ################################
-        self._root.toplevel_manager.prp_remote_win = self
+        self._gui_root.toplevel_manager.prp_remote_win = self
 
     ####################################################
     def tasker(self):
@@ -1153,7 +1153,7 @@ class PRP_remoteGUI(tk.Toplevel):
         return self.guiIcon.get_rx_tx_icons()
 
     def get_conn_by_uid(self, uid: str):
-        ph = self._root.get_PH_mainGUI()
+        ph = self._gui_root.get_PH_mainGUI()
         if (hasattr(ph, 'connection_manager') and
             hasattr(ph.connection_manager, 'get_connections_by_uid')):
             return ph.connection_manager.get_connections_by_uid(uid)
@@ -1162,7 +1162,7 @@ class PRP_remoteGUI(tk.Toplevel):
     #
     def _destroy_win(self):
         self.destroy()
-        self._root.toplevel_manager.prp_remote_win = None
+        self._gui_root.toplevel_manager.prp_remote_win = None
 
     def close(self):
         self._destroy_win()

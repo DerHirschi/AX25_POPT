@@ -11,10 +11,12 @@ class PRPAdminDecoder:
         data = payload[2:]
 
         encrypted = bool(admin_flag & 0x80)
+        nack = bool(admin_flag & 0x40)
         sub_op_id = admin_flag & 0x1F  # 5 Bits
 
         return {
             'encrypted': encrypted,
+            'nack': nack,
             'sub_op_id': sub_op_id,
             'seq': seq,
             'data': data

@@ -76,9 +76,10 @@ class PRPAdminEditor(tk.Toplevel):
     MODE_CONFIG = 'config'
     MODE_USERDB = 'userdb'
 
-    def __init__(self, root_cl, mode, active_prp, user_cache=None, config_cache=None):
+    def __init__(self, root_cl, mode, active_prp, user_cache=None, config_cache=None, admin_win=None):
         super().__init__(master=root_cl.main_win)
-        self._root = root_cl
+        self._gui_root = root_cl
+        self._admin_win = admin_win
         self._get_str = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._prp = active_prp
         self._prp_admin = active_prp.prp_admin
@@ -105,7 +106,7 @@ class PRPAdminEditor(tk.Toplevel):
             self._get_payload_tpl = lambda path: json.dumps({"op": "get", "call": path}).encode('utf-8')
             self._set_payload_tpl = lambda path, value: json.dumps({"op": "set", "call": path, "data": value, "merge": True}).encode('utf-8')
 
-        self.geometry(f"1250x800+{self._root.main_win.winfo_x() + 80}+{self._root.main_win.winfo_y() + 80}")
+        self.geometry(f"1250x800+{self._gui_root.main_win.winfo_x() + 80}+{self._gui_root.main_win.winfo_y() + 80}")
         self.resizable(True, True)
         try:
             self.iconbitmap("favicon.ico")
@@ -123,6 +124,13 @@ class PRPAdminEditor(tk.Toplevel):
     def destroy(self):
         self._alive = False
         tk.Toplevel.destroy(self)
+
+    def _post(self, func, *args):
+        """Antworten kommen im PRP-RX-Thread: via Admin-Fenster in den Main-Thread."""
+        if self._admin_win is not None:
+            self._admin_win._queue_response(func, *args)
+        else:
+            func(*args)
 
     def _build_ui(self):
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
@@ -189,7 +197,7 @@ class PRPAdminEditor(tk.Toplevel):
         self._tree.insert("", "end", iid="__loading__", text="Lade...", open=False)
         self._prp_admin.send_admin_request(
             self._sub_op_get, self._list_op_payload,
-            callback=lambda sid, data: self._on_list_response(data))
+            callback=lambda sid, data: self._post(self._on_list_response, data))
 
     def _on_list_response(self, data):
         if not self._alive:
@@ -242,7 +250,7 @@ class PRPAdminEditor(tk.Toplevel):
         self._path_label.config(text=f"Lade: {key} ...")
         self._prp_admin.send_admin_request(
             self._sub_op_get, self._get_payload_tpl(key),
-            callback=lambda sid, data: self._on_config_loaded(key, data))
+            callback=lambda sid, data: self._post(self._on_config_loaded, key, data))
 
     def _on_config_loaded(self, key, data, from_cache=False):
         if not self._alive:
@@ -289,7 +297,7 @@ class PRPAdminEditor(tk.Toplevel):
         self._path_label.config(text=f"Lade: {base_call} ...")
         self._prp_admin.send_admin_request(
             self._sub_op_get, self._get_payload_tpl(base_call),
-            callback=lambda sid, data: self._on_user_loaded(base_call, data))
+            callback=lambda sid, data: self._post(self._on_user_loaded, base_call, data))
 
     def _on_user_loaded(self, call, data, from_cache=False):
         if not self._alive:
@@ -525,7 +533,7 @@ class PRPAdminEditor(tk.Toplevel):
             payload = json.dumps({"op": "set", "key": path, "value": _encode_for_save(value)}).encode('utf-8')
             ok = self._prp_admin.send_admin_request(
                 1, payload,
-                callback=lambda sid, data, p=path: self._on_set_config_done(sid, data, p))
+                callback=lambda sid, data, p=path: self._post(self._on_set_config_done, sid, data, p))
             if ok:
                 sent += 1
             else:
@@ -566,7 +574,7 @@ class PRPAdminEditor(tk.Toplevel):
             payload = json.dumps({"op": "set", "call": call, "data": encoded_fields, "merge": True}).encode('utf-8')
             ok = self._prp_admin.send_admin_request(
                 3, payload,
-                callback=lambda sid, data, c=call: self._on_set_userdb_done(sid, data, c))
+                callback=lambda sid, data, c=call: self._post(self._on_set_userdb_done, sid, data, c))
             if ok:
                 sent += 1
             else:
