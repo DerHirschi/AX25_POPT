@@ -1,0 +1,84 @@
+import tkinter as tk
+from tkinter import ttk
+
+from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
+
+
+class PRPSettings(ttk.Frame):
+    def __init__(self, tabctl, root_win=None):
+        ttk.Frame.__init__(self, tabctl)
+        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+
+        self._handshake_always_var = tk.BooleanVar(self)
+        self._cli_esc_always_var = tk.BooleanVar(self)
+        self._handshake_timeout_var = tk.IntVar(self)
+
+        self._create_widgets()
+        self._load_cfg()
+
+    def _create_widgets(self):
+        main_frame = ttk.LabelFrame(self, text=self._getTabStr('prp_options'))
+        main_frame.pack(fill="both", expand=True, padx=10, pady=10)
+
+        ttk.Checkbutton(
+            main_frame,
+            text=self._getTabStr('prp_handshake_always'),
+            variable=self._handshake_always_var,
+        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=15, pady=8)
+
+        ttk.Label(
+            main_frame,
+            text=self._getTabStr('prp_handshake_hint'),
+            wraplength=600,
+        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=30, pady=(0, 8))
+
+        ttk.Checkbutton(
+            main_frame,
+            text=self._getTabStr('prp_cli_esc_always'),
+            variable=self._cli_esc_always_var,
+        ).grid(row=2, column=0, columnspan=2, sticky="w", padx=15, pady=8)
+
+        ttk.Label(
+            main_frame,
+            text=self._getTabStr('prp_handshake_timeout'),
+        ).grid(row=3, column=0, sticky="w", padx=15, pady=8)
+
+        ttk.Spinbox(
+            main_frame,
+            from_=60,
+            to=3600,
+            increment=10,
+            width=8,
+            textvariable=self._handshake_timeout_var,
+        ).grid(row=3, column=1, sticky="w", padx=15, pady=8)
+
+        ttk.Label(
+            main_frame,
+            text=self._getTabStr('prp_handshake_timeout_hint'),
+        ).grid(row=4, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 12))
+
+    def _load_cfg(self):
+        cfg = POPT_CFG.prp_cfg
+        try:
+            timeout = int(cfg.get('handshake_timeout', 90))
+        except (TypeError, ValueError, tk.TclError):
+            timeout = 90
+        self._handshake_always_var.set(bool(cfg.get('handshake_always', False)))
+        self._cli_esc_always_var.set(bool(cfg.get('cli_esc_always', True)))
+        self._handshake_timeout_var.set(max(60, min(timeout, 3600)))
+
+    def save_config(self):
+        try:
+            timeout = int(self._handshake_timeout_var.get())
+        except (TypeError, ValueError, tk.TclError):
+            timeout = 90
+        timeout = max(60, min(timeout, 3600))
+        self._handshake_timeout_var.set(timeout)
+
+        cfg = dict(POPT_CFG.prp_cfg)
+        cfg['handshake_always'] = bool(self._handshake_always_var.get())
+        cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
+        cfg['handshake_timeout'] = timeout
+        POPT_CFG.set_prp_cfg(cfg)
+        return True

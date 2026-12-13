@@ -18,6 +18,7 @@ from gui.settings.guiGPIO_Settings import GPIOSettings
 from gui.settings.guiGeneralSettings import GeneralSettings
 from gui.settings.guiMCastSettings import MulticastSettings
 from gui.settings.guiPortSettings import PortSettingsWin
+from gui.settings.guiPRPSettings import PRPSettings
 from gui.settings.guiRxEchoSettings import RxEchoSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 
@@ -55,6 +56,7 @@ class SettingsMain(tk.Toplevel):
         ###############################################################
         self._win_tab = {
             'general_settings'  : GeneralSettings,
+            'prp_settings'      : PRPSettings,
             'stat_settings'     : StationSettingsWin,
             'port'              : PortSettingsWin,
             'beacon_settings'   : BeaconSettings,

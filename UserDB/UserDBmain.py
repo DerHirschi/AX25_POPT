@@ -77,6 +77,9 @@ class Client(object):
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # PW für Auth auf PoPT
     blocked                             = False             # Allow remote Access
+    prp_handshake_always: bool or None  = None              # None = globale PRP-Option
+    prp_cli_esc_always: bool or None    = None              # None = globale PRP-Option
+    prp_auto_login                      = False             # Automatischer PRP-Login
 
 class UserDB:
     def __init__(self):

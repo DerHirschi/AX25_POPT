@@ -46,6 +46,19 @@ class GUI_PRP_Rights(ttk.Frame):
         self._pw_var      = tk.StringVar()
         self._show_pw_var = tk.BooleanVar()
 
+        self._prp_global_lbl = self._getTabStr('prp_global')
+        self._prp_on_lbl     = self._getTabStr('prp_on')
+        self._prp_off_lbl    = self._getTabStr('prp_off')
+        self._prp_option_values = [self._prp_global_lbl, self._prp_on_lbl, self._prp_off_lbl]
+        self._prp_option_map = {
+            self._prp_global_lbl: None,
+            self._prp_on_lbl:     True,
+            self._prp_off_lbl:    False,
+        }
+        self._prp_handshake_var  = tk.StringVar(self, self._prp_global_lbl)
+        self._prp_cli_esc_var    = tk.StringVar(self, self._prp_global_lbl)
+        self._prp_auto_login_var = tk.BooleanVar(self)
+
         main_frame = ttk.LabelFrame(self, text=self._getTabStr('remote_rights'))
         main_frame.pack(fill="both", expand=True, padx=10, pady=10)
 
@@ -61,6 +74,36 @@ class GUI_PRP_Rights(ttk.Frame):
 
         ttk.Checkbutton(level_frame, text=self._getTabStr('block_remote_access'),
                         variable=self._blocked_var).grid(row=0, column=2, sticky="w", padx=30, pady=8)
+
+        # === PRP-Optionen ===
+        prp_frame = ttk.LabelFrame(main_frame, text=self._getTabStr('prp_options'))
+        prp_frame.pack(fill="x", pady=5, padx=5)
+
+        ttk.Label(prp_frame, text=self._getTabStr('prp_handshake_always')).grid(
+            row=0, column=0, sticky="w", padx=10, pady=6
+        )
+        ttk.Combobox(prp_frame, textvariable=self._prp_handshake_var,
+                     values=self._prp_option_values, state="readonly", width=12).grid(
+            row=0, column=1, sticky="w", padx=10, pady=6
+        )
+
+        ttk.Label(prp_frame, text=self._getTabStr('prp_cli_esc_always')).grid(
+            row=1, column=0, sticky="w", padx=10, pady=6
+        )
+        ttk.Combobox(prp_frame, textvariable=self._prp_cli_esc_var,
+                     values=self._prp_option_values, state="readonly", width=12).grid(
+            row=1, column=1, sticky="w", padx=10, pady=6
+        )
+
+        ttk.Checkbutton(prp_frame, text=self._getTabStr('prp_auto_login'),
+                        variable=self._prp_auto_login_var).grid(
+            row=2, column=0, columnspan=2, sticky="w", padx=10, pady=6
+        )
+
+        ttk.Label(prp_frame, text=self._getTabStr('prp_handshake_hint'),
+                  wraplength=600).grid(
+            row=3, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 6)
+        )
 
         # === Individuelle Rechte === (mit horizontaler Scrollbar)
         rights_frame = ttk.LabelFrame(main_frame, text=self._getTabStr('individual_rights'))
@@ -244,6 +287,14 @@ class GUI_PRP_Rights(ttk.Frame):
         show = "" if self._show_pw_var.get() else "*"
         self.pw_entry.config(show=show)
 
+    def _set_prp_option_var(self, var, value):
+        if value is None:
+            var.set(self._prp_global_lbl)
+        elif bool(value):
+            var.set(self._prp_on_lbl)
+        else:
+            var.set(self._prp_off_lbl)
+
     def _apply_level(self, event=None):
         """Wendet vordefiniertes Level auf Checkboxes an"""
         level = self._level_var.get()
@@ -287,6 +338,9 @@ class GUI_PRP_Rights(ttk.Frame):
                 var[0].set(False)
             self._pw_var.set("")
             self._blocked_var.set(False)
+            self._prp_handshake_var.set(self._prp_global_lbl)
+            self._prp_cli_esc_var.set(self._prp_global_lbl)
+            self._prp_auto_login_var.set(False)
             return
 
         # Rechte aus DB laden (als dict mit 'no_login' / 'with_login')
@@ -307,6 +361,13 @@ class GUI_PRP_Rights(ttk.Frame):
 
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
+
+        # PRP-Optionen
+        self._set_prp_option_var(self._prp_handshake_var,
+                                 getattr(self._current_entry, 'prp_handshake_always', None))
+        self._set_prp_option_var(self._prp_cli_esc_var,
+                                 getattr(self._current_entry, 'prp_cli_esc_always', None))
+        self._prp_auto_login_var.set(bool(getattr(self._current_entry, 'prp_auto_login', False)))
 
     def save(self):
         if not self._current_entry:
@@ -345,6 +406,13 @@ class GUI_PRP_Rights(ttk.Frame):
 
         # Blocked
         setattr(self._current_entry, 'blocked', self._blocked_var.get())
+
+        # PRP-Optionen
+        setattr(self._current_entry, 'prp_handshake_always',
+                self._prp_option_map.get(self._prp_handshake_var.get(), None))
+        setattr(self._current_entry, 'prp_cli_esc_always',
+                self._prp_option_map.get(self._prp_cli_esc_var.get(), None))
+        setattr(self._current_entry, 'prp_auto_login', bool(self._prp_auto_login_var.get()))
 
         #self._user_db.save_data()
         logger.info(f"PRP-Rechte für {self._current_entry.call_str} gespeichert")

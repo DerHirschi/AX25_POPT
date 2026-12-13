@@ -174,6 +174,33 @@ class PRPRightsManager:
         """Holt das gespeicherte Passwort aus User-DB (gekapselt)"""
         return self._get_user_prop(call_str, 'sys_pw', None)
 
+    # == PRP-Optionen
+    def get_prp_handshake_always(self, call_str: str):
+        """User-Override vor globaler PRP-Option."""
+        user_value = self._get_user_prop(call_str, 'prp_handshake_always', None)
+        if user_value is not None:
+            return bool(user_value)
+        return bool(POPT_CFG.prp_cfg.get('handshake_always', False))
+
+    def get_prp_cli_esc_always(self, call_str: str):
+        """User-Override vor globaler PRP-Option."""
+        user_value = self._get_user_prop(call_str, 'prp_cli_esc_always', None)
+        if user_value is not None:
+            return bool(user_value)
+        return bool(POPT_CFG.prp_cfg.get('cli_esc_always', True))
+
+    def get_prp_auto_login(self, call_str: str):
+        """PRP-Auto-Login ist ausschließlich User-spezifisch."""
+        return bool(self._get_user_prop(call_str, 'prp_auto_login', False))
+
+    def get_prp_handshake_timeout(self):
+        """Handshake-Timeout in Sekunden (global, 60-3600)."""
+        try:
+            timeout = int(POPT_CFG.prp_cfg.get('handshake_timeout', 90))
+        except (TypeError, ValueError):
+            timeout = 90
+        return max(60, min(timeout, 3600))
+
     # ===================================================================
     # Interne Helfer (gekapselt)
     # ===================================================================

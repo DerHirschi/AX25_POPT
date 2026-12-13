@@ -1,8 +1,9 @@
 # prp/prp_handshake_handler.py
+import time
+
 from cfg.logger_config import logger
 from cli.cliStationIdent import get_station_id_obj
-from fnc.str_fnc import version_tuple
-from prp.prp_const import PRP_OPT_20, PRP_NACK, PRP_VER_RESTR_HANDSHAKE
+from prp.prp_const import PRP_OPT_20, PRP_NACK
 
 
 class PRPHandshakeHandler:
@@ -24,6 +25,7 @@ class PRPHandshakeHandler:
         self._set_own_identy(self.get_own_stat_identy())
 
         self._pending       = False  # Warte auf Response?
+        self._pending_since = None
 
     @property
     def is_pending(self):
@@ -32,6 +34,18 @@ class PRPHandshakeHandler:
     @property
     def is_completed(self):
         return self._state_manager.get_remote('stat_identy') is not None and not self._pending
+
+    def tasker(self):
+        if not self._pending or self._pending_since is None:
+            return
+        timeout = self._prp_root.prp_rights.get_prp_handshake_timeout()
+        if time.monotonic() - self._pending_since < timeout:
+            return
+        logger.warning(f"PRP: Handshake-Timeout nach {timeout}s – UID: {self._prp_root.uid}")
+        self._pending = False
+        self._pending_since = None
+        self._set_remote_identy(None)
+        self._notify_gui()
 
     # ===================================================================
     # Öffentliche API
@@ -50,6 +64,7 @@ class PRPHandshakeHandler:
 
         self._set_own_identy(own_identy)
         self._pending = True
+        self._pending_since = time.monotonic()
         self._notify_gui()
 
         identy_bytes = str(own_identy.id_str).encode('ASCII', 'ignore')
@@ -59,6 +74,7 @@ class PRPHandshakeHandler:
             return True
 
         # Langes Format mit initialen States
+        self._apply_cli_esc_option()
         states_bytes = self._state_manager.encode_updates(self._state_manager.own)
         data = identy_bytes + b'\x00' + states_bytes
 
@@ -82,6 +98,7 @@ class PRPHandshakeHandler:
         """Empfängt Handshake-RESP (tx=False). Gibt True bei Erfolg zurück."""
         if payload == PRP_NACK:
             self._pending = False
+            self._pending_since = None
             logger.warning(f"PRP: Handshake abgelehnt von {self._prp_root.uid}")
             self._set_remote_identy(None)
             self._notify_gui()
@@ -89,12 +106,11 @@ class PRPHandshakeHandler:
 
         if b'\x00' not in payload:
             success = self._handle_short_format(payload)
-            if success:
-                self._pending = False
-                self._notify_gui()
-            return success
-
-        return self._handle_long_format(payload, is_response=True)
+        else:
+            success = self._handle_long_format(payload, is_response=True)
+        if success:
+            self._finish_handshake()
+        return success
 
     def _send_response(self, success: bool, short_format=False):
         """Sendet Handshake-Response"""
@@ -114,6 +130,7 @@ class PRPHandshakeHandler:
             self._prp_root.prp_tx(opt_id=PRP_OPT_20, tx_flag=False, data=identy_bytes, prio=True)
             return
 
+        self._apply_cli_esc_option()
         states_bytes = self._state_manager.encode_updates(self._state_manager.own)
         data = identy_bytes + b'\x00' + states_bytes
         self._prp_root.prp_tx(opt_id=PRP_OPT_20, tx_flag=False, data=data, prio=True)
@@ -173,12 +190,19 @@ class PRPHandshakeHandler:
 
         if not is_response:
             self._send_response(True)
-
-        if is_response:
-            self._pending = False
-        self._notify_gui()
+            self._notify_gui()
 
         return True
+
+    def _finish_handshake(self):
+        self._pending = False
+        self._pending_since = None
+        self._notify_gui()
+        self._prp_root.auto_login()
+
+    def _apply_cli_esc_option(self):
+        if self._prp_root.prp_rights.get_prp_cli_esc_always(self._prp_root.to_call_str):
+            self._state_manager.set_own('cli_esc', True)
 
     def _notify_gui(self):
         gui = self._prp_root.gui
@@ -200,14 +224,11 @@ class PRPHandshakeHandler:
     # ===================================================================
     def init_from_cli(self, remote_identy):
         """Wird von CLI aufgerufen, wenn Gegenstation identifiziert wurde"""
-        if 'PoPT' not in remote_identy.software:
-            logger.debug("PRP: Keine PoPT-Station – kein Handshake nötig")
+        if not self._prp_root.prp_rights.get_prp_handshake_always(self._prp_root.to_call_str):
+            logger.info(f"PRP: Ausgehender Handshake deaktiviert für {self._prp_root.to_call_str}")
             return
 
-        if version_tuple(remote_identy.version) < version_tuple(PRP_VER_RESTR_HANDSHAKE):
-            logger.warning("PRP: Gegenstation zu alt für Handshake")
-            return
-
+        logger.info(f"PRP: Handshake erzwungen für {self._prp_root.to_call_str}")
         self._set_remote_identy(remote_identy)
         self.initiate(short_format=False)
         self._notify_gui()

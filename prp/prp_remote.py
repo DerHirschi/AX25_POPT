@@ -178,6 +178,7 @@ class PRPremote:
     # ===================================================================
     def tasker(self):
         """ Called fm ax25Conn """
+        self._handshake.tasker()
         self._remote_monitor.task()
         # == PRP L3
         if self._use_transporter():
@@ -369,6 +370,23 @@ class PRPremote:
             return
         self._prp_auth.request_login(password)
 
+    def auto_login(self):
+        """Automatischer PRP-Login nach erfolgreichem ausgehendem Handshake."""
+        if not self.is_handshake:
+            return False
+        if self._prp_auth.is_authenticated(self._to_call_str):
+            return False
+        if not self._rights.get_prp_auto_login(self._to_call_str):
+            return False
+        if PRP_OPT_LOGIN_RESP in self._state_manager.pending_states:
+            return False
+        if not (self._rights.get_auth_password(self._to_call_str) or
+                self._rights.get_sys_password(self._to_call_str)):
+            logger.warning(f"PRP Auth: Auto-Login ohne Passwort fuer {self._to_call_str}")
+            return False
+        self.cmd_login_request()
+        return True
+
     # ===================================================================
     # == OPT-ID 25 - Logout Stuff
     def cmd_logout(self):
@@ -420,11 +438,14 @@ class PRPremote:
     # == OPT-ID 62 - PRP CLI-ESC I/O -
     def prp_tx_esc_cli(self, payload: bytes):
         """ Sende CLI Escape - AX25Conn.send_data() """
+        if not self.is_handshake:
+            return False
         if not self._state_manager.own.get('cli_esc', False):
             return False
 
-        if not self._rights.is_function_allowed(self._to_call_str, 'cli_esc'):
-            return False
+        if not self._rights.get_prp_cli_esc_always(self._to_call_str):
+            if not self._rights.is_function_allowed(self._to_call_str, 'cli_esc'):
+                return False
 
         return self._cli_esc.send_cli_data(payload)
 

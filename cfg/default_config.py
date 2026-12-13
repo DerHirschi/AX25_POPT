@@ -550,6 +550,14 @@ def getNew_globalRights():
 
     )
 
+
+def getNew_PRP_cfg():
+    return dict(
+        handshake_always=False,     # Handshake auch ohne PoPT-/Versionsfreigabe senden
+        cli_esc_always=True,        # CLI-ESC standardmäßig im Handshake aktivieren
+        handshake_timeout=90,       # Sekunden bis ein unbeantworteter Handshake verworfen wird
+    )
+
 def getNew_RightLevelTab():
     from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL
     return {
