@@ -211,6 +211,18 @@ def test_auto_login_only_when_enabled_and_password_available():
     assert prp.auto_login() is False
 
 
+def test_manual_handshake_delegates_to_handler():
+    prp = PRPremote.__new__(PRPremote)
+    prp._handshake = Mock()
+    prp._handshake.initiate.return_value = True
+
+    assert prp.manual_handshake() is True
+    prp._handshake.initiate.assert_called_once_with(short_format=False)
+
+    assert prp.manual_handshake(short_format=True) is True
+    prp._handshake.initiate.assert_called_with(short_format=True)
+
+
 def test_cli_esc_requires_completed_handshake():
     prp = PRPremote.__new__(PRPremote)
     prp._handshake = SimpleNamespace(is_completed=False)

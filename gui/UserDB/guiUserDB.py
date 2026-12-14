@@ -10,6 +10,7 @@ from fnc.str_fnc import conv_time_DE_str, get_strTab, lob_gen
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.UserDB.guiNewEntry import GUINewUserEntry
 from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
+from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.guiMsgBoxes import AskMsg
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
@@ -200,18 +201,24 @@ class UserDB(tk.Toplevel):
         tab4 = ttk.Frame(tabControl)
         tab5 = ttk.Frame(tabControl)
         tab6 = ttk.Frame(tabControl)
+        tab7 = ttk.Frame(tabControl)
 
         tabControl.add(tab1, text=self._getTabStr('main_page'))
         tabControl.add(tab2, text=self._getTabStr('settings'))
         tabControl.add(tab3, text=self._getTabStr('passwords'))
         tabControl.add(tab4, text=self._getTabStr('stations'))
         tabControl.add(tab5, text=self._getTabStr('remote_rights'))
+        tabControl.add(tab7, text=self._getTabStr('prp_options'))
         tabControl.add(tab6, text=self._getTabStr('connection_history'))
 
         # ====== Rights Level Editor Tab 5
         self._rights_tab = GUI_PRP_Rights(tab5, self)
         self._rights_tab.pack(fill="both", expand=True)
         # self.tree.bind('<<TreeviewSelect>>', self.entry_selected)
+
+        # ====== PRP Options Tab 7
+        self._prp_tab = GUI_PRP_Options(tab7, self)
+        self._prp_tab.pack(fill="both", expand=True)
 
         # ====== Connection History Tab 6
         self._conn_history_tab = GuiUserDbConnHistory(tab6, self)
@@ -514,6 +521,7 @@ class UserDB(tk.Toplevel):
         else:
             self._select_entry_fm_key(ent_key)
         self._rights_tab.on_entry_selected()
+        self._prp_tab.on_entry_selected()
         self._update_map()
         self._conn_history_tab.update_conn_his()
         root.toplevel_manager.userdb_win = self
@@ -674,6 +682,7 @@ class UserDB(tk.Toplevel):
             self.current_ent = self._user_db.get_entry(self._selected[-1])
             self._set_var_to_ent()
             self._rights_tab.on_entry_selected()
+            self._prp_tab.on_entry_selected()
             self._conn_history_tab.update_conn_his()
             return
         self._clean_ent()
@@ -829,6 +838,7 @@ class UserDB(tk.Toplevel):
     def _save_btn_cmd(self):
         db_entry = self.current_ent
         self._rights_tab.save()
+        self._prp_tab.save()
         self._save_vars()
         self._user_db.save_data()
 
@@ -1031,6 +1041,7 @@ class UserDB(tk.Toplevel):
         else:
             self._select_entry_fm_key(ent_key)
         self._rights_tab.on_entry_selected()
+        self._prp_tab.on_entry_selected()
 
     def destroy_win(self):
         if self._quit:
@@ -1040,6 +1051,7 @@ class UserDB(tk.Toplevel):
         if hasattr(self.NewUser_ent_win, 'destroy_win'):
             self.NewUser_ent_win.destroy_win()
         self._rights_tab.destroy()
+        self._prp_tab.destroy()
 
         self._map_widget.running = False
         self._map_widget.image_load_queue_tasks = []

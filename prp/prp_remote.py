@@ -322,6 +322,10 @@ class PRPremote:
         """ Bekommt Station Identy Objekt von CLI """
         self._handshake.init_from_cli(remote_identy)
 
+    def manual_handshake(self, short_format=False):
+        """Startet den PRP-Handshake manuell aus der GUI."""
+        return self._handshake.initiate(short_format=short_format)
+
     @property
     def is_handshake(self):
         return self._handshake.is_completed

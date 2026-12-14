@@ -8,6 +8,7 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP, CLI_TYP_D
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab, conv_timestamp_delta
+from gui.prp.guiPRP_control import PRP_ControlFrame
 from sound.popt_sound import SOUND
 
 
@@ -71,6 +72,7 @@ class SideTabbedFrame:
         # self.tab5_ch_links = ttk.Frame(self._tabControl)  # TODO
         tab6_monitor    = ttk.Frame(self._tabControl)
         tab7_tracer     = ttk.Frame(self._tabControl)
+        tab_prp         = ttk.Frame(self._tabControl)
         # self._path_plot = None
 
         ##############################################################
@@ -81,6 +83,7 @@ class SideTabbedFrame:
         self._tabControl.add(tab6_monitor,  text='Monitor')
         self._tabControl.add(tab2_mh,       text='MH')
         self._tabControl.add(tab7_tracer,   text='Tracer')
+        self._tabControl.add(tab_prp,       text=self._getTabStr('prp_settings'))
         if plot_frame:
             self._tabControl.add(plot_frame, text='BW-Plot')
         elif path_frame:
@@ -88,6 +91,16 @@ class SideTabbedFrame:
             self._tabControl.add(path_frame, text='Pacman')
 
         self._tabControl.pack(expand=1, fill="both")
+        ################################################
+        self._prp_control = PRP_ControlFrame(
+            tab_prp,
+            main_gui=self._root_class,
+            get_conn=self._root_class.get_conn,
+            frame_title='PRP',
+            polling_fallback=True,
+        )
+        self._prp_control.pack(fill='both', expand=True)
+        self._prp_tab_index = self._tabControl.index(tab_prp)
         ################################################
         #tab6_monitor.pack(expand=True, fill='both')
         ##############################################################
@@ -788,6 +801,8 @@ class SideTabbedFrame:
         except TclError:
             return False
         else:
+            if ind == self._prp_tab_index:
+                return self._prp_control.tasker()
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
                 return True
@@ -1079,6 +1094,9 @@ class SideTabbedFrame:
         except TclError:
             return False
         else:
+            if ind == self._prp_tab_index:
+                self._prp_control.refresh(sync_vars=True)
+                return True
             if ind != 0:
                 return False
         ret = False
