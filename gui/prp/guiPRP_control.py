@@ -45,7 +45,7 @@ class PRP_ControlFrame(ttk.Frame):
                                           'blink_rate': 'alarm_0',
                                           'init_state': True,
                                           'invert_blink': False,
-                                          'alarm_reset_behavior': 'restore'
+                                          'alarm_reset_behavior': 'enable'
                                           },
                         'init':          {'symbol': '⮔',
                                           'color': '#f0d402',

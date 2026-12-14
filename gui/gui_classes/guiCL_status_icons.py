@@ -281,8 +281,9 @@ class StatusFrame:
             rate = icon.blink_rate
 
             if alarm_on:
-                # Alten Zustand merken
-                icon.remember_state()
+                already_active = any(name in icons for icons in self._active_alarms.values())
+                if not already_active:
+                    icon.remember_state()
                 # Entferne aus alter Rate
                 for icons in self._active_alarms.values():
                     if name in icons:
