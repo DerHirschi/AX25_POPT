@@ -928,7 +928,9 @@ class AX25Port(object):
             axip_add=tuple(axip_add),
         ))
 
-        conn = self._new_connection(ax25_frame=ax_frame)
+        # a remote user connects on with his own call: use the config of the station he came in on
+        stat_fallback = str(getattr(link_conn, 'my_call_str', '') or '') if link_conn else ''
+        conn = self._new_connection(ax25_frame=ax_frame, stat_cfg_fallback=stat_fallback)
         if not conn:
             return False
         if link_conn:
@@ -939,7 +941,7 @@ class AX25Port(object):
             return False
         return conn
 
-    def _new_connection(self, ax25_frame):
+    def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
         """ New Outgoing Connection """
         ax25_frame.ctl_byte.SABMcByte()
         try:
@@ -975,7 +977,11 @@ class AX25Port(object):
         #     conn = AX25Conn(ax25_frame, rx=False, port=self)
         # except AX25ConnectionERROR:
         #     return False
-        conn = AX25Conn(ax25_frame, rx=False, port=self)
+        try:
+            conn = AX25Conn(ax25_frame, rx=False, port=self, stat_cfg_fallback=stat_cfg_fallback)
+        except ConnectionError:
+            logger.error(f"Port {self.port_id}: new_connection no station config for {ax25_frame.from_call.call_str}")
+            return False
         # conn.digi_call = digi_call
         # conn.cli.change_cli_state(1)
         self.connections[ax25_frame.addr_uid] = conn

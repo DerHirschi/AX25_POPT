@@ -615,6 +615,8 @@ class DefaultCLI(object):
         return False
     # Auto Name sharing #NAM#
     def _send_name_cmd_back(self):
+        if getattr(self._connection, 'stat_cfg_borrowed', False):
+            return      # remote user linked through: not our station, don't send our name
         stat_cfg: dict = self._connection.get_stat_cfg
         name = stat_cfg.get('stat_parm_Name', '')
         if name:

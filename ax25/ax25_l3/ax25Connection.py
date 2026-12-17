@@ -26,8 +26,12 @@ from sound.popt_sound import SOUND
 
 
 class AX25Conn:
-    def __init__(self, ax25_frame, port, rx=True):
-        """ AX25 L3 Connection """
+    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = ''):
+        """ AX25 L3 Connection
+        stat_cfg_fallback: station whose config is used when the own call has none
+        (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink) """
+        self._stat_cfg_fallback = str(stat_cfg_fallback or '')
+        self._stat_cfg_borrowed = False   # True: config of the fallback station is used
         """ Global Stuff """
         self.own_port           = port
         self._popt_handler      = port.popt_handler
@@ -226,6 +230,11 @@ class AX25Conn:
         stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self.my_call_str)
         if not stat_cfg:
             stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self.my_call)
+            if not stat_cfg and self._stat_cfg_fallback:
+                stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_fallback)
+                if not stat_cfg:
+                    stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_fallback.split('-')[0])
+                self._stat_cfg_borrowed = bool(stat_cfg)
             if not stat_cfg:
                 logger.error(f"No Station Config for {self.my_call_str}")
                 raise ConnectionError
@@ -597,6 +606,10 @@ class AX25Conn:
     def _init_cli(self):
         del self.cli
         cli_key = self._stat_cfg.get('stat_parm_cli', getNew_station_cfg().get('stat_parm_cli', CLI_TYP_NO_CLI))
+        if self._stat_cfg_borrowed:
+            # connection of a remote user (own call is not a PoPT station): it only links
+            # through, the borrowed station CLI would answer the remote side (CLI ping-pong)
+            cli_key = CLI_TYP_NO_CLI
         self.cli_type = str(cli_key)
         self.cli = CLI_OPT.get(cli_key, NoneCLI)(self)
         """
@@ -1512,6 +1525,11 @@ class AX25Conn:
         if self.l3_link is not None:
             return True
         return self.cli.service_cli
+
+    @property
+    def stat_cfg_borrowed(self) -> bool:
+        """ True: own call has no station config, the one of the linked station is used """
+        return self._stat_cfg_borrowed
 
     @property
     def get_stat_cfg(self):
