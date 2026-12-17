@@ -95,6 +95,10 @@ class LinkDialog(tk.Toplevel):
         ttk.Checkbutton(frm, text='Geheim (Ziel wird nicht weitergemeldet)',
                         variable=self._hidden).grid(row=row, column=0, columnspan=3, sticky='w')
         row += 1
+        self._constatus = tk.BooleanVar(value=data.get('constatus', True))
+        ttk.Checkbutton(frm, text='N-: Link nur bei Bedarf (ConStatus 1, Abbau nach L4-Timeout)',
+                        variable=self._constatus).grid(row=row, column=0, columnspan=4, sticky='w')
+        row += 1
         self._enabled = tk.BooleanVar(value=data['enabled'])
         ttk.Checkbutton(frm, text='Aktiv', variable=self._enabled).grid(row=row, column=0, sticky='w')
         row += 1
@@ -152,6 +156,7 @@ class LinkDialog(tk.Toplevel):
             call=call, alias=alias, typ=self._choices[self._typ.current()][0], port_id=port_id,
             digis=digis, hidden=self._hidden.get(), enabled=self._enabled.get(),
             axip_ip=self._axip_ip.get().strip() if is_axip else '', axip_port=axip_port, info=self._info.get(),
+            constatus=self._constatus.get(),
         ))
         if link is None:
             messagebox.showerror('Link', 'Ungültige Link-Daten', parent=self)

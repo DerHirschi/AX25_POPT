@@ -9,13 +9,15 @@ NET/ROM network layer (L3) for PoPT, modelled after TheNetNode-CB:
 
 All methods run in the routing worker thread.
 """
+import time
+
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
     L3_RTT_TIMEOUT, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
-    LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO,
+    LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX,
 )
 
 CHANGES = 0
@@ -40,7 +42,14 @@ class NetRomL3:
     def _send_i(self, peer, frame: bytes) -> bool:
         conn = peer.conn
         if conn is None or not peer.is_up:
+            if peer.on_demand and peer.enabled:
+                # THENETMOD toneig(): no link -> connbr(), the frame waits in the new link
+                if len(peer.demand_queue) < DEMAND_QUEUE_MAX:
+                    peer.demand_queue.append(bytes(frame))
+                self.e.links.connect_on_demand(peer)
+                return True
             return False
+        peer.l3_activity = time.time()
         conn.send_l3_frame(frame, 0xCF)
         peer.stats['tx_frames'] += 1
         peer.stats['tx_bytes'] += len(frame)
@@ -67,7 +76,14 @@ class NetRomL3:
 
     # ------------------------------------------------------------------
     # RX: I-frames on an interlink (netrom_rx)
+    def flush_demand_queue(self, peer):
+        """Link of a N- segment on demand is up: send the frames that caused it."""
+        frames, peer.demand_queue = peer.demand_queue, []
+        for frame in frames:
+            self._send_i(peer, frame)
+
     def rx_frame(self, peer, payload: bytes):
+        peer.l3_activity = time.time()          # l2rx.c: L3 I-frame restarts noatou
         peer.stats['rx_frames'] += 1
         peer.stats['rx_bytes'] += len(payload)
         self.e.trace('RX', peer, payload)
@@ -140,6 +156,8 @@ class NetRomL3:
                 continue
             if not peer.is_up:
                 continue
+            if THENETMOD and peer.on_demand:
+                continue        # l3rtt.c: THENET without permanent connect is not serviced
             if peer.rttstart:
                 if self.e.tic10() - peer.rttstart >= L3_RTT_TIMEOUT * 100:
                     peer.last_error = 'L3RTT timeout'

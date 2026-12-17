@@ -6,7 +6,7 @@ import unittest
 from core.routing.config import normalize_routing_cfg
 
 from ax25.ax25_netrom import codec
-from core.routing.constants import INP, TNN, NETROM, THENET, LOCAL, FLEXNET, DEFAULT_PARAMS, rtt2qual, HOST_MASK, VC_FAR
+from core.routing.constants import INP, TNN, NETROM, THENET, LOCAL, FLEXNET, DEFAULT_PARAMS, rtt2qual, HOST_MASK, VC_FAR, L3_RTT_TIME
 from core.routing.engine import RoutingEngine
 from core.routing.routing_db import Peer
 
@@ -457,6 +457,73 @@ class TestTheNet(RoutingSimBase):
         self.assertTrue(pb.quality > 0)
         self.assertFalse(pb.routes)
         self.assertIsNone(self.b.db.iscall('AAA')[1])
+
+
+class TestTheNetOnDemand(unittest.TestCase):
+    """THENETMOD constatus 1: N- link only on demand (l3rtt.c, toneig(), SetL4Timeout())."""
+
+    def setUp(self):
+        WIRE.clear()
+        ENGINES.clear()
+        self.a = make_engine('AAA', 'NODEA', [('BBB', THENET)])
+        self.b = make_engine('BBB', 'NODEB', [('AAA', THENET)])
+        for eng in (self.a, self.b):
+            ENGINES[eng.node_call] = eng
+            eng._sim_t = 0
+            eng.tic10 = (lambda e: (lambda: e._sim_t))(eng)
+        self.pa = self.a.db.find_peer('BBB')
+
+    def test_no_permanent_connect(self):
+        self.assertTrue(self.pa.on_demand)
+        self.assertFalse(self.a.links.needs_l2_link(self.pa))
+        self.a.links.tick()
+        self.assertEqual(list(self.a.links._requests), [])
+        self.pa.constatus = False           # ConStatus 0: permanent link like before
+        self.assertTrue(self.a.links.needs_l2_link(self.pa))
+
+    def test_l3_frame_connects_and_waits_for_the_link(self):
+        self.assertTrue(self.a.l3._send_i(self.pa, b'frame1'))
+        self.assertTrue(self.a.l3._send_i(self.pa, b'frame2'))
+        self.assertEqual(list(self.a.links._requests), [('connect', self.pa)])   # one connbr()
+        self.assertEqual(self.pa.link_state, 'connecting')
+        link(self.a, self.b)
+        self.assertEqual(self.pa.demand_queue, [])
+        self.assertEqual([w[3] for w in WIRE], [b'frame1', b'frame2'])
+        self.assertTrue(self.pa.l3_activity)
+
+    def test_no_l3_activity_drops_the_link(self):
+        ca, _cb = link(self.a, self.b)
+        limit = self.a.params['l4_timeout']
+        self.assertEqual(limit, 900)
+        now = self.pa.l3_activity
+        self.a.links.idle_check(now + limit - 1)
+        self.assertEqual(list(self.a.links._requests), [])
+        self.a.l3.rx_frame(self.pa, b'')           # L3 I-frame restarts the timeout
+        self.a.links.idle_check(self.pa.l3_activity + limit - 1)
+        self.assertEqual(list(self.a.links._requests), [])
+        self.a.links.idle_check(self.pa.l3_activity + limit)
+        self.assertEqual(list(self.a.links._requests), [('disconnect', ca)])
+        # a normal disconnect keeps the routes of the N- segment (link on demand)
+        self.pa.quality = self.a.params['min_quality']     # set by the UI broadcast (worqua)
+        self.a.db.add_route(self.pa, 'BBB', 1)
+        self.a._handle(('link_down', ca, ''))
+        self.assertIsNotNone(self.a.db.iscall('BBB')[1])
+        self.assertEqual(self.pa.link_state, 'down')
+
+    def test_permanent_link_is_not_dropped(self):
+        self.pa.constatus = False
+        link(self.a, self.b)
+        self.a.links.idle_check(self.pa.l3_activity + 10 ** 6)
+        self.assertEqual(list(self.a.links._requests), [])
+
+    def test_l3rtt_service_skips_on_demand_link(self):
+        link(self.a, self.b)
+        self.pa.rtt_time = 0
+        self.a.l3.l3rtt_service()
+        self.assertEqual(self.pa.rtt_time, 0)        # not serviced
+        self.pa.constatus = False
+        self.a.l3.l3rtt_service()
+        self.assertEqual(self.pa.rtt_time, L3_RTT_TIME)
 
 
 class TestFlexNet(RoutingSimBase):

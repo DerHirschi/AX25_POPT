@@ -40,7 +40,7 @@ class LinkManager:
             if prev is not None and prev.soll_typ == peer.soll_typ:
                 # keep runtime state of unchanged links
                 prev.cfg, prev.alias, prev.hidden, prev.enabled = peer.cfg, peer.alias, peer.hidden, peer.enabled
-                prev.axip, prev.info = peer.axip, peer.info
+                prev.axip, prev.info, prev.constatus = peer.axip, peer.info, peer.constatus
                 peer = prev
             peers.append(peer)
         for local in routing_cfg.get('local', []):
@@ -123,11 +123,36 @@ class LinkManager:
             return False
         if L4NOBAKE and peer.soll_typ == NETROM:
             return False    # l3rtt.c L4NOBAKE: type open - wait for the neighbour's link
+        if peer.on_demand:
+            return False    # l3rtt.c THENETMOD: no permanent connect, toneig()/iscall() connect
         return True
+
+    def connect_on_demand(self, peer):
+        """Worker thread: TNN connbr() from toneig()/iscall() for a N- segment without link."""
+        if peer.conn is not None or peer.link_state == 'connecting' or not peer.enabled:
+            return
+        if not self.e.node_call:
+            return
+        peer.connect_tries += 1
+        peer.set_link_state('connecting')
+        self.e.db.log_change('link', f'{peer.call}: N- link on demand')
+        self._requests.append(('connect', peer))
+
+    def idle_check(self, now: float):
+        """THENETMOD SetL4Timeout(): a N- link on demand without L3 traffic for L4-Timeout
+        seconds is dropped (no-activity timeout of the L2 link)."""
+        limit = int(self.e.params.get('l4_timeout', 900))
+        for peer in self.e.db.peers:
+            if peer.on_demand and peer.is_up and peer.conn is not None and peer.l3_activity:
+                if now - peer.l3_activity >= limit:
+                    peer.l3_activity = 0.0
+                    self.e.db.log_change('link', f'{peer.call}: no L3 activity for {limit} s, N- link down')
+                    self.disconnect(peer)
 
     def tick(self):
         """Every second: (re)connect links that are down."""
         now = time.time()
+        self.idle_check(now)
         for peer in self.e.db.peers:
             if not self.needs_l2_link(peer):
                 if peer.conn is not None and not peer.enabled:
@@ -136,6 +161,7 @@ class LinkManager:
             if peer.conn is not None or peer.link_state == 'connecting':
                 if peer.link_state == 'connecting' and now - peer.last_change > 120:
                     peer.set_link_state('down')     # request lost
+                    peer.demand_queue.clear()
                 continue
             if now < peer.next_connect:
                 continue

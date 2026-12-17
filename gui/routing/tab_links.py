@@ -114,7 +114,8 @@ class LinksTab(ttk.Frame):
             f"Status {peer['link_state']} seit {fmt_age(peer['last_change'])}  "
             f"Qualität {fmt_ms(peer['quality'])} ms  mein SRTT {fmt_ms(peer['my_quality'])} ms  "
             f"sein SRTT {fmt_ms(peer['his_quality'])} ms  letzte RTT {fmt_ms(peer['last_rtt'])} ms",
-            f"Software {peer['version'] or '-'}  MaxTime {peer['maxtime']}  Routen {peer['num_routes']}",
+            f"Software {peer['version'] or '-'}  MaxTime {peer['maxtime']}  Routen {peer['num_routes']}"
+            + (f"  Link bei Bedarf (L3 ruhig {peer.get('l3_idle', 0)} s)" if peer.get('on_demand') else ''),
             'Statistik: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
             f"Letzte Meldung: {peer['last_error'] or '-'}",
         ]

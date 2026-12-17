@@ -23,6 +23,7 @@ PARAM_TEXT = [
     ('l4_retrans', '24 L4-Retrans'),
     ('l4_acktim', '25 L4-Acktim'),
     ('timeout', '13 Timeout (L4, s)'),
+    ('l4_timeout', 'L4-Timeout (s, N- bei Bedarf)'),
     ('l3_max_time', '02 L3-MaxTime (x10 ms, 0=aus)'),
     ('test_ssid', '10 TestSSID (L+)'),
     ('max_nodes', 'Max. Ziele'),

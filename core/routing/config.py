@@ -42,7 +42,7 @@ def getNew_routing_cfg() -> dict:
 
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
-                axip_ip='', axip_port=0, info='')
+                axip_ip='', axip_port=0, info='', constatus=True)
 
 
 def _norm_call(value) -> str:
@@ -84,6 +84,8 @@ def normalize_link(entry: dict) -> dict | None:
     link['axip_ip'] = str(entry.get('axip_ip', '') or '').strip()
     link['axip_port'] = max(0, min(65535, _int(entry.get('axip_port', 0))))
     link['info'] = str(entry.get('info', '') or '')[:80]
+    # THENETMOD pp->constatus (only N-): True = link only on demand (TNN default 1)
+    link['constatus'] = bool(entry.get('constatus', True))
     return link
 
 

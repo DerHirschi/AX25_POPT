@@ -399,6 +399,7 @@ class RoutingEngine:
         elif kind == 'link_failed':
             _, peer, text = event
             peer.set_link_state('down')
+            peer.demand_queue.clear()
             peer.last_error = text
         elif kind == 'lplus':
             self.lplus.event(*event[1:])
@@ -457,6 +458,9 @@ class RoutingEngine:
             if peer.typ != THENET:
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
+            peer.l3_activity = time.time()      # l3misc.c: noatou = SetL4Timeout()
+            if peer.demand_queue:
+                self.l3.flush_demand_queue(peer)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
 
     def _link_reset(self, conn):
@@ -487,6 +491,8 @@ class RoutingEngine:
             return
         peer.conn = None
         peer.set_link_state('down')
+        peer.demand_queue.clear()
+        peer.l3_activity = 0.0
         peer.stats['resets'] += 1
         peer.next_connect = max(peer.next_connect, time.time() + 10)
         if peer.typ == FLEXNET:

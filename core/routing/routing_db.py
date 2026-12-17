@@ -63,6 +63,7 @@ class Peer:
         self.axip = (str(cfg.get('axip_ip', '') or ''), int(cfg.get('axip_port', 0) or 0))
         self.enabled = bool(cfg.get('enabled', True))
         self.info = str(cfg.get('info', '') or '')
+        self.constatus = bool(cfg.get('constatus', True))  # THENETMOD: N- link only on demand
         # runtime
         self.typ = self.soll_typ if self.soll_typ not in (0, 1) else NETROM   # INP/TNN are detected
         self.routes: dict[str, RouteEntry] = {}
@@ -81,6 +82,8 @@ class Peer:
         self.token = 0               # FlexNet token state (flexnet_l3.TOKEN_*)
         self.ssid_high = 0           # FlexNet: highest SSID of the neighbour's call range
         self.obscnt = 0              # THENETMOD: remaining life after the last UI broadcast (min)
+        self.l3_activity = 0.0       # last L3 I-frame on the link (THENETMOD noatou / L4Timeout)
+        self.demand_queue = []       # N- on demand: L3 frames until the link is up (TNN i3tolnk)
         self.connect_tries = 0
         self.next_connect = 0.0
         self.contime = 0.0
@@ -115,6 +118,11 @@ class Peer:
         return sum(1 for r in self.routes.values() if r.quality)
 
     @property
+    def on_demand(self) -> bool:
+        """THENETMOD: N- segment with constatus 1, the link exists only while L3 traffic needs it."""
+        return self.typ == THENET and self.constatus and not self.internal
+
+    @property
     def is_up(self) -> bool:
         return self.link_state == 'up'
 
@@ -138,7 +146,8 @@ class Peer:
             hidden=self.hidden, internal=self.internal, axip=self.axip, enabled=self.enabled, info=self.info,
             link_state=self.link_state, quality=self.quality, my_quality=self.my_quality,
             his_quality=self.his_quality, last_rtt=self.last_rtt, version=self.version, maxtime=self.maxtime,
-            ssid_high=self.ssid_high,
+            ssid_high=self.ssid_high, constatus=self.constatus, on_demand=self.on_demand,
+            l3_idle=int(time.time() - self.l3_activity) if self.l3_activity and self.link_state == 'up' else 0,
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
             stats=dict(self.stats), last_error=self.last_error,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),

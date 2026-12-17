@@ -98,6 +98,7 @@ L4_IRTT = 1000            # start SRTT
 L4_RETRY = 3
 L4_MAX_CIRCUITS = 200     # all.h NUMCIR
 L4_MAX_TXQUEUE = 150      # itocir() overload protection
+DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up
 
 # ---- default parameters (names follow TNN PARMS) ----------------------------
 DEFAULT_PARAMS = dict(
@@ -111,6 +112,8 @@ DEFAULT_PARAMS = dict(
     l4_retrans=3,         # 24: L4-Retrans (l4_beta1)
     l4_acktim=1,          # 25: L4-Acktim (l4_beta2)
     timeout=3600,         # 13: Timeout   (L4 no-activity, ininat, s)
+    l4_timeout=900,       # L4PAR L4-Timeout (THENETMOD L4Timeout, s): N- link on demand is dropped
+                          # after this time without L3 traffic
     l3_max_time=0,        # 02: L3-MaxTime (mymaxtime, 0 = off)
     test_ssid=15,         # 10: TestSSID (testid, SSID of the L+ test connect)
     max_nodes=500,
@@ -120,6 +123,6 @@ MESSTIME = 180            # l3local.h: L+ test interval (s)
 PARAM_LIMITS = dict(
     min_quality=(0, 255), l3_max_lt=(5, 50), infocast=(6, 960), broadcast=(1, 240),
     lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
-    l4_acktim=(1, 1000), timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15),
+    l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15),
     max_nodes=(10, 5000),
 )
