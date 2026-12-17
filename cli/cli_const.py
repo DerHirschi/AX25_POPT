@@ -9,6 +9,10 @@ CLI_DEF_CMD_ALL = ['?', 'ATR', 'AXIP', 'BELL', 'BWSTAT', 'BYE', 'C!', 'CH', 'CHI
 """
 CLI_DEF_CMD_BASIC = ['QUIT', 'BYE', 'HELP', '?', 'Q']
 
+# Routing commands of the NODE CLI (cli_cmd_routing.py, TNN syntax). Display for every
+# user level from 'basic' up, changes inside the commands need the SYS login.
+CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING']
+
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
 
 CLI_DEF_CMD_SYSOP = ['QUIT',
@@ -145,6 +149,15 @@ CLI_DEF_CMD_NODE =['QUIT',
                                 'LOGOUT',
                      # ==== Monitor
                      'MONITOR',
+                     # ==== Routing (TNN syntax, cli_cmd_routing.py)
+                     'NODES',
+                     'DEST',
+                     'ROUTES',
+                     'LINKS',
+                     'PARMS',
+                     'L4PARMS',
+                     'L3MHEARD',
+                     'ROUTING',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',

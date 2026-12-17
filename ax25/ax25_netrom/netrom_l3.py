@@ -99,6 +99,9 @@ class NetRomL3:
             return
         peer.stats['rx_l3'] += 1
         origin, dest = head['origin'], head['destination']
+        # l3netrom.c: L3 heard list, bytes after the L3 header
+        if origin != self.myid:
+            self.e.l3heard.rx(origin, peer.port_id, max(0, len(payload) - 15))
         ttl = max(0, int(head['ttl']) - 1)
         opcode = payload[19] & codec.OP_MASK
         # fast learn (orgnod, LEARN): only if we have no route via this peer yet
@@ -134,6 +137,7 @@ class NetRomL3:
         if self._send_i(best, codec.set_ttl(payload, ttl)):
             best.stats['tx_l3'] += 1
             self.e.stat('l3_forwarded')
+            self.e.l3heard.tx(dest, max(0, len(payload) - 15))
 
     # ------------------------------------------------------------------
     # TX for L4 (l3tx)
@@ -144,6 +148,7 @@ class NetRomL3:
         frame = codec.build_l3(self.myid, node.call, self.e.params['lifetime'], transport)
         if self._send_i(best, frame):
             best.stats['tx_l3'] += 1
+            self.e.l3heard.tx(node.call, len(frame))     # l3misc.c l3tx(): tx_bytes of the destination
             return True
         return False
 

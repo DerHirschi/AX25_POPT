@@ -87,6 +87,9 @@ class NetRomL4Session:
         self.LINK_rx_buff = ByteArrayBuffer()     # NET/ROM -> linked AX.25 connection
         self.is_link = False
         self.downlink = False                     # True: L4 circuit to an external local (L/L+) station
+        self.cli_uplink = False                   # True: started by 'C <node>' in the node CLI of the linked user
+        self.dest_alias = ''
+        self.via_call = ''
         self.is_link_remote = False
         self.digi_call = ''
         self.is_digi = False
@@ -343,6 +346,48 @@ class NetRomL4Session:
 
     def on_netrom_connected(self):
         self.send_sys_Msg_to_gui(f'\r*** Connected to {self.to_call_str} (NET/ROM)\r')
+        if self.cli_uplink and self.is_link and self.LINK_Connection is not None:
+            user = self.LINK_Connection
+            if getattr(user, 'cli', None) is not None:
+                user.cli.change_cli_state(5)
+            self.send_to_link(f'\r*** Connected to {self._dest_str()}\r'.encode('ASCII', 'ignore'))
+
+    def _node_str(self, user) -> str:
+        engine = self._get_engine()
+        if engine is not None and engine.alias:
+            return f'{engine.alias}:{engine.node_call}'
+        return str(user.my_call_str)
+
+    def _dest_str(self) -> str:
+        return f'{self.dest_alias}:{self.to_call_str}' if self.dest_alias else self.to_call_str
+
+    def _return_cli_user(self, reason: str):
+        """ 'C <node>' from the node CLI: the user stays connected and gets his node prompt back """
+        user = self.LINK_Connection
+        self.LINK_Connection = None
+        self.is_link = False
+        cm = getattr(self._popt_handler, 'connection_manager', None)
+        if cm is not None:
+            cm.del_link(self.uid)
+        if user is None:
+            return
+        # TNN global.c dmmsg / failmsg / recmsg
+        if reason in ('busy', 'failure'):
+            text = f"\r*** {'Busy from' if reason == 'busy' else 'Failure with'} {self._dest_str()}\r"
+        else:
+            text = f'\r*** Reconnected to {self._node_str(user)}\r'
+        try:
+            user.del_link()
+            cli = getattr(user, 'cli', None)
+            if cli is not None:
+                # same output path as the prompt: text first, then the node prompt
+                cli.change_cli_state(1)
+                cli.send_output(text, env_vars=False)
+                cli.send_prompt()
+            else:
+                user.tx_buf_rawData.buffer_write(text.encode('ASCII', 'ignore'))
+        except Exception as ex:
+            logger.error(f'NetRomL4Session: return to node CLI failed: {ex}')
 
     def on_netrom_disconnect(self, reason: str = ''):
         """ Called by the routing engine when the circuit is gone """
@@ -352,7 +397,9 @@ class NetRomL4Session:
         self.circuit = None
         text = {'busy': 'Busy fm', 'failure': 'Failure with'}.get(reason, 'Disconnected fm')
         self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} (NET/ROM)\r')
-        if getattr(self, 'l2_uplink', False) and reason in ('busy', 'failure'):
+        if self.cli_uplink and self.is_link:
+            self._return_cli_user(reason)
+        elif getattr(self, 'l2_uplink', False) and reason in ('busy', 'failure'):
             # L2 user bridged into NET/ROM: tell him why before his link is closed
             self.send_to_link(f'\r*** {text} {self.to_call_str}\r'.encode('ASCII', 'ignore'))
         try:
@@ -451,6 +498,13 @@ class NetRomL4Session:
         """ Core thread: data a linked AX.25 connection wrote into tx_buf_rawData goes out via L4 """
         if self._disconnected:
             return
+        link = self.LINK_Connection
+        if self.is_link and isinstance(link, NetRomL4Session):
+            # L4 <-> L4 (node CLI user on a circuit connects on via NET/ROM): an AX25Conn
+            # partner moves the data in its _link_crone(), two sessions pull from each other
+            data = link.LINK_rx_buff.buffer_flush()
+            if data:
+                self.tx_buf_rawData.buffer_write(data)
         if not self.tx_buf_rawData.is_empty and (self.circuit is None or self.circuit.state == 2):
             data = self.tx_buf_rawData.buffer_flush()
             if data:

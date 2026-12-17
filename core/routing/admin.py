@@ -1,0 +1,178 @@
+"""
+Configuration changes from the node CLI (TNN sysop commands LINKS +/-,
+PARMS, L4PARMS, ROUTES <call> QUAL=/CONSTATUS=) and the PoPT extension
+command ROUTING.
+
+Persistent changes go into the routing config (POPT_CFG 'routing'), are
+saved to disk and applied by the routing worker thread (engine
+reload_config(), like the GUI does). Runtime-only changes (THENET link
+quality) are posted to the worker thread. Nothing here touches the routing
+tables of the worker thread directly.
+"""
+import threading
+
+from ax25.ax25_netrom.codec import norm_call
+from core.routing.config import LINK_TYPES, normalize_link, norm_alias
+from core.routing.constants import PARAM_LIMITS
+
+# TNN PARMS numbers (TNN partab, l7cmds.c ccppar) of the parameters PoPT implements.
+PARMS_TAB = (
+    (2, 'L3-MaxTime', 'l3_max_time'),
+    (10, 'TestSSID', 'test_ssid'),
+    (13, 'Timeout', 'timeout'),
+    (17, 'Min-Quality', 'min_quality'),
+    (18, 'L3-MaxLT', 'l3_max_lt'),
+    (19, 'Infocast', 'infocast'),
+    (20, 'Broadcast', 'broadcast'),
+    (21, 'Lifetime', 'lifetime'),
+    (22, 'T-Window', 't_window'),
+    (23, 'L4-Bsytim', 'l4_bsytim'),
+    (24, 'L4-Retrans', 'l4_retrans'),
+    (25, 'L4-Acktim', 'l4_acktim'),
+)
+# THENETMOD L4PARMS (l3thenet.c L4partab), numbers as in TNN.
+L4PARMS_TAB = (
+    (1, 'Min-Quality', 'min_quality'),
+    (4, 'Broadcast', 'broadcast'),
+    (5, 'L4-Busytim', 'l4_bsytim'),
+    (6, 'L4-Timeout', 'l4_timeout'),
+)
+
+
+class AdminError(Exception):
+    pass
+
+
+def find_param(table, token: str):
+    """getparnum(): number or (abbreviated) parameter name -> table row."""
+    token = str(token or '').strip()
+    if not token:
+        return None
+    if token.isdigit():
+        num = int(token)
+        for row in table:
+            if row[0] == num:
+                return row
+        return None
+    token = token.upper()
+    for row in table:
+        if row[1].upper().startswith(token):
+            return row
+    return None
+
+
+class RoutingAdmin:
+    def __init__(self, engine):
+        self.e = engine
+        self._lock = threading.Lock()       # serialises read-modify-write of the routing config
+
+    # ---- config helpers ------------------------------------------------
+    @staticmethod
+    def _cfg():
+        from cfg.popt_config import POPT_CFG
+        return POPT_CFG
+
+    def _change(self, fnc):
+        """Read config, let `fnc` modify it, save + reload. Returns fnc's result."""
+        with self._lock:
+            popt_cfg = self._cfg()
+            routing = popt_cfg.get_routing_cfg()
+            result = fnc(routing)
+            popt_cfg.set_routing_cfg(routing)
+            try:
+                popt_cfg.save_MAIN_CFG_to_file()
+            except Exception as ex:
+                raise AdminError(f'config not saved: {ex}')
+        self.e.reload_config()
+        return result
+
+    # ---- routing on/off ------------------------------------------------
+    def set_enabled(self, enabled: bool):
+        def fnc(routing):
+            routing['enabled'] = bool(enabled)
+        self._change(fnc)
+
+    # ---- LINKS +/- -----------------------------------------------------
+    def link_add(self, typ: str, port_id: int, alias: str, call: str, digis: list, info: str = '') -> str:
+        """TNN register_neigb(): new link or update of the existing one (same call + port)."""
+        typ = str(typ).upper()
+        if typ not in LINK_TYPES:
+            raise AdminError('Invalid link type.')
+        if self.e.popt is not None and not self._port_exists(port_id):
+            raise AdminError('Invalid Port!')
+        entry = normalize_link(dict(call=call, alias=alias, typ=typ, port_id=port_id, digis=digis, info=info))
+        if entry is None:
+            raise AdminError('Invalid callsign.')
+
+        def fnc(routing):
+            for link in routing.setdefault('links', []):
+                if link.get('call') == entry['call'] and int(link.get('port_id', 0)) == entry['port_id']:
+                    for key in ('alias', 'typ', 'digis'):
+                        link[key] = entry[key]
+                    if info:
+                        link['info'] = entry['info']
+                    return 'Link is updated.'
+            routing['links'].append(entry)
+            return 'Link is registered.'
+        return self._change(fnc)
+
+    def link_delete(self, port_id: int, call: str) -> bool:
+        """TNN unregister_neigb()."""
+        call = norm_call(call)
+
+        def fnc(routing):
+            links = routing.get('links', [])
+            keep = [lk for lk in links if not (lk.get('call') == call and int(lk.get('port_id', 0)) == int(port_id))]
+            routing['links'] = keep
+            return len(keep) != len(links)
+        return self._change(fnc)
+
+    def link_set(self, call: str, port_id: int | None = None, **values) -> int:
+        """PoPT extension: enable/disable a link, set constatus. Returns number of changed links."""
+        call = norm_call(call)
+        allowed = {'enabled', 'constatus'}
+
+        def fnc(routing):
+            count = 0
+            for link in routing.get('links', []):
+                if link.get('call') != call or (port_id is not None and int(link.get('port_id', 0)) != int(port_id)):
+                    continue
+                for key, value in values.items():
+                    if key in allowed:
+                        link[key] = bool(value)
+                count += 1
+            return count
+        return self._change(fnc)
+
+    def _port_exists(self, port_id: int) -> bool:
+        try:
+            return int(port_id) in self.e.popt.port_manager.ax25_ports
+        except Exception:
+            return True
+
+    # ---- parameters ----------------------------------------------------
+    def set_param(self, key: str, value: int) -> int:
+        low, high = PARAM_LIMITS.get(key, (0, 1 << 30))
+        value = int(value)
+        if not low <= value <= high:
+            return int(self.e.params.get(key, 0))     # TNN ccp_par(): out of range -> unchanged
+
+        def fnc(routing):
+            routing.setdefault('params', {})[key] = value
+        self._change(fnc)
+        return value
+
+    def set_alias(self, alias: str) -> str:
+        alias = norm_alias(alias)
+
+        def fnc(routing):
+            routing['alias'] = alias
+        self._change(fnc)
+        return alias
+
+    # ---- ROUTES <call> QUAL= / CONSTATUS= (RoutesL4Para) -----------------
+    def peer_l4para(self, call: str, port_id: int, quality: int | None = None, constatus: int | None = None):
+        if constatus in (0, 1):
+            self.link_set(call, port_id, constatus=bool(constatus))
+        if quality is not None:
+            self.e.post('peer_quality', norm_call(call), int(port_id), int(quality))

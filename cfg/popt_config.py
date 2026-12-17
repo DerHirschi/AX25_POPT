@@ -151,12 +151,20 @@ class Main_CFG:
     def _normalize_routing_cfg(self):
         """ Routing config schema v2 (incl. migration of the old WIP 'netrom' block) """
         self._config['routing'] = normalize_routing_cfg(self._config.get('routing', {}))
+        if self._config['routing'].get('cli_rights', 0) < 1:
+            # once: new routing commands of the NODE CLI for the levels that have all CLI commands
+            from cli.cli_const import CLI_ROUTING_CMDS
+            for level in ('basic', 'extended'):
+                self.merge_into_right_level_tab(level, 'no_login', CLI_ROUTING_CMDS)
+            self._config['routing']['cli_rights'] = 1
 
     def get_routing_cfg(self) -> dict:
         return copy.deepcopy(self._config.get('routing', {}))
 
     def set_routing_cfg(self, routing: dict):
+        old_rights = int(self._config.get('routing', {}).get('cli_rights', 0) or 0)
         self._config['routing'] = normalize_routing_cfg(copy.deepcopy(routing))
+        self._config['routing']['cli_rights'] = max(old_rights, self._config['routing'].get('cli_rights', 0))
 
     ####################
     # File Fnc

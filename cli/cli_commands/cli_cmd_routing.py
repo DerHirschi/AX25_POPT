@@ -1,0 +1,385 @@
+"""
+Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
+(TNN SYSHELP / l7showl3.c, l7ccp.c, l7cmds.c, l3thenet.c, mh.c):
+
+    NODES    [*|[-]<qual>|<<nbr>|mask|name:|:name]   N <node|alias> [*]  (route test)
+    DEST     like NODES, FlexNet destinations with SSID ranges
+    ROUTES   [*|+]   R <call>   (sysop: R <call> QUAL=n CONSTATUS=0|1 for N- links)
+    LINKS    sysop: L +/- <typ> <port> <alias>:<call> [digi1 [digi2]] [INFO=<text>]
+    PARMS    sysop: PA <nr|name> <value>
+    L4PARMS  sysop: L4 <nr|name> <value>
+    L3MHEARD [<n>|*|<call>|mask]   sysop: L3 = <n>,  L3 - [<call>]
+    ROUTING  PoPT extension: status, circuits, change log, sysop: ON/OFF, ENABLE/DISABLE <call> [port], ALIAS
+
+Changes need the node sysop login (PoPT 'SYS', TNN issyso()). Output is
+built by core.routing.cli_view under the routing DB lock; changes go through
+core.routing.admin (config + engine reload / worker thread events).
+"""
+import time
+
+from ax25.ax25_netrom.codec import norm_call
+from cfg.logger_config import logger
+from cli.cli_modulBase import CliModulBase
+from core.routing import cli_view
+from core.routing.admin import AdminError, PARMS_TAB, L4PARMS_TAB, find_param
+from core.routing.config import LINK_TYPES
+from core.routing.constants import PARAM_LIMITS, THENET
+
+NRR_WAIT = 120          # s: answer of a route test is still delivered to the user
+
+
+class CliCmdRouting(CliModulBase):
+    def __init__(self, cli_main):
+        super().__init__(cli_main)
+        self._pending_traces = {}       # uid -> started
+        self._trace_seq = 0
+
+    # ---- helpers ---------------------------------------------------------
+    def _engine(self):
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is None or not engine.enabled or not engine.node_call:
+            return None
+        return engine
+
+    def _args(self) -> str:
+        enc = self._get_encoding()[0]
+        parts = []
+        for el in self._parameter:
+            if isinstance(el, bytes):
+                el = el.decode(enc, 'ignore')
+            parts.append(str(el).replace('\r', '').strip())
+        return ' '.join(p for p in parts if p)
+
+    def _is_sysop(self) -> bool:
+        return bool(getattr(self._cliMain, 'is_sysop_auth', False))
+
+    @staticmethod
+    def _not_active() -> str:
+        return '\r # NET/ROM routing is not active\r'
+
+    def _prefix(self, engine) -> str:
+        return f'{cli_view.node_id(engine)}> '
+
+    # ---- NODES / DEST ------------------------------------------------------
+    def cmd_nodes(self):
+        return self._nodes(dest=False)
+
+    def cmd_dest(self):
+        return self._nodes(dest=True)
+
+    def _nodes(self, dest: bool):
+        engine = self._engine()
+        if engine is None:
+            return self._not_active()
+        text, test_call = cli_view.show_nodes(engine, self._args(), dest=dest)
+        if test_call:
+            uid, err = engine.route_trace(test_call, requester=self._to_call_str)
+            if uid:
+                self._pending_traces[uid] = time.time()
+            elif err:
+                text += f'{self._prefix(engine)}{err}\r'
+        return '\r' + text
+
+    def cron(self):
+        """Node CLI cron: deliver answers of route tests (TNN send_async_response())."""
+        if not self._pending_traces:
+            return ''
+        engine = self._engine()
+        if engine is None:
+            self._pending_traces.clear()
+            return ''
+        out = ''
+        for result in engine.get_route_traces(self._trace_seq):
+            self._trace_seq = max(self._trace_seq, result['seq'])
+            if self._pending_traces.pop(result['uid'], None) is not None:
+                out += f"\r{self._prefix(engine)}{result['text']}\r"
+        now = time.time()
+        for uid, started in list(self._pending_traces.items()):
+            if now - started > NRR_WAIT:
+                del self._pending_traces[uid]
+        return out
+
+    # ---- CONNECT (routed) ------------------------------------------------
+    def connect_routed(self, parameter: list) -> str:
+        """TNN ccpcon() for 'C <dest>' without digis/port: NET/ROM node or alias -> L4
+        circuit, FlexNet destination or L/L+ station -> AX.25 connect along the routing
+        path. '' = not routed, the normal PoPT connect handles it."""
+        engine = self._engine()
+        if engine is None or len(parameter) != 1:
+            return ''
+        dest = parameter[0]
+        if isinstance(dest, bytes):
+            dest = dest.decode(self._get_encoding()[0], 'ignore')
+        dest = dest.replace('\r', '').strip().upper()
+        if not dest:
+            return ''
+        session, err = engine.cli_l4_connect(self._connection, dest)
+        if session is not None:
+            self._cliMain.cli_conn_cleanup()
+            self._cliMain.change_cli_state(4)
+            # l7conn.c setupmsg(): NET/ROM class destination
+            return f'\r{self._prefix(engine)}Interlink setup ({self._port_name(session.port_id)}) ...\r'
+        if err:
+            return f'\r # {err}\r'
+        with engine.db.lock:
+            target = engine.downlink_route(dest)
+            if target is None:
+                return ''
+            peer = target['peer']
+            port_id = peer.port_id
+            digis = list(target['digis'])
+            axip = engine.links.resolve_axip(peer) if engine.links.is_axip_port(port_id) else ('', 0)
+            dest_call = target['call']
+        self._cliMain.cli_conn_cleanup()
+        conn, msg = self._popt_handler.connection_manager.new_outgoing_connection(
+            own_call=self._to_call_str, dest_call=dest_call, via_calls=digis, port_id=port_id,
+            axip_add=axip, link_conn=self._connection, exclusive=True)
+        if conn:
+            self._cliMain.change_cli_state(4)
+            return msg
+        return f'\r*** Link Busy: {msg}\r'
+
+    def _port_name(self, port_id: int) -> str:
+        try:
+            port = self._popt_handler.port_manager.ax25_ports.get(int(port_id))
+            name = str(getattr(port, 'portname', '') or '')
+        except Exception:
+            name = ''
+        return name or f'P{port_id}'
+
+    # ---- ROUTES ----------------------------------------------------------
+    def cmd_routes(self):
+        engine = self._engine()
+        if engine is None:
+            return self._not_active()
+        args = self._args()
+        if not args:
+            return '\r' + cli_view.show_routes(engine)
+        if args[0] in '*+':
+            return '\r' + cli_view.show_routes(engine, printver=True)
+        words = args.split()
+        call = norm_call(words[0])
+        if len(words) > 1 and self._is_sysop():
+            with engine.db.lock:
+                peer = engine.db.find_peer(call)
+                is_thenet = peer is not None and peer.typ == THENET
+                port_id = peer.port_id if peer is not None else 0
+            if is_thenet:
+                return '\r' + self._routes_l4para(engine, call, port_id, words[1:])
+        return '\r' + cli_view.show_routes_via(engine, call)
+
+    def _routes_l4para(self, engine, call: str, port_id: int, words: list) -> str:
+        """l3thenet.c RoutesL4Para(): QUAL=n CONSTATUS=0|1"""
+        quality = constatus = None
+        tokens = ' '.join(words).replace('=', ' ').split()
+        i = 0
+        while i < len(tokens):
+            key = tokens[i].upper()
+            value = tokens[i + 1] if i + 1 < len(tokens) else ''
+            if key.startswith('Q') and value.isdigit():
+                quality = int(value)
+            elif key.startswith('C') and value.isdigit():
+                constatus = int(value)
+            i += 2
+        try:
+            engine.admin.peer_l4para(call, port_id, quality=quality,
+                                     constatus=constatus if constatus in (0, 1) else None)
+        except AdminError as ex:
+            return f'{ex}\r'
+        with engine.db.lock:
+            peer = engine.db.find_peer(call)
+            show_q = peer.quality if peer is not None else 0
+            show_c = int(peer.constatus) if peer is not None else 1
+        if quality is not None and 9 < quality < 256:
+            show_q = quality                # applied by the worker thread
+        if constatus in (0, 1):
+            show_c = constatus
+        return ('L4-Parameter:\r--Call----Quality---ConStatus--\r'
+                f'{call:<9s} {show_q:<3d}       {show_c:<1d}\r')
+
+    # ---- LINKS -----------------------------------------------------------
+    def cmd_links(self):
+        engine = self._engine()
+        if engine is None:
+            return self._not_active()
+        args = self._args()
+        sysop = self._is_sysop()
+        if sysop and args and args[0] in '+-':
+            msg = self._links_change(engine, args)
+            if msg:
+                return '\r' + msg
+        return '\r' + cli_view.show_links(engine, sysop)
+
+    def _links_change(self, engine, args: str) -> str:
+        """ccplnk(): + / - TYP [P] PORT ALIAS:CALL [digi1 [digi2]] [INFO=text]"""
+        mode, rest = args[0], args[1:].strip()
+        info = ''
+        if '=' in rest:
+            head, info = rest.split('=', 1)
+            rest = head.rsplit(' ', 1)[0] if ' ' in head else ''
+            info = info.strip()
+        words = rest.split()
+        if len(words) < 3:
+            return 'Syntax: L +/- TYP PORT ALIAS:CALL[-*] [Digi1 [Digi2]] [INFO=<text>]\r'
+        typ = words.pop(0).upper()
+        if words and words[0].upper() == 'P':
+            return 'Proxy links are not supported by PoPT.\r'
+        if typ not in LINK_TYPES:
+            return 'Invalid link type.\r'
+        if not words[0].isdigit():
+            return 'Invalid Port!\r'
+        port_id = int(words.pop(0))
+        ident = words.pop(0) if words else ''
+        alias, call = ident.split(':', 1) if ':' in ident else ('', ident)
+        if not call and words:
+            call = words.pop(0)
+        call = norm_call(call)
+        if not call or not call.replace('-', '').isalnum():
+            return 'Invalid callsign.\r'
+        if alias and not all(ch.isalnum() or ch in '#-_' for ch in alias):
+            return 'Invalid ident.\r'
+        digis = [norm_call(d) for d in words[:2]]
+        try:
+            if mode == '+':
+                msg = engine.admin.link_add(typ, port_id, alias, call, digis, info)
+                logger.info(f'{self._logTag}LINKS + {typ} {port_id} {alias}:{call} by {self._to_call_str}')
+                return msg + '\r'
+            if engine.admin.link_delete(port_id, call):
+                logger.info(f'{self._logTag}LINKS - {port_id} {call} by {self._to_call_str}')
+                return 'Link is deleted.\r'
+        except AdminError as ex:
+            return f'{ex}\r'
+        return ''
+
+    # ---- PARMS / L4PARMS -------------------------------------------------
+    def cmd_parms(self):
+        return self._parms('Parms:\r', PARMS_TAB)
+
+    def cmd_l4parms(self):
+        return self._parms('L4Parms:\r', L4PARMS_TAB)
+
+    def _parms(self, name: str, table):
+        engine = self._engine()
+        if engine is None:
+            return self._not_active()
+        args = self._args().split()
+        number = 0
+        if self._is_sysop() and args:
+            row = find_param(table, args[0])
+            if row is not None:
+                number = row[0]
+                if len(args) > 1 and args[1].isdigit():
+                    try:
+                        engine.admin.set_param(row[2], int(args[1]))
+                        logger.info(f'{self._logTag}{name.strip()} {row[1]}={args[1]} by {self._to_call_str}')
+                    except AdminError as ex:
+                        return f'\r{ex}\r'
+        params = self._current_params(engine)
+        return '\r' + cli_view.show_parms(self._prefix(engine) + name, table, params, PARAM_LIMITS, number)
+
+    @staticmethod
+    def _current_params(engine) -> dict:
+        """The saved config: a change is visible before the worker thread reloaded it."""
+        from cfg.popt_config import POPT_CFG
+        params = dict(engine.params)
+        params.update(POPT_CFG.get_routing_cfg().get('params', {}))
+        return params
+
+    # ---- L3MHEARD --------------------------------------------------------
+    def cmd_l3heard(self):
+        engine = self._engine()
+        if engine is None:
+            return self._not_active()
+        args = self._args()
+        if self._is_sysop() and args.startswith('='):
+            value = args[1:].strip()
+            with engine.db.lock:
+                num = engine.l3heard.set_max(int(value) if value.isdigit() else 0)
+            return f'\r{self._prefix(engine)}Capacity set to {num} entries.\r'
+        if self._is_sysop() and args.startswith('-'):
+            with engine.db.lock:
+                engine.l3heard.clear(norm_call(args[1:].strip()) if args[1:].strip() else '')
+            args = ''
+        return '\r' + cli_view.show_l3heard(engine, args)
+
+    # ---- ROUTING (PoPT extension) ----------------------------------------
+    def cmd_routing(self):
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is None:
+            return '\r # Routing engine not available\r'
+        words = self._args().split()
+        sub = words[0].upper() if words else ''
+        if sub in ('ON', 'OFF', 'ENABLE', 'DISABLE', 'ALIAS'):
+            if not self._is_sysop():
+                return '\r # Sysop login (SYS) required\r'
+            try:
+                return '\r' + self._routing_change(engine, sub, words[1:])
+            except AdminError as ex:
+                return f'\r{ex}\r'
+        if sub.startswith('CIR'):
+            return '\r' + self._circuits(engine)
+        if sub.startswith('LOG'):
+            num = int(words[1]) if len(words) > 1 and words[1].isdigit() else 20
+            return '\r' + self._change_log(engine, num)
+        if sub.startswith('STAT') or not sub:
+            return '\r' + self._status(engine)
+        return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
+                'DISABLE <call> [port] | ALIAS <alias>]\r')
+
+    def _routing_change(self, engine, sub: str, words: list) -> str:
+        admin = engine.admin
+        if sub in ('ON', 'OFF'):
+            admin.set_enabled(sub == 'ON')
+            logger.info(f'{self._logTag}ROUTING {sub} by {self._to_call_str}')
+            return f'Routing {"enabled" if sub == "ON" else "disabled"}.\r'
+        if sub == 'ALIAS':
+            if not words:
+                return f'Alias: {engine.alias}\r'
+            return f'Alias set to {admin.set_alias(words[0])}.\r'
+        if not words:
+            return f'Syntax: ROUTING {sub} <call> [port]\r'
+        port_id = int(words[1]) if len(words) > 1 and words[1].isdigit() else None
+        count = admin.link_set(words[0], port_id, enabled=(sub == 'ENABLE'))
+        if not count:
+            return 'Call does not stand in the links List!\r'
+        logger.info(f'{self._logTag}ROUTING {sub} {words[0]} by {self._to_call_str}')
+        return f'{count} link(s) {"enabled" if sub == "ENABLE" else "disabled"}.\r'
+
+    @staticmethod
+    def _status(engine) -> str:
+        snap = engine.snapshot()
+        status = snap['status']
+        peers = snap['peers']
+        up = sum(1 for p in peers if p['link_state'] == 'up' or p['internal'])
+        text = (f"Routing:  {status['status']}\r"
+                f"Node:     {cli_view.node_id(engine) or '-'}\r"
+                f"Links:    {up}/{len(peers)} up\r"
+                f"Nodes:    {len(snap['nodes'])}\r"
+                f"Circuits: {len(snap['circuits'])}\r")
+        counters = status.get('counters', {})
+        if counters:
+            text += 'Counters:\r'
+            items = sorted(counters.items())
+            for i in range(0, len(items), 3):
+                text += ''.join(f'  {k:<18s}{v:>7d}' for k, v in items[i:i + 3]) + '\r'
+        return text
+
+    @staticmethod
+    def _circuits(engine) -> str:
+        """L4 circuits (TNN USER/CIRCUIT view, diagnostics)."""
+        with engine.db.lock:
+            cirs = [cir.snapshot() for cir in engine.l4.active()]
+        text = 'Ci-State------User------Node------Win-Vs-Vr-TxQ-SRTT\r'
+        for cir in cirs:
+            text += (f"{cir['index']:2d} {cir['state'][:9]:<9s} {cir['user_call']:<9s} {cir['l3node']:<9s}"
+                     f"{cir['window']:3d} {cir['vs']:2d} {cir['vr']:2d} {cir['txq']:3d} {cir['srtt']:4d}\r")
+        return text if cirs else text + 'No circuits.\r'
+
+    @staticmethod
+    def _change_log(engine, num: int) -> str:
+        with engine.db.lock:
+            changes = list(engine.db.changes[-max(1, min(num, 200)):])
+        return ''.join(f"{time.strftime('%H:%M:%S', time.localtime(ts))} {kind:<6s} {text}\r"
+                       for ts, kind, text in changes) or 'No changes.\r'

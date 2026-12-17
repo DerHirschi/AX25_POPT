@@ -26,9 +26,11 @@ from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations
 from core.routing.constants import (
-    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, VC_FAR, DONT_CHANGE_QUAL,
+    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
     is_netrom_class,
 )
+from core.routing.l3_heard import L3Heard
+from core.routing.admin import RoutingAdmin
 from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
@@ -66,6 +68,8 @@ class RoutingEngine:
         self.counters = {}
         self.trace_buf = deque(maxlen=TRACE_MAX)
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
+        self.l3heard = L3Heard()  # TNN L3MHEARD
+        self.admin = RoutingAdmin(self)     # CLI/GUI configuration changes
         self._trace_seq = 0
         self._q = queue.Queue()
         self._thread = None
@@ -215,6 +219,34 @@ class RoutingEngine:
         conn.LINK_Connection, conn.is_link = session, True
         self.db.log_change('l4', f'L2 uplink {user} via {self.node_call} -> L4 {dest}')
         self._q.put(('l4_connect', session, dest, user, list(uplink_via)))
+
+    def cli_l4_connect(self, conn, dest: str):
+        """CLI thread: node CLI 'C <node|alias>' (TNN ccpcon() -> L4 connect): link the user's
+        AX.25 connection with a new NET/ROM circuit. On the circuit's end the user is
+        returned to the node CLI. Returns (session | None, error text)."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        if not self.enabled or not self.node_call:
+            return None, 'NET/ROM routing is disabled'
+        with self.db.lock:
+            node = self.db.find_node(dest) or self.db.find_alias(dest)
+            if node is None or node.call == self.node_call or self.is_own_call(node.call):
+                return None, ''
+            quality, peer = self.db.find_best(node.call, DG)
+            if peer is None or not quality:
+                return None, ''
+            node_call, node_alias = node.call, node.alias
+        user = norm_call(conn.to_call_str)
+        session = NetRomL4Session(self.popt, dest_call=node_call, own_call=user, port_id=peer.port_id)
+        session.cli_remote = False
+        session.cli_uplink = True
+        session.dest_alias = node_alias
+        session.via_call = peer.call
+        self.popt.connection_manager.l4_sessions[session.uid] = session
+        session.LINK_Connection, session.is_link = conn, True
+        conn.LINK_Connection, conn.is_link = session, True
+        self.db.log_change('l4', f'CLI {user} -> L4 {node_call}')
+        self._q.put(('l4_connect', session, node_call, user))
+        return session, ''
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
         return self.enabled
@@ -409,6 +441,8 @@ class RoutingEngine:
             self.l4.downlink_result(event[1], bool(event[2]))
         elif kind == 'gui':
             self._gui_action(*event[1:])
+        elif kind == 'peer_quality':
+            self._set_peer_quality(*event[1:])
         elif kind == 'l4_connect':
             session, dest, user_call = event[1:4]
             uplink_via = event[4] if len(event) > 4 else None
@@ -418,6 +452,18 @@ class RoutingEngine:
                 session.on_netrom_disconnect('failure')
             else:
                 session.circuit = cir
+
+    def _set_peer_quality(self, call: str, port_id: int, quality: int):
+        """l3thenet.c RoutesL4Para(): QUAL=10..255 for a THENET link, out of range only
+        repairs an unusable quality (worqua)."""
+        peer = self.db.find_peer(call, port_id)
+        if peer is None or peer.typ != THENET:
+            return
+        if 9 < quality < 256:
+            peer.quality = quality
+        elif peer.quality < 1:
+            peer.quality = int(self.params.get('min_quality', 0))
+        self.db.log_change('link', f'{peer.call}: quality set to {peer.quality} by sysop')
 
     def _gui_action(self, action: str, arg1, arg2):
         if action == 'l4_disc':

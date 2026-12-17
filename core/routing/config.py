@@ -157,6 +157,8 @@ def normalize_routing_cfg(routing) -> dict:
                                     enabled=bool(entry.get('enabled', True))))
     if routing.get('migrated_from'):
         result['migrated_from'] = routing.get('migrated_from')
+    # version of the routing CLI commands merged into the user right levels (popt_config)
+    result['cli_rights'] = _int(routing.get('cli_rights', 0))
     return result
 
 

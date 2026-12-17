@@ -360,6 +360,11 @@ class DefaultCLI(object):
     def set_cli_lang(self, lang_id: int):
         self._user_db_ent.Language    = int(lang_id)
 
+    @property
+    def is_sysop_auth(self) -> bool:
+        """ Node sysop: logged in with SYS (TNN issyso()) """
+        return bool(self._BaycomAuth_srv.is_auth)
+
     ##################################
     # Rechte / CMD Update
     def get_allowed_cmds(self):

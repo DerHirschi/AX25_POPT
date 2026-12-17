@@ -1,4 +1,5 @@
 from cfg.constant import CLI_TYP_NODE
+from cli.cli_commands.cli_cmd_routing import CliCmdRouting
 from cli.cli_main.cliMain import DefaultCLI
 
 
@@ -13,7 +14,39 @@ class NodeCLI(DefaultCLI):
     # Extra CMDs for this CLI
 
     def init(self):
-        pass
+        # Routing commands in TheNetNode syntax (NODES, ROUTES, LINKS, ...)
+        self._routing_cmds = CliCmdRouting(self)
+        rt = self._routing_cmds
+        self._command_set.update({
+            # CMD: (needed lookup len(cmd), cmd_fnc, Help-Str, Str-Vars allowed)
+            'NODES':    (1, rt.cmd_nodes,    'NET/ROM Nodes  (N [*|qual|mask|<call>])',        False),
+            'DEST':     (1, rt.cmd_dest,     'FlexNet Destinations',                           False),
+            'ROUTES':   (1, rt.cmd_routes,   'Routing Links  (R [*|<call>])',                  False),
+            'LINKS':    (1, rt.cmd_links,    'Links (Sysop: L +/- TYP PORT ALIAS:CALL [Digis])', False),
+            'PARMS':    (2, rt.cmd_parms,    'Routing Parameters (Sysop: PA <nr> <value>)',    False),
+            'L4PARMS':  (2, rt.cmd_l4parms,  'L4 / N- Parameters (Sysop: L4 <nr> <value>)',    False),
+            'L3MHEARD': (2, rt.cmd_l3heard,  'L3 MHeard (heard NET/ROM nodes)',                False),
+            'ROUTING':  (5, rt.cmd_routing,  'Routing status / circuits / log (PoPT)',         False),
+        })
+        # TNN abbreviations: N = NODES, PA = PARMS
+        for cmd, look_len in (('NAME', 2), ('PATH', 3)):
+            if cmd in self._command_set:
+                self._command_set[cmd] = (look_len,) + tuple(self._command_set[cmd][1:])
+
+    def _cmd_connect(self, exclusive=False):
+        """TNN ccpcon(): 'C <node|alias>' to a NET/ROM node opens an L4 circuit;
+        everything else is the normal PoPT (AX.25) connect."""
+        if not exclusive:
+            ret = self._routing_cmds.connect_routed(self._parameter)
+            if ret:
+                return ret
+        return super()._cmd_connect(exclusive=exclusive)
+
+    def cli_state_crone(self):
+        super().cli_state_crone()
+        ret = self._routing_cmds.cron()
+        if ret:
+            self.send_output(ret, env_vars=False)
 
     def _s2(self):
         return self._cmd_q()
