@@ -26,11 +26,14 @@ from sound.popt_sound import SOUND
 
 
 class AX25Conn:
-    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = ''):
+    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
         """ AX25 L3 Connection
         stat_cfg_fallback: station whose config is used when the own call has none
-        (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink) """
+        (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink)
+        stat_cfg_alias_of: own call is the routing alias of this station (incoming connect
+        to the node alias, TNN istome()): its config and CLI are used as our own """
         self._stat_cfg_fallback = str(stat_cfg_fallback or '')
+        self._stat_cfg_alias_of = str(stat_cfg_alias_of or '')
         self._stat_cfg_borrowed = False   # True: config of the fallback station is used
         """ Global Stuff """
         self.own_port           = port
@@ -235,6 +238,10 @@ class AX25Conn:
                 if not stat_cfg:
                     stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_fallback.split('-')[0])
                 self._stat_cfg_borrowed = bool(stat_cfg)
+            if not stat_cfg and self._stat_cfg_alias_of:
+                stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of)
+                if not stat_cfg:
+                    stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of.split('-')[0])
             if not stat_cfg:
                 logger.error(f"No Station Config for {self.my_call_str}")
                 raise ConnectionError

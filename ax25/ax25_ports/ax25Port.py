@@ -298,9 +298,27 @@ class AX25Port(object):
             return True
         return False
 
+    def _routing_alias_target(self, ax25_frame) -> str:
+        """ Node call if the frame is addressed to the routing alias (any SSID, TNN istome()).
+        TNN connects L-type locals by their LINKS alias. """
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return ''
+        alias     = str(getattr(engine, 'alias', '') or '').upper()
+        node_call = str(getattr(engine, 'node_call', '') or '')
+        if not alias or not node_call or str(ax25_frame.to_call.call).upper() != alias:
+            return ''
+        if node_call not in POPT_CFG.get_stationCalls_fm_port(self.port_id):
+            return ''
+        return node_call
+
     def _rx_new_conn_handler(self, ax25_frame):
         # New Incoming Connection
-        if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id):
+        alias_of = ''
+        if ax25_frame.to_call.call_str not in POPT_CFG.get_stationCalls_fm_port(self.port_id):
+            alias_of = self._routing_alias_target(ax25_frame)
+        if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id) or alias_of:
             block_list  = POPT_CFG.get_block_list_by_id(self.port_id)
             block_state = block_list.get(ax25_frame.from_call.call, 0)
             gui = self._popt_handler.get_gui()
@@ -319,7 +337,7 @@ class AX25Port(object):
             if uid not in self.connections.keys():
                 if not self._block_incoming_conn:
                     try:
-                        self.connections[uid] = AX25Conn(ax25_frame, port=self)
+                        self.connections[uid] = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
                     except ConnectionError:
                         return False
                     return True
