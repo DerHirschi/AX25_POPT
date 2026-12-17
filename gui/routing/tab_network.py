@@ -26,7 +26,7 @@ TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+')
 
 
 class NetworkTab(ttk.Frame):
-    parts = ('peers', 'nodes', 'nrr')
+    parts = ('peers', 'nodes', 'nrr', 'check')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -240,6 +240,8 @@ class NetworkTab(ttk.Frame):
                     canvas.create_line(x1, y1, x2, y2, fill=c['wait'], dash=(4, 3))
             elif edge.kind == 'nrr':
                 canvas.create_line(x1, y1, x2, y2, fill=c['own'], width=2, dash=(6, 2))
+            elif edge.kind == 'check':
+                canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=2, dash=(3, 3))
         dense = sum(1 for n in self._net.nodes.values() if n.kind == 'dest') > 60
         for call, (x, y) in xy.items():
             node = self._net.nodes[call]

@@ -20,7 +20,7 @@ RESULT_COLUMNS = [('time', 'rt_col_time', 70, tk.CENTER), ('dest', 'rt_col_dest'
 
 
 class TraceTab(ttk.Frame):
-    parts = ('nodes', 'peers', 'nrr')
+    parts = ('nodes', 'peers', 'nrr', 'check')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -38,6 +38,8 @@ class TraceTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_check_route'), command=self._check).pack(side=tk.LEFT, padx=2)
         self._via_btn = ttk.Button(bar, text=s('rt_btn_check_via'), command=self._check_via)
         self._via_btn.pack(side=tk.LEFT, padx=2)
+        self._block_btn = ttk.Button(bar, text=s('rt_btn_block'), command=self._toggle_block)
+        self._block_btn.pack(side=tk.LEFT, padx=2)
         ttk.Label(bar, text=s('rt_hint_nrr_cost')).pack(side=tk.LEFT, padx=10)
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -88,7 +90,8 @@ class TraceTab(ttk.Frame):
             for route in node['routes']:
                 best = node['best_peer'] == route['peer']
                 rows.append((f"{route['peer']}|{route['port_id']}", (
-                    route['peer'] + (' *' if best else ''), route['typ'], route['port_id'],
+                    route['peer'] + (' *' if best else '') + (' ⊘' if (node['call'], route['peer']) in self._manual_blocks() else ''),
+                    route['typ'], route['port_id'],
                     fmt_ms(route['route_quality']), fmt_ms(route['quality']), route['lt'],
                     route['timeout'] or s('rt_fixed'), route['reported'], fmt_age(route['updated'])),
                     ('own' if best else ('up' if route['quality'] else 'off'),)))
@@ -112,11 +115,34 @@ class TraceTab(ttk.Frame):
         iid = self.ways.selected()
         return iid.split('|')[0] if iid else ''
 
+    def _manual_blocks(self) -> set:
+        return {tuple(p) for p in (self._snap.get('check') or {}).get('manual', [])}
+
     def _update_via(self):
         """'Check over this way' only for a selected neighbour that reports the destination."""
         iid = self.ways.selected()
         ok = bool(iid) and 'off' not in self.ways.tree.item(iid, 'tags')
         self._via_btn.state(['!disabled'] if ok else ['disabled'])
+        dest = self._dest_call()
+        way = (dest, self._selected_way())
+        self._block_btn.state(['!disabled'] if iid and dest else ['disabled'])
+        self._block_btn.configure(text=self._getTabStr('rt_btn_unblock' if way in self._manual_blocks()
+                                                       else 'rt_btn_block'))
+
+    def _dest_call(self) -> str:
+        dest = self._dest.get().strip().upper()
+        node = next((n for n in self._snap.get('nodes', []) if n['call'] == dest or (n['alias'] or '').upper() == dest),
+                    None)
+        return node['call'] if node else ''
+
+    def _toggle_block(self):
+        engine = self._win.engine
+        dest, nbr = self._dest_call(), self._selected_way()
+        if engine is None or not dest or not nbr:
+            return
+        blocked = (dest, nbr) not in self._manual_blocks()
+        text = self._getTabStr('rt_done_blocked' if blocked else 'rt_done_unblocked').format(dest=dest, nbr=nbr)
+        self._win.submit(engine.admin.check_block, dest, nbr, blocked, done_text=text)
 
     def _check_via(self):
         via = self._selected_way()

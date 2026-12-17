@@ -78,8 +78,7 @@ class RoutingStatusView(ttk.Frame):
         status = snap['status']
         lines = []
         head = node_name(status.get('alias', ''), status.get('node_call', '') or '-')
-        state = {'running': '', 'disabled': s('rt_state_off'), 'stopped': s('rt_state_off')}.get(
-            status.get('status', ''), status.get('status', ''))
+        state = sm.engine_state_text(s, status)
         lines.append(([(f"{head}   {state}".rstrip(), 'head')], ('overview', '')))
         durations = self._watch.update(snap.get('circuits', []))
         rows = [
@@ -134,8 +133,11 @@ class RoutingStatusView(ttk.Frame):
         s = self._getTabStr
         if area == 'engine':
             age = int(time.time() - info['last_change']) if info.get('last_change') else 0
-            return s('rt_st_engine_text').format(nodes=info['nodes'], links=info['links'],
+            text = s('rt_st_engine_text').format(nodes=info['nodes'], links=info['links'],
                                                  age=fmt_age(info['last_change']) if age else '-')
+            if info.get('suspect') or info.get('dead'):
+                text += ', ' + s('rt_st_check_text').format(suspect=info['suspect'], dead=info['dead'])
+            return text
         if area == 'circuits':
             return s('rt_st_circuits_text').format(**info)
         if area == 'bridge':

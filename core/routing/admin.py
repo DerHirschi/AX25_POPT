@@ -9,6 +9,7 @@ reload_config(), like the GUI does). Runtime-only changes (THENET link
 quality) are posted to the worker thread. Nothing here touches the routing
 tables of the worker thread directly.
 """
+import copy
 import threading
 
 from ax25.ax25_netrom.codec import norm_call
@@ -82,12 +83,27 @@ class RoutingAdmin:
         from cfg.popt_config import POPT_CFG
         return POPT_CFG
 
+    @staticmethod
+    def check_new_errors(before: dict, after: dict):
+        """CLI changes: the same checks as the GUI (config_check.validate). Only errors the
+        change introduces are refused, existing ones do not block other changes."""
+        from core.routing.config_check import validate, ERROR
+        from fnc.str_fnc import get_strTab
+        old = {(p.where, p.key) for p in validate(before) if p.level == ERROR}
+        new = [p for p in validate(after) if p.level == ERROR and (p.where, p.key) not in old]
+        if new:
+            # CLI answers are English (TNN style): column 1 of the string table
+            raise AdminError('; '.join(f'{p.where}: {p.text(lambda k: get_strTab(k, 1, warning=False))}'
+                                       for p in new))
+
     def _change(self, fnc):
-        """Read config, let `fnc` modify it, save + reload. Returns fnc's result."""
+        """Read config, let `fnc` modify it, check, save + reload. Returns fnc's result."""
         with self._lock:
             popt_cfg = self._cfg()
             routing = popt_cfg.get_routing_cfg()
+            before = copy.deepcopy(routing)
             result = fnc(routing)
+            self.check_new_errors(before, routing)
             popt_cfg.set_routing_cfg(routing)
             try:
                 popt_cfg.save_MAIN_CFG_to_file()
@@ -268,7 +284,9 @@ class RoutingAdmin:
         with self._lock:
             popt_cfg = self._cfg()
             routing = popt_cfg.get_routing_cfg()
+            before = copy.deepcopy(routing)
             result = fnc(routing)
+            self.check_new_errors(before, routing)
             popt_cfg.set_routing_cfg(routing)
             try:
                 popt_cfg.save_MAIN_CFG_to_file()
@@ -291,8 +309,11 @@ class RoutingAdmin:
         with self._lock:
             popt_cfg = self._cfg()
             routing = popt_cfg.get_routing_cfg()
+            before = copy.deepcopy(routing)
             check = normalize_check_cfg(routing.get('check', {}))
             result = fnc(check)
+            routing['check'] = check
+            self.check_new_errors(before, routing)
             routing['check'] = normalize_check_cfg(check)
             popt_cfg.set_routing_cfg(routing)
             try:

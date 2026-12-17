@@ -66,7 +66,7 @@ class NetworkMapLayer:
             if old is not None:
                 self._delete(old[1])
             color = self._colors['own'] if edge.kind == 'nrr' else self._colors.get(edge.state, self._colors['off'])
-            width = 3 if edge.kind in ('link', 'nrr') else 1
+            width = 3 if edge.kind in ('link', 'nrr') else (2 if edge.kind == 'check' else 1)
             try:
                 path = self._map.set_path([positions[edge.a], positions[edge.b]], color=color, width=width)
             except Exception as ex:

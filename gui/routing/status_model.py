@@ -59,11 +59,25 @@ class CircuitWatch:
         return {key: now - since for key, (_state, since) in result.items()}
 
 
+def engine_state_text(get, status: dict) -> str:
+    """Translated engine state for headers ('' while running). get: string table lookup."""
+    code = status.get('status_code') or status.get('status', '')
+    if code == 'running':
+        return ''
+    if code in ('disabled', 'stopped'):
+        return get('rt_state_off')
+    if code == 'no_node_call':
+        return get('rt_engine_no_node_call').format(**status.get('status_args', {}))
+    return status.get('status', '')
+
+
 def engine_light(snap: dict) -> tuple[str, dict]:
     status = snap.get('status', {})
     peers = snap.get('peers', [])
+    check = status.get('check') or {}
     info = dict(nodes=status.get('num_nodes', 0), links=status.get('num_peers', len(peers)),
-                last_change=status.get('last_change', 0.0), text=status.get('status', ''))
+                last_change=status.get('last_change', 0.0), text=status.get('status', ''),
+                suspect=check.get('suspect', 0), dead=check.get('dead', 0))
     if not status.get('node_call'):
         return RED, info
     if not status.get('running', True):
@@ -77,6 +91,8 @@ def engine_light(snap: dict) -> tuple[str, dict]:
         state = link_state(peer)
         if state == 'connecting' or state == 'down':
             light = YELLOW
+    if info['suspect'] or info['dead']:
+        light = YELLOW              # route check: suspect / dead ways (display, BERICHT_PHASE7 7.3)
     return light, info
 
 
@@ -138,7 +154,8 @@ TRAFFIC_WARN_LOAD = 70.0       # % of the port baud rate (max. minute of the las
 # click on a status line -> (area, tab) of the routing window (side frame and overview)
 AREA_TARGETS = {'engine': ('operation', 'links'), 'links': ('operation', 'links'),
                 'circuits': ('operation', 'circuits'), 'bridge': ('config', 'config'),
-                'ip': ('ip', 'ip'), 'overview': ('operation', 'overview'), 'traffic': ('diag', 'traffic')}
+                'ip': ('ip', 'ip'), 'overview': ('operation', 'overview'), 'traffic': ('diag', 'traffic'),
+                'check': ('network', 'check')}
 
 
 def traffic_light(snap: dict) -> tuple[str, dict]:

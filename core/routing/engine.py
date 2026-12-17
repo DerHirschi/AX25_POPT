@@ -12,6 +12,7 @@ Threads:
 NET/ROM (N-, N, N+), INP (I) on the same code path, local links (L, L+),
 FlexNet (F, ax25_flexnet/flexnet_l3.py).
 """
+import os
 import queue
 import threading
 import time
@@ -22,7 +23,7 @@ from ax25.ax25_netrom.codec import norm_call, split_call
 from ax25.ax25_netrom.l4 import NetRomL4, CONNECTED, LINK_SETUP
 from ax25.ax25_netrom.netrom_l3 import NetRomL3
 from ax25.ax25_netrom.nrr import NetRomNRR
-from cfg.constant import VER, SERVICE_CH_START
+from cfg.constant import VER, SERVICE_CH_START, CFG_data_path
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations
@@ -40,6 +41,7 @@ from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.routing_db import RoutingDB
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
+from core.routing.history import RoutingHistory
 
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
@@ -74,7 +76,11 @@ class RoutingEngine:
         self.l4 = NetRomL4(self)
         self.nrr = NetRomNRR(self)
         self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
+        # data/routing history (Phase 7): written only with a PoPT core (not in tests)
+        self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
+        self.db.change_hook = self.history.on_change
         self.status_text = 'stopped'
+        self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
         self.counters = {}
         self.trace_buf = deque(maxlen=TRACE_MAX)
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
@@ -101,6 +107,8 @@ class RoutingEngine:
         self._running = True
         self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
         self._thread.start()
+        if self.history.enabled:
+            self.history.start()
         logger.info(f'Routing: started (node={self.node_call or "-"}, enabled={self.enabled})')
 
     def stop(self):
@@ -110,6 +118,8 @@ class RoutingEngine:
             self._thread.join(timeout=2)
         with self.db.lock:
             self.ip.stop()
+            self._close_hour(partial=True)
+        self.history.stop()
 
     def reload_config(self, wait: float = 0.0):
         """Called by the GUI/CLI after the routing config was saved. wait > 0: block (not in
@@ -152,12 +162,19 @@ class RoutingEngine:
                                if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))}
             self.links.setup_static_routes()
             self.check.configure(routing.get('check', {}))
+            check_cfg = routing.get('check', {})
+            self.history.keep_days = int(check_cfg.get('keep_days', 180))
+            self.history.enabled = bool(check_cfg.get('history', True)) and self.popt is not None
             if not node_call:
-                self.status_text = f'no node call (stations with CLI NODE: {", ".join(get_node_stations(POPT_CFG)) or "none"})'
+                stations = ', '.join(get_node_stations(POPT_CFG)) or '-'
+                self.status_text = f'no node call (stations with CLI NODE: {stations})'
+                self.status_code = ('no_node_call', dict(stations=stations))
             elif not self.enabled:
                 self.status_text = 'disabled'
+                self.status_code = ('disabled', {})
             else:
                 self.status_text = 'running'
+                self.status_code = ('running', {})
             self.db.log_change('cfg', f'config loaded: node={node_call} alias={self.alias} '
                                       f'links={len(peers)} status={self.status_text}')
             if self.ip.load_config(routing, autoipr_before) and self.enabled:
@@ -467,6 +484,14 @@ class RoutingEngine:
                 self.ip.node_removed(call)
             self.ip.minute_tick()
             self.traffic.minute_tick()
+            self.history.hour.nodes(len(self.db.nodes))
+            if self.history.hour_due(time.time()):
+                self._close_hour()
+
+    def _close_hour(self, partial: bool = False):
+        """Worker: hour record for data/routing (counters, check states, traffic of the hour)."""
+        self.history.close_hour(time.time(), len(self.db.nodes), sum(1 for p in self.db.peers if p.is_up),
+                                self.check.counts(), self.traffic.take_hour(), partial=partial)
 
     def _handle(self, event):
         kind = event[0]
@@ -822,6 +847,7 @@ class RoutingEngine:
         if 'status' in parts:
             snap['status'] = dict(
                 enabled=self.enabled, node_call=self.node_call, alias=self.alias, status=self.status_text,
+                status_code=self.status_code[0], status_args=dict(self.status_code[1]),
                 params=dict(self.params), counters=dict(self.counters), tic10=self.tic10(),
                 bridge=self.bridge.snapshot(), running=self._running,
                 num_peers=len(self.db.peers), num_nodes=len(self.db.nodes),

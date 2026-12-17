@@ -242,3 +242,113 @@ class TestCheckView(RoutingSimBase):
         self.assertIn('effect off', text)
         self.assertIn('dead, ignored', text)
         self.assertIn('CCC', text)
+
+
+class TestHistory(unittest.TestCase):
+    def test_write_load_cleanup(self):
+        import os
+        import tempfile
+        from core.routing.history import RoutingHistory, load_history, link_of
+        self.assertEqual(link_of('route+', 'CCC via BBB'), 'BBB')
+        self.assertEqual(link_of('link', 'TEST01 port 2 down (timeout)'), 'TEST01')
+        self.assertEqual(link_of('rtt', 'TEST01: L3RTT timeout -> link reset'), 'TEST01')
+        with tempfile.TemporaryDirectory() as path:
+            hist = RoutingHistory(path, keep_days=30)
+            hist.start()
+            hist.on_change('link', 'TEST01 port 2 down')
+            hist.on_change('route-', 'CCC via TEST01')         # counted only
+            hist.count('l4_fail', 'TEST01')
+            hist.close_hour(time.time(), 12, 2, dict(ok=1, suspect=0, dead=0, manual=0),
+                            dict(traffic={'2': {'inp': [10, 20]}}, ports={}), partial=True)
+            old = os.path.join(path, 'events_2000-01.jsonl')
+            with open(old, 'w') as file:
+                file.write('{}\n')
+            hist.stop()
+            data = load_history(path, time.time() - 7200)
+            self.assertEqual([e['k'] for e in data['events']], ['link'])
+            self.assertEqual(len(data['hours']), 1)
+            record = data['hours'][0]
+            self.assertEqual(record['counts'], {'link': 1, 'route-': 1, 'l4_fail': 1})
+            self.assertEqual(record['links']['TEST01'], {'link': 1, 'route-': 1, 'l4_fail': 1})
+            self.assertEqual(record['traffic']['2']['inp'], [10, 20])
+            self.assertTrue(record['partial'])
+            self.assertFalse(os.path.exists(old))            # older than keep_days
+
+
+class TestHistoryStats(unittest.TestCase):
+    def make(self):
+        hours = []
+        base = time.mktime((2026, 12, 1, 0, 0, 0, 0, 0, -1))
+        for day in range(5):
+            for hour in range(24):
+                t = base + day * 86400 + hour * 3600
+                link_down = 1 if hour == 3 else 0                      # every night at 03:00
+                hours.append(dict(t=t, hour=time.strftime('%Y-%m-%d %H', time.localtime(t)), nodes=100 + hour,
+                                  counts={'link': link_down, 'route+': 2}, links={'TEST01': {'link': link_down}},
+                                  traffic={'2': {'inp': [100, 50], 'l4data': [10, 0]}},
+                                  ports={'2': dict(load_max=5.0, rx=1, tx=1)}))
+        return hours
+
+    def test_profile_and_recurring(self):
+        from core.routing import history_stats as hs
+        hours = self.make()
+        self.assertEqual(hs.recurring_hours(hours, 'link_events'), [3])
+        self.assertEqual(hs.recurring_hours(hours, 'link_events', link='TEST01'), [3])
+        profile = hs.hour_profile(hours, 'route_changes')
+        self.assertEqual(profile[5]['mean'], 2.0)
+        days, matrix = hs.heatmap(hours, 'link_events')
+        self.assertEqual(len(days), 5)
+        self.assertEqual(matrix[0][3], 1.0)
+        self.assertEqual(hs.value(hours[0], 'overhead_bytes'), 150.0)
+        self.assertEqual(hs.value(hours[0], 'payload_bytes'), 10.0)
+
+    def test_merge_partial(self):
+        from core.routing import history_stats as hs
+        a = dict(t=1000.0, hour='2026-12-01 00', partial=True, nodes=5, nodes_min=4, counts={'link': 1},
+                 links={'X': {'link': 1}}, traffic={'2': {'inp': [1, 2]}}, ports={'2': dict(load_max=3.0, rx=1, tx=1)})
+        b = dict(t=1100.0, hour='2026-12-01 00', partial=True, nodes=7, nodes_min=6, counts={'link': 2},
+                 links={'X': {'link': 2}}, traffic={'2': {'inp': [1, 1]}}, ports={'2': dict(load_max=9.0, rx=2, tx=2)})
+        merged = hs.merge_hours([a, b])
+        self.assertEqual(len(merged), 1)
+        rec = merged[0]
+        self.assertEqual(rec['counts']['link'], 3)
+        self.assertEqual(rec['links']['X']['link'], 3)
+        self.assertEqual(rec['traffic']['2']['inp'], [2, 3])
+        self.assertEqual(rec['ports']['2']['load_max'], 9.0)
+        self.assertEqual((rec['nodes'], rec['nodes_min']), (7, 4))
+
+
+class TestCustomRights(unittest.TestCase):
+    def test_merge_once_only_for_full_basic(self):
+        import core.popt_core  # noqa: F401  (import order of the PoPT config)
+        from UserDB.rights_manager import merge_routing_cmds
+        from cli.cli_const import CLI_DEF_CMD_ALL, CLI_ROUTING_CMDS, CLI_IP_CMDS
+        base = [c for c in CLI_DEF_CMD_ALL if c not in CLI_ROUTING_CMDS + CLI_IP_CMDS]
+        full = dict(no_login=list(base), with_login=[])
+        self.assertTrue(merge_routing_cmds(full))
+        self.assertIn('NODES', full['no_login'])
+        self.assertIn('IPROUTE', full['no_login'])
+        full['no_login'].remove('NODES')                 # removed by the sysop later: stays removed
+        self.assertFalse(merge_routing_cmds(full))
+        self.assertNotIn('NODES', full['no_login'])
+        small = dict(no_login=['QUIT', 'BYE'], with_login=[])
+        merge_routing_cmds(small)
+        self.assertEqual(small['no_login'], ['QUIT', 'BYE'])
+        self.assertEqual(small['cli_rights'], 2)
+
+
+class TestCliValidation(unittest.TestCase):
+    def test_only_new_errors_refused(self):
+        import core.popt_core  # noqa: F401
+        from core.routing.admin import RoutingAdmin, AdminError
+        from core.routing.config import getNew_routing_cfg
+        before = getNew_routing_cfg()
+        before['params']['min_quality'] = -5            # existing error: does not block
+        after = getNew_routing_cfg()
+        after['params']['min_quality'] = -5
+        after['alias'] = 'NEU'
+        RoutingAdmin.check_new_errors(before, after)
+        after['check']['min_gap'] = 1                     # new error: refused with an English text
+        with self.assertRaises(AdminError) as ctx:
+            RoutingAdmin.check_new_errors(before, after)
+        self.assertIn('min_gap', str(ctx.exception))

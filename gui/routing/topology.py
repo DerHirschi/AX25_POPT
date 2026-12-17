@@ -47,7 +47,7 @@ class NetNode:
 class NetEdge:
     a: str
     b: str
-    kind: str                       # 'link' | 'best' | 'alt' | 'nrr'
+    kind: str                       # 'link' | 'best' | 'alt' | 'nrr' | 'check' (suspect/dead way)
     state: str = ''
     label: str = ''
 
@@ -103,6 +103,11 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
     net = Network(own=own)
     net.nodes[own] = NetNode(call=own, alias=status.get('alias', ''), kind='own', state='own')
     peer_types = {}
+    # route check (Phase 7): suspect -> 'wait', dead or manually blocked -> 'down'
+    checked = {(p['dest'], p['nbr']): ('down' if p['state'] == 'dead' else 'wait')
+               for p in (snap.get('check') or {}).get('pairs', []) if p['state'] != 'ok'}
+    for dest, nbr in (snap.get('check') or {}).get('manual', []):
+        checked[(dest, nbr)] = 'down'
     for peer in snap.get('peers', []):
         call = peer['call']
         peer_types[call] = peer.get('typ', '')
@@ -129,6 +134,9 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
             ip=node.get('ip', ''), routes=len(node.get('routes', [])))
         for route in node.get('routes', []):
             if route['peer'] not in net.nodes:
+                continue
+            if (call, route['peer']) in checked:
+                net.edges.append(NetEdge(route['peer'], call, 'check', checked[(call, route['peer'])]))
                 continue
             if route['peer'] == node.get('best_peer'):
                 net.edges.append(NetEdge(route['peer'], call, 'best', 'up', str(route.get('lt', ''))))

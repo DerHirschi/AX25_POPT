@@ -171,6 +171,7 @@ class RouteCheck:
 
     def observe(self, dest: str, nbr: str, ok: bool, source: str, detail: str = '', active: bool = False):
         now = time.time()
+        self.e.history.count(f"{source.split('-')[0]}_{'ok' if ok else 'fail'}", nbr)
         state = self._pair(dest, nbr)
         state.last = now
         state.events.append((now, ok, source, detail))

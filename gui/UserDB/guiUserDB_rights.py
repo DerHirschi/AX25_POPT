@@ -328,9 +328,12 @@ class GUI_PRP_Rights(ttk.Frame):
                 if var[0].get():
                     allowed_with_login.append(func)
 
+            from UserDB.rights_manager import CUSTOM_CLI_RIGHTS
             custom_rights = {
                 'no_login':   list(set(allowed_no_login)),
-                'with_login': list(set(allowed_with_login))
+                'with_login': list(set(allowed_with_login)),
+                # chosen by the sysop: the routing commands are not merged in again
+                'cli_rights': CUSTOM_CLI_RIGHTS,
             }
             setattr(self._current_entry, 'rights', custom_rights)
         else:
