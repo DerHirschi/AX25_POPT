@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from ax25.ax25_netrom.codec import is_valid_call, norm_call
-from core.routing.config import getNew_link_cfg, normalize_link
+from core.routing.config import getNew_link_cfg, normalize_link, norm_alias, LOCAL_LINK_TYPES
 
 TYPE_CHOICES = [
     ('L', 'L  – Lokal (ohne Messung)'),
@@ -17,12 +17,20 @@ TYPE_CHOICES = [
 
 
 class LinkDialog(tk.Toplevel):
-    def __init__(self, master, ports: dict, link: dict | None, on_save, existing: list, add_win_gc=None):
+    def __init__(self, master, ports: dict, link: dict | None, on_save, existing: list, add_win_gc=None,
+                 local_only=False):
+        """local_only: dialog for a local station without NET/ROM (TNN: LINKS + L/L+),
+        only the types L and L+ are offered."""
         super().__init__(master)
+        self._choices = [t for t in TYPE_CHOICES if t[0] in LOCAL_LINK_TYPES] if local_only else \
+            [t for t in TYPE_CHOICES if t[0] not in LOCAL_LINK_TYPES]
         self._add_win_gc = add_win_gc
         self.is_destroyed = False
         self.protocol('WM_DELETE_WINDOW', self.destroy)
-        self.title('Link bearbeiten' if link else 'Neuer Link')
+        if local_only:
+            self.title('Lokale Station bearbeiten' if link else 'Neue lokale Station')
+        else:
+            self.title('Link bearbeiten' if link else 'Neuer Link')
         self.resizable(False, False)
         self.transient(master)
         self._ports = ports                 # {port_id: (name, typ)}
@@ -30,6 +38,8 @@ class LinkDialog(tk.Toplevel):
         self._existing = existing
         self._orig = dict(link) if link else None
         data = dict(getNew_link_cfg(), **(link or {}))
+        if not link and local_only:
+            data['typ'] = 'L'
         frm = ttk.Frame(self, padding=8)
         frm.pack(fill=tk.BOTH, expand=True)
         row = 0
@@ -47,9 +57,10 @@ class LinkDialog(tk.Toplevel):
         ttk.Entry(frm, textvariable=self._alias, width=8).grid(row=row, column=1, sticky='w')
         row += 1
         label('Typ:')
-        self._typ = ttk.Combobox(frm, state='readonly', width=40, values=[t[1] for t in TYPE_CHOICES])
-        codes = [t[0] for t in TYPE_CHOICES]
-        self._typ.current(codes.index(data['typ']) if data['typ'] in codes else 3)
+        self._typ = ttk.Combobox(frm, state='readonly', width=40, values=[t[1] for t in self._choices])
+        codes = [t[0] for t in self._choices]
+        default = codes.index('N') if 'N' in codes else 0
+        self._typ.current(codes.index(data['typ']) if data['typ'] in codes else default)
         self._typ.grid(row=row, column=1, columnspan=3, sticky='w')
         row += 1
         label('Port:')
@@ -133,8 +144,12 @@ class LinkDialog(tk.Toplevel):
             if (item['call'], item['port_id']) == (call, port_id) and (call, port_id) != orig_key:
                 messagebox.showerror('Link', f'{call} auf Port {port_id} existiert bereits', parent=self)
                 return
+        alias = self._alias.get().strip().upper()
+        if alias and norm_alias(alias) != alias.lstrip('#'):
+            messagebox.showerror('Link', 'Alias: max. 6 Zeichen, nur A-Z, 0-9, - und _', parent=self)
+            return
         link = normalize_link(dict(
-            call=call, alias=self._alias.get(), typ=TYPE_CHOICES[self._typ.current()][0], port_id=port_id,
+            call=call, alias=alias, typ=self._choices[self._typ.current()][0], port_id=port_id,
             digis=digis, hidden=self._hidden.get(), enabled=self._enabled.get(),
             axip_ip=self._axip_ip.get().strip() if is_axip else '', axip_port=axip_port, info=self._info.get(),
         ))

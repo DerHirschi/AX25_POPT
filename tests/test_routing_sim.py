@@ -3,6 +3,7 @@ Simulation: three routing engines AAA - BBB - CCC connected by fake L2 interlink
 No PoPT core, no threads: events are pumped synchronously.
 """
 import unittest
+from core.routing.config import normalize_routing_cfg
 
 from ax25.ax25_netrom import codec
 from core.routing.constants import INP, TNN, NETROM, LOCAL, DEFAULT_PARAMS, rtt2qual
@@ -284,6 +285,45 @@ class TestDownlink(RoutingSimBase):
         self.advance(1)
         self.assertEqual(session.state, 'disc:busy')
         self.assertEqual(self.c.l4.active(), [])
+
+
+class TestLocalStations(RoutingSimBase):
+    """CCC shares local stations as destinations: an external station without NET/ROM
+    (TNN: LINKS + L 0 EXTA:EXT1 DIGI1), an own PoPT station with alias and a hidden one."""
+
+    def setUp(self):
+        super().setUp()
+        cfg = normalize_routing_cfg(dict(
+            version=2, enabled=True, node_call='CCC', alias='NODEC',
+            links=[dict(call='BBB', typ='I', port_id=0),
+                   dict(call='EXT1', alias='exta', typ='L', port_id=0, digis=['DIGI1'])],
+            local=[dict(call='MYBOX', alias='Box', typ='L', enabled=True),
+                   dict(call='SEC', alias='SECA', typ='L', enabled=True, hidden=True)],
+        ))
+        self.c.db.set_peers(self.c.links.build_peers(cfg))
+        self.c.links.setup_static_routes()
+        self.advance(15)
+        self.advance(10)
+
+    def test_aliases_propagate(self):
+        nodes = {n.call: n.alias for n in self.a.db.nodes.values()}
+        self.assertEqual(nodes.get('EXT1'), 'EXTA')
+        self.assertEqual(nodes.get('MYBOX'), 'BOX')
+        self.assertNotIn('SEC', nodes)          # hidden: not propagated
+        self.assertEqual(self.c.db.nodes['SEC'].alias, '#SECA')
+        ext = self.c.db.find_peer('EXT1', 0)
+        self.assertEqual(ext.digis, ['DIGI1'])
+        self.assertFalse(self.c.links.needs_l2_link(ext))
+
+    def test_alias_can_be_removed(self):
+        cfg = normalize_routing_cfg(dict(
+            version=2, enabled=True, node_call='CCC',
+            links=[dict(call='BBB', typ='I', port_id=0)],
+            local=[dict(call='MYBOX', alias='', typ='L', enabled=True)],
+        ))
+        self.c.db.set_peers(self.c.links.build_peers(cfg))
+        self.c.links.setup_static_routes()
+        self.assertEqual(self.c.db.nodes['MYBOX'].alias, '')
 
 
 class TestTNN(RoutingSimBase):

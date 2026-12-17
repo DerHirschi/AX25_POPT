@@ -10,7 +10,10 @@ Schema:
         alias     = str,        # node alias (TNN: ALIAS), max 6 chars
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info} ],
-        local     = [ {call, typ, hidden, enabled} ],   # own PoPT stations as local links
+        local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
+
+External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
+are ordinary entries in 'links' with typ L or L+.
     )
 """
 import copy
@@ -49,6 +52,13 @@ def _norm_call(value) -> str:
     return call
 
 
+def norm_alias(value) -> str:
+    """TNN alias: max. 6 chars, upper case, no blanks. A leading '#' (hidden)
+    is not stored, the 'hidden' flag of the link adds it."""
+    alias = ''.join(str(value or '').split()).upper().lstrip('#')
+    return ''.join(ch for ch in alias if ch.isalnum() or ch in '-_')[:6]
+
+
 def _int(value, default=0) -> int:
     try:
         return int(value)
@@ -64,7 +74,7 @@ def normalize_link(entry: dict) -> dict | None:
         return None
     link = getNew_link_cfg()
     link['call'] = call
-    link['alias'] = str(entry.get('alias', '') or '').strip().upper()[:6]
+    link['alias'] = norm_alias(entry.get('alias', ''))
     typ = str(entry.get('typ', 'N') or 'N').upper()
     link['typ'] = typ if typ in LINK_TYPES else 'N'
     link['port_id'] = max(0, _int(entry.get('port_id', 0)))
@@ -139,7 +149,8 @@ def normalize_routing_cfg(routing) -> dict:
             continue
         seen.add(call)
         typ = str(entry.get('typ', 'L') or 'L').upper()
-        result['local'].append(dict(call=call, typ=typ if typ in LOCAL_LINK_TYPES else 'L',
+        result['local'].append(dict(call=call, alias=norm_alias(entry.get('alias', '')),
+                                    typ=typ if typ in LOCAL_LINK_TYPES else 'L',
                                     hidden=bool(entry.get('hidden', False)),
                                     enabled=bool(entry.get('enabled', True))))
     if routing.get('migrated_from'):

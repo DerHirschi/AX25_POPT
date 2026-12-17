@@ -1,11 +1,13 @@
-"""Tab 'Konfiguration': node, links, own stations as local links, parameters, routing bridge."""
+"""Tab 'Konfiguration': node, links, local stations (own PoPT stations and external
+stations without NET/ROM), parameters, routing bridge."""
 import copy
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
-from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg
+from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
+    LOCAL_LINK_TYPES
 from core.routing.constants import PARAM_LIMITS
 from gui.routing.common import SortableTree
 from gui.routing.link_dialog import LinkDialog
@@ -30,7 +32,8 @@ LINK_COLUMNS = [
     ('enabled', 'Aktiv', 45, tk.CENTER), ('info', 'Info', 150),
 ]
 LOCAL_COLUMNS = [
-    ('call', 'Station', 90), ('cli', 'CLI', 70, tk.CENTER), ('link', 'als lokaler Link', 110, tk.CENTER),
+    ('call', 'Station', 90), ('alias', 'Alias', 60), ('cli', 'CLI', 70, tk.CENTER),
+    ('link', 'als lokaler Link', 110, tk.CENTER),
     ('typ', 'Typ', 40, tk.CENTER), ('hidden', 'Geheim', 55, tk.CENTER),
 ]
 
@@ -72,16 +75,29 @@ class ConfigTab(ttk.Frame):
                       ).grid(row=2, column=0, columnspan=5, sticky='w')
 
         # --- links ---
-        links = ttk.LabelFrame(left, text='Links (Nachbarn)')
+        links = ttk.LabelFrame(left, text='Links (Nachbarn: NET/ROM, INP, FlexNet)')
         links.pack(fill=tk.BOTH, expand=True, pady=4)
         bar = ttk.Frame(links)
         bar.pack(fill=tk.X)
         ttk.Button(bar, text='Neuer Link', command=self._new_link).pack(side=tk.LEFT, padx=2, pady=2)
         ttk.Button(bar, text='Bearbeiten', command=self._edit_link).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text='Löschen', command=self._del_link).pack(side=tk.LEFT, padx=2)
-        self._links = SortableTree(links, LINK_COLUMNS, height=7)
+        self._links = SortableTree(links, LINK_COLUMNS, height=6)
         self._links.pack(fill=tk.BOTH, expand=True)
         self._links.tree.bind('<Double-1>', lambda _e: self._edit_link())
+
+        # --- external local stations (TNN: LINKS + L/L+ Port ALIAS:CALL Digis) ---
+        ext = ttk.LabelFrame(left, text='Lokale Stationen ohne NET/ROM (werden als Ziel gemeldet, wie TNN L/L+)')
+        ext.pack(fill=tk.BOTH, expand=True, pady=4)
+        bar = ttk.Frame(ext)
+        bar.pack(fill=tk.X)
+        ttk.Button(bar, text='Neue lokale Station', command=lambda: self._new_link(True)
+                   ).pack(side=tk.LEFT, padx=2, pady=2)
+        ttk.Button(bar, text='Bearbeiten', command=lambda: self._edit_link(True)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text='Löschen', command=lambda: self._del_link(True)).pack(side=tk.LEFT, padx=2)
+        self._ext = SortableTree(ext, LINK_COLUMNS, height=4)
+        self._ext.pack(fill=tk.BOTH, expand=True)
+        self._ext.tree.bind('<Double-1>', lambda _e: self._edit_link(True))
 
         # --- local stations ---
         local = ttk.LabelFrame(left, text='Eigene PoPT-Stationen als lokale Links')
@@ -91,8 +107,10 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text='Als Link an/aus', command=self._toggle_local).pack(side=tk.LEFT, padx=2, pady=2)
         ttk.Button(bar, text='Geheim an/aus', command=self._toggle_local_hidden).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text='Typ L / L+', command=self._toggle_local_typ).pack(side=tk.LEFT, padx=2)
-        self._local = SortableTree(local, LOCAL_COLUMNS, height=5)
+        ttk.Button(bar, text='Alias…', command=self._set_local_alias).pack(side=tk.LEFT, padx=2)
+        self._local = SortableTree(local, LOCAL_COLUMNS, height=4)
         self._local.pack(fill=tk.BOTH, expand=True)
+        self._local.tree.bind('<Double-1>', lambda _e: self._set_local_alias())
 
         # --- params ---
         params = ttk.LabelFrame(right, text='Parameter (wie TNN PARMS)')
@@ -147,15 +165,17 @@ class ConfigTab(ttk.Frame):
         return result
 
     def _fill_links(self):
-        rows = []
+        rows, ext_rows = [], []
         for link in self._cfg['links']:
             axip = f"{link['axip_ip']}:{link['axip_port']}" if link['axip_ip'] else ''
-            rows.append((f"{link['call']}|{link['port_id']}", (
+            target = ext_rows if link['typ'] in LOCAL_LINK_TYPES else rows
+            target.append((f"{link['call']}|{link['port_id']}", (
                 f"{link['alias']}:{link['call']}" if link['alias'] else link['call'], link['typ'], link['port_id'],
                 ' '.join(link['digis']), axip, 'J' if link['hidden'] else '', 'J' if link['enabled'] else 'nein',
                 link['info'],
             ), ('up' if link['enabled'] else 'off',)))
         self._links.set_rows(rows)
+        self._ext.set_rows(ext_rows)
 
     def _fill_local(self):
         node_call = self._node_call.get()
@@ -166,7 +186,7 @@ class ConfigTab(ttk.Frame):
                 continue
             item = local.get(call)
             rows.append((call, (
-                call, stat.get('stat_parm_cli', ''), 'ja' if item and item['enabled'] else '-',
+                call, item.get('alias', '') if item else '', stat.get('stat_parm_cli', ''), 'ja' if item and item['enabled'] else '-',
                 item['typ'] if item else '', 'J' if item and item['hidden'] else '',
             ), ('up' if item and item['enabled'] else 'off',)))
         self._local.set_rows(rows)
@@ -186,16 +206,18 @@ class ConfigTab(ttk.Frame):
         self._fill_links()
         self._mark()
 
-    def _new_link(self):
-        LinkDialog(self, self.ports(), None, self._store_link, self._cfg['links'], self._win.add_win_gc)
+    def _new_link(self, local=False):
+        LinkDialog(self, self.ports(), None, self._store_link, self._cfg['links'], self._win.add_win_gc,
+                   local_only=local)
 
-    def _edit_link(self):
-        link = self._find_link(self._links.selected())
+    def _edit_link(self, local=False):
+        link = self._find_link((self._ext if local else self._links).selected())
         if link is not None:
-            LinkDialog(self, self.ports(), link, self._store_link, self._cfg['links'], self._win.add_win_gc)
+            LinkDialog(self, self.ports(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
+                       local_only=local)
 
-    def _del_link(self):
-        link = self._find_link(self._links.selected())
+    def _del_link(self, local=False):
+        link = self._find_link((self._ext if local else self._links).selected())
         if link is None:
             return
         if messagebox.askyesno('Link löschen', f"Link {link['call']} (Port {link['port_id']}) löschen?", parent=self):
@@ -212,7 +234,7 @@ class ConfigTab(ttk.Frame):
             if item['call'] == call:
                 return item
         if create:
-            item = dict(call=call, typ='L', hidden=False, enabled=False)
+            item = dict(call=call, alias='', typ='L', hidden=False, enabled=False)
             self._cfg['local'].append(item)
             return item
         return None
@@ -238,6 +260,22 @@ class ConfigTab(ttk.Frame):
             self._fill_local()
             self._mark()
 
+    def _set_local_alias(self):
+        item = self._local_item(create=True)
+        if not item:
+            return
+        value = simpledialog.askstring('Alias', f"Alias für {item['call']} (max. 6 Zeichen, leer = keiner):",
+                                       initialvalue=item.get('alias', ''), parent=self)
+        if value is None:
+            return
+        value = value.strip().upper()
+        if value and norm_alias(value) != value.lstrip('#'):
+            messagebox.showerror('Alias', 'Alias: max. 6 Zeichen, nur A-Z, 0-9, - und _', parent=self)
+            return
+        item['alias'] = norm_alias(value)
+        self._fill_local()
+        self._mark()
+
     # ---- save -----------------------------------------------------------------------
     def _collect(self) -> dict:
         cfg = copy.deepcopy(self._cfg)
@@ -251,7 +289,8 @@ class ConfigTab(ttk.Frame):
                 pass
         for (src, dst), var in self._bridge.items():
             cfg['bridge'][src][dst] = bool(var.get())
-        cfg['local'] = [item for item in cfg['local'] if item['enabled'] or item['hidden'] or item['typ'] != 'L']
+        cfg['local'] = [item for item in cfg['local']
+                        if item['enabled'] or item['hidden'] or item['typ'] != 'L' or item.get('alias')]
         cfg.pop('migrated_from', None)
         return normalize_routing_cfg(cfg)
 

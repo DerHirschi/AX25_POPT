@@ -48,11 +48,15 @@ class LinkManager:
             call = norm_call(local.get('call'))
             if not call or call == self.e.node_call:
                 continue
-            peer = Peer(dict(call=call, alias='', port_id=-1, typ=local_type_id(local.get('typ', 'L')),
+            peer = Peer(dict(call=call, alias=local.get('alias', ''), port_id=-1,
+                             typ=local_type_id(local.get('typ', 'L')),
                              hidden=bool(local.get('hidden', False)), internal=True, enabled=True,
                              info='PoPT station'))
             prev = old.get(peer.key)
-            peers.append(prev if prev is not None and prev.soll_typ == peer.soll_typ else peer)
+            if prev is not None and prev.soll_typ == peer.soll_typ:
+                prev.alias, prev.hidden = peer.alias, peer.hidden
+                peer = prev
+            peers.append(peer)
         return peers
 
     def setup_static_routes(self):
@@ -67,8 +71,10 @@ class LinkManager:
                     alias = (peer.alias or '')
                     if peer.hidden and not alias.startswith('#'):
                         alias = '#' + (alias or peer.call.split('-')[0])[:5]
-                    if alias:
-                        self.e.db.update_alias(node, alias)
+                    if alias != node.alias:
+                        # set directly: an alias may also be removed again
+                        node.alias = alias[:6]
+                        node.changed = time.time()
 
     # ---- AXIP ---------------------------------------------------------------
     def resolve_axip(self, peer) -> tuple:
