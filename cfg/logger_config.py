@@ -122,12 +122,3 @@ if not NETROM_TRAFFIC_LOG.handlers:
     NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)
 NETROM_TRAFFIC_LOG.propagate = False
 
-###########################################
-# NetRom Traffic Log #
-NETROM_TRAFFIC_LOG = logging.getLogger('NetRomTraffic')
-if not NETROM_TRAFFIC_LOG.handlers:
-    fileHandler_netrom = logging.FileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a')
-    fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
-    NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)
-    NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)
-NETROM_TRAFFIC_LOG.propagate = False

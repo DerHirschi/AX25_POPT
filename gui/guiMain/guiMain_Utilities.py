@@ -128,7 +128,7 @@ class GuiUtilities:
                               underline=0)
         MenuTools.add_separator()
 
-        MenuTools.add_command(label='Routing (NET/ROM, INP)',
+        MenuTools.add_command(label='Routing (NET/ROM, INP, FlexNet)',
                               command=lambda: self._toplevelMng.open_RoutingTab_win(),
                               underline=0)
         MenuTools.add_command(label='Kaffèmaschine',
