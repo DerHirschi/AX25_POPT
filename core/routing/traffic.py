@@ -81,6 +81,7 @@ class TrafficMeter:
         self._hour = {}           # (port_id, kind, dir) -> bytes, taken by the history once an hour
         self._hour_ports = {}     # port_id -> [sum_load_pct, minutes, max_load_pct, rx_bytes, tx_bytes]
         self.overflow = 0
+        self._port_delta()        # baseline now, so the first minute already has port bytes
 
     # ------------------------------------------------------------------ counting (worker)
     def count(self, direction: str, peer_call: str, port_id: int, frame: bytes, size: int | None = None,
@@ -215,6 +216,10 @@ class TrafficMeter:
             loads = [self.port_load(port_id, sum(b.ports.get(port_id, (0, 0))), 60.0) for b in buckets]
             loads = [x for x in loads if x is not None]
             ax25 = [sum(b.ports.get(port_id, (0, 0))[d] for b in buckets) for d in (0, 1)]
+            # routing share only over minutes with port counters (else the share is too high)
+            measured = [b for b in buckets if port_id in b.ports]
+            routed = sum(size for b in measured for (_p, pid, _k, _d), (size, _f) in b.data.items()
+                         if pid == port_id)
             last = buckets[-1].ports.get(port_id, (0, 0)) if buckets else (0, 0)
             baud = self._baud(port_id)
             ports.append(dict(
@@ -223,7 +228,7 @@ class TrafficMeter:
                 load_last=self.port_load(port_id, sum(last), 60.0) if buckets else None,
                 load_avg=sum(loads) / len(loads) if loads else None, load_max=max(loads) if loads else None,
                 overhead_load=self.port_load(port_id, sum(over), seconds) if baud else None,
-                routing_share=min(100.0, 100.0 * (sum(over) + sum(pay)) / sum(ax25)) if sum(ax25) else None))
+                routing_share=min(100.0, 100.0 * routed / sum(ax25)) if sum(ax25) else None))
         peers = []
         for (peer, port_id), kinds in sorted(by_peer.items()):
             over = [sum(kinds.get(k, [0, 0])[d] for k in OVERHEAD_KINDS) for d in (0, 1)]

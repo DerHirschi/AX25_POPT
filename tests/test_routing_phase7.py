@@ -365,3 +365,35 @@ class TestRecurringAlwaysNonzero(unittest.TestCase):
                 flap = 10 if 18 <= hour <= 20 else 1             # always > 0, evening peak
                 hours.append(dict(t=t, counts={'route+': flap}, links={}))
         self.assertEqual(hs.recurring_hours(hours, 'route_changes'), [18, 19, 20])
+
+
+class TestTrafficFirstMinute(unittest.TestCase):
+    def test_first_minute_has_port_bytes(self):
+        from core.routing.traffic import TrafficMeter
+        counters = {1: (0, 0, 0, 0)}
+        clock = [1000.0]
+        meter = TrafficMeter(lambda: counters, lambda _p: ('AXIP', 0), lambda: clock[0])
+        meter.count('rx', 'TEST01', 1, b'', size=300, kind='nrr')
+        counters[1] = (400, 100, 4, 1)
+        clock[0] += 60
+        meter.minute_tick()
+        port = meter.snapshot()['ports'][0]
+        self.assertEqual(port['ax25'], [400, 100])
+        self.assertAlmostEqual(port['routing_share'], 60.0)
+
+    def test_share_ignores_minutes_without_port_data(self):
+        from core.routing.traffic import TrafficMeter
+        clock = [1000.0]
+        state = {'c': None}
+        meter = TrafficMeter(lambda: state['c'] or {}, lambda _p: ('AXIP', 0), lambda: clock[0])
+        meter.count('rx', 'TEST01', 1, b'', size=900, kind='inp')     # minute without port counters
+        clock[0] += 60
+        meter.minute_tick()
+        state['c'] = {1: (0, 0, 0, 0)}
+        clock[0] += 60
+        meter.minute_tick()                                             # baseline for port 1
+        meter.count('rx', 'TEST01', 1, b'', size=100, kind='inp')
+        state['c'] = {1: (1000, 0, 5, 0)}
+        clock[0] += 60
+        meter.minute_tick()
+        self.assertAlmostEqual(meter.snapshot()['ports'][0]['routing_share'], 10.0)
