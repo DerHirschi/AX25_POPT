@@ -12,7 +12,7 @@ TYPE_CHOICES = [
     ('N', 'N  – NetRom (Autoerkennung N+/I)'),
     ('N+', 'N+ – NetRom+ (TNN, L3RTT/BROAD)'),
     ('I', 'I  – INP (Internode-Protokoll)'),
-    ('F', 'F  – FlexNet (Phase 4)'),
+    ('F', 'F  – FlexNet'),
 ]
 
 

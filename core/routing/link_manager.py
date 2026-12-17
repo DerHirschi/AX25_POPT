@@ -121,8 +121,6 @@ class LinkManager:
             return False
         if peer.soll_typ in (LOCAL, LOCAL_M):
             return False
-        if peer.soll_typ == FLEXNET:
-            return False    # Phase 4
         if L4NOBAKE and peer.soll_typ == NETROM:
             return False    # l3rtt.c L4NOBAKE: type open - wait for the neighbour's link
         return True

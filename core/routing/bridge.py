@@ -10,7 +10,7 @@ Protocol classes:
     local   – own PoPT stations and L / L+ links
     netrom  – N-, N, N+ peers
     inp     – I peers
-    flexnet – F peers (Phase 4)
+    flexnet – F peers
 """
 from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M
 

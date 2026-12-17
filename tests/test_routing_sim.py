@@ -6,7 +6,7 @@ import unittest
 from core.routing.config import normalize_routing_cfg
 
 from ax25.ax25_netrom import codec
-from core.routing.constants import INP, TNN, NETROM, THENET, LOCAL, DEFAULT_PARAMS, rtt2qual
+from core.routing.constants import INP, TNN, NETROM, THENET, LOCAL, FLEXNET, DEFAULT_PARAMS, rtt2qual, HOST_MASK, VC_FAR
 from core.routing.engine import RoutingEngine
 from core.routing.routing_db import Peer
 
@@ -101,6 +101,7 @@ def run_seconds(engines, seconds):
         for eng in engines:
             eng.l4.fast_service()
             eng.l3.l3rtt_service()
+            eng.flex.service()
             eng.l4.second_tick()
             if sec % 10 == 0:
                 for peer in eng.db.peers:
@@ -421,6 +422,76 @@ class TestTheNet(RoutingSimBase):
         self.b.l3.obs_tick()
         self.assertEqual(pb.quality, 0)
         self.assertFalse(pb.routes)
+
+
+class TestFlexNet(RoutingSimBase):
+    """F links AAA - BBB - CCC (TNN l3vc.c): link time, token, destination reports, route test."""
+    typ_ab = FLEXNET
+    typ_bc = FLEXNET
+
+    def setUp(self):
+        super().setUp()
+        ext = Peer(dict(call='EXT1', alias='EXTA', port_id=0, typ=LOCAL, digis=['DIGI1']))
+        self.c.db.set_peers(self.c.db.peers + [ext])
+        self.c.links.setup_static_routes()
+
+    def test_link_time_and_reports(self):
+        self.advance(40)
+        pa = self.a.db.find_peer('BBB')
+        self.assertEqual(pa.typ, FLEXNET)
+        self.assertTrue(pa.quality > 0)
+        self.assertTrue(pa.stats['rx_rtt'] > 0)
+        # A learned CCC and the local station of CCC over two FlexNet hops
+        for call in ('CCC', 'EXT1'):
+            node, peer, quality = self.a.db.iscall(call, HOST_MASK)
+            self.assertIs(peer, pa, call)
+            self.assertTrue(peer.options & VC_FAR)
+            self.assertTrue(quality > pa.quality, call)
+
+    def test_token_rule(self):
+        self.advance(40)
+        # AAA < BBB: A starts with the token, B had to ask with '3+'
+        from ax25.ax25_flexnet.flexnet_l3 import TOKEN_ICH, TOKEN_ER
+        self.assertIn(self.a.db.find_peer('BBB').token, (TOKEN_ICH, TOKEN_ER))
+        self.assertIsNotNone(self.b.db.iscall('AAA', HOST_MASK)[1])
+
+    def test_downlink_route_via_neighbour(self):
+        self.advance(40)
+        target = self.a.downlink_route('EXT1')
+        self.assertEqual(target['peer'].call, 'BBB')
+        self.assertEqual(target['digis'], ['BBB'])
+        # in the neighbour's SSID range: no extra via
+        self.assertEqual(self.a.downlink_route('BBB')['digis'], [])
+
+    def test_route_test(self):
+        self.advance(40)
+        uid, err = self.a.nrr.request('EXT1', 'TEST')
+        self.assertEqual(err, '')
+        pump()
+        results = self.a.nrr.get_results()
+        self.assertTrue(results, 'no route test answer')
+        self.assertEqual(results[-1]['status'], 'ok')
+        self.assertIn('BBB', results[-1]['text'])
+        self.assertIn('CCC', results[-1]['text'])
+        self.assertIn('EXT1', results[-1]['text'])
+
+    def test_link_down_drops_routes(self):
+        self.advance(40)
+        conn = self.a.db.find_peer('BBB').conn
+        self.a._handle(('link_down', conn))
+        self.assertIsNone(self.a.db.iscall('CCC', HOST_MASK)[1])
+
+
+class TestFlexNetGate(RoutingSimBase):
+    """FLEX_ROUTINGFIX: NET/ROM (DG) destinations of B are not reported to a FlexNet neighbour."""
+    typ_ab = FLEXNET
+    typ_bc = INP
+
+    def test_dg_not_reported(self):
+        self.advance(40)
+        self.assertIsNotNone(self.b.db.iscall('CCC')[1])
+        self.assertIsNone(self.a.db.iscall('CCC', HOST_MASK)[1])
+        self.assertIsNotNone(self.a.db.iscall('BBB', HOST_MASK)[1])
 
 
 class TestLostLoop(unittest.TestCase):

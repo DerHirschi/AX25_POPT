@@ -67,10 +67,10 @@ class LinksTab(ttk.Frame):
                 tag = 'down'
             alias = (('#' if peer['hidden'] and not peer['alias'].startswith('#') else '') + peer['alias'])
             typ = peer['soll_typ'] if peer['soll_typ'] == peer['typ'] else f"{peer['soll_typ']}/{peer['typ']}"
-            if peer['soll_typ'] == 'F':
-                info = 'FlexNet: Phase 4 (noch inaktiv)'
-            else:
-                info = peer['last_error'] or peer['info']
+            info = peer['last_error'] or peer['info']
+            if peer['soll_typ'] == 'F' and not peer['last_error']:
+                ssid_low = peer['call'].partition('-')[2] or '0'
+                info = f"SSID {ssid_low}-{peer.get('ssid_high', 0)}  {peer.get('version') or ''}  {info}".strip()
             rows.append((self._iid(peer), (
                 f"{alias}:{peer['call']}" if alias else peer['call'],
                 typ,

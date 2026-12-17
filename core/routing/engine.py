@@ -8,8 +8,8 @@ Threads:
     core thread    -> core_task(): creates/destroys AX.25 connections (touches GUI)
     GUI thread     -> snapshot(), l4_connect(), l4_send(), l4_disconnect()
 
-Phase 2: NET/ROM (N-, N, N+), INP (I) on the same code path, local links.
-FlexNet (F) links are kept in the table but not yet connected (Phase 4).
+NET/ROM (N-, N, N+), INP (I) on the same code path, local links (L, L+),
+FlexNet (F, ax25_flexnet/flexnet_l3.py).
 """
 import queue
 import threading
@@ -17,7 +17,7 @@ import time
 from collections import deque
 
 from ax25.ax25_netrom import codec
-from ax25.ax25_netrom.codec import norm_call
+from ax25.ax25_netrom.codec import norm_call, split_call
 from ax25.ax25_netrom.l4 import NetRomL4, CONNECTED, LINK_SETUP
 from ax25.ax25_netrom.netrom_l3 import NetRomL3
 from ax25.ax25_netrom.nrr import NetRomNRR
@@ -25,9 +25,12 @@ from cfg.constant import VER, SERVICE_CH_START
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations
-from core.routing.constants import DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, FLEXNET, NETROM, THENETMOD, is_netrom_class
+from core.routing.constants import (
+    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, FLEXNET, NETROM, THENETMOD, VC_FAR, is_netrom_class,
+)
 from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
+from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.routing_db import RoutingDB
 
 TRACE_MAX = 2000
@@ -54,6 +57,7 @@ class RoutingEngine:
         self.bridge = RoutingBridge()
         self.links = LinkManager(self)
         self.lplus = LocalMeasure(self)
+        self.flex = FlexNetL3(self)
         self.l3 = NetRomL3(self)
         self.l4 = NetRomL4(self)
         self.nrr = NetRomNRR(self)
@@ -146,6 +150,44 @@ class RoutingEngine:
                     and peer.soll_typ in (LOCAL, LOCAL_M)):
                 return peer
         return None
+
+    def downlink_route(self, call: str):
+        """AX.25 target for a destination that is no NET/ROM node (TNN l3_find_route()):
+        a configured L/L+ station or a FlexNet destination. Returns dict(call, peer, digis)
+        or None. For FlexNet the neighbour is added to the via path unless the destination
+        lies in its SSID range."""
+        call = norm_call(call)
+        peer = self.external_local_peer(call)
+        if peer is not None:
+            return dict(call=call, peer=peer, digis=list(peer.digis))
+        node = self.db.find_node(call)
+        if node is None:
+            return None
+        quality, best = self.db.find_best(node.call, VC_FAR)
+        if best is None or not quality or best.typ != FLEXNET or not best.is_up:
+            return None
+        digis = list(best.digis)
+        base, ssid = split_call(call)
+        nbase, nssid = split_call(best.call)
+        if base != nbase or ssid < nssid or ssid > max(nssid, best.ssid_high):
+            digis.append(best.call)
+        if len(digis) > 8:
+            return None
+        return dict(call=call, peer=best, digis=digis)
+
+    def digi_route(self, next_call: str):
+        """Port thread: L2 frame with our node call as next digi (TNN istomev() /
+        conl2()): AX.25 target for `next_call` (FlexNet destination or L/L+ station).
+        Returns dict(call, port_id, digis, axip) or None."""
+        if not self.enabled or not self.node_call:
+            return None
+        with self.db.lock:
+            target = self.downlink_route(next_call)
+            if target is None:
+                return None
+            peer = target['peer']
+            axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
+            return dict(call=target['call'], port_id=peer.port_id, digis=list(target['digis']), axip=axip)
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
         return self.enabled
@@ -274,6 +316,7 @@ class RoutingEngine:
     def _second_tick(self, second: int):
         self.links.tick()
         self.lplus.tick()
+        self.flex.service()
         self.l3.l3rtt_service()
         self.l4.second_tick()
         self.nrr.second_tick()
@@ -299,8 +342,10 @@ class RoutingEngine:
             peer = self.db.find_peer_by_conn(conn) or self._attach(conn)
             if peer is None:
                 return
-            if pid == codec.NETROM_PID:
+            if pid == codec.NETROM_PID and peer.typ != FLEXNET:
                 self.l3.rx_frame(peer, data)
+            elif pid == FLEXNET_PID and peer.typ == FLEXNET:
+                self.flex.rx(peer, data)
             else:
                 self.stat(f'rx_pid_{pid:02x}')
         elif kind == 'ui':
@@ -379,6 +424,8 @@ class RoutingEngine:
         peer.rttstart = 0
         peer.rtt_time = 0           # measure at once
         peer.brotim = 10 ** 6       # full broadcast with the next brosrv10
+        if peer.typ == FLEXNET:
+            self.flex.link_up(peer)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
 
     def _link_down(self, conn):
@@ -389,7 +436,10 @@ class RoutingEngine:
         peer.set_link_state('down')
         peer.stats['resets'] += 1
         peer.next_connect = max(peer.next_connect, time.time() + 10)
-        self.db.reset_peer(peer)
+        if peer.typ == FLEXNET:
+            self.flex.link_down(peer)
+        else:
+            self.db.reset_peer(peer)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} down')
 
     # ================================================================ NODES UI
@@ -419,12 +469,13 @@ class RoutingEngine:
             self._new_incoming_session(cir)
             return
         if kind == 'downlink':
-            peer = self.external_local_peer(cir.downlink)
-            if peer is None:
+            target = self.downlink_route(cir.downlink)
+            if target is None:
                 self.l4.downlink_result(cir, False)
                 return
+            peer = target['peer']
             axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
-            self.links.request('downlink', (cir, peer.call, list(peer.digis), peer.port_id, axip))
+            self.links.request('downlink', (cir, target['call'], target['digis'], peer.port_id, axip))
             return
         session = session or cir.session
         if session is None:
@@ -505,9 +556,18 @@ class RoutingEngine:
             if node is None:
                 return None, f'*** NET/ROM: {dest} unknown'
             _q, peer = self.db.find_best(node.call)
-            if peer is None:
+            target = self.downlink_route(dest if self.db.find_node(dest) else node.call) if peer is None else None
+            if peer is None and target is None:
                 return None, f'*** NET/ROM: no route to {node.call}'
-            port_id = peer.port_id
+            port_id = (peer or (target or {}).get('peer')).port_id
+        if target is not None:
+            # FlexNet / local destination: plain AX.25 connect via the neighbour (l7conn.c conl2)
+            tpeer = target['peer']
+            axip = self.links.resolve_axip(tpeer) if self.links.is_axip_port(port_id) else ('', 0)
+            conn, msg = self.popt.connection_manager.new_outgoing_connection(
+                dest_call=target['call'], own_call=own_call, via_calls=target['digis'], port_id=port_id,
+                axip_add=axip, exclusive=True, channel=channel)
+            return conn or None, msg
         session = NetRomL4Session(self.popt, dest_call=node.call, own_call=own_call, port_id=port_id)
         cm = self.popt.connection_manager
         cm.l4_sessions[session.uid] = session

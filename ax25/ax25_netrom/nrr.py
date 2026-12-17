@@ -12,7 +12,7 @@ import time
 from collections import deque
 
 from ax25.ax25_netrom import codec
-from core.routing.constants import DG, VC, VC_FAR
+from core.routing.constants import DG, VC, VC_FAR, FLEXNET
 
 NOTKNOWN, ISLOCAL, VIAFLEX, DIRECT, LOOPED = 1, 2, 3, 4, 5
 MAX_ENTRIES = 29
@@ -107,7 +107,7 @@ class NetRomNRR:
             return 0, f'No entry for: {dest}'
         _n, peer, quality = self.db.iscall(node.call, DG)
         if peer is None or not quality:
-            return 0, f'No DG route to {node.call}'
+            return self._flex_request(node, requester)
         self._uid = self._uid % 0xFFFF + 1
         uid = self._uid
         ttl = int(self.e.params['lifetime'])
@@ -121,6 +121,27 @@ class NetRomNRR:
         self.e.stat('nrr_requests')
         return uid, ''
 
+    def _flex_request(self, node, requester: str) -> tuple[int, str]:
+        """l7showl3.c: best way is FlexNet -> FlexNet route test ('6' frame)."""
+        _n, peer, quality = self.db.iscall(node.call, VC_FAR)
+        if peer is None or not quality or peer.typ != FLEXNET:
+            return 0, f'No route to {node.call}'
+        self._uid = self._uid % 9999 + 1        # '%5u' with the 0x60 flag in its first digit
+        uid = self._uid
+        self.pending[uid] = dict(dest=node.call, alias=node.alias, started=time.time(), requester=requester,
+                                 via=peer.call, flex=True)
+        self.e.flex.start_route_test(uid, node.call)
+        self.e.stat('flex_route_tests')
+        return uid, ''
+
+    def flex_answer(self, uid: int, path: str):
+        """flex_route_reply() for us: '7' frame of our own route test."""
+        req = self.pending.pop(uid, None)
+        if req is None:
+            return
+        hops = [part for part in path.split(' ') if part]
+        self._store(uid, req, 'ok', 'Route (VC): ' + path, hops)
+
     def _answer(self, uid: int, entries: list, ttl: int):
         """TNN nrr2usr(): our own request came back."""
         req = self.pending.pop(uid, None)
@@ -132,7 +153,8 @@ class NetRomNRR:
         for uid, req in list(self.pending.items()):
             if now - req['started'] > REQUEST_TIMEOUT:
                 del self.pending[uid]
-                self._store(uid, req, 'timeout', f"Route (DG): {req['dest']} - no answer", [])
+                kind = 'VC' if req.get('flex') else 'DG'
+                self._store(uid, req, 'timeout', f"Route ({kind}): {req['dest']} - no answer", [])
 
     def _store(self, uid, req, status, text, hops):
         self._seq += 1

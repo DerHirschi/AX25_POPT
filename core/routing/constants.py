@@ -54,6 +54,7 @@ DG = 1          # datagram (NET/ROM class)
 VC = 2          # virtual connect (local)
 VC_FAR = 4      # FlexNet
 HOST_MASK = DG | VC | VC_FAR
+FLEX_MASK = VC | VC_FAR    # l3local.h: FlexNet reports / route tests
 
 
 def is_netrom_class(typ: int) -> bool:

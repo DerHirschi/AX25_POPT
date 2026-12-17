@@ -77,6 +77,8 @@ class Peer:
         self.version = ''
         self.maxtime = 0
         self.brotim = 0
+        self.token = 0               # FlexNet token state (flexnet_l3.TOKEN_*)
+        self.ssid_high = 0           # FlexNet: highest SSID of the neighbour's call range
         self.obscnt = 0              # THENETMOD: remaining life after the last UI broadcast (min)
         self.connect_tries = 0
         self.next_connect = 0.0
@@ -135,6 +137,7 @@ class Peer:
             hidden=self.hidden, internal=self.internal, axip=self.axip, enabled=self.enabled, info=self.info,
             link_state=self.link_state, quality=self.quality, my_quality=self.my_quality,
             his_quality=self.his_quality, last_rtt=self.last_rtt, version=self.version, maxtime=self.maxtime,
+            ssid_high=self.ssid_high,
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
             stats=dict(self.stats), last_error=self.last_error,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),

@@ -354,7 +354,7 @@ class NetRomL4:
                 self._send_conack(cir)
                 return
         cir = self._free()
-        ext_peer = None if self.e.is_local_station(dest) else self.e.external_local_peer(dest)
+        target = None if self.e.is_local_station(dest) else self.e.downlink_route(dest)
         local_call = dest if self.e.is_local_station(dest) else self.e.node_call
         accept = cir is not None and codec.is_valid_call(user_call) and self.e.accept_l4(local_call, user_call)
         if not accept:
@@ -374,9 +374,10 @@ class NetRomL4:
         cir.disc_wanted = False
         cir.tx_in.clear()
         cir.downlink = ''
-        if ext_peer is not None:
+        if target is not None:
             # TNN CONL3LOCAL: no CONACK yet, first set up the AX.25 link to the local station
-            cir.downlink = ext_peer.call
+            # (or to the FlexNet destination via the FlexNet neighbour)
+            cir.downlink = target['call']
             self._new_state(cir, LINK_SETUP)
             self.e.l4_event(cir, 'downlink')
             return
