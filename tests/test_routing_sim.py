@@ -1,0 +1,226 @@
+"""
+Simulation: three routing engines AAA - BBB - CCC connected by fake L2 interlinks.
+No PoPT core, no threads: events are pumped synchronously.
+"""
+import unittest
+
+from ax25.ax25_netrom import codec
+from core.routing.constants import INP, TNN, NETROM, DEFAULT_PARAMS, rtt2qual
+from core.routing.engine import RoutingEngine
+from core.routing.routing_db import Peer
+
+WIRE = []       # (engine, conn, pid, data)
+
+
+class FakeConn:
+    def __init__(self, owner, my_call, to_call):
+        self.owner = owner
+        self.my_call_str = my_call
+        self.to_call_str = to_call
+        self.port_id = 0
+        self.other = None
+        self.is_incoming_conn = False
+        self.tx_buf_unACK = {}
+        self.l3_tx_queue_len = 0
+
+    def send_l3_frame(self, payload, pid=0xCF):
+        WIRE.append((self.other.owner, self.other, pid, bytes(payload)))
+        return True
+
+
+class FakeSession:
+    def __init__(self):
+        self.rx = bytearray()
+        self.state = ''
+        self.circuit = None
+
+    def receive_netrom_data(self, data):
+        self.rx += data
+
+    def on_netrom_connected(self):
+        self.state = 'connected'
+
+    def on_netrom_disconnect(self, reason=''):
+        self.state = 'disc:' + reason
+
+
+def make_engine(call, alias, links):
+    eng = RoutingEngine(popt_handler=None)
+    eng.enabled = True
+    eng.node_call = call
+    eng.alias = alias
+    eng.params = dict(DEFAULT_PARAMS, broadcast=1, infocast=1)
+    peers = [Peer(dict(call=c, port_id=0, typ=t)) for c, t in links]
+    eng.db.set_peers(peers)
+    eng.sessions = []
+
+    def incoming(cir):
+        session = FakeSession()
+        cir.session = session
+        eng.sessions.append(session)
+    eng._new_incoming_session = incoming
+    eng.send_nodes_ui = lambda peer, payload: WIRE.append(
+        (None, (eng.node_call, peer.call), 'UI', bytes(payload)))
+    return eng
+
+
+ENGINES = {}
+
+
+def link(a, b):
+    ca = FakeConn(a, a.node_call, b.node_call)
+    cb = FakeConn(b, b.node_call, a.node_call)
+    ca.other, cb.other = cb, ca
+    cb.is_incoming_conn = True
+    a._handle(('link_up', ca))
+    b._handle(('link_up', cb))
+    return ca, cb
+
+
+def pump(limit=5000):
+    count = 0
+    while WIRE and count < limit:
+        target, conn, pid, data = WIRE.pop(0)
+        count += 1
+        for eng in ENGINES.values():
+            eng._sim_t += 1          # 10 ms per hop
+        if pid == 'UI':
+            sender, peer_call = conn
+            dest = ENGINES[peer_call]
+            peer = dest.db.find_peer(sender, 0)
+            if peer is not None:
+                dest.l3.rx_ui_broadcast(peer, data)
+            continue
+        target._handle(('rx', conn, pid, data))
+    return count
+
+
+def run_seconds(engines, seconds):
+    for sec in range(1, seconds + 1):
+        for eng in engines:
+            eng.l4.fast_service()
+            eng.l3.l3rtt_service()
+            eng.l4.second_tick()
+            if sec % 10 == 0:
+                for peer in eng.db.peers:
+                    eng.l3.brosrv10(peer)
+            pump()
+            eng.l4.fast_service()
+            pump()
+
+
+class RoutingSimBase(unittest.TestCase):
+    typ_ab = INP
+    typ_bc = INP
+
+    def setUp(self):
+        WIRE.clear()
+        ENGINES.clear()
+        self.a = make_engine('AAA', 'NODEA', [('BBB', self.typ_ab)])
+        self.b = make_engine('BBB', 'NODEB', [('AAA', self.typ_ab), ('CCC', self.typ_bc)])
+        self.c = make_engine('CCC', 'NODEC', [('BBB', self.typ_bc)])
+        for eng in (self.a, self.b, self.c):
+            ENGINES[eng.node_call] = eng
+            # make the clock move with the simulated seconds
+            eng._sim_t = 0
+            eng.tic10 = (lambda e: (lambda: e._sim_t))(eng)
+        link(self.a, self.b)
+        link(self.b, self.c)
+        pump()
+
+    def advance(self, seconds):
+        for _ in range(seconds):
+            for eng in (self.a, self.b, self.c):
+                eng._sim_t += 100
+            run_seconds((self.a, self.b, self.c), 1)
+        # brosrv10 every 10 simulated seconds
+        for eng in (self.a, self.b, self.c):
+            for peer in eng.db.peers:
+                eng.l3.brosrv10(peer)
+        pump()
+
+
+class TestINP(RoutingSimBase):
+    typ_ab = INP
+    typ_bc = INP
+
+    def test_type_detection_and_routes(self):
+        self.advance(15)
+        pa = self.a.db.find_peer('BBB')
+        self.assertEqual(pa.typ, INP)
+        self.assertTrue(pa.quality > 0)
+        self.assertTrue(pa.his_quality > 0)
+        # A learns C over B (via INP RIF)
+        node, peer, quality = self.a.db.iscall('CCC')
+        self.assertIsNotNone(node)
+        self.assertEqual(peer.call, 'BBB')
+        self.assertTrue(quality > 0)
+        self.assertEqual(node.alias, 'NODEC')
+        self.assertEqual(peer.routes['CCC'].lt, 2)
+        # split horizon: B never got CCC reported back from A
+        self.assertEqual(self.b.db.find_peer('AAA').routes.get('CCC').quality if
+                         self.b.db.find_peer('AAA').routes.get('CCC') else 0, 0)
+
+    def test_l4_transfer_over_transit(self):
+        self.advance(15)
+        session = FakeSession()
+        cir = self.a.l4.connect(session, 'CCC', 'USER1')
+        self.assertIsNotNone(cir)
+        pump()
+        self.advance(1)
+        self.assertEqual(session.state, 'connected')
+        self.assertEqual(len(self.c.sessions), 1)
+        remote = self.c.sessions[0]
+        data = bytes(range(256)) * 8          # 2048 bytes -> fragments
+        self.a.l4.queue_user_data(cir, data)
+        self.advance(5)
+        self.assertEqual(bytes(remote.rx), data)
+        # transit counted on B
+        self.assertTrue(self.b.counters.get('l3_forwarded', 0) > 0)
+        # answer back
+        rcir = [c for c in self.c.l4.active()][0]
+        self.c.l4.queue_user_data(rcir, b'hello\r')
+        self.advance(3)
+        self.assertEqual(bytes(session.rx), b'hello\r')
+        # disconnect
+        self.a.l4.request_disconnect(cir)
+        self.advance(3)
+        self.assertEqual(remote.state, 'disc:disc')
+        self.assertEqual(session.state, 'disc:disc')
+        self.assertEqual(self.a.l4.active(), [])
+        self.assertEqual(self.c.l4.active(), [])
+
+    def test_link_down_withdraws(self):
+        self.advance(15)
+        self.assertIsNotNone(self.a.db.iscall('CCC')[1])
+        conn_bc = self.b.db.find_peer('CCC').conn
+        self.b._handle(('link_down', conn_bc))
+        self.advance(12)
+        node, peer, quality = self.a.db.iscall('CCC')
+        self.assertTrue(peer is None or quality == 0)
+
+
+class TestTNN(RoutingSimBase):
+    """N (NETROM) soll type: both sides upgrade to TNN (N+) via L3RTT and use BROAD frames."""
+    typ_ab = NETROM
+    typ_bc = NETROM
+
+    def test_tnn_detection_and_broad(self):
+        self.advance(25)
+        pa = self.a.db.find_peer('BBB')
+        self.assertEqual(pa.typ, TNN)
+        node, peer, quality = self.a.db.iscall('CCC')
+        self.assertIsNotNone(peer)
+        self.assertEqual(peer.call, 'BBB')
+        self.assertTrue(quality > 0)
+
+
+class TestLostLoop(unittest.TestCase):
+    def test_rtt2qual(self):
+        self.assertEqual(rtt2qual(0), 0)
+        self.assertEqual(rtt2qual(1), 254)
+        self.assertEqual(rtt2qual(60000), 3)
+
+
+if __name__ == '__main__':
+    unittest.main()
