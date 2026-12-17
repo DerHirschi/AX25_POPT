@@ -9,6 +9,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab, conv_timestamp_delta
 from gui.prp.guiPRP_control import PRP_ControlFrame
+from gui.routing.status_view import RoutingStatusView
 from sound.popt_sound import SOUND
 
 
@@ -89,6 +90,12 @@ class SideTabbedFrame:
         elif path_frame:
             # self._path_plot = LiveConnPath(self._tabControl)
             self._tabControl.add(path_frame, text='Pacman')
+        # Routing status (ROADMAP 6.4 / 6.5.4), last tab: the indices above stay unchanged
+        tab_routing = ttk.Frame(self._tabControl)
+        self._tabControl.add(tab_routing, text=self._getTabStr('rt_side_tab'))
+        self._routing_status = RoutingStatusView(tab_routing, on_select=self._open_routing, height=12)
+        self._routing_status.pack(fill='both', expand=True)
+        self._routing_tab_index = self._tabControl.index(tab_routing)
 
         self._tabControl.pack(expand=1, fill="both")
         ################################################
@@ -803,10 +810,32 @@ class SideTabbedFrame:
         else:
             if ind == self._prp_tab_index:
                 return self._prp_control.tasker()
+            if ind == self._routing_tab_index:
+                return self._update_routing_status()
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
                 return True
         return False
+
+    def _update_routing_status(self):
+        """Routing tab: published engine snapshot, no lock in the Tk thread."""
+        engine = self._root_class.get_PH_mainGUI().get_routing_engine()
+        if engine is None:
+            self._routing_status.update_snapshot(None)
+            return False
+        engine.want_snapshot('status', 'peers', 'circuits', 'ip')
+        snap = engine.latest_snapshot()
+        if snap is None or not {'status', 'peers'} <= snap['parts']:
+            return False
+        self._routing_status.update_snapshot(snap)
+        return False
+
+    def _open_routing(self, area: str, key: str):
+        mapping = {'engine': ('operation', 'links'), 'links': ('operation', 'links'),
+                   'circuits': ('operation', 'circuits'), 'bridge': ('config', 'config'),
+                   'ip': ('ip', 'ip'), 'overview': ('operation', 'overview')}
+        target = mapping.get(area, ('operation', 'overview'))
+        self._toplevelMng.open_RoutingTab_win(*target, select=key)
 
     def _entry_selected(self, event):
         for selected_item in self._tree.selection():

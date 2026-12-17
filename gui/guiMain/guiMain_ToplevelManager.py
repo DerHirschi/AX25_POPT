@@ -91,6 +91,11 @@ class ToplevelManager:
             task = self.mh_window.tasker()
             tasker_ret = task or tasker_ret
 
+        # Routing window (snapshot polling, admin results, MapView tiles)
+        if hasattr(self.routingTab_win, 'tasker'):
+            task = self.routingTab_win.tasker()
+            tasker_ret = task or tasker_ret
+
         return tasker_ret
 
     def tasker_025_sec(self):
@@ -270,11 +275,13 @@ class ToplevelManager:
                 return
         self.block_list_win = BlockList(self._gui_root)
 
-    def open_RoutingTab_win(self):
-        if hasattr(self.routingTab_win, 'lift'):
+    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = ''):
+        if not hasattr(self.routingTab_win, 'lift'):
+            RoutingWindow(self._gui_root, self._popt_handler)
+        else:
             self.routingTab_win.lift()
-            return
-        RoutingWindow(self._gui_root, self._popt_handler)
+        if area and hasattr(self.routingTab_win, 'show'):
+            self.routingTab_win.show(area, key, select=select)
 
     # ================================
     def destroy_win(self):
