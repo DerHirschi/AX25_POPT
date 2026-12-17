@@ -210,7 +210,9 @@ class RoutingEngine:
     def on_ui_frame(self, port_id: int, frame_conf: dict):
         if not self.enabled:
             return
-        if str(frame_conf.get('to_call_str', '')).upper() != codec.NODES_CALL:
+        dest = str(frame_conf.get('to_call_str', '')).upper()
+        # l2rx.c: NET/ROM UI to "NODES" or directly to us (THENETMOD bakes to the peer call)
+        if dest != codec.NODES_CALL and dest != self.node_call:
             return
         self._q.put(('ui', port_id, frame_conf))
 
