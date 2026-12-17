@@ -633,6 +633,7 @@ class RoutingEngine:
                 axip_add=axip, exclusive=True, channel=channel)
             return conn or None, msg
         session = NetRomL4Session(self.popt, dest_call=node.call, own_call=own_call, port_id=port_id)
+        session.cli_remote = False      # operator QSO: like an outgoing AX25Conn no station CLI
         cm = self.popt.connection_manager
         cm.l4_sessions[session.uid] = session
         cm.insert_new_connection_PH(new_conn=session, ind=channel)

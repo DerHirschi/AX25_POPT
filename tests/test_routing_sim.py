@@ -526,6 +526,29 @@ class TestTheNetOnDemand(unittest.TestCase):
         self.assertEqual(self.pa.rtt_time, L3_RTT_TIME)
 
 
+class TestOperatorL4Session(RoutingSimBase):
+    """GUI connect (l4_connect): the operator's own session runs no station CLI, otherwise it
+    answers the prompt of the remote node (CLI ping-pong, seen live against TEST01)."""
+
+    def test_no_station_cli(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        self.b.db.find_peer('CCC').quality = 10
+        self.b.db.add_route(self.b.db.find_peer('CCC'), 'CCC', 10)
+        cm = SimpleNamespace(l4_sessions={}, insert_new_connection_PH=lambda **kw: None)
+        self.b.popt = SimpleNamespace(connection_manager=cm, userDB=SimpleNamespace(get_entry=lambda c: mock.MagicMock(Encoding='UTF-8', Language=0)))
+        with mock.patch.object(NetRomL4Session, 'send_sys_Msg_to_gui'), \
+                mock.patch.object(NetRomL4Session, '_send_gui_QSO_rx'), \
+                mock.patch.object(NetRomL4Session, '_init_cli', lambda sess: setattr(sess, 'cli', mock.Mock())):
+            session, _msg = self.b.l4_connect('OPCALL', 'CCC')
+            self.assertIsNotNone(session)
+            self.assertFalse(session.cli_remote)
+            session.cli = mock.Mock()
+            session.receive_netrom_data(b'CCC> unknown command\r')
+        session.cli.cli_exec.assert_not_called()
+
+
 class TestFlexNet(RoutingSimBase):
     """F links AAA - BBB - CCC (TNN l3vc.c): link time, token, destination reports, route test."""
     typ_ab = FLEXNET
