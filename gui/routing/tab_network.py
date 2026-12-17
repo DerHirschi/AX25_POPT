@@ -55,6 +55,9 @@ class NetworkTab(ttk.Frame):
         self._f_proto.pack(side=tk.LEFT, padx=(2, 8))
         self._f_ip = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(bar, text=s('rt_f_ip_only'), variable=self._f_ip, command=self._mark).pack(side=tk.LEFT)
+        self._f_located = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(bar, text=s('rt_f_located'), variable=self._f_located, command=self._mark).pack(
+            side=tk.LEFT, padx=(6, 0))
         self._f_alt = tk.BooleanVar(self, value=True)
         ttk.Checkbutton(bar, text=s('rt_f_alternatives'), variable=self._f_alt, command=self._mark).pack(
             side=tk.LEFT, padx=6)
@@ -134,6 +137,8 @@ class NetworkTab(ttk.Frame):
             self._f_link.configure(values=links)
         nrr = snap.get('nrr', [])[-10:] if self._f_nrr.get() else []
         self._net = build_network(snap, nrr=nrr, flt=self._filter())
+        if self._f_located.get():
+            self._drop_unlocated()
         dests = sum(1 for n in self._net.nodes.values() if n.kind == 'dest')
         self._count.configure(text=self._getTabStr('rt_net_count').format(
             dests=dests, total=len(snap.get('nodes', [])), links=len(snap.get('peers', []))))
@@ -145,6 +150,15 @@ class NetworkTab(ttk.Frame):
         else:
             self._update_map()
         self._show_detail()
+
+    def _drop_unlocated(self):
+        """Filter 'with location only': destinations without a User-DB position are hidden
+        (own node and links stay, they carry the structure)."""
+        net = self._net
+        gone = {call for call, node in net.nodes.items() if node.kind == 'dest' and not self._location(call)}
+        for call in gone:
+            del net.nodes[call]
+        net.edges = [e for e in net.edges if e.a not in gone and e.b not in gone]
 
     def _location(self, call: str):
         """(lat, lon) from the User-DB (base call as fallback), cached POSITION_TTL seconds."""
