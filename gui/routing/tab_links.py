@@ -1,55 +1,71 @@
-"""Tab 'Links / Routen': TNN-like state of every configured link (TNN commands L + R)."""
+"""Tab 'Links': TNN-like state of every configured link (TNN commands L + R) and link actions."""
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, simpledialog
 
-from gui.routing.common import SortableTree, fmt_ms, fmt_age
+from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
+from gui.routing.status_model import link_state
+from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag, STATE_SYMBOL
 
 COLUMNS = [
-    ('call', 'Alias:Call', 140),
-    ('typ', 'Typ soll/ist', 80, tk.CENTER),
-    ('port', 'Port', 55, tk.CENTER),
-    ('state', 'Status', 85, tk.CENTER),
-    ('routes', 'Dst/Rou', 65, tk.CENTER),
-    ('srtt', 'L3SRTT ms (mein/sein)', 140, tk.CENTER),
-    ('qual', 'Qualität', 70, tk.CENTER),
-    ('maxt', 'MaxT ms', 65, tk.CENTER),
-    ('since', 'Contime', 80, tk.CENTER),
-    ('soft', 'Software', 70, tk.CENTER),
-    ('rx', 'RX Fr/L3/Nodes/RTT', 140, tk.CENTER),
-    ('tx', 'TX Fr/L3/Nodes/RTT', 140, tk.CENTER),
-    ('err', 'Fehler/Resets', 85, tk.CENTER),
-    ('info', 'Info / letzte Meldung', 220),
+    ('call', 'rt_col_alias_call', 140),
+    ('typ', 'rt_col_type_set_is', 95, tk.CENTER),
+    ('port', 'rt_col_port', 50, tk.CENTER),
+    ('state', 'rt_col_state', 115, tk.CENTER),
+    ('routes', 'Dst/Rou', 70, tk.CENTER),
+    ('srtt', 'rt_col_srtt', 150, tk.CENTER),
+    ('qual', 'rt_col_quality', 70, tk.CENTER),
+    ('maxt', 'MaxT ms', 75, tk.CENTER),
+    ('since', 'Contime', 75, tk.CENTER),
+    ('soft', 'rt_col_software', 70, tk.CENTER),
+    ('rx', 'RX Fr/L3/Nodes/RTT', 150, tk.CENTER),
+    ('tx', 'TX Fr/L3/Nodes/RTT', 150, tk.CENTER),
+    ('err', 'rt_col_errors', 105, tk.CENTER),
+    ('export', 'rt_col_export_filter', 110),
+    ('info', 'rt_col_info', 200),
 ]
 
-STATE_TEXT = {'up': 'conn.', 'down': 'disc.', 'connecting': 'Aufbau', 'static': 'statisch'}
+STATE_KEYS = {'up': 'rt_state_up', 'down': 'rt_state_down', 'connecting': 'rt_state_connecting',
+              'static': 'rt_state_static'}
 
 
 class LinksTab(ttk.Frame):
+    parts = ('peers', 'nodes')
+
     def __init__(self, master, window):
         super().__init__(master)
+        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._win = window
-        top = ttk.Frame(self)
-        top.pack(fill=tk.X, padx=4, pady=4)
-        self._status = ttk.Label(top, text='')
-        self._status.pack(side=tk.LEFT)
-        ttk.Button(top, text='Link trennen', command=self._disconnect).pack(side=tk.RIGHT, padx=2)
-        ttk.Button(top, text='Messung jetzt (L3RTT)', command=self._measure).pack(side=tk.RIGHT, padx=2)
-        self.table = SortableTree(self, COLUMNS, height=12)
-        self.table.pack(fill=tk.BOTH, expand=True, padx=4)
-        detail = ttk.LabelFrame(self, text='Details')
-        detail.pack(fill=tk.BOTH, padx=4, pady=4)
-        self._detail = tk.Text(detail, height=9, wrap=tk.NONE, font=('Courier', 9))
+        s = self._getTabStr
+        bar = ttk.Frame(self)
+        bar.pack(fill=tk.X, padx=4, pady=4)
+        ttk.Button(bar, text=s('rt_btn_measure'), command=self._measure).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_disconnect'), command=self._disconnect).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_enable_toggle'), command=self._toggle_enabled).pack(side=tk.LEFT, padx=2)
+        self._qual_btn = ttk.Button(bar, text=s('rt_btn_quality'), command=self._set_quality)
+        self._qual_btn.pack(side=tk.LEFT, padx=2)
+        self._count = ttk.Label(bar, text='')
+        self._count.pack(side=tk.RIGHT, padx=4)
+        ttk.Label(bar, text=s('rt_hint_measure'), foreground='').pack(side=tk.LEFT, padx=12)
+        pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
+        pane.pack(fill=tk.BOTH, expand=True, padx=4)
+        self.table = SortableTree(pane, COLUMNS, height=12)
+        detail = ttk.Frame(pane)
+        self._detail = LogText(detail, height=10)
         self._detail.pack(fill=tk.BOTH, expand=True)
+        pane.add(self.table, weight=3)
+        pane.add(detail, weight=2)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
         self._snap = {}
 
+    def select_item(self, iid: str):
+        if self.table.tree.exists(iid):
+            self.table.tree.selection_set(iid)
+            self.table.tree.see(iid)
+
     def update_snapshot(self, snap: dict):
+        s = self._getTabStr
         self._snap = snap
-        status = snap.get('status', {})
-        self._status.configure(text=f"Node: {status.get('alias', '')}:{status.get('node_call', '-')}   "
-                                    f"Status: {status.get('status', '')}   "
-                                    f"Links: {len(snap.get('peers', []))}   Ziele: {len(snap.get('nodes', []))}   "
-                                    f"Circuits: {len(snap.get('circuits', []))}")
         dst_count = {}
         for node in snap.get('nodes', []):
             if node['best_peer']:
@@ -57,25 +73,24 @@ class LinksTab(ttk.Frame):
         rows = []
         for peer in snap.get('peers', []):
             st = peer['stats']
-            if not peer['enabled']:
-                tag = 'off'
-            elif peer['link_state'] in ('up', 'static'):
-                tag = 'up'
-            elif peer['link_state'] == 'connecting':
-                tag = 'wait'
-            else:
-                tag = 'down'
+            tag = peer_tag(peer)
             alias = (('#' if peer['hidden'] and not peer['alias'].startswith('#') else '') + peer['alias'])
             typ = peer['soll_typ'] if peer['soll_typ'] == peer['typ'] else f"{peer['soll_typ']}/{peer['typ']}"
             info = peer['last_error'] or peer['info']
             if peer['soll_typ'] == 'F' and not peer['last_error']:
                 ssid_low = peer['call'].partition('-')[2] or '0'
                 info = f"SSID {ssid_low}-{peer.get('ssid_high', 0)}  {peer.get('version') or ''}  {info}".strip()
+            if not peer['enabled']:
+                state = s('rt_state_off')
+            elif peer.get('on_demand') and peer['link_state'] == 'down':
+                state = s('rt_state_on_demand')
+            else:
+                state = s(STATE_KEYS.get(link_state(peer), 'rt_state_down'))
             rows.append((self._iid(peer), (
                 f"{alias}:{peer['call']}" if alias else peer['call'],
                 typ,
-                'intern' if peer['internal'] else peer['port_id'],
-                STATE_TEXT.get(peer['link_state'], peer['link_state']) if peer['enabled'] else 'aus',
+                s('rt_internal') if peer['internal'] else peer['port_id'],
+                f'{STATE_SYMBOL[tag]} {state}',
                 f"{dst_count.get(peer['call'], 0)}/{peer['num_routes']}",
                 f"{fmt_ms(peer['my_quality'])}/{fmt_ms(peer['his_quality'])}",
                 fmt_ms(peer['quality']),
@@ -85,9 +100,11 @@ class LinksTab(ttk.Frame):
                 f"{st['rx_frames']}/{st['rx_l3']}/{st['rx_nodes']}/{st['rx_rtt']}",
                 f"{st['tx_frames']}/{st['tx_l3']}/{st['tx_nodes']}/{st['tx_rtt']}",
                 f"{st['errors']}/{st['resets']}",
+                ' '.join(peer.get('no_export_via', [])),
                 info,
             ), (tag,)))
         self.table.set_rows(rows)
+        self._count.configure(text=s('rt_links_count').format(links=len(rows), nodes=len(snap.get('nodes', []))))
         self._show_detail()
 
     @staticmethod
@@ -102,40 +119,77 @@ class LinksTab(ttk.Frame):
         return None
 
     def _show_detail(self):
+        s = self._getTabStr
         peer = self._selected_peer()
-        self._detail.delete('1.0', tk.END)
         if peer is None:
+            self._detail.set_text(s('rt_links_select'))
+            self._qual_btn.state(['disabled'])
             return
+        if peer['soll_typ'] == 'N-':
+            self._qual_btn.state(['!disabled'])
+        else:
+            self._qual_btn.state(['disabled'])
         lines = [
-            f"Link {peer['call']}  Alias {peer['alias'] or '-'}  Typ soll {peer['soll_typ']} ({peer['type_name']}) "
-            f"ist {peer['typ']}  Port {peer['port_id']}  Digis {' '.join(peer['digis']) or '-'}",
-            f"AXIP {peer['axip'][0] or '(MH/UserDB)'}:{peer['axip'][1] or ''}  Geheim {peer['hidden']}  "
-            f"Aktiv {peer['enabled']}  L2-Verbindung {peer['conn_uid'] or '-'}",
-            f"Status {peer['link_state']} seit {fmt_age(peer['last_change'])}  "
-            f"Qualität {fmt_ms(peer['quality'])} ms  mein SRTT {fmt_ms(peer['my_quality'])} ms  "
-            f"sein SRTT {fmt_ms(peer['his_quality'])} ms  letzte RTT {fmt_ms(peer['last_rtt'])} ms",
-            f"Software {peer['version'] or '-'}  MaxTime {peer['maxtime']}  Routen {peer['num_routes']}"
-            + (f"  Link bei Bedarf (L3 ruhig {peer.get('l3_idle', 0)} s)" if peer.get('on_demand') else ''),
-            'Statistik: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
-            f"Letzte Meldung: {peer['last_error'] or '-'}",
+            s('rt_link_detail_1').format(call=peer['call'], alias=peer['alias'] or '-', soll=peer['soll_typ'],
+                                         name=peer['type_name'], typ=peer['typ'], port=peer['port_id'],
+                                         digis=' '.join(peer['digis']) or '-'),
+            s('rt_link_detail_2').format(axip=f"{peer['axip'][0] or '(MH/UserDB)'}:{peer['axip'][1] or ''}",
+                                         hidden=s('rt_yes') if peer['hidden'] else s('rt_no'),
+                                         enabled=s('rt_yes') if peer['enabled'] else s('rt_no'),
+                                         conn=peer['conn_uid'] or '-'),
+            s('rt_link_detail_3').format(state=s(STATE_KEYS.get(link_state(peer), 'rt_state_down')), since=fmt_age(peer['last_change']),
+                                         q=fmt_ms(peer['quality']), mine=fmt_ms(peer['my_quality']),
+                                         his=fmt_ms(peer['his_quality']), last=fmt_ms(peer['last_rtt'])),
+            s('rt_link_detail_4').format(soft=peer['version'] or '-', maxt=peer['maxtime'],
+                                         routes=peer['num_routes'],
+                                         demand=s('rt_yes') if peer.get('on_demand') else s('rt_no'),
+                                         idle=peer.get('l3_idle', 0)),
+            s('rt_link_detail_export').format(calls=' '.join(peer.get('no_export_via', [])) or '-'),
+            'Stat: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
+            f"{s('rt_last_message')}: {peer['last_error'] or '-'}",
         ]
         routes = []
         for node in self._snap.get('nodes', []):
             for route in node['routes']:
                 if route['peer'] == peer['call'] and route['port_id'] == peer['port_id']:
                     routes.append(f"  {node['alias'] + ':' if node['alias'] else ''}{node['call']:<9} "
-                                  f"q={fmt_ms(route['route_quality'])}ms gesamt={fmt_ms(route['quality'])}ms "
-                                  f"hops={route['lt']} timeout={route['timeout']}min gemeldet={route['reported']}")
-        lines.append(f'Ziele über diesen Link ({len(routes)}):')
+                                  f"q={fmt_ms(route['route_quality'])}ms total={fmt_ms(route['quality'])}ms "
+                                  f"hops={route['lt']} timeout={route['timeout']}min rep={route['reported']}")
+        lines.append(s('rt_link_detail_dests').format(num=len(routes)))
         lines += routes
-        self._detail.insert(tk.END, '\n'.join(lines))
+        self._detail.set_text('\n'.join(lines))
 
     def _measure(self):
         peer = self._selected_peer()
         if peer:
             self._win.engine_call('measure', peer['call'], peer['port_id'])
+            self._win.set_status(self._getTabStr('rt_done_measure').format(call=peer['call']))
 
     def _disconnect(self):
         peer = self._selected_peer()
         if peer:
             self._win.engine_call('disconnect', peer['call'], peer['port_id'])
+            self._win.set_status(self._getTabStr('rt_done_disconnect').format(call=peer['call']))
+
+    def _toggle_enabled(self):
+        peer = self._selected_peer()
+        admin = self._win.admin()
+        if peer is None or admin is None or peer['internal']:
+            return
+        new = not peer['enabled']
+        text = self._getTabStr('rt_done_enabled' if new else 'rt_done_disabled').format(call=peer['call'])
+        self._win.submit(admin.link_set, peer['call'], peer['port_id'], enabled=new, done_text=text)
+
+    def _set_quality(self):
+        """ROUTES <call> QUAL= (THENET links): runtime only, through the worker queue."""
+        peer = self._selected_peer()
+        admin = self._win.admin()
+        if peer is None or admin is None:
+            return
+        value = simpledialog.askinteger(self._getTabStr('rt_btn_quality'),
+                                        self._getTabStr('rt_ask_quality').format(call=peer['call']),
+                                        minvalue=10, maxvalue=255, parent=self)
+        if value is None:
+            return
+        admin.peer_l4para(peer['call'], peer['port_id'], quality=value)
+        self._win.set_status(self._getTabStr('rt_done_quality').format(call=peer['call'], q=value))

@@ -1,5 +1,10 @@
-"""Tab 'Konfiguration': node, links, local stations (own PoPT stations and external
-stations without NET/ROM), parameters, routing bridge."""
+"""
+Area 'Configuration': the GUI edits a draft of the routing config (node, links, local
+stations, parameters, bridge, IP) and applies it with RoutingAdmin.apply_config() in the
+window's runner thread. The draft is checked with config_check.validate() after every
+change; errors block saving, warnings are shown. GUI input wins over changes made
+meanwhile on the CLI; those are listed after saving.
+"""
 import copy
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
@@ -8,178 +13,332 @@ from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES
+from core.routing.config_check import validate, has_errors, ERROR
 from core.routing.constants import PARAM_LIMITS
-from gui.routing.common import SortableTree
-from gui.routing.link_dialog import LinkDialog
+from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
+from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
+from fnc.str_fnc import get_strTab
+from gui.routing.common import SortableTree, palette
+from gui.routing.link_dialog import LinkDialog, port_choices
 
-PARAM_TEXT = [
-    ('min_quality', '17 Min-Quality (NET/ROM)'),
-    ('l3_max_lt', '18 L3-MaxLT (Hops)'),
-    ('infocast', '19 Infocast (x10 s, N+)'),
-    ('broadcast', '20 Broadcast (min, N-)'),
-    ('lifetime', '21 Lifetime (TTL)'),
-    ('t_window', '22 T-Window (L4)'),
-    ('l4_bsytim', '23 L4-Bsytim'),
-    ('l4_retrans', '24 L4-Retrans'),
-    ('l4_acktim', '25 L4-Acktim'),
-    ('timeout', '13 Timeout (L4, s)'),
-    ('l4_timeout', 'L4-Timeout (s, N- bei Bedarf)'),
-    ('l3_max_time', '02 L3-MaxTime (x10 ms, 0=aus)'),
-    ('test_ssid', '10 TestSSID (L+)'),
-    ('max_nodes', 'Max. Ziele'),
+# (key, string key); TNN PARMS number in the text
+PARAMS = [
+    ('min_quality', 'rt_par_min_quality'),
+    ('l3_max_lt', 'rt_par_l3_max_lt'),
+    ('infocast', 'rt_par_infocast'),
+    ('broadcast', 'rt_par_broadcast'),
+    ('lifetime', 'rt_par_lifetime'),
+    ('t_window', 'rt_par_t_window'),
+    ('l4_bsytim', 'rt_par_l4_bsytim'),
+    ('l4_retrans', 'rt_par_l4_retrans'),
+    ('l4_acktim', 'rt_par_l4_acktim'),
+    ('timeout', 'rt_par_timeout'),
+    ('l4_timeout', 'rt_par_l4_timeout'),
+    ('l3_max_time', 'rt_par_l3_max_time'),
+    ('test_ssid', 'rt_par_test_ssid'),
+    ('autoipr', 'rt_par_autoipr'),
+    ('max_nodes', 'rt_par_max_nodes'),
 ]
 LINK_COLUMNS = [
-    ('call', 'Alias:Call', 130), ('typ', 'Typ', 40, tk.CENTER), ('port', 'Port', 45, tk.CENTER),
-    ('digis', 'Digis', 100), ('axip', 'AXIP', 170), ('hidden', 'Geheim', 55, tk.CENTER),
-    ('enabled', 'Aktiv', 45, tk.CENTER), ('info', 'Info', 150),
+    ('call', 'rt_col_alias_call', 130), ('typ', 'rt_col_type', 40, tk.CENTER), ('port', 'rt_col_port', 45, tk.CENTER),
+    ('digis', 'Digis', 100), ('axip', 'AXIP', 160), ('hidden', 'rt_col_hidden', 55, tk.CENTER),
+    ('enabled', 'rt_col_enabled', 50, tk.CENTER), ('demand', 'rt_col_on_demand', 70, tk.CENTER),
+    ('export', 'rt_col_export_filter', 110), ('info', 'rt_col_info', 150),
 ]
 LOCAL_COLUMNS = [
-    ('call', 'Station', 90), ('alias', 'Alias', 60), ('cli', 'CLI', 70, tk.CENTER),
-    ('link', 'als lokaler Link', 110, tk.CENTER),
-    ('typ', 'Typ', 40, tk.CENTER), ('hidden', 'Geheim', 55, tk.CENTER),
+    ('call', 'rt_col_station', 90), ('alias', 'Alias', 60), ('cli', 'CLI', 70, tk.CENTER),
+    ('link', 'rt_col_as_local_link', 110, tk.CENTER),
+    ('typ', 'rt_col_type', 40, tk.CENTER), ('hidden', 'rt_col_hidden', 55, tk.CENTER),
 ]
+ROUTE_COLUMNS = [('dest', 'rt_col_dest', 130), ('iface', 'rt_col_iface', 80, tk.CENTER),
+                 ('gw', 'Gateway', 110), ('metric', 'Metric', 60, tk.CENTER), ('dyn', 'D', 30, tk.CENTER)]
+ARP_COLUMNS = [('ip', 'IP', 110), ('iface', 'rt_col_iface', 80, tk.CENTER), ('call', 'Call', 90),
+               ('digis', 'Digis', 100), ('mode', 'Mode', 50, tk.CENTER), ('pub', 'P', 30, tk.CENTER)]
+ARP_MODES = ('DG', 'DG', 'VC')
 
 
 class ConfigTab(ttk.Frame):
+    parts = ()
+
     def __init__(self, master, window):
         super().__init__(master)
+        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._win = window
-        self._cfg = POPT_CFG.get_routing_cfg()
+        s = self._getTabStr
+        self._base = POPT_CFG.get_routing_cfg()
+        self._cfg = copy.deepcopy(self._base)
         self._dirty = False
-        canvas_frame = ttk.Frame(self)
-        canvas_frame.pack(fill=tk.BOTH, expand=True)
-        left = ttk.Frame(canvas_frame)
-        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=4, pady=4)
-        right = ttk.Frame(canvas_frame)
-        right.pack(side=tk.LEFT, fill=tk.Y, padx=4, pady=4)
+        self._loading = False
+        # ---- right column: save buttons, state, check list (keeps the full height for the tables) ----
+        side = ttk.Frame(self, width=280)
+        side.pack(side=tk.RIGHT, fill=tk.Y, padx=4, pady=4)
+        btn = ttk.Frame(side)
+        btn.pack(side=tk.TOP, fill=tk.X)
+        check = ttk.LabelFrame(side, text=s('rt_cfg_check'))
+        check.pack(side=tk.TOP, fill=tk.BOTH, expand=True, pady=(6, 0))
+        self._check = tk.Text(check, width=26, height=5, wrap=tk.WORD, font='TkFixedFont')
+        self._check.pack(fill=tk.BOTH, expand=True)
+        colors = palette(self)
+        self._check.tag_configure(ERROR, foreground=colors['down'])
+        self._check.tag_configure('warning', foreground=colors['wait'])
+        self._check.tag_configure('ok', foreground=colors['up'])
+        self._check.tag_configure('info', foreground=colors['static'])
+        self._save_btn = ttk.Button(btn, text=s('rt_btn_save_apply'), command=self._save)
+        self._save_btn.pack(fill=tk.X)
+        ttk.Button(btn, text=s('rt_btn_discard'), command=self._reload).pack(fill=tk.X, pady=4)
+        self._state = ttk.Label(btn, text='', wraplength=200)
+        self._state.pack(fill=tk.X)
+        # ---- sections ----
+        self._nb = ttk.Notebook(self)
+        self._nb.pack(fill=tk.BOTH, expand=True, padx=4, pady=(4, 0))
+        node_links = ttk.Frame(self._nb)
+        params = ttk.Frame(self._nb)
+        bridge = ttk.Frame(self._nb)
+        ip = ttk.Frame(self._nb)
+        self._nb.add(node_links, text=s('rt_cfg_node_links'))
+        self._nb.add(params, text=s('rt_cfg_params'))
+        self._nb.add(bridge, text=s('rt_cfg_bridge'))
+        self._nb.add(ip, text=s('rt_cfg_ip'))
+        self._build_node_links(node_links)
+        self._build_params(params)
+        self._build_bridge(bridge)
+        self._build_ip(ip)
+        self._fill_all()
 
-        # --- node ---
-        node = ttk.LabelFrame(left, text='Node')
-        node.pack(fill=tk.X)
-        self._enabled = tk.BooleanVar(value=self._cfg['enabled'])
-        ttk.Checkbutton(node, text='Routing aktiv', variable=self._enabled,
+    # ================================================================ build
+    def _build_node_links(self, frame):
+        s = self._getTabStr
+        node = ttk.LabelFrame(frame, text='Node', padding=4)
+        node.pack(fill=tk.X, padx=4, pady=4)
+        self._enabled = tk.BooleanVar(self)
+        ttk.Checkbutton(node, text=s('rt_chk_routing_on'), variable=self._enabled,
                         command=self._mark).grid(row=0, column=0, sticky='w', padx=4)
-        ttk.Label(node, text='Node-Call (Station mit CLI NODE):').grid(row=0, column=1, padx=(16, 2))
+        ttk.Label(node, text=s('rt_lbl_node_call')).grid(row=0, column=1, padx=(16, 2))
         self._node_call = ttk.Combobox(node, state='readonly', width=10, values=get_node_stations(POPT_CFG))
-        self._node_call.set(resolve_node_call(POPT_CFG, self._cfg) or self._cfg.get('node_call', ''))
         self._node_call.grid(row=0, column=2)
         self._node_call.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._fill_local()))
         ttk.Label(node, text='Alias:').grid(row=0, column=3, padx=(16, 2))
-        self._alias = tk.StringVar(value=self._cfg['alias'])
+        self._alias = tk.StringVar(self)
         ttk.Entry(node, textvariable=self._alias, width=8).grid(row=0, column=4)
         self._alias.trace_add('write', lambda *_a: self._mark())
         if not get_node_stations(POPT_CFG):
-            ttk.Label(node, text='Keine Station mit CLI-Typ NODE vorhanden – bitte in den Stations-Einstellungen '
-                                 'anlegen.', foreground='#b00000').grid(row=1, column=0, columnspan=5, sticky='w')
+            ttk.Label(node, text=s('rt_hint_no_node_station')).grid(row=1, column=0, columnspan=5, sticky='w')
         if self._cfg.get('migrated_from'):
-            ttk.Label(node, text='Hinweis: Links wurden aus der alten Konfiguration übernommen und deaktiviert. '
-                                 'Bitte prüfen und aktivieren.', foreground='#a06a00'
-                      ).grid(row=2, column=0, columnspan=5, sticky='w')
+            ttk.Label(node, text=s('rt_hint_migrated')).grid(row=2, column=0, columnspan=5, sticky='w')
 
-        # --- links ---
-        links = ttk.LabelFrame(left, text='Links (Nachbarn: NET/ROM, INP, FlexNet)')
-        links.pack(fill=tk.BOTH, expand=True, pady=4)
+        pane = ttk.PanedWindow(frame, orient=tk.VERTICAL)
+        pane.pack(fill=tk.BOTH, expand=True, padx=4)
+        links = ttk.LabelFrame(pane, text=s('rt_cfg_links'))
         bar = ttk.Frame(links)
         bar.pack(fill=tk.X)
-        ttk.Button(bar, text='Neuer Link', command=self._new_link).pack(side=tk.LEFT, padx=2, pady=2)
-        ttk.Button(bar, text='Bearbeiten', command=self._edit_link).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text='Löschen', command=self._del_link).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_new_link'), command=self._new_link).pack(side=tk.LEFT, padx=2, pady=2)
+        ttk.Button(bar, text=s('rt_btn_edit'), command=self._edit_link).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_link).pack(side=tk.LEFT, padx=2)
         self._links = SortableTree(links, LINK_COLUMNS, height=6)
         self._links.pack(fill=tk.BOTH, expand=True)
         self._links.tree.bind('<Double-1>', lambda _e: self._edit_link())
 
-        # --- external local stations (TNN: LINKS + L/L+ Port ALIAS:CALL Digis) ---
-        ext = ttk.LabelFrame(left, text='Lokale Stationen ohne NET/ROM (werden als Ziel gemeldet, wie TNN L/L+)')
-        ext.pack(fill=tk.BOTH, expand=True, pady=4)
+        lower = ttk.PanedWindow(pane, orient=tk.HORIZONTAL)
+        ext = ttk.LabelFrame(lower, text=s('rt_cfg_ext_local'))
         bar = ttk.Frame(ext)
         bar.pack(fill=tk.X)
-        ttk.Button(bar, text='Neue lokale Station', command=lambda: self._new_link(True)
+        ttk.Button(bar, text=s('rt_btn_new_local'), command=lambda: self._new_link(True)
                    ).pack(side=tk.LEFT, padx=2, pady=2)
-        ttk.Button(bar, text='Bearbeiten', command=lambda: self._edit_link(True)).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text='Löschen', command=lambda: self._del_link(True)).pack(side=tk.LEFT, padx=2)
-        self._ext = SortableTree(ext, LINK_COLUMNS, height=4)
+        ttk.Button(bar, text=s('rt_btn_edit'), command=lambda: self._edit_link(True)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_delete'), command=lambda: self._del_link(True)).pack(side=tk.LEFT, padx=2)
+        self._ext = SortableTree(ext, LINK_COLUMNS, height=3)
         self._ext.pack(fill=tk.BOTH, expand=True)
         self._ext.tree.bind('<Double-1>', lambda _e: self._edit_link(True))
 
-        # --- local stations ---
-        local = ttk.LabelFrame(left, text='Eigene PoPT-Stationen als lokale Links')
-        local.pack(fill=tk.BOTH, expand=True, pady=4)
+        local = ttk.LabelFrame(lower, text=s('rt_cfg_own_local'))
         bar = ttk.Frame(local)
         bar.pack(fill=tk.X)
-        ttk.Button(bar, text='Als Link an/aus', command=self._toggle_local).pack(side=tk.LEFT, padx=2, pady=2)
-        ttk.Button(bar, text='Geheim an/aus', command=self._toggle_local_hidden).pack(side=tk.LEFT, padx=2)
-        ttk.Button(bar, text='Typ L / L+', command=self._toggle_local_typ).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_local_toggle'), command=self._toggle_local).pack(side=tk.LEFT, padx=2, pady=2)
+        ttk.Button(bar, text=s('rt_btn_hidden_toggle'), command=self._toggle_local_hidden).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_type_toggle'), command=self._toggle_local_typ).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text='Alias…', command=self._set_local_alias).pack(side=tk.LEFT, padx=2)
-        self._local = SortableTree(local, LOCAL_COLUMNS, height=4)
+        self._local = SortableTree(local, LOCAL_COLUMNS, height=3)
         self._local.pack(fill=tk.BOTH, expand=True)
         self._local.tree.bind('<Double-1>', lambda _e: self._set_local_alias())
+        lower.add(ext, weight=1)
+        lower.add(local, weight=1)
+        pane.add(links, weight=3)
+        pane.add(lower, weight=2)
 
-        # --- params ---
-        params = ttk.LabelFrame(right, text='Parameter (wie TNN PARMS)')
-        params.pack(fill=tk.X)
+    def _build_params(self, frame):
+        s = self._getTabStr
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
+        box.pack(anchor='nw', padx=4, pady=4)
         self._params = {}
-        for index, (key, text) in enumerate(PARAM_TEXT):
-            ttk.Label(params, text=text).grid(row=index, column=0, sticky='w', padx=2)
+        for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
-            var = tk.StringVar(value=str(self._cfg['params'][key]))
+            ttk.Label(box, text=s(text_key)).grid(row=index, column=0, sticky='w', padx=2, pady=1)
+            var = tk.StringVar(self)
             var.trace_add('write', lambda *_a: self._mark())
-            ttk.Spinbox(params, from_=low, to=high, textvariable=var, width=7).grid(row=index, column=1, padx=2)
+            ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7).grid(row=index, column=1, padx=4)
+            ttk.Label(box, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
             self._params[key] = var
 
-        # --- bridge ---
-        bridge = ttk.LabelFrame(right, text='Routing-Bridge: Ziele von → melden an')
-        bridge.pack(fill=tk.X, pady=6)
+    def _build_bridge(self, frame):
+        s = self._getTabStr
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_bridge_title'), padding=6)
+        box.pack(anchor='nw', padx=4, pady=4)
+        ttk.Label(box, text=s('rt_hint_bridge'), wraplength=520, justify=tk.LEFT).grid(
+            row=0, column=0, columnspan=5, sticky='w', pady=(0, 6))
         targets = [c for c in CLASSES if c != 'local']
         for col, dst in enumerate(targets):
-            ttk.Label(bridge, text=dst).grid(row=0, column=col + 1, padx=2)
+            ttk.Label(box, text=f'→ {dst}').grid(row=1, column=col + 1, padx=6)
         self._bridge = {}
         for row, src in enumerate(CLASSES):
-            ttk.Label(bridge, text=src).grid(row=row + 1, column=0, sticky='w', padx=2)
+            ttk.Label(box, text=src).grid(row=row + 2, column=0, sticky='w', padx=2)
             for col, dst in enumerate(targets):
-                var = tk.BooleanVar(value=self._cfg['bridge'][src][dst])
-                cb = ttk.Checkbutton(bridge, variable=var, command=self._mark)
-                cb.grid(row=row + 1, column=col + 1)
+                var = tk.BooleanVar(self)
+                cb = ttk.Checkbutton(box, variable=var, command=self._mark)
+                cb.grid(row=row + 2, column=col + 1)
                 if src == dst:
                     cb.state(['disabled'])
                 self._bridge[(src, dst)] = var
 
-        btn = ttk.Frame(right)
-        btn.pack(fill=tk.X, pady=8)
-        self._save_btn = ttk.Button(btn, text='Speichern & anwenden', command=self._save)
-        self._save_btn.pack(fill=tk.X)
-        ttk.Button(btn, text='Verwerfen', command=self._reload).pack(fill=tk.X, pady=2)
-        self._state = ttk.Label(btn, text='')
-        self._state.pack(fill=tk.X)
+    def _build_ip(self, frame):
+        s = self._getTabStr
+        canvas = ttk.Frame(frame)
+        canvas.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        left = ttk.Frame(canvas)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        right = ttk.Frame(canvas)
+        right.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        third = ttk.Frame(canvas)          # three columns: the page fits low screens without scrolling
+        third.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
+        own = ttk.LabelFrame(left, text=s('rt_ip_own'), padding=4)
+        own.pack(fill=tk.X)
+        ttk.Label(own, text=s('rt_lbl_my_ip')).grid(row=0, column=0, sticky='w')
+        self._my_ip = tk.StringVar(self)
+        ttk.Entry(own, textvariable=self._my_ip, width=20).grid(row=0, column=1, padx=4)
+        self._my_ip.trace_add('write', lambda *_a: self._mark())
+        ttk.Label(own, text=s('rt_hint_my_ip'), wraplength=340, justify=tk.LEFT).grid(
+            row=1, column=0, columnspan=3, sticky='w')
+
+        routes = ttk.LabelFrame(left, text=s('rt_ip_static_routes'), padding=4)
+        routes.pack(fill=tk.BOTH, expand=True, pady=4)
+        bar = ttk.Frame(routes)
+        bar.pack(fill=tk.X)
+        ttk.Button(bar, text=s('rt_btn_add'), command=self._add_route).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_route).pack(side=tk.LEFT, padx=2)
+        self._routes = SortableTree(routes, ROUTE_COLUMNS, height=3)
+        self._routes.pack(fill=tk.BOTH, expand=True)
+
+        arp = ttk.LabelFrame(left, text=s('rt_ip_static_arp'), padding=4)
+        arp.pack(fill=tk.BOTH, expand=True)
+        bar = ttk.Frame(arp)
+        bar.pack(fill=tk.X)
+        ttk.Button(bar, text=s('rt_btn_add'), command=self._add_arp).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_arp).pack(side=tk.LEFT, padx=2)
+        self._arp = SortableTree(arp, ARP_COLUMNS, height=3)
+        self._arp.pack(fill=tk.BOTH, expand=True)
+
+        kernel = ttk.LabelFrame(right, text=s('rt_ip_kernel'), padding=4)
+        kernel.pack(fill=tk.X)
+        self._k_enabled = tk.BooleanVar(self)
+        ttk.Checkbutton(kernel, text=s('rt_chk_kernel_on'), variable=self._k_enabled,
+                        command=self._mark).grid(row=0, column=0, columnspan=2, sticky='w')
+        ttk.Label(kernel, text=s('rt_lbl_kernel_dev')).grid(row=1, column=0, sticky='w')
+        self._k_dev = tk.StringVar(self)
+        ttk.Entry(kernel, textvariable=self._k_dev, width=10).grid(row=1, column=1, sticky='w')
+        ttk.Label(kernel, text=s('rt_lbl_kernel_ip')).grid(row=2, column=0, sticky='w')
+        self._k_ip = tk.StringVar(self)
+        ttk.Entry(kernel, textvariable=self._k_ip, width=18).grid(row=2, column=1, sticky='w')
+        for var in (self._k_dev, self._k_ip):
+            var.trace_add('write', lambda *_a: self._mark())
+        ttk.Button(kernel, text=s('rt_btn_kernel_status'),
+                   command=lambda: self._win.show('ip', 'ip', select='kernel')).grid(
+            row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
+
+        limits = ttk.LabelFrame(right, text=s('rt_ip_limits'), padding=4)
+        limits.pack(fill=tk.X, pady=4)
+        self._limits = {}
+        for row, key in enumerate(LIMITS_RANGE):
+            low, high = LIMITS_RANGE[key]
+            ttk.Label(limits, text=s(f'rt_lim_{key}')).grid(row=row, column=0, sticky='w')
+            var = tk.StringVar(self)
+            var.trace_add('write', lambda *_a: self._mark())
+            ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=6).grid(row=row, column=1, padx=4)
+            self._limits[key] = var
+
+        ports = ttk.LabelFrame(third, text=s('rt_ip_ports'), padding=4)
+        ports.pack(fill=tk.X)
+        ttk.Label(ports, text='IP').grid(row=0, column=1)
+        ttk.Label(ports, text='ARP').grid(row=0, column=2)
+        self._port_vars = {}
+        for row, (port_id, (name, typ)) in enumerate(sorted(port_choices().items())):
+            ttk.Label(ports, text=f'{port_id}: {name}').grid(row=row + 1, column=0, sticky='w')
+            ip_var, arp_var = tk.BooleanVar(self), tk.BooleanVar(self)
+            ttk.Checkbutton(ports, variable=ip_var, command=self._mark).grid(row=row + 1, column=1)
+            ttk.Checkbutton(ports, variable=arp_var, command=self._mark).grid(row=row + 1, column=2)
+            self._port_vars[port_id] = (ip_var, arp_var)
+
+        noip = ttk.LabelFrame(third, text=s('rt_ip_no_ip_links'), padding=4)
+        noip.pack(fill=tk.BOTH, expand=True, pady=4)
+        ttk.Label(noip, text=s('rt_hint_no_ip_links'), wraplength=220, justify=tk.LEFT).pack(anchor='w')
+        self._noip = tk.Listbox(noip, selectmode=tk.MULTIPLE, height=4, exportselection=False)
+        self._noip.pack(fill=tk.BOTH, expand=True)
+        self._noip.bind('<<ListboxSelect>>', lambda _e: self._mark())
+
+    # ================================================================ fill / collect
+    def _fill_all(self):
+        self._loading = True
+        cfg = self._cfg
+        ip_cfg = cfg.get('ip') or getNew_ip_cfg()
+        self._enabled.set(cfg['enabled'])
+        self._node_call.set(resolve_node_call(POPT_CFG, cfg) or cfg.get('node_call', ''))
+        self._alias.set(cfg['alias'])
+        for key, var in self._params.items():
+            var.set(str(cfg['params'].get(key, '')))
+        for (src, dst), var in self._bridge.items():
+            var.set(cfg['bridge'][src][dst])
+        self._my_ip.set(f"{ip_cfg['my_ip']}/{ip_cfg['my_bits']}" if ip_cfg['my_ip'] else '')
+        kernel = ip_cfg['kernel']
+        self._k_enabled.set(kernel['enabled'])
+        self._k_dev.set(kernel['dev'])
+        self._k_ip.set(f"{kernel['ip']}/{kernel['bits']}" if kernel['ip'] else '')
+        for key, var in self._limits.items():
+            var.set(str(ip_cfg['limits'][key]))
+        for port_id, (ip_var, arp_var) in self._port_vars.items():
+            mode = ip_cfg['ports'].get(port_id, {})
+            ip_var.set(mode.get('ip', True))
+            arp_var.set(mode.get('arp', True))
         self._fill_links()
         self._fill_local()
-
-    # ---- helpers ------------------------------------------------------------
-    def _mark(self):
-        self._dirty = True
-        self._state.configure(text='ungespeicherte Änderungen', foreground='#b00000')
-
-    @staticmethod
-    def ports() -> dict:
-        result = {}
-        for port_id, cfg in POPT_CFG.get_port_CFGs().items():
-            if cfg:
-                result[int(port_id)] = (cfg.get('parm_PortName', ''), cfg.get('parm_PortTyp', ''))
-        return result
+        self._fill_ip_tables()
+        self._loading = False
+        self._dirty = False
+        self._run_check()
 
     def _fill_links(self):
+        s = self._getTabStr
         rows, ext_rows = [], []
         for link in self._cfg['links']:
             axip = f"{link['axip_ip']}:{link['axip_port']}" if link['axip_ip'] else ''
             target = ext_rows if link['typ'] in LOCAL_LINK_TYPES else rows
             target.append((f"{link['call']}|{link['port_id']}", (
                 f"{link['alias']}:{link['call']}" if link['alias'] else link['call'], link['typ'], link['port_id'],
-                ' '.join(link['digis']), axip, 'J' if link['hidden'] else '', 'J' if link['enabled'] else 'nein',
-                link['info'],
+                ' '.join(link['digis']), axip, s('rt_yes') if link['hidden'] else '',
+                s('rt_yes') if link['enabled'] else s('rt_no'),
+                s('rt_yes') if link['typ'] == 'N-' and link.get('constatus', True) else '',
+                ' '.join(link.get('no_export_via', [])), link['info'],
             ), ('up' if link['enabled'] else 'off',)))
         self._links.set_rows(rows)
         self._ext.set_rows(ext_rows)
+        calls = sorted({lk['call'] for lk in self._cfg['links']} |
+                       set(self._cfg.get('ip', {}).get('no_ip_links', [])))
+        selected = set(self._cfg.get('ip', {}).get('no_ip_links', []))
+        self._noip.delete(0, tk.END)
+        for index, call in enumerate(calls):
+            self._noip.insert(tk.END, call)
+            if call in selected:
+                self._noip.selection_set(index)
 
     def _fill_local(self):
+        s = self._getTabStr
         node_call = self._node_call.get()
         local = {item['call']: item for item in self._cfg['local']}
         rows = []
@@ -188,18 +347,85 @@ class ConfigTab(ttk.Frame):
                 continue
             item = local.get(call)
             rows.append((call, (
-                call, item.get('alias', '') if item else '', stat.get('stat_parm_cli', ''), 'ja' if item and item['enabled'] else '-',
-                item['typ'] if item else '', 'J' if item and item['hidden'] else '',
+                call, item.get('alias', '') if item else '', stat.get('stat_parm_cli', ''),
+                s('rt_yes') if item and item['enabled'] else '-',
+                item['typ'] if item else '', s('rt_yes') if item and item['hidden'] else '',
             ), ('up' if item and item['enabled'] else 'off',)))
         self._local.set_rows(rows)
 
+    def _fill_ip_tables(self):
+        ip_cfg = self._cfg.setdefault('ip', getNew_ip_cfg())
+        self._routes.set_rows([(f"{r['dest']}/{r['bits']}", (
+            f"{r['dest']}/{r['bits']}", r['iface'], r['gateway'], r['metric'], '+' if r['dynamic'] else ''),
+            ('static',)) for r in ip_cfg['routes']])
+        self._arp.set_rows([(f"{a['ip']}@{a['iface']}", (
+            a['ip'], a['iface'], a['call'], ' '.join(a['digis']), ARP_MODES[a['mode']], '+' if a['publish'] else ''),
+            ('static',)) for a in ip_cfg['arp']])
+
+    def _collect(self) -> dict:
+        """Draft from the widgets (raw values: validate() sees what the user typed)."""
+        cfg = copy.deepcopy(self._cfg)
+        cfg['enabled'] = self._enabled.get()
+        cfg['node_call'] = self._node_call.get()
+        cfg['alias'] = self._alias.get().strip().upper()
+        for key, var in self._params.items():
+            cfg['params'][key] = var.get().strip()
+        for (src, dst), var in self._bridge.items():
+            cfg['bridge'][src][dst] = bool(var.get())
+        cfg['local'] = [item for item in cfg['local']
+                        if item['enabled'] or item['hidden'] or item['typ'] != 'L' or item.get('alias')]
+        ip_cfg = cfg.setdefault('ip', getNew_ip_cfg())
+        address, bits = self._split_cidr(self._my_ip.get())
+        ip_cfg['my_ip'], ip_cfg['my_bits'] = address, bits
+        k_address, k_bits = self._split_cidr(self._k_ip.get())
+        ip_cfg['kernel'] = dict(enabled=self._k_enabled.get(), dev=self._k_dev.get().strip() or 'popt0',
+                                ip=k_address, bits=k_bits or 32)
+        ip_cfg['limits'] = {key: var.get().strip() for key, var in self._limits.items()}
+        ip_cfg['ports'] = {pid: dict(ip=ip_var.get(), arp=arp_var.get())
+                           for pid, (ip_var, arp_var) in self._port_vars.items()
+                           if not (ip_var.get() and arp_var.get())}
+        ip_cfg['no_ip_links'] = [self._noip.get(i) for i in self._noip.curselection()]
+        return cfg
+
+    @staticmethod
+    def _split_cidr(text: str):
+        text = str(text or '').strip()
+        if not text:
+            return '', 0
+        address, _, bits = text.partition('/')
+        return address.strip(), bits.strip() or 32
+
+    # ================================================================ check
+    def _mark(self):
+        if self._loading:
+            return
+        self._dirty = True
+        self._state.configure(text=self._getTabStr('rt_cfg_unsaved'))
+        self._run_check()
+
+    def _run_check(self, extra: list | None = None):
+        draft = self._collect()
+        problems = validate(draft, ports=set(port_choices()), node_stations=get_node_stations(POPT_CFG))
+        text = self._check
+        text.configure(state=tk.NORMAL)
+        text.delete('1.0', tk.END)
+        for line, tag in extra or []:
+            text.insert(tk.END, line + '\n', tag)
+        if not problems:
+            text.insert(tk.END, self._getTabStr('rt_cfg_check_ok') + '\n', 'ok')
+        for problem in problems:
+            text.insert(tk.END, f"{problem.where}: {problem.text(self._getTabStr)}\n", problem.level)
+        text.configure(state=tk.DISABLED)
+        self._save_btn.state(['disabled'] if has_errors(problems) else ['!disabled'])
+        return problems
+
+    # ================================================================ links
     def _find_link(self, iid: str):
         for link in self._cfg['links']:
             if f"{link['call']}|{link['port_id']}" == iid:
                 return link
         return None
 
-    # ---- links ----------------------------------------------------------------
     def _store_link(self, orig, link):
         if orig is not None:
             self._cfg['links'] = [lk for lk in self._cfg['links']
@@ -208,26 +434,31 @@ class ConfigTab(ttk.Frame):
         self._fill_links()
         self._mark()
 
+    def _dialog(self, link, local):
+        LinkDialog(self, port_choices(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
+                   local_only=local, link_calls=[lk['call'] for lk in self._cfg['links']
+                                                 if lk['typ'] not in LOCAL_LINK_TYPES])
+
     def _new_link(self, local=False):
-        LinkDialog(self, self.ports(), None, self._store_link, self._cfg['links'], self._win.add_win_gc,
-                   local_only=local)
+        self._dialog(None, local)
 
     def _edit_link(self, local=False):
         link = self._find_link((self._ext if local else self._links).selected())
         if link is not None:
-            LinkDialog(self, self.ports(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
-                       local_only=local)
+            self._dialog(link, local)
 
     def _del_link(self, local=False):
         link = self._find_link((self._ext if local else self._links).selected())
         if link is None:
             return
-        if messagebox.askyesno('Link löschen', f"Link {link['call']} (Port {link['port_id']}) löschen?", parent=self):
+        if messagebox.askyesno(self._getTabStr('rt_btn_delete'),
+                               self._getTabStr('rt_ask_delete_link').format(call=link['call'], port=link['port_id']),
+                               parent=self):
             self._cfg['links'].remove(link)
             self._fill_links()
             self._mark()
 
-    # ---- local stations ---------------------------------------------------------
+    # ================================================================ local stations
     def _local_item(self, create=False):
         call = self._local.selected()
         if not call:
@@ -266,62 +497,118 @@ class ConfigTab(ttk.Frame):
         item = self._local_item(create=True)
         if not item:
             return
-        value = simpledialog.askstring('Alias', f"Alias für {item['call']} (max. 6 Zeichen, leer = keiner):",
+        value = simpledialog.askstring('Alias', self._getTabStr('rt_ask_local_alias').format(call=item['call']),
                                        initialvalue=item.get('alias', ''), parent=self)
         if value is None:
             return
         value = value.strip().upper()
         if value and norm_alias(value) != value.lstrip('#'):
-            messagebox.showerror('Alias', 'Alias: max. 6 Zeichen, nur A-Z, 0-9, - und _', parent=self)
+            messagebox.showerror('Alias', self._getTabStr('rt_err_alias'), parent=self)
             return
         item['alias'] = norm_alias(value)
         self._fill_local()
         self._mark()
 
-    # ---- save -----------------------------------------------------------------------
-    def _collect(self) -> dict:
-        cfg = copy.deepcopy(self._cfg)
-        cfg['enabled'] = self._enabled.get()
-        cfg['node_call'] = self._node_call.get()
-        cfg['alias'] = self._alias.get().strip().upper()[:6]
-        for key, var in self._params.items():
-            try:
-                cfg['params'][key] = int(var.get())
-            except ValueError:
-                pass
-        for (src, dst), var in self._bridge.items():
-            cfg['bridge'][src][dst] = bool(var.get())
-        cfg['local'] = [item for item in cfg['local']
-                        if item['enabled'] or item['hidden'] or item['typ'] != 'L' or item.get('alias')]
-        cfg.pop('migrated_from', None)
-        return normalize_routing_cfg(cfg)
+    # ================================================================ IP tables
+    def _ask(self, key: str, initial: str = ''):
+        return simpledialog.askstring(self._getTabStr('rt_cfg_ip'), self._getTabStr(key), initialvalue=initial,
+                                      parent=self)
 
-    def _save(self):
-        cfg = self._collect()
-        if cfg['enabled'] and not cfg['node_call']:
-            messagebox.showerror('Routing', 'Ohne Node-Call (Station mit CLI NODE) kann Routing nicht aktiv sein.',
-                                 parent=self)
+    def _add_route(self):
+        """Fields like TNN: IPR <dest>/<bits> + [port|K|NETROM] [gateway] [metric]."""
+        text = self._ask('rt_ask_route', '10.91.0.0/16 NETROM')
+        if not text:
             return
-        POPT_CFG.set_routing_cfg(cfg)
+        parts = text.split()
         try:
-            POPT_CFG.save_MAIN_CFG_to_file()
-        except Exception as ex:
-            messagebox.showerror('Routing', f'Speichern fehlgeschlagen: {ex}', parent=self)
+            address, bits = parse_cidr(parts[0])
+        except ValueError:
+            messagebox.showerror('IP', self._getTabStr('rt_err_ip').format(ip=parts[0]), parent=self)
             return
-        self._cfg = POPT_CFG.get_routing_cfg()
-        self._win.engine_reload()
-        self._dirty = False
-        self._state.configure(text='gespeichert und angewendet', foreground='#0a7d00')
+        iface = parts[1].upper() if len(parts) > 1 else 'NETROM'
+        gateway = parts[2] if len(parts) > 2 else ''
+        metric = parts[3] if len(parts) > 3 else 0
+        dest = int2ip(address & netmask(bits))
+        routes = self._cfg['ip']['routes']
+        routes[:] = [r for r in routes if not (r['dest'] == dest and int(r['bits']) == bits)]
+        routes.append(dict(dest=dest, bits=bits, iface=iface if iface in ('NETROM', 'K', 'KERNEL') else iface,
+                           gateway=gateway, metric=metric, dynamic=False))
+        if iface == 'K':
+            routes[-1]['iface'] = 'KERNEL'
+        self._fill_ip_tables()
+        self._mark()
+
+    def _del_route(self):
+        iid = self._routes.selected()
+        if iid:
+            dest, _, bits = iid.partition('/')
+            self._cfg['ip']['routes'] = [r for r in self._cfg['ip']['routes']
+                                         if not (r['dest'] == dest and str(r['bits']) == bits)]
+            self._fill_ip_tables()
+            self._mark()
+
+    def _add_arp(self):
+        """TNN: ARP <ip> + [port|NETROM] <call> [digis] [DG|VC] [P]."""
+        text = self._ask('rt_ask_arp', '10.91.1.1 NETROM TEST01')
+        if not text:
+            return
+        parts = text.split()
+        if len(parts) < 3:
+            messagebox.showerror('ARP', self._getTabStr('rt_ask_arp'), parent=self)
+            return
+        address, iface, call = parts[0], parts[1].upper(), parts[2].upper()
+        rest = [p.upper() for p in parts[3:]]
+        mode = 2 if 'VC' in rest else (1 if 'DG' in rest else 0)
+        publish = 'P' in rest
+        digis = [p for p in rest if p not in ('VC', 'DG', 'P')][:2]
+        entries = self._cfg['ip']['arp']
+        entries[:] = [a for a in entries if not (a['ip'] == address and str(a['iface']) == iface)]
+        entries.append(dict(ip=address, iface=iface, call=call, digis=digis, mode=mode, publish=publish))
+        self._fill_ip_tables()
+        self._mark()
+
+    def _del_arp(self):
+        iid = self._arp.selected()
+        if iid:
+            address, _, iface = iid.partition('@')
+            self._cfg['ip']['arp'] = [a for a in self._cfg['ip']['arp']
+                                      if not (a['ip'] == address and str(a['iface']) == iface)]
+            self._fill_ip_tables()
+            self._mark()
+
+    # ================================================================ save
+    def _save(self):
+        admin = self._win.admin()
+        if admin is None:
+            return
+        draft = self._collect()
+        self._save_btn.state(['disabled'])
+        self._state.configure(text=self._getTabStr('rt_cfg_saving'))
+
+        def done(result, error):
+            self._save_btn.state(['!disabled'])
+            if error is not None:
+                problems = getattr(error, 'problems', None)
+                if problems is not None:
+                    self._state.configure(text=self._getTabStr('rt_cfg_not_saved'))
+                    self._run_check()
+                else:
+                    self._state.configure(text=f"{self._getTabStr('rt_cfg_not_saved')}: {error}")
+                return
+            self._base = result['cfg']
+            self._cfg = copy.deepcopy(self._base)
+            extra = [(self._getTabStr('rt_cfg_saved'), 'ok')]
+            if result['overwritten']:
+                extra.append((self._getTabStr('rt_cfg_overwritten').format(
+                    paths=', '.join(result['overwritten'])), 'info'))
+            self._fill_all()
+            self._run_check(extra)
+            self._state.configure(text=self._getTabStr('rt_cfg_saved'))
+        self._win.submit(admin.apply_config, draft, self._base, set(port_choices()),
+                         get_node_stations(POPT_CFG), on_done=done)
 
     def _reload(self):
-        self._cfg = POPT_CFG.get_routing_cfg()
-        self._enabled.set(self._cfg['enabled'])
-        self._alias.set(self._cfg['alias'])
-        for key, var in self._params.items():
-            var.set(str(self._cfg['params'][key]))
-        for (src, dst), var in self._bridge.items():
-            var.set(self._cfg['bridge'][src][dst])
-        self._fill_links()
-        self._fill_local()
-        self._dirty = False
+        self._base = POPT_CFG.get_routing_cfg()
+        self._cfg = copy.deepcopy(self._base)
+        self._fill_all()
         self._state.configure(text='')

@@ -152,6 +152,7 @@ class Peer:
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
             stats=dict(self.stats), last_error=self.last_error,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
+            no_export_via=sorted(self.no_export_via),
         )
 
 

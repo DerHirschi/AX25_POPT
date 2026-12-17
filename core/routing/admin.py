@@ -182,6 +182,28 @@ class RoutingAdmin:
             return count
         return self._change(fnc)
 
+    def link_put(self, link: dict, orig: tuple | None = None) -> str:
+        """GUI link dialog: store one complete link; `orig` (call, port_id) is replaced
+        when the dialog changed call or port of an existing link."""
+        entry = normalize_link(link)
+        if entry is None:
+            raise AdminError('Invalid callsign.')
+        if entry['typ'] not in LINK_TYPES:
+            raise AdminError('Invalid link type.')
+        if self.e.popt is not None and not self._port_exists(entry['port_id']):
+            raise AdminError('Invalid Port!')
+
+        def fnc(routing):
+            links = routing.setdefault('links', [])
+            drop = {(entry['call'], entry['port_id'])}
+            if orig:
+                drop.add((norm_call(orig[0]), int(orig[1])))
+            existed = any((lk.get('call'), int(lk.get('port_id', 0))) in drop for lk in links)
+            links[:] = [lk for lk in links if (lk.get('call'), int(lk.get('port_id', 0))) not in drop]
+            links.append(entry)
+            return 'Link is updated.' if existed else 'Link is registered.'
+        return self._change(fnc)
+
     def link_update(self, call: str, port_id: int, **values) -> bool:
         """Change single fields of one link (GUI context actions). Unknown keys are ignored,
         the result is normalised like every stored link."""
