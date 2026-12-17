@@ -337,6 +337,12 @@ class AX25Port(object):
             return True
         last = index == len(vias) - 1
         next_call = ax25_frame.to_call.call_str if last else vias[index + 1].call_str
+        if last and reverse_uid(uid) in self.connections:
+            # running connection that ends here (own station or L2 -> NET/ROM bridge); connections
+            # are keyed by the uid of the encoded (TX direction) frame, see _rx_conn_handler()
+            if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+                return self._rx_conn_handler(ax25_frame=ax25_frame)
+            return False
         if last and next_call in POPT_CFG.get_stationCalls_fm_port(self.port_id):
             # own PoPT station: we are its digi, the connection ends here
             if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
@@ -352,6 +358,8 @@ class AX25Port(object):
             logger.error(self._logTag + f'Routing digi lookup error: {ex}')
             return False
         if route is None:
+            if last:
+                return self._rx_routing_l4(ax25_frame, engine, node_call, vias[:index])
             return False
         if self._block_incoming_conn:
             LOG_BOOK.info(f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
@@ -374,13 +382,46 @@ class AX25Port(object):
             return False
         try:
             digi_conn = AX25DigiConnection(digi_cfg)
-        except ConnectionError:
-            logger.error(self._logTag + ' Routing digi: ConnectionError')
-            return False
-        digi_conn.digi_rx_handle(ax25_frame)
+            digi_conn.digi_rx_handle(ax25_frame)
+        except Exception as ex:
+            # never let a failed setup take the port thread down
+            logger.error(self._logTag + f' Routing digi setup failed: {type(ex).__name__} {ex}')
+            return True
         self._digi_connections[uid] = digi_conn
         LOG_BOOK.info(f"*** Routing digi: {ax25_frame.from_call.call_str} > {ax25_frame.to_call.call_str} "
                       f"via {node_call} -> Port {route['port_id']} via {' '.join(onward[1:]) or '-'}")
+        return True
+
+    def _rx_routing_l4(self, ax25_frame, engine, node_call: str, uplink_via: list) -> bool:
+        """SABM 'USER > NODE via ... NODECALL' where DEST is a NET/ROM node: accept the L2
+        connection and carry it on as L4 circuit (TNN conprm2() CP_L4CON)."""
+        try:
+            dest = engine.l4_target(ax25_frame.to_call.call_str)
+        except Exception as ex:
+            logger.error(self._logTag + f'Routing L4 lookup error: {ex}')
+            return False
+        if not dest:
+            return False
+        if self._block_incoming_conn:
+            LOG_BOOK.info(f"*** Connection ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
+            return True
+        if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            return False
+        uid = str(ax25_frame.addr_uid)
+        try:
+            conn = AX25Conn(ax25_frame, port=self, stat_cfg_fallback=node_call)
+        except Exception as ex:
+            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}')
+            return True
+        conn.digi_call = node_call
+        self.connections[uid] = conn
+        try:
+            engine.l2_uplink_to_l4(conn, dest, [ca.call_str for ca in uplink_via])
+        except Exception as ex:
+            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}')
+            conn.conn_disco()
+            return True
+        LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {node_call}")
         return True
 
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
@@ -1000,6 +1041,7 @@ class AX25Port(object):
                              via_calls: list,
                              axip_add: (str, int) = ('', 0),
                              link_conn=None,
+                             stat_cfg_fallback: str = '',
                              # digi_conn=None
                              ):
 
@@ -1020,7 +1062,7 @@ class AX25Port(object):
         ))
 
         # a remote user connects on with his own call: use the config of the station he came in on
-        stat_fallback = str(getattr(link_conn, 'my_call_str', '') or '') if link_conn else ''
+        stat_fallback = str(getattr(link_conn, 'my_call_str', '') or '') if link_conn else str(stat_cfg_fallback or '')
         conn = self._new_connection(ax25_frame=ax_frame, stat_cfg_fallback=stat_fallback)
         if not conn:
             return False

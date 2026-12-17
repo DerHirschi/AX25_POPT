@@ -190,6 +190,32 @@ class RoutingEngine:
             axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
             return dict(call=target['call'], port_id=peer.port_id, digis=list(target['digis']), axip=axip)
 
+    def l4_target(self, call: str) -> str:
+        """Port thread: NET/ROM node for an L2 connect via our node call (TNN conprm2() CP_L4CON),
+        '' if `call` is no reachable NET/ROM node."""
+        if not self.enabled or not self.node_call:
+            return ''
+        with self.db.lock:
+            node = self.db.find_node(call)
+            if node is None or node.call == self.node_call or self.is_own_call(node.call):
+                return ''
+            quality, best = self.db.find_best(node.call)
+            return node.call if best is not None and quality else ''
+
+    def l2_uplink_to_l4(self, conn, dest: str, uplink_via: list):
+        """Port thread: link an accepted AX.25 connection 'USER > DEST via ... NODECALL' with a
+        NET/ROM L4 circuit to DEST (routing bridge FlexNet/L2 -> NET/ROM)."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        user = norm_call(conn.to_call_str)
+        session = NetRomL4Session(self.popt, dest_call=dest, own_call=user, port_id=conn.port_id)
+        session.cli_remote = False          # pure transfer, no CLI on either side
+        session.l2_uplink = True
+        self.popt.connection_manager.l4_sessions[session.uid] = session
+        session.LINK_Connection, session.is_link = conn, True
+        conn.LINK_Connection, conn.is_link = session, True
+        self.db.log_change('l4', f'L2 uplink {user} via {self.node_call} -> L4 {dest}')
+        self._q.put(('l4_connect', session, dest, user, list(uplink_via)))
+
     def accept_l4(self, local_call: str, user_call: str) -> bool:
         return self.enabled
 
@@ -383,8 +409,9 @@ class RoutingEngine:
         elif kind == 'gui':
             self._gui_action(*event[1:])
         elif kind == 'l4_connect':
-            _, session, dest, user_call = event
-            cir = self.l4.connect(session, dest, user_call)
+            session, dest, user_call = event[1:4]
+            uplink_via = event[4] if len(event) > 4 else None
+            cir = self.l4.connect(session, dest, user_call, uplink_via=uplink_via)
             if cir is None:
                 session.circuit = None
                 session.on_netrom_disconnect('failure')

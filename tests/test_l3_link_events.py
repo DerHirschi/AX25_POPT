@@ -58,10 +58,13 @@ class TestRoutingDigiFilter(unittest.TestCase):
 
     def setUp(self):
         self.engine = SimpleNamespace(enabled=True, node_call='MD1TES',
-                                      digi_route=mock.Mock(return_value=None))
+                                      digi_route=mock.Mock(return_value=None),
+                                      l4_target=mock.Mock(return_value=''),
+                                      l2_uplink_to_l4=mock.Mock())
         self.port = SimpleNamespace(
             _popt_handler=SimpleNamespace(get_routing_engine=lambda: self.engine),
-            _digi_connections={}, port_id=1)
+            _digi_connections={}, connections={}, port_id=1, _block_incoming_conn=False, _logTag='test: ')
+        self.port._rx_routing_l4 = lambda *a: ax25Port.AX25Port._rx_routing_l4(self.port, *a)
         patcher = mock.patch.object(ax25Port.POPT_CFG, 'get_digi_is_enabled', return_value=False)
         self.digi_enabled = patcher.start()
         self.addCleanup(patcher.stop)
@@ -89,10 +92,63 @@ class TestRoutingDigiFilter(unittest.TestCase):
         with mock.patch.object(ax25Port.POPT_CFG, 'get_stationCalls_fm_port', return_value=[]):
             self.assertFalse(self._rx([_via('MD1TES')]))
         self.engine.digi_route.assert_called_once_with('DEST')
+        self.engine.l4_target.assert_called_once_with('DEST')      # no NET/ROM node either
+
+    def test_l2_to_netrom_bridge(self):
+        """'USER > NODE via X* NODECALL' with NODE a NET/ROM node: L2 accepted, L4 circuit requested."""
+        self.engine.l4_target.return_value = 'DEST'
+        frame = SimpleNamespace(
+            via_calls=[_via('TEST03', True), _via('MD1TES')], addr_uid='X', ctl_byte=SimpleNamespace(flag='SABM'),
+            to_call=SimpleNamespace(call_str='DEST'), from_call=SimpleNamespace(call_str='USER', call='USER'),
+            digi_check_and_encode=lambda call, h_bit_enc: True)
+        conn = SimpleNamespace(digi_call='')
+        with mock.patch.object(ax25Port.POPT_CFG, 'get_stationCalls_fm_port', return_value=[]), \
+                mock.patch.object(ax25Port, 'AX25Conn', mock.Mock(return_value=conn)) as ax_conn:
+            self.assertTrue(ax25Port.AX25Port._rx_routing_digi(self.port, frame))
+        self.assertEqual(ax_conn.call_args[1]['stat_cfg_fallback'], 'MD1TES')   # no CLI, node config
+        self.assertEqual(conn.digi_call, 'MD1TES')
+        self.assertIs(self.port.connections['X'], conn)
+        self.engine.l2_uplink_to_l4.assert_called_once_with(conn, 'DEST', ['TEST03'])
 
     def test_only_sabm_opens_a_routed_digi(self):
         with mock.patch.object(ax25Port.POPT_CFG, 'get_stationCalls_fm_port', return_value=[]):
             self.assertFalse(self._rx([_via('MD1TES')], flag='I'))
+        self.engine.digi_route.assert_not_called()
+
+    def test_failed_setup_does_not_kill_the_port(self):
+        """A ConnectionError while building the routed digi (e.g. no station config) is caught."""
+        self.engine.digi_route.return_value = dict(call='DEST', port_id=1, digis=['NEIGH'], axip=('', 0))
+        self.port._block_incoming_conn = False
+        self.port._logTag = 'test: '
+        frame = SimpleNamespace(
+            via_calls=[_via('MD1TES')], addr_uid='X', ctl_byte=SimpleNamespace(flag='SABM'),
+            to_call=SimpleNamespace(call_str='DEST'), from_call=SimpleNamespace(call_str='USER'),
+            get_frame_conf=lambda: {}, digi_check_and_encode=lambda call, h_bit_enc: True)
+        broken = mock.Mock(side_effect=ConnectionError)
+        with mock.patch.object(ax25Port.POPT_CFG, 'get_stationCalls_fm_port', return_value=[]), \
+                mock.patch.object(ax25Port, 'AX25DigiConnection', broken):
+            self.assertTrue(ax25Port.AX25Port._rx_routing_digi(self.port, frame))
+        self.assertEqual(self.port._digi_connections, {})
+        # the routed digi borrows the node call's station config
+        self.assertEqual(broken.call_args[0][0]['digi_call'], 'MD1TES')
+        self.assertEqual(broken.call_args[0][0]['route']['via_calls'], ['MD1TES', 'NEIGH'])
+
+    def test_running_connection_gets_its_frames(self):
+        """Follow-up frames of a connection ending here: key is the TX-direction uid."""
+        conn = mock.Mock()
+        frame = SimpleNamespace(
+            via_calls=[_via('X1', True), _via('MD1TES')], addr_uid='USER:DEST:X1:MD1TES',
+            ctl_byte=SimpleNamespace(flag='RR'), to_call=SimpleNamespace(call_str='DEST'))
+        self.port.connections = {'DEST:USER:MD1TES:X1': conn}
+
+        def enc(call, h_bit_enc):
+            frame.addr_uid = 'DEST:USER:MD1TES:X1'      # encode_ax25frame() -> _build_uid(dec=False)
+            return True
+        frame.digi_check_and_encode = enc
+        self.port._rx_conn_handler = lambda ax25_frame: ax25Port.AX25Port._rx_conn_handler(self.port, ax25_frame)
+        with mock.patch.object(ax25Port.POPT_CFG, 'get_stationCalls_fm_port', return_value=[]):
+            self.assertTrue(ax25Port.AX25Port._rx_routing_digi(self.port, frame))
+        conn.handle_rx.assert_called_once_with(ax25_frame=frame)
         self.engine.digi_route.assert_not_called()
 
 

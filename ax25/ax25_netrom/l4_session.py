@@ -352,6 +352,9 @@ class NetRomL4Session:
         self.circuit = None
         text = {'busy': 'Busy fm', 'failure': 'Failure with'}.get(reason, 'Disconnected fm')
         self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} (NET/ROM)\r')
+        if getattr(self, 'l2_uplink', False) and reason in ('busy', 'failure'):
+            # L2 user bridged into NET/ROM: tell him why before his link is closed
+            self.send_to_link(f'\r*** {text} {self.to_call_str}\r'.encode('ASCII', 'ignore'))
         try:
             self.conn_cleanup()
             cm = getattr(self._popt_handler, 'connection_manager', None)

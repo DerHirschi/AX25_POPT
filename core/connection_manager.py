@@ -210,7 +210,8 @@ class ConnectionManager:
                                 exclusive=False,    # True = no lookup in MH list
                                 link_conn=None,     # Linked Connection AX25Conn
                                 channel=1,          # Channel/Connection Index = Channel-ID
-                                is_service=False
+                                is_service=False,
+                                stat_cfg_fallback='',   # station config to borrow (routing digi)
                                 ):
         """ Handels New Outgoing Connections for CLI and LINKS """
         # Incoming Parameter Check
@@ -250,6 +251,7 @@ class ConnectionManager:
                                                                    via_calls=via_calls,
                                                                    axip_add=axip_add,
                                                                    link_conn=link_conn,
+                                                                   stat_cfg_fallback=stat_cfg_fallback,
                                                                    # digi_conn=digi_conn
                                                                    )
 

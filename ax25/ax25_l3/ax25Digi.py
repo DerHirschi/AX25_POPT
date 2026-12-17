@@ -61,7 +61,9 @@ class AX25DigiConnection:
             self._state_0_error()
             return
         """
-        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port)  #########
+        # routing digi: the connection ends at no PoPT station, borrow the node call's config (no CLI)
+        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port,
+                                 stat_cfg_fallback=self._digi_call if self._route else '')  #########
         all_conn =  self._port_handler.get_all_connections()
         ch_id = 11
         while ch_id in all_conn:
@@ -96,6 +98,7 @@ class AX25DigiConnection:
                 axip_add=tuple(self._route.get('axip', ('', 0))),
                 exclusive=True,
                 is_service=True,
+                stat_cfg_fallback=self._digi_call,
             )
         else:
             if self._conf_short_via:
