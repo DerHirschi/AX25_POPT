@@ -134,9 +134,11 @@ class StatsTab(ttk.Frame):
         dark = is_dark(self)
         self._fg = '#d0d0d0' if dark else '#303030'
         self._grid = '#555555' if dark else '#cccccc'
-        bg = theme_background(self) or ('#333333' if dark else '#ffffff')
+        bg = str(theme_background(self) or '')
         try:
-            self._bg = self.winfo_rgb(bg) and bg
+            # Tk colour (name or object) -> '#rrggbb' for matplotlib
+            red, green, blue = (v // 256 for v in self.winfo_rgb(bg))
+            self._bg = f'#{red:02x}{green:02x}{blue:02x}'
         except tk.TclError:
             self._bg = '#333333' if dark else '#ffffff'
         self._fig.set_facecolor(self._bg)
@@ -205,8 +207,9 @@ class StatsTab(ttk.Frame):
         if metric in BYTE_METRICS and view != 'heatmap':
             ax.yaxis.set_major_formatter(lambda v, _pos: fmt_bytes(int(v)))
         ax.set_title(title, fontsize=10)
-        ax.grid(axis='y', color=self._grid, linewidth=0.5, alpha=0.6)
-        ax.set_axisbelow(True)
+        if view != 'heatmap':
+            ax.grid(axis='y', color=self._grid, linewidth=0.5, alpha=0.6)
+            ax.set_axisbelow(True)
         self._fig.tight_layout()
         self._canvas.draw_idle()
         self._update_info(metric, link)

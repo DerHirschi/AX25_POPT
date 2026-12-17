@@ -352,3 +352,16 @@ class TestCliValidation(unittest.TestCase):
         with self.assertRaises(AdminError) as ctx:
             RoutingAdmin.check_new_errors(before, after)
         self.assertIn('min_gap', str(ctx.exception))
+
+
+class TestRecurringAlwaysNonzero(unittest.TestCase):
+    def test_only_outstanding_hours(self):
+        from core.routing import history_stats as hs
+        base = time.mktime((2026, 12, 1, 0, 0, 0, 0, 0, -1))
+        hours = []
+        for day in range(6):
+            for hour in range(24):
+                t = base + day * 86400 + hour * 3600
+                flap = 10 if 18 <= hour <= 20 else 1             # always > 0, evening peak
+                hours.append(dict(t=t, counts={'route+': flap}, links={}))
+        self.assertEqual(hs.recurring_hours(hours, 'route_changes'), [18, 19, 20])

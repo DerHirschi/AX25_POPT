@@ -42,34 +42,37 @@ class CheckTab(ttk.Frame):
         self._win = window
         self._snap = {}
         self._cfg_seen = None
-        pane = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
-        pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
-        # ---- left: switches, limits, budget
-        left = ttk.Frame(pane)
-        sw = ttk.LabelFrame(left, text=s('rt_check_switches'), padding=4)
-        sw.pack(fill=tk.X)
+        # ---- top band: switches | limits (two columns) | budget
+        top = ttk.Frame(self)
+        top.pack(fill=tk.X, padx=4, pady=(4, 0))
+        sw = ttk.LabelFrame(top, text=s('rt_check_switches'), padding=4)
+        sw.pack(side=tk.LEFT, fill=tk.Y)
         self._sw = {}
         for key in SWITCHES:
             var = tk.BooleanVar(self)
             ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var).pack(anchor='w')
             self._sw[key] = var
-        lim = ttk.LabelFrame(left, text=s('rt_check_limits'), padding=4)
-        lim.pack(fill=tk.X, pady=(6, 0))
+        lim = ttk.LabelFrame(top, text=s('rt_check_limits'), padding=4)
+        lim.pack(side=tk.LEFT, fill=tk.Y, padx=6)
         self._lim = {}
-        for row, key in enumerate(LIMITS):
+        half = (len(LIMITS) + 1) // 2
+        for index, key in enumerate(LIMITS):
             _default, low, high = CHECK_LIMITS[key]
-            ttk.Label(lim, text=s(f'rt_check_lim_{key}')).grid(row=row, column=0, sticky='w')
+            row, col = index % half, (index // half) * 2
+            ttk.Label(lim, text=s(f'rt_check_lim_{key}')).grid(row=row, column=col, sticky='w',
+                                                               padx=(12 if col else 0, 0))
             var = tk.StringVar(self)
-            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7).grid(row=row, column=1, sticky='e',
-                                                                                  padx=(6, 0), pady=1)
+            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7).grid(row=row, column=col + 1,
+                                                                                  sticky='e', padx=(6, 0), pady=1)
             self._lim[key] = var
-        lim.columnconfigure(0, weight=1)
-        ttk.Button(left, text=s('rt_btn_apply'), command=self._apply).pack(anchor='e', pady=6)
-        bud = ttk.LabelFrame(left, text=s('rt_check_budget'), padding=4)
-        bud.pack(fill=tk.X)
+        ttk.Button(lim, text=s('rt_btn_apply'), command=self._apply).grid(row=half, column=3, sticky='e', pady=(4, 0))
+        bud = ttk.LabelFrame(top, text=s('rt_check_budget'), padding=4)
+        bud.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._budget = ttk.Label(bud, text='', justify=tk.LEFT)
-        self._budget.pack(anchor='w')
-        # ---- right: ways, segments, hints
+        self._budget.pack(anchor='nw')
+        # ---- below: ways, history / hints
+        pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
+        pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         right = ttk.Frame(pane)
         bar = ttk.Frame(right)
         bar.pack(fill=tk.X)
@@ -80,17 +83,20 @@ class CheckTab(ttk.Frame):
         self._btn_block.pack(side=tk.RIGHT, padx=2)
         self._btn_check = ttk.Button(bar, text=s('rt_btn_check_via'), command=self._check)
         self._btn_check.pack(side=tk.RIGHT, padx=2)
-        self.pairs = SortableTree(right, PAIR_COLUMNS, height=8)
+        self.pairs = SortableTree(right, PAIR_COLUMNS, height=5)
         self.pairs.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
         self.pairs.tree.bind('<<TreeviewSelect>>', lambda _e: self._selected_changed())
-        detail = ttk.LabelFrame(right, text=s('rt_check_detail'), padding=4)
-        detail.pack(fill=tk.BOTH, expand=False, pady=(6, 0))
-        self._detail = tk.Text(detail, height=7, wrap=tk.WORD, font='TkFixedFont', borderwidth=0,
+        detail = ttk.LabelFrame(pane, text=s('rt_check_detail'), padding=4)
+        self._detail = tk.Text(detail, height=4, wrap=tk.WORD, font='TkFixedFont', borderwidth=0,
                                highlightthickness=0)
         self._detail.pack(fill=tk.BOTH, expand=True)
         self._detail.configure(state=tk.DISABLED)
-        pane.add(left, weight=0)
-        pane.add(right, weight=1)
+        try:
+            self._detail.configure(background=ttk.Style(self).lookup('TFrame', 'background') or None)
+        except tk.TclError:
+            pass
+        pane.add(right, weight=3)
+        pane.add(detail, weight=1)
         self._selected_changed()
 
     # ------------------------------------------------------------------ snapshot

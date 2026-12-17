@@ -112,14 +112,21 @@ def heatmap(hours: list[dict], metric: str, link: str = '') -> tuple[list[str], 
 
 
 def recurring_hours(hours: list[dict], metric: str, link: str = '', min_days: int = 3,
-                    share: float = 0.5) -> list[int]:
-    """Hours of day in which the metric was > 0 on at least `share` of the days (and at least
-    min_days times): candidates for regularly recurring errors or changes."""
+                    share: float = 0.5, factor: float = 2.0) -> list[int]:
+    """Hours of day that stand out regularly: the metric was > 0 at that hour on at least
+    `share` of the days (and at least min_days times) and its mean is at least `factor`
+    times the mean over all hours. Candidates for recurring errors or changes."""
     days = {time.strftime('%Y-%m-%d', time.localtime(t)) for t, _v in series(hours, metric, link)}
     if len(days) < min_days:
         return []
-    return [slot['hour'] for slot in hour_profile(hours, metric, link)
-            if slot['nonzero'] >= min_days and slot['nonzero'] >= share * len(days)]
+    profile = hour_profile(hours, metric, link)
+    means = [slot['mean'] for slot in profile if slot['mean'] is not None]
+    overall = sum(means) / len(means) if means else 0.0
+    if overall <= 0:
+        return []
+    return [slot['hour'] for slot in profile
+            if slot['nonzero'] >= min_days and slot['nonzero'] >= share * len(days)
+            and (slot['mean'] or 0) >= factor * overall]
 
 
 def links_in(hours: list[dict]) -> list[str]:
