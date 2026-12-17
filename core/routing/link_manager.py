@@ -21,6 +21,7 @@ from core.routing.routing_db import Peer
 from ax25.ax25_netrom.codec import norm_call
 
 RECONNECT_MIN = 30
+LOCAL_ROUTE_QUALITY = 10     # TNN l3nbr.c register_neigb() with LOCAL_ROUTEFIX
 RECONNECT_MAX = 600
 
 
@@ -60,12 +61,14 @@ class LinkManager:
         return peers
 
     def setup_static_routes(self):
-        """Local links (L/L+) and own PoPT stations: permanent route, quality 1."""
+        """Local links (L/L+) and own PoPT stations: permanent route.
+        TNN register_neigb(): link quality 1 ('Messung simulieren'), route quality
+        10 (= 100 ms, LOCAL_ROUTEFIX is set in TNN allmodif.h; without it 400)."""
         for peer in self.e.db.peers:
             if peer.soll_typ in (LOCAL, LOCAL_M) and peer.enabled:
                 peer.quality = 1
                 peer.link_state = 'up' if peer.internal else 'static'
-                node = self.e.db.add_route(peer, peer.call, 1)
+                node = self.e.db.add_route(peer, peer.call, LOCAL_ROUTE_QUALITY)
                 if node is not None:
                     self.e.db.update_lt(peer, peer.call, 1)
                     alias = (peer.alias or '')
