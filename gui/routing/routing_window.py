@@ -41,6 +41,7 @@ class RoutingWindow:
         self._nb.add(self.monitor, text='Monitor')
         self._nb.add(self.config, text='Konfiguration')
         self._after_id = None
+        self.is_destroyed = False
         gui_root.toplevel_manager.routingTab_win = self
         self._poll()
 
@@ -59,6 +60,8 @@ class RoutingWindow:
                     self.circuits.update_snapshot(snap)
                 self.monitor.poll(self._engine, snap)
         except tk.TclError:
+            return
+        if self.is_destroyed:
             return
         self._after_id = self._window.after(POLL_MS, self._poll)
 
@@ -91,17 +94,34 @@ class RoutingWindow:
     def lift(self):
         self._window.lift()
 
+    def add_win_gc(self, win):
+        """Child dialogs are released through guiMain's window GC (Tk thread)."""
+        self._gui_root.add_win_gc(win)
+
     def close(self):
+        if self.is_destroyed:
+            return
+        self.is_destroyed = True
         if self._after_id is not None:
             try:
                 self._window.after_cancel(self._after_id)
             except tk.TclError:
                 pass
+            self._after_id = None
         self._gui_root.toplevel_manager.routingTab_win = None
         try:
             self._window.destroy()
         except tk.TclError:
             pass
+        # last reference (incl. Tk variables) is dropped by guiMain's win_gc in the Tk thread
+        self._gui_root.add_win_gc(self)
 
     def destroy(self):
         self.close()
+
+    def destroy_win(self):
+        self.close()
+
+    @staticmethod
+    def all_dead() -> bool:
+        return True     # no own threads

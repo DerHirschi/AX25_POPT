@@ -187,12 +187,12 @@ class ConfigTab(ttk.Frame):
         self._mark()
 
     def _new_link(self):
-        LinkDialog(self, self.ports(), None, self._store_link, self._cfg['links'])
+        LinkDialog(self, self.ports(), None, self._store_link, self._cfg['links'], self._win.add_win_gc)
 
     def _edit_link(self):
         link = self._find_link(self._links.selected())
         if link is not None:
-            LinkDialog(self, self.ports(), link, self._store_link, self._cfg['links'])
+            LinkDialog(self, self.ports(), link, self._store_link, self._cfg['links'], self._win.add_win_gc)
 
     def _del_link(self):
         link = self._find_link(self._links.selected())

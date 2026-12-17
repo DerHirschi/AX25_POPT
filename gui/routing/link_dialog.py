@@ -17,8 +17,11 @@ TYPE_CHOICES = [
 
 
 class LinkDialog(tk.Toplevel):
-    def __init__(self, master, ports: dict, link: dict | None, on_save, existing: list):
+    def __init__(self, master, ports: dict, link: dict | None, on_save, existing: list, add_win_gc=None):
         super().__init__(master)
+        self._add_win_gc = add_win_gc
+        self.is_destroyed = False
+        self.protocol('WM_DELETE_WINDOW', self.destroy)
         self.title('Link bearbeiten' if link else 'Neuer Link')
         self.resizable(False, False)
         self.transient(master)
@@ -140,3 +143,19 @@ class LinkDialog(tk.Toplevel):
             return
         self._on_save(self._orig, link)
         self.destroy()
+
+    def destroy(self):
+        if self.is_destroyed:
+            return
+        self.is_destroyed = True
+        try:
+            self.grab_release()
+        except tk.TclError:
+            pass
+        super().destroy()
+        if self._add_win_gc is not None:
+            self._add_win_gc(self)      # released by guiMain's win_gc in the Tk thread
+
+    @staticmethod
+    def all_dead() -> bool:
+        return True
