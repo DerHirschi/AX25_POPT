@@ -136,6 +136,15 @@ class RoutingEngine:
         call = norm_call(call)
         return call == self.node_call or call in self._local_calls
 
+    def external_local_peer(self, call: str):
+        """Configured L/L+ link to a real (non PoPT) station: L4 circuits to it become AX.25 downlinks."""
+        call = norm_call(call)
+        for peer in self.db.peers:
+            if (peer.call == call and peer.enabled and not peer.internal
+                    and peer.soll_typ in (LOCAL, LOCAL_M)):
+                return peer
+        return None
+
     def accept_l4(self, local_call: str, user_call: str) -> bool:
         return self.enabled
 
@@ -211,6 +220,12 @@ class RoutingEngine:
         cm = getattr(self.popt, 'connection_manager', None)
         for session in list(getattr(cm, 'l4_sessions', {}).values()):
             if session.is_disco():
+                continue
+            try:
+                session.cron()
+            except Exception as ex:
+                logger.error(f'Routing: L4 session cron error: {ex}')
+            if getattr(session, 'downlink', False):
                 continue
             try:
                 if session.ft_obj is None and session.pipe is None:
@@ -306,6 +321,8 @@ class RoutingEngine:
             peer.last_error = text
         elif kind == 'reload':
             self.load_config()
+        elif kind == 'l4_downlink':
+            self.l4.downlink_result(event[1], bool(event[2]))
         elif kind == 'gui':
             self._gui_action(*event[1:])
         elif kind == 'l4_connect':
@@ -389,6 +406,14 @@ class RoutingEngine:
         if kind == 'incoming':
             self._new_incoming_session(cir)
             return
+        if kind == 'downlink':
+            peer = self.external_local_peer(cir.downlink)
+            if peer is None:
+                self.l4.downlink_result(cir, False)
+                return
+            axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
+            self.links.request('downlink', (cir, peer.call, list(peer.digis), peer.port_id, axip))
+            return
         session = session or cir.session
         if session is None:
             return
@@ -407,6 +432,26 @@ class RoutingEngine:
     def _peer_port(self, call: str) -> int:
         _node, peer, _q = self.db.iscall(call)
         return peer.port_id if peer is not None else 0
+
+    def start_downlink(self, cir, peer_call: str, digis: list, port_id: int, axip: tuple):
+        """Core thread: L4 circuit -> AX.25 connection '<user> via <node>-<port>' to a local station."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        if cir.state != LINK_SETUP or not cir.downlink:
+            return
+        try:
+            session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=self.node_call,
+                                      port_id=port_id, circuit=cir)
+            session._incoming_conn = True
+            session.cli_remote = False
+        except Exception as ex:
+            logger.error(f'Routing: cannot create downlink session: {ex}')
+            self.post('l4_downlink', cir, False)
+            return
+        cir.session = session
+        cm = self.popt.connection_manager
+        cm.l4_sessions[session.uid] = session
+        self.db.log_change('l4', f'cir {cir.index:02x}: downlink {cir.user_call} -> {peer_call} (port {port_id})')
+        session.start_downlink(peer_call, digis, port_id, axip)
 
     def _new_incoming_session(self, cir):
         from ax25.ax25_netrom.l4_session import NetRomL4Session

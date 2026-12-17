@@ -5,7 +5,7 @@ No PoPT core, no threads: events are pumped synchronously.
 import unittest
 
 from ax25.ax25_netrom import codec
-from core.routing.constants import INP, TNN, NETROM, DEFAULT_PARAMS, rtt2qual
+from core.routing.constants import INP, TNN, NETROM, LOCAL, DEFAULT_PARAMS, rtt2qual
 from core.routing.engine import RoutingEngine
 from core.routing.routing_db import Peer
 
@@ -232,6 +232,58 @@ class TestNRR(RoutingSimBase):
         text, hops = codec.format_nrr(entries, 29, 'AAA')
         self.assertEqual(text, ' AAA BBB*<no route> AAA')
         self.assertEqual(hops[1]['reason'], 'no route')
+
+
+class TestDownlink(RoutingSimBase):
+    """CONREQ to an external local (L) station of CCC: AX.25 downlink first, CONACK afterwards (TNN CONL3LOCAL)."""
+
+    def setUp(self):
+        super().setUp()
+        self.requests = []
+        local = Peer(dict(call='LOC1', port_id=0, typ=LOCAL))
+        self.c.db.set_peers(list(self.c.db.peers) + [local])
+        self.c.links.setup_static_routes()
+        self.c.links.request = lambda action, obj: self.requests.append((action, obj))
+
+    def _connect(self):
+        self.advance(15)
+        self.advance(10)        # one more broadcast round: CCC -> BBB -> AAA
+        node, peer, quality = self.a.db.iscall('LOC1')
+        self.assertIsNotNone(peer)
+        session = FakeSession()
+        cir = self.a.l4.connect(session, 'LOC1', 'USER1')
+        pump()
+        return session, cir
+
+    def test_downlink_ok(self):
+        session, cir = self._connect()
+        # CCC asked the core thread for the AX.25 link, no CONACK yet
+        self.assertEqual(len(self.requests), 1)
+        action, (ccir, peer_call, digis, port_id, axip) = self.requests[0]
+        self.assertEqual((action, peer_call), ('downlink', 'LOC1'))
+        self.assertEqual(ccir.state, 1)
+        self.assertNotEqual(session.state, 'connected')
+        # repeated CONREQ while setting up is ignored
+        self.advance(1)
+        self.assertEqual(len(self.requests), 1)
+        # AX.25 link up -> CONACK
+        ccir.session = FakeSession()
+        self.c._handle(('l4_downlink', ccir, True))
+        pump()
+        self.advance(1)
+        self.assertEqual(session.state, 'connected')
+        self.a.l4.queue_user_data(cir, b'hello local\r')
+        self.advance(2)
+        self.assertEqual(bytes(ccir.session.rx), b'hello local\r')
+
+    def test_downlink_failed(self):
+        session, cir = self._connect()
+        _action, (ccir, *_rest) = self.requests[0]
+        self.c._handle(('l4_downlink', ccir, False))
+        pump()
+        self.advance(1)
+        self.assertEqual(session.state, 'disc:busy')
+        self.assertEqual(self.c.l4.active(), [])
 
 
 class TestTNN(RoutingSimBase):

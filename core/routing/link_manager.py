@@ -127,6 +127,10 @@ class LinkManager:
             peer.set_link_state('connecting')
             self._requests.append(('connect', peer))
 
+    def request(self, action: str, obj):
+        """Worker thread: work that has to run in the core thread (connection manager)."""
+        self._requests.append((action, obj))
+
     def disconnect(self, peer):
         if peer.conn is not None:
             self._requests.append(('disconnect', peer.conn))
@@ -150,6 +154,8 @@ class LinkManager:
                     self._connect(obj)
                 elif action == 'disconnect':
                     obj.conn_disco()
+                elif action == 'downlink':
+                    self.e.start_downlink(*obj)
             except Exception as ex:
                 logger.error(f'Routing: link {action} failed: {ex}')
 

@@ -84,7 +84,9 @@ class NetRomL4Session:
         self.rx_buf_rawData = bytearray()
         self.rx_tx_buf_guiData = ListBuffer()
         self.LINK_Connection = None
+        self.LINK_rx_buff = ByteArrayBuffer()     # NET/ROM -> linked AX.25 connection
         self.is_link = False
+        self.downlink = False                     # True: L4 circuit to an external local (L/L+) station
         self.is_link_remote = False
         self.digi_call = ''
         self.is_digi = False
@@ -313,6 +315,11 @@ class NetRomL4Session:
         self.rx_buf_last_data = bytearray(data)
         self.rx_buf_rawData += data
         self._send_gui_QSO_rx(bytes(data))
+        if self.is_link and self.LINK_Connection is not None:
+            # like AX25Conn._process_recv_data(): the partner pulls it in its _link_crone()
+            self.LINK_rx_buff.buffer_write(bytes(data))
+            if self.downlink:
+                return
         self.exec_cli(bytes(data))
 
     def exec_cli(self, inp=b''):
@@ -356,6 +363,10 @@ class NetRomL4Session:
 
     def conn_cleanup(self):
         self._disconnected = True
+        try:
+            self.link_disco()
+        except Exception as ex:
+            logger.error(f'NetRomL4Session: link_disco failed: {ex}')
         if hasattr(self.cli, 'cli_conn_cleanup'):
             try:
                 self.cli.cli_conn_cleanup()
@@ -364,6 +375,109 @@ class NetRomL4Session:
 
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()
+
+    # ------------------------------------------------------------------
+    # Linked connections (node CLI 'C <call>' and L/L+ downlinks)
+    def new_link_connection(self, conn):
+        """ Same contract as AX25Conn.new_link_connection() for the non-remote side """
+        if conn is None:
+            return False
+        cm = self._popt_handler.connection_manager
+        cm.link_connections[str(conn.uid)] = conn, conn.my_call_str
+        self.LINK_Connection = conn
+        self.is_link = True
+        return True
+
+    def link_disco(self, reconnect=True):
+        if not self.is_link or self.LINK_Connection is None:
+            return
+        link = self.LINK_Connection
+        if link.l3_state_id in (1, 2):
+            link.set_T1(stop=True)
+            link.change_l3_state(0)
+        else:
+            link.conn_disco()
+        self.del_link()
+
+    def send_to_link(self, inp: bytes):
+        if inp and self.is_link and self.LINK_Connection is not None:
+            self.LINK_Connection.tx_buf_rawData.buffer_write(inp)
+
+    def del_link(self):
+        if self.LINK_Connection is not None:
+            self.LINK_Connection = None
+            self.is_link = False
+        self._popt_handler.connection_manager.del_link(self.uid)
+
+    def set_T1(self, stop=False, link_remote=False):
+        return
+
+    def set_T2(self, stop=False, link_remote=False):
+        return
+
+    # ------------------------------------------------------------------
+    # L/L+ downlink
+    def start_downlink(self, peer_call: str, via: list, port_id: int, axip: tuple):
+        """ Core thread: AX.25 connect '<user> via <node>-<port> [digis]' to the local station """
+        self.downlink = True
+        self.cli = DownlinkCLI(self)
+        cm = self._popt_handler.connection_manager
+        conn, msg = cm.new_outgoing_connection(
+            dest_call=peer_call, own_call=self.to_call_str, via_calls=list(via), port_id=int(port_id),
+            axip_add=tuple(axip), exclusive=True, link_conn=self, is_service=True)
+        if not conn:
+            logger.warning(f'NetRom: downlink {self.to_call_str} -> {peer_call} failed: {str(msg).strip()}')
+            self.on_downlink_lost()
+            return False
+        return True
+
+    def on_downlink_connected(self):
+        engine = self._get_engine()
+        if engine is not None and self.circuit is not None:
+            engine.post('l4_downlink', self.circuit, True)
+
+    def on_downlink_lost(self):
+        self.tx_buf_rawData.buffer_clear()       # no '*** Reconnected' text into the circuit
+        self.LINK_Connection = None
+        self.is_link = False
+        engine = self._get_engine()
+        if engine is not None and self.circuit is not None:
+            engine.post('l4_downlink', self.circuit, False)
+
+    def cron(self):
+        """ Core thread: data a linked AX.25 connection wrote into tx_buf_rawData goes out via L4 """
+        if self._disconnected:
+            return
+        if not self.tx_buf_rawData.is_empty and (self.circuit is None or self.circuit.state == 2):
+            data = self.tx_buf_rawData.buffer_flush()
+            if data:
+                self.send_data(bytes(data), gui_echo=True)
+
+
+class DownlinkCLI(NoneCLI):
+    """
+    CLI stand-in for an L4 circuit that is converted into an AX.25 connection to an
+    external local (L/L+) station (TNN: CONREQ to an L3LOCAL destination).
+    The linked AX.25 connection reports via change_cli_state():
+      5 = connected (accept_connection)  -> send CONACK
+      1 = link ended (link_disco)         -> refuse / end the circuit
+    """
+
+    def change_cli_state(self, state: int = 1):
+        session = self._connection
+        if int(state) == 5:
+            session.on_downlink_connected()
+        elif int(state) == 1:
+            session.on_downlink_lost()
+
+    def send_prompt(self):
+        return
+
+    def cli_exec(self, inp=b''):
+        return ''
+
+    def cli_cron(self):
+        return
 
 
 class _DummyPort:

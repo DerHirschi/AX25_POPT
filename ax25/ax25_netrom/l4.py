@@ -44,6 +44,7 @@ class Circuit:
         self.created = time.time()
         self.tx_in = deque()        # user data from other threads
         self.disc_wanted = False
+        self.downlink = ''          # external local (L/L+) station this circuit is converted to (destca)
         self.stats = dict(tx_frames=0, rx_frames=0, tx_bytes=0, rx_bytes=0, retries=0, naks=0, chokes=0)
         self.clear()
 
@@ -82,7 +83,7 @@ class Circuit:
             index=self.index, my_id=self.my_id, part_idx=self.part_idx, part_id=self.part_id,
             state=STATE_NAMES.get(self.state, '?'), outgoing=self.outgoing, l3node=self.l3node,
             local_call=self.local_call, user_call=self.user_call, origin_node=self.origin_node,
-            uplink=self.uplink, window=self.window, vs=self.vs, vr=self.vr, rxvs=self.rxvs,
+            uplink=self.uplink, downlink=self.downlink, window=self.window, vs=self.vs, vr=self.vr, rxvs=self.rxvs,
             unacked=self.unacked, txq=self.numtx, rx_os=len(self.rx_os), busy=self.busy,
             peer_busy=self.peer_busy, srtt=self.srtt, timeout=self.tranoa, created=self.created,
             session=str(getattr(self.session, 'uid', '') or ''),
@@ -348,9 +349,12 @@ class NetRomL4:
         for cir in self.circuits:
             if (cir.state != DISCONNECTED and cir.part_idx == idx and cir.part_id == cid
                     and cir.user_call == user_call and cir.origin_node == org_node):
+                if cir.downlink and cir.state == LINK_SETUP:
+                    return          # TNN CONL3LOCAL: repeated CONREQ while the downlink is set up
                 self._send_conack(cir)
                 return
         cir = self._free()
+        ext_peer = None if self.e.is_local_station(dest) else self.e.external_local_peer(dest)
         local_call = dest if self.e.is_local_station(dest) else self.e.node_call
         accept = cir is not None and codec.is_valid_call(user_call) and self.e.accept_l4(local_call, user_call)
         if not accept:
@@ -369,9 +373,32 @@ class NetRomL4:
         cir.tranoa = self.p['timeout']
         cir.disc_wanted = False
         cir.tx_in.clear()
+        cir.downlink = ''
+        if ext_peer is not None:
+            # TNN CONL3LOCAL: no CONACK yet, first set up the AX.25 link to the local station
+            cir.downlink = ext_peer.call
+            self._new_state(cir, LINK_SETUP)
+            self.e.l4_event(cir, 'downlink')
+            return
         self._send_conack(cir)
         self._new_state(cir, CONNECTED)
         self.e.l4_event(cir, 'incoming')
+
+    def downlink_result(self, cir: Circuit, ok: bool):
+        """AX.25 link to the local station is up (CONACK) or failed (refuse / end)."""
+        if not cir.downlink:
+            return
+        if cir.state == LINK_SETUP:
+            if ok:
+                self._send_conack(cir)
+                self._new_state(cir, CONNECTED)
+            else:
+                refuse = codec.l4_header(cir.part_idx, cir.part_id, 0, 0,
+                                         codec.encode_opcode(codec.OP_CONNECT_ACK, choke=True))
+                self._to_l3(cir.l3node, refuse)
+                self._end(cir, 'busy')
+        elif cir.state == CONNECTED and not ok:
+            self.request_disconnect(cir)
 
     def _send_conack(self, cir: Circuit):
         transport = codec.l4_header(cir.part_idx, cir.part_id, cir.index, cir.my_id, codec.OP_CONNECT_ACK)
