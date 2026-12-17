@@ -42,11 +42,16 @@ from core.routing.routing_db import RoutingDB
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.history import RoutingHistory
+from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
 
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
               'traffic', 'check')
+SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
+QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
+STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
+WLOG = get_debug_log('worker')
 SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
 
 
@@ -97,12 +102,17 @@ class RoutingEngine:
         self._snap_want = {}            # part -> monotonic time of the last request (GUI threads)
         self._published = None          # last published GUI snapshot (replaced as a whole)
         self._publish_next = 0.0
+        self._beat = time.monotonic()   # worker loop heartbeat (core_task watchdog)
+        self._stall_reported = False
+        self._queue_warned = 0.0
         self.rx_peer = None             # worker: link of the L3 frame being processed (transit lock)
         self.traffic = TrafficMeter(self._port_byte_counters if popt_handler is not None else None,
                                     self._port_info if popt_handler is not None else None)
 
     # ================================================================ lifecycle
     def start(self):
+        if self.popt is not None:
+            DEBUG_LOG.start()
         self.load_config()
         self._running = True
         self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
@@ -120,6 +130,10 @@ class RoutingEngine:
             self.ip.stop()
             self._close_hour(partial=True)
         self.history.stop()
+        logger.info('Routing: stopped')
+        if self.popt is not None:
+            get_debug_log('cfg').info('routing engine stopped')
+            DEBUG_LOG.stop()
 
     def reload_config(self, wait: float = 0.0):
         """Called by the GUI/CLI after the routing config was saved. wait > 0: block (not in
@@ -162,6 +176,7 @@ class RoutingEngine:
                                if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))}
             self.links.setup_static_routes()
             self.check.configure(routing.get('check', {}))
+            DEBUG_LOG.configure(routing.get('debug', {}))
             check_cfg = routing.get('check', {})
             self.history.keep_days = int(check_cfg.get('keep_days', 180))
             self.history.enabled = bool(check_cfg.get('history', True)) and self.popt is not None
@@ -326,6 +341,8 @@ class RoutingEngine:
         monitor. size: real length when frame is shortened, kind: traffic kind if not NET/ROM."""
         self._trace_seq += 1
         self.trace_buf.append((self._trace_seq, time.time(), direction, peer.call, peer.port_id, bytes(frame[:256])))
+        if DEBUG_LOG.frames_on:
+            DEBUG_LOG.frame(direction, peer.call, peer.port_id, frame, size)
         self.traffic.count(direction, peer.call, peer.port_id, frame, size=size, kind=kind)
 
     def count_traffic(self, direction: str, call: str, port_id: int, size: int, kind: str):
@@ -410,6 +427,7 @@ class RoutingEngine:
 
     # ================================================================ core thread
     def core_task(self):
+        self._watchdog()
         self.links.core_task()
         cm = getattr(self.popt, 'connection_manager', None)
         for session in list(getattr(cm, 'l4_sessions', {}).values()):
@@ -418,20 +436,49 @@ class RoutingEngine:
             try:
                 session.cron()
             except Exception as ex:
-                logger.error(f'Routing: L4 session cron error: {ex}')
+                logger.exception(f'Routing: L4 session cron error: {ex}')
             if getattr(session, 'downlink', False):
                 continue
             try:
                 if session.ft_obj is None and session.pipe is None:
                     session.cli.cli_cron()
             except Exception as ex:
-                logger.error(f'Routing: L4 session cron error: {ex}')
+                logger.exception(f'Routing: L4 session CLI cron error: {ex}')
+
+    def _watchdog(self):
+        """PoPT core thread: the worker loop runs at least every 50 ms. If it was not seen for
+        STALL_WARN s (blocked, deadlock, endless loop), log once where it is (its stack)."""
+        if not self._running or self._thread is None:
+            return
+        idle = time.monotonic() - self._beat
+        if idle < STALL_WARN:
+            if self._stall_reported:
+                self._stall_reported = False
+                WLOG.warning('routing worker runs again')
+            return
+        if self._stall_reported:
+            return
+        self._stall_reported = True
+        import sys
+        import traceback
+        frame = sys._current_frames().get(self._thread.ident)
+        stack = ''.join(traceback.format_stack(frame)) if frame is not None else '(no frame)'
+        WLOG.warning(f'routing worker stalled for {idle:.0f} s, queue={self._q.qsize()}, '
+                     f'alive={self._thread.is_alive()}:\n{stack}')
+
+    def _handle_timed(self, event):
+        t0 = time.monotonic()
+        self._handle(event)
+        took = time.monotonic() - t0
+        if took >= SLOW_EVENT:
+            WLOG.warning(f'slow event {event[0]}: {took:.2f} s')
 
     # ================================================================ worker
     def _worker(self):
         next_sec = time.monotonic() + 1
         second = 0
         while self._running:
+            self._beat = time.monotonic()
             try:
                 event = self._q.get(timeout=0.05)
             except queue.Empty:
@@ -441,14 +488,18 @@ class RoutingEngine:
                     if event is not None:
                         if event[0] == 'stop':
                             break
-                        self._handle(event)
+                        self._handle_timed(event)
                         # drain what is already there before timers
                         while not self._q.empty():
                             event = self._q.get_nowait()
                             if event[0] == 'stop':
                                 self._running = False
                                 break
-                            self._handle(event)
+                            self._handle_timed(event)
+                        backlog = self._q.qsize()
+                        if backlog >= QUEUE_WARN and time.monotonic() - self._queue_warned > 60:
+                            self._queue_warned = time.monotonic()
+                            WLOG.warning(f'worker queue backlog {backlog} events')
                     if self.enabled:
                         self.l4.fast_service()
                     now = time.monotonic()
@@ -460,7 +511,8 @@ class RoutingEngine:
                     if now >= self._publish_next:
                         self._publish_snapshot(now)
             except Exception as ex:
-                logger.exception(f'Routing worker error: {ex}')
+                logger.exception(f'Routing worker error in event '
+                                 f'{event[0] if isinstance(event, tuple) and event else "-"}: {ex}')
         logger.info('Routing: worker stopped')
 
     def _second_tick(self, second: int):
@@ -683,7 +735,7 @@ class RoutingEngine:
             self.trace('TX-UI', peer, payload)
             return True
         except Exception as ex:
-            logger.error(f'Routing: NODES UI to {peer.call} failed: {ex}')
+            logger.error(f'Routing: NODES UI to {peer.call} failed: {ex}', exc_info=True)
             return False
 
     # ================================================================ L4 <-> sessions
@@ -714,7 +766,7 @@ class RoutingEngine:
             try:
                 cir.session.receive_netrom_data(data)
             except Exception as ex:
-                logger.error(f'Routing: L4 session rx error: {ex}')
+                logger.error(f'Routing: L4 session rx error: {ex}', exc_info=True)
 
     def _peer_port(self, call: str) -> int:
         _node, peer, _q = self.db.iscall(call)
@@ -731,7 +783,7 @@ class RoutingEngine:
             session._incoming_conn = True
             session.cli_remote = False
         except Exception as ex:
-            logger.error(f'Routing: cannot create downlink session: {ex}')
+            logger.error(f'Routing: cannot create downlink session: {ex}', exc_info=True)
             self.post('l4_downlink', cir, False)
             return
         cir.session = session
@@ -748,7 +800,7 @@ class RoutingEngine:
             session._incoming_conn = True
             session.via_calls = [cir.origin_node] if cir.origin_node != cir.user_call else []
         except Exception as ex:
-            logger.error(f'Routing: cannot create L4 session: {ex}')
+            logger.error(f'Routing: cannot create L4 session: {ex}', exc_info=True)
             self.l4.request_disconnect(cir)
             return
         cir.session = session

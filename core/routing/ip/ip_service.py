@@ -9,6 +9,7 @@ import time
 from collections import deque
 
 from cfg.logger_config import logger
+from core.routing.debug_log import get as get_debug_log
 from core.routing.ip import ip_codec as c
 from core.routing.ip.ip_ax25 import Ax25IpIface
 from core.routing.ip.ip_config import DEFAULT_LIMITS, normalize_ip_cfg
@@ -18,6 +19,8 @@ from core.routing.ip.ip_netrom import NetromIpIface
 from core.routing.ip.ip_ping import PingService
 from core.routing.ip.ip_router import IpRouter
 from core.routing.ip.ip_tables import ArpTable, IpRouteTable, NETROM, KERNEL
+
+DLOG = get_debug_log('ip')
 
 # TNN Ip_mib order (l3ip.c), shown by STAT I
 MIB_NAMES = ('ipForwarding', 'ipDefaultTTL', 'ipInReceives', 'ipInHdrErrors', 'ipInAddrErrors',
@@ -199,6 +202,8 @@ class IpService:
 
     def drop(self, reason: str, text: str = ''):
         self.drops.append((time.time(), reason, text))
+        if DLOG.isEnabledFor(10):
+            DLOG.debug('drop %s %s', reason, text)
 
     def log(self, text: str):
         self.events.append((time.time(), text))

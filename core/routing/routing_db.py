@@ -22,6 +22,7 @@ from core.routing.constants import (
     is_netrom_class,
 )
 from ax25.ax25_netrom.codec import norm_call, split_call
+from core.routing.debug_log import LOG as DEBUG_LOG
 
 
 @dataclass
@@ -190,6 +191,7 @@ class RoutingDB:
     # ---- change log ----------------------------------------------------
     def log_change(self, kind: str, text: str):
         self.changes.append((time.time(), kind, text))
+        DEBUG_LOG.change(kind, text)
         if self.change_hook is not None:
             self.change_hook(kind, text)
         if len(self.changes) > self._max_changes:

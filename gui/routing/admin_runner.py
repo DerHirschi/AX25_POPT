@@ -67,4 +67,6 @@ class AdminRunner:
                 result, error = fnc(*args, **kwargs), None
             except Exception as ex:
                 result, error = None, ex
+                if type(ex).__name__ != 'AdminError':       # refused changes are no faults
+                    logger.error(f'Routing GUI job {getattr(fnc, "__name__", fnc)} failed: {ex}', exc_info=ex)
             self._done.put((on_done, result, error))

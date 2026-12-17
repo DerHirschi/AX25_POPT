@@ -333,6 +333,13 @@ class CliCmdRouting(CliModulBase):
                 return '\r' + self._check(engine, sub, words[1:])
             except AdminError as ex:
                 return f'\r{ex}\r'
+        if sub == 'DEBUG':
+            if not self._is_sysop():
+                return '\r # Sysop login (SYS) required\r'
+            try:
+                return '\r' + self._debug(engine, words[1:])
+            except AdminError as ex:
+                return f'\r{ex}\r'
         if sub.startswith('CIR'):
             return '\r' + self._circuits(engine)
         if sub.startswith('LOG'):
@@ -342,7 +349,50 @@ class CliCmdRouting(CliModulBase):
             return '\r' + self._status(engine)
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT ON|OFF] | '
-                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour>]\r')
+                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | DEBUG ...]\r')
+
+    DEBUG_SYNTAX = ('Syntax: ROUTING DEBUG [<category>|ALL ON|OFF | FRAMES ON|OFF [call ...] | '
+                    'ANON ON|OFF | BUNDLE [note]]\r')
+
+    def _debug(self, engine, words: list) -> str:
+        """ROUTING DEBUG (PoPT): routing debug log and debug bundle for remote debugging."""
+        from core.routing.debug_log import LOG, CATEGORIES
+        from core.routing.debug_bundle import create_bundle_async
+        upper = [w.upper() for w in words]
+        admin = engine.admin
+        if upper and upper[0] == 'BUNDLE':
+            note = ' '.join(words[1:])[:80]
+            create_bundle_async(engine, note=f'CLI {self._to_call_str}: {note}'.strip())
+            logger.info(f'{self._logTag}ROUTING DEBUG BUNDLE by {self._to_call_str}')
+            return ('Debug bundle is being written to data/logs/ (popt_debug_*.zip). '
+                    'ROUTING DEBUG shows the file name when it is ready.\r')
+        if upper:
+            on = upper[-1] == 'ON'
+            if upper[-1] not in ('ON', 'OFF') and not (upper[0] == 'FRAMES' and len(upper) > 2):
+                return self.DEBUG_SYNTAX
+            if upper[0] == 'FRAMES':
+                if upper[1] not in ('ON', 'OFF'):
+                    return self.DEBUG_SYNTAX
+                admin.debug_set(frames=upper[1] == 'ON', frame_calls=upper[2:] if upper[1] == 'ON' else [])
+            elif upper[0] in ('ANON', 'ANONYMIZE') and len(upper) == 2:
+                admin.debug_set(anonymize=on)
+            elif len(upper) == 2 and (upper[0] == 'ALL' or upper[0].lower() in CATEGORIES):
+                cats = set(LOG.cfg.get('categories', []))
+                chosen = set(CATEGORIES) if upper[0] == 'ALL' else {upper[0].lower()}
+                cats = cats | chosen if on else cats - chosen
+                admin.debug_set(categories=sorted(cats))
+            else:
+                return self.DEBUG_SYNTAX
+            logger.info(f'{self._logTag}ROUTING DEBUG {" ".join(upper)} by {self._to_call_str}')
+        st = LOG.status()
+        return (f"Debug log : {st['file'] or '(not active)'}  ({st['log_mb']} MB x {st['log_files']})\r"
+                f"Debug     : {' '.join(st['categories']) or '-'}"
+                f"{'  (env: ' + ' '.join(st['env']) + ')' if st['env'] else ''}\r"
+                f"Categories: {' '.join(CATEGORIES)}\r"
+                f"Frames    : {'on' if st['frames'] else 'off'}"
+                f"{' ' + ' '.join(st['frame_calls']) if st['frame_calls'] else ''}\r"
+                f"Anonymize : {'on' if st['anonymize'] else 'off'}\r"
+                f"Bundle    : {st['last_bundle'] or '-'}\r")
 
     CHECK_SWITCH = {'CYCLIC': 'cyclic', 'DEMAND': 'on_demand', 'EFFECT': 'effect', 'PASSIVE': 'passive',
                     'HISTORY': 'history'}

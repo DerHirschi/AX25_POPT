@@ -169,7 +169,7 @@ def NetRom_decode_I_mon(netrom_cfg: dict) -> str:
                     count -= 1
                     monitor_str += f"├►{line}\n" if count else f"└►{line}\n"
         except Exception as error:
-            logger.warning(f'Failed to decode information: {error}')
+            logger.warning(f'Failed to decode information: {error}', exc_info=True)
             raw = information.hex() if isinstance(information, (bytes, bytearray)) else str(information)
             monitor_str += f"└►RAW: {raw}\n"
     elif netrom_cfg.get('raw_data'):

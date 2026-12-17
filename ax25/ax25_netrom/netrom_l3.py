@@ -14,11 +14,14 @@ import time
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
+from core.routing.debug_log import get as get_debug_log
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
     L3_RTT_TIMEOUT, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
     LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX,
 )
+
+DLOG = get_debug_log('l3')
 
 CHANGES = 0
 ALL = 1
@@ -625,4 +628,4 @@ class _BroadcastBuilder:
         else:
             self.l3.e.l3._send_i(peer, data)
         peer.stats['tx_nodes'] += 1
-        logger.debug(f'NetRom: broadcast to {peer.call} ({peer.type_code}) {len(data)} bytes')
+        DLOG.debug('broadcast to %s (%s) %d bytes', peer.call, peer.type_code, len(data))

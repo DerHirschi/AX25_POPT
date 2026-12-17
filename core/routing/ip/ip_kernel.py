@@ -125,7 +125,7 @@ class KernelTun:
             except (OSError, ValueError) as ex:
                 if self._running:
                     self.error = f'read: {ex}'
-                    logger.error(f'IP: kernel interface {self.dev} read error: {ex}')
+                    logger.error(f'IP: kernel interface {self.dev} read error: {ex}', exc_info=True)
                 break
             if not data:
                 continue

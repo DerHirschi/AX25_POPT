@@ -153,7 +153,7 @@ class RoutingHistory:
                     file.write('\n'.join(lines) + '\n')
         except OSError as ex:
             self.errors += 1
-            logger.error(f'Routing history: write to {self.path} failed: {ex}')
+            logger.error(f'Routing history: write to {self.path} failed: {ex}', exc_info=True)
 
     def cleanup(self, now: float | None = None):
         """Delete month files whose month ended more than keep_days ago."""
@@ -172,7 +172,7 @@ class RoutingHistory:
                     os.remove(os.path.join(self.path, name))
                     logger.info(f'Routing history: {name} removed (older than {self.keep_days} days)')
                 except OSError as ex:
-                    logger.error(f'Routing history: {name} not removed: {ex}')
+                    logger.error(f'Routing history: {name} not removed: {ex}', exc_info=True)
 
 
 # ---------------------------------------------------------------------- reading (GUI thread helper)
@@ -209,7 +209,7 @@ def load_history(path: str, since: float, until: float | None = None, events: bo
             except FileNotFoundError:
                 continue
             except OSError as ex:
-                logger.error(f'Routing history: read {name}_{month}: {ex}')
+                logger.error(f'Routing history: read {name}_{month}: {ex}', exc_info=True)
     hours.sort(key=lambda r: r['t'])
     items.sort(key=lambda r: r['t'])
     return dict(hours=hours, events=items, bad_lines=bad, since=since, until=until)

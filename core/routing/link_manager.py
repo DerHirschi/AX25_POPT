@@ -15,10 +15,13 @@ import time
 from collections import deque
 
 from cfg.logger_config import logger
+from core.routing.debug_log import get as get_debug_log
 from core.routing.config import link_type_id, local_type_id
 from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, DEFAULT_LT, L4NOBAKE
 from core.routing.routing_db import Peer
 from ax25.ax25_netrom.codec import norm_call
+
+DLOG = get_debug_log('link')
 
 RECONNECT_MIN = 30
 LOCAL_ROUTE_QUALITY = 10     # TNN l3nbr.c register_neigb() with LOCAL_ROUTEFIX
@@ -173,6 +176,8 @@ class LinkManager:
                 self.e.l3.send_mini_beacon(peer)
             peer.set_link_state('connecting')
             self._requests.append(('connect', peer))
+            DLOG.debug('connect %s port %s try %d, next try in %d s', peer.call, peer.port_id,
+                       peer.connect_tries, delay)
 
     def request(self, action: str, obj):
         """Worker thread: work that has to run in the core thread (connection manager)."""
@@ -206,7 +211,7 @@ class LinkManager:
                 elif action == 'downlink':
                     self.e.start_downlink(*obj)
             except Exception as ex:
-                logger.error(f'Routing: link {action} failed: {ex}')
+                logger.error(f'Routing: link {action} failed: {ex}', exc_info=True)
 
     def _connect(self, peer):
         node_call = self.e.node_call
@@ -220,6 +225,7 @@ class LinkManager:
         )
         if not conn:
             peer.last_error = str(msg).strip()
+            DLOG.info('connect %s port %s refused: %s', peer.call, peer.port_id, peer.last_error)
             self.e.post('link_failed', peer, peer.last_error)
             return
         conn.set_l3_link(self.e)

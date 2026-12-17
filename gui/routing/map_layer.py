@@ -46,7 +46,7 @@ class NetworkMapLayer:
                     marker_color_outside=self._colors['own'] if node.kind == 'own' else color,
                     command=(lambda m, c=call: self._on_click(c)) if self._on_click else None)
             except Exception as ex:
-                logger.error(f'Routing map: marker {call}: {ex}')
+                logger.error(f'Routing map: marker {call}: {ex}', exc_info=True)
                 continue
             self._markers[call] = (key, marker)
         wanted_paths = {}
@@ -70,7 +70,7 @@ class NetworkMapLayer:
             try:
                 path = self._map.set_path([positions[edge.a], positions[edge.b]], color=color, width=width)
             except Exception as ex:
-                logger.error(f'Routing map: path {key}: {ex}')
+                logger.error(f'Routing map: path {key}: {ex}', exc_info=True)
                 continue
             self._paths[key] = (state_key, path)
 

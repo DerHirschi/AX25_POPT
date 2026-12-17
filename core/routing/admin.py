@@ -336,6 +336,29 @@ class RoutingAdmin:
             return dict(check)
         return self._change_check(fnc)
 
+    # ---- debug log (core/routing/debug_log.py) -----------------------------------
+    def debug_set(self, **values) -> dict:
+        """routing['debug']: categories (list), frames, frame_calls, anonymize, log_mb, log_files.
+        Saved and applied at once (no engine reload, no lock: the debug log has its own)."""
+        from core.routing.debug_log import LOG, normalize_debug_cfg
+        with self._lock:
+            popt_cfg = self._cfg()
+            routing = popt_cfg.get_routing_cfg()
+            debug = normalize_debug_cfg(routing.get('debug', {}))
+            for key, value in values.items():
+                if key in debug:
+                    debug[key] = value
+            routing['debug'] = normalize_debug_cfg(debug)
+            popt_cfg.set_routing_cfg(routing)
+            try:
+                popt_cfg.save_MAIN_CFG_to_file()
+            except Exception as ex:
+                raise AdminError(f'config not saved: {ex}')
+            debug = popt_cfg.get_routing_cfg().get('debug', {})
+        LOG.configure(debug)
+        LOG.get_logger('cfg').info(f'debug settings: {LOG.status()}')
+        return dict(debug)
+
     def check_block(self, dest: str, nbr: str, blocked: bool) -> bool:
         """Manual lock of the way dest via nbr (acts until it is released). False: no change."""
         dest, nbr = norm_call(dest), norm_call(nbr)

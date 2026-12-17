@@ -30,7 +30,7 @@ class Ax25IpIface:
             ok = port.send_UI_frame(own_call=engine.node_call, add_str=' '.join([dest] + list(digis)),
                                     text=bytes(payload), pid=pid)
         except Exception as ex:
-            logger.error(f'IP: UI to {dest} on port {port_id} failed: {ex}')
+            logger.error(f'IP: UI to {dest} on port {port_id} failed: {ex}', exc_info=True)
             ok = False
         if ok is False:
             self.svc.drop('ax25_send_failed', f'{dest} port {port_id}')

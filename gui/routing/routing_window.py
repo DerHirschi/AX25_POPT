@@ -40,6 +40,7 @@ from gui.routing.tab_trace import TraceTab
 from gui.routing.tab_check import CheckTab
 from gui.routing.tab_traffic import TrafficTab
 from gui.routing.tab_stats import StatsTab
+from gui.routing.tab_debug import DebugTab
 
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
@@ -100,6 +101,7 @@ class RoutingWindow:
             ('counters', s('rt_tab_counters'), CountersTab),
             ('traffic', s('rt_tab_traffic'), TrafficTab),
             ('stats', s('rt_tab_stats'), StatsTab),
+            ('debug', s('rt_tab_debug'), DebugTab),
         ])
         self._add_area('config', s('rt_area_config'), [('config', None, ConfigTab)])
         self.monitor = self._tabs[('diag', 'monitor')]

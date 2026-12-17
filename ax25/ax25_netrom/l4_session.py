@@ -173,7 +173,7 @@ class NetRomL4Session:
             if out:
                 self.cli.send_output(out, env_vars=True)
         except Exception as e:
-            logger.error(f'NetRomL4Session: start_cli failed: {e}')
+            logger.error(f'NetRomL4Session: start_cli failed: {e}', exc_info=True)
 
     @property
     def l3_state_id(self):
@@ -387,7 +387,7 @@ class NetRomL4Session:
             else:
                 user.tx_buf_rawData.buffer_write(text.encode('ASCII', 'ignore'))
         except Exception as ex:
-            logger.error(f'NetRomL4Session: return to node CLI failed: {ex}')
+            logger.error(f'NetRomL4Session: return to node CLI failed: {ex}', exc_info=True)
 
     def on_netrom_disconnect(self, reason: str = ''):
         """ Called by the routing engine when the circuit is gone """
@@ -409,14 +409,14 @@ class NetRomL4Session:
                 cm.l4_sessions.pop(self.uid, None)
                 cm.end_connection(self)
         except Exception as ex:
-            logger.error(f'NetRomL4Session: disconnect cleanup failed: {ex}')
+            logger.error(f'NetRomL4Session: disconnect cleanup failed: {ex}', exc_info=True)
 
     def conn_cleanup(self):
         self._disconnected = True
         try:
             self.link_disco()
         except Exception as ex:
-            logger.error(f'NetRomL4Session: link_disco failed: {ex}')
+            logger.error(f'NetRomL4Session: link_disco failed: {ex}', exc_info=True)
         if hasattr(self.cli, 'cli_conn_cleanup'):
             try:
                 self.cli.cli_conn_cleanup()

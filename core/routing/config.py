@@ -12,6 +12,7 @@ Schema:
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
                        constatus, no_export_via, no_transit_with} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
+        debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
 
 External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
 are ordinary entries in 'links' with typ L or L+.
@@ -21,6 +22,7 @@ import copy
 
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
+from core.routing.debug_log import getNew_debug_cfg, normalize_debug_cfg
 from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, CODE_TYPES, LOCAL, LOCAL_M
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
@@ -41,6 +43,7 @@ def getNew_routing_cfg() -> dict:
         bridge=getNew_bridge_cfg(),
         ip=getNew_ip_cfg(),
         check=getNew_check_cfg(),
+        debug=getNew_debug_cfg(),
     )
 
 
@@ -208,6 +211,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['cli_rights'] = _int(routing.get('cli_rights', 0))
     result['ip'] = normalize_ip_cfg(routing.get('ip', {}))
     result['check'] = normalize_check_cfg(routing.get('check', {}))
+    result['debug'] = normalize_debug_cfg(routing.get('debug', {}))
     return result
 
 
