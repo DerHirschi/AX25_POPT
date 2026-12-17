@@ -49,8 +49,14 @@ class LightsTest(unittest.TestCase):
         self.assertEqual(sm.circuits_light(s, durations)[0], sm.YELLOW)
         durations = watch.update(s['circuits'], now=1000 + sm.HANG_SEC + 1)
         self.assertEqual(sm.circuits_light(s, durations)[0], sm.RED)
+        # configurable threshold (parameter cir_hang, default 90 s)
+        self.assertEqual(sm.HANG_SEC, 90)
+        s['status'].setdefault('params', {})['cir_hang'] = 300
+        self.assertEqual(sm.circuits_light(s, durations)[0], sm.YELLOW)
+        durations = watch.update(s['circuits'], now=1000 + 301)
+        self.assertEqual(sm.circuits_light(s, durations)[0], sm.RED)
         cir['state'] = 'Conn'
-        durations = watch.update(s['circuits'], now=1100)
+        durations = watch.update(s['circuits'], now=1400)
         self.assertEqual(sm.circuits_light(s, durations)[0], sm.GREEN)
 
     def test_bridge_and_ip(self):

@@ -38,6 +38,7 @@ PARAMS = [
     ('test_ssid', 'rt_par_test_ssid'),
     ('autoipr', 'rt_par_autoipr'),
     ('max_nodes', 'rt_par_max_nodes'),
+    ('cir_hang', 'rt_par_cir_hang'),
 ]
 LINK_COLUMNS = [
     ('call', 'rt_col_alias_call', 130), ('typ', 'rt_col_type', 40, tk.CENTER), ('port', 'rt_col_port', 45, tk.CENTER),

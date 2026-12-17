@@ -6,7 +6,8 @@ Fixed rules, shown to the user in the legend (no own judgement of the network):
     Engine    red    : no node call / worker not running
               yellow : an enabled, permanent link is down or being set up
               off    : routing disabled
-    Circuits  red    : a circuit stays in Setup or DiscReq longer than HANG_SEC
+    Circuits  red    : a circuit stays in Setup or DiscReq longer than hang_sec(snap)
+                       (parameter cir_hang, default 90 s)
               yellow : a circuit in Setup/DiscReq, or choked (own or partner busy)
     Bridge    off    : routing disabled; otherwise green (the bridge has no error counters),
                        the text names the blocked directions
@@ -16,7 +17,16 @@ Fixed rules, shown to the user in the legend (no own judgement of the network):
 """
 import time
 
-HANG_SEC = 60
+HANG_SEC = 90               # default of the parameter cir_hang (DEFAULT_PARAMS)
+
+
+def hang_sec(snap: dict) -> int:
+    """Hang threshold in seconds from the published parameters (configurable: cir_hang)."""
+    params = (snap or {}).get('status', {}).get('params', {}) or {}
+    try:
+        return int(params.get('cir_hang', HANG_SEC))
+    except (TypeError, ValueError):
+        return HANG_SEC
 DROP_WINDOW = 60
 
 
@@ -73,11 +83,12 @@ def engine_light(snap: dict) -> tuple[str, dict]:
 def circuits_light(snap: dict, durations: dict) -> tuple[str, dict]:
     circuits = snap.get('circuits', [])
     hanging, pending, choked = 0, 0, 0
+    limit = hang_sec(snap)
     for cir in circuits:
         key = (cir.get('index'), cir.get('my_id'))
         if cir.get('state') in ('Setup', 'DiscReq'):
             pending += 1
-            if durations.get(key, 0) > HANG_SEC:
+            if durations.get(key, 0) > limit:
                 hanging += 1
         if cir.get('busy') or cir.get('peer_busy'):
             choked += 1

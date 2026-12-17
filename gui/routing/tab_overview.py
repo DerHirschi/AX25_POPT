@@ -6,7 +6,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.routing.common import LogText, fmt_clock, palette
-from gui.routing.status_model import HANG_SEC, DROP_WINDOW, link_state
+from gui.routing.status_model import HANG_SEC, DROP_WINDOW, hang_sec, link_state
 from gui.routing.status_view import RoutingStatusView
 
 
@@ -24,9 +24,11 @@ class OverviewTab(ttk.Frame):
         self.status = RoutingStatusView(left, on_select=self._select, height=24)
         self.status.pack(fill=tk.BOTH, expand=True)
         right = ttk.Frame(pane)
+        self._hang = HANG_SEC
         legend = ttk.Label(right, text=s('rt_ov_legend').format(hang=HANG_SEC, drop=DROP_WINDOW),
                            wraplength=500, justify=tk.LEFT)
         legend.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
+        self._legend = legend
         legend.bind('<Configure>', lambda e: legend.configure(wraplength=max(200, e.width - 8)))
         ttk.Label(right, text=s('rt_ov_problems')).pack(anchor='w')
         self._problems = LogText(right, height=8)
@@ -48,6 +50,9 @@ class OverviewTab(ttk.Frame):
 
     def update_snapshot(self, snap: dict):
         self.status.update_snapshot(snap)
+        if hang_sec(snap) != self._hang:            # parameter cir_hang changed
+            self._hang = hang_sec(snap)
+            self._legend.configure(text=self._getTabStr('rt_ov_legend').format(hang=self._hang, drop=DROP_WINDOW))
         lines = []
         for ts, kind, text in snap.get('changes', []):
             if ts <= self._last_change:

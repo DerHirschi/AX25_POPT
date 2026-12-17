@@ -120,7 +120,7 @@ class RoutingStatusView(ttk.Frame):
                 if cir.get('busy') or cir.get('peer_busy'):
                     flags = ' choke'
                     tag = 'wait'
-                if durations.get((cir.get('index'), cir.get('my_id')), 0) > sm.HANG_SEC and state != 'Conn':
+                if durations.get((cir.get('index'), cir.get('my_id')), 0) > sm.hang_sec(snap) and state != 'Conn':
                     tag = 'down'
                 arrow = '──►' if cir.get('outgoing') else '◄──'
                 lines.append(([(f"{cir.get('user_call', ''):<9} ", ''), (arrow, tag),
