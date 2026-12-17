@@ -263,16 +263,25 @@ class AX25Port(object):
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
-        ax25_frame_conf['port_id'] = int(getattr(self, 'port_id', -1))
-        netrom_cfg = ax25_frame_conf.get('netrom_cfg', {})
-        if netrom_cfg:
-            routing_engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
-            if hasattr(routing_engine, 'handle_ui_frame'):
+        if int(ax25_frame.pid_byte.hex) == 0xCF:   # NET/ROM NODES broadcast
+            get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+            engine = get_engine() if get_engine else None
+            if engine is not None:
                 try:
-                    if routing_engine.handle_ui_frame(ax25_frame_conf):
-                        return True
+                    engine.on_ui_frame(int(self.port_id), ax25_frame_conf)
                 except Exception as error:
                     logger.error(self._logTag + f'Routing UI handler error: {error}')
+        """
+        netrom_cfg = ax25_frame_conf.get('netrom_cfg', {})
+        if netrom_cfg:     # Net-Rom
+            rTable = self._popt_handler.get_RoutingTable()
+            if rTable is None:
+                return True
+            ax25_frame_conf['port_id'] = int(self.port_id)
+            # rTable.NetRom_UI_rx(ax25_frame_conf)
+            # NetRom_decode_UI(ax25_frame_conf)
+            return True
+        """
         aprs_ais = self._popt_handler.get_aprs_ais()
         if hasattr(aprs_ais, 'aprs_ax25frame_rx'):
             aprs_ais.aprs_ax25frame_rx(
@@ -284,11 +293,10 @@ class AX25Port(object):
 
     def _rx_conn_handler(self, ax25_frame):
         uid = str(ax25_frame.addr_uid)
-        conn = self.connections.get(uid)
-        if not conn:
-            return False
-        conn.handle_rx(ax25_frame=ax25_frame)
-        return True
+        if uid in self.connections.keys():
+            self.connections[uid].handle_rx(ax25_frame=ax25_frame)
+            return True
+        return False
 
     def _rx_new_conn_handler(self, ax25_frame):
         # New Incoming Connection
@@ -901,7 +909,6 @@ class AX25Port(object):
                              via_calls: list,
                              axip_add: (str, int) = ('', 0),
                              link_conn=None,
-                             netrom_neighbor_link=False,
                              # digi_conn=None
                              ):
 
@@ -920,8 +927,6 @@ class AX25Port(object):
             via_calls=list(via_calls),
             axip_add=tuple(axip_add),
         ))
-        if netrom_neighbor_link:
-            ax_frame._netrom_cfg['neighbor_link'] = True
 
         conn = self._new_connection(ax25_frame=ax_frame)
         if not conn:

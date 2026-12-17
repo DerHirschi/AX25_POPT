@@ -101,6 +101,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._aprs_task)
             self._add_task_to_q(self._popt_handler.pipe_manager.pipeTool_task)
             self._add_task_to_q(self._gpio_task)
+            self._add_task_to_q(self._routing_task)
             """"""
             self._task_timer_05sec = time.time() + 0.5
             return True
@@ -115,7 +116,6 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._tasker_1wire)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
-            self._add_task_to_q(self._routing_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -184,6 +184,12 @@ class PoPTCoreTasker:
                     #threading.Thread(target=self.reinit_port, args=(port_id, )).start()
     #######################################################################
     # Scheduled Tasks
+    def _routing_task(self):
+        """ Routing: L2 interlink (dis)connects and NET/ROM L4 session CLI cron (core thread) """
+        engine = self._popt_handler.get_routing_engine()
+        if engine is not None:
+            engine.core_task()
+
     def _Sched_task(self):
         scheduled_tasker = self._scheduled_tasker()
         if hasattr(scheduled_tasker, 'tasker'):
@@ -219,11 +225,6 @@ class PoPTCoreTasker:
         cliMon_manager = self._cliMon_manager()
         if hasattr(cliMon_manager, 'tasker'):
             cliMon_manager.tasker()
-
-    def _routing_task(self):
-        routing_engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
-        if hasattr(routing_engine, 'tick'):
-            routing_engine.tick()
 
     ##############################################################
     # 1Wire TextVars

@@ -1,0 +1,544 @@
+"""
+NET/ROM transport layer (L4) – circuits, modelled after TheNetNode-CB src/l4.c
+(l4rx, l4tx, l4rest, trasrv, chksts, takfrm, sndfrm, sconrq, sdisrq).
+
+Timers run in seconds like TNN (trasrv is called once per second, l4rest/l4tx
+on every worker loop). All methods run in the routing worker thread except
+`queue_user_data()` / `request_disconnect()` which only touch thread-safe deques.
+"""
+import random
+import time
+from collections import deque
+
+from ax25.ax25_netrom import codec
+from ax25.ax25_netrom.codec import norm_call
+from cfg.logger_config import logger
+from core.routing.constants import (
+    L4_ACKDEL, L4_BSYDEL, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS, L4_MAX_TXQUEUE,
+)
+
+# circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
+DISCONNECTED = 0
+LINK_SETUP = 1
+CONNECTED = 2
+DISC_REQUEST = 3
+STATE_NAMES = {DISCONNECTED: 'Disc', LINK_SETUP: 'Setup', CONNECTED: 'Conn', DISC_REQUEST: 'DiscReq'}
+
+
+class Circuit:
+    def __init__(self, index: int):
+        self.index = index
+        self.my_id = 0
+        self.part_idx = 0
+        self.part_id = 0
+        self.state = DISCONNECTED
+        self.outgoing = False
+        self.l3node = ''            # L3 partner node (frames go there)
+        self.local_call = ''        # our side: node call or local station call (destca)
+        self.user_call = ''         # upcall: user at the far end / our user
+        self.origin_node = ''       # downca: node of the user
+        self.uplink = ''            # upnod
+        self.uplink_via = []        # upnodv
+        self.window = 0
+        self.session = None
+        self.created = time.time()
+        self.tx_in = deque()        # user data from other threads
+        self.disc_wanted = False
+        self.stats = dict(tx_frames=0, rx_frames=0, tx_bytes=0, rx_bytes=0, retries=0, naks=0, chokes=0)
+        self.clear()
+
+    def clear(self):
+        """clrcir()"""
+        self.txq: list[list] = []   # [data(bytes), more(bool), seq, time_left, tries]
+        self.rx_os: dict[int, tuple] = {}   # out of sequence: seq -> (data, more)
+        self.fragment = bytearray()
+        self.vs = 0                 # next tx seq
+        self.rxvs = 0               # oldest unacked
+        self.vr = 0                 # next expected rx seq
+        self.last_ack_nr = 0        # ll4txNR
+        self.rs = 0                 # 0 ack, 1 nak pending, 2 nak sent
+        self.tries = 0
+        self.busy = False           # we are choked (L4FBUSY)
+        self.peer_busy = False      # partner choked (L4FPBUSY)
+        self.dsle = False           # disconnect when tx is empty (L4FDSLE)
+        self.dimm = False           # immediate abort (L4FDIMM)
+        self.acktim = 0
+        self.traout = 0
+        self.tranoa = 0
+        self.srtt = L4_IRTT
+        self.rtt = 0
+        self.rttvs = 0
+
+    @property
+    def numtx(self) -> int:
+        return len(self.txq)
+
+    @property
+    def unacked(self) -> int:
+        return (self.vs - self.rxvs) & 0x7F
+
+    def snapshot(self) -> dict:
+        return dict(
+            index=self.index, my_id=self.my_id, part_idx=self.part_idx, part_id=self.part_id,
+            state=STATE_NAMES.get(self.state, '?'), outgoing=self.outgoing, l3node=self.l3node,
+            local_call=self.local_call, user_call=self.user_call, origin_node=self.origin_node,
+            uplink=self.uplink, window=self.window, vs=self.vs, vr=self.vr, rxvs=self.rxvs,
+            unacked=self.unacked, txq=self.numtx, rx_os=len(self.rx_os), busy=self.busy,
+            peer_busy=self.peer_busy, srtt=self.srtt, timeout=self.tranoa, created=self.created,
+            session=str(getattr(self.session, 'uid', '') or ''),
+            ch=int(getattr(self.session, 'ch_index', 0) or 0), stats=dict(self.stats),
+        )
+
+
+class NetRomL4:
+    def __init__(self, engine):
+        self.e = engine
+        self.circuits = [Circuit(i) for i in range(L4_MAX_CIRCUITS)]
+        self._rand = random.Random()
+
+    # ---- helpers -----------------------------------------------------
+    @property
+    def p(self) -> dict:
+        return self.e.params
+
+    def active(self) -> list[Circuit]:
+        return [c for c in self.circuits if c.state != DISCONNECTED]
+
+    def _free(self) -> Circuit | None:
+        for cir in self.circuits:
+            if cir.state == DISCONNECTED and cir.session is None:
+                return cir
+        return None
+
+    def _to_l3(self, l3node: str, transport: bytes) -> bool:
+        ok = self.e.l3.send_l4(l3node, transport)
+        if not ok:
+            self.e.stat('l4_no_route')
+        return ok
+
+    def _new_state(self, cir: Circuit, state: int):
+        if state != cir.state:
+            self.e.db.log_change('l4', f'cir {cir.index:02x}/{cir.my_id:02x} {cir.user_call}<>{cir.l3node}: '
+                                       f'{STATE_NAMES.get(cir.state)} -> {STATE_NAMES.get(state)}')
+        cir.state = state
+
+    def _t1(self, cir: Circuit, tries: int) -> int:
+        """l4setT1"""
+        value = (cir.srtt // 100 + 1) * self.p['l4_retrans'] * (2 if tries > 1 else 1)
+        return max(30, value)
+
+    def _t3(self, cir: Circuit, busy=False):
+        """l4setT3"""
+        if busy:
+            cir.traout = L4_BSYDEL
+        else:
+            cir.traout = max(30, (cir.srtt // 100 + 1) * self.p['l4_bsytim'])
+
+    def _t2(self, cir: Circuit):
+        """l4setT2"""
+        frack = max(10, (cir.srtt // 100 + 1) * self.p['l4_acktim'])
+        if cir.acktim > frack:
+            cir.acktim = frack
+
+    def _rtt(self, cir: Circuit, what: str):
+        if what == 'start':
+            cir.rtt = 1
+            cir.rttvs = cir.vs
+            return
+        if what == 'stop':
+            rtt, srtt = cir.rtt, cir.srtt
+            if rtt > srtt:
+                srtt = (L4_ALPHA1 * srtt + rtt * 100) // (L4_ALPHA1 + 1)
+            else:
+                srtt = (L4_ALPHA2 * srtt + rtt * 100) // (L4_ALPHA2 + 1)
+            cir.srtt = max(L4_IRTT // 10, min(L4_IRTT * 10, srtt))
+        cir.rtt = 0
+        cir.rttvs = 0
+
+    # ---- frame builders --------------------------------------------------
+    def _ack_flags(self, cir: Circuit) -> tuple[bool, bool]:
+        """ackhdr(): choke when busy, NAK once."""
+        cir.last_ack_nr = cir.vr & 0xFF
+        cir.acktim = 0
+        if cir.busy:
+            return True, False
+        if cir.rs == 1:
+            cir.rs = 2
+            return False, True
+        return False, False
+
+    def _sconrq(self, cir: Circuit):
+        data = bytearray(codec.l4_header(cir.index, cir.my_id, 0, 0, codec.OP_CONNECT_REQUEST))
+        data.append(self.p['t_window'] & 0x7F)
+        data += codec.encode_ax25call(cir.user_call)
+        data += codec.encode_ax25call(self.e.node_call)
+        data += codec.encode_ax25call(cir.uplink or self.e.node_call)
+        for call in cir.uplink_via:
+            data += codec.encode_ax25call(call)
+        data.append(0)
+        self._to_l3(cir.l3node, bytes(data))
+        self._t3(cir)
+
+    def _sdisrq(self, cir: Circuit):
+        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, 0, codec.OP_DISCONNECT_REQUEST))
+        self._t3(cir)
+
+    def _sndack(self, cir: Circuit):
+        choke, nak = self._ack_flags(cir)
+        opcode = codec.encode_opcode(codec.OP_INFO_ACK, choke=choke, nak=nak)
+        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, cir.vr & 0xFF, opcode))
+
+    def _sndfrm(self, cir: Circuit, item: list):
+        """sndfrm(): item = [data, more, seq, time_left, tries]"""
+        data, more, seq = item[0], item[1], item[2]
+        choke, nak = self._ack_flags(cir)
+        opcode = codec.encode_opcode(codec.OP_INFO, choke=choke, nak=nak, more=more)
+        transport = codec.l4_header(cir.part_idx, cir.part_id, seq & 0xFF, cir.vr & 0xFF, opcode) + data
+        self._to_l3(cir.l3node, transport)
+        item[3] = self._t1(cir, item[4])
+        cir.stats['tx_frames'] += 1
+        cir.stats['tx_bytes'] += len(data)
+
+    # ---- user API (thread safe parts) -------------------------------------
+    @staticmethod
+    def queue_user_data(cir: Circuit, data: bytes) -> bool:
+        if cir is None or cir.state not in (LINK_SETUP, CONNECTED) or cir.disc_wanted:
+            return False
+        cir.tx_in.append(bytes(data))
+        return True
+
+    @staticmethod
+    def request_disconnect(cir: Circuit):
+        if cir is not None:
+            cir.disc_wanted = True
+
+    # ---- connect (worker thread) -------------------------------------------
+    def connect(self, session, dest_node: str, user_call: str, uplink: str = '', uplink_via=None) -> Circuit | None:
+        """newcir()"""
+        node, best, _q = self.e.db.iscall(dest_node)
+        if node is None or best is None:
+            return None
+        cir = self._free()
+        if cir is None:
+            return None
+        cir.clear()
+        cir.session = session
+        cir.outgoing = True
+        cir.created = time.time()
+        cir.l3node = node.call
+        cir.local_call = self.e.node_call
+        cir.user_call = norm_call(user_call)
+        cir.origin_node = self.e.node_call
+        cir.uplink = norm_call(uplink) or self.e.node_call
+        cir.uplink_via = [norm_call(c) for c in (uplink_via or [])][:8]
+        cir.my_id = self._rand.randrange(256)
+        cir.window = self.p['t_window']
+        cir.disc_wanted = False
+        cir.tx_in.clear()
+        self._new_state(cir, LINK_SETUP)
+        self._sconrq(cir)
+        return cir
+
+    # ---- RX (l4rx) -----------------------------------------------------------
+    def rx_frame(self, peer, origin: str, dest: str, payload: bytes):
+        if len(payload) < 20:
+            return
+        idx, cid, b2, b3, opbyte = payload[15], payload[16], payload[17], payload[18], payload[19]
+        opcode = opbyte & codec.OP_MASK
+        choke = bool(opbyte & codec.FLAG_CHOKE)
+        data = payload[20:]
+        if opcode == codec.OP_CONNECT_REQUEST:
+            self._rx_conreq(origin, dest, idx, cid, data)
+            return
+        cir = None
+        if idx < len(self.circuits):
+            cand = self.circuits[idx]
+            if cand.state != DISCONNECTED and cand.my_id == cid:
+                cir = cand
+        if cir is None:
+            if not choke and opcode in (codec.OP_INFO, codec.OP_INFO_ACK):
+                # unknown circuit: tell the partner it is gone (l4rx: "alles ausser CONACK = Muell")
+                self._to_l3(origin, codec.l4_header(b2, b3, 0, 0, codec.OP_DISCONNECT_REQUEST))
+            return
+        if opcode == codec.OP_CONNECT_ACK:
+            if cir.state == LINK_SETUP:
+                if not choke and data:
+                    cir.window = data[0]
+                    cir.part_id = b3
+                    cir.part_idx = b2
+                    sess, outgoing, l3node = cir.session, cir.outgoing, origin
+                    keep = (cir.user_call, cir.uplink, cir.uplink_via, cir.local_call, cir.origin_node)
+                    cir.clear()
+                    cir.user_call, cir.uplink, cir.uplink_via, cir.local_call, cir.origin_node = keep
+                    cir.session, cir.outgoing, cir.l3node = sess, outgoing, l3node
+                    cir.tranoa = self.p['timeout']
+                    self._new_state(cir, CONNECTED)
+                    self.e.l4_event(cir, 'connected')
+                else:
+                    self._end(cir, 'busy')
+            return
+        if opcode == codec.OP_DISCONNECT_REQUEST:
+            self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, 0, codec.OP_DISCONNECT_ACK))
+            self._end(cir, 'disc')
+            return
+        if opcode == codec.OP_DISCONNECT_ACK:
+            if cir.state == DISC_REQUEST:
+                self._end(cir, 'disc')
+            return
+        if opcode == codec.OP_INFO:
+            if cir.state != CONNECTED:
+                return
+            self._chksts(cir, b3, opbyte)
+            offset = (b2 - cir.vr) & 0x7F
+            more = bool(opbyte & codec.FLAG_MORE)
+            if offset < cir.window and not cir.busy:
+                if offset == 0:
+                    self._takfrm(cir, data, more)
+                    while 0 in self._shift_os(cir):
+                        item = cir.rx_os.pop(0)
+                        self._takfrm(cir, item[0], item[1])
+                    cir.rs = 0
+                    cir.acktim = L4_ACKDEL
+                else:
+                    if offset not in cir.rx_os:
+                        cir.rx_os[offset] = (data, more)
+                    if cir.rs == 0:
+                        cir.rs = 1
+                        cir.acktim = L4_ACKDEL
+                        cir.stats['naks'] += 1
+            else:
+                cir.acktim = L4_ACKDEL
+            return
+        if opcode == codec.OP_INFO_ACK:
+            if cir.state == CONNECTED:
+                self._chksts(cir, b3, opbyte)
+            return
+        if opcode == codec.OP_PID_CHANGE:
+            return  # PID is not used for user sessions (L4 always PID F0)
+
+    @staticmethod
+    def _shift_os(cir: Circuit) -> dict:
+        """After one frame was taken, out-of-sequence offsets move down by one."""
+        if cir.rx_os:
+            cir.rx_os = {k - 1: v for k, v in cir.rx_os.items() if k - 1 >= 0}
+        return cir.rx_os
+
+    def _rx_conreq(self, origin: str, dest: str, idx: int, cid: int, data: bytes):
+        if len(data) < 15:
+            return
+        window = data[0] & 0x7F
+        user_call, _ = codec.decode_ax25call(data[1:8])
+        org_node, _ = codec.decode_ax25call(data[8:15])
+        if window == 0 or user_call == 'INVALID' or org_node == 'INVALID':
+            return
+        uplink, via = org_node, []
+        rest = data[15:]
+        if len(rest) >= 7:
+            call, _ = codec.decode_ax25call(rest[:7])
+            if call != 'INVALID':
+                uplink = call
+                pos = 7
+                while pos + 7 <= len(rest) and len(via) < 8:
+                    call, _ = codec.decode_ax25call(rest[pos:pos + 7])
+                    if call == 'INVALID':
+                        break
+                    via.append(call)
+                    pos += 7
+        # duplicate CONREQ ?
+        for cir in self.circuits:
+            if (cir.state != DISCONNECTED and cir.part_idx == idx and cir.part_id == cid
+                    and cir.user_call == user_call and cir.origin_node == org_node):
+                self._send_conack(cir)
+                return
+        cir = self._free()
+        local_call = dest if self.e.is_local_station(dest) else self.e.node_call
+        accept = cir is not None and codec.is_valid_call(user_call) and self.e.accept_l4(local_call, user_call)
+        if not accept:
+            refuse = codec.l4_header(idx, cid, 0, 0, codec.encode_opcode(codec.OP_CONNECT_ACK, choke=True))
+            self._to_l3(origin, refuse)
+            return
+        cir.clear()
+        cir.outgoing = False
+        cir.created = time.time()
+        cir.user_call, cir.origin_node, cir.uplink, cir.uplink_via = user_call, org_node, uplink, via
+        cir.part_idx, cir.part_id = idx, cid
+        cir.my_id = self._rand.randrange(256)
+        cir.l3node = origin
+        cir.local_call = local_call
+        cir.window = min(window, self.p['t_window'])
+        cir.tranoa = self.p['timeout']
+        cir.disc_wanted = False
+        cir.tx_in.clear()
+        self._send_conack(cir)
+        self._new_state(cir, CONNECTED)
+        self.e.l4_event(cir, 'incoming')
+
+    def _send_conack(self, cir: Circuit):
+        transport = codec.l4_header(cir.part_idx, cir.part_id, cir.index, cir.my_id, codec.OP_CONNECT_ACK)
+        self._to_l3(cir.l3node, transport + bytes([cir.window & 0xFF]))
+
+    def _chksts(self, cir: Circuit, nr: int, opbyte: int):
+        fropen = cir.unacked
+        if fropen:
+            frofs = (nr - cir.rxvs) & 0x7F
+            if frofs and frofs <= fropen:
+                while frofs:
+                    frofs -= 1
+                    if cir.txq:
+                        cir.txq.pop(0)
+                    if (cir.rxvs & 0xFF) == (cir.rttvs & 0xFF) and cir.rtt:
+                        self._rtt(cir, 'stop')
+                    cir.rxvs = (cir.rxvs + 1) & 0xFF
+        if not opbyte & codec.FLAG_CHOKE:
+            cir.peer_busy = False
+            cir.traout = 0
+            if opbyte & codec.FLAG_NAK and cir.vs != cir.rxvs and cir.txq:
+                if (cir.rttvs & 0xFF) == (cir.rxvs & 0xFF):
+                    self._rtt(cir, 'clear')
+                cir.stats['retries'] += 1
+                self._sndfrm(cir, cir.txq[0])
+        else:
+            if not cir.peer_busy:
+                cir.stats['chokes'] += 1
+            cir.peer_busy = True
+            cir.vs = cir.rxvs
+            self._t3(cir, busy=True)
+
+    def _takfrm(self, cir: Circuit, data: bytes, more: bool):
+        """Reassemble fragments and deliver to the session."""
+        if not cir.dsle:
+            cir.fragment += data
+            if not more:
+                payload, cir.fragment = bytes(cir.fragment), bytearray()
+                if payload:
+                    cir.stats['rx_bytes'] += len(payload)
+                    self.e.l4_deliver(cir, payload)
+            elif len(cir.fragment) > 65536:
+                cir.fragment = bytearray()
+        cir.stats['rx_frames'] += 1
+        cir.vr = (cir.vr + 1) & 0xFF
+        cir.tranoa = self.p['timeout']
+        self._t2(cir)
+
+    # ---- disconnect ------------------------------------------------------------
+    def _endcir(self, cir: Circuit):
+        """endcir(): send DISREQ and wait for DISACK"""
+        cir.clear()
+        cir.tries = 0
+        self._sdisrq(cir)
+        self._new_state(cir, DISC_REQUEST)
+
+    def _end(self, cir: Circuit, reason: str):
+        """l4nsta(): circuit is gone, report to the session."""
+        self._new_state(cir, DISCONNECTED)
+        cir.clear()
+        cir.tx_in.clear()
+        session, cir.session = cir.session, None
+        self.e.l4_event(cir, reason, session=session)
+
+    def node_lost(self, call: str):
+        """l3tol4(): destination node removed from the node table."""
+        for cir in self.active():
+            if cir.l3node == call:
+                self._end(cir, 'failure')
+
+    # ---- periodic --------------------------------------------------------------
+    def fast_service(self):
+        """l4rest() + l4tx(): every worker loop."""
+        for cir in self.active():
+            self._pull_user_data(cir)
+            if cir.disc_wanted and cir.state in (LINK_SETUP, CONNECTED):
+                cir.disc_wanted = False
+                if cir.state == LINK_SETUP:
+                    self._end(cir, 'aborted')
+                    continue
+                cir.rx_os.clear()
+                cir.fragment = bytearray()
+                cir.dsle = True
+            if cir.dimm:
+                self._end(cir, 'aborted')
+                continue
+            if cir.state != CONNECTED:
+                continue
+            if cir.dsle and not cir.txq:
+                self._endcir(cir)
+                continue
+            rx_unack = ((cir.vr | 0x100) - cir.last_ack_nr) & 0x7F
+            if not cir.busy and cir.acktim > 1 and rx_unack >= cir.window // 2:
+                self._sndack(cir)
+            self._l4tx(cir)
+
+    def _pull_user_data(self, cir: Circuit):
+        while cir.tx_in:
+            try:
+                data = cir.tx_in.popleft()
+            except IndexError:
+                break
+            for chunk, more in codec.split_info(data):
+                cir.txq.append([chunk, more, 0, 0, 0])
+            if len(cir.txq) >= L4_MAX_TXQUEUE:
+                cir.dimm = True
+            cir.tranoa = self.p['timeout']
+
+    def _l4tx(self, cir: Circuit):
+        if cir.peer_busy:
+            return
+        unack = cir.unacked
+        sent = False
+        while unack < len(cir.txq) and unack < cir.window:
+            item = cir.txq[unack]
+            item[2] = cir.vs & 0xFF
+            item[4] = 0
+            self._sndfrm(cir, item)
+            cir.vs = (cir.vs + 1) & 0xFF
+            unack += 1
+            sent = True
+        if sent and not cir.rtt:
+            cir.rtt = 1
+            cir.rttvs = (cir.vs - 1) & 0xFF
+
+    def second_tick(self):
+        """trasrv(): once per second."""
+        for cir in self.active():
+            if cir.rtt:
+                cir.rtt += 1
+            if cir.traout:
+                cir.traout -= 1
+                if cir.traout == 0:
+                    if cir.state == CONNECTED:
+                        cir.peer_busy = False
+                    else:
+                        cir.tries += 1
+                        if cir.tries < L4_RETRY:
+                            if cir.state == LINK_SETUP:
+                                self._sconrq(cir)
+                            else:
+                                self._sdisrq(cir)
+                        else:
+                            self._end(cir, 'failure')
+                            continue
+            elif cir.state == CONNECTED and cir.unacked:
+                for item in cir.txq[:cir.unacked]:
+                    item[3] -= 1
+                    if item[3] <= 0:
+                        item[4] += 1
+                        if item[4] < L4_RETRY:
+                            if (cir.rttvs & 0xFF) == item[2]:
+                                self._rtt(cir, 'clear')
+                            cir.stats['retries'] += 1
+                            self._sndfrm(cir, item)
+                        else:
+                            self._end(cir, 'failure')
+                            break
+                if cir.state != CONNECTED:
+                    continue
+            if cir.state == CONNECTED:
+                if cir.acktim:
+                    cir.acktim -= 1
+                    if cir.acktim == 0:
+                        self._sndack(cir)
+                if cir.tranoa:
+                    cir.tranoa -= 1
+                    if cir.tranoa == 0:
+                        logger.info(f'NetRom L4: circuit {cir.index} no-activity timeout')
+                        self._endcir(cir)

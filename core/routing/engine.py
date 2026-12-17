@@ -1,130 +1,419 @@
-from threading import RLock
+"""
+RoutingEngine – the routing worker of PoPT.
 
+Threads:
+    port threads   -> claim_incoming_link(), on_l3_frame(), on_l3_link_up/down(), on_ui_frame()
+                      only put events into the queue (and read the peer table under the lock)
+    routing worker -> everything that changes routing state (DB, L3, L4)
+    core thread    -> core_task(): creates/destroys AX.25 connections (touches GUI)
+    GUI thread     -> snapshot(), l4_connect(), l4_send(), l4_disconnect()
+
+Phase 2: NET/ROM (N-, N, N+), INP (I) on the same code path, local links.
+FlexNet (F) links are kept in the table but not yet connected (Phase 4).
+"""
+import queue
+import threading
+import time
+from collections import deque
+
+from ax25.ax25_netrom import codec
+from ax25.ax25_netrom.codec import norm_call
+from ax25.ax25_netrom.l4 import NetRomL4, CONNECTED, LINK_SETUP
+from ax25.ax25_netrom.netrom_l3 import NetRomL3
+from cfg.constant import VER, SERVICE_CH_START
 from cfg.logger_config import logger
-from core.routing.table import RoutingTable
+from core.routing.bridge import RoutingBridge
+from core.routing.config import resolve_node_call, get_node_stations
+from core.routing.constants import DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, FLEXNET, NETROM, is_netrom_class
+from core.routing.link_manager import LinkManager
+from core.routing.routing_db import RoutingDB
+
+TRACE_MAX = 2000
 
 
 class RoutingEngine:
-    def __init__(self, popt_handler=None):
-        self.popt_handler = popt_handler
-        self.routing_table = RoutingTable()
-        self.protocols: dict[str, object] = {}
-        self._lock = RLock()
+    def __init__(self, popt_handler):
+        self.popt = popt_handler
+        self.db = RoutingDB()
+        self.params = dict(DEFAULT_PARAMS)
+        self.enabled = False
+        self.node_call = ''
+        self.alias = ''
+        self.version_str = 'POPT' + VER.split('.')[1] if '.' in VER else 'POPT'
+        self.bridge = RoutingBridge()
+        self.links = LinkManager(self)
+        self.l3 = NetRomL3(self)
+        self.l4 = NetRomL4(self)
+        self.status_text = 'stopped'
+        self.counters = {}
+        self.trace_buf = deque(maxlen=TRACE_MAX)
+        self._trace_seq = 0
+        self._q = queue.Queue()
+        self._thread = None
         self._running = False
+        self._t0 = time.monotonic()
+        self._local_calls = frozenset()
+        self._claim_map = {}            # (node_call, peer_call, port) -> True (read by port threads)
 
-    def register_protocol(self, protocol):
-        with self._lock:
-            self.protocols[protocol.name] = protocol
-            protocol.engine = self
-
-    def get_protocol(self, name: str):
-        with self._lock:
-            return self.protocols.get(str(name or '').lower())
-
-    @property
-    def netrom(self):
-        return self.get_protocol('netrom')
-
-    def get_config(self) -> dict:
-        try:
-            from cfg.popt_config import POPT_CFG
-            config = POPT_CFG.get_CFG_by_key('routing')
-        except Exception as error:
-            logger.debug(f'RoutingEngine: config not available ({error})')
-            config = None
-        return dict(config or {})
-
+    # ================================================================ lifecycle
     def start(self):
-        config = self.get_config()
-        with self._lock:
-            self._running = True
-        for name, protocol in list(self.protocols.items()):
-            protocol_cfg = dict(config.get(name, {}) or {})
-            if config.get('enabled', True) and protocol_cfg.get('enabled', True):
-                protocol.start()
-                logger.info(f'RoutingEngine: protocol {name} started')
-            else:
-                protocol.stop()
+        self.load_config()
+        self._running = True
+        self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
+        self._thread.start()
+        logger.info(f'Routing: started (node={self.node_call or "-"}, enabled={self.enabled})')
 
     def stop(self):
-        with self._lock:
-            self._running = False
-            protocols = list(self.protocols.values())
-        for protocol in protocols:
-            protocol.stop()
+        self._running = False
+        self._q.put(('stop',))
+        if self._thread is not None:
+            self._thread.join(timeout=2)
 
-    @property
-    def is_running(self) -> bool:
-        with self._lock:
-            return self._running
+    def reload_config(self):
+        """Called by the GUI after the routing config was saved."""
+        self._q.put(('reload',))
 
-    def tick(self, timestamp=None):
-        if not self.is_running:
+    def load_config(self):
+        from cfg.popt_config import POPT_CFG
+        routing = POPT_CFG.get_routing_cfg()
+        with self.db.lock:
+            self.params = dict(routing.get('params', DEFAULT_PARAMS))
+            self.db.max_nodes = int(self.params.get('max_nodes', 500))
+            self.bridge = RoutingBridge(routing.get('bridge', {}))
+            node_call = resolve_node_call(POPT_CFG, routing)
+            self.enabled = bool(routing.get('enabled', False)) and bool(node_call)
+            if node_call != self.node_call:
+                for peer in self.db.peers:
+                    if peer.conn is not None:
+                        self.links.disconnect(peer)
+                self.db.nodes.clear()
+                for peer in self.db.peers:
+                    peer.routes.clear()
+            self.node_call = node_call
+            self.alias = routing.get('alias', '') or (node_call.split('-')[0][:6] if node_call else '')
+            peers = self.links.build_peers(routing) if self.enabled else []
+            for peer in self.db.peers:
+                if peer not in peers and peer.conn is not None:
+                    self.links.disconnect(peer)
+            self.db.set_peers(peers)
+            self._local_calls = frozenset(p.call for p in peers if p.internal)
+            self._claim_map = {(p.call, p.port_id): p for p in peers
+                               if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))}
+            self.links.setup_static_routes()
+            if not node_call:
+                self.status_text = f'no node call (stations with CLI NODE: {", ".join(get_node_stations(POPT_CFG)) or "none"})'
+            elif not self.enabled:
+                self.status_text = 'disabled'
+            else:
+                self.status_text = 'running'
+            self.db.log_change('cfg', f'config loaded: node={node_call} alias={self.alias} '
+                                      f'links={len(peers)} status={self.status_text}')
+
+    # ================================================================ helpers
+    def tic10(self) -> int:
+        return int((time.monotonic() - self._t0) * 100) + 1
+
+    @staticmethod
+    def peer_ident(peer) -> int:
+        return id(peer) & 0xFFFFFFFFFFFF
+
+    def is_local_station(self, call: str) -> bool:
+        return norm_call(call) in self._local_calls
+
+    def is_own_call(self, call: str) -> bool:
+        call = norm_call(call)
+        return call == self.node_call or call in self._local_calls
+
+    def accept_l4(self, local_call: str, user_call: str) -> bool:
+        return self.enabled
+
+    def stat(self, name: str):
+        self.counters[name] = self.counters.get(name, 0) + 1
+
+    def get_port(self, port_id: int):
+        try:
+            return self.popt.port_manager.ax25_ports.get(int(port_id))
+        except Exception:
+            return None
+
+    def post(self, *event):
+        self._q.put(event)
+
+    def trace(self, direction: str, peer, frame: bytes):
+        """Debug monitor ring buffer (short summary, decoded lazily by the GUI)."""
+        self._trace_seq += 1
+        self.trace_buf.append((self._trace_seq, time.time(), direction, peer.call, peer.port_id, bytes(frame[:256])))
+
+    # ================================================================ port thread API
+    def claim_incoming_link(self, conn):
+        """AX25Conn.__init__ (port thread): is this incoming connection a node interlink?"""
+        if not self.enabled:
+            return None
+        if norm_call(conn.my_call_str) != self.node_call:
+            return None
+        peer = self._claim_map.get((norm_call(conn.to_call_str), int(conn.port_id)))
+        if peer is None or not peer.enabled:
+            return None
+        return self
+
+    def on_l3_link_up(self, conn):
+        self._q.put(('link_up', conn))
+
+    def on_l3_link_down(self, conn):
+        self._q.put(('link_down', conn))
+
+    def on_l3_frame(self, conn, pid: int, data: bytes):
+        self._q.put(('rx', conn, pid, data))
+
+    def on_ui_frame(self, port_id: int, frame_conf: dict):
+        if not self.enabled:
             return
-        config = self.get_config()
-        for protocol in list(self.protocols.values()):
-            if not getattr(protocol, 'enabled', False):
+        if str(frame_conf.get('to_call_str', '')).upper() != codec.NODES_CALL:
+            return
+        self._q.put(('ui', port_id, frame_conf))
+
+    # ================================================================ core thread
+    def core_task(self):
+        self.links.core_task()
+        cm = getattr(self.popt, 'connection_manager', None)
+        for session in list(getattr(cm, 'l4_sessions', {}).values()):
+            if session.is_disco():
                 continue
             try:
-                protocol.tick(timestamp=timestamp)
-            except Exception as error:
-                logger.error(f'RoutingEngine: tick error in {protocol.name}: {error}', exc_info=True)
-        max_age = int(config.get('max_age', 43200))
-        if max_age > 0:
-            self.routing_table.expire(max_age, timestamp=timestamp)
+                if session.ft_obj is None and session.pipe is None:
+                    session.cli.cli_cron()
+            except Exception as ex:
+                logger.error(f'Routing: L4 session cron error: {ex}')
 
-    def handle_ui_frame(self, frame_conf: dict) -> bool:
-        for protocol in list(self.protocols.values()):
-            if not getattr(protocol, 'enabled', False):
-                continue
+    # ================================================================ worker
+    def _worker(self):
+        next_sec = time.monotonic() + 1
+        second = 0
+        while self._running:
             try:
-                if protocol.can_handle_ui(frame_conf) and protocol.handle_ui(frame_conf):
-                    return True
-            except Exception as error:
-                logger.error(f'RoutingEngine: UI handling error in {protocol.name}: {error}')
-        return False
-
-    def handle_i_frame(self, connection, frame_conf: dict) -> bool:
-        for protocol in list(self.protocols.values()):
-            if not getattr(protocol, 'enabled', False):
-                continue
+                event = self._q.get(timeout=0.05)
+            except queue.Empty:
+                event = None
             try:
-                if protocol.handle_i(connection, frame_conf):
-                    return True
-            except Exception as error:
-                logger.error(f'RoutingEngine: I-frame handling error in {protocol.name}: {error}')
-        return False
+                with self.db.lock:
+                    if event is not None:
+                        if event[0] == 'stop':
+                            break
+                        self._handle(event)
+                        # drain what is already there before timers
+                        while not self._q.empty():
+                            event = self._q.get_nowait()
+                            if event[0] == 'stop':
+                                self._running = False
+                                break
+                            self._handle(event)
+                    if self.enabled:
+                        self.l4.fast_service()
+                    now = time.monotonic()
+                    if now >= next_sec:
+                        next_sec = now + 1
+                        second += 1
+                        if self.enabled:
+                            self._second_tick(second)
+            except Exception as ex:
+                logger.exception(f'Routing worker error: {ex}')
+        logger.info('Routing: worker stopped')
 
-    def on_connection_open(self, connection):
-        for protocol in list(self.protocols.values()):
-            if not getattr(protocol, 'enabled', False):
-                continue
+    def _second_tick(self, second: int):
+        self.links.tick()
+        self.l3.l3rtt_service()
+        self.l4.second_tick()
+        if second % 10 == 0:
+            for peer in self.db.peers:
+                self.l3.brosrv10(peer)
+        if second % 60 == 0:
+            self.db.minute_tick(self.params['l3_max_lt'])
+            for call in self.db.drop_unreachable_nodes():
+                self.l4.node_lost(call)
+        if second % 3600 == 0:
+            for peer in self.db.peers:
+                if peer.typ == INP:
+                    self.l3.brosrv360(peer)
+
+    def _handle(self, event):
+        kind = event[0]
+        if kind == 'rx':
+            _, conn, pid, data = event
+            peer = self.db.find_peer_by_conn(conn) or self._attach(conn)
+            if peer is None:
+                return
+            if pid == codec.NETROM_PID:
+                self.l3.rx_frame(peer, data)
+            else:
+                self.stat(f'rx_pid_{pid:02x}')
+        elif kind == 'ui':
+            _, port_id, conf = event
+            peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
+            if peer is None or not peer.enabled or peer.internal:
+                self.stat('nodes_ui_ignored')
+                return
+            if conf.get('via_calls_str'):
+                self.stat('nodes_ui_digipeated')   # only direct broadcasts (TNN: sdl3ui to NODES)
+                return
+            self.l3.rx_ui_broadcast(peer, bytes(conf.get('payload', b'')))
+        elif kind == 'link_up':
+            self._link_up(event[1])
+        elif kind == 'link_down':
+            self._link_down(event[1])
+        elif kind == 'link_connecting':
+            _, peer, conn = event
+            peer.conn = conn
+        elif kind == 'link_failed':
+            _, peer, text = event
+            peer.set_link_state('down')
+            peer.last_error = text
+        elif kind == 'reload':
+            self.load_config()
+        elif kind == 'l4_connect':
+            _, session, dest, user_call = event
+            cir = self.l4.connect(session, dest, user_call)
+            if cir is None:
+                session.circuit = None
+                session.on_netrom_disconnect('failure')
+            else:
+                session.circuit = cir
+
+    def _attach(self, conn):
+        peer = self.db.find_peer(conn.to_call_str, conn.port_id)
+        if peer is None:
+            return None
+        if peer.conn is not None and peer.conn is not conn:
+            logger.info(f'Routing: {peer.call} new L2 link replaces the old one')
+        peer.conn = conn
+        return peer
+
+    def _link_up(self, conn):
+        peer = self._attach(conn)
+        if peer is None:
+            return
+        peer.set_link_state('up')
+        peer.connect_tries = 0
+        peer.last_error = ''
+        peer.rttstart = 0
+        peer.rtt_time = 0           # measure at once
+        peer.brotim = 10 ** 6       # full broadcast with the next brosrv10
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
+
+    def _link_down(self, conn):
+        peer = self.db.find_peer_by_conn(conn)
+        if peer is None:
+            return
+        peer.conn = None
+        peer.set_link_state('down')
+        peer.stats['resets'] += 1
+        peer.next_connect = max(peer.next_connect, time.time() + 10)
+        self.db.reset_peer(peer)
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} down')
+
+    # ================================================================ NODES UI
+    def send_nodes_ui(self, peer, payload: bytes):
+        port = self.get_port(peer.port_id)
+        if port is None or not self.node_call:
+            return False
+        dest = ' '.join([codec.NODES_CALL] + list(peer.digis))
+        axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else None
+        if axip is not None and not axip[0]:
+            return False
+        try:
+            port.send_UI_frame(own_call=self.node_call, add_str=dest, text=bytes(payload), pid=codec.NETROM_PID,
+                               axip_add=axip)
+            peer.stats['tx_frames'] += 1
+            self.trace('TX-UI', peer, payload)
+            return True
+        except Exception as ex:
+            logger.error(f'Routing: NODES UI to {peer.call} failed: {ex}')
+            return False
+
+    # ================================================================ L4 <-> sessions
+    def l4_event(self, cir, kind: str, session=None):
+        if kind == 'incoming':
+            self._new_incoming_session(cir)
+            return
+        session = session or cir.session
+        if session is None:
+            return
+        if kind == 'connected':
+            session.on_netrom_connected()
+        else:
+            session.on_netrom_disconnect(kind)
+
+    def l4_deliver(self, cir, data: bytes):
+        if cir.session is not None:
             try:
-                if protocol.on_connection_open(connection):
-                    return True
-            except Exception as error:
-                logger.error(f'RoutingEngine: connection open error in {protocol.name}: {error}')
-        return False
+                cir.session.receive_netrom_data(data)
+            except Exception as ex:
+                logger.error(f'Routing: L4 session rx error: {ex}')
 
-    def on_connection_close(self, connection):
-        for protocol in list(self.protocols.values()):
-            try:
-                protocol.on_connection_close(connection)
-            except Exception as error:
-                logger.error(f'RoutingEngine: connection close error in {protocol.name}: {error}')
+    def _peer_port(self, call: str) -> int:
+        _node, peer, _q = self.db.iscall(call)
+        return peer.port_id if peer is not None else 0
 
-    def find_route(self, destination: str, protocol: str | None = None):
-        with self._lock:
-            protocols = list(self.protocols.values())
-        for item in protocols:
-            if protocol and item.name != protocol:
-                continue
-            if not getattr(item, 'enabled', False):
-                continue
-            route = item.find_route(destination)
-            if route:
-                return route
-        return self.routing_table.best_route(destination, protocol=protocol)
+    def _new_incoming_session(self, cir):
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        try:
+            session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=cir.local_call,
+                                      port_id=self._peer_port(cir.l3node), circuit=cir)
+            session._incoming_conn = True
+            session.via_calls = [cir.origin_node] if cir.origin_node != cir.user_call else []
+        except Exception as ex:
+            logger.error(f'Routing: cannot create L4 session: {ex}')
+            self.l4.request_disconnect(cir)
+            return
+        cir.session = session
+        cm = self.popt.connection_manager
+        cm.l4_sessions[session.uid] = session
+        cm.insert_new_connection_PH(new_conn=session, ind=1)
+        cm.accept_new_connection(session)
+        session.start_cli()
 
-    def get_routing_table(self) -> RoutingTable:
-        return self.routing_table
+    def l4_connect(self, own_call: str, dest: str, channel: int = 1):
+        """GUI/CLI thread: open a NET/ROM L4 circuit to `dest` (node call or alias)."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        if not self.enabled:
+            return None, '*** NET/ROM routing is disabled'
+        with self.db.lock:
+            node = self.db.find_node(dest) or self.db.find_alias(dest)
+            if node is None:
+                return None, f'*** NET/ROM: {dest} unknown'
+            _q, peer = self.db.find_best(node.call)
+            if peer is None:
+                return None, f'*** NET/ROM: no route to {node.call}'
+            port_id = peer.port_id
+        session = NetRomL4Session(self.popt, dest_call=node.call, own_call=own_call, port_id=port_id)
+        cm = self.popt.connection_manager
+        cm.l4_sessions[session.uid] = session
+        cm.insert_new_connection_PH(new_conn=session, ind=channel)
+        self._q.put(('l4_connect', session, node.call, own_call))
+        msg = f'*** NET/ROM link setup to {node.call}{":" + node.alias if node.alias else ""} via {peer.call}'
+        session.send_sys_Msg_to_gui('\r' + msg + '\r')
+        return session, msg
+
+    def l4_send(self, cir, data: bytes) -> bool:
+        ok = self.l4.queue_user_data(cir, data)
+        if ok:
+            self._q.put(('wake',))
+        return ok
+
+    def l4_disconnect(self, cir):
+        self.l4.request_disconnect(cir)
+        self._q.put(('wake',))
+
+    # ================================================================ GUI snapshot
+    def snapshot(self) -> dict:
+        with self.db.lock:
+            snap = self.db.snapshot()
+            snap['circuits'] = [cir.snapshot() for cir in self.l4.active()]
+            snap['status'] = dict(
+                enabled=self.enabled, node_call=self.node_call, alias=self.alias, status=self.status_text,
+                params=dict(self.params), counters=dict(self.counters), tic10=self.tic10(),
+                bridge=self.bridge.snapshot(),
+            )
+            return snap
+
+    def get_trace(self, after_seq: int = 0) -> list:
+        return [item for item in list(self.trace_buf) if item[0] > after_seq]

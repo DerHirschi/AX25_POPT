@@ -240,13 +240,9 @@ class NetRomL4Session:
     def send_protocol_data(self, data: bytes):
         return False
 
-    def _get_router(self):
-        engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
-        return getattr(engine, 'netrom', None) if engine else None
-
-    def _get_circuit_mgr(self):
-        router = self._get_router()
-        return getattr(router, 'circuits', None) if router else None
+    def _get_engine(self):
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        return get_engine() if get_engine else None
 
     def set_distance(self):
         if self.user_db_ent and getattr(self.user_db_ent, 'LOC', ''):
@@ -276,17 +272,9 @@ class NetRomL4Session:
             self._send_gui_QSO_tx(data)
         self.tx_byte_count += len(data)
         self.tx_pack_count += 1
-        mgr = self._get_circuit_mgr()
-        if mgr and self.circuit and hasattr(mgr, 'send_user_data'):
-            try:
-                ok = bool(mgr.send_user_data(self.circuit, data))
-                if not ok:
-                    self.send_sys_Msg_to_gui('\r*** NET/ROM: no active circuit\r')
-                return ok
-            except Exception as error:
-                logger.error(f'NetRomL4Session: send failed: {error}')
-                self.send_sys_Msg_to_gui(f'\r*** NET/ROM send error: {error}\r')
-                return False
+        engine = self._get_engine()
+        if engine is not None and engine.l4_send(self.circuit, data):
+            return True
         self.send_sys_Msg_to_gui('\r*** NET/ROM: not connected\r')
         return False
 
@@ -337,45 +325,34 @@ class NetRomL4Session:
         return False
 
     def conn_disco(self):
+        """ User/CLI wants to disconnect: DISREQ is sent by the L4 after the TX queue is empty """
         if self._disconnected:
             return
-        self._disconnected = True
-        mgr = self._get_circuit_mgr()
-        circuit = self.circuit
-        if mgr and circuit:
-            try:
-                # Prevent close_circuit() -> _close_circuit() -> on_netrom_disconnect() recursion.
-                if getattr(circuit, 'session', None) is self:
-                    circuit.session = None
-                if hasattr(mgr, 'close_circuit'):
-                    mgr.close_circuit(circuit)
-                elif hasattr(mgr, '_close_circuit'):
-                    mgr._close_circuit(circuit, notify=False)
-            except Exception:
-                pass
-        self.send_sys_Msg_to_gui(f'\r*** Disconnected fm {self.to_call_str}\r')
-        try:
-            cm = getattr(self._popt_handler, 'connection_manager', None)
-            if cm and hasattr(cm, 'netrom_connections'):
-                cm.netrom_connections.pop(self.uid, None)
-            if cm:
-                cm.end_connection(self)
-        except Exception:
-            pass
+        engine = self._get_engine()
+        if engine is not None and self.circuit is not None:
+            engine.l4_disconnect(self.circuit)
+        else:
+            self.on_netrom_disconnect('local')
 
-    def on_netrom_disconnect(self):
+    def on_netrom_connected(self):
+        self.send_sys_Msg_to_gui(f'\r*** Connected to {self.to_call_str} (NET/ROM)\r')
+
+    def on_netrom_disconnect(self, reason: str = ''):
+        """ Called by the routing engine when the circuit is gone """
         if self._disconnected:
             return
         self._disconnected = True
-        self.send_sys_Msg_to_gui(f'\r*** NET/ROM disconnected: {self.to_call_str}\r')
+        self.circuit = None
+        text = {'busy': 'Busy fm', 'failure': 'Failure with'}.get(reason, 'Disconnected fm')
+        self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} (NET/ROM)\r')
         try:
-            mgr = getattr(self._popt_handler, 'connection_manager', None)
-            if mgr and hasattr(mgr, 'netrom_connections'):
-                mgr.netrom_connections.pop(self.uid, None)
-            if mgr:
-                mgr.end_connection(self)
-        except Exception:
-            pass
+            self.conn_cleanup()
+            cm = getattr(self._popt_handler, 'connection_manager', None)
+            if cm is not None:
+                cm.l4_sessions.pop(self.uid, None)
+                cm.end_connection(self)
+        except Exception as ex:
+            logger.error(f'NetRomL4Session: disconnect cleanup failed: {ex}')
 
     def conn_cleanup(self):
         self._disconnected = True

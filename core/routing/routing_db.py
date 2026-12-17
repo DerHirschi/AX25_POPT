@@ -1,0 +1,387 @@
+"""
+Routing database: peers (configured links), nodes and the per-peer route
+table. The model follows TheNetNode (src/l3tab.c):
+
+  * every peer has one route entry per known node,
+  * a route entry stores the transport time *reported by that peer*
+    (10 ms units, 0 = no route), the hop count/lifetime `lt`, a timeout in
+    minutes and the quality we last reported to that peer,
+  * the effective quality via a NET/ROM-class peer is
+    route quality + peer link quality (getquality()).
+
+All mutating methods are called from the routing worker thread only.
+`lock` protects the structures for snapshot readers (GUI, CLI).
+"""
+import time
+from dataclasses import dataclass, field
+from threading import RLock
+
+from core.routing.constants import (
+    HORIZON, RTT_MIN, RTT_MAX, RTT_ALPHA1, RTT_ALPHA2, RTT_BETA, ROUTE_TIMEOUT, DONT_CHANGE_QUAL,
+    DG, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES, TYPE_NAMES, is_secured, type_options, is_netrom_class,
+)
+from ax25.ax25_netrom.codec import norm_call, split_call
+
+
+@dataclass
+class RouteEntry:
+    quality: int = 0            # transport time reported by the peer (10 ms), 0 = none
+    lt: int = 0                 # hop counter / lifetime
+    timeout: int = 0            # minutes, 0 = no timeout (secured peer)
+    reported_quality: int = 0   # what we told this peer last time
+    updated: float = 0.0        # last update (for monitor)
+
+
+@dataclass
+class Node:
+    call: str
+    alias: str = ''
+    ssid_high: int = 0
+    ip: str = ''
+    options: bytes = b''        # unknown INP options, propagated unchanged
+    first_seen: float = field(default_factory=time.time)
+    changed: float = field(default_factory=time.time)
+
+    @property
+    def hidden(self) -> bool:
+        return self.alias.startswith('#')
+
+
+class Peer:
+    """A configured link (TNN: PEER + L2LINK) with its runtime state."""
+
+    def __init__(self, cfg: dict):
+        self.cfg = dict(cfg)
+        self.call = norm_call(cfg.get('call'))
+        self.alias = str(cfg.get('alias', '') or '').strip()[:6]
+        self.port_id = int(cfg.get('port_id', 0))
+        self.digis = [norm_call(c) for c in cfg.get('digis', []) if norm_call(c)][:2]
+        self.soll_typ = int(cfg.get('typ', NETROM))
+        self.hidden = bool(cfg.get('hidden', False))
+        self.internal = bool(cfg.get('internal', False))   # PoPT-own station (local link)
+        self.axip = (str(cfg.get('axip_ip', '') or ''), int(cfg.get('axip_port', 0) or 0))
+        self.enabled = bool(cfg.get('enabled', True))
+        self.info = str(cfg.get('info', '') or '')
+        # runtime
+        self.typ = self.soll_typ if self.soll_typ not in (0, 1) else NETROM   # INP/TNN are detected
+        self.routes: dict[str, RouteEntry] = {}
+        self.conn = None             # AX25Conn of the interlink
+        self.link_state = 'down'     # down / connecting / up
+        self.quality = 0             # link transport time (10 ms), 0 = unknown / dead
+        self.my_quality = 0          # our measurement
+        self.his_quality = 0         # his measurement (told in his L3RTT)
+        self.rttstart = 0            # tic10 of outstanding measurement
+        self.rtt_time = 0            # seconds until next measurement
+        self.last_rtt = 0            # last measured rtt (10 ms)
+        self.version = ''
+        self.maxtime = 0
+        self.brotim = 0
+        self.connect_tries = 0
+        self.next_connect = 0.0
+        self.contime = 0.0
+        self.last_change = time.time()
+        self.stats = dict(rx_frames=0, tx_frames=0, rx_bytes=0, tx_bytes=0, rx_l3=0, tx_l3=0,
+                          rx_nodes=0, tx_nodes=0, rx_rtt=0, tx_rtt=0, errors=0, timeouts=0, resets=0)
+        self.last_error = ''
+        self._apply_type(self.typ)
+        if self.soll_typ in (LOCAL, ) or self.internal:
+            self.quality = 1        # measurement simulated (register_neigb)
+
+    # ---- type handling -------------------------------------------------
+    def _apply_type(self, typ: int):
+        self.typ = typ
+        self.secured = is_secured(typ)
+        self.options = type_options(typ)
+
+    @property
+    def key(self) -> tuple:
+        return (self.call, self.port_id, tuple(self.digis))
+
+    @property
+    def type_code(self) -> str:
+        return TYPE_CODES.get(self.typ, '?')
+
+    @property
+    def soll_code(self) -> str:
+        return TYPE_CODES.get(self.soll_typ, '?')
+
+    @property
+    def num_routes(self) -> int:
+        return sum(1 for r in self.routes.values() if r.quality)
+
+    @property
+    def is_up(self) -> bool:
+        return self.link_state == 'up'
+
+    def route(self, call: str) -> RouteEntry:
+        entry = self.routes.get(call)
+        if entry is None:
+            entry = self.routes[call] = RouteEntry()
+        return entry
+
+    def set_link_state(self, state: str):
+        if state != self.link_state:
+            self.link_state = state
+            self.last_change = time.time()
+            if state == 'up':
+                self.contime = time.time()
+
+    def snapshot(self) -> dict:
+        return dict(
+            call=self.call, alias=self.alias, port_id=self.port_id, digis=list(self.digis),
+            typ=self.type_code, soll_typ=self.soll_code, type_name=TYPE_NAMES.get(self.soll_typ, '?'),
+            hidden=self.hidden, internal=self.internal, axip=self.axip, enabled=self.enabled, info=self.info,
+            link_state=self.link_state, quality=self.quality, my_quality=self.my_quality,
+            his_quality=self.his_quality, last_rtt=self.last_rtt, version=self.version, maxtime=self.maxtime,
+            num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
+            stats=dict(self.stats), last_error=self.last_error,
+            conn_uid=str(getattr(self.conn, 'uid', '') or ''),
+        )
+
+
+def _smooth(old: int, new: int) -> int:
+    """l3tab.c:smooth()"""
+    new = max(RTT_MIN, int(new))
+    if new > RTT_MAX:
+        return 0
+    if old:
+        value = ((old + 1) * RTT_ALPHA1 - 1 + new) // RTT_ALPHA2
+    else:
+        value = new * RTT_BETA
+    return max(1, value)
+
+
+def _range(new: int) -> int:
+    new = max(RTT_MIN, int(new))
+    return new if new <= RTT_MAX else 0
+
+
+class RoutingDB:
+    def __init__(self, max_nodes: int = 500):
+        self.lock = RLock()
+        self.max_nodes = int(max_nodes)
+        self.peers: list[Peer] = []
+        self.nodes: dict[str, Node] = {}
+        self.changes: list[tuple] = []      # (time, kind, text) – monitor ring buffer
+        self._max_changes = 500
+
+    # ---- change log ----------------------------------------------------
+    def log_change(self, kind: str, text: str):
+        self.changes.append((time.time(), kind, text))
+        if len(self.changes) > self._max_changes:
+            del self.changes[:len(self.changes) - self._max_changes]
+
+    # ---- peers ---------------------------------------------------------
+    def set_peers(self, peers: list[Peer]):
+        with self.lock:
+            self.peers = list(peers)
+            self.drop_unreachable_nodes()
+
+    def find_peer(self, call: str, port_id: int | None = None) -> Peer | None:
+        call = norm_call(call)
+        for peer in self.peers:
+            if peer.call == call and (port_id is None or peer.port_id == int(port_id) or peer.internal):
+                return peer
+        return None
+
+    def find_peer_by_conn(self, conn) -> Peer | None:
+        for peer in self.peers:
+            if peer.conn is conn:
+                return peer
+        return None
+
+    # ---- nodes ---------------------------------------------------------
+    def find_node(self, call: str) -> Node | None:
+        call = norm_call(call)
+        node = self.nodes.get(call)
+        if node is not None:
+            return node
+        # SSID range (find_node_ssid_range): base call, ssid <= ssid_high
+        base, ssid = split_call(call)
+        for node in self.nodes.values():
+            nbase, nssid = split_call(node.call)
+            if nbase == base and nssid <= ssid <= max(nssid, node.ssid_high):
+                return node
+        return None
+
+    def find_alias(self, alias: str) -> Node | None:
+        alias = str(alias or '').strip().upper()
+        if not alias:
+            return None
+        for node in self.nodes.values():
+            if node.alias.upper() == alias:
+                return node
+        return None
+
+    def add_node(self, call: str) -> Node | None:
+        call = norm_call(call)
+        if call in self.nodes:
+            return self.nodes[call]
+        if len(self.nodes) >= self.max_nodes:
+            return None
+        node = self.nodes[call] = Node(call=call)
+        self.log_change('node+', call)
+        return node
+
+    def update_alias(self, node: Node, alias: str) -> bool:
+        alias = str(alias or '').strip()
+        if not alias or alias == node.alias:
+            return False
+        node.alias = alias[:6]
+        node.changed = time.time()
+        return True
+
+    # ---- routes (add_route / update_route / update_lt) ------------------
+    def add_route(self, peer: Peer, call: str, quality: int) -> Node | None:
+        call = norm_call(call)
+        node = self.nodes.get(call)
+        if node is None and quality:
+            node = self.add_node(call)
+        if node is not None:
+            self.update_route(peer, node.call, quality)
+        return node
+
+    def update_route(self, peer: Peer, call: str, quality: int):
+        entry = peer.route(call)
+        quality = int(quality)
+        if quality >= HORIZON:
+            quality = 0
+        if bool(entry.quality) != bool(quality):
+            self.log_change('route+' if quality else 'route-', f'{call} via {peer.call}')
+        entry.quality = quality
+        entry.timeout = 0 if peer.secured else ROUTE_TIMEOUT
+        entry.updated = time.time()
+
+    @staticmethod
+    def update_lt(peer: Peer, call: str, lt: int):
+        peer.route(call).lt = int(lt)
+
+    # ---- quality ---------------------------------------------------------
+    @staticmethod
+    def getquality(route_qual: int, peer: Peer) -> int:
+        if not route_qual or not peer.quality:
+            return 0
+        if is_netrom_class(peer.typ):
+            return min(HORIZON, route_qual + peer.quality)
+        return route_qual
+
+    def find_best(self, call: str, options: int = DG, notthis: Peer | None = None) -> tuple[int, Peer | None]:
+        """do_find_best_qual(): lowest transport time over usable peers."""
+        best_q, best_p = 0, None
+        for peer in self.peers:
+            if peer is notthis or not (peer.options & options):
+                continue
+            entry = peer.routes.get(call)
+            if entry is None:
+                continue
+            quality = self.getquality(entry.quality, peer)
+            if quality and (not best_q or quality < best_q):
+                best_q, best_p = quality, peer
+        return best_q, best_p
+
+    def iscall(self, call: str, options: int = DG) -> tuple[Node | None, Peer | None, int]:
+        node = self.find_node(call)
+        if node is None:
+            return None, None, 0
+        quality, peer = self.find_best(node.call, options)
+        return node, peer, quality
+
+    def update_peer_quality(self, peer: Peer, my_quality: int = DONT_CHANGE_QUAL,
+                            his_quality: int = DONT_CHANGE_QUAL):
+        """l3tab.c:update_peer_quality()"""
+        if his_quality != DONT_CHANGE_QUAL:
+            peer.his_quality = _range(his_quality) if his_quality > 0 else 0
+        if my_quality != DONT_CHANGE_QUAL:
+            peer.my_quality = _smooth(peer.my_quality, my_quality) if my_quality > 0 else 0
+        if peer.my_quality == 0:
+            peer.quality = 0
+        elif peer.typ == FLEXNET:
+            peer.quality = _range((peer.my_quality + (peer.his_quality or 6000)) // 2)
+        else:
+            peer.quality = peer.my_quality
+
+    def set_peer_typ(self, peer: Peer, typ: int):
+        if typ != peer.typ:
+            self.log_change('type', f'{peer.call}: {TYPE_CODES.get(peer.typ)} -> {TYPE_CODES.get(typ)}')
+        peer._apply_type(typ)
+        if typ == 0:    # INP: report everything after link setup
+            for entry in peer.routes.values():
+                entry.reported_quality = 0
+
+    # ---- peer link events ------------------------------------------------
+    def clear_peer(self, peer: Peer):
+        """Drop all routes learned via this peer (connect/disconnect)."""
+        if peer.routes:
+            self.log_change('clear', f'routes via {peer.call} dropped')
+        peer.routes.clear()
+        self.drop_unreachable_nodes()
+
+    def reset_peer(self, peer: Peer):
+        """l3tab.c:reset_peer() – link reset of a neighbour."""
+        if peer.typ <= 1:   # INP / TNN fall back to NET/ROM until re-detected
+            self.set_peer_typ(peer, NETROM)
+        for entry in peer.routes.values():
+            entry.reported_quality = 0
+            if entry.quality and (entry.timeout == 0 or entry.timeout > 4):
+                entry.timeout = 4
+        self.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
+        self.drop_unreachable_nodes()
+
+    def drop_unreachable_nodes(self) -> list[str]:
+        dropped = []
+        for call in list(self.nodes):
+            alive = False
+            for peer in self.peers:
+                entry = peer.routes.get(call)
+                if entry and (entry.quality or entry.reported_quality):
+                    alive = True
+                    break
+            if not alive:
+                del self.nodes[call]
+                for peer in self.peers:
+                    peer.routes.pop(call, None)
+                dropped.append(call)
+                self.log_change('node-', call)
+        return dropped
+
+    def minute_tick(self, max_lt: int):
+        """l3misc.c:brosrv60() – route timeouts and hop limit."""
+        for peer in self.peers:
+            for call, entry in peer.routes.items():
+                if entry.lt > max_lt and entry.quality:
+                    self.update_route(peer, call, 0)
+                if entry.timeout:
+                    entry.timeout -= 1
+                    if entry.timeout == 0:
+                        self.update_route(peer, call, 0)
+                elif not peer.secured and entry.quality:
+                    entry.timeout = ROUTE_TIMEOUT
+
+    # ---- snapshot for GUI / CLI ------------------------------------------
+    def snapshot(self) -> dict:
+        with self.lock:
+            peers = [peer.snapshot() for peer in self.peers]
+            nodes = []
+            for node in self.nodes.values():
+                routes = []
+                for peer in self.peers:
+                    entry = peer.routes.get(node.call)
+                    if entry is None:
+                        continue
+                    routes.append(dict(
+                        peer=peer.call, port_id=peer.port_id, typ=peer.type_code,
+                        route_quality=entry.quality, quality=self.getquality(entry.quality, peer),
+                        lt=entry.lt, timeout=entry.timeout, reported=entry.reported_quality,
+                        updated=entry.updated,
+                    ))
+                best_q, best_p = self.find_best(node.call, DG | 2 | 4)
+                routes.sort(key=lambda r: (r['quality'] == 0, r['quality']))
+                nodes.append(dict(
+                    call=node.call, alias=node.alias, hidden=node.hidden, ip=node.ip,
+                    best_quality=best_q, best_peer=best_p.call if best_p else '',
+                    best_port=best_p.port_id if best_p else -1,
+                    hops=(best_p.routes[node.call].lt if best_p else 0),
+                    routes=routes, first_seen=node.first_seen, changed=node.changed,
+                ))
+            nodes.sort(key=lambda n: (n['alias'] or n['call']).upper())
+            return dict(peers=peers, nodes=nodes, changes=list(self.changes[-200:]))

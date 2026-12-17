@@ -1,0 +1,189 @@
+"""
+Routing configuration (schema version 2) and migration of the older
+'routing' block written by the first NetRom attempt.
+
+Schema:
+    routing = dict(
+        version   = 2,
+        enabled   = bool,
+        node_call = str,        # must be a PoPT station with CLI type NODE
+        alias     = str,        # node alias (TNN: ALIAS), max 6 chars
+        params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
+        links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info} ],
+        local     = [ {call, typ, hidden, enabled} ],   # own PoPT stations as local links
+    )
+"""
+import copy
+
+from cfg.constant import CLI_TYP_NODE
+from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
+from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, CODE_TYPES, LOCAL, LOCAL_M
+
+CFG_VERSION = 2
+LINK_TYPES = ('L', 'L+', 'N-', 'N', 'N+', 'I', 'F')
+LOCAL_LINK_TYPES = ('L', 'L+')
+
+
+def getNew_routing_cfg() -> dict:
+    return dict(
+        version=CFG_VERSION,
+        enabled=False,
+        node_call='',
+        alias='',
+        params=dict(DEFAULT_PARAMS),
+        links=[],
+        local=[],
+        bridge=getNew_bridge_cfg(),
+    )
+
+
+def getNew_link_cfg() -> dict:
+    return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
+                axip_ip='', axip_port=0, info='')
+
+
+def _norm_call(value) -> str:
+    call = str(value or '').strip().upper()
+    if call.endswith('-0'):
+        call = call[:-2]
+    return call
+
+
+def _int(value, default=0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def normalize_link(entry: dict) -> dict | None:
+    if not isinstance(entry, dict):
+        return None
+    call = _norm_call(entry.get('call'))
+    if not call:
+        return None
+    link = getNew_link_cfg()
+    link['call'] = call
+    link['alias'] = str(entry.get('alias', '') or '').strip().upper()[:6]
+    typ = str(entry.get('typ', 'N') or 'N').upper()
+    link['typ'] = typ if typ in LINK_TYPES else 'N'
+    link['port_id'] = max(0, _int(entry.get('port_id', 0)))
+    link['digis'] = [_norm_call(c) for c in list(entry.get('digis', []) or []) if _norm_call(c)][:2]
+    link['hidden'] = bool(entry.get('hidden', False))
+    link['enabled'] = bool(entry.get('enabled', True))
+    link['axip_ip'] = str(entry.get('axip_ip', '') or '').strip()
+    link['axip_port'] = max(0, min(65535, _int(entry.get('axip_port', 0))))
+    link['info'] = str(entry.get('info', '') or '')[:80]
+    return link
+
+
+def normalize_params(params: dict) -> dict:
+    result = dict(DEFAULT_PARAMS)
+    for key, value in dict(params or {}).items():
+        if key not in result:
+            continue
+        low, high = PARAM_LIMITS.get(key, (0, 1 << 30))
+        result[key] = max(low, min(high, _int(value, result[key])))
+    return result
+
+
+def _migrate_v1(old: dict) -> dict:
+    """WIP schema (routing['netrom']['neighbors']) -> v2. Migrated links are disabled."""
+    new = getNew_routing_cfg()
+    netrom = old.get('netrom', {}) if isinstance(old.get('netrom'), dict) else {}
+    new['node_call'] = _norm_call(netrom.get('node_call', ''))
+    new['alias'] = str(netrom.get('alias', '') or '').strip().upper()[:6]
+    for entry in list(netrom.get('neighbors', []) or []):
+        if not isinstance(entry, dict):
+            continue
+        link = normalize_link(dict(
+            call=entry.get('call'), alias=entry.get('alias', ''), typ='N',
+            port_id=entry.get('port_id', 0), digis=entry.get('via', []),
+            axip_ip=entry.get('axip_ip', ''), axip_port=entry.get('axip_port', 0),
+            # never start talking to a (possibly real) network after an update
+            enabled=False,
+        ))
+        if link:
+            new['links'].append(link)
+    new['migrated_from'] = 1
+    return new
+
+
+def normalize_routing_cfg(routing) -> dict:
+    if not isinstance(routing, dict) or not routing:
+        return getNew_routing_cfg()
+    if _int(routing.get('version', 1)) < CFG_VERSION:
+        routing = _migrate_v1(routing)
+    result = getNew_routing_cfg()
+    result['enabled'] = bool(routing.get('enabled', False))
+    result['node_call'] = _norm_call(routing.get('node_call', ''))
+    result['alias'] = str(routing.get('alias', '') or '').strip().upper()[:6]
+    result['params'] = normalize_params(routing.get('params', {}))
+    result['bridge'] = normalize_bridge_cfg(routing.get('bridge', {}))
+    seen = set()
+    for entry in list(routing.get('links', []) or []):
+        link = normalize_link(entry)
+        if link is None:
+            continue
+        key = (link['call'], link['port_id'])
+        if key in seen:
+            continue
+        seen.add(key)
+        result['links'].append(link)
+    seen = set()
+    for entry in list(routing.get('local', []) or []):
+        if not isinstance(entry, dict):
+            continue
+        call = _norm_call(entry.get('call'))
+        if not call or call in seen:
+            continue
+        seen.add(call)
+        typ = str(entry.get('typ', 'L') or 'L').upper()
+        result['local'].append(dict(call=call, typ=typ if typ in LOCAL_LINK_TYPES else 'L',
+                                    hidden=bool(entry.get('hidden', False)),
+                                    enabled=bool(entry.get('enabled', True))))
+    if routing.get('migrated_from'):
+        result['migrated_from'] = routing.get('migrated_from')
+    return result
+
+
+# ---- station helpers --------------------------------------------------------
+def get_node_stations(popt_cfg) -> list[str]:
+    """All PoPT stations with CLI type NODE (only these can be the node call)."""
+    result = []
+    for call, stat_cfg in dict(popt_cfg.get_stat_CFGs()).items():
+        if str(stat_cfg.get('stat_parm_cli', '')).upper() == CLI_TYP_NODE:
+            result.append(_norm_call(call))
+    return sorted(result)
+
+
+def resolve_node_call(popt_cfg, routing: dict) -> str:
+    """Configured node call if it is a NODE station; else the only NODE station; else ''."""
+    nodes = get_node_stations(popt_cfg)
+    wanted = _norm_call(routing.get('node_call', ''))
+    if wanted in nodes:
+        return wanted
+    if not wanted and len(nodes) == 1:
+        return nodes[0]
+    return ''
+
+
+def get_station_ports(popt_cfg, call: str) -> list[int]:
+    call = _norm_call(call)
+    ports = []
+    for port_id, port_cfg in dict(popt_cfg.get_port_CFGs()).items():
+        if call in [_norm_call(c) for c in port_cfg.get('parm_StationCalls', [])]:
+            ports.append(int(port_id))
+    return sorted(ports)
+
+
+def link_type_id(code: str) -> int:
+    return CODE_TYPES.get(str(code).upper(), CODE_TYPES['N'])
+
+
+def local_type_id(code: str) -> int:
+    return LOCAL_M if str(code).upper() == 'L+' else LOCAL
+
+
+def copy_cfg(routing: dict) -> dict:
+    return copy.deepcopy(routing)

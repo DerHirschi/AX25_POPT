@@ -175,9 +175,7 @@ class S1Frei(DefaultStat):  # INIT RX
         self._ax25conn.set_T1(stop=True)
         self._ax25conn.set_T2(stop=True)
         self._ax25conn.set_T3()
-        # NetRom neighbor/service links must not start interactive CLI
-        if str(getattr(self._ax25conn, 'cli_type', '')) != 'NETROM':
-            self._ax25conn.exec_cli()  # Process CLI ( C-Text and so on )
+        self._ax25conn.exec_cli()  # Process CLI ( C-Text and so on )
 
         # Handle Incoming Connection
 

@@ -725,20 +725,15 @@ class AX25Frame:
 
 
     def _decode_netrom(self):
-        # NetRom can appear as PID 0xCF (I/L3/L4) or as UI NODES broadcast (usually PID 0xF0, payload starts with 0xFF).
+        if self.pid_byte.hex != 0xCF:
+            return
         if self.ctl_byte.flag == 'I':
-            if self.pid_byte.hex != 0xCF:
-                return
             try:
-                self._netrom_cfg = NetRom_decode_I(ax25_payload=self.payload, defragment=False)
+                self._netrom_cfg = NetRom_decode_I(ax25_payload=self.payload)
             except Exception as e:
                 NetRomDecodingERROR(ax25_frame_conf=self.get_frame_conf(), e_text=f"{e}")
             return
         if self.ctl_byte.flag == 'UI':
-            if self.pid_byte.hex not in (0xCF, 0xF0):
-                return
-            if not self.payload or self.payload[0] != 0xFF:
-                return
             try:
                 self._netrom_cfg = NetRom_decode_UI(
                     dict(
@@ -747,8 +742,6 @@ class AX25Frame:
                     )
                 )
             except NetRomDecodingERROR:
-                return
-            except Exception:
                 return
             return
 
