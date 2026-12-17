@@ -76,6 +76,7 @@ class Peer:
         self.version = ''
         self.maxtime = 0
         self.brotim = 0
+        self.obscnt = 0              # THENETMOD: remaining life after the last UI broadcast (min)
         self.connect_tries = 0
         self.next_connect = 0.0
         self.contime = 0.0

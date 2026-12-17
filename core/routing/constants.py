@@ -19,7 +19,13 @@ RTT_BETA = 3
 AUTOQUAL = 10             # NET/ROM quality <-> time factor (global.h)
 LEARNQUAL = 2             # quality of a fast-learned route
 DEFAULT_LT = 10           # hop/lifetime for unknown destinations
-ROUTE_TIMEOUT = 21        # minutes, timeout of unsecured routes
+# ---- TNN-CB build options (include/allmodif.h), the reference is compiled with them
+THENETMOD = True          # N- (THENET) handling of TNN-CB: own minute broadcast (l3thenet.c),
+                          # UI NODES from a 'N' neighbour turn it into N-, mini beacon only to N+
+L4NOBAKE = True           # 'N' neighbour with unknown type: no L3RTT, no broadcasts, $N -> INP
+OBC_INI = 60              # THENETMOD obcini: route lifetime (minutes)
+OBC_BRO = 60              # THENETMOD obcbro: lifetime of a N- neighbour after its last UI broadcast
+ROUTE_TIMEOUT = OBC_INI if THENETMOD else 21   # minutes, timeout of unsecured routes
 L3_RTT_TIME = 180         # seconds between L3RTT measurements
 L3_RTT_TIMEOUT = 180      # seconds without RTT answer -> link reset
 DONT_CHANGE_QUAL = 65535
@@ -97,7 +103,7 @@ DEFAULT_PARAMS = dict(
     min_quality=40,       # 17: Min-Quality (worqua) for NET/ROM broadcasts
     l3_max_lt=30,         # 18: L3-MaxLT (hop limit, max_lt)
     infocast=60,          # 19: Infocast  (x10 s, TNN-type peers, BROAD)
-    broadcast=30,         # 20: Broadcast (x10 s, NET/ROM UI broadcasts)
+    broadcast=30,         # 20: Broadcast (THENETMOD: minutes, N- UI broadcasts; else x10 s)
     lifetime=30,          # 21: Lifetime  (TTL of own L3 frames, timliv)
     t_window=10,          # 22: T-Window  (L4 window, trawir)
     l4_bsytim=20,         # 23: L4-Bsytim (l4_beta3)

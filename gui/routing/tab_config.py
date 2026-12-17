@@ -16,7 +16,7 @@ PARAM_TEXT = [
     ('min_quality', '17 Min-Quality (NET/ROM)'),
     ('l3_max_lt', '18 L3-MaxLT (Hops)'),
     ('infocast', '19 Infocast (x10 s, N+)'),
-    ('broadcast', '20 Broadcast (x10 s, N/N-)'),
+    ('broadcast', '20 Broadcast (min, N-)'),
     ('lifetime', '21 Lifetime (TTL)'),
     ('t_window', '22 T-Window (L4)'),
     ('l4_bsytim', '23 L4-Bsytim'),

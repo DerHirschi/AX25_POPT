@@ -25,7 +25,7 @@ from cfg.constant import VER, SERVICE_CH_START
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations
-from core.routing.constants import DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, FLEXNET, NETROM, is_netrom_class
+from core.routing.constants import DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, FLEXNET, NETROM, THENETMOD, is_netrom_class
 from core.routing.link_manager import LinkManager
 from core.routing.routing_db import RoutingDB
 
@@ -276,6 +276,9 @@ class RoutingEngine:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
         if second % 60 == 0:
+            if THENETMOD:
+                self.l3.broadcast_bake()
+                self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
             for call in self.db.drop_unreachable_nodes():
                 self.l4.node_lost(call)
@@ -383,11 +386,13 @@ class RoutingEngine:
         self.db.log_change('link', f'{peer.call} port {peer.port_id} down')
 
     # ================================================================ NODES UI
-    def send_nodes_ui(self, peer, payload: bytes):
+    def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):
+        """UI NODES frame. to_peer: addressed to the neighbour's call instead of 'NODES'
+        (TNN-CB THENETMOD bcast() to CALL)."""
         port = self.get_port(peer.port_id)
         if port is None or not self.node_call:
             return False
-        dest = ' '.join([codec.NODES_CALL] + list(peer.digis))
+        dest = ' '.join([peer.call if to_peer else codec.NODES_CALL] + list(peer.digis))
         axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else None
         if axip is not None and not axip[0]:
             return False

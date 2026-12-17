@@ -6,7 +6,7 @@ import unittest
 from core.routing.config import normalize_routing_cfg
 
 from ax25.ax25_netrom import codec
-from core.routing.constants import INP, TNN, NETROM, LOCAL, DEFAULT_PARAMS, rtt2qual
+from core.routing.constants import INP, TNN, NETROM, THENET, LOCAL, DEFAULT_PARAMS, rtt2qual
 from core.routing.engine import RoutingEngine
 from core.routing.routing_db import Peer
 
@@ -60,7 +60,7 @@ def make_engine(call, alias, links):
         cir.session = session
         eng.sessions.append(session)
     eng._new_incoming_session = incoming
-    eng.send_nodes_ui = lambda peer, payload: WIRE.append(
+    eng.send_nodes_ui = lambda peer, payload, to_peer=False: WIRE.append(
         (None, (eng.node_call, peer.call), 'UI', bytes(payload)))
     return eng
 
@@ -113,12 +113,14 @@ def run_seconds(engines, seconds):
 class RoutingSimBase(unittest.TestCase):
     typ_ab = INP
     typ_bc = INP
+    typ_ba = None       # B's view of A, when it differs from A's view of B
 
     def setUp(self):
         WIRE.clear()
         ENGINES.clear()
+        typ_ba = self.typ_ab if self.typ_ba is None else self.typ_ba
         self.a = make_engine('AAA', 'NODEA', [('BBB', self.typ_ab)])
-        self.b = make_engine('BBB', 'NODEB', [('AAA', self.typ_ab), ('CCC', self.typ_bc)])
+        self.b = make_engine('BBB', 'NODEB', [('AAA', typ_ba), ('CCC', self.typ_bc)])
         self.c = make_engine('CCC', 'NODEC', [('BBB', self.typ_bc)])
         for eng in (self.a, self.b, self.c):
             ENGINES[eng.node_call] = eng
@@ -139,6 +141,14 @@ class RoutingSimBase(unittest.TestCase):
             for peer in eng.db.peers:
                 eng.l3.brosrv10(peer)
         pump()
+
+    def advance_minutes(self, minutes):
+        for _ in range(minutes):
+            self.advance(60)
+            for eng in (self.a, self.b, self.c):
+                eng.l3.broadcast_bake()
+                eng.l3.obs_tick()
+            pump()
 
 
 class TestINP(RoutingSimBase):
@@ -327,9 +337,9 @@ class TestLocalStations(RoutingSimBase):
 
 
 class TestTNN(RoutingSimBase):
-    """N (NETROM) soll type: both sides upgrade to TNN (N+) via L3RTT and use BROAD frames."""
-    typ_ab = NETROM
-    typ_bc = NETROM
+    """N+ on both sides: start as NETROM (l3nbr.c), detect TNN from LEVEL3_V2.1, use BROAD."""
+    typ_ab = TNN
+    typ_bc = TNN
 
     def test_tnn_detection_and_broad(self):
         self.advance(25)
@@ -339,6 +349,77 @@ class TestTNN(RoutingSimBase):
         self.assertIsNotNone(peer)
         self.assertEqual(peer.call, 'BBB')
         self.assertTrue(quality > 0)
+
+
+class TestTNNHalf(RoutingSimBase):
+    """TNN-CB with L4NOBAKE: A has B as N+, B has A as N. B detects TNN from A's L3RTT,
+    but never measures itself, so A keeps NETROM (same as two TNN-CB nodes)."""
+    typ_ab = TNN
+    typ_ba = NETROM
+    typ_bc = INP
+
+    def test_only_n_side_detects(self):
+        self.advance(25)
+        self.assertEqual(self.b.db.find_peer('AAA').typ, TNN)
+        self.assertEqual(self.b.db.find_peer('AAA').stats['tx_rtt'], 0)
+        self.assertEqual(self.a.db.find_peer('BBB').typ, NETROM)
+
+
+class TestUndeterminedN(RoutingSimBase):
+    """L4NOBAKE: N on both sides - nobody measures or beacons, the type stays open."""
+    typ_ab = NETROM
+    typ_bc = INP
+
+    def test_n_stays_silent(self):
+        self.advance(40)
+        pa = self.a.db.find_peer('BBB')
+        self.assertEqual(pa.typ, NETROM)
+        self.assertEqual(pa.stats['tx_rtt'], 0)
+        self.assertIsNone(self.a.db.iscall('CCC')[1])
+
+
+class TestINPFromN(RoutingSimBase):
+    """L4NOBAKE: B has A as N, A sends L3RTT with $N (soll I) - B switches to INP."""
+    typ_ab = INP
+    typ_ba = NETROM
+    typ_bc = INP
+
+    def test_n_becomes_inp(self):
+        self.advance(25)
+        pb = self.b.db.find_peer('AAA')
+        self.assertEqual(pb.typ, INP)
+        self.assertEqual(pb.soll_typ, INP)
+        node, peer, quality = self.a.db.iscall('CCC')
+        self.assertIsNotNone(peer)
+
+
+class TestTheNet(RoutingSimBase):
+    """THENETMOD: A has B as N-, B has A as N. A's UI broadcast makes B treat A as N-;
+    broadcasts run per minute, routes expire after obcbro minutes without broadcast."""
+    typ_ab = THENET
+    typ_ba = NETROM
+    typ_bc = INP
+
+    def test_thenet_detection_bake_and_obs(self):
+        self.advance(25)
+        self.advance_minutes(2)
+        pb = self.b.db.find_peer('AAA')
+        self.assertEqual(pb.typ, THENET)
+        self.assertTrue(pb.obscnt > 0)
+        pa = self.a.db.find_peer('BBB')
+        self.assertTrue(pa.quality > 0)
+        self.assertTrue(pa.obscnt > 0)
+        # no L3RTT and no BROAD on a N- link
+        self.assertEqual(pa.stats['tx_rtt'], 0)
+        # B reports only destinations it reaches via N- segments (+ locals): CCC (INP) is not
+        self.assertIsNone(self.a.db.iscall('CCC')[1])
+        # A falls silent: after obcbro minutes B drops quality and routes of A
+        self.a.l3.broadcast_bake = lambda: None
+        pb.obscnt = 1
+        self.b.l3.obs_tick()
+        self.b.l3.obs_tick()
+        self.assertEqual(pb.quality, 0)
+        self.assertFalse(pb.routes)
 
 
 class TestLostLoop(unittest.TestCase):

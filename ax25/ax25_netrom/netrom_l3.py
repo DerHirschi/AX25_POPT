@@ -15,6 +15,7 @@ from cfg.logger_config import logger
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
     L3_RTT_TIMEOUT, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
+    LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO,
 )
 
 CHANGES = 0
@@ -25,6 +26,7 @@ class NetRomL3:
     def __init__(self, engine):
         self.e = engine
         self.db = engine.db
+        self._bake_timer = {}           # THENETMOD: minutes per port since the last N- bake
 
     # ------------------------------------------------------------------
     # helpers
@@ -152,7 +154,8 @@ class NetRomL3:
                     if self.db.add_route(peer, peer.call, 1) is not None:
                         self.db.update_lt(peer, peer.call, 1)
                     peer.rtt_time = L3_RTT_TIME
-                else:
+                elif not (L4NOBAKE and peer.soll_typ == NETROM):
+                    # L4NOBAKE: a 'N' neighbour is only measured once its type is fixed
                     self.send_l3srtt_frame(peer)
             else:
                 peer.rtt_time -= 1
@@ -208,8 +211,11 @@ class NetRomL3:
             alias = rtt['alias']
         else:
             alias = peer.alias
-        if rtt['inp'] and peer.typ != INP and peer.soll_typ == INP:
+        if rtt['inp'] and ((peer.typ != INP and peer.soll_typ == INP)
+                           or (L4NOBAKE and peer.soll_typ == NETROM)):
             self.db.set_peer_typ(peer, INP)
+            if L4NOBAKE:
+                peer.soll_typ = INP     # type fixed now (runtime only, the config keeps 'N')
             self.send_inp_nodebeacon(peer)
         if peer.typ == INP:
             peer.maxtime = int(rtt['maxtime'] or 0)
@@ -239,6 +245,14 @@ class NetRomL3:
             if node is not None and self.db.update_alias(node, alias):
                 self.propagate_node_update(node.call)
             self.rx_broadcast(peer, payload[7:])
+            if THENETMOD:
+                if peer.soll_typ in (NETROM, THENET) and peer.typ != THENET:
+                    self.db.set_peer_typ(peer, THENET)
+                if peer.typ == THENET:
+                    if not peer.obscnt:
+                        # answer at once so that the link becomes usable (bcast to CALL)
+                        self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias), to_peer=True)
+                    peer.obscnt = OBC_BRO
             if peer.typ == THENET and peer.quality < 1:
                 peer.quality = self.e.params['min_quality']
 
@@ -339,6 +353,10 @@ class NetRomL3:
             return
         if peer.soll_typ == INP and peer.typ != INP and peer.rttstart:
             return
+        if THENETMOD and peer.typ == THENET:
+            return      # broadcast_bake() (minute service) does the N- broadcasts
+        if L4NOBAKE and peer.typ == NETROM:
+            return      # no beacon of any kind while the routing type is unknown
         if peer.typ != THENET:
             self.inform_peer(peer, CHANGES)
         if peer.typ != INP:
@@ -418,7 +436,80 @@ class NetRomL3:
         """L3 mini NODES beacon before link setup (l3rtt_service, soll_typ != INP)."""
         if peer.soll_typ == INP:
             return
+        if THENETMOD and peer.typ != TNN:
+            return      # l3rtt.c with THENETMOD: mini beacon only for the TNN type
         self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias))
+
+    # ------------------------------------------------------------------
+    # THENETMOD: N- broadcasts and lifetime (l3thenet.c, called by brosrv60)
+    def broadcast_bake(self):
+        """BroadCastBake(): every 'broadcast' minutes per port. AXIP ports: one bake per
+        N- neighbour to its call (bcastAXIP, nodes only while obscnt runs); other ports:
+        one bake per port to the call of the first N- neighbour on it."""
+        interval = max(1, int(self.e.params['broadcast']))
+        ports = {}
+        for peer in self.db.peers:
+            if peer.typ == THENET and peer.enabled and not peer.internal:
+                ports.setdefault(peer.port_id, []).append(peer)
+        for port_id in set(self._bake_timer) | set(ports):
+            self._bake_timer[port_id] = self._bake_timer.get(port_id, 0) + 1
+            if self._bake_timer[port_id] < interval:
+                continue
+            self._bake_timer[port_id] = 0
+            peers = ports.get(port_id, [])
+            if not peers:
+                continue
+            if self.e.links.is_axip_port(port_id):
+                for peer in peers:
+                    self._send_bake(peer, with_nodes=bool(peer.obscnt))
+            else:
+                self._send_bake(peers[0], with_nodes=True)
+
+    def _send_bake(self, peer, with_nodes: bool):
+        frames, buf = [], bytearray(codec.encode_nodes_header(self.e.alias))
+        if with_nodes:
+            for node, best, quality in self._bake_entries():
+                qual = rtt2qual(quality)
+                if qual <= self.e.params['min_quality']:
+                    continue    # bad routes are suppressed, NET/ROM knows no withdrawal
+                if len(buf) + 21 > 256:
+                    frames.append(bytes(buf))
+                    buf = bytearray(codec.encode_nodes_header(self.e.alias))
+                buf += codec.encode_nodes_entry(node.call, node.alias, best.call, qual)
+        frames.append(bytes(buf))
+        for frame in frames:
+            self.e.send_nodes_ui(peer, frame, to_peer=True)
+
+    def _bake_entries(self):
+        """AddLocal() + AddNodes(): local stations and destinations whose best route
+        runs over a N- neighbour (route lifetime >= 1/3). Hidden ('#') never."""
+        result = []
+        for node in list(self.db.nodes.values()):
+            if node.alias.startswith('#') or node.hidden:
+                continue
+            quality, best = self.db.find_best(node.call, HOST_MASK)
+            if best is None or not quality:
+                continue
+            if best.typ in (LOCAL, LOCAL_M) and best.call == node.call:
+                result.append((node, best, quality))
+            elif best.typ == THENET:
+                entry = best.routes.get(node.call)
+                if entry is not None and entry.timeout >= OBC_INI // 3:
+                    result.append((node, best, quality))
+        return result
+
+    def obs_tick(self):
+        """OBSinitTimer() per minute: a N- neighbour without UI broadcast for obcbro
+        minutes loses its quality and all routes."""
+        for peer in self.db.peers:
+            if peer.typ != THENET:
+                continue
+            if peer.obscnt == 0:
+                if peer.routes or peer.quality:
+                    self.db.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
+                    self.db.clear_peer(peer)
+            else:
+                peer.obscnt -= 1
 
 
 class _BroadcastBuilder:
