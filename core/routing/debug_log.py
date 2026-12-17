@@ -31,7 +31,7 @@ from cfg.constant import CFG_logging_path
 ROOT = 'Routing'
 LOG_FILE = 'routing.log'
 ENV_DEBUG = 'POPT_ROUTING_DEBUG'
-CATEGORIES = ('link', 'l3', 'l4', 'inp', 'flex', 'nrr', 'check', 'ip', 'cfg', 'cli', 'worker')
+CATEGORIES = ('link', 'l3', 'l4', 'nrr', 'check', 'ip', 'cfg', 'worker')
 FRAME = 'frame'
 # (default, low, high)
 DEBUG_LIMITS = dict(log_mb=(5, 1, 100), log_files=(5, 1, 50))
