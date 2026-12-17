@@ -20,6 +20,7 @@ from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
 from ax25.ax25_netrom.l4 import NetRomL4, CONNECTED, LINK_SETUP
 from ax25.ax25_netrom.netrom_l3 import NetRomL3
+from ax25.ax25_netrom.nrr import NetRomNRR
 from cfg.constant import VER, SERVICE_CH_START
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
@@ -29,6 +30,15 @@ from core.routing.link_manager import LinkManager
 from core.routing.routing_db import RoutingDB
 
 TRACE_MAX = 2000
+
+
+class _Heard:
+    """Minimal peer stand-in for trace() of unconfigured broadcasters."""
+    __slots__ = ('call', 'port_id')
+
+    def __init__(self, call, port_id):
+        self.call = call
+        self.port_id = port_id
 
 
 class RoutingEngine:
@@ -44,9 +54,11 @@ class RoutingEngine:
         self.links = LinkManager(self)
         self.l3 = NetRomL3(self)
         self.l4 = NetRomL4(self)
+        self.nrr = NetRomNRR(self)
         self.status_text = 'stopped'
         self.counters = {}
         self.trace_buf = deque(maxlen=TRACE_MAX)
+        self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
         self._trace_seq = 0
         self._q = queue.Queue()
         self._thread = None
@@ -165,6 +177,27 @@ class RoutingEngine:
     def on_l3_frame(self, conn, pid: int, data: bytes):
         self._q.put(('rx', conn, pid, data))
 
+    def _heard_nodes_ui(self, port_id: int, conf: dict):
+        call = str(conf.get('from_call_str', '')).upper()
+        payload = bytes(conf.get('payload', b''))
+        entry = self.heard_nodes.get((call, port_id))
+        if entry is None:
+            if len(self.heard_nodes) >= 200:
+                oldest = min(self.heard_nodes, key=lambda k: self.heard_nodes[k]['last'])
+                del self.heard_nodes[oldest]
+            entry = self.heard_nodes[(call, port_id)] = dict(
+                call=call, port_id=port_id, alias='', count=0, entries=0, first=time.time(), last=0.0, digis='')
+        entry['count'] += 1
+        entry['last'] = time.time()
+        entry['digis'] = ' '.join(conf.get('via_calls_str', []) or [])
+        try:
+            dec = codec.decode_nodes_broadcast(payload)
+            entry['alias'] = dec.get('node_id', '') or entry['alias']
+            entry['entries'] = int(dec.get('entry_count', 0))
+        except Exception as ex:
+            entry['error'] = str(ex)
+        self.trace('RXUI?', _Heard(call, port_id), payload)
+
     def on_ui_frame(self, port_id: int, frame_conf: dict):
         if not self.enabled:
             return
@@ -223,6 +256,7 @@ class RoutingEngine:
         self.links.tick()
         self.l3.l3rtt_service()
         self.l4.second_tick()
+        self.nrr.second_tick()
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
@@ -250,7 +284,10 @@ class RoutingEngine:
             _, port_id, conf = event
             peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
             if peer is None or not peer.enabled or peer.internal:
+                # TNN ignores NODES from stations that are no configured link; we only
+                # remember them (GUI 'heard NODES', helps to add links) and never route.
                 self.stat('nodes_ui_ignored')
+                self._heard_nodes_ui(port_id, conf)
                 return
             if conf.get('via_calls_str'):
                 self.stat('nodes_ui_digipeated')   # only direct broadcasts (TNN: sdl3ui to NODES)
@@ -389,6 +426,18 @@ class RoutingEngine:
         cm.accept_new_connection(session)
         session.start_cli()
 
+    # ================================================================ route trace (NRR)
+    def route_trace(self, dest: str, requester: str = 'GUI') -> tuple[int, str]:
+        """Any thread: start a NET/ROM Record Route request (TNN 'NODES <call>')."""
+        if not self.enabled or not self.node_call:
+            return 0, 'NET/ROM routing is disabled'
+        with self.db.lock:
+            return self.nrr.request(norm_call(dest), requester)
+
+    def get_route_traces(self, after_seq: int = 0) -> list:
+        with self.db.lock:
+            return self.nrr.get_results(after_seq)
+
     def l4_connect(self, own_call: str, dest: str, channel: int = 1):
         """GUI/CLI thread: open a NET/ROM L4 circuit to `dest` (node call or alias)."""
         from ax25.ax25_netrom.l4_session import NetRomL4Session
@@ -426,6 +475,7 @@ class RoutingEngine:
         with self.db.lock:
             snap = self.db.snapshot()
             snap['circuits'] = [cir.snapshot() for cir in self.l4.active()]
+            snap['heard_nodes'] = [dict(v) for v in self.heard_nodes.values()]
             snap['status'] = dict(
                 enabled=self.enabled, node_call=self.node_call, alias=self.alias, status=self.status_text,
                 params=dict(self.params), counters=dict(self.counters), tic10=self.tic10(),

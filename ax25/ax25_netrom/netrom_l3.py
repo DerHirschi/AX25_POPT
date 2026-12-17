@@ -32,6 +32,9 @@ class NetRomL3:
     def myid(self) -> str:
         return self.e.node_call
 
+    def send_i(self, peer, frame: bytes) -> bool:
+        return self._send_i(peer, frame)
+
     def _send_i(self, peer, frame: bytes) -> bool:
         conn = peer.conn
         if conn is None or not peer.is_up:
@@ -86,6 +89,10 @@ class NetRomL3:
             if entry is None or not entry.quality:
                 if self.db.add_route(peer, origin, LEARN) is not None:
                     self.db.update_lt(peer, origin, DEFAULT_LT)
+        if codec.is_nrr(payload):
+            # TNN netrom_rx: L3TCPUDP with l4hdr0 == 0 and l4hdr1 == 1 is a Record Route frame
+            self.e.nrr.rx(peer, origin, dest, ttl, payload)
+            return
         if dest == codec.L3RTT_CALL:
             if origin == peer.call or origin == self.myid:
                 self.rx_l3rtt_frame(peer, origin, ttl, payload)

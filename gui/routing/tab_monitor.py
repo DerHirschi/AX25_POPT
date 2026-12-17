@@ -11,7 +11,7 @@ MAX_LINES = 3000
 def describe(direction: str, frame: bytes) -> str:
     """One line per frame, decoded with the stateless codec."""
     try:
-        if direction.endswith('UI'):
+        if 'UI' in direction:
             dec = codec.decode_nodes_broadcast(frame)
             items = ' '.join(f"{e['dest_id']}:{e['dest_call']}/{e['qual']}" for e in dec['node_entries'][:12])
             return f"NODES {dec['node_id']} ({dec['entry_count']}) {items}"

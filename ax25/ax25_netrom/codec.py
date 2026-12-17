@@ -532,3 +532,82 @@ def NetRom_decode_I(ax25_payload: bytes, defragment: bool = False) -> dict:
         return decode_l3(ax25_payload)
     except NetRomDecodingERROR:
         return {}
+
+
+# ---------------------------------------------------------------------------
+# NRR - NET/ROM Record Route (TNN l3misc.c nrr_rx/send_nrr_frame/request_nrr)
+#   L3 header + L4 header [0x00, 0x01, uid_hi, uid_lo, 0x00 (L3TCPUDP)]
+#   + list of entries: id (7 byte, raw SSID byte) + lt byte (bit7 = echo flag)
+#   Return path errors are coded in bits 5..7 of the SSID byte (TNN: (ret-1) << 5).
+NRR_ECHO_FLAG = 0x80
+NRR_LT_MASK = 0x7F
+NRR_REASONS = {0: 'no route', 1: 'local', 2: 'flexgate', 4: 'loop'}
+
+
+def is_nrr(payload: bytes) -> bool:
+    payload = bytes(payload or b'')
+    return len(payload) >= 20 and payload[15] == 0 and payload[16] == 1 and (payload[19] & OP_MASK) == 0
+
+
+def decode_nrr(payload: bytes) -> dict:
+    """Returns dict(uid, entries=[(raw_id7, lt_byte)]) - like TNN reading NRRLIST."""
+    payload = bytes(payload)
+    entries = []
+    pos = 20
+    while len(payload) - pos >= 8:
+        raw = payload[pos:pos + 7]
+        if any(b & 0x01 for b in raw[:6]):
+            break                                   # TNN getfid: EOA inside call
+        entries.append((raw, payload[pos + 7]))
+        pos += 8
+    return dict(uid=(payload[17] << 8) | payload[18], entries=entries)
+
+
+def encode_nrr(origin: str, destination: str, ttl: int, l4head: bytes, entries: list) -> bytes:
+    data = bytearray(build_l3(origin, destination, ttl, bytes(l4head[:5])))
+    for raw, lt in entries:
+        data += bytes(raw[:7]) + bytes([int(lt) & 0xFF])
+    return bytes(data)
+
+
+def nrr_entry_call(raw: bytes) -> str:
+    base = ''.join(chr(b >> 1) for b in raw[:6]).strip()
+    ssid = (raw[6] >> 1) & 0x0F
+    return f'{base}-{ssid}' if ssid else base
+
+
+def nrr_entry_error(raw: bytes) -> str:
+    err = raw[6] >> 5
+    return NRR_REASONS.get(err, '')
+
+
+def format_nrr(entries: list, ttl: int, my_call: str) -> tuple[str, list]:
+    """TNN nrr2usr(): text line and structured hop list (call, echo, reason, missing)."""
+    hops = []
+    text = ''
+    llt = entries[0][1] & NRR_LT_MASK if entries else 0
+    for raw, lt_byte in entries:
+        lt = lt_byte & NRR_LT_MASK
+        while llt > lt:
+            text += ' ?'
+            hops.append(dict(call='?', echo=False, reason='', missing=True))
+            llt -= 1
+        call = nrr_entry_call(raw)
+        text += ' ' + call
+        hop = dict(call=call, echo=bool(lt_byte & NRR_ECHO_FLAG), reason='', missing=False, lt=lt)
+        if lt_byte & NRR_ECHO_FLAG:
+            text += '*'
+            reason = nrr_entry_error(raw)
+            if reason:
+                text += f'<{reason}>'
+                hop['reason'] = reason
+        hops.append(hop)
+        llt -= 1
+    ttl += 1
+    while llt > ttl:
+        text += ' ?'
+        hops.append(dict(call='?', echo=False, reason='', missing=True))
+        llt -= 1
+    text += ' ' + my_call
+    hops.append(dict(call=my_call, echo=False, reason='', missing=False, lt=ttl))
+    return text, hops

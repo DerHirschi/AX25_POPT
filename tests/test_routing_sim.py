@@ -200,6 +200,40 @@ class TestINP(RoutingSimBase):
         self.assertTrue(peer is None or quality == 0)
 
 
+class TestNRR(RoutingSimBase):
+    """NET/ROM Record Route (TNN 'NODES <call>') over a transit node."""
+
+    def test_route_trace(self):
+        self.advance(15)
+        uid, err = self.a.route_trace('CCC')
+        self.assertEqual(err, '')
+        self.assertTrue(uid > 0)
+        pump()
+        results = self.a.get_route_traces()
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['status'], 'ok')
+        # like TNN: every node appends itself in both directions (way there and back)
+        self.assertEqual(results[0]['text'], 'Route (DG): AAA BBB CCC* BBB AAA')
+        self.assertEqual([h['call'] for h in results[0]['hops']], ['AAA', 'BBB', 'CCC', 'BBB', 'AAA'])
+        self.assertEqual(self.b.counters.get('nrr_forwarded'), 2)
+        self.assertEqual(self.c.counters.get('nrr_returned'), 1)
+
+    def test_route_trace_unknown(self):
+        self.advance(15)
+        uid, err = self.a.route_trace('ZZZ')
+        self.assertEqual(uid, 0)
+        self.assertIn('No entry', err)
+
+    def test_reason_coding(self):
+        # 'no route' answer of BBB (TNN: ret NOTKNOWN -> (1-1) << 5 in SSID byte, echo flag)
+        raw_b = bytearray(codec.encode_ax25call('BBB'))
+        raw_b[6] &= 0x1F
+        entries = [(codec.encode_ax25call('AAA'), 31), (bytes(raw_b), 30 | codec.NRR_ECHO_FLAG)]
+        text, hops = codec.format_nrr(entries, 29, 'AAA')
+        self.assertEqual(text, ' AAA BBB*<no route> AAA')
+        self.assertEqual(hops[1]['reason'], 'no route')
+
+
 class TestTNN(RoutingSimBase):
     """N (NETROM) soll type: both sides upgrade to TNN (N+) via L3RTT and use BROAD frames."""
     typ_ab = NETROM
