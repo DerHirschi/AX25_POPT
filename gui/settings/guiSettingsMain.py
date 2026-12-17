@@ -17,6 +17,7 @@ from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
 from gui.settings.guiGeneralSettings import GeneralSettings
 from gui.settings.guiMCastSettings import MulticastSettings
+from gui.settings.guiNetRomSettings import NetRomSettings
 from gui.settings.guiPortSettings import PortSettingsWin
 from gui.settings.guiPRPSettings import PRPSettings
 from gui.settings.guiRxEchoSettings import RxEchoSettings
@@ -59,6 +60,7 @@ class SettingsMain(tk.Toplevel):
             'prp_settings'      : PRPSettings,
             'stat_settings'     : StationSettingsWin,
             'port'              : PortSettingsWin,
+            'NetRom'            : NetRomSettings,
             'beacon_settings'   : BeaconSettings,
             'Digipeater'        : DIGI_SettingsWin,
             'F-Text'            : FTextSettings,

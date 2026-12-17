@@ -86,6 +86,43 @@ def getNew_port_cfg():
     )
 
 #######################################
+# Routing
+def getNew_routing_cfg():
+    return dict(
+        enabled=True,
+        max_age=43200,
+        netrom=dict(
+            enabled=True,
+            node_call='',
+            alias='',
+            port_id=-1,
+            broadcast_interval=3600,
+            nodes_interval=300,
+            l3rtt_interval=900,
+            default_quality=255,
+            obsolescence=6,
+            min_quality=1,
+            path_quality=255,
+            ttl=2,
+            window=2,
+            circuit_timeout=180,
+            retry_interval=10,
+            max_tries=8,
+            auto_connect_neighbors=True,
+            use_inp3=False,
+            origin_only_digipeat=False,
+            advertise_local_stations=False,
+            local_station_hidden=[],
+            neighbors=[],
+            ports={},
+        ),
+        internode=dict(enabled=False),
+        flexnet=dict(enabled=False),
+        rose=dict(enabled=False),
+    )
+
+
+#######################################
 # BBS
 def getNew_BBS_cfg():
     return dict(

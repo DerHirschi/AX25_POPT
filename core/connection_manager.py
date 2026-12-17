@@ -17,6 +17,8 @@ class ConnectionManager:
         self._sound        = lambda :popt_handler.get_sound_modul()
         """"""
         self.link_connections   = {}  # {str: AX25Conn} UID Index
+        self.netrom_connections = {}  # {str: NetRomL4Session} UID Index
+        self.suppress_autoconnect_until = 0.0
 
 
     def insert_new_connection_PH(self, new_conn, ind=1, is_service=False):
@@ -42,11 +44,22 @@ class ConnectionManager:
         if hasattr(self._gui(), 'conn_btn_update'):
             self._gui().conn_btn_update()
 
+    def _is_hidden_netrom_link(self, connection) -> bool:
+        try:
+            if str(getattr(connection, 'cli_type', '')) == 'NETROM':
+                return True
+            return bool(getattr(connection, '_is_netrom_neighbor_link', lambda: False)())
+        except Exception:
+            return False
+
     def accept_new_connection(self, connection):
         call_str    = str(connection.to_call_str)
         ch_id       = int(connection.ch_index)
         path        = list(connection.via_calls)
-        if connection.is_incoming_connection:
+        hidden_netrom = self._is_hidden_netrom_link(connection)
+        incoming = getattr(connection, 'is_incoming_connection', None)
+        is_incoming = incoming() if callable(incoming) else bool(getattr(connection, 'is_incoming_conn', False))
+        if is_incoming:
             msg = f'*** Connected fm {call_str}'
             lb_msg_1 = f'CH {ch_id} - {str(connection.my_call_str)}: *** Connected fm {call_str}'
         else:
@@ -55,6 +68,9 @@ class ConnectionManager:
         lb_msg = f"CH {ch_id} - {str(connection.my_call_str)}: - {str(connection.uid)} - Port: {int(connection.port_id)}"
         LOG_BOOK.info(lb_msg)
         LOG_BOOK.info(lb_msg_1)
+        if hidden_netrom:
+            logger.info(f'NetRom: hidden neighbor link accepted {connection.uid} ({connection.my_call_str}->{call_str}) ch={ch_id}')
+            return
         # GUI Stuff
         connection.send_sys_Msg_to_gui(msg)
         if self._gui():
@@ -90,6 +106,9 @@ class ConnectionManager:
         lb_msg_1 = f"CH {ch_id} - {str(conn.my_call_str)}: *** Disconnected fm {call_str}"
         LOG_BOOK.info(lb_msg)
         LOG_BOOK.info(lb_msg_1)
+        if self._is_hidden_netrom_link(conn):
+            logger.info(f'NetRom: hidden neighbor link disconnected {conn.uid} ({conn.my_call_str}->{call_str}) ch={ch_id}')
+            return
         #conn.send_sys_Msg_to_gui(msg)
         if ch_id:
             if self._gui():
@@ -187,6 +206,11 @@ class ConnectionManager:
             del self.link_connections[uid]
 
     def disco_all_Conn(self):
+        try:
+            import time as _time
+            self.suppress_autoconnect_until = _time.time() + 120
+        except Exception:
+            self.suppress_autoconnect_until = 0
         all_conn = self.get_all_connections(with_null=True)
         for k in list(all_conn.keys()):
             if all_conn[k]:
@@ -207,10 +231,11 @@ class ConnectionManager:
                                 port_id=-1,         # -1 Auto lookup in MH list
                                 axip_add=('', 0),   # AXIP Adress
                                 exclusive=False,    # True = no lookup in MH list
-                                link_conn=None,     # Linked Connection AX25Conn
-                                channel=1,          # Channel/Connection Index = Channel-ID
-                                is_service=False
-                                ):
+                                 link_conn=None,     # Linked Connection AX25Conn
+                                 channel=1,          # Channel/Connection Index = Channel-ID
+                                 is_service=False,
+                                 netrom_neighbor_link=False
+                                 ):
         """ Handels New Outgoing Connections for CLI and LINKS """
         # Incoming Parameter Check
         if axip_add is None:
@@ -249,6 +274,7 @@ class ConnectionManager:
                                                                    via_calls=via_calls,
                                                                    axip_add=axip_add,
                                                                    link_conn=link_conn,
+                                                                   netrom_neighbor_link=netrom_neighbor_link,
                                                                    # digi_conn=digi_conn
                                                                    )
 
@@ -282,7 +308,156 @@ class ConnectionManager:
             f'CH {int(channel)} - {str(own_call)}: *** Busy. No free SSID available. > Port {int(port_id)}')
         return False, '\r*** Busy. No free SSID available.\r'
 
+    def new_outgoing_netrom_connection(self,
+                                      dest_call: str,
+                                      own_call: str,
+                                      port_id: int = -1,
+                                      channel: int = 1,
+                                      is_service: bool = False):
+        """Build a GUI/CLI-compatible NetRom L4 session (node-to-node)."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+
+        dest_call = str(dest_call or '').upper().strip()
+        own_call = str(own_call or '').upper().strip()
+        if not dest_call:
+            return False, 'Error: Invalid Call'
+        engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
+        router = getattr(engine, 'netrom', None) if engine else None
+        if router is None:
+            return False, '\r*** NET/ROM unavailable\r'
+        # NetRom L4 is node-to-node: use configured node call as source.
+        node_call = ''
+        try:
+            node_call = str(router.own_call(port_id) or '').upper().strip()
+        except Exception:
+            node_call = ''
+        if not node_call:
+            return False, '\r*** NET/ROM: node_call not configured (routing.netrom.node_call)\r'
+        own_call = node_call
+        logger.info(f'NetRom: outgoing L4 connect request dest={dest_call} node={own_call} port={port_id} ch={channel}')
+        route = router.find_route(dest_call)
+        if not route:
+            # fallback: configured local neighbor link acts as direct NetRom destination
+            link = router.get_neighbor_link(dest_call) if hasattr(router, 'get_neighbor_link') else None
+            if link and bool(link.get('enabled', True)):
+                from core.routing.models import Route
+                route = Route(
+                    destination=dest_call,
+                    next_hop=dest_call,
+                    port_id=int(link.get('port_id', -1) or -1),
+                    protocol='netrom',
+                    quality=int(link.get('quality', 200) or 200),
+                    hop_count=1,
+                    alias=str(link.get('alias', '') or ''),
+                    source='local_link',
+                )
+                logger.info(f'NetRom: using local neighbor-link fallback for {dest_call}: {link}')
+        if not route:
+            logger.warning(f'NetRom: no route/local-link for destination {dest_call}')
+            return False, f'\r*** No NET/ROM route to {dest_call}\r'
+        logger.info(f'NetRom: route selected dest={dest_call} next_hop={route.next_hop} port={route.port_id} q={route.quality} src={getattr(route,"source","")}')
+        circuit = router.circuits.start_circuit(
+            destination=dest_call,
+            user_call=own_call,
+            initial_data=b'',
+            port_id=int(port_id) if int(port_id) >= 0 else int(route.port_id),
+        )
+        if not circuit:
+            logger.warning(f'NetRom: circuit start failed dest={dest_call} via={route.next_hop}')
+            return False, f'\r*** NET/ROM connect failed to {dest_call}\r'
+        session = NetRomL4Session(self._popt_handler,
+                                  dest_call=dest_call,
+                                  own_call=own_call,
+                                  port_id=int(route.port_id) if int(route.port_id) >= 0 else int(port_id),
+                                  circuit=circuit)
+        setattr(circuit, 'session', session)
+        self.netrom_connections[session.uid] = session
+        self.insert_new_connection_PH(new_conn=session, ind=channel, is_service=is_service)
+        self.accept_new_connection(session)
+        lb_msg = f"CH {int(session.ch_index)} - {str(session.my_call_str)}: - {str(session.uid)} - Port: {int(session.port_id)}"
+        LOG_BOOK.info(lb_msg)
+        msg = f'\r*** NET/ROM Link Setup to {dest_call} via {route.next_hop} > Port {session.port_id}\r'
+        logger.info(f'NetRom: L4 session created {session.uid} ch={session.ch_index} port={session.port_id} circuit={circuit.local_pair}')
+        session.send_sys_Msg_to_gui(msg)
+        return session, msg
+
+    def connect_outgoing(self,
+                         dest_call: str,
+                         own_call: str,
+                         via_calls=None,
+                         port_id=-1,
+                         axip_add=('', 0),
+                         exclusive=False,
+                         link_conn=None,
+                         channel=1,
+                         is_service=False):
+        """Order: NetRom-L4 (node table) -> AX25 local-link/direct -> AX25 MH lookup."""
+        via_calls = list(via_calls or [])
+        dest_call = str(dest_call or '').upper().strip()
+        own_call = str(own_call or '').upper().strip()
+        if not dest_call or not own_call:
+            return False, 'Error: Invalid Call'
+        # 1) NetRom-L4 (node/routing table)
+        engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
+        router = getattr(engine, 'netrom', None) if engine else None
+        route = router.find_route(dest_call) if router and hasattr(router, 'find_route') else None
+        if route:
+            nr_conn, nr_msg = self.new_outgoing_netrom_connection(
+                dest_call=dest_call,
+                own_call=own_call,
+                port_id=int(route.port_id) if int(route.port_id) >= 0 else int(port_id),
+                channel=channel,
+                is_service=is_service,
+            )
+            if nr_conn:
+                return nr_conn, nr_msg
+        # 2) AX25 local link list (configured neighbor links) / explicit direct
+        local_link = router.get_neighbor_link(dest_call) if router and hasattr(router, 'get_neighbor_link') else None
+        if local_link and local_link.get('enabled', True):
+            conn, msg = self.new_outgoing_connection(
+                dest_call=dest_call,
+                own_call=own_call,
+                via_calls=list(local_link.get('via', []) or []),
+                port_id=int(local_link.get('port_id', -1) or -1),
+                axip_add=axip_add,
+                exclusive=True,
+                link_conn=link_conn,
+                channel=channel,
+                is_service=is_service,
+            )
+            if conn:
+                return conn, msg
+        if via_calls or int(port_id) >= 0 or exclusive:
+            conn, msg = self.new_outgoing_connection(
+                dest_call=dest_call,
+                own_call=own_call,
+                via_calls=via_calls,
+                port_id=port_id,
+                axip_add=axip_add,
+                exclusive=exclusive,
+                link_conn=link_conn,
+                channel=channel,
+                is_service=is_service,
+            )
+            if conn:
+                return conn, msg
+        # 3) AX25 MH lookup
+        return self.new_outgoing_connection(
+            dest_call=dest_call,
+            own_call=own_call,
+            via_calls=via_calls,
+            port_id=port_id,
+            axip_add=axip_add,
+            exclusive=False,
+            link_conn=link_conn,
+            channel=channel,
+            is_service=is_service,
+        )
+
+
     def get_connections_by_uid(self, uid: str):
+        if uid in self.netrom_connections:
+            return self.netrom_connections[uid]
         for port_id, port in self._popt_handler.port_manager.ax25_ports.items():
             if not port:
                 continue
@@ -306,14 +481,19 @@ class ConnectionManager:
                         logger.error(f"!! Connection {conn_key} on Port {port_id} has same CH-ID: {conn.ch_index}")
                         conn.ch_index += 1  # FIXME
                     ret[int(conn.ch_index)] = conn
-                    """
-                    if conn.ch_index not in ret:
-                        ret[conn.ch_index] = conn
-                    else:
-                        print(f"!! Connection {conn_key} on Port {port_id} has same CH-ID: {conn.ch_index}")
-                        conn.ch_index += 1  # FIXME
-                    """
+        for conn_key, conn in list(self.netrom_connections.items()):
+            if not conn:
+                del self.netrom_connections[conn_key]
+                continue
+            if getattr(conn, 'is_disco', lambda: False)():
+                del self.netrom_connections[conn_key]
+                continue
+            if conn.ch_index or with_null:
+                while conn.ch_index in ret:
+                    conn.ch_index += 1
+                ret[int(conn.ch_index)] = conn
         return dict(ret)
+
 
     def get_free_ssid_s_fm_call(self, call: str):
         all_ownCalls = POPT_CFG.get_all_stationCalls()

@@ -1,4 +1,4 @@
-from ax25.ax25_netrom.ax25NetRom import NetRom_decode_UI_mon, NetRom_decode_I_mon
+from ax25.ax25_netrom.ax25NetRom import NetRom_decode_UI_mon, NetRom_decode_I_mon, NetRom_decode_UI, NetRom_decode_I
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from prp.prp_dec_fnc import decode_prp_metadata
 from cfg.logger_config import logger
@@ -147,7 +147,25 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     # ==============================
     # NetROM, rom
     # ==============================
-    if netrom_cfg and dec_nr:  # Net-Rom
+    # Lazy decode for monitor if frame decoder didn't populate netrom_cfg.
+    if not netrom_cfg and pid_hex.lower() == '0xcf' and payload:
+        try:
+            if ctl_flag == 'UI':
+                netrom_cfg = NetRom_decode_UI(dict(from_call_str=from_call, payload=payload))
+            elif ctl_flag == 'I':
+                # Some implementations may carry NODES-like payloads; try L4 first, then NODES.
+                try:
+                    netrom_cfg = NetRom_decode_I(payload, defragment=False)
+                except Exception:
+                    netrom_cfg = {}
+                if not netrom_cfg and payload[:1] == b'\xff':
+                    try:
+                        netrom_cfg = NetRom_decode_UI(dict(from_call_str=from_call, payload=payload))
+                    except Exception:
+                        pass
+        except Exception:
+            netrom_cfg = {}
+    if netrom_cfg:  # Net-Rom
         if ctl_flag == 'UI':
             data = NetRom_decode_UI_mon(netrom_cfg=netrom_cfg)
             out_str += data
@@ -155,7 +173,7 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
                 out_str += '\n'
             return out_str
 
-        if ctl_flag == 'I' and pid_hex == '0xcf':
+        if ctl_flag == 'I' and pid_hex.lower() == '0xcf':
             data    = NetRom_decode_I_mon(netrom_cfg)
             out_str += data
             if not out_str.endswith('\n'):
@@ -173,8 +191,12 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     # ==============================
     if payload:
         if netrom_cfg:
-            payload = f'NET/ROM: <BIN> {payload_len} Bytes'
-            decoding = ''
+            # NetRom should be decoded above; fall back to hex/bin only if decode was unavailable.
+            if isinstance(payload, (bytes, bytearray)):
+                decoding = 'HEX'
+                payload = bytearray2hexstr(payload)
+            else:
+                decoding = ''
         elif decoding == 'Auto' and isinstance(payload, (bytes, bytearray)):
             payload, decoding = try_decode(payload)
         else:
@@ -308,14 +330,47 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
             return out_str
         payload = rest_data
 
+    # NetROM lazy decode (CLI monitor)
+    if not netrom_cfg and pid_hex.lower() == '0xcf' and payload:
+        try:
+            if ctl_flag == 'UI':
+                netrom_cfg = NetRom_decode_UI(dict(from_call_str=from_call, payload=payload))
+            elif ctl_flag == 'I':
+                try:
+                    netrom_cfg = NetRom_decode_I(payload, defragment=False)
+                except Exception:
+                    netrom_cfg = {}
+                if not netrom_cfg and isinstance(payload, (bytes, bytearray)) and payload[:1] == b'\xff':
+                    try:
+                        netrom_cfg = NetRom_decode_UI(dict(from_call_str=from_call, payload=payload))
+                    except Exception:
+                        pass
+        except Exception:
+            netrom_cfg = {}
+    if netrom_cfg:
+        if ctl_flag == 'UI':
+            data = NetRom_decode_UI_mon(netrom_cfg=netrom_cfg)
+            out_str += data
+            if not out_str.endswith('\n'):
+                out_str += '\n'
+            return out_str
+        if ctl_flag == 'I' and pid_hex.lower() == '0xcf':
+            data = NetRom_decode_I_mon(netrom_cfg)
+            out_str += data
+            if not out_str.endswith('\n'):
+                out_str += '\n'
+            return out_str
 
     # ==============================
     # Payload, load
     # ==============================
     if payload:
         if netrom_cfg:
-            payload = f'NET/ROM: <BIN> {payload_len} Bytes'
-            decoding = ''
+            if isinstance(payload, (bytes, bytearray)):
+                decoding = 'HEX'
+                payload = bytearray2hexstr(payload)
+            else:
+                decoding = ''
         elif decoding == 'Auto' and isinstance(payload, (bytes, bytearray)):
             payload, decoding = try_decode(payload)
         else:

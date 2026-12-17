@@ -207,6 +207,14 @@ class NewConnWin(tk.Toplevel):
                              highlightthickness=0,
                              command=self._process_new_conn_win)
         conn_btn.pack(side=tk.LEFT, padx=10)
+        nr_conn_btn = tk.Button(lower_btn_frame,
+                             text='NetRom',
+                             font=("TkFixedFont", 13),
+                             bg="#1f6aa5",
+                             relief="flat",
+                             highlightthickness=0,
+                             command=self._process_new_netrom_conn_win)
+        nr_conn_btn.pack(side=tk.LEFT, padx=10)
         abort_btn = ttk.Button(lower_btn_frame,
                              text=self._getTabStr('cancel'),
                              #font=("TkFixedFont", 13),
@@ -308,6 +316,66 @@ class NewConnWin(tk.Toplevel):
                 btn.configure(bg='green')
             else:
                 btn.configure(bg='red')
+
+    def _process_new_netrom_conn_win(self):
+        addrs_str = self._call_txt_inp_var.get().upper().strip()
+        try:
+            ch_id = int(self._ch_id_var.get())
+        except ValueError:
+            ch_id = self._main.guiChannels.get_free_channel(self._main.channel_index)
+        try:
+            ssid = int(self._own_ssid_var.get())
+        except ValueError:
+            ssid = 0
+        if ch_id is None:
+            self._main.sysMsg_to_monitor('*** Error. No free Channel.')
+            return
+        if not addrs_str:
+            self._main.sysMsg_to_monitor('*** NetRom: no destination call.')
+            return
+        own_call = self._own_call_var.get()
+        if '-' in own_call:
+            own_call = own_call.split('-')[0]
+        hist_call = str(own_call)
+        if ssid:
+            own_call = f"{own_call}-{ssid}"
+        call_list = get_list_fm_viaStr(addrs_str)
+        if not call_list:
+            self._main.sysMsg_to_qso('*** Error. No valid Address.', ch_id)
+            return
+        dest_call = call_list[0]
+        try:
+            port_id = int(self._port_index)
+        except Exception:
+            port_id = -1
+        self._main.sysMsg_to_monitor(f'*** NetRom connect: {dest_call} via {own_call} (ch {ch_id})')
+        logger.info(f'GUI NetRom connect clicked dest={dest_call} own={own_call} port={port_id} ch={ch_id}')
+        try:
+            conn, msg = self._popt_handler.connection_manager.new_outgoing_netrom_connection(
+                dest_call=dest_call,
+                own_call=own_call,
+                port_id=port_id,
+                channel=int(ch_id),
+            )
+        except Exception as ex:
+            logger.exception(f'NetRom GUI connect failed: dest={dest_call} own={own_call} port={port_id} ch={ch_id}')
+            self._main.sysMsg_to_qso(f'\r*** NetRom connect error: {ex}\r', ch_id)
+            return
+        if conn:
+            if addrs_str in list(self._conn_hist.keys()):
+                del self._conn_hist[addrs_str]
+            self._conn_hist[addrs_str] = getNew_ConnHistory(
+                own_call=hist_call,
+                ssid=int(ssid),
+                dest_call=dest_call,
+                add_str=addrs_str,
+                port_id=port_id,
+            )
+            self._main.ch_status_update()
+            self._destroy_new_conn_win()
+        else:
+            self._main.sysMsg_to_monitor(str(msg).strip() or f'*** NetRom connect failed: {dest_call}')
+            self._main.sysMsg_to_qso(msg, ch_id)
 
     def _process_new_conn_win(self):
         axip_address    = ('', 0)

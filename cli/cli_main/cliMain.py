@@ -9,6 +9,7 @@ from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
 from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
 from cli.cli_commands.cli_cmd_path import CliCmdPath
+from cli.cli_commands.cli_cmd_netrom import CliCmdNetRom
 from cli.cli_commands.cli_cmd_poker import CliCmdPoker
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
@@ -124,6 +125,7 @@ class DefaultCLI(object):
         self._help_cmds       = CliCmdHelp(self)
         self._aprs_chat_cmds  = CliCmdAprsChat(self)
         self._path_cmds       = CliCmdPath(self)
+        self._netrom_cmds     = CliCmdNetRom(self)
         self._cli_cfg_cmds    = CliCmdCliCFG(self)
         self._poker_cmds      = CliCmdPoker(self)
         self._BaycomAuth_srv  = BaycomLoginServer(self)
@@ -159,6 +161,7 @@ class DefaultCLI(object):
 
             # Path
             'PATH':     (2, self._path_cmds.cmd_path,               'Routing / Path to station', False),
+            'NETROM':   (2, self._netrom_cmds.cmd_netrom,           'NetRom neighbor links / nodes', False),
             #'ROUTE':    (2, self._path_cmds.cmd_path,               'Routing / Path to station', False),
 
             # Status
@@ -759,14 +762,14 @@ class DefaultCLI(object):
 
         self.cli_conn_cleanup()
 
-        conn = self._port_handler.connection_manager.new_outgoing_connection(
+        conn = self._port_handler.connection_manager.connect_outgoing(
                 own_call=self._to_call_str,
                 dest_call=dest_call,
                 via_calls=vias,
                 port_id=port_id,
                 link_conn=self._connection,
-                exclusive=exclusive
-                # link_call=str(self._connection.my_call_str)
+                exclusive=exclusive,
+                channel=0
             )
         if conn[0]:
             self.change_cli_state(4)

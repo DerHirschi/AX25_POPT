@@ -4,7 +4,9 @@ import threading
 from cli.LocalConverse import LocalConverse
 from cli.cliMonitorManager import CliMonitorManager
 from ax25.ax25_ports.ax25Multicast import ax25Multicast
-#from ax25.ax25_netrom.ax25RoutingTable import RoutingTable
+from ax25.ax25_netrom.router import NetRomRouter
+from core.routing.engine import RoutingEngine
+from core.routing.optional_protocols import FlexNetRouter, InternodeRouter, RoseRouter
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from classes.CLbuffers import ListBuffer
@@ -70,9 +72,10 @@ class PoPTCore(object):
         self._local_conv_obj    = LocalConverse(self)
         self._cliMon_manager    = CliMonitorManager()
         #######################################################
-        # Init Routing Table
-        #logger.info("PH: Routing Table Init")
-        #self._routingTable      = RoutingTable() # NetRom TODO
+        logger.info('PH: Routing Engine Init')
+        self._routing_engine = RoutingEngine(self)
+        for protocol_class in (NetRomRouter, InternodeRouter, FlexNetRouter, RoseRouter):
+            self._routing_engine.register_protocol(protocol_class(self._routing_engine))
         #######################################################
         # Init Ports/Devices with Config and running as Thread
         logger.info(f"PH: Port Init Max-Ports {MAX_PORTS}")
@@ -84,6 +87,7 @@ class PoPTCore(object):
         # Dual Port Init
         logger.info("PH: Dual-Port Init")
         self.port_manager.set_dualPort_fm_cfg()
+        self._routing_engine.start()
 
         #######################################################
         # APRS AIS Thread
@@ -131,6 +135,7 @@ class PoPTCore(object):
         logger.info("PH: Closing PoPT")
         # self.block_all_ports(1)
         self.is_running = False
+        self._routing_engine.stop()
         if self.close_sound_PH():
             logger.info("PH: Sound Modul closed")
         else:
@@ -410,9 +415,16 @@ class PoPTCore(object):
     def CliMonManager(self):
         return self._cliMon_manager
 
-    #@property
-    #def routingTable(self):
-    #    return self._routingTable
+    @property
+    def routingTable(self):
+        return self._routing_engine.get_routing_table()
+
+    def get_routing_engine(self):
+        return self._routing_engine
+
+    def get_RoutingTable(self):
+        return self._routing_engine.get_routing_table()
+
     ######################
     # GUI Handling
     def set_gui(self, gui=None):

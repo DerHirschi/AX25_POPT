@@ -3,7 +3,8 @@ import copy
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
-    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg
+    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_routing_cfg
+
 from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
@@ -57,6 +58,9 @@ class Main_CFG:
             # -- PIPE CFGs
             # 'pipe_cfg': self._load_PIPE_CFG_fm_file,
             'pipe_cfgs': {},
+            ##########################
+            # -- Routing
+            'routing': getNew_routing_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -141,6 +145,76 @@ class Main_CFG:
                     for k in new_cfg.keys():
                         new_cfg[k] = cfg.get(k, new_cfg[k])
                     self._config[cfg_key] = new_cfg
+        self._normalize_routing_cfg()
+
+    def _normalize_routing_cfg(self):
+        routing = self._config.get('routing', {})
+        if not isinstance(routing, dict):
+            routing = getNew_routing_cfg()
+        default = getNew_routing_cfg()
+        for k, v in default.items():
+            if k not in routing:
+                routing[k] = copy.deepcopy(v)
+        for name in ('internode', 'flexnet', 'rose'):
+            protocol_cfg = routing.get(name)
+            if not isinstance(protocol_cfg, dict):
+                protocol_cfg = {}
+            protocol_cfg['enabled'] = False
+            routing[name] = protocol_cfg
+        netrom = routing.get('netrom', {})
+        if not isinstance(netrom, dict):
+            netrom = copy.deepcopy(default['netrom'])
+        for k, v in default['netrom'].items():
+            if k not in netrom:
+                netrom[k] = copy.deepcopy(v)
+        neighbors = []
+        for entry in list(netrom.get('neighbors', []) or []):
+            if not isinstance(entry, dict):
+                continue
+            call = str(entry.get('call', '')).upper().strip()
+            if not call:
+                continue
+            via = [str(v).upper().strip() for v in list(entry.get('via', []) or []) if str(v).strip()]
+            try:
+                port_id = int(entry.get('port_id', -1) or -1)
+            except Exception:
+                port_id = -1
+            try:
+                quality = max(0, min(255, int(entry.get('quality', 200) or 0)))
+            except Exception:
+                quality = 200
+            try:
+                obsolescence = int(entry.get('obsolescence', netrom.get('obsolescence', 6) or 6))
+            except Exception:
+                obsolescence = int(netrom.get('obsolescence', 6) or 6)
+            try:
+                axip_port = int(entry.get('axip_port', 0) or 0)
+            except Exception:
+                axip_port = 0
+            neighbors.append(dict(
+                call=call,
+                alias=str(entry.get('alias', '') or '').upper().strip(),
+                port_id=port_id,
+                via=via,
+                quality=quality,
+                obsolescence=obsolescence,
+                enabled=bool(entry.get('enabled', True)),
+                auto_connect=bool(entry.get('auto_connect', netrom.get('auto_connect_neighbors', True))),
+                connect_mode=str(entry.get('connect_mode', 'ax25') or 'ax25').lower(),
+                axip_ip=str(entry.get('axip_ip', '') or '').strip(),
+                axip_port=axip_port,
+            ))
+        netrom['neighbors'] = neighbors
+        hidden_raw = netrom.get('local_station_hidden', netrom.get('local_stations_hidden', []) or [])
+        if isinstance(hidden_raw, str):
+            hidden_raw = hidden_raw.split(',')
+        elif isinstance(hidden_raw, bool):
+            hidden_raw = []
+        netrom['local_station_hidden'] = [str(c).strip().upper() for c in (hidden_raw or []) if str(c).strip()]
+        netrom.pop('local_stations_hidden', None)
+        netrom['advertise_local_stations'] = bool(netrom.get('advertise_local_stations', False))
+        routing['netrom'] = netrom
+        self._config['routing'] = routing
 
     ####################
     # File Fnc

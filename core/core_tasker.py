@@ -115,6 +115,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._tasker_1wire)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
+            self._add_task_to_q(self._routing_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -218,6 +219,11 @@ class PoPTCoreTasker:
         cliMon_manager = self._cliMon_manager()
         if hasattr(cliMon_manager, 'tasker'):
             cliMon_manager.tasker()
+
+    def _routing_task(self):
+        routing_engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
+        if hasattr(routing_engine, 'tick'):
+            routing_engine.tick()
 
     ##############################################################
     # 1Wire TextVars

@@ -53,6 +53,9 @@ class AX25Conn:
         #####################################
         ax25_conf = ax25_frame.get_frame_conf()
         self.axip_add = tuple(ax25_conf.get('axip_add', ()))
+        self._netrom_neighbor_link_marker = bool(
+            dict(ax25_conf.get('netrom_cfg', {}) or {}).get('neighbor_link', False)
+        )
         if rx:
             self._incoming_conn     = True
             self.uid                = str(reverse_uid(ax25_conf.get('uid', '')))  # Unique ID for Connection
@@ -89,7 +92,8 @@ class AX25Conn:
         self.tx_buf_rawData:ByteArrayBuffer = ByteArrayBuffer()     # Buffer for TX RAW Data that is not packed yet into a Frame
 
         self._is_tx_buffer     = lambda : (self._prp_remote.is_tx_buffer() or
-                                           not self.tx_buf_rawData.is_empty)
+                                           not self.tx_buf_rawData.is_empty or
+                                           not self._tx_buf_protocolData.is_empty)
         # RX
         self.rx_buf_rawData    = bytearray()  # Buffer RX QSO for AutoConnTask
         self.rx_tx_buf_guiData = ListBuffer() # Buffer for GUI QSO Window ('TX', data), ('RX', data)
@@ -154,6 +158,11 @@ class AX25Conn:
         self.noty_bell      = False
         self.cli = NoneCLI(self)
         self.cli_type = ''
+        """ Routing/Protocol handler """
+        self.protocol_handler = None
+        self._rx_ax25_frame_conf = {}
+        self._tx_buf_protocolData = ListBuffer()
+        self._next_tx_pid = 0xF0
         """ Pipe CFG """""" PoPT Remote Protocol (PRP) """
         if self.is_incoming_conn:
             uid = str(reverse_uid(self.uid))
@@ -178,14 +187,19 @@ class AX25Conn:
                    pipe_cfg.get('pipe_parm_Proto', False))):
             """ Init CLI """
             self._init_cli()
-            if hasattr(self.user_db_ent, 'sys_pw_autologin'):
-                if not self.user_db_ent.sys_pw_autologin and not rx:
-                    self.cli.change_cli_state(state=1)
-                elif self.user_db_ent.sys_pw_autologin and not rx:
-                    self.cli.change_cli_state(state=6)
+            if str(getattr(self, 'cli_type', '')) != 'NETROM' and not self._is_netrom_neighbor_link():
+                if hasattr(self.user_db_ent, 'sys_pw_autologin'):
+                    if not self.user_db_ent.sys_pw_autologin and not rx:
+                        self.cli.change_cli_state(state=1)
+                    elif self.user_db_ent.sys_pw_autologin and not rx:
+                        self.cli.change_cli_state(state=6)
+                else:
+                    if not rx:
+                        self.cli.change_cli_state(state=1)
             else:
-                if not rx:
-                    self.cli.change_cli_state(state=1)
+                # NetRom neighbor/service link: no interactive CLI
+                if str(getattr(self, 'cli_type', '')) != 'NETROM':
+                    self._init_cli()
         else:
             """ Init Pipe """
             if not self.set_pipe(pipe_cfg):
@@ -224,6 +238,33 @@ class AX25Conn:
         self._set_packet_param()
 
         return True
+
+    def set_protocol_handler(self, handler):
+        self.protocol_handler = handler
+        return True
+
+    def send_protocol_data(self, data: bytes):
+        if not data:
+            return False
+        try:
+            from cfg.logger_config import NETROM_TRAFFIC_LOG
+            if str(getattr(self, 'cli_type', '')) == 'NETROM' or self._is_netrom_neighbor_link():
+                NETROM_TRAFFIC_LOG.debug(
+                    f'TXQ conn uid={self.uid} fm={getattr(self,"my_call_str","")} to={getattr(self,"to_call_str","")} '
+                    f'port={getattr(self,"port_id",-1)} len={len(bytes(data))} hex={bytes(data).hex()}'
+                )
+        except Exception:
+            pass
+        self._tx_buf_protocolData.buffer_write(bytes(data))
+        return True
+
+    def _next_protocol_pid(self) -> int:
+        if not self._tx_buf_protocolData.is_empty:
+            self._next_tx_pid = 0xCF
+            return 0xCF
+        pid = int(getattr(self, '_next_tx_pid', 0xF0)) & 0xFF
+        self._next_tx_pid = 0xF0
+        return pid
 
     def _set_user_db_ent(self):
         self.user_db_ent = self._userDB.get_entry(self.to_call_str)
@@ -322,6 +363,9 @@ class AX25Conn:
 
     def _get_payload_fm_tx_buffer(self):
         """ TX-Buffer / PRP-Buffer / PRP-Prio-Buffer """
+        proto = self._tx_buf_protocolData.buffer_read
+        if proto is not None:
+            return bytes(proto)
         ######################################
         # PRP TX Buffer !!                   #
         data     = self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen))
@@ -347,6 +391,7 @@ class AX25Conn:
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
+        self._rx_ax25_frame_conf = ax25_frame.get_frame_conf()
         self._l3_state_exec.state_rx_handle(ax25_frame=ax25_frame)
         self.set_T3()
 
@@ -367,6 +412,38 @@ class AX25Conn:
         # Statistic
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
+        frame_conf = getattr(self, '_rx_ax25_frame_conf', {})
+        is_netrom_pid = str(frame_conf.get('pid_hex', '')).lower() == '0xcf'
+        is_netrom_link = str(getattr(self, 'cli_type', '')) == 'NETROM' or self._is_netrom_neighbor_link()
+        if is_netrom_link:
+            try:
+                from cfg.logger_config import NETROM_TRAFFIC_LOG
+                NETROM_TRAFFIC_LOG.debug(
+                    f'RX conn uid={self.uid} fm={getattr(self,"from_call_str","")} to={getattr(self,"to_call_str","")} '
+                    f'port={getattr(self,"port_id",-1)} pid={frame_conf.get("pid_hex")} len={len(data)} hex={bytes(data).hex()}'
+                )
+            except Exception:
+                pass
+        if is_netrom_pid:
+            routing_engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
+            if hasattr(routing_engine, 'handle_i_frame'):
+                try:
+                    if routing_engine.handle_i_frame(self, frame_conf):
+                        self.rx_buf_last_data = bytearray()
+                        return
+                except Exception as error:
+                    logger.error(f'NetRom I-frame handler error: {error}')
+            # NetRom neighbor/service link: never leak PID-CF payload into CLI
+            if is_netrom_link:
+                logger.debug(f'NetRom: swallowed unhandled PID-CF frame on neighbor link {self.uid}')
+                self.rx_buf_last_data = bytearray()
+                return
+        elif is_netrom_link:
+            # Service/neighbor link: never leak non-NetRom payload into CLI/QSO.
+            # NetRom/INP payloads arrive as PID CF and are handled above.
+            logger.debug(f'NetRom: swallowed non-CF payload on neighbor link {self.uid} pid={frame_conf.get("pid_hex")}')
+            self.rx_buf_last_data = bytearray()
+            return
         """ Link/Node-DIGI """
         if self.is_link:
             self.LINK_rx_buff.buffer_write(data)
@@ -531,9 +608,32 @@ class AX25Conn:
 
     #############################
     # CLI Stuff
+    def _is_netrom_neighbor_link(self) -> bool:
+        # Only explicitly marked service links and incoming node-to-node links.
+        # Manual AX25 connects to a configured neighbor call stay normal AX25 sessions.
+        if bool(getattr(self, '_netrom_neighbor_link_marker', False)):
+            return True
+        if not bool(getattr(self, '_incoming_conn', False)):
+            return False
+        try:
+            ph = getattr(self, '_popt_handler', None)
+            engine = ph.get_routing_engine() if ph and hasattr(ph, 'get_routing_engine') else None
+            router = getattr(engine, 'netrom', None)
+            if router is None or not hasattr(router, 'is_neighbor_incoming_link'):
+                return False
+            return bool(router.is_neighbor_incoming_link(
+                self.to_call_str,
+                self.my_call_str,
+                port_id=self.port_id,
+            ))
+        except Exception:
+            return False
+
     def _init_cli(self):
         del self.cli
         cli_key = self._stat_cfg.get('stat_parm_cli', getNew_station_cfg().get('stat_parm_cli', CLI_TYP_NO_CLI))
+        if self._is_netrom_neighbor_link():
+            cli_key = 'NETROM'
         self.cli_type = str(cli_key)
         self.cli = CLI_OPT.get(cli_key, NoneCLI)(self)
         """
@@ -556,6 +656,10 @@ class AX25Conn:
             return
         if self.pipe:
             return
+        if str(getattr(self, 'cli_type', '')) == 'NETROM' or self._is_netrom_neighbor_link():
+            if str(getattr(self, 'cli_type', '')) != 'NETROM':
+                self._init_cli()
+            return
         self._init_cli()
         if hasattr(self.user_db_ent, 'sys_pw_autologin'):
             if self.user_db_ent.sys_pw_autologin :
@@ -573,6 +677,8 @@ class AX25Conn:
             return False
         if not self.cli_remote:
             return False
+        if str(getattr(self, 'cli_type', '')) == 'NETROM':
+            return False
         self.cli.cli_exec(inp)
         return True
 
@@ -583,6 +689,8 @@ class AX25Conn:
         if self.is_link:
             return False
         if self.pipe is not None:
+            return False
+        if str(getattr(self, 'cli_type', '')) == 'NETROM':
             return False
         self.cli.cli_cron()
         return True
@@ -1019,6 +1127,12 @@ class AX25Conn:
             return
         self._link_cleanup()
         self._bbsFwd_disc()
+        routing_engine = getattr(self._popt_handler, 'get_routing_engine', lambda: None)()
+        if hasattr(routing_engine, 'on_connection_close'):
+            try:
+                routing_engine.on_connection_close(self)
+            except Exception as error:
+                logger.error(f'RoutingEngine close hook error: {error}')
         self.own_port.del_connections(conn=self)
         self._popt_handler.connection_manager.end_connection(self)   # Doppelt ..
         # TODO def is_conn_cleanup(self) -> return"
@@ -1267,7 +1381,12 @@ class AX25Conn:
         new_axFrame.ctl_byte.nr = self.vr       # Receive PAC Counter OBJ (keeping vr updated)
         new_axFrame.ctl_byte.ns = int(self.vs)  # Send PAC Counter
         new_axFrame.ctl_byte.IcByte()           # Set C-Byte
-        new_axFrame.pid_byte.text()             # Set PID-Byte to TEXT
+        tx_pid = self._next_protocol_pid()
+        if tx_pid in new_axFrame.pid_byte.pac_types:
+            new_axFrame.pid_byte.pac_types[tx_pid]()
+        else:
+            new_axFrame.pid_byte.hex = int(tx_pid) & 0xFF
+            new_axFrame.pid_byte.flag = f'PID 0x{int(tx_pid) & 0xFF:02X}'
         #####################################################################
         # PAYLOAD !!                            #
         data = self._get_payload_fm_tx_buffer() # Get Data fm TX-Buffer / PRP-Buffer / PRP-Prio-Buffer
@@ -1435,6 +1554,8 @@ class AX25Conn:
     # Gettaa
     @property
     def _is_service_connection(self):
+        if self._is_netrom_neighbor_link():
+            return True
         return self.cli.service_cli
 
     @property

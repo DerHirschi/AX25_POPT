@@ -19,7 +19,7 @@ from gui.guiMH.guiMH import MHWin
 from gui.guiNewConnWin import NewConnWin
 from gui.guiPriv import PrivilegWin
 from gui.guiRightLevelEditor import RightLevelEditor
-#from gui.guiRoutingTab import RoutingTableWindow
+from gui.guiRoutingTab import RoutingTableWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.guiPlotPort import PlotWindow
 from gui.prp.guiPRP_remote import PRP_remoteGUI
@@ -173,6 +173,15 @@ class ToplevelManager:
         #self.main_win.update_idletasks()
         self.open_settings_window('ft_manager')
 
+    def open_routing_tab(self):
+        if hasattr(self.routingTab_win, 'lift'):
+            try:
+                self.routingTab_win.lift()
+                return
+            except Exception:
+                pass
+        RoutingTableWindow(self._gui_root, self._popt_handler.routingTable)
+
     def open_settings_window(self, win_key: str):
         if not win_key:
             return
@@ -272,14 +281,12 @@ class ToplevelManager:
 
     def open_RoutingTab_win(self):
         if hasattr(self.routingTab_win, 'lift'):
-            self.routingTab_win.lift()
-            return
-        if not hasattr(self._popt_handler, 'get_RoutingTable'):
-            if hasattr(self.routingTab_win, 'close'):
-                self.routingTab_win.close()
-                self.routingTab_win = None
+            try:
+                self.routingTab_win.lift()
                 return
-        #RoutingTableWindow(self._gui_root, self._popt_handler.routingTable)
+            except Exception:
+                pass
+        RoutingTableWindow(self._gui_root, self._popt_handler.routingTable)
 
     # ================================
     def destroy_win(self):
