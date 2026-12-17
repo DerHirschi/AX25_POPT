@@ -8,6 +8,7 @@ from datetime import datetime
 
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
+from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
@@ -99,6 +100,7 @@ class AX25Conn:
         # L3 (NET/ROM, INP, FlexNet) interlink: frames (pid, payload) queued by the routing worker.
         # deque append/popleft are atomic, the port thread is the only consumer.
         self._tx_buf_l3: deque = deque()
+        self._l3_pid8          = Pid8Reassembler()   # PID 0x08 segments of the interlink (TNN pid8frag)
         self._rx_pid           = 0xF0
         self.l3_link           = None   # Routing link handler if this connection is a node interlink
         self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
@@ -455,10 +457,14 @@ class AX25Conn:
         self.l3_link = handler
 
     def send_l3_frame(self, payload: bytes, pid: int = 0xCF):
-        """ Queue one L3 frame. Each frame is sent as one I-frame with its own PID. """
+        """ Queue one L3 frame. Each frame is sent as one I-frame with its own PID;
+        frames > 256 bytes as PID 0x08 segments (TNN i3tolnk()). """
         if not payload:
             return False
-        self._tx_buf_l3.append((int(pid) & 0xFF, bytes(payload)))
+        frames = segment(pid, payload)
+        if not frames:
+            return False
+        self._tx_buf_l3.extend(frames)
         return True
 
     @property
@@ -466,6 +472,11 @@ class AX25Conn:
         return len(self._tx_buf_l3)
 
     def _l3_rx(self, pid: int, data: bytes):
+        if pid == PID_SEGMENT:
+            frame = self._l3_pid8.rx(data)
+            if frame is None:
+                return
+            pid, data = frame
         try:
             self.l3_link.on_l3_frame(self, pid, data)
         except Exception as ex:

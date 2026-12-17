@@ -266,6 +266,14 @@ class AX25Port(object):
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
+        if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (TNN l3misc.c L2CIP / L2CARP)
+            get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+            engine = get_engine() if get_engine else None
+            if engine is not None:
+                try:
+                    engine.on_ip_ui(int(self.port_id), int(ax25_frame.pid_byte.hex), ax25_frame_conf)
+                except Exception as error:
+                    logger.error(self._logTag + f'Routing IP UI handler error: {error}')
         if int(ax25_frame.pid_byte.hex) == 0xCF:   # NET/ROM NODES broadcast
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None

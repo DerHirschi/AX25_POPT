@@ -118,6 +118,10 @@ class NetRomL3:
             if origin == peer.call or origin == self.myid:
                 self.rx_l3rtt_frame(peer, origin, ttl, payload)
             return
+        if dest == self.myid and opcode == 0:
+            # l3netrom.c: L3TCPUDP (opcode 0, no NRR) to us is an IP datagram (0x0C 0x0C 0 0 0)
+            self.e.ip.rx_netrom(origin, payload)
+            return
         if dest == self.myid or self.e.is_local_station(dest):
             self.e.l4.rx_frame(peer, origin, dest, payload)
             return
@@ -355,12 +359,19 @@ class NetRomL3:
                 if alias and self.db.update_alias(node, alias):
                     changed = True
                 ip = rip.get('ip', '')
-                if ip and ip != node.ip:
-                    node.ip = ip
-                    changed = True
-                if rip.get('options') and rip['options'] != node.options:
-                    node.options = rip['options']
-                    changed = True
+                options = bytes(rip.get('options') or b'')
+                if alias or ip or options:
+                    # update_options(): options were reported -> IP and unknown options are
+                    # set anew; what is no longer reported is removed (alias: unchanged here)
+                    if self.e.ip.node_ip(node.call, ip):
+                        changed = True
+                    ip = ip if node.call in self.e.ip.inp.known else ''
+                    if ip != node.ip:
+                        node.ip = ip
+                        changed = True
+                    if options != node.options:
+                        node.options = options
+                        changed = True
                 if changed:
                     self.propagate_node_update(node.call)
 
@@ -457,7 +468,8 @@ class NetRomL3:
     def send_inp_nodebeacon(self, peer):
         if peer.typ != INP:
             return
-        rif = codec.encode_RIF([dict(call=self.myid, hop_count=1, transport_time=1, alias=self.e.alias)])
+        rif = codec.encode_RIF([dict(call=self.myid, hop_count=1, transport_time=1, alias=self.e.alias,
+                                     ip=self.e.ip.inp_option_for(peer))])
         self._send_i(peer, rif)
 
     def send_mini_beacon(self, peer):
@@ -576,7 +588,7 @@ class _BroadcastBuilder:
             rip = codec.encode_RIP(
                 node.call, max(0, min(255, int(lt))), ttime,
                 alias=node.alias if with_options and not node.alias.startswith('#') else '',
-                ip=node.ip if with_options else '',
+                ip=node.ip if with_options and not self.l3.e.ip.ip_filtered(self.peer) else '',
                 options=node.options if with_options else b'')
             if self.buf and len(self.buf) + len(rip) > 256:
                 self.flush()

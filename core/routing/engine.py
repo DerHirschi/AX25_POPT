@@ -31,6 +31,8 @@ from core.routing.constants import (
 )
 from core.routing.l3_heard import L3Heard
 from core.routing.admin import RoutingAdmin
+from core.routing.ip.ip_service import IpService
+from core.routing.ip.ip_codec import PID_IP, PID_ARP, QST_CALL
 from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
@@ -70,6 +72,7 @@ class RoutingEngine:
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
         self.l3heard = L3Heard()  # TNN L3MHEARD
         self.admin = RoutingAdmin(self)     # CLI/GUI configuration changes
+        self.ip = IpService(self)           # IP over NET/ROM / AX.25 (TNN IPROUTE)
         self._trace_seq = 0
         self._q = queue.Queue()
         self._thread = None
@@ -91,15 +94,24 @@ class RoutingEngine:
         self._q.put(('stop',))
         if self._thread is not None:
             self._thread.join(timeout=2)
+        with self.db.lock:
+            self.ip.stop()
 
-    def reload_config(self):
-        """Called by the GUI after the routing config was saved."""
-        self._q.put(('reload',))
+    def reload_config(self, wait: float = 0.0):
+        """Called by the GUI/CLI after the routing config was saved. wait > 0: block (not in
+        the worker) until the worker has loaded it, at most `wait` seconds."""
+        if wait <= 0 or not self._running or threading.current_thread() is self._thread:
+            self._q.put(('reload',))
+            return
+        done = threading.Event()
+        self._q.put(('reload', done))
+        done.wait(wait)
 
     def load_config(self):
         from cfg.popt_config import POPT_CFG
         routing = POPT_CFG.get_routing_cfg()
         with self.db.lock:
+            autoipr_before = int(self.params.get('autoipr', 3))
             self.params = dict(routing.get('params', DEFAULT_PARAMS))
             self.db.max_nodes = int(self.params.get('max_nodes', 500))
             self.bridge = RoutingBridge(routing.get('bridge', {}))
@@ -109,6 +121,8 @@ class RoutingEngine:
                 for peer in self.db.peers:
                     if peer.conn is not None:
                         self.links.disconnect(peer)
+                for call in list(self.db.nodes):
+                    self.ip.node_removed(call)
                 self.db.nodes.clear()
                 for peer in self.db.peers:
                     peer.routes.clear()
@@ -131,6 +145,11 @@ class RoutingEngine:
                 self.status_text = 'running'
             self.db.log_change('cfg', f'config loaded: node={node_call} alias={self.alias} '
                                       f'links={len(peers)} status={self.status_text}')
+            if self.ip.load_config(routing, autoipr_before) and self.enabled:
+                # ccpipa(): tell the INP neighbours about our new IP
+                for peer in self.db.peers:
+                    if peer.is_up and peer.typ == INP:
+                        self.l3.send_inp_nodebeacon(peer)
 
     # ================================================================ helpers
     def tic10(self) -> int:
@@ -322,6 +341,18 @@ class RoutingEngine:
             return
         self._q.put(('ui', port_id, frame_conf))
 
+    def on_ip_ui(self, port_id: int, pid: int, frame_conf: dict):
+        """Port thread: UI frame with PID IP/ARP (l3misc.c L2CIP/L2CARP are not bound to a
+        neighbour). Only for our node call (IP, ARP) or QST (ARP request), fully digipeated."""
+        if not self.enabled or not self.node_call:
+            return
+        dest = str(frame_conf.get('to_call_str', '')).upper()
+        if dest != self.node_call and not (pid == PID_ARP and dest == QST_CALL):
+            return
+        if not all(bit for _call, bit in frame_conf.get('via_calls_str_c_bit', [])):
+            return
+        self._q.put(('ip_ui', port_id, pid, frame_conf))
+
     # ================================================================ core thread
     def core_task(self):
         self.links.core_task()
@@ -392,6 +423,8 @@ class RoutingEngine:
             self.db.minute_tick(self.params['l3_max_lt'])
             for call in self.db.drop_unreachable_nodes():
                 self.l4.node_lost(call)
+                self.ip.node_removed(call)
+            self.ip.minute_tick()
 
     def _handle(self, event):
         kind = event[0]
@@ -404,6 +437,9 @@ class RoutingEngine:
                 self.l3.rx_frame(peer, data)
             elif pid == FLEXNET_PID and peer.typ == FLEXNET:
                 self.flex.rx(peer, data)
+            elif pid in (PID_IP, PID_ARP):
+                # l3misc.c: IP/ARP on an interlink is allowed
+                self.ip.rx_ax25(peer.port_id, pid, data, peer.call)
             else:
                 self.stat(f'rx_pid_{pid:02x}')
         elif kind == 'ui':
@@ -419,6 +455,11 @@ class RoutingEngine:
                 self.stat('nodes_ui_digipeated')   # only direct broadcasts (TNN: sdl3ui to NODES)
                 return
             self.l3.rx_ui_broadcast(peer, bytes(conf.get('payload', b'')))
+        elif kind == 'ip_ui':
+            _, port_id, pid, conf = event
+            self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper())
+        elif kind == 'ip_kernel_rx':
+            self.ip.kernel_rx(event[1])
         elif kind == 'link_up':
             self._link_up(event[1])
         elif kind == 'link_down':
@@ -437,6 +478,8 @@ class RoutingEngine:
             self.lplus.event(*event[1:])
         elif kind == 'reload':
             self.load_config()
+            if len(event) > 1 and event[1] is not None:
+                event[1].set()
         elif kind == 'l4_downlink':
             self.l4.downlink_result(event[1], bool(event[2]))
         elif kind == 'gui':
@@ -656,6 +699,17 @@ class RoutingEngine:
         with self.db.lock:
             return self.nrr.get_results(after_seq)
 
+    def ip_ping(self, target: int, requester: str = '') -> int:
+        """Any thread: TNN PING. 0 = no route, else the request token."""
+        if not self.enabled or not self.node_call:
+            return 0
+        with self.db.lock:
+            return self.ip.ping.ping(target, requester)
+
+    def get_ping_results(self, after_seq: int = 0) -> list:
+        with self.db.lock:
+            return self.ip.ping.results(after_seq)
+
     def l4_connect(self, own_call: str, dest: str, channel: int = 1):
         """GUI/CLI thread: open a NET/ROM L4 circuit to `dest` (node call or alias)."""
         from ax25.ax25_netrom.l4_session import NetRomL4Session
@@ -709,6 +763,7 @@ class RoutingEngine:
                 params=dict(self.params), counters=dict(self.counters), tic10=self.tic10(),
                 bridge=self.bridge.snapshot(),
             )
+            snap['ip'] = self.ip.snapshot()
             return snap
 
     def get_trace(self, after_seq: int = 0) -> list:

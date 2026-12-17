@@ -1,4 +1,5 @@
 from cfg.constant import CLI_TYP_NODE
+from cli.cli_commands.cli_cmd_ip import CliCmdIp
 from cli.cli_commands.cli_cmd_routing import CliCmdRouting
 from cli.cli_main.cliMain import DefaultCLI
 
@@ -28,6 +29,17 @@ class NodeCLI(DefaultCLI):
             'L3MHEARD': (2, rt.cmd_l3heard,  'L3 MHeard (heard NET/ROM nodes)',                False),
             'ROUTING':  (5, rt.cmd_routing,  'Routing status / circuits / log (PoPT)',         False),
         })
+        # IP over NET/ROM / AX.25 (TNN IPROUTE, ARP, IPADDR, PING, KERNELIF, STAT I)
+        self._ip_cmds = CliCmdIp(self)
+        ip = self._ip_cmds
+        self._command_set.update({
+            'IPROUTE':  (3, ip.cmd_iproute,  'IP Routes (Sysop: IPR a.b.c.d/bits +/- ...)',    False),
+            'ARP':      (3, ip.cmd_arp,      'ARP Table (Sysop: ARP a.b.c.d +/- ...)',         False),
+            'IPADDR':   (3, ip.cmd_ipaddr,   'Own IP address (Sysop: IPA a.b.c.d/bits)',       False),
+            'PING':     (2, ip.cmd_ping,     'PING <ipaddr>',                                  False),
+            'KERNELIF': (4, ip.cmd_kernelif, 'Kernel IP interface (Sysop, TUN)',               False),
+            'IPSTAT':   (3, ip.cmd_ipstat,   'IP statistics (TNN STAT I) [*]',                 False),
+        })
         # TNN abbreviations: N = NODES, PA = PARMS
         for cmd, look_len in (('NAME', 2), ('PATH', 3)):
             if cmd in self._command_set:
@@ -44,7 +56,7 @@ class NodeCLI(DefaultCLI):
 
     def cli_state_crone(self):
         super().cli_state_crone()
-        ret = self._routing_cmds.cron()
+        ret = self._routing_cmds.cron() + self._ip_cmds.cron()
         if ret:
             self.send_output(ret, env_vars=False)
 

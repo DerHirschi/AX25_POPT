@@ -157,6 +157,12 @@ class Main_CFG:
             for level in ('basic', 'extended'):
                 self.merge_into_right_level_tab(level, 'no_login', CLI_ROUTING_CMDS)
             self._config['routing']['cli_rights'] = 1
+        if self._config['routing'].get('cli_rights', 0) < 2:
+            # once: IP commands (IPROUTE, ARP, IPADDR, PING, KERNELIF, IPSTAT)
+            from cli.cli_const import CLI_IP_CMDS
+            for level in ('basic', 'extended'):
+                self.merge_into_right_level_tab(level, 'no_login', CLI_IP_CMDS)
+            self._config['routing']['cli_rights'] = 2
 
     def get_routing_cfg(self) -> dict:
         return copy.deepcopy(self._config.get('routing', {}))

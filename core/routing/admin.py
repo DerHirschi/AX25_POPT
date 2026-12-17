@@ -13,12 +13,13 @@ import threading
 
 from ax25.ax25_netrom.codec import norm_call
 from core.routing.config import LINK_TYPES, normalize_link, norm_alias
-from core.routing.constants import PARAM_LIMITS
+from core.routing.constants import PARAM_LIMITS, INP
 
 # TNN PARMS numbers (TNN partab, l7cmds.c ccppar) of the parameters PoPT implements.
 PARMS_TAB = (
     (2, 'L3-MaxTime', 'l3_max_time'),
     (10, 'TestSSID', 'test_ssid'),
+    (12, 'AutoIPR', 'autoipr'),
     (13, 'Timeout', 'timeout'),
     (17, 'Min-Quality', 'min_quality'),
     (18, 'L3-MaxLT', 'l3_max_lt'),
@@ -66,6 +67,8 @@ class RoutingAdmin:
         self.e = engine
         self._lock = threading.Lock()       # serialises read-modify-write of the routing config
 
+    RELOAD_WAIT = 2.0                       # s: CLI/GUI wait until the worker has the new config
+
     # ---- config helpers ------------------------------------------------
     @staticmethod
     def _cfg():
@@ -83,7 +86,7 @@ class RoutingAdmin:
                 popt_cfg.save_MAIN_CFG_to_file()
             except Exception as ex:
                 raise AdminError(f'config not saved: {ex}')
-        self.e.reload_config()
+        self.e.reload_config(wait=self.RELOAD_WAIT)
         return result
 
     # ---- routing on/off ------------------------------------------------
@@ -176,3 +179,93 @@ class RoutingAdmin:
             self.link_set(call, port_id, constatus=bool(constatus))
         if quality is not None:
             self.e.post('peer_quality', norm_call(call), int(port_id), int(quality))
+
+    # ---- IP (TNN IPADDR, IPROUTE, ARP, KERNELIF) ---------------------------
+    @staticmethod
+    def _ip_cfg(routing) -> dict:
+        from core.routing.ip.ip_config import getNew_ip_cfg
+        return routing.setdefault('ip', getNew_ip_cfg())
+
+    def _change_ip(self, fnc):
+        """Like _change(), but only the IP part is applied – at once and in this thread
+        (no engine reload: the CLI of an L4 circuit runs in the routing worker itself)."""
+        with self._lock:
+            popt_cfg = self._cfg()
+            routing = popt_cfg.get_routing_cfg()
+            result = fnc(routing)
+            popt_cfg.set_routing_cfg(routing)
+            try:
+                popt_cfg.save_MAIN_CFG_to_file()
+            except Exception as ex:
+                raise AdminError(f'config not saved: {ex}')
+            routing = popt_cfg.get_routing_cfg()
+        engine = self.e
+        with engine.db.lock:
+            if engine.ip.load_config(routing) and engine.enabled:
+                # ccpipa(): tell the INP neighbours about our new IP
+                for peer in engine.db.peers:
+                    if peer.is_up and peer.typ == INP:
+                        engine.l3.send_inp_nodebeacon(peer)
+        return result
+
+    def set_my_ip(self, address: str, bits: int):
+        """ccpipa(): own IP and subnet bits ('' / 0.0.0.0 = none)."""
+        def fnc(routing):
+            ip_cfg = self._ip_cfg(routing)
+            ip_cfg['my_ip'] = '' if address in ('', '0.0.0.0') else address
+            ip_cfg['my_bits'] = int(bits) if ip_cfg['my_ip'] else 0
+        self._change_ip(fnc)
+
+    def ip_route_add(self, dest: str, bits: int, iface, gateway: str = '', metric: int = 0,
+                     dynamic: bool = False):
+        """IPR <dest>/<bits> + [D] [port|K|NETROM] [gateway] [metric] (dest is already masked)."""
+        def fnc(routing):
+            routes = self._ip_cfg(routing).setdefault('routes', [])
+            routes[:] = [r for r in routes if not (r.get('dest') == dest and int(r.get('bits', 32)) == int(bits))]
+            routes.append(dict(dest=dest, bits=int(bits), iface=iface, gateway=gateway, metric=int(metric),
+                               dynamic=bool(dynamic)))
+        self._change_ip(fnc)
+
+    def ip_route_drop(self, dest: str, bits: int):
+        """IPR <dest>/<bits> - : rt_drop(..., FALSE) removes automatic entries too."""
+        from core.routing.ip.ip_codec import ip2int
+
+        def fnc(routing):
+            routes = self._ip_cfg(routing).setdefault('routes', [])
+            routes[:] = [r for r in routes if not (r.get('dest') == dest and int(r.get('bits', 32)) == int(bits))]
+        self._change_ip(fnc)
+        with self.e.db.lock:
+            self.e.ip.routes.drop(ip2int(dest), int(bits), automatic=False)
+
+    def arp_add(self, address: str, iface, call: str, digis: list, mode: int = 0, publish: bool = False):
+        def fnc(routing):
+            entries = self._ip_cfg(routing).setdefault('arp', [])
+            entries[:] = [a for a in entries if not (a.get('ip') == address and str(a.get('iface')) == str(iface))]
+            entries.append(dict(ip=address, iface=iface, call=norm_call(call), digis=list(digis)[:2],
+                                mode=int(mode), publish=bool(publish)))
+        self._change_ip(fnc)
+
+    def arp_drop(self, address: str, iface):
+        """ARP <ip> - [port]: arp_drop(..., FALSE) removes learned/automatic entries too."""
+        from core.routing.ip.ip_codec import ip2int
+
+        def fnc(routing):
+            entries = self._ip_cfg(routing).setdefault('arp', [])
+            entries[:] = [a for a in entries if not (a.get('ip') == address and str(a.get('iface')) == str(iface))]
+        self._change_ip(fnc)
+        with self.e.db.lock:
+            self.e.ip.arp.drop(ip2int(address), iface, automatic=False)
+
+    def kernel_set(self, enabled: bool | None = None, address: str | None = None, bits: int | None = None,
+                   dev: str | None = None):
+        def fnc(routing):
+            kernel = self._ip_cfg(routing).setdefault('kernel', {})
+            if enabled is not None:
+                kernel['enabled'] = bool(enabled)
+            if address is not None:
+                kernel['ip'] = address
+            if bits is not None:
+                kernel['bits'] = int(bits)
+            if dev:
+                kernel['dev'] = dev
+        self._change_ip(fnc)

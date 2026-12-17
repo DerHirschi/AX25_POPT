@@ -116,6 +116,7 @@ DEFAULT_PARAMS = dict(
                           # after this time without L3 traffic
     l3_max_time=0,        # 02: L3-MaxTime (mymaxtime, 0 = off)
     test_ssid=15,         # 10: TestSSID (testid, SSID of the L+ test connect)
+    autoipr=3,            # 12: AutoIPR (IP routes from INP: 0 off, 1 on, 2 +host check, 3 +same /8)
     max_nodes=500,
 )
 MESSTIME = 180            # l3local.h: L+ test interval (s)
@@ -123,6 +124,6 @@ MESSTIME = 180            # l3local.h: L+ test interval (s)
 PARAM_LIMITS = dict(
     min_quality=(0, 255), l3_max_lt=(5, 50), infocast=(6, 960), broadcast=(1, 240),
     lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
-    l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15),
+    l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15), autoipr=(0, 3),
     max_nodes=(10, 5000),
 )

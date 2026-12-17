@@ -107,6 +107,9 @@ def NetRom_decode_I_mon(netrom_cfg: dict) -> str:
     if opcode_value == 0x07:
         monitor_str += f"└►{opcode_str}({hex(opcode_value)}): {base_info} PID {netrom_cfg.get('pid', 0):02x}\n"
         return monitor_str
+    if opcode_value == 0x00 and netrom_cfg.get('ip_info'):
+        monitor_str += f"└►{netrom_cfg['ip_info']}\n"
+        return monitor_str
     if opcode_value == 0x00:
         max_str_len = 0
         monitor_str += f"├►{opcode_str}({hex(opcode_value)}): {base_info}\n├►{opt_info}\n"

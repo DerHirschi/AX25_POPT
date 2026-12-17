@@ -21,6 +21,7 @@ import copy
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
 from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
 CFG_VERSION = 2
 LINK_TYPES = ('L', 'L+', 'N-', 'N', 'N+', 'I', 'F')
@@ -37,6 +38,7 @@ def getNew_routing_cfg() -> dict:
         links=[],
         local=[],
         bridge=getNew_bridge_cfg(),
+        ip=getNew_ip_cfg(),
     )
 
 
@@ -159,6 +161,7 @@ def normalize_routing_cfg(routing) -> dict:
         result['migrated_from'] = routing.get('migrated_from')
     # version of the routing CLI commands merged into the user right levels (popt_config)
     result['cli_rights'] = _int(routing.get('cli_rights', 0))
+    result['ip'] = normalize_ip_cfg(routing.get('ip', {}))
     return result
 
 

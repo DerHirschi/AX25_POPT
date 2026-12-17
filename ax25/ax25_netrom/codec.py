@@ -516,6 +516,11 @@ def decode_l3(payload_raw: bytes, from_call: str = '', defragment: bool = False)
         decoded['information'] = data
     elif opcode_value == OP_PID_CHANGE:
         decoded['pid'] = payload[18]
+    elif opcode_value == 0 and payload[15] == 0x0C and payload[16] == 0x0C:
+        # IP over NET/ROM (TNN L3TCPUDP: 0x0C 0x0C 0 0 0 + IP datagram)
+        from core.routing.ip.ip_codec import describe
+        decoded['information'] = data
+        decoded['ip_info'] = describe(data)
     elif opcode_value not in (OP_DISCONNECT_REQUEST, OP_DISCONNECT_ACK, OP_INFO_ACK):
         decoded['information'] = data
         decoded['raw_data'] = data.hex()
