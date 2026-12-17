@@ -15,6 +15,7 @@ import threading
 from ax25.ax25_netrom.codec import norm_call
 from core.routing.config import LINK_TYPES, normalize_link, norm_alias
 from core.routing.constants import PARAM_LIMITS, INP
+from core.routing.config_saver import ConfigSaver
 
 # TNN PARMS numbers (TNN partab, l7cmds.c ccppar) of the parameters PoPT implements.
 PARMS_TAB = (
@@ -74,6 +75,7 @@ class RoutingAdmin:
     def __init__(self, engine):
         self.e = engine
         self._lock = threading.Lock()       # serialises read-modify-write of the routing config
+        self.saver = ConfigSaver()          # file write for changes made in the routing worker
 
     RELOAD_WAIT = 2.0                       # s: CLI/GUI wait until the worker has the new config
 
@@ -96,6 +98,18 @@ class RoutingAdmin:
             raise AdminError('; '.join(f'{p.where}: {p.text(lambda k: get_strTab(k, 1, warning=False))}'
                                        for p in new))
 
+    def _save(self, popt_cfg):
+        """Write the main config. In the routing worker (CLI over NET/ROM) the write goes to the
+        saver thread, so the worker does not stand still; elsewhere it is written at once and
+        an error is reported to the caller."""
+        if threading.current_thread() is getattr(self.e, '_thread', None):
+            self.saver.request(popt_cfg)
+            return
+        try:
+            popt_cfg.save_MAIN_CFG_to_file()
+        except Exception as ex:
+            raise AdminError(f'config not saved: {ex}')
+
     def _change(self, fnc):
         """Read config, let `fnc` modify it, check, save + reload. Returns fnc's result."""
         with self._lock:
@@ -105,10 +119,7 @@ class RoutingAdmin:
             result = fnc(routing)
             self.check_new_errors(before, routing)
             popt_cfg.set_routing_cfg(routing)
-            try:
-                popt_cfg.save_MAIN_CFG_to_file()
-            except Exception as ex:
-                raise AdminError(f'config not saved: {ex}')
+            self._save(popt_cfg)
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return result
 
@@ -132,10 +143,7 @@ class RoutingAdmin:
             overwritten = diff_configs(base, stored) if base is not None else []
             new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
             popt_cfg.set_routing_cfg(new)
-            try:
-                popt_cfg.save_MAIN_CFG_to_file()
-            except Exception as ex:
-                raise AdminError(f'config not saved: {ex}')
+            self._save(popt_cfg)
             result = popt_cfg.get_routing_cfg()
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return dict(cfg=result, warnings=problems, overwritten=overwritten)
@@ -288,10 +296,7 @@ class RoutingAdmin:
             result = fnc(routing)
             self.check_new_errors(before, routing)
             popt_cfg.set_routing_cfg(routing)
-            try:
-                popt_cfg.save_MAIN_CFG_to_file()
-            except Exception as ex:
-                raise AdminError(f'config not saved: {ex}')
+            self._save(popt_cfg)
             routing = popt_cfg.get_routing_cfg()
         engine = self.e
         with engine.db.lock:
@@ -316,10 +321,7 @@ class RoutingAdmin:
             self.check_new_errors(before, routing)
             routing['check'] = normalize_check_cfg(check)
             popt_cfg.set_routing_cfg(routing)
-            try:
-                popt_cfg.save_MAIN_CFG_to_file()
-            except Exception as ex:
-                raise AdminError(f'config not saved: {ex}')
+            self._save(popt_cfg)
             check = popt_cfg.get_routing_cfg().get('check', {})
         with self.e.db.lock:
             self.e.check.configure(check)
@@ -350,10 +352,7 @@ class RoutingAdmin:
                     debug[key] = value
             routing['debug'] = normalize_debug_cfg(debug)
             popt_cfg.set_routing_cfg(routing)
-            try:
-                popt_cfg.save_MAIN_CFG_to_file()
-            except Exception as ex:
-                raise AdminError(f'config not saved: {ex}')
+            self._save(popt_cfg)
             debug = popt_cfg.get_routing_cfg().get('debug', {})
         LOG.configure(debug)
         LOG.get_logger('cfg').info(f'debug settings: {LOG.status()}')

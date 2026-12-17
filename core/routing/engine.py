@@ -130,6 +130,8 @@ class RoutingEngine:
             self.ip.stop()
             self._close_hour(partial=True)
         self.history.stop()
+        if not self.admin.saver.flush(5.0):
+            logger.error('Routing: config save still pending at stop')
         logger.info('Routing: stopped')
         if self.popt is not None:
             get_debug_log('cfg').info('routing engine stopped')

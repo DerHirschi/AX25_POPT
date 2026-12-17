@@ -321,3 +321,77 @@ class TestDebugCli(unittest.TestCase):
         self.assertTrue(dl.LOG.frames_on)
         self.assertTrue(dl.get('l3').isEnabledFor(logging.DEBUG))
         self.assertFalse(dl.get('l4').isEnabledFor(logging.DEBUG))
+
+
+class TestConfigSaver(unittest.TestCase):
+    def setUp(self):
+        try:
+            from test_routing_cli import FakeCfg as CliCfg
+        except ImportError:
+            from tests.test_routing_cli import FakeCfg as CliCfg
+        self.CliCfg = CliCfg
+
+    def test_coalesces_and_flushes(self):
+        from core.routing.config_saver import ConfigSaver
+        gate = threading.Event()
+
+        class SlowCfg:
+            saved = 0
+
+            def save_MAIN_CFG_to_file(self):
+                gate.wait(2)
+                SlowCfg.saved += 1
+        saver = ConfigSaver()
+        cfg = SlowCfg()
+        for _ in range(5):
+            saver.request(cfg)
+        self.assertFalse(saver.flush(0.05))
+        gate.set()
+        self.assertTrue(saver.flush(2))
+        self.assertLessEqual(SlowCfg.saved, 2)
+        self.assertGreaterEqual(SlowCfg.saved, 1)
+
+    def test_error_is_logged_not_raised(self):
+        from core.routing.config_saver import ConfigSaver
+
+        class BadCfg:
+            def save_MAIN_CFG_to_file(self):
+                raise OSError('disk full')
+        cap = _Capture()
+        logging.getLogger('PoPT').addHandler(cap)
+        try:
+            saver = ConfigSaver()
+            saver.request(BadCfg())
+            self.assertTrue(saver.flush(2))
+        finally:
+            logging.getLogger('PoPT').removeHandler(cap)
+        self.assertEqual(saver.failed, 1)
+        self.assertTrue(any('disk full' in r.getMessage() for r in cap.records))
+
+    def test_admin_saves_async_only_in_worker(self):
+        from unittest.mock import MagicMock
+        from core.routing.admin import RoutingAdmin
+        cfg = self.CliCfg()
+        eng = MagicMock()
+        admin = RoutingAdmin(eng)
+        admin._cfg = lambda: cfg
+        admin.set_alias('ABC')                 # caller thread: saved at once
+        self.assertEqual(cfg.saved, 1)
+        result = {}
+
+        def worker():
+            gate_cfg = cfg
+            orig = gate_cfg.save_MAIN_CFG_to_file
+            gate_cfg.save_MAIN_CFG_to_file = lambda: (time.sleep(0.3), orig())
+            t0 = time.monotonic()
+            admin.set_alias('XYZ')
+            result['took'] = time.monotonic() - t0
+            result['saved_now'] = cfg.saved
+        eng._thread = threading.Thread(target=worker, name='RoutingWorker')
+        eng._thread.start()
+        eng._thread.join(5)
+        self.assertLess(result['took'], 0.2)
+        self.assertEqual(result['saved_now'], 1)
+        self.assertEqual(cfg.routing['alias'], 'XYZ')       # in memory at once
+        self.assertTrue(admin.saver.flush(2))
+        self.assertEqual(cfg.saved, 2)

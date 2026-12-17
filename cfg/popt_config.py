@@ -1,4 +1,5 @@
 import copy
+import threading
 
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
@@ -16,6 +17,7 @@ class Main_CFG:
     def __init__(self):
         logger.info('Main CFG: Init')
         self._config = {}
+        self._save_lock = threading.Lock()      # one writer of the main config file at a time
         # TODO RX-Echo CFG
         self._default_cfg_tab = {
             ##########################
@@ -204,22 +206,21 @@ class Main_CFG:
                 logger.debug(f'- {conf}')
         """
 
-        tmp_stat_cfgs = dict(self._config['stat_cfgs'])
-        tmp_port_cfgs = dict(self._config['port_cfgs'])
-        self._config['stat_cfgs'] = {}  # Don't save Stat CFG in MainCFG
-        self._config['port_cfgs'] = {}  # Don't save Port CFG in MainCFG
+        # Stat/Port CFG are not saved in MainCFG. The copy keeps self._config unchanged, so
+        # other threads never see empty station/port configs while the file is written
+        # (routing changes are saved from a helper thread, core/routing/config_saver.py).
+        data = dict(self._config)
+        data['stat_cfgs'] = {}
+        data['port_cfgs'] = {}
 
         logger.debug(f'-------- MAIN CFG Save --------')
-        for conf_k, conf in self._config.items():
+        for conf_k, conf in data.items():
             try:
                 logger.debug(f'Main CFG: save {conf_k} - Size: {len(conf)}')
-                # logger.debug(f'- type: {type(conf)} - size: {len(conf)} - str_size: {len(str(conf))}')
             except (TypeError, ValueError):
                 pass
-        save_to_pickle_file(CFG_MAIN_data_file, dict(self._config))
-
-        self._config['stat_cfgs'] = tmp_stat_cfgs
-        self._config['port_cfgs'] = tmp_port_cfgs
+        with self._save_lock:
+            save_to_pickle_file(CFG_MAIN_data_file, data)
         logger.debug(f'-------- MAIN CFG Save ENDE --------')
 
     """
