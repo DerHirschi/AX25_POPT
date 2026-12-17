@@ -26,7 +26,8 @@ from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations
 from core.routing.constants import (
-    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, FLEXNET, NETROM, THENETMOD, VC_FAR, is_netrom_class,
+    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, VC_FAR, DONT_CHANGE_QUAL,
+    is_netrom_class,
 )
 from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
@@ -225,7 +226,10 @@ class RoutingEngine:
         self._q.put(('link_up', conn))
 
     def on_l3_link_down(self, conn):
-        self._q.put(('link_down', conn))
+        self._q.put(('link_down', conn, str(getattr(conn, 'l2_end_reason', '') or '')))
+
+    def on_l3_link_reset(self, conn):
+        self._q.put(('link_reset', conn))
 
     def on_l3_frame(self, conn, pid: int, data: bytes):
         self._q.put(('rx', conn, pid, data))
@@ -330,10 +334,6 @@ class RoutingEngine:
             self.db.minute_tick(self.params['l3_max_lt'])
             for call in self.db.drop_unreachable_nodes():
                 self.l4.node_lost(call)
-        if second % 3600 == 0:
-            for peer in self.db.peers:
-                if peer.typ == INP:
-                    self.l3.brosrv360(peer)
 
     def _handle(self, event):
         kind = event[0]
@@ -364,7 +364,9 @@ class RoutingEngine:
         elif kind == 'link_up':
             self._link_up(event[1])
         elif kind == 'link_down':
-            self._link_down(event[1])
+            self._link_down(event[1], event[2] if len(event) > 2 else '')
+        elif kind == 'link_reset':
+            self._link_reset(event[1])
         elif kind == 'link_connecting':
             _, peer, conn = event
             peer.conn = conn
@@ -421,14 +423,38 @@ class RoutingEngine:
         peer.set_link_state('up')
         peer.connect_tries = 0
         peer.last_error = ''
-        peer.rttstart = 0
-        peer.rtt_time = 0           # measure at once
-        peer.brotim = 10 ** 6       # full broadcast with the next brosrv10
         if peer.typ == FLEXNET:
             self.flex.link_up(peer)
+        elif is_netrom_class(peer.typ):
+            # netrom_status(L2MCONNT): connect_peer() drops the routes (not N-), type is detected again
+            if peer.typ != THENET:
+                self.db.clear_peer(peer)
+            self._netrom_status_tail(peer)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
 
-    def _link_down(self, conn):
+    def _link_reset(self, conn):
+        """SABM on the established interlink (l2tol3 L2MLRESF: reset, then new neighbour)."""
+        peer = self.db.find_peer_by_conn(conn)
+        if peer is None or not peer.is_up:
+            return
+        peer.stats['resets'] += 1
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} link reset')
+        if peer.typ == FLEXNET:
+            self.flex.link_up(peer)
+        elif is_netrom_class(peer.typ):
+            self.db.reset_peer(peer)
+            self._netrom_status_tail(peer)
+
+    @staticmethod
+    def _netrom_status_tail(peer):
+        """End of netrom_status(): measure at once, TNN/INP detected again, broadcast timer restarts."""
+        peer.rttstart = 0
+        peer.rtt_time = 0
+        peer.brotim = 0
+        if peer.typ in (INP, TNN):
+            peer._apply_type(NETROM)
+
+    def _link_down(self, conn, reason: str = ''):
         peer = self.db.find_peer_by_conn(conn)
         if peer is None:
             return
@@ -438,9 +464,14 @@ class RoutingEngine:
         peer.next_connect = max(peer.next_connect, time.time() + 10)
         if peer.typ == FLEXNET:
             self.flex.link_down(peer)
-        else:
-            self.db.reset_peer(peer)
-        self.db.log_change('link', f'{peer.call} port {peer.port_id} down')
+        elif is_netrom_class(peer.typ):
+            # netrom_status(L2MDISCF/L2MFAILW/L2MBUSYF): routes over the segment are dropped,
+            # a N- segment keeps them on a normal disconnect (THENETMOD, link on demand)
+            self.db.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
+            if not (THENETMOD and peer.typ == THENET and reason == ''):
+                self.db.clear_peer(peer)
+            self._netrom_status_tail(peer)
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} down{" (" + reason + ")" if reason else ""}')
 
     # ================================================================ NODES UI
     def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):

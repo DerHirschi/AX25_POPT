@@ -82,21 +82,29 @@ class FlexNetL3:
         self.e.trace('TX', peer, b'F' + data[:80])
         return True
 
-    def max_ssid(self) -> int:
-        """maxSSID(): highest SSID of our call range (node call + own stations / locals)."""
-        base, high = split_call(self.myid)
+    def ssid_range(self) -> tuple:
+        """getSSIDrange(): SSIDs of the node call and of the not hidden L/L+ links with our call."""
+        base, low = split_call(self.myid)
+        high = low
         for peer in self.db.peers:
-            if peer.soll_typ not in (LOCAL, LOCAL_M) or peer.alias.startswith('#') or peer.hidden:
+            if peer.typ not in (LOCAL, LOCAL_M) or peer.alias.startswith('#') or peer.hidden:
                 continue
             pbase, pssid = split_call(peer.call)
             if pbase == base:
-                high = max(high, pssid)
-        return high
+                low, high = min(low, pssid), max(high, pssid)
+        return low, high
+
+    def max_ssid(self) -> int:
+        """maxSSID(): highest SSID of our call range (sent in the init frame)."""
+        return self.ssid_range()[1]
 
     def _in_own_range(self, call: str) -> bool:
+        """cmpcal(myid, call) && SSIDinrange(SSID(call))"""
         base, ssid = split_call(call)
-        mybase, myssid = split_call(self.myid)
-        return base == mybase and myssid <= ssid <= self.max_ssid()
+        if base != split_call(self.myid)[0]:
+            return False
+        low, high = self.ssid_range()
+        return low <= ssid <= high
 
     # ------------------------------------------------------------------ link events
     def link_up(self, peer):

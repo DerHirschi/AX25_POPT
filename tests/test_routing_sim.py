@@ -210,6 +210,39 @@ class TestINP(RoutingSimBase):
         self.advance(12)
         node, peer, quality = self.a.db.iscall('CCC')
         self.assertTrue(peer is None or quality == 0)
+        # netrom_status(L2MFAILW/DISCF): routes over the segment are gone at once, type back to N
+        pc = self.b.db.find_peer('CCC')
+        self.assertFalse(pc.routes)
+        self.assertEqual(pc.typ, NETROM)
+
+    def test_link_reset(self):
+        """SABM on the established interlink: reset_peer(), type detected again by L3RTT."""
+        self.advance(15)
+        pa = self.a.db.find_peer('BBB')
+        self.a._handle(('link_reset', pa.conn))
+        self.assertEqual(pa.typ, NETROM)
+        self.assertEqual(pa.quality, 0)
+        self.assertTrue(all(e.timeout and e.timeout <= 4 for e in pa.routes.values() if e.quality))
+        self.advance(200)       # next L3RTT of B carries $N (L3_RTT_TIME)
+        self.assertEqual(pa.typ, INP)
+        self.assertTrue(pa.quality > 0)
+        self.assertIsNotNone(self.a.db.iscall('CCC')[1])
+
+    def test_hourly_full_report_per_link(self):
+        """brosrv360 runs from the link's own broadcast timer (360 x 10 s)."""
+        self.advance(15)
+        pb = self.b.db.find_peer('AAA')
+        # TNN brosrv360 marks only entries that are not waiting for a withdrawal
+        # (route quality of the segment 0 and reported != 0 stays untouched)
+        self.assertEqual(pb.route('CCC').quality, 0)
+        self.assertTrue(pb.route('CCC').reported_quality)
+        pos = pb.route('AAA')
+        pos.reported_quality = 7
+        pb.brotim = 359
+        self.b.l3.brosrv10(pb)
+        self.assertEqual(pb.brotim, 0)
+        self.assertEqual(pos.reported_quality, 0)                  # marked: report again
+        self.assertTrue(pb.route('CCC').reported_quality)
 
 
 class TestNRR(RoutingSimBase):
@@ -415,13 +448,15 @@ class TestTheNet(RoutingSimBase):
         self.assertEqual(pa.stats['tx_rtt'], 0)
         # B reports only destinations it reaches via N- segments (+ locals): CCC (INP) is not
         self.assertIsNone(self.a.db.iscall('CCC')[1])
-        # A falls silent: after obcbro minutes B drops quality and routes of A
+        # A falls silent: after obcbro minutes B drops the routes of A (quality stays, THENETMOD)
         self.a.l3.broadcast_bake = lambda: None
         pb.obscnt = 1
         self.b.l3.obs_tick()
         self.b.l3.obs_tick()
-        self.assertEqual(pb.quality, 0)
+        self.assertEqual(pb.my_quality, 0)
+        self.assertTrue(pb.quality > 0)
         self.assertFalse(pb.routes)
+        self.assertIsNone(self.b.db.iscall('AAA')[1])
 
 
 class TestFlexNet(RoutingSimBase):
@@ -480,6 +515,27 @@ class TestFlexNet(RoutingSimBase):
         conn = self.a.db.find_peer('BBB').conn
         self.a._handle(('link_down', conn))
         self.assertIsNone(self.a.db.iscall('CCC', HOST_MASK)[1])
+
+    def test_link_reset_restarts(self):
+        """flex_status(L2MLRESF): token rule, routes cleared, init frame, reports start again."""
+        self.advance(40)
+        pa = self.a.db.find_peer('BBB')
+        tx_before = pa.stats['tx_frames']
+        self.a._handle(('link_reset', pa.conn))     # L2MLREST on A ...
+        self.b._handle(('link_reset', self.b.db.find_peer('AAA').conn))   # ... L2MLRESF on B
+        self.assertFalse(pa.routes)
+        self.assertGreater(pa.stats['tx_frames'], tx_before)      # '0' init frame
+        self.advance(40)
+        self.assertIsNotNone(self.a.db.iscall('CCC', HOST_MASK)[1])
+
+    def test_ssid_range(self):
+        """getSSIDrange(): node call plus L/L+ links with the same call."""
+        from core.routing.constants import LOCAL
+        self.c.db.set_peers(self.c.db.peers + [Peer(dict(call='CCC-7', port_id=0, typ=LOCAL)),
+                                               Peer(dict(call='CCC-3', port_id=0, typ=LOCAL, alias='#HID'))])
+        self.assertEqual(self.c.flex.ssid_range(), (0, 7))
+        self.assertTrue(self.c.flex._in_own_range('CCC-5'))
+        self.assertFalse(self.c.flex._in_own_range('CCC-8'))
 
 
 class TestFlexNetGate(RoutingSimBase):

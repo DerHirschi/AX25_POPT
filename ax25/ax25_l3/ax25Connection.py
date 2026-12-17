@@ -375,8 +375,13 @@ class AX25Conn:
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
         self._rx_pid = int(ax25_frame.pid_byte.hex)
+        # SABM on an established link = link reset by the other side (TNN L2MLRESF)
+        l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
+                    and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
         self._l3_state_exec.state_rx_handle(ax25_frame=ax25_frame)
         self.set_T3()
+        if l3_reset and self.l3_state_id >= 5:
+            self._l3_link_reset_event()
 
     def process_I_frame(self):
         self.set_T2()
@@ -477,6 +482,15 @@ class AX25Conn:
                 handler.on_l3_link_down(self)
         except Exception as ex:
             logger.error(f"Conn {self.uid}: Routing link event error: {ex}")
+
+    def _l3_link_reset_event(self):
+        handler = getattr(self.l3_link, 'on_l3_link_reset', None)
+        if handler is None:
+            return
+        try:
+            handler(self)
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing link reset error: {ex}")
 
     #############################
     # I/O Buffer Helper

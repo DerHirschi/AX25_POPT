@@ -166,7 +166,7 @@ class NetRomL3:
         tic = self.e.tic10()
         peer.rttstart = tic
         frame = codec.encode_l3rtt(
-            origin=self.myid, tic10=tic, srtt=peer.my_quality, rtt=peer.last_rtt,
+            origin=self.myid, tic10=tic, srtt=peer.quality, rtt=peer.my_quality,      # TNN: pp->quality, pp->my_quality
             ident=self.e.peer_ident(peer), alias=self.e.alias, version=self.e.version_str,
             inp=(peer.soll_typ == INP), maxtime=self.e.params.get('l3_max_time', 0),
         )
@@ -365,6 +365,11 @@ class NetRomL3:
             if peer.brotim >= broint:
                 peer.brotim = 0
                 self.inform_peer(peer, ALL)
+        else:
+            peer.brotim += 1
+            if peer.brotim >= 360:      # once an hour per INP link: report everything again
+                peer.brotim = 0
+                self.brosrv360(peer)
 
     def brosrv360(self, peer):
         """Hourly full INP update."""
@@ -500,12 +505,12 @@ class NetRomL3:
 
     def obs_tick(self):
         """OBSinitTimer() per minute: a N- neighbour without UI broadcast for obcbro
-        minutes loses its quality and all routes."""
+        minutes loses all routes (its quality stays: THENETMOD update_peer_quality())."""
         for peer in self.db.peers:
             if peer.typ != THENET:
                 continue
             if peer.obscnt == 0:
-                if peer.routes or peer.quality:
+                if peer.routes or peer.my_quality:
                     self.db.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
                     self.db.clear_peer(peer)
             else:

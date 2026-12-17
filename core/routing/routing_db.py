@@ -18,7 +18,8 @@ from threading import RLock
 
 from core.routing.constants import (
     HORIZON, RTT_MIN, RTT_MAX, RTT_ALPHA1, RTT_ALPHA2, RTT_BETA, ROUTE_TIMEOUT, DONT_CHANGE_QUAL,
-    DG, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES, TYPE_NAMES, is_secured, type_options, is_netrom_class,
+    DG, NETROM, THENET, FLEXNET, LOCAL, LOCAL_M, THENETMOD, TYPE_CODES, TYPE_NAMES, is_secured, type_options,
+    is_netrom_class,
 )
 from ax25.ax25_netrom.codec import norm_call, split_call
 
@@ -298,7 +299,9 @@ class RoutingDB:
             peer.his_quality = _range(his_quality) if his_quality > 0 else 0
         if my_quality != DONT_CHANGE_QUAL:
             peer.my_quality = _smooth(peer.my_quality, my_quality) if my_quality > 0 else 0
-        if peer.my_quality == 0:
+        if THENETMOD and peer.typ == THENET:
+            pass    # THENETMOD: N- keeps its quality (worqua or L4 QUAL), it is not measured
+        elif peer.my_quality == 0:
             peer.quality = 0
         elif peer.typ == FLEXNET:
             peer.quality = _range((peer.my_quality + (peer.his_quality or 6000)) // 2)
