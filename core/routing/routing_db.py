@@ -64,6 +64,7 @@ class Peer:
         self.enabled = bool(cfg.get('enabled', True))
         self.info = str(cfg.get('info', '') or '')
         self.constatus = bool(cfg.get('constatus', True))  # THENETMOD: N- link only on demand
+        self.no_export_via = frozenset(norm_call(c) for c in cfg.get('no_export_via', []) or [])
         # runtime
         self.typ = self.soll_typ if self.soll_typ not in (0, 1) else NETROM   # INP/TNN are detected
         self.routes: dict[str, RouteEntry] = {}

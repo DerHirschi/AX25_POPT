@@ -344,3 +344,38 @@ class TestPid8Segmentation(unittest.TestCase):
         self.assertEqual(reasm.rx(b'\x81\xccxyz'), None)   # new first: old one dropped
         self.assertEqual(reasm.rx(b'\x00!'), (0xCC, b'xyz!'))
         self.assertEqual(reasm.errors, 2)
+
+
+class TestExportFilter(RoutingSimBase):
+    """no_export_via: BBB keeps everything behind CCC away from AAA (test net vs. live net)."""
+
+    def _set_filter(self, calls):
+        peer_a = self.b.db.find_peer('AAA', 0)
+        peer_a.no_export_via = frozenset(calls)
+
+    def test_never_announced(self):
+        self._set_filter(['CCC'])
+        self.a.db.nodes.pop('CCC', None)
+        for peer in self.a.db.peers:
+            peer.routes.pop('CCC', None)
+        self.b.db.find_peer('AAA', 0).routes.pop('CCC', None)
+        run_seconds((self.a, self.b, self.c), 40)
+        self.assertIsNone(self.a.db.find_node('CCC'))
+        self.assertIsNotNone(self.c.db.find_node('AAA'))      # other direction unchanged
+
+    def test_withdrawn_when_filter_set(self):
+        run_seconds((self.a, self.b, self.c), 40)
+        quality, _best = self.a.db.find_best('CCC', 0xFF)
+        self.assertTrue(quality)
+        self._set_filter(['CCC'])
+        run_seconds((self.a, self.b, self.c), 40)
+        quality, _best = self.a.db.find_best('CCC', 0xFF)
+        self.assertFalse(quality)
+
+
+class TestExportFilterConfig(unittest.TestCase):
+    def test_normalize(self):
+        from core.routing.config import normalize_link
+        link = normalize_link(dict(call='cb0saw', typ='I', no_export_via=['test01', 'TEST01-0', 'CB0SAW', '']))
+        self.assertEqual(link['no_export_via'], ['TEST01'])
+        self.assertEqual(normalize_link(dict(call='X1ABC'))['no_export_via'], [])

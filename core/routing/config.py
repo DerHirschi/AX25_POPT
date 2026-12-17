@@ -9,7 +9,8 @@ Schema:
         node_call = str,        # must be a PoPT station with CLI type NODE
         alias     = str,        # node alias (TNN: ALIAS), max 6 chars
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
-        links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info} ],
+        links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
+                       constatus, no_export_via} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
 
 External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
@@ -44,7 +45,7 @@ def getNew_routing_cfg() -> dict:
 
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
-                axip_ip='', axip_port=0, info='', constatus=True)
+                axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[])
 
 
 def _norm_call(value) -> str:
@@ -88,6 +89,10 @@ def normalize_link(entry: dict) -> dict | None:
     link['info'] = str(entry.get('info', '') or '')[:80]
     # THENETMOD pp->constatus (only N-): True = link only on demand (TNN default 1)
     link['constatus'] = bool(entry.get('constatus', True))
+    # PoPT export filter: nodes whose best route runs over one of these links are never
+    # announced on this link (e.g. keep a test network out of the live network)
+    link['no_export_via'] = sorted({_norm_call(c) for c in list(entry.get('no_export_via', []) or [])
+                                    if _norm_call(c) and _norm_call(c) != call})
     return link
 
 
