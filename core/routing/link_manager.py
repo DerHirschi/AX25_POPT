@@ -16,7 +16,7 @@ from collections import deque
 
 from cfg.logger_config import logger
 from core.routing.config import link_type_id, local_type_id
-from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, DEFAULT_LT
+from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, DEFAULT_LT, L4NOBAKE
 from core.routing.routing_db import Peer
 from ax25.ax25_netrom.codec import norm_call
 
@@ -112,6 +112,8 @@ class LinkManager:
             return False
         if peer.soll_typ == FLEXNET:
             return False    # Phase 4
+        if L4NOBAKE and peer.soll_typ == NETROM:
+            return False    # l3rtt.c L4NOBAKE: type open - wait for the neighbour's link
         return True
 
     def tick(self):

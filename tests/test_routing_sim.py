@@ -376,6 +376,7 @@ class TestUndeterminedN(RoutingSimBase):
         self.assertEqual(pa.typ, NETROM)
         self.assertEqual(pa.stats['tx_rtt'], 0)
         self.assertIsNone(self.a.db.iscall('CCC')[1])
+        self.assertFalse(self.a.links.needs_l2_link(pa))   # no own link setup either
 
 
 class TestINPFromN(RoutingSimBase):
