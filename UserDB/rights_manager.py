@@ -156,6 +156,19 @@ class PRPRightsManager:
 
         return [cmd for cmd in base_commands if cmd in allowed]
 
+    def is_cli_right(self, call_str: str, right: str, is_auth: bool) -> bool:
+        """Funktions-Recht für CLI-Befehle (z. B. CLI_RIGHT_ROUTING_SYSOP), ohne PRP:
+        Level/Custom-Rechte des Users, 'all' gilt als erlaubt."""
+        if not self.is_remote_access_allowed(call_str):
+            return False
+        self._predefined_levels = POPT_CFG.right_level_tab
+        level, custom = self._get_user_level(call_str)
+        rights = custom or self._predefined_levels.get(level, self._predefined_levels['guest'])
+        allowed = list(rights.get('no_login', []))
+        if is_auth:
+            allowed += list(rights.get('with_login', []))
+        return right in allowed or 'all' in allowed
+
     # == Passwort-Management
     def get_auth_password(self, call_str: str):
         """Holt das gespeicherte Passwort aus User-DB (gekapselt)"""

@@ -372,6 +372,32 @@ class TestNodeCliCommands(unittest.TestCase):
         self._run(cli, 'ROUTING', 'OFF')
         eng.admin.set_enabled.assert_called_once_with(False)
 
+    def test_routing_sysop_right_without_sys_login(self):
+        from cli.cli_const import CLI_RIGHT_ROUTING_SYSOP
+        cli = make_node_cli(sysop=False, engine=tnn_like_engine())
+        cli.rights_manager = MagicMock()
+        cli.rights_manager.is_cli_right.return_value = False
+        self.assertFalse(cli.is_sysop_auth)
+        cli.rights_manager.is_cli_right.return_value = True
+        self.assertTrue(cli.is_sysop_auth)
+        cli.rights_manager.is_cli_right.assert_called_with('MD8TES', CLI_RIGHT_ROUTING_SYSOP, False)
+
+    def test_rights_manager_is_cli_right(self):
+        from UserDB.rights_manager import PRPRightsManager
+        rm = PRPRightsManager.__new__(PRPRightsManager)
+        rm.is_remote_access_allowed = lambda call: True
+        levels = {'guest': {'no_login': ['QUIT']}, 'basic': {'no_login': ['NODES'], 'with_login': ['all']},
+                  'admin': {'no_login': ['all'], 'with_login': ['all']}}
+        with patch('UserDB.rights_manager.POPT_CFG') as cfg:
+            cfg.right_level_tab = levels
+            rm._get_user_level = lambda call: ('basic', None)
+            self.assertFalse(rm.is_cli_right('X', 'routing_sysop', False))
+            self.assertTrue(rm.is_cli_right('X', 'routing_sysop', True))
+            rm._get_user_level = lambda call: ('custom', {'no_login': ['NODES', 'routing_sysop']})
+            self.assertTrue(rm.is_cli_right('X', 'routing_sysop', False))
+            rm._get_user_level = lambda call: ('admin', None)
+            self.assertTrue(rm.is_cli_right('X', 'routing_sysop', False))
+
     def test_routes_l4para_for_thenet(self):
         eng = tnn_like_engine()
         eng.db.find_peer('MD1TES')._apply_type(THENET)

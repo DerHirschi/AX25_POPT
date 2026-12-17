@@ -19,7 +19,7 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
@@ -362,8 +362,18 @@ class DefaultCLI(object):
 
     @property
     def is_sysop_auth(self) -> bool:
-        """ Node sysop: logged in with SYS (TNN issyso()) """
-        return bool(self._BaycomAuth_srv.is_auth)
+        """ Node sysop (TNN issyso()): logged in with SYS, or the user has the right
+        'routing_sysop' (User-DB custom rights / right level, 'all' included) """
+        if self._BaycomAuth_srv.is_auth:
+            return True
+        check = getattr(self.rights_manager, 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False))
+        except Exception as ex:
+            logger.error(f'{self._logTag}rights check failed: {ex}')
+            return False
 
     ##################################
     # Rechte / CMD Update
