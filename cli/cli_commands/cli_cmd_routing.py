@@ -328,6 +328,11 @@ class CliCmdRouting(CliModulBase):
                 return '\r' + self._routing_change(engine, sub, words[1:])
             except AdminError as ex:
                 return f'\r{ex}\r'
+        if sub in ('CHECK', 'BLOCK', 'UNBLOCK'):
+            try:
+                return '\r' + self._check(engine, sub, words[1:])
+            except AdminError as ex:
+                return f'\r{ex}\r'
         if sub.startswith('CIR'):
             return '\r' + self._circuits(engine)
         if sub.startswith('LOG'):
@@ -336,7 +341,38 @@ class CliCmdRouting(CliModulBase):
         if sub.startswith('STAT') or not sub:
             return '\r' + self._status(engine)
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
-                'DISABLE <call> [port] | ALIAS <alias>]\r')
+                'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT ON|OFF] | '
+                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour>]\r')
+
+    CHECK_SWITCH = {'CYCLIC': 'cyclic', 'DEMAND': 'on_demand', 'EFFECT': 'effect', 'PASSIVE': 'passive',
+                    'HISTORY': 'history'}
+
+    def _check(self, engine, sub: str, words: list) -> str:
+        """ROUTING CHECK / BLOCK / UNBLOCK (PoPT, Phase 7). Changes: sysop only."""
+        words = [w.upper() for w in words]
+        if sub in ('BLOCK', 'UNBLOCK') or words:
+            if not self._is_sysop():
+                return ' # Sysop login (SYS) required\r'
+        admin = engine.admin
+        if sub in ('BLOCK', 'UNBLOCK'):
+            if len(words) != 2:
+                return f'Syntax: ROUTING {sub} <destination> <neighbour>\r'
+            changed = admin.check_block(words[0], words[1], sub == 'BLOCK')
+            logger.info(f'{self._logTag}ROUTING {sub} {words[0]} {words[1]} by {self._to_call_str}')
+            return f"{words[0]} via {words[1]}: {'blocked' if sub == 'BLOCK' else 'released'}" \
+                   f"{'' if changed else ' (unchanged)'}.\r"
+        if words:
+            if words[0] in ('ON', 'OFF'):
+                # ON/OFF: both automatic triggers (on demand and cyclic)
+                admin.check_set(on_demand=words[0] == 'ON', cyclic=words[0] == 'ON')
+            elif words[0] in self.CHECK_SWITCH and len(words) == 2 and words[1] in ('ON', 'OFF'):
+                admin.check_set(**{self.CHECK_SWITCH[words[0]]: words[1] == 'ON'})
+            else:
+                return 'Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY ON|OFF]\r'
+            logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
+        with engine.db.lock:
+            snap = engine.check.snapshot()
+        return cli_view.show_check(snap)
 
     def _routing_change(self, engine, sub: str, words: list) -> str:
         admin = engine.admin

@@ -14,7 +14,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.routing import status_model as sm
-from gui.routing.common import palette, STATE_SYMBOL, peer_tag, fmt_ms, fmt_age, node_name
+from gui.routing.common import palette, STATE_SYMBOL, peer_tag, fmt_ms, fmt_age, node_name, fmt_bytes
 
 TYPE_SHORT = {'I': 'I ', 'N+': 'N+', 'N': 'N ', 'N-': 'N-', 'F': 'F ', 'L': 'L ', 'L+': 'L+'}
 
@@ -89,6 +89,8 @@ class RoutingStatusView(ttk.Frame):
         ]
         if 'ip' in snap:
             rows.append(('ip',) + sm.ip_light(snap))
+        if 'traffic' in snap:
+            rows.append(('traffic',) + sm.traffic_light(snap))
         for area, light, info in rows:
             lines.append(([(f'{STATE_SYMBOL[light]} ', light), (f'{s("rt_st_" + area):<9} ', ''),
                            (self._area_text(area, info), '')], (area, '')))
@@ -144,6 +146,14 @@ class RoutingStatusView(ttk.Frame):
             if not info['my_ip']:
                 return s('rt_st_ip_off')
             return s('rt_st_ip_text').format(**info)
+        if area == 'traffic':
+            if not info['minutes']:
+                return s('rt_st_traffic_wait')
+            text = s('rt_st_traffic_text').format(minutes=info['minutes'], rx=fmt_bytes(info['rx']),
+                                                  tx=fmt_bytes(info['tx']))
+            if info['load'] is not None:
+                text += '  ' + s('rt_st_traffic_load').format(port=info['port'], load=f"{info['load']:.0f}")
+            return text
         return ''
 
     def _click(self, event):

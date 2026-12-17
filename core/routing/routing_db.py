@@ -182,10 +182,16 @@ class RoutingDB:
         self.nodes: dict[str, Node] = {}
         self.changes: list[tuple] = []      # (time, kind, text) – monitor ring buffer
         self._max_changes = 500
+        # PoPT route check (Phase 7): (dest, peer call) -> last quality the peer reported.
+        # Reports of these pairs are stored as quality 0 (route locally dead) until unblocked.
+        self.route_blocks: dict[tuple[str, str], int] = {}
+        self.change_hook = None             # callable(kind, text): history of the route check
 
     # ---- change log ----------------------------------------------------
     def log_change(self, kind: str, text: str):
         self.changes.append((time.time(), kind, text))
+        if self.change_hook is not None:
+            self.change_hook(kind, text)
         if len(self.changes) > self._max_changes:
             del self.changes[:len(self.changes) - self._max_changes]
 
@@ -252,6 +258,7 @@ class RoutingDB:
     # ---- routes (add_route / update_route / update_lt) ------------------
     def add_route(self, peer: Peer, call: str, quality: int) -> Node | None:
         call = norm_call(call)
+        quality = self._filter_block(peer, call, quality)
         node = self.nodes.get(call)
         if node is None and quality:
             node = self.add_node(call)
@@ -259,7 +266,34 @@ class RoutingDB:
             self.update_route(peer, node.call, quality)
         return node
 
+    def _filter_block(self, peer: Peer, call: str, quality: int) -> int:
+        key = (call, peer.call)
+        if key not in self.route_blocks:
+            return int(quality)
+        self.route_blocks[key] = int(quality) if int(quality) < HORIZON else 0
+        return 0
+
+    def block_route(self, peer: Peer, call: str):
+        """Route check effect / manual block: the route gets local quality 0 (like a timeout)."""
+        entry = peer.routes.get(call)
+        key = (call, peer.call)
+        if key not in self.route_blocks:
+            self.route_blocks[key] = entry.quality if entry is not None else 0
+        if entry is not None and entry.quality:
+            self._set_route(peer, call, 0)
+
+    def unblock_route(self, call: str, peer_call: str):
+        """Lift a block: the last quality the peer reported is valid again (INP only reports
+        changes, so it is restored here instead of waiting for a new report)."""
+        reported = self.route_blocks.pop((call, peer_call), None)
+        peer = next((p for p in self.peers if p.call == peer_call), None)
+        if reported and peer is not None and call in peer.routes:
+            self._set_route(peer, call, reported)
+
     def update_route(self, peer: Peer, call: str, quality: int):
+        self._set_route(peer, call, self._filter_block(peer, call, quality))
+
+    def _set_route(self, peer: Peer, call: str, quality: int):
         entry = peer.route(call)
         quality = int(quality)
         if quality >= HORIZON:

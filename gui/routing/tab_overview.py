@@ -6,12 +6,12 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.routing.common import LogText, fmt_clock, palette
-from gui.routing.status_model import HANG_SEC, DROP_WINDOW, hang_sec, link_state
+from gui.routing.status_model import HANG_SEC, DROP_WINDOW, AREA_TARGETS, hang_sec, link_state
 from gui.routing.status_view import RoutingStatusView
 
 
 class OverviewTab(ttk.Frame):
-    parts = ('status', 'peers', 'circuits', 'changes', 'ip')
+    parts = ('status', 'peers', 'circuits', 'changes', 'ip', 'traffic')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -41,10 +41,7 @@ class OverviewTab(ttk.Frame):
         self._last_change = 0.0
 
     def _select(self, area, key):
-        mapping = {'engine': ('operation', 'links'), 'links': ('operation', 'links'),
-                   'circuits': ('operation', 'circuits'), 'bridge': ('config', 'config'),
-                   'ip': ('ip', 'ip'), 'overview': ('operation', 'overview')}
-        target = mapping.get(area)
+        target = AREA_TARGETS.get(area)
         if target:
             self._win.show(*target, select=key)
 

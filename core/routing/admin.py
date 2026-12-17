@@ -284,6 +284,54 @@ class RoutingAdmin:
                         engine.l3.send_inp_nodebeacon(peer)
         return result
 
+    # ---- route check (Phase 7) ----------------------------------------------------
+    def _change_check(self, fnc):
+        """Like _change_ip(): only routing['check'] is applied, at once and in this thread."""
+        from core.routing.config import normalize_check_cfg
+        with self._lock:
+            popt_cfg = self._cfg()
+            routing = popt_cfg.get_routing_cfg()
+            check = normalize_check_cfg(routing.get('check', {}))
+            result = fnc(check)
+            routing['check'] = normalize_check_cfg(check)
+            popt_cfg.set_routing_cfg(routing)
+            try:
+                popt_cfg.save_MAIN_CFG_to_file()
+            except Exception as ex:
+                raise AdminError(f'config not saved: {ex}')
+            check = popt_cfg.get_routing_cfg().get('check', {})
+        with self.e.db.lock:
+            self.e.check.configure(check)
+        return result
+
+    def check_set(self, **values) -> dict:
+        """Switches / limits of the route check (keys of config CHECK_LIMITS/CHECK_SWITCHES, links)."""
+        from core.routing.config import CHECK_LIMITS, CHECK_SWITCHES
+
+        def fnc(check):
+            for key, value in values.items():
+                if key in CHECK_LIMITS or key in CHECK_SWITCHES or key == 'links':
+                    check[key] = value
+            return dict(check)
+        return self._change_check(fnc)
+
+    def check_block(self, dest: str, nbr: str, blocked: bool) -> bool:
+        """Manual lock of the way dest via nbr (acts until it is released). False: no change."""
+        dest, nbr = norm_call(dest), norm_call(nbr)
+        if not dest or not nbr or dest == nbr:
+            raise AdminError('Syntax: <destination> <neighbour>')
+
+        def fnc(check):
+            pairs = {tuple(p) for p in check.get('blocked', [])}
+            before = len(pairs)
+            if blocked:
+                pairs.add((dest, nbr))
+            else:
+                pairs.discard((dest, nbr))
+            check['blocked'] = [list(p) for p in sorted(pairs)]
+            return len(pairs) != before
+        return self._change_check(fnc)
+
     def set_my_ip(self, address: str, bits: int):
         """ccpipa(): own IP and subnet bits ('' / 0.0.0.0 = none)."""
         def fnc(routing):

@@ -45,6 +45,7 @@ class Circuit:
         self.tx_in = deque()        # user data from other threads
         self.disc_wanted = False
         self.downlink = ''          # external local (L/L+) station this circuit is converted to (destca)
+        self.end_cause = ''         # PoPT route check: 'node_lost' = ended because the node vanished
         self.stats = dict(tx_frames=0, rx_frames=0, tx_bytes=0, rx_bytes=0, retries=0, naks=0, chokes=0)
         self.clear()
 
@@ -468,6 +469,7 @@ class NetRomL4:
         """l3tol4(): destination node removed from the node table."""
         for cir in self.active():
             if cir.l3node == call:
+                cir.end_cause = 'node_lost'     # route check: no new failure signal
                 self._end(cir, 'failure')
 
     # ---- periodic --------------------------------------------------------------

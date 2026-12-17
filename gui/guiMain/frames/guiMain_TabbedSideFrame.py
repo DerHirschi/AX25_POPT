@@ -823,7 +823,7 @@ class SideTabbedFrame:
         if engine is None:
             self._routing_status.update_snapshot(None)
             return False
-        engine.want_snapshot('status', 'peers', 'circuits', 'ip')
+        engine.want_snapshot('status', 'peers', 'circuits', 'ip', 'traffic')
         snap = engine.latest_snapshot()
         if snap is None or not {'status', 'peers'} <= snap['parts']:
             return False
@@ -831,10 +831,8 @@ class SideTabbedFrame:
         return False
 
     def _open_routing(self, area: str, key: str):
-        mapping = {'engine': ('operation', 'links'), 'links': ('operation', 'links'),
-                   'circuits': ('operation', 'circuits'), 'bridge': ('config', 'config'),
-                   'ip': ('ip', 'ip'), 'overview': ('operation', 'overview')}
-        target = mapping.get(area, ('operation', 'overview'))
+        from gui.routing.status_model import AREA_TARGETS
+        target = AREA_TARGETS.get(area, ('operation', 'overview'))
         self._toplevelMng.open_RoutingTab_win(*target, select=key)
 
     def _entry_selected(self, event):

@@ -133,6 +133,29 @@ def ip_light(snap: dict, now: float | None = None) -> tuple[str, dict]:
     return GREEN, info
 
 
+TRAFFIC_WARN_LOAD = 70.0       # % of the port baud rate (max. minute of the last hour)
+
+# click on a status line -> (area, tab) of the routing window (side frame and overview)
+AREA_TARGETS = {'engine': ('operation', 'links'), 'links': ('operation', 'links'),
+                'circuits': ('operation', 'circuits'), 'bridge': ('config', 'config'),
+                'ip': ('ip', 'ip'), 'overview': ('operation', 'overview'), 'traffic': ('diag', 'traffic')}
+
+
+def traffic_light(snap: dict) -> tuple[str, dict]:
+    """Routing overhead of the last hour and the highest port load (one minute)."""
+    traffic = snap.get('traffic') or {}
+    ports = traffic.get('ports', [])
+    over = [sum(p['overhead'][d] for p in ports) for d in (0, 1)]
+    loads = [(p['load_max'], p['name']) for p in ports if p.get('load_max') is not None]
+    peak, name = max(loads) if loads else (None, '')
+    info = dict(rx=over[0], tx=over[1], minutes=int(traffic.get('minutes', 0)), load=peak, port=name)
+    if not traffic or not info['minutes']:
+        return OFF, info
+    if peak is not None and peak >= TRAFFIC_WARN_LOAD:
+        return YELLOW, info
+    return GREEN, info
+
+
 def overall(lights: list[str]) -> str:
     for light in (RED, YELLOW, GREEN):
         if light in lights:

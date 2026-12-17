@@ -40,7 +40,43 @@ def getNew_routing_cfg() -> dict:
         local=[],
         bridge=getNew_bridge_cfg(),
         ip=getNew_ip_cfg(),
+        check=getNew_check_cfg(),
     )
+
+
+# ---- route check / stabilisation (Phase 7, BERICHT_PHASE7.md 7.1) ---------------
+# (default, low, high) of the numeric keys
+CHECK_LIMITS = dict(min_gap=(60, 30, 3600), per_dest=(6, 1, 168), bytes_hour=(4000, 500, 100000),
+                    timeout=(120, 30, 600), fail_count=(3, 2, 10), fail_window=(30, 5, 240),
+                    ok_count=(2, 1, 10), max_block=(120, 10, 1440), keep_days=(180, 7, 3650))
+CHECK_SWITCHES = dict(passive=True, effect=False, on_demand=False, cyclic=False, alternatives=True,
+                      history=True)
+
+
+def getNew_check_cfg() -> dict:
+    cfg = {key: value[0] for key, value in CHECK_LIMITS.items()}
+    cfg.update(CHECK_SWITCHES)
+    cfg.update(links=[], blocked=[])
+    return cfg
+
+
+def normalize_check_cfg(check) -> dict:
+    """keep_days / history: data/routing history (BERICHT_PHASE7.md 13)."""
+    check = check if isinstance(check, dict) else {}
+    result = getNew_check_cfg()
+    for key, (default, low, high) in CHECK_LIMITS.items():
+        result[key] = max(low, min(high, _int(check.get(key, default), default)))
+    for key, default in CHECK_SWITCHES.items():
+        result[key] = bool(check.get(key, default))
+    result['links'] = sorted({_norm_call(c) for c in list(check.get('links', []) or []) if _norm_call(c)})
+    blocked = set()
+    for item in list(check.get('blocked', []) or []):
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            dest, nbr = _norm_call(item[0]), _norm_call(item[1])
+            if dest and nbr and dest != nbr:
+                blocked.add((dest, nbr))
+    result['blocked'] = [list(pair) for pair in sorted(blocked)]
+    return result
 
 
 def getNew_link_cfg() -> dict:
@@ -171,6 +207,7 @@ def normalize_routing_cfg(routing) -> dict:
     # version of the routing CLI commands merged into the user right levels (popt_config)
     result['cli_rights'] = _int(routing.get('cli_rights', 0))
     result['ip'] = normalize_ip_cfg(routing.get('ip', {}))
+    result['check'] = normalize_check_cfg(routing.get('check', {}))
     return result
 
 

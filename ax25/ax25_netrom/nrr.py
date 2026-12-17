@@ -24,6 +24,7 @@ class NetRomNRR:
     def __init__(self, engine):
         self.e = engine
         self._uid = 0
+        self.timeout = REQUEST_TIMEOUT          # s, PoPT: config check.timeout
         self.pending = {}                       # uid -> dict(dest, started, requester)
         self.results = deque(maxlen=RESULT_KEEP)
         self._seq = 0
@@ -153,6 +154,9 @@ class NetRomNRR:
         self.pending[uid] = dict(dest=node.call, alias=node.alias, started=time.time(), requester=requester,
                                  via=peer.call, forced=forced)
         self.e.stat('nrr_requests')
+        entry = peer.routes.get(node.call)
+        self.e.check.on_request(uid, node.call, peer.call, entry.lt if entry is not None else 1,
+                                auto=requester == 'AUTO')
         return uid, ''
 
     def _flex_request(self, node, requester: str) -> tuple[int, str]:
@@ -185,7 +189,7 @@ class NetRomNRR:
     def second_tick(self):
         now = time.time()
         for uid, req in list(self.pending.items()):
-            if now - req['started'] > REQUEST_TIMEOUT:
+            if now - req['started'] > self.timeout:
                 del self.pending[uid]
                 kind = 'VC' if req.get('flex') else 'DG'
                 self._store(uid, req, 'timeout', f"Route ({kind}): {req['dest']} - no answer", [])
@@ -196,11 +200,12 @@ class NetRomNRR:
         self.results.append(dict(
             seq=self._seq, uid=uid, status=status, text=text, hops=hops, dest=req.get('dest', '?'),
             alias=req.get('alias', ''), via=req.get('via', ''), forced=bool(req.get('forced')),
-            requester=req.get('requester', ''),
+            flex=bool(req.get('flex')), requester=req.get('requester', ''),
             started=req.get('started', 0.0), finished=time.time(),
             rtt=(time.time() - req['started']) if req.get('started') else 0.0,
         ))
         self.db.log_change('nrr', f"{req.get('dest', '?')}: {text}")
+        self.e.check.nrr_result(self.results[-1])
 
     def get_results(self, after_seq: int = 0) -> list:
         return [dict(r) for r in self.results if r['seq'] > after_seq]

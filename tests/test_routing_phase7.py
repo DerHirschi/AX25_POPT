@@ -1,4 +1,5 @@
 """Phase 7: transit lock, NRR over a chosen first hop, routing traffic monitor."""
+import time
 import unittest
 
 from ax25.ax25_netrom import codec
@@ -111,3 +112,133 @@ class TestPortLoad(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestRouteCheck(RoutingSimBase):
+    def setUp(self):
+        super().setUp()
+        from core.routing.config import getNew_check_cfg
+        self.cfg = getNew_check_cfg()
+        self.a.check.configure(self.cfg)
+        self.advance(15)
+
+    def configure(self, **values):
+        self.cfg.update(values)
+        self.a.check.configure(self.cfg)
+
+    def test_single_failure_never_dead(self):
+        chk = self.a.check
+        chk.observe('CCC', 'BBB', False, 'l4')
+        chk.observe('CCC', 'BBB', False, 'l4')
+        chk.observe('CCC', 'BBB', False, 'l4')
+        # passive failures alone are not enough
+        self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'suspect')
+        chk.observe('CCC', 'BBB', False, 'nrr', active=True)
+        self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'dead')
+        # default effect off: display only, the route still works
+        _n, peer, quality = self.a.db.iscall('CCC')
+        self.assertTrue(quality)
+
+    def test_effect_blocks_and_restores(self):
+        self.configure(effect=True, min_gap=30)
+        chk = self.a.check
+        pa = self.a.db.find_peer('BBB')
+        before = pa.routes['CCC'].quality
+        for _ in range(3):
+            chk.observe('CCC', 'BBB', False, 'nrr', active=True)
+        self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'dead')
+        self.assertEqual(pa.routes['CCC'].quality, 0)
+        # reports of BBB for CCC are ignored while locked
+        self.a.db.update_route(pa, 'CCC', before)
+        self.assertEqual(pa.routes['CCC'].quality, 0)
+        # two successes (spaced by min_gap) reactivate, the last report is restored (INP)
+        chk.observe('CCC', 'BBB', True, 'nrr', active=True)
+        chk.pairs[('CCC', 'BBB')].last_ok_count -= 31
+        chk.observe('CCC', 'BBB', True, 'nrr', active=True)
+        self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'ok')
+        self.assertEqual(pa.routes['CCC'].quality, before)
+
+    def test_max_block(self):
+        self.configure(effect=True)
+        chk = self.a.check
+        for _ in range(3):
+            chk.observe('CCC', 'BBB', False, 'nrr', active=True)
+        chk.pairs[('CCC', 'BBB')].since -= 121 * 60
+        chk.tick()
+        self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'ok')
+        self.assertTrue(self.a.db.find_peer('BBB').routes['CCC'].quality)
+
+    def test_manual_block(self):
+        self.configure(blocked=[['CCC', 'BBB']])
+        self.assertEqual(self.a.db.find_peer('BBB').routes['CCC'].quality, 0)
+        self.configure(blocked=[])
+        self.assertTrue(self.a.db.find_peer('BBB').routes['CCC'].quality)
+
+    def test_nrr_result_feeds_state(self):
+        self.a.route_trace('CCC')
+        pump()
+        state = self.a.check.pairs[('CCC', 'BBB')]
+        self.assertEqual(state.events[-1][1], True)
+        self.assertEqual(self.a.check.paths['CCC'], ['AAA', 'BBB', 'CCC', 'BBB', 'AAA'])
+        self.assertEqual(self.a.check.sent['manual'], 1)
+
+    def test_planner_off_by_default(self):
+        self.a.check.tick()
+        self.assertEqual(self.a.check.pause, 'off')
+        self.assertFalse(self.a.nrr.pending)
+
+    def test_cyclic_with_gap_and_per_dest(self):
+        self.configure(cyclic=True)
+        chk = self.a.check
+        chk.tick()
+        self.assertEqual(chk.sent['auto'], 1)
+        pump()
+        chk.tick()
+        self.assertEqual(chk.pause, 'gap')
+        chk.next_auto = 0
+        for _ in range(5):
+            chk.tick()
+            pump()
+            chk.next_auto = 0
+        # every destination only once per interval (BBB and CCC)
+        self.assertEqual(chk.sent['auto'], 2)
+        self.assertEqual(chk.pause, 'idle')
+
+    def test_budget(self):
+        self.configure(cyclic=True, bytes_hour=500)
+        chk = self.a.check
+        chk.budget.append((time.time(), 480))
+        chk.tick()
+        self.assertEqual(chk.pause, 'budget')
+        self.assertEqual(chk.sent['auto'], 0)
+
+    def test_on_demand_after_suspicion(self):
+        self.configure(on_demand=True)
+        chk = self.a.check
+        chk.observe('CCC', 'BBB', False, 'l4')
+        chk.tick()
+        self.assertEqual(chk.sent['auto'], 1)
+        self.assertEqual(list(self.a.nrr.pending.values())[0]['dest'], 'CCC')
+
+    def test_node_lost_is_no_signal(self):
+        from types import SimpleNamespace
+        cir = SimpleNamespace(l3node='CCC', end_cause='node_lost')
+        self.a.check.l4_result(cir, 'failure')
+        self.assertNotIn(('CCC', 'BBB'), self.a.check.pairs)
+        cir.end_cause = ''
+        self.a.check.l4_result(cir, 'failure')
+        self.assertEqual(self.a.check.pairs[('CCC', 'BBB')].state, 'suspect')
+
+
+class TestCheckView(RoutingSimBase):
+    def test_show_check(self):
+        from core.routing.cli_view import show_check
+        from core.routing.config import getNew_check_cfg
+        self.a.check.configure(getNew_check_cfg())
+        self.advance(15)
+        for _ in range(3):
+            self.a.check.observe('CCC', 'BBB', False, 'nrr', active=True)
+        text = show_check(self.a.check.snapshot())
+        self.assertIn('effect off', text)
+        self.assertIn('dead, ignored', text)
+        self.assertIn('CCC', text)

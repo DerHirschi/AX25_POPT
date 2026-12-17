@@ -39,11 +39,12 @@ from core.routing.local_measure import LocalMeasure
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.routing_db import RoutingDB
 from core.routing.traffic import TrafficMeter
+from core.routing.route_check import RouteCheck
 
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
-              'traffic')
+              'traffic', 'check')
 SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
 
 
@@ -72,6 +73,7 @@ class RoutingEngine:
         self.l3 = NetRomL3(self)
         self.l4 = NetRomL4(self)
         self.nrr = NetRomNRR(self)
+        self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
         self.status_text = 'stopped'
         self.counters = {}
         self.trace_buf = deque(maxlen=TRACE_MAX)
@@ -149,6 +151,7 @@ class RoutingEngine:
             self._claim_map = {(p.call, p.port_id): p for p in peers
                                if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))}
             self.links.setup_static_routes()
+            self.check.configure(routing.get('check', {}))
             if not node_call:
                 self.status_text = f'no node call (stations with CLI NODE: {", ".join(get_node_stations(POPT_CFG)) or "none"})'
             elif not self.enabled:
@@ -450,6 +453,7 @@ class RoutingEngine:
         self.l3.l3rtt_service()
         self.l4.second_tick()
         self.nrr.second_tick()
+        self.check.tick()
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
@@ -671,6 +675,7 @@ class RoutingEngine:
             axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
             self.links.request('downlink', (cir, target['call'], target['digis'], peer.port_id, axip))
             return
+        self.check.l4_result(cir, kind)
         session = session or cir.session
         if session is None:
             return
@@ -820,7 +825,7 @@ class RoutingEngine:
                 params=dict(self.params), counters=dict(self.counters), tic10=self.tic10(),
                 bridge=self.bridge.snapshot(), running=self._running,
                 num_peers=len(self.db.peers), num_nodes=len(self.db.nodes),
-                num_circuits=len(self.l4.active()),
+                num_circuits=len(self.l4.active()), check=self.check.counts(),
                 last_change=self.db.changes[-1][0] if self.db.changes else 0.0,
             )
         if 'ip' in parts:
@@ -831,6 +836,8 @@ class RoutingEngine:
             snap['ping'] = self.ip.ping.results(0)
         if 'traffic' in parts:
             snap['traffic'] = self.traffic.snapshot()
+        if 'check' in parts:
+            snap['check'] = self.check.snapshot()
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap

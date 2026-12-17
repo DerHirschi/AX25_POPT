@@ -482,3 +482,35 @@ def show_l3heard(engine, args: str = '') -> str:
                     f'{entry.call}\r'
             shown += 1
         return text
+
+
+# ---- ROUTING CHECK (PoPT, Phase 7) -------------------------------------------------
+CHECK_STATE_TEXT = {'ok': 'ok', 'suspect': 'suspect', 'dead': 'dead'}
+
+
+def show_check(snap: dict) -> str:
+    """Route check status: switches, budget, suspect/dead ways, failed segments."""
+    cfg = snap.get('cfg', {})
+    onoff = lambda key: 'on' if cfg.get(key) else 'off'
+    lines = [
+        f"Route check: passive {onoff('passive')}, on demand {onoff('on_demand')}, cyclic {onoff('cyclic')}, "
+        f"effect {onoff('effect')}",
+        f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h, sent auto {snap['sent']['auto']} "
+        f"manual {snap['sent']['manual']}, waiting: {snap.get('pause') or '-'}",
+    ]
+    pairs = [p for p in snap.get('pairs', []) if p['state'] != 'ok']
+    for dest, nbr in snap.get('manual', []):
+        lines.append(f"  {dest:<9} via {nbr:<9} blocked (manual)")
+    if pairs:
+        lines.append('Destination  Neighbour  State    Fails  Since')
+        for pair in pairs:
+            state = pair['state']
+            if state == 'dead':
+                state = 'dead, blocked' if pair['blocked'] else 'dead, ignored'
+            since = time.strftime('%H:%M', time.localtime(pair['since']))
+            lines.append(f"{pair['dest']:<12} {pair['nbr']:<10} {state:<14} {pair['fails']:>2}  {since}")
+    elif not snap.get('manual'):
+        lines.append('No suspect or dead ways.')
+    for seg in snap.get('segments', []):
+        lines.append(f"Probably failed: {seg['a']} - {seg['b']} ({', '.join(seg['dests'])})")
+    return '\r'.join(lines) + '\r'

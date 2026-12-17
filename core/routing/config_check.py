@@ -14,7 +14,7 @@ import sys
 from dataclasses import dataclass, field
 
 from ax25.ax25_netrom.codec import is_valid_call
-from core.routing.config import LINK_TYPES, norm_alias
+from core.routing.config import LINK_TYPES, CHECK_LIMITS, norm_alias
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import ip2int, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE
@@ -131,6 +131,22 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         if number is None or not low <= number <= high:
             add(Problem(ERROR, f'param {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
                                                                           value=value)))
+
+    # ---- route check (Phase 7) -------------------------------------------------
+    check = draft.get('check', {}) if isinstance(draft.get('check'), dict) else {}
+    for key, (_default, low, high) in CHECK_LIMITS.items():
+        if key not in check:
+            continue
+        number = _int(check.get(key))
+        if number is None or not low <= number <= high:
+            add(Problem(ERROR, f'check {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
+                                                                          value=check.get(key))))
+    for call in list(check.get('links', []) or []):
+        if _norm_call(call) not in link_calls:
+            add(Problem(WARNING, 'check', 'rt_val_check_link_unknown', dict(call=_norm_call(call))))
+    for item in list(check.get('blocked', []) or []):
+        if isinstance(item, (list, tuple)) and len(item) == 2 and _norm_call(item[1]) not in link_calls:
+            add(Problem(WARNING, 'check', 'rt_val_check_link_unknown', dict(call=_norm_call(item[1]))))
 
     # ---- IP -------------------------------------------------------------------
     ip_cfg = draft.get('ip', {}) if isinstance(draft.get('ip'), dict) else {}

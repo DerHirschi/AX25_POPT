@@ -223,7 +223,7 @@ class TrafficMeter:
                 load_last=self.port_load(port_id, sum(last), 60.0) if buckets else None,
                 load_avg=sum(loads) / len(loads) if loads else None, load_max=max(loads) if loads else None,
                 overhead_load=self.port_load(port_id, sum(over), seconds) if baud else None,
-                routing_share=(100.0 * (sum(over) + sum(pay)) / sum(ax25)) if sum(ax25) else None))
+                routing_share=min(100.0, 100.0 * (sum(over) + sum(pay)) / sum(ax25)) if sum(ax25) else None))
         peers = []
         for (peer, port_id), kinds in sorted(by_peer.items()):
             over = [sum(kinds.get(k, [0, 0])[d] for k in OVERHEAD_KINDS) for d in (0, 1)]
