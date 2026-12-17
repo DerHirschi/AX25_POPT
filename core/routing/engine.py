@@ -269,6 +269,8 @@ class RoutingEngine:
             peer.last_error = text
         elif kind == 'reload':
             self.load_config()
+        elif kind == 'gui':
+            self._gui_action(*event[1:])
         elif kind == 'l4_connect':
             _, session, dest, user_call = event
             cir = self.l4.connect(session, dest, user_call)
@@ -277,6 +279,22 @@ class RoutingEngine:
                 session.on_netrom_disconnect('failure')
             else:
                 session.circuit = cir
+
+    def _gui_action(self, action: str, arg1, arg2):
+        if action == 'l4_disc':
+            if 0 <= int(arg1) < len(self.l4.circuits):
+                self.l4.request_disconnect(self.l4.circuits[int(arg1)])
+            return
+        peer = self.db.find_peer(arg1, arg2)
+        if peer is None:
+            return
+        if action == 'measure' and peer.is_up and is_netrom_class(peer.typ):
+            peer.rttstart = 0
+            self.l3.send_l3srtt_frame(peer)
+        elif action == 'disconnect':
+            peer.next_connect = time.time() + 60
+            self.links.disconnect(peer)
+            self.db.log_change('link', f'{peer.call}: disconnect by sysop')
 
     def _attach(self, conn):
         peer = self.db.find_peer(conn.to_call_str, conn.port_id)

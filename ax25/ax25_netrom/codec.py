@@ -261,7 +261,7 @@ def build_info_fragments(origin: str, destination: str, ttl: int, your_cir_idx: 
 def encode_l3rtt(origin: str, tic10: int, srtt: int, rtt: int, ident: int, alias: str,
                  version: str = 'POPT', inp: bool = True, maxtime: int = 0, mtu: int = MAX_FRAME_LEN) -> bytes:
     """L3RTT measure frame like TNN send_l3srtt_frame(). TTL fixed 2, padded to MTU."""
-    text = f'L3RTT:{int(tic10) & 0xFFFFFFFF:11d}{int(srtt):11d}{int(rtt):11d}{int(ident) & 0xFFFFFFFF:11d} '
+    text = f'L3RTT: {int(tic10):10d} {int(srtt):10d} {int(rtt):10d} {int(ident):10d} '
     text += f'{str(alias or "").ljust(6)[:6]} LEVEL3_V2.1 {version}'
     if inp:
         if maxtime:

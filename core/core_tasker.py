@@ -36,11 +36,10 @@ class PoPTCoreTasker:
         self._get_save_data_task_timer  = lambda: time.time() + self._parm_save_data_task_timer * 60
         self._save_data_task_timer      = self._get_save_data_task_timer()
 
+        self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
         """"""
         if not gui_app:
             self._init_PH_tasker()
-        """"""
-        self._tasker_q = ListBuffer()
 
     # ===================================
     # No GUI Loop/Thread

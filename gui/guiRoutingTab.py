@@ -8,7 +8,6 @@ from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
 from cfg.constant import COLOR_MAP
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from core.routing.models import norm_call
 
 class RoutingTableWindow:
     """
@@ -85,7 +84,6 @@ class RoutingTableWindow:
 
         # Port-Filter-Combobox
         self.add_filter_controls()
-        self._build_neighbor_editor()
 
         # Rechter Bereich: Vertikales PanedWindow für Details (oben) und Graph (unten)
         self._right_paned = ttk.PanedWindow(self._paned_window, orient=tk.VERTICAL)
@@ -388,205 +386,16 @@ class RoutingTableWindow:
         self._detail_text.insert(tk.END, details)
         self._draw_graph(selected_iid=item_id)
 
-    def _build_neighbor_editor(self):
-        frame = ttk.LabelFrame(self._tree_frame, text='NetRom Neighbor Links (AX25/L4)')
-        frame.grid(row=3, column=0, sticky='ew', pady=4)
-        frame.grid_columnconfigure(8, weight=1)
-        self._nr_call = tk.StringVar(self._window)
-        self._nr_alias = tk.StringVar(self._window)
-        self._nr_port = tk.StringVar(self._window, value='-1')
-        self._nr_via = tk.StringVar(self._window)
-        self._nr_quality = tk.StringVar(self._window, value='255')
-        self._nr_mode = tk.StringVar(self._window, value='ax25')
-        self._nr_auto = tk.BooleanVar(self._window, value=True)
-        self._nr_enabled = tk.BooleanVar(self._window, value=True)
-        self._nr_axip_ip = tk.StringVar(self._window, value='')
-        self._nr_axip_port = tk.StringVar(self._window, value='')
-
-        ttk.Label(frame, text='Call').grid(row=0, column=0, sticky='w')
-        ttk.Entry(frame, textvariable=self._nr_call, width=10).grid(row=0, column=1, padx=2)
-        ttk.Label(frame, text='Port').grid(row=0, column=2, sticky='w')
-        port_vals = ['-1'] + [str(k) for k in sorted(list(self._root_win.get_PH_mainGUI().get_all_ports().keys()))]
-        ttk.Combobox(frame, textvariable=self._nr_port, values=port_vals, width=4).grid(row=0, column=3, padx=2)
-        ttk.Label(frame, text='Via').grid(row=0, column=4, sticky='w')
-        ttk.Entry(frame, textvariable=self._nr_via, width=18).grid(row=0, column=5, padx=2)
-        ttk.Label(frame, text='Mode').grid(row=0, column=6, sticky='w')
-        ttk.Combobox(frame, textvariable=self._nr_mode, values=['ax25', 'netrom_l4'], width=10, state='readonly').grid(row=0, column=7, padx=2)
-        ttk.Checkbutton(frame, text='Auto', variable=self._nr_auto).grid(row=0, column=8, sticky='w')
-        ttk.Checkbutton(frame, text='Enabled', variable=self._nr_enabled).grid(row=0, column=9, sticky='w')
-
-        ttk.Label(frame, text='Alias').grid(row=1, column=0, sticky='w')
-        ttk.Entry(frame, textvariable=self._nr_alias, width=10).grid(row=1, column=1, padx=2)
-        ttk.Label(frame, text='Quality').grid(row=1, column=2, sticky='w')
-        ttk.Entry(frame, textvariable=self._nr_quality, width=4).grid(row=1, column=3, padx=2)
-        ttk.Label(frame, text='AXIP').grid(row=1, column=4, sticky='w')
-        ttk.Entry(frame, textvariable=self._nr_axip_ip, width=13).grid(row=1, column=5, sticky='w', padx=2)
-        ttk.Entry(frame, textvariable=self._nr_axip_port, width=6).grid(row=1, column=6, sticky='w', padx=2)
-
-        btns = ttk.Frame(frame)
-        btns.grid(row=1, column=4, columnspan=6, sticky='w')
-        ttk.Button(btns, text='Add/Save', command=self._nr_save).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btns, text='Delete', command=self._nr_delete).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btns, text='Connect', command=self._nr_connect).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btns, text='AXIP<-MH', command=self._nr_fill_axip).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btns, text='Refresh', command=self._nr_refresh).pack(side=tk.LEFT, padx=2)
-
-        self._nr_list = tk.Listbox(frame, height=4)
-        self._nr_list.grid(row=2, column=0, columnspan=10, sticky='ew', pady=2)
-        self._nr_list.bind('<<ListboxSelect>>', self._nr_on_select)
-        self._nr_refresh()
-
-    def _nr_links(self):
-        cfg = POPT_CFG.get_CFG_by_key('routing') or {}
-        return list((((cfg.get('netrom') or {}).get('neighbors')) or []))
-
-    def _nr_write_links(self, links):
-        cfg = POPT_CFG.get_CFG_by_key('routing') or {}
-        netrom = dict(cfg.get('netrom') or {})
-        netrom['neighbors'] = list(links)
-        cfg['netrom'] = netrom
-        POPT_CFG.set_CFG_by_key('routing', cfg)
-        POPT_CFG.save_MAIN_CFG_to_file()
-        eng = getattr(self._root_win.get_PH_mainGUI(), 'get_routing_engine', lambda: None)()
-        router = getattr(eng, 'netrom', None) if eng else None
-        if router and hasattr(router, 'sync_neighbor_links'):
-            router.sync_neighbor_links()
-        self._nr_refresh()
-        self.update_treeview()
-
-    def _nr_refresh(self):
-        if not hasattr(self, '_nr_list'):
-            return
-        self._nr_list.delete(0, tk.END)
-        for e in self._nr_links():
-            via = ','.join(e.get('via', []) or [])
-            axip = str(e.get('axip_ip', '') or '')
-            axp = e.get('axip_port', 0) or 0
-            axip_s = f' axip={axip}:{axp}' if axip else ''
-            self._nr_list.insert(tk.END, f"{e.get('call','')} p={e.get('port_id',-1)} via={via} mode={e.get('connect_mode','ax25')} auto={bool(e.get('auto_connect',True))} en={bool(e.get('enabled',True))}{axip_s}")
-
-    def _nr_on_select(self, _event=None):
-        sel = self._nr_list.curselection()
-        if not sel:
-            return
-        e = self._nr_links()[sel[0]]
-        self._nr_call.set(str(e.get('call', '')))
-        self._nr_alias.set(str(e.get('alias', '')))
-        self._nr_port.set(str(e.get('port_id', -1)))
-        self._nr_via.set(' '.join(e.get('via', []) or []))
-        self._nr_quality.set(str(e.get('quality', 255)))
-        self._nr_mode.set(str(e.get('connect_mode', 'ax25')))
-        self._nr_auto.set(bool(e.get('auto_connect', True)))
-        self._nr_enabled.set(bool(e.get('enabled', True)))
-        self._nr_axip_ip.set(str(e.get('axip_ip', '') or ''))
-        self._nr_axip_port.set(str(e.get('axip_port', '') or ''))
-
-    def _nr_save(self):
-        call = norm_call(self._nr_call.get())
-        if not call:
-            return
-        try:
-            port_id = int(self._nr_port.get() or -1)
-        except Exception:
-            port_id = -1
-        try:
-            quality = max(0, min(255, int(self._nr_quality.get() or 255)))
-        except Exception:
-            quality = 255
-        via = [norm_call(v) for v in str(self._nr_via.get()).replace(',', ' ').split() if norm_call(v)]
-        try:
-            axip_port = int(self._nr_axip_port.get() or 0)
-        except Exception:
-            axip_port = 0
-        entry = dict(
-            call=call,
-            alias=str(self._nr_alias.get() or '').upper().strip(),
-            port_id=port_id,
-            via=via,
-            quality=quality,
-            obsolescence=6,
-            enabled=bool(self._nr_enabled.get()),
-            auto_connect=bool(self._nr_auto.get()),
-            connect_mode=str(self._nr_mode.get() or 'ax25').lower(),
-            axip_ip=str(self._nr_axip_ip.get() or '').strip(),
-            axip_port=axip_port,
-        )
-        links = self._nr_links()
-        replaced = False
-        for i, e in enumerate(links):
-            if norm_call(e.get('call', '')) == call:
-                links[i] = entry
-                replaced = True
-                break
-        if not replaced:
-            links.append(entry)
-        self._nr_write_links(links)
-
-    def _nr_delete(self):
-        call = norm_call(self._nr_call.get())
-        if not call:
-            return
-        links = [e for e in self._nr_links() if norm_call(e.get('call', '')) != call]
-        self._nr_write_links(links)
-
-    def _nr_fill_axip(self):
-        call = norm_call(self._nr_call.get())
-        if not call:
-            return
-        ph = self._root_win.get_PH_mainGUI()
-        try:
-            port_id = int(self._nr_port.get() or -1)
-        except Exception:
-            port_id = -1
-        ip, prt = '', 0
-        try:
-            mh = getattr(ph, 'get_MH', None)
-            if mh and hasattr(mh, 'get_AXIP_fm_DB_MH'):
-                ent = mh.get_AXIP_fm_DB_MH(call, port_id if port_id >= 0 else 0)
-                if ent and ent[0] and ent[1]:
-                    ip, prt = str(ent[0]), int(ent[1])
-        except Exception:
-            pass
-        if not ip:
-            try:
-                from UserDB.UserDBmain import USER_DB
-                db_ent = USER_DB.get_entry(call, add_new=False)
-                if db_ent and getattr(db_ent, 'AXIP', None):
-                    ip, prt = db_ent.AXIP
-            except Exception:
-                pass
-        if ip and prt:
-            self._nr_axip_ip.set(str(ip))
-            self._nr_axip_port.set(str(prt))
-
-    def _nr_connect(self):
-        call = norm_call(self._nr_call.get())
-        if not call:
-            return
-        eng = getattr(self._root_win.get_PH_mainGUI(), 'get_routing_engine', lambda: None)()
-        router = getattr(eng, 'netrom', None) if eng else None
-        if not router:
-            return
-        entry = router.get_neighbor_link(call)
-        if not entry:
-            self._nr_save()
-            entry = router.get_neighbor_link(call)
-        if entry:
-            router.connect_neighbor_link(entry)
-
     def _refresh(self):
         """Aktualisiert die Treeview und den Graphen mit neuen Daten."""
         self.update_treeview()
 
     def _destroy_win(self):
         plt.close(self._fig)
-        if hasattr(self._root_win, 'toplevel_manager'):
-            setattr(self._root_win.toplevel_manager, 'routingTab_win', None)
         self._window.destroy()
 
     def close(self):
-        if hasattr(self._root_win, 'toplevel_manager'):
-            self._root_win.toplevel_manager.routingTab_win = None
+        self._root_win.toplevel_manager.routingTab_win = None
         self._destroy_win()
 
     def tasker(self):
