@@ -17,6 +17,8 @@ Thanks to CT1DRB(HAM) David for the Portuguese translations.
 from cfg.string_tab_SP import STR_TABLE_SP
 from cfg.logger_config import logger
 
+from cfg.string_tab_routing import STR_TABLE_ROUTING
+
 STR_TABLE = {
     #  GER
     #  ENG
@@ -7491,6 +7493,9 @@ for k, tpl_item in dict(STR_TABLE).items():
 
     # Override old item
     STR_TABLE[k] = tuple(new_item)
+
+# Routing GUI (phase 6): complete rows incl. ESP, see cfg/string_tab_routing.py
+STR_TABLE.update(STR_TABLE_ROUTING)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
