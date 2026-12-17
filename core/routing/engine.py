@@ -6,7 +6,8 @@ Threads:
                       only put events into the queue (and read the peer table under the lock)
     routing worker -> everything that changes routing state (DB, L3, L4)
     core thread    -> core_task(): creates/destroys AX.25 connections (touches GUI)
-    GUI thread     -> snapshot(), l4_connect(), l4_send(), l4_disconnect()
+    GUI thread     -> want_snapshot() + latest_snapshot() (no lock: the worker publishes a
+                      finished copy), get_trace(), l4_send(), l4_disconnect()
 
 NET/ROM (N-, N, N+), INP (I) on the same code path, local links (L, L+),
 FlexNet (F, ax25_flexnet/flexnet_l3.py).
@@ -39,6 +40,9 @@ from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.routing_db import RoutingDB
 
 TRACE_MAX = 2000
+# Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
+SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping')
+SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
 
 
 class _Heard:
@@ -80,6 +84,9 @@ class RoutingEngine:
         self._t0 = time.monotonic()
         self._local_calls = frozenset()
         self._claim_map = {}            # (node_call, peer_call, port) -> True (read by port threads)
+        self._snap_want = {}            # part -> monotonic time of the last request (GUI threads)
+        self._published = None          # last published GUI snapshot (replaced as a whole)
+        self._publish_next = 0.0
 
     # ================================================================ lifecycle
     def start(self):
@@ -402,6 +409,8 @@ class RoutingEngine:
                         second += 1
                         if self.enabled:
                             self._second_tick(second)
+                    if now >= self._publish_next:
+                        self._publish_snapshot(now)
             except Exception as ex:
                 logger.exception(f'Routing worker error: {ex}')
         logger.info('Routing: worker stopped')
@@ -478,6 +487,7 @@ class RoutingEngine:
             self.lplus.event(*event[1:])
         elif kind == 'reload':
             self.load_config()
+            self._publish_next = 0.0        # show the new config at once
             if len(event) > 1 and event[1] is not None:
                 event[1].set()
         elif kind == 'l4_downlink':
@@ -754,17 +764,80 @@ class RoutingEngine:
 
     # ================================================================ GUI snapshot
     def snapshot(self) -> dict:
+        """Complete snapshot (CLI, tests). Takes the DB lock: not for the Tk thread."""
         with self.db.lock:
-            snap = self.db.snapshot()
+            return self.build_snapshot(SNAP_PARTS)
+
+    def build_snapshot(self, parts) -> dict:
+        """Copy of the requested parts. Caller holds db.lock."""
+        parts = set(parts)
+        snap = {}
+        if parts & {'peers', 'nodes', 'changes'}:
+            snap.update(self.db.snapshot(with_nodes='nodes' in parts))
+        if 'circuits' in parts:
             snap['circuits'] = [cir.snapshot() for cir in self.l4.active()]
+        if 'heard' in parts:
             snap['heard_nodes'] = [dict(v) for v in self.heard_nodes.values()]
+        if 'l3heard' in parts:
+            snap['l3heard'] = dict(max=self.l3heard.max, start=self.l3heard.start, entries=[
+                dict(call=e.call, port_id=e.port_id, last=e.last, rx_bytes=e.rx_bytes, tx_bytes=e.tx_bytes)
+                for e in self.l3heard.newest_first()])
+        if 'status' in parts:
             snap['status'] = dict(
                 enabled=self.enabled, node_call=self.node_call, alias=self.alias, status=self.status_text,
                 params=dict(self.params), counters=dict(self.counters), tic10=self.tic10(),
-                bridge=self.bridge.snapshot(),
+                bridge=self.bridge.snapshot(), running=self._running,
+                num_peers=len(self.db.peers), num_nodes=len(self.db.nodes),
+                num_circuits=len(self.l4.active()),
+                last_change=self.db.changes[-1][0] if self.db.changes else 0.0,
             )
+        if 'ip' in parts:
             snap['ip'] = self.ip.snapshot()
-            return snap
+        if 'nrr' in parts:
+            snap['nrr'] = self.nrr.get_results(0)
+        if 'ping' in parts:
+            snap['ping'] = self.ip.ping.results(0)
+        snap['parts'] = frozenset(parts)
+        snap['time'] = time.time()
+        return snap
+
+    def want_snapshot(self, *parts):
+        """Any thread (no lock): a reader needs these parts in the published snapshot."""
+        now = time.monotonic()
+        first = False
+        for part in parts:
+            if part in SNAP_PARTS:
+                first = first or part not in self._snap_want
+                self._snap_want[part] = now
+        if first:
+            self._publish_next = 0.0
+
+    def latest_snapshot(self) -> dict | None:
+        """Any thread (no lock): the last snapshot the worker published (never changed afterwards)."""
+        return self._published
+
+    def _publish_snapshot(self, now: float):
+        """Worker (holds db.lock): build the parts that were asked for recently, at most 1/s."""
+        self._publish_next = now + 1.0
+        wanted = [part for part, ts in list(self._snap_want.items()) if now - ts <= SNAP_WANT_TTL]
+        for part in [p for p in list(self._snap_want) if p not in wanted]:
+            self._snap_want.pop(part, None)
+        if not wanted:
+            self._published = None
+            return
+        try:
+            self._published = self.build_snapshot(wanted)
+        except Exception as ex:
+            logger.exception(f'Routing: snapshot error: {ex}')
 
     def get_trace(self, after_seq: int = 0) -> list:
-        return [item for item in list(self.trace_buf) if item[0] > after_seq]
+        """Any thread, no lock (the deque is copied in one C call)."""
+        for _ in range(3):
+            try:
+                items = list(self.trace_buf)
+                break
+            except RuntimeError:            # mutated during the copy
+                continue
+        else:
+            return []
+        return [item for item in items if item[0] > after_seq]

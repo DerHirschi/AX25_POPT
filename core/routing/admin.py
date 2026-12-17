@@ -44,6 +44,13 @@ class AdminError(Exception):
     pass
 
 
+class AdminValidationError(AdminError):
+    """apply_config(): the draft has errors (list of config_check.Problem)."""
+    def __init__(self, problems):
+        super().__init__('invalid configuration')
+        self.problems = list(problems)
+
+
 def find_param(table, token: str):
     """getparnum(): number or (abbreviated) parameter name -> table row."""
     token = str(token or '').strip()
@@ -88,6 +95,34 @@ class RoutingAdmin:
                 raise AdminError(f'config not saved: {ex}')
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return result
+
+    # ---- whole draft (GUI) ------------------------------------------------------
+    def apply_config(self, draft: dict, base: dict | None = None, ports=None, node_stations=None) -> dict:
+        """GUI 'save and apply': validate the draft, store it (one save, one reload).
+        The GUI input wins: changes made meanwhile (CLI) are overwritten; they are
+        returned in 'overwritten' (paths that differ between `base`, the config the
+        GUI started from, and the stored config) so the GUI can show them.
+        Raises AdminValidationError when the draft has errors."""
+        from core.routing.config import normalize_routing_cfg
+        from core.routing.config_check import validate, has_errors, diff_configs
+        problems = validate(draft, ports=ports, node_stations=node_stations)
+        if has_errors(problems):
+            raise AdminValidationError(problems)
+        new = normalize_routing_cfg(draft)
+        new.pop('migrated_from', None)
+        with self._lock:
+            popt_cfg = self._cfg()
+            stored = popt_cfg.get_routing_cfg()
+            overwritten = diff_configs(base, stored) if base is not None else []
+            new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
+            popt_cfg.set_routing_cfg(new)
+            try:
+                popt_cfg.save_MAIN_CFG_to_file()
+            except Exception as ex:
+                raise AdminError(f'config not saved: {ex}')
+            result = popt_cfg.get_routing_cfg()
+        self.e.reload_config(wait=self.RELOAD_WAIT)
+        return dict(cfg=result, warnings=problems, overwritten=overwritten)
 
     # ---- routing on/off ------------------------------------------------
     def set_enabled(self, enabled: bool):
@@ -145,6 +180,25 @@ class RoutingAdmin:
                         link[key] = bool(value)
                 count += 1
             return count
+        return self._change(fnc)
+
+    def link_update(self, call: str, port_id: int, **values) -> bool:
+        """Change single fields of one link (GUI context actions). Unknown keys are ignored,
+        the result is normalised like every stored link."""
+        call = norm_call(call)
+        allowed = {'alias', 'typ', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info', 'constatus',
+                   'no_export_via'}
+
+        def fnc(routing):
+            for index, link in enumerate(routing.get('links', [])):
+                if link.get('call') == call and int(link.get('port_id', 0)) == int(port_id):
+                    merged = dict(link, **{k: v for k, v in values.items() if k in allowed})
+                    entry = normalize_link(merged)
+                    if entry is None:
+                        raise AdminError('Invalid callsign.')
+                    routing['links'][index] = entry
+                    return True
+            return False
         return self._change(fnc)
 
     def _port_exists(self, port_id: int) -> bool:
@@ -268,4 +322,35 @@ class RoutingAdmin:
                 kernel['bits'] = int(bits)
             if dev:
                 kernel['dev'] = dev
+        self._change_ip(fnc)
+
+    def ip_set_port_mode(self, port_id: int, ip: bool | None = None, arp: bool | None = None):
+        """TNN IPpar[].ipMode: IP / ARP on an AX.25 port (default on)."""
+        def fnc(routing):
+            ports = self._ip_cfg(routing).setdefault('ports', {})
+            mode = dict(ports.get(int(port_id), ports.get(str(port_id), {'ip': True, 'arp': True})))
+            if ip is not None:
+                mode['ip'] = bool(ip)
+            if arp is not None:
+                mode['arp'] = bool(arp)
+            ports.pop(str(port_id), None)
+            ports[int(port_id)] = mode
+        self._change_ip(fnc)
+
+    def ip_set_no_ip_links(self, calls: list):
+        def fnc(routing):
+            self._ip_cfg(routing)['no_ip_links'] = sorted({norm_call(c) for c in calls if norm_call(c)})
+        self._change_ip(fnc)
+
+    def ip_set_limits(self, **limits):
+        from core.routing.ip.ip_config import LIMITS_RANGE
+        for key, value in limits.items():
+            if key not in LIMITS_RANGE:
+                raise AdminError(f'unknown limit {key}')
+            low, high = LIMITS_RANGE[key]
+            if not low <= int(value) <= high:
+                raise AdminError(f'{key}: {low}..{high}')
+
+        def fnc(routing):
+            self._ip_cfg(routing).setdefault('limits', {}).update({k: int(v) for k, v in limits.items()})
         self._change_ip(fnc)

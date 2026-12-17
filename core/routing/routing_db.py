@@ -376,11 +376,11 @@ class RoutingDB:
                     entry.timeout = ROUTE_TIMEOUT
 
     # ---- snapshot for GUI / CLI ------------------------------------------
-    def snapshot(self) -> dict:
+    def snapshot(self, with_nodes: bool = True) -> dict:
         with self.lock:
             peers = [peer.snapshot() for peer in self.peers]
             nodes = []
-            for node in self.nodes.values():
+            for node in (self.nodes.values() if with_nodes else ()):
                 routes = []
                 for peer in self.peers:
                     entry = peer.routes.get(node.call)

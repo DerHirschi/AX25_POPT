@@ -1,0 +1,243 @@
+"""
+Validation of a routing configuration draft (GUI phase 6, usable by the CLI).
+
+validate() looks at the *raw* draft (before normalize_routing_cfg(), which would
+silently repair or drop invalid values) and returns a list of problems. Every
+problem carries a string-table key (cfg/string_tab_routing.py) and format
+arguments, so GUI and CLI show it in the user's language.
+
+Only fixed rules, no guesses about the network:
+    level 'error'   – the config cannot be applied like this
+    level 'warning' – applied, but probably not what was meant
+"""
+import sys
+from dataclasses import dataclass, field
+
+from ax25.ax25_netrom.codec import is_valid_call
+from core.routing.config import LINK_TYPES, norm_alias
+from core.routing.constants import PARAM_LIMITS
+from core.routing.ip.ip_codec import ip2int, netmask
+from core.routing.ip.ip_config import LIMITS_RANGE
+
+ERROR = 'error'
+WARNING = 'warning'
+
+
+@dataclass(frozen=True)
+class Problem:
+    level: str          # ERROR | WARNING
+    where: str          # e.g. 'link TEST01/2', 'ip route 10.91.0.0/16', 'node'
+    key: str            # string table key
+    args: dict = field(default_factory=dict, compare=False, hash=False)
+
+    def text(self, get_str) -> str:
+        """get_str: lambda key -> translated text (get_strTab)."""
+        try:
+            return get_str(self.key).format(**self.args)
+        except (KeyError, IndexError, ValueError):
+            return f'{self.key} {self.args}'
+
+
+def _norm_call(value) -> str:
+    call = str(value or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _ip(text):
+    try:
+        return ip2int(text)
+    except (ValueError, TypeError):
+        return None
+
+
+def validate(draft: dict, ports=None, node_stations=None, platform: str | None = None) -> list[Problem]:
+    """draft: routing config as the GUI holds it. ports: existing port ids (None = not checked).
+    node_stations: PoPT stations with CLI NODE (None = not checked)."""
+    problems = []
+    add = problems.append
+    draft = draft if isinstance(draft, dict) else {}
+    platform = platform or sys.platform
+
+    # ---- node -----------------------------------------------------------------
+    node_call = _norm_call(draft.get('node_call', ''))
+    if draft.get('enabled') and not node_call:
+        add(Problem(ERROR, 'node', 'rt_val_no_node_call'))
+    if node_call and node_stations is not None and node_call not in node_stations:
+        add(Problem(ERROR, 'node', 'rt_val_node_not_node_station', dict(call=node_call)))
+    alias = str(draft.get('alias', '') or '').strip().upper()
+    if alias and norm_alias(alias) != alias.lstrip('#'):
+        add(Problem(ERROR, 'node', 'rt_val_alias', dict(alias=alias)))
+
+    # ---- links ----------------------------------------------------------------
+    links = [lk for lk in list(draft.get('links', []) or []) if isinstance(lk, dict)]
+    link_calls = {_norm_call(lk.get('call')) for lk in links}
+    seen = set()
+    for link in links:
+        call = _norm_call(link.get('call'))
+        port = _int(link.get('port_id', 0))
+        where = f'link {call or "?"}/{port}'
+        if not call or not is_valid_call(call):
+            add(Problem(ERROR, where, 'rt_val_link_call', dict(call=call)))
+        if str(link.get('typ', '')).upper() not in LINK_TYPES:
+            add(Problem(ERROR, where, 'rt_val_link_type', dict(typ=link.get('typ', ''))))
+        if port is None or port < 0:
+            add(Problem(ERROR, where, 'rt_val_port_invalid', dict(port=link.get('port_id'))))
+        elif ports is not None and port not in ports:
+            add(Problem(ERROR, where, 'rt_val_port_missing', dict(port=port)))
+        if (call, port) in seen:
+            add(Problem(ERROR, where, 'rt_val_link_duplicate', dict(call=call, port=port)))
+        seen.add((call, port))
+        link_alias = str(link.get('alias', '') or '').strip().upper()
+        if link_alias and norm_alias(link_alias) != link_alias.lstrip('#'):
+            add(Problem(ERROR, where, 'rt_val_alias', dict(alias=link_alias)))
+        digis = [d for d in list(link.get('digis', []) or []) if str(d).strip()]
+        if len(digis) > 2:
+            add(Problem(ERROR, where, 'rt_val_digis', dict(num=len(digis))))
+        for digi in digis:
+            if not is_valid_call(_norm_call(digi)):
+                add(Problem(ERROR, where, 'rt_val_link_call', dict(call=_norm_call(digi))))
+        axip_ip = str(link.get('axip_ip', '') or '').strip()
+        axip_port = _int(link.get('axip_port', 0))
+        if axip_port is None or not 0 <= axip_port <= 65535:
+            add(Problem(ERROR, where, 'rt_val_axip_port', dict(port=link.get('axip_port'))))
+        elif bool(axip_ip) != bool(axip_port):
+            add(Problem(WARNING, where, 'rt_val_axip_half'))
+        for other in list(link.get('no_export_via', []) or []):
+            other = _norm_call(other)
+            if other == call:
+                add(Problem(WARNING, where, 'rt_val_export_self'))
+            elif other not in link_calls:
+                add(Problem(WARNING, where, 'rt_val_export_unknown', dict(call=other)))
+
+    # ---- parameters --------------------------------------------------------------
+    for key, value in dict(draft.get('params', {}) or {}).items():
+        if key not in PARAM_LIMITS:
+            continue
+        low, high = PARAM_LIMITS[key]
+        number = _int(value)
+        if number is None or not low <= number <= high:
+            add(Problem(ERROR, f'param {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
+                                                                          value=value)))
+
+    # ---- IP -------------------------------------------------------------------
+    ip_cfg = draft.get('ip', {}) if isinstance(draft.get('ip'), dict) else {}
+    my_ip_text = str(ip_cfg.get('my_ip', '') or '').strip()
+    my_ip = _ip(my_ip_text) if my_ip_text else None
+    if my_ip_text and my_ip is None:
+        add(Problem(ERROR, 'ip', 'rt_val_ip_invalid', dict(ip=my_ip_text)))
+    if my_ip_text:
+        bits = _int(ip_cfg.get('my_bits', 32))
+        if bits is None or not 1 <= bits <= 32:
+            add(Problem(ERROR, 'ip', 'rt_val_ip_bits', dict(bits=ip_cfg.get('my_bits'))))
+    netrom_users = False
+    for route in list(ip_cfg.get('routes', []) or []):
+        if not isinstance(route, dict):
+            continue
+        dest_text = str(route.get('dest', '') or '').strip()
+        bits = _int(route.get('bits', 32))
+        where = f'ip route {dest_text}/{route.get("bits")}'
+        dest = _ip(dest_text)
+        if dest is None:
+            add(Problem(ERROR, where, 'rt_val_ip_invalid', dict(ip=dest_text)))
+            continue
+        if bits is None or not 0 <= bits <= 32:
+            add(Problem(ERROR, where, 'rt_val_ip_bits', dict(bits=route.get('bits'))))
+            continue
+        if dest & ~netmask(bits) & 0xFFFFFFFF:
+            add(Problem(ERROR, where, 'rt_val_route_unmasked', dict(dest=dest_text, bits=bits)))
+        gateway = str(route.get('gateway', '') or '').strip()
+        if gateway and _ip(gateway) is None:
+            add(Problem(ERROR, where, 'rt_val_ip_invalid', dict(ip=gateway)))
+        if str(route.get('iface', 'NETROM')).upper() == 'NETROM':
+            netrom_users = True
+    for entry in list(ip_cfg.get('arp', []) or []):
+        if not isinstance(entry, dict):
+            continue
+        address = str(entry.get('ip', '') or '').strip()
+        where = f'ip arp {address}'
+        if _ip(address) is None:
+            add(Problem(ERROR, where, 'rt_val_ip_invalid', dict(ip=address)))
+        call = _norm_call(entry.get('call', ''))
+        if not call or not is_valid_call(call):
+            add(Problem(ERROR, where, 'rt_val_link_call', dict(call=call)))
+        mode = _int(entry.get('mode', 0))
+        if mode is None or not 0 <= mode <= 2:
+            add(Problem(ERROR, where, 'rt_val_arp_mode', dict(mode=entry.get('mode'))))
+        if str(entry.get('iface', 'NETROM')).upper() == 'NETROM':
+            netrom_users = True
+    if netrom_users and not my_ip_text:
+        add(Problem(WARNING, 'ip', 'rt_val_ip_no_own_ip'))
+    kernel = ip_cfg.get('kernel', {}) if isinstance(ip_cfg.get('kernel'), dict) else {}
+    kernel_ip_text = str(kernel.get('ip', '') or '').strip()
+    if kernel_ip_text:
+        kernel_ip = _ip(kernel_ip_text)
+        if kernel_ip is None:
+            add(Problem(ERROR, 'ip kernel', 'rt_val_ip_invalid', dict(ip=kernel_ip_text)))
+        elif my_ip is not None and kernel_ip == my_ip:
+            add(Problem(ERROR, 'ip kernel', 'rt_val_kernel_same_ip', dict(ip=kernel_ip_text)))
+    if kernel.get('enabled'):
+        if not platform.startswith('linux'):
+            add(Problem(WARNING, 'ip kernel', 'rt_val_kernel_os'))
+        if not kernel_ip_text:
+            add(Problem(WARNING, 'ip kernel', 'rt_val_kernel_no_ip'))
+    limits = ip_cfg.get('limits', {}) if isinstance(ip_cfg.get('limits'), dict) else {}
+    for key, (low, high) in LIMITS_RANGE.items():
+        if key not in limits:
+            continue
+        number = _int(limits[key])
+        if number is None or not low <= number <= high:
+            add(Problem(ERROR, f'ip limit {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
+                                                                              value=limits[key])))
+    for call in list(ip_cfg.get('no_ip_links', []) or []):
+        if _norm_call(call) not in link_calls:
+            add(Problem(WARNING, 'ip', 'rt_val_export_unknown', dict(call=_norm_call(call))))
+    port_modes = ip_cfg.get('ports', {}) if isinstance(ip_cfg.get('ports'), dict) else {}
+    if ports is not None:
+        for port_id in port_modes:
+            if _int(port_id) not in ports:
+                add(Problem(WARNING, f'ip port {port_id}', 'rt_val_port_missing', dict(port=port_id)))
+    return problems
+
+
+def has_errors(problems: list[Problem]) -> bool:
+    return any(p.level == ERROR for p in problems)
+
+
+def diff_configs(old: dict, new: dict, prefix: str = '') -> list[str]:
+    """Paths whose values differ (dicts recursively; lists of links/routes/arp by identity key)."""
+    result = []
+    if isinstance(old, dict) and isinstance(new, dict):
+        for key in sorted(set(old) | set(new), key=str):
+            if key in ('cli_rights', 'version'):
+                continue
+            result += diff_configs(old.get(key), new.get(key), f'{prefix}.{key}' if prefix else str(key))
+        return result
+    if isinstance(old, list) and isinstance(new, list) and prefix.split('.')[-1] in _LIST_KEYS:
+        ident = _LIST_KEYS[prefix.split('.')[-1]]
+        old_map = {ident(item): item for item in old if isinstance(item, dict)}
+        new_map = {ident(item): item for item in new if isinstance(item, dict)}
+        for key in sorted(set(old_map) | set(new_map), key=str):
+            label = f'{prefix}[{key}]'
+            if key not in old_map or key not in new_map:
+                result.append(label)
+            else:
+                result += diff_configs(old_map[key], new_map[key], label)
+        return result
+    if old != new:
+        result.append(prefix)
+    return result
+
+
+_LIST_KEYS = {
+    'links': lambda item: f"{item.get('call')}/{item.get('port_id')}",
+    'local': lambda item: str(item.get('call')),
+    'routes': lambda item: f"{item.get('dest')}/{item.get('bits')}",
+    'arp': lambda item: f"{item.get('ip')}@{item.get('iface')}",
+}
