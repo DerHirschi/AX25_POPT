@@ -101,6 +101,7 @@ class AX25Conn:
         self._tx_buf_l3: deque = deque()
         self._rx_pid           = 0xF0
         self.l3_link           = None   # Routing link handler if this connection is a node interlink
+        self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
         self._is_tx_buffer     = lambda : (self._prp_remote.is_tx_buffer() or
                                            not self.tx_buf_rawData.is_empty or
                                            bool(self._tx_buf_l3))
@@ -1241,6 +1242,7 @@ class AX25Conn:
 
     # ====== N2 Fail-Handling
     def handle_N2_fail(self):
+        self.l2_end_reason = 'failed'
         to_qso_win = f'\n*** Failed to connect to {self.to_call_str} > ' \
                      f'Port {self.own_port.port_id}\n'
         user_db_ent = self._userDB.get_entry(self.to_call_str, add_new=False)

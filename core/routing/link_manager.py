@@ -65,19 +65,30 @@ class LinkManager:
         TNN register_neigb(): link quality 1 ('Messung simulieren'), route quality
         10 (= 100 ms, LOCAL_ROUTEFIX is set in TNN allmodif.h; without it 400)."""
         for peer in self.e.db.peers:
-            if peer.soll_typ in (LOCAL, LOCAL_M) and peer.enabled:
-                peer.quality = 1
-                peer.link_state = 'up' if peer.internal else 'static'
-                node = self.e.db.add_route(peer, peer.call, LOCAL_ROUTE_QUALITY)
-                if node is not None:
-                    self.e.db.update_lt(peer, peer.call, 1)
-                    alias = (peer.alias or '')
-                    if peer.hidden and not alias.startswith('#'):
-                        alias = '#' + (alias or peer.call.split('-')[0])[:5]
-                    if alias != node.alias:
-                        # set directly: an alias may also be removed again
-                        node.alias = alias[:6]
-                        node.changed = time.time()
+            if peer.soll_typ not in (LOCAL, LOCAL_M) or not peer.enabled:
+                continue
+            if peer.soll_typ == LOCAL_M and not peer.internal:
+                # L+ is measured (local_measure.py), no simulated first measurement
+                node = self.e.db.find_node(peer.call)
+                if node is not None and peer.routes.get(node.call) is not None:
+                    self.apply_local_alias(peer, node)
+                continue
+            peer.quality = 1
+            peer.link_state = 'up' if peer.internal else 'static'
+            node = self.e.db.add_route(peer, peer.call, LOCAL_ROUTE_QUALITY)
+            if node is not None:
+                self.e.db.update_lt(peer, peer.call, 1)
+                self.apply_local_alias(peer, node)
+
+    @staticmethod
+    def apply_local_alias(peer, node):
+        alias = (peer.alias or '')
+        if peer.hidden and not alias.startswith('#'):
+            alias = '#' + (alias or peer.call.split('-')[0])[:5]
+        if alias != node.alias:
+            # set directly: an alias may also be removed again
+            node.alias = alias[:6]
+            node.changed = time.time()
 
     # ---- AXIP ---------------------------------------------------------------
     def resolve_axip(self, peer) -> tuple:
@@ -163,8 +174,10 @@ class LinkManager:
             try:
                 if action == 'connect':
                     self._connect(obj)
-                elif action == 'disconnect':
+                elif action in ('disconnect', 'disconnect_conn'):
                     obj.conn_disco()
+                elif action == 'measure':
+                    self.e.lplus.connect(obj)
                 elif action == 'downlink':
                     self.e.start_downlink(*obj)
             except Exception as ex:

@@ -72,6 +72,7 @@ class Peer:
         self.his_quality = 0         # his measurement (told in his L3RTT)
         self.rttstart = 0            # tic10 of outstanding measurement
         self.rtt_time = 0            # seconds until next measurement
+        self.meas_conn = None        # L+: running test connection
         self.last_rtt = 0            # last measured rtt (10 ms)
         self.version = ''
         self.maxtime = 0

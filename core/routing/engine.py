@@ -27,6 +27,7 @@ from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations
 from core.routing.constants import DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, FLEXNET, NETROM, THENETMOD, is_netrom_class
 from core.routing.link_manager import LinkManager
+from core.routing.local_measure import LocalMeasure
 from core.routing.routing_db import RoutingDB
 
 TRACE_MAX = 2000
@@ -52,6 +53,7 @@ class RoutingEngine:
         self.version_str = 'POPT' + VER.split('.')[1] if '.' in VER else 'POPT'
         self.bridge = RoutingBridge()
         self.links = LinkManager(self)
+        self.lplus = LocalMeasure(self)
         self.l3 = NetRomL3(self)
         self.l4 = NetRomL4(self)
         self.nrr = NetRomNRR(self)
@@ -271,6 +273,7 @@ class RoutingEngine:
 
     def _second_tick(self, second: int):
         self.links.tick()
+        self.lplus.tick()
         self.l3.l3rtt_service()
         self.l4.second_tick()
         self.nrr.second_tick()
@@ -324,6 +327,8 @@ class RoutingEngine:
             _, peer, text = event
             peer.set_link_state('down')
             peer.last_error = text
+        elif kind == 'lplus':
+            self.lplus.event(*event[1:])
         elif kind == 'reload':
             self.load_config()
         elif kind == 'l4_downlink':

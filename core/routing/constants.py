@@ -111,11 +111,14 @@ DEFAULT_PARAMS = dict(
     l4_acktim=1,          # 25: L4-Acktim (l4_beta2)
     timeout=3600,         # 13: Timeout   (L4 no-activity, ininat, s)
     l3_max_time=0,        # 02: L3-MaxTime (mymaxtime, 0 = off)
+    test_ssid=15,         # 10: TestSSID (testid, SSID of the L+ test connect)
     max_nodes=500,
 )
+MESSTIME = 180            # l3local.h: L+ test interval (s)
 
 PARAM_LIMITS = dict(
     min_quality=(0, 255), l3_max_lt=(5, 50), infocast=(6, 960), broadcast=(1, 240),
     lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
-    l4_acktim=(1, 1000), timeout=(60, 54000), l3_max_time=(0, 60000), max_nodes=(10, 5000),
+    l4_acktim=(1, 1000), timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15),
+    max_nodes=(10, 5000),
 )
