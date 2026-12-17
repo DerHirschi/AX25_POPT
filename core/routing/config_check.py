@@ -115,6 +115,12 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
                 add(Problem(WARNING, where, 'rt_val_export_self'))
             elif other not in link_calls:
                 add(Problem(WARNING, where, 'rt_val_export_unknown', dict(call=other)))
+        for other in list(link.get('no_transit_with', []) or []):
+            other = _norm_call(other)
+            if other == call:
+                add(Problem(WARNING, where, 'rt_val_transit_self'))
+            elif other not in link_calls:
+                add(Problem(WARNING, where, 'rt_val_transit_unknown', dict(call=other)))
 
     # ---- parameters --------------------------------------------------------------
     for key, value in dict(draft.get('params', {}) or {}).items():

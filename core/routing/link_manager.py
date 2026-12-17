@@ -41,7 +41,7 @@ class LinkManager:
                 # keep runtime state of unchanged links
                 prev.cfg, prev.alias, prev.hidden, prev.enabled = peer.cfg, peer.alias, peer.hidden, peer.enabled
                 prev.axip, prev.info, prev.constatus = peer.axip, peer.info, peer.constatus
-                prev.no_export_via = peer.no_export_via
+                prev.no_export_via, prev.no_transit_with = peer.no_export_via, peer.no_transit_with
                 peer = prev
             peers.append(peer)
         for local in routing_cfg.get('local', []):

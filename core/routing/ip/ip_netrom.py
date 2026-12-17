@@ -37,6 +37,10 @@ class NetromIpIface:
         if engine.is_own_call(node.call):
             svc.drop('netrom_own_call', entry.call)
             return False
+        if engine.transit_blocked(engine.rx_peer, best):
+            svc.count('ipOutDiscards')
+            svc.drop('transit_blocked', f'{engine.rx_peer.call} -> {best.call}')
+            return False
         limit = svc.limit('netrom_queue')
         if limit and best.is_up and engine.l3.congested(best, limit):
             svc.count('ipOutDiscards')

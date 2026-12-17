@@ -120,7 +120,11 @@ class NetRomL3:
             return
         if dest == self.myid and opcode == 0:
             # l3netrom.c: L3TCPUDP (opcode 0, no NRR) to us is an IP datagram (0x0C 0x0C 0 0 0)
-            self.e.ip.rx_netrom(origin, payload)
+            self.e.rx_peer = peer               # IP forwarding checks the transit lock
+            try:
+                self.e.ip.rx_netrom(origin, payload)
+            finally:
+                self.e.rx_peer = None
             return
         if dest == self.myid or self.e.is_local_station(dest):
             self.e.l4.rx_frame(peer, origin, dest, payload)
@@ -137,6 +141,9 @@ class NetRomL3:
             return
         if ttl == 0 or origin == self.myid or best is peer:
             self.e.stat('l3_dropped')
+            return
+        if self.e.transit_blocked(peer, best):
+            self.e.stat('l3_transit_blocked')
             return
         if self._send_i(best, codec.set_ttl(payload, ttl)):
             best.stats['tx_l3'] += 1

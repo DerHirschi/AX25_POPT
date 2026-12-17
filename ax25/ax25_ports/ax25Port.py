@@ -155,6 +155,11 @@ class AX25Port(object):
         self._update_monitor(ax25frame=frame, tx=True)
         self._dualPort_monitor_input(ax25frame=frame, tx=True)
         try:
+            # own TX bytes for the port load (routing traffic monitor)
+            self._mh.count_port_bytes(self.port_id, len(getattr(frame, 'data_bytes', b'') or b''), tx=True)
+        except Exception as ex:
+            logger.debug(f'Port {self.port_id}: TX byte count: {ex}')
+        try:
             self._tx_device(frame, tnc_channel)
         except (AX25DeviceERROR, AX25DeviceFAIL):
             logger.error(f"Error: tx_device() Port: {self.port_id}")

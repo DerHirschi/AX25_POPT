@@ -12,7 +12,7 @@ import time
 from collections import deque
 
 from ax25.ax25_netrom import codec
-from core.routing.constants import DG, VC, VC_FAR, FLEXNET
+from core.routing.constants import DG, VC, VC_FAR, FLEXNET, LEARN, is_netrom_class
 
 NOTKNOWN, ISLOCAL, VIAFLEX, DIRECT, LOOPED = 1, 2, 3, 4, 5
 MAX_ENTRIES = 29
@@ -85,13 +85,22 @@ class NetRomNRR:
                 raw[6] |= ((ret - 1) << 5) & 0xE0
                 lt |= codec.NRR_ECHO_FLAG
             entries.append((bytes(raw), lt & 0xFF))
-        self._send(origin, dest, ttl, payload[15:20], entries)
+        if not self._send(origin, dest, ttl, payload[15:20], entries, rxpeer=rxpeer):
+            return
         self.e.stat('nrr_forwarded' if not ret else 'nrr_returned')
 
-    def _send(self, origin: str, dest: str, ttl: int, l4head: bytes, entries: list) -> bool:
-        """TNN send_nrr_frame(): only via a datagram (DG) route."""
-        _node, peer, _q = self.db.iscall(dest, DG)
+    def _send(self, origin: str, dest: str, ttl: int, l4head: bytes, entries: list, rxpeer=None,
+              via=None) -> bool:
+        """TNN send_nrr_frame(): only via a datagram (DG) route. via: PoPT first-hop test –
+        the frame goes to this neighbour instead of the best one (own requests only)."""
+        if via is not None:
+            peer = via
+        else:
+            _node, peer, _q = self.db.iscall(dest, DG)
         if peer is None:
+            return False
+        if self.e.transit_blocked(rxpeer, peer):
+            self.e.stat('nrr_transit_blocked')
             return False
         frame = codec.encode_nrr(origin, dest, ttl, l4head, entries)
         if self.e.l3.send_i(peer, frame):
@@ -100,24 +109,49 @@ class NetRomNRR:
         return False
 
     # ------------------------------------------------------------------ requests
-    def request(self, dest: str, requester: str = 'GUI') -> tuple[int, str]:
-        """TNN request_nrr(). Returns (uid, error_text)."""
+    def request(self, dest: str, requester: str = 'GUI', via: str = '') -> tuple[int, str]:
+        """TNN request_nrr(). Returns (uid, error_text).
+        via (PoPT): first hop test – the unchanged NRR frame goes to this neighbour instead of
+        the best one. Every following hop routes it by its own best way (TNN nrr_rx())."""
         node = self.db.find_node(dest) or self.db.find_alias(dest)
         if node is None:
             return 0, f'No entry for: {dest}'
+        if via:
+            peer, err = self.first_hop(node.call, via)
+            if peer is None:
+                return 0, err
+            return self._start(node, peer, requester, forced=True)
         _n, peer, quality = self.db.iscall(node.call, DG)
         if peer is None or not quality:
             return self._flex_request(node, requester)
+        return self._start(node, peer, requester)
+
+    def first_hop(self, dest: str, via: str):
+        """Neighbour usable for a first hop test to dest: (peer, '') or (None, reason).
+        It must report dest itself with a quality: otherwise its best way may lead back to us
+        and it drops the frame silently (nrr_rx(): rxpp == topp)."""
+        via = str(via or '').upper()
+        peer = next((p for p in self.db.peers if p.call == via and p.is_up), None)
+        if peer is None:
+            return None, f'{via}: no active link'
+        if not is_netrom_class(peer.typ):
+            return None, f'{via}: no NET/ROM link'
+        entry = peer.routes.get(dest)
+        if entry is None or not entry.quality or entry.quality == LEARN:
+            return None, f'{dest} is not reported by {via}'
+        return peer, ''
+
+    def _start(self, node, peer, requester: str, forced: bool = False) -> tuple[int, str]:
         self._uid = self._uid % 0xFFFF + 1
         uid = self._uid
         ttl = int(self.e.params['lifetime'])
         myid = self.e.node_call
         entries = [(codec.encode_ax25call(myid), (ttl + 1) & codec.NRR_LT_MASK)]
         l4head = bytes([0x00, 0x01, uid >> 8, uid & 0xFF, 0x00])
-        if not self._send(myid, node.call, ttl, l4head, entries):
+        if not self._send(myid, node.call, ttl, l4head, entries, via=peer if forced else None):
             return 0, f'NRR to {node.call} not sent'
         self.pending[uid] = dict(dest=node.call, alias=node.alias, started=time.time(), requester=requester,
-                                 via=peer.call)
+                                 via=peer.call, forced=forced)
         self.e.stat('nrr_requests')
         return uid, ''
 
@@ -161,7 +195,8 @@ class NetRomNRR:
         req = req or {}
         self.results.append(dict(
             seq=self._seq, uid=uid, status=status, text=text, hops=hops, dest=req.get('dest', '?'),
-            alias=req.get('alias', ''), via=req.get('via', ''), requester=req.get('requester', ''),
+            alias=req.get('alias', ''), via=req.get('via', ''), forced=bool(req.get('forced')),
+            requester=req.get('requester', ''),
             started=req.get('started', 0.0), finished=time.time(),
             rtt=(time.time() - req['started']) if req.get('started') else 0.0,
         ))

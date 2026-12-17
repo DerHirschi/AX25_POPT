@@ -10,7 +10,7 @@ Schema:
         alias     = str,        # node alias (TNN: ALIAS), max 6 chars
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
-                       constatus, no_export_via} ],
+                       constatus, no_export_via, no_transit_with} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
 
 External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
@@ -45,7 +45,7 @@ def getNew_routing_cfg() -> dict:
 
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
-                axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[])
+                axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[], no_transit_with=[])
 
 
 def _norm_call(value) -> str:
@@ -93,6 +93,10 @@ def normalize_link(entry: dict) -> dict | None:
     # announced on this link (e.g. keep a test network out of the live network)
     link['no_export_via'] = sorted({_norm_call(c) for c in list(entry.get('no_export_via', []) or [])
                                     if _norm_call(c) and _norm_call(c) != call})
+    # PoPT transit lock: no L3 / NRR / IP-over-NET/ROM frame received from this link is
+    # forwarded to one of these links and vice versa (evaluated symmetrically)
+    link['no_transit_with'] = sorted({_norm_call(c) for c in list(entry.get('no_transit_with', []) or [])
+                                      if _norm_call(c) and _norm_call(c) != call})
     return link
 
 

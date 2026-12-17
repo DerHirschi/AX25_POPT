@@ -35,6 +35,7 @@ class Ax25IpIface:
         if ok is False:
             self.svc.drop('ax25_send_failed', f'{dest} port {port_id}')
             return False
+        engine.count_traffic('TX', dest, port_id, len(payload), 'ip' if pid == c.PID_IP else 'arp')
         return True
 
     def send(self, port_id: int, gateway: int, datagram: bytes, tos: int) -> bool:
@@ -74,11 +75,13 @@ class Ax25IpIface:
     # ------------------------------------------------------------------ RX
     def rx_ip(self, port_id: int, from_call: str, datagram: bytes):
         self.svc.count('ax25_rx')
+        self.svc.engine.count_traffic('RX', from_call, port_id, len(datagram), 'ip')
         self.svc.router.input(datagram, port_id, from_call=from_call)
 
     def rx_arp(self, port_id: int, data: bytes):
         """arp_service()"""
         svc = self.svc
+        svc.engine.count_traffic('RX', '', port_id, len(data), 'arp')
         if not svc.arp_allowed(port_id):
             svc.drop('arp_disabled_on_port', f'port {port_id}')
             return

@@ -14,6 +14,7 @@ from gui.routing.common import SortableTree, fmt_ms, fmt_age, fmt_clock, palette
 from gui.routing.tab_nodes import ROUTE_COLUMNS
 
 RESULT_COLUMNS = [('time', 'rt_col_time', 70, tk.CENTER), ('dest', 'rt_col_dest', 90),
+                  ('via', 'rt_col_first_hop', 90, tk.CENTER),
                   ('status', 'rt_col_state', 70, tk.CENTER), ('rtt', 'rt_col_total_time', 80, tk.CENTER),
                   ('by', 'rt_col_requester', 80, tk.CENTER), ('text', 'rt_col_content', 520)]
 
@@ -35,6 +36,8 @@ class TraceTab(ttk.Frame):
         entry.bind('<Return>', lambda _e: self._mark())
         ttk.Button(bar, text=s('rt_btn_show_ways'), command=self._mark).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text=s('rt_btn_check_route'), command=self._check).pack(side=tk.LEFT, padx=2)
+        self._via_btn = ttk.Button(bar, text=s('rt_btn_check_via'), command=self._check_via)
+        self._via_btn.pack(side=tk.LEFT, padx=2)
         ttk.Label(bar, text=s('rt_hint_nrr_cost')).pack(side=tk.LEFT, padx=10)
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -43,6 +46,7 @@ class TraceTab(ttk.Frame):
         self._ways_info.pack(anchor='w', padx=4)
         self.ways = SortableTree(ways, ROUTE_COLUMNS, height=5)
         self.ways.pack(fill=tk.BOTH, expand=True)
+        self.ways.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_via())
         results = ttk.LabelFrame(pane, text=s('rt_trace_results'))
         self.results = SortableTree(results, RESULT_COLUMNS, height=6)
         self.results.pack(fill=tk.BOTH, expand=True)
@@ -89,11 +93,13 @@ class TraceTab(ttk.Frame):
                     route['timeout'] or s('rt_fixed'), route['reported'], fmt_age(route['updated'])),
                     ('own' if best else ('up' if route['quality'] else 'off'),)))
         self.ways.set_rows(rows)
+        self._update_via()
         result_rows = []
         for result in snap.get('nrr', []):
             tag = 'up' if result['status'] == 'ok' else 'down'
             result_rows.append((str(result['seq']), (
-                fmt_clock(result['finished']), result['dest'], result['status'],
+                fmt_clock(result['finished']), result['dest'],
+                f"{result.get('via', '')}{' !' if result.get('forced') else ''}", result['status'],
                 f"{result['rtt'] * 1000:.0f} ms" if result['rtt'] else '-', result.get('requester', ''),
                 result['text']), (tag,)))
         self.results.set_rows(result_rows)
@@ -102,7 +108,22 @@ class TraceTab(ttk.Frame):
             self.results.tree.selection_set(last)
             self.results.tree.see(last)
 
-    def _check(self):
+    def _selected_way(self) -> str:
+        iid = self.ways.selected()
+        return iid.split('|')[0] if iid else ''
+
+    def _update_via(self):
+        """'Check over this way' only for a selected neighbour that reports the destination."""
+        iid = self.ways.selected()
+        ok = bool(iid) and 'off' not in self.ways.tree.item(iid, 'tags')
+        self._via_btn.state(['!disabled'] if ok else ['disabled'])
+
+    def _check_via(self):
+        via = self._selected_way()
+        if via:
+            self._check(via)
+
+    def _check(self, via: str = ''):
         engine = self._win.engine
         dest = self._dest.get().strip().upper()
         if engine is None or not dest:
@@ -116,7 +137,7 @@ class TraceTab(ttk.Frame):
                 self._win.set_status(err)
             else:
                 self._win.set_status(self._getTabStr('rt_done_nrr_sent').format(dest=dest))
-        self._win.submit(engine.route_trace, dest, 'GUI', on_done=done)
+        self._win.submit(engine.route_trace, dest, 'GUI', via, on_done=done)
 
     def _draw_selected(self):
         canvas = self._canvas

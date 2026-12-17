@@ -38,10 +38,12 @@ from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.routing_db import RoutingDB
+from core.routing.traffic import TrafficMeter
 
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
-SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping')
+SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
+              'traffic')
 SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
 
 
@@ -87,6 +89,9 @@ class RoutingEngine:
         self._snap_want = {}            # part -> monotonic time of the last request (GUI threads)
         self._published = None          # last published GUI snapshot (replaced as a whole)
         self._publish_next = 0.0
+        self.rx_peer = None             # worker: link of the L3 frame being processed (transit lock)
+        self.traffic = TrafficMeter(self._port_byte_counters if popt_handler is not None else None,
+                                    self._port_info if popt_handler is not None else None)
 
     # ================================================================ lifecycle
     def start(self):
@@ -280,6 +285,13 @@ class RoutingEngine:
     def stat(self, name: str):
         self.counters[name] = self.counters.get(name, 0) + 1
 
+    @staticmethod
+    def transit_blocked(in_peer, out_peer) -> bool:
+        """PoPT transit lock between two links (symmetric, config no_transit_with)."""
+        if in_peer is None or out_peer is None or in_peer is out_peer:
+            return False
+        return out_peer.call in in_peer.no_transit_with or in_peer.call in out_peer.no_transit_with
+
     def get_port(self, port_id: int):
         try:
             return self.popt.port_manager.ax25_ports.get(int(port_id))
@@ -289,10 +301,26 @@ class RoutingEngine:
     def post(self, *event):
         self._q.put(event)
 
-    def trace(self, direction: str, peer, frame: bytes):
-        """Debug monitor ring buffer (short summary, decoded lazily by the GUI)."""
+    def trace(self, direction: str, peer, frame: bytes, size: int | None = None, kind: str = ''):
+        """Debug monitor ring buffer (short summary, decoded lazily by the GUI) and traffic
+        monitor. size: real length when frame is shortened, kind: traffic kind if not NET/ROM."""
         self._trace_seq += 1
         self.trace_buf.append((self._trace_seq, time.time(), direction, peer.call, peer.port_id, bytes(frame[:256])))
+        self.traffic.count(direction, peer.call, peer.port_id, frame, size=size, kind=kind)
+
+    def count_traffic(self, direction: str, call: str, port_id: int, size: int, kind: str):
+        """Traffic without a trace entry (received NODES UI of links, IP/ARP over AX.25)."""
+        self.traffic.count(direction, call, port_id, b'', size=size, kind=kind)
+
+    def _port_byte_counters(self) -> dict:
+        mh = getattr(self.popt, 'get_MH', None)
+        return mh.get_port_byte_counters() if mh is not None else {}
+
+    @staticmethod
+    def _port_info(port_id: int) -> tuple[str, int]:
+        from cfg.popt_config import POPT_CFG
+        cfg = POPT_CFG.get_port_CFG_fm_id(port_id) or {}
+        return str(cfg.get('parm_PortName', '') or ''), int(cfg.get('parm_baud', 0) or 0)
 
     # ================================================================ port thread API
     def claim_incoming_link(self, conn):
@@ -434,6 +462,7 @@ class RoutingEngine:
                 self.l4.node_lost(call)
                 self.ip.node_removed(call)
             self.ip.minute_tick()
+            self.traffic.minute_tick()
 
     def _handle(self, event):
         kind = event[0]
@@ -463,7 +492,9 @@ class RoutingEngine:
             if conf.get('via_calls_str'):
                 self.stat('nodes_ui_digipeated')   # only direct broadcasts (TNN: sdl3ui to NODES)
                 return
-            self.l3.rx_ui_broadcast(peer, bytes(conf.get('payload', b'')))
+            payload = bytes(conf.get('payload', b''))
+            self.count_traffic('RX', peer.call, peer.port_id, len(payload), 'nodes')
+            self.l3.rx_ui_broadcast(peer, payload)
         elif kind == 'ip_ui':
             _, port_id, pid, conf = event
             self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper())
@@ -698,12 +729,13 @@ class RoutingEngine:
         session.start_cli()
 
     # ================================================================ route trace (NRR)
-    def route_trace(self, dest: str, requester: str = 'GUI') -> tuple[int, str]:
-        """Any thread: start a NET/ROM Record Route request (TNN 'NODES <call>')."""
+    def route_trace(self, dest: str, requester: str = 'GUI', via: str = '') -> tuple[int, str]:
+        """Any thread: start a NET/ROM Record Route request (TNN 'NODES <call>').
+        via: PoPT first hop test over this neighbour."""
         if not self.enabled or not self.node_call:
             return 0, 'NET/ROM routing is disabled'
         with self.db.lock:
-            return self.nrr.request(norm_call(dest), requester)
+            return self.nrr.request(norm_call(dest), requester, via=norm_call(via) if via else '')
 
     def get_route_traces(self, after_seq: int = 0) -> list:
         with self.db.lock:
@@ -797,6 +829,8 @@ class RoutingEngine:
             snap['nrr'] = self.nrr.get_results(0)
         if 'ping' in parts:
             snap['ping'] = self.ip.ping.results(0)
+        if 'traffic' in parts:
+            snap['traffic'] = self.traffic.snapshot()
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap

@@ -44,7 +44,7 @@ LINK_COLUMNS = [
     ('call', 'rt_col_alias_call', 130), ('typ', 'rt_col_type', 40, tk.CENTER), ('port', 'rt_col_port', 45, tk.CENTER),
     ('digis', 'Digis', 100), ('axip', 'AXIP', 160), ('hidden', 'rt_col_hidden', 55, tk.CENTER),
     ('enabled', 'rt_col_enabled', 50, tk.CENTER), ('demand', 'rt_col_on_demand', 70, tk.CENTER),
-    ('export', 'rt_col_export_filter', 110), ('info', 'rt_col_info', 150),
+    ('export', 'rt_col_export_filter', 110), ('transit', 'rt_col_transit_lock', 100), ('info', 'rt_col_info', 150),
 ]
 LOCAL_COLUMNS = [
     ('call', 'rt_col_station', 90), ('alias', 'Alias', 60), ('cli', 'CLI', 70, tk.CENTER),
@@ -325,7 +325,7 @@ class ConfigTab(ttk.Frame):
                 ' '.join(link['digis']), axip, s('rt_yes') if link['hidden'] else '',
                 s('rt_yes') if link['enabled'] else s('rt_no'),
                 s('rt_yes') if link['typ'] == 'N-' and link.get('constatus', True) else '',
-                ' '.join(link.get('no_export_via', [])), link['info'],
+                ' '.join(link.get('no_export_via', [])), ' '.join(link.get('no_transit_with', [])), link['info'],
             ), ('up' if link['enabled'] else 'off',)))
         self._links.set_rows(rows)
         self._ext.set_rows(ext_rows)

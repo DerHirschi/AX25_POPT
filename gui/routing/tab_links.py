@@ -145,6 +145,7 @@ class LinksTab(ttk.Frame):
                                          demand=s('rt_yes') if peer.get('on_demand') else s('rt_no'),
                                          idle=peer.get('l3_idle', 0)),
             s('rt_link_detail_export').format(calls=' '.join(peer.get('no_export_via', [])) or '-'),
+            s('rt_link_detail_transit').format(calls=' '.join(peer.get('no_transit_with', [])) or '-'),
             'Stat: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
             f"{s('rt_last_message')}: {peer['last_error'] or '-'}",
         ]

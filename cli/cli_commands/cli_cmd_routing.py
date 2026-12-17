@@ -3,6 +3,7 @@ Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
 (TNN SYSHELP / l7showl3.c, l7ccp.c, l7cmds.c, l3thenet.c, mh.c):
 
     NODES    [*|[-]<qual>|<<nbr>|mask|name:|:name]   N <node|alias> [*]  (route test)
+             PoPT, sysop: N <node> VIA <neighbour>  (route test over this first hop)
     DEST     like NODES, FlexNet destinations with SSID ranges
     ROUTES   [*|+]   R <call>   (sysop: R <call> QUAL=n CONSTATUS=0|1 for N- links)
     LINKS    sysop: L +/- <typ> <port> <alias>:<call> [digi1 [digi2]] [INFO=<text>]
@@ -72,9 +73,18 @@ class CliCmdRouting(CliModulBase):
         engine = self._engine()
         if engine is None:
             return self._not_active()
-        text, test_call = cli_view.show_nodes(engine, self._args(), dest=dest)
+        args = self._args()
+        via = ''
+        words = args.split()
+        if not dest and len(words) >= 3 and words[-2].upper() == 'VIA':
+            # PoPT extension: first hop test (generates traffic on every hop -> sysop only)
+            if not self._is_sysop():
+                return f'\r{self._prefix(engine)}VIA: sysop only\r'
+            via = words[-1].upper()
+            args = ' '.join(words[:-2])
+        text, test_call = cli_view.show_nodes(engine, args, dest=dest)
         if test_call:
-            uid, err = engine.route_trace(test_call, requester=self._to_call_str)
+            uid, err = engine.route_trace(test_call, requester=self._to_call_str, via=via)
             if uid:
                 self._pending_traces[uid] = time.time()
             elif err:

@@ -138,6 +138,22 @@ class LinkDialog(tk.Toplevel):
         if not calls:
             ttk.Label(exp, text=s('rt_hint_export_no_links')).pack(anchor='w')
         row += 1
+        # PoPT transit lock (no forwarding between this link and the marked links)
+        tra = ttk.LabelFrame(frm, text=s('rt_lbl_transit_lock'), padding=4)
+        tra.grid(row=row, column=0, columnspan=4, sticky='ew', pady=4)
+        ttk.Label(tra, text=s('rt_hint_transit_lock'), wraplength=420, justify=tk.LEFT).pack(anchor='w')
+        t_calls = sorted({c for c in (link_calls or []) if c != data['call']} | set(data.get('no_transit_with', [])))
+        self._transit_calls = t_calls
+        self._transit = tk.Listbox(tra, selectmode=tk.MULTIPLE, height=min(6, max(2, len(t_calls))),
+                                   exportselection=False)
+        for index, call in enumerate(t_calls):
+            self._transit.insert(tk.END, call)
+            if call in data.get('no_transit_with', []):
+                self._transit.selection_set(index)
+        self._transit.pack(fill=tk.X, pady=2)
+        if not t_calls:
+            ttk.Label(tra, text=s('rt_hint_export_no_links')).pack(anchor='w')
+        row += 1
         btn = ttk.Frame(frm)
         btn.grid(row=row, column=0, columnspan=4, sticky='e', pady=(8, 0))
         ttk.Button(btn, text=s('rt_btn_apply'), command=self._save).pack(side=tk.LEFT, padx=2)
@@ -192,6 +208,7 @@ class LinkDialog(tk.Toplevel):
             axip_ip=self._axip_ip.get().strip() if is_axip else '', axip_port=axip_port, info=self._info.get(),
             constatus=self._constatus.get(),
             no_export_via=[self._export_calls[i] for i in self._export.curselection()],
+            no_transit_with=[self._transit_calls[i] for i in self._transit.curselection()],
         ))
         if link is None:
             return self._error('rt_err_link_data')

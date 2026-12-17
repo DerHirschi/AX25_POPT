@@ -339,7 +339,7 @@ class TestNodeCliCommands(unittest.TestCase):
         eng.get_route_traces = MagicMock(return_value=[dict(seq=1, uid=7, text='Route (DG): TEST01 TEST02 MDD2DD')])
         cli = make_node_cli(engine=eng)
         self.assertIn('Routes to mdd2dd:MDD2DD', self._run(cli, 'NODES', 'MDD2DD'))
-        eng.route_trace.assert_called_once_with('MDD2DD', requester='MD8TES')
+        eng.route_trace.assert_called_once_with('MDD2DD', requester='MD8TES', via='')
         self.assertEqual(cli._routing_cmds.cron(), '\rTEST1:TEST01> Route (DG): TEST01 TEST02 MDD2DD\r')
         self.assertEqual(cli._routing_cmds.cron(), '')
 

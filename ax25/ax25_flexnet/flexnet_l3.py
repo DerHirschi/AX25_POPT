@@ -79,7 +79,7 @@ class FlexNetL3:
         conn.send_l3_frame(data, FLEXNET_PID)
         peer.stats['tx_frames'] += 1
         peer.stats['tx_bytes'] += len(data)
-        self.e.trace('TX', peer, b'F' + data[:80])
+        self.e.trace('TX', peer, b'F' + data[:80], size=len(data), kind='flexnet')
         return True
 
     def ssid_range(self) -> tuple:
@@ -226,7 +226,7 @@ class FlexNetL3:
         if not data or peer.conn is None:
             return
         peer.stats['rx_frames'] += 1
-        self.e.trace('RX', peer, b'F' + bytes(data[:80]))
+        self.e.trace('RX', peer, b'F' + bytes(data[:80]), size=len(data), kind='flexnet')
         kind = chr(data[0])
         body = bytes(data[1:])
         if kind == '0':
