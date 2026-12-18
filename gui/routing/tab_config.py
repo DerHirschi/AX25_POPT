@@ -324,11 +324,19 @@ class ConfigTab(ttk.Frame):
         self._auto_unknown = tk.BooleanVar(self)
         ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown,
                         command=self._mark).grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
+        for index, key in enumerate(('lock_export', 'lock_transit')):
+            var = tk.BooleanVar(self)
+            ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var,
+                            command=self._mark).grid(row=4 + index, column=0, columnspan=3, sticky='w')
+            self._auto_locks[key] = var
+        ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=380,
+                  justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
         locator = POPT_CFG.get_guiCFG_locator()
         self._auto_loc = ttk.Label(limits, wraplength=380, justify=tk.LEFT,
                                    text=s('rt_auto_locator').format(loc=locator) if locator
                                    else s('rt_auto_no_locator'))
-        self._auto_loc.grid(row=4, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(6, 0))
         if not locator:
             self._auto_loc.configure(foreground=palette(self)['wait'])
 
@@ -353,6 +361,8 @@ class ConfigTab(ttk.Frame):
         for key, var in self._auto_vals.items():
             var.set(str(auto[key]))
         self._auto_unknown.set(auto['unknown'])
+        for key, var in self._auto_locks.items():
+            var.set(auto[key])
         self._update_auto_ports()
 
     # ================================================================ fill / collect
@@ -460,6 +470,7 @@ class ConfigTab(ttk.Frame):
         ip_cfg['no_ip_links'] = [self._noip.get(i) for i in self._noip.curselection()]
         values = {key: var.get().strip() for key, var in self._auto_vals.items()}
         values['unknown'] = self._auto_unknown.get()
+        values.update({key: var.get() for key, var in self._auto_locks.items()})
         cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         return cfg

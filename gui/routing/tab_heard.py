@@ -115,8 +115,8 @@ class HeardTab(ttk.Frame):
         iid = self.refused.selected()
         item = next((r for r in (self._snap.get('auto') or {}).get('refused', [])
                      if f"{r['call']}|{r['port_id']}" == iid), None)
-        if item is None or self._win.admin() is None:
-            return
+        if item is None or item.get('reason') == 'own' or self._win.admin() is None:
+            return              # the own call is never a link
         mode = ((self._snap.get('auto') or {}).get('cfg') or {}).get('ports', {}).get(item['port_id'], 4)
         link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ=MODE_TYPE.get(mode, 'N'))
         LinkDialog(self, port_choices(), link, self._store, [], self._win.add_win_gc, new=True,

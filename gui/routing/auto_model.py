@@ -8,7 +8,7 @@ stations and the draft block routing['auto'] built from the widget values.
 from core.routing.config import AUTO_LIMITS, AUTO_MODES, AUTO_SWITCHES
 
 MODE_TYPE = {1: 'N-', 2: 'I', 3: 'F', 4: 'N'}    # link dialog type for a port mode
-REASONS = ('too_far', 'unknown_distance', 'max_links', 'configured')
+REASONS = ('too_far', 'unknown_distance', 'max_links', 'configured', 'mode', 'own')
 SOURCES = ('link', 'nodes')
 
 
@@ -29,12 +29,27 @@ def reason_text(get, reason: str) -> str:
     return get(f'rt_auto_reason_{reason}') if reason in REASONS else str(reason or '-')
 
 
+def lock_text(get, peer: dict) -> str:
+    """Locks of an auto link against all other links (auto cfg lock_export / lock_transit):
+    empty when it has none."""
+    export, transit = bool(peer.get('lock_export_all')), bool(peer.get('lock_transit_all'))
+    if export and transit:
+        return get('rt_auto_locked_both')
+    if export:
+        return get('rt_auto_locked_export')
+    if transit:
+        return get('rt_auto_locked_transit')
+    return ''
+
+
 def peer_auto_text(get, peer: dict) -> str:
     """'Auto' column of the links tab: empty for configured links."""
     if not peer.get('auto'):
         return ''
-    return get('rt_auto_col').format(km=km_text(get, peer.get('auto_km')),
+    text = get('rt_auto_col').format(km=km_text(get, peer.get('auto_km')),
                                      source=source_text(get, peer.get('auto_source', '')))
+    locks = lock_text(get, peer)
+    return f'{text}, {locks}' if locks else text
 
 
 def refused_rows(get, auto: dict, fmt_age) -> list[tuple]:
