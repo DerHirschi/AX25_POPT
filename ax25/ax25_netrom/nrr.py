@@ -102,13 +102,14 @@ class NetRomNRR:
         self.e.stat('nrr_forwarded' if not ret else 'nrr_returned')
 
     def _send(self, origin: str, dest: str, ttl: int, l4head: bytes, entries: list, rxpeer=None,
-              via=None) -> bool:
+              via=None, port_ok=None) -> bool:
         """TNN send_nrr_frame(): only via a datagram (DG) route. via: PoPT first-hop test –
-        the frame goes to this neighbour instead of the best one (own requests only)."""
+        the frame goes to this neighbour instead of the best one (own requests only).
+        port_ok: request of a user with a port filter (Telnet link_ports): allowed ports only."""
         if via is not None:
             peer = via
         else:
-            _node, peer, _q = self.db.iscall(dest, DG)
+            _node, peer, _q = self.db.iscall(dest, DG, port_ok)
         if peer is None:
             return False
         if self.e.transit_blocked(rxpeer, peer):
@@ -121,11 +122,14 @@ class NetRomNRR:
         return False
 
     # ------------------------------------------------------------------ requests
-    def request(self, dest: str, requester: str = 'GUI', via: str = '', probe: bool = False) -> tuple[int, str]:
+    def request(self, dest: str, requester: str = 'GUI', via: str = '', probe: bool = False,
+                port_ok=None) -> tuple[int, str]:
         """TNN request_nrr(). Returns (uid, error_text).
         via (PoPT): first hop test – the unchanged NRR frame goes to this neighbour instead of
         the best one. Every following hop routes it by its own best way (TNN nrr_rx()).
-        probe (route check): via may be a neighbour whose way is locked locally."""
+        probe (route check): via may be a neighbour whose way is locked locally.
+        port_ok (PoPT): requester with a port filter (Telnet link_ports) - first hop on an
+        allowed port only, else no request."""
         node = self.db.find_node(dest) or self.db.find_alias(dest)
         if node is None:
             return 0, f'No entry for: {dest}'
@@ -133,11 +137,13 @@ class NetRomNRR:
             peer, err = self.first_hop(node.call, via, probe=probe)
             if peer is None:
                 return 0, err
+            if port_ok is not None and not port_ok(peer.port_id):
+                return 0, f'{peer.call}: port {peer.port_id} not allowed'
             return self._start(node, peer, requester, forced=True)
-        _n, peer, quality = self.db.iscall(node.call, DG)
+        _n, peer, quality = self.db.iscall(node.call, DG, port_ok)
         if peer is None or not quality:
-            return self._flex_request(node, requester)
-        return self._start(node, peer, requester)
+            return self._flex_request(node, requester, port_ok)
+        return self._start(node, peer, requester, port_ok=port_ok)
 
     def first_hop(self, dest: str, via: str, probe: bool = False):
         """Neighbour usable for a first hop test to dest: (peer, '') or (None, reason).
@@ -158,14 +164,14 @@ class NetRomNRR:
             return None, f'{dest} is not reported by {via}'
         return peer, ''
 
-    def _start(self, node, peer, requester: str, forced: bool = False) -> tuple[int, str]:
+    def _start(self, node, peer, requester: str, forced: bool = False, port_ok=None) -> tuple[int, str]:
         self._uid = self._uid % 0xFFFF + 1
         uid = self._uid
         ttl = int(self.e.params['lifetime'])
         myid = self.e.node_call
         entries = [(codec.encode_ax25call(myid), (ttl + 1) & codec.NRR_LT_MASK)]
         l4head = bytes([0x00, 0x01, uid >> 8, uid & 0xFF, 0x00])
-        if not self._send(myid, node.call, ttl, l4head, entries, via=peer if forced else None):
+        if not self._send(myid, node.call, ttl, l4head, entries, via=peer if forced else None, port_ok=port_ok):
             return 0, f'NRR to {node.call} not sent'
         self.pending[uid] = dict(dest=node.call, alias=node.alias, started=time.time(), requester=requester,
                                  via=peer.call, forced=forced)
@@ -175,11 +181,16 @@ class NetRomNRR:
                                 auto=requester == 'AUTO')
         return uid, ''
 
-    def _flex_request(self, node, requester: str) -> tuple[int, str]:
+    def _flex_request(self, node, requester: str, port_ok=None) -> tuple[int, str]:
         """l7showl3.c: best way is FlexNet -> FlexNet route test ('6' frame)."""
-        _n, peer, quality = self.db.iscall(node.call, VC_FAR)
+        _n, peer, quality = self.db.iscall(node.call, VC_FAR, port_ok)
         if peer is None or not quality or peer.typ != FLEXNET:
             return 0, f'No route to {node.call}'
+        if port_ok is not None:
+            # the '6' frame takes the best FlexNet way (route_query()): it must be allowed too
+            _n, first, _q = self.db.iscall(node.call, VC | VC_FAR)
+            if first is None or not port_ok(first.port_id):
+                return 0, f'No route to {node.call}'
         self._uid = self._uid % 9999 + 1        # '%5u' with the 0x60 flag in its first digit
         uid = self._uid
         self.pending[uid] = dict(dest=node.call, alias=node.alias, started=time.time(), requester=requester,

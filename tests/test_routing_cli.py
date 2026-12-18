@@ -288,6 +288,7 @@ def make_node_cli(sysop=False, engine=None):
     conn.get_stat_cfg = {'stat_parm_Call': 'XXNONE'}
     conn.my_call_str, conn.to_call_str, conn.port_id = 'TEST01', 'MD8TES', 0
     conn.own_port.popt_handler.get_routing_engine.return_value = engine
+    conn.own_port.link_port_allowed = None      # radio port: no port filter (Telnet port: a method)
     with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
         cli = NodeCLI(conn)
     cli._BaycomAuth_srv._is_auth = sysop
@@ -339,7 +340,7 @@ class TestNodeCliCommands(unittest.TestCase):
         eng.get_route_traces = MagicMock(return_value=[dict(seq=1, uid=7, text='Route (DG): TEST01 TEST02 MDD2DD')])
         cli = make_node_cli(engine=eng)
         self.assertIn('Routes to mdd2dd:MDD2DD', self._run(cli, 'NODES', 'MDD2DD'))
-        eng.route_trace.assert_called_once_with('MDD2DD', requester='MD8TES', via='')
+        eng.route_trace.assert_called_once_with('MDD2DD', requester='MD8TES', via='', port_ok=None)
         self.assertEqual(cli._routing_cmds.cron(), '\rTEST1:TEST01> Route (DG): TEST01 TEST02 MDD2DD\r')
         self.assertEqual(cli._routing_cmds.cron(), '')
 

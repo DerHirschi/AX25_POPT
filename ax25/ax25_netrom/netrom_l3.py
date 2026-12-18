@@ -155,8 +155,10 @@ class NetRomL3:
 
     # ------------------------------------------------------------------
     # TX for L4 (l3tx)
-    def send_l4(self, dest: str, transport: bytes) -> bool:
-        node, best, _quality = self.db.iscall(dest, DG)
+    def send_l4(self, dest: str, transport: bytes, port_ok=None) -> bool:
+        """port_ok (PoPT): circuit of a user whose uplink port allows only some ports (Telnet):
+        every frame takes the best way over an allowed port, never another one."""
+        node, best, _quality = self.db.iscall(dest, DG, port_ok)
         if node is None or best is None:
             return False
         frame = codec.build_l3(self.myid, node.call, self.e.params['lifetime'], transport)
