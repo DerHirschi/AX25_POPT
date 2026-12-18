@@ -6,13 +6,13 @@
 
 set -e
 
-echo "🚀 AX25_PoPT Installation für Linux (alle DEs)"
+echo "🚀 AX25_PoPT installation for Linux (all DEs)"
 echo "=============================================="
 
 # 1. Git installieren (falls nicht vorhanden)
-echo "🔍 Prüfe git..."
+echo "🔍 Checking for git..."
 if ! command -v git &> /dev/null; then
-    echo "❌ git nicht gefunden → installiere mit Paketmanager..."
+    echo "❌ git not found → installing via package manager..."
     if command -v apt &> /dev/null; then
         sudo apt update && sudo apt install -y git
     elif command -v dnf &> /dev/null; then
@@ -22,12 +22,12 @@ if ! command -v git &> /dev/null; then
     elif command -v zypper &> /dev/null; then
         sudo zypper install -y git
     else
-        echo "❌ Kein bekannter Paketmanager gefunden! Bitte git manuell installieren."
+        echo "❌ No known package manager found! Please install git manually."
         exit 1
     fi
-    echo "✅ git installiert"
+    echo "✅ git installed"
 else
-    echo "✅ git bereits vorhanden"
+    echo "✅ git already present"
 fi
 
 # 2. Projektordner prüfen + klonen
@@ -35,42 +35,42 @@ PROJECT_DIR="AX25_PoPT"
 REPO_URL="https://github.com/DerHirschi/AX25_POPT.git"
 
 if [ ! -d "$PROJECT_DIR" ]; then
-    echo "📥 Ordner $PROJECT_DIR nicht gefunden → klone von GitHub..."
+    echo "📥 Folder $PROJECT_DIR not found → cloning from GitHub..."
     git clone "$REPO_URL" "$PROJECT_DIR"
-    echo "✅ Repo geklont → wechsle in $PROJECT_DIR"
+    echo "✅ Repo cloned → changing into $PROJECT_DIR"
     cd "$PROJECT_DIR"
 else
-    echo "📁 Ordner $PROJECT_DIR gefunden → verwende vorhandenen"
+    echo "📁 Folder $PROJECT_DIR found → using existing one"
     cd "$PROJECT_DIR"
 fi
 
 # 3. Prüfe PoPT.py
 if [ ! -f "PoPT.py" ]; then
-    echo "❌ PoPT.py nicht gefunden! Klonen fehlgeschlagen."
+    echo "❌ PoPT.py not found! Cloning failed."
     exit 1
 fi
-echo "✅ PoPT.py gefunden"
+echo "✅ PoPT.py found"
 
 # 4. Python 3.10+ prüfen
-#echo "🔍 Prüfe Python-Version (mindestens 3.10)..."
+#echo "🔍 Checking Python version (at least 3.10)..."
 #PYTHON_VER=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "0.0")
 #PYTHON_MAJOR=$(echo "$PYTHON_VER" | cut -d. -f1)
 #PYTHON_MINOR=$(echo "$PYTHON_VER" | cut -d. -f2)
 
 #if [ "$PYTHON_MAJOR" -lt 3 ] || [ "$PYTHON_MAJOR" -eq 3 -a "$PYTHON_MINOR" -lt 10 ]; then
-#    echo "❌ Python 3.10+ erforderlich!"
-#    echo "Aktuell: Python $PYTHON_VER"
+#    echo "❌ Python 3.10+ required!"
+#    echo "Current: Python $PYTHON_VER"
 #    echo ""
-#    echo "💡 Lösung:"
+#    echo "💡 Solution:"
 #    echo "   - Ubuntu/Debian: sudo apt install python3.11 python3.11-venv"
 #    echo "   - Fedora: sudo dnf install python3.11"
 #    echo "   - Arch: sudo pacman -S python311"
 #    exit 1
 #fi
-#echo "✅ Python $PYTHON_VER → alles klar!"
+#echo "✅ Python $PYTHON_VER → all good!"
 
 # 5. Systemabhängigkeiten (universell)
-echo "📦 Installiere Systempakete..."
+echo "📦 Installing system packages..."
 if command -v apt &> /dev/null; then
     sudo apt install -y \
         python3-tk python3-pil python3-pil.imagetk python3-matplotlib \
@@ -86,46 +86,46 @@ elif command -v zypper &> /dev/null; then
     sudo zypper install -y \
         python3-tk python3-Pillow python3-matplotlib python3-pip python3-virtualenv wget unzip libnotify4
 else
-    echo "⚠️ Unbekannter Paketmanager. Bitte Abhängigkeiten manuell installieren:"
+    echo "⚠️ Unknown package manager. Please install the dependencies manually:"
     echo "   python3-tk, python3-pil, python3-matplotlib, python3-venv, wget, unzip"
-    read -p "Drücke Enter, um fortzufahren (Risiko auf eigene Gefahr)..."
+    read -p "Press Enter to continue (at your own risk)..."
 fi
 
 # 6. Virtuelle Umgebung
-echo "🌍 Erstelle virtuelle Umgebung (venv)..."
+echo "🌍 Creating virtual environment (venv)..."
 python3 -m venv venv
-echo "✅ venv erstellt"
+echo "✅ venv created"
 
 # 7. Python-Pakete
-echo "📥 Installiere Python-Abhängigkeiten..."
+echo "📥 Installing Python dependencies..."
 source venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
-echo "✅ Alle Python-Pakete installiert"
+echo "✅ All Python packages installed"
 
 # 8. Start-Script
-echo "📝 Erstelle start_popt.sh..."
+echo "📝 Creating start_popt.sh..."
 cat > start_popt.sh << 'EOF'
 #!/bin/bash
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-echo "🚀 Starte AX25_PoPT..."
+echo "🚀 Starting AX25_PoPT..."
 cd "$SCRIPT_DIR"
 source venv/bin/activate
 python PoPT.py
 deactivate 2>/dev/null || true
 EOF
 chmod +x start_popt.sh
-echo "✅ start_popt.sh erstellt"
+echo "✅ start_popt.sh created"
 
 # 9. Optional: awthemes – fehlertolerant!
 echo ""
-echo "🎨 Möchtest du das schöne awthemes-Design installieren?"
-echo "   (verbessert die Optik von PoPT)"
-read -p "   [j/N]: " -r REPLY
+echo "🎨 Would you like to install the awthemes design?"
+echo "   (improves the look of PoPT)"
+read -p "   [y/N]: " -r REPLY
 echo
 
 if [[ $REPLY =~ ^[JjYy]$ ]]; then
-    echo "📥 Lade awthemes-10.4.0.zip herunter..."
+    echo "📥 Downloading awthemes-10.4.0.zip..."
     mkdir -p data
 
     set +e
@@ -136,28 +136,28 @@ if [[ $REPLY =~ ^[JjYy]$ ]]; then
     set -e
 
     if [ $WGET_EXIT -eq 0 ] && [ -f "awthemes-10.4.0.zip" ] && unzip -t awthemes-10.4.0.zip >/dev/null 2>&1; then
-        echo "📦 Entpacke in data/..."
+        echo "📦 Extracting into data/..."
         unzip -o awthemes-10.4.0.zip -d data/
         rm awthemes-10.4.0.zip
-        echo "✅ awthemes installiert – sieht jetzt top aus!"
+        echo "✅ awthemes installed – looks great now!"
     else
-        echo "⚠️ Download fehlgeschlagen (404, Timeout, etc.)"
-        echo "   awthemes wird übersprungen – PoPT funktioniert trotzdem!"
+        echo "⚠️ Download failed (404, timeout, etc.)"
+        echo "   Skipping awthemes – PoPT works anyway!"
         [ -f "awthemes-10.4.0.zip" ] && rm -f awthemes-10.4.0.zip
     fi
 else
-    echo "⏭️ awthemes übersprungen"
+    echo "⏭️ awthemes skipped"
 fi
 
 # 10. Desktop-Icon – XDG-konform (alle DEs!)
-echo "🖥️ Erstelle Desktop-Verknüpfung (XDG-konform)..."
+echo "🖥️ Creating desktop shortcut (XDG-compliant)..."
 XDG_APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$XDG_APPS_DIR"
 
 cat > "$XDG_APPS_DIR/ax25-popt.desktop" << EOF
 [Desktop Entry]
 Name=AX25 PoPT
-Comment=Paket-Radio Terminal für AX.25
+Comment=Packet radio terminal for AX.25
 Exec=$(pwd)/start_popt.sh
 Icon=$(pwd)/popt.png
 Terminal=true
@@ -168,7 +168,7 @@ EOF
 
 # Fallback-Icon
 if [ ! -f "popt.png" ]; then
-    echo "⚠️ Kein popt.png → nutze Standard-Icon"
+    echo "⚠️ No popt.png → using default icon"
     sed -i 's|Icon=.*|Icon=utilities-terminal|' "$XDG_APPS_DIR/ax25-popt.desktop"
 fi
 
@@ -182,13 +182,13 @@ DESKTOP_DIR="$HOME/Desktop"
 if [ -d "$DESKTOP_DIR" ] && [ "$XDG_CURRENT_DESKTOP" != "KDE" ]; then
     cp "$XDG_APPS_DIR/ax25-popt.desktop" "$DESKTOP_DIR/AX25_PoPT.desktop"
     chmod +x "$DESKTOP_DIR/AX25_PoPT.desktop"
-    echo "✅ Desktop-Kopie erstellt (für direkten Zugriff)"
+    echo "✅ Desktop copy created (for direct access)"
 fi
 
-echo "✅ Desktop-Icon installiert (Menü + ggf. Desktop)"
+echo "✅ Desktop icon installed (menu + desktop if available)"
 
 # 11. Update-Script erstellen
-echo "🔄 Erstelle update_popt.sh..."
+echo "🔄 Creating update_popt.sh..."
 cat > update_popt.sh << 'EOF'
 #!/bin/bash
 # AX25_PoPT Update-Script
@@ -199,21 +199,21 @@ set -e
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$SCRIPT_DIR"
 
-echo "🔄 Update AX25_PoPT..."
-echo "Aktueller Branch: $(git branch --show-current)"
+echo "🔄 Updating AX25_PoPT..."
+echo "Current branch: $(git branch --show-current)"
 
 # Backup der aktuellen venv (Sicherheit)
 if [ -d "venv" ]; then
     mv venv venv_backup_$(date +%Y%m%d_%H%M%S)
-    echo "💾 venv gesichert als venv_backup_$(date +%Y%m%d_%H%M%S)"
+    echo "💾 venv backed up as venv_backup_$(date +%Y%m%d_%H%M%S)"
 fi
 
 # Branch-Auswahl
 echo ""
-echo "Welchen Branch möchtest du updaten?"
+echo "Which branch would you like to update to?"
 echo "   1) master (stable)"
-echo "   2) dev (Entwicklung)"
-read -p "   Wähle [1/2]: " -r CHOICE
+echo "   2) dev (development)"
+read -p "   Choose [1/2]: " -r CHOICE
 echo
 
 case $CHOICE in
@@ -224,32 +224,32 @@ case $CHOICE in
         BRANCH="ai-dev"
         ;;
     *)
-        echo "❌ Ungültige Auswahl. Verwende master."
+        echo "❌ Invalid choice. Using master."
         BRANCH="master"
         ;;
 esac
 
 # Prüfe, ob Branch lokal existiert
 if ! git show-ref --verify --quiet refs/heads/$BRANCH; then
-    echo "⚠️ Lokaler Branch $BRANCH nicht vorhanden → hole aus Remote..."
+    echo "⚠️ Local branch $BRANCH not present → fetching from remote..."
     git fetch origin $BRANCH:$BRANCH 2>/dev/null || {
-        echo "❌ Remote-Branch $BRANCH nicht gefunden! Fallback auf master."
+        echo "❌ Remote branch $BRANCH not found! Falling back to master."
         BRANCH="master"
         git fetch origin $BRANCH:$BRANCH
     }
 fi
 
 # Wechsle zum Branch (erstellt ihn, falls nötig)
-echo "🔀 Wechsle zu $BRANCH..."
+echo "🔀 Switching to $BRANCH..."
 git checkout $BRANCH
 
 # Update
-echo "⬇️ Hole neueste Änderungen..."
+echo "⬇️ Pulling latest changes..."
 git pull origin $BRANCH
-echo "✅ Update von $BRANCH abgeschlossen!"
+echo "✅ Update from $BRANCH complete!"
 
 # Neu installieren (venv + requirements)
-echo "📦 Neu installiere venv und Abhängigkeiten..."
+echo "📦 Reinstalling venv and dependencies..."
 python3 -m venv venv
 source venv/bin/activate
 pip install --upgrade pip
@@ -267,31 +267,31 @@ fi
 git checkout $BRANCH
 
 echo ""
-echo "🎉 Update abgeschlossen! Starte mit ./start_popt.sh neu."
-echo "💡 Tipp: Lösche alte venv_Backups manuell, wenn nicht mehr benötigt."
+echo "🎉 Update complete! Restart with ./start_popt.sh."
+echo "💡 Tip: Delete old venv_backup folders manually when no longer needed."
 EOF
 chmod +x update_popt.sh
-echo "✅ update_popt.sh erstellt"
+echo "✅ update_popt.sh created"
 
 # 12. Benachrichtigung (optional)
 if command -v notify-send &> /dev/null; then
-    notify-send "AX25 PoPT" "Installation abgeschlossen! Starte über das Menü oder ./start_popt.sh" --icon=dialog-information
+    notify-send "AX25 PoPT" "Installation complete! Start via the menu or ./start_popt.sh" --icon=dialog-information
 fi
 
 # 13. Fertig!
 echo ""
-echo "✅ Installation abgeschlossen!"
+echo "✅ Installation complete!"
 echo ""
-echo "🚀 So startest du PoPT:"
+echo "🚀 How to start PoPT:"
 echo "   ./start_popt.sh"
-echo "   oder: Über das Anwendungsmenü → 'AX25 PoPT'"
-echo "   (ggf. auch auf dem Desktop)"
+echo "   or: via the application menu → 'AX25 PoPT'"
+echo "   (possibly also on the desktop)"
 echo ""
 echo "🔄 Update:"
-echo "   ./update_popt.sh  (fragt nach master/dev)"
+echo "   ./update_popt.sh  (asks for master/dev)"
 echo ""
 echo "💡 AX.25 (optional):"
 echo "   sudo apt install ax25-tools libax25-dev direwolf   (Debian/Ubuntu)"
-echo "   Konfiguriere /etc/ax25/axports"
+echo "   Configure /etc/ax25/axports"
 echo ""
-echo "Viel Spaß mit AX25_PoPT! 🎉"
+echo "Have fun with AX25_PoPT! 🎉"
