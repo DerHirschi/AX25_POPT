@@ -353,7 +353,8 @@ class FilesTab(TabBase):
         # Info zuerst: Teilezahl/-größe der Gegenstation sind maßgeblich
         self._dl['job'] = self.request('FILE_DOWNLOAD', {'op': 'info', 'path': path},
                                        label=tr('prpa_job_file_info').format(name), on_done=self._on_info)
-
+        if self._dl is not None and self._dl['job'] is None:
+            self._abort(tr('prpa_need_login'))
     def _on_info(self, job):
         d = self._dl
         if d is None or job.state == 'cancelled':

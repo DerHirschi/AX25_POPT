@@ -98,6 +98,7 @@ class PRPAdminClient:
         self._finished  = deque()            # abgeschlossen, on_done noch nicht im Tk-Thread gelaufen
         self._cache     = {}                 # key -> {'ts', 'value', 'wire_bytes'}
         self.admin_ok   = None               # None = unbekannt, True/False nach Antwort/NACK
+        self._login_seen = None              # Login-Zustand, zu dem admin_ok gehört
         self.remote_v2  = None               # None = unbekannt, True nach erster v2-Antwort
         self.run_cmd_ok = None               # RUN_COMMAND auf der Gegenstation freigegeben?
         # Linkrate
@@ -253,6 +254,7 @@ class PRPAdminClient:
         Linkrate messen, on_done abgeschlossener Aufträge ausführen.
         :return: Liste der seit dem letzten Aufruf abgeschlossenen Jobs
         """
+        self._sync_login()
         self._update_rate()
         self._update_progress()
         with self._lock:
@@ -265,6 +267,19 @@ class PRPAdminClient:
                 except Exception as e:     # GUI-Callback darf den Tasker nicht abbrechen
                     logger.error(f"PRP-Admin-Client: on_done Fehler ({job.sub_op}): {e}")
         return finished
+
+    def _sync_login(self):
+        """ Ein NACK vor dem Login (oder nach Logout) gilt nicht für die neue Anmeldung: bei jedem
+        Wechsel des Login-Zustands ist das Adminrecht wieder unbekannt. Sonst zeigte das Fenster
+        nach erfolgreichem Login weiter 'kein Adminrecht'. """
+        try:
+            login = bool(self._prp_root.get_rem_state_by_key('login_ok'))
+        except AttributeError:
+            return
+        if login != self._login_seen:
+            self._login_seen = login
+            self.admin_ok = None
+            self.run_cmd_ok = None
 
     def _update_progress(self):
         prp = self._prp_root

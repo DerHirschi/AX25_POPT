@@ -49,6 +49,22 @@ class TabBase(ttk.Frame):
         """
         if self.client is None:
             return None
+        if not self.prp.get_rem_state_by_key('login_ok'):
+            # Ohne Anmeldung lehnt die Station jede Verwaltungsanfrage ab: nicht senden (Sendezeit)
+            self.win.set_status(tr('prpa_need_login'), 'danger')
+            return None
+        if callable(on_done):
+            # Antworten können eintreffen, wenn dieses Fenster schon geschlossen ist (der Client
+            # lebt mit der Verbindung): dann nichts mehr anzeigen
+            user_cb = on_done
+
+            def on_done(job, _cb=user_cb):
+                try:
+                    alive = bool(self.winfo_exists())
+                except tk.TclError:
+                    alive = False
+                if alive:
+                    _cb(job)
         if expect_bytes is None and cache_key is not None:
             entry = self.client.cached(cache_key)
             expect_bytes = entry.get('wire_bytes') if entry else None

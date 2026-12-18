@@ -74,6 +74,7 @@ def _signs(prp) -> bool:
     except (AttributeError, KeyError):
         return False
 
+
 class PRPAdminWindow(tk.Toplevel):
     def __init__(self, root_cl):
         super().__init__(master=root_cl.main_win)

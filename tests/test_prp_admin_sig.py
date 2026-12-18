@@ -213,3 +213,20 @@ def test_frame_error_does_not_escape_rx_processor():
     rxp = PRP_RX_Processor(Root())
     out = rxp.process(b'vor ' + ENC.frame(26, True, b'\x08\x01\x01') + b'nach')
     assert out == b'vor nach'
+
+
+def test_all_popt_identities_sign_and_stream():
+    """ PoPTNode ist dasselbe Programm: vorher galt nur 'PoPT' als signierfähig -> Admin an eine Node
+    ging unsigniert raus und wurde von der Node abgelehnt """
+    from cli.cliStationIdent import get_station_id_obj
+    from prp.prp_admin.prpAdmin_sig import remote_supports_sig
+    from prp.prp_const import PRP_VER_ADM_SIG
+    from prp.prp_log_stream import remote_supports_log_stream
+    for sw in ('PoPT', 'PoPTNode'):
+        ident = get_station_id_obj('{' + f'{sw}-{PRP_VER_ADM_SIG}-4' + '}')
+        assert remote_supports_sig(ident), sw
+        assert remote_supports_log_stream(ident), sw
+        old = get_station_id_obj('{' + f'{sw}-2.127.14-4' + '}')
+        assert not remote_supports_sig(old) and not remote_supports_log_stream(old), sw
+    assert not remote_supports_sig(get_station_id_obj('{TNN-2.127.15-4}'))
+    assert not remote_supports_sig(None)

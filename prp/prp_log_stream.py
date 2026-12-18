@@ -112,7 +112,8 @@ def decode_records(payload: bytes) -> list:
 
 def remote_supports_log_stream(remote_identy) -> bool:
     """ Ältere PoPT kennen OPT 28 und die Log-States nicht (sie würden ein Update trotzdem quittieren) """
-    if remote_identy is None or getattr(remote_identy, 'software', '') != 'PoPT':
+    # Jede PoPT-Kennung (PoPT, PoPTNode, PoPTBOX ...) ist dasselbe Programm - auch eine Node streamt Logs
+    if remote_identy is None or not str(getattr(remote_identy, 'software', '')).startswith('PoPT'):
         return False
     try:
         return version_tuple(str(remote_identy.version)) >= version_tuple(PRP_VER_LOG_STREAM)

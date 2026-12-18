@@ -40,7 +40,10 @@ def make_tag(key: bytes, counter: int, data: bytes) -> bytes:
 
 
 def remote_supports_sig(remote_identy) -> bool:
-    if remote_identy is None or getattr(remote_identy, 'software', '') != 'PoPT':
+    # Jede PoPT-Kennung (PoPT, PoPTNode, PoPTBOX, PoPTMCast) ist dasselbe Programm in derselben Version.
+    # Vorher nur 'PoPT': an eine Node gingen Anfragen unsigniert raus, die Node verlangt aber
+    # Signaturen vom Sysop -> jede Admin-Anfrage an eine Node wurde abgelehnt.
+    if remote_identy is None or not str(getattr(remote_identy, 'software', '')).startswith('PoPT'):
         return False
     try:
         return version_tuple(str(remote_identy.version)) >= version_tuple(PRP_VER_ADM_SIG)

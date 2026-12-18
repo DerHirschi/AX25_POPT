@@ -1607,6 +1607,18 @@ _P3A = {
 }
 # == Phase 5 Rest: PRP-Leiste in der Seitenleiste (guiPRP_control.py)
 _P3A.update({
+    'prpa_need_login': (
+        'Erst anmelden. Ohne Anmeldung lehnt die Station Verwaltungsanfragen ab.',
+        'Log in first. Without a login the station refuses admin requests.',
+        'Meld eerst aan. Zonder aanmelding weigert het station beheerverzoeken.',
+        "Connectez-vous d'abord. Sans connexion, la station refuse les requêtes d'administration.",
+        'Nejprve se přihlaste. Bez přihlášení stanice požadavky správy odmítá.',
+        'Najpierw się zaloguj. Bez logowania stacja odrzuca żądania administracyjne.',
+        'Inicie sessão primeiro. Sem sessão, a estação recusa pedidos de administração.',
+        "Accedi prima. Senza accesso la stazione rifiuta le richieste di amministrazione.",
+        'Сначала войдите. Без входа станция отклоняет запросы администрирования.',
+        'Спершу увійдіть. Без входу станція відхиляє запити адміністрування.',
+        'Inicia sesión primero. Sin sesión, la estación rechaza las solicitudes de administración.'),
     'prpa_ed_rows_cut': (
         'Weitere Einträge sind ausgeblendet. Wähle links einen Unterbereich.',
         'More entries are hidden. Pick a subsection on the left.',
