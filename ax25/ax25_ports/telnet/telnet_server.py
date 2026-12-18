@@ -111,9 +111,10 @@ class TelnetSession:
 class TelnetAuthenticator:
     """ User DB rules of the telnet login (auth worker thread; needs_password: server thread). """
 
-    def __init__(self, port, user_db):
+    def __init__(self, port, user_db, call_block_state=None):
         self._port = port
         self._user_db = user_db
+        self._call_block_state = call_block_state     # call -> 0 | 1 ignore | 2 reject (call block list)
 
     def _entry(self, call: str):
         if self._user_db is None:
@@ -129,7 +130,9 @@ class TelnetAuthenticator:
         return self._port.telnet_cfg
 
     def mode_of(self, call: str) -> str:
-        """ password | call | guest | off | blocked | unknown """
+        """ password | call | guest | off | blocked | call_blocked | unknown """
+        if self._call_block_state is not None and self._call_block_state(call.split('-')[0]):
+            return 'call_blocked'
         entry = self._entry(call)
         if not entry:
             return 'guest' if self._cfg().get('guest_login') else 'unknown'
@@ -166,13 +169,13 @@ class TelnetServer:
         handler = getattr(port, 'popt_handler', None)
         if user_db is None:
             user_db = getattr(handler, 'userDB', None)
-        self.auth = TelnetAuthenticator(port, user_db)
         cfg = port.telnet_cfg
         if access_log is None:
             from cfg.constant import CFG_data_path
             access_log = get_access_log(CFG_data_path + 'telnet/', cfg.get('log_retention', 180))
         self.access_log = access_log
         self.security = security or TelnetSecurity(self.port_id, cfg)
+        self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state)
         self._listen = None
         self._sel = None
         self._sessions = {}             # fileno -> TelnetSession
@@ -388,6 +391,8 @@ class TelnetServer:
         LOG_BOOK.warning(f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})')
         if reason in NOT_A_LOGIN_FAIL:
             return
+        if reason == 'call_blocked':
+            self.security.call_blocked(session.ip, call)
         if self.security.login_fail(session.ip, call, reason, attempt=session.login.attempts):
             self.access_log.log('rejected', self.port_id, session.ip, call, reason='locked')
             session.send(b'\r*** Too many failed logins. Bye.\r')

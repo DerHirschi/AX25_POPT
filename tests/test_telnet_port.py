@@ -603,6 +603,40 @@ class TestTelnetServer(unittest.TestCase):
         self.assertEqual([k for k in self.kinds() if k.startswith('login_fail')],
                          ['login_fail:unknown', 'login_fail:blocked', 'login_fail:off'])
 
+    def test_call_block_list_with_security(self):
+        sec = MagicMock(active=True)
+        sec.accept.return_value = sec.check_data.return_value = True
+        sec.allow.return_value = sec.allow_tx.return_value = True
+        sec.call_state.side_effect = lambda port_id, call: 2 if call == 'DL1CAL' else 0
+        self.port = FakePort()
+        self.server = TelnetServer(self.port, user_db=FakeUserDB(), access_log=self.log,
+                                   security=TelnetSecurity(9, self.port.telnet_cfg, get_security=lambda: sec,
+                                                           probe=fallback_probe))
+        self.server.start()
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(b'dl1cal-2\r\n')                      # call-only user, but on the block list
+        self.assertIsNotNone(c.read_until(b'Password: '))   # looks like any unknown call
+        c.send(b'x\r\n')
+        self.assertIsNotNone(c.read_until(b'Login incorrect.'))
+        self.assertIn('login_fail:call_blocked', self.kinds())
+        sec.call_state.assert_any_call(9, 'DL1CAL')
+        self.assertTrue(self.wait(lambda: any(call.args[2] == 'call_blocked' for call in sec.report.call_args_list)))
+        self.assertEqual(self.port.sessions, [])
+
+    def test_call_block_list_without_security(self):
+        old = POPT_CFG.get_block_list()
+        POPT_CFG.set_block_list({9: {'DL1CAL': 1}})
+        self.addCleanup(POPT_CFG.set_block_list, old)
+        self.start()
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(b'DL1CAL\r\n')
+        c.read_until(b'Password: ')
+        c.send(b'x\r\n')
+        self.assertIsNotNone(c.read_until(b'Login incorrect.'))
+        self.assertIn('login_fail:call_blocked', self.kinds())
+
     def test_guest_login(self):
         self.start(guest_login=True)
         c = self.client()

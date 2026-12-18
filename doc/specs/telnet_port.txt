@@ -56,7 +56,10 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
         password   Passwort nötig (telnet_pw_hash)
         call       nur Rufzeichen, ohne Passwort (bewusste Wahl des Sysops)
     Port-Option guest_login: unbekannte Rufzeichen dürfen ohne Passwort.
-    Gesperrte Einträge (blocked) kommen nie hinein.
+    Gesperrte Einträge (blocked) kommen nie hinein, ebenso Rufzeichen auf der
+    Rufzeichen-Sperrliste des Telnet-Ports (mit Security-System dessen
+    call_state() inkl. befristeter Sperren, sonst block_list in POPT_CFG).
+    Sie sehen aus wie ein unbekanntes Rufzeichen (Grund call_blocked).
   • Unbekannt, gesperrt, Zugang aus und falsches Passwort sehen gleich aus
     ("Password: " und "Login incorrect.") und kosten gleich viel Zeit
     (Schein-Hash). Ein Angreifer erfährt nicht, ob ein Rufzeichen existiert.
@@ -133,6 +136,8 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
     allow()           bei jedem Empfang    → gebannt: Sitzung sofort beenden
     allow_tx()        vor jedem Senden
     report login_fail / login_ok (call=, reason=, attempt=)
+    report call_blocked (call=, action='reject') bei Login eines gesperrten Rufzeichens
+    call_state(port_id, call)  Rufzeichen-Sperrliste beim Login
     count(rx, tx)     höchstens 1× je Sekunde und Sitzung
   Sperren, Regeln und Archiv macht dann das Security-System.
 
@@ -152,7 +157,7 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
     {"t": zeit, "k": art, "p": port, "ip": ip, "c": rufzeichen, "d": {…}}
   Arten: connect, rejected (reason: limit, limit_ip, banned, locked,
   probe:<proto>, closed:<grund>), login_ok (mode), login_fail (reason:
-  bad_pw, unknown, blocked, off, busy, no_node, timeout, …), logout
+  bad_pw, unknown, blocked, call_blocked, off, busy, no_node, timeout, …), logout
   (dur, rx, tx, by). Schreib-Thread, Aufbewahrung log_retention Tage,
   die letzten 1000 Einträge im Speicher.
 

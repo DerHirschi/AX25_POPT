@@ -187,7 +187,27 @@ class TelnetSecurity:
             logger.debug(f'Telnet security: probe: {ex}')
             return ''
 
+    def call_block_state(self, call: str) -> int:
+        """ Call block list of this port: 0 free, 1 ignore, 2 reject. With the security system its
+        call_state() (timed blocks included), else the port's block list in POPT_CFG. Any thread. """
+        call = str(call or '').upper().split('-')[0]
+        sec = self._sec()
+        if sec is not None and hasattr(sec, 'call_state'):
+            state = self._call('call_state', self.port_id, call)
+            return int(state or 0)
+        try:
+            from cfg.popt_config import POPT_CFG
+            return int(POPT_CFG.get_block_list_by_id(self.port_id).get(call, 0) or 0)
+        except Exception as ex:
+            logger.debug(f'Telnet security: block list: {ex}')
+            return 0
+
     # ------------------------------------------------------------------ events
+    def call_blocked(self, ip: str, call: str):
+        """ Login of a call on the block list (statistics, like ax25Port 'call_blocked'). """
+        self._call('report', SERVICE, ip, 'call_blocked', port_id=self.port_id, call=str(call or ''),
+                   action='reject')
+
     def login_fail(self, ip: str, call: str, reason: str, attempt: int = 0) -> bool:
         """ True if the own FailLock locked the IP now (only without security system). """
         self._call('report', SERVICE, ip, 'login_fail', port_id=self.port_id, call=str(call or ''),
