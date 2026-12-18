@@ -12,12 +12,13 @@ from tkinter import ttk, messagebox, simpledialog
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
-    LOCAL_LINK_TYPES
+    LOCAL_LINK_TYPES, AUTO_LIMITS, get_station_ports, normalize_auto_cfg
 from core.routing.config_check import validate, has_errors, ERROR
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
+from gui.routing.auto_model import mode_texts, collect_auto
 from gui.routing.common import SortableTree, palette
 from gui.routing.link_dialog import LinkDialog, port_choices
 
@@ -96,7 +97,9 @@ class ConfigTab(ttk.Frame):
         params = ttk.Frame(self._nb)
         bridge = ttk.Frame(self._nb)
         ip = ttk.Frame(self._nb)
+        auto = ttk.Frame(self._nb)
         self._nb.add(node_links, text=s('rt_cfg_node_links'))
+        self._nb.add(auto, text=s('rt_cfg_auto'))
         self._nb.add(params, text=s('rt_cfg_params'))
         self._nb.add(bridge, text=s('rt_cfg_bridge'))
         self._nb.add(ip, text=s('rt_cfg_ip'))
@@ -104,6 +107,7 @@ class ConfigTab(ttk.Frame):
         self._build_params(params)
         self._build_bridge(bridge)
         self._build_ip(ip)
+        self._build_auto(auto)
         self._fill_all()
 
     # ================================================================ build
@@ -117,7 +121,8 @@ class ConfigTab(ttk.Frame):
         ttk.Label(node, text=s('rt_lbl_node_call')).grid(row=0, column=1, padx=(16, 2))
         self._node_call = ttk.Combobox(node, state='readonly', width=10, values=get_node_stations(POPT_CFG))
         self._node_call.grid(row=0, column=2)
-        self._node_call.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._fill_local()))
+        self._node_call.bind('<<ComboboxSelected>>',
+                             lambda _e: (self._mark(), self._fill_local(), self._update_auto_ports()))
         ttk.Label(node, text='Alias:').grid(row=0, column=3, padx=(16, 2))
         self._alias = tk.StringVar(self)
         ttk.Entry(node, textvariable=self._alias, width=8).grid(row=0, column=4)
@@ -284,6 +289,72 @@ class ConfigTab(ttk.Frame):
         self._noip.pack(fill=tk.BOTH, expand=True)
         self._noip.bind('<<ListboxSelect>>', lambda _e: self._mark())
 
+    def _build_auto(self, frame):
+        """Autorouting (TNN PORT L4AUTO): mode per port, distance filter and limits."""
+        s = self._getTabStr
+        ttk.Label(frame, text=s('rt_hint_auto'), wraplength=760, justify=tk.LEFT).pack(anchor='w', padx=8, pady=(8, 4))
+        row = ttk.Frame(frame)
+        row.pack(fill=tk.X, anchor='nw', padx=4)
+        ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)
+        ports.pack(side=tk.LEFT, anchor='n', fill=tk.Y)
+        self._auto_modes = {}           # port_id -> (combobox, note label)
+        modes = mode_texts(s)
+        choices = sorted(port_choices().items())
+        if not choices:
+            ttk.Label(ports, text=s('rt_auto_no_ports')).grid(row=0, column=0, sticky='w')
+        for index, (port_id, (name, typ)) in enumerate(choices):
+            ttk.Label(ports, text=f'{port_id}: {name} ({typ})').grid(row=index, column=0, sticky='w', pady=1)
+            box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
+            box.grid(row=index, column=1, padx=6)
+            box.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._update_auto_ports()))
+            note = ttk.Label(ports, text='')
+            note.grid(row=index, column=2, sticky='w')
+            self._auto_modes[port_id] = (box, note)
+        limits = ttk.LabelFrame(row, text=s('rt_auto_filter'), padding=6)
+        limits.pack(side=tk.LEFT, anchor='n', padx=8)
+        self._auto_vals = {}
+        for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
+            _default, low, high = AUTO_LIMITS[key]
+            ttk.Label(limits, text=s(f'rt_auto_{key}')).grid(row=index, column=0, sticky='w', pady=1)
+            var = tk.StringVar(self)
+            var.trace_add('write', lambda *_a: self._mark())
+            ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=7).grid(row=index, column=1, padx=4)
+            ttk.Label(limits, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
+            self._auto_vals[key] = var
+        self._auto_unknown = tk.BooleanVar(self)
+        ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown,
+                        command=self._mark).grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        locator = POPT_CFG.get_guiCFG_locator()
+        self._auto_loc = ttk.Label(limits, wraplength=380, justify=tk.LEFT,
+                                   text=s('rt_auto_locator').format(loc=locator) if locator
+                                   else s('rt_auto_no_locator'))
+        self._auto_loc.grid(row=4, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        if not locator:
+            self._auto_loc.configure(foreground=palette(self)['wait'])
+
+    def _update_auto_ports(self):
+        """Only ports of the node call are offered; a port that is set elsewhere stays
+        changeable (to switch it off) and is marked."""
+        s = self._getTabStr
+        node_ports = set(get_station_ports(POPT_CFG, self._node_call.get()))
+        for port_id, (box, note) in self._auto_modes.items():
+            mode = box.current()
+            if port_id in node_ports:
+                box.state(['!disabled'])
+                note.configure(text='')
+            else:
+                box.state(['!disabled'] if mode > 0 else ['disabled'])
+                note.configure(text=s('rt_auto_port_not_node'))
+
+    def _fill_auto(self):
+        auto = normalize_auto_cfg(self._cfg.get('auto', {}))
+        for port_id, (box, _note) in self._auto_modes.items():
+            box.current(int(auto['ports'].get(port_id, 0)))
+        for key, var in self._auto_vals.items():
+            var.set(str(auto[key]))
+        self._auto_unknown.set(auto['unknown'])
+        self._update_auto_ports()
+
     # ================================================================ fill / collect
     def _fill_all(self):
         self._loading = True
@@ -310,6 +381,7 @@ class ConfigTab(ttk.Frame):
         self._fill_links()
         self._fill_local()
         self._fill_ip_tables()
+        self._fill_auto()
         self._loading = False
         self._dirty = False
         self._run_check()
@@ -386,6 +458,10 @@ class ConfigTab(ttk.Frame):
                            for pid, (ip_var, arp_var) in self._port_vars.items()
                            if not (ip_var.get() and arp_var.get())}
         ip_cfg['no_ip_links'] = [self._noip.get(i) for i in self._noip.curselection()]
+        values = {key: var.get().strip() for key, var in self._auto_vals.items()}
+        values['unknown'] = self._auto_unknown.get()
+        cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
+                                                     for pid, (box, _n) in self._auto_modes.items()}, values)
         return cfg
 
     @staticmethod
@@ -406,7 +482,9 @@ class ConfigTab(ttk.Frame):
 
     def _run_check(self, extra: list | None = None):
         draft = self._collect()
-        problems = validate(draft, ports=set(port_choices()), node_stations=get_node_stations(POPT_CFG))
+        problems = validate(draft, ports=set(port_choices()), node_stations=get_node_stations(POPT_CFG),
+                            node_ports=get_station_ports(POPT_CFG, draft.get('node_call', '')),
+                            own_locator=POPT_CFG.get_guiCFG_locator())
         text = self._check
         text.configure(state=tk.NORMAL)
         text.delete('1.0', tk.END)

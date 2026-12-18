@@ -1,11 +1,13 @@
-"""Tab 'Heard': L3 MHeard (TNN L3MHEARD) and NODES broadcasts of stations that are no
-configured link (ROADMAP 6.2), with 'add as link'."""
+"""Tab 'Heard': L3 MHeard (TNN L3MHEARD), NODES broadcasts of stations that are no
+configured link (ROADMAP 6.2), with 'add as link', and the stations autorouting refused
+(reason, distance, source; core/routing/auto_route.py)."""
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from core.routing.config import getNew_link_cfg
 from fnc.str_fnc import get_strTab
+from gui.routing.auto_model import refused_rows, auto_info, MODE_TYPE
 from gui.routing.common import SortableTree, fmt_age, fmt_bytes
 from gui.routing.link_dialog import LinkDialog, port_choices
 
@@ -26,10 +28,20 @@ HEARD_COLUMNS = [
     ('last', 'rt_col_last_heard', 100, tk.CENTER),
     ('error', 'rt_col_info', 200),
 ]
+REFUSED_COLUMNS = [
+    ('call', 'Call', 100),
+    ('port', 'rt_col_port', 50, tk.CENTER),
+    ('reason', 'rt_col_reason', 260),
+    ('km', 'rt_col_distance', 80, tk.E),
+    ('source', 'rt_col_source', 90, tk.CENTER),
+    ('count', 'rt_col_count', 60, tk.CENTER),
+    ('first', 'rt_col_first_heard', 100, tk.CENTER),
+    ('last', 'rt_col_last_heard', 100, tk.CENTER),
+]
 
 
 class HeardTab(ttk.Frame):
-    parts = ('l3heard', 'heard', 'peers')
+    parts = ('l3heard', 'heard', 'peers', 'auto')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -51,8 +63,18 @@ class HeardTab(ttk.Frame):
         self.heard = SortableTree(bottom, HEARD_COLUMNS, height=8)
         self.heard.pack(fill=tk.BOTH, expand=True)
         self.heard.tree.bind('<Double-1>', lambda _e: self._add_link())
+        refused = ttk.LabelFrame(pane, text=s('rt_heard_auto_refused'))
+        bar = ttk.Frame(refused)
+        bar.pack(fill=tk.X)
+        self._auto_info = ttk.Label(bar, text='')
+        self._auto_info.pack(side=tk.LEFT, padx=4)
+        ttk.Button(bar, text=s('rt_btn_add_as_link'), command=self._add_refused).pack(side=tk.RIGHT, padx=2, pady=2)
+        self.refused = SortableTree(refused, REFUSED_COLUMNS, height=5)
+        self.refused.pack(fill=tk.BOTH, expand=True)
+        self.refused.tree.bind('<Double-1>', lambda _e: self._add_refused())
         pane.add(top, weight=1)
         pane.add(bottom, weight=1)
+        pane.add(refused, weight=1)
         self._snap = {}
 
     def update_snapshot(self, snap: dict):
@@ -72,6 +94,9 @@ class HeardTab(ttk.Frame):
                 name, item['port_id'], item.get('digis', ''), item['count'], item.get('entries', 0),
                 fmt_age(item.get('first', 0)), fmt_age(item.get('last', 0)), item.get('error', '')), (tag,)))
         self.heard.set_rows(rows)
+        auto = snap.get('auto') or {}
+        self._auto_info.configure(text=auto_info(self._getTabStr, auto))
+        self.refused.set_rows(refused_rows(self._getTabStr, auto, fmt_age))
 
     def _add_link(self):
         iid = self.heard.selected()
@@ -82,6 +107,18 @@ class HeardTab(ttk.Frame):
             return
         link = dict(getNew_link_cfg(), call=item['call'], alias=item.get('alias', ''), port_id=item['port_id'],
                     typ='N', digis=item.get('digis', '').split()[:2])
+        LinkDialog(self, port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
+                   link_calls=[p['call'] for p in self._snap.get('peers', [])])
+
+    def _add_refused(self):
+        """A refused station as configured link (the filter does not apply to configured links)."""
+        iid = self.refused.selected()
+        item = next((r for r in (self._snap.get('auto') or {}).get('refused', [])
+                     if f"{r['call']}|{r['port_id']}" == iid), None)
+        if item is None or self._win.admin() is None:
+            return
+        mode = ((self._snap.get('auto') or {}).get('cfg') or {}).get('ports', {}).get(item['port_id'], 4)
+        link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ=MODE_TYPE.get(mode, 'N'))
         LinkDialog(self, port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
                    link_calls=[p['call'] for p in self._snap.get('peers', [])])
 
