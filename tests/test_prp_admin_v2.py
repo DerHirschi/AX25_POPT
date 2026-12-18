@@ -14,6 +14,15 @@ from prp.prp_admin.prpAdmin_client import JOB_DONE, JOB_RECEIVING, JOB_CANCELLED
 from prp.prp_admin.prp_admin_modules import prpAdminMod_log, prpAdminMod_files
 from prp.prp_admin.prp_admin_modules.prpAdminMod_log import AdminLogModule
 from tests.test_prp_admin_client import _pair
+from prp.prp_admin import prpAdmin_handler
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _encode_inline(monkeypatch, request):
+    # Die Teil-/Fortschrittstests laufen Schritt für Schritt: Kodierung synchron im Aufrufer
+    if 'background' not in request.node.name:
+        monkeypatch.setattr(prpAdmin_handler, 'ENCODE_INLINE_MAX', 1 << 30)
 
 
 # ======================================================================
@@ -277,3 +286,57 @@ def test_resume_offset_only_for_same_source(tmp_path):
     assert resume_offset(target, dict(meta, mtime=124)) == 0         # Datei auf der Station geändert
     assert resume_offset(target, dict(meta, size=1000)) == 0         # .part größer als die Datei
     assert resume_offset(target, dict(meta, call='DB0ABC')) == 0
+
+
+def _wait_encoded(sv, timeout=20.0):
+    import time
+    end = time.time() + timeout
+    while sv.prp_admin._encoding and time.time() < end:
+        time.sleep(0.01)
+    assert not sv.prp_admin._encoding
+
+
+def test_background_encoding_keeps_port_thread_free(tmp_path, monkeypatch):
+    """ Log 14:25: 168-Teile-Antwort blockierte Port 1 ~14 s (Kompression im Port-Thread) """
+    import time
+    _log_dir(tmp_path, monkeypatch, [_line(i) + f'{os.urandom(20).hex()}\n' for i in range(400)])
+    client, cl, sv = _pair()
+    monkeypatch.setattr(prpAdmin_handler, 'encode_response',
+                        lambda *a, **k: (time.sleep(0.3), encode_response(*a, **k))[1])
+    t0 = time.time()
+    job = client.request('GET_LOGS', {'log': 'popt', 'lines': 500})
+    assert time.time() - t0 < 0.2, 'Aufrufer wartete auf die Kompression'
+    assert sv.prp_admin.sending_parts                        # gilt als 'sendet' während der Kodierung
+    _wait_encoded(sv)
+    _feed(sv)
+    client.poll()
+    assert job.state == JOB_DONE and 'Zeile 399 ' in job.result[RAW_KEY].decode()
+
+
+def test_background_cancel_while_encoding_sends_nothing(tmp_path, monkeypatch):
+    import time
+    _log_dir(tmp_path, monkeypatch, [_line(i) + f'{os.urandom(20).hex()}\n' for i in range(400)])
+    client, cl, sv = _pair()
+    client.request('PING', {})
+    client.poll()
+    assert client.remote_v2
+    monkeypatch.setattr(prpAdmin_handler, 'encode_response',
+                        lambda *a, **k: (time.sleep(0.3), encode_response(*a, **k))[1])
+    job = client.request('GET_LOGS', {'log': 'popt', 'lines': 500})
+    assert sv.prp_admin._encoding
+    client.poll()                                            # QUEUED -> SENT
+    assert client.cancel(job.id)
+    time.sleep(0.5)
+    assert not sv.prp_admin._encoding and not sv.prp_admin._out_parts
+
+
+def test_background_too_big_response_is_refused(monkeypatch):
+    monkeypatch.setattr(prpAdmin_handler, 'MAX_RESPONSE_BODY', 1000)
+    client, cl, sv = _pair()
+    client.request('PING', {})
+    sv.prp_admin._v2_req[77] = {'h': None}
+    sent = []
+    sv.prp_admin._send_admin_frame = lambda request, data, prio=True: sent.append(data)
+    sv.prp_admin.send_response(({'status': 'ok'}, os.urandom(5000)), sub_op_id=3, seq=77)
+    assert len(sent) == 1 and b'too big' in sent[0]
+    assert not sv.prp_admin._encoding

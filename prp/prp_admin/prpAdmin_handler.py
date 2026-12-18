@@ -54,6 +54,10 @@ from .prpAdmin_v2 import (ADMIN_FLAG_V2, PART_MIN, ST_ERROR, compact_json, resul
 
 logger = PRP_ADMIN_LOG
 
+# Antwort-Body (unkomprimiert): größer lohnt auf Funk nicht. 256 KB ≈ 40 KB komprimiert ≈ 10 min bei 600 Bd.
+MAX_RESPONSE_BODY = 256 * 1024
+ENCODE_INLINE_MAX = 4 * 1024       # bis hier im Port-Thread kodieren (wenige ms)
+
 
 # Sub-OP-IDs (0-31)
 ADMIN_SUB_OP = {
@@ -153,6 +157,7 @@ class PRPAdminHandler:
         # v2 (Server): Antworten in Teilen, werden einzeln über die Stream-Queue gesendet
         self._out_parts = deque()            # [seq, sub_op_id, [teil, ...]]
         self._out_lock = threading.Lock()
+        self._encoding = set()               # Seqs, deren Antwort gerade im Hintergrund komprimiert wird
         self._requeue_set = False
 
         # Pending Requests (Client-Seite)
@@ -404,17 +409,21 @@ class PRPAdminHandler:
             before = len(self._out_parts)
             self._out_parts = deque(e for e in self._out_parts if e[0] != target)
             dropped = before - len(self._out_parts)
+            if target in self._encoding:
+                self._encoding.discard(target)
+                dropped += 1
         logger.info(f"PRP Admin [{uid}]: CANCEL Seq {target} ({'abgebrochen' if dropped else 'nichts offen'})")
 
     def abort_responses(self):
         """ Server: Logout/Disconnect - offene Teilantworten verwerfen """
         with self._out_lock:
             self._out_parts.clear()
+            self._encoding.clear()
         self._v2_req.clear()
 
     @property
     def sending_parts(self):
-        return bool(self._out_parts)
+        return bool(self._out_parts or self._encoding)
 
     # ===================================================================
     # Server: verzögerte Aktionen (B4)
@@ -591,7 +600,33 @@ class PRPAdminHandler:
             status, body = ST_ERROR, b'invalid response'
         else:
             status, body = result_to_body(result, raw)
-        parts = encode_response(status, body, self._part_size(), client_hash=v2.get('h'))
+        if status != ST_ERROR and len(body) > MAX_RESPONSE_BODY:
+            # Würde auf 1200 Bd Stunden dauern (und die Kompression den Rechner minutenlang beschäftigen)
+            logger.warning(f"PRP Admin [{self.uid}]: Antwort Seq {seq} zu groß ({len(body)} B) - abgelehnt")
+            status, body = ST_ERROR, (f'response too big ({len(body) // 1024} KB, max '
+                                      f'{MAX_RESPONSE_BODY // 1024} KB): request a smaller part').encode('utf-8')
+        part_size, client_hash = self._part_size(), v2.get('h')
+        if len(body) <= ENCODE_INLINE_MAX:
+            self._queue_response(seq, sub_op_id, encode_response(status, body, part_size, client_hash=client_hash))
+            return
+        # Kompression (reines Python) dauert bei großen Antworten Sekunden: nicht im Port-Thread
+        with self._out_lock:
+            self._encoding.add(seq)
+
+        def _worker():
+            try:
+                parts = encode_response(status, body, part_size, client_hash=client_hash)
+            except Exception as e:      # noqa: BLE001 - Thread darf nicht still sterben
+                logger.exception(f"PRP Admin [{self.uid}]: Antwort Seq {seq} nicht kodierbar: {e}")
+                parts = [bytes([ST_ERROR]) + b'encode failed']
+            with self._out_lock:
+                if seq not in self._encoding:
+                    return              # inzwischen CANCEL/Logout/Disconnect
+                self._encoding.discard(seq)
+            self._queue_response(seq, sub_op_id, parts)
+        threading.Thread(target=_worker, name=f'prp_admin_enc_{seq}', daemon=True).start()
+
+    def _queue_response(self, seq, sub_op_id, parts):
         flag = ADMIN_FLAG_V2 | (sub_op_id & 0x1F)
         if len(parts) == 1:
             self._send_admin_frame(request=False, data=bytes([flag, seq]) + parts[0])
