@@ -9,6 +9,8 @@ from .prpAdminMod_Base import PRPAdminModuleBase
 logger = PRP_ADMIN_LOG
 
 CHUNK_SIZE = 2000
+LIST_MAX_ENTRIES = 200      # mehr Einträge kosten auf 1200 Bd Minuten; Rest wird als 'truncated' gemeldet
+RANGE_MAX = 16 * 1024       # v2: max. Bytes pro Bereichs-Request (geht in Teilen, abbrechbar)
 
 
 class AdminFileModule(PRPAdminModuleBase):
@@ -28,6 +30,8 @@ class AdminFileModule(PRPAdminModuleBase):
                 return self._handle_info(req)
             elif op == 'chunk':
                 return self._handle_chunk(req)
+            elif op == 'list':
+                return self._handle_list(req)
             else:
                 return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
@@ -49,11 +53,63 @@ class AdminFileModule(PRPAdminModuleBase):
             norm = norm[len('data/'):]
         if not norm or norm == '.':
             return None
-        data_root = os.path.abspath(CFG_data_path)
-        full_path = os.path.abspath(os.path.join(data_root, norm))
+        return AdminFileModule._inside_data_root(norm)
+
+    @staticmethod
+    def _inside_data_root(norm):
+        # realpath: auch Symlinks dürfen nicht aus data/ herausführen
+        data_root = os.path.realpath(CFG_data_path)
+        full_path = os.path.realpath(os.path.join(data_root, norm))
         if full_path != data_root and not full_path.startswith(data_root + os.sep):
             return None
         return full_path
+
+    @staticmethod
+    def _sanitize_dir(requested_path):
+        """ Ordner relativ zu data/; leer, '.', '/' oder 'data' = data/ selbst """
+        norm = os.path.normpath(str(requested_path or '.')).replace('\\', '/').strip('/')
+        if norm in ('', '.', 'data'):
+            norm = '.'
+        elif norm.startswith('data/'):
+            norm = norm[len('data/'):]
+        if os.path.isabs(norm) or '..' in norm.split('/'):
+            return None
+        return AdminFileModule._inside_data_root(norm)
+
+    def _handle_list(self, req):
+        """
+        Ordnerinhalt, kompakt: entries = [[name, ist_ordner(0/1), größe, mtime], ...]
+        Ordner zuerst, dann Dateien, jeweils nach Namen.
+        """
+        full_dir = self._sanitize_dir(req.get('path', ''))
+        if full_dir is None:
+            return json.dumps({"status": "error", "reason": "pfad nicht erlaubt"}).encode('utf-8')
+        if not os.path.isdir(full_dir):
+            return json.dumps({"status": "error", "reason": "ordner nicht gefunden"}).encode('utf-8')
+        entries = []
+        try:
+            with os.scandir(full_dir) as it:
+                for entry in it:
+                    try:
+                        is_dir = entry.is_dir()
+                        st = entry.stat()
+                    except OSError:
+                        continue
+                    entries.append([entry.name, 1 if is_dir else 0, 0 if is_dir else int(st.st_size),
+                                    int(st.st_mtime)])
+        except OSError as e:
+            return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
+        entries.sort(key=lambda e: (-e[1], e[0].lower()))
+        data_root = os.path.realpath(CFG_data_path)
+        rel = os.path.relpath(full_dir, data_root).replace('\\', '/')
+        return json.dumps({
+            "status": "ok",
+            "path": '' if rel == '.' else rel,
+            "entries": entries[:LIST_MAX_ENTRIES],
+            "total": len(entries),
+            "truncated": len(entries) > LIST_MAX_ENTRIES,
+            "chunk_size": CHUNK_SIZE,
+        }, separators=(',', ':')).encode('utf-8')
 
     def _handle_info(self, req):
         path = req.get('path', '')
@@ -71,16 +127,46 @@ class AdminFileModule(PRPAdminModuleBase):
         name = os.path.basename(full_path)
         chunks = (size + CHUNK_SIZE - 1) // CHUNK_SIZE
 
-        return json.dumps({
+        resp = {
             "status": "ok",
             "name": name,
             "size": size,
             "chunks": chunks,
             "chunk_size": CHUNK_SIZE,
             "path": path
-        }).encode('utf-8')
+        }
+        if self._v2:
+            resp['mtime'] = int(os.path.getmtime(full_path))
+            resp['range_max'] = RANGE_MAX
+        return json.dumps(resp).encode('utf-8')
+
+    def _handle_range_v2(self, req):
+        """
+        v2 (Phase 3, W6): Bereich {path, off, len} binär, ohne Base64.
+        Antwort: ({off, n, size, mtime, crc32, eof}, Bytes). Der Client setzt nach einem Abbruch
+        bei seinem Stand fort (Resume) und prüft mtime/size, ob die Datei sich geändert hat.
+        """
+        path = req.get('path', '')
+        if not path:
+            return json.dumps({"status": "error", "reason": "path fehlt"}).encode('utf-8')
+        full_path = self._sanitize_path(path)
+        if full_path is None or not os.path.isfile(full_path):
+            return json.dumps({"status": "error", "reason": "datei nicht gefunden"}).encode('utf-8')
+        off = int(req.get('off', 0))
+        length = max(1, min(int(req.get('len', RANGE_MAX)), RANGE_MAX))
+        st = os.stat(full_path)
+        if off < 0 or off > st.st_size:
+            return json.dumps({"status": "error", "reason": "offset ausserhalb der datei"}).encode('utf-8')
+        with open(full_path, 'rb') as fh:
+            fh.seek(off)
+            data = fh.read(length)
+        return ({'status': 'ok', 'off': off, 'n': len(data), 'size': st.st_size, 'mtime': int(st.st_mtime),
+                 'crc32': format(zlib.crc32(data) & 0xFFFFFFFF, '08x'), 'eof': off + len(data) >= st.st_size},
+                data)
 
     def _handle_chunk(self, req):
+        if self._v2 and 'off' in req:
+            return self._handle_range_v2(req)
         path = req.get('path', '')
         chunk_idx = int(req.get('chunk', 0))
 

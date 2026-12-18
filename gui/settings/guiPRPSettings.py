@@ -13,6 +13,8 @@ class PRPSettings(ttk.Frame):
         self._handshake_always_var = tk.BooleanVar(self)
         self._cli_esc_always_var = tk.BooleanVar(self)
         self._handshake_timeout_var = tk.IntVar(self)
+        self._run_cmd_var = tk.BooleanVar(self)
+        self._run_cmd_whitelist_var = tk.StringVar(self)
 
         self._create_widgets()
         self._load_cfg()
@@ -58,6 +60,54 @@ class PRPSettings(ttk.Frame):
             text=self._getTabStr('prp_handshake_timeout_hint'),
         ).grid(row=4, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 12))
 
+        # == PRP-Admin RUN_COMMAND (S1) - Standard aus
+        ttk.Separator(main_frame, orient='horizontal').grid(
+            row=5, column=0, columnspan=2, sticky="ew", padx=15, pady=8)
+
+        ttk.Checkbutton(
+            main_frame,
+            text=self._getTabStr('prp_admin_run_cmd'),
+            variable=self._run_cmd_var,
+        ).grid(row=6, column=0, columnspan=2, sticky="w", padx=15, pady=8)
+
+        ttk.Label(
+            main_frame,
+            text=self._getTabStr('prp_admin_run_cmd_hint'),
+            wraplength=600,
+        ).grid(row=7, column=0, columnspan=2, sticky="w", padx=30, pady=(0, 8))
+
+        ttk.Label(
+            main_frame,
+            text=self._getTabStr('prp_admin_run_cmd_whitelist'),
+        ).grid(row=8, column=0, sticky="w", padx=15, pady=8)
+
+        ttk.Entry(
+            main_frame,
+            width=40,
+            textvariable=self._run_cmd_whitelist_var,
+        ).grid(row=8, column=1, sticky="w", padx=15, pady=8)
+
+        # Aktiv + leere Whitelist = jeder Befehl erlaubt: deutlich warnen (Text, nicht nur Farbe)
+        self._run_cmd_warn = ttk.Label(
+            main_frame,
+            text=self._getTabStr('prp_admin_run_cmd_all_warn'),
+            wraplength=600,
+            foreground='#b00020',
+        )
+        self._run_cmd_warn.grid(row=9, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 8))
+        self._run_cmd_var.trace_add('write', lambda *_: self._update_run_cmd_warn())
+        self._run_cmd_whitelist_var.trace_add('write', lambda *_: self._update_run_cmd_warn())
+
+    def _update_run_cmd_warn(self):
+        try:
+            open_all = bool(self._run_cmd_var.get()) and not self._run_cmd_whitelist_var.get().split()
+        except tk.TclError:
+            open_all = False
+        if open_all:
+            self._run_cmd_warn.grid()
+        else:
+            self._run_cmd_warn.grid_remove()
+
     def _load_cfg(self):
         cfg = POPT_CFG.prp_cfg
         try:
@@ -67,6 +117,9 @@ class PRPSettings(ttk.Frame):
         self._handshake_always_var.set(bool(cfg.get('handshake_always', False)))
         self._cli_esc_always_var.set(bool(cfg.get('cli_esc_always', True)))
         self._handshake_timeout_var.set(max(60, min(timeout, 3600)))
+        self._run_cmd_var.set(bool(cfg.get('admin_run_cmd', False)))
+        self._run_cmd_whitelist_var.set(' '.join(cfg.get('admin_run_cmd_whitelist', [])))
+        self._update_run_cmd_warn()
 
     def save_config(self):
         try:
@@ -80,5 +133,7 @@ class PRPSettings(ttk.Frame):
         cfg['handshake_always'] = bool(self._handshake_always_var.get())
         cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
         cfg['handshake_timeout'] = timeout
+        cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
+        cfg['admin_run_cmd_whitelist'] = [c for c in self._run_cmd_whitelist_var.get().split() if c]
         POPT_CFG.set_prp_cfg(cfg)
         return True

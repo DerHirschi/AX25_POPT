@@ -141,6 +141,7 @@ class PoPT_GUI_Main:
         self.mon_dec_dist_var       = tk.BooleanVar(self.main_win)
         self.mon_dec_nr_var         = tk.BooleanVar(self.main_win)
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
+        self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
         all_ports = self._popt_handler.port_manager.ax25_ports
         for port_id in all_ports:
@@ -347,6 +348,7 @@ class PoPT_GUI_Main:
         guiCfg['gui_cfg_mon_dec_aprs']      = bool(self.mon_dec_aprs_var.get())
         guiCfg['gui_cfg_mon_dec_nr']        = bool(self.mon_dec_nr_var.get())
         guiCfg['gui_cfg_mon_dec_hex']       = bool(self.mon_dec_hex_var.get())
+        guiCfg['gui_cfg_mon_prp_dec']       = str(self.mon_prp_dec_var.get())
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
@@ -399,6 +401,7 @@ class PoPT_GUI_Main:
         self.setting_mon_encoding.set(guiCfg.get('gui_cfg_mon_encoding', 'Auto'))
         self.mon_scroll_var.set(guiCfg.get('gui_cfg_mon_scroll', True))
         self.mon_dec_hex_var.set(guiCfg.get('gui_cfg_mon_dec_hex', False))
+        self.mon_prp_dec_var.set(guiCfg.get('gui_cfg_mon_prp_dec', 'short'))
         self.mon_dec_nr_var.set(guiCfg.get('gui_cfg_mon_dec_nr', True))
         self.mon_dec_dist_var.set(guiCfg.get('gui_cfg_mon_dec_distance', True))
         self.mon_dec_aprs_var.set(guiCfg.get('gui_cfg_mon_dec_aprs', True))

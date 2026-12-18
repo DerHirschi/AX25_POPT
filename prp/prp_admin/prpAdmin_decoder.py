@@ -10,13 +10,15 @@ class PRPAdminDecoder:
         seq = payload[1]
         data = payload[2:]
 
-        encrypted = bool(admin_flag & 0x80)
+        signed = bool(admin_flag & 0x80)  # Request: S = signiert (Phase 6, früher E)
         nack = bool(admin_flag & 0x40)
         sub_op_id = admin_flag & 0x1F  # 5 Bits
+        v2 = bool(admin_flag & 0x20)   # Request: Client versteht v2 / Antwort: ist v2 (Phase 3)
 
         return {
-            'encrypted': encrypted,
+            'signed': signed,
             'nack': nack,
+            'v2': v2,
             'sub_op_id': sub_op_id,
             'seq': seq,
             'data': data

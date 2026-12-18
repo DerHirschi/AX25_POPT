@@ -3,6 +3,8 @@
 PRP_SW_RESTR             = 'PoPT'       # Software restriction
 PRP_VER_RESTR            = '2.123.20'   # Version restriction - Allgemein
 PRP_VER_RESTR_HANDSHAKE  = '2.123.24'   # Version restriction - Handshake
+PRP_VER_LOG_STREAM       = '2.127.15'   # Ab dieser PoPT-Version: Log-Stream (OPT 28, log_*-States). VER beim Release >= setzen!
+PRP_VER_ADM_SIG          = '2.127.15'   # Ab dieser PoPT-Version: signierte Admin-Anfragen (ADMIN-FLAG Bit 7). ai-dev 2.127.14 kann es nicht!
 ####################################################################################
 PRP_FLAG  = b'\x8D\x81'      # PRP Flag
 ####################################################################################
@@ -25,6 +27,7 @@ PRP_OPT_LOGIN_RESP      = 24 # Login Response
 PRP_OPT_LOGOUT          = 25 # Logout
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
 PRP_OPT_PRP_ADMIN       = 27 # PRP-Admin
+PRP_OPT_LOG_STREAM      = 28 # Log-Stream (Server -> Client, kein ACK, Stream-Queue)
 # 30er-Bereich reserviert für L3
 PRP_OPT_L3_SYN          = 30  # Layer 3 SYN
 PRP_OPT_L3_ACK          = 31  # Layer 3 ACK
@@ -41,6 +44,9 @@ PRP_DONT_ACK = (PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_20
 PRP_ACK      = b'O'
 PRP_NACK     = b'F'
 PRP_IS_ACK   = lambda payload: True if payload == PRP_ACK else False
+# OPT-IDs, deren TX-Meta (org-len, comp-len) für Statusanzeigen gemerkt wird.
+# Monitor-/Batch-/Ctrl-Frames dürfen die CLI-ESC/Admin-Anzeige nicht überschreiben.
+PRP_TX_META_OPT_IDS = (PRP_OPT_ESC_CLI, PRP_OPT_PRP_ADMIN)
 
 ####################################################################################
 # PRP-ABORT Frame.
@@ -56,6 +62,7 @@ PRP_CTL_TAB = {
                 25: 'Logout',
                 26: 'State Update',
                 27: 'PRP-Admin',
+                28: 'Log-Stream',
                 30: 'L3-SYN',
                 31: 'L3-ACK',
                 32: 'L3-FIN',
@@ -72,6 +79,8 @@ PRP_RM_RESP_LOGOUT  = 'rsp_logout'  # Remote Login FAILED | Logout
 ####################################################################################
 # Parameter
 PRP_BATCH_MAX_PAY  = 1024   # Max Raw-Data(PRP-Frames size) Threshold for Batch
+PRP_FRAME_OVERHEAD = 7      # Flag(2) + OPT(1) + LEN(2) + CRC(2)
+PRP_ESC_MIN_GAIN   = 16     # CLI-ESC: so viele Bytes muss das Frame kürzer sein als der Klartext
 PRP_BATCH_MIN_PACK = 4      # Min PRP-Frames to send as Batch
 
 ####################################################################################

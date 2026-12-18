@@ -350,20 +350,9 @@ class AX25Conn:
 
 
     def _get_payload_fm_tx_buffer(self):
-        """ TX-Buffer / PRP-Buffer / PRP-Prio-Buffer """
-        ######################################
-        # PRP TX Buffer !!                   #
-        data     = self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen))
-        data_len = len(data)
-        #################################################
-        # Normal TX Buffer                              #
-        if data_len < self.parm_PacLen:                 #
-            if not self.tx_buf_rawData.is_empty:
-                pac_len = int(self.parm_PacLen) - data_len  #
-                data   += self.tx_buf_rawData.buffer_read(pac_len)
-
-        #################################################
-        return data
+        """ PRP-Prio > normale CLI (Raw-TX-Buffer) > PRP-Stream, siehe prp/prp_tx_buffer.py """
+        return self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen),
+                                                                      raw_buf=self.tx_buf_rawData)
 
     # ========= RX
     def handle_rx(self, ax25_frame):
@@ -716,30 +705,6 @@ class AX25Conn:
         Sendet ax25-Frames für Remote Monitor an PRP
         """
         self._prp_remote.remote_monitor_update(ax25frame_conf)
-
-    # == Remote Mon
-    """
-    def prp_del_rem_mon_buff(self, opt_id):
-        # PRP Remote Mon & Disco
-        if opt_id is None:
-            # == Disco
-            self._wait_tx_buf_prp_lock('_clear_tx_buff_prp')
-            self._tx_buf_prp_Q: list[tuple[int, bytes]] = []
-            self._tx_buf_prp_lock = False
-        else:
-            # == Remote Monitor
-            self._wait_tx_buf_prp_lock('_clear_tx_buff_prp')
-            self._tx_buf_prp_Q = [(id_, data) for id_, data in self._tx_buf_prp_Q if id_ < 20 or id_ == PRP_OPT_PRP_BATCH]
-            self._tx_buf_prp_lock = False
-        self._clear_tx_buff_prp_rest(opt_id)
-    """
-
-    # == PRP CLI-ESC
-    """
-    def prp_del_frame_buff_cli_esc(self, opt_id):
-        self._clear_tx_buff_prp(opt_id)
-        self._clear_tx_buff_prp_rest(opt_id)
-    """
 
     # == Tasker (loop)
     def _prp_cron(self):
@@ -1589,16 +1554,6 @@ class AX25Conn:
     @property
     def prp(self):
         return self._prp_remote
-
-    """
-    def can_send_next_prp_batch(self):
-        # Prüfen ob prp-tx-buffer noch voll ist 
-        return (
-                not bool(self._tx_buf_prp_Q)      and
-                not bool(self._tx_buf_prp_prio_Q) and
-                bool(len(self._tx_buf_prp_Rest) < (self.parm_PacLen * self.parm_MaxFrame))
-                )
-    """
 
     def is_prp_opt_id_in_tx_buff(self, opt_id: int):
         return self._prp_remote.is_prp_opt_id_in_tx_buff(opt_id)

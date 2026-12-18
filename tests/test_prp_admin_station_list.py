@@ -1,0 +1,129 @@
+"""
+Stationsliste im PRP-Admin. Gesteuert wird immer von einer Sysop-Station aus:
+- Sysop -> Node (MD2SAW CH 1 -> MD1TES CH 13 im selben PoPT): nur CH 1 (MD1TES) erscheint
+- Sysop <-> Sysop (Loopback MD2SAW > MD2SAW-1): beide Enden erscheinen
+- vor dem Handshake: Kennung aus dem Connect-Text; keine PoPT-Kennung -> nur bei eigener Sysop-Seite
+Mit echten PRPremote-Instanzen (NET/ROM-L4-Sessions aus dem Phase-7-Test).
+"""
+from types import SimpleNamespace
+
+import cli  # noqa: F401,E402  # Must be imported before UserDB/cfg to avoid circular imports.
+from cli.cliStationIdent import get_station_id_obj
+from gui.prp.admin import admin_window as aw
+from prp.prp_const import PRP_VER_ADM_SIG
+from tests.test_prp_netrom_l4 import _pair
+
+SYSOP = '{PoPT-' + PRP_VER_ADM_SIG + '-4}'
+NODE = '{PoPTNode-' + PRP_VER_ADM_SIG + '-4}'
+
+
+def _listed(conns):
+    ph = SimpleNamespace(connection_manager=SimpleNamespace(
+        get_all_connections=lambda with_null=True: {i: c for i, c in enumerate(conns)}))
+    win = SimpleNamespace(_gui_root=SimpleNamespace(get_PH_mainGUI=lambda: ph))
+    return set(aw.PRPAdminWindow._all_prp(win))
+
+
+def _setup(own_a, own_b):
+    _eng, a, b = _pair()                    # a: MD2SAW ruft MD2BBS (ausgehend), b: eingehend
+    a.cli.get_own_stat_identy = (lambda: get_station_id_obj(own_a)) if own_a else (lambda: None)
+    b.cli.get_own_stat_identy = (lambda: get_station_id_obj(own_b)) if own_b else (lambda: None)
+    a.cli.stat_identifier = None                 # Kennung der Gegenstation aus dem Connect-Text
+    b.cli.stat_identifier = None
+    return a, b
+
+
+def test_sysop_controls_node_only_controlled_station_listed():
+    a, b = _setup(SYSOP, NODE)
+    assert _listed([a, b]) == {str(a.uid)}
+
+
+def test_sysop_loopback_both_ends_listed():
+    a, b = _setup(SYSOP, SYSOP)
+    assert _listed([a, b]) == {str(a.uid), str(b.uid)}
+
+
+def test_incoming_sysop_side_listed_when_we_are_sysop():
+    # Node ruft uns (Sysop) an: wir steuern trotzdem die Node
+    a, b = _setup(NODE, SYSOP)
+    assert _listed([a, b]) == {str(b.uid)}
+
+
+def test_unknown_station_not_listed():
+    # kein PoPT erkannt, eigene Seite kein Sysop (z. B. CB0SAW ruft die Node MD1TES)
+    a, b = _setup(None, NODE)
+    assert _listed([a, b]) == set()
+
+
+def test_before_handshake_connect_identity_decides():
+    # Loopback vor dem Handshake: CH 1 kennt 'PoPTNode' aus dem Connect-Text, CH 13 'PoPT'
+    a, b = _setup(None, NODE)
+    a.cli.stat_identifier = get_station_id_obj(NODE)
+    b.cli.stat_identifier = get_station_id_obj(SYSOP)
+    assert _listed([a, b]) == {str(a.prp.uid)}
+
+
+def test_same_connection_uid_both_ends_listed():
+    # Loopback: beide Verbindungen haben dieselbe Verbindungs-UID, die PRP-UIDs unterscheiden sich
+    a, b = _setup(SYSOP, SYSOP)
+    ca = SimpleNamespace(uid='MD1TES:MD2SAW-1', prp=a.prp, ch_index=1)
+    cb = SimpleNamespace(uid='MD1TES:MD2SAW-1', prp=b.prp, ch_index=13)
+    assert str(a.prp.uid) != str(b.prp.uid)
+    assert _listed([ca, cb]) == {str(a.prp.uid), str(b.prp.uid)}
+
+
+def test_real_handshake_then_list():
+    """ Nach echtem Handshake über den Circuit gilt dieselbe Regel """
+    a, b = _setup(SYSOP, NODE)
+    a.prp.manual_handshake()
+    for _ in range(10):
+        a.cron()
+        b.cron()
+    assert a.prp.is_handshake and b.prp.is_handshake
+    assert _listed([a, b]) == {str(a.uid)}
+
+
+def _handshake(a, b):
+    a.prp.manual_handshake()
+    for _ in range(10):
+        a.cron()
+        b.cron()
+    assert a.prp.is_handshake and b.prp.is_handshake
+
+
+def test_loopback_like_user_report_remote_identity_decides():
+    """
+    Loopback MD2SAW-1 (CH 1) > MD1TES (CH 13) im selben PoPT: beide Enden melden sich als
+    eingehend, MD2SAW-1 hat keine eigene Stationskonfiguration (eigene CLI-Kennung fehlt).
+    Entscheidend ist die im Handshake empfangene Kennung: CH 1 sieht 'PoPTNode', CH 13 sieht 'PoPT'.
+    """
+    a, b = _setup(SYSOP, NODE)
+    _handshake(a, b)
+    a.cli.get_own_stat_identy = lambda: None            # eigene Kennung auf CH 1 unbekannt
+    a._incoming_conn = True                             # Richtung täuscht
+    assert a.prp.prp_state_manager.get_remote('stat_identy').typ == 'NODE'
+    assert b.prp.prp_state_manager.get_remote('stat_identy').typ == 'SYSOP'
+    assert _listed([a, b]) == {str(a.uid)}
+
+
+def test_loopback_sysop_sysop_after_handshake_both_listed():
+    a, b = _setup(SYSOP, SYSOP)
+    _handshake(a, b)
+    b._incoming_conn = True
+    assert _listed([a, b]) == {str(a.uid), str(b.uid)}
+
+
+def test_remote_monitor_packets_reach_admin_tab_for_incoming_side():
+    """ Monitor-Pakete kommen mit der PRP-UID. Bei einer eingehenden AX.25-Verbindung ist die
+    umgekehrt zur Verbindungs-UID, die die Stationsliste führt (Fehlerbericht: alte GUI zeigte
+    die Daten, der Monitor-Tab nicht) """
+    got = []
+    win = SimpleNamespace(_uid='MD1TES:MD2SAW-1', _prp=SimpleNamespace(uid='MD2SAW-1:MD1TES'),
+                          _monitor_tab=lambda: SimpleNamespace(add_packet=got.append))
+    win._is_selected_prp = lambda u: aw.PRPAdminWindow._is_selected_prp(win, u)
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 1}, 'MD2SAW-1:MD1TES')   # PRP-UID
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 2}, 'MD1TES:MD2SAW-1')   # Gegenrichtung (CH 1)
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 3}, 'DL1ABC:MD2SAW')     # andere Station
+    win._prp = None
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 4}, 'MD2SAW-1:MD1TES')   # keine Station gewählt
+    assert got == [{'n': 1}]

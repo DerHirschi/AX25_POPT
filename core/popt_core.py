@@ -25,6 +25,7 @@ from bbs.bbs_Error import bbsInitError
 from bbs.bbs_main import BBS
 from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
+from prp.prp_mon_decoder import MON_DECODER
 
 
 class PoPTCore(object):
@@ -325,6 +326,11 @@ class PoPTCore(object):
     # Monitor Buffer Stuff
     def update_monitor(self, ax25frame_conf: dict):
         """ Called from AX25Port """
+        # PRP einmal hier dekodieren (Mitlesbarkeit), alle Monitore rendern nur
+        try:
+            MON_DECODER.feed(ax25frame_conf)
+        except Exception as e:
+            logger.warning(f"PRP-Mon decoder: {e}")
         # GUI Monitor
         self._monitor_buffer.buffer_write(dict(ax25frame_conf))
         # PRP Monitor

@@ -95,9 +95,12 @@ class PRPControlHandler:
         """Server: Empfängt Disconnect"""
         logger.info(f"PRP Control: Disconnect empfangen – trenne Verbindung – UID: {self._prp_root.uid}")
 
-        # Remote Monitor deaktivieren
+        # Remote Monitor / Log-Stream deaktivieren
         self._prp_root.prp_state_manager.set_own('gui_rem_mon', False)
         self._prp_root.prp_state_manager.set_own('cli_rem_mon', False)
+        self._prp_root.prp_state_manager.set_own('log_stream', False)
+        self._prp_root.prp_log_stream.stop()
+        self._prp_root.prp_admin.abort_responses()
 
         # TX-Buffer leeren
         self._tx_buffer.del_tx_buff(None)

@@ -20,11 +20,12 @@ OPTBYTE (wie bei allen PRP-Steuerbefehlen):
 PRP-ADMIN-FLAG-Byte (Byte 5):
 Bit 7 6 5 4 3 2 1 0
     +---+---+---+---+---+---+---+---+
-    |E  |R  |R  | Sub-OP-ID (0-31)  |
+    |E  |N  |V2 | Sub-OP-ID (0-31)  |
     +---+---+---+---+---+---+---+---+
-    Bit 7 = E (Encrypted: Payload ab Byte 7 verschlüsselt)
+    Bit 7 = S (Request: signiert, 4-Byte-HMAC am Ende, siehe prpAdmin_sig.py; früher E = Encrypted:
+              Verschlüsselung ist im Amateurfunk unzulässig. Antworten: immer 0)
     Bit 6 = N (NACK: Antwort ist eine Ablehnung/Fehler, Payload ggf. leer)
-    Bit 5 = Reserved (für Zukunft: Multi-Part, Priority, etc.)
+    Bit 5 = V2 (Request: Client versteht v2-Antworten / Antwort: Payload ist v2, siehe prpAdmin_v2.py)
     Bit 4-0 = Sub-OP-ID (0-31 -> 32 Admin-Funktionen)
 
 SEQ-Byte (Byte 6):
@@ -32,12 +33,14 @@ SEQ-Byte (Byte 6):
 
 PAYLOAD (ab Byte 7):
   - Variable Länge
-  - Wenn E=1 -> verschlüsselt
+  - Wenn S=1 -> die letzten 4 Byte sind das HMAC-Tag
   - Inhalt abhängig von Sub-OP-ID (z. B. binär, JSON, Text)
 
 
 """
 import json
+import threading
+from collections import deque
 from datetime import datetime
 
 from cfg.logger_config import PRP_ADMIN_LOG
@@ -45,8 +48,15 @@ from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_FNC_PRP_ADMIN
 
 from .prpAdmin_decoder import PRPAdminDecoder
 from .prpAdmin_processor import PRPAdminProcessor
+from .prpAdmin_sig import ADMIN_FLAG_SIG, SIG_MAX_FAILS, remote_supports_sig
+from .prpAdmin_v2 import (ADMIN_FLAG_V2, PART_MIN, ST_ERROR, compact_json, result_to_body, encode_response,
+                          parse_part, decode_body)
 
 logger = PRP_ADMIN_LOG
+
+# Antwort-Body (unkomprimiert): größer lohnt auf Funk nicht. 256 KB ≈ 40 KB komprimiert ≈ 10 min bei 600 Bd.
+MAX_RESPONSE_BODY = 256 * 1024
+ENCODE_INLINE_MAX = 4 * 1024       # bis hier im Port-Thread kodieren (wenige ms)
 
 
 # Sub-OP-IDs (0-31)
@@ -68,12 +78,59 @@ ADMIN_SUB_OP = {
     'SYS_INFO':         14,
     'PING':             15,
     'RUN_COMMAND':      16,
+    'CANCEL':           17,     # v2: laufende Antwort abbrechen, {"s": seq}; keine Antwort
 }
+SUB_OP_CANCEL = 17
 
 SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
 
+# Sub-OP-ID -> (Default-op, erlaubte ops)
+# Die Sub-OP-ID im Admin-Flag ist maßgeblich (Lese-/Schreib-/Systemaktion). Das Feld
+# 'op' im Payload ist optional und darf nur eine zur Sub-OP passende Variante wählen.
+# So führt z.B. CLEAR_LOGS ohne 'op' kein GET aus und GET_LOGS mit op='clear' wird abgelehnt.
+SUB_OP_OPS = {
+    0:  ('get',            ('get', 'list', 'info')),    # GET_CONFIG
+    1:  ('set',            ('set', 'reset')),           # SET_CONFIG
+    2:  ('get',            ('get', 'list')),            # GET_USERDB
+    3:  ('set',            ('set',)),                   # SET_USERDB
+    4:  ('get',            ('get', 'list')),            # GET_STATS (list: nur die Calls)
+    5:  ('clear',          ('clear',)),                 # CLEAR_STATS
+    6:  ('get',            ('get',)),                   # GET_LOGS
+    7:  ('clear',          ('clear',)),                 # CLEAR_LOGS
+    8:  ('disconnect_all', ('disconnect_all',)),        # DISCONNECT_ALL
+    9:  ('restart',        ('restart',)),               # RESTART_POPT
+    10: ('reboot',         ('reboot',)),                # REBOOT
+    11: ('shutdown',       ('shutdown',)),              # SHUTDOWN
+    12: ('info',           ('info', 'chunk', 'list')),  # FILE_DOWNLOAD (list: Dateibrowser)
+    13: ('chunk',          ('chunk',)),                 # FILE_CHUNK_REQ
+    14: ('sysinfo',        ('sysinfo',)),               # SYS_INFO
+    15: ('ping',           ('ping',)),                  # PING
+    16: ('run',            ('run',)),                   # RUN_COMMAND
+    17: ('cancel',         ('cancel',)),                # CANCEL
+}
+
+# Max. Wartezeit (s), bis eine verzögerte Aktion (Restart/Reboot/Shutdown) auch ohne
+# bestätigte Antwort ausgeführt wird. Bei 1200 Bd + Halbduplex großzügig bemessen.
+ADMIN_DEFERRED_ACTION_TIMEOUT = 300
+
 # Timeout in Sekunden für ausstehende Admin-Requests (600s = 10min bei 1200 Baud)
 ADMIN_PENDING_TIMEOUT = 3600
+
+# PRP-Header (7) + ADMIN-FLAG + SEQ: Overhead eines Admin-Frames auf dem Band
+ADMIN_WIRE_OVERHEAD = 9
+
+
+class AdminV2Result:
+    """ Client: fertig zusammengesetzte v2-Antwort (statt JSON-Bytes) an den Callback """
+    __slots__ = ('result', 'hash', 'wire')
+
+    def __init__(self, result: dict, body_hash=None, wire=0):
+        self.result = result
+        self.hash   = body_hash
+        self.wire   = wire
+
+    def __len__(self):
+        return self.wire
 
 
 class PRPAdminHandler:
@@ -91,6 +148,17 @@ class PRPAdminHandler:
         self._modules = []
         self._module_map = {}
         self._register_modules()
+
+        # Verzögerte Aktionen (Server-Seite), z.B. Restart nach gesendeter Antwort
+        self._deferred_actions = []
+
+        # v2 (Server): Requests, die v2 verstehen: seq -> {'h': Hash des Clients oder None}
+        self._v2_req = {}
+        # v2 (Server): Antworten in Teilen, werden einzeln über die Stream-Queue gesendet
+        self._out_parts = deque()            # [seq, sub_op_id, [teil, ...]]
+        self._out_lock = threading.Lock()
+        self._encoding = set()               # Seqs, deren Antwort gerade im Hintergrund komprimiert wird
+        self._requeue_set = False
 
         # Pending Requests (Client-Seite)
         self._pending_requests = {}
@@ -157,11 +225,11 @@ class PRPAdminHandler:
         if (now - self._last_cleanup).total_seconds() < self._cleanup_interval:
             return
         self._last_cleanup = now
-        expired = [seq for seq, p in self._pending_requests.items()
+        expired = [seq for seq, p in list(self._pending_requests.items())
                    if (now - p['ts']).total_seconds() > ADMIN_PENDING_TIMEOUT]
         for seq in expired:
             logger.warning(f"PRP Admin [{self.uid}]: Pending-Request Seq {seq} timeout")
-            del self._pending_requests[seq]
+            self._pending_requests.pop(seq, None)
 
     # ===================================================================
     # Oeffentliche API
@@ -174,25 +242,24 @@ class PRPAdminHandler:
         except ValueError:
             logger.warning(f"PRP-Admin [{self.uid}]: Ungueltiges Payload")
             return
+        if is_tx and not self._check_signature(decoded, payload):
+            return
         data    = decoded['data']
         seq     = decoded['seq']
         sub_op_id = decoded['sub_op_id']
 
-        if decoded['encrypted']:
-            # Es gibt (noch) keinen Crypto-Backend/Key-Austausch im PRP-Stack.
-            # Statt mit AttributeError im RX-Task abzustuerzen, sauber ablehnen.
-            logger.error(f"PRP-Admin [{self.uid}]: Verschuesselte Admin-Frames werden nicht unterstuetzt")
-            if is_tx:
-                self.send_nack(seq=seq, sub_op_id=sub_op_id)
-            return
-
         if is_tx:
+            if decoded.get('v2'):
+                self._v2_req[seq] = {'h': None}
+            else:
+                self._v2_req.pop(seq, None)
             if not self.has_admin_access:
                 self.send_nack(seq=seq, sub_op_id=sub_op_id)
+                self._processor.consume(self.remote_key, seq)   # Seq verbraucht, sonst blockiert die Folge
                 return
             self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
         else:
-            self._handle_response(seq, sub_op_id, data, nack=decoded.get('nack', False))
+            self._handle_response(seq, sub_op_id, data, nack=decoded.get('nack', False), v2=decoded.get('v2', False))
 
     def handle_cli_input(self, payload):
         if not self.has_admin_access:
@@ -215,37 +282,64 @@ class PRPAdminHandler:
     # ===================================================================
     # Client: Admin-Request senden
     # ===================================================================
-    def send_admin_request(self, sub_op_id, payload=b'', encrypted=False, callback=None):
+    def send_admin_request(self, sub_op_id, payload=b'', callback=None):
+        return self.send_admin_request_seq(sub_op_id, payload, callback) is not None
+
+    def send_admin_request_seq(self, sub_op_id, payload=b'', callback=None, v2=False):
+        """
+        Wie send_admin_request, gibt aber die Seq (oder None) zurück - für Aufträge/Abbruch.
+        v2=True: Bit V2 setzen, der Server darf schlank (v2) antworten. Ältere Server ignorieren das Bit.
+        """
         if sub_op_id not in self._module_map:
             logger.error(f"PRP Admin: Unbekannte Sub-OP {sub_op_id}")
-            return False
-        if encrypted:
-            logger.error("PRP Admin: Verschuesselung wird nicht unterstuetzt (kein Crypto-Backend)")
-            return False
-
+            return None
         seq = self._processor.get_next_seq(self.uid)
-        admin_flag = (0x80 if encrypted else 0x00) | (sub_op_id & 0x1F)
+        admin_flag = (ADMIN_FLAG_V2 if v2 else 0x00) | (sub_op_id & 0x1F)
 
         full_payload = bytearray()
         full_payload.append(admin_flag)
         full_payload.append(seq)
         full_payload.extend(payload)
 
-        success = self._send_admin_frame(request=True, data=bytes(full_payload))
+        # Erst eintragen, dann senden: die Antwort kann (lokal/AXIP) sehr schnell kommen
+        self._pending_requests[seq] = {
+            'op': sub_op_id,
+            'ts': datetime.now(),
+            'callback': callback or self._default_response_callback
+        }
+        if not self._send_admin_frame(request=True, data=bytes(full_payload)):
+            self._pending_requests.pop(seq, None)
+            return None
+        return seq
 
-        if success:
-            self._pending_requests[seq] = {
-                'op': sub_op_id,
-                'ts': datetime.now(),
-                'callback': callback or self._default_response_callback
-            }
+    def cancel_request(self, seq, remote=False):
+        """
+        Client: Antwort auf diesen Request verwerfen.
+        remote=True: zusätzlich CANCEL an die Gegenstation (nur v2-Server; ältere antworten mit NACK,
+        das ohne offenen Request verworfen wird). Der Server sendet keine weiteren Teile mehr.
+        """
+        found = self._pending_requests.pop(seq, None) is not None
+        if remote:
+            cseq = self._processor.get_next_seq(self.uid)
+            data = bytes([ADMIN_FLAG_V2 | SUB_OP_CANCEL, cseq]) + compact_json({'s': seq})
+            self._send_admin_frame(request=True, data=data)
+        return found
 
-        return success
+    def part_progress(self, seq):
+        """ Client: (empfangene Bytes, geschätzte Gesamtbytes) einer Antwort in Teilen, sonst None """
+        pending = self._pending_requests.get(seq)
+        if not pending or not pending.get('total'):
+            return None
+        return pending['rx_bytes'], pending['part_len'] * pending['total']
 
     # ===================================================================
     # Server: Sub-OP ausfuehren
     # ===================================================================
     def execute_sub_op(self, uid, sub_op_id, payload, request_seq=0):
+        if sub_op_id == SUB_OP_CANCEL:
+            self._v2_req.pop(request_seq, None)
+            self._handle_cancel(uid, payload)
+            return
         module = self._module_map.get(sub_op_id)
         if not module:
             logger.warning(f"PRP Admin [{uid}]: Unbekannte Sub-OP {sub_op_id}")
@@ -257,21 +351,169 @@ class PRPAdminHandler:
             self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
             return
 
+        payload = self._normalize_request(uid, sub_op_id, payload, request_seq)
+        if payload is None:
+            return
+
         try:
             module._response_sent = False
-            module._request_seq = request_seq
+            module._request_seq   = request_seq
+            module._sub_op_id     = sub_op_id
+            module._v2            = request_seq in self._v2_req
             response = module.handle(payload)
             if not module._response_sent:
-                self.send_response(response, sub_op_id=sub_op_id, seq=request_seq)
+                self.send_response(response or b'', sub_op_id=sub_op_id, seq=request_seq)
         except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
             self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
 
+    def _normalize_request(self, uid, sub_op_id, payload, request_seq):
+        """
+        Setzt/prüft das 'op'-Feld anhand der Sub-OP-ID (B7).
+        :return: JSON-Payload (bytes) mit passendem 'op' oder None (Antwort bereits gesendet)
+        """
+        default_op, allowed_ops = SUB_OP_OPS.get(sub_op_id, (None, ()))
+        try:
+            req = json.loads(payload.decode('utf-8')) if payload else {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            logger.warning(f"PRP Admin [{uid}]: Sub-OP {sub_op_id}: Payload ist kein JSON")
+            self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
+            return None
+        if not isinstance(req, dict):
+            self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
+            return None
+        h = req.pop('h', None)
+        if request_seq in self._v2_req and isinstance(h, int):
+            self._v2_req[request_seq]['h'] = h
+        op = req.get('op') or default_op
+        if op not in allowed_ops:
+            logger.warning(f"PRP Admin [{uid}]: op '{op}' passt nicht zu Sub-OP "
+                           f"{SUB_OP_NAME.get(sub_op_id, sub_op_id)}")
+            self.send_response(
+                json.dumps({"status": "error",
+                            "reason": f"op '{op}' not allowed for {SUB_OP_NAME.get(sub_op_id, sub_op_id)}"},
+                           separators=(',', ':')).encode('utf-8'),
+                sub_op_id=sub_op_id, seq=request_seq)
+            return None
+        req['op'] = op
+        return json.dumps(req).encode('utf-8')
+
+    def _handle_cancel(self, uid, payload):
+        """ Server: CANCEL {"s": seq} - noch nicht gesendete Teile dieser Antwort verwerfen """
+        try:
+            target = int(json.loads(payload.decode('utf-8')).get('s'))
+        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError, TypeError, ValueError):
+            logger.warning(f"PRP Admin [{uid}]: CANCEL ohne gültige Seq")
+            return
+        with self._out_lock:
+            before = len(self._out_parts)
+            self._out_parts = deque(e for e in self._out_parts if e[0] != target)
+            dropped = before - len(self._out_parts)
+            if target in self._encoding:
+                self._encoding.discard(target)
+                dropped += 1
+        logger.info(f"PRP Admin [{uid}]: CANCEL Seq {target} ({'abgebrochen' if dropped else 'nichts offen'})")
+
+    def abort_responses(self):
+        """ Server: Logout/Disconnect - offene Teilantworten verwerfen """
+        with self._out_lock:
+            self._out_parts.clear()
+            self._encoding.clear()
+        self._v2_req.clear()
+
+    @property
+    def sending_parts(self):
+        return bool(self._out_parts or self._encoding)
+
+    # ===================================================================
+    # Server: verzögerte Aktionen (B4)
+    # ===================================================================
+    def schedule_after_tx(self, name: str, action, timeout=ADMIN_DEFERRED_ACTION_TIMEOUT):
+        """
+        Führt action() aus, sobald die zuvor gesendete Antwort komplett raus *und* von der
+        Gegenstelle bestätigt ist (PRP-TX-Buffer leer, L2 ohne unbestätigte I-Frames),
+        spätestens aber nach timeout Sekunden. Kein sleep im Port-Thread.
+        """
+        self._deferred_actions.append({'name': name, 'action': action,
+                                       'deadline': datetime.now().timestamp() + timeout})
+        logger.info(f"PRP Admin [{self.uid}]: {name} geplant (nach TX, max. {timeout}s)")
+
+    def _is_tx_done(self):
+        if self._prp_root.is_tx_buffer():
+            return False
+        conn = self._prp_root.connection
+        if conn is None:
+            return True
+        # ax25Connection.is_tx_buff_empty ist eine Property (Methode bei anderen Verbindungstypen)
+        empty = getattr(conn, 'is_tx_buff_empty', True)
+        if callable(empty):
+            try:
+                empty = empty()
+            except (AttributeError, TypeError):
+                return True
+        return bool(empty)
+
+    def task(self):
+        """ Called fm PRPremote.tasker() """
+        self._feed_parts()
+        if not self._deferred_actions:
+            return
+        now = datetime.now().timestamp()
+        tx_done = self._is_tx_done()
+        due = [a for a in self._deferred_actions if tx_done or now >= a['deadline']]
+        if not due:
+            return
+        self._deferred_actions = [a for a in self._deferred_actions if a not in due]
+        for a in due:
+            logger.warning(f"PRP Admin [{self.uid}]: Führe {a['name']} aus "
+                           f"({'TX fertig' if tx_done else 'Timeout'})")
+            try:
+                a['action']()
+            except (OSError, ValueError, TypeError) as e:
+                logger.error(f"PRP Admin [{self.uid}]: {a['name']} fehlgeschlagen: {e}")
+
+    def _feed_parts(self):
+        """
+        Server: nächsten Teil einer großen v2-Antwort einreihen, sobald kein Admin-Frame mehr im
+        TX-Puffer liegt. Teile laufen über die Stream-Queue: die normale CLI geht vor, ein
+        angefangener Teil wird bei Vorrang abgebrochen und neu eingereiht (nie verworfen).
+        """
+        if not self._out_parts:
+            return
+        if not self._requeue_set:
+            try:
+                self._prp_root.prp_tx_buffer.requeue_opt_ids.add(PRP_OPT_PRP_ADMIN)
+            except AttributeError:
+                pass
+            self._requeue_set = True
+        if self._prp_root.is_prp_opt_id_in_tx_buff(PRP_OPT_PRP_ADMIN):
+            return
+        with self._out_lock:
+            if not self._out_parts:
+                return
+            entry = self._out_parts[0]
+            seq, sub_op_id, parts = entry
+            part = parts.pop(0)
+            if not parts:
+                self._out_parts.popleft()
+        flag = ADMIN_FLAG_V2 | (sub_op_id & 0x1F)
+        self._send_admin_frame(request=False, data=bytes([flag, seq]) + part, prio=False)
+
+    def _part_size(self):
+        try:
+            budget = int(self._prp_root.get_stream_frame_budget())
+        except (AttributeError, TypeError, ValueError):
+            budget = 256
+        return max(PART_MIN, budget - ADMIN_WIRE_OVERHEAD)
+
     # ===================================================================
     # Client: Response empfangen
     # ===================================================================
-    def _handle_response(self, seq, sub_op_id, payload, nack=False):
-        pending = self._pending_requests.get(seq)
+    def _handle_response(self, seq, sub_op_id, payload, nack=False, v2=False):
+        if v2 and not nack:
+            self._handle_v2_response(seq, sub_op_id, payload)
+            return
+        pending = self._pending_requests.pop(seq, None)
         if not pending:
             logger.debug(f"PRP Admin [{self.uid}]: Unerwartete Response Seq {seq}")
             return
@@ -284,6 +526,9 @@ class PRPAdminHandler:
                 "nack": True,
             }).encode('utf-8')
 
+        self._run_callback(pending, payload)
+
+    def _run_callback(self, pending, payload):
         try:
             orig_op = pending['op']
             pending['callback'](orig_op, payload)
@@ -291,27 +536,185 @@ class PRPAdminHandler:
             import traceback
             logger.error(f"PRP Admin [{self.uid}]: Callback-Fehler: {e}\n{traceback.format_exc()}")
 
-        del self._pending_requests[seq]
+    def _handle_v2_response(self, seq, sub_op_id, payload):
+        """ Client: v2-Antwort bzw. Teil davon """
+        pending = self._pending_requests.get(seq)
+        if not pending:
+            logger.debug(f"PRP Admin [{self.uid}]: Unerwartete v2-Response Seq {seq}")
+            return
+        wire = len(payload) + ADMIN_WIRE_OVERHEAD
+        try:
+            part = parse_part(payload)
+        except ValueError as e:
+            self._pending_requests.pop(seq, None)
+            self._run_callback(pending, AdminV2Result({'status': 'error', 'reason': str(e)}, wire=wire))
+            return
+        if part['multi']:
+            parts = pending.setdefault('parts', [])
+            if part['idx'] != len(parts) or (parts and part['total'] != pending['total']):
+                self._pending_requests.pop(seq, None)
+                logger.warning(f"PRP Admin [{self.uid}]: Teil {part['idx']}/{part['total']} unerwartet (Seq {seq})")
+                self._run_callback(pending, AdminV2Result(
+                    {'status': 'error', 'reason': 'response part missing'}, wire=pending.get('rx_bytes', 0)))
+                return
+            if not parts:
+                pending['total'] = part['total']
+                pending['part_len'] = wire
+                pending['rx_bytes'] = 0
+            parts.append(part['data'])
+            pending['rx_bytes'] += wire
+            pending['ts'] = datetime.now()
+            if len(parts) < part['total']:
+                return
+            data, wire = b''.join(parts), pending['rx_bytes']
+        else:
+            data = part['data']
+        self._pending_requests.pop(seq, None)
+        try:
+            result, body_hash = decode_body(part['status'], part['z'], data)
+        except (ValueError, IndexError, UnicodeDecodeError) as e:
+            result, body_hash = {'status': 'error', 'reason': f'invalid v2 response: {e}'}, None
+        self._run_callback(pending, AdminV2Result(result, body_hash, wire))
 
     # ===================================================================
     # Response/NACK senden (Server)
     # ===================================================================
-    def send_response(self, data=b'', encrypted=False, sub_op_id=0, seq=0):
-        admin_flag = (0x80 if encrypted else 0x00) | (sub_op_id & 0x1F)
-        full_payload = bytearray([admin_flag, seq]) + data
-        self._send_admin_frame(request=False, data=bytes(full_payload))
+    def send_response(self, data=b'', sub_op_id=0, seq=0):
+        """
+        Server: Antwort senden. data = JSON-Bytes (v1-Form mit "status") oder (dict, raw_bytes).
+        Versteht der Client v2, geht sie schlank raus (Status-Byte, Hash, ggf. in Teilen), sonst
+        als kompaktes JSON.
+        """
+        v2 = self._v2_req.pop(seq, None)
+        result, raw = self._split_response(data)
+        if v2 is None:
+            if result is not None:
+                if raw:
+                    logger.error(f"PRP Admin [{self.uid}]: Binärantwort für v1-Client verworfen (Sub-OP {sub_op_id})")
+                    result = {'status': 'error', 'reason': 'binary response needs v2'}
+                data = compact_json(result)
+            admin_flag = sub_op_id & 0x1F
+            self._send_admin_frame(request=False, data=bytes([admin_flag, seq]) + bytes(data))
+            return
+        if result is None:
+            status, body = ST_ERROR, b'invalid response'
+        else:
+            status, body = result_to_body(result, raw)
+        if status != ST_ERROR and len(body) > MAX_RESPONSE_BODY:
+            # Würde auf 1200 Bd Stunden dauern (und die Kompression den Rechner minutenlang beschäftigen)
+            logger.warning(f"PRP Admin [{self.uid}]: Antwort Seq {seq} zu groß ({len(body)} B) - abgelehnt")
+            status, body = ST_ERROR, (f'response too big ({len(body) // 1024} KB, max '
+                                      f'{MAX_RESPONSE_BODY // 1024} KB): request a smaller part').encode('utf-8')
+        part_size, client_hash = self._part_size(), v2.get('h')
+        if len(body) <= ENCODE_INLINE_MAX:
+            self._queue_response(seq, sub_op_id, encode_response(status, body, part_size, client_hash=client_hash))
+            return
+        # Kompression (reines Python) dauert bei großen Antworten Sekunden: nicht im Port-Thread
+        with self._out_lock:
+            self._encoding.add(seq)
+
+        def _worker():
+            try:
+                parts = encode_response(status, body, part_size, client_hash=client_hash)
+            except Exception as e:      # noqa: BLE001 - Thread darf nicht still sterben
+                logger.exception(f"PRP Admin [{self.uid}]: Antwort Seq {seq} nicht kodierbar: {e}")
+                parts = [bytes([ST_ERROR]) + b'encode failed']
+            with self._out_lock:
+                if seq not in self._encoding:
+                    return              # inzwischen CANCEL/Logout/Disconnect
+                self._encoding.discard(seq)
+            self._queue_response(seq, sub_op_id, parts)
+        threading.Thread(target=_worker, name=f'prp_admin_enc_{seq}', daemon=True).start()
+
+    def _queue_response(self, seq, sub_op_id, parts):
+        flag = ADMIN_FLAG_V2 | (sub_op_id & 0x1F)
+        if len(parts) == 1:
+            self._send_admin_frame(request=False, data=bytes([flag, seq]) + parts[0])
+            return
+        logger.info(f"PRP Admin [{self.uid}]: Antwort Seq {seq} in {len(parts)} Teilen")
+        with self._out_lock:
+            self._out_parts.append([seq, sub_op_id, parts])
+
+    @staticmethod
+    def _split_response(data):
+        """ -> (dict oder None, raw) aus Modul-Rückgabe """
+        if isinstance(data, tuple):
+            result, raw = data
+            return dict(result), bytes(raw or b'')
+        if isinstance(data, dict):
+            return dict(data), b''
+        if not data:
+            return {'status': 'ok'}, b''
+        try:
+            result = json.loads(bytes(data).decode('utf-8'))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None, b''
+        return (result, b'') if isinstance(result, dict) else (None, b'')
 
     def send_nack(self, seq=0, sub_op_id=0):
         # admin_flag mit NACK-Bit (0x40) + original sub_op_id, seq=<request_seq>
+        self._v2_req.pop(seq, None)
         admin_flag = 0x40 | (sub_op_id & 0x1F)
         self._send_admin_frame(request=False, data=bytes([admin_flag, seq]))
 
     def _default_response_callback(self, sub_op_id, payload):
         op_name = SUB_OP_NAME.get(sub_op_id, "UNKNOWN_OP")
-        logger.info(f"PRP Admin Response [{self.uid}]: {op_name} - {len(payload)} Bytes")
+        logger.info(f"PRP Admin Response [{self.uid}]: {op_name} - {len(payload or b'')} Bytes")
 
     # ===================================================================
     # Frame senden
     # ===================================================================
     def _send_admin_frame(self, request, data, prio=True):
+        if request:
+            signer = self._signer
+            if signer is not None and signer.can_sign and self._remote_signs:
+                data = signer.sign(bytes(data))
         return self._prp_root.prp_tx_reliable(opt_id=PRP_OPT_PRP_ADMIN, tx_flag=request, data=data, prio=prio)
+
+    # ===================================================================
+    # Signatur (Phase 6, S2/S3)
+    # ===================================================================
+    @property
+    def _signer(self):
+        return getattr(getattr(self._prp_root, 'prp_auth', None), 'admin_sig', None)
+
+    @property
+    def _remote_signs(self):
+        """ Gegenstation kennt signierte Anfragen (Version aus dem Handshake) """
+        sm = getattr(self._prp_root, 'prp_state_manager', None)
+        if sm is None:
+            return False
+        try:
+            return remote_supports_sig(sm.get_remote('stat_identy'))
+        except (AttributeError, KeyError):
+            return False
+
+    def _check_signature(self, decoded, payload) -> bool:
+        """
+        Server: signierte Anfrage prüfen (Tag abtrennen), unsignierte nur von Stationen akzeptieren,
+        die noch nicht signieren können. False: abgelehnt (NACK ist raus).
+        """
+        signer = self._signer
+        if not decoded['signed']:
+            # Nur angemeldete Gegenstationen haben einen Schlüssel und müssen signieren. Ohne Login
+            # (Rechtestufe mit no_login) bleibt es wie vor der Signatur: Rechte entscheiden allein.
+            if signer is not None and self._remote_signs and signer.has_rx_key:
+                logger.warning(f"PRP-Admin [{self.uid}]: Unsignierte Anfrage von signierfähiger Station abgelehnt")
+                self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
+                self._processor.consume(self.remote_key, decoded['seq'])   # Seq verbraucht, sonst blockiert die Folge
+                return False
+            return True
+        data = signer.verify(payload) if signer is not None else None
+        if data is None:
+            logger.warning(f"PRP-Admin [{self.uid}]: Signatur falsch (Sub-OP {decoded['sub_op_id']}, "
+                           f"Seq {decoded['seq']})")
+            self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
+            self._processor.consume(self.remote_key, decoded['seq'])   # Seq verbraucht, sonst blockiert die Folge
+            if signer is not None and signer.fails >= SIG_MAX_FAILS:
+                auth = getattr(self._prp_root, 'prp_auth', None)
+                if auth is not None:
+                    auth.revoke_admin_login()
+            return False
+        decoded['data'] = data[2:]
+        decoded['signed'] = bool(data[0] & ADMIN_FLAG_SIG)
+        return True

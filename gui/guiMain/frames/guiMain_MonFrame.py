@@ -29,6 +29,7 @@ class MonitorFrame(ttk.Frame):
         self._mon_dec_aprs_var      = gui_root_cl.mon_dec_aprs_var
         self._mon_dec_nr_var        = gui_root_cl.mon_dec_nr_var
         self._mon_dec_hex_var       = gui_root_cl.mon_dec_hex_var
+        self._mon_prp_dec_var       = gui_root_cl.mon_prp_dec_var
         self._setting_mon_encoding  = gui_root_cl.setting_mon_encoding
         # ================================
         self._init_frame()
@@ -143,6 +144,7 @@ class MonitorFrame(ttk.Frame):
             "distance": bool(self._mon_dec_dist_var.get()),
             "aprs_dec": bool(self._mon_dec_aprs_var.get()),
             "nr_dec": bool(self._mon_dec_nr_var.get()),
+            "prp_dec": str(self._mon_prp_dec_var.get()),
             "hex_out": bool(self._mon_dec_hex_var.get()),
             "decoding": str(self._setting_mon_encoding.get()),
         }

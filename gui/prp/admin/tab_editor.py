@@ -1,0 +1,532 @@
+"""
+Tabs Konfiguration und Benutzer: Baum links, Formular rechts, Änderungen unten.
+
+Gegenüber dem alten Editor-Fenster:
+    - läuft über den Admin-Client: Aufträge im Kanalstreifen, Antworten im Cache
+      (ein Bereich wird nur einmal übertragen, "Aktualisieren" ist eine bewusste Entscheidung mit Preis)
+    - gesendet wird nur, was geändert wurde; die Sendezeit dafür steht am Knopf
+    - theme-nativ, keine festen Farben, Texte übersetzt
+"""
+import copy
+import json
+import tkinter as tk
+from collections import OrderedDict
+from datetime import datetime, timedelta
+from tkinter import ttk
+
+from .common import TabBase
+from .theme import tr, palette, theme_bg, fmt_duration
+
+MODE_CONFIG = 'config'
+MODE_USERDB = 'userdb'
+
+_TT = "__t__"
+_TV = "v"
+MAX_TEXT = 5000
+MAX_LIST = 100
+# Höchstzahl Formularzeilen: jedes Widget kostet X11-Speicher, ein zu hohes Formular endet in
+# "BadAlloc (X_CreatePixmap)" und beendet PoPT (z. B. mh_cfg mit über 1000 DX-Alarm-Einträgen).
+MAX_ROWS = 300
+ADMIN_REQ_OVERHEAD = 9 + 12      # Frame + JSON-Gerüst eines Set-Requests
+
+
+def decode_typed(obj):
+    if isinstance(obj, dict) and _TT in obj:
+        t, v = obj[_TT], obj.get(_TV)
+        if t == 't':
+            return tuple(decode_typed(x) for x in v)
+        if t == 's':
+            return set(decode_typed(x) for x in v)
+        if t == 'od':
+            return OrderedDict((decode_typed(k), decode_typed(x)) for k, x in v)
+        if t == 'dt':
+            return datetime.fromisoformat(v)
+        if t == 'td':
+            return timedelta(seconds=v)
+        if t == 'b':
+            return v.encode('utf-8') if isinstance(v, str) else v
+        return v
+    if isinstance(obj, dict):
+        return {decode_typed(k): decode_typed(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [decode_typed(x) for x in obj]
+    return obj
+
+
+def encode_for_save(value):
+    if isinstance(value, tuple):
+        return {_TT: 't', _TV: list(value)}
+    if isinstance(value, set):
+        return {_TT: 's', _TV: sorted(value)}
+    if isinstance(value, OrderedDict):
+        return {_TT: 'od', _TV: list(value.items())}
+    if isinstance(value, datetime):
+        return {_TT: 'dt', _TV: value.isoformat()}
+    if isinstance(value, timedelta):
+        return {_TT: 'td', _TV: value.total_seconds()}
+    if isinstance(value, bytes):
+        return {_TT: 'b', _TV: value.decode('utf-8', errors='replace')}
+    return value
+
+
+def nested_set(d, parts, value):
+    for part in parts[:-1]:
+        if not isinstance(d.get(part), dict):
+            d[part] = {}
+        d = d[part]
+    d[parts[-1]] = value
+
+
+def parse_value(raw, typ):
+    """ Eingabetext -> Wert des ursprünglichen Typs; ValueError bei ungültiger Eingabe """
+    if typ is bool:
+        return bool(raw)
+    if typ is int:
+        return int(str(raw).strip())
+    if typ is float:
+        return float(str(raw).strip().replace(',', '.'))
+    if typ in (tuple, list):
+        items = [x.strip() for x in str(raw).split(',') if x.strip()]
+        return tuple(items) if typ is tuple else items
+    return raw
+
+
+class EditorTab(TabBase):
+    def __init__(self, master, win, mode):
+        super().__init__(master, win)
+        self.mode = mode
+        self._values = {}          # Bereich/Call -> dekodierter Wert (Stand der Gegenstation)
+        self._changes = {}         # voller Pfad -> neuer Wert
+        self._invalid = set()      # Pfade mit ungültiger Eingabe
+        self._form_vars = {}
+        self._rows_left = MAX_ROWS
+        self._current = None
+        if mode == MODE_CONFIG:
+            self._sub_get, self._sub_set = 'GET_CONFIG', 'SET_CONFIG'
+            self._ck_list = ('cfg_list',)
+        else:
+            self._sub_get, self._sub_set = 'GET_USERDB', 'SET_USERDB'
+            self._ck_list = ('udb_list',)
+
+        self.columnconfigure(1, weight=1)
+        self.rowconfigure(1, weight=1)
+
+        # == Links: Liste
+        left = ttk.Frame(self)
+        left.grid(row=0, column=0, rowspan=2, sticky='nsew', padx=(0, 16))
+        left.rowconfigure(2, weight=1)
+        head = ttk.Frame(left)
+        head.grid(row=0, column=0, columnspan=2, sticky='ew')
+        title = tr('prpa_cfg_sections') if mode == MODE_CONFIG else tr('prpa_udb_calls')
+        ttk.Label(head, text=title, style='PRPTitle.TLabel').pack(side=tk.LEFT)
+        self._list_btn = ttk.Button(head, text=tr('prpa_load'), command=self._load_list)
+        self._list_btn.pack(side=tk.RIGHT)
+        self._list_info = ttk.Label(left, style='PRPQuiet.TLabel')
+        self._list_info.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 6))
+        self._tree = ttk.Treeview(left, show='tree', selectmode='browse', height=18)
+        self._tree.column('#0', width=180)
+        self._tree.grid(row=2, column=0, sticky='nsew')
+        sb = ttk.Scrollbar(left, orient=tk.VERTICAL, command=self._tree.yview)
+        sb.grid(row=2, column=1, sticky='ns')
+        self._tree.configure(yscrollcommand=sb.set)
+        self._tree.bind('<<TreeviewSelect>>', self._on_select)
+
+        # == Rechts: Kopf + Formular
+        top = ttk.Frame(self)
+        top.grid(row=0, column=1, sticky='ew')
+        top.columnconfigure(0, weight=1)
+        self._path = ttk.Label(top, style='PRPTitle.TLabel')
+        self._path.grid(row=0, column=0, sticky='w')
+        self._reload_btn = ttk.Button(top, text=tr('prpa_refresh'), command=self._reload_current, state='disabled')
+        self._reload_btn.grid(row=0, column=1, sticky='e')
+        self._path_info = ttk.Label(top, style='PRPQuiet.TLabel')
+        self._path_info.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 6))
+
+        form_f = ttk.Frame(self)
+        form_f.grid(row=1, column=1, sticky='nsew')
+        form_f.columnconfigure(0, weight=1)
+        form_f.rowconfigure(0, weight=1)
+        self._canvas = tk.Canvas(form_f, highlightthickness=0, bd=0)
+        self._canvas.grid(row=0, column=0, sticky='nsew')
+        fsb = ttk.Scrollbar(form_f, orient=tk.VERTICAL, command=self._canvas.yview)
+        fsb.grid(row=0, column=1, sticky='ns')
+        self._canvas.configure(yscrollcommand=fsb.set)
+        self._form = ttk.Frame(self._canvas, padding=(0, 0, 8, 0))
+        self._form_win = self._canvas.create_window((0, 0), window=self._form, anchor='nw')
+        self._form.bind('<Configure>', lambda e: self._canvas.configure(scrollregion=self._canvas.bbox('all')))
+        self._canvas.bind('<Configure>', lambda e: self._canvas.itemconfigure(self._form_win, width=e.width))
+        # Mausrad über dem Formular: eigener Bindtag statt bind_all (stört keine anderen Fenster)
+        self._wheel_tag = f'PRPAWheel{id(self)}'
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            self._canvas.bind_class(self._wheel_tag, seq, self._on_wheel)
+        self._add_wheel(self._canvas)
+        self._add_wheel(self._form)
+
+        # == Unten: Änderungen
+        foot = ttk.Frame(self)
+        foot.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(12, 0))
+        # Knöpfe zuerst packen: bei wenig Breite wird der Text kürzer, nicht die Knöpfe
+        self._send_btn = ttk.Button(foot, text=tr('prpa_ed_send'), command=self._send_changes, state='disabled')
+        self._send_btn.pack(side=tk.RIGHT)
+        self._discard_btn = ttk.Button(foot, text=tr('prpa_ed_discard'), command=self._discard, state='disabled')
+        self._discard_btn.pack(side=tk.RIGHT, padx=(0, 8))
+        self._changes_lbl = ttk.Label(foot, style='PRPQuiet.TLabel')
+        self._changes_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+    # ======================================================================
+    def _item_key(self, item):
+        return ('cfg', item) if self.mode == MODE_CONFIG else ('udb', item)
+
+    def on_station(self):
+        pal = palette(self)
+        self._canvas.configure(background=theme_bg(self))
+        self._tree.tag_configure('dirty', foreground=pal['air'])
+        self._tree.tag_configure('cached', foreground='')
+        self._tree.tag_configure('remote', foreground=pal['quiet'])
+        self._values.clear()
+        self._changes.clear()
+        self._invalid.clear()
+        self._current = None
+        self._clear_form()
+        self._tree.delete(*self._tree.get_children())
+        self._path.configure(text='')
+        self._path_info.configure(text='')
+        if self.client is None:
+            return
+        entry = self.client.cached(self._ck_list)
+        if entry:
+            self._fill_list(entry['value'])
+        else:
+            self._path.configure(text=tr('prpa_ed_empty_title'))
+            self._path_info.configure(text=tr('prpa_ed_empty_cfg' if self.mode == MODE_CONFIG else 'prpa_ed_empty_udb'))
+        self._update_footer()
+
+    def tick(self, now):
+        if self.client is None:
+            return
+        entry = self.client.cached(self._ck_list)
+        if entry:
+            cost = self.cost_text(self._ck_list)
+            self._list_btn.configure(text=f"{tr('prpa_refresh')}  {cost}" if cost else tr('prpa_refresh'))
+            self._list_info.configure(text=self.age_text(self._ck_list))
+        else:
+            self._list_btn.configure(text=tr('prpa_load'))
+            self._list_info.configure(text=tr('prpa_not_loaded'))
+        if self._current is not None:
+            key = self._item_key(self._current)
+            cost = self.cost_text(key)
+            self._reload_btn.configure(text=f"{tr('prpa_refresh')}  {cost}" if cost else tr('prpa_refresh'),
+                                       state='normal')
+            if self.client.cached(key):
+                self._path_info.configure(text=self.age_text(key))
+
+    # ======================================================================
+    # Liste
+    # ======================================================================
+    def _load_list(self):
+        self.request(self._sub_get, {'op': 'list'},
+                     label=tr('prpa_job_cfg_list' if self.mode == MODE_CONFIG else 'prpa_job_udb_list'),
+                     cache_key=self._ck_list, on_done=self._on_list)
+
+    def _on_list(self, job):
+        if job.ok:
+            self._fill_list(job.result)
+        else:
+            self.win.report_error(job)
+
+    def _fill_list(self, result):
+        items = result.get('keys', []) if self.mode == MODE_CONFIG else result.get('calls', [])
+        self._tree.delete(*self._tree.get_children())
+        for item in sorted(items, key=str):
+            item = str(item)
+            tag = 'cached' if self.client.cached(self._item_key(item)) else 'remote'
+            self._tree.insert('', 'end', iid=item, text=item, tags=(tag,))
+            if item in self._values:
+                self._insert_subtree(item, self._values[item])
+        if not self._current:
+            self._path.configure(text=tr('prpa_ed_pick' if self.mode == MODE_CONFIG else 'prpa_ed_pick_udb'))
+            self._path_info.configure(text=tr('prpa_ed_pick_hint'))
+
+    def _insert_subtree(self, parent, value):
+        for child in self._tree.get_children(parent):
+            self._tree.delete(child)
+        if not isinstance(value, dict) or len(value) > MAX_LIST:
+            return
+        for key in sorted(value, key=str):
+            sub = value[key]
+            if isinstance(sub, dict):
+                iid = f'{parent}.{key}'
+                if not self._tree.exists(iid):
+                    self._tree.insert(parent, 'end', iid=iid, text=str(key))
+                    self._insert_subtree(iid, sub)
+
+    # ======================================================================
+    # Bereich / Benutzer laden
+    # ======================================================================
+    def _on_select(self, event=None):
+        sel = self._tree.selection()
+        if not sel:
+            return
+        path = sel[0]
+        top = path.split('.')[0]
+        if top in self._values:
+            self._show(path)
+            return
+        self._current = top
+        entry = self.client.cached(self._item_key(top)) if self.client else None
+        if entry:
+            self._take_value(top, entry['value'])
+            self._show(path)
+            return
+        self._clear_form()
+        self._path.configure(text=top)
+        self._path_info.configure(text=tr('prpa_ed_loading'))
+        self._request_item(top)
+
+    def _request_item(self, top):
+        if self.mode == MODE_CONFIG:
+            args, label = {'op': 'get', 'key': top}, tr('prpa_job_cfg_get').format(top)
+        else:
+            args, label = {'op': 'get', 'call': top}, tr('prpa_job_udb_get').format(top)
+        self.request(self._sub_get, args, label=label, cache_key=self._item_key(top),
+                     on_done=lambda job, t=top: self._on_item(job, t))
+
+    def _reload_current(self):
+        if self._current:
+            if any(p.split('.')[0] == self._current for p in self._changes):
+                self.win.set_status(tr('prpa_ed_reload_dirty'), 'air')
+                return
+            self._request_item(self._current)
+
+    def _on_item(self, job, top):
+        if not job.ok:
+            self.win.report_error(job)
+            if self._current == top:
+                self._path_info.configure(text=tr('prpa_error_reason').format(job.error))
+            return
+        self._take_value(top, job.result)
+        if self._tree.exists(top):
+            self._tree.item(top, tags=('cached',))
+        if self._current == top:
+            self._show(top)
+
+    def _take_value(self, top, result):
+        raw = result.get('value') if self.mode == MODE_CONFIG else result.get('user', {})
+        value = decode_typed(raw)
+        self._values[top] = value
+        if self._tree.exists(top):
+            self._insert_subtree(top, value)
+
+    def _get_path_value(self, path):
+        parts = path.split('.')
+        value = self._values.get(parts[0])
+        for part in parts[1:]:
+            if not isinstance(value, dict):
+                return None
+            value = value.get(part)
+        return value
+
+    # ======================================================================
+    # Formular
+    # ======================================================================
+    def _clear_form(self):
+        for w in self._form.winfo_children():
+            w.destroy()
+        self._form_vars.clear()
+
+    def _show(self, path):
+        self._current = path.split('.')[0]
+        self._clear_form()
+        self._path.configure(text=path)
+        value = self._get_path_value(path)
+        self._rows_left = MAX_ROWS
+        if isinstance(value, dict):
+            row = self._build_rows(value, path, 0, 0)
+            if self._rows_left <= 0:
+                ttk.Label(self._form, text=tr('prpa_ed_rows_cut'), style='PRPQuiet.TLabel').grid(
+                    row=row, column=0, columnspan=2, sticky='w', pady=(12, 0))
+        else:
+            self._build_row(path.split('.')[-1], value, path.rsplit('.', 1)[0] if '.' in path else '', 0, 0)
+        self._form.columnconfigure(1, weight=1)
+        self._add_wheel(self._form)
+        self._canvas.yview_moveto(0)
+
+    def _build_rows(self, data, base, depth, row):
+        # erst einfache Werte, dann Unterbereiche - so stehen zusammengehörige Werte beieinander
+        keys = sorted(data, key=str)
+        simple = [k for k in keys if not isinstance(data[k], dict)]
+        nested = [k for k in keys if isinstance(data[k], dict)]
+        for key in simple:
+            if self._rows_left <= 0:
+                return row
+            self._rows_left -= 1
+            row = self._build_row(key, data[key], base, depth, row)
+        for key in nested:
+            if self._rows_left <= 0:
+                return row
+            self._rows_left -= 1
+            ttk.Label(self._form, text=str(key), style='PRPTitle.TLabel').grid(
+                row=row, column=0, columnspan=2, sticky='w', padx=(depth * 18, 0), pady=(12, 2))
+            if len(data[key]) > MAX_LIST:
+                # Riesige Unterbereiche nicht aufklappen (Werte bleiben unverändert)
+                ttk.Label(self._form, text=tr('prpa_ed_too_big').format(len(data[key])),
+                          style='PRPQuiet.TLabel').grid(row=row + 1, column=0, columnspan=2, sticky='w',
+                                                        padx=((depth + 1) * 18, 0), pady=3)
+                row += 2
+                continue
+            row = self._build_rows(data[key], f'{base}.{key}', depth + 1, row + 1)
+        return row
+
+    def _build_row(self, key, value, base, depth, row):
+        path = f'{base}.{key}' if base else str(key)
+        shown = self._changes.get(path, value)
+        ttk.Label(self._form, text=str(key)).grid(row=row, column=0, sticky='nw', padx=(depth * 18, 16), pady=3)
+        if isinstance(value, bool):
+            var = tk.BooleanVar(self._form, value=bool(shown))
+            ttk.Checkbutton(self._form, variable=var).grid(row=row, column=1, sticky='w', pady=3)
+            var.trace_add('write', lambda *_a, p=path, v=var: self._changed(p, v.get(), bool))
+        elif isinstance(value, (list, tuple)) and len(value) > MAX_LIST:
+            ttk.Label(self._form, text=tr('prpa_ed_too_big').format(len(value)), style='PRPQuiet.TLabel').grid(
+                row=row, column=1, sticky='w', pady=3)
+            return row + 1
+        elif isinstance(value, (list, tuple, int, float, str)) or value is None:
+            text = ', '.join(map(str, shown)) if isinstance(shown, (list, tuple)) else ('' if shown is None else str(shown))
+            if len(text) > MAX_TEXT:
+                ttk.Label(self._form, text=tr('prpa_ed_too_long').format(len(text)), style='PRPQuiet.TLabel').grid(
+                    row=row, column=1, sticky='w', pady=3)
+                return row + 1
+            var = tk.StringVar(self._form, value=text)
+            mono = isinstance(value, (int, float))
+            ent = ttk.Entry(self._form, textvariable=var, font=self.fonts.mono if mono else None)
+            ent.grid(row=row, column=1, sticky='ew', pady=3)
+            typ = type(value) if value is not None else str
+            var.trace_add('write', lambda *_a, p=path, v=var, t=typ: self._changed(p, v.get(), t))
+        else:
+            ttk.Label(self._form, text=str(value)[:200], style='PRPQuiet.TLabel').grid(
+                row=row, column=1, sticky='w', pady=3)
+            return row + 1
+        self._form_vars[path] = var
+        return row + 1
+
+    def _add_wheel(self, widget):
+        tags = widget.bindtags()
+        if self._wheel_tag not in tags:
+            widget.bindtags((self._wheel_tag,) + tags)
+        for child in widget.winfo_children():
+            self._add_wheel(child)
+
+    def _on_wheel(self, event):
+        delta = -1 if (getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0) else 1
+        self._canvas.yview_scroll(delta * 2, 'units')
+
+    # ======================================================================
+    # Änderungen
+    # ======================================================================
+    def _changed(self, path, raw, typ):
+        original = self._get_path_value(path)
+        try:
+            value = parse_value(raw, typ)
+        except ValueError:
+            self._invalid.add(path)
+            self._update_footer()
+            return
+        self._invalid.discard(path)
+        if value == original or (isinstance(original, (list, tuple)) and list(value) == list(original)):
+            self._changes.pop(path, None)
+        else:
+            self._changes[path] = value
+        self._mark_tree()
+        self._update_footer()
+
+    def _mark_tree(self):
+        dirty_tops = {p.split('.')[0] for p in self._changes}
+        for item in self._tree.get_children(''):
+            tags = ('dirty',) if item in dirty_tops else \
+                   (('cached',) if self.client and self.client.cached(self._item_key(item)) else ('remote',))
+            self._tree.item(item, tags=tags)
+            self._tree.item(item, text=f'{item}  *' if item in dirty_tops else item)
+
+    def _set_requests(self):
+        """ -> [(args, label, top, [pfade])] """
+        reqs = []
+        if self.mode == MODE_CONFIG:
+            for path, value in sorted(self._changes.items()):
+                reqs.append(({'op': 'set', 'key': path, 'value': encode_for_save(value)},
+                             tr('prpa_job_cfg_set').format(path), path.split('.')[0], [path]))
+        else:
+            by_call = {}
+            for path, value in self._changes.items():
+                call, _, field = path.partition('.')
+                by_call.setdefault(call, {})[field] = value
+            for call, fields in sorted(by_call.items()):
+                data = {}
+                for field, value in fields.items():
+                    nested_set(data, field.split('.'), encode_for_save(value))
+                reqs.append(({'op': 'set', 'call': call, 'data': data, 'merge': True},
+                             tr('prpa_job_udb_set').format(call), call,
+                             [f'{call}.{f}' for f in fields]))
+        return reqs
+
+    def _update_footer(self):
+        n = len(self._changes)
+        if self._invalid:
+            self._changes_lbl.configure(text=tr('prpa_ed_invalid').format(len(self._invalid)),
+                                        style='PRPDanger.TLabel')
+        elif n:
+            nbytes = sum(len(json.dumps(a, separators=(',', ':'))) + ADMIN_REQ_OVERHEAD
+                         for a, _l, _t, _p in self._set_requests())
+            secs = self.client.seconds_for(nbytes) if self.client else 0
+            self._changes_lbl.configure(text=tr('prpa_ed_changes').format(n), style='PRPAir.TLabel')
+            self._send_btn.configure(text=f"{tr('prpa_ed_send')}  {tr('prpa_cost').format(fmt_duration(secs))}")
+        else:
+            self._changes_lbl.configure(text=tr('prpa_ed_no_changes'), style='PRPQuiet.TLabel')
+            self._send_btn.configure(text=tr('prpa_ed_send'))
+        state = 'normal' if n and not self._invalid else 'disabled'
+        self._send_btn.configure(state=state)
+        self._discard_btn.configure(state='normal' if n or self._invalid else 'disabled')
+
+    def _discard(self):
+        self._changes.clear()
+        self._invalid.clear()
+        self._mark_tree()
+        self._update_footer()
+        sel = self._tree.selection()
+        if sel:
+            self._show(sel[0])
+
+    def _send_changes(self):
+        for args, label, top, paths in self._set_requests():
+            values = {p: self._changes[p] for p in paths}
+            job = self.request(self._sub_set, args, label=label,
+                               on_done=lambda job, t=top, v=values: self._on_set(job, t, v))
+            if job is None or (job.is_final and not job.ok):
+                # nicht gesendet (nicht angemeldet, abgebrochen, Sendefehler): Änderungen behalten
+                continue
+            for p in paths:
+                self._changes.pop(p, None)
+        self._mark_tree()
+        self._update_footer()
+
+    def _on_set(self, job, top, values):
+        if not job.ok:
+            self.win.report_error(job)
+            return
+        # Stand der Gegenstation lokal nachziehen (kein erneuter Abruf nötig)
+        current = self._values.get(top)
+        entry = self.client.cached(self._item_key(top))
+        for path, value in values.items():
+            parts = path.split('.')[1:]
+            if isinstance(current, dict) and parts:
+                nested_set(current, parts, value)
+            elif not parts:
+                self._values[top] = value
+            if entry:
+                field = 'value' if self.mode == MODE_CONFIG else 'user'
+                raw = copy.deepcopy(entry['value'])
+                if parts and isinstance(raw.get(field), dict):
+                    nested_set(raw[field], parts, encode_for_save(value))
+                elif not parts:
+                    raw[field] = encode_for_save(value)
+                self.client.update_cache(self._item_key(top), raw)
+                entry = self.client.cached(self._item_key(top))
+        self.win.set_status(tr('prpa_ed_saved').format(job.label), 'ready')

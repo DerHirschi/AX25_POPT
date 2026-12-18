@@ -6,7 +6,7 @@ from fnc.lzhuf import LZHUF_Comp
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
-    PRP_OPT_PRP_ADMIN
+    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM, PRP_FRAME_OVERHEAD, PRP_ESC_MIN_GAIN
 from prp.prp_dec_fnc import pack_6bit_int_and_bool, unpack_6bit_int_and_bool, unpack_time_hms_to_datetime
 
 
@@ -31,6 +31,8 @@ class PRPProtocolHandler:
         self._cli_esc        = prp_root.prp_cli_esc
         self._prp_admin      = prp_root.prp_admin
         self._transport      = prp_root.prp_transport
+        # Geschätzte Kompressionsrate (roh/komprimiert) der Batch-Frames, wird laufend nachgeführt
+        self._batch_ratio    = 2.0
 
         # Command Dispatch
         self._handler_map = {
@@ -42,6 +44,7 @@ class PRPProtocolHandler:
             PRP_OPT_LOGOUT:         self._handle_logout,
             PRP_OPT_STATE_UPDATE:   self._handle_state_update,
             PRP_OPT_PRP_ADMIN:      self._handle_prp_admin,
+            PRP_OPT_LOG_STREAM:     self._handle_log_stream,
             PRP_OPT_ESC_CLI:        self._handle_cli_esc,
             PRP_OPT_PRP_BATCH:      self._handle_batch,
         }
@@ -70,9 +73,14 @@ class PRPProtocolHandler:
             # Escaping
             data = data.replace(PRP_FESC, PRP_FESC_TFESC)
             data = data.replace(PRP_FEND, PRP_FESC_TFEND)
+            # CLI-ESC: nur wenn das fertige Frame spürbar kürzer ist als der Klartext. Sonst geht der Text
+            # normal raus - kürzer oder gleich lang auf dem Band und für jeden Mithörer lesbar (Phase 3a).
+            if not send_uncompressed and len(data) + PRP_FRAME_OVERHEAD + PRP_ESC_MIN_GAIN > data_len:
+                return None
 
-        # Meta Date für Status Msg
-        self._rx_process.set_last_pack_meta((data_len, comp_data_len))
+        # Meta Date für Status Msg (nur CLI-ESC/Admin, siehe PRP_TX_META_OPT_IDS)
+        if opt_id in PRP_TX_META_OPT_IDS:
+            self._rx_process.set_last_pack_meta((data_len, comp_data_len))
         # Building Packet
         data_to_send  = bytearray()
         data_to_send += pack_6bit_int_and_bool(value=int(opt_id), flag1=tx, flag2=send_compressed)
@@ -160,6 +168,10 @@ class PRPProtocolHandler:
                       1 = Mehr Fragments folgen
                       0 = Letztes Fragment
             """
+            if not self._transport.use_transporter:
+                # L3 ist auf diesem Verbindungstyp aus (B9): nicht antworten, nur verwerfen
+                logger.debug(f"PRP: L3-Frame {opt_id} ohne aktiven Transport verworfen - UID: {self._prp_root.uid}")
+                return b''
             return self._transport.handle_transport_frame(unpacked_prp_opt, payload)
 
         # =============================================
@@ -176,6 +188,7 @@ class PRPProtocolHandler:
         if opt_id < 20:
             try:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
+                self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
             except (IndexError, ValueError, KeyError, TypeError) as e:
@@ -198,7 +211,11 @@ class PRPProtocolHandler:
             if opt_id not in PRP_DONT_ACK:
                 if payload == PRP_NACK:
                     ack = False
-                if ack:
+                if ack and opt_id == PRP_OPT_STATE_UPDATE:
+                    # Die Antwort trägt die tatsächlich übernommenen States: rx_resp_remote_state_update
+                    # gleicht sie ab. Pauschal-ACK würde abgelehnte Keys als übernommen eintragen.
+                    pass
+                elif ack:
                     # ACK CFG und update Remote-States
                     self._state_manager.ack_pending_remote_states(opt_id)
                 else:
@@ -244,6 +261,7 @@ class PRPProtocolHandler:
         if opt_id < 20:
             try:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
+                self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
             except (IndexError, ValueError, KeyError, TypeError) as e:
@@ -266,7 +284,11 @@ class PRPProtocolHandler:
             if opt_id not in PRP_DONT_ACK:
                 if payload == PRP_NACK:
                     ack = False
-                if ack:
+                if ack and opt_id == PRP_OPT_STATE_UPDATE:
+                    # Die Antwort trägt die tatsächlich übernommenen States: rx_resp_remote_state_update
+                    # gleicht sie ab. Pauschal-ACK würde abgelehnte Keys als übernommen eintragen.
+                    pass
+                elif ack:
                     # ACK CFG und update Remote-States
                     self._state_manager.ack_pending_remote_states(opt_id)
                 else:
@@ -346,6 +368,12 @@ class PRPProtocolHandler:
         self._prp_admin.handle_admin_frame(payload=payload, is_tx=tx)
         return b''
 
+    def _handle_log_stream(self, tx, payload):
+        """ Log-Stream 28 (nur Server -> Client) """
+        if tx:
+            self._prp_root.prp_log_stream.handle_rx(payload)
+        return b''
+
     def _handle_cli_esc(self, tx, payload):
         """ CLI Escape 62 """
         if tx:
@@ -392,11 +420,46 @@ class PRPProtocolHandler:
 
         return cli_data
 
-    def prp_batch_tx(self, prp_frames):
-        """ Fasst mehrere PRP-Frames zu einem komprimierten Frame zusammen """
+    def prp_batch_tx(self, prp_frames, max_frame_len=None):
+        """
+        Fasst mehrere PRP-Frames zu komprimierten Batch-Frames zusammen.
+        :param max_frame_len: Max. Größe eines Batch-Frames auf dem Band (Phase 2: ein L2-Sendefenster,
+                              PacLen × MaxFrame). None = altes Verhalten (PRP_BATCH_MAX_PAY Rohdaten).
+        """
         if not prp_frames:
             return
+        if not max_frame_len:
+            self._prp_batch_tx_legacy(prp_frames)
+            return
 
+        n = len(prp_frames)
+        i = 0
+        while i < n:
+            # Gruppe anhand der geschätzten Kompressionsrate wählen
+            target_raw = max_frame_len * self._batch_ratio
+            j, raw = i, 0
+            while j < n and (j == i or raw + len(prp_frames[j]) <= target_raw):
+                raw += len(prp_frames[j])
+                j   += 1
+            data2send = None
+            for _ in range(3):  # Max. 3 Kompressionsläufe (LZHUF ≈ 25-30 ms/KB)
+                data2send = self.encode_frame(opt_id=PRP_OPT_PRP_BATCH, tx=True,
+                                              data=b''.join(prp_frames[i:j]), compress=True)
+                if not data2send or len(data2send) <= max_frame_len or j - i == 1:
+                    break
+                # Zu groß: Gruppe anteilig verkleinern
+                shrink_to = raw * max_frame_len / len(data2send) * 0.9
+                while j - i > 1 and raw > shrink_to:
+                    j   -= 1
+                    raw -= len(prp_frames[j])
+            if data2send:
+                self._batch_ratio = min(4.0, max(1.0, raw / len(data2send)))
+                logger.debug(f"PRP-Batch: {j - i} Frames, {raw} -> {len(data2send)} Bytes "
+                             f"(max {max_frame_len})")
+                self._prp_tx_buffer.write_to_buffer((PRP_OPT_PRP_BATCH, data2send), prio=False)
+            i = j
+
+    def _prp_batch_tx_legacy(self, prp_frames):
         batch_data = bytearray()
         n = 0
         for prp_frame in prp_frames:
@@ -411,9 +474,6 @@ class PRPProtocolHandler:
                 if not data2send:
                     batch_data = bytearray()
                     continue
-                logger.debug(f"Sende Batch len      : {len(batch_data)} Bytes")
-                logger.debug(f"Sende Batch-Paket len: {len(data2send)} Bytes")
-                logger.debug(f"Comp Ratio           : {len(batch_data) / len(data2send)}")
                 self._prp_tx_buffer.write_to_buffer((PRP_OPT_PRP_BATCH, data2send), prio=False)
                 batch_data = bytearray()
         # Und den Rest
@@ -421,9 +481,6 @@ class PRPProtocolHandler:
             data2send = self.encode_frame(opt_id=PRP_OPT_PRP_BATCH, tx=True, data=batch_data, compress=True)
             if not data2send:
                 return
-            logger.debug(f"Sende Batch Rest len      : {len(batch_data)} Bytes")
-            logger.debug(f"Sende Batch-Paket Rest len: {len(data2send)} Bytes")
-            logger.debug(f"Comp Ratio Rest           : {len(batch_data) / len(data2send)}")
             self._prp_tx_buffer.write_to_buffer((PRP_OPT_PRP_BATCH, data2send), prio=False)
 
     # ===================================================================

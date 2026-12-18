@@ -80,6 +80,10 @@ class NetRomL4Session:
         self.tx_buf_unACK = {}
         self.rx_buf_last_data = bytearray()
         self.tx_buf_rawData = ByteArrayBuffer()
+        # Klartext für den Circuit, solange PRP aktiv ist: geht über den PRP-Sendepuffer raus, der
+        # Text nur zwischen vollständigen PRP-Frames einfügt (nie mitten in einen Frame)
+        self._prp_raw_out   = ByteArrayBuffer()
+        self._interlinks    = set()      # Remote-Monitor: NET/ROM-Interlinks (from, to) ausblenden
         self._tx_buf_protocolData = ListBuffer()
         self.rx_buf_rawData = bytearray()
         self.rx_tx_buf_guiData = ListBuffer()
@@ -133,7 +137,7 @@ class NetRomL4Session:
             self._stat_cfg['stat_parm_Call'] = self.my_call_str
         self.circuit = circuit
         self._disconnected = False
-        self._prp_remote = _DummyPRP()
+        self._prp_remote = self._init_prp()
         self.L3_State = _NetRomL3State()
         self._init_cli()
         if hasattr(self.user_db_ent, 'sys_pw_autologin'):
@@ -143,6 +147,36 @@ class NetRomL4Session:
                 self.cli.change_cli_state(state=6)
         else:
             self.cli.change_cli_state(state=1)
+
+    def _init_prp(self):
+        """ PRP (Fernwartung) auch über NET/ROM-Circuits; bei Problemen bleibt es beim Dummy """
+        try:
+            from prp.prp_remote import PRPremote
+            return PRPremote(self._popt_handler, dict(uid=self.uid, remote_uid=f'{self.uid}:R',
+                                                      to_call_str=self.to_call_str, conn_typ='ax25_l3'), self)
+        except Exception as ex:
+            logger.warning(f'NetRomL4Session: PRP not available: {ex}')
+            return _DummyPRP()
+
+    @property
+    def _has_prp(self):
+        return not isinstance(self._prp_remote, _DummyPRP) and not self.is_link
+
+    def _prp_cron(self):
+        """ PRP-Tasker und PRP-Sendepuffer in den Circuit, höchstens ein Sendefenster im Rückstand """
+        prp = self._prp_remote
+        prp.tasker()
+        cir = self.circuit
+        engine = self._get_engine()
+        if cir is None or cir.state != 2 or engine is None:
+            return
+        while len(cir.tx_in) + cir.numtx < max(1, int(self.parm_MaxFrame)):
+            payload = prp.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen), raw_buf=self._prp_raw_out)
+            if not payload:
+                break
+            if not engine.l4_send(cir, bytes(payload)):
+                break
+            self.tx_byte_count += len(payload)
 
     def _init_cli(self):
         cli_key = str(self._stat_cfg.get('stat_parm_cli', '') or '').upper()
@@ -221,7 +255,7 @@ class NetRomL4Session:
 
     @property
     def get_tx_buff_len(self):
-        return self.tx_buf_rawData.length
+        return self.tx_buf_rawData.length + self._prp_raw_out.length
 
     @property
     def get_unACK_buff_len(self):
@@ -233,7 +267,7 @@ class NetRomL4Session:
 
     @property
     def is_tx_buff_empty(self):
-        return self.tx_buf_rawData.is_empty
+        return self.tx_buf_rawData.is_empty and self._prp_raw_out.is_empty
 
     def is_disco(self):
         return self._disconnected
@@ -263,8 +297,20 @@ class NetRomL4Session:
         self.link_holder_timer = time.time()
 
     def remote_monitor_update_tx(self, ax25frame_conf: dict):
-        # NetRom L4 session has no AX25 remote-monitor PRP channel; ignore safely.
-        return
+        if not self._has_prp:
+            return
+        # Der Remote-Monitor dieser Session läuft selbst über einen NET/ROM-Interlink. Dessen Frames
+        # (I mit PID CF, dazu RR/REJ) würden mitgeschickt, erzeugen neue Interlink-Frames und so fort:
+        # Rückkopplung. Daher alle Interlinks (Rufzeichenpaare, auf denen PID CF lief) ausblenden.
+        pair = (ax25frame_conf.get('from_call_str', ''), ax25frame_conf.get('to_call_str', ''))
+        pid = str(ax25frame_conf.get('pid_hex', '') or '').lower()
+        if pid == '0xcf' or ax25frame_conf.get('netrom_cfg'):
+            self._interlinks.add(pair)
+            self._interlinks.add(pair[::-1])
+            return
+        if pair in self._interlinks:
+            return
+        self._prp_remote.remote_monitor_update(ax25frame_conf)
 
     def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False):
         if self._disconnected or not data or not isinstance(data, (bytes, bytearray)):
@@ -273,10 +319,23 @@ class NetRomL4Session:
         if self.ft_obj is not None and not file_trans:
             return False
         self._link_holder_reset()
+        if use_prp and self._has_prp and self._prp_remote.prp_tx_esc_cli(data):
+            if gui_echo:
+                no_eol = data.endswith(b'\n') or data.endswith(b'\r')
+                self.send_gui_QSO_PRPstatus(data=self._prp_remote.get_cli_esc_sender_status(), tx=True,
+                                            no_eol=no_eol)
+                self._send_gui_QSO_tx(data)
+            return True
         if gui_echo:
             self._send_gui_QSO_tx(data)
-        self.tx_byte_count += len(data)
         self.tx_pack_count += 1
+        if self._has_prp:
+            if self.circuit is None or self.circuit.state != 2:
+                self.send_sys_Msg_to_gui('\r*** NET/ROM: not connected\r')
+                return False
+            self._prp_raw_out.buffer_write(data)     # _prp_cron sendet (und zählt die Bytes)
+            return True
+        self.tx_byte_count += len(data)
         engine = self._get_engine()
         if engine is not None and engine.l4_send(self.circuit, data):
             return True
@@ -315,6 +374,10 @@ class NetRomL4Session:
             return
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
+        if self._has_prp:
+            data = self._prp_remote.prp_rx(bytes(data))   # PRP-Frames heraus, Rest ist Text
+            if not data:
+                return
         self.rx_buf_last_data = bytearray(data)
         self.rx_buf_rawData += data
         self._send_gui_QSO_rx(bytes(data))
@@ -425,6 +488,7 @@ class NetRomL4Session:
 
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()
+        self._prp_raw_out.buffer_clear()
 
     # ------------------------------------------------------------------
     # Linked connections (node CLI 'C <call>' and L/L+ downlinks)
@@ -488,6 +552,7 @@ class NetRomL4Session:
 
     def on_downlink_lost(self):
         self.tx_buf_rawData.buffer_clear()       # no '*** Reconnected' text into the circuit
+        self._prp_raw_out.buffer_clear()
         self.LINK_Connection = None
         self.is_link = False
         engine = self._get_engine()
@@ -509,6 +574,15 @@ class NetRomL4Session:
             data = self.tx_buf_rawData.buffer_flush()
             if data:
                 self.send_data(bytes(data), gui_echo=True)
+        if self._has_prp:
+            self._prp_cron()
+        elif not self._prp_raw_out.is_empty:
+            # Session ist inzwischen Link/Transit: gepufferten Text direkt senden
+            data = self._prp_raw_out.buffer_flush()
+            engine = self._get_engine()
+            if data and engine is not None and self.circuit is not None:
+                if engine.l4_send(self.circuit, bytes(data)):
+                    self.tx_byte_count += len(data)
 
 
 class DownlinkCLI(NoneCLI):

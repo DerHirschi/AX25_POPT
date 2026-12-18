@@ -1,7 +1,9 @@
 # prp/prp_auth_handler.py
 import hashlib
+import hmac
 import os
 
+from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key
 from cfg.logger_config import logger
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
@@ -31,7 +33,9 @@ class PRPAuthHandler:
         # Temporäre Auth-Daten
         self._login_nonce   = None         # Server-seitig: gesendeter Nonce
         self._password_hash = None         # Client-seitig: hash(password)
-
+        self._pending_key   = None         # Client: Signaturschlüssel bis zur Login-Bestätigung
+        # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
+        self.admin_sig      = AdminSigner()
     @property
     def _server_password(self):
         return self._prp_root.prp_rights.get_auth_password(self._call)
@@ -49,9 +53,12 @@ class PRPAuthHandler:
     def request_login(self, password: str = None):
         """Client: Fordert Login an"""
         pwd = password or self._server_password
-
+        if not pwd:
+            # Ohne Passwort kein Login (vorher: AttributeError im GUI-Thread)
+            logger.warning(f"PRP Auth: Kein Passwort für {self._call} hinterlegt – Login nicht möglich")
+            return False
         # Password-Handling (später aus GUI/DB)
-        self._password_hash = hashlib.sha256(pwd.encode()).digest()
+        self._password_hash = hashlib.sha256(str(pwd).encode()).digest()
 
         # Pending für erfolgreichen Login
         self._state_manager.add_pending(PRP_OPT_LOGIN_RESP, {'login_ok': True})
@@ -118,6 +125,7 @@ class PRPAuthHandler:
         # Sofort Response senden
         if self._password_hash:
             response = hashlib.sha256(self._password_hash + self._login_nonce).digest()
+            self._pending_key = derive_key(self._password_hash, self._login_nonce)
             self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_RESP, tx_flag=True, data=response, prio=True)
             logger.debug("PRP Auth: Login-Response gesendet")
 
@@ -127,14 +135,27 @@ class PRPAuthHandler:
             logger.error("PRP Auth: Keine Nonce vorhanden für Verifikation")
             return
 
-        expected = hashlib.sha256(hashlib.sha256(self._server_password.encode()).digest() + self._login_nonce).digest()
-
-        if response == expected:
+        server_pw = self._server_password
+        if not server_pw:
+            # Kein (oder leeres) Passwort für diese Station: Login ablehnen. Vorher AttributeError,
+            # der den Port-Thread beendet hat; ein leeres Passwort hätte jeden durchgelassen.
+            logger.warning(f"PRP Auth: Kein Passwort für {self._call} hinterlegt – Login abgelehnt "
+                           f"(UID: {self._prp_root.uid})")
+            self.admin_sig.set_rx_key(None)
+            self._state_manager.set_own('login_ok', False)
+            self._send_login_ack(False)
+            self._login_nonce = None
+            return
+        pw_hash  = hashlib.sha256(str(server_pw).encode()).digest()
+        expected = hashlib.sha256(pw_hash + self._login_nonce).digest()
+        if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")
+            self.admin_sig.set_rx_key(derive_key(pw_hash, self._login_nonce))
             self._state_manager.set_own('login_ok', True)
             self._send_login_ack(True)
         else:
             logger.warning(f"PRP Auth: Login fehlgeschlagen – UID: {self._prp_root.uid}")
+            self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
 
@@ -152,22 +173,31 @@ class PRPAuthHandler:
         success = payload == PRP_ACK
         if success:
             logger.info(f"PRP Auth: Login akzeptiert – UID: {self._prp_root.uid}")
+            self.admin_sig.set_tx_key(self._pending_key)
             self._state_manager.set_remote('login_ok', True)
         else:
             logger.warning(f"PRP Auth: Login abgelehnt – UID: {self._prp_root.uid}")
+            self.admin_sig.set_tx_key(None)
             self._state_manager.set_remote('login_ok', False)
-
         # Aufräumen
         self._password_hash = None
         self._login_nonce = None
+        self._pending_key = None
 
     def _confirm_logout(self):
         """Server: Bestätigt Logout"""
         self._state_manager.set_own('login_ok', False)
+        self.admin_sig.set_rx_key(None)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)
         logger.info(f"PRP Auth: Logout bestätigt – UID: {self._prp_root.uid}")
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""
         self._state_manager.set_remote('login_ok', False)
+        self.admin_sig.set_tx_key(None)
         logger.info(f"PRP Auth: Logout erfolgreich – UID: {self._prp_root.uid}")
+
+    def revoke_admin_login(self):
+        """ Server: zu viele falsche Signaturen - Anmeldung beenden (Client muss sich neu anmelden) """
+        logger.warning(f"PRP Auth: Admin-Signatur wiederholt falsch, Anmeldung beendet – UID: {self._prp_root.uid}")
+        self._confirm_logout()

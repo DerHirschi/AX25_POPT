@@ -23,7 +23,7 @@ from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.guiPlotPort import PlotWindow
 from gui.prp.guiPRP_remote import PRP_remoteGUI
-from gui.prp.guiPRP_admin import PRP_AdminGUI
+from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
 from gui.settings.guiDualPortSettings import DualPortSettingsWin
 from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
@@ -163,11 +163,15 @@ class ToplevelManager:
         if hasattr(self.prp_remote_win, 'gui_prp_response_handler'):
             resp, remote_uid = arg
             self.prp_remote_win.gui_prp_response_handler(resp, remote_uid)
+        if hasattr(self.prp_admin_win, 'gui_prp_response_handler'):
+            self.prp_admin_win.gui_prp_response_handler(*arg)
 
     def prp_remote_update_mon(self, rem_mon_ax25conf: dict, remote_uid: str):
         # == Update Remote Mon GUI if open
         if hasattr(self.prp_remote_win, 'rem_mon_update'):
             self.prp_remote_win.rem_mon_update(rem_mon_ax25conf, remote_uid)
+        if hasattr(self.prp_admin_win, 'rem_mon_update'):
+            self.prp_admin_win.rem_mon_update(rem_mon_ax25conf, remote_uid)
 
     # ================================
     def open_link_holder_sett(self):

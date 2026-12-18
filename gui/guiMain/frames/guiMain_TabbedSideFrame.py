@@ -9,6 +9,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab, conv_timestamp_delta
 from gui.prp.guiPRP_control import PRP_ControlFrame
+from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
 from sound.popt_sound import SOUND
 
@@ -517,6 +518,7 @@ class SideTabbedFrame:
                      textvariable=self._root_class.setting_mon_encoding,
                      values=dec_val,
                      ).place(x=80, y=140)
+        build_prp_mon_option(mon_filter_f, self._root_class.mon_prp_dec_var, x=5, y=172)
 
         ##########################################################################
 

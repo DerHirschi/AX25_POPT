@@ -7,10 +7,12 @@ from .prp_admin.prpAdmin_handler import PRPAdminHandler
 from .prp_auth_handler import PRPAuthHandler
 from .prp_cli_stream_handler import PRPCLIStreamHandler
 from .prp_const import PRP_OPT_21, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, \
-    PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN
+    PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN, PRP_TX_META_OPT_IDS
 from .prp_control_handler import PRPControlHandler
 from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
+from .prp_log_stream import PRPLogStream
+from .prp_mon_decoder import PRPMonDecoder
 from .prp_protocol_handler import PRPProtocolHandler
 from .prp_remote_monitor import PRPRemoteMonitor
 from .prp_rx_processor import PRP_RX_Processor
@@ -44,6 +46,9 @@ class PRPremote:
         # ===================================================================
         # == Rechte
         self._rights         = PRPRightsManager(port_handler, prp_root=self)
+        # Vom Admin-Fenster gewählte Monitor-Einstellungen (Port, Filter, Batch). Die Seitenleiste
+        # schickt sie beim Starten mit, sonst lief der Monitor immer mit dem alten Port weiter.
+        self.rem_mon_wish    = {}
 
         # ===================================================================
         # ======== PRP-Classes
@@ -57,14 +62,10 @@ class PRPremote:
         self._tx_buffer      = PrpTxBuffer()
         # == RX Processor
         self._rx_processor   = PRP_RX_Processor(self)
-        # == L2 Transport-Adapter
-        #adapter        = PRPTransportAdapter()
-        #mock_transport = MockAx25Transport(name=prp_config['uid'])
-        #adapter.register_transport(mock_transport)
-        # == Transport Layer
+        # == Transport Layer (L3, EXPERIMENTELL): auf AX.25-L2 aus (L2 sichert bereits, W8).
+        # Der Scheduler entsteht erst, wenn der Verbindungstyp L3 wirklich nutzt (B9).
         self._transport      = PRPTransportLayer(self, adapter=transport_adapter)
-        # == TX-Scheduler
-        self._tx_scheduler   = PRPTxScheduler(self)
+        self._tx_scheduler   = None
         # == CLI-ESC
         self._cli_esc        = PRPCLIStreamHandler(self)
         # == PRP-Admin
@@ -75,6 +76,10 @@ class PRPremote:
         self._prp_control    = PRPControlHandler(self)
         # == Remote Monitor
         self._remote_monitor = PRPRemoteMonitor(self)
+        # == Log-Stream (OPT 28)
+        self._log_stream     = PRPLogStream(self)
+        # == Remote-Monitor: PRP der Gegenstation mitlesbar (Phase 3a), Zustand je Verbindung
+        self._prp_mon_decoder = PRPMonDecoder()
 
         # ===================================================================
         # Helper TX-Buffer
@@ -86,6 +91,8 @@ class PRPremote:
         self._transport.set_conn_type(conn_typ)
         # = Helper
         self._use_transporter = lambda : self._transport.use_transporter
+        if self._use_transporter():
+            self._tx_scheduler = PRPTxScheduler(self)
 
 
     @property
@@ -170,6 +177,10 @@ class PRPremote:
         return self._cli_esc
 
     @property
+    def prp_log_stream(self):
+        return self._log_stream
+
+    @property
     def prp_admin(self):
         return self._prp_admin
 
@@ -177,13 +188,23 @@ class PRPremote:
     # == Tasker (ax25Conn)
     # ===================================================================
     def tasker(self):
-        """ Called fm ax25Conn """
+        """ Called fm ax25Conn (Port-Thread) - Fehler werden geloggt, nie weitergereicht """
+        try:
+            return self._tasker()
+        except Exception as ex:
+            logger.exception(f"PRP Tasker [{self._uid}]: {ex}")
+            return False
+
+    def _tasker(self):
         self._handshake.tasker()
         self._remote_monitor.task()
+        self._log_stream.task()
+        self._prp_admin.task()
         # == PRP L3
         if self._use_transporter():
             self._transport.tasker()
-            self._tx_scheduler.tasker()
+            if self._tx_scheduler is not None:
+                self._tx_scheduler.tasker()
             #self._transport_adapter.tasker()
         return True
 
@@ -232,12 +253,13 @@ class PRPremote:
         frame = self._protocol.encode_frame(opt_id,
                                             tx_flag,
                                             data,
-                                            False,
+                                            True,     # B8: L3 komprimiert wie L4
                                             True,
                                             True)
         if not frame:
             logger.error(f"PRP prp_tx_reliable: No Frame Decoded")
-            self._rx_processor.clear_last_pack_meta()
+            if opt_id in PRP_TX_META_OPT_IDS:
+                self._rx_processor.clear_last_pack_meta()
             return None
         """
         # TODO: L3 Abort Frame Handling / Rücksetzen des Seq Zählers
@@ -273,7 +295,8 @@ class PRPremote:
                prio=False, compress=True, send_uncompressed=True):
         frame = self._protocol.encode_frame(opt_id, tx_flag, data, compress, send_uncompressed)
         if not frame:
-            self._rx_processor.clear_last_pack_meta()
+            if opt_id in PRP_TX_META_OPT_IDS:
+                self._rx_processor.clear_last_pack_meta()
             return False
 
         abort = (opt_id == PRP_OPT_21 and not tx_flag)
@@ -289,8 +312,18 @@ class PRPremote:
             return self._rx_processor.process(data)
         except EncodingWarning:
             return b''
+        except Exception as ex:  # Läuft im Port-Thread: ein PRP-Fehler darf den Port nie beenden
+            logger.exception(f"PRP RX [{self._uid}]: unerwarteter Fehler, Daten verworfen: {ex}")
+            return b''
 
     # ====== Processing PRP-Frame
+    def prp_mon_feed(self, mon_conf: dict):
+        """ Remote-Monitor-Frame: PRP-Inhalte zusammensetzen (conf['prp_mon']) """
+        try:
+            self._prp_mon_decoder.feed(mon_conf)
+        except Exception as e:  # Monitor darf die Verbindung nie stören
+            logger.warning(f"PRP-Mon decoder: {e}")
+
     def prp_rx_process(self, frame: bytes):
         """
         Wird vom RX_Processor aufgerufen, sobald ein vollständiges Frame extrahiert wurde.
@@ -363,7 +396,7 @@ class PRPremote:
         """Client fordert Login-Challenge an"""
         if not self.is_handshake:
             logger.warning("PRP Auth: Login-Request ohne Handshake")
-            return
+            return False
         if not password:
             # Server prueft auth_password (PRP-Login), nicht sys_pw.
             password = self._rights.get_auth_password(self._to_call_str)
@@ -371,8 +404,8 @@ class PRPremote:
             password = self._rights.get_sys_password(self._to_call_str)
         if not password:
             logger.warning(f"PRP Auth: Kein Login-Passwort fuer {self._to_call_str}")
-            return
-        self._prp_auth.request_login(password)
+            return False
+        return bool(self._prp_auth.request_login(password))
 
     def auto_login(self):
         """Automatischer PRP-Login nach erfolgreichem ausgehendem Handshake."""
@@ -450,8 +483,38 @@ class PRPremote:
         if not self._rights.get_prp_cli_esc_always(self._to_call_str):
             if not self._rights.is_function_allowed(self._to_call_str, 'cli_esc'):
                 return False
+        # Reihenfolge der CLI-Ausgabe wahren: CLI-ESC läuft über die Prio-Queue und würde
+        # sonst an noch wartender Raw-CLI vorbeiziehen -> dann ebenfalls raw senden.
+        if self._raw_cli_waiting():
+            return False
 
         return self._cli_esc.send_cli_data(payload)
+
+    # ===================================================================
+    # ==== TX-Status / Stream-Steuerung (Phase 2)
+    # ===================================================================
+    def _raw_cli_waiting(self):
+        raw_buf = getattr(self._connection, 'tx_buf_rawData', None)
+        return bool(raw_buf is not None and not raw_buf.is_empty)
+
+    def can_send_stream(self):
+        """ Stream-Erzeuger (Remote-Monitor, Log-Stream) dürfen neue Daten einreihen """
+        return self._tx_buffer.can_send_stream(raw_waiting=self._raw_cli_waiting())
+
+    def get_stream_frame_budget(self):
+        """ Max. Größe eines Stream-Frames: ein L2-Sendefenster (PacLen × MaxFrame) """
+        conn = self._connection
+        try:
+            return max(64, int(conn.get_PacLen) * int(conn.get_MaxPac))
+        except (AttributeError, TypeError, ValueError):
+            return 256
+
+    def get_tx_stats(self):
+        """ Momentaufnahme der TX-Puffer für die GUI """
+        stats = self._tx_buffer.get_stats()
+        raw_buf = getattr(self._connection, 'tx_buf_rawData', None)
+        stats['raw_cli_bytes'] = raw_buf.length if raw_buf is not None else 0
+        return stats
 
     # CLI-ESC Status Meldungen für gui.QSO
     def get_cli_esc_sender_status(self):
