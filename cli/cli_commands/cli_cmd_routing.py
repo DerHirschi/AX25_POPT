@@ -373,17 +373,36 @@ class CliCmdRouting(CliModulBase):
                 'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ...]\r')
 
     DEBUG_SYNTAX = ('Syntax: ROUTING DEBUG [<category>|ALL ON|OFF | FRAMES ON|OFF [call ...] | '
-                    'ANON ON|OFF | BUNDLE [note]]\r')
+                    'ANON ON|OFF | BUNDLE [note] | MARK <text> | STATUS <0..1440 min>|NOW | '
+                    'SIZE <1..100 MB> <1..50 files>]\r')
 
     def _debug(self, engine, words: list) -> str:
         """ROUTING DEBUG (PoPT): routing debug log and debug bundle for remote debugging."""
-        from core.routing.debug_log import LOG, CATEGORIES
+        from core.routing.debug_log import LOG, CATEGORIES, get as get_debug_log
         from core.routing.debug_bundle import create_bundle_async
         upper = [w.upper() for w in words]
         admin = engine.admin
         note = ''
         if upper and not self._is_sysop():
             note, upper = self.SYSOP_REQUIRED, []    # display for everyone, changes and bundle: sysop
+        if upper and upper[0] == 'MARK':
+            if len(words) < 2:
+                return self.DEBUG_SYNTAX
+            line = LOG.mark(' '.join(words[1:]), by=self._to_call_str)
+            return f'Written to routing.log: {line}\r'
+        if upper and upper[0] == 'STATUS' and len(upper) == 2 and upper[1] == 'NOW':
+            with engine.db.lock:
+                text = engine.status_block()
+            get_debug_log('status').info(text)
+            return text.replace('\n', '\r') + '\r'
+        if upper and upper[0] == 'STATUS' and len(upper) == 2 and upper[1].isdigit():
+            admin.debug_set(status_min=int(upper[1]))
+            logger.info(f'{self._logTag}ROUTING DEBUG {" ".join(upper)} by {self._to_call_str}')
+            upper = []
+        if upper and upper[0] == 'SIZE' and len(upper) == 3 and upper[1].isdigit() and upper[2].isdigit():
+            admin.debug_set(log_mb=int(upper[1]), log_files=int(upper[2]))
+            logger.info(f'{self._logTag}ROUTING DEBUG {" ".join(upper)} by {self._to_call_str}')
+            upper = []
         if upper and upper[0] == 'BUNDLE':
             note = ' '.join(words[1:])[:80]
             create_bundle_async(engine, note=f'CLI {self._to_call_str}: {note}'.strip())
@@ -410,6 +429,7 @@ class CliCmdRouting(CliModulBase):
             logger.info(f'{self._logTag}ROUTING DEBUG {" ".join(upper)} by {self._to_call_str}')
         st = LOG.status()
         return note + (f"Debug log : {st['file'] or '(not active)'}  ({st['log_mb']} MB x {st['log_files']})\r"
+                f"Status    : {'every ' + str(st['status_min']) + ' min' if st['status_min'] else 'off'}\r"
                 f"Debug     : {' '.join(st['categories']) or '-'}"
                 f"{'  (env: ' + ' '.join(st['env']) + ')' if st['env'] else ''}\r"
                 f"Categories: {' '.join(CATEGORIES)}\r"

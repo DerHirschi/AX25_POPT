@@ -81,6 +81,15 @@ Neue Implementierungen / Funktionen:
   anonymisiert) über GUI (Routing > Diagnose > Debug) oder CLI
   "ROUTING DEBUG BUNDLE" - zur Fehlersuche auf fremden Rechnern.
 - Watchdog für den Routing-Thread (Hänger/langsame Ereignisse im Log)
+- Routing Debug-Log für den Live-Betrieb:
+  - Statusblock alle 15 min (alle Links mit Zustand, Qualität, Zählern und letztem
+    Fehler, Knoten, Circuits, Warteschlange, Prüfung, Autorouting).
+    CLI "ROUTING DEBUG STATUS <min>" (0 = aus), "ROUTING DEBUG STATUS NOW".
+  - Fehler aus dem Routing-Code (auch nicht abgefangene in Threads) stehen mit
+    Traceback zusätzlich in routing.log, nicht nur im Haupt-Log.
+  - "ROUTING DEBUG MARK <Text>" setzt eine Markierung ins Log (Sysop).
+  - "ROUTING DEBUG SIZE <MB> <Dateien>" stellt die Log-Größe ein.
+  - Das Debug-Paket enthält routing.log jetzt ganz (bis 200 MB), nicht nur das Ende.
 - Spielsystem für die CLI (Befehl GAME, Mehrspieler an Tischen, auch gegen den Computer):
   - Texas Hold'em (2-6 Spieler, Blinds, Side-Pots) ersetzt das alte Poker,
     POKER startet wie bisher sofort eine Partie gegen den Computer

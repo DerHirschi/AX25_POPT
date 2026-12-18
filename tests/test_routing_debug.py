@@ -400,3 +400,144 @@ class TestConfigSaver(unittest.TestCase):
         self.assertEqual(cfg.routing['alias'], 'XYZ')       # in memory at once
         self.assertTrue(admin.saver.flush(2))
         self.assertEqual(cfg.saved, 2)
+
+
+class TestLiveLogging(unittest.TestCase):
+    """Status block, routing errors from the main log and sysop marks in routing.log."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.log = dl.RoutingDebugLog(os.path.join(self.tmp.name, 'routing.log'))
+        self.log.env = set()
+        self.log.configure({})
+        self.log.start()
+
+    def tearDown(self):
+        self.log.stop()
+        dl.LOG.configure({})
+        self.tmp.cleanup()
+
+    def text(self):
+        self.log.flush()
+        with open(self.log.path, encoding='utf-8') as f:
+            return f.read()
+
+    def test_status_min_limits(self):
+        self.assertEqual(dl.normalize_debug_cfg({})['status_min'], 15)
+        self.assertEqual(dl.normalize_debug_cfg({'status_min': 0})['status_min'], 0)
+        self.assertEqual(dl.normalize_debug_cfg({'status_min': 99999})['status_min'], 1440)
+
+    def test_routing_error_copied_with_traceback(self):
+        main = logging.getLogger('PoPT')
+        record = main.makeRecord('PoPT', logging.ERROR, os.path.join('core', 'routing', 'engine.py'), 42,
+                                 'Routing worker error in event %s', ('rx',), None)
+        main.handle(record)
+        try:
+            raise ValueError('boom')
+        except ValueError:
+            main.error('Uncaught exception in thread', exc_info=True)   # this test file: not routing
+        text = self.text()
+        self.assertIn('Routing.error: [PoPT engine.py:42] Routing worker error in event rx', text)
+        self.assertNotIn('boom', text)
+
+    def test_error_from_traceback_through_routing_code(self):
+        from core.routing import route_check
+        main = logging.getLogger('PoPT')
+        try:
+            route_check.RouteCheck.tick(None)       # fails inside core/routing/route_check.py
+        except Exception:
+            main.critical('Uncaught exception in thread RoutingWorker', exc_info=True)
+        text = self.text()
+        self.assertIn('Routing.error', text)
+        self.assertIn('route_check.py', text)
+
+    def test_routing_warning_not_doubled(self):
+        dl.get('worker').error('worker problem')        # also forwarded to the main log
+        self.assertEqual(self.text().count('worker problem'), 1)
+
+    def test_mark(self):
+        line = self.log.mark('  link   to TEST01 lost  ', by='MD1TES')
+        self.assertEqual(line, '===== MARK MD1TES: link to TEST01 lost =====')
+        self.assertIn('Routing.mark: ===== MARK MD1TES', self.text())
+
+    def test_stop_removes_mirror(self):
+        self.log.stop()
+        self.assertNotIn(self.log._mirror, logging.getLogger('PoPT').handlers)
+        self.log.start()
+
+
+class TestStatusBlock(unittest.TestCase):
+    def _engine(self):
+        try:
+            from test_routing_cli import tnn_like_engine
+        except ImportError:
+            from tests.test_routing_cli import tnn_like_engine
+        return tnn_like_engine()
+
+    def test_status_block(self):
+        eng = self._engine()
+        peer = eng.db.peers[0]
+        peer.auto, peer.lock_export_all, peer.last_error = True, True, 'connect refused'
+        with eng.db.lock:
+            text = eng.status_block()
+        lines = text.split('\n')
+        self.assertTrue(lines[0].startswith('STATUS up 0h00m  links '))
+        self.assertIn('budget ', lines[1])
+        self.assertIn(peer.call, text)
+        self.assertIn('auto lockexp "connect refused"', text)
+        self.assertEqual(len(lines), 3 + len(eng.db.peers))
+
+    def test_status_tick_interval(self):
+        eng = self._engine()
+        cap = _Capture()
+        log = dl.get('status')
+        log.addHandler(cap)
+        try:
+            dl.LOG.configure({'status_min': 15})
+            eng._status_next = 0
+            with eng.db.lock:
+                eng._status_tick()
+                eng._status_tick()                  # not due again for 15 min
+            self.assertEqual(len(cap.records), 1)
+            dl.LOG.configure({'status_min': 0})
+            eng._status_next = 0
+            with eng.db.lock:
+                eng._status_tick()
+            self.assertEqual(len(cap.records), 1)
+        finally:
+            log.removeHandler(cap)
+            dl.LOG.configure({})
+
+
+class TestDebugCliLive(TestDebugCli):
+    def test_live_commands(self):
+        from unittest.mock import MagicMock, patch
+        eng = self.engine()
+        eng.admin = MagicMock()
+        cli = self.make_cli(sysop=False, engine=eng)
+        for args in ('DEBUG MARK hallo', 'DEBUG STATUS 5', 'DEBUG SIZE 50 20', 'DEBUG STATUS NOW'):
+            self.assertIn('Sysop login', self._run(cli, args))
+        eng.admin.debug_set.assert_not_called()
+        cli = self.make_cli(sysop=True, engine=eng)
+        with patch.object(dl.LOG, 'mark', return_value='===== MARK X: hallo welt =====') as mark:
+            self.assertIn('MARK X: hallo welt', self._run(cli, 'DEBUG MARK hallo welt'))
+        self.assertEqual(mark.call_args.args[0], 'hallo welt')
+        self._run(cli, 'DEBUG STATUS 5')
+        eng.admin.debug_set.assert_called_with(status_min=5)
+        self._run(cli, 'DEBUG SIZE 50 20')
+        eng.admin.debug_set.assert_called_with(log_mb=50, log_files=20)
+        self.assertIn('STATUS up', self._run(cli, 'DEBUG STATUS NOW'))
+        self.assertIn('Syntax: ROUTING DEBUG', self._run(cli, 'DEBUG MARK'))
+        self.assertIn('Status    : every', self._run(cli, 'DEBUG'))
+
+
+class TestBundleRoutingLogsWhole(unittest.TestCase):
+    def test_routing_log_not_cut(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = dl.RoutingDebugLog(os.path.join(tmp, 'routing.log'))
+            with open(log.path, 'w') as f:
+                f.write('FIRST LINE\n' + ('x' * 1000 + '\n') * 6000)     # ~6 MB, more than LOG_TAIL
+            path = create_bundle(None, popt_cfg=FakeCfg(normalize_routing_cfg({})),
+                                 out_dir=os.path.join(tmp, 'out'), debug_log=log, anonymize=False)
+            with zipfile.ZipFile(path) as zf:
+                data = zf.read('logs/routing.log').decode()
+        self.assertTrue(data.startswith('FIRST LINE'))
