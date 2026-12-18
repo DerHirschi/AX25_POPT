@@ -397,6 +397,20 @@ class TestTelnetPort(unittest.TestCase):
         with self.assertRaises(AdminError):
             admin.link_add('N', self.PORT_ID, 'TNET', 'DB0ABC', [])
 
+    def test_l4_connect_only_on_allowed_ports(self):
+        import threading as th
+        from core.routing.engine import RoutingEngine
+        node = SimpleNamespace(call='DB0ABC', alias='ABC')
+        peer = SimpleNamespace(port_id=2, call='DB0NBR')
+        db = SimpleNamespace(lock=th.RLock(), find_node=lambda d: node, find_alias=lambda d: None,
+                             find_best=lambda call, typ: (200, peer))
+        engine = SimpleNamespace(enabled=True, node_call=NODE, db=db, is_own_call=lambda c: False)
+        conn = SimpleNamespace(own_port=self.port, to_call_str=USER)
+        self.port.telnet_cfg['link_ports'] = [1]
+        session, err = RoutingEngine.cli_l4_connect(engine, conn, 'ABC')
+        self.assertIsNone(session)
+        self.assertEqual(err, 'Port 2 not allowed')
+
     def test_duplicate_call_reserved(self):
         self.login()
         self.assertFalse(self.port.reserve_call(USER))

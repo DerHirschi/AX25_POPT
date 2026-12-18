@@ -314,6 +314,10 @@ class RoutingEngine:
             if peer is None or not quality:
                 return None, ''
             node_call, node_alias = node.call, node.alias
+        # uplink port with allowed target ports (Telnet port: per port configuration)
+        port_gate = getattr(getattr(conn, 'own_port', None), 'link_port_allowed', None)
+        if port_gate is not None and not port_gate(peer.port_id):
+            return None, f'Port {peer.port_id} not allowed'
         user = norm_call(conn.to_call_str)
         session = NetRomL4Session(self.popt, dest_call=node_call, own_call=user, port_id=peer.port_id)
         session.cli_remote = False
