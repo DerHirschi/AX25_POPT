@@ -35,6 +35,25 @@ FAIL_SHOW_S       = 30.0       # so lange blinkt eine Leuchte nach abgelehnter A
 
 
 
+
+def controls_remote(conn, prp, chosen=False) -> bool:
+    """
+    Gehört diese Verbindung in die Stationsliste? Gesteuert wird immer von einer Sysop-Station aus:
+    ist das eigene Rufzeichen dieser Verbindung eine Sysop-Station, steuern wir die Gegenstation
+    (bei Sysop <-> Sysop, z. B. Loopback MD2SAW > MD2SAW-1, erscheinen so beide Enden). Ist es
+    ein Node, sind wir die gesteuerte Seite. Eigene Kennung noch unbekannt: ausgehende Verbindungen
+    und ausdrücklich gewählte (Seitenleiste dieses Kanals) zeigen.
+    """
+    get_own = getattr(getattr(prp, 'cli', None), 'get_own_stat_identy', None)
+    try:
+        own = get_own() if callable(get_own) else None
+    except (AttributeError, TypeError, ValueError):
+        own = None
+    typ = getattr(own, 'typ', '')
+    if typ:
+        return typ == 'SYSOP'
+    return chosen or not getattr(conn, 'is_incoming_conn', False)
+
 def _signs(prp) -> bool:
     """ Admin-Anfragen an diese Station gehen signiert raus (Schlüssel da, Gegenstelle kann es) """
     try:
@@ -184,9 +203,7 @@ class PRPAdminWindow(tk.Toplevel):
             if not isinstance(prp, PRPremote):     # NetRom-L4 hat ein Dummy ohne Admin
                 continue
             uid = str(conn.uid)
-            # Eingehende Verbindung: die Gegenstation steuert uns, nicht umgekehrt. Nur zeigen,
-            # wenn sie ausdrücklich gewählt wurde (Seitenleiste dieses Kanals).
-            if getattr(conn, 'is_incoming_conn', False) and uid not in self._explicit_uids:
+            if not controls_remote(conn, prp, uid in self._explicit_uids):
                 continue
             res[uid] = (conn, prp)
         return res
