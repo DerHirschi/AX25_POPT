@@ -365,6 +365,18 @@ class TestTelnetPort(unittest.TestCase):
         self.assertFalse(self.port.link_port_allowed(3))
         self.assertFalse(self.port.link_port_allowed(self.PORT_ID))
 
+    def test_no_routing_links_on_telnet_port(self):
+        from core.routing.admin import RoutingAdmin, AdminError
+        radio = SimpleNamespace(is_virtual_port=False)
+        engine = SimpleNamespace(popt=SimpleNamespace(port_manager=SimpleNamespace(
+            ax25_ports={1: radio, self.PORT_ID: self.port})))
+        admin = RoutingAdmin(engine)
+        self.assertTrue(admin._port_exists(1))
+        self.assertFalse(admin._port_exists(self.PORT_ID))
+        self.assertFalse(admin._port_exists(5))
+        with self.assertRaises(AdminError):
+            admin.link_add('N', self.PORT_ID, 'TNET', 'DB0ABC', [])
+
     def test_duplicate_call_reserved(self):
         self.login()
         self.assertFalse(self.port.reserve_call(USER))
