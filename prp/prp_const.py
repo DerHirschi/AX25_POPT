@@ -3,8 +3,8 @@
 PRP_SW_RESTR             = 'PoPT'       # Software restriction
 PRP_VER_RESTR            = '2.123.20'   # Version restriction - Allgemein
 PRP_VER_RESTR_HANDSHAKE  = '2.123.24'   # Version restriction - Handshake
-PRP_VER_LOG_STREAM       = '2.127.14'   # Ab dieser PoPT-Version: Log-Stream (OPT 28, log_*-States)
-PRP_VER_ADM_SIG          = '2.127.14'   # Ab dieser PoPT-Version: signierte Admin-Anfragen (ADMIN-FLAG Bit 7)
+PRP_VER_LOG_STREAM       = '2.127.15'   # Ab dieser PoPT-Version: Log-Stream (OPT 28, log_*-States). VER beim Release >= setzen!
+PRP_VER_ADM_SIG          = '2.127.15'   # Ab dieser PoPT-Version: signierte Admin-Anfragen (ADMIN-FLAG Bit 7). ai-dev 2.127.14 kann es nicht!
 ####################################################################################
 PRP_FLAG  = b'\x8D\x81'      # PRP Flag
 ####################################################################################

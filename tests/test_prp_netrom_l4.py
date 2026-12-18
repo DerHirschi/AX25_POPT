@@ -9,13 +9,13 @@ from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
-from cfg.constant import VER
+from prp.prp_const import PRP_VER_ADM_SIG
 from cli.cliStationIdent import get_station_id_obj
 
 
 def _cli(_sess):
     c = mock.Mock()
-    c.get_own_stat_identy = lambda: get_station_id_obj('{PoPT-' + VER + '-4}')
+    c.get_own_stat_identy = lambda: get_station_id_obj('{PoPT-' + PRP_VER_ADM_SIG + '-4}')
     return c
 class _Engine:
     def __init__(self):
@@ -91,6 +91,7 @@ def test_login_and_signed_admin_ping_over_circuit():
         b.cron()
     admin = [f for f in eng.sent if f[2] & 0x3F == 27]
     assert admin and admin[0][2] & 0x40                      # Request
+    assert not admin[0][2] & 0x80 and admin[0][5] & 0x80     # unkomprimiert, ADMIN-FLAG S = signiert
     assert got, 'no admin answer over NET/ROM'
 def test_link_sessions_pass_data_untouched():
     _eng, a, b = _pair()

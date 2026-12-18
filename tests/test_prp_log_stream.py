@@ -286,9 +286,9 @@ def test_client_rx_history():
 
 def test_version_gate():
     ident = lambda sw, ver: SimpleNamespace(software=sw, version=ver)
-    assert remote_supports_log_stream(ident('PoPT', '2.127.14'))
+    assert remote_supports_log_stream(ident('PoPT', '2.127.15'))
     assert remote_supports_log_stream(ident('PoPT', '2.130.1'))
-    assert not remote_supports_log_stream(ident('PoPT', '2.127.13'))
+    assert not remote_supports_log_stream(ident('PoPT', '2.127.14'))   # ai-dev-Stand ohne Log-Stream
     assert not remote_supports_log_stream(ident('BPQ', '6.0.24'))
     assert not remote_supports_log_stream(ident('PoPT', 'dev'))
     assert not remote_supports_log_stream(None)
