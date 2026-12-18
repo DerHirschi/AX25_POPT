@@ -303,6 +303,28 @@ class TestTelnetPort(unittest.TestCase):
         self.assertIn(b'ROUTES', bytes(session.out))                 # node CLI command list
         self.assertEqual(self.port.get_telnet_sessions()[0]['call'], USER)
 
+    def test_tnlog_sysop_only(self):
+        from unittest.mock import patch, PropertyMock
+        from cli.cli_frontends.cliNODE import NodeCLI
+        session = self.login()
+        self.port.popt_handler.port_manager.ax25_ports = {self.PORT_ID: self.port}
+        self.port.server.access_log = TelnetAccessLog(tempfile.mkdtemp(prefix='popt_tn_cli_'))
+        self.port.server.access_log.log('login_fail', self.PORT_ID, '192.0.2.9', 'DL9XYZ', reason='bad_pw')
+        self.addCleanup(self.port.server.access_log.stop)
+        session.out.clear()
+        self.port.submit_input(session, b'TNLOG S\r')
+        self.run_port()
+        self.assertNotIn(b'192.0.2.5', bytes(session.out))         # normal user: unknown command
+        with patch.object(NodeCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
+            session.out.clear()
+            self.port.submit_input(session, b'TNLOG S\r')
+            self.run_port()
+            self.assertIn(b'192.0.2.5', bytes(session.out))
+            session.out.clear()
+            self.port.submit_input(session, b'TNLOG F dl9xyz\r')
+            self.run_port()
+            self.assertIn(b'DL9XYZ', bytes(session.out))
+
     def test_client_leaves(self):
         session = self.login()
         self.port.submit_client_closed(session)
@@ -611,6 +633,7 @@ class TestTelnetServer(unittest.TestCase):
         self.assertTrue(self.wait(lambda: self.port.closed == ['DL1CAL']))
 
     def test_parallel_sessions(self):
+        # fail_lock_count stays 3: 'Already connected' must never lock the IP
         self.start(max_sessions=20, max_per_ip=20)
         clients = [self.client() for _ in range(15)]
         for c in clients:
