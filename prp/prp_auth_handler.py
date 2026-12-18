@@ -53,9 +53,12 @@ class PRPAuthHandler:
     def request_login(self, password: str = None):
         """Client: Fordert Login an"""
         pwd = password or self._server_password
-
+        if not pwd:
+            # Ohne Passwort kein Login (vorher: AttributeError im GUI-Thread)
+            logger.warning(f"PRP Auth: Kein Passwort für {self._call} hinterlegt – Login nicht möglich")
+            return False
         # Password-Handling (später aus GUI/DB)
-        self._password_hash = hashlib.sha256(pwd.encode()).digest()
+        self._password_hash = hashlib.sha256(str(pwd).encode()).digest()
 
         # Pending für erfolgreichen Login
         self._state_manager.add_pending(PRP_OPT_LOGIN_RESP, {'login_ok': True})
@@ -132,7 +135,18 @@ class PRPAuthHandler:
             logger.error("PRP Auth: Keine Nonce vorhanden für Verifikation")
             return
 
-        pw_hash  = hashlib.sha256(self._server_password.encode()).digest()
+        server_pw = self._server_password
+        if not server_pw:
+            # Kein (oder leeres) Passwort für diese Station: Login ablehnen. Vorher AttributeError,
+            # der den Port-Thread beendet hat; ein leeres Passwort hätte jeden durchgelassen.
+            logger.warning(f"PRP Auth: Kein Passwort für {self._call} hinterlegt – Login abgelehnt "
+                           f"(UID: {self._prp_root.uid})")
+            self.admin_sig.set_rx_key(None)
+            self._state_manager.set_own('login_ok', False)
+            self._send_login_ack(False)
+            self._login_nonce = None
+            return
+        pw_hash  = hashlib.sha256(str(server_pw).encode()).digest()
         expected = hashlib.sha256(pw_hash + self._login_nonce).digest()
         if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")

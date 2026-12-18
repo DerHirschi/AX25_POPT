@@ -185,7 +185,14 @@ class PRPremote:
     # == Tasker (ax25Conn)
     # ===================================================================
     def tasker(self):
-        """ Called fm ax25Conn """
+        """ Called fm ax25Conn (Port-Thread) - Fehler werden geloggt, nie weitergereicht """
+        try:
+            return self._tasker()
+        except Exception as ex:
+            logger.exception(f"PRP Tasker [{self._uid}]: {ex}")
+            return False
+
+    def _tasker(self):
         self._handshake.tasker()
         self._remote_monitor.task()
         self._log_stream.task()
@@ -301,6 +308,9 @@ class PRPremote:
         try:
             return self._rx_processor.process(data)
         except EncodingWarning:
+            return b''
+        except Exception as ex:  # Läuft im Port-Thread: ein PRP-Fehler darf den Port nie beenden
+            logger.exception(f"PRP RX [{self._uid}]: unerwarteter Fehler, Daten verworfen: {ex}")
             return b''
 
     # ====== Processing PRP-Frame

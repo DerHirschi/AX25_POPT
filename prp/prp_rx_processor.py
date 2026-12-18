@@ -125,6 +125,13 @@ class PRP_RX_Processor:
                 try:
                     # == Process PRP-Frame
                     rest_data += self._prp_root.prp_rx_process(rem_mon_pack)
+                except (AttributeError, TypeError, ValueError, KeyError, IndexError, OSError) as ex:
+                    # Fehler beim Verarbeiten eines gültigen Frames: Frame verwerfen, weiterlesen.
+                    # Darf nie bis in den Port-Thread durchschlagen (der Port würde sterben).
+                    logger.exception(f"PRP: Frame OPT {opt_id} nicht verarbeitet: {ex}")
+                    self._next_pack_meta = None
+                    i = frame_end
+                    continue
                 except EncodingWarning:
                     # R1: CRC falsch -> kein PRP-Frame. Das Flag-Byte ist Text, ab dem nächsten Byte
                     # weitersuchen (vorher ging der ganze Block samt Klartext und Folge-Frames verloren).

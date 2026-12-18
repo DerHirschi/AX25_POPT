@@ -172,3 +172,44 @@ def test_login_sets_and_logout_clears_keys():
     sa.handle_logout(True, b'')
     ca.handle_logout(False, b'')
     assert not ca.admin_sig.can_sign and not sa.admin_sig.has_rx_key
+
+
+def test_login_without_server_password_is_rejected_not_crashing():
+    class R:
+        uid = 'U'
+        to_call_str = 'MD1TES'
+
+        def __init__(self, pw):
+            self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
+                                                     add_pending=lambda *a: None)
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: pw)
+            self.tx = []
+
+        def prp_tx(self, opt_id, tx_flag, data, prio=False):
+            self.tx.append((opt_id, tx_flag, bytes(data)))
+    from prp.prp_const import PRP_NACK
+    for server_pw in (None, ''):
+        c, s = R('geheim'), R(server_pw)
+        ca, sa = PRPAuthHandler(c), PRPAuthHandler(s)
+        ca.request_login()
+        sa.handle_login_req(True, b'')
+        ca.handle_login_req(False, s.tx[-1][2])
+        sa.handle_login_resp(True, c.tx[-1][2])           # vorher: AttributeError im Port-Thread
+        assert s.tx[-1][2] == PRP_NACK and not sa.admin_sig.has_rx_key
+    # Client ohne Passwort: kein Request, kein Absturz
+    assert PRPAuthHandler(R(None)).request_login() is False
+
+
+def test_frame_error_does_not_escape_rx_processor():
+    from unittest.mock import Mock
+    from prp.prp_rx_processor import PRP_RX_Processor
+    from tests.test_prp_mon_decoder import ENC
+
+    class Root:
+        prp_cli_esc = Mock()
+
+        def prp_rx_process(self, frame):
+            raise AttributeError('boom')
+    rxp = PRP_RX_Processor(Root())
+    out = rxp.process(b'vor ' + ENC.frame(26, True, b'\x08\x01\x01') + b'nach')
+    assert out == b'vor nach'
