@@ -1,0 +1,158 @@
+══════════════════════════════════════════════════════════════════════════
+                  PoPT TELNET-PORT – Spezifikation
+══════════════════════════════════════════════════════════════════════════
+                  Port-Typ 'TELNET'  (Stand: 19. Dezember 2026)
+══════════════════════════════════════════════════════════════════════════
+
+Zweck: Zugang zur Node-Konsole (NODE-CLI) über TCP/Telnet, z. B. für
+Nutzer ohne Funk, für den Sysop von unterwegs oder für Skripte und
+KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
+
+
+1. Aufbau
+══════════════════════════════════════════════════════════════════════════
+
+  TCP-Client ──> TelnetServer ──> TelnetPort ──> AX25Conn ──> NodeCLI
+                 (Thread           (Port-Thread,  (unverändert)
+                  telnet_srv-<id>)  AX25Port)
+
+  ax25/ax25_ports/ax25Port_Telnet.py   TelnetPort(AX25Port), Typ 'TELNET'
+  ax25/ax25_ports/telnet/
+      telnet_proto.py    Telnet-Codec (IAC, RFC 854/857/858), Zeileneditor
+      telnet_login.py    Login-Dialog (Rufzeichen, Passwort, Versuche, Zeitlimit)
+      telnet_auth.py     Passwort-Hashes (PBKDF2-SHA256), Zugangsarten
+      telnet_server.py   TCP-Server, Sitzungen, Grenzen, Auth-Worker-Thread
+      virtual_l2.py      virtuelle AX.25-Gegenstation je Telnet-Nutzer
+      security_hook.py   Anbindung an core.security, eigener Fehllogin-Schutz
+      access_log.py      Zugriffsprotokoll data/telnet/access-JJJJ-MM.jsonl
+      config.py          Vorgaben, Grenzen, Prüfung von parm_telnet
+
+  Jeder angemeldete Telnet-Nutzer bekommt eine virtuelle AX.25-Station mit
+  seinem Rufzeichen. Sie spricht echtes AX.25 (Modulo 8: SABM/UA, I-Frames
+  mit Fenster 7, RR/RNR/REJ, Poll/Final, DISC/DM) mit einer unveränderten
+  AX25Conn. Deshalb funktionieren Node-CLI, Rechte, Weiterconnect, Links,
+  GUI-Kanäle und Statistik wie bei Funk-Nutzern. Ziel ist immer die
+  Station vom Typ NODE, die in der Port-Konfiguration eingetragen ist.
+
+  Threads: Sockets und Telnet-Codec im Server-Thread, Passwort-Prüfung im
+  Thread telnet_auth-<id>, AX.25 im Port-Thread. Der Port-Thread wartet nie
+  auf Sockets oder Hashes; Übergabe über Queues, Ausgabe über einen
+  Puffer je Sitzung (Lock).
+
+
+2. Login
+══════════════════════════════════════════════════════════════════════════
+
+  Ablauf: [Banner]  "Call: "  [ "Password: " ]  → Node-Prompt
+
+  • Ohne Telnet-Aushandlung: funktioniert mit telnet, nc, Skripten und
+    KI-Agenten. Zeilenenden CR LF, CR NUL, CR oder LF.
+  • Optional (echo_off): IAC WILL ECHO vor dem Passwort, danach WONT ECHO.
+  • Rufzeichen: SSID erlaubt (MD2SAW-3); die User-DB wird mit dem
+    Grund-Rufzeichen gefragt. Unbekannte Rufzeichen legen NIE einen
+    User-DB-Eintrag an.
+  • Zugangsarten je User-DB-Eintrag (telnet_access):
+        off        kein Zugang (Vorgabe)
+        password   Passwort nötig (telnet_pw_hash)
+        call       nur Rufzeichen, ohne Passwort (bewusste Wahl des Sysops)
+    Port-Option guest_login: unbekannte Rufzeichen dürfen ohne Passwort.
+    Gesperrte Einträge (blocked) kommen nie hinein.
+  • Unbekannt, gesperrt, Zugang aus und falsches Passwort sehen gleich aus
+    ("Password: " und "Login incorrect.") und kosten gleich viel Zeit
+    (Schein-Hash). Ein Angreifer erfährt nicht, ob ein Rufzeichen existiert.
+  • max_attempts Fehlversuche je Verbindung, dann Trennung.
+  • Ein Rufzeichen nur einmal gleichzeitig ("Already connected.").
+  • Eingaben vor dem Prompt (z. B. ein Skript schickt alles auf einmal)
+    werden gepuffert und nach dem Verbindungsaufbau an die CLI gegeben.
+
+
+3. Passwörter
+══════════════════════════════════════════════════════════════════════════
+
+  • Nur als Hash: pbkdf2_sha256$<iterationen>$<salt>$<hash> (100 000
+    Iterationen, 16 Byte Salt je Passwort, Vergleich mit compare_digest).
+  • Gesetzt vom Sysop (GUI User-DB, rights_manager.set_telnet_access).
+    Regeln: 6–128 Zeichen, keine Steuerzeichen, kein Leerzeichen am Rand.
+  • Felder der User-DB (privat, nie in CLI-Ausgaben oder CSV-Export):
+    telnet_access, telnet_pw_hash, telnet_pw_set (Datum).
+  • Unabhängig vom SYS-Passwort (Baycom) und vom PRP-Passwort. Ein
+    Telnet-Login gibt keinen Sysop-Status; dafür weiter "SYS".
+
+
+4. Port-Konfiguration (Port-Schlüssel parm_telnet)
+══════════════════════════════════════════════════════════════════════════
+
+  parm_PortParm = (bind-adresse, tcp-port)   Vorgabe ('0.0.0.0', 4719)
+
+  station          Rufzeichen der NODE-Station (Pflicht)
+  banner           Text vor "Call: "
+  echo_off         Passwort-Echo per Telnet-Aushandlung aus   (False)
+  guest_login      unbekannte Rufzeichen ohne Passwort        (False)
+  show_monitor     Telnet-Verkehr im Monitor anzeigen         (False)
+  link_ports       'all' oder Liste der Port-IDs, über die Telnet-Nutzer
+                   weiterconnecten dürfen (AX.25 und NET/ROM-L4;
+                   der Telnet-Port selbst nie)
+
+  Grenzen (Vorgabe / min / max):
+  max_sessions       10 / 1 / 100      Sitzungen gesamt
+  max_per_ip          3 / 1 / 100      Sitzungen je IP
+  login_timeout      60 / 10 / 600 s   Zeit für den Login
+  idle_timeout     1800 / 0 / 86400 s  Leerlauf (0 = aus)
+  max_attempts        3 / 1 / 10       Fehlversuche je Verbindung
+  fail_lock_count     5 / 1 / 100      eigener Schutz: Fehllogins je IP …
+  fail_lock_window  600 / 10 / 86400 s … im Zeitfenster …
+  fail_lock_time    600 / 10 / 86400 s … sperren für
+  log_retention     180 / 1 / 3650 Tage  Aufbewahrung des Zugriffsprotokolls
+
+  Feste AX.25-Parameter (vom Port gesetzt, nicht einstellbar): PacLen 256,
+  MaxFrame 7, TXD 0, Baud 115200 (Timer-Berechnung), kein KISS.
+
+
+5. Abgrenzung zu Funk-Ports
+══════════════════════════════════════════════════════════════════════════
+
+  • is_virtual_port = True. Keine MH-Einträge, keine UI-Frames/Baken
+    (werden verworfen), kein Digipeating, keine ausgehenden Verbindungen
+    über den Port, keine NET/ROM-Links auf dem Port (RoutingAdmin).
+  • Verbindungen zum Port nimmt nur die eigene virtuelle Station an.
+  • Monitor nur mit show_monitor.
+
+
+6. Sicherheit
+══════════════════════════════════════════════════════════════════════════
+
+  Mit PoPT-Security (core.security, API-Stand 1, DEV-Security):
+    register_service / unregister_service ('telnet', tcp)
+    accept()          nach socket.accept   → False: still schließen
+    check_data(expect='text')  erste Bytes → fremdes Protokoll: schließen
+    allow()           bei jedem Empfang    → gebannt: Sitzung sofort beenden
+    allow_tx()        vor jedem Senden
+    report login_fail / login_ok (call=, reason=, attempt=)
+    count(rx, tx)     höchstens 1× je Sekunde und Sitzung
+  Sperren, Regeln und Archiv macht dann das Security-System.
+
+  Ohne Security-System (oder auf Branches ohne core.security): eigener
+  Schutz FailLock – fail_lock_count Fehllogins einer IP im Zeitfenster
+  sperren die IP für fail_lock_time (nur im Speicher, höchstens 1000 IPs),
+  einfache Protokollerkennung (HTTP, TLS, SSH).
+
+  "Already connected" und fehlende NODE-Station zählen nicht als Fehllogin.
+  Kein TLS: Für Zugang aus dem Internet einen SSH-Tunnel/VPN empfehlen.
+
+
+7. Zugriffsprotokoll und CLI
+══════════════════════════════════════════════════════════════════════════
+
+  data/telnet/access-JJJJ-MM.jsonl, eine JSON-Zeile je Ereignis:
+    {"t": zeit, "k": art, "p": port, "ip": ip, "c": rufzeichen, "d": {…}}
+  Arten: connect, rejected (reason: limit, limit_ip, banned, locked,
+  probe:<proto>, closed:<grund>), login_ok (mode), login_fail (reason:
+  bad_pw, unknown, blocked, off, busy, no_node, timeout, …), logout
+  (dur, rx, tx, by). Schreib-Thread, Aufbewahrung log_retention Tage,
+  die letzten 1000 Einträge im Speicher.
+
+  Node-CLI, nur Sysop (SYS-Login oder Recht routing_sysop):
+    TNLOG [n] [call|ip-präfix]   letzte n Einträge (20, max. 200)
+    TNLOG F [n] [call|ip]        nur Fehllogins und Abweisungen
+    TNLOG S                      Telnet-Nutzer online (Port, Call, IP, Dauer, Bytes)
+  TNLOG steht in keiner Rechte-Stufe; andere Nutzer sehen den Befehl nicht.

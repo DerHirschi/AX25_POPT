@@ -35,6 +35,15 @@ Optimierung/Änderungen:
   Fehler (auch in Threads und der GUI) werden mit Traceback geloggt.
 
 Neue Implementierungen / Funktionen:
+- Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
+  Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
+  Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).
+  Login mit Rufzeichen und Passwort (nur als Hash in der User-DB gespeichert) oder, wenn der
+  Sysop es für ein Rufzeichen erlaubt, nur mit Rufzeichen; optional Gastzugang.
+  Grenzen für Sitzungen gesamt/je IP, Login- und Leerlauf-Zeitlimit, Fehlversuche,
+  Weiterconnect nur über erlaubte Ports (AX.25 und NET/ROM). Zugriffsprotokoll
+  (data/telnet/), Konsole (Sysop): TNLOG. Anbindung an das PoPT-Sicherheitssystem,
+  ohne dieses eigene Sperre nach wiederholten Fehllogins. Spezifikation: doc/specs/telnet_port.txt
 - Routing-Prüfung: Nachprüfung, Bewährung und Backoff.
   Ein manuelles "no route"/"loop" macht den Weg nur zum Verdachtsfall; eine automatische
   Prüfung über denselben Nachbarn entscheidet. Kurz vor dem Ende einer Sperre wird der
