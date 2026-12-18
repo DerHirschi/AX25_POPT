@@ -221,7 +221,7 @@ case $CHOICE in
         BRANCH="master"
         ;;
     2)
-        BRANCH="dev"
+        BRANCH="ai-dev"
         ;;
     *)
         echo "❌ Ungültige Auswahl. Verwende master."
