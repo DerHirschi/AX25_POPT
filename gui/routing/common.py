@@ -60,6 +60,12 @@ def palette(widget) -> dict:
     return {name: colors[index] for name, colors in STATE_COLORS.items()}
 
 
+def map_palette() -> dict:
+    """Colours for the map: the OSM tiles stay light in every theme, so the dark-on-light
+    colours of the light palette are used there."""
+    return {name: colors[0] for name, colors in STATE_COLORS.items()}
+
+
 def peer_tag(peer: dict) -> str:
     if not peer.get('enabled', True):
         return 'off'
@@ -167,6 +173,25 @@ class SortableTree(ttk.Frame):
     def selected(self) -> str:
         sel = self.tree.selection()
         return sel[0] if sel else ''
+
+    def context_menu(self, items: list[tuple]):
+        """Right-click menu on the rows. items: (label, callback(iid)); the row under the
+        mouse is selected first, so the menu always acts on what it was opened on."""
+        menu = tk.Menu(self.tree, tearoff=0)
+        for label, callback in items:
+            menu.add_command(label=label, command=lambda c=callback: c(self.selected()) if self.selected() else None)
+
+        def popup(event):
+            iid = self.tree.identify_row(event.y)
+            if not iid:
+                return
+            self.tree.selection_set(iid)
+            self.tree.focus(iid)
+            try:
+                menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                menu.grab_release()
+        self.tree.bind('<Button-3>', popup)
 
     def _sort_by(self, key):
         col, rev = self._sort

@@ -367,6 +367,24 @@ class TestRecurringAlwaysNonzero(unittest.TestCase):
         self.assertEqual(hs.recurring_hours(hours, 'route_changes'), [18, 19, 20])
 
 
+class TestTrafficSeriesPerPortAndLink(unittest.TestCase):
+    def test_minute_split_by_port_and_link(self):
+        from core.routing.traffic import TrafficMeter
+        clock = [1000.0]
+        meter = TrafficMeter(None, None, lambda: clock[0])
+        meter.count('rx', 'TEST01', 1, b'', size=100, kind='nodes')
+        meter.count('tx', 'TEST01', 1, b'', size=40, kind='l4data')
+        meter.count('tx', 'TEST02', 2, b'', size=70, kind='inp')
+        meter.count('rx', 'TEST02', 1, b'', size=5, kind='ip')
+        clock[0] += 60
+        meter.minute_tick()
+        minute = meter.snapshot()['series'][0]
+        self.assertEqual(minute['by_port'], {1: [100, 0, 5, 40], 2: [0, 70, 0, 0]})
+        self.assertEqual(minute['by_peer'], {'TEST01': [100, 0, 0, 40], 'TEST02': [0, 70, 5, 0]})
+        self.assertEqual((minute['over_rx'], minute['over_tx'], minute['pay_rx'], minute['pay_tx']),
+                         (100, 70, 5, 40))
+
+
 class TestTrafficFirstMinute(unittest.TestCase):
     def test_first_minute_has_port_bytes(self):
         from core.routing.traffic import TrafficMeter

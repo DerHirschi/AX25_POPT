@@ -10,6 +10,7 @@ Only fixed rules, no guesses about the network:
     level 'error'   – the config cannot be applied like this
     level 'warning' – applied, but probably not what was meant
 """
+import copy
 import sys
 from dataclasses import dataclass, field
 
@@ -255,6 +256,30 @@ def diff_configs(old: dict, new: dict, prefix: str = '') -> list[str]:
     if old != new:
         result.append(prefix)
     return result
+
+
+def merge_configs(base, draft, stored):
+    """Three-way merge for the GUI save: what the draft did not change against `base` (the
+    config the editor started from) is taken from `stored`, so settings saved meanwhile by
+    other tabs (route check, debug) or the CLI survive. Dicts are merged per key, lists and
+    values are taken whole from the draft where it changed them."""
+    if draft == base:
+        return copy.deepcopy(stored)
+    if isinstance(base, dict) and isinstance(draft, dict) and isinstance(stored, dict):
+        result = {}
+        for key in list(stored) + [k for k in draft if k not in stored]:
+            if key not in draft:
+                if key in base:             # removed by the draft
+                    continue
+                result[key] = copy.deepcopy(stored[key])
+            elif key not in stored:
+                if key in base and draft[key] == base[key]:
+                    continue                # removed meanwhile, untouched in the draft
+                result[key] = copy.deepcopy(draft[key])
+            else:
+                result[key] = merge_configs(base.get(key), draft[key], stored[key])
+        return result
+    return copy.deepcopy(draft)
 
 
 _LIST_KEYS = {

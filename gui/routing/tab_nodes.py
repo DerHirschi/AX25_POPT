@@ -66,6 +66,9 @@ class NodesTab(ttk.Frame):
         pane.add(self.nodes, weight=3)
         pane.add(frame, weight=1)
         self.nodes.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_routes())
+        self.nodes.context_menu([(s('rt_btn_check_route'), self._check_route),
+                                 (s('rt_btn_trace'), lambda _c: self._trace()),
+                                 (s('rt_btn_l4_connect'), lambda _c: self._connect())])
         self._snap = {}
         self.dirty = False
 
@@ -123,6 +126,21 @@ class NodesTab(ttk.Frame):
         own = self._own_call.get()
         if call and own:
             self._win.l4_connect(own, call)
+
+    def _check_route(self, call: str):
+        """One NRR over the best way (like 'Check route' in the route trace), then show the
+        trace of this destination, where the answer appears."""
+        engine = self._win.engine
+        if engine is None or not call:
+            return
+
+        def done(result, error):
+            if error is not None or result is None:
+                return
+            _uid, err = result
+            self._win.set_status(err or self._getTabStr('rt_done_nrr_sent').format(dest=call), 'down' if err else '')
+        self._win.submit(engine.route_trace, call, 'GUI', '', on_done=done)
+        self._win.show('network', 'trace', select=call)
 
     def _trace(self):
         call = self.nodes.selected()

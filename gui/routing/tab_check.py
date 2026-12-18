@@ -50,7 +50,8 @@ class CheckTab(ttk.Frame):
         self._sw = {}
         for key in SWITCHES:
             var = tk.BooleanVar(self)
-            ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var).pack(anchor='w')
+            ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var,
+                            command=lambda k=key: self._switch(k)).pack(anchor='w')
             self._sw[key] = var
         lim = ttk.LabelFrame(top, text=s('rt_check_limits'), padding=4)
         lim.pack(side=tk.LEFT, fill=tk.Y, padx=6)
@@ -196,6 +197,19 @@ class CheckTab(ttk.Frame):
             values[key] = number
         self._cfg_seen = None
         self._win.submit(engine.admin.check_set, done_text=self._getTabStr('rt_done_saved'), **values)
+
+    def _switch(self, key: str):
+        """A switch is saved at once (the apply button belongs to the limits)."""
+        engine = self._win.engine
+        if engine is None:
+            return
+        value = bool(self._sw[key].get())
+
+        def done(_result, error):
+            if error is not None:                       # show the stored state again
+                self._cfg_seen = None
+        self._win.submit(engine.admin.check_set, done_text=self._getTabStr('rt_done_saved'), on_done=done,
+                         **{key: value})
 
     def _block(self, blocked: bool):
         engine = self._win.engine
