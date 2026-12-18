@@ -34,6 +34,9 @@ LOGIN = 'login'
 ONLINE = 'online'
 CLOSING = 'closing'
 
+# correct credentials, but no session possible: access log only, no FailLock / security report
+NOT_A_LOGIN_FAIL = ('busy', 'no_node')
+
 MSG_BUSY = 'Too many connections, try again later.'
 MSG_ALREADY = 'Already connected.'
 MSG_IDLE = '*** Idle timeout. Bye.'
@@ -379,6 +382,8 @@ class TelnetServer:
     def _login_failed(self, session, call: str, reason: str):
         self.access_log.log('login_fail', self.port_id, session.ip, call, reason=reason)
         LOG_BOOK.warning(f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})')
+        if reason in NOT_A_LOGIN_FAIL:
+            return
         if self.security.login_fail(session.ip, call, reason):
             self.access_log.log('rejected', self.port_id, session.ip, call, reason='locked')
             session.send(b'\r*** Too many failed logins. Bye.\r')
@@ -396,7 +401,7 @@ class TelnetServer:
             call = login.call
             message = ''
             if ok and not self._port.reserve_call(call):
-                ok, reason, message = False, 'busy', 'Already connected.'
+                ok, reason, message = False, 'busy', MSG_ALREADY
             if ok and not self._port.node_station():
                 self._port.release_call(call)
                 ok, reason, message = False, 'no_node', 'Node not available.'
