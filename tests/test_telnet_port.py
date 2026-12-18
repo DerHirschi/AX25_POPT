@@ -402,14 +402,39 @@ class TestTelnetPort(unittest.TestCase):
         from core.routing.engine import RoutingEngine
         node = SimpleNamespace(call='DB0ABC', alias='ABC')
         peer = SimpleNamespace(port_id=2, call='DB0NBR')
+        def find_best(call, typ, notthis=None, port_ok=None):
+            # only route over port 2; with a port filter (DEV-NetRom, per circuit) that may hide it
+            if port_ok is not None and not port_ok(peer.port_id):
+                return 0, None
+            return 200, peer
+
         db = SimpleNamespace(lock=th.RLock(), find_node=lambda d: node, find_alias=lambda d: None,
-                             find_best=lambda call, typ: (200, peer))
+                             find_best=find_best)
         engine = SimpleNamespace(enabled=True, node_call=NODE, db=db, is_own_call=lambda c: False)
         conn = SimpleNamespace(own_port=self.port, to_call_str=USER)
         self.port.telnet_cfg['link_ports'] = [1]
         session, err = RoutingEngine.cli_l4_connect(engine, conn, 'ABC')
         self.assertIsNone(session)
-        self.assertEqual(err, 'Port 2 not allowed')
+        # before the DEV-NetRom port filter: setup gate; after it: no route over an allowed port
+        self.assertIn(err, ('Port 2 not allowed', 'No route to DB0ABC over an allowed port'))
+
+    def test_netrom_port_filter_with_real_telnet_port(self):
+        """ DEV-NetRom per-circuit filter (routing_db.user_port_filter / find_best(port_ok)) with the
+        real TelnetPort as uplink port. Skipped until feature/netrom-autolink-portfilter is merged. """
+        try:
+            from core.routing.routing_db import user_port_filter, RoutingDB
+        except ImportError:
+            self.skipTest('DEV-NetRom port filter not on this branch')
+        conn = SimpleNamespace(own_port=self.port, to_call_str=USER)
+        self.port.telnet_cfg['link_ports'] = [1]
+        port_ok = user_port_filter(conn)
+        self.assertTrue(port_ok(1))
+        self.assertFalse(port_ok(2))
+        self.assertFalse(port_ok(self.PORT_ID))
+        self.port.telnet_cfg['link_ports'] = 'all'         # filter follows the port config
+        self.assertTrue(port_ok(2))
+        self.assertFalse(port_ok(self.PORT_ID))
+        self.assertIn('port_ok', RoutingDB.find_best.__code__.co_varnames)
 
     def test_duplicate_call_reserved(self):
         self.login()
