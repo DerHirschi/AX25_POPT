@@ -657,3 +657,88 @@ class TestTelnetServer(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestTelnetEndToEnd(unittest.TestCase):
+    """ Real TCP client -> TelnetServer -> TelnetPort -> AX25Conn -> node CLI and back. """
+    PORT_ID = 6
+
+    def setUp(self):
+        from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
+        setup_popt_cfg(self.PORT_ID, telnet={'station': NODE, 'max_attempts': 2})
+        handler = make_handler()
+        auth_entry = handler.userDB.get_entry('DL1CAL', add_new=True)
+        telnet_auth.set_access(auth_entry, 'call')
+        self.dir = tempfile.mkdtemp(prefix='popt_tn_e2e_')
+        self.log = TelnetAccessLog(self.dir)
+
+        def factory(port):
+            return TelnetServer(port, access_log=self.log,
+                                security=TelnetSecurity(port.port_id, port.telnet_cfg, get_security=lambda: None,
+                                                        probe=fallback_probe))
+        self.port = TelnetPort(self.PORT_ID, handler, server_factory=factory)
+        self.port.set_block_incoming_conn(0)
+        self.assertTrue(self.port.device_is_running)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            buf = self.port._rx()
+            if buf and buf.raw_data:
+                self.port._process_rx_buf(buf)
+            self.port._task_Port()
+            self.port._tx_handler()
+            for conn in list(self.port.connections.values()):
+                if hasattr(conn.rx_tx_buf_guiData, 'clear'):
+                    conn.rx_tx_buf_guiData.clear()
+            time.sleep(0.002)
+
+    def tearDown(self):
+        self.port.close_device()
+        self._stop.set()
+        self._thread.join(2)
+        self.log.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_login_node_cli_and_quit(self):
+        client = Client(self.port.server.local_addr)
+        try:
+            self.assertIsNotNone(client.read_until(b'Call: '))
+            client.send(b'dl1cal\n')
+            prompt = client.read_until(b')>')
+            self.assertIsNotNone(prompt)
+            self.assertIn(NODE.encode(), prompt)
+            self.assertIn(b'\r\n', prompt)                     # CR from PoPT -> CR LF for the client
+            client.send(b'?\n')
+            self.assertIsNotNone(client.read_until(b'ROUTES'))
+            client.send(b'BYE\n')
+            self.assertTrue(client.closed(5))
+        finally:
+            client.close()
+        end = time.time() + 3
+        while time.time() < end and not any(e['k'] == 'logout' for e in self.log.recent(0)):
+            time.sleep(0.02)
+        kinds = [e['k'] for e in self.log.recent(0)]
+        self.assertEqual(kinds[:2], ['connect', 'login_ok'])
+        self.assertIn('logout', kinds)
+        self.assertEqual(self.port.session_count(), 0)
+
+    def test_unknown_user_never_reaches_node(self):
+        client = Client(self.port.server.local_addr)
+        try:
+            client.read_until(b'Call: ')
+            client.send(b'DL9XYZ\r\n')
+            client.read_until(b'Password: ')
+            client.send(b'x\r\n')
+            client.read_until(b'Call: ')
+            client.send(b'DL9XYZ\r\n')
+            client.read_until(b'Password: ')
+            client.send(b'x\r\n')
+            self.assertIsNotNone(client.read_until(b'Too many failed logins'))
+            self.assertTrue(client.closed())
+        finally:
+            client.close()
+        self.assertEqual(self.port.connections, {})
+        self.assertIsNone(self.port.server.auth._user_db.get_entry('DL9XYZ', add_new=False))
