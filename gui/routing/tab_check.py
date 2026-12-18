@@ -3,7 +3,9 @@ of the route check, its budget, the suspect / dead ways with their history, manu
 probably failed segments and hints (only learned destinations, unstable routes).
 
 Default: only watching and showing. A dead way is shown as 'dead, ignored' as long as the
-effect is off; with the effect on it is 'dead, blocked'. Every action runs in the AdminRunner
+effect is off; with the effect on it is 'blocked until HH:MM' (2x, 4x ... with backoff), then
+'probation xN until HH:MM' while a released way counts worse; a suspect with a planned
+verification shows its time. Texts and tags: gui/routing/check_model.py. Every action runs in the AdminRunner
 thread (config save) or as an NRR request (one frame, counted against the byte budget)."""
 import time
 import tkinter as tk
@@ -12,24 +14,14 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.config import CHECK_LIMITS
 from fnc.str_fnc import get_strTab
-from gui.routing.common import SortableTree, fmt_age, fmt_clock, fmt_bytes
+from gui.routing.common import SortableTree, Tooltip, fmt_age, fmt_clock, fmt_bytes
+from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, \
+    until_of, verify_due, fmt_until, collect_limits
 
-SWITCHES = ('passive', 'on_demand', 'cyclic', 'alternatives', 'effect', 'history')
-LIMITS = ('min_gap', 'per_dest', 'bytes_hour', 'timeout', 'fail_count', 'fail_window', 'ok_count',
-          'max_block', 'keep_days')
-PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state', 'rt_col_state', 130),
+PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state', 'rt_col_state', 200),
+                ('until', 'rt_col_until', 90, tk.CENTER),
                 ('fails', 'rt_col_fails', 60, tk.CENTER), ('since', 'rt_col_since', 80, tk.CENTER),
                 ('check', 'rt_col_last_check', 90, tk.CENTER), ('last', 'rt_col_last_event', 330)]
-STATE_TAG = {'ok': 'up', 'suspect': 'wait', 'dead': 'down', 'manual': 'static'}
-
-
-def state_text(get, pair: dict) -> str:
-    """'tot, ignoriert' (effect off: display only) or 'tot, gesperrt' (effect on)."""
-    if pair.get('manual'):
-        return get('rt_check_manual')
-    if pair['state'] == 'dead':
-        return get('rt_check_dead_blocked') if pair.get('blocked') else get('rt_check_dead_ignored')
-    return get(f"rt_check_{pair['state']}")
 
 
 class CheckTab(ttk.Frame):
@@ -50,8 +42,11 @@ class CheckTab(ttk.Frame):
         self._sw = {}
         for key in SWITCHES:
             var = tk.BooleanVar(self)
-            ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var,
-                            command=lambda k=key: self._switch(k)).pack(anchor='w')
+            button = ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var,
+                                     command=lambda k=key: self._switch(k))
+            button.pack(anchor='w')
+            if key == 'effect':
+                Tooltip(button, s('rt_check_tip_effect'))
             self._sw[key] = var
         lim = ttk.LabelFrame(top, text=s('rt_check_limits'), padding=4)
         lim.pack(side=tk.LEFT, fill=tk.Y, padx=6)
@@ -67,10 +62,7 @@ class CheckTab(ttk.Frame):
                                                                                   sticky='e', padx=(6, 0), pady=1)
             self._lim[key] = var
         ttk.Button(lim, text=s('rt_btn_apply'), command=self._apply).grid(row=half, column=3, sticky='e', pady=(4, 0))
-        bud = ttk.LabelFrame(top, text=s('rt_check_budget'), padding=4)
-        bud.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self._budget = ttk.Label(bud, text='', justify=tk.LEFT)
-        self._budget.pack(anchor='nw')
+        self._build_lock(top)
         # ---- below: ways, history / hints
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
@@ -87,7 +79,13 @@ class CheckTab(ttk.Frame):
         self.pairs = SortableTree(right, PAIR_COLUMNS, height=5)
         self.pairs.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
         self.pairs.tree.bind('<<TreeviewSelect>>', lambda _e: self._selected_changed())
-        detail = ttk.LabelFrame(pane, text=s('rt_check_detail'), padding=4)
+        bottom = ttk.Frame(pane)
+        bud = ttk.LabelFrame(bottom, text=s('rt_check_budget'), padding=4)
+        bud.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
+        self._budget = ttk.Label(bud, text='', justify=tk.LEFT)
+        self._budget.pack(anchor='nw')
+        detail = ttk.LabelFrame(bottom, text=s('rt_check_detail'), padding=4)
+        detail.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._detail = tk.Text(detail, height=4, wrap=tk.WORD, font='TkFixedFont', borderwidth=0,
                                highlightthickness=0)
         self._detail.pack(fill=tk.BOTH, expand=True)
@@ -97,8 +95,39 @@ class CheckTab(ttk.Frame):
         except tk.TclError:
             pass
         pane.add(right, weight=3)
-        pane.add(detail, weight=1)
+        pane.add(bottom, weight=1)
         self._selected_changed()
+
+    def _build_lock(self, top):
+        """Lock and probation: verification, backoff, probation factor / step, longest lock
+        (they act only with the effect switch; without an alternative way no probation)."""
+        s = self._getTabStr
+        lock = ttk.LabelFrame(top, text=s('rt_check_lock'), padding=4)
+        lock.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 6))
+        for row, key in enumerate(LOCK_SWITCHES):
+            var = tk.BooleanVar(self)
+            button = ttk.Checkbutton(lock, text=s(f'rt_check_sw_{key}'), variable=var,
+                                     command=lambda k=key: self._switch(k))
+            button.grid(row=row, column=0, columnspan=3, sticky='w')
+            Tooltip(button, s(f'rt_check_tip_{key}'))
+            self._sw[key] = var
+        for index, key in enumerate(LOCK_LIMITS):
+            _default, low, high = CHECK_LIMITS[key]
+            row = len(LOCK_SWITCHES) + index
+            label = ttk.Label(lock, text=s(f'rt_check_lim_{key}'))
+            label.grid(row=row, column=0, sticky='w')
+            var = tk.StringVar(self)
+            box = ttk.Spinbox(lock, from_=low, to=high, textvariable=var, width=7)
+            box.grid(row=row, column=1, sticky='e', padx=(6, 0), pady=1)
+            ttk.Label(lock, text=f'{low}…{high}').grid(row=row, column=2, sticky='w', padx=(4, 0))
+            for widget in (label, box):
+                Tooltip(widget, s(f'rt_check_tip_{key}'))
+            self._lim[key] = var
+        row = len(LOCK_SWITCHES) + len(LOCK_LIMITS)
+        ttk.Label(lock, text=s('rt_check_lock_hint'), wraplength=300, justify=tk.LEFT).grid(
+            row=row, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        ttk.Button(lock, text=s('rt_btn_apply'), command=self._apply).grid(row=row, column=2, sticky='se',
+                                                                            pady=(4, 0))
 
     # ------------------------------------------------------------------ snapshot
     def update_snapshot(self, snap):
@@ -120,6 +149,7 @@ class CheckTab(ttk.Frame):
             next=fmt_clock(nxt) if nxt else '-'))
         rows = []
         manual = {tuple(p) for p in check.get('manual', [])}
+        due = verify_due(check)
         seen = set()
         for pair in check.get('pairs', []):
             key = (pair['dest'], pair['nbr'])
@@ -130,13 +160,13 @@ class CheckTab(ttk.Frame):
             if last:
                 last_text = f"{fmt_clock(last['time'])} {'ok' if last['ok'] else s('rt_check_fail')} " \
                             f"{last['source']} {last['detail']}"
-            tag = STATE_TAG['manual' if pair['manual'] else pair['state']]
             rows.append((f'{key[0]}|{key[1]}', (
-                pair['dest'], pair['nbr'], state_text(s, pair), pair['fails'] or '',
+                pair['dest'], pair['nbr'], state_text(s, pair, check), fmt_until(until_of(pair, check, due)),
+                pair['fails'] or '',
                 fmt_age(pair['since']) if pair['state'] != 'ok' else '',
-                fmt_age(pair['last_check']) if pair['last_check'] else '-', last_text), (tag,)))
+                fmt_age(pair['last_check']) if pair['last_check'] else '-', last_text), (state_tag(pair),)))
         for dest, nbr in sorted(manual - seen):
-            rows.append((f'{dest}|{nbr}', (dest, nbr, s('rt_check_manual'), '', '', '-', ''), ('static',)))
+            rows.append((f'{dest}|{nbr}', (dest, nbr, s('rt_check_manual'), '', '', '', '-', ''), ('static',)))
         self.pairs.set_rows(rows)
         self._selected_changed()
 
@@ -158,6 +188,10 @@ class CheckTab(ttk.Frame):
         lines = []
         pair = next((p for p in self._snap.get('pairs', []) if sel and (p['dest'], p['nbr']) == sel), None)
         if pair is not None:
+            if pair.get('level') or pair.get('probes') or pair.get('factor'):
+                lines.append(s('rt_check_detail_lock').format(level=pair.get('level', 0),
+                                                              probes=pair.get('probes', 0),
+                                                              factor=pair.get('factor') or '-'))
             for ev in reversed(pair['events']):
                 lines.append(f"{time.strftime('%d.%m. %H:%M:%S', time.localtime(ev['time']))}  "
                              f"{'ok  ' if ev['ok'] else s('rt_check_fail'):<6} {ev['source']:<10} {ev['detail']}")
@@ -170,6 +204,8 @@ class CheckTab(ttk.Frame):
             lines.append(s('rt_check_unstable').format(calls=' '.join(hints['unstable'][:20])))
         if not lines:
             lines.append(s('rt_check_no_detail'))
+        if pair is None:
+            lines += ['', s('rt_check_help')]
         text = self._detail
         text.configure(state=tk.NORMAL)
         text.delete('1.0', tk.END)
@@ -182,19 +218,13 @@ class CheckTab(ttk.Frame):
         if engine is None:
             return
         values = {key: var.get() for key, var in self._sw.items()}
-        for key, var in self._lim.items():
-            _default, low, high = CHECK_LIMITS[key]
-            try:
-                number = int(var.get())
-            except ValueError:
-                self._win.set_status(self._getTabStr('rt_check_bad_value').format(
-                    name=self._getTabStr(f'rt_check_lim_{key}'), low=low, high=high), 'down')
-                return
-            if not low <= number <= high:
-                self._win.set_status(self._getTabStr('rt_check_bad_value').format(
-                    name=self._getTabStr(f'rt_check_lim_{key}'), low=low, high=high), 'down')
-                return
-            values[key] = number
+        numbers, bad = collect_limits({key: var.get() for key, var in self._lim.items()}, self._lim)
+        if bad:
+            _default, low, high = CHECK_LIMITS[bad]
+            self._win.set_status(self._getTabStr('rt_check_bad_value').format(
+                name=self._getTabStr(f'rt_check_lim_{bad}'), low=low, high=high), 'down')
+            return
+        values.update(numbers)
         self._cfg_seen = None
         self._win.submit(engine.admin.check_set, done_text=self._getTabStr('rt_done_saved'), **values)
 

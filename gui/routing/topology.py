@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 
 from gui.routing.status_model import link_state
 
+CHECK_EDGE = {'dead': 'down', 'suspect': 'wait', 'probation': 'probation'}
+
 
 @dataclass
 class NetFilter:
@@ -103,8 +105,9 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
     net = Network(own=own)
     net.nodes[own] = NetNode(call=own, alias=status.get('alias', ''), kind='own', state='own')
     peer_types = {}
-    # route check (Phase 7): suspect -> 'wait', dead or manually blocked -> 'down'
-    checked = {(p['dest'], p['nbr']): ('down' if p['state'] == 'dead' else 'wait')
+    # route check (Phase 7): suspect -> 'wait', dead or manually blocked -> 'down',
+    # probation (released with penalty) -> 'probation'
+    checked = {(p['dest'], p['nbr']): CHECK_EDGE.get(p['state'], 'wait')
                for p in (snap.get('check') or {}).get('pairs', []) if p['state'] != 'ok'}
     for dest, nbr in (snap.get('check') or {}).get('manual', []):
         checked[(dest, nbr)] = 'down'

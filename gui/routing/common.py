@@ -18,8 +18,10 @@ STATE_COLORS = {
     'off':    ('#7c7c7c', '#9d9d9d'),     # disabled, stale
     'own':    ('#0e6670', '#62c7d1'),     # own node, selected path
     'hidden': ('#6a4fa0', '#b9a3e6'),     # hidden destination
+    'probation': ('#5d7314', '#c2dc6a'),  # route check: released way on probation
 }
-STATE_SYMBOL = {'up': '●', 'wait': '◐', 'down': '✕', 'static': '■', 'off': '○', 'own': '◆', 'hidden': '●'}
+STATE_SYMBOL = {'up': '●', 'wait': '◐', 'down': '✕', 'static': '■', 'off': '○', 'own': '◆', 'hidden': '●',
+                'probation': '◑'}
 LINK_STATE_TAG = {'up': 'up', 'static': 'static', 'connecting': 'wait', 'down': 'down'}
 
 
@@ -256,3 +258,54 @@ class LogText(ttk.Frame):
 
     def clear(self):
         self.text.delete('1.0', tk.END)
+
+
+class Tooltip:
+    """Help text shown while the mouse rests on a widget (theme colours of the window)."""
+    DELAY = 600                     # ms
+
+    def __init__(self, widget, text: str, wraplength: int = 360):
+        self._widget, self._text, self._wrap = widget, text, wraplength
+        self._after = None
+        self._tip = None
+        widget.bind('<Enter>', self._schedule, add='+')
+        widget.bind('<Leave>', self._hide, add='+')
+        widget.bind('<ButtonPress>', self._hide, add='+')
+
+    def _schedule(self, _event=None):
+        self._cancel()
+        self._after = self._widget.after(self.DELAY, self._show)
+
+    def _cancel(self):
+        if self._after is not None:
+            try:
+                self._widget.after_cancel(self._after)
+            except tk.TclError:
+                pass
+            self._after = None
+
+    def _show(self):
+        self._after = None
+        if self._tip is not None or not self._text:
+            return
+        try:
+            x = self._widget.winfo_rootx() + 12
+            y = self._widget.winfo_rooty() + self._widget.winfo_height() + 4
+            tip = tk.Toplevel(self._widget)
+            tip.wm_overrideredirect(True)
+            tip.wm_geometry(f'+{x}+{y}')
+            frame = ttk.Frame(tip, padding=6, relief=tk.SOLID, borderwidth=1)
+            frame.pack()
+            ttk.Label(frame, text=self._text, wraplength=self._wrap, justify=tk.LEFT).pack()
+            self._tip = tip
+        except tk.TclError:
+            self._tip = None
+
+    def _hide(self, _event=None):
+        self._cancel()
+        if self._tip is not None:
+            try:
+                self._tip.destroy()
+            except tk.TclError:
+                pass
+            self._tip = None

@@ -250,6 +250,20 @@ class RoutingWindow:
     def own_station_calls() -> list:
         return sorted(POPT_CFG.get_stat_CFGs().keys())
 
+    def check_route(self, call: str):
+        """One NRR over the best way (TNN 'NODES <call>'), then the route trace of this
+        destination, where the answer appears (right-click menus of the destination lists)."""
+        if self._engine is None or not call:
+            return
+
+        def done(result, error):
+            if error is not None or result is None:
+                return
+            _uid, err = result
+            self.set_status(err or self._getTabStr('rt_done_nrr_sent').format(dest=call), 'down' if err else '')
+        self.submit(self._engine.route_trace, call, 'GUI', '', on_done=done)
+        self.show('network', 'trace', select=call)
+
     def l4_connect(self, own_call: str, dest: str):
         """engine.l4_connect() takes the DB lock and creates the session: runner thread;
         the channel switch happens back in the Tk thread."""

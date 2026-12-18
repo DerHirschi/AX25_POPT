@@ -137,6 +137,8 @@ class RoutingStatusView(ttk.Frame):
                                                  age=fmt_age(info['last_change']) if age else '-')
             if info.get('suspect') or info.get('dead'):
                 text += ', ' + s('rt_st_check_text').format(suspect=info['suspect'], dead=info['dead'])
+            if info.get('probation'):
+                text += ', ' + s('rt_st_check_probation').format(num=info['probation'])
             return text
         if area == 'circuits':
             return s('rt_st_circuits_text').format(**info)
