@@ -121,15 +121,16 @@ class NetRomNRR:
         return False
 
     # ------------------------------------------------------------------ requests
-    def request(self, dest: str, requester: str = 'GUI', via: str = '') -> tuple[int, str]:
+    def request(self, dest: str, requester: str = 'GUI', via: str = '', probe: bool = False) -> tuple[int, str]:
         """TNN request_nrr(). Returns (uid, error_text).
         via (PoPT): first hop test – the unchanged NRR frame goes to this neighbour instead of
-        the best one. Every following hop routes it by its own best way (TNN nrr_rx())."""
+        the best one. Every following hop routes it by its own best way (TNN nrr_rx()).
+        probe (route check): via may be a neighbour whose way is locked locally."""
         node = self.db.find_node(dest) or self.db.find_alias(dest)
         if node is None:
             return 0, f'No entry for: {dest}'
         if via:
-            peer, err = self.first_hop(node.call, via)
+            peer, err = self.first_hop(node.call, via, probe=probe)
             if peer is None:
                 return 0, err
             return self._start(node, peer, requester, forced=True)
@@ -138,10 +139,11 @@ class NetRomNRR:
             return self._flex_request(node, requester)
         return self._start(node, peer, requester)
 
-    def first_hop(self, dest: str, via: str):
+    def first_hop(self, dest: str, via: str, probe: bool = False):
         """Neighbour usable for a first hop test to dest: (peer, '') or (None, reason).
         It must report dest itself with a quality: otherwise its best way may lead back to us
-        and it drops the frame silently (nrr_rx(): rxpp == topp)."""
+        and it drops the frame silently (nrr_rx(): rxpp == topp). probe: the way is locked
+        locally (quality 0); what the neighbour still reports counts (RoutingDB.route_blocks)."""
         via = str(via or '').upper()
         peer = next((p for p in self.db.peers if p.call == via and p.is_up), None)
         if peer is None:
@@ -149,7 +151,10 @@ class NetRomNRR:
         if not is_netrom_class(peer.typ):
             return None, f'{via}: no NET/ROM link'
         entry = peer.routes.get(dest)
-        if entry is None or not entry.quality or entry.quality == LEARN:
+        quality = entry.quality if entry is not None else 0
+        if probe and entry is not None and not quality:
+            quality = self.db.route_blocks.get((dest, peer.call), 0)
+        if entry is None or not quality or quality == LEARN:
             return None, f'{dest} is not reported by {via}'
         return peer, ''
 

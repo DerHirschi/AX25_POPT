@@ -369,7 +369,7 @@ class CliCmdRouting(CliModulBase):
         if sub.startswith('STAT') or not sub:
             return '\r' + self._status(engine)
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
-                'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT ON|OFF] | '
+                'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT|VERIFY|BACKOFF ON|OFF] | '
                 'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ...]\r')
 
     DEBUG_SYNTAX = ('Syntax: ROUTING DEBUG [<category>|ALL ON|OFF | FRAMES ON|OFF [call ...] | '
@@ -419,7 +419,7 @@ class CliCmdRouting(CliModulBase):
                 f"Bundle    : {st['last_bundle'] or '-'}\r")
 
     CHECK_SWITCH = {'CYCLIC': 'cyclic', 'DEMAND': 'on_demand', 'EFFECT': 'effect', 'PASSIVE': 'passive',
-                    'HISTORY': 'history'}
+                    'HISTORY': 'history', 'VERIFY': 'verify', 'BACKOFF': 'backoff'}
 
     AUTO_SYNTAX = ('Syntax: ROUTING AUTO [PORT <n> <0..4> | KM <0..20000> | UNKNOWN ON|OFF | '
                    'MAX <1..100> | IDLE <min> | EXPORTLOCK ON|OFF | TRANSITLOCK ON|OFF]\r')
@@ -473,7 +473,8 @@ class CliCmdRouting(CliModulBase):
             elif words[0] in self.CHECK_SWITCH and len(words) == 2 and words[1] in ('ON', 'OFF'):
                 admin.check_set(**{self.CHECK_SWITCH[words[0]]: words[1] == 'ON'})
             else:
-                return 'Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY ON|OFF]\r'
+                return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
+                        'ON|OFF]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with engine.db.lock:
             snap = engine.check.snapshot()

@@ -9,7 +9,9 @@ Per (destination, neighbour) pair a state  ok -> suspect -> dead -> ok  is kept 
     interval, byte budget per hour, pause while circuits run or the first hop is busy.
 
 'dead' needs fail_count failures within fail_window, at least one of them from an NRR
-check (a single timeout or L4 failure never locks). An NRR answer that came back with
+check (a single timeout or L4 failure never locks). Every NRR result counts, a manual one
+too with the passive signals off ('passive' only switches the L4 signals); a timeout ('no
+answer') is such a normal failure and makes the pair suspect. An NRR answer that came back with
 'no route' or 'loop' is a definite failure of that way: it makes the pair 'dead' at once and
 always counts, also a manual one with the passive signals off. ok_count successes (spaced by
 min_gap) or a new announcement after a withdrawal reactivate it; max_block ends every lock.
@@ -22,6 +24,18 @@ Effect (config check.effect, default off -> display only, 'dead, ignored'): the 
 local quality 0 and further reports of that neighbour for that destination are ignored
 (RoutingDB.route_blocks). Manual blocks (config check.blocked) always act.
 
+Verification (config check.verify, default on, independent of on_demand / cyclic):
+  - a MANUAL NRR answer 'no route' / 'loop' makes the pair only 'suspect'; one automatic NRR
+    over the same neighbour after recheck_gap() decides: ok -> ok, 'no route' / 'loop' -> dead;
+  - shortly before a lock ends one NRR goes over the locked neighbour (while it still reports
+    the destination): ok -> released, 'no route' / 'loop' (or two timeouts) -> locked again.
+Probation (with effect): a released way comes back probation_factor times worse (transport
+time, also in exports) and the factor halves every probation_step minutes down to 1 - only if
+another way to the destination exists, else it is released in full at once. A failure during
+probation locks it again. Backoff (check.backoff): every new lock of the same way after a
+failed probation / verification lasts twice as long, up to backoff_max; a passed probation
+resets it.
+
 Thread model: everything runs in the routing worker under db.lock.
 """
 import time
@@ -29,7 +43,7 @@ from collections import OrderedDict, deque
 
 from core.routing.constants import DG, LEARN, is_netrom_class
 
-OK, SUSPECT, DEAD = 'ok', 'suspect', 'dead'
+OK, SUSPECT, DEAD, PROBATION = 'ok', 'suspect', 'dead', 'probation'
 MAX_PAIRS = 2000
 MAX_EVENTS = 20
 NRR_BASE = 20                    # L3 + L4 header of an NRR frame
@@ -45,7 +59,7 @@ def nrr_cost(hops: int) -> int:
 
 class PairState:
     __slots__ = ('dest', 'nbr', 'state', 'fails', 'oks', 'last_ok_count', 'since', 'last', 'events',
-                 'blocked', 'last_check', 'reported')
+                 'blocked', 'last_check', 'reported', 'level', 'factor', 'step_since', 'probes', 'lock')
 
     def __init__(self, dest: str, nbr: str):
         self.dest, self.nbr = dest, nbr
@@ -59,10 +73,18 @@ class PairState:
         self.blocked = False          # effect applied (RoutingDB.route_blocks)
         self.last_check = 0.0         # last NRR check of this pair (own planner or manual)
         self.reported = None          # last quality the neighbour reported while blocked
+        self.level = 0                # backoff: the lock lasts max_block * 2**level
+        self.factor = 0               # probation: current penalty factor (0 = none)
+        self.step_since = 0.0         # probation: start of the current step
+        self.probes = 0               # verification NRRs sent in the current lock
+        self.lock = 0.0               # s, length of the current lock (dead)
 
     def snapshot(self) -> dict:
         return dict(dest=self.dest, nbr=self.nbr, state=self.state, fails=len(self.fails), oks=self.oks,
                     since=self.since, last=self.last, blocked=self.blocked, last_check=self.last_check,
+                    level=self.level, factor=self.factor, probes=self.probes,
+                    until=self.since + self.lock if self.state == DEAD and self.lock else 0.0,
+                    step_since=self.step_since if self.state == PROBATION else 0.0,
                     events=[dict(time=t, ok=ok, source=src, detail=det) for t, ok, src, det in self.events])
 
 
@@ -81,6 +103,8 @@ class RouteCheck:
         self._cycle = deque()                       # cyclic: destinations still to check
         self._demand = deque()                      # on demand: (dest, nbr) to check
         self._manual: set[tuple[str, str]] = set()
+        self._verify: OrderedDict[tuple[str, str], float] = OrderedDict()   # suspicion -> due time
+        self._next_kind = ''                        # kind of the next own request (on_request)
 
     # ------------------------------------------------------------------ config
     def configure(self, cfg: dict):
@@ -95,11 +119,13 @@ class RouteCheck:
         for dest, nbr in manual:
             self._apply_block(dest, nbr)
         if not cfg.get('effect'):
-            # effect switched off: auto locks only stay visible
+            # effect switched off: auto locks only stay visible, probation ends
             for state in self.pairs.values():
                 if state.blocked and (state.dest, state.nbr) not in manual:
                     self.db.unblock_route(state.dest, state.nbr)
                     state.blocked = False
+                if state.state == PROBATION:
+                    self._set(state, OK, 'effect off')
         else:
             for state in self.pairs.values():
                 if state.state == DEAD and not state.blocked:
@@ -109,6 +135,8 @@ class RouteCheck:
             self._cycle.clear()
         if not cfg.get('on_demand'):
             self._demand.clear()
+        if not cfg.get('verify', True):
+            self._verify.clear()
 
     def _apply_block(self, dest: str, nbr: str):
         peer = next((p for p in self.db.peers if p.call == nbr), None)
@@ -162,20 +190,41 @@ class RouteCheck:
             if path:
                 self.paths[dest] = path
         detail = result.get('text', '')[:80]
-        if not ok and not hard and not self.cfg.get('passive', True) and not (info or {}).get('auto'):
+        kind = (info or {}).get('kind', '')
+        if kind == 'probe':
+            self._probe_result(dest, via, ok, hard, detail)
             return
+        if kind == 'verify' and (dest, via) in self.pairs and self.pairs[(dest, via)].state == SUSPECT:
+            state = self.pairs[(dest, via)]
+            self.e.history.count(f"nrr_{'ok' if ok else 'fail'}", via)
+            state.events.append((time.time(), ok, 'verify', detail))
+            state.last_check = state.last = time.time()
+            if ok:
+                self._set(state, OK, 'verify: ok')
+            elif hard:
+                self._set_dead(state, f"verify: {hard.replace('_', ' ')}")
+            else:
+                self.observe(dest, via, False, 'verify', detail, active=True)
+            return
+        # every NRR result counts, also a manual one with the passive signals off: a timeout
+        # ('no answer') is a normal failure (suspect, locked after fail_count in fail_window)
         self.observe(dest, via, ok, 'nrr' if (info or {}).get('auto') else 'nrr-manual', detail, active=True,
                      hard=hard)
 
     def on_request(self, uid: int, dest: str, via: str, hops: int, auto: bool):
         """A NRR request was sent (planner or manual): count it against the byte budget."""
         cost = nrr_cost(hops)
-        self.pending[uid] = dict(dest=dest, via=via, auto=auto, cost=cost)
+        kind, self._next_kind = (self._next_kind if auto else ''), ''
+        self.pending[uid] = dict(dest=dest, via=via, auto=auto, cost=cost, kind=kind)
         self.budget.append((time.time(), cost))
         self.sent['auto' if auto else 'manual'] += 1
         state = self.pairs.get((dest, via))
         if state is not None:
             state.last_check = time.time()
+            if kind == 'probe':
+                state.probes += 1
+        if kind == 'verify':
+            self._verify.pop((dest, via), None)
         if auto:
             self.next_auto = time.time() + self.cfg.get('min_gap', 60)
 
@@ -193,7 +242,7 @@ class RouteCheck:
         while state.fails and now - state.fails[0][0] > window:
             state.fails.popleft()
         if ok:
-            if state.state == OK:
+            if state.state in (OK, PROBATION):
                 state.fails.clear()
                 return
             gap = self.cfg.get('min_gap', 60)
@@ -201,14 +250,26 @@ class RouteCheck:
                 state.oks += 1
                 state.last_ok_count = now
             if state.oks >= self.cfg.get('ok_count', 2):
-                self._set(state, OK, f'{state.oks} ok')
+                if state.state == DEAD:
+                    self._release(state, f'{state.oks} ok')
+                else:
+                    self._set(state, OK, f'{state.oks} ok')
             return
         state.oks = 0
         state.fails.append((now, active))
         if state.state == DEAD:
             return
+        if state.state == PROBATION:
+            self._set_dead(state, f'{source}: failed in probation', backoff=True)
+            return
+        if hard and source == 'nrr-manual' and self.cfg.get('verify', True):
+            # a manual 'no route' / 'loop' is only a suspicion: one automatic NRR decides
+            if state.state == OK:
+                self._set(state, SUSPECT, f"{source}: {hard.replace('_', ' ')}, verification pending")
+            self._verify[(dest, nbr)] = now + self.recheck_gap()
+            return
         if hard:
-            self._set(state, DEAD, f"{source}: {hard.replace('_', ' ')}")
+            self._set_dead(state, f"{source}: {hard.replace('_', ' ')}")
             return
         if state.state == OK:
             self._set(state, SUSPECT, source)
@@ -216,48 +277,136 @@ class RouteCheck:
                 self._demand.append((dest, nbr))
         if state.state == SUSPECT and len(state.fails) >= self.cfg.get('fail_count', 3) \
                 and any(act for _t, act in state.fails):
-            self._set(state, DEAD, f'{len(state.fails)} fails')
+            self._set_dead(state, f'{len(state.fails)} fails')
 
     def _set(self, state: PairState, new: str, reason: str):
         old, state.state = state.state, new
         state.since = time.time()
+        key = (state.dest, state.nbr)
+        if new != SUSPECT:
+            self._verify.pop(key, None)
         if new == OK:
             state.fails.clear()
             state.oks = 0
-            if state.blocked and (state.dest, state.nbr) not in self._manual:
+            state.level = 0 if old == PROBATION else state.level
+            if state.factor:
+                self.db.penalize_route(state.dest, state.nbr, 1)        # penalty ends
+            elif state.blocked and key not in self._manual:
                 self.db.unblock_route(state.dest, state.nbr)
             state.blocked = False
-        elif new == DEAD and self.cfg.get('effect'):
-            self._apply_block(state.dest, state.nbr)
-            state.blocked = True
+            state.factor = 0
+        elif new == PROBATION:
+            state.fails.clear()
+            state.oks = 0
+            state.factor = int(self.cfg.get('probation_factor', 4))
+            state.step_since = state.since
+            self.db.penalize_route(state.dest, state.nbr, state.factor)   # lifts the lock
+            state.blocked = False
+            reason = f'{reason}, x{state.factor}'
+        elif new == DEAD:
+            state.probes = 0
+            state.factor = 0
+            state.lock = self.lock_time(state.level)
+            if self.cfg.get('effect'):
+                self._apply_block(state.dest, state.nbr)                 # ends a penalty too
+                state.blocked = True
+            reason = f'{reason}, lock {state.lock / 60:.0f} min'
         self.db.log_change('check', f'{state.dest} via {state.nbr}: {old} -> {new} ({reason})')
+
+    def _set_dead(self, state: PairState, reason: str, backoff: bool = False):
+        if backoff and self.cfg.get('backoff', True):
+            state.level += 1
+        self._set(state, DEAD, reason)
+
+    def lock_time(self, level: int) -> float:
+        """s of a lock: max_block, doubled per backoff level, at most backoff_max."""
+        base = self.cfg.get('max_block', 120) * 60
+        if not self.cfg.get('backoff', True) or level <= 0:
+            return float(base)
+        return float(min(base * 2 ** min(level, 16), max(base, self.cfg.get('backoff_max', 1440) * 60)))
+
+    def has_alternative(self, dest: str, nbr: str) -> bool:
+        """Another usable way to dest (not over nbr, not locked or dead)."""
+        for peer in self.db.peers:
+            if peer.call == nbr or peer.internal:
+                continue
+            entry = peer.routes.get(dest)
+            if entry is None or not entry.quality or entry.quality == LEARN:
+                continue
+            if not self.db.getquality(entry.quality, peer):
+                continue
+            other = self.pairs.get((dest, peer.call))
+            if other is not None and other.state == DEAD:
+                continue
+            return True
+        return False
+
+    def _release(self, state: PairState, reason: str):
+        """End of a lock: probation if it acts (effect) and another way exists, else ok."""
+        if self.cfg.get('effect') and int(self.cfg.get('probation_factor', 4)) > 1 \
+                and self.has_alternative(state.dest, state.nbr):
+            self._set(state, PROBATION, reason)
+        else:
+            self._set(state, OK, reason)
+
+    def _probe_result(self, dest: str, nbr: str, ok: bool, hard: str, detail: str):
+        """Verification NRR shortly before the end of a lock."""
+        state = self.pairs.get((dest, nbr))
+        if state is None or state.state != DEAD:
+            return
+        now = time.time()
+        self.e.history.count(f"nrr_{'ok' if ok else 'fail'}", nbr)
+        state.events.append((now, ok, 'probe', detail))
+        state.last_check = state.last = now
+        if ok:
+            self._release(state, 'probe: ok')
+        elif hard or state.probes >= 2:
+            self._set_dead(state, f"probe: {hard.replace('_', ' ') if hard else 'no answer'}, locked again",
+                           backoff=True)
+        # first timeout: tick() sends the second probe before the lock ends
 
     # ------------------------------------------------------------------ timers (worker, 1 s)
     def tick(self):
         now = time.time()
         while self.budget and now - self.budget[0][0] > 3600:
             self.budget.popleft()
-        max_block = self.cfg.get('max_block', 120) * 60
+        step = self.cfg.get('probation_step', 10) * 60
         for state in list(self.pairs.values()):
+            if state.state == PROBATION:
+                if now - state.step_since >= step:
+                    factor = state.factor // 2
+                    if factor <= 1:
+                        self._set(state, OK, 'probation passed')
+                    else:
+                        state.factor, state.step_since = factor, now
+                        self.db.penalize_route(state.dest, state.nbr, factor)
+                        self.db.log_change('check', f'{state.dest} via {state.nbr}: probation x{factor}')
+                continue
             if state.state != DEAD:
                 continue
-            if now - state.since > max_block:
-                self._set(state, OK, 'max block time')
+            if now - state.since > (state.lock or self.lock_time(state.level)):
+                if self._probe_running(state):
+                    continue                                    # wait for the verification answer
+                self._release(state, 'lock time over')
                 continue
             if state.blocked:
                 reported = self.db.route_blocks.get((state.dest, state.nbr))
                 if state.reported == 0 and reported:
-                    self._set(state, OK, 'announced again')    # withdrawn, then announced again
+                    self._release(state, 'announced again')    # withdrawn, then announced again
                     continue
                 state.reported = reported
         self._planner(now)
+
+    def _probe_running(self, state: PairState) -> bool:
+        return any(i.get('kind') == 'probe' and i['dest'] == state.dest and i['via'] == state.nbr
+                   for i in self.pending.values())
 
     def used_bytes(self) -> int:
         return sum(cost for _t, cost in self.budget)
 
     def _planner(self, now: float):
         cfg = self.cfg
-        if not (cfg.get('on_demand') or cfg.get('cyclic')):
+        if not (cfg.get('on_demand') or cfg.get('cyclic') or cfg.get('verify', True)):
             self.pause = 'off'
             return
         if self.pending or self.e.nrr.pending:
@@ -266,7 +415,13 @@ class RouteCheck:
         if now < self.next_auto:
             self.pause = 'gap'
             return
-        candidate = self._next_candidate(now)
+        kind = ''
+        candidate = self._verify_candidate(now) if cfg.get('verify', True) else None
+        if candidate is not None:
+            dest, peer, hops, kind = candidate
+            candidate = dest, peer, hops
+        elif cfg.get('on_demand') or cfg.get('cyclic'):
+            candidate = self._next_candidate(now)
         if candidate is None:
             self.pause = 'idle'
             return
@@ -278,7 +433,9 @@ class RouteCheck:
         if reason:
             self.pause = reason
             return
-        uid, err = self.e.nrr.request(dest, 'AUTO', via=peer.call)     # -> on_request()
+        self._next_kind = kind
+        uid, err = self.e.nrr.request(dest, 'AUTO', via=peer.call, probe=kind == 'probe')   # -> on_request()
+        self._next_kind = ''
         if uid:
             self.pause = ''
         else:
@@ -310,6 +467,41 @@ class RouteCheck:
         """s between on-demand checks of a suspect pair: fail_count checks fit into fail_window."""
         window = self.cfg.get('fail_window', 30) * 60
         return max(float(self.cfg.get('min_gap', 60)), window / max(1, int(self.cfg.get('fail_count', 3))))
+
+    def probe_lead(self) -> float:
+        """s before the end of a lock when its verification NRR goes out (answer + one retry)."""
+        return 2 * float(self.cfg.get('timeout', 120)) + 60.0
+
+    def _verify_candidate(self, now: float):
+        """(dest, peer, hops, kind): 'verify' = recheck of a manual 'no route' / 'loop',
+        'probe' = check over a locked neighbour shortly before the lock ends."""
+        for key, due in list(self._verify.items()):
+            state = self.pairs.get(key)
+            if state is None or state.state != SUSPECT:
+                del self._verify[key]
+                continue
+            if now < due:
+                continue
+            peer, _err = self.e.nrr.first_hop(*key)
+            if peer is None:
+                del self._verify[key]           # neighbour gone / no longer reports it: no check
+                continue
+            entry = peer.routes.get(key[0])
+            return key[0], peer, (entry.lt if entry is not None else 1) or 1, 'verify'
+        lead = self.probe_lead()
+        for key, state in self.pairs.items():
+            if state.state != DEAD or not state.blocked or key in self._manual or state.probes >= 2:
+                continue
+            if (state.since + (state.lock or self.lock_time(state.level))) - now > lead:
+                continue
+            if self._probe_running(state):
+                continue
+            peer, _err = self.e.nrr.first_hop(*key, probe=True)
+            if peer is None:
+                continue                         # no probe possible: released when the lock ends
+            entry = peer.routes.get(key[0])
+            return key[0], peer, (entry.lt if entry is not None else 1) or 1, 'probe'
+        return None
 
     def _next_candidate(self, now: float):
         # 1. on demand: suspect pairs, the suspect way again (recheck_gap), then the alternatives
@@ -399,12 +591,15 @@ class RouteCheck:
             cfg=dict(self.cfg), pause=self.pause, used=self.used_bytes(), budget=self.cfg.get('bytes_hour', 0),
             next_auto=self.next_auto if self.next_auto > now else 0.0, sent=dict(self.sent),
             pending=len(self.pending), manual=sorted(list(p) for p in self._manual),
-            pairs=[s.snapshot() for s in self.pairs.values() if s.state != OK or s.events],
+            pairs=[dict(s.snapshot(), step_until=(s.step_since + 60 * self.cfg.get('probation_step', 10))
+                        if s.state == PROBATION else 0.0)
+                   for s in self.pairs.values() if s.state != OK or s.events],
+            verify=[dict(dest=d, nbr=n, due=t) for (d, n), t in self._verify.items()],
             segments=self.segments(), hints=self.hints(),
         )
 
     def counts(self) -> dict:
-        result = {OK: 0, SUSPECT: 0, DEAD: 0}
+        result = {OK: 0, SUSPECT: 0, DEAD: 0, PROBATION: 0}
         for state in self.pairs.values():
             result[state.state] += 1
         result['manual'] = len(self._manual)

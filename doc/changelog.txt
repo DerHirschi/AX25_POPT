@@ -22,6 +22,9 @@ Fixes:
   (bei eingeschalteter Wirkung), auch bei manueller Abfrage.
   Ein verdächtiger Weg wird bei Bedarf innerhalb des Fehlerfensters erneut
   geprüft und nicht erst nach dem Intervall "Je Ziel höchstens alle (h)".
+- Routing-Prüfung: Die gemerkte Qualität eines gesperrten Wegs wurde durch
+  Fast-Learn (z. B. die NRR-Antwort selbst) bzw. doppelte Filterung überschrieben;
+  "wieder angekündigt" konnte dadurch fälschlich freigeben.
 
 Optimierung/Änderungen:
 - Scheduler Performance optimiert (CPU Last).
@@ -32,6 +35,14 @@ Optimierung/Änderungen:
   Fehler (auch in Threads und der GUI) werden mit Traceback geloggt.
 
 Neue Implementierungen / Funktionen:
+- Routing-Prüfung: Nachprüfung, Bewährung und Backoff.
+  Ein manuelles "no route"/"loop" macht den Weg nur zum Verdachtsfall; eine automatische
+  Prüfung über denselben Nachbarn entscheidet. Kurz vor dem Ende einer Sperre wird der
+  gesperrte Weg einmal geprüft. Ein freigegebener Weg kommt, wenn es eine Alternative gibt,
+  mit Aufschlag zurück (x4 -> x2 -> x1, je 10 min, auch im Export). Ein Fehler in der
+  Bewährung sperrt erneut mit doppelter Dauer (bis 24 h). Konsole: ROUTING CHECK VERIFY|BACKOFF.
+  Ein manuelles "keine Antwort" zählt jetzt auch bei ausgeschaltetem "Beobachten" als Fehler
+  (Verdacht, Sperre nach der eingestellten Fehlerzahl im Fehlerfenster).
 - Autorouting wie TNN L4AUTO (Modus je Port: 0 aus, 1 THENET, 2 INP, 3 FlexNet, 4 alle):
   unbekannte Nachbarn, die NET/ROM- oder FlexNet-Frames senden, werden zur Laufzeit als
   Link aufgenommen. Zusätzlich: nur Stationen bis max. x km (wenn die Entfernung über

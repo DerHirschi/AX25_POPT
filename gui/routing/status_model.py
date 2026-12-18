@@ -77,7 +77,8 @@ def engine_light(snap: dict) -> tuple[str, dict]:
     check = status.get('check') or {}
     info = dict(nodes=status.get('num_nodes', 0), links=status.get('num_peers', len(peers)),
                 last_change=status.get('last_change', 0.0), text=status.get('status', ''),
-                suspect=check.get('suspect', 0), dead=check.get('dead', 0))
+                suspect=check.get('suspect', 0), dead=check.get('dead', 0),
+                probation=check.get('probation', 0))
     if not status.get('node_call'):
         return RED, info
     if not status.get('running', True):

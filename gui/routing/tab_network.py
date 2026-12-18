@@ -13,6 +13,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.routing.node_menu import NodeMenu
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, map_palette, theme_background, \
     STATE_SYMBOL
 from gui.routing.map_layer import NetworkMapLayer
@@ -81,6 +82,8 @@ class NetworkTab(ttk.Frame):
         self._list = SortableTree(list_f, LIST_COLUMNS, height=18)
         self._list.pack(fill=tk.BOTH, expand=True)
         self._list.tree.bind('<<TreeviewSelect>>', lambda _e: self._select(self._list.selected()))
+        self._menu = NodeMenu(self, window, s)
+        self._list.tree.bind('<Button-3>', self._list_menu)
         schema_f = ttk.Frame(self._views)
         self._canvas = tk.Canvas(schema_f, highlightthickness=0)
         if theme_background(self):
@@ -88,6 +91,7 @@ class NetworkTab(ttk.Frame):
         self._canvas.pack(fill=tk.BOTH, expand=True)
         self._canvas.bind('<Configure>', lambda _e: self._draw_schema(force=True))
         self._canvas.tag_bind('node', '<Button-1>', self._canvas_click)
+        self._canvas.tag_bind('node', '<Button-3>', self._canvas_menu)
         self._map_f = ttk.Frame(self._views)
         self._map_hint = ttk.Label(self._map_f, text='', wraplength=600, justify=tk.LEFT)
         self._map_hint.pack(side=tk.BOTTOM, fill=tk.X, padx=4, pady=2)
@@ -260,12 +264,37 @@ class NetworkTab(ttk.Frame):
                 canvas.create_text(x + offset, y, text=node_label(node), anchor=anchor, fill=color,
                                    font='TkSmallCaptionFont', tags=('node', f'n:{call}'))
 
-    def _canvas_click(self, _event):
+    def _canvas_call(self) -> str:
         item = self._canvas.find_withtag('current')
         for tag in self._canvas.gettags(item[0]) if item else ():
             if tag.startswith('n:'):
-                self._select(tag[2:])
-                break
+                return tag[2:]
+        return ''
+
+    def _canvas_click(self, _event):
+        call = self._canvas_call()
+        if call:
+            self._select(call)
+
+    # ---- right-click menu (same as Betrieb › Ziele) ---------------------------------------------
+    def _popup(self, event, call: str):
+        node = self._net.nodes.get(call) if call and self._net is not None else None
+        if node is None or node.kind == 'own':
+            return                          # no route check / connect to the own node
+        self._menu.popup(event, call)
+
+    def _list_menu(self, event):
+        iid = self._list.tree.identify_row(event.y)
+        if iid:
+            self._list.tree.selection_set(iid)
+            self._list.tree.focus(iid)
+            self._popup(event, iid)
+
+    def _canvas_menu(self, _event):
+        call = self._canvas_call()
+        if call:
+            self._select(call)
+            self._popup(_event, call)
 
     # ---- map --------------------------------------------------------------------------------------
     def _ensure_map(self):

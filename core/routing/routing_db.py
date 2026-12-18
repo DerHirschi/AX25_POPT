@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from threading import RLock
 
 from core.routing.constants import (
-    HORIZON, RTT_MIN, RTT_MAX, RTT_ALPHA1, RTT_ALPHA2, RTT_BETA, ROUTE_TIMEOUT, DONT_CHANGE_QUAL,
+    HORIZON, LEARN, RTT_MIN, RTT_MAX, RTT_ALPHA1, RTT_ALPHA2, RTT_BETA, ROUTE_TIMEOUT, DONT_CHANGE_QUAL,
     DG, NETROM, THENET, FLEXNET, LOCAL, LOCAL_M, THENETMOD, TYPE_CODES, TYPE_NAMES, is_secured, type_options,
     is_netrom_class,
 )
@@ -208,6 +208,9 @@ class RoutingDB:
         # PoPT route check (Phase 7): (dest, peer call) -> last quality the peer reported.
         # Reports of these pairs are stored as quality 0 (route locally dead) until unblocked.
         self.route_blocks: dict[tuple[str, str], int] = {}
+        # Route check probation (PoPT): (dest, peer call) -> [factor, last reported quality].
+        # A way released after a lock counts factor times worse (transport time), also in exports.
+        self.route_penalty: dict[tuple[str, str], list] = {}
         self.change_hook = None             # callable(kind, text): history of the route check
 
     # ---- change log ----------------------------------------------------
@@ -282,27 +285,69 @@ class RoutingDB:
     # ---- routes (add_route / update_route / update_lt) ------------------
     def add_route(self, peer: Peer, call: str, quality: int) -> Node | None:
         call = norm_call(call)
-        quality = self._filter_block(peer, call, quality)
         node = self.nodes.get(call)
-        if node is None and quality:
+        if node is None and self._usable(peer, call, quality):
             node = self.add_node(call)
         if node is not None:
-            self.update_route(peer, node.call, quality)
+            self.update_route(peer, node.call, quality)     # filters lock / penalty once
         return node
 
+    def _usable(self, peer: Peer, call: str, quality: int) -> bool:
+        """Would this report give a usable route (not locked, not unreachable)?"""
+        return bool(quality) and int(quality) < HORIZON and (call, peer.call) not in self.route_blocks
+
     def _filter_block(self, peer: Peer, call: str, quality: int) -> int:
+        """Locked / penalized way: remember what the neighbour reports. A fast-learned quality
+        (LEARN, from a frame that came over this neighbour, e.g. a NRR answer) is no report of
+        the neighbour and never replaces the remembered one."""
         key = (call, peer.call)
+        quality = int(quality) if int(quality) < HORIZON else 0
         if key not in self.route_blocks:
-            return int(quality)
-        self.route_blocks[key] = int(quality) if int(quality) < HORIZON else 0
+            penalty = self.route_penalty.get(key)
+            if penalty is None:
+                return quality
+            if quality != LEARN or not penalty[1]:
+                penalty[1] = quality
+            return self._penalized(penalty)
+        if quality != LEARN or not self.route_blocks[key]:
+            self.route_blocks[key] = quality
         return 0
+
+    @staticmethod
+    def _penalized(penalty: list) -> int:
+        factor, reported = penalty
+        if not reported or reported == LEARN:
+            return int(reported)
+        return min(HORIZON - 1, int(reported) * int(factor))
+
+    def penalize_route(self, call: str, peer_call: str, factor: int):
+        """Probation: the way counts `factor` times worse; factor 1 ends it (reported quality).
+        A lock of the same way is lifted first (its last reported quality is the base)."""
+        key = (call, peer_call)
+        peer = next((p for p in self.peers if p.call == peer_call), None)
+        entry = peer.routes.get(call) if peer is not None else None
+        if key in self.route_blocks:
+            reported = self.route_blocks.pop(key)
+        elif key in self.route_penalty:
+            reported = self.route_penalty[key][1]
+        else:
+            reported = entry.quality if entry is not None else 0
+        if int(factor) <= 1:
+            self.route_penalty.pop(key, None)
+            quality = reported
+        else:
+            penalty = self.route_penalty[key] = [int(factor), int(reported or 0)]
+            quality = self._penalized(penalty)
+        if peer is not None and call in peer.routes and (reported or entry.quality):
+            self._set_route(peer, call, quality)
 
     def block_route(self, peer: Peer, call: str):
         """Route check effect / manual block: the route gets local quality 0 (like a timeout)."""
         entry = peer.routes.get(call)
         key = (call, peer.call)
+        penalty = self.route_penalty.pop(key, None)
         if key not in self.route_blocks:
-            self.route_blocks[key] = entry.quality if entry is not None else 0
+            self.route_blocks[key] = penalty[1] if penalty is not None else (entry.quality if entry is not None else 0)
         if entry is not None and entry.quality:
             self._set_route(peer, call, 0)
 

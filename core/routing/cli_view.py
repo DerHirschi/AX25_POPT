@@ -494,7 +494,9 @@ def show_check(snap: dict) -> str:
     onoff = lambda key: 'on' if cfg.get(key) else 'off'
     lines = [
         f"Route check: passive {onoff('passive')}, on demand {onoff('on_demand')}, cyclic {onoff('cyclic')}, "
-        f"effect {onoff('effect')}",
+        f"effect {onoff('effect')}, verify {onoff('verify')}, backoff {onoff('backoff')}",
+        f"Lock:        {cfg.get('max_block', 120)} min (backoff up to {cfg.get('backoff_max', 1440)} min), "
+        f"probation x{cfg.get('probation_factor', 4)}, {cfg.get('probation_step', 10)} min per step",
         f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h, sent auto {snap['sent']['auto']} "
         f"manual {snap['sent']['manual']}, waiting: {snap.get('pause') or '-'}",
     ]
@@ -502,13 +504,24 @@ def show_check(snap: dict) -> str:
     for dest, nbr in snap.get('manual', []):
         lines.append(f"  {dest:<9} via {nbr:<9} blocked (manual)")
     if pairs:
-        lines.append('Destination  Neighbour  State    Fails  Since')
+        verify = {(v['dest'], v['nbr']): v['due'] for v in snap.get('verify', [])}
+        clock = lambda ts: time.strftime('%H:%M', time.localtime(ts)) if ts else ''
+        lines.append('Destination  Neighbour  State           Fails  Since  Until')
         for pair in pairs:
-            state = pair['state']
+            state, until = pair['state'], ''
             if state == 'dead':
                 state = 'dead, blocked' if pair['blocked'] else 'dead, ignored'
-            since = time.strftime('%H:%M', time.localtime(pair['since']))
-            lines.append(f"{pair['dest']:<12} {pair['nbr']:<10} {state:<14} {pair['fails']:>2}  {since}")
+                until = clock(pair.get('until'))
+                if pair.get('level'):
+                    state += f" {2 ** pair['level']}x"
+            elif state == 'probation':
+                state = f"probation x{pair.get('factor', 0)}"
+                until = clock(pair.get('step_until'))
+            elif (pair['dest'], pair['nbr']) in verify:
+                state = 'suspect, verify'
+                until = clock(verify[(pair['dest'], pair['nbr'])])
+            lines.append(f"{pair['dest']:<12} {pair['nbr']:<10} {state:<16} {pair['fails']:>2}  "
+                         f"{clock(pair['since']):<5}  {until}")
     elif not snap.get('manual'):
         lines.append('No suspect or dead ways.')
     for seg in snap.get('segments', []):

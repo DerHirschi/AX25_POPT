@@ -1,0 +1,109 @@
+"""
+Tk-free parts of the tab 'Route check' (core/routing/route_check.py): state texts and colour
+tags of a way (destination / neighbour), the 'until' time of a lock, a probation or a pending
+verification, and the limits collected from the widgets.
+
+States of the core: ok, suspect, dead, probation (+ manual locks from check.blocked).
+`get` is the string-table lookup of the window (key -> text).
+"""
+import time
+
+from core.routing.config import CHECK_LIMITS
+
+SWITCHES = ('passive', 'on_demand', 'cyclic', 'alternatives', 'effect', 'history')
+LIMITS = ('min_gap', 'per_dest', 'bytes_hour', 'timeout', 'fail_count', 'fail_window', 'ok_count',
+          'max_block', 'keep_days')
+# lock and probation (only with effect): switches and limits of their own frame
+LOCK_SWITCHES = ('verify', 'backoff')
+LOCK_LIMITS = ('probation_factor', 'probation_step', 'backoff_max')
+STATE_TAG = {'ok': 'up', 'suspect': 'wait', 'dead': 'down', 'probation': 'probation', 'manual': 'static'}
+
+
+def state_tag(pair: dict) -> str:
+    """Colour tag of a row; an unknown state of a newer core is shown as a warning."""
+    return STATE_TAG['manual'] if pair.get('manual') else STATE_TAG.get(pair.get('state'), 'wait')
+
+
+def fmt_until(ts: float, now: float | None = None) -> str:
+    """HH:MM, with the date when it is not today (backoff locks can last days)."""
+    if not ts:
+        return ''
+    now = time.time() if now is None else now
+    local, today = time.localtime(ts), time.localtime(now)
+    if local[:3] == today[:3]:
+        return time.strftime('%H:%M', local)
+    return time.strftime('%d.%m. %H:%M', local)
+
+
+def probation_end(pair: dict, step_min: int) -> float:
+    """End of the whole probation: the factor halves at every step_until, at 1 it is over
+    (x4 -> x2 -> ok); so after the running step come the steps of the halved factors > 1."""
+    end = float(pair.get('step_until') or 0.0)
+    if not end:
+        return 0.0
+    factor = int(pair.get('factor') or 0) // 2
+    while factor > 1:
+        end += 60 * int(step_min)
+        factor //= 2
+    return end
+
+
+def verify_due(check: dict) -> dict:
+    """{(dest, nbr): due} of the suspects with a planned verification."""
+    return {(v['dest'], v['nbr']): v.get('due', 0.0) for v in check.get('verify', [])}
+
+
+def until_of(pair: dict, check: dict, due: dict | None = None) -> float:
+    """Time of the column 'until': lock end, end of probation or the planned verification."""
+    state = pair.get('state')
+    if pair.get('manual'):
+        return 0.0
+    if state == 'dead':                 # effect off ('dead, ignored'): nothing is locked
+        return float(pair.get('until') or 0.0) if pair.get('blocked') else 0.0
+    if state == 'probation':
+        return probation_end(pair, (check.get('cfg') or {}).get('probation_step', CHECK_LIMITS['probation_step'][0]))
+    if state == 'suspect':
+        due = verify_due(check) if due is None else due
+        return float(due.get((pair['dest'], pair['nbr']), 0.0))
+    return 0.0
+
+
+def state_text(get, pair: dict, check: dict | None = None, now: float | None = None) -> str:
+    """'tot, ignoriert' (effect off: display only), 'gesperrt bis 14:20 (2×)', 'Bewährung ×4 bis
+    14:40', 'Verdacht, Nachprüfung 14:05'."""
+    check = check or {}
+    if pair.get('manual'):
+        return get('rt_check_manual')
+    state = pair.get('state')
+    until = fmt_until(until_of(pair, check), now)
+    if state == 'dead':
+        if not pair.get('blocked'):
+            return get('rt_check_dead_ignored')
+        text = get('rt_check_dead_until').format(time=until) if until else get('rt_check_dead_blocked')
+        level = int(pair.get('level') or 0)
+        return f'{text} ({2 ** level}×)' if level > 0 else text
+    if state == 'probation':
+        factor = int(pair.get('factor') or 0)
+        if until:
+            return get('rt_check_probation_until').format(factor=factor, time=until)
+        return get('rt_check_probation')
+    if state == 'suspect' and until:
+        return get('rt_check_suspect_verify').format(time=until)
+    if state in ('ok', 'suspect'):
+        return get(f'rt_check_{state}')
+    return str(state or '-')
+
+
+def collect_limits(values: dict, keys) -> tuple[dict, str]:
+    """Raw spinbox texts -> ({key: int}, '') or ({}, first bad key) against CHECK_LIMITS."""
+    result = {}
+    for key in keys:
+        _default, low, high = CHECK_LIMITS[key]
+        try:
+            number = int(str(values.get(key, '')).strip())
+        except ValueError:
+            return {}, key
+        if not low <= number <= high:
+            return {}, key
+        result[key] = number
+    return result, ''

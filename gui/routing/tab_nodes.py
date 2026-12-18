@@ -128,19 +128,7 @@ class NodesTab(ttk.Frame):
             self._win.l4_connect(own, call)
 
     def _check_route(self, call: str):
-        """One NRR over the best way (like 'Check route' in the route trace), then show the
-        trace of this destination, where the answer appears."""
-        engine = self._win.engine
-        if engine is None or not call:
-            return
-
-        def done(result, error):
-            if error is not None or result is None:
-                return
-            _uid, err = result
-            self._win.set_status(err or self._getTabStr('rt_done_nrr_sent').format(dest=call), 'down' if err else '')
-        self._win.submit(engine.route_trace, call, 'GUI', '', on_done=done)
-        self._win.show('network', 'trace', select=call)
+        self._win.check_route(call)
 
     def _trace(self):
         call = self.nodes.selected()
