@@ -131,8 +131,8 @@ def decode_prp_metadata(raw_ax25_payload: bytes):
         # Versuche Header zu dekodieren
         try:
             # Header
-            opt_byte  = int(raw_ax25_payload[2]).to_bytes(1, 'big')
-            prp_len   = int.from_bytes(raw_ax25_payload[3:5], 'little')
+            opt_byte  = int(raw_ax25_payload[i + 2]).to_bytes(1, 'big')
+            prp_len   = int.from_bytes(raw_ax25_payload[i + 3:i + 5], 'little')
             total_len = 5 + prp_len + 2  # Header(5) + Payload + CRC(2)
             # Opt
             opt_id, tx_flag, compressed = unpack_6bit_int_and_bool(opt_byte)
@@ -161,7 +161,7 @@ def decode_prp_metadata(raw_ax25_payload: bytes):
             })
             i = i + total_len
 
-        except (IndexError, ValueError, struct.error):
+        except (IndexError, ValueError):
             rest_data += raw_ax25_payload[i].to_bytes(1, 'big')
             i         += 1
             continue

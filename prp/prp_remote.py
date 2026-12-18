@@ -7,7 +7,7 @@ from .prp_admin.prpAdmin_handler import PRPAdminHandler
 from .prp_auth_handler import PRPAuthHandler
 from .prp_cli_stream_handler import PRPCLIStreamHandler
 from .prp_const import PRP_OPT_21, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, \
-    PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN
+    PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN, PRP_TX_META_OPT_IDS
 from .prp_control_handler import PRPControlHandler
 from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
@@ -180,6 +180,7 @@ class PRPremote:
         """ Called fm ax25Conn """
         self._handshake.tasker()
         self._remote_monitor.task()
+        self._prp_admin.task()
         # == PRP L3
         if self._use_transporter():
             self._transport.tasker()
@@ -237,7 +238,8 @@ class PRPremote:
                                             True)
         if not frame:
             logger.error(f"PRP prp_tx_reliable: No Frame Decoded")
-            self._rx_processor.clear_last_pack_meta()
+            if opt_id in PRP_TX_META_OPT_IDS:
+                self._rx_processor.clear_last_pack_meta()
             return None
         """
         # TODO: L3 Abort Frame Handling / Rücksetzen des Seq Zählers
@@ -273,7 +275,8 @@ class PRPremote:
                prio=False, compress=True, send_uncompressed=True):
         frame = self._protocol.encode_frame(opt_id, tx_flag, data, compress, send_uncompressed)
         if not frame:
-            self._rx_processor.clear_last_pack_meta()
+            if opt_id in PRP_TX_META_OPT_IDS:
+                self._rx_processor.clear_last_pack_meta()
             return False
 
         abort = (opt_id == PRP_OPT_21 and not tx_flag)

@@ -558,6 +558,8 @@ def getNew_PRP_cfg():
         handshake_always=False,     # Handshake auch ohne PoPT-/Versionsfreigabe senden
         cli_esc_always=True,        # CLI-ESC standardmäßig im Handshake aktivieren
         handshake_timeout=90,       # Sekunden bis ein unbeantworteter Handshake verworfen wird
+        admin_run_cmd=False,        # PRP-Admin RUN_COMMAND erlauben (Standard: aus!)
+        admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer + aktiv = alle
     )
 
 def getNew_RightLevelTab():

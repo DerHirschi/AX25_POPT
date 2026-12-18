@@ -6,7 +6,7 @@ from fnc.lzhuf import LZHUF_Comp
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
-    PRP_OPT_PRP_ADMIN
+    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS
 from prp.prp_dec_fnc import pack_6bit_int_and_bool, unpack_6bit_int_and_bool, unpack_time_hms_to_datetime
 
 
@@ -71,8 +71,9 @@ class PRPProtocolHandler:
             data = data.replace(PRP_FESC, PRP_FESC_TFESC)
             data = data.replace(PRP_FEND, PRP_FESC_TFEND)
 
-        # Meta Date für Status Msg
-        self._rx_process.set_last_pack_meta((data_len, comp_data_len))
+        # Meta Date für Status Msg (nur CLI-ESC/Admin, siehe PRP_TX_META_OPT_IDS)
+        if opt_id in PRP_TX_META_OPT_IDS:
+            self._rx_process.set_last_pack_meta((data_len, comp_data_len))
         # Building Packet
         data_to_send  = bytearray()
         data_to_send += pack_6bit_int_and_bool(value=int(opt_id), flag1=tx, flag2=send_compressed)

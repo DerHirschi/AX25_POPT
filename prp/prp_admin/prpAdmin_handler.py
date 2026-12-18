@@ -72,6 +72,34 @@ ADMIN_SUB_OP = {
 
 SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
 
+# Sub-OP-ID -> (Default-op, erlaubte ops)
+# Die Sub-OP-ID im Admin-Flag ist maßgeblich (Lese-/Schreib-/Systemaktion). Das Feld
+# 'op' im Payload ist optional und darf nur eine zur Sub-OP passende Variante wählen.
+# So führt z.B. CLEAR_LOGS ohne 'op' kein GET aus und GET_LOGS mit op='clear' wird abgelehnt.
+SUB_OP_OPS = {
+    0:  ('get',            ('get', 'list', 'info')),    # GET_CONFIG
+    1:  ('set',            ('set', 'reset')),           # SET_CONFIG
+    2:  ('get',            ('get', 'list')),            # GET_USERDB
+    3:  ('set',            ('set',)),                   # SET_USERDB
+    4:  ('get',            ('get',)),                   # GET_STATS
+    5:  ('clear',          ('clear',)),                 # CLEAR_STATS
+    6:  ('get',            ('get',)),                   # GET_LOGS
+    7:  ('clear',          ('clear',)),                 # CLEAR_LOGS
+    8:  ('disconnect_all', ('disconnect_all',)),        # DISCONNECT_ALL
+    9:  ('restart',        ('restart',)),               # RESTART_POPT
+    10: ('reboot',         ('reboot',)),                # REBOOT
+    11: ('shutdown',       ('shutdown',)),              # SHUTDOWN
+    12: ('info',           ('info', 'chunk')),          # FILE_DOWNLOAD
+    13: ('chunk',          ('chunk',)),                 # FILE_CHUNK_REQ
+    14: ('sysinfo',        ('sysinfo',)),               # SYS_INFO
+    15: ('ping',           ('ping',)),                  # PING
+    16: ('run',            ('run',)),                   # RUN_COMMAND
+}
+
+# Max. Wartezeit (s), bis eine verzögerte Aktion (Restart/Reboot/Shutdown) auch ohne
+# bestätigte Antwort ausgeführt wird. Bei 1200 Bd + Halbduplex großzügig bemessen.
+ADMIN_DEFERRED_ACTION_TIMEOUT = 300
+
 # Timeout in Sekunden für ausstehende Admin-Requests (600s = 10min bei 1200 Baud)
 ADMIN_PENDING_TIMEOUT = 3600
 
@@ -91,6 +119,9 @@ class PRPAdminHandler:
         self._modules = []
         self._module_map = {}
         self._register_modules()
+
+        # Verzögerte Aktionen (Server-Seite), z.B. Restart nach gesendeter Antwort
+        self._deferred_actions = []
 
         # Pending Requests (Client-Seite)
         self._pending_requests = {}
@@ -257,15 +288,90 @@ class PRPAdminHandler:
             self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
             return
 
+        payload = self._normalize_request(uid, sub_op_id, payload, request_seq)
+        if payload is None:
+            return
+
         try:
             module._response_sent = False
-            module._request_seq = request_seq
+            module._request_seq   = request_seq
+            module._sub_op_id     = sub_op_id
             response = module.handle(payload)
             if not module._response_sent:
-                self.send_response(response, sub_op_id=sub_op_id, seq=request_seq)
+                self.send_response(response or b'', sub_op_id=sub_op_id, seq=request_seq)
         except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
             self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
+
+    def _normalize_request(self, uid, sub_op_id, payload, request_seq):
+        """
+        Setzt/prüft das 'op'-Feld anhand der Sub-OP-ID (B7).
+        :return: JSON-Payload (bytes) mit passendem 'op' oder None (Antwort bereits gesendet)
+        """
+        default_op, allowed_ops = SUB_OP_OPS.get(sub_op_id, (None, ()))
+        try:
+            req = json.loads(payload.decode('utf-8')) if payload else {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            logger.warning(f"PRP Admin [{uid}]: Sub-OP {sub_op_id}: Payload ist kein JSON")
+            self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
+            return None
+        if not isinstance(req, dict):
+            self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
+            return None
+        op = req.get('op') or default_op
+        if op not in allowed_ops:
+            logger.warning(f"PRP Admin [{uid}]: op '{op}' passt nicht zu Sub-OP "
+                           f"{SUB_OP_NAME.get(sub_op_id, sub_op_id)}")
+            self.send_response(
+                json.dumps({"status": "error",
+                            "reason": f"op '{op}' not allowed for {SUB_OP_NAME.get(sub_op_id, sub_op_id)}"},
+                           separators=(',', ':')).encode('utf-8'),
+                sub_op_id=sub_op_id, seq=request_seq)
+            return None
+        req['op'] = op
+        return json.dumps(req).encode('utf-8')
+
+    # ===================================================================
+    # Server: verzögerte Aktionen (B4)
+    # ===================================================================
+    def schedule_after_tx(self, name: str, action, timeout=ADMIN_DEFERRED_ACTION_TIMEOUT):
+        """
+        Führt action() aus, sobald die zuvor gesendete Antwort komplett raus *und* von der
+        Gegenstelle bestätigt ist (PRP-TX-Buffer leer, L2 ohne unbestätigte I-Frames),
+        spätestens aber nach timeout Sekunden. Kein sleep im Port-Thread.
+        """
+        self._deferred_actions.append({'name': name, 'action': action,
+                                       'deadline': datetime.now().timestamp() + timeout})
+        logger.info(f"PRP Admin [{self.uid}]: {name} geplant (nach TX, max. {timeout}s)")
+
+    def _is_tx_done(self):
+        if self._prp_root.is_tx_buffer():
+            return False
+        conn = self._prp_root.connection
+        if conn is not None and hasattr(conn, 'is_tx_buff_empty'):
+            try:
+                return bool(conn.is_tx_buff_empty())
+            except (AttributeError, TypeError):
+                return True
+        return True
+
+    def task(self):
+        """ Called fm PRPremote.tasker() """
+        if not self._deferred_actions:
+            return
+        now = datetime.now().timestamp()
+        tx_done = self._is_tx_done()
+        due = [a for a in self._deferred_actions if tx_done or now >= a['deadline']]
+        if not due:
+            return
+        self._deferred_actions = [a for a in self._deferred_actions if a not in due]
+        for a in due:
+            logger.warning(f"PRP Admin [{self.uid}]: Führe {a['name']} aus "
+                           f"({'TX fertig' if tx_done else 'Timeout'})")
+            try:
+                a['action']()
+            except (OSError, ValueError, TypeError) as e:
+                logger.error(f"PRP Admin [{self.uid}]: {a['name']} fehlgeschlagen: {e}")
 
     # ===================================================================
     # Client: Response empfangen

@@ -3,7 +3,6 @@ from datetime import datetime
 from UserDB.rights_manager import PRPRightsManager
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
-from cli.cli_commands.cli_cmd_admin import CliCmdAdmin
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
 from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
@@ -128,7 +127,6 @@ class DefaultCLI(object):
         self._poker_cmds      = CliCmdPoker(self)
         self._BaycomAuth_srv  = BaycomLoginServer(self)
         self._CliMonitor      = CliCmdMonitor(self)
-        self._admin_cmds      = CliCmdAdmin(self)
 
         # Standard Commands ( GLOBAL )
         self._command_set = {
@@ -210,7 +208,6 @@ class DefaultCLI(object):
             'LOGOUT':   (4, self._BaycomAuth_srv.cmd_baycomSrv_logout, "Sys Logout", False),
             # ==== Monitor
             'MONITOR':  (2, self._CliMonitor.cmd_monitor,               self._CliMonitor.short_help_str, False),
-            'ADMIN':    (2, self._admin_cmds.cmd_admin,                 'Admin functions (PRP)',           False),
 
         }
 

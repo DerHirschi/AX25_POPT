@@ -82,8 +82,6 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                      'LOGOUT',
                       # ==== Monitor
                       'MONITOR',
-                      # ==== Admin
-                      'ADMIN',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',

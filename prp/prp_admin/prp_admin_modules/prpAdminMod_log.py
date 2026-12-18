@@ -1,5 +1,6 @@
 import os
 import json
+import logging
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.constant import CFG_logging_path
 from .prpAdminMod_Base import PRPAdminModuleBase
@@ -53,6 +54,19 @@ class AdminLogModule(PRPAdminModuleBase):
             tail = fh.readlines()[-lines:]
             return json.dumps({"status": "ok", "file": files[-1], "lines": tail}).encode('utf-8')
 
+    @staticmethod
+    def _open_log_files():
+        """ Dateinamen (basename) aller Logdateien, in die gerade ein FileHandler schreibt. """
+        loggers = [logging.getLogger()] + [l for l in logging.root.manager.loggerDict.values()
+                                           if isinstance(l, logging.Logger)]
+        open_files = set()
+        for lg in loggers:
+            for h in lg.handlers:
+                path = getattr(h, 'baseFilename', None)
+                if path:
+                    open_files.add(os.path.basename(path))
+        return open_files
+
     def _handle_clear(self, req):
         log_name = req.get('log', 'admin')
         date_filter = req.get('date', '')
@@ -62,6 +76,10 @@ class AdminLogModule(PRPAdminModuleBase):
             to_delete = [f for f in all_files if date_filter in f]
         else:
             to_delete = all_files
+        # S4: Das aktuell offene Log (FileHandler aktiv) niemals löschen
+        open_files = self._open_log_files()
+        skipped    = [f for f in to_delete if f in open_files]
+        to_delete  = [f for f in to_delete if f not in open_files]
 
         deleted = 0
         for fname in to_delete:
@@ -71,4 +89,7 @@ class AdminLogModule(PRPAdminModuleBase):
             except OSError as e:
                 logger.warning(f"AdminLog: Konnte {fname} nicht löschen: {e}")
 
-        return json.dumps({"status": "ok", "deleted": deleted, "files": to_delete}).encode('utf-8')
+        resp = {"status": "ok", "deleted": deleted, "files": to_delete}
+        if skipped:
+            resp['skipped_open'] = skipped
+        return json.dumps(resp).encode('utf-8')

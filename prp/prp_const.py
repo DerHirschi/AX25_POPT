@@ -41,6 +41,9 @@ PRP_DONT_ACK = (PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_20
 PRP_ACK      = b'O'
 PRP_NACK     = b'F'
 PRP_IS_ACK   = lambda payload: True if payload == PRP_ACK else False
+# OPT-IDs, deren TX-Meta (org-len, comp-len) für Statusanzeigen gemerkt wird.
+# Monitor-/Batch-/Ctrl-Frames dürfen die CLI-ESC/Admin-Anzeige nicht überschreiben.
+PRP_TX_META_OPT_IDS = (PRP_OPT_ESC_CLI, PRP_OPT_PRP_ADMIN)
 
 ####################################################################################
 # PRP-ABORT Frame.

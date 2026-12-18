@@ -118,25 +118,39 @@ class PrpTxBuffer:
         return data
 
     def del_tx_buff(self, opt_id):
-        """ PRP Remote Mon & Disco """
+        """
+        Löscht Frames aus Prio- und Normal-Queue (+ ggf. angefangenes Rest-Frame).
+        opt_id None              -> Disco: alles
+        opt_id PRP_OPT_PRP_BATCH -> Remote-Monitor: OPT 0-19 + Batch
+        sonst                    -> alle Frames dieser OPT-ID (z.B. CLI-ESC)
+        """
         if opt_id is None:
             # == Disco
             self._tx_buf_prp_Q.buffer_clear()
-        elif opt_id == PRP_OPT_PRP_BATCH:
-            # == Remote Monitor
-            tx_q     = self._tx_buf_prp_Q.buffer_get_and_lock
-            new_tx_Q = [(id_, data) for id_, data in tx_q if id_ > 19 and id_ != PRP_OPT_PRP_BATCH]
-            self._tx_buf_prp_Q.buffer_set_and_unlock(new_tx_Q)
+            self._tx_buf_prp_prio_Q.buffer_clear()
         else:
-            # == CLI-ESC
-            tx_q     = self._tx_buf_prp_Q.buffer_get_and_lock
-            new_tx_Q = [(id_, data) for id_, data in tx_q if id_ != opt_id]
-            self._tx_buf_prp_Q.buffer_set_and_unlock(new_tx_Q)
+            if opt_id == PRP_OPT_PRP_BATCH:
+                # == Remote Monitor
+                keep = lambda id_: id_ > 19 and id_ != PRP_OPT_PRP_BATCH
+            else:
+                # == CLI-ESC u.a.
+                keep = lambda id_: id_ != opt_id
+            for q in (self._tx_buf_prp_prio_Q, self._tx_buf_prp_Q):
+                tx_q = q.buffer_get_and_lock
+                q.buffer_set_and_unlock([(id_, data) for id_, data in tx_q if keep(id_)])
         self._clear_tx_buff_prp_rest(opt_id)
 
-    def _clear_tx_buff_prp_rest(self, opt_id: int):
-        if self._prp_tx_rest_opt_id == opt_id or opt_id is None:
+    def _clear_tx_buff_prp_rest(self, opt_id):
+        rest_id = self._prp_tx_rest_opt_id
+        if opt_id is None:
+            hit = True
+        elif opt_id == PRP_OPT_PRP_BATCH:
+            hit = rest_id is not None and (rest_id <= 19 or rest_id == PRP_OPT_PRP_BATCH)
+        else:
+            hit = rest_id == opt_id
+        if hit:
             self._tx_buf_prp_Rest.buffer_clear()
+            self._prp_tx_rest_opt_id = None
 
     @property
     def is_tx_buffer(self):
@@ -153,13 +167,13 @@ class PrpTxBuffer:
                 )
 
     def is_prp_opt_id_in_tx_buff(self, opt_id: int):
-        in_rest_buff = True if self._prp_tx_rest_opt_id == opt_id else False
-        tx_q = self._tx_buf_prp_Q.buffer_get
-        for x in tx_q:
-            if x[0] == opt_id:
-                return bool(in_rest_buff or True)
-
-        return bool(in_rest_buff or False)
+        """ Liegt (noch) ein Frame dieser OPT-ID im Rest-, Prio- oder Normal-Buffer? """
+        if self._tx_buf_prp_Rest.length and self._prp_tx_rest_opt_id == opt_id:
+            return True
+        for q in (self._tx_buf_prp_prio_Q, self._tx_buf_prp_Q):
+            if any(x[0] == opt_id for x in q.buffer_get):
+                return True
+        return False
 
     @property
     def l3_pack_to_send(self):

@@ -9,6 +9,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, conv_timestamp_delta
 from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME
 from gui.prp.guiPRP_admin_editor import PRPAdminEditor
+from prp.prp_remote import PRPremote
 
 logger = PRP_ADMIN_LOG
 
@@ -71,6 +72,9 @@ class PRP_AdminGUI(tk.Toplevel):
 
         self._active_conn = None
         self._active_prp = None
+        # Admin-Recht der Gegenstelle ist lokal unbekannt; erst eine Antwort klärt es (B12)
+        # uid -> True (OK erhalten) / False (NACK erhalten)
+        self._admin_state = {}
         self._frame_start_time = 0.0
         self._prev_npm = None
         self._last_comp_time = 0.0
@@ -201,7 +205,8 @@ class PRP_AdminGUI(tk.Toplevel):
         all_conns = conn_mgr.get_all_connections(with_null=True)
         prp_conns = []
         for ch_idx, conn in all_conns.items():
-            if hasattr(conn, 'prp') and conn.prp is not None:
+            # B6: Nur echte PRP-Instanzen (NetRom-L4 hat z.B. ein _DummyPRP ohne Admin)
+            if isinstance(getattr(conn, 'prp', None), PRPremote):
                 prp_conns.append(str(conn.uid))
         self._conn_cb['values'] = prp_conns
         if prp_conns and not self._conn_var.get():
@@ -222,18 +227,33 @@ class PRP_AdminGUI(tk.Toplevel):
         if not hasattr(ph, 'connection_manager'):
             return
         conn = ph.connection_manager.get_connections_by_uid(uid)
-        if conn and hasattr(conn, 'prp'):
+        if conn and isinstance(getattr(conn, 'prp', None), PRPremote):
             self._active_conn = conn
             self._active_prp = conn.prp
-            hs = self._active_prp.is_handshake
-            login_ok = self._active_prp.get_rem_states.get('login_ok', False)
-            aa = login_ok if hs else False
-            self._status_label.config(
-                text=f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Login: {'ja' if login_ok else 'nein'} | Admin: {'ja' if aa else 'nein'}")
+            self._status_label.config(text=self._status_text(uid, self._active_prp))
         else:
             self._active_conn = None
             self._active_prp = None
             self._status_label.config(text="[Keine Verbindung]")
+
+    def _status_text(self, uid, prp):
+        hs = prp.is_handshake
+        login_ok = bool(prp.get_rem_states.get('login_ok', False)) if hs else False
+        if not login_ok:
+            admin = 'nein'
+        else:
+            admin = {True: 'ja', False: 'nein (NACK)'}.get(self._admin_state.get(uid), '?')
+        return (f"[{uid}] Handshake: {'ja' if hs else 'nein'} | "
+                f"Login: {'ja' if login_ok else 'nein'} | Admin: {admin}")
+
+    def _set_admin_state(self, resp: dict):
+        uid = self._conn_var.get()
+        if not uid or not isinstance(resp, dict):
+            return
+        if resp.get('nack'):
+            self._admin_state[uid] = False
+        elif resp.get('status') == 'ok':
+            self._admin_state[uid] = True
 
     def _queue_response(self, func, *args):
         """Thread-safe: wird aus dem PRP-RX-Thread aufgerufen. Kein Tk-Zugriff."""
@@ -278,6 +298,7 @@ class PRP_AdminGUI(tk.Toplevel):
     def _on_response(self, sub_op_id, data):
         try:
             resp = json.loads(data.decode('utf-8'))
+            self._set_admin_state(resp)
             status = resp.get('status', '?')
             sub_op_name = SUB_OP_NAME.get(sub_op_id, sub_op_id)
 
@@ -334,6 +355,10 @@ class PRP_AdminGUI(tk.Toplevel):
     def _on_ping_response(self, sub_op_id, data, ts_sent):
         try:
             resp = json.loads(data.decode('utf-8'))
+            self._set_admin_state(resp)
+            if resp.get('status') != 'ok':
+                self._log(f"PING: {resp.get('reason', 'Fehler')}")
+                return
             ts_server = resp.get('ts_server', 0)
             ts_client = resp.get('ts_client', 0)
             import time
@@ -501,12 +526,9 @@ class PRP_AdminGUI(tk.Toplevel):
         now = _time.time()
 
         # Verbindungs-Status
-        hs = prp.is_handshake
-        login_ok = prp.get_rem_states.get('login_ok', False)
         uid = self._conn_var.get()
-        aa = login_ok if hs else False
         current_text = self._status_label.cget('text')
-        expected = f"[{uid}] Handshake: {'ja' if hs else 'nein'} | Login: {'ja' if login_ok else 'nein'} | Admin: {'ja' if aa else 'nein'}"
+        expected = self._status_text(uid, prp)
         if current_text != expected:
             self._status_label.config(text=expected)
 

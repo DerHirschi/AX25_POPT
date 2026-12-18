@@ -69,12 +69,14 @@ class PRP_RX_Processor:
 
                 # ===============================================
                 # == Potenziellen ABORT Frame im Datensatz suchen
-                if i + 7 <= data_len:  # Min len ABORT Frame
-                    try:
-                        abort_index = data[i:].index(PRP_ABORT_FRAME)  # Kann nur nach normaler Flag kommen
-                    except ValueError:
-                        pass
-                    else:
+                # Nur innerhalb des aktuellen Frames suchen: Ein ABORT verwirft nur das gerade
+                # angefangene Frame. Ein ABORT nach frame_end gehört zu einem späteren Frame und
+                # darf das (vollständige) aktuelle Frame nicht verwerfen.
+                if i + len(PRP_ABORT_FRAME) <= data_len:  # Min len ABORT Frame
+                    search_end = min(data_len, frame_end + len(PRP_ABORT_FRAME) - 1)
+                    abort_pos  = data.find(PRP_ABORT_FRAME, i, search_end)
+                    if abort_pos != -1:
+                        abort_index = abort_pos - i
                         logger.info(f"PRP: Abort-Sequence im Payload gefunden. Verwerfe bereits empfangenes Paket")
 
                         self._prp_root.prp_cli_esc.send_abort_recv_status()  # Rufe immer, filter intern
