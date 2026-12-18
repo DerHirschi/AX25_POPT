@@ -530,6 +530,8 @@ def show_auto(snap: dict) -> str:
         f"Autorouting: {modes}",
         f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
         f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link",
+        f"Locks:       export {'on' if cfg.get('lock_export') else 'off'}, "
+        f"transit {'on' if cfg.get('lock_transit') else 'off'} (auto links against all other links)",
     ]
     links = snap.get('links', [])
     if links:

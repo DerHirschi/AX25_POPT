@@ -128,6 +128,9 @@ class AutoRoute:
             self.refused.popitem(last=False)
         if conn is not None:
             self.waiting[key] = dict(conn=conn, pid=pid, data=bytes(data), time=time.time())
+            # every dropped frame, for the analysis (frames of refused links never reach the CLI)
+            DLOG.debug('autoroute %s port %s: dropped pid %02X len %d (%s): %s', key[0], key[1], pid,
+                       len(data), reason, bytes(data[:32]).hex())
         if changed:
             dist = f' ({km:.0f} km)' if km is not None else ''
             DLOG.info('autoroute %s port %s refused: %s%s', key[0], key[1], reason, dist)
@@ -165,6 +168,7 @@ class AutoRoute:
         peer.auto_source = source
         peer.auto_since = time.time()
         peer.auto_down_since = time.time()
+        self.apply_locks(peer)
         self.peers[key] = peer
         self.refused.pop(key, None)
         self.waiting.pop(key, None)
@@ -172,10 +176,18 @@ class AutoRoute:
         self.e.db.set_peers(list(self.e.db.peers) + [peer])
         self.e.refresh_claim_map()
         dist = f', {km:.0f} km' if km is not None else ', distance unknown'
+        locks = ''.join(f', {name} lock' for name, on in (('export', peer.lock_export_all),
+                                                           ('transit', peer.lock_transit_all)) if on)
         self.e.db.log_change('link', f'{peer.call} port {peer.port_id}: autoroute ({peer.soll_code}, '
-                                     f'{source}{dist})')
+                                     f'{source}{dist}{locks})')
         logger.info(f'Routing: autoroute link {peer.call} port {peer.port_id} added ({source}{dist})')
         return peer
+
+    def apply_locks(self, peer: Peer):
+        """Auto cfg lock_export / lock_transit: lock against all other links (also applied to
+        existing auto links when the setting changes)."""
+        peer.lock_export_all = bool(self.cfg.get('lock_export'))
+        peer.lock_transit_all = bool(self.cfg.get('lock_transit'))
 
     def merge(self, peers: list) -> list:
         """load_config(): keep auto links the port mode still allows and no configured link replaces."""
@@ -188,6 +200,7 @@ class AutoRoute:
                 if peer.conn is not None and key not in configured:
                     self.e.links.disconnect(peer)
                 continue
+            self.apply_locks(peer)
             keep.append(peer)
         return list(peers) + keep
 
@@ -220,7 +233,8 @@ class AutoRoute:
         return dict(
             cfg=dict(self.cfg, ports=dict(self.cfg['ports'])), added=self.added,
             links=[dict(call=p.call, port_id=p.port_id, typ=p.type_code, km=p.auto_km, source=p.auto_source,
-                        since=p.auto_since, link_state=p.link_state, num_routes=p.num_routes)
+                        since=p.auto_since, link_state=p.link_state, num_routes=p.num_routes,
+                        lock_export=p.lock_export_all, lock_transit=p.lock_transit_all)
                    for p in self.peers.values()],
             refused=[dict(v) for v in self.refused.values()],
         )

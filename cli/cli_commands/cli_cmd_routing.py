@@ -12,7 +12,9 @@ Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
     L3MHEARD [<n>|*|<call>|mask]   sysop: L3 = <n>,  L3 - [<call>]
     ROUTING  PoPT extension: status, circuits, change log, sysop: ON/OFF, ENABLE/DISABLE <call> [port], ALIAS
 
-Changes need the node sysop login (PoPT 'SYS', TNN issyso()). Output is
+All tables are open to every user who may use the command (user rights decide that);
+changes need the node sysop login (PoPT 'SYS' or right 'routing_sysop', TNN issyso()).
+A change attempt without it gets a note and the table, nothing is changed. Output is
 built by core.routing.cli_view under the routing DB lock; changes go through
 core.routing.admin (config + engine reload / worker thread events).
 """
@@ -54,6 +56,10 @@ class CliCmdRouting(CliModulBase):
 
     def _is_sysop(self) -> bool:
         return bool(getattr(self._cliMain, 'is_sysop_auth', False))
+
+    # Every user who may use the command (user rights) sees all tables; a change attempt
+    # without sysop status gets this note and the table, nothing is changed.
+    SYSOP_REQUIRED = ' # Sysop login (SYS) required\r'
 
     @staticmethod
     def _not_active() -> str:
@@ -170,7 +176,9 @@ class CliCmdRouting(CliModulBase):
             return '\r' + cli_view.show_routes(engine, printver=True)
         words = args.split()
         call = norm_call(words[0])
-        if len(words) > 1 and self._is_sysop():
+        if len(words) > 1 and not self._is_sysop():
+            return '\r' + self.SYSOP_REQUIRED + cli_view.show_routes_via(engine, call)
+        if len(words) > 1:
             with engine.db.lock:
                 peer = engine.db.find_peer(call)
                 is_thenet = peer is not None and peer.typ == THENET
@@ -215,11 +223,15 @@ class CliCmdRouting(CliModulBase):
             return self._not_active()
         args = self._args()
         sysop = self._is_sysop()
-        if sysop and args and args[0] in '+-':
-            msg = self._links_change(engine, args)
-            if msg:
-                return '\r' + msg
-        return '\r' + cli_view.show_links(engine, sysop)
+        note = ''
+        if args and args[0] in '+-':
+            if not sysop:
+                note = self.SYSOP_REQUIRED
+            else:
+                msg = self._links_change(engine, args)
+                if msg:
+                    return '\r' + msg
+        return '\r' + note + cli_view.show_links(engine, sysop)
 
     def _links_change(self, engine, args: str) -> str:
         """ccplnk(): + / - TYP [P] PORT ALIAS:CALL [digi1 [digi2]] [INFO=text]"""
@@ -275,18 +287,22 @@ class CliCmdRouting(CliModulBase):
             return self._not_active()
         args = self._args().split()
         number = 0
-        if self._is_sysop() and args:
+        note = ''
+        if args:
             row = find_param(table, args[0])
             if row is not None:
                 number = row[0]
                 if len(args) > 1 and args[1].isdigit():
-                    try:
-                        engine.admin.set_param(row[2], int(args[1]))
-                        logger.info(f'{self._logTag}{name.strip()} {row[1]}={args[1]} by {self._to_call_str}')
-                    except AdminError as ex:
-                        return f'\r{ex}\r'
+                    if not self._is_sysop():
+                        note = self.SYSOP_REQUIRED
+                    else:
+                        try:
+                            engine.admin.set_param(row[2], int(args[1]))
+                            logger.info(f'{self._logTag}{name.strip()} {row[1]}={args[1]} by {self._to_call_str}')
+                        except AdminError as ex:
+                            return f'\r{ex}\r'
         params = self._current_params(engine)
-        return '\r' + cli_view.show_parms(self._prefix(engine) + name, table, params, PARAM_LIMITS, number)
+        return '\r' + note + cli_view.show_parms(self._prefix(engine) + name, table, params, PARAM_LIMITS, number)
 
     @staticmethod
     def _current_params(engine) -> dict:
@@ -302,6 +318,8 @@ class CliCmdRouting(CliModulBase):
         if engine is None:
             return self._not_active()
         args = self._args()
+        if args[:1] in ('=', '-') and not self._is_sysop():
+            return '\r' + self.SYSOP_REQUIRED + cli_view.show_l3heard(engine, '')
         if self._is_sysop() and args.startswith('='):
             value = args[1:].strip()
             with engine.db.lock:
@@ -323,7 +341,7 @@ class CliCmdRouting(CliModulBase):
         sub = words[0].upper() if words else ''
         if sub in ('ON', 'OFF', 'ENABLE', 'DISABLE', 'ALIAS'):
             if not self._is_sysop():
-                return '\r # Sysop login (SYS) required\r'
+                return '\r' + self.SYSOP_REQUIRED + self._status(engine)
             try:
                 return '\r' + self._routing_change(engine, sub, words[1:])
             except AdminError as ex:
@@ -339,8 +357,6 @@ class CliCmdRouting(CliModulBase):
             except (AdminError, ValueError) as ex:
                 return f'\r{ex}\r'
         if sub == 'DEBUG':
-            if not self._is_sysop():
-                return '\r # Sysop login (SYS) required\r'
             try:
                 return '\r' + self._debug(engine, words[1:])
             except AdminError as ex:
@@ -354,7 +370,7 @@ class CliCmdRouting(CliModulBase):
             return '\r' + self._status(engine)
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT ON|OFF] | '
-                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO ... | DEBUG ...]\r')
+                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ...]\r')
 
     DEBUG_SYNTAX = ('Syntax: ROUTING DEBUG [<category>|ALL ON|OFF | FRAMES ON|OFF [call ...] | '
                     'ANON ON|OFF | BUNDLE [note]]\r')
@@ -365,6 +381,9 @@ class CliCmdRouting(CliModulBase):
         from core.routing.debug_bundle import create_bundle_async
         upper = [w.upper() for w in words]
         admin = engine.admin
+        note = ''
+        if upper and not self._is_sysop():
+            note, upper = self.SYSOP_REQUIRED, []    # display for everyone, changes and bundle: sysop
         if upper and upper[0] == 'BUNDLE':
             note = ' '.join(words[1:])[:80]
             create_bundle_async(engine, note=f'CLI {self._to_call_str}: {note}'.strip())
@@ -390,7 +409,7 @@ class CliCmdRouting(CliModulBase):
                 return self.DEBUG_SYNTAX
             logger.info(f'{self._logTag}ROUTING DEBUG {" ".join(upper)} by {self._to_call_str}')
         st = LOG.status()
-        return (f"Debug log : {st['file'] or '(not active)'}  ({st['log_mb']} MB x {st['log_files']})\r"
+        return note + (f"Debug log : {st['file'] or '(not active)'}  ({st['log_mb']} MB x {st['log_files']})\r"
                 f"Debug     : {' '.join(st['categories']) or '-'}"
                 f"{'  (env: ' + ' '.join(st['env']) + ')' if st['env'] else ''}\r"
                 f"Categories: {' '.join(CATEGORIES)}\r"
@@ -403,14 +422,15 @@ class CliCmdRouting(CliModulBase):
                     'HISTORY': 'history'}
 
     AUTO_SYNTAX = ('Syntax: ROUTING AUTO [PORT <n> <0..4> | KM <0..20000> | UNKNOWN ON|OFF | '
-                   'MAX <1..100> | IDLE <min>]\r')
+                   'MAX <1..100> | IDLE <min> | EXPORTLOCK ON|OFF | TRANSITLOCK ON|OFF]\r')
 
     def _auto(self, engine, words: list) -> str:
         """ROUTING AUTO: autorouting (TNN L4AUTO) with distance filter. Changes: sysop only."""
         words = [w.upper() for w in words]
+        note = ''
+        if words and not self._is_sysop():
+            note, words = self.SYSOP_REQUIRED, []
         if words:
-            if not self._is_sysop():
-                return ' # Sysop login (SYS) required\r'
             admin = engine.admin
             key = words[0]
             if key == 'PORT' and len(words) == 3 and words[1].isdigit() and words[2] in '01234':
@@ -423,19 +443,21 @@ class CliCmdRouting(CliModulBase):
                 admin.auto_set(max_links=int(words[1]))
             elif key == 'IDLE' and len(words) == 2 and words[1].isdigit():
                 admin.auto_set(idle_min=int(words[1]))
+            elif key in ('EXPORTLOCK', 'TRANSITLOCK') and len(words) == 2 and words[1] in ('ON', 'OFF'):
+                admin.auto_set(**{'lock_export' if key == 'EXPORTLOCK' else 'lock_transit': words[1] == 'ON'})
             else:
                 return self.AUTO_SYNTAX
             logger.info(f'{self._logTag}ROUTING AUTO {" ".join(words)} by {self._to_call_str}')
         with engine.db.lock:
             snap = engine.auto.snapshot()
-        return cli_view.show_auto(snap)
+        return note + cli_view.show_auto(snap)
 
     def _check(self, engine, sub: str, words: list) -> str:
         """ROUTING CHECK / BLOCK / UNBLOCK (PoPT, Phase 7). Changes: sysop only."""
         words = [w.upper() for w in words]
-        if sub in ('BLOCK', 'UNBLOCK') or words:
-            if not self._is_sysop():
-                return ' # Sysop login (SYS) required\r'
+        note = ''
+        if (sub in ('BLOCK', 'UNBLOCK') or words) and not self._is_sysop():
+            note, sub, words = self.SYSOP_REQUIRED, 'CHECK', []
         admin = engine.admin
         if sub in ('BLOCK', 'UNBLOCK'):
             if len(words) != 2:
@@ -455,7 +477,7 @@ class CliCmdRouting(CliModulBase):
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with engine.db.lock:
             snap = engine.check.snapshot()
-        return cli_view.show_check(snap)
+        return note + cli_view.show_check(snap)
 
     def _routing_change(self, engine, sub: str, words: list) -> str:
         admin = engine.admin

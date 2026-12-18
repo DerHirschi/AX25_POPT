@@ -92,8 +92,9 @@ class CliCmdIp(CliCmdRouting):
                 bits = min(32, bits)
                 host &= netmask(bits)
                 only = (host, bits)
-                if sysop and len(words) > 1 and words[1][0] in '+-':
-                    msg = self._iproute_change(engine, host, bits, words[1:])
+                if len(words) > 1 and words[1][0] in '+-':
+                    msg = self._iproute_change(engine, host, bits, words[1:]) if sysop \
+                        else self.SYSOP_REQUIRED
         with engine.db.lock:
             text = ip_view.show_routes(engine, self._port_name, sysop and not words, only)
         return '\r' + msg + text
@@ -147,6 +148,8 @@ class CliCmdIp(CliCmdRouting):
                 msg = self._arp_change(engine, host, words[1:])
         elif words:
             host = parse_ip(words[0]) or 0
+            if len(words) > 1 and words[1][0] in '+-':
+                msg = self.SYSOP_REQUIRED
         with engine.db.lock:
             text = ip_view.show_arp(engine, self._port_name, sysop and not words, host)
         return '\r' + msg + text
@@ -196,6 +199,8 @@ class CliCmdIp(CliCmdRouting):
             return self._not_active()
         args = self._args()
         notified = None
+        if args and not self._is_sysop():
+            return '\r' + self.SYSOP_REQUIRED + self._show_ipa(engine).lstrip('\r')
         if self._is_sysop() and args:
             word = args.split()[0]
             if word in ('-', '0.0.0.0'):
@@ -266,10 +271,11 @@ class CliCmdIp(CliCmdRouting):
         if engine is None:
             return self._not_active()
         prefix = self._prefix(engine)
-        if not self._is_sysop():
-            return f'\r{prefix}Invalid command. Try HELP.\r'
         words = self._args().split()
         sub = words[0].upper() if words else ''
+        if not self._is_sysop() and not (sub.startswith('STAT') or sub == 'HELP'):
+            # TNN: KERNELIF is sysop only. PoPT: status and help (display) for everyone
+            return f'\r{prefix}{self.SYSOP_REQUIRED.strip()}  (KERNELIF STATUS | HELP)\r'
         with engine.db.lock:
             kcfg = dict(engine.ip.cfg['kernel'])
             kernel = engine.ip.kernel

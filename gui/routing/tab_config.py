@@ -6,6 +6,7 @@ change; errors block saving, warnings are shown. GUI input wins over changes mad
 meanwhile on the CLI; those are listed after saving.
 """
 import copy
+import time
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 
@@ -13,7 +14,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES, AUTO_LIMITS, get_station_ports, normalize_auto_cfg
-from core.routing.config_check import validate, has_errors, ERROR
+from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
@@ -59,6 +60,9 @@ ARP_COLUMNS = [('ip', 'IP', 110), ('iface', 'rt_col_iface', 80, tk.CENTER), ('ca
 ARP_MODES = ('DG', 'DG', 'VC')
 
 
+EXTERNAL_CHECK = 1.0        # s: how often the visible tab compares its base with the stored config
+
+
 class ConfigTab(ttk.Frame):
     parts = ()
 
@@ -71,6 +75,8 @@ class ConfigTab(ttk.Frame):
         self._cfg = copy.deepcopy(self._base)
         self._dirty = False
         self._loading = False
+        self._next_external = 0.0
+        self._external_seen = None      # stored config already reported as not mergeable
         # ---- right column: save buttons, state, check list (keeps the full height for the tables) ----
         side = ttk.Frame(self, width=280)
         side.pack(side=tk.RIGHT, fill=tk.Y, padx=4, pady=4)
@@ -324,11 +330,19 @@ class ConfigTab(ttk.Frame):
         self._auto_unknown = tk.BooleanVar(self)
         ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown,
                         command=self._mark).grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
+        for index, key in enumerate(('lock_export', 'lock_transit')):
+            var = tk.BooleanVar(self)
+            ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var,
+                            command=self._mark).grid(row=4 + index, column=0, columnspan=3, sticky='w')
+            self._auto_locks[key] = var
+        ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=380,
+                  justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))
         locator = POPT_CFG.get_guiCFG_locator()
         self._auto_loc = ttk.Label(limits, wraplength=380, justify=tk.LEFT,
                                    text=s('rt_auto_locator').format(loc=locator) if locator
                                    else s('rt_auto_no_locator'))
-        self._auto_loc.grid(row=4, column=0, columnspan=3, sticky='w', pady=(6, 0))
+        self._auto_loc.grid(row=7, column=0, columnspan=3, sticky='w', pady=(6, 0))
         if not locator:
             self._auto_loc.configure(foreground=palette(self)['wait'])
 
@@ -353,6 +367,8 @@ class ConfigTab(ttk.Frame):
         for key, var in self._auto_vals.items():
             var.set(str(auto[key]))
         self._auto_unknown.set(auto['unknown'])
+        for key, var in self._auto_locks.items():
+            var.set(auto[key])
         self._update_auto_ports()
 
     # ================================================================ fill / collect
@@ -460,6 +476,7 @@ class ConfigTab(ttk.Frame):
         ip_cfg['no_ip_links'] = [self._noip.get(i) for i in self._noip.curselection()]
         values = {key: var.get().strip() for key, var in self._auto_vals.items()}
         values['unknown'] = self._auto_unknown.get()
+        values.update({key: var.get() for key, var in self._auto_locks.items()})
         cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         return cfg
@@ -471,6 +488,46 @@ class ConfigTab(ttk.Frame):
             return '', 0
         address, _, bits = text.partition('/')
         return address.strip(), bits.strip() or 32
+
+    # ================================================================ changes made elsewhere
+    def tasker(self) -> bool:
+        """Called by the window while this tab is visible: a config saved elsewhere (link
+        added in Betrieb › Links / Gehört, route check, CLI) is shown here without reopening."""
+        now = time.monotonic()
+        if now < self._next_external or 'disabled' in self._save_btn.state():
+            return False                # throttled, or our own save is running
+        self._next_external = now + EXTERNAL_CHECK
+        stored = POPT_CFG.get_routing_cfg()
+        if stored == self._base or stored == self._external_seen:
+            return False
+        self._take_external(stored)
+        return True
+
+    def _take_external(self, stored: dict):
+        """Unchanged editor: reload. Unsaved input: rebase it onto the stored config (the same
+        three-way merge as the save), so both the new entries and the input stay."""
+        s = self._getTabStr
+        if not self._dirty:
+            self._base = stored
+            self._cfg = copy.deepcopy(stored)
+            self._fill_all()
+            self._state.configure(text=s('rt_cfg_ext_reloaded'))
+            return
+        try:
+            merged = normalize_routing_cfg(merge_configs(normalize_routing_cfg(self._base),
+                                                         normalize_routing_cfg(self._collect()),
+                                                         normalize_routing_cfg(stored)))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            # input not normalizable (e.g. text in a number field): keep it, the save merges anyway
+            self._external_seen = stored
+            self._state.configure(text=s('rt_cfg_ext_keep'))
+            return
+        self._base = stored
+        self._cfg = merged
+        self._external_seen = None
+        self._fill_all()
+        self._dirty = True
+        self._state.configure(text=s('rt_cfg_ext_merged'))
 
     # ================================================================ check
     def _mark(self):
@@ -687,6 +744,7 @@ class ConfigTab(ttk.Frame):
                          get_node_stations(POPT_CFG), on_done=done)
 
     def _reload(self):
+        self._external_seen = None
         self._base = POPT_CFG.get_routing_cfg()
         self._cfg = copy.deepcopy(self._base)
         self._fill_all()

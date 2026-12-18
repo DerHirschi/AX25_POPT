@@ -100,6 +100,9 @@ class Peer:
         self.auto_source = ''
         self.auto_since = 0.0
         self.auto_down_since = 0.0
+        # autorouting lock options (auto cfg lock_export / lock_transit): against all other links
+        self.lock_export_all = False
+        self.lock_transit_all = False
         self._apply_type(self.typ)
         if self.soll_typ in (LOCAL, ) or self.internal:
             self.quality = 1        # measurement simulated (register_neigb)
@@ -125,6 +128,17 @@ class Peer:
     @property
     def num_routes(self) -> int:
         return sum(1 for r in self.routes.values() if r.quality)
+
+    def export_blocked(self, best) -> bool:
+        """PoPT export filter: a node whose best route runs over `best` is not announced on this
+        link (config no_export_via). An auto link with lock_export_all gets nothing learned from
+        other links, and what it reports is announced on no other link."""
+        if best is None or best is self:
+            return False
+        if (self.lock_export_all or getattr(best, 'lock_export_all', False)) \
+                and not (self.internal or getattr(best, 'internal', False)):
+            return True     # PoPT-own stations (internal links) are part of the own node
+        return best.call in self.no_export_via
 
     @property
     def on_demand(self) -> bool:
@@ -162,6 +176,7 @@ class Peer:
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
+            lock_export_all=self.lock_export_all, lock_transit_all=self.lock_transit_all,
         )
 
 

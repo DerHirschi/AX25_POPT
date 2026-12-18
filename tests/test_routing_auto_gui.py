@@ -29,6 +29,30 @@ class TestAutoModel(unittest.TestCase):
         self.assertEqual(am.peer_auto_text(get, dict(auto=True, auto_km=None, auto_source='link')),
                          'Auto, ? km, rt_auto_src_link')
 
+    def test_peer_column_shows_locks(self):
+        peer = dict(auto=True, auto_km=5, auto_source='link')
+        self.assertEqual(am.lock_text(get, peer), '')
+        self.assertEqual(am.peer_auto_text(get, dict(peer, lock_export_all=True)),
+                         'Auto, 5 km, rt_auto_src_link, rt_auto_locked_export')
+        self.assertEqual(am.peer_auto_text(get, dict(peer, lock_transit_all=True)),
+                         'Auto, 5 km, rt_auto_src_link, rt_auto_locked_transit')
+        self.assertEqual(am.peer_auto_text(get, dict(peer, lock_export_all=True, lock_transit_all=True)),
+                         'Auto, 5 km, rt_auto_src_link, rt_auto_locked_both')
+        # a configured link shows nothing, even with lock flags
+        self.assertEqual(am.peer_auto_text(get, dict(auto=False, lock_export_all=True)), '')
+
+    def test_reasons_mode_and_own_are_translated(self):
+        self.assertEqual(am.reason_text(get, 'mode'), 'rt_auto_reason_mode')
+        self.assertEqual(am.reason_text(get, 'own'), 'rt_auto_reason_own')
+
+    def test_every_reason_and_lock_text_is_in_the_string_table(self):
+        from cfg.string_tab_routing import STR_TABLE_ROUTING as tab
+        keys_needed = [f'rt_auto_reason_{r}' for r in am.REASONS] + [
+            'rt_auto_locked_export', 'rt_auto_locked_transit', 'rt_auto_locked_both', 'rt_auto_locked_none',
+            'rt_auto_lock_export', 'rt_auto_lock_transit', 'rt_auto_lock_hint', 'rt_link_detail_auto_lock']
+        for key in keys_needed:
+            self.assertEqual(len(tab[key]), 11, key)
+
     def test_refused_rows_newest_first_and_reason_translated(self):
         auto = dict(refused=[
             dict(call='FAR1', port_id=1, reason='too_far', km=512.0, source='nodes', count=3, first=10, last=20),
@@ -53,6 +77,13 @@ class TestAutoModel(unittest.TestCase):
         self.assertEqual((auto['max_km'], auto['unknown'], auto['idle_min'], auto['max_links']),
                          ('150', True, '5', 10))
         self.assertEqual(base['ports'], {1: 2, 5: 1})   # base untouched
+
+    def test_collect_auto_locks(self):
+        base = dict(ports={}, lock_export=False, lock_transit=True)
+        auto = am.collect_auto(base, {}, dict(lock_export=1, lock_transit=0))
+        self.assertEqual((auto['lock_export'], auto['lock_transit']), (True, False))
+        auto = am.collect_auto(base, {}, {})        # no widget values: kept
+        self.assertEqual((auto['lock_export'], auto['lock_transit']), (False, True))
 
     def test_link_prefill(self):
         link = am.link_from_auto(dict(call='NEAR1', port_id=2, soll_typ='I', typ='I', digis=['D1', 'D2', 'D3']))
@@ -120,8 +151,28 @@ class TestAutoSave(unittest.TestCase):
         self.assertEqual(self.cfg.routing['auto']['max_km'], 200)
         self.assertEqual(result['overwritten'], ['auto.max_km'])
 
+    def test_lock_switches_are_stored(self):
+        base = self.cfg.get_routing_cfg()
+        new = copy.deepcopy(base)
+        new['auto'] = am.collect_auto(new['auto'], {}, dict(lock_export=True, lock_transit=True))
+        result = self.admin.apply_config(new, base=base)
+        self.assertEqual((self.cfg.routing['auto']['lock_export'], self.cfg.routing['auto']['lock_transit']),
+                         (True, True))
+        self.assertEqual(result['overwritten'], [])
+
+    def test_console_lock_survives_an_untouched_editor(self):
+        base = self.cfg.get_routing_cfg()
+        self.admin.auto_set(lock_transit=True)                   # CLI ROUTING AUTO TRANSITLOCK ON
+        new = copy.deepcopy(base)
+        new['alias'] = 'NEWAL'
+        new['auto'] = am.collect_auto(new['auto'], {}, dict(lock_export=False, lock_transit=False))
+        self.admin.apply_config(new, base=base)
+        self.assertTrue(self.cfg.routing['auto']['lock_transit'])
+
     def test_default_stays_off(self):
-        self.assertEqual(normalize_routing_cfg({'version': 2})['auto']['ports'], {})
+        auto = normalize_routing_cfg({'version': 2})['auto']
+        self.assertEqual(auto['ports'], {})
+        self.assertEqual((auto['lock_export'], auto['lock_transit']), (False, False))
 
 
 if __name__ == '__main__':

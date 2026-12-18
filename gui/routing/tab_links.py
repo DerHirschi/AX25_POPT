@@ -6,7 +6,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from core.routing.config import getNew_link_cfg
 from gui.routing.status_model import link_state
-from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, source_text
+from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, source_text, lock_text
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag, STATE_SYMBOL
 from gui.routing.link_dialog import LinkDialog, port_choices
 
@@ -14,7 +14,7 @@ COLUMNS = [
     ('call', 'rt_col_alias_call', 140),
     ('typ', 'rt_col_type_set_is', 95, tk.CENTER),
     ('port', 'rt_col_port', 50, tk.CENTER),
-    ('auto', 'rt_col_auto', 165),
+    ('auto', 'rt_col_auto', 300),
     ('state', 'rt_col_state', 115, tk.CENTER),
     ('routes', 'Dst/Rou', 70, tk.CENTER),
     ('srtt', 'rt_col_srtt', 150, tk.CENTER),
@@ -158,6 +158,8 @@ class LinksTab(ttk.Frame):
             lines.append(s('rt_link_detail_auto').format(since=fmt_age(entry.get('since', 0)) or '-',
                                                          km=km_text(s, peer.get('auto_km')),
                                                          source=source_text(s, peer.get('auto_source', ''))))
+            lines.append(s('rt_link_detail_auto_lock').format(
+                locks=lock_text(s, peer) or s('rt_auto_locked_none')))
         lines += [
             s('rt_link_detail_transit').format(calls=' '.join(peer.get('no_transit_with', [])) or '-'),
             'Stat: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),

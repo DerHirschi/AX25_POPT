@@ -94,13 +94,59 @@ class TestAutoRoute(RoutingSimBase):
         refused = self.a.auto.snapshot()['refused']
         self.assertEqual((refused[0]['call'], refused[0]['reason']), ('FAR1', 'too_far'))
 
-    def test_outgoing_and_mode_off_not_claimed(self):
-        self.set_auto(ports={})
-        self.assertIsNone(self.a.claim_auto_link(self.incoming('NEAR1'), 0xCF))
+    def test_outgoing_not_claimed(self):
         self.set_auto()
         conn = self.incoming('NEAR1')
         conn.is_incoming_conn = False
         self.assertIsNone(self.a.claim_auto_link(conn, 0xCF))
+
+    def test_mode_off_drops_netrom_data(self):
+        # port mode 0: NET/ROM binary data to the node call is logged and dropped, not for the CLI
+        self.set_auto(ports={})
+        conn = self.incoming('NEAR1')
+        self.assertIs(self.a.claim_auto_link(conn, 0xCF, b'\xffL3RTT'), False)
+        drain(self.a)
+        self.assertIsNone(self.a.db.find_peer('NEAR1', 0))
+        self.assertEqual(self.a.auto.snapshot()['refused'][0]['reason'], 'mode')
+        conn.l3_state_id = 5
+        self.set_auto(ports={0: 2}, max_km=0)           # switched on later: recheck takes it
+        self.assertEqual([(c, t) for c, _, _, t, _ in self.a.auto.recheck()], [(conn, INP)])
+
+    def test_mode_off_other_call_untouched(self):
+        self.set_auto(ports={})
+        conn = self.incoming('NEAR1')
+        conn.my_call_str = 'MD9XYZ'                     # not the node call: normal CLI connection
+        self.assertIsNone(self.a.claim_auto_link(conn, 0xCF))
+
+    def test_lock_options(self):
+        self.set_auto(lock_export=True, lock_transit=True)
+        conn = self.incoming('NEAR1')
+        self.assertIs(self.a.claim_auto_link(conn, 0xCF), self.a)
+        drain(self.a)
+        auto, other = self.a.db.find_peer('NEAR1', 0), self.a.db.find_peer('BBB')
+        self.assertTrue(auto.lock_export_all and auto.lock_transit_all)
+        self.assertTrue(self.a.transit_blocked(auto, other))
+        self.assertTrue(self.a.transit_blocked(other, auto))
+        self.assertTrue(other.export_blocked(auto))     # its nodes are announced to no other link
+        self.assertTrue(auto.export_blocked(other))     # it gets nothing learned from other links
+        self.assertFalse(other.export_blocked(other))
+        other.internal = True                           # PoPT-own station: part of the own node
+        self.assertFalse(self.a.transit_blocked(auto, other) or auto.export_blocked(other))
+        other.internal = False
+        self.assertTrue(self.a.auto.snapshot()['links'][0]['lock_export'])
+        # setting switched off: existing auto links follow on the next config load
+        self.set_auto()
+        self.a.auto.merge([])
+        self.assertFalse(auto.lock_export_all or auto.lock_transit_all)
+        self.assertFalse(self.a.transit_blocked(auto, other))
+        self.assertFalse(other.export_blocked(auto))
+
+    def test_without_locks(self):
+        self.set_auto()
+        self.a.claim_auto_link(self.incoming('NEAR1'), 0xCF)
+        drain(self.a)
+        auto, other = self.a.db.find_peer('NEAR1', 0), self.a.db.find_peer('BBB')
+        self.assertFalse(self.a.transit_blocked(auto, other) or other.export_blocked(auto))
 
     def test_nodes_broadcast_adds_link(self):
         self.set_auto(ports={0: 1})

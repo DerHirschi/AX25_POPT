@@ -280,10 +280,15 @@ class TestDebugCli(unittest.TestCase):
         cli.set_parameter([a.encode() for a in args.split()] if args else [])
         return cli._command_set['ROUTING'][1]()
 
-    def test_needs_sysop(self):
+    def test_changes_need_sysop(self):
+        from unittest.mock import MagicMock
         eng = self.engine()
+        eng.admin = MagicMock()
         cli = self.make_cli(sysop=False, engine=eng)
-        self.assertIn('Sysop login', self._run(cli, 'DEBUG'))
+        self.assertNotIn('Sysop login', self._run(cli, 'DEBUG'))      # display: everyone
+        self.assertIn('Sysop login', self._run(cli, 'DEBUG L4 ON'))
+        self.assertIn('Sysop login', self._run(cli, 'DEBUG BUNDLE'))
+        eng.admin.debug_set.assert_not_called()
 
     def test_commands_call_admin(self):
         from unittest.mock import MagicMock, patch

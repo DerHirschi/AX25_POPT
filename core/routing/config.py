@@ -56,7 +56,8 @@ def getNew_routing_cfg() -> dict:
 AUTO_MODES = (0, 1, 2, 3, 4)
 # (default, low, high)
 AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1, 1440))
-AUTO_SWITCHES = dict(unknown=False)
+# lock_export / lock_transit: new auto links are locked against all other links
+AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
 
 
 def getNew_auto_cfg() -> dict:

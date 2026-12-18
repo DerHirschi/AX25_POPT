@@ -36,7 +36,15 @@ Neue Implementierungen / Funktionen:
   Locator bekannt ist), Stationen mit unbekannter Entfernung aufnehmen ja/nein,
   Höchstzahl automatischer Links, Entfernen nach x Minuten ohne Link.
   PoPT baut zu automatischen Links nie selbst eine Dauerverbindung auf.
+  Option: automatische Links mit Export-Sperre und/oder Transit-Sperre gegen alle
+  anderen Links anlegen (PoPT-eigene lokale Stationen ausgenommen).
+  Bei Modus 0 (aus) werden NET/ROM-Daten an den Node-Call nur geloggt und verworfen,
+  nicht mehr an die Konsole gegeben.
   Konsole: ROUTING AUTO. Standard: aus.
+- Routing-/IP-Befehle der Node-CLI: Alle Tabellen kann jeder Benutzer abrufen, sofern ihm der
+  Befehl nach den Benutzerrechten erlaubt ist (auch ROUTING DEBUG, KERNELIF STATUS).
+  Änderungen nur mit Sysop-Status; ein Änderungsversuch ohne ihn zeigt einen Hinweis und
+  die Tabelle, statt still ignoriert zu werden.
 - Routing (NET/ROM, INP, FlexNet) nach dem Vorbild von TheNetNode-CB (TNN):
   - NET/ROM L3/L4 inkl. INP (RIF/RIP, L3RTT-Laufzeitmessung, Horizont)
   - NODES Broadcasts senden/empfangen, Export-Filter je Link
