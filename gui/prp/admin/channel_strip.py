@@ -36,7 +36,7 @@ class ChannelStrip(ttk.Frame):
         legend_h = self._fonts.small.metrics('linespace') + 8
         self._canvas = tk.Canvas(top, height=STRIP_H + legend_h, highlightthickness=0, bd=0)
         self._canvas.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self._total = ttk.Label(top, anchor='e', width=22)
+        self._total = ttk.Label(top, anchor='e')
         self._total.pack(side=tk.RIGHT, anchor='n', padx=(14, 0))
         self._jobs_f = ttk.Frame(self)
         self._jobs_f.pack(fill=tk.X)

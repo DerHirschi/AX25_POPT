@@ -342,3 +342,21 @@ def test_format_helpers():
     from gui.prp.admin.theme import fmt_duration
     assert fmt_duration(7) == '7 s' and fmt_duration(65) == '1:05' and fmt_duration(7300) == '2 h 01 min'
     assert fmt_duration(None) == '?'
+
+
+def test_prp_admin_strings_complete_in_all_languages():
+    import re
+    import glob
+    from cfg.string_tab_prp import STR_TABLE_PRP, _TR_PRPA
+    used = set()
+    for f in glob.glob('gui/prp/admin/*.py'):
+        used.update(re.findall(r"'(prpa_[a-z0-9_]+)'", open(f, encoding='utf-8').read()))
+    keys = {k for k in STR_TABLE_PRP if k.startswith('prpa_')}
+    assert used <= keys
+    assert set(_TR_PRPA) == keys
+    for key in keys:
+        texts = STR_TABLE_PRP[key]
+        assert len(texts) == 11 and all(texts), key
+        assert len({t.count('{}') for t in texts}) == 1, key
+    for key, tr in _TR_PRPA.items():
+        assert len(tr) == 9, key
