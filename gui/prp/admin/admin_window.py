@@ -34,6 +34,16 @@ LOGIN_WAIT_S      = 120.0
 FAIL_SHOW_S       = 30.0       # so lange blinkt eine Leuchte nach abgelehnter Anmeldung / gescheitertem Handshake
 
 
+
+def _signs(prp) -> bool:
+    """ Admin-Anfragen an diese Station gehen signiert raus (Schlüssel da, Gegenstelle kann es) """
+    try:
+        from prp.prp_admin.prpAdmin_sig import remote_supports_sig
+        return bool(prp.prp_auth.admin_sig.can_sign and
+                    remote_supports_sig(prp.prp_state_manager.get_remote('stat_identy')))
+    except (AttributeError, KeyError):
+        return False
+
 class PRPAdminWindow(tk.Toplevel):
     def __init__(self, root_cl):
         super().__init__(master=root_cl.main_win)
@@ -369,7 +379,7 @@ class PRPAdminWindow(tk.Toplevel):
         elif login_ok and client is not None and client.admin_ok is False:
             lights.set('login', 'danger', tip=tr('prpa_led_login_nack'))
         elif login_ok:
-            lights.set('login', 'ready', tip=tr('prpa_led_login_ok'))
+            lights.set('login', 'ready', tip=tr('prpa_led_login_signed' if _signs(prp) else 'prpa_led_login_ok'))
         elif waiting:
             lights.set('login', 'air', 'slow', tr('prpa_led_login_wait'))
         elif self._login_failed and now - self._login_failed < FAIL_SHOW_S:

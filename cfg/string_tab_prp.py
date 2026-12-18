@@ -1607,6 +1607,18 @@ _P3A = {
 }
 # == Phase 5 Rest: PRP-Leiste in der Seitenleiste (guiPRP_control.py)
 _P3A.update({
+    'prpa_led_login_signed': (
+        'Angemeldet. Admin-Anfragen werden signiert, nicht verschlüsselt.',
+        'Logged in. Admin requests are signed, not encrypted.',
+        'Aangemeld. Beheerverzoeken worden ondertekend, niet versleuteld.',
+        "Connecté. Les requêtes d'administration sont signées, pas chiffrées.",
+        'Přihlášen. Požadavky správy jsou podepsané, nešifrované.',
+        'Zalogowany. Żądania administracyjne są podpisane, nie szyfrowane.',
+        'Sessão iniciada. Os pedidos de administração são assinados, não cifrados.',
+        'Connesso. Le richieste di amministrazione sono firmate, non cifrate.',
+        'Вход выполнен. Запросы администрирования подписаны, не зашифрованы.',
+        'Вхід виконано. Запити адміністрування підписані, не зашифровані.',
+        'Sesión iniciada. Las solicitudes de administración van firmadas, no cifradas.'),
     'prpa_ctl_conn': ('Verbindung', 'Connection', 'Verbinding', 'Connexion', 'Spojení', 'Połączenie',
                       'Ligação', 'Connessione', 'Соединение', "З'єднання", 'Conexión'),
     'prpa_ctl_login': ('Anmelden', 'Log in', 'Aanmelden', 'Se connecter', 'Přihlásit', 'Zaloguj',
