@@ -9,13 +9,45 @@ Fixes:
   In SafeTkinterMapView wirdView wird jetzt ein korrekter User-Agent gesetzt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
+- Monitor: von PoPT selbst gesendete NET/ROM Frames (L4-Daten, INP-RIF, NODES)
+  wurden als "<BIN> (UnicodeDecodeError)" angezeigt, empfangene dagegen korrekt.
+- Monitor: NET/ROM Nutzdaten verlieren keine Umlaute mehr (automatische
+  Zeichensatz-Erkennung wie beim AX.25 Monitor), CR/LF werden als Zeilen dargestellt.
+- popt_cfg.popt: Speichern der Hauptkonfiguration leert nicht mehr kurzzeitig
+  Stations- und Port-Konfiguration der laufenden Instanz.
 
 Optimierung/Änderungen:
 - Scheduler Performance optimiert (CPU Last).
 - Custom APRS-Symbole "L&" & "D&" und weitere (LoRa ?) hinzugefügt, by CT1DRB
 - SQLite Performance Konfiguration
+- Log-Datei enthält den Thread-Namen, Log-Level per Umgebungsvariable
+  POPT_LOG_LEVEL einstellbar, System-Infos beim Start, nicht abgefangene
+  Fehler (auch in Threads und der GUI) werden mit Traceback geloggt.
 
 Neue Implementierungen / Funktionen:
+- Routing (NET/ROM, INP, FlexNet) nach dem Vorbild von TheNetNode-CB (TNN):
+  - NET/ROM L3/L4 inkl. INP (RIF/RIP, L3RTT-Laufzeitmessung, Horizont)
+  - NODES Broadcasts senden/empfangen, Export-Filter je Link
+  - FlexNet Nachbar-Protokoll, Link-Typen N/N-/I/F/L/L+ wie TNN
+  - NET/ROM Record Route (NRR)
+  - Weiterconnect über NET/ROM L4 (Node-CLI "C", Routing-Digi, Downlinks)
+  - IP über NET/ROM und AX.25 (TNN IPROUTE): IP-Routen, ARP, INP IP-Option
+    (AutoIPR), Anbindung an ein TUN-Interface des Betriebssystems
+  - Netze, die von mehreren INP-Knoten angekündigt werden, werden erkannt
+    (Bereitschaft/Übernahme statt ständigem Routenwechsel)
+  - Routenprüfung: Beobachtung, Planer, Sperren, Transit-Sperre,
+    Verkehrsmessung, Verlauf und Statistik (data/routing)
+- Routing GUI (Menüleiste > Tools > Routing): Übersicht, Links, Ziele, Circuits,
+  Netzübersicht (Liste, Schema, Karte), Routenverfolgung, Prüfung, IP, Monitor,
+  Verkehr, Statistik, Debug, Konfiguration; Seitenframe-Tab "Routing" mit Ampeln
+- Node-CLI: TNN Befehle NODES, DEST, ROUTES, LINKS, PARMS, L4PARMS, L3MHEARD,
+  IPROUTE, ARP, IPADDR, PING, KERNELIF, IPSTAT und ROUTING (Sysop),
+  neues Benutzerrecht "routing_sysop"
+- Routing Debug-Log (data/logs/routing.log, Kategorien einzeln schaltbar)
+  und Debug-Paket (ZIP mit Logs, Zustand und Konfiguration, auf Wunsch
+  anonymisiert) über GUI (Routing > Diagnose > Debug) oder CLI
+  "ROUTING DEBUG BUNDLE" - zur Fehlersuche auf fremden Rechnern.
+- Watchdog für den Routing-Thread (Hänger/langsame Ereignisse im Log)
 
 ###########################################################################################################
 ###########################################################################################################
