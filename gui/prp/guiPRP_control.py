@@ -129,79 +129,53 @@ class PRP_ControlFrame(ttk.Frame):
             control_root = ttk.Frame(self)
         control_root.pack(padx=10, pady=10, anchor='w')
 
-        button_f = ttk.Frame(control_root)
-        button_f.pack(padx=5, pady=5)
+        tr = self._getTabStr
+        # Zustand in Worten: die Leuchten allein sind nur Farbe
+        self._state_lbl = ttk.Label(control_root, text='', wraplength=330, justify='left')
+        self._state_lbl.grid(row=0, column=0, columnspan=2, sticky='w', padx=5, pady=(5, 8))
 
-        opt_f1 = ttk.Frame(button_f)
-        btn_f1 = ttk.Frame(button_f)
-        btn_f2 = ttk.Frame(button_f)
-        opt_f1.pack(pady=5)
-        btn_f1.pack(pady=5)
-        btn_f2.pack(pady=5)
+        def _row(row, label):
+            ttk.Label(control_root, text=label).grid(row=row, column=0, sticky='nw', padx=5, pady=4)
+            f = ttk.Frame(control_root)
+            f.grid(row=row, column=1, sticky='w', pady=2)
+            return f
 
-        cli_esc_f = ttk.Frame(opt_f1)
-        cli_esc_f.pack(side='top', padx=10, pady=3, anchor='w', fill='x')
-        ttk.Checkbutton(cli_esc_f,
-                        text='CLI-ESC (send compressed):',
-                        variable=self._prp_cli_esc_var).pack(side='left')
+        conn_f = _row(1, tr('prpa_ctl_conn'))
+        self._handshake_btn = ttk.Button(conn_f, text="Handshake", command=self._cmd_manual_handshake,
+                                         state='disabled')
+        self._login_btn = ttk.Button(conn_f, text=tr('prpa_ctl_login'), command=self._cmd_login, state='disabled')
+        self._logout_btn = ttk.Button(conn_f, text=tr('prpa_ctl_logout'), command=self._cmd_logout,
+                                      state='disabled')
+        self._disco_btn = ttk.Button(conn_f, text=tr('prpa_ctl_disco'), command=self._cmd_disco, state='disabled')
+        self._handshake_btn.grid(row=0, column=0, padx=2, pady=2, sticky='ew')
+        self._login_btn.grid(row=0, column=1, padx=2, pady=2, sticky='ew')
+        self._logout_btn.grid(row=1, column=1, padx=2, pady=2, sticky='ew')
+        self._disco_btn.grid(row=1, column=0, padx=2, pady=2, sticky='ew')
 
-        self._start_btn = ttk.Button(
-            btn_f1,
-            text="Start",
-            command=self._cmd_start_rem_mon,
-            state='disabled'
-        )
-        self._update_btn = ttk.Button(
-            btn_f1,
-            text="Update",
-            command=self._cmd_update_rem_states,
-            state='disabled'
-        )
-        self._login_btn = ttk.Button(
-            btn_f1,
-            text="Login",
-            command=self._cmd_login,
-            state='disabled'
-        )
-        self._handshake_btn = ttk.Button(
-            btn_f1,
-            text="Handshake",
-            command=self._cmd_manual_handshake,
-            state='disabled'
-        )
-        self._start_btn.pack(side='left', padx=8)
-        self._update_btn.pack(side='left', padx=8)
-        self._login_btn.pack(side='left', padx=8)
-        self._handshake_btn.pack(side='left', padx=8)
+        mon_f = _row(2, tr('prpa_ctl_mon'))
+        self._start_btn = ttk.Button(mon_f, text=tr('prpa_ctl_mon_start'), command=self._cmd_start_rem_mon,
+                                     state='disabled')
+        self._stop_btn = ttk.Button(mon_f, text=tr('prpa_ctl_mon_stop'), command=self._cmd_stop_rem_mon,
+                                    state='disabled')
+        self._update_btn = ttk.Button(mon_f, text=tr('prpa_ctl_send_settings'),
+                                      command=self._cmd_update_rem_states, state='disabled')
+        self._start_btn.grid(row=0, column=0, padx=2, pady=2, sticky='ew')
+        self._stop_btn.grid(row=0, column=1, padx=2, pady=2, sticky='ew')
+        self._update_btn.grid(row=1, column=0, columnspan=2, padx=2, pady=2, sticky='ew')
 
-        self._stop_btn = ttk.Button(
-            btn_f2,
-            text="Stop",
-            command=self._cmd_stop_rem_mon,
-            state='disabled'
-        )
-        self._disco_btn = ttk.Button(
-            btn_f2,
-            text="Disconnect",
-            command=self._cmd_disco,
-            state='disabled'
-        )
-        self._logout_btn = ttk.Button(
-            btn_f2,
-            text="Logout",
-            command=self._cmd_logout,
-            state='disabled'
-        )
-        self._admin_btn = ttk.Button(
-            btn_f2,
-            text="Admin",
-            command=self._cmd_open_admin,
-            state='disabled'
-        )
-        self._stop_btn.pack(side='left', padx=8)
-        self._disco_btn.pack(side='left', padx=8)
-        self._logout_btn.pack(side='left', padx=8)
-        self._admin_btn.pack(side='left', padx=8)
+        ttk.Checkbutton(control_root, text=tr('prpa_ctl_cli_esc'),
+                        variable=self._prp_cli_esc_var).grid(row=3, column=0, columnspan=2, sticky='w',
+                                                             padx=5, pady=(8, 2))
+        self._admin_btn = ttk.Button(control_root, text=tr('prpa_ctl_admin'), command=self._cmd_open_admin,
+                                     state='disabled')
+        self._admin_btn.grid(row=4, column=0, columnspan=2, sticky='w', padx=5, pady=(6, 5))
+
+    def _set_state_text(self, key, *extra):
+        text = self._getTabStr(key)
+        if extra:
+            text = text + ', ' + ', '.join(self._getTabStr(k) for k in extra)
+        if self._state_lbl.cget('text') != text:
+            self._state_lbl.configure(text=text)
 
     def _get_prp(self):
         conn = self._get_conn()
@@ -316,6 +290,7 @@ class PRP_ControlFrame(ttk.Frame):
     def refresh(self, sync_vars=False):
         prp = self._get_prp()
         if prp is None:
+            self._set_state_text('prpa_ctl_st_none')
             self._change_btn_states('rsp_stop')
             self._status_frame.set_icon_alarm_state('pending', False)
             self._status_frame.set_icon_alarm_state('handshake', False)
@@ -431,6 +406,7 @@ class PRP_ControlFrame(ttk.Frame):
             handshake_pending = prp.is_handshake_pending
 
             if handshake_pending is None:
+                self._set_state_text('prpa_ctl_st_hs_error')
                 self._status_frame.set_icon_state_cfg('handshake', 'handshake_error')
                 self._status_frame.set_icon_alarm_state('handshake', True)
                 self._status_frame.set_icon_state('cli-esc', False)
@@ -439,6 +415,7 @@ class PRP_ControlFrame(ttk.Frame):
                 return
 
             if not handshake_stat or handshake_pending:
+                self._set_state_text('prpa_ctl_st_hs_running' if handshake_pending else 'prpa_ctl_st_no_hs')
                 self._status_frame.set_icon_state_cfg('handshake', 'init')
                 self._status_frame.set_icon_alarm_state('handshake', True)
                 self._status_frame.set_icon_state('cli-esc', False)
@@ -456,6 +433,10 @@ class PRP_ControlFrame(ttk.Frame):
                 self._status_frame.set_icon_state('monitor', mon_active)
                 login_ok = remote_states.get('login_ok', False)
                 self._status_frame.set_icon_state('login', login_ok)
+                self._set_state_text('prpa_ctl_st_ready',
+                                     'prpa_ctl_st_login' if login_ok else 'prpa_ctl_st_no_login',
+                                     *(['prpa_ctl_st_mon'] if mon_active else []),
+                                     *(['prpa_ctl_st_esc'] if cli_esc_active else []))
                 if sync_vars:
                     self._prp_cli_esc_var.set(remote_states.get('cli_esc', False))
                     if self._on_remote_states is not None:
@@ -463,6 +444,7 @@ class PRP_ControlFrame(ttk.Frame):
                 return
 
         self._change_btn_states('rsp_stop')
+        self._set_state_text('prpa_ctl_st_none')
         self._status_frame.set_icon_alarm_state('pending', False)
         self._status_frame.set_icon_alarm_state('handshake', False)
         self._status_frame.set_icon_state_cfg('handshake', 'disco')
