@@ -197,7 +197,9 @@ class PRP_ControlFrame(ttk.Frame):
 
     def _get_extra_state_updates(self):
         if self._state_provider is None:
-            return {}
+            # Seitenleiste: Einstellungen aus dem Monitor-Tab des Admin-Fensters übernehmen
+            wish = getattr(self._get_prp(), 'rem_mon_wish', None)
+            return dict(wish) if isinstance(wish, dict) else {}
         state_updates = self._state_provider()
         if isinstance(state_updates, dict):
             return state_updates

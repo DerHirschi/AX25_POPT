@@ -1607,6 +1607,30 @@ _P3A = {
 }
 # == Phase 5 Rest: PRP-Leiste in der Seitenleiste (guiPRP_control.py)
 _P3A.update({
+    'prpa_ed_rows_cut': (
+        'Weitere Einträge sind ausgeblendet. Wähle links einen Unterbereich.',
+        'More entries are hidden. Pick a subsection on the left.',
+        'Meer items zijn verborgen. Kies links een onderdeel.',
+        "D'autres entrées sont masquées. Choisissez une sous-section à gauche.",
+        'Další položky jsou skryté. Vyberte vlevo podsekci.',
+        'Pozostałe wpisy są ukryte. Wybierz podsekcję po lewej.',
+        'Há mais entradas ocultas. Escolha uma subsecção à esquerda.',
+        'Altre voci sono nascoste. Scegli una sottosezione a sinistra.',
+        'Остальные записи скрыты. Выберите подраздел слева.',
+        'Інші записи приховано. Виберіть підрозділ ліворуч.',
+        'Hay más entradas ocultas. Elige una subsección a la izquierda.'),
+    'prpa_mon_wait_ack': (
+        'Die letzte Änderung ist noch nicht bestätigt. Warte auf die Station und versuche es dann erneut.',
+        'The last change is not confirmed yet. Wait for the station, then try again.',
+        'De laatste wijziging is nog niet bevestigd. Wacht op het station en probeer het opnieuw.',
+        "La dernière modification n'est pas encore confirmée. Attendez la station puis réessayez.",
+        'Poslední změna ještě není potvrzena. Počkejte na stanici a zkuste to znovu.',
+        'Ostatnia zmiana nie jest jeszcze potwierdzona. Poczekaj na stację i spróbuj ponownie.',
+        'A última alteração ainda não foi confirmada. Aguarde a estação e tente novamente.',
+        "L'ultima modifica non è ancora confermata. Attendi la stazione e riprova.",
+        'Последнее изменение ещё не подтверждено. Дождитесь станции и повторите.',
+        'Останню зміну ще не підтверджено. Зачекайте на станцію й повторіть.',
+        'El último cambio aún no está confirmado. Espera a la estación y vuelve a intentarlo.'),
     'prpa_led_login_signed': (
         'Angemeldet. Admin-Anfragen werden signiert, nicht verschlüsselt.',
         'Logged in. Admin requests are signed, not encrypted.',

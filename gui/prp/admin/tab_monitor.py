@@ -279,14 +279,21 @@ class MonitorTab(TabBase):
             wait = 60
         wait = min(max(wait, BATCH_WAIT_RANGE[0]), BATCH_WAIT_RANGE[1])
         mode = {v: k for k, v in self._batch_labels.items()}.get(self._batch_var.get(), 'auto')
-        return dict(rem_mon_port=port,
+        wish = dict(rem_mon_port=port,
                     rem_mon_incl=calls_from_text(self._incl_var.get()),
                     rem_mon_excl=calls_from_text(self._excl_var.get()),
                     batch_mode=mode,
                     batch_wait=wait)
+        if self.prp is not None:
+            self.prp.rem_mon_wish = dict(wish)
+        return wish
 
     def _send(self, updates, what):
-        if self.prp is None or self._pending():
+        if self.prp is None:
+            return
+        if self._pending():
+            logger.info("PRP Monitor: vorherige Änderung noch nicht bestätigt, nichts gesendet")
+            self.win.set_status(tr('prpa_mon_wait_ack'), 'quiet')
             return
         if not self.prp.send_remote_state_update(updates):
             if what == 'filter':

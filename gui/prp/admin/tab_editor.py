@@ -24,6 +24,9 @@ _TT = "__t__"
 _TV = "v"
 MAX_TEXT = 5000
 MAX_LIST = 100
+# Höchstzahl Formularzeilen: jedes Widget kostet X11-Speicher, ein zu hohes Formular endet in
+# "BadAlloc (X_CreatePixmap)" und beendet PoPT (z. B. mh_cfg mit über 1000 DX-Alarm-Einträgen).
+MAX_ROWS = 300
 ADMIN_REQ_OVERHEAD = 9 + 12      # Frame + JSON-Gerüst eines Set-Requests
 
 
@@ -96,6 +99,7 @@ class EditorTab(TabBase):
         self._changes = {}         # voller Pfad -> neuer Wert
         self._invalid = set()      # Pfade mit ungültiger Eingabe
         self._form_vars = {}
+        self._rows_left = MAX_ROWS
         self._current = None
         if mode == MODE_CONFIG:
             self._sub_get, self._sub_set = 'GET_CONFIG', 'SET_CONFIG'
@@ -246,7 +250,7 @@ class EditorTab(TabBase):
     def _insert_subtree(self, parent, value):
         for child in self._tree.get_children(parent):
             self._tree.delete(child)
-        if not isinstance(value, dict):
+        if not isinstance(value, dict) or len(value) > MAX_LIST:
             return
         for key in sorted(value, key=str):
             sub = value[key]
@@ -335,8 +339,12 @@ class EditorTab(TabBase):
         self._clear_form()
         self._path.configure(text=path)
         value = self._get_path_value(path)
+        self._rows_left = MAX_ROWS
         if isinstance(value, dict):
-            self._build_rows(value, path, 0, 0)
+            row = self._build_rows(value, path, 0, 0)
+            if self._rows_left <= 0:
+                ttk.Label(self._form, text=tr('prpa_ed_rows_cut'), style='PRPQuiet.TLabel').grid(
+                    row=row, column=0, columnspan=2, sticky='w', pady=(12, 0))
         else:
             self._build_row(path.split('.')[-1], value, path.rsplit('.', 1)[0] if '.' in path else '', 0, 0)
         self._form.columnconfigure(1, weight=1)
@@ -349,10 +357,23 @@ class EditorTab(TabBase):
         simple = [k for k in keys if not isinstance(data[k], dict)]
         nested = [k for k in keys if isinstance(data[k], dict)]
         for key in simple:
+            if self._rows_left <= 0:
+                return row
+            self._rows_left -= 1
             row = self._build_row(key, data[key], base, depth, row)
         for key in nested:
+            if self._rows_left <= 0:
+                return row
+            self._rows_left -= 1
             ttk.Label(self._form, text=str(key), style='PRPTitle.TLabel').grid(
                 row=row, column=0, columnspan=2, sticky='w', padx=(depth * 18, 0), pady=(12, 2))
+            if len(data[key]) > MAX_LIST:
+                # Riesige Unterbereiche nicht aufklappen (Werte bleiben unverändert)
+                ttk.Label(self._form, text=tr('prpa_ed_too_big').format(len(data[key])),
+                          style='PRPQuiet.TLabel').grid(row=row + 1, column=0, columnspan=2, sticky='w',
+                                                        padx=((depth + 1) * 18, 0), pady=3)
+                row += 2
+                continue
             row = self._build_rows(data[key], f'{base}.{key}', depth + 1, row + 1)
         return row
 

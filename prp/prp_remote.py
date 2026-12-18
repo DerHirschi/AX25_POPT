@@ -46,6 +46,9 @@ class PRPremote:
         # ===================================================================
         # == Rechte
         self._rights         = PRPRightsManager(port_handler, prp_root=self)
+        # Vom Admin-Fenster gewählte Monitor-Einstellungen (Port, Filter, Batch). Die Seitenleiste
+        # schickt sie beim Starten mit, sonst lief der Monitor immer mit dem alten Port weiter.
+        self.rem_mon_wish    = {}
 
         # ===================================================================
         # ======== PRP-Classes
