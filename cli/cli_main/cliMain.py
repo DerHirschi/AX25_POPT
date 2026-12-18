@@ -8,7 +8,7 @@ from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
 from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
 from cli.cli_commands.cli_cmd_path import CliCmdPath
-from cli.cli_commands.cli_cmd_poker import CliCmdPoker
+from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
@@ -124,7 +124,7 @@ class DefaultCLI(object):
         self._aprs_chat_cmds  = CliCmdAprsChat(self)
         self._path_cmds       = CliCmdPath(self)
         self._cli_cfg_cmds    = CliCmdCliCFG(self)
-        self._poker_cmds      = CliCmdPoker(self)
+        self._game_cmds       = CliCmdGame(self)
         self._BaycomAuth_srv  = BaycomLoginServer(self)
         self._CliMonitor      = CliCmdMonitor(self)
 
@@ -201,8 +201,9 @@ class DefaultCLI(object):
             #
             'HELP':     (1, self._help_cmds.cmd_help,                         self._getTabStr_CLI('help'),        False),
             '?':        (0, self._help_cmds.cmd_shelp,                        self._getTabStr_CLI('cmd_shelp'),   False),
-            # Poker
-            'POKER':    (3, self._poker_cmds.cmd_poker,             "Poker (Texas Hold'em)",            False),
+            # Games (games/, cli_cmd_game.py)
+            'GAME':     (2, self._game_cmds.cmd_game,               "Games: Poker, Chess, Checkers, Mill ...", False),
+            'POKER':    (3, self._game_cmds.cmd_poker,              "Poker (Texas Hold'em)",            False),
             # === Baycom Auth
             'SYS':      (3, self._BaycomAuth_srv.cmd_baycomSrv_login,  "Sys Login (BaycomAuth)", False),
             'LOGOUT':   (4, self._BaycomAuth_srv.cmd_baycomSrv_logout, "Sys Logout", False),
@@ -231,6 +232,10 @@ class DefaultCLI(object):
         # Add APRS Chat State 10
         self._StateManager.add_state(self._aprs_chat_cmds.own_state_id,
                                      self._aprs_chat_cmds.aprs_chat_state)
+        # ============================================
+        # Add Game State 20
+        self._StateManager.add_state(self._game_cmds.own_state_id,
+                                     self._game_cmds.game_state)
         # ============================================
         # Add BayCom Auth State 50
         self._StateManager.add_state(self._BaycomAuth_srv.own_state_id,
@@ -381,6 +386,9 @@ class DefaultCLI(object):
                 self.cli_name,
                 is_auth=self._BaycomAuth_srv.is_auth
             )
+            # GAME came after POKER: stored right tables only know POKER
+            if 'POKER' in allowed and 'GAME' not in allowed:
+                allowed = list(allowed) + ['GAME']
             return [cmd for cmd in self._command_set if cmd in allowed]
 
         logger.error("CLI: PRP-Rechte Manager nicht gefunden. AttributeError")
@@ -716,7 +724,7 @@ class DefaultCLI(object):
         # CMD Input for No User Terminals ( Node ... )
         ret = self._find_cmd()
         if self._crone_state_index not in [100] and \
-                self.state_index not in [2, 4, 8, 10]:  # Not Quit| 8 = BBS send msg, 10 = APRS Chat
+                self.state_index not in [2, 4, 8, 10, 20]:  # Not Quit| 8 = BBS send msg, 10 = APRS Chat, 20 = Game
             if self.skip_prompt:
                 self.skip_prompt = False
             else:
@@ -878,6 +886,7 @@ class DefaultCLI(object):
         """ Global Crone Tasks """
         if not self._connection.is_link:
             self.cli_state_crone()
+        self._game_cmds.cron()
 
     def cli_state_crone(self):
         """ State Crone Tasks """
@@ -892,6 +901,8 @@ class DefaultCLI(object):
         self._aprs_chat_cmds.aprs_chat_cleanup()
         # ====== CLI Monitor
         self._CliMonitor.cleanup()
+        # ====== Games (seat is kept for a while, see GameManager.GRACE)
+        self._game_cmds.cleanup()
 
     ########################################################
     # States
