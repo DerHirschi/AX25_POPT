@@ -183,9 +183,13 @@ class TestRouteCheck(RoutingSimBase):
         self.assertEqual(self.a.check.sent['manual'], 1)
 
     def test_planner_off_by_default(self):
+        # verify is on by default, but without suspicions or locks nothing is sent
+        self.a.check.tick()
+        self.assertEqual(self.a.check.pause, 'idle')
+        self.assertFalse(self.a.nrr.pending)
+        self.configure(verify=False)
         self.a.check.tick()
         self.assertEqual(self.a.check.pause, 'off')
-        self.assertFalse(self.a.nrr.pending)
 
     def test_cyclic_with_gap_and_per_dest(self):
         self.configure(cyclic=True)
@@ -444,7 +448,8 @@ class TestHardNrrFailure(RoutingSimBase):
         self.b.db.block_route(self.b.db.find_peer('CCC'), 'CCC')
 
     def test_no_route_answer_locks(self):
-        self.configure(effect=True, passive=False)
+        # verify off: a manual 'no route' locks at once (behaviour before verification)
+        self.configure(effect=True, passive=False, verify=False)
         self._break_b()
         self.a.route_trace('CCC')
         pump()
@@ -459,6 +464,7 @@ class TestHardNrrFailure(RoutingSimBase):
         self.assertNotIn('CCC', self.a.check.paths)
 
     def test_no_route_effect_off_display_only(self):
+        self.configure(verify=False)
         self._break_b()
         self.a.route_trace('CCC')
         pump()
@@ -469,6 +475,7 @@ class TestHardNrrFailure(RoutingSimBase):
 
     def test_loop_answer(self):
         chk = self.a.check
+        self.configure(verify=False)
         chk.nrr_result(dict(dest='CCC', via='BBB', status='loop', text='Route (DG): AAA BBB CCC BBB*<loop> AAA'))
         self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'dead')
         self.assertIn('loop', self.a.db.changes[-1][2])
@@ -507,3 +514,194 @@ class TestHardNrrFailure(RoutingSimBase):
         chk.tick()
         self.assertEqual(chk.sent['auto'], 2)
         self.assertFalse(chk._demand)
+
+
+class TestVerifyProbation(RoutingSimBase):
+    """Manual 'no route' / 'loop' -> suspect + verification; probe before a lock ends;
+    probation with penalty factor; backoff of repeated locks."""
+
+    def setUp(self):
+        super().setUp()
+        from core.routing.config import getNew_check_cfg
+        self.cfg = getNew_check_cfg()
+        self.cfg.update(effect=True)
+        self.a.check.configure(self.cfg)
+        self.advance(15)
+        self.chk = self.a.check
+        self.peer = self.a.db.find_peer('BBB')
+
+    def configure(self, **values):
+        self.cfg.update(values)
+        self.chk.configure(self.cfg)
+
+    def _break_b(self, broken=True):
+        peer_c = self.b.db.find_peer('CCC')
+        if broken:
+            self.b.db.block_route(peer_c, 'CCC')
+        else:
+            self.b.db.unblock_route('CCC', 'CCC')
+
+    def _send_due(self):
+        self.chk.next_auto = 0
+        self.chk.tick()
+        pump()
+
+    def test_manual_no_route_is_suspect_then_verified(self):
+        self._break_b()
+        self.a.route_trace('CCC')
+        pump()
+        state = self.chk.pairs[('CCC', 'BBB')]
+        self.assertEqual(state.state, 'suspect')
+        self.assertFalse(state.blocked)
+        self.assertIn(('CCC', 'BBB'), self.chk._verify)
+        self.assertTrue(self.peer.routes['CCC'].quality)        # still used while suspect
+        self.chk.tick()
+        self.assertEqual(self.chk.sent['auto'], 0)              # not before recheck_gap
+        self.chk._verify[('CCC', 'BBB')] = 0
+        self._send_due()
+        self.assertEqual(self.chk.sent['auto'], 1)
+        self.assertEqual(state.state, 'dead')                   # confirmed: locked
+        self.assertTrue(state.blocked)
+        self.assertEqual(self.peer.routes['CCC'].quality, 0)
+        self.assertIn('verify: no route', self.a.db.changes[-1][2])
+
+    def test_verification_ok_clears_suspicion(self):
+        self._break_b()
+        self.a.route_trace('CCC')
+        pump()
+        self._break_b(False)                                     # repaired in the meantime
+        self.chk._verify[('CCC', 'BBB')] = 0
+        self._send_due()
+        self.assertEqual(self.chk.pairs[('CCC', 'BBB')].state, 'ok')
+        self.assertFalse(self.chk._verify)
+
+    def _lock(self):
+        self.chk.observe('CCC', 'BBB', False, 'nrr', 'no route', active=True, hard='no_route')
+        state = self.chk.pairs[('CCC', 'BBB')]
+        self.assertEqual((state.state, state.blocked, state.lock), ('dead', True, 7200.0))
+        return state
+
+    def _near_end(self, state):
+        state.since = time.time() - state.lock + self.chk.probe_lead() - 1
+
+    def test_probe_before_lock_end_releases(self):
+        reported = self.peer.routes['CCC'].quality
+        state = self._lock()
+        self.chk.tick()
+        self.assertEqual(self.chk.sent['auto'], 0)              # long before the end: no probe
+        self._near_end(state)
+        self._send_due()                                         # probe over the locked neighbour
+        self.assertEqual(self.chk.sent['auto'], 1)
+        # no other way to CCC: released in full at once, no probation
+        self.assertEqual(state.state, 'ok')
+        self.assertEqual(self.peer.routes['CCC'].quality, reported)
+        self.assertIn('probe: ok', self.a.db.changes[-1][2])
+
+    def test_probe_failure_locks_again_with_backoff(self):
+        self._break_b()
+        state = self._lock()
+        self._near_end(state)
+        self._send_due()
+        self.assertEqual(state.state, 'dead')
+        self.assertEqual((state.level, state.lock), (1, 14400.0))   # doubled
+        self.assertTrue(state.blocked)
+        self.assertEqual(state.probes, 0)
+
+    def test_probe_timeout_retried_once(self):
+        state = self._lock()
+        self._near_end(state)
+        self.chk.next_auto = 0
+        self.chk.tick()
+        uid = next(iter(self.chk.pending))
+        self.chk.nrr_result(dict(uid=uid, dest='CCC', via='BBB', status='timeout', text='no answer'))
+        self.a.nrr.pending.clear()
+        self.assertEqual((state.state, state.probes), ('dead', 1))
+        self.chk.next_auto = 0
+        self.chk.tick()
+        uid = next(iter(self.chk.pending))
+        self.chk.nrr_result(dict(uid=uid, dest='CCC', via='BBB', status='timeout', text='no answer'))
+        self.assertEqual((state.state, state.level), ('dead', 1))
+        self.assertIn('no answer, locked again', self.a.db.changes[-1][2])
+
+    def test_lock_end_waits_for_running_probe(self):
+        state = self._lock()
+        self._near_end(state)
+        self.chk.next_auto = 0
+        self.chk.tick()                                          # probe sent, answer pending
+        state.since -= 3600
+        self.chk.tick()
+        self.assertEqual(state.state, 'dead')
+
+    def test_probation_with_alternative(self):
+        from unittest import mock
+        reported = self.peer.routes['CCC'].quality
+        state = self._lock()
+        with mock.patch.object(self.chk, 'has_alternative', return_value=True):
+            self.chk._release(state, 'test')
+        self.assertEqual((state.state, state.factor, state.blocked), ('probation', 4, False))
+        self.assertEqual(self.peer.routes['CCC'].quality, reported * 4)
+        # a new report of the neighbour keeps the penalty
+        self.a.db.update_route(self.peer, 'CCC', reported + 10)
+        self.assertEqual(self.peer.routes['CCC'].quality, (reported + 10) * 4)
+        state.step_since -= 600
+        self.chk.tick()
+        self.assertEqual((state.state, state.factor), ('probation', 2))
+        self.assertEqual(self.peer.routes['CCC'].quality, (reported + 10) * 2)
+        state.step_since -= 600
+        self.chk.tick()
+        self.assertEqual((state.state, state.factor), ('ok', 0))
+        self.assertEqual(self.peer.routes['CCC'].quality, reported + 10)
+        self.assertFalse(self.a.db.route_penalty)
+
+    def test_failure_in_probation_locks_with_backoff(self):
+        from unittest import mock
+        state = self._lock()
+        with mock.patch.object(self.chk, 'has_alternative', return_value=True):
+            self.chk._release(state, 'test')
+        self.chk.observe('CCC', 'BBB', False, 'l4', 'failure')
+        self.assertEqual((state.state, state.level, state.lock), ('dead', 1, 14400.0))
+        self.assertEqual(self.peer.routes['CCC'].quality, 0)
+        self.assertFalse(self.a.db.route_penalty)
+
+    def test_lock_time_backoff_cap(self):
+        self.assertEqual(self.chk.lock_time(0), 7200)
+        self.assertEqual(self.chk.lock_time(3), 7200 * 8)
+        self.assertEqual(self.chk.lock_time(10), 1440 * 60)     # backoff_max 24 h
+        self.configure(backoff=False)
+        self.assertEqual(self.chk.lock_time(3), 7200)
+
+    def test_effect_off_ends_probation(self):
+        from unittest import mock
+        reported = self.peer.routes['CCC'].quality
+        state = self._lock()
+        with mock.patch.object(self.chk, 'has_alternative', return_value=True):
+            self.chk._release(state, 'test')
+        self.configure(effect=False)
+        self.assertEqual(state.state, 'ok')
+        self.assertEqual(self.peer.routes['CCC'].quality, reported)
+
+    def test_has_alternative(self):
+        self.assertFalse(self.chk.has_alternative('CCC', 'BBB'))
+        self.assertTrue(self.b.check.has_alternative('AAA', 'XXX'))
+
+    def test_fast_learn_keeps_reported_quality(self):
+        # a frame over the locked neighbour (e.g. the NRR answer) fast-learns LEARN: that is no
+        # report of the neighbour and must not replace the remembered quality
+        from core.routing.constants import LEARN
+        self._lock()
+        self.a.db.add_route(self.peer, 'CCC', LEARN)
+        self.assertEqual(self.a.db.route_blocks[('CCC', 'BBB')], 10)
+        self.a.db.add_route(self.peer, 'CCC', 25)                  # a real report counts
+        self.assertEqual(self.a.db.route_blocks[('CCC', 'BBB')], 25)
+        self.assertEqual(self.peer.routes['CCC'].quality, 0)
+
+    def test_cli_view(self):
+        from core.routing import cli_view
+        state = self._lock()
+        text = cli_view.show_check(self.chk.snapshot())
+        self.assertIn('verify on, backoff on', text)
+        self.assertIn('dead, blocked', text)
+        from unittest import mock
+        with mock.patch.object(self.chk, 'has_alternative', return_value=True):
+            self.chk._release(state, 'test')
+        self.assertIn('probation x4', cli_view.show_check(self.chk.snapshot()))

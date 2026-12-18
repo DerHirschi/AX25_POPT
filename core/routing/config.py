@@ -86,9 +86,14 @@ def normalize_auto_cfg(auto) -> dict:
 # (default, low, high) of the numeric keys
 CHECK_LIMITS = dict(min_gap=(60, 30, 3600), per_dest=(6, 1, 168), bytes_hour=(4000, 500, 100000),
                     timeout=(120, 30, 600), fail_count=(3, 2, 10), fail_window=(30, 5, 240),
-                    ok_count=(2, 1, 10), max_block=(120, 10, 1440), keep_days=(180, 7, 3650))
+                    ok_count=(2, 1, 10), max_block=(120, 10, 1440), keep_days=(180, 7, 3650),
+                    # probation after a lock: start factor (halved per step), minutes per step;
+                    # backoff_max: longest lock in minutes when locks double (backoff)
+                    probation_factor=(4, 1, 16), probation_step=(10, 1, 240), backoff_max=(1440, 10, 10080))
+# verify: manual 'no route'/'loop' -> suspect + one automatic recheck; one NRR over the locked
+# neighbour before a lock ends. backoff: a failed probation / verification doubles the lock.
 CHECK_SWITCHES = dict(passive=True, effect=False, on_demand=False, cyclic=False, alternatives=True,
-                      history=True)
+                      history=True, verify=True, backoff=True)
 
 
 def getNew_check_cfg() -> dict:
