@@ -171,6 +171,22 @@ class TestTelnetConfig(unittest.TestCase):
         self.assertFalse(link_port_allowed({'link_ports': [1]}, 3))
 
 
+class TestTelnetConfigPersistence(unittest.TestCase):
+    def test_parm_telnet_survives_port_cfg_update(self):
+        """ Main_CFG._update_old_PORT_CFGs() keeps only keys of getNew_port_cfg() (runs at every start). """
+        from cfg.popt_config import Main_CFG
+        stored = getNew_port_cfg()
+        stored.update(parm_PortNr=3, parm_PortTyp='TELNET',
+                      parm_telnet=dict(station=NODE, max_sessions=4, link_ports=[1, 2]))
+        fake = SimpleNamespace(_config={'port_cfgs': {3: stored}})
+        Main_CFG._update_old_PORT_CFGs(fake)
+        loaded = fake._config['port_cfgs'][3]['parm_telnet']
+        self.assertEqual(normalize_telnet_cfg(loaded)['max_sessions'], 4)
+        self.assertEqual(loaded['link_ports'], [1, 2])
+        self.assertEqual(getNew_port_cfg()['parm_telnet'], {})
+        self.assertIsNot(getNew_port_cfg()['parm_telnet'], getNew_port_cfg()['parm_telnet'])
+
+
 class TestFailLockAndProbe(unittest.TestCase):
     def test_faillock(self):
         now = [0.0]
