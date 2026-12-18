@@ -192,8 +192,12 @@ class TrafficMeter:
         for bucket in buckets + [self._current]:
             over = [0, 0]
             pay = [0, 0]
+            # per minute and port / link: [over_rx, over_tx, pay_rx, pay_tx]
+            m_port = {}
+            m_peer = {}
             for (peer, port_id, kind, direction), (size, frames) in bucket.data.items():
                 d = 0 if direction == 'rx' else 1
+                slot = d + (2 if kind in PAYLOAD_KINDS else 0)
                 if bucket is not self._current:
                     pkind = by_port.setdefault(port_id, {}).setdefault(kind, [0, 0, 0, 0])
                     pkind[d] += size
@@ -201,10 +205,13 @@ class TrafficMeter:
                     ekind = by_peer.setdefault((peer, port_id), {}).setdefault(kind, [0, 0, 0, 0])
                     ekind[d] += size
                     ekind[2 + d] += frames
+                    m_port.setdefault(port_id, [0, 0, 0, 0])[slot] += size
+                    m_peer.setdefault(peer, [0, 0, 0, 0])[slot] += size
                 (pay if kind in PAYLOAD_KINDS else over)[d] += size
             if bucket is not self._current:
                 series.append(dict(t=bucket.start, over_rx=over[0], over_tx=over[1], pay_rx=pay[0], pay_tx=pay[1],
-                                   ports={p: list(v) for p, v in bucket.ports.items()}))
+                                   ports={p: list(v) for p, v in bucket.ports.items()},
+                                   by_port=m_port, by_peer=m_peer))
         ports = []
         port_ids = set(by_port)
         for bucket in buckets:

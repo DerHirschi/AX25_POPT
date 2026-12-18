@@ -59,6 +59,12 @@ class ArpPage(_IpPage):
         super().__init__(master, window)
         self.table = SortableTree(self, ARP_COLUMNS, height=16)
         self.table.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        self.on_ping = None             # set by IpTabs: ping(ip text)
+        self.table.context_menu([(self._getTabStr('rt_btn_ping'), self._ping)])
+
+    def _ping(self, iid: str):
+        if self.on_ping is not None:
+            self.on_ping(iid.split('@', 1)[0])
 
     def update_snapshot(self, snap):
         s = self._getTabStr
@@ -226,6 +232,11 @@ class PingPage(_IpPage):
                 lines.append((result['text'], 'up' if 'unreachable' not in result['text'] else 'down'))
         self.log.append(lines)
 
+    def ping(self, text: str):
+        """Ping from another page (ARP context menu): same as typing the address and sending."""
+        self._target.set(text)
+        self._ping()
+
     def _ping(self):
         engine = self._win.engine
         text = self._target.get().strip()
@@ -263,6 +274,11 @@ class IpTabs(ttk.Frame):
             self._pages[key] = page
         self._nb.bind('<<NotebookTabChanged>>', lambda _e: setattr(self, 'dirty', True))
         self.dirty = False
+        self._pages['arp'].on_ping = self._ping_from_arp
+
+    def _ping_from_arp(self, ip_text: str):
+        self.select_item('ping')
+        self._pages['ping'].ping(ip_text)
 
     def _visible(self):
         try:

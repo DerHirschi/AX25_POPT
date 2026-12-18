@@ -13,7 +13,8 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, theme_background, STATE_SYMBOL
+from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, map_palette, theme_background, \
+    STATE_SYMBOL
 from gui.routing.map_layer import NetworkMapLayer
 from gui.routing.topology import build_network, layout_schematic, NetFilter, node_label
 
@@ -276,7 +277,7 @@ class NetworkTab(ttk.Frame):
         ais = POPT_CFG.get_CFG_aprs_ais()
         self._map.set_position(ais.get('ais_lat', 0.0), ais.get('ais_lon', 0.0))
         self._map.set_zoom(6)
-        self._layer = NetworkMapLayer(self._map, self._colors, on_click=self._select)
+        self._layer = NetworkMapLayer(self._map, map_palette(), on_click=self._select)
 
     def _update_map(self):
         self._ensure_map()
