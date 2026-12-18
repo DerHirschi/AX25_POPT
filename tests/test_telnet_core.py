@@ -172,6 +172,34 @@ class TestLoginMachine(unittest.TestCase):
         self.assertEqual(m.attempts, 0)
 
 
+class TestUserDBFields(unittest.TestCase):
+    def test_client_defaults_private_and_roundtrip(self):
+        from UserDB.UserDBmain import Client, UserDB
+        from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att_fm_dict
+        entry = Client()
+        self.assertEqual((entry.telnet_access, entry.telnet_pw_hash, entry.telnet_pw_set), ('off', None, ''))
+        private = UserDB.__new__(UserDB)
+        UserDB.__init__(private)
+        for key in ('telnet_access', 'telnet_pw_hash', 'telnet_pw_set'):
+            self.assertIn(key, private.not_public_vars)
+        self.assertEqual(auth.apply_password(entry, 'abc'), 'tn_pw_short')
+        self.assertEqual(auth.apply_password(entry, 'geheim1', '18.12.26', iterations=1000), '')
+        auth.set_access(entry, 'password')
+        dumped = cleanup_obj_dict({'MD2SAW': entry})
+        loaded = set_obj_att_fm_dict(new_obj=Client(), input_obj=dumped['MD2SAW'])
+        self.assertTrue(auth.verify_password('geheim1', loaded.telnet_pw_hash))
+        self.assertEqual(auth.access_state(loaded),
+                         dict(mode='password', pw_set=True, pw_date='18.12.26', usable=True, blocked=False))
+        loaded.blocked = True
+        self.assertFalse(auth.access_state(loaded)['usable'])
+        auth.clear_password(loaded)
+        self.assertEqual((loaded.telnet_access, loaded.telnet_pw_hash), ('off', None))
+        self.assertFalse(auth.access_state(None)['usable'])
+        call_only = Client()
+        auth.set_access(call_only, 'call')
+        self.assertTrue(auth.access_state(call_only)['usable'])
+
+
 class TestAccessLog(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix='popt_tn_')

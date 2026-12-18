@@ -101,3 +101,37 @@ def dummy_verify(password=''):
 
 def normalize_access(mode) -> str:
     return mode if mode in TN_ACCESS_MODES else TN_ACCESS_OFF
+
+
+# ---------------------------------------------------------------------- user DB entry helpers
+def apply_password(entry, password: str, date_str: str = '', iterations: int = DEFAULT_ITERATIONS) -> str:
+    """ Set the telnet password of a user DB entry (sysop, GUI). '' = ok, else error key. """
+    error = check_password_rules(password)
+    if error:
+        return error
+    entry.telnet_pw_hash = hash_password(password, iterations)
+    entry.telnet_pw_set = str(date_str or '')
+    return ''
+
+
+def clear_password(entry):
+    entry.telnet_pw_hash = None
+    entry.telnet_pw_set = ''
+    if getattr(entry, 'telnet_access', TN_ACCESS_OFF) == TN_ACCESS_PASSWORD:
+        entry.telnet_access = TN_ACCESS_OFF
+
+
+def set_access(entry, mode: str):
+    entry.telnet_access = normalize_access(mode)
+
+
+def access_state(entry) -> dict:
+    """ For GUI/CLI: mode, password set?, date; 'usable' = a login is possible. """
+    if entry is None:
+        return dict(mode=TN_ACCESS_OFF, pw_set=False, pw_date='', usable=False, blocked=False)
+    mode = normalize_access(getattr(entry, 'telnet_access', TN_ACCESS_OFF))
+    pw_set = parse_hash(getattr(entry, 'telnet_pw_hash', None)) is not None
+    blocked = bool(getattr(entry, 'blocked', False))
+    usable = not blocked and (mode == TN_ACCESS_CALL or (mode == TN_ACCESS_PASSWORD and pw_set))
+    return dict(mode=mode, pw_set=pw_set, pw_date=str(getattr(entry, 'telnet_pw_set', '') or ''),
+                usable=usable, blocked=blocked)

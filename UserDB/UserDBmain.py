@@ -80,6 +80,10 @@ class Client(object):
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
     prp_cli_esc_always: bool or None    = None              # None = globale PRP-Option
     prp_auto_login                      = False             # Automatischer PRP-Login
+    # Telnet port (ax25/ax25_ports/telnet): access mode off/password/call, password only as hash
+    telnet_access                       = 'off'
+    telnet_pw_hash: str or None         = None
+    telnet_pw_set                       = ''                # date the sysop set the password
 
 class UserDB:
     def __init__(self):
@@ -102,6 +106,9 @@ class UserDB:
             'rights',
             'auth_password',
             'blocked',
+            'telnet_access',
+            'telnet_pw_hash',
+            'telnet_pw_set',
             # !!!!!!!!!!!!!!!!!!!!!!!
 
             'boxopt_sidestop',
