@@ -19,7 +19,7 @@ ARP_COLUMNS = [('ip', 'IP', 110), ('iface', 'rt_col_iface', 80, tk.CENTER), ('ca
                ('digis', 'Digis', 100), ('mode', 'Mode', 50, tk.CENTER), ('pub', 'Publish', 60, tk.CENTER),
                ('timer', 'Timer', 60, tk.CENTER), ('kind', 'rt_col_kind', 80, tk.CENTER)]
 ANN_COLUMNS = [('call', 'Node', 100), ('ip', 'rt_col_announced', 130), ('state', 'rt_col_state', 90, tk.CENTER),
-               ('reason', 'rt_col_reason', 360)]
+               ('shared', 'rt_col_shared_with', 200), ('reason', 'rt_col_reason', 300)]
 COUNTER_COLUMNS = [('name', 'rt_col_counter', 200), ('value', 'rt_col_value', 100, tk.E)]
 ARP_MODES = ('DG', 'DG', 'VC')
 
@@ -81,9 +81,11 @@ class AnnouncementsPage(_IpPage):
         ip = snap.get('ip', {})
         rows = []
         for item in ip.get('announcements', []):
-            used = item.get('used')
-            rows.append((item['call'], (item['call'], item['ip'], s('rt_used') if used else s('rt_rejected'),
-                                        item.get('reason', '')), ('up' if used else 'down',)))
+            used, standby = item.get('used'), item.get('standby')
+            state = s('rt_used') if used else (s('rt_ip_standby') if standby else s('rt_rejected'))
+            tag = 'up' if used else ('wait' if standby else 'down')
+            rows.append((item['call'], (item['call'], item['ip'], state, ' '.join(item.get('shared_with', [])),
+                                        item.get('reason', '')), (tag,)))
         self.table.set_rows(rows)
 
 
