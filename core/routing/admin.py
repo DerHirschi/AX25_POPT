@@ -352,7 +352,7 @@ class RoutingAdmin:
     # ---- autorouting (core/routing/auto_route.py, TNN L4AUTO) -----------------------
     def auto_set(self, ports: dict | None = None, **values) -> dict:
         """routing['auto']: ports {port_id: mode 0..4} (merged, 0 removes), max_km, unknown,
-        max_links, idle_min. Saved and applied at once (config reload: auto links are re-checked)."""
+        max_links, idle_min, lock_export, lock_transit. Saved and applied at once (config reload: auto links are re-checked)."""
         from core.routing.config import normalize_auto_cfg, AUTO_LIMITS, AUTO_SWITCHES
 
         def fnc(routing):

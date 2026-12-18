@@ -347,12 +347,47 @@ class TestNodeCliCommands(unittest.TestCase):
         eng = tnn_like_engine()
         eng.admin = MagicMock()
         cli = make_node_cli(sysop=False, engine=eng)
-        self._run(cli, 'LINKS', '+ I 0 test9:TEST09')
-        self._run(cli, 'PARMS', '21 20')
-        self.assertIn('Sysop login', self._run(cli, 'ROUTING', 'OFF'))
-        eng.admin.link_add.assert_not_called()
-        eng.admin.set_param.assert_not_called()
-        eng.admin.set_enabled.assert_not_called()
+        # every change attempt: note + the table, nothing changed (display stays open for everyone)
+        for cmd, args, table in (('LINKS', '+ I 0 test9:TEST09', 'Links of TEST1:TEST01'),
+                                 ('PARMS', '21 20', 'Lifetime = 30'),
+                                 ('L3MHEARD', '= 3', 'MHEARD'),
+                                 ('L3MHEARD', '-', 'MHEARD'),
+                                 ('ROUTING', 'OFF', 'Routing:'),
+                                 ('ROUTING', 'ALIAS XYZ', 'Routing:'),
+                                 ('ROUTING', 'AUTO UNKNOWN ON', 'Autorouting:'),
+                                 ('ROUTING', 'AUTO PORT 0 2', 'Autorouting:'),
+                                 ('ROUTING', 'CHECK ON', ''),
+                                 ('ROUTING', 'BLOCK TEST02 TEST01', ''),
+                                 ('ROUTING', 'DEBUG ALL ON', 'Debug log'),
+                                 ('ROUTING', 'DEBUG BUNDLE', 'Debug log')):
+            out = self._run(cli, cmd, args)
+            self.assertIn('Sysop login', out, f'{cmd} {args}')
+            self.assertIn(table, out, f'{cmd} {args}')
+        self.assertEqual(eng.l3heard.max, 10)
+        self.assertEqual([c for c in eng.admin.mock_calls if not c[0].endswith('__')], [])
+
+    def test_ip_changes_need_sysop(self):
+        eng = tnn_like_engine()
+        eng.admin = MagicMock()
+        cli = make_node_cli(sysop=False, engine=eng)
+        for cmd, args in (('IPROUTE', ''), ('ARP', ''), ('IPADDR', ''), ('KERNELIF', 'STATUS'), ('IPSTAT', '')):
+            self.assertNotIn('Sysop login', self._run(cli, cmd, args), cmd)
+        for cmd, args, table in (('IPROUTE', '10.1.0.0/16 + 0 NETROM TEST02', 'IP-Routes'),
+                                 ('ARP', '10.1.1.1 + NETROM DG TEST02', 'ARP-Table'),
+                                 ('IPADDR', '10.9.9.9/24', 'My IP address'),
+                                 ('KERNELIF', 'UP', 'KERNELIF STATUS')):
+            out = self._run(cli, cmd, args)
+            self.assertIn('Sysop login', out, cmd)
+            self.assertIn(table, out, cmd)
+        self.assertEqual([c for c in eng.admin.mock_calls if not c[0].endswith('__')], [])
+
+    def test_tables_for_everyone(self):
+        eng = tnn_like_engine()
+        eng.admin = MagicMock()
+        cli = make_node_cli(sysop=False, engine=eng)
+        for cmd, args in (('ROUTING', 'AUTO'), ('ROUTING', 'CHECK'), ('ROUTING', 'DEBUG'), ('ROUTING', 'LOG'),
+                          ('PARMS', ''), ('L4PARMS', ''), ('ROUTES', 'TEST02')):
+            self.assertNotIn('Sysop login', self._run(cli, cmd, args), f'{cmd} {args}')
 
     def test_sysop_changes(self):
         eng = tnn_like_engine()

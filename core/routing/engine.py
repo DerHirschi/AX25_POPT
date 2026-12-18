@@ -332,9 +332,13 @@ class RoutingEngine:
 
     @staticmethod
     def transit_blocked(in_peer, out_peer) -> bool:
-        """PoPT transit lock between two links (symmetric, config no_transit_with)."""
+        """PoPT transit lock between two links (symmetric, config no_transit_with; an auto link
+        with lock_transit_all is locked against every other link)."""
         if in_peer is None or out_peer is None or in_peer is out_peer:
             return False
+        if (getattr(in_peer, 'lock_transit_all', False) or getattr(out_peer, 'lock_transit_all', False)) \
+                and not (getattr(in_peer, 'internal', False) or getattr(out_peer, 'internal', False)):
+            return True     # PoPT-own stations (internal links) are part of the own node
         return out_peer.call in in_peer.no_transit_with or in_peer.call in out_peer.no_transit_with
 
     def get_port(self, port_id: int):
@@ -382,10 +386,12 @@ class RoutingEngine:
         to the node call that is no configured link. Autorouting (TNN L4AUTO): the connection
         becomes an interlink if the port mode and the distance filter allow it.
         Returns self (claimed), False (refused: the frame is kept for a recheck after a config
-        change and not given to the CLI) or None (no autorouting on this connection)."""
+        change and not given to the CLI) or None (no autorouting on this connection).
+        Port mode 0 refuses too (reason 'mode'): NET/ROM binary data to the node call is logged
+        and dropped, never processed by the CLI."""
         if not self.enabled or not getattr(conn, 'is_incoming_conn', False):
             return None
-        if norm_call(conn.my_call_str) != self.node_call or not self.auto.mode(int(conn.port_id)):
+        if norm_call(conn.my_call_str) != self.node_call:
             return None
         call, port_id = norm_call(conn.to_call_str), int(conn.port_id)
         typ, reason, km = self.auto.decide(call, port_id, int(pid))

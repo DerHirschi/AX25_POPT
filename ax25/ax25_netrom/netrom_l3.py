@@ -437,7 +437,7 @@ class NetRomL3:
                 quality = 0         # routing bridge: not exported to this protocol class
             entry = peer.route(node.call)
             reported = entry.reported_quality
-            if best is not None and best.call in peer.no_export_via:
+            if peer.export_blocked(best):
                 # PoPT export filter: withdraw once if it was reported, else never send
                 if not reported:
                     continue
@@ -524,7 +524,7 @@ class NetRomL3:
         frames, buf = [], bytearray(codec.encode_nodes_header(self.e.alias))
         if with_nodes:
             for node, best, quality in self._bake_entries():
-                if best.call in peer.no_export_via:
+                if peer.export_blocked(best):
                     continue        # PoPT export filter
                 qual = rtt2qual(quality)
                 if qual <= self.e.params['min_quality']:
