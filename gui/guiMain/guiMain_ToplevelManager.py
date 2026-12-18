@@ -163,11 +163,15 @@ class ToplevelManager:
         if hasattr(self.prp_remote_win, 'gui_prp_response_handler'):
             resp, remote_uid = arg
             self.prp_remote_win.gui_prp_response_handler(resp, remote_uid)
+        if hasattr(self.prp_admin_win, 'gui_prp_response_handler'):
+            self.prp_admin_win.gui_prp_response_handler(*arg)
 
     def prp_remote_update_mon(self, rem_mon_ax25conf: dict, remote_uid: str):
         # == Update Remote Mon GUI if open
         if hasattr(self.prp_remote_win, 'rem_mon_update'):
             self.prp_remote_win.rem_mon_update(rem_mon_ax25conf, remote_uid)
+        if hasattr(self.prp_admin_win, 'rem_mon_update'):
+            self.prp_admin_win.rem_mon_update(rem_mon_ax25conf, remote_uid)
 
     # ================================
     def open_link_holder_sett(self):

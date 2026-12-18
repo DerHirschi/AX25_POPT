@@ -2,22 +2,26 @@
 PRP-Admin-Fenster (Phase 5, DESIGN_PRP_ADMIN_GUI.md)
 
     links   Stationen (nur echte PRP-Verbindungen) + Anmelden/Abmelden
-    rechts  Stationskopf (Rufzeichen, Zustand in Worten, Linkrate) + Tabs
+    rechts  Stationskopf (Rufzeichen, Statusleuchten, Zustand in Worten, Linkrate) + Tabs
     unten   Kanalstreifen: was auf diesem Link unterwegs ist und wartet, in Sekunden; offene Aufträge
 
 Lebenszyklus wie die übrigen PoPT-Fenster: ToplevelManager.prp_admin_win, tasker() alle 250 ms,
 destroy_win(). PRP-Antworten kommen im RX-Thread an und werden über den Admin-Client im
-Tk-Thread ausgeliefert (client.poll()).
+Tk-Thread ausgeliefert (client.poll()). Remote-Monitor-Pakete und PRP-Antworten (Login/Logout) reicht
+der ToplevelManager im Tk-Thread über rem_mon_update() / gui_prp_response_handler() herein.
 """
 import time
 import tkinter as tk
 from tkinter import ttk
 
-from prp.prp_remote import PRPremote
+from prp.prp_const import PRP_OPT_STATE_UPDATE
+from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
 from .channel_strip import ChannelStrip
+from .status_lights import StatusLights
 from .tab_overview import OverviewTab
+from .tab_monitor import MonitorTab
 from .tab_editor import EditorTab, MODE_CONFIG, MODE_USERDB
 from .tab_logs import LogsTab
 from .tab_files import FilesTab
@@ -27,6 +31,7 @@ from .tab_console import ConsoleTab
 STATION_REFRESH_S = 1.0
 STATUS_HOLD_S     = 20.0
 LOGIN_WAIT_S      = 120.0
+FAIL_SHOW_S       = 30.0       # so lange blinkt eine Leuchte nach abgelehnter Anmeldung / gescheitertem Handshake
 
 
 class PRPAdminWindow(tk.Toplevel):
@@ -57,6 +62,9 @@ class PRPAdminWindow(tk.Toplevel):
         self._status_until = 0.0
         self._login_sent = 0.0
         self._view = None
+        self._login_failed = 0.0
+        self._hs_failed = 0.0
+        self._hs_was_pending = False
 
         self._build()
         self._scan_stations(prefer=self._current_channel_uid())
@@ -106,16 +114,19 @@ class PRPAdminWindow(tk.Toplevel):
         head.columnconfigure(0, weight=1)
         self._call_lbl = ttk.Label(head, style='PRPCall.TLabel')
         self._call_lbl.grid(row=0, column=0, sticky='w')
-        self._rate_lbl = ttk.Label(head, style='PRPQuiet.TLabel')
-        self._rate_lbl.grid(row=0, column=1, sticky='se')
+        self._lights = StatusLights(head, self.fonts)
+        self._lights.grid(row=0, column=1, sticky='e')
         self._state_lbl = ttk.Label(head)
-        self._state_lbl.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        self._state_lbl.grid(row=1, column=0, sticky='w', pady=(2, 0))
+        self._rate_lbl = ttk.Label(head, style='PRPQuiet.TLabel')
+        self._rate_lbl.grid(row=1, column=1, sticky='e', pady=(2, 0))
 
         self._nb = ttk.Notebook(work)
         self._nb.grid(row=2, column=0, sticky='nsew', pady=(12, 0))
         self._nb.enable_traversal()
         self._tabs = [
             (OverviewTab(self._nb, self), 'prpa_tab_overview'),
+            (MonitorTab(self._nb, self), 'prpa_tab_monitor'),
             (EditorTab(self._nb, self, MODE_CONFIG), 'prpa_tab_config'),
             (EditorTab(self._nb, self, MODE_USERDB), 'prpa_tab_users'),
             (LogsTab(self._nb, self), 'prpa_tab_logs'),
@@ -216,6 +227,9 @@ class PRPAdminWindow(tk.Toplevel):
         self._prp = self._stations.get(uid) if uid else None
         self._client = get_admin_client(self._prp) if self._prp is not None else None
         self._login_sent = 0.0
+        self._login_failed = 0.0
+        self._hs_failed = 0.0
+        self._hs_was_pending = False
         for tab, _k in self._tabs:
             tab.set_station(self._prp, self._client)
         self._strip.set_station(self._prp, self._client)
@@ -308,12 +322,117 @@ class PRPAdminWindow(tk.Toplevel):
             prp.manual_handshake()
         elif state == 'handshake':
             self._login_sent = time.time()
+            self._login_failed = 0.0
             prp.cmd_login_request()
         else:
             prp.cmd_logout()
             if self._client is not None:
                 self._client.admin_ok = None
         self._update_header()
+
+    # ======================================================================
+    # Statusleuchten
+    # ======================================================================
+    def _update_lights(self, now):
+        prp, client, lights = self._prp, self._client, self._lights
+        if prp is None:
+            lights.grid_remove()
+            return
+        lights.grid()
+        rem = prp.get_rem_states
+        own = prp.get_own_states
+        try:
+            pending_states = dict(prp.prp_state_manager.pending_states).get(PRP_OPT_STATE_UPDATE) or {}
+        except AttributeError:
+            pending_states = {}
+
+        # == Handshake
+        hs_pending = bool(prp.is_handshake_pending)
+        if self._hs_was_pending and not hs_pending and not prp.is_handshake:
+            self._hs_failed = now
+        self._hs_was_pending = hs_pending
+        if prp.is_handshake:
+            self._hs_failed = 0.0
+            lights.set('handshake', 'ready', tip=tr('prpa_led_hs_ok'))
+        elif hs_pending:
+            lights.set('handshake', 'air', 'slow', tr('prpa_led_hs_wait'))
+        elif self._hs_failed and now - self._hs_failed < FAIL_SHOW_S:
+            lights.set('handshake', 'danger', 'fast', tr('prpa_led_hs_fail'))
+        else:
+            lights.set('handshake', 'off', tip=tr('prpa_led_hs_off'))
+
+        # == Anmeldung
+        login_ok = bool(rem.get('login_ok'))
+        waiting = bool(self._login_sent) and now - self._login_sent < LOGIN_WAIT_S and not login_ok
+        if not prp.is_handshake:
+            lights.set('login', 'off', tip=tr('prpa_led_login_off'))
+        elif login_ok and client is not None and client.admin_ok is False:
+            lights.set('login', 'danger', tip=tr('prpa_led_login_nack'))
+        elif login_ok:
+            lights.set('login', 'ready', tip=tr('prpa_led_login_ok'))
+        elif waiting:
+            lights.set('login', 'air', 'slow', tr('prpa_led_login_wait'))
+        elif self._login_failed and now - self._login_failed < FAIL_SHOW_S:
+            lights.set('login', 'danger', 'fast', tr('prpa_led_login_fail'))
+        else:
+            lights.set('login', 'off', tip=tr('prpa_led_login_off'))
+
+        # == CLI-ESC (beide Seiten müssen es eingeschaltet haben)
+        if not prp.is_handshake:
+            lights.set('cli_esc', 'off', tip=tr('prpa_led_esc_off'))
+        elif 'cli_esc' in pending_states:
+            lights.set('cli_esc', 'air', 'slow', tr('prpa_led_esc_wait'))
+        elif own.get('cli_esc') and rem.get('cli_esc'):
+            lights.set('cli_esc', 'ready', tip=tr('prpa_led_esc_on'))
+        else:
+            lights.set('cli_esc', 'off', tip=tr('prpa_led_esc_off'))
+
+        # == Remote-Monitor
+        if not prp.is_handshake:
+            lights.set('monitor', 'off', tip=tr('prpa_led_mon_off'))
+        elif 'gui_rem_mon' in pending_states:
+            lights.set('monitor', 'air', 'slow', tr('prpa_led_mon_wait'))
+        elif rem.get('gui_rem_mon'):
+            lights.set('monitor', 'ready', tip=tr('prpa_led_mon_on'))
+        else:
+            lights.set('monitor', 'off', tip=tr('prpa_led_mon_off'))
+
+        # == Offen: Admin-Aufträge, Zustandsänderungen, Anmeldung
+        jobs = sum(1 for j in client.get_jobs() if not j.is_final) if client is not None else 0
+        open_items = jobs + (1 if pending_states else 0) + (1 if waiting else 0)
+        if open_items:
+            lights.set('pending', 'queued', 'slow', tr('prpa_led_pending').format(open_items))
+        else:
+            lights.set('pending', 'off', tip=tr('prpa_led_pending_none'))
+        lights.tick()
+
+    # ======================================================================
+    # Daten vom ToplevelManager (Tk-Thread)
+    # ======================================================================
+    def monitor_history(self, uid):
+        try:
+            buf = self._gui_root.get_remote_monitor_pack_buffer().get(uid)
+        except AttributeError:
+            return []
+        return list(buf) if buf else []
+
+    def rem_mon_update(self, rem_mon_ax25conf, remote_uid):
+        if remote_uid is not None and str(remote_uid) == self._uid:
+            self._monitor_tab().add_packet(rem_mon_ax25conf)
+
+    def gui_prp_response_handler(self, response, remote_uid):
+        if remote_uid is None or str(remote_uid) != self._uid or self._prp is None:
+            return
+        if response == PRP_RM_RESP_LOGIN:
+            self._login_sent = 0.0
+            if not self._prp.get_rem_state_by_key('login_ok'):
+                self._login_failed = time.time()
+                self.set_status(tr('prpa_login_refused'), 'danger')
+        elif response == PRP_RM_RESP_LOGOUT:
+            self._login_sent = 0.0
+
+    def _monitor_tab(self):
+        return self._tabs[1][0]
 
     # ======================================================================
     # Status / Fehler (für die Tabs)
@@ -345,6 +464,7 @@ class PRPAdminWindow(tk.Toplevel):
             self._client.poll()
         self._update_view()
         self._update_header()
+        self._update_lights(now)
         self._strip.tick()
         try:
             current = self._nb.nametowidget(self._nb.select()) if self._prp is not None else None

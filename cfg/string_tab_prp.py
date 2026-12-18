@@ -1005,6 +1005,327 @@ _TR_PRPA.update({
                       '{}: получено {} через {}', '{}: отримано {} через {}', '{}: {} recibidos tras {}'),
 })
 
+# ======================================================================
+# Monitor-Tab, Statusleuchten, CLI-ESC-Schalter
+# Reihenfolge der Übersetzungen: NL, FR, CZ, PL, PT, IT, RU, UA, ES
+# ======================================================================
+_MON = {
+    'prpa_tab_monitor': (
+        'Monitor', 'Monitor',
+        'Monitor', 'Moniteur', 'Monitor', 'Monitor', 'Monitor', 'Monitor', 'Монитор', 'Монітор', 'Monitor'),
+    'prpa_mon_col_dir': (
+        'Richt.', 'Dir.',
+        'Richt.', 'Sens', 'Směr', 'Kier.', 'Dir.', 'Dir.', 'Напр.', 'Напр.', 'Dir.'),
+    'prpa_mon_col_time': (
+        'Zeit', 'Time',
+        'Tijd', 'Heure', 'Čas', 'Czas', 'Hora', 'Ora', 'Время', 'Час', 'Hora'),
+    'prpa_mon_col_port': (
+        'Port', 'Port',
+        'Poort', 'Port', 'Port', 'Port', 'Porta', 'Porta', 'Порт', 'Порт', 'Puerto'),
+    'prpa_mon_col_from': (
+        'Von', 'From',
+        'Van', 'De', 'Od', 'Od', 'De', 'Da', 'От', 'Від', 'De'),
+    'prpa_mon_col_to': (
+        'An', 'To',
+        'Aan', 'À', 'Pro', 'Do', 'Para', 'A', 'Кому', 'Кому', 'A'),
+    'prpa_mon_col_via': (
+        'Via', 'Via',
+        'Via', 'Via', 'Přes', 'Przez', 'Via', 'Via', 'Через', 'Через', 'Vía'),
+    'prpa_mon_col_ctl': (
+        'Typ', 'Type',
+        'Type', 'Type', 'Typ', 'Typ', 'Tipo', 'Tipo', 'Тип', 'Тип', 'Tipo'),
+    'prpa_mon_col_pid': (
+        'PID', 'PID',
+        'PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID'),
+    'prpa_mon_col_size': (
+        'Bytes', 'Bytes',
+        'Bytes', 'Octets', 'Bajty', 'Bajty', 'Bytes', 'Byte', 'Байт', 'Байт', 'Bytes'),
+    'prpa_mon_col_data': (
+        'Daten', 'Data',
+        'Data', 'Données', 'Data', 'Dane', 'Dados', 'Dati', 'Данные', 'Дані', 'Datos'),
+    'prpa_mon_view_text': (
+        'Text', 'Text',
+        'Tekst', 'Texte', 'Text', 'Tekst', 'Texto', 'Testo', 'Текст', 'Текст', 'Texto'),
+    'prpa_mon_view_list': (
+        'Liste', 'List',
+        'Lijst', 'Liste', 'Seznam', 'Lista', 'Lista', 'Elenco', 'Список', 'Список', 'Lista'),
+    'prpa_mon_clear': (
+        'Leeren', 'Clear',
+        'Wissen', 'Effacer', 'Vymazat', 'Wyczyść', 'Limpar', 'Svuota', 'Очистить', 'Очистити', 'Vaciar'),
+    'prpa_mon_sum': (
+        'Die Station schickt: {}', 'The station sends: {}',
+        'Het station stuurt: {}', 'La station envoie : {}', 'Stanice posílá: {}', 'Stacja wysyła: {}',
+        'A estação envia: {}', 'La stazione invia: {}', 'Станция отправляет: {}', 'Станція надсилає: {}',
+        'La estación envía: {}'),
+    'prpa_mon_sum_port': (
+        'Port {}', 'port {}',
+        'poort {}', 'port {}', 'port {}', 'port {}', 'porta {}', 'porta {}', 'порт {}', 'порт {}', 'puerto {}'),
+    'prpa_mon_sum_only': (
+        'nur {}', 'only {}',
+        'alleen {}', 'seulement {}', 'jen {}', 'tylko {}', 'só {}', 'solo {}', 'только {}', 'лише {}', 'solo {}'),
+    'prpa_mon_sum_except': (
+        'ohne {}', 'except {}',
+        'zonder {}', 'sauf {}', 'kromě {}', 'bez {}', 'exceto {}', 'tranne {}', 'кроме {}', 'крім {}',
+        'excepto {}'),
+    'prpa_mon_sum_batch_auto': (
+        'sammelt bei Bedarf bis {} s', 'batches when needed, up to {} s',
+        'bundelt indien nodig tot {} s', "regroupe si besoin jusqu'à {} s", 'sdružuje podle potřeby až {} s',
+        'grupuje w razie potrzeby do {} s', 'agrupa quando preciso até {} s', 'raggruppa se serve fino a {} s',
+        'группирует при необходимости до {} с', 'групує за потреби до {} с', 'agrupa si hace falta hasta {} s'),
+    'prpa_mon_sum_batch_on': (
+        'sammelt {} s', 'batches {} s',
+        'bundelt {} s', 'regroupe {} s', 'sdružuje {} s', 'grupuje {} s', 'agrupa {} s', 'raggruppa {} s',
+        'группирует {} с', 'групує {} с', 'agrupa {} s'),
+    'prpa_mon_sum_batch_off': (
+        'sammelt nicht', 'no batching',
+        'bundelt niet', 'sans regroupement', 'nesdružuje', 'bez grupowania', 'sem agrupamento',
+        'senza raggruppamento', 'без группировки', 'без групування', 'sin agrupar'),
+    'prpa_mon_filter_edit': (
+        'Filter bearbeiten', 'Edit filter',
+        'Filter bewerken', 'Modifier le filtre', 'Upravit filtr', 'Edytuj filtr', 'Editar filtro',
+        'Modifica filtro', 'Изменить фильтр', 'Змінити фільтр', 'Editar filtro'),
+    'prpa_mon_filter_close': (
+        'Filter schließen', 'Close filter',
+        'Filter sluiten', 'Fermer le filtre', 'Zavřít filtr', 'Zamknij filtr', 'Fechar filtro',
+        'Chiudi filtro', 'Закрыть фильтр', 'Закрити фільтр', 'Cerrar filtro'),
+    'prpa_mon_remote_hint': (
+        'Jedes mitgehörte Paket geht noch einmal über diesen Link. Filter und Sammeln sparen Sendezeit.',
+        'Every packet you listen to crosses this link a second time. Filters and batching save airtime.',
+        'Elk meegeluisterd pakket gaat nog een keer over deze link. Filters en bundelen besparen zendtijd.',
+        "Chaque paquet écouté repasse par cette liaison. Les filtres et le regroupement économisent du temps d'émission.",
+        'Každý odposlechnutý paket jde po této lince ještě jednou. Filtry a sdružování šetří vysílací čas.',
+        'Każdy podsłuchany pakiet przechodzi przez to łącze drugi raz. Filtry i grupowanie oszczędzają czas nadawania.',
+        'Cada pacote escutado passa outra vez por esta ligação. Filtros e agrupamento poupam tempo de emissão.',
+        "Ogni pacchetto ascoltato ripassa su questo collegamento. Filtri e raggruppamento risparmiano tempo di trasmissione.",
+        'Каждый прослушанный пакет ещё раз идёт по этому каналу. Фильтры и группировка экономят эфирное время.',
+        'Кожен прослуханий пакет ще раз іде цим каналом. Фільтри й групування заощаджують ефірний час.',
+        'Cada paquete escuchado vuelve a pasar por este enlace. Los filtros y la agrupación ahorran tiempo de emisión.'),
+    'prpa_mon_port': (
+        'Port', 'Port',
+        'Poort', 'Port', 'Port', 'Port', 'Porta', 'Porta', 'Порт', 'Порт', 'Puerto'),
+    'prpa_mon_incl': (
+        'Nur', 'Only',
+        'Alleen', 'Seulement', 'Jen', 'Tylko', 'Só', 'Solo', 'Только', 'Лише', 'Solo'),
+    'prpa_mon_excl': (
+        'Ohne', 'Except',
+        'Zonder', 'Sauf', 'Kromě', 'Bez', 'Exceto', 'Tranne', 'Кроме', 'Крім', 'Excepto'),
+    'prpa_mon_calls_hint': (
+        'Rufzeichen mit Leerzeichen trennen. Leer heißt alle.',
+        'Separate callsigns with spaces. Empty means all.',
+        'Roepnamen scheiden met spaties. Leeg betekent alle.',
+        'Séparer les indicatifs par des espaces. Vide signifie tous.',
+        'Značky oddělte mezerami. Prázdné znamená vše.',
+        'Znaki oddziel spacjami. Puste oznacza wszystkie.',
+        'Separe os indicativos com espaços. Vazio significa todos.',
+        'Separa i nominativi con spazi. Vuoto significa tutti.',
+        'Позывные через пробел. Пусто значит все.',
+        'Позивні через пробіл. Порожньо означає всі.',
+        'Separa los indicativos con espacios. Vacío significa todos.'),
+    'prpa_mon_batch': (
+        'Sammeln', 'Batching',
+        'Bundelen', 'Regrouper', 'Sdružovat', 'Grupowanie', 'Agrupar', 'Raggruppa', 'Группировка', 'Групування',
+        'Agrupar'),
+    'prpa_mon_batch_auto': (
+        'automatisch', 'automatic',
+        'automatisch', 'automatique', 'automaticky', 'automatycznie', 'automático', 'automatico', 'авто', 'авто',
+        'automático'),
+    'prpa_mon_batch_on': (
+        'immer', 'always',
+        'altijd', 'toujours', 'vždy', 'zawsze', 'sempre', 'sempre', 'всегда', 'завжди', 'siempre'),
+    'prpa_mon_batch_off': (
+        'nie', 'never',
+        'nooit', 'jamais', 'nikdy', 'nigdy', 'nunca', 'mai', 'никогда', 'ніколи', 'nunca'),
+    'prpa_mon_apply': (
+        'Filter übernehmen', 'Apply filter',
+        'Filter toepassen', 'Appliquer le filtre', 'Použít filtr', 'Zastosuj filtr', 'Aplicar filtro',
+        'Applica filtro', 'Применить фильтр', 'Застосувати фільтр', 'Aplicar filtro'),
+    'prpa_mon_display': (
+        'Anzeige', 'View',
+        'Weergave', 'Affichage', 'Zobrazení', 'Widok', 'Vista', 'Vista', 'Вид', 'Вигляд', 'Vista'),
+    'prpa_mon_aprs': (
+        'APRS entschlüsseln', 'Decode APRS',
+        'APRS decoderen', 'Décoder APRS', 'Dekódovat APRS', 'Dekoduj APRS', 'Descodificar APRS',
+        'Decodifica APRS', 'Декодировать APRS', 'Декодувати APRS', 'Decodificar APRS'),
+    'prpa_mon_netrom': (
+        'NetROM entschlüsseln', 'Decode NetROM',
+        'NetROM decoderen', 'Décoder NetROM', 'Dekódovat NetROM', 'Dekoduj NetROM', 'Descodificar NetROM',
+        'Decodifica NetROM', 'Декодировать NetROM', 'Декодувати NetROM', 'Decodificar NetROM'),
+    'prpa_mon_hex': (
+        'Hex zeigen', 'Show hex',
+        'Hex tonen', "Afficher l'hex", 'Zobrazit hex', 'Pokaż hex', 'Mostrar hex', 'Mostra hex',
+        'Показать hex', 'Показати hex', 'Mostrar hex'),
+    'prpa_mon_follow': (
+        'Neuen Paketen folgen', 'Follow new packets',
+        'Nieuwe pakketten volgen', 'Suivre les nouveaux paquets', 'Sledovat nové pakety', 'Śledź nowe pakiety',
+        'Seguir pacotes novos', 'Segui i nuovi pacchetti', 'Следить за новыми пакетами',
+        'Стежити за новими пакетами', 'Seguir paquetes nuevos'),
+    'prpa_mon_encoding': (
+        'Zeichensatz', 'Encoding',
+        'Tekenset', 'Encodage', 'Kódování', 'Kodowanie', 'Codificação', 'Codifica', 'Кодировка', 'Кодування',
+        'Codificación'),
+    'prpa_mon_no_change': (
+        'Die Filter sind schon so eingestellt.', 'The filters are already set like this.',
+        'De filters staan al zo ingesteld.', 'Les filtres sont déjà réglés ainsi.', 'Filtry už jsou takto nastavené.',
+        'Filtry są już tak ustawione.', 'Os filtros já estão assim.', 'I filtri sono già impostati così.',
+        'Фильтры уже так настроены.', 'Фільтри вже так налаштовані.', 'Los filtros ya están así.'),
+    'prpa_mon_refused': (
+        'Die Station hat den Monitor nicht gestartet. Prüfe dort die PRP-Rechte für dieses Rufzeichen.',
+        'The station did not start the monitor. Check its PRP rights for this callsign.',
+        'Het station heeft de monitor niet gestart. Controleer daar de PRP-rechten voor deze roepnaam.',
+        "La station n'a pas démarré le moniteur. Vérifie ses droits PRP pour cet indicatif.",
+        'Stanice monitor nespustila. Zkontroluj tam PRP práva pro tuto značku.',
+        'Stacja nie uruchomiła monitora. Sprawdź tam uprawnienia PRP dla tego znaku.',
+        'A estação não iniciou o monitor. Verifique lá os direitos PRP deste indicativo.',
+        'La stazione non ha avviato il monitor. Controlla lì i diritti PRP per questo nominativo.',
+        'Станция не запустила монитор. Проверь там права PRP для этого позывного.',
+        'Станція не запустила монітор. Перевір там права PRP для цього позивного.',
+        'La estación no inició el monitor. Revisa allí los permisos PRP de este indicativo.'),
+    'prpa_mon_applied': (
+        'Filter übernommen.', 'Filter applied.',
+        'Filter toegepast.', 'Filtre appliqué.', 'Filtr použit.', 'Filtr zastosowany.', 'Filtro aplicado.',
+        'Filtro applicato.', 'Фильтр применён.', 'Фільтр застосовано.', 'Filtro aplicado.'),
+    'prpa_mon_start': (
+        'Monitor starten', 'Start monitor',
+        'Monitor starten', 'Démarrer le moniteur', 'Spustit monitor', 'Uruchom monitor', 'Iniciar monitor',
+        'Avvia monitor', 'Запустить монитор', 'Запустити монітор', 'Iniciar monitor'),
+    'prpa_mon_stop': (
+        'Monitor stoppen', 'Stop monitor',
+        'Monitor stoppen', 'Arrêter le moniteur', 'Zastavit monitor', 'Zatrzymaj monitor', 'Parar monitor',
+        'Ferma monitor', 'Остановить монитор', 'Зупинити монітор', 'Detener monitor'),
+    'prpa_mon_wait_ack': (
+        'Warte auf Bestätigung der Station …', 'Waiting for the station to confirm …',
+        'Wacht op bevestiging van het station …', 'En attente de confirmation de la station …',
+        'Čekám na potvrzení stanice …', 'Czekam na potwierdzenie stacji …', 'A aguardar confirmação da estação …',
+        'In attesa di conferma dalla stazione …', 'Жду подтверждения станции …', 'Чекаю підтвердження станції …',
+        'Esperando confirmación de la estación …'),
+    'prpa_mon_running': (
+        'Läuft, {} Pakete', 'Running, {} packets',
+        'Actief, {} pakketten', 'En cours, {} paquets', 'Běží, {} paketů', 'Działa, {} pakietów',
+        'A correr, {} pacotes', 'Attivo, {} pacchetti', 'Работает, пакетов: {}', 'Працює, пакетів: {}',
+        'En marcha, {} paquetes'),
+    'prpa_mon_last': (
+        'letztes {}', 'last {}',
+        'laatste {}', 'dernier {}', 'poslední {}', 'ostatni {}', 'último {}', 'ultimo {}', 'последний {}',
+        'останній {}', 'último {}'),
+    'prpa_mon_off': (
+        'Aus. Starten schickt die Filter rechts mit.', 'Off. Starting sends the filters on the right along.',
+        'Uit. Starten stuurt de filters rechts mee.', 'Arrêté. Le démarrage envoie aussi les filtres de droite.',
+        'Vypnuto. Spuštění pošle i filtry vpravo.', 'Wyłączony. Start wysyła też filtry z prawej.',
+        'Desligado. Iniciar envia também os filtros à direita.', 'Spento. Avviando si inviano anche i filtri a destra.',
+        'Выключен. Запуск отправит и фильтры справа.', 'Вимкнено. Запуск надішле й фільтри праворуч.',
+        'Apagado. Al iniciar se envían también los filtros de la derecha.'),
+    'prpa_login_refused': (
+        'Anmeldung abgelehnt. Prüfe das PRP-Passwort für dieses Rufzeichen.',
+        'Login refused. Check the PRP password for this callsign.',
+        'Aanmelding geweigerd. Controleer het PRP-wachtwoord voor deze roepnaam.',
+        'Connexion refusée. Vérifie le mot de passe PRP de cet indicatif.',
+        'Přihlášení odmítnuto. Zkontroluj PRP heslo pro tuto značku.',
+        'Logowanie odrzucone. Sprawdź hasło PRP dla tego znaku.',
+        'Início de sessão recusado. Verifique a palavra-passe PRP deste indicativo.',
+        'Accesso rifiutato. Controlla la password PRP per questo nominativo.',
+        'Вход отклонён. Проверь пароль PRP для этого позывного.',
+        'Вхід відхилено. Перевір пароль PRP для цього позивного.',
+        'Inicio de sesión rechazado. Revisa la contraseña PRP de este indicativo.'),
+    'prpa_ov_esc_hint': (
+        'Konsolen-Ausgabe geht komprimiert vor Monitor und Logs über den Link. Beide Stationen müssen es erlauben.',
+        'Console output crosses the link compressed, ahead of monitor and logs. Both stations must allow it.',
+        'Console-uitvoer gaat gecomprimeerd vóór monitor en logs over de link. Beide stations moeten het toestaan.',
+        "La sortie console passe compressée avant le moniteur et les logs. Les deux stations doivent l'autoriser.",
+        'Výstup konzole jde komprimovaně před monitorem a logy. Obě stanice to musí povolit.',
+        'Wyjście konsoli idzie skompresowane przed monitorem i logami. Obie stacje muszą na to pozwolić.',
+        'A saída da consola passa comprimida antes do monitor e dos logs. Ambas as estações têm de o permitir.',
+        "L'output della console passa compresso prima di monitor e log. Entrambe le stazioni devono consentirlo.",
+        'Вывод консоли идёт сжатым раньше монитора и логов. Обе станции должны это разрешить.',
+        'Вивід консолі йде стиснутим раніше за монітор і логи. Обидві станції мають це дозволити.',
+        'La salida de consola pasa comprimida antes que monitor y logs. Ambas estaciones deben permitirlo.'),
+    # == Statusleuchten (Tooltips)
+    'prpa_led_hs_ok': (
+        'Handshake steht.', 'Handshake complete.',
+        'Handshake voltooid.', 'Handshake établi.', 'Handshake hotov.', 'Handshake zakończony.',
+        'Handshake concluído.', 'Handshake completato.', 'Handshake выполнен.', 'Handshake виконано.',
+        'Handshake completado.'),
+    'prpa_led_hs_wait': (
+        'Handshake läuft.', 'Handshake in progress.',
+        'Handshake bezig.', 'Handshake en cours.', 'Handshake probíhá.', 'Handshake w toku.',
+        'Handshake em curso.', 'Handshake in corso.', 'Handshake идёт.', 'Handshake триває.',
+        'Handshake en curso.'),
+    'prpa_led_hs_fail': (
+        'Handshake ohne Antwort. Links neu starten.', 'Handshake got no answer. Start it again on the left.',
+        'Handshake zonder antwoord. Links opnieuw starten.', 'Handshake sans réponse. Relance-le à gauche.',
+        'Handshake bez odpovědi. Spusť ho znovu vlevo.', 'Handshake bez odpowiedzi. Uruchom ponownie po lewej.',
+        'Handshake sem resposta. Reinicie-o à esquerda.', 'Handshake senza risposta. Riavvialo a sinistra.',
+        'Handshake без ответа. Запусти снова слева.', 'Handshake без відповіді. Запусти знову ліворуч.',
+        'Handshake sin respuesta. Reinícialo a la izquierda.'),
+    'prpa_led_hs_off': (
+        'Kein Handshake.', 'No handshake.',
+        'Geen handshake.', 'Pas de handshake.', 'Žádný handshake.', 'Brak handshake.', 'Sem handshake.',
+        'Nessun handshake.', 'Нет handshake.', 'Немає handshake.', 'Sin handshake.'),
+    'prpa_led_login_ok': (
+        'Angemeldet.', 'Logged in.',
+        'Aangemeld.', 'Connecté.', 'Přihlášen.', 'Zalogowany.', 'Sessão iniciada.', 'Connesso.',
+        'Вход выполнен.', 'Вхід виконано.', 'Sesión iniciada.'),
+    'prpa_led_login_nack': (
+        'Angemeldet, aber ohne Admin-Rechte.', 'Logged in, but without admin rights.',
+        'Aangemeld, maar zonder beheerrechten.', "Connecté, mais sans droits d'admin.",
+        'Přihlášen, ale bez práv správce.', 'Zalogowany, ale bez uprawnień admina.',
+        'Sessão iniciada, mas sem direitos de admin.', 'Connesso, ma senza diritti di amministratore.',
+        'Вход выполнен, но без прав администратора.', 'Вхід виконано, але без прав адміністратора.',
+        'Sesión iniciada, pero sin permisos de administrador.'),
+    'prpa_led_login_wait': (
+        'Anmeldung läuft.', 'Logging in.',
+        'Bezig met aanmelden.', 'Connexion en cours.', 'Přihlašuji.', 'Logowanie w toku.',
+        'A iniciar sessão.', 'Accesso in corso.', 'Выполняется вход.', 'Виконується вхід.',
+        'Iniciando sesión.'),
+    'prpa_led_login_fail': (
+        'Anmeldung abgelehnt.', 'Login refused.',
+        'Aanmelding geweigerd.', 'Connexion refusée.', 'Přihlášení odmítnuto.', 'Logowanie odrzucone.',
+        'Início de sessão recusado.', 'Accesso rifiutato.', 'Вход отклонён.', 'Вхід відхилено.',
+        'Inicio de sesión rechazado.'),
+    'prpa_led_login_off': (
+        'Nicht angemeldet.', 'Not logged in.',
+        'Niet aangemeld.', 'Non connecté.', 'Nepřihlášen.', 'Niezalogowany.', 'Sessão não iniciada.',
+        'Non connesso.', 'Вход не выполнен.', 'Вхід не виконано.', 'Sin sesión.'),
+    'prpa_led_esc_on': (
+        'CLI hat Vorrang.', 'CLI has priority.',
+        'CLI heeft voorrang.', 'La CLI est prioritaire.', 'CLI má přednost.', 'CLI ma pierwszeństwo.',
+        'CLI tem prioridade.', 'La CLI ha la precedenza.', 'CLI в приоритете.', 'CLI має пріоритет.',
+        'La CLI tiene prioridad.'),
+    'prpa_led_esc_wait': (
+        'CLI-Vorrang wird umgeschaltet.', 'Switching CLI priority.',
+        'CLI-voorrang wordt omgeschakeld.', 'Changement de priorité CLI.', 'Přepínám přednost CLI.',
+        'Przełączanie pierwszeństwa CLI.', 'A mudar a prioridade da CLI.', 'Cambio precedenza CLI.',
+        'Переключаю приоритет CLI.', 'Перемикаю пріоритет CLI.', 'Cambiando prioridad de la CLI.'),
+    'prpa_led_esc_off': (
+        'CLI ohne Vorrang.', 'CLI without priority.',
+        'CLI zonder voorrang.', 'CLI sans priorité.', 'CLI bez přednosti.', 'CLI bez pierwszeństwa.',
+        'CLI sem prioridade.', 'CLI senza precedenza.', 'CLI без приоритета.', 'CLI без пріоритету.',
+        'CLI sin prioridad.'),
+    'prpa_led_mon_on': (
+        'Monitor läuft.', 'Monitor running.',
+        'Monitor actief.', 'Moniteur en marche.', 'Monitor běží.', 'Monitor działa.', 'Monitor ativo.',
+        'Monitor attivo.', 'Монитор работает.', 'Монітор працює.', 'Monitor en marcha.'),
+    'prpa_led_mon_wait': (
+        'Monitor wird umgeschaltet.', 'Switching the monitor.',
+        'Monitor wordt omgeschakeld.', 'Changement du moniteur.', 'Přepínám monitor.', 'Przełączanie monitora.',
+        'A mudar o monitor.', 'Cambio stato monitor.', 'Переключаю монитор.', 'Перемикаю монітор.',
+        'Cambiando el monitor.'),
+    'prpa_led_mon_off': (
+        'Monitor aus.', 'Monitor off.',
+        'Monitor uit.', 'Moniteur arrêté.', 'Monitor vypnut.', 'Monitor wyłączony.', 'Monitor desligado.',
+        'Monitor spento.', 'Монитор выключен.', 'Монітор вимкнено.', 'Monitor apagado.'),
+    'prpa_led_pending': (
+        'Offen: {}', 'Open: {}',
+        'Open: {}', 'En attente : {}', 'Čeká: {}', 'Oczekuje: {}', 'Em aberto: {}', 'In sospeso: {}',
+        'Ожидает: {}', 'Очікує: {}', 'Pendiente: {}'),
+    'prpa_led_pending_none': (
+        'Nichts offen.', 'Nothing open.',
+        'Niets open.', 'Rien en attente.', 'Nic nečeká.', 'Nic nie oczekuje.', 'Nada em aberto.',
+        'Niente in sospeso.', 'Ничего не ожидает.', 'Нічого не очікує.', 'Nada pendiente.'),
+}
+for _key, _all in _MON.items():
+    STR_TABLE_PRP[_key] = _L(*_all[:2])
+    _TR_PRPA[_key] = _all[2:]
+
 for _key, _tr in _TR_PRPA.items():
     _de, _en = STR_TABLE_PRP[_key][:2]
     STR_TABLE_PRP[_key] = (_de, _en) + tuple(_tr[:8]) + (_tr[8],)

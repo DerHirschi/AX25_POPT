@@ -6,6 +6,8 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from prp.prp_const import PRP_OPT_STATE_UPDATE
+
 from .common import TabBase, KeyValueGrid
 from .theme import tr, fmt_duration, fmt_bytes
 
@@ -53,11 +55,17 @@ class OverviewTab(TabBase):
         self._link = KeyValueGrid(link_f, self.fonts, [
             ('rtt',      tr('prpa_ov_rtt')),
             ('clock',    tr('prpa_ov_clock')),
-            ('cli_esc',  tr('prpa_ov_cli_esc')),
             ('tx_saved', tr('prpa_ov_tx')),
             ('dropped',  tr('prpa_ov_stream')),
         ])
         self._link.pack(fill=tk.X)
+        # CLI-ESC: Konsolen-Ausgabe komprimiert über die Prio-Queue (beide Seiten schalten es ein)
+        self._esc_var = tk.BooleanVar(self, value=False)
+        self._esc_chk = ttk.Checkbutton(link_f, text=tr('prpa_ov_cli_esc'), variable=self._esc_var,
+                                        command=self._toggle_esc)
+        self._esc_chk.pack(anchor='w', pady=(10, 0))
+        ttk.Label(link_f, text=tr('prpa_ov_esc_hint'), style='PRPQuiet.TLabel', wraplength=360,
+                  justify='left').pack(anchor='w', pady=(2, 0))
         self._last_ping = None
 
     # ------------------------------------------------------------------
@@ -80,7 +88,10 @@ class OverviewTab(TabBase):
         rem = self.prp.get_rem_states
         own = self.prp.get_own_states
         esc = bool(own.get('cli_esc')) and bool(rem.get('cli_esc'))
-        self._link.set('cli_esc', tr('prpa_yes') if esc else tr('prpa_no'))
+        pending = self._esc_pending()
+        self._esc_chk.configure(state='disabled' if pending else 'normal')
+        if not pending and self._esc_var.get() != esc:
+            self._esc_var.set(esc)
         meta = self.prp.prp_rx_processor.last_pack_meta
         if meta and meta[0]:
             org, comp = meta
@@ -93,6 +104,19 @@ class OverviewTab(TabBase):
             self._link.set('dropped', tr('prpa_ov_stream_none'))
 
     # ------------------------------------------------------------------
+    def _esc_pending(self):
+        try:
+            return 'cli_esc' in (self.prp.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE) or {})
+        except AttributeError:
+            return False
+
+    def _toggle_esc(self):
+        if self.prp is None:
+            return
+        value = bool(self._esc_var.get())
+        self.prp.update_own_states({'cli_esc': value})
+        self.prp.send_remote_state_update({'cli_esc': value})
+
     def _load_sysinfo(self):
         self.request('SYS_INFO', {}, label=tr('prpa_job_sysinfo'), cache_key=CK_SYSINFO,
                      on_done=self._on_sysinfo)

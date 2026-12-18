@@ -360,3 +360,19 @@ def test_prp_admin_strings_complete_in_all_languages():
         assert len({t.count('{}') for t in texts}) == 1, key
     for key, tr in _TR_PRPA.items():
         assert len(tr) == 9, key
+
+
+def test_monitor_helpers():
+    import datetime
+    from gui.prp.admin.tab_monitor import calls_from_text, tree_row, COLUMNS
+    assert calls_from_text(' db0abc,dl1xyz-2   oe1a ') == ['DB0ABC', 'DL1XYZ-2', 'OE1A']
+    assert calls_from_text('') == []
+    pack = {'tx': True, 'rx_time': datetime.datetime(2026, 12, 18, 9, 5, 7), 'port': 1,
+            'from_call_str': 'DB0XYZ', 'to_call_str': 'CQ', 'via_calls_str_c_bit': [('DB0RLY', True), ('WIDE2', False)],
+            'ctl_flag': 'UI', 'pid_flag': 'TEXT', 'payload': b'hallo\rwelt\n'}
+    row = tree_row(pack)
+    assert len(row) == len(COLUMNS)
+    assert row[:6] == ['TX', '09:05:07', 1, 'DB0XYZ', 'CQ', 'DB0RLY*>WIDE2']
+    assert row[8] == 11 and row[9] == 'hallo welt '
+    # Fehlende Felder brechen die Liste nicht
+    assert tree_row({})[0] == 'RX'
