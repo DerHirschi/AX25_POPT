@@ -8,6 +8,11 @@ Loggers:
                           CLI ROUTING DEBUG, GUI, or env POPT_ROUTING_DEBUG=all|l3,l4,...).
     Routing.frame         every interlink frame of the trace ring buffer as one decoded line
                           plus hex (only with frames on, optionally only some calls).
+    Routing.status        every status_min minutes a status block (all links, counters, queue,
+                          check, autorouting), see RoutingEngine._log_status.
+    Routing.error         ERROR/CRITICAL records of the main PoPT log that come from routing code
+                          (or whose traceback runs through it), copied with traceback.
+    Routing.mark          sysop marks (CLI ROUTING DEBUG MARK <text>) to find a moment again.
 Every routing change log entry (RoutingDB.log_change) is written here as well, so the
 file is a time line of links, nodes, circuits, checks and config changes.
 
@@ -20,6 +25,7 @@ formats them (frame decoding included) and writes the file, so the routing worke
 waits for the disk or for decoding. The file is only opened by start() (PoPT core); tests
 and tools without a core get no routing.log, their warnings still reach the main log.
 """
+import copy
 import logging
 import logging.handlers
 import os
@@ -34,7 +40,11 @@ ENV_DEBUG = 'POPT_ROUTING_DEBUG'
 CATEGORIES = ('link', 'l3', 'l4', 'nrr', 'check', 'ip', 'cfg', 'worker')
 FRAME = 'frame'
 # (default, low, high)
-DEBUG_LIMITS = dict(log_mb=(5, 1, 100), log_files=(5, 1, 50))
+DEBUG_LIMITS = dict(log_mb=(5, 1, 100), log_files=(5, 1, 50), status_min=(15, 0, 1440))
+# source files whose errors are copied from the main log into routing.log
+ROUTING_CODE = (os.sep.join(('core', 'routing', '')), os.sep.join(('ax25', 'ax25_netrom', '')),
+                os.sep.join(('gui', 'routing', '')), 'cli_cmd_routing.py', 'cli_cmd_ip.py')
+MARK_MAX = 200
 DEBUG_SWITCHES = dict(frames=False, anonymize=True)
 FORMAT = '%(asctime)s.%(msecs)03d %(levelname).1s [%(threadName)s] %(name)s: %(message)s'
 DATEFMT = '%Y-%m-%d %H:%M:%S'
@@ -104,6 +114,41 @@ class _ForwardWarnings(logging.Handler):
             self.handleError(record)
 
 
+def is_routing_record(record: logging.LogRecord) -> bool:
+    """Error of routing code: logged there, or its traceback runs through it."""
+    if any(part in (record.pathname or '') for part in ROUTING_CODE):
+        return True
+    tb = record.exc_info[2] if record.exc_info else None
+    while tb is not None:
+        if any(part in tb.tb_frame.f_code.co_filename for part in ROUTING_CODE):
+            return True
+        tb = tb.tb_next
+    return any(part.replace(os.sep, '/') in (record.exc_text or '').replace(os.sep, '/')
+               for part in ROUTING_CODE)
+
+
+class _MirrorErrors(logging.Handler):
+    """On the main PoPT logger: copies ERROR and above from routing code into routing.log, so
+    one file holds the time line and the traceback. Records that came from the Routing loggers
+    (_ForwardWarnings) are skipped: no loop, no double lines."""
+    def __init__(self, sink):
+        super().__init__(logging.ERROR)
+        self._sink = sink
+
+    def emit(self, record):
+        try:
+            if record.name.startswith(ROOT) or not is_routing_record(record):
+                return
+            mirror = copy.copy(record)
+            mirror.name = f'{ROOT}.error'
+            mirror.msg = f'[{record.name} {os.path.basename(record.pathname or "?")}:{record.lineno}] ' \
+                         f'{record.getMessage()}'
+            mirror.args = None
+            self._sink.handle(mirror)
+        except Exception:
+            self.handleError(record)
+
+
 class _DeferredQueueHandler(logging.handlers.QueueHandler):
     """Formatting happens in the listener thread (frame decoding costs CPU). Messages and
     args are immutable (str/bytes/_FrameText); a traceback is rendered here, at once."""
@@ -139,6 +184,7 @@ class RoutingDebugLog:
             self._root.addHandler(_ForwardWarnings())
         self._queue = queue.SimpleQueue()
         self._queue_handler = _DeferredQueueHandler(self._queue)
+        self._mirror = _MirrorErrors(self._queue_handler)
         self._file = None
         self._listener = None
         self._file_size = None
@@ -176,6 +222,9 @@ class RoutingDebugLog:
         with self._lock:
             if self._file is None:
                 self._open_file()
+            main = logging.getLogger('PoPT')
+            if self._mirror not in main.handlers:
+                main.addHandler(self._mirror)
         get('cfg').info(f'routing debug log started: debug={sorted(self.enabled_categories()) or "-"} '
                         f'frames={self.frames_on} env={os.environ.get(ENV_DEBUG, "") or "-"}')
 
@@ -200,6 +249,7 @@ class RoutingDebugLog:
 
     def stop(self):
         with self._lock:
+            logging.getLogger('PoPT').removeHandler(self._mirror)
             if self._listener is not None:
                 self._listener.stop()       # writes what is still queued
                 self._listener = None
@@ -235,6 +285,13 @@ class RoutingDebugLog:
         if logger.isEnabledFor(level):
             logger.log(level, '%s: %s', kind, text)
 
+    def mark(self, text: str, by: str = '') -> str:
+        """Sysop mark (CLI ROUTING DEBUG MARK): a line that is easy to find (grep MARK)."""
+        text = ' '.join(str(text or '').split())[:MARK_MAX] or '-'
+        line = f'===== MARK {by or "-"}: {text} ====='
+        get('mark').info(line)
+        return line
+
     def frame(self, direction: str, call: str, port: int, frame: bytes, size=None):
         """Engine.trace(): only called while frames_on."""
         if self._frame_calls and call not in self._frame_calls:
@@ -249,6 +306,7 @@ class RoutingDebugLog:
         return dict(file=self.path if self.active else '', categories=sorted(self.enabled_categories()),
                     env=sorted(self.env), frames=self.frames_on, frame_calls=sorted(self._frame_calls),
                     log_mb=self.cfg['log_mb'], log_files=self.cfg['log_files'],
+                    status_min=self.cfg['status_min'],
                     anonymize=self.cfg['anonymize'], last_bundle=self.last_bundle)
 
 

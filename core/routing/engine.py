@@ -53,6 +53,7 @@ SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (categor
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
 WLOG = get_debug_log('worker')
+STATUS_LOG = get_debug_log('status')
 SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
 
 
@@ -106,6 +107,8 @@ class RoutingEngine:
         self._publish_next = 0.0
         self._beat = time.monotonic()   # worker loop heartbeat (core_task watchdog)
         self._stall_reported = False
+        self._status_next = time.monotonic() + 60       # first status block one minute after start
+        self._started = time.time()
         self._queue_warned = 0.0
         self.rx_peer = None             # worker: link of the L3 frame being processed (transit lock)
         self.traffic = TrafficMeter(self._port_byte_counters if popt_handler is not None else None,
@@ -590,8 +593,57 @@ class RoutingEngine:
             self.ip.minute_tick()
             self.traffic.minute_tick()
             self.history.hour.nodes(len(self.db.nodes))
+            self._status_tick()
             if self.history.hour_due(time.time()):
                 self._close_hour()
+
+    # ================================================================ status block (routing.log)
+    def _status_tick(self):
+        """Worker, every minute: status block every status_min minutes (0 = off)."""
+        minutes = DEBUG_LOG.cfg.get('status_min', 15)
+        now = time.monotonic()
+        if not minutes or now < self._status_next:
+            return
+        self._status_next = now + minutes * 60
+        try:
+            STATUS_LOG.info(self.status_block())
+        except Exception as ex:
+            WLOG.error(f'status block failed: {ex}', exc_info=True)
+
+    def status_block(self) -> str:
+        """Worker (db.lock held): links, counters, queue, check and autorouting in a few lines, so
+        the state before a failure can be read from routing.log. No AXIP addresses."""
+        db = self.db
+        peers = list(db.peers)
+        up = sum(1 for p in peers if p.is_up)
+        routes = sum(len(p.routes) for p in peers)
+        check = self.check.counts()
+        budget = self.check.cfg.get('bytes_hour', 0)
+        uptime = int(time.time() - self._started)
+        lines = [f'STATUS up {uptime // 3600}h{uptime % 3600 // 60:02d}m  links {up}/{len(peers)} '
+                 f'(auto {len(self.auto.peers)}, refused {len(self.auto.refused)})  nodes {len(db.nodes)}  '
+                 f'routes {routes}  circuits {len(self.l4.active())}  queue {self._q.qsize()}  '
+                 f'threads {threading.active_count()}',
+                 f'  check {" ".join(f"{k}={v}" for k, v in check.items())}  '
+                 f'budget {self.check.used_bytes()}/{budget} B  nrr pending {len(self.check.pending)}  '
+                 f'pause {self.check.pause or "-"}',
+                 f'  {"link":<10} {"port":>4} {"typ":<5} {"state":<10} {"q":>4} {"my":>4} {"his":>4} {"rts":>3} '
+                 f'{"rx_fr":>6} {"tx_fr":>6} {"rx_b":>8} {"tx_b":>8} {"err":>3} {"tmo":>3} {"rst":>3} '
+                 f'flags / last error']
+        for p in sorted(peers, key=lambda x: (x.port_id, x.call)):
+            st = p.stats
+            flags = [name for name, on in (('auto', p.auto), ('off', not p.enabled),
+                                           ('lockexp', p.lock_export_all), ('locktra', p.lock_transit_all),
+                                           ('int', p.internal)) if on]
+            if p.last_error:
+                flags.append(f'"{str(p.last_error)[:60]}"')
+            lines.append(f'  {p.call:<10} {p.port_id:>4} {p.type_code:<2}/{p.soll_code:<2} {p.link_state:<10} '
+                         f'{p.quality:>4} {p.my_quality:>4} {p.his_quality:>4} {p.num_routes:>3} '
+                         f'{st.get("rx_frames", 0):>6} {st.get("tx_frames", 0):>6} '
+                         f'{st.get("rx_bytes", 0):>8} {st.get("tx_bytes", 0):>8} '
+                         f'{st.get("errors", 0):>3} {st.get("timeouts", 0):>3} {st.get("resets", 0):>3} '
+                         f'{" ".join(flags)}'.rstrip())
+        return '\n'.join(lines)
 
     def _close_hour(self, partial: bool = False):
         """Worker: hour record for data/routing (counters, check states, traffic of the hour)."""

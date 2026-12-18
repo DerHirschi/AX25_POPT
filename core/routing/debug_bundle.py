@@ -12,7 +12,8 @@ Contents:
                        checks, traffic, counters); missing if the DB lock is not free in 5 s
     changes.txt        routing change log (memory)
     trace.txt          interlink frame ring buffer, decoded + hex
-    logs/              routing.log (+ rotated copies) and the newest main PoPT logs (tail)
+    logs/              routing.log (+ rotated copies, whole, newest first up to ROUTING_LOG_MAX) and
+                       the newest main PoPT logs (tail)
 
 anonymize (default, routing['debug']['anonymize']): AXIP/KISS-TCP host addresses of links,
 ports and the MCAST member list are replaced in every file by 'host-<hash>' (the same host
@@ -40,6 +41,7 @@ from core.routing.debug_log import LOG, get as get_log
 LOCK_WAIT = 5.0             # s: wait for the routing DB lock (snapshot)
 MAIN_LOGS = 2               # newest popt*.log files
 LOG_TAIL = 4 * 1024 * 1024  # bytes of each main log (tail)
+ROUTING_LOG_MAX = 200 * 1024 * 1024   # routing.log files are taken whole, newest first, up to this sum
 SECRET_KEY = re.compile(r'pass|passwd|secret|token|api_?key', re.I)
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -226,9 +228,19 @@ def create_bundle(engine, note: str = '', anonymize: bool | None = None, popt_cf
     with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
         for name, text in files.items():
             zf.writestr(name, mask(text))
-        for src in debug_log.files() + (main_log_files() if out_dir == CFG_logging_path else []):
+        left = ROUTING_LOG_MAX
+        sources = [(src, True) for src in debug_log.files()]
+        sources += [(src, False) for src in (main_log_files() if out_dir == CFG_logging_path else [])]
+        for src, whole in sources:
             try:
-                data = _tail(src, LOG_TAIL)
+                if whole:
+                    if left <= 0:
+                        zf.writestr(f'logs/{os.path.basename(src)}.skipped', 'bundle size limit reached')
+                        continue
+                    data = _tail(src, left)
+                    left -= len(data)
+                else:
+                    data = _tail(src, LOG_TAIL)
             except OSError as ex:
                 zf.writestr(f'logs/{os.path.basename(src)}.error', str(ex))
                 continue
