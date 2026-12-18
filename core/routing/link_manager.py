@@ -127,6 +127,8 @@ class LinkManager:
             return False
         if L4NOBAKE and peer.soll_typ == NETROM:
             return False    # l3rtt.c L4NOBAKE: type open - wait for the neighbour's link
+        if peer.auto:
+            return False    # autorouting: the neighbour connects us, never a permanent link from PoPT
         if peer.on_demand:
             return False    # l3rtt.c THENETMOD: no permanent connect, toneig()/iscall() connect
         return True

@@ -41,13 +41,14 @@ from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.routing_db import RoutingDB
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
+from core.routing.auto_route import AutoRoute
 from core.routing.history import RoutingHistory
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
 
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
-              'traffic', 'check')
+              'traffic', 'check', 'auto')
 SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
@@ -81,6 +82,7 @@ class RoutingEngine:
         self.l4 = NetRomL4(self)
         self.nrr = NetRomNRR(self)
         self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
+        self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
         # data/routing history (Phase 7): written only with a PoPT core (not in tests)
         self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
         self.db.change_hook = self.history.on_change
@@ -168,14 +170,20 @@ class RoutingEngine:
                     peer.routes.clear()
             self.node_call = node_call
             self.alias = routing.get('alias', '') or (node_call.split('-')[0][:6] if node_call else '')
+            self.auto.configure(routing.get('auto', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
+            if self.enabled:
+                peers = self.auto.merge(peers)
+            else:
+                self.auto.peers.clear()
             for peer in self.db.peers:
                 if peer not in peers and peer.conn is not None:
                     self.links.disconnect(peer)
             self.db.set_peers(peers)
             self._local_calls = frozenset(p.call for p in peers if p.internal)
-            self._claim_map = {(p.call, p.port_id): p for p in peers
-                               if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))}
+            self.refresh_claim_map()
+            if self.enabled:
+                self._auto_recheck()
             self.links.setup_static_routes()
             self.check.configure(routing.get('check', {}))
             DEBUG_LOG.configure(routing.get('debug', {}))
@@ -362,6 +370,42 @@ class RoutingEngine:
         return str(cfg.get('parm_PortName', '') or ''), int(cfg.get('parm_baud', 0) or 0)
 
     # ================================================================ port thread API
+    def refresh_claim_map(self):
+        """Worker: links whose incoming L2 connections are interlinks (read by port threads,
+        replaced as a whole)."""
+        self._claim_map = {(p.call, p.port_id): p for p in self.db.peers
+                           if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))
+                           or (p.enabled and getattr(p, 'auto', False))}
+
+    def claim_auto_link(self, conn, pid: int, data: bytes = b''):
+        """Port thread (AX25Conn RX): first I-frame with PID 0xCF/0xCE on an incoming connection
+        to the node call that is no configured link. Autorouting (TNN L4AUTO): the connection
+        becomes an interlink if the port mode and the distance filter allow it.
+        Returns self (claimed), False (refused: the frame is kept for a recheck after a config
+        change and not given to the CLI) or None (no autorouting on this connection)."""
+        if not self.enabled or not getattr(conn, 'is_incoming_conn', False):
+            return None
+        if norm_call(conn.my_call_str) != self.node_call or not self.auto.mode(int(conn.port_id)):
+            return None
+        call, port_id = norm_call(conn.to_call_str), int(conn.port_id)
+        typ, reason, km = self.auto.decide(call, port_id, int(pid))
+        if typ is None:
+            self._q.put(('auto_refused', call, port_id, reason, km, 'link', conn, int(pid), bytes(data)))
+            return False
+        self._q.put(('auto_link', conn, typ, km))
+        return self
+
+    def _auto_recheck(self):
+        """Worker, after a config load: refused incoming links that are still connected are
+        decided again with the new settings. TNN sends one L3RTT after the connect and waits up
+        to 180 s (l3rtt.c): the kept frame is processed now, so the neighbour gets its answer."""
+        for conn, pid, data, typ, km in self.auto.recheck():
+            conn.l3_link = self
+            if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
+                self._link_up(conn)
+                if data:
+                    self._handle(('rx', conn, pid, data))
+
     def claim_incoming_link(self, conn):
         """AX25Conn.__init__ (port thread): is this incoming connection a node interlink?"""
         if not self.enabled:
@@ -519,6 +563,7 @@ class RoutingEngine:
 
     def _second_tick(self, second: int):
         self.links.tick()
+        self.auto.tick(time.time())
         self.lplus.tick()
         self.flex.service()
         self.l3.l3rtt_service()
@@ -563,9 +608,17 @@ class RoutingEngine:
                 self.ip.rx_ax25(peer.port_id, pid, data, peer.call)
             else:
                 self.stat(f'rx_pid_{pid:02x}')
+        elif kind == 'auto_link':
+            _, conn, typ, km = event
+            if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
+                self._link_up(conn)
+        elif kind == 'auto_refused':
+            self.auto.refuse(*event[1:])
         elif kind == 'ui':
             _, port_id, conf = event
             peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
+            if peer is None and not conf.get('via_calls_str'):
+                peer = self._auto_from_nodes(port_id, conf)
             if peer is None or not peer.enabled or peer.internal:
                 # TNN ignores NODES from stations that are no configured link; we only
                 # remember them (GUI 'heard NODES', helps to add links) and never route.
@@ -619,6 +672,18 @@ class RoutingEngine:
                 session.on_netrom_disconnect('failure')
             else:
                 session.circuit = cir
+
+    def _auto_from_nodes(self, port_id: int, conf: dict):
+        """Worker: NODES broadcast of an unknown station - autorouting (TNN L4AUTO) may add it."""
+        if not self.auto.mode(port_id):
+            return None
+        call = norm_call(conf.get('from_call_str', ''))
+        typ, reason, km = self.auto.decide(call, port_id, codec.NETROM_PID)
+        if typ is None:
+            if reason not in ('mode', 'own'):
+                self.auto.refuse(call, port_id, reason, km, 'nodes')
+            return None
+        return self.auto.add(call, port_id, typ, km, 'nodes')
 
     def _set_peer_quality(self, call: str, port_id: int, quality: int):
         """l3thenet.c RoutesL4Para(): QUAL=10..255 for a THENET link, out of range only
@@ -918,6 +983,8 @@ class RoutingEngine:
             snap['traffic'] = self.traffic.snapshot()
         if 'check' in parts:
             snap['check'] = self.check.snapshot()
+        if 'auto' in parts:
+            snap['auto'] = self.auto.snapshot()
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap

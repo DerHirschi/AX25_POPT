@@ -392,6 +392,9 @@ class AX25Conn:
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
         """ Routing Interlink (NET/ROM, INP, FlexNet) """
+        if self.l3_link is None and self.is_incoming_conn and int(self._rx_pid) in (0xCF, 0xCE):
+            if self._claim_auto_link(int(self._rx_pid), bytes(data)) is False:
+                return      # refused by autorouting: NET/ROM binary data never goes to the CLI
         if self.l3_link is not None:
             self._l3_rx(int(self._rx_pid), bytes(data))
             return
@@ -440,6 +443,23 @@ class AX25Conn:
         except Exception as ex:
             logger.error(f"Conn {self.uid}: Routing claim_incoming_link error: {ex}")
             self.l3_link = None
+
+    def _claim_auto_link(self, pid: int, data: bytes):
+        """ Routing autorouting (TNN L4AUTO): unknown neighbour sends NET/ROM / FlexNet frames.
+        Returns the engine (claimed), False (refused, frame is dropped) or None (not routing). """
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        claim = getattr(engine, 'claim_auto_link', None)
+        if claim is None:
+            return None
+        try:
+            result = claim(self, pid, data)
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing claim_auto_link error: {ex}")
+            return None
+        if result:
+            self.l3_link = result
+        return result
 
     def set_l3_link(self, handler):
         """ Mark (outgoing) connection as node interlink. No CLI is used on it. """

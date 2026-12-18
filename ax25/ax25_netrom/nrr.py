@@ -18,6 +18,17 @@ NOTKNOWN, ISLOCAL, VIAFLEX, DIRECT, LOOPED = 1, 2, 3, 4, 5
 MAX_ENTRIES = 29
 REQUEST_TIMEOUT = 120       # s, pending requests without answer are reported as timeout
 RESULT_KEEP = 200
+# Answers that came back but did not reach the destination (reason of the echo hop).
+# 'local' / 'flexgate' end at a node that delivers further itself: the way works.
+FAILED_REASONS = {'no route': 'no_route', 'loop': 'loop'}
+
+
+def answer_status(hops: list) -> str:
+    """Result status of a returned NRR answer: 'ok', 'no_route' or 'loop'."""
+    for hop in hops:
+        if hop.get('echo'):
+            return FAILED_REASONS.get(hop.get('reason', ''), 'ok')
+    return 'ok'
 
 
 class NetRomNRR:
@@ -184,7 +195,7 @@ class NetRomNRR:
         """TNN nrr2usr(): our own request came back."""
         req = self.pending.pop(uid, None)
         text, hops = codec.format_nrr(entries, ttl, self.e.node_call)
-        self._store(uid, req, 'ok', 'Route (DG):' + text, hops)
+        self._store(uid, req, answer_status(hops), 'Route (DG):' + text, hops)
 
     def second_tick(self):
         now = time.time()

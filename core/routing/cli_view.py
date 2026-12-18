@@ -514,3 +514,37 @@ def show_check(snap: dict) -> str:
     for seg in snap.get('segments', []):
         lines.append(f"Probably failed: {seg['a']} - {seg['b']} ({', '.join(seg['dests'])})")
     return '\r'.join(lines) + '\r'
+
+
+# ---- ROUTING AUTO (autorouting, TNN L4AUTO) -----------------------------------------
+AUTO_MODE_TEXT = {0: 'off', 1: 'THENET', 2: 'INP', 3: 'FlexNet', 4: 'all'}
+
+
+def show_auto(snap: dict) -> str:
+    """Autorouting: port modes, filters, auto links and the last refused stations."""
+    cfg = snap.get('cfg', {})
+    ports = cfg.get('ports', {})
+    modes = ', '.join(f'P{p}={AUTO_MODE_TEXT.get(m, m)}' for p, m in sorted(ports.items())) or 'off'
+    km = f"max {cfg.get('max_km')} km" if cfg.get('max_km') else 'no distance limit'
+    lines = [
+        f"Autorouting: {modes}",
+        f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
+        f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link",
+    ]
+    links = snap.get('links', [])
+    if links:
+        lines.append('Call       Port Type  km     Source  State       Routes')
+        for link in links:
+            dist = f"{link['km']:.0f}" if link.get('km') is not None else '?'
+            lines.append(f"{link['call']:<10} {link['port_id']:>4} {link['typ']:<5} {dist:<6} "
+                         f"{link['source']:<7} {link['link_state']:<11} {link['num_routes']}")
+    else:
+        lines.append('No auto links.')
+    refused = snap.get('refused', [])[-10:]
+    if refused:
+        lines.append('Refused:')
+        for entry in refused:
+            dist = f" {entry['km']:.0f} km" if entry.get('km') is not None else ''
+            lines.append(f"  {entry['call']:<10} P{entry['port_id']} {entry['reason']}{dist} "
+                         f"({entry['source']}, {entry['count']}x)")
+    return '\r'.join(lines) + '\r'

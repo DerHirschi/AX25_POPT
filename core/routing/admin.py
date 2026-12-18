@@ -349,6 +349,23 @@ class RoutingAdmin:
             return dict(check)
         return self._change_check(fnc)
 
+    # ---- autorouting (core/routing/auto_route.py, TNN L4AUTO) -----------------------
+    def auto_set(self, ports: dict | None = None, **values) -> dict:
+        """routing['auto']: ports {port_id: mode 0..4} (merged, 0 removes), max_km, unknown,
+        max_links, idle_min. Saved and applied at once (config reload: auto links are re-checked)."""
+        from core.routing.config import normalize_auto_cfg, AUTO_LIMITS, AUTO_SWITCHES
+
+        def fnc(routing):
+            auto = normalize_auto_cfg(routing.get('auto', {}))
+            for port_id, mode in (ports or {}).items():
+                auto['ports'][int(port_id)] = int(mode)
+            for key, value in values.items():
+                if key in AUTO_LIMITS or key in AUTO_SWITCHES:
+                    auto[key] = value
+            routing['auto'] = normalize_auto_cfg(auto)
+            return dict(routing['auto'])
+        return self._change(fnc)
+
     # ---- debug log (core/routing/debug_log.py) -----------------------------------
     def debug_set(self, **values) -> dict:
         """routing['debug']: categories (list), frames, frame_calls, anonymize, log_mb, log_files.

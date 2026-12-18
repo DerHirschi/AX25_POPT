@@ -12,6 +12,7 @@ Schema:
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
                        constatus, no_export_via, no_transit_with} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
+        auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
 
 External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
@@ -43,8 +44,41 @@ def getNew_routing_cfg() -> dict:
         bridge=getNew_bridge_cfg(),
         ip=getNew_ip_cfg(),
         check=getNew_check_cfg(),
+        auto=getNew_auto_cfg(),
         debug=getNew_debug_cfg(),
     )
+
+
+# ---- autorouting (TNN L4AUTO, core/routing/auto_route.py) ----------------------
+# Mode per port like TNN PORT L4AUTO=0..4: 0 off, 1 THENET (N-), 2 INP, 3 FlexNet,
+# 4 all (NET/ROM type detected, FlexNet). PoPT extensions: distance limit and the
+# handling of stations whose distance is unknown.
+AUTO_MODES = (0, 1, 2, 3, 4)
+# (default, low, high)
+AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1, 1440))
+AUTO_SWITCHES = dict(unknown=False)
+
+
+def getNew_auto_cfg() -> dict:
+    cfg = {key: value[0] for key, value in AUTO_LIMITS.items()}
+    cfg.update(AUTO_SWITCHES)
+    cfg['ports'] = {}           # port_id (int) -> mode (1..4); missing = 0 (off)
+    return cfg
+
+
+def normalize_auto_cfg(auto) -> dict:
+    auto = auto if isinstance(auto, dict) else {}
+    result = getNew_auto_cfg()
+    for key, (default, low, high) in AUTO_LIMITS.items():
+        result[key] = max(low, min(high, _int(auto.get(key, default), default)))
+    for key, default in AUTO_SWITCHES.items():
+        result[key] = bool(auto.get(key, default))
+    ports = auto.get('ports', {}) if isinstance(auto.get('ports'), dict) else {}
+    for port_id, mode in ports.items():
+        port_id, mode = _int(port_id, -1), _int(mode, 0)
+        if port_id >= 0 and mode in AUTO_MODES and mode:
+            result['ports'][port_id] = mode
+    return result
 
 
 # ---- route check / stabilisation (Phase 7, BERICHT_PHASE7.md 7.1) ---------------
@@ -211,6 +245,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['cli_rights'] = _int(routing.get('cli_rights', 0))
     result['ip'] = normalize_ip_cfg(routing.get('ip', {}))
     result['check'] = normalize_check_cfg(routing.get('check', {}))
+    result['auto'] = normalize_auto_cfg(routing.get('auto', {}))
     result['debug'] = normalize_debug_cfg(routing.get('debug', {}))
     return result
 
