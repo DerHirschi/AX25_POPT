@@ -10,7 +10,7 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from gui.routing.common import SortableTree, fmt_ms, fmt_age, fmt_clock, palette, theme_background
+from gui.routing.common import SortableTree, fmt_ms, fmt_age, fmt_clock, palette, theme_background, theme_foreground
 from gui.routing.tab_nodes import ROUTE_COLUMNS
 
 RESULT_COLUMNS = [('time', 'rt_col_time', 70, tk.CENTER), ('dest', 'rt_col_dest', 90),
@@ -168,6 +168,9 @@ class TraceTab(ttk.Frame):
     def _draw_selected(self):
         canvas = self._canvas
         canvas.delete('all')
+        self._colors = palette(self)          # theme may have changed
+        if theme_background(self):
+            canvas.configure(background=theme_background(self))
         iid = self.results.selected()
         result = next((r for r in self._snap.get('nrr', []) if str(r['seq']) == iid), None)
         if result is None:
@@ -205,4 +208,4 @@ class TraceTab(ttk.Frame):
         summary = self._getTabStr('rt_trace_summary').format(
             status=result['status'], rtt=f"{result['rtt'] * 1000:.0f}" if result['rtt'] else '-',
             hops=sum(1 for h in hops if not h.get('missing')))
-        canvas.create_text(10, 14, anchor='w', text=summary)
+        canvas.create_text(10, 14, anchor='w', text=summary, fill=theme_foreground(self))

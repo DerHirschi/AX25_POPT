@@ -47,6 +47,14 @@ def theme_background(widget) -> str:
         return ''
 
 
+def theme_foreground(widget) -> str:
+    """Text colour of the active ttk theme (tk.Canvas texts default to black)."""
+    try:
+        return ttk.Style(widget).lookup('TLabel', 'foreground') or ('#e6e6e6' if is_dark(widget) else '#000000')
+    except tk.TclError:
+        return '#000000'
+
+
 def palette(widget) -> dict:
     index = 1 if is_dark(widget) else 0
     return {name: colors[index] for name, colors in STATE_COLORS.items()}
