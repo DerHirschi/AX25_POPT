@@ -178,7 +178,9 @@ def test_timeout_finishes_job(monkeypatch):
     job = client.request('PING', {})
     client.poll()
     assert job.state == JOB_SENT
-    job.sent_at -= client_mod.ADMIN_PENDING_TIMEOUT + 1
+    # R4: kleiner Request -> kurzes Timeout (Grundzeit + erwartete Sendezeit), nicht pauschal 1 h
+    assert client_mod.TIMEOUT_BASE <= job.timeout < client_mod.ADMIN_PENDING_TIMEOUT
+    job.activity -= job.timeout + 1
     client.poll()
     assert job.state == JOB_ERROR and job.error == 'timeout'
 

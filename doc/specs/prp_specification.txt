@@ -173,6 +173,71 @@ Server-Verhalten:
     angefangener Frame wird per ABORT (OPT 21) abgebrochen.
 
 ══════════════════════════════════════════════════════════════════════════
+5.3 PRP-Admin – OPT-ID 27, schlankes Antwortformat v2 (ab v1.6)
+══════════════════════════════════════════════════════════════════════════
+
+Admin-Payload (vor PRP-Kompression/Escaping):
+
+┌────────────┬───────┬──────────────────────┐
+│ ADMIN-FLAG │  SEQ  │  Daten               │
+│   (1B)     │ (1B)  │                      │
+└────────────┴───────┴──────────────────────┘
+
+  ADMIN-FLAG  Bit 7  E   verschlüsselt – nicht erlaubt, wird mit NACK abgelehnt
+              Bit 6  N   NACK (nur Antwort, Daten leer)
+              Bit 5  V2  Request: Client versteht v2-Antworten
+                         Antwort: Daten sind im v2-Format
+              Bit 4–0    Sub-OP (0 GET_CONFIG … 16 RUN_COMMAND, 17 CANCEL)
+  SEQ         uint8, Reihenfolge pro Verbindung; der Server arbeitet Requests in
+              SEQ-Reihenfolge ab.
+
+Aushandlung: Requests bleiben kompaktes JSON. Ältere Server ignorieren Bit 5
+und antworten mit JSON; ein v2-Server antwortet nur auf Requests mit Bit 5 im
+v2-Format. Der Client erkennt das Format an jeder Antwort selbst. Antworten an
+ältere Clients sind JSON ohne Leerzeichen (separators ',' ':').
+
+v2-Antwort, Daten:
+┌───────┬──────────────────────────┬────────────────────┐
+│  CTL  │ [IDX u16 LE][TOTAL u16 LE]│ DATA               │
+│ (1B)  │ nur bei MULTI             │                    │
+└───────┴──────────────────────────┴────────────────────┘
+  CTL Bit 0–2  Status: 0 ok, 1 error, 2 unchanged
+      Bit 3    MULTI: Antwort in Teilen
+      Bit 4    Z: der zusammengesetzte Body ist LZHUF-komprimiert
+      Bit 5–7  reserviert (0)
+
+  Body (zusammengesetzt, ggf. entpackt):
+      ok         HLEN (uvarint) + Kopf (JSON-Objekt ohne "status") + RAW (optional)
+      error      Grund, UTF-8
+      unchanged  leer
+
+  Teile: Ist der Body größer als ein Sendefenster (PacLen × MaxFrame), wird er
+  einmal komprimiert und in Teile ≤ ein Sendefenster geschnitten. Die Teile gehen
+  einzeln über die Stream-Queue: die normale CLI hat Vorrang, ein angefangener
+  Teil wird bei Vorrang per ABORT abgebrochen und neu eingereiht. Der nächste
+  Teil wird erst eingereiht, wenn kein Admin-Frame mehr im TX-Puffer liegt.
+  Kleine Antworten (ein Teil) gehen wie bisher als Prio-Frame.
+
+  Hash: Schickt der Client in den Request-Argumenten "h": <CRC32 des ok-Bodys
+  seiner gecachten Antwort> und ist der neue Body gleich, antwortet der Server
+  nur mit CTL = unchanged (3 Byte Admin-Payload).
+
+  CANCEL (Sub-OP 17): {"s": <SEQ>} – der Server verwirft die noch nicht
+  eingereihten Teile dieser Antwort. Keine Antwort. Disconnect verwirft ebenfalls.
+
+v2-Argumente einzelner Sub-OPs (ältere Server ignorieren sie):
+  GET_LOGS        lvl (Mindeststufe), grep (Text), max (Bytes, ≤ 16000),
+                  f + off (Datei und Byte-Offset des letzten Abrufs)
+                  → Kopf {file, size, off, append, n, cut}, RAW = Logtext.
+                  append = true: nur die Zeilen seit off. off zeigt hinter die
+                  letzte vollständige Zeile.
+  FILE_DOWNLOAD   info → zusätzlich mtime, range_max (16384)
+  FILE_CHUNK_REQ  path, off, len (≤ range_max)
+                  → Kopf {off, n, size, mtime, crc32, eof}, RAW = Dateibytes
+                  (kein Base64). Fortsetzen nach Abbruch über off.
+  GET_STATS       op "list": nur die Calls
+
+══════════════════════════════════════════════════════════════════════════
 6. Kompressions-Logik
 ══════════════════════════════════════════════════════════════════════════
 

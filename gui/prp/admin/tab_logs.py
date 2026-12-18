@@ -4,7 +4,9 @@ Tab Logs, zwei Ansichten:
     Live     Log-Stream (OPT 28): die Station schickt neue Zeilen von selbst, gesammelt und komprimiert,
              nur wenn der Link frei ist und keine CLI wartet. Stufe, Quellen und Sammelzeit stellt man
              hier ein (State-Update OPT 26); die Zeile über der Ausgabe zeigt, was die Station gerade schickt.
-    Abrufen  die letzten Zeilen einer Logdatei einmalig holen (Admin GET_LOGS), Kosten stehen am Knopf.
+    Abrufen  die letzten Zeilen einer Logdatei holen (Admin GET_LOGS), Kosten stehen am Knopf.
+             v2-Stationen: Stufe wird schon auf der Station gefiltert, der nächste Abruf holt nur die
+             neuen Zeilen seit dem letzten (Byte-Offset) und hängt sie an. Ältere: immer die letzten N.
 
 Filtern geschieht lokal und kostet keine Sendezeit.
 """
@@ -14,6 +16,7 @@ from tkinter import ttk
 
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_LOG_STREAM
 from prp.prp_log_stream import LOG_SOURCES, LOG_LEVELS, LOG_WAIT_RANGE, META_REPEAT, META_DROPPED, RX_HISTORY
+from prp.prp_admin.prpAdmin_v2 import RAW_KEY
 
 from .common import TabBase, confirm_by_call, wrap_to_width
 from .theme import style_text, tr, palette, fmt_duration, fmt_bytes
@@ -21,6 +24,7 @@ from .theme import style_text, tr, palette, fmt_duration, fmt_bytes
 _LEVEL_RE = re.compile(r'\b(CRITICAL|ERROR|WARNING|INFO|DEBUG)\b')
 LOG_FILES = ('admin', 'popt', 'bbs')
 BYTES_PER_LINE = 95          # typische Logzeile
+FETCH_KEEP_LINES = 2000      # so viele abgerufene Zeilen bleiben lokal stehen
 COMPRESSION_GUESS = 2.5      # LZHUF auf Logtext, bis eine echte Antwort vorliegt
 
 LEVEL_NAME = {10: 'DEBUG', 20: 'INFO', 30: 'WARNING', 40: 'ERROR', 50: 'CRITICAL'}
@@ -165,6 +169,12 @@ class LogsTab(TabBase):
         self._lines = tk.IntVar(self, value=30)
         ttk.Spinbox(bar, from_=10, to=500, increment=10, width=5, textvariable=self._lines).pack(
             side=tk.LEFT, padx=(6, 16))
+        ttk.Label(bar, text=tr('prpa_live_level')).pack(side=tk.LEFT)
+        self._fetch_lvl_labels = [(None, tr('prpa_logs_level_all'))] + [
+            (LEVEL_NAME[lvl], tr(LEVEL_KEY[lvl])) for lvl in LOG_LEVELS if lvl >= 20]
+        self._fetch_lvl = tk.StringVar(self, value=self._fetch_lvl_labels[0][1])
+        ttk.Combobox(bar, textvariable=self._fetch_lvl, state='readonly', width=11,
+                     values=[lbl for _n, lbl in self._fetch_lvl_labels]).pack(side=tk.LEFT, padx=(6, 16))
         self._fetch_btn = ttk.Button(bar, text=tr('prpa_logs_fetch'), command=self._fetch)
         self._fetch_btn.pack(side=tk.LEFT)
         self._info = ttk.Label(f, style='PRPQuiet.TLabel')
@@ -357,9 +367,24 @@ class LogsTab(TabBase):
     def _cache_key(src):
         return ('logs', src)
 
+    def _fetch_level(self):
+        return dict((lbl, name) for name, lbl in self._fetch_lvl_labels).get(self._fetch_lvl.get())
+
+    def _incremental_from(self):
+        """ Letzter v2-Abruf mit gleicher Stufe -> nur neue Zeilen holen """
+        entry = self.client.cached(self._cache_key(self._src.get())) if self.client else None
+        prev = entry['value'] if entry else None
+        if (prev and self.client.remote_v2 and prev.get('file') and 'off' in prev
+                and prev.get('lvl') == self._fetch_level()):
+            return prev
+        return None
+
     def _tick_fetch(self):
-        self._fetch_btn.configure(
-            text=f"{tr('prpa_logs_fetch')}  {tr('prpa_cost').format(fmt_duration(self._estimate_seconds()))}")
+        if self._incremental_from() is not None:
+            self._fetch_btn.configure(text=tr('prpa_logs_fetch_new'))
+        else:
+            self._fetch_btn.configure(
+                text=f"{tr('prpa_logs_fetch')}  {tr('prpa_cost').format(fmt_duration(self._estimate_seconds()))}")
         entry = self.client.cached(self._cache_key(self._src.get()))
         self._info.configure(text=self.age_text(self._cache_key(self._src.get())) if entry else tr('prpa_logs_empty'))
 
@@ -369,8 +394,8 @@ class LogsTab(TabBase):
         except (tk.TclError, ValueError):
             lines = 30
         entry = self.client.cached(self._cache_key(self._src.get())) if self.client else None
-        if entry and entry.get('wire_bytes') and entry['value'].get('lines'):
-            per_line = entry['wire_bytes'] / max(1, len(entry['value']['lines']))
+        if entry and entry.get('wire_bytes') and entry['value'].get('wire_lines'):
+            per_line = entry['wire_bytes'] / max(1, entry['value']['wire_lines'])
             return int(per_line * lines)
         return int(lines * BYTES_PER_LINE / COMPRESSION_GUESS)
 
@@ -383,21 +408,45 @@ class LogsTab(TabBase):
             lines = max(1, min(500, int(self._lines.get())))
         except (tk.TclError, ValueError):
             lines = 30
-        self.request('GET_LOGS', {'log': src, 'lines': lines},
+        args = {'log': src, 'lines': lines}
+        lvl = self._fetch_level()
+        if lvl:
+            args['lvl'] = lvl
+        prev = self._incremental_from()
+        if prev is not None:
+            args.update(f=prev['file'], off=prev['off'])
+        self.request('GET_LOGS', args,
                      label=tr('prpa_job_logs').format(src, lines),
-                     cache_key=self._cache_key(src), on_done=self._on_logs,
-                     expect_bytes=self._estimate_bytes())
+                     on_done=lambda job, p=prev, lv=lvl: self._on_logs(job, p, lv),
+                     expect_bytes=None if prev is not None else self._estimate_bytes())
 
-    def _on_logs(self, job):
+    def _on_logs(self, job, prev, lvl):
         if not job.ok:
             self.win.report_error(job)
             return
-        if job.args.get('log') == self._src.get():
+        r = job.result
+        src = job.args.get('log')
+        if job.v2:
+            new_text = r.get(RAW_KEY, b'').decode('utf-8', errors='replace')
+            new_lines = new_text.splitlines()
+            if r.get('append') and prev is not None:
+                lines = prev['lines'] + new_lines
+                self.win.set_status(tr('prpa_logs_new_lines').format(len(new_lines)) if new_lines
+                                    else tr('prpa_logs_no_new'), 'ready' if new_lines else 'quiet')
+            else:
+                lines = new_lines
+            value = {'file': r.get('file', ''), 'off': r.get('off', 0), 'lvl': lvl,
+                     'lines': lines[-FETCH_KEEP_LINES:], 'wire_lines': max(1, len(new_lines))}
+        else:
+            lines = [str(l).rstrip('\n') for l in r.get('lines', [])]
+            value = {'file': r.get('file', ''), 'lines': lines, 'wire_lines': max(1, len(lines))}
+        self.client.store_cache(self._cache_key(src), value, wire_bytes=job.rx_total)
+        if src == self._src.get():
             self._show_cached()
 
     def _show_cached(self):
         entry = self.client.cached(self._cache_key(self._src.get())) if self.client else None
-        self._fetch_lines = [str(l).rstrip('\n') for l in (entry['value'].get('lines', []) if entry else [])]
+        self._fetch_lines = list(entry['value'].get('lines', [])) if entry else []
         self._render()
 
     # ==================================================================

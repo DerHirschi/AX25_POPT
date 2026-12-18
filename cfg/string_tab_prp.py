@@ -1511,6 +1511,86 @@ for _key, _all in _LIVE.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
     _TR_PRPA[_key] = _all[2:]
 
+# ======================================================================
+# Phase 3: schlanke Admin-Antworten (Logs inkrementell, Datei-Bereiche mit Fortsetzen)
+# Reihenfolge: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES
+# ======================================================================
+_P3 = {
+    'prpa_logs_level_all': (
+        'alle', 'all', 'alle', 'tous', 'vše', 'wszystkie', 'todos', 'tutti', 'все', 'усі', 'todos'),
+    'prpa_logs_fetch_new': (
+        'Neue Zeilen holen', 'Load new lines', 'Nieuwe regels ophalen', 'Charger les nouvelles lignes',
+        'Načíst nové řádky', 'Pobierz nowe wiersze', 'Carregar linhas novas', 'Carica righe nuove',
+        'Загрузить новые строки', 'Завантажити нові рядки', 'Cargar líneas nuevas'),
+    'prpa_logs_new_lines': (
+        '{} neue Zeilen', '{} new lines', '{} nieuwe regels', '{} nouvelles lignes', '{} nových řádků',
+        '{} nowych wierszy', '{} linhas novas', '{} righe nuove', 'Новых строк: {}', 'Нових рядків: {}',
+        '{} líneas nuevas'),
+    'prpa_logs_no_new': (
+        'Keine neuen Zeilen', 'No new lines', 'Geen nieuwe regels', 'Aucune nouvelle ligne', 'Žádné nové řádky',
+        'Brak nowych wierszy', 'Sem linhas novas', 'Nessuna riga nuova', 'Новых строк нет', 'Нових рядків немає',
+        'No hay líneas nuevas'),
+    'prpa_files_progress_b': (
+        '{} von {}, noch ≈ {}', '{} of {}, ≈ {} left', '{} van {}, nog ≈ {}', '{} sur {}, encore ≈ {}',
+        '{} z {}, zbývá ≈ {}', '{} z {}, zostało ≈ {}', '{} de {}, faltam ≈ {}', '{} di {}, mancano ≈ {}',
+        '{} из {}, осталось ≈ {}', '{} з {}, лишилось ≈ {}', '{} de {}, faltan ≈ {}'),
+    'prpa_job_file_range': (
+        'Datei {}, ab {} von {}', 'File {}, from {} of {}', 'Bestand {}, vanaf {} van {}',
+        'Fichier {}, à partir de {} sur {}', 'Soubor {}, od {} z {}', 'Plik {}, od {} z {}',
+        'Ficheiro {}, a partir de {} de {}', 'File {}, da {} di {}', 'Файл {}, с {} из {}', 'Файл {}, з {} із {}',
+        'Archivo {}, desde {} de {}'),
+    'prpa_files_resume': (
+        'Setze {} bei {} fort', 'Resuming {} at {}', '{} wordt hervat bij {}', 'Reprise de {} à {}',
+        'Pokračuji v {} od {}', 'Wznawiam {} od {}', 'A retomar {} em {}', 'Riprendo {} da {}',
+        'Продолжаю {} с {}', 'Продовжую {} з {}', 'Reanudando {} en {}'),
+    'prpa_files_stopped_resume': (
+        'Download angehalten bei {} von {}. „Herunterladen“ setzt dort fort.',
+        'Download paused at {} of {}. "Download" continues from there.',
+        'Download gepauzeerd bij {} van {}. "Downloaden" gaat daar verder.',
+        'Téléchargement suspendu à {} sur {}. « Télécharger » reprend à cet endroit.',
+        'Stahování pozastaveno na {} z {}. „Stáhnout“ pokračuje odtud.',
+        'Pobieranie wstrzymane na {} z {}. „Pobierz” wznowi od tego miejsca.',
+        'Transferência parada em {} de {}. "Transferir" continua a partir daí.',
+        'Download fermato a {} di {}. "Scarica" riprende da lì.',
+        'Загрузка остановлена на {} из {}. «Скачать» продолжит с этого места.',
+        'Завантаження зупинено на {} з {}. «Завантажити» продовжить звідти.',
+        'Descarga detenida en {} de {}. "Descargar" continúa desde ahí.'),
+    'prpa_files_crc_b': (
+        'Daten ab {} kamen beschädigt an. „Herunterladen“ holt sie ab dort neu.',
+        'Data from {} arrived damaged. "Download" fetches it again from there.',
+        'Gegevens vanaf {} kwamen beschadigd aan. "Downloaden" haalt ze vanaf daar opnieuw op.',
+        'Les données à partir de {} sont arrivées abîmées. « Télécharger » les reprend à cet endroit.',
+        'Data od {} dorazila poškozená. „Stáhnout“ je odtud načte znovu.',
+        'Dane od {} dotarły uszkodzone. „Pobierz” pobierze je ponownie od tego miejsca.',
+        'Os dados a partir de {} chegaram danificados. "Transferir" volta a buscá-los a partir daí.',
+        'I dati da {} sono arrivati danneggiati. "Scarica" li riprende da lì.',
+        'Данные с {} пришли повреждёнными. «Скачать» запросит их заново с этого места.',
+        'Дані з {} надійшли пошкодженими. «Завантажити» запитає їх знову звідти.',
+        'Los datos desde {} llegaron dañados. "Descargar" los vuelve a pedir desde ahí.'),
+    'prpa_unchanged': (
+        '{}: unverändert, Anzeige aus dem Zwischenspeicher', '{}: unchanged, shown from cache',
+        '{}: ongewijzigd, weergave uit de cache', '{} : inchangé, affiché depuis le cache',
+        '{}: beze změny, zobrazeno z mezipaměti', '{}: bez zmian, pokazano z pamięci podręcznej',
+        '{}: sem alterações, mostrado da cache', '{}: invariato, mostrato dalla cache',
+        '{}: без изменений, показано из кэша', '{}: без змін, показано з кешу',
+        '{}: sin cambios, mostrado desde la caché'),
+    'prpa_files_changed': (
+        'Die Datei hat sich auf der Station geändert. Starte den Download neu.',
+        'The file changed on the station. Start the download again.',
+        'Het bestand is op het station gewijzigd. Start de download opnieuw.',
+        'Le fichier a changé sur la station. Relance le téléchargement.',
+        'Soubor se na stanici změnil. Spusť stahování znovu.',
+        'Plik zmienił się na stacji. Uruchom pobieranie ponownie.',
+        'O ficheiro mudou na estação. Inicie a transferência de novo.',
+        'Il file è cambiato sulla stazione. Riavvia il download.',
+        'Файл на станции изменился. Запусти загрузку заново.',
+        'Файл на станції змінився. Запусти завантаження знову.',
+        'El archivo cambió en la estación. Vuelve a iniciar la descarga.'),
+}
+for _key, _all in _P3.items():
+    STR_TABLE_PRP[_key] = _L(*_all[:2])
+    _TR_PRPA[_key] = _all[2:]
+
 for _key, _tr in _TR_PRPA.items():
     _de, _en = STR_TABLE_PRP[_key][:2]
     STR_TABLE_PRP[_key] = (_de, _en) + tuple(_tr[:8]) + (_tr[8],)

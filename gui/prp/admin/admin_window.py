@@ -472,7 +472,10 @@ class PRPAdminWindow(tk.Toplevel):
         if now - self._last_station_scan >= STATION_REFRESH_S:
             self._scan_stations()
         if self._client is not None:
-            self._client.poll()
+            for job in self._client.poll():
+                if job.unchanged:
+                    # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
+                    self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
         self._update_view()
         self._update_header()
         self._update_lights(now)

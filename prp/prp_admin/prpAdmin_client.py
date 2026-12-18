@@ -12,7 +12,9 @@ Threading: Antworten kommen im PRP-RX-Thread an. Der Client ändert dort nur sei
 (unter Lock) und reiht abgeschlossene Aufträge ein. Die GUI ruft poll() im Tk-Thread auf;
 erst dort laufen die on_done-Callbacks der Aufträge.
 
-Phase 3 (schlankes Admin-Format) ändert nur _encode_args()/_decode_payload() hier.
+Phase 3: Requests tragen das Bit V2; ein v2-Server antwortet schlank (prpAdmin_v2.py). Die Ergebnisse
+sehen für die GUI aus wie bisher (dict mit "status"), Binär-/Textanteile stehen unter RAW_KEY.
+Gecachte Antworten werden mit ihrem Hash angefragt; "unverändert" kostet dann nur ein paar Byte.
 """
 import itertools
 import json
@@ -22,7 +24,7 @@ from collections import deque
 
 from cfg.logger_config import PRP_ADMIN_LOG
 from prp.prp_const import PRP_OPT_PRP_ADMIN
-from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT
+from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT, AdminV2Result
 
 logger = PRP_ADMIN_LOG
 
@@ -43,11 +45,16 @@ RATE_EWMA            = 0.3
 # Admin-Header (Flag + Seq) + PRP-Header/CRC
 ADMIN_FRAME_OVERHEAD = 2 + 7
 
+# Timeout eines Auftrags (R4): Grundzeit + Vielfaches der erwarteten Sendezeit, gemessen ab der
+# letzten Bewegung (gesendet, Teil empfangen). Nie länger als ADMIN_PENDING_TIMEOUT.
+TIMEOUT_BASE    = 180.0
+TIMEOUT_FACTOR  = 4.0
+
 
 class AdminJob:
     _ids = itertools.count(1)
 
-    def __init__(self, sub_op_id: int, args: dict, label: str, cache_key=None, on_done=None):
+    def __init__(self, sub_op_id: int, args: dict, label: str, cache_key=None, on_done=None, expect_bytes=None):
         self.id         = next(self._ids)
         self.sub_op_id  = sub_op_id
         self.sub_op     = SUB_OP_NAME.get(sub_op_id, str(sub_op_id))
@@ -66,6 +73,11 @@ class AdminJob:
         self.result     = None      # dict
         self.error      = ''
         self.nack       = False
+        self.v2         = False     # Antwort kam im v2-Format
+        self.unchanged  = False     # Server: gleich wie im Cache (Hash), Ergebnis stammt aus dem Cache
+        self.expect_bytes = int(expect_bytes or 0)
+        self.timeout    = ADMIN_PENDING_TIMEOUT
+        self.activity   = self.created  # letzte Bewegung (für den Timeout)
 
     @property
     def is_final(self):
@@ -86,6 +98,7 @@ class PRPAdminClient:
         self._finished  = deque()            # abgeschlossen, on_done noch nicht im Tk-Thread gelaufen
         self._cache     = {}                 # key -> {'ts', 'value', 'wire_bytes'}
         self.admin_ok   = None               # None = unbekannt, True/False nach Antwort/NACK
+        self.remote_v2  = None               # None = unbekannt, True nach erster v2-Antwort
         self.run_cmd_ok = None               # RUN_COMMAND auf der Gegenstation freigegeben?
         # Linkrate
         self._rate_bps      = 0.0            # gemessen (Byte/s), 0 = noch keine Messung
@@ -94,7 +107,8 @@ class PRPAdminClient:
     # ======================================================================
     # Aufträge
     # ======================================================================
-    def request(self, sub_op: str, args: dict = None, label: str = '', cache_key=None, on_done=None):
+    def request(self, sub_op: str, args: dict = None, label: str = '', cache_key=None, on_done=None,
+                expect_bytes=None, use_hash=True):
         """
         Admin-Request als Auftrag senden.
         :param sub_op:    Name aus ADMIN_SUB_OP, z.B. 'GET_CONFIG'
@@ -102,24 +116,34 @@ class PRPAdminClient:
         :param label:     Text für die Auftragszeile in der GUI
         :param cache_key: Antwort unter diesem Schlüssel cachen (nur bei status ok)
         :param on_done:   callable(job) - läuft im Tk-Thread (aus poll())
+        :param expect_bytes: erwartete Antwortgröße (Timeout, Restzeit)
+        :param use_hash:  gecachte Antwort per Hash anfragen ("unverändert" statt Inhalt)
         :return: AdminJob (state JOB_ERROR, wenn nicht gesendet werden konnte)
         """
         sub_op_id = ADMIN_SUB_OP.get(sub_op)
         job = AdminJob(sub_op_id if sub_op_id is not None else -1, args, label or sub_op,
-                       cache_key=cache_key, on_done=on_done)
+                       cache_key=cache_key, on_done=on_done, expect_bytes=expect_bytes)
         if sub_op_id is None:
             self._finish(job, JOB_ERROR, error=f'unknown request {sub_op}')
             return job
         if not self._prp_root.is_handshake:
             self._finish(job, JOB_ERROR, error='no PRP handshake')
             return job
-        payload = self._encode_args(job.args)
+        wire_args = dict(job.args)
+        if cache_key is not None and use_hash:
+            entry = self.cached(cache_key)
+            if entry and entry.get('hash') is not None:
+                wire_args['h'] = entry['hash']
+                if not job.expect_bytes:
+                    job.expect_bytes = int(entry.get('wire_bytes') or 0)
+        payload = self._encode_args(wire_args)
         job.tx_bytes = len(payload) + ADMIN_FRAME_OVERHEAD
+        job.timeout = self._timeout_for(job)
         with self._lock:
             self._jobs[job.id] = job
         seq = self._admin.send_admin_request_seq(
             sub_op_id, payload,
-            callback=lambda _sid, data, j=job: self._on_response(j, data))
+            callback=lambda _sid, data, j=job: self._on_response(j, data), v2=True)
         if seq is None:
             with self._lock:
                 self._jobs.pop(job.id, None)
@@ -131,15 +155,17 @@ class PRPAdminClient:
 
     def cancel(self, job_id: int):
         """
-        Auftrag lokal abbrechen: Die Antwort wird verworfen. Die Gegenstation sendet eine bereits
-        angefangene Antwort trotzdem zu Ende (Abbruch von Admin-Antworten: Phase 3, R3).
+        Auftrag abbrechen: Die Antwort wird verworfen. Kann die Gegenstation v2, bekommt sie ein CANCEL
+        und schickt keine weiteren Teile; ein gerade laufender Teil (≤ ein Sendefenster) läuft noch aus.
+        Ältere Stationen senden eine angefangene Antwort zu Ende.
         """
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None or job.is_final:
                 return False
         if job.seq is not None:
-            self._admin.cancel_request(job.seq)
+            remote = bool(self.remote_v2) and job.state in (JOB_SENT, JOB_RECEIVING)
+            self._admin.cancel_request(job.seq, remote=remote)
         self._finish(job, JOB_CANCELLED)
         return True
 
@@ -151,19 +177,40 @@ class PRPAdminClient:
     def has_active_jobs(self):
         return any(not j.is_final for j in self.get_jobs())
 
-    def _on_response(self, job: AdminJob, data: bytes):
-        """ PRP-RX-Thread """
+    def _on_response(self, job: AdminJob, data):
+        """ PRP-RX-Thread. data: JSON-Bytes (v1) oder AdminV2Result """
         if job.is_final:
             return
-        result = self._decode_payload(data)
-        rxp = self._prp_root.prp_rx_processor
-        meta = rxp.comp_pack_meta             # (opt_id, prp_len, payload_len) des gerade dekodierten Frames
-        wire = 0
-        if meta and meta[0] == PRP_OPT_PRP_ADMIN:
-            wire = int(meta[1]) + 7
+        body_hash = None
+        if isinstance(data, AdminV2Result):
+            result, body_hash, wire = data.result, data.hash, int(data.wire or 0)
+            job.v2 = True
+            self.remote_v2 = True
+        else:
+            result = self._decode_payload(data)
+            rxp = self._prp_root.prp_rx_processor
+            meta = rxp.comp_pack_meta             # (opt_id, prp_len, payload_len) des gerade dekodierten Frames
+            wire = 0
+            if meta and meta[0] == PRP_OPT_PRP_ADMIN:
+                wire = int(meta[1]) + 7
+            if result is not None and self.remote_v2 is None:
+                self.remote_v2 = False
         job.rx_total = job.rx_bytes = wire or job.rx_total
         if result is None:
             self._finish(job, JOB_ERROR, error='invalid response')
+            return
+        if result.get('status') == 'unchanged':
+            entry = self.cached(job.cache_key) if job.cache_key is not None else None
+            if entry is None:
+                self._finish(job, JOB_ERROR, error='unchanged, but nothing cached')
+                return
+            job.unchanged = True
+            job.result = entry['value']
+            self.admin_ok = True
+            with self._lock:
+                if job.cache_key in self._cache:
+                    self._cache[job.cache_key]['ts'] = time.time()
+            self._finish(job, JOB_DONE)
             return
         job.result = result
         job.nack = bool(result.get('nack'))
@@ -176,7 +223,8 @@ class PRPAdminClient:
         if result.get('status') == 'ok':
             if job.cache_key is not None:
                 with self._lock:
-                    self._cache[job.cache_key] = {'ts': time.time(), 'value': result, 'wire_bytes': wire}
+                    self._cache[job.cache_key] = {'ts': time.time(), 'value': result, 'wire_bytes': wire,
+                                                  'hash': body_hash}
             self._finish(job, JOB_DONE)
         else:
             self._finish(job, JOB_ERROR, error=str(result.get('reason', '')))
@@ -230,19 +278,30 @@ class PRPAdminClient:
             for job in open_jobs:
                 if job.state == JOB_QUEUED and not in_tx:
                     job.state = JOB_SENT
-                    job.sent_at = now
-                if job.sent_at and now - job.sent_at > ADMIN_PENDING_TIMEOUT:
-                    self._admin.cancel_request(job.seq)
+                    job.sent_at = job.activity = now
+                prog = self._admin.part_progress(job.seq) if job.seq is not None else None
+                if prog is not None:
+                    # v2-Antwort in Teilen: Fortschritt kennt der Handler
+                    if prog[0] != job.rx_bytes:
+                        job.activity = now
+                    job.state = JOB_RECEIVING
+                    job.rx_bytes, job.rx_total = prog[0], max(prog[0], prog[1])
+                if job.sent_at and now - job.activity > job.timeout:
+                    self._admin.cancel_request(job.seq, remote=bool(self.remote_v2))
                     self._finish(job, JOB_ERROR, error='timeout')
             open_jobs = [j for j in open_jobs if not j.is_final]
-            # Antworten kommen in Request-Reihenfolge: der älteste gesendete Auftrag empfängt
-            waiting = [j for j in open_jobs if j.state in (JOB_SENT, JOB_RECEIVING)]
+            # Einzel-Antworten kommen in Request-Reihenfolge: der älteste gesendete Auftrag empfängt
+            waiting = [j for j in open_jobs if j.state in (JOB_SENT, JOB_RECEIVING)
+                       and (j.seq is None or self._admin.part_progress(j.seq) is None)]
             if waiting:
                 job = waiting[0]
                 if receiving:
                     job.state    = JOB_RECEIVING
                     job.rx_total = 7 + int(npm[1])
-                    job.rx_bytes = min(rxp.rest_buffer_len, job.rx_total)
+                    rx_bytes     = min(rxp.rest_buffer_len, job.rx_total)
+                    if rx_bytes != job.rx_bytes:
+                        job.activity = now
+                    job.rx_bytes = rx_bytes
                 elif job.state == JOB_RECEIVING:
                     job.rx_bytes = job.rx_total   # Frame komplett, wird verarbeitet
 
@@ -256,10 +315,19 @@ class PRPAdminClient:
             return dict(entry) if entry else None
 
     def update_cache(self, key, value):
-        """ Gecachten Wert lokal nachziehen (z.B. nach erfolgreichem SET), Alter/Größe bleiben """
+        """
+        Gecachten Wert lokal nachziehen (z.B. nach erfolgreichem SET), Alter/Größe bleiben.
+        Der Hash passt danach nicht mehr zum Server-Stand und wird verworfen.
+        """
         with self._lock:
             if key in self._cache:
                 self._cache[key]['value'] = value
+                self._cache[key]['hash'] = None
+
+    def store_cache(self, key, value, wire_bytes=0):
+        """ Selbst zusammengesetzten Wert cachen (z.B. Logs: alter Text + neue Zeilen); ohne Hash """
+        with self._lock:
+            self._cache[key] = {'ts': time.time(), 'value': value, 'wire_bytes': int(wire_bytes or 0), 'hash': None}
 
     def drop_cache(self, key=None):
         with self._lock:
@@ -337,11 +405,16 @@ class PRPAdminClient:
                 return self.seconds_for(entry['wire_bytes'])
         return None
 
+    def _timeout_for(self, job: AdminJob):
+        expect = job.expect_bytes or 0
+        return min(float(ADMIN_PENDING_TIMEOUT),
+                   TIMEOUT_BASE + TIMEOUT_FACTOR * self.seconds_for(expect + job.tx_bytes))
+
     def tx_stats(self):
         return self._prp_root.get_tx_stats()
 
     # ======================================================================
-    # Payload-Format (Phase 3 ändert nur diese beiden Funktionen)
+    # Payload-Format v1 (Requests immer, Antworten älterer Stationen)
     # ======================================================================
     @staticmethod
     def _encode_args(args: dict) -> bytes:

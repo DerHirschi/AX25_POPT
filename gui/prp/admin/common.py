@@ -58,7 +58,8 @@ class TabBase(ttk.Frame):
                 msg = tr('prpa_ask_cost').format(label, fmt_bytes(expect_bytes), fmt_duration(seconds))
                 if not messagebox.askokcancel(tr('prpa_ask_cost_title'), msg, parent=self):
                     return None
-        job = self.client.request(sub_op, args or {}, label=label, cache_key=cache_key, on_done=on_done)
+        job = self.client.request(sub_op, args or {}, label=label, cache_key=cache_key, on_done=on_done,
+                                  expect_bytes=expect_bytes)
         if job.error and job.is_final:
             self.win.set_status(tr('prpa_send_failed').format(label, job.error), 'danger')
         return job

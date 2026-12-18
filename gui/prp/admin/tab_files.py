@@ -8,10 +8,15 @@ Tab Dateien: Dateibrowser für den data-Ordner der Gegenstation + Download.
 Jeder Ordner wird einmal übertragen und gecacht (mit Alter); Aktualisieren ist eine bewusste
 Entscheidung mit Preis. Größe und Sendezeit einer Datei stehen fest, bevor etwas übertragen wird.
 
-Download: erst FILE_DOWNLOAD info (Teile, Teilgröße), dann die Teile nacheinander - immer nur einer
-unterwegs, damit QSO/CLI dazwischen Platz haben. CRC32 pro Teil, Abbruch jederzeit.
+Download: erst FILE_DOWNLOAD info (Größe, Stand), dann die Daten - immer nur ein Request unterwegs,
+damit QSO/CLI dazwischen Platz haben. CRC32 pro Abschnitt, Abbruch jederzeit.
+    v2-Station:     Bereiche bis 16 kB binär (kein Base64), die Antwort läuft in Teilen am Stück.
+                    Geschrieben wird laufend in "<ziel>.part" (+ ".part.json" mit Herkunft); nach einem
+                    Abbruch setzt der nächste Download dort fort, wenn Datei, Größe und Stand passen.
+    ältere Station: Teile à 2000 Byte als Base64 im JSON, wie bisher, ohne Fortsetzen.
 """
 import base64
+import json
 import math
 import os
 import time
@@ -20,13 +25,34 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, filedialog, messagebox
 
+from prp.prp_admin.prpAdmin_v2 import RAW_KEY
+
 from .common import TabBase, KeyValueGrid, ASK_ABOVE_SECONDS
 from .theme import tr, palette, fmt_bytes, fmt_duration
 
 # base64 im JSON, danach LZHUF: grob 1,15 x Dateigröße auf dem Band, bis ein Teil gemessen ist
 WIRE_FACTOR_GUESS = 1.15
+WIRE_FACTOR_V2 = 1.03        # binär, Teil-Overhead
 CHUNK_OVERHEAD = 60          # JSON-Gerüst + Admin-/PRP-Header je Teil
 DEFAULT_CHUNK = 2000
+PART_SUFFIX = '.part'
+
+
+def resume_offset(target, meta):
+    """
+    Stand eines abgebrochenen Downloads: Bytes in <target>.part, wenn <target>.part.json zur
+    Quelle passt (Station, Pfad, Größe, Änderungszeit), sonst 0.
+    """
+    part = target + PART_SUFFIX
+    try:
+        with open(part + '.json', 'r', encoding='utf-8') as fh:
+            saved = json.load(fh)
+        have = os.path.getsize(part)
+    except (OSError, ValueError):
+        return 0
+    if saved != meta or have > int(meta.get('size', 0)):
+        return 0
+    return have
 
 
 def join_path(folder, name):
@@ -56,6 +82,7 @@ class FilesTab(TabBase):
         self._listing = None           # Antwort zum aktuellen Ordner
         self._selected = None          # (name, size, mtime) der gewählten Datei
         self._dl = None                # laufender Download
+        self._targets = {}             # (Call, Pfad) -> zuletzt gewähltes Ziel (Fortsetzen)
 
         # == Ordnerzeile
         bar = ttk.Frame(self)
@@ -107,15 +134,16 @@ class FilesTab(TabBase):
             ('mtime', tr('prpa_files_mtime')),
             ('time',  tr('prpa_files_time')),
         ], wrap=160)
-        self._grid.grid(row=1, column=0, sticky='ew', pady=(8, 12))
+        self._grid.grid(row=1, column=0, sticky='ew', pady=(6, 8))
         self._dl_btn = ttk.Button(det, text=tr('prpa_files_download'), command=self._start, state='disabled')
         self._dl_btn.grid(row=2, column=0, sticky='w')
         self._bar = ttk.Progressbar(det, mode='determinate')
-        self._bar.grid(row=3, column=0, sticky='ew', pady=(12, 0))
+        self._bar.grid(row=3, column=0, sticky='ew', pady=(8, 0))
         self._state = ttk.Label(det, style='PRPQuiet.TLabel', wraplength=250, justify='left')
-        self._state.grid(row=4, column=0, sticky='w', pady=(6, 0))
+        self._state.grid(row=4, column=0, sticky='w', pady=(4, 0))
+        # Während des Downloads steht "Abbrechen" an der Stelle von "Herunterladen"
         self._stop_btn = ttk.Button(det, text=tr('prpa_files_stop'), command=self._stop)
-        self._stop_btn.grid(row=5, column=0, sticky='w', pady=(8, 0))
+        self._stop_btn.grid(row=2, column=0, sticky='w')
         self._bar.grid_remove()          # erst während eines Downloads sichtbar
         self._stop_btn.grid_remove()
 
@@ -148,7 +176,15 @@ class FilesTab(TabBase):
         self._up_btn.configure(state='normal' if self._folder else 'disabled')
         if self._selected and not self._dl:
             self._grid.set('time', tr('prpa_cost').format(fmt_duration(self._estimate_seconds(self._selected[1]))))
-        if self._dl:
+        if self._dl and self._dl.get('range'):
+            d = self._dl
+            job = d['job']
+            have = d['have'] + (job.rx_bytes if job is not None and not job.is_final else 0)
+            self._bar.configure(value=min(d['size'], have))
+            eta = self._estimate_seconds(max(0, d['size'] - have))
+            self._state.configure(text=tr('prpa_files_progress_b').format(
+                fmt_bytes(min(d['size'], have)), fmt_bytes(d['size']), fmt_duration(eta)), style='PRPQuiet.TLabel')
+        elif self._dl:
             d = self._dl
             remaining = max(0, d['chunks'] - d['received'])
             per_chunk = d['wire'] / d['received'] if d['received'] else None
@@ -160,6 +196,8 @@ class FilesTab(TabBase):
     def _estimate_seconds(self, size, chunk_size=DEFAULT_CHUNK):
         if self.client is None:
             return 0
+        if self.client.remote_v2:
+            return self.client.seconds_for(int(size * WIRE_FACTOR_V2) + 20)
         chunks = max(1, math.ceil(size / chunk_size))
         return self.client.seconds_for(int(size * WIRE_FACTOR_GUESS) + chunks * CHUNK_OVERHEAD)
 
@@ -273,8 +311,11 @@ class FilesTab(TabBase):
             return
         name, size, mtime = sel
         self._det_title.configure(text=name)
-        chunks = max(1, math.ceil(size / DEFAULT_CHUNK))
-        self._grid.set('size', tr('prpa_files_size_val').format(fmt_bytes(size), chunks))
+        if self.client is not None and self.client.remote_v2:
+            self._grid.set('size', fmt_bytes(size))          # v2: Bereiche am Stück, keine 2000-Byte-Teile
+        else:
+            chunks = max(1, math.ceil(size / DEFAULT_CHUNK))
+            self._grid.set('size', tr('prpa_files_size_val').format(fmt_bytes(size), chunks))
         self._grid.set('mtime', self._fmt_mtime(mtime))
         self._grid.set('time', tr('prpa_cost').format(fmt_duration(self._estimate_seconds(size))))
         self._dl_btn.configure(state='normal' if size else 'disabled')
@@ -292,17 +333,22 @@ class FilesTab(TabBase):
             msg = tr('prpa_ask_cost').format(name, fmt_bytes(size), fmt_duration(secs))
             if not messagebox.askokcancel(tr('prpa_ask_cost_title'), msg, parent=self):
                 return
-        target = filedialog.asksaveasfilename(parent=self, initialfile=name, title=tr('prpa_files_save_as'))
+        path = join_path(self._folder, name)
+        last = self._targets.get((self.call, path))
+        target = filedialog.asksaveasfilename(
+            parent=self, title=tr('prpa_files_save_as'),
+            initialfile=os.path.basename(last) if last else name,
+            **({'initialdir': os.path.dirname(last)} if last else {}))
         if not target:
             return
-        path = join_path(self._folder, name)
+        self._targets[(self.call, path)] = target
         self._dl = {'path': path, 'name': name, 'target': target, 'chunks': max(1, math.ceil(size / DEFAULT_CHUNK)),
                     'size': size, 'next': 0, 'data': bytearray(), 'job': None, 'wire': 0, 'received': 0,
                     'started': time.time()}
         self._bar.configure(maximum=self._dl['chunks'], value=0)
         self._bar.grid()
+        self._dl_btn.grid_remove()
         self._stop_btn.grid()
-        self._dl_btn.configure(state='disabled')
         self.win.set_status(tr('prpa_files_started').format(name, fmt_duration(secs)), 'air')
         # Info zuerst: Teilezahl/-größe der Gegenstation sind maßgeblich
         self._dl['job'] = self.request('FILE_DOWNLOAD', {'op': 'info', 'path': path},
@@ -317,11 +363,98 @@ class FilesTab(TabBase):
             return
         d['chunks'] = int(job.result.get('chunks', d['chunks']))
         d['size'] = int(job.result.get('size', d['size']))
+        if job.v2 and job.result.get('range_max'):
+            self._start_range(job.result)
+            return
         self._bar.configure(maximum=max(1, d['chunks']))
         if d['chunks'] == 0:
             self._finish()
             return
         self._next_chunk()
+
+    # == v2: binäre Bereiche, laufend in .part, Fortsetzen
+    def _start_range(self, info):
+        d = self._dl
+        d['range'] = int(info['range_max'])
+        d['meta'] = {'call': self.call, 'path': d['path'], 'size': d['size'], 'mtime': int(info.get('mtime', 0))}
+        d['have'] = resume_offset(d['target'], d['meta'])
+        part = d['target'] + PART_SUFFIX
+        try:
+            if not d['have']:
+                with open(part + '.json', 'w', encoding='utf-8') as fh:
+                    json.dump(d['meta'], fh)
+            d['fh'] = open(part, 'r+b' if d['have'] else 'wb')
+            d['fh'].seek(d['have'])
+            d['fh'].truncate()
+        except OSError as e:
+            self._abort(tr('prpa_error_reason').format(e))
+            return
+        self._bar.configure(maximum=max(1, d['size']), value=d['have'])
+        if d['have']:
+            self.win.set_status(tr('prpa_files_resume').format(d['name'], fmt_bytes(d['have'])), 'air')
+        self._next_range()
+
+    def _next_range(self):
+        d = self._dl
+        if d is None:
+            return
+        if d['have'] >= d['size']:
+            self._finish()
+            return
+        length = min(d['range'], d['size'] - d['have'])
+        d['job'] = self.request('FILE_CHUNK_REQ', {'op': 'chunk', 'path': d['path'], 'off': d['have'], 'len': length},
+                                label=tr('prpa_job_file_range').format(d['name'], fmt_bytes(d['have']),
+                                                                       fmt_bytes(d['size'])),
+                                on_done=self._on_range, expect_bytes=int(length * WIRE_FACTOR_V2))
+        if d['job'] is None or (d['job'].is_final and not d['job'].ok):
+            self._abort(tr('prpa_send_failed').format(tr('prpa_files_download'), ''))
+
+    def _on_range(self, job):
+        d = self._dl
+        if d is None or job.state == 'cancelled':
+            return
+        if not job.ok:
+            self._abort(tr('prpa_error_reason').format(job.error))
+            return
+        r = job.result
+        raw = r.get(RAW_KEY, b'')
+        if (r.get('off') != d['have'] or format(zlib.crc32(raw) & 0xFFFFFFFF, '08x') != r.get('crc32')
+                or not raw and not r.get('eof')):
+            self._abort(tr('prpa_files_crc_b').format(fmt_bytes(d['have'])))
+            return
+        if int(r.get('size', d['size'])) != d['size'] or int(r.get('mtime', 0)) != d['meta']['mtime']:
+            self._abort(tr('prpa_files_changed'))
+            self._drop_part(d)
+            return
+        try:
+            d['fh'].write(raw)
+            d['fh'].flush()
+        except OSError as e:
+            self._abort(tr('prpa_error_reason').format(e))
+            return
+        d['have'] += len(raw)
+        d['wire'] += job.rx_total
+        if r.get('eof'):
+            d['size'] = d['have']
+        self._next_range()
+
+    @staticmethod
+    def _drop_part(d):
+        for path in (d['target'] + PART_SUFFIX, d['target'] + PART_SUFFIX + '.json'):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _close_part(d):
+        fh = d.get('fh')
+        if fh is not None:
+            try:
+                fh.close()
+            except OSError:
+                pass
+            d['fh'] = None
 
     def _next_chunk(self):
         d = self._dl
@@ -364,23 +497,36 @@ class FilesTab(TabBase):
     def _finish(self):
         d = self._dl
         try:
-            with open(d['target'], 'wb') as fh:
-                fh.write(d['data'])
+            if d.get('range'):
+                self._close_part(d)
+                os.replace(d['target'] + PART_SUFFIX, d['target'])
+                self._drop_part(d)
+                got = d['have']
+            else:
+                with open(d['target'], 'wb') as fh:
+                    fh.write(d['data'])
+                got = len(d['data'])
         except OSError as e:
             self._abort(tr('prpa_error_reason').format(e))
             return
-        text = tr('prpa_files_done').format(os.path.basename(d['target']), fmt_bytes(len(d['data'])),
+        text = tr('prpa_files_done').format(os.path.basename(d['target']), fmt_bytes(got),
                                             fmt_duration(time.time() - d['started']))
         self._reset_controls()
         self._state.configure(text=text, style='PRPReady.TLabel')
         self.win.set_status(text, 'ready')
 
     def _stop(self):
-        if self._dl and self._dl['job'] is not None:
-            self.client.cancel(self._dl['job'].id)
-        self._abort(tr('prpa_files_stopped'))
+        d = self._dl
+        if d and d['job'] is not None:
+            self.client.cancel(d['job'].id)
+        if d and d.get('range') and d['have']:
+            self._abort(tr('prpa_files_stopped_resume').format(fmt_bytes(d['have']), fmt_bytes(d['size'])))
+        else:
+            self._abort(tr('prpa_files_stopped'))
 
     def _abort(self, text):
+        if self._dl:
+            self._close_part(self._dl)
         self._reset_controls()
         self._state.configure(text=text, style='PRPDanger.TLabel')
 
@@ -388,4 +534,5 @@ class FilesTab(TabBase):
         self._dl = None
         self._bar.grid_remove()
         self._stop_btn.grid_remove()
+        self._dl_btn.grid()
         self._dl_btn.configure(state='normal' if self._selected and self._selected[1] else 'disabled')

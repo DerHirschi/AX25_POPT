@@ -21,6 +21,9 @@ class AdminStatsModule(PRPAdminModuleBase):
             req = json.loads(payload.decode('utf-8'))
             op = req.get('op', 'get')
 
+            if op == 'list':
+                calls = sorted(POPT_CFG._config.get('bbs_fwd_statistics', {}).keys())
+                return json.dumps({"status": "ok", "calls": calls}).encode('utf-8')
             if op == 'get':
                 return self._handle_get(req)
             elif op == 'clear':
