@@ -3,10 +3,12 @@
     AX.25 PROT Packet Handling
 """
 import time
+from collections import deque
 from datetime import datetime
 
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
+from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
@@ -25,8 +27,15 @@ from sound.popt_sound import SOUND
 
 
 class AX25Conn:
-    def __init__(self, ax25_frame, port, rx=True):
-        """ AX25 L3 Connection """
+    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
+        """ AX25 L3 Connection
+        stat_cfg_fallback: station whose config is used when the own call has none
+        (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink)
+        stat_cfg_alias_of: own call is the routing alias of this station (incoming connect
+        to the node alias, TNN istome()): its config and CLI are used as our own """
+        self._stat_cfg_fallback = str(stat_cfg_fallback or '')
+        self._stat_cfg_alias_of = str(stat_cfg_alias_of or '')
+        self._stat_cfg_borrowed = False   # True: config of the fallback station is used
         """ Global Stuff """
         self.own_port           = port
         self._popt_handler      = port.popt_handler
@@ -88,8 +97,16 @@ class AX25Conn:
         """ IO Buffer For GUI / CLI """
         self.tx_buf_rawData:ByteArrayBuffer = ByteArrayBuffer()     # Buffer for TX RAW Data that is not packed yet into a Frame
 
+        # L3 (NET/ROM, INP, FlexNet) interlink: frames (pid, payload) queued by the routing worker.
+        # deque append/popleft are atomic, the port thread is the only consumer.
+        self._tx_buf_l3: deque = deque()
+        self._l3_pid8          = Pid8Reassembler()   # PID 0x08 segments of the interlink (TNN pid8frag)
+        self._rx_pid           = 0xF0
+        self.l3_link           = None   # Routing link handler if this connection is a node interlink
+        self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
         self._is_tx_buffer     = lambda : (self._prp_remote.is_tx_buffer() or
-                                           not self.tx_buf_rawData.is_empty)
+                                           not self.tx_buf_rawData.is_empty or
+                                           bool(self._tx_buf_l3))
         # RX
         self.rx_buf_rawData    = bytearray()  # Buffer RX QSO for AutoConnTask
         self.rx_tx_buf_guiData = ListBuffer() # Buffer for GUI QSO Window ('TX', data), ('RX', data)
@@ -190,6 +207,9 @@ class AX25Conn:
             """ Init Pipe """
             if not self.set_pipe(pipe_cfg):
                 self._await_disco = True
+        """ Routing: incoming node interlink ? (before CLI/C-Text is triggered) """
+        if rx:
+            self._claim_l3_link()
         """ Init State Tab """
         if rx:
             self.set_T1()
@@ -216,6 +236,15 @@ class AX25Conn:
         stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self.my_call_str)
         if not stat_cfg:
             stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self.my_call)
+            if not stat_cfg and self._stat_cfg_fallback:
+                stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_fallback)
+                if not stat_cfg:
+                    stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_fallback.split('-')[0])
+                self._stat_cfg_borrowed = bool(stat_cfg)
+            if not stat_cfg and self._stat_cfg_alias_of:
+                stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of)
+                if not stat_cfg:
+                    stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of.split('-')[0])
             if not stat_cfg:
                 logger.error(f"No Station Config for {self.my_call_str}")
                 raise ConnectionError
@@ -347,8 +376,14 @@ class AX25Conn:
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
+        self._rx_pid = int(ax25_frame.pid_byte.hex)
+        # SABM on an established link = link reset by the other side (TNN L2MLRESF)
+        l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
+                    and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
         self._l3_state_exec.state_rx_handle(ax25_frame=ax25_frame)
         self.set_T3()
+        if l3_reset and self.l3_state_id >= 5:
+            self._l3_link_reset_event()
 
     def process_I_frame(self):
         self.set_T2()
@@ -367,6 +402,10 @@ class AX25Conn:
         # Statistic
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
+        """ Routing Interlink (NET/ROM, INP, FlexNet) """
+        if self.l3_link is not None:
+            self._l3_rx(int(self._rx_pid), bytes(data))
+            return
         """ Link/Node-DIGI """
         if self.is_link:
             self.LINK_rx_buff.buffer_write(data)
@@ -397,6 +436,72 @@ class AX25Conn:
         """ CLI """
         self.exec_cli(data)
         return
+
+    #############################
+    # Routing Interlink (NET/ROM, INP, FlexNet)
+    def _claim_l3_link(self):
+        """ Ask the routing engine whether this incoming connection is a node interlink """
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        if get_engine is None:
+            return
+        try:
+            engine = get_engine()
+            if engine is not None:
+                self.l3_link = engine.claim_incoming_link(self)
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing claim_incoming_link error: {ex}")
+            self.l3_link = None
+
+    def set_l3_link(self, handler):
+        """ Mark (outgoing) connection as node interlink. No CLI is used on it. """
+        self.l3_link = handler
+
+    def send_l3_frame(self, payload: bytes, pid: int = 0xCF):
+        """ Queue one L3 frame. Each frame is sent as one I-frame with its own PID;
+        frames > 256 bytes as PID 0x08 segments (TNN i3tolnk()). """
+        if not payload:
+            return False
+        frames = segment(pid, payload)
+        if not frames:
+            return False
+        self._tx_buf_l3.extend(frames)
+        return True
+
+    @property
+    def l3_tx_queue_len(self):
+        return len(self._tx_buf_l3)
+
+    def _l3_rx(self, pid: int, data: bytes):
+        if pid == PID_SEGMENT:
+            frame = self._l3_pid8.rx(data)
+            if frame is None:
+                return
+            pid, data = frame
+        try:
+            self.l3_link.on_l3_frame(self, pid, data)
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing on_l3_frame error: {ex}")
+
+    def _l3_link_event(self, up: bool):
+        handler = self.l3_link
+        if handler is None:
+            return
+        try:
+            if up:
+                handler.on_l3_link_up(self)
+            else:
+                handler.on_l3_link_down(self)
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing link event error: {ex}")
+
+    def _l3_link_reset_event(self):
+        handler = getattr(self.l3_link, 'on_l3_link_reset', None)
+        if handler is None:
+            return
+        try:
+            handler(self)
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing link reset error: {ex}")
 
     #############################
     # I/O Buffer Helper
@@ -534,6 +639,10 @@ class AX25Conn:
     def _init_cli(self):
         del self.cli
         cli_key = self._stat_cfg.get('stat_parm_cli', getNew_station_cfg().get('stat_parm_cli', CLI_TYP_NO_CLI))
+        if self._stat_cfg_borrowed:
+            # connection of a remote user (own call is not a PoPT station): it only links
+            # through, the borrowed station CLI would answer the remote side (CLI ping-pong)
+            cli_key = CLI_TYP_NO_CLI
         self.cli_type = str(cli_key)
         self.cli = CLI_OPT.get(cli_key, NoneCLI)(self)
         """
@@ -565,6 +674,8 @@ class AX25Conn:
 
     def exec_cli(self, inp=b''):
         """ CLI Processing like sending C-Text ... """
+        if self.l3_link is not None:
+            return False
         if self.ft_obj:
             return False
         # if self.is_link:
@@ -583,6 +694,8 @@ class AX25Conn:
         if self.is_link:
             return False
         if self.pipe is not None:
+            return False
+        if self.l3_link is not None:
             return False
         self.cli.cli_cron()
         return True
@@ -1019,6 +1132,7 @@ class AX25Conn:
             return
         self._link_cleanup()
         self._bbsFwd_disc()
+        self._l3_link_event(up=False)
         self.own_port.del_connections(conn=self)
         self._popt_handler.connection_manager.end_connection(self)   # Doppelt ..
         # TODO def is_conn_cleanup(self) -> return"
@@ -1153,6 +1267,7 @@ class AX25Conn:
 
     # ====== N2 Fail-Handling
     def handle_N2_fail(self):
+        self.l2_end_reason = 'failed'
         to_qso_win = f'\n*** Failed to connect to {self.to_call_str} > ' \
                      f'Port {self.own_port.port_id}\n'
         user_db_ent = self._userDB.get_entry(self.to_call_str, add_new=False)
@@ -1267,10 +1382,15 @@ class AX25Conn:
         new_axFrame.ctl_byte.nr = self.vr       # Receive PAC Counter OBJ (keeping vr updated)
         new_axFrame.ctl_byte.ns = int(self.vs)  # Send PAC Counter
         new_axFrame.ctl_byte.IcByte()           # Set C-Byte
-        new_axFrame.pid_byte.text()             # Set PID-Byte to TEXT
         #####################################################################
         # PAYLOAD !!                            #
-        data = self._get_payload_fm_tx_buffer() # Get Data fm TX-Buffer / PRP-Buffer / PRP-Prio-Buffer
+        # L3 frame (pid, payload) and its PID are taken together in one step.
+        try:
+            l3_pid, data = self._tx_buf_l3.popleft()
+            new_axFrame.pid_byte.decode(int(l3_pid))
+        except IndexError:
+            new_axFrame.pid_byte.text()             # Set PID-Byte to TEXT
+            data = self._get_payload_fm_tx_buffer() # Get Data fm TX-Buffer / PRP-Buffer / PRP-Prio-Buffer
         #####################################################################
         # Put Payload into ax25 Frame           #
         new_axFrame.payload = bytes(data)       # Put payload into AX25-Frame
@@ -1349,6 +1469,7 @@ class AX25Conn:
     def accept_connection(self):
         self._set_user_db_ent()
         self._popt_handler.connection_manager.accept_new_connection(self)
+        self._l3_link_event(up=True)
         if self.LINK_Connection:
             self.LINK_Connection.cli.change_cli_state(5)
             logger.debug(f"Conn {self.uid}: accept_digi_connection is LINK")
@@ -1435,7 +1556,14 @@ class AX25Conn:
     # Gettaa
     @property
     def _is_service_connection(self):
+        if self.l3_link is not None:
+            return True
         return self.cli.service_cli
+
+    @property
+    def stat_cfg_borrowed(self) -> bool:
+        """ True: own call has no station config, the one of the linked station is used """
+        return self._stat_cfg_borrowed
 
     @property
     def get_stat_cfg(self):

@@ -1,0 +1,130 @@
+"""
+Routing constants, mostly taken from TheNetNode-CB (include/l3local.h,
+include/l3global.h, include/typedef.h, src/global.c, src/l4.c).
+
+All route qualities inside PoPT are *transport times in 10 ms units*,
+exactly like TNN. 0 means "no route". NET/ROM qualities (0..255) only
+exist at the protocol border (rtt2qual / qual2rtt).
+"""
+
+# ---- L3 routing (l3local.h / l3global.h) ------------------------------------
+HORIZON = 60000           # everything >= is unreachable (600 s)
+LEARN = 59999             # fast-learn transport time
+DIRTY = 60001             # reported_quality marker: options must be resent
+RTT_MIN = 1
+RTT_MAX = 59999
+RTT_ALPHA1 = 7
+RTT_ALPHA2 = 8
+RTT_BETA = 3
+AUTOQUAL = 10             # NET/ROM quality <-> time factor (global.h)
+LEARNQUAL = 2             # quality of a fast-learned route
+DEFAULT_LT = 10           # hop/lifetime for unknown destinations
+# ---- TNN-CB build options (include/allmodif.h), the reference is compiled with them
+THENETMOD = True          # N- (THENET) handling of TNN-CB: own minute broadcast (l3thenet.c),
+                          # UI NODES from a 'N' neighbour turn it into N-, mini beacon only to N+
+L4NOBAKE = True           # 'N' neighbour with unknown type: no L3RTT, no broadcasts, $N -> INP
+OBC_INI = 60              # THENETMOD obcini: route lifetime (minutes)
+OBC_BRO = 60              # THENETMOD obcbro: lifetime of a N- neighbour after its last UI broadcast
+ROUTE_TIMEOUT = OBC_INI if THENETMOD else 21   # minutes, timeout of unsecured routes
+L3_RTT_TIME = 180         # seconds between L3RTT measurements
+L3_RTT_TIMEOUT = 180      # seconds without RTT answer -> link reset
+DONT_CHANGE_QUAL = 65535
+
+# ---- link / peer types (typedef.h, global.c:typtbl) -------------------------
+# Order matters: everything <= NETROM is handled as NET/ROM class (datagram).
+INP = 0         # 'I'   Internode protocol
+TNN = 1         # 'N+'  TNN (L3RTT measurement, BROAD frames)
+THENET = 2      # 'N-'  old NET/ROM, UI broadcasts, no measurement
+NETROM = 3      # 'N'   NET/ROM (auto upgrades to TNN when the peer measures)
+FLEXNET = 4     # 'F'
+LOCAL = 5       # 'L'   local, no measurement
+LOCAL_M = 6     # 'L+'  local with measurement
+
+TYPE_CODES = {INP: 'I', TNN: 'N+', THENET: 'N-', NETROM: 'N', FLEXNET: 'F', LOCAL: 'L', LOCAL_M: 'L+'}
+CODE_TYPES = {code: typ for typ, code in TYPE_CODES.items()}
+TYPE_NAMES = {
+    LOCAL: 'Lokal', LOCAL_M: 'Lokal+', THENET: 'NetRom-', NETROM: 'NetRom',
+    TNN: 'NetRom+', INP: 'INP', FLEXNET: 'FlexNet',
+}
+# Display order in GUI/CLI
+TYPE_ORDER = [LOCAL, LOCAL_M, THENET, NETROM, TNN, INP, FLEXNET]
+
+# route option masks (l3global.h)
+DG = 1          # datagram (NET/ROM class)
+VC = 2          # virtual connect (local)
+VC_FAR = 4      # FlexNet
+HOST_MASK = DG | VC | VC_FAR
+FLEX_MASK = VC | VC_FAR    # l3local.h: FlexNet reports / route tests
+
+
+def is_netrom_class(typ: int) -> bool:
+    return typ <= NETROM
+
+
+def type_options(typ: int) -> int:
+    if typ <= NETROM:
+        return DG
+    if typ == FLEXNET:
+        return VC_FAR
+    return VC
+
+
+def is_secured(typ: int) -> bool:
+    """Routes over secured peers have no timeout (l3tab.c:set_peer_typ)."""
+    return typ in (LOCAL_M, LOCAL, FLEXNET, INP)
+
+
+def rtt2qual(rtt: int) -> int:
+    """Transport time -> NET/ROM quality (l3netrom.c:rtt2qual)."""
+    if rtt:
+        qual = 255 - int(rtt) // AUTOQUAL
+        return max(3, min(254, qual))
+    return 0
+
+
+def qual2rtt(qual: int) -> int:
+    """NET/ROM quality -> transport time (l3netrom.c:qual2rtt)."""
+    if int(qual) < 2:
+        return 0
+    return (256 - int(qual)) * AUTOQUAL
+
+
+# ---- L4 (l4.c) --------------------------------------------------------------
+L4_ACKDEL = 2             # s
+L4_BSYDEL = 180           # s
+L4_ALPHA1 = 2
+L4_ALPHA2 = 3
+L4_IRTT = 1000            # start SRTT
+L4_RETRY = 3
+L4_MAX_CIRCUITS = 200     # all.h NUMCIR
+L4_MAX_TXQUEUE = 150      # itocir() overload protection
+DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up
+
+# ---- default parameters (names follow TNN PARMS) ----------------------------
+DEFAULT_PARAMS = dict(
+    min_quality=40,       # 17: Min-Quality (worqua) for NET/ROM broadcasts
+    l3_max_lt=30,         # 18: L3-MaxLT (hop limit, max_lt)
+    infocast=60,          # 19: Infocast  (x10 s, TNN-type peers, BROAD)
+    broadcast=30,         # 20: Broadcast (THENETMOD: minutes, N- UI broadcasts; else x10 s)
+    lifetime=30,          # 21: Lifetime  (TTL of own L3 frames, timliv)
+    t_window=10,          # 22: T-Window  (L4 window, trawir)
+    l4_bsytim=20,         # 23: L4-Bsytim (l4_beta3)
+    l4_retrans=3,         # 24: L4-Retrans (l4_beta1)
+    l4_acktim=1,          # 25: L4-Acktim (l4_beta2)
+    timeout=3600,         # 13: Timeout   (L4 no-activity, ininat, s)
+    l4_timeout=900,       # L4PAR L4-Timeout (THENETMOD L4Timeout, s): N- link on demand is dropped
+                          # after this time without L3 traffic
+    l3_max_time=0,        # 02: L3-MaxTime (mymaxtime, 0 = off)
+    test_ssid=15,         # 10: TestSSID (testid, SSID of the L+ test connect)
+    autoipr=3,            # 12: AutoIPR (IP routes from INP: 0 off, 1 on, 2 +host check, 3 +same /8)
+    max_nodes=500,
+    cir_hang=90,          # PoPT monitoring: a circuit in Setup/DiscReq longer than this (s) counts as hanging
+)
+MESSTIME = 180            # l3local.h: L+ test interval (s)
+
+PARAM_LIMITS = dict(
+    min_quality=(0, 255), l3_max_lt=(5, 50), infocast=(6, 960), broadcast=(1, 240),
+    lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
+    l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15), autoipr=(0, 3),
+    max_nodes=(10, 5000), cir_hang=(10, 3600),
+)

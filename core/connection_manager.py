@@ -17,6 +17,7 @@ class ConnectionManager:
         self._sound        = lambda :popt_handler.get_sound_modul()
         """"""
         self.link_connections   = {}  # {str: AX25Conn} UID Index
+        self.l4_sessions        = {}  # {str: NetRomL4Session} UID Index (NET/ROM L4 user circuits)
 
 
     def insert_new_connection_PH(self, new_conn, ind=1, is_service=False):
@@ -209,7 +210,8 @@ class ConnectionManager:
                                 exclusive=False,    # True = no lookup in MH list
                                 link_conn=None,     # Linked Connection AX25Conn
                                 channel=1,          # Channel/Connection Index = Channel-ID
-                                is_service=False
+                                is_service=False,
+                                stat_cfg_fallback='',   # station config to borrow (routing digi)
                                 ):
         """ Handels New Outgoing Connections for CLI and LINKS """
         # Incoming Parameter Check
@@ -249,6 +251,7 @@ class ConnectionManager:
                                                                    via_calls=via_calls,
                                                                    axip_add=axip_add,
                                                                    link_conn=link_conn,
+                                                                   stat_cfg_fallback=stat_cfg_fallback,
                                                                    # digi_conn=digi_conn
                                                                    )
 
@@ -290,7 +293,7 @@ class ConnectionManager:
             if uid not in all_port_conn:
                 continue
             return all_port_conn[uid]
-        return None
+        return self.l4_sessions.get(uid, None)
 
     def get_all_connections(self, with_null=False):
         # TODO Need a better solution to get all connections
@@ -313,6 +316,11 @@ class ConnectionManager:
                         print(f"!! Connection {conn_key} on Port {port_id} has same CH-ID: {conn.ch_index}")
                         conn.ch_index += 1  # FIXME
                     """
+        for conn in list(self.l4_sessions.values()):
+            if conn and (conn.ch_index or with_null):
+                while conn.ch_index in ret:
+                    conn.ch_index += 1
+                ret[int(conn.ch_index)] = conn
         return dict(ret)
 
     def get_free_ssid_s_fm_call(self, call: str):

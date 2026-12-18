@@ -1,0 +1,219 @@
+"""Tab 'Route check' (Network, Phase 7; BERICHT_PHASE7.md 3-5, 7.3, 11): switches and limits
+of the route check, its budget, the suspect / dead ways with their history, manual locks,
+probably failed segments and hints (only learned destinations, unstable routes).
+
+Default: only watching and showing. A dead way is shown as 'dead, ignored' as long as the
+effect is off; with the effect on it is 'dead, blocked'. Every action runs in the AdminRunner
+thread (config save) or as an NRR request (one frame, counted against the byte budget)."""
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from cfg.popt_config import POPT_CFG
+from core.routing.config import CHECK_LIMITS
+from fnc.str_fnc import get_strTab
+from gui.routing.common import SortableTree, fmt_age, fmt_clock, fmt_bytes
+
+SWITCHES = ('passive', 'on_demand', 'cyclic', 'alternatives', 'effect', 'history')
+LIMITS = ('min_gap', 'per_dest', 'bytes_hour', 'timeout', 'fail_count', 'fail_window', 'ok_count',
+          'max_block', 'keep_days')
+PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state', 'rt_col_state', 130),
+                ('fails', 'rt_col_fails', 60, tk.CENTER), ('since', 'rt_col_since', 80, tk.CENTER),
+                ('check', 'rt_col_last_check', 90, tk.CENTER), ('last', 'rt_col_last_event', 330)]
+STATE_TAG = {'ok': 'up', 'suspect': 'wait', 'dead': 'down', 'manual': 'static'}
+
+
+def state_text(get, pair: dict) -> str:
+    """'tot, ignoriert' (effect off: display only) or 'tot, gesperrt' (effect on)."""
+    if pair.get('manual'):
+        return get('rt_check_manual')
+    if pair['state'] == 'dead':
+        return get('rt_check_dead_blocked') if pair.get('blocked') else get('rt_check_dead_ignored')
+    return get(f"rt_check_{pair['state']}")
+
+
+class CheckTab(ttk.Frame):
+    parts = ('check', 'peers')
+
+    def __init__(self, master, window):
+        super().__init__(master)
+        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        s = self._getTabStr
+        self._win = window
+        self._snap = {}
+        self._cfg_seen = None
+        # ---- top band: switches | limits (two columns) | budget
+        top = ttk.Frame(self)
+        top.pack(fill=tk.X, padx=4, pady=(4, 0))
+        sw = ttk.LabelFrame(top, text=s('rt_check_switches'), padding=4)
+        sw.pack(side=tk.LEFT, fill=tk.Y)
+        self._sw = {}
+        for key in SWITCHES:
+            var = tk.BooleanVar(self)
+            ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var).pack(anchor='w')
+            self._sw[key] = var
+        lim = ttk.LabelFrame(top, text=s('rt_check_limits'), padding=4)
+        lim.pack(side=tk.LEFT, fill=tk.Y, padx=6)
+        self._lim = {}
+        half = (len(LIMITS) + 1) // 2
+        for index, key in enumerate(LIMITS):
+            _default, low, high = CHECK_LIMITS[key]
+            row, col = index % half, (index // half) * 2
+            ttk.Label(lim, text=s(f'rt_check_lim_{key}')).grid(row=row, column=col, sticky='w',
+                                                               padx=(12 if col else 0, 0))
+            var = tk.StringVar(self)
+            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7).grid(row=row, column=col + 1,
+                                                                                  sticky='e', padx=(6, 0), pady=1)
+            self._lim[key] = var
+        ttk.Button(lim, text=s('rt_btn_apply'), command=self._apply).grid(row=half, column=3, sticky='e', pady=(4, 0))
+        bud = ttk.LabelFrame(top, text=s('rt_check_budget'), padding=4)
+        bud.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._budget = ttk.Label(bud, text='', justify=tk.LEFT)
+        self._budget.pack(anchor='nw')
+        # ---- below: ways, history / hints
+        pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
+        pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        right = ttk.Frame(pane)
+        bar = ttk.Frame(right)
+        bar.pack(fill=tk.X)
+        ttk.Label(bar, text=s('rt_check_ways')).pack(side=tk.LEFT)
+        self._btn_unblock = ttk.Button(bar, text=s('rt_btn_unblock'), command=lambda: self._block(False))
+        self._btn_unblock.pack(side=tk.RIGHT, padx=2)
+        self._btn_block = ttk.Button(bar, text=s('rt_btn_block'), command=lambda: self._block(True))
+        self._btn_block.pack(side=tk.RIGHT, padx=2)
+        self._btn_check = ttk.Button(bar, text=s('rt_btn_check_via'), command=self._check)
+        self._btn_check.pack(side=tk.RIGHT, padx=2)
+        self.pairs = SortableTree(right, PAIR_COLUMNS, height=5)
+        self.pairs.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
+        self.pairs.tree.bind('<<TreeviewSelect>>', lambda _e: self._selected_changed())
+        detail = ttk.LabelFrame(pane, text=s('rt_check_detail'), padding=4)
+        self._detail = tk.Text(detail, height=4, wrap=tk.WORD, font='TkFixedFont', borderwidth=0,
+                               highlightthickness=0)
+        self._detail.pack(fill=tk.BOTH, expand=True)
+        self._detail.configure(state=tk.DISABLED)
+        try:
+            self._detail.configure(background=ttk.Style(self).lookup('TFrame', 'background') or None)
+        except tk.TclError:
+            pass
+        pane.add(right, weight=3)
+        pane.add(detail, weight=1)
+        self._selected_changed()
+
+    # ------------------------------------------------------------------ snapshot
+    def update_snapshot(self, snap):
+        s = self._getTabStr
+        check = snap.get('check') or {}
+        self._snap = check
+        cfg = check.get('cfg', {})
+        if cfg != self._cfg_seen:                       # only when the stored config changed
+            self._cfg_seen = dict(cfg)
+            for key, var in self._sw.items():
+                var.set(bool(cfg.get(key)))
+            for key, var in self._lim.items():
+                var.set(str(cfg.get(key, CHECK_LIMITS[key][0])))
+        nxt = check.get('next_auto') or 0
+        self._budget.configure(text=s('rt_check_budget_text').format(
+            used=fmt_bytes(check.get('used', 0)), budget=fmt_bytes(check.get('budget', 0)),
+            auto=check.get('sent', {}).get('auto', 0), manual=check.get('sent', {}).get('manual', 0),
+            wait=s(f"rt_check_pause_{check.get('pause') or 'none'}"),
+            next=fmt_clock(nxt) if nxt else '-'))
+        rows = []
+        manual = {tuple(p) for p in check.get('manual', [])}
+        seen = set()
+        for pair in check.get('pairs', []):
+            key = (pair['dest'], pair['nbr'])
+            seen.add(key)
+            pair = dict(pair, manual=key in manual)
+            last = pair['events'][-1] if pair['events'] else None
+            last_text = ''
+            if last:
+                last_text = f"{fmt_clock(last['time'])} {'ok' if last['ok'] else s('rt_check_fail')} " \
+                            f"{last['source']} {last['detail']}"
+            tag = STATE_TAG['manual' if pair['manual'] else pair['state']]
+            rows.append((f'{key[0]}|{key[1]}', (
+                pair['dest'], pair['nbr'], state_text(s, pair), pair['fails'] or '',
+                fmt_age(pair['since']) if pair['state'] != 'ok' else '',
+                fmt_age(pair['last_check']) if pair['last_check'] else '-', last_text), (tag,)))
+        for dest, nbr in sorted(manual - seen):
+            rows.append((f'{dest}|{nbr}', (dest, nbr, s('rt_check_manual'), '', '', '-', ''), ('static',)))
+        self.pairs.set_rows(rows)
+        self._selected_changed()
+
+    def _selected(self):
+        iid = self.pairs.selected()
+        return tuple(iid.split('|', 1)) if iid and '|' in iid else None
+
+    def _selected_changed(self):
+        sel = self._selected()
+        manual = {tuple(p) for p in self._snap.get('manual', [])}
+        for button, wanted in ((self._btn_block, sel is not None and sel not in manual),
+                               (self._btn_unblock, sel is not None and sel in manual),
+                               (self._btn_check, sel is not None)):
+            button.state(['!disabled'] if wanted else ['disabled'])
+        self._show_detail(sel)
+
+    def _show_detail(self, sel):
+        s = self._getTabStr
+        lines = []
+        pair = next((p for p in self._snap.get('pairs', []) if sel and (p['dest'], p['nbr']) == sel), None)
+        if pair is not None:
+            for ev in reversed(pair['events']):
+                lines.append(f"{time.strftime('%d.%m. %H:%M:%S', time.localtime(ev['time']))}  "
+                             f"{'ok  ' if ev['ok'] else s('rt_check_fail'):<6} {ev['source']:<10} {ev['detail']}")
+        for seg in self._snap.get('segments', []):
+            lines.append(s('rt_check_segment').format(a=seg['a'], b=seg['b'], dests=', '.join(seg['dests'])))
+        hints = self._snap.get('hints', {})
+        if hints.get('learn_only'):
+            lines.append(s('rt_check_learn_only').format(calls=' '.join(hints['learn_only'][:20])))
+        if hints.get('unstable'):
+            lines.append(s('rt_check_unstable').format(calls=' '.join(hints['unstable'][:20])))
+        if not lines:
+            lines.append(s('rt_check_no_detail'))
+        text = self._detail
+        text.configure(state=tk.NORMAL)
+        text.delete('1.0', tk.END)
+        text.insert(tk.END, '\n'.join(lines))
+        text.configure(state=tk.DISABLED)
+
+    # ------------------------------------------------------------------ actions
+    def _apply(self):
+        engine = self._win.engine
+        if engine is None:
+            return
+        values = {key: var.get() for key, var in self._sw.items()}
+        for key, var in self._lim.items():
+            _default, low, high = CHECK_LIMITS[key]
+            try:
+                number = int(var.get())
+            except ValueError:
+                self._win.set_status(self._getTabStr('rt_check_bad_value').format(
+                    name=self._getTabStr(f'rt_check_lim_{key}'), low=low, high=high), 'down')
+                return
+            if not low <= number <= high:
+                self._win.set_status(self._getTabStr('rt_check_bad_value').format(
+                    name=self._getTabStr(f'rt_check_lim_{key}'), low=low, high=high), 'down')
+                return
+            values[key] = number
+        self._cfg_seen = None
+        self._win.submit(engine.admin.check_set, done_text=self._getTabStr('rt_done_saved'), **values)
+
+    def _block(self, blocked: bool):
+        engine = self._win.engine
+        sel = self._selected()
+        if engine is None or sel is None:
+            return
+        text = self._getTabStr('rt_done_blocked' if blocked else 'rt_done_unblocked').format(dest=sel[0], nbr=sel[1])
+        self._win.submit(engine.admin.check_block, sel[0], sel[1], blocked, done_text=text)
+
+    def _check(self):
+        engine = self._win.engine
+        sel = self._selected()
+        if engine is None or sel is None:
+            return
+
+        def done(result, error):
+            if error is None and result is not None:
+                uid, err = result
+                self._win.set_status(err or self._getTabStr('rt_done_nrr_sent').format(dest=sel[0]),
+                                     'down' if err else 'up')
+        self._win.submit(engine.route_trace, sel[0], 'GUI', sel[1], on_done=done)

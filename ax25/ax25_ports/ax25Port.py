@@ -155,6 +155,11 @@ class AX25Port(object):
         self._update_monitor(ax25frame=frame, tx=True)
         self._dualPort_monitor_input(ax25frame=frame, tx=True)
         try:
+            # own TX bytes for the port load (routing traffic monitor)
+            self._mh.count_port_bytes(self.port_id, len(getattr(frame, 'data_bytes', b'') or b''), tx=True)
+        except Exception as ex:
+            logger.debug(f'Port {self.port_id}: TX byte count: {ex}')
+        try:
             self._tx_device(frame, tnc_channel)
         except (AX25DeviceERROR, AX25DeviceFAIL):
             logger.error(f"Error: tx_device() Port: {self.port_id}")
@@ -187,6 +192,9 @@ class AX25Port(object):
             self._rx_UI_handler(ax25_frame=ax25_frame)  # just APRS-IGATE
             isUI = True
         if not ax25_frame.is_digipeated and ax25_frame.via_calls:
+            if not isUI and self._rx_routing_digi(ax25_frame):
+                # FlexNet / local routing: frame via our node call (TNN istomev())
+                return True
             if not isUI:
                 if self._rx_link_handler(ax25_frame=ax25_frame):
                     # Link Connection Handler
@@ -263,6 +271,22 @@ class AX25Port(object):
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
+        if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (TNN l3misc.c L2CIP / L2CARP)
+            get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+            engine = get_engine() if get_engine else None
+            if engine is not None:
+                try:
+                    engine.on_ip_ui(int(self.port_id), int(ax25_frame.pid_byte.hex), ax25_frame_conf)
+                except Exception as error:
+                    logger.error(self._logTag + f'Routing IP UI handler error: {error}')
+        if int(ax25_frame.pid_byte.hex) == 0xCF:   # NET/ROM NODES broadcast
+            get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+            engine = get_engine() if get_engine else None
+            if engine is not None:
+                try:
+                    engine.on_ui_frame(int(self.port_id), ax25_frame_conf)
+                except Exception as error:
+                    logger.error(self._logTag + f'Routing UI handler error: {error}')
         """
         netrom_cfg = ax25_frame_conf.get('netrom_cfg', {})
         if netrom_cfg:     # Net-Rom
@@ -290,9 +314,135 @@ class AX25Port(object):
             return True
         return False
 
-    def _rx_new_conn_handler(self, ax25_frame):
+    def _routing_alias_target(self, ax25_frame) -> str:
+        """ Node call if the frame is addressed to the routing alias (any SSID, TNN istome()).
+        TNN connects L-type locals by their LINKS alias. """
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return ''
+        alias     = str(getattr(engine, 'alias', '') or '').upper()
+        node_call = str(getattr(engine, 'node_call', '') or '')
+        if not alias or not node_call or str(ax25_frame.to_call.call).upper() != alias:
+            return ''
+        if node_call not in POPT_CFG.get_stationCalls_fm_port(self.port_id):
+            return ''
+        return node_call
+
+    ########################################################
+    # Routing digi: connects 'USER > DEST via ... NODECALL [...]' (FlexNet path passing)
+    def _rx_routing_digi(self, ax25_frame) -> bool:
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return False
+        node_call = str(getattr(engine, 'node_call', '') or '')
+        if not node_call or POPT_CFG.get_digi_is_enabled(node_call):
+            return False        # a configured PoPT digi of that call keeps working as before
+        vias = list(ax25_frame.via_calls)
+        index = next((i for i, ca in enumerate(vias) if not ca.c_bit), None)
+        if index is None or vias[index].call_str != node_call:
+            return False
+        uid = str(ax25_frame.addr_uid)
+        if uid in self._digi_connections:
+            if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+                self._digi_connections[uid].digi_rx_handle(ax25_frame)
+            return True
+        last = index == len(vias) - 1
+        next_call = ax25_frame.to_call.call_str if last else vias[index + 1].call_str
+        if last and reverse_uid(uid) in self.connections:
+            # running connection that ends here (own station or L2 -> NET/ROM bridge); connections
+            # are keyed by the uid of the encoded (TX direction) frame, see _rx_conn_handler()
+            if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+                return self._rx_conn_handler(ax25_frame=ax25_frame)
+            return False
+        if last and next_call in POPT_CFG.get_stationCalls_fm_port(self.port_id):
+            # own PoPT station: we are its digi, the connection ends here
+            if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+                return False
+            if self._rx_conn_handler(ax25_frame=ax25_frame):
+                return True
+            return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=node_call)
+        if ax25_frame.ctl_byte.flag != 'SABM':
+            return False
+        try:
+            route = engine.digi_route(next_call)
+        except Exception as ex:
+            logger.error(self._logTag + f'Routing digi lookup error: {ex}')
+            return False
+        if route is None:
+            if last:
+                return self._rx_routing_l4(ax25_frame, engine, node_call, vias[:index])
+            return False
+        if self._block_incoming_conn:
+            LOG_BOOK.info(f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
+            return True
+        rest = [ca.call_str for ca in vias[index + 1:]]
+        onward = [node_call] + list(route['digis'])
+        if not last:
+            # further digis after the routed one stay in the path (behind the route)
+            onward = [node_call] + list(route['digis']) + rest
+        if len(onward) > 8:
+            return False
+        digi_cfg = dict(
+            rx_port=self, digi_call=node_call, digi_ssid=0,
+            ax25_conf=dict(ax25_frame.get_frame_conf()),
+            short_via_calls=False, max_buff=10, max_n2=5,
+            route=dict(port_id=int(route['port_id']), via_calls=onward, axip=tuple(route['axip']),
+                       dest_call=ax25_frame.to_call.call_str),
+        )
+        if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            return False
+        try:
+            digi_conn = AX25DigiConnection(digi_cfg)
+            digi_conn.digi_rx_handle(ax25_frame)
+        except Exception as ex:
+            # never let a failed setup take the port thread down
+            logger.error(self._logTag + f' Routing digi setup failed: {type(ex).__name__} {ex}')
+            return True
+        self._digi_connections[uid] = digi_conn
+        LOG_BOOK.info(f"*** Routing digi: {ax25_frame.from_call.call_str} > {ax25_frame.to_call.call_str} "
+                      f"via {node_call} -> Port {route['port_id']} via {' '.join(onward[1:]) or '-'}")
+        return True
+
+    def _rx_routing_l4(self, ax25_frame, engine, node_call: str, uplink_via: list) -> bool:
+        """SABM 'USER > NODE via ... NODECALL' where DEST is a NET/ROM node: accept the L2
+        connection and carry it on as L4 circuit (TNN conprm2() CP_L4CON)."""
+        try:
+            dest = engine.l4_target(ax25_frame.to_call.call_str)
+        except Exception as ex:
+            logger.error(self._logTag + f'Routing L4 lookup error: {ex}')
+            return False
+        if not dest:
+            return False
+        if self._block_incoming_conn:
+            LOG_BOOK.info(f"*** Connection ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
+            return True
+        if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            return False
+        uid = str(ax25_frame.addr_uid)
+        try:
+            conn = AX25Conn(ax25_frame, port=self, stat_cfg_fallback=node_call)
+        except Exception as ex:
+            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}')
+            return True
+        conn.digi_call = node_call
+        self.connections[uid] = conn
+        try:
+            engine.l2_uplink_to_l4(conn, dest, [ca.call_str for ca in uplink_via])
+        except Exception as ex:
+            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}')
+            conn.conn_disco()
+            return True
+        LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {node_call}")
+        return True
+
+    def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
         # New Incoming Connection
-        if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id):
+        alias_of = ''
+        if ax25_frame.to_call.call_str not in POPT_CFG.get_stationCalls_fm_port(self.port_id):
+            alias_of = self._routing_alias_target(ax25_frame)
+        if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id) or alias_of:
             block_list  = POPT_CFG.get_block_list_by_id(self.port_id)
             block_state = block_list.get(ax25_frame.from_call.call, 0)
             gui = self._popt_handler.get_gui()
@@ -311,9 +461,12 @@ class AX25Port(object):
             if uid not in self.connections.keys():
                 if not self._block_incoming_conn:
                     try:
-                        self.connections[uid] = AX25Conn(ax25_frame, port=self)
+                        self.connections[uid] = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
                     except ConnectionError:
                         return False
+                    if digi_call:
+                        # connect arrived via our node call (FlexNet): replies carry it as repeated
+                        self.connections[uid].digi_call = digi_call
                     return True
                 elif self._block_incoming_conn == 1:    # Ignore incoming Conn
                     LOG_BOOK.info(
@@ -901,6 +1054,7 @@ class AX25Port(object):
                              via_calls: list,
                              axip_add: (str, int) = ('', 0),
                              link_conn=None,
+                             stat_cfg_fallback: str = '',
                              # digi_conn=None
                              ):
 
@@ -920,7 +1074,9 @@ class AX25Port(object):
             axip_add=tuple(axip_add),
         ))
 
-        conn = self._new_connection(ax25_frame=ax_frame)
+        # a remote user connects on with his own call: use the config of the station he came in on
+        stat_fallback = str(getattr(link_conn, 'my_call_str', '') or '') if link_conn else str(stat_cfg_fallback or '')
+        conn = self._new_connection(ax25_frame=ax_frame, stat_cfg_fallback=stat_fallback)
         if not conn:
             return False
         if link_conn:
@@ -931,7 +1087,7 @@ class AX25Port(object):
             return False
         return conn
 
-    def _new_connection(self, ax25_frame):
+    def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
         """ New Outgoing Connection """
         ax25_frame.ctl_byte.SABMcByte()
         try:
@@ -967,7 +1123,11 @@ class AX25Port(object):
         #     conn = AX25Conn(ax25_frame, rx=False, port=self)
         # except AX25ConnectionERROR:
         #     return False
-        conn = AX25Conn(ax25_frame, rx=False, port=self)
+        try:
+            conn = AX25Conn(ax25_frame, rx=False, port=self, stat_cfg_fallback=stat_cfg_fallback)
+        except ConnectionError:
+            logger.error(f"Port {self.port_id}: new_connection no station config for {ax25_frame.from_call.call_str}")
+            return False
         # conn.digi_call = digi_call
         # conn.cli.change_cli_state(1)
         self.connections[ax25_frame.addr_uid] = conn

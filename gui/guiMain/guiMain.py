@@ -4,7 +4,7 @@ from collections import deque
 from tkinter import ttk, messagebox
 import threading
 from core.popt_core import PoPTCore
-from cfg.logger_config import logger
+from cfg.logger_config import logger, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
 
@@ -41,6 +41,7 @@ class PoPT_GUI_Main:
         logger.info(self._logTag + 'start..')
         ###########################################
         self.main_win   = tk.Tk()
+        self.main_win.report_callback_exception = tk_report_callback_exception
         ###########################################
         self.style_name = POPT_CFG.get_guiCFG_style_name()
         logger.info(self._logTag + f'loading Style: {self.style_name}')

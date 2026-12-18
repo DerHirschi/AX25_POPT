@@ -36,11 +36,10 @@ class PoPTCoreTasker:
         self._get_save_data_task_timer  = lambda: time.time() + self._parm_save_data_task_timer * 60
         self._save_data_task_timer      = self._get_save_data_task_timer()
 
+        self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
         """"""
         if not gui_app:
             self._init_PH_tasker()
-        """"""
-        self._tasker_q = ListBuffer()
 
     # ===================================
     # No GUI Loop/Thread
@@ -101,6 +100,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._aprs_task)
             self._add_task_to_q(self._popt_handler.pipe_manager.pipeTool_task)
             self._add_task_to_q(self._gpio_task)
+            self._add_task_to_q(self._routing_task)
             """"""
             self._task_timer_05sec = time.time() + 0.5
             return True
@@ -183,6 +183,12 @@ class PoPTCoreTasker:
                     #threading.Thread(target=self.reinit_port, args=(port_id, )).start()
     #######################################################################
     # Scheduled Tasks
+    def _routing_task(self):
+        """ Routing: L2 interlink (dis)connects and NET/ROM L4 session CLI cron (core thread) """
+        engine = self._popt_handler.get_routing_engine()
+        if engine is not None:
+            engine.core_task()
+
     def _Sched_task(self):
         scheduled_tasker = self._scheduled_tasker()
         if hasattr(scheduled_tasker, 'tasker'):

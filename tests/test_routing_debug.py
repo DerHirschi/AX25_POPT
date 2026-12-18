@@ -1,0 +1,397 @@
+"""Routing debug log and debug bundle (core/routing/debug_log.py, debug_bundle.py)."""
+import json
+import logging
+import os
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+
+from core.routing import debug_log as dl
+from core.routing.config import normalize_routing_cfg
+from core.routing.debug_bundle import HostMask, collect_hosts, create_bundle, thread_dump
+from core.routing.engine import RoutingEngine
+from core.routing.routing_db import Peer
+from core.routing.constants import INP
+
+
+class _Capture(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.records = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+class FakeCfg:
+    def __init__(self, routing, ports=None, mcast=None):
+        self.routing = routing
+        self.ports = ports or {}
+        self.mcast = mcast or {}
+
+    def get_routing_cfg(self):
+        return self.routing
+
+    def get_port_CFGs(self):
+        return self.ports
+
+    def get_MCast_CFG(self):
+        return self.mcast
+
+
+class TestDebugConfig(unittest.TestCase):
+    def test_normalize(self):
+        cfg = dl.normalize_debug_cfg(dict(categories=['l3', 'bogus', 'l4', 'l3'], log_mb=9999, log_files='x',
+                                          frames=1, frame_calls=['cb0saw', '', ' test01 ']))
+        self.assertEqual(cfg['categories'], ['l3', 'l4'])
+        self.assertEqual(cfg['log_mb'], dl.DEBUG_LIMITS['log_mb'][2])
+        self.assertEqual(cfg['log_files'], dl.DEBUG_LIMITS['log_files'][0])
+        self.assertTrue(cfg['frames'])
+        self.assertEqual(cfg['frame_calls'], ['CB0SAW', 'TEST01'])
+        self.assertTrue(cfg['anonymize'])
+
+    def test_routing_cfg_has_debug(self):
+        self.assertEqual(normalize_routing_cfg({'version': 2})['debug'], dl.getNew_debug_cfg())
+
+    def test_env(self):
+        self.assertEqual(dl.env_categories('all'), set(dl.CATEGORIES) | {dl.FRAME})
+        self.assertEqual(dl.env_categories('L3, l4;frame nonsense'), {'l3', 'l4', 'frame'})
+        self.assertEqual(dl.env_categories(''), set())
+
+
+class TestDebugLogFile(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.log = dl.RoutingDebugLog(os.path.join(self.tmp.name, 'routing.log'))
+        self.log.env = set()
+        self.log.configure({})
+        self.log.start()
+
+    def tearDown(self):
+        self.log.stop()
+        dl.LOG.configure({})        # levels are global (logger names)
+        self.tmp.cleanup()
+
+    def text(self):
+        self.log.flush()
+        with open(self.log.path, encoding='utf-8') as f:
+            return f.read()
+
+    def test_change_log_levels_and_thread_name(self):
+        self.log.change('link', 'CB0SAW port 1 up (out)')
+        self.log.change('route+', 'X via Y')          # DEBUG: not written by default
+        text = self.text()
+        self.assertIn('Routing.link: link: CB0SAW port 1 up (out)', text)
+        self.assertIn(f'[{threading.current_thread().name}]', text)
+        self.assertNotIn('X via Y', text)
+        self.log.configure(dict(categories=['l3']))
+        self.log.change('route+', 'X via Y')
+        self.assertIn('route+: X via Y', self.text())
+
+    def test_frames_filter_and_lazy_decode(self):
+        self.log.configure(dict(frames=True, frame_calls=['TEST01']))
+        self.assertTrue(self.log.frames_on)
+        self.log.frame('TX', 'TEST01', 0, b'\xff\x01')
+        self.log.frame('TX', 'CB0SAW', 1, b'\xff\x02')
+        text = self.text()
+        self.assertIn('TEST01    p0 len=2 INP RIF', text)
+        self.assertIn('ff01', text)
+        self.assertNotIn('CB0SAW', text)
+        self.log.configure({})
+        self.assertFalse(self.log.frames_on)
+
+    def test_exception_traceback_in_file(self):
+        try:
+            raise ValueError('boom')
+        except ValueError:
+            dl.get('l4').error('failed', exc_info=True)
+        text = self.text()
+        self.assertIn('Traceback', text)
+        self.assertIn('ValueError: boom', text)
+
+    def test_warnings_reach_main_log(self):
+        cap = _Capture()
+        main = logging.getLogger('PoPT')
+        main.addHandler(cap)
+        try:
+            dl.get('worker').warning('slow event rx: 0.70 s')
+            dl.get('worker').info('only routing.log')
+        finally:
+            main.removeHandler(cap)
+        self.assertEqual([r.getMessage() for r in cap.records], ['slow event rx: 0.70 s'])
+
+    def test_rotation(self):
+        self.log.configure(dict(log_mb=1, log_files=2))
+        line = 'x' * 1000
+        for _ in range(2500):
+            dl.get('cfg').info(line)
+        self.log.flush()
+        files = self.log.files()
+        self.assertEqual(len(files), 3)
+        self.assertTrue(all(os.path.getsize(f) <= 1024 * 1024 + 2000 for f in files))
+
+
+class TestBundle(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.log = dl.RoutingDebugLog(os.path.join(self.tmp.name, 'routing.log'))
+        self.log.start()
+
+    def tearDown(self):
+        self.log.stop()
+        self.tmp.cleanup()
+
+    def test_host_mask(self):
+        mask = HostMask({'192.0.2.10', 'node.example.net', ''})
+        out = mask('axip 192.0.2.10:9093 and node.example.net; 10.192.0.2.100 stays')
+        self.assertNotIn('192.0.2.10:', out)
+        self.assertNotIn('node.example.net', out)
+        self.assertIn('10.192.0.2.100', out)
+        self.assertEqual(out.count('host-'), 2)
+        self.assertEqual(mask('192.0.2.10'), mask('192.0.2.10'))
+
+    def _cfg(self):
+        routing = normalize_routing_cfg(dict(version=2, enabled=True, node_call='MD1TES', links=[
+            dict(call='CB0SAW', typ='I', port_id=1, axip_ip='192.0.2.10', axip_port=9093)]))
+        ports = {1: dict(parm_PortTyp='AXIP', parm_PortParm=('192.0.2.58', 8293), parm_PortName='AX',
+                         parm_password='geheim')}
+        return FakeCfg(routing, ports, dict(mcast_axip_list={'MD2SAW': ('mcast.example.org', 9093)}))
+
+    def test_collect_hosts(self):
+        self.assertEqual(collect_hosts(self._cfg(), self._cfg().routing),
+                         {'192.0.2.10', '192.0.2.58', 'mcast.example.org'})
+
+    def test_bundle_contents_masked(self):
+        engine = RoutingEngine(popt_handler=None)
+        engine.node_call = 'MD1TES'
+        peer = Peer(dict(call='CB0SAW', port_id=1, typ=INP))
+        engine.db.set_peers([peer])
+        engine.db.log_change('link', 'CB0SAW port 1 up (axip 192.0.2.10)')
+        engine.trace('TX', peer, b'\xff\x01')
+        dl.get('link').warning('connect CB0SAW 192.0.2.10 refused')
+        path = create_bundle(engine, note='test', popt_cfg=self._cfg(), out_dir=self.tmp.name,
+                             debug_log=self.log)
+        with zipfile.ZipFile(path) as zf:
+            names = set(zf.namelist())
+            data = {n: zf.read(n).decode('utf-8') for n in names}
+        for name in ('info.txt', 'threads.txt', 'routing_cfg.json', 'ports.json', 'snapshot.json',
+                     'changes.txt', 'trace.txt', 'logs/routing.log'):
+            self.assertIn(name, names)
+        everything = '\n'.join(data.values())
+        self.assertNotIn('192.0.2.10', everything)
+        self.assertNotIn('192.0.2.58', everything)
+        self.assertNotIn('geheim', everything)
+        self.assertIn('CB0SAW', data['changes.txt'])
+        self.assertIn('INP RIF', data['trace.txt'])
+        self.assertIn('connect CB0SAW host-', data['logs/routing.log'])
+        self.assertEqual(json.loads(data['snapshot.json'])['status']['node_call'], 'MD1TES')
+        self.assertEqual(self.log.last_bundle, path)
+
+    def test_bundle_without_anonymize(self):
+        path = create_bundle(None, popt_cfg=self._cfg(), out_dir=self.tmp.name, debug_log=self.log,
+                             anonymize=False)
+        with zipfile.ZipFile(path) as zf:
+            self.assertIn('192.0.2.10', zf.read('routing_cfg.json').decode())
+
+    def test_bundle_with_locked_db(self):
+        engine = RoutingEngine(popt_handler=None)
+        held = threading.Event()
+        release = threading.Event()
+
+        def holder():
+            with engine.db.lock:
+                held.set()
+                release.wait(10)
+        thread = threading.Thread(target=holder, daemon=True)
+        thread.start()
+        held.wait(2)
+        import core.routing.debug_bundle as db_mod
+        old, db_mod.LOCK_WAIT = db_mod.LOCK_WAIT, 0.2
+        try:
+            path = create_bundle(engine, popt_cfg=self._cfg(), out_dir=self.tmp.name, debug_log=self.log)
+        finally:
+            db_mod.LOCK_WAIT = old
+            release.set()
+        with zipfile.ZipFile(path) as zf:
+            self.assertIn('lock not free', zf.read('snapshot.json').decode())
+            self.assertIn('holder', zf.read('threads.txt').decode())
+
+    def test_thread_dump(self):
+        self.assertIn(threading.current_thread().name, thread_dump())
+
+
+class TestWatchdog(unittest.TestCase):
+    def test_stall_reported_once_with_stack(self):
+        engine = RoutingEngine(popt_handler=None)
+        stop = threading.Event()
+        engine._thread = threading.Thread(target=lambda: stop.wait(10), name='RoutingWorker', daemon=True)
+        engine._thread.start()
+        engine._running = True
+        cap = _Capture()
+        main = logging.getLogger('PoPT')
+        main.addHandler(cap)
+        try:
+            engine._beat = time.monotonic() - 30
+            engine._watchdog()
+            engine._watchdog()
+            engine._beat = time.monotonic()
+            engine._watchdog()
+        finally:
+            main.removeHandler(cap)
+            stop.set()
+            engine._running = False
+        texts = [r.getMessage() for r in cap.records]
+        self.assertEqual(len(texts), 2)
+        self.assertIn('stalled for 30 s', texts[0])
+        self.assertIn('stop.wait', texts[0])
+        self.assertIn('runs again', texts[1])
+
+    def test_slow_event(self):
+        engine = RoutingEngine(popt_handler=None)
+        engine._handle = lambda event: time.sleep(0.6)
+        cap = _Capture()
+        main = logging.getLogger('PoPT')
+        main.addHandler(cap)
+        try:
+            engine._handle_timed(('rx', None))
+        finally:
+            main.removeHandler(cap)
+        self.assertTrue(any('slow event rx' in r.getMessage() for r in cap.records))
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+class TestDebugCli(unittest.TestCase):
+    def setUp(self):
+        try:
+            from test_routing_cli import make_node_cli, tnn_like_engine, FakeCfg as CliCfg
+        except ImportError:
+            from tests.test_routing_cli import make_node_cli, tnn_like_engine, FakeCfg as CliCfg
+        self.make_cli, self.engine, self.CliCfg = make_node_cli, tnn_like_engine, CliCfg
+
+    def tearDown(self):
+        dl.LOG.configure({})
+
+    def _run(self, cli, args=''):
+        cli.set_parameter([a.encode() for a in args.split()] if args else [])
+        return cli._command_set['ROUTING'][1]()
+
+    def test_needs_sysop(self):
+        eng = self.engine()
+        cli = self.make_cli(sysop=False, engine=eng)
+        self.assertIn('Sysop login', self._run(cli, 'DEBUG'))
+
+    def test_commands_call_admin(self):
+        from unittest.mock import MagicMock, patch
+        eng = self.engine()
+        eng.admin = MagicMock()
+        cli = self.make_cli(sysop=True, engine=eng)
+        self.assertIn('Categories: link l3', self._run(cli, 'DEBUG'))
+        self._run(cli, 'DEBUG L4 ON')
+        eng.admin.debug_set.assert_called_with(categories=['l4'])
+        self._run(cli, 'DEBUG ALL OFF')
+        eng.admin.debug_set.assert_called_with(categories=[])
+        self._run(cli, 'DEBUG FRAMES ON cb0saw test01')
+        eng.admin.debug_set.assert_called_with(frames=True, frame_calls=['CB0SAW', 'TEST01'])
+        self._run(cli, 'DEBUG FRAMES OFF')
+        eng.admin.debug_set.assert_called_with(frames=False, frame_calls=[])
+        self._run(cli, 'DEBUG ANON OFF')
+        eng.admin.debug_set.assert_called_with(anonymize=False)
+        self.assertIn('Syntax: ROUTING DEBUG', self._run(cli, 'DEBUG NOPE ON'))
+        self.assertIn('Syntax: ROUTING DEBUG', self._run(cli, 'DEBUG L3'))
+        with patch('core.routing.debug_bundle.create_bundle_async') as make:
+            self.assertIn('popt_debug_', self._run(cli, 'DEBUG BUNDLE link drops at night'))
+        make.assert_called_once()
+        self.assertIn('link drops at night', make.call_args.kwargs['note'])
+
+    def test_admin_debug_set_applies(self):
+        from unittest.mock import MagicMock
+        from core.routing.admin import RoutingAdmin
+        cfg = self.CliCfg()
+        admin = RoutingAdmin(MagicMock())
+        admin._cfg = lambda: cfg
+        admin.debug_set(categories=['l3', 'xx'], frames=True, frame_calls=['test01'])
+        self.assertEqual(cfg.routing['debug']['categories'], ['l3'])
+        self.assertEqual(cfg.routing['debug']['frame_calls'], ['TEST01'])
+        self.assertEqual(cfg.saved, 1)
+        self.assertTrue(dl.LOG.frames_on)
+        self.assertTrue(dl.get('l3').isEnabledFor(logging.DEBUG))
+        self.assertFalse(dl.get('l4').isEnabledFor(logging.DEBUG))
+
+
+class TestConfigSaver(unittest.TestCase):
+    def setUp(self):
+        try:
+            from test_routing_cli import FakeCfg as CliCfg
+        except ImportError:
+            from tests.test_routing_cli import FakeCfg as CliCfg
+        self.CliCfg = CliCfg
+
+    def test_coalesces_and_flushes(self):
+        from core.routing.config_saver import ConfigSaver
+        gate = threading.Event()
+
+        class SlowCfg:
+            saved = 0
+
+            def save_MAIN_CFG_to_file(self):
+                gate.wait(2)
+                SlowCfg.saved += 1
+        saver = ConfigSaver()
+        cfg = SlowCfg()
+        for _ in range(5):
+            saver.request(cfg)
+        self.assertFalse(saver.flush(0.05))
+        gate.set()
+        self.assertTrue(saver.flush(2))
+        self.assertLessEqual(SlowCfg.saved, 2)
+        self.assertGreaterEqual(SlowCfg.saved, 1)
+
+    def test_error_is_logged_not_raised(self):
+        from core.routing.config_saver import ConfigSaver
+
+        class BadCfg:
+            def save_MAIN_CFG_to_file(self):
+                raise OSError('disk full')
+        cap = _Capture()
+        logging.getLogger('PoPT').addHandler(cap)
+        try:
+            saver = ConfigSaver()
+            saver.request(BadCfg())
+            self.assertTrue(saver.flush(2))
+        finally:
+            logging.getLogger('PoPT').removeHandler(cap)
+        self.assertEqual(saver.failed, 1)
+        self.assertTrue(any('disk full' in r.getMessage() for r in cap.records))
+
+    def test_admin_saves_async_only_in_worker(self):
+        from unittest.mock import MagicMock
+        from core.routing.admin import RoutingAdmin
+        cfg = self.CliCfg()
+        eng = MagicMock()
+        admin = RoutingAdmin(eng)
+        admin._cfg = lambda: cfg
+        admin.set_alias('ABC')                 # caller thread: saved at once
+        self.assertEqual(cfg.saved, 1)
+        result = {}
+
+        def worker():
+            gate_cfg = cfg
+            orig = gate_cfg.save_MAIN_CFG_to_file
+            gate_cfg.save_MAIN_CFG_to_file = lambda: (time.sleep(0.3), orig())
+            t0 = time.monotonic()
+            admin.set_alias('XYZ')
+            result['took'] = time.monotonic() - t0
+            result['saved_now'] = cfg.saved
+        eng._thread = threading.Thread(target=worker, name='RoutingWorker')
+        eng._thread.start()
+        eng._thread.join(5)
+        self.assertLess(result['took'], 0.2)
+        self.assertEqual(result['saved_now'], 1)
+        self.assertEqual(cfg.routing['alias'], 'XYZ')       # in memory at once
+        self.assertTrue(admin.saver.flush(2))
+        self.assertEqual(cfg.saved, 2)

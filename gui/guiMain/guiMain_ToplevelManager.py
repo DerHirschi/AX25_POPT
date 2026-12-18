@@ -19,7 +19,7 @@ from gui.guiMH.guiMH import MHWin
 from gui.guiNewConnWin import NewConnWin
 from gui.guiPriv import PrivilegWin
 from gui.guiRightLevelEditor import RightLevelEditor
-#from gui.guiRoutingTab import RoutingTableWindow
+from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.guiPlotPort import PlotWindow
 from gui.prp.guiPRP_remote import PRP_remoteGUI
@@ -89,6 +89,11 @@ class ToplevelManager:
 
         if hasattr(self.mh_window, 'tasker'):
             task = self.mh_window.tasker()
+            tasker_ret = task or tasker_ret
+
+        # Routing window (snapshot polling, admin results, MapView tiles)
+        if hasattr(self.routingTab_win, 'tasker'):
+            task = self.routingTab_win.tasker()
             tasker_ret = task or tasker_ret
 
         return tasker_ret
@@ -270,16 +275,13 @@ class ToplevelManager:
                 return
         self.block_list_win = BlockList(self._gui_root)
 
-    def open_RoutingTab_win(self):
-        if hasattr(self.routingTab_win, 'lift'):
+    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = ''):
+        if not hasattr(self.routingTab_win, 'lift'):
+            RoutingWindow(self._gui_root, self._popt_handler)
+        else:
             self.routingTab_win.lift()
-            return
-        if not hasattr(self._popt_handler, 'get_RoutingTable'):
-            if hasattr(self.routingTab_win, 'close'):
-                self.routingTab_win.close()
-                self.routingTab_win = None
-                return
-        #RoutingTableWindow(self._gui_root, self._popt_handler.routingTable)
+        if area and hasattr(self.routingTab_win, 'show'):
+            self.routingTab_win.show(area, key, select=select)
 
     # ================================
     def destroy_win(self):

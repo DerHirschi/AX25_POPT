@@ -281,6 +281,7 @@ class S2Aufbau(DefaultStat):  # INIT TX
         self._change_state(5)
 
     def _reject(self):
+        self._ax25conn.l2_end_reason = 'busy'       # DM on our SABM (TNN L2MBUSYF)
         self._ax25conn.send_sys_Msg_to_gui(f'*** Busy from {self._ax25conn.to_call_str}')
         self._ax25conn.send_to_link(f'*** Busy from {self._ax25conn.to_call_str}'.encode('ASCII', 'ignore'))
         self.S1_end_connection(reconn=False)

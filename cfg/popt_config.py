@@ -1,9 +1,12 @@
 import copy
+import threading
 
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
     getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg
+from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
+
 from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
@@ -14,6 +17,7 @@ class Main_CFG:
     def __init__(self):
         logger.info('Main CFG: Init')
         self._config = {}
+        self._save_lock = threading.Lock()      # one writer of the main config file at a time
         # TODO RX-Echo CFG
         self._default_cfg_tab = {
             ##########################
@@ -57,6 +61,9 @@ class Main_CFG:
             # -- PIPE CFGs
             # 'pipe_cfg': self._load_PIPE_CFG_fm_file,
             'pipe_cfgs': {},
+            ##########################
+            # -- Routing
+            'routing': getNew_routing_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -135,12 +142,37 @@ class Main_CFG:
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
         for cfg_key, cfg in self._config.items():
-            if cfg_key not in ['gui_channel_vars']:
+            if cfg_key not in ['gui_channel_vars', 'routing']:
                 new_cfg = self.get_default_CFG_by_key(cfg_key)
                 if new_cfg:
                     for k in new_cfg.keys():
                         new_cfg[k] = cfg.get(k, new_cfg[k])
                     self._config[cfg_key] = new_cfg
+        self._normalize_routing_cfg()
+
+    def _normalize_routing_cfg(self):
+        """ Routing config schema v2 (incl. migration of the old WIP 'netrom' block) """
+        self._config['routing'] = normalize_routing_cfg(self._config.get('routing', {}))
+        if self._config['routing'].get('cli_rights', 0) < 1:
+            # once: new routing commands of the NODE CLI for the levels that have all CLI commands
+            from cli.cli_const import CLI_ROUTING_CMDS
+            for level in ('basic', 'extended'):
+                self.merge_into_right_level_tab(level, 'no_login', CLI_ROUTING_CMDS)
+            self._config['routing']['cli_rights'] = 1
+        if self._config['routing'].get('cli_rights', 0) < 2:
+            # once: IP commands (IPROUTE, ARP, IPADDR, PING, KERNELIF, IPSTAT)
+            from cli.cli_const import CLI_IP_CMDS
+            for level in ('basic', 'extended'):
+                self.merge_into_right_level_tab(level, 'no_login', CLI_IP_CMDS)
+            self._config['routing']['cli_rights'] = 2
+
+    def get_routing_cfg(self) -> dict:
+        return copy.deepcopy(self._config.get('routing', {}))
+
+    def set_routing_cfg(self, routing: dict):
+        old_rights = int(self._config.get('routing', {}).get('cli_rights', 0) or 0)
+        self._config['routing'] = normalize_routing_cfg(copy.deepcopy(routing))
+        self._config['routing']['cli_rights'] = max(old_rights, self._config['routing'].get('cli_rights', 0))
 
     ####################
     # File Fnc
@@ -174,22 +206,21 @@ class Main_CFG:
                 logger.debug(f'- {conf}')
         """
 
-        tmp_stat_cfgs = dict(self._config['stat_cfgs'])
-        tmp_port_cfgs = dict(self._config['port_cfgs'])
-        self._config['stat_cfgs'] = {}  # Don't save Stat CFG in MainCFG
-        self._config['port_cfgs'] = {}  # Don't save Port CFG in MainCFG
+        # Stat/Port CFG are not saved in MainCFG. The copy keeps self._config unchanged, so
+        # other threads never see empty station/port configs while the file is written
+        # (routing changes are saved from a helper thread, core/routing/config_saver.py).
+        data = dict(self._config)
+        data['stat_cfgs'] = {}
+        data['port_cfgs'] = {}
 
         logger.debug(f'-------- MAIN CFG Save --------')
-        for conf_k, conf in self._config.items():
+        for conf_k, conf in data.items():
             try:
                 logger.debug(f'Main CFG: save {conf_k} - Size: {len(conf)}')
-                # logger.debug(f'- type: {type(conf)} - size: {len(conf)} - str_size: {len(str(conf))}')
             except (TypeError, ValueError):
                 pass
-        save_to_pickle_file(CFG_MAIN_data_file, dict(self._config))
-
-        self._config['stat_cfgs'] = tmp_stat_cfgs
-        self._config['port_cfgs'] = tmp_port_cfgs
+        with self._save_lock:
+            save_to_pickle_file(CFG_MAIN_data_file, data)
         logger.debug(f'-------- MAIN CFG Save ENDE --------')
 
     """

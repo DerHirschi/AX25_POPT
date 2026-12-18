@@ -9,6 +9,14 @@ CLI_DEF_CMD_ALL = ['?', 'ATR', 'AXIP', 'BELL', 'BWSTAT', 'BYE', 'C!', 'CH', 'CHI
 """
 CLI_DEF_CMD_BASIC = ['QUIT', 'BYE', 'HELP', '?', 'Q']
 
+# Routing commands of the NODE CLI (cli_cmd_routing.py, TNN syntax). Display for every
+# user level from 'basic' up, changes inside the commands need the SYS login.
+CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING']
+# IP over NET/ROM / AX.25 (TNN IPROUTE, ARP, IPADDR, PING, KERNELIF; IPSTAT = TNN 'STAT I')
+CLI_IP_CMDS = ['IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT']
+# User right (User-DB / right levels): routing changes in the NODE CLI without SYS login
+CLI_RIGHT_ROUTING_SYSOP = 'routing_sysop'
+
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
 
 CLI_DEF_CMD_SYSOP = ['QUIT',
@@ -145,6 +153,16 @@ CLI_DEF_CMD_NODE =['QUIT',
                                 'LOGOUT',
                      # ==== Monitor
                      'MONITOR',
+                     # ==== Routing (TNN syntax, cli_cmd_routing.py)
+                     'NODES',
+                     'DEST',
+                     'ROUTES',
+                     'LINKS',
+                     'PARMS',
+                     'L4PARMS',
+                     'L3MHEARD',
+                     'ROUTING',
+                     'IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',

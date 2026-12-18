@@ -285,14 +285,26 @@ Performance/Opt:
 
 - EAX25
 - DAMA
-- NetROM
-  ✓ decoding (experimentel (nicht ausreichend getestet)) (INP-Protokoll nicht vollständig)
-  - grafische & tabellarische Auswertung der Routen/Routingtabellen (Siehe FWD Route)
-  - encoding/handling und gedöns
-- Flexnet(Routing Protokoll)
-  - decoding (experimentel (nicht ausreichend getestet)) (INP-Protokoll nicht vollständig)
-  - grafische & tabellarische Auswertung der Routen/Routingtabellen (Siehe FWD Route)
-  - encoding/handling und gedöns
+✓ NetROM (nach Vorbild TheNetNode-CB)
+  ✓ decoding / encoding (L3/L4, NODES, INP RIF/RIP, L3RTT)
+  ✓ grafische & tabellarische Auswertung der Routen/Routingtabellen (Routing GUI, Netzkarte)
+  ✓ Routing, Weiterconnect über L4, NRR
+  ✓ Monitor: auch selbst gesendete NET/ROM Frames dekodieren
+  - "Tot"-Erkennung bei einseitigem Verbindungsverlust live testen
+  - Langzeit-Statistik (wiederkehrende Stunden) über mehrere Tage beobachten
+✓ Flexnet(Routing Protokoll)
+  ✓ Nachbar-Protokoll, Link-Status wie TNN
+  - L4-Downlink zu FlexNet-Zielen live testen (bisher nur Simulation)
+✓ IP über NET/ROM / AX.25 (TNN IPROUTE)
+  ✓ IP-Routen, ARP, INP IP-Option (AutoIPR), TUN-Interface
+  ✓ von mehreren Knoten angekündigte Netze (Bereitschaft/Übernahme)
+  - ARP-VC-Modus (IP über bestehende L2-Verbindung, derzeit als UI)
+  - IP über AX.25-Ports (UI/ARP) live testen
+✓ Routing Debug-Log & Debug-Paket für Fehlersuche auf fremden Rechnern
+- Routing: weitere Befunde aus Testläufen (Refactoring-Liste)
+  - Autosave der Hauptkonfiguration zu langsam (popt_cfg.popt > 10 MB)
+  - Tile-Cache Schlüssel nicht eindeutig, Precache fordert ungültige Tiles an
+  - doppelte Logbuch-Einträge
 
 ✓ Bin
 ✓ AutoBin

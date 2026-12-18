@@ -175,6 +175,11 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
         if netrom_cfg:
             payload = f'NET/ROM: <BIN> {payload_len} Bytes'
             decoding = ''
+        elif pid_hex in ('0xcc', '0xcd') and isinstance(payload, (bytes, bytearray)):
+            # IP / ARP (TNN IPROUTE)
+            from core.routing.ip.ip_codec import describe, describe_arp
+            payload = describe(bytes(payload)) if pid_hex == '0xcc' else describe_arp(bytes(payload))
+            decoding = ''
         elif decoding == 'Auto' and isinstance(payload, (bytes, bytearray)):
             payload, decoding = try_decode(payload)
         else:
@@ -315,6 +320,11 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     if payload:
         if netrom_cfg:
             payload = f'NET/ROM: <BIN> {payload_len} Bytes'
+            decoding = ''
+        elif pid_hex in ('0xcc', '0xcd') and isinstance(payload, (bytes, bytearray)):
+            # IP / ARP (TNN IPROUTE)
+            from core.routing.ip.ip_codec import describe, describe_arp
+            payload = describe(bytes(payload)) if pid_hex == '0xcc' else describe_arp(bytes(payload))
             decoding = ''
         elif decoding == 'Auto' and isinstance(payload, (bytes, bytearray)):
             payload, decoding = try_decode(payload)

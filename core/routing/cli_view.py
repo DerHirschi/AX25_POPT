@@ -1,0 +1,516 @@
+"""
+Text output of the routing tables in TheNetNode format (src/l7showl3.c,
+l7ccp.c ccplnk(), l7utils.c ccp_par(), mh.c ccp_mh()) for the node CLI.
+
+All functions read the routing database of the engine under its lock and
+return a str with '\r' line ends. No function changes any routing state.
+
+TNN build options mirrored (include/allmodif.h): SHOW_DESTNODES, NONODESFIX,
+CONNECTTIME, ROUTESMOD_L3RTTSHOW, ROUTESMODVIANODES, LINKSMODINFO,
+LINKSMODSYNTAXFIX, PROXYFUNC (no proxy links in PoPT: column stays blank).
+"""
+import fnmatch
+import time
+
+from ax25.ax25_netrom.codec import norm_call, split_call
+from core.routing.constants import (
+    DG, VC, VC_FAR, DIRTY, INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES,
+)
+
+OPT_ALIAS = 0x100
+OPT_SSID_RANGE = 0x200
+NODES_OPTIONS = OPT_ALIAS | VC | DG              # SHOW_DESTNODES: ccpnod()
+DEST_OPTIONS = OPT_SSID_RANGE | VC | VC_FAR      # SHOW_DESTNODES: ccpdest()
+OPTIONS_MASK = DG | VC | VC_FAR
+
+
+class Line:
+    """TNN message buffer with putspa() column handling (column relative to `mark`)."""
+
+    def __init__(self):
+        self.buf = ''
+        self.mark = 0
+
+    def put(self, text: str):
+        self.buf += text
+
+    def set_mark(self):
+        self.mark = len(self.buf)
+
+    def spa(self, stop: int):
+        missing = self.mark + stop - len(self.buf)
+        if missing > 0:
+            self.buf += ' ' * missing
+
+    def text(self) -> str:
+        return self.buf
+
+
+# ---- small TNN put* helpers ---------------------------------------------------
+def putid(call: str) -> str:
+    return norm_call(call)
+
+
+def putide(alias: str) -> str:
+    """putide(): alias right-aligned in 6 columns."""
+    alias = str(alias or '')[:6]
+    return ' ' * (6 - len(alias)) + alias
+
+
+def putalt(alias: str) -> str:
+    return f'{alias}:' if alias else ''
+
+
+def node_id(engine) -> str:
+    return f'{putalt(engine.alias)}{putid(engine.node_call)}'
+
+
+def connect_time(seconds: float) -> str:
+    """l7utils.c ConnectTime()."""
+    zeit = int(seconds)
+    sec = zeit % 60
+    zeit //= 60
+    mins = zeit % 60
+    zeit //= 60
+    std = zeit % 24
+    zeit //= 24
+    if zeit > 0:
+        return f'{zeit:2d}d,{std:2d}h'
+    if std > 0:
+        return f'{std:2d}h,{mins:2d}m'
+    if mins > 0:
+        return f'{mins:2d}m,{sec:2d}s'
+    if sec > 0:
+        return f'    {sec:2d}s'
+    return ' '
+
+
+def _putnod(node, options: int) -> str:
+    """putnod()"""
+    call = putid(node.call)
+    if node.options:
+        call = call.lower()             # INP node with options
+    if not options & OPT_SSID_RANGE and node.alias:
+        options |= OPT_ALIAS
+    out = ''
+    if options & OPT_ALIAS:
+        out += putide(node.alias) + ':'
+    if options & OPT_SSID_RANGE:
+        base, ssid = split_call(node.call)
+        out += f'{(base.lower() if node.options else base)[:6]:>6} {ssid:2d}-{node.ssid_high:<2d}'
+    else:
+        out += call
+    return out
+
+
+def _sorted_nodes(db):
+    return sorted(db.nodes.values(), key=lambda n: (n.alias or n.call).upper())
+
+
+def _mask_match(text: str, mask: str) -> bool:
+    """c6mtch(): '*' and '?' wildcards, case insensitive."""
+    return fnmatch.fnmatchcase(str(text or '').upper(), mask)
+
+
+# ---- NODES / DEST ---------------------------------------------------------------
+def parse_nodes_filter(args: str) -> dict | None:
+    """nodprm(): 'N [-]<qual>' [ '<'<neighbour> ] [ mask | name: | :name ]. None = no filter."""
+    text = str(args or '').strip()
+    flt = dict(minq=None, maxq=None, nbr='', mask='', on_call=False, on_alias=False)
+    found = False
+    pos = 0
+    sign_max = False
+    if text.startswith('-'):
+        sign_max = True
+        pos = 1
+    digits = ''
+    while pos < len(text) and text[pos].isdigit():
+        digits += text[pos]
+        pos += 1
+    if digits and int(digits) // 10:
+        found = True
+        flt['maxq' if sign_max else 'minq'] = int(digits) // 10
+    rest = text[pos:]
+    if rest.startswith('<'):
+        rest = rest[1:].strip()
+        nbr = rest.split(' ', 1)[0]
+        if nbr:
+            flt['nbr'] = norm_call(nbr)
+            found = True
+            rest = rest[len(nbr):]
+    rest = rest.strip()
+    if rest:
+        word = rest.split(' ', 1)[0]
+        on_call = on_alias = False
+        if word.startswith(':'):
+            on_call, word = True, word[1:]
+        elif ':' in word:
+            on_alias, word = True, word.split(':', 1)[0]
+        if '*' in word or '?' in word:
+            flt['mask'] = word.upper()
+            flt['on_call'] = on_call or not on_alias
+            flt['on_alias'] = on_alias or not on_call
+            found = True
+    return flt if found else None
+
+
+def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
+    """show_nodes(). Returns (text, node call for a route test or '')."""
+    options = DEST_OPTIONS if dest else NODES_OPTIONS
+    header = 'Destinations (' if dest else 'Nodes ('
+    args = str(args or '').strip()
+    flt = parse_nodes_filter(args) if args else None
+    db = engine.db
+    with db.lock:
+        if args and flt is None and args != '*':
+            return _show_one_node(engine, args, options)
+        show_all = args == '*' or flt is not None
+        plus_quality = flt is not None or args == '*'
+        lines = f'{node_id(engine)}> {header}{len(db.nodes)}/{db.max_nodes}):\r'
+        out = Line()
+        width = 0
+        for node in _sorted_nodes(db):
+            if node.hidden and not show_all:
+                continue
+            quality, best = db.find_best(node.call, options & OPTIONS_MASK)
+            if best is None:
+                continue
+            if flt is not None:
+                if flt['nbr'] and best.call != flt['nbr']:
+                    continue
+                if flt['mask']:
+                    ok = (flt['on_call'] and _mask_match(node.call.split('-')[0], flt['mask'])) or \
+                         (flt['on_alias'] and _mask_match(node.alias, flt['mask']))
+                    if not ok:
+                        continue
+                if quality > 0:
+                    if flt['minq'] is not None and quality < flt['minq']:
+                        continue
+                    if flt['maxq'] is not None and quality > flt['maxq']:
+                        continue
+            elif quality == 0:
+                continue
+            out.set_mark()
+            out.put(_putnod(node, options))
+            out.spa(12 if options & OPT_SSID_RANGE else (16 if options & OPT_ALIAS else 9))
+            if plus_quality:
+                if quality > 0:
+                    out.put(f' {quality // 6000:2d}min' if quality > 6000 else f' {quality * 10:5d}')
+                    out.put(f'/{max(0, best.port_id):2d} ')
+                else:
+                    out.put('     -/ - ')
+            length = len(out.buf) - out.mark
+            width += length
+            if width + length < 79:
+                out.put(' ' * ((79 % length) // (79 // length)))
+            else:
+                out.put('\r')
+                width = 0
+        return lines + out.text() + '\r', ''
+
+
+def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:
+    """show_nodes() for one node: 'Routes to ...' and the route test."""
+    db = engine.db
+    word = args.split(' ', 1)[0]
+    all_routes = '*' in args
+    mask = OPTIONS_MASK
+    node = db.find_alias(word) if options & OPT_ALIAS else None
+    if node is None:
+        node = db.nodes.get(norm_call(word))
+        if node is None:
+            node = db.find_node(word)
+            if node is not None:
+                mask = VC | VC_FAR          # only a FlexNet SSID range matched
+    if node is None:
+        return f'{node_id(engine)}> No entry for: {word.upper()}\r', ''
+    _q, best = db.find_best(node.call, options & mask)
+    if best is None:                        # NONODESFIX
+        return f'{node_id(engine)}> No entry for: {putid(word)}\r', ''
+    out = Line()
+    if not mask & DG:
+        out.put(f'Routes to {putid(word)}')
+    else:
+        out.put('Routes to ' + _putnod(node, options & ~OPT_ALIAS))
+        if node.ip:
+            out.put(f' ({node.ip})')
+    out.put('\r---T[ms]----RxT----TxT--LT-Mode-Obc-----RTT-Po-Route------------------------')
+    quality = 0
+    for peer in db.peers:
+        if not peer.options & (options & OPTIONS_MASK):
+            continue
+        if not mask & DG and peer.typ != FLEXNET:
+            continue
+        entry = peer.routes.get(node.call)
+        if entry is None:
+            continue
+        route_quality = entry.quality
+        quality = db.getquality(route_quality, peer)
+        if not quality and not all_routes:
+            continue
+        out.set_mark()                      # TNN sets l4time before the CR
+        out.put('\r')
+        if peer.typ == FLEXNET:
+            out.put('- ' if entry.reported_quality else '> ')
+        else:
+            out.put(('> ' if peer is best else '  ') if quality else '- ')
+        out.put(f'{quality * 10:6d} {route_quality * 10:6d} ')
+        out.put('UPDATE ' if entry.reported_quality == DIRTY else f'{entry.reported_quality * 10:6d} ')
+        out.put(f"{entry.lt:3d} {'DG' if peer.typ <= NETROM else 'VC':>4} {entry.timeout:3d} "
+                f'{peer.quality * 10:7d} {max(0, peer.port_id):2d}')
+        out.spa(48)
+        out.put(putid(peer.call) + ''.join(' ' + putid(d) for d in peer.digis))
+    out.put('\r')
+    test_call = ''
+    bq, best = db.find_best(node.call, options & mask)
+    if bq and best.typ >= LOCAL:
+        out.put(f'\r{node_id(engine)}> {putid(engine.node_call)} <local>\r\r')
+    elif best.typ <= NETROM or best.typ == FLEXNET:
+        test_call = node.call
+    return out.text(), test_call
+
+
+# ---- ROUTES -----------------------------------------------------------------------
+def _routes_head(engine, printver: bool) -> str:
+    db = engine.db
+    return (f'Routes of {node_id(engine)} ({len(db.peers)}/32)\r'
+            'Node------SSID--Typ-Po--Dst/Rou---L3SRTT[ms]---MaxT[ms]-State--'
+            + ('Software/Version\r' if printver else 'Route----Contime\r'))
+
+
+def _putquality(qual: int, right: bool) -> str:
+    """putquality() with ROUTESMOD_L3RTTSHOW (qual / 10)."""
+    if right:
+        return f' {qual // 10:6d}' if qual else '   ----'
+    return f'{qual // 10:<6d} ' if qual else '----   '
+
+
+def _numroutes(db, peer) -> int:
+    count = 0
+    for node in db.nodes.values():
+        quality, best = db.find_best(node.call, OPTIONS_MASK)
+        if best is not None and quality and best.call == peer.call:
+            count += 1
+    return count
+
+
+def _version_text(peer) -> tuple[str, str]:
+    """putrou(printver): (text at column 58, text at column 65)."""
+    if peer.typ == NETROM:
+        return '', 'NET/ROM (UI)'
+    if peer.typ == THENET:
+        return '', 'THENET (UI)'
+    if peer.typ == INP:
+        return '', 'INP Node'
+    if peer.typ == TNN:
+        version = int(peer.version) if str(peer.version).isdigit() else 0
+        return '', f'TNN V{version // 100}.{version % 100} (I) '
+    if peer.typ == FLEXNET:
+        version = int(peer.version) if str(peer.version).isdigit() else 0
+        name = {0: 'FlexNet', 1: 'BayCom', 2: 'Digiware', 3: 'TheNetNode', 4: 'SNet', 5: '(X)Net'}.get(
+            version & 0x07, 'unknown')
+        if version:
+            name += f' V{(version >> 8) // 10}.{(version >> 8) % 10}'
+        return name, ''
+    return '', ''
+
+
+def putrou(engine, peer, printver: bool) -> str:
+    db = engine.db
+    out = Line()
+    out.put(putid(peer.call))
+    out.spa(10)
+    if peer.typ == FLEXNET:
+        _base, ssid = split_call(peer.call)
+        out.put(f'{ssid:2d}-{peer.ssid_high:<2d}')
+    else:
+        out.spa(11)
+        out.put(f'{split_call(peer.call)[1]:2d}')
+    out.spa(17)
+    code = TYPE_CODES.get(peer.typ, '?')
+    out.put(f'{code:<2.2s} {max(0, peer.port_id):2d} {peer.num_routes:4d}/{_numroutes(db, peer):<4d}')
+    if peer.conn is not None:
+        state = 'conn. ' if peer.link_state == 'up' else 'setup '
+    elif peer.typ == LOCAL_M and peer.quality > 0:
+        state = 'active'
+    else:
+        state = '      '
+    if peer.typ != LOCAL:
+        if peer.typ == THENET and peer.quality:
+            out.put(f'   Qual:{peer.quality}')
+        else:
+            out.put(_putquality(peer.my_quality, True) + '/')
+            out.put(_putquality(peer.his_quality if peer.my_quality else 0, False))
+    out.spa(40)
+    out.put(f'{int(peer.maxtime) * 10:8d} ' if peer.typ in (INP, FLEXNET) else '         ')
+    out.spa(52)
+    out.put(state + ' ')
+    if peer.typ == LOCAL:
+        out.put('    ')
+    if not printver:
+        out.put(''.join(putid(d) + ' ' for d in peer.digis))
+        if peer.contime and state.strip():
+            out.spa(72)
+            out.put(connect_time(time.time() - peer.contime))
+    else:
+        at58, at65 = _version_text(peer)
+        if at58:
+            out.spa(58)
+            out.put(at58)
+        out.spa(65)
+        out.put(at65)
+    return out.text().rstrip(' ') + '\r'
+
+
+def show_routes(engine, printver: bool = False) -> str:
+    with engine.db.lock:
+        return _routes_head(engine, printver) + ''.join(
+            putrou(engine, peer, printver) for peer in engine.db.peers)
+
+
+def show_routes_via(engine, call: str) -> str:
+    """ROUTESMODVIANODES: one link and all nodes routed over it."""
+    db = engine.db
+    with db.lock:
+        peer = db.find_peer(call)
+        if peer is None:
+            return _routes_head(engine, False) + 'Call does not stand in the links List!\r'
+        text = _routes_head(engine, False) + putrou(engine, peer, False)
+        text += f'\rAll Nodes over {putid(peer.call)} to be geroutet to show:\r'
+        width = 0
+        for node in _sorted_nodes(db):
+            quality, best = db.find_best(node.call, OPTIONS_MASK)
+            if best is None or not quality or best.call != peer.call:
+                continue
+            text += putid(node.call)
+            length = len(putid(node.call)) + 16
+            width += length
+            if width + length < 169:
+                text += ' ' * ((79 % length) // (79 // length))
+            else:
+                text += '\r'
+                width = 0
+        return text + '\r'
+
+
+def l4para_text(peer) -> str:
+    """RoutesL4Para() answer."""
+    return ('L4-Parameter:\r--Call----Quality---ConStatus--\r'
+            f'{putid(peer.call):<9s} {peer.quality:<3d}       {int(peer.constatus):<1d}\r')
+
+
+# ---- LINKS ------------------------------------------------------------------------
+def show_links(engine, sysop: bool) -> str:
+    db = engine.db
+    with db.lock:
+        text = 'Syntax: L +/- TYP PORT ALIAS:CALL[-*] [Digi1 [Digi2]] [INFO=<text>]\r' if sysop else ''
+        peers = list(db.peers)
+        text += f'Links of {node_id(engine)} ({len(peers)}/32)\r'
+        text += 'Type-Port--Alias:Call------Route--------------Info------------------------\r'
+        for peer in peers:
+            out = Line()
+            out.put(f'{TYPE_CODES.get(peer.soll_typ, "?"):<2.2s}  ')
+            out.spa(6)
+            out.put(f'{max(0, peer.port_id):2d}  ')
+            alias = peer.alias or ''
+            if peer.hidden and not alias.startswith('#'):
+                alias = '#' + (alias or peer.call.split('-')[0])[:5]      # like the node alias
+            out.put(putide(alias) + ':' + putid(peer.call))
+            if peer.digis:
+                out.spa(27)
+                out.put(' '.join(putid(d) for d in peer.digis))
+            out.spa(46)
+            info = peer.info or ''
+            if not peer.enabled:
+                info = ('(disabled) ' + info).strip()
+            out.put(info)
+            text += out.text().rstrip(' ') + '\r'
+        return text
+
+
+# ---- PARMS / L4PARMS ------------------------------------------------------------
+def show_parms(name: str, table, params: dict, limits: dict, number: int = 0) -> str:
+    """ccp_par()"""
+    if number:
+        for num, label, key in table:
+            if num == number:
+                low, high = limits.get(key, (0, 0))
+                return f'{name}{num}: {label} = {int(params.get(key, 0))} ({low}...{high})\r'
+    text = name
+    col = 0
+    for i, (num, label, key) in enumerate(table):
+        if col >= 3:
+            text += '\r'
+            col = 0
+        elif col:
+            text += '    '
+        text += f'{num:02d}:{label:<12s} {int(params.get(key, 0)):5d}'
+        col += 1
+    return text + '\r'
+
+
+# ---- L3MHEARD -------------------------------------------------------------------
+def show_l3heard(engine, args: str = '') -> str:
+    """ccp_mh(&l3heard), TNN list format (MH-Default 0)."""
+    heard = engine.l3heard
+    args = str(args or '').strip()
+    num, call, mask = 10, '', ''
+    if args == '*':
+        num = heard.max
+    elif args.isdigit() and int(args):
+        num = int(args)
+    elif args:
+        if '*' in args or '?' in args:
+            mask, num = args.upper(), heard.max
+        else:
+            call, num = norm_call(args), heard.max
+    with engine.db.lock:
+        entries = heard.newest_first()
+        text = f'{node_id(engine)}> MHEARD ({len(heard.entries)}/{heard.max})\r'
+        text += 'Date     Time  Port                Rx         Tx    Call\r'
+        shown = 0
+        for entry in entries:
+            if shown >= num:
+                break
+            if call and entry.call.split('-')[0] != call.split('-')[0]:
+                continue
+            if mask and not _mask_match(entry.call, mask):
+                continue
+            stamp = time.strftime('%d.%m.%y %H:%M', time.localtime(entry.last))
+            port = f'(P{entry.port_id})'
+            text += f'{stamp} {port}{" " * max(0, 10 - len(port))} [{entry.rx_bytes:10d},{entry.tx_bytes:10d}] ' \
+                    f'{entry.call}\r'
+            shown += 1
+        return text
+
+
+# ---- ROUTING CHECK (PoPT, Phase 7) -------------------------------------------------
+CHECK_STATE_TEXT = {'ok': 'ok', 'suspect': 'suspect', 'dead': 'dead'}
+
+
+def show_check(snap: dict) -> str:
+    """Route check status: switches, budget, suspect/dead ways, failed segments."""
+    cfg = snap.get('cfg', {})
+    onoff = lambda key: 'on' if cfg.get(key) else 'off'
+    lines = [
+        f"Route check: passive {onoff('passive')}, on demand {onoff('on_demand')}, cyclic {onoff('cyclic')}, "
+        f"effect {onoff('effect')}",
+        f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h, sent auto {snap['sent']['auto']} "
+        f"manual {snap['sent']['manual']}, waiting: {snap.get('pause') or '-'}",
+    ]
+    pairs = [p for p in snap.get('pairs', []) if p['state'] != 'ok']
+    for dest, nbr in snap.get('manual', []):
+        lines.append(f"  {dest:<9} via {nbr:<9} blocked (manual)")
+    if pairs:
+        lines.append('Destination  Neighbour  State    Fails  Since')
+        for pair in pairs:
+            state = pair['state']
+            if state == 'dead':
+                state = 'dead, blocked' if pair['blocked'] else 'dead, ignored'
+            since = time.strftime('%H:%M', time.localtime(pair['since']))
+            lines.append(f"{pair['dest']:<12} {pair['nbr']:<10} {state:<14} {pair['fails']:>2}  {since}")
+    elif not snap.get('manual'):
+        lines.append('No suspect or dead ways.')
+    for seg in snap.get('segments', []):
+        lines.append(f"Probably failed: {seg['a']} - {seg['b']} ({', '.join(seg['dests'])})")
+    return '\r'.join(lines) + '\r'

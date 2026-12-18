@@ -1,6 +1,7 @@
 import copy
 import random
 import time
+import threading
 from collections import deque
 from datetime import datetime
 from datetime import timedelta
@@ -109,6 +110,9 @@ class MH:
         self._PortStat_buf                  = {}
         self._bandwidth                     = {}
         self._lock                          = False
+        # cumulative AX.25 bytes per port incl. own TX (routing traffic monitor), port threads write
+        self._port_bytes_lock               = threading.Lock()
+        self._port_bytes                    = {}     # port_id -> [rx_bytes, tx_bytes, rx_frames, tx_frames]
 
         ############################
         # MH
@@ -449,6 +453,18 @@ class MH:
         if port_id not in self._bandwidth:
             self._bandwidth[port_id] = deque([0] * 60, maxlen=60)
 
+    def count_port_bytes(self, port_id: int, size: int, tx: bool):
+        """Port threads: AX.25 frame bytes on a port (RX from mh_input, TX from ax25Port.tx_out)."""
+        with self._port_bytes_lock:
+            counter = self._port_bytes.setdefault(int(port_id), [0, 0, 0, 0])
+            counter[1 if tx else 0] += int(size)
+            counter[3 if tx else 2] += 1
+
+    def get_port_byte_counters(self) -> dict:
+        """Any thread: {port_id: (rx_bytes, tx_bytes, rx_frames, tx_frames)} since start (incl. own TX)."""
+        with self._port_bytes_lock:
+            return {port_id: tuple(values) for port_id, values in self._port_bytes.items()}
+
     def get_bandwidth(self, port_id, baud=1200):
         if port_id not in self._bandwidth:
             return [0.0] * 60
@@ -486,6 +502,10 @@ class MH:
         """ Main Input from ax25Port.gui_monitor()"""
         if tx:
             return
+        try:
+            self.count_port_bytes(port_id, len(ax25frame_conf.get('ax25_raw', b'') or b''), tx=False)
+        except AttributeError:
+            pass
         self._mh_inp_buffer.buffer_write({
             'ax_frame': ax25frame_conf,
             'port_id': int(port_id),

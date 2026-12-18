@@ -15,6 +15,7 @@ class AX25DigiConnection:
         self._ax25_conf = digi_conf.get('ax25_conf', {})
         self._digi_call = digi_conf.get('digi_call', '')
         self._digi_ssid = digi_conf.get('digi_ssid', 0)
+        self._route = dict(digi_conf.get('route', {}) or {})    # routing digi (see AX25Port._rx_routing_digi)
         self._rx_conn_uid = str(self._ax25_conf.get('uid', ''))
         self._tx_conn_uid = ''
         self._rx_port = digi_conf.get('rx_port', None)
@@ -60,7 +61,9 @@ class AX25DigiConnection:
             self._state_0_error()
             return
         """
-        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port)  #########
+        # routing digi: the connection ends at no PoPT station, borrow the node call's config (no CLI)
+        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port,
+                                 stat_cfg_fallback=self._digi_call if self._route else '')  #########
         all_conn =  self._port_handler.get_all_connections()
         ch_id = 11
         while ch_id in all_conn:
@@ -85,26 +88,39 @@ class AX25DigiConnection:
             logger.warning("ERROR DIGI - Connection -  self._rx_conn_uid in self._rx_port.connections ")
             self._state_0_error()
             return
-        if self._conf_short_via:
-            ax25_frame.short_via_calls(self._digi_call)
-        if self._conf_digi_auto_port:
-            tx_port_id = -1
+        if self._route:
+            # routing digi (FlexNet path passing): port, path and AXIP come from the routing table
+            tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
+                dest_call=self._route.get('dest_call', self._ax25_conf.get('to_call_str', '')),
+                own_call=self._ax25_conf.get('from_call_str', ''),
+                via_calls=list(self._route.get('via_calls', [])),
+                port_id=int(self._route.get('port_id', -1)),
+                axip_add=tuple(self._route.get('axip', ('', 0))),
+                exclusive=True,
+                is_service=True,
+                stat_cfg_fallback=self._digi_call,
+            )
         else:
-            tx_port_id = int(self._rx_port.port_id)
+            if self._conf_short_via:
+                ax25_frame.short_via_calls(self._digi_call)
+            if self._conf_digi_auto_port:
+                tx_port_id = -1
+            else:
+                tx_port_id = int(self._rx_port.port_id)
 
-        if self._conf_digi_ssid_port:
-            tx_port_id = int(self._digi_ssid)
+            if self._conf_digi_ssid_port:
+                tx_port_id = int(self._digi_ssid)
 
-        # print(f"DIGI INIT: axConf: {ax25_frame_conf}")
-        tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
-            dest_call=self._ax25_conf.get('to_call_str', ''),
-            own_call=self._ax25_conf.get('from_call_str', ''),
-            via_calls=self._ax25_conf.get('via_calls_str', []),  # Auto lookup in MH if not exclusive Mode
-            port_id=tx_port_id,                                  # -1 Auto lookup in MH list
-            exclusive=True,                                      # True = no lookup in MH list
-            is_service=True,
-            # link_conn=self._rx_conn
-        )
+            # print(f"DIGI INIT: axConf: {ax25_frame_conf}")
+            tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
+                dest_call=self._ax25_conf.get('to_call_str', ''),
+                own_call=self._ax25_conf.get('from_call_str', ''),
+                via_calls=self._ax25_conf.get('via_calls_str', []),  # Auto lookup in MH if not exclusive Mode
+                port_id=tx_port_id,                                  # -1 Auto lookup in MH list
+                exclusive=True,                                      # True = no lookup in MH list
+                is_service=True,
+                # link_conn=self._rx_conn
+            )
         if not tx_conn[0]:
             logger.error(f"Digi-Error _init_digi_conn: {tx_conn[1]}")
             self._state_0_error()

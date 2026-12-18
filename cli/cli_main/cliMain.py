@@ -19,7 +19,7 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
@@ -360,6 +360,21 @@ class DefaultCLI(object):
     def set_cli_lang(self, lang_id: int):
         self._user_db_ent.Language    = int(lang_id)
 
+    @property
+    def is_sysop_auth(self) -> bool:
+        """ Node sysop (TNN issyso()): logged in with SYS, or the user has the right
+        'routing_sysop' (User-DB custom rights / right level, 'all' included) """
+        if self._BaycomAuth_srv.is_auth:
+            return True
+        check = getattr(self.rights_manager, 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False))
+        except Exception as ex:
+            logger.error(f'{self._logTag}rights check failed: {ex}')
+            return False
+
     ##################################
     # Rechte / CMD Update
     def get_allowed_cmds(self):
@@ -615,6 +630,8 @@ class DefaultCLI(object):
         return False
     # Auto Name sharing #NAM#
     def _send_name_cmd_back(self):
+        if getattr(self._connection, 'stat_cfg_borrowed', False):
+            return      # remote user linked through: not our station, don't send our name
         stat_cfg: dict = self._connection.get_stat_cfg
         name = stat_cfg.get('stat_parm_Name', '')
         if name:

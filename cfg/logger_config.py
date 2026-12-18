@@ -22,12 +22,16 @@ if not os.path.exists(CFG_logging_path):
 
 dt_str = datetime.now().strftime('%y%m%d-%H%M')
 
-if DEBUG_LOG:
+# POPT_LOG_LEVEL=DEBUG|INFO|WARNING overrides DEBUG_LOG without editing the source
+# (debugging on a foreign host). Thread names are always logged: PoPT runs many threads.
+_env_level = os.environ.get('POPT_LOG_LEVEL', '').strip().upper()
+_debug = DEBUG_LOG if _env_level not in ('DEBUG', 'INFO', 'WARNING') else _env_level == 'DEBUG'
+if _debug:
     log_level = logging.DEBUG
-    log_format = "%(asctime)s - %(levelname)s - %(name)s: %(filename)s.%(funcName)s()> %(message)s"
+    log_format = "%(asctime)s - %(levelname)s - [%(threadName)s] %(name)s: %(filename)s.%(funcName)s()> %(message)s"
 else:
-    log_level = logging.INFO
-    log_format = "%(asctime)s - %(levelname)s - %(name)s: %(message)s"
+    log_level = logging.WARNING if _env_level == 'WARNING' else logging.INFO
+    log_format = "%(asctime)s - %(levelname)s - [%(threadName)s] %(name)s: %(message)s"
 
 f_name = f'{CFG_logging_path}popt{dt_str}.log'
 f_mode = 'a'
@@ -62,6 +66,47 @@ if CONSOLE_LOG:
 # ############
 for el in lg_msg:
     logger.warning(f'Directory {el} not found ! Creating new Directory.')
+
+
+def _log_system_info():
+    import platform
+    import sys
+    from cfg.constant import VER
+    logger.info(f'PoPT {VER}, Python {sys.version.split()[0]}, {platform.platform()}, '
+                f'log level {logging.getLevelName(log_level)}'
+                f'{" (POPT_LOG_LEVEL)" if _env_level else ""}, pid {os.getpid()}, cwd {os.getcwd()}')
+
+
+def _install_exception_hooks():
+    """Uncaught exceptions of the main thread and of every other thread go into the log
+    (with traceback) instead of only to stderr, which nobody sees on a foreign host."""
+    import sys
+    import threading
+
+    def main_hook(exc_type, exc, tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        logger.critical('Uncaught exception', exc_info=(exc_type, exc, tb))
+
+    def thread_hook(args):
+        if args.exc_type is SystemExit:
+            return
+        name = args.thread.name if args.thread is not None else '?'
+        logger.critical(f'Uncaught exception in thread {name}',
+                        exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    sys.excepthook = main_hook
+    threading.excepthook = thread_hook
+
+
+def tk_report_callback_exception(exc_type, exc, tb):
+    """Tk: errors in callbacks (main_win.report_callback_exception)."""
+    logger.error('Tk callback exception', exc_info=(exc_type, exc, tb))
+
+
+_log_system_info()
+_install_exception_hooks()
 
 dt_str  = datetime.now().strftime('%y%m%d')
 ###########################################
@@ -111,3 +156,14 @@ if CONSOLE_LOG:
     streamHandler = logging.StreamHandler()
     streamHandler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s"))
     PRP_ADMIN_LOG.addHandler(streamHandler)
+
+###########################################
+# NetRom Traffic Log #
+NETROM_TRAFFIC_LOG = logging.getLogger('NetRomTraffic')
+if not NETROM_TRAFFIC_LOG.handlers:
+    fileHandler_netrom = logging.FileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a')
+    fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)
+    NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)
+NETROM_TRAFFIC_LOG.propagate = False
+

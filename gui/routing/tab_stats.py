@@ -1,0 +1,242 @@
+"""Tab 'Statistics' (Diagnostics, Phase 7; BERICHT_PHASE7.md 13): the hour records and events
+of data/routing as diagrams, to find errors and changes that recur at certain hours.
+
+Views: time line of one metric, hour-of-day profile (mean per hour 0-23, recurring hours
+marked) and a day x hour heat map; below the events with a filter. The files are read in
+the AdminRunner thread (never in the Tk thread) and only on request (first visit, 'Load')."""
+import time
+import tkinter as tk
+from tkinter import ttk
+
+import numpy
+from matplotlib.figure import Figure
+
+from cfg.popt_config import POPT_CFG
+from core.routing import history_stats as hs
+from core.routing.history import load_history
+from fnc.str_fnc import get_strTab
+from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
+from gui.routing.common import SortableTree, palette, theme_background, is_dark, fmt_bytes
+
+RANGES = (1, 7, 30, 90)
+VIEWS = ('timeline', 'profile', 'heatmap')
+EVENT_COLUMNS = [('time', 'rt_col_time', 130, tk.CENTER), ('kind', 'rt_col_kind', 70, tk.CENTER),
+                 ('link', 'rt_col_link', 90), ('text', 'rt_col_content', 600)]
+BYTE_METRICS = ('overhead_bytes', 'payload_bytes')
+
+
+class StatsTab(ttk.Frame):
+    parts = ('status',)
+
+    def __init__(self, master, window):
+        super().__init__(master)
+        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        s = self._getTabStr
+        self._win = window
+        self._data = None
+        self._hours = []
+        self._loading = False
+        self._loaded_once = False
+        bar = ttk.Frame(self)
+        bar.pack(fill=tk.X, padx=4, pady=4)
+        ttk.Label(bar, text=s('rt_lbl_range')).pack(side=tk.LEFT)
+        self._range_names = [s('rt_range_days').format(days=d) for d in RANGES]
+        self._range = ttk.Combobox(bar, values=self._range_names, width=9, state='readonly')
+        self._range.current(1)
+        self._range.pack(side=tk.LEFT, padx=(2, 8))
+        self._range.bind('<<ComboboxSelected>>', lambda _e: self.load())
+        ttk.Label(bar, text=s('rt_lbl_metric')).pack(side=tk.LEFT)
+        self._metric_names = [s(f'rt_metric_{m}') for m in hs.METRICS]
+        self._metric = ttk.Combobox(bar, values=self._metric_names, width=24, state='readonly')
+        self._metric.current(hs.METRICS.index('route_changes'))
+        self._metric.pack(side=tk.LEFT, padx=(2, 8))
+        self._metric.bind('<<ComboboxSelected>>', lambda _e: self._metric_changed())
+        ttk.Label(bar, text=s('rt_col_link')).pack(side=tk.LEFT)
+        self._link = ttk.Combobox(bar, values=[s('rt_all')], width=10, state='readonly')
+        self._link.current(0)
+        self._link.pack(side=tk.LEFT, padx=(2, 8))
+        self._link.bind('<<ComboboxSelected>>', lambda _e: self._draw())
+        self._view = tk.StringVar(self, value='timeline')
+        for view in VIEWS:
+            ttk.Radiobutton(bar, text=s(f'rt_view_{view}'), value=view, variable=self._view,
+                            command=self._draw).pack(side=tk.LEFT, padx=2)
+        ttk.Button(bar, text=s('rt_btn_load'), command=self.load).pack(side=tk.RIGHT)
+        self._info = ttk.Label(self, text=s('rt_stats_hint'))
+        self._info.pack(fill=tk.X, padx=6)
+        pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
+        pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        chart = ttk.Frame(pane)
+        self._fig = Figure(figsize=(8, 3), dpi=90)
+        self._ax = self._fig.add_subplot(111)
+        self._canvas = FigureCanvasTkAgg(self._fig, master=chart)
+        self._canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+        self._toolbar = NavigationToolbar2Tk(self._canvas, chart, pack_toolbar=False)
+        self._toolbar.pack(side=tk.BOTTOM, fill=tk.X)
+        self._colorbar = None
+        events = ttk.Frame(pane)
+        filt = ttk.Frame(events)
+        filt.pack(fill=tk.X)
+        ttk.Label(filt, text=self._getTabStr('rt_lbl_filter')).pack(side=tk.LEFT)
+        self._filter = tk.StringVar(self)
+        entry = ttk.Entry(filt, textvariable=self._filter, width=24)
+        entry.pack(side=tk.LEFT, padx=4)
+        entry.bind('<KeyRelease>', lambda _e: self._fill_events())
+        self._events_info = ttk.Label(filt, text='')
+        self._events_info.pack(side=tk.LEFT, padx=8)
+        self.events = SortableTree(events, EVENT_COLUMNS, height=5)
+        self.events.pack(fill=tk.BOTH, expand=True)
+        pane.add(chart, weight=3)
+        pane.add(events, weight=1)
+        self._apply_theme()
+
+    # ------------------------------------------------------------------ data
+    def update_snapshot(self, snap):
+        if not self._loaded_once:
+            self._loaded_once = True
+            self.load()
+
+    def load(self):
+        engine = self._win.engine
+        if engine is None or self._loading:
+            return
+        days = RANGES[max(0, self._range.current())]
+        self._loading = True
+        self._info.configure(text=self._getTabStr('rt_stats_loading'))
+
+        def done(result, error):
+            self._loading = False
+            if error is not None or result is None:
+                self._info.configure(text=f"{self._getTabStr('rt_action_failed')}: {error}")
+                return
+            self._data = result
+            self._hours = hs.merge_hours(result['hours'])
+            links = [self._getTabStr('rt_all')] + hs.links_in(self._hours)
+            current = self._link.get()
+            self._link.configure(values=links)
+            self._link.set(current if current in links else links[0])
+            self._draw()
+            self._fill_events()
+        self._win.submit(load_history, engine.history.path, time.time() - days * 86400, on_done=done)
+
+    def _metric_changed(self):
+        if self._selected_metric() not in hs.LINK_METRICS:
+            self._link.current(0)
+        self._draw()
+
+    def _selected_metric(self) -> str:
+        return hs.METRICS[max(0, self._metric.current())]
+
+    def _selected_link(self) -> str:
+        return '' if self._link.current() <= 0 else self._link.get()
+
+    # ------------------------------------------------------------------ chart
+    def _apply_theme(self):
+        dark = is_dark(self)
+        self._fg = '#d0d0d0' if dark else '#303030'
+        self._grid = '#555555' if dark else '#cccccc'
+        bg = str(theme_background(self) or '')
+        try:
+            # Tk colour (name or object) -> '#rrggbb' for matplotlib
+            red, green, blue = (v // 256 for v in self.winfo_rgb(bg))
+            self._bg = f'#{red:02x}{green:02x}{blue:02x}'
+        except tk.TclError:
+            self._bg = '#333333' if dark else '#ffffff'
+        self._fig.set_facecolor(self._bg)
+        self._colors = palette(self)
+
+    def _style_axes(self, ax):
+        ax.set_facecolor(self._bg)
+        ax.tick_params(colors=self._fg, labelsize=8)
+        for spine in ax.spines.values():
+            spine.set_color(self._grid)
+        ax.title.set_color(self._fg)
+        ax.yaxis.label.set_color(self._fg)
+        ax.xaxis.label.set_color(self._fg)
+
+    def _draw(self):
+        s = self._getTabStr
+        metric = self._selected_metric()
+        link = self._selected_link() if metric in hs.LINK_METRICS else ''
+        if self._colorbar is not None:
+            self._colorbar.remove()
+            self._colorbar = None
+        self._fig.clear()
+        ax = self._ax = self._fig.add_subplot(111)
+        self._style_axes(ax)
+        hours = self._hours
+        title = s(f'rt_metric_{metric}') + (f' – {link}' if link else '')
+        if not hours:
+            ax.text(0.5, 0.5, s('rt_stats_no_data'), color=self._fg, ha='center', va='center',
+                    transform=ax.transAxes)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            self._canvas.draw_idle()
+            return
+        view = self._view.get()
+        if view == 'timeline':
+            points = hs.series(hours, metric, link)
+            xs = [time.localtime(t) for t, _v in points]
+            labels = [time.strftime('%d.%m. %H', lt) for lt in xs]
+            ys = [v for _t, v in points]
+            ax.bar(range(len(ys)), ys, width=0.85, color=self._colors['static'])
+            step = max(1, len(labels) // 12)
+            ax.set_xticks(range(0, len(labels), step))
+            ax.set_xticklabels(labels[::step], rotation=0)
+            ax.set_xlim(-0.5, max(0.5, len(ys) - 0.5))
+        elif view == 'profile':
+            profile = hs.hour_profile(hours, metric, link)
+            recurring = set(hs.recurring_hours(hours, metric, link))
+            ys = [p['mean'] or 0 for p in profile]
+            colors = [self._colors['down'] if p['hour'] in recurring else self._colors['static'] for p in profile]
+            ax.bar(range(24), ys, color=colors)
+            ax.set_xticks(range(0, 24, 2))
+            ax.set_xlabel(s('rt_stats_hour_of_day'))
+            ax.set_ylabel(s('rt_stats_mean_per_hour'))
+        else:
+            days, matrix = hs.heatmap(hours, metric, link)
+            data = numpy.array([[numpy.nan if v is None else v for v in row] for row in matrix], dtype=float)
+            image = ax.imshow(data, aspect='auto', cmap='magma' if is_dark(self) else 'YlOrRd',
+                              interpolation='nearest')
+            ax.set_xticks(range(0, 24, 2))
+            step = max(1, len(days) // 10)
+            ax.set_yticks(range(0, len(days), step))
+            ax.set_yticklabels([d[5:] for d in days[::step]])
+            ax.set_xlabel(s('rt_stats_hour_of_day'))
+            self._colorbar = self._fig.colorbar(image, ax=ax)
+            self._colorbar.ax.tick_params(colors=self._fg, labelsize=8)
+        if metric in BYTE_METRICS and view != 'heatmap':
+            ax.yaxis.set_major_formatter(lambda v, _pos: fmt_bytes(int(v)))
+        ax.set_title(title, fontsize=10)
+        if view != 'heatmap':
+            ax.grid(axis='y', color=self._grid, linewidth=0.5, alpha=0.6)
+            ax.set_axisbelow(True)
+        self._fig.tight_layout()
+        self._canvas.draw_idle()
+        self._update_info(metric, link)
+
+    def _update_info(self, metric: str, link: str):
+        s = self._getTabStr
+        data = self._data or {}
+        hours = self._hours
+        recurring = hs.recurring_hours(hours, metric, link)
+        text = s('rt_stats_info').format(
+            hours=len(hours), since=time.strftime('%d.%m.%Y %H:%M', time.localtime(data.get('since', 0))),
+            events=len(data.get('events', [])))
+        if recurring:
+            text += '   ' + s('rt_stats_recurring').format(hours=', '.join(f'{h:02d}' for h in recurring))
+        self._info.configure(text=text)
+
+    # ------------------------------------------------------------------ events
+    def _fill_events(self):
+        events = (self._data or {}).get('events', [])
+        needle = self._filter.get().strip().upper()
+        rows = []
+        for index, ev in enumerate(events):
+            line = f"{ev.get('k', '')} {ev.get('l', '')} {ev.get('x', '')}".upper()
+            if needle and needle not in line:
+                continue
+            rows.append((str(index), (time.strftime('%d.%m. %H:%M:%S', time.localtime(ev.get('t', 0))),
+                                      ev.get('k', ''), ev.get('l', ''), ev.get('x', '')), ()))
+        rows = rows[-2000:]
+        self.events.set_rows(rows)
+        self._events_info.configure(text=self._getTabStr('rt_stats_events').format(num=len(rows)))

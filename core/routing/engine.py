@@ -1,0 +1,964 @@
+"""
+RoutingEngine – the routing worker of PoPT.
+
+Threads:
+    port threads   -> claim_incoming_link(), on_l3_frame(), on_l3_link_up/down(), on_ui_frame()
+                      only put events into the queue (and read the peer table under the lock)
+    routing worker -> everything that changes routing state (DB, L3, L4)
+    core thread    -> core_task(): creates/destroys AX.25 connections (touches GUI)
+    GUI thread     -> want_snapshot() + latest_snapshot() (no lock: the worker publishes a
+                      finished copy), get_trace(), l4_send(), l4_disconnect()
+
+NET/ROM (N-, N, N+), INP (I) on the same code path, local links (L, L+),
+FlexNet (F, ax25_flexnet/flexnet_l3.py).
+"""
+import os
+import queue
+import threading
+import time
+from collections import deque
+
+from ax25.ax25_netrom import codec
+from ax25.ax25_netrom.codec import norm_call, split_call
+from ax25.ax25_netrom.l4 import NetRomL4, CONNECTED, LINK_SETUP
+from ax25.ax25_netrom.netrom_l3 import NetRomL3
+from ax25.ax25_netrom.nrr import NetRomNRR
+from cfg.constant import VER, SERVICE_CH_START, CFG_data_path
+from cfg.logger_config import logger
+from core.routing.bridge import RoutingBridge
+from core.routing.config import resolve_node_call, get_node_stations
+from core.routing.constants import (
+    DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
+    is_netrom_class,
+)
+from core.routing.l3_heard import L3Heard
+from core.routing.admin import RoutingAdmin
+from core.routing.ip.ip_service import IpService
+from core.routing.ip.ip_codec import PID_IP, PID_ARP, QST_CALL
+from core.routing.link_manager import LinkManager
+from core.routing.local_measure import LocalMeasure
+from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
+from core.routing.routing_db import RoutingDB
+from core.routing.traffic import TrafficMeter
+from core.routing.route_check import RouteCheck
+from core.routing.history import RoutingHistory
+from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
+
+TRACE_MAX = 2000
+# Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
+SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
+              'traffic', 'check')
+SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
+QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
+STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
+WLOG = get_debug_log('worker')
+SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
+
+
+class _Heard:
+    """Minimal peer stand-in for trace() of unconfigured broadcasters."""
+    __slots__ = ('call', 'port_id')
+
+    def __init__(self, call, port_id):
+        self.call = call
+        self.port_id = port_id
+
+
+class RoutingEngine:
+    def __init__(self, popt_handler):
+        self.popt = popt_handler
+        self.db = RoutingDB()
+        self.params = dict(DEFAULT_PARAMS)
+        self.enabled = False
+        self.node_call = ''
+        self.alias = ''
+        self.version_str = 'POPT' + VER.split('.')[1] if '.' in VER else 'POPT'
+        self.bridge = RoutingBridge()
+        self.links = LinkManager(self)
+        self.lplus = LocalMeasure(self)
+        self.flex = FlexNetL3(self)
+        self.l3 = NetRomL3(self)
+        self.l4 = NetRomL4(self)
+        self.nrr = NetRomNRR(self)
+        self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
+        # data/routing history (Phase 7): written only with a PoPT core (not in tests)
+        self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
+        self.db.change_hook = self.history.on_change
+        self.status_text = 'stopped'
+        self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
+        self.counters = {}
+        self.trace_buf = deque(maxlen=TRACE_MAX)
+        self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
+        self.l3heard = L3Heard()  # TNN L3MHEARD
+        self.admin = RoutingAdmin(self)     # CLI/GUI configuration changes
+        self.ip = IpService(self)           # IP over NET/ROM / AX.25 (TNN IPROUTE)
+        self._trace_seq = 0
+        self._q = queue.Queue()
+        self._thread = None
+        self._running = False
+        self._t0 = time.monotonic()
+        self._local_calls = frozenset()
+        self._claim_map = {}            # (node_call, peer_call, port) -> True (read by port threads)
+        self._snap_want = {}            # part -> monotonic time of the last request (GUI threads)
+        self._published = None          # last published GUI snapshot (replaced as a whole)
+        self._publish_next = 0.0
+        self._beat = time.monotonic()   # worker loop heartbeat (core_task watchdog)
+        self._stall_reported = False
+        self._queue_warned = 0.0
+        self.rx_peer = None             # worker: link of the L3 frame being processed (transit lock)
+        self.traffic = TrafficMeter(self._port_byte_counters if popt_handler is not None else None,
+                                    self._port_info if popt_handler is not None else None)
+
+    # ================================================================ lifecycle
+    def start(self):
+        if self.popt is not None:
+            DEBUG_LOG.start()
+        self.load_config()
+        self._running = True
+        self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
+        self._thread.start()
+        if self.history.enabled:
+            self.history.start()
+        logger.info(f'Routing: started (node={self.node_call or "-"}, enabled={self.enabled})')
+
+    def stop(self):
+        self._running = False
+        self._q.put(('stop',))
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+        with self.db.lock:
+            self.ip.stop()
+            self._close_hour(partial=True)
+        self.history.stop()
+        if not self.admin.saver.flush(5.0):
+            logger.error('Routing: config save still pending at stop')
+        logger.info('Routing: stopped')
+        if self.popt is not None:
+            get_debug_log('cfg').info('routing engine stopped')
+            DEBUG_LOG.stop()
+
+    def reload_config(self, wait: float = 0.0):
+        """Called by the GUI/CLI after the routing config was saved. wait > 0: block (not in
+        the worker) until the worker has loaded it, at most `wait` seconds."""
+        if wait <= 0 or not self._running or threading.current_thread() is self._thread:
+            self._q.put(('reload',))
+            return
+        done = threading.Event()
+        self._q.put(('reload', done))
+        done.wait(wait)
+
+    def load_config(self):
+        from cfg.popt_config import POPT_CFG
+        routing = POPT_CFG.get_routing_cfg()
+        with self.db.lock:
+            autoipr_before = int(self.params.get('autoipr', 3))
+            self.params = dict(routing.get('params', DEFAULT_PARAMS))
+            self.db.max_nodes = int(self.params.get('max_nodes', 500))
+            self.bridge = RoutingBridge(routing.get('bridge', {}))
+            node_call = resolve_node_call(POPT_CFG, routing)
+            self.enabled = bool(routing.get('enabled', False)) and bool(node_call)
+            if node_call != self.node_call:
+                for peer in self.db.peers:
+                    if peer.conn is not None:
+                        self.links.disconnect(peer)
+                for call in list(self.db.nodes):
+                    self.ip.node_removed(call)
+                self.db.nodes.clear()
+                for peer in self.db.peers:
+                    peer.routes.clear()
+            self.node_call = node_call
+            self.alias = routing.get('alias', '') or (node_call.split('-')[0][:6] if node_call else '')
+            peers = self.links.build_peers(routing) if self.enabled else []
+            for peer in self.db.peers:
+                if peer not in peers and peer.conn is not None:
+                    self.links.disconnect(peer)
+            self.db.set_peers(peers)
+            self._local_calls = frozenset(p.call for p in peers if p.internal)
+            self._claim_map = {(p.call, p.port_id): p for p in peers
+                               if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))}
+            self.links.setup_static_routes()
+            self.check.configure(routing.get('check', {}))
+            DEBUG_LOG.configure(routing.get('debug', {}))
+            check_cfg = routing.get('check', {})
+            self.history.keep_days = int(check_cfg.get('keep_days', 180))
+            self.history.enabled = bool(check_cfg.get('history', True)) and self.popt is not None
+            if not node_call:
+                stations = ', '.join(get_node_stations(POPT_CFG)) or '-'
+                self.status_text = f'no node call (stations with CLI NODE: {stations})'
+                self.status_code = ('no_node_call', dict(stations=stations))
+            elif not self.enabled:
+                self.status_text = 'disabled'
+                self.status_code = ('disabled', {})
+            else:
+                self.status_text = 'running'
+                self.status_code = ('running', {})
+            self.db.log_change('cfg', f'config loaded: node={node_call} alias={self.alias} '
+                                      f'links={len(peers)} status={self.status_text}')
+            if self.ip.load_config(routing, autoipr_before) and self.enabled:
+                # ccpipa(): tell the INP neighbours about our new IP
+                for peer in self.db.peers:
+                    if peer.is_up and peer.typ == INP:
+                        self.l3.send_inp_nodebeacon(peer)
+
+    # ================================================================ helpers
+    def tic10(self) -> int:
+        return int((time.monotonic() - self._t0) * 100) + 1
+
+    @staticmethod
+    def peer_ident(peer) -> int:
+        return id(peer) & 0xFFFFFFFFFFFF
+
+    def is_local_station(self, call: str) -> bool:
+        return norm_call(call) in self._local_calls
+
+    def is_own_call(self, call: str) -> bool:
+        call = norm_call(call)
+        return call == self.node_call or call in self._local_calls
+
+    def external_local_peer(self, call: str):
+        """Configured L/L+ link to a real (non PoPT) station: L4 circuits to it become AX.25 downlinks."""
+        call = norm_call(call)
+        for peer in self.db.peers:
+            if (peer.call == call and peer.enabled and not peer.internal
+                    and peer.soll_typ in (LOCAL, LOCAL_M)):
+                return peer
+        return None
+
+    def downlink_route(self, call: str):
+        """AX.25 target for a destination that is no NET/ROM node (TNN l3_find_route()):
+        a configured L/L+ station or a FlexNet destination. Returns dict(call, peer, digis)
+        or None. For FlexNet the neighbour is added to the via path unless the destination
+        lies in its SSID range."""
+        call = norm_call(call)
+        peer = self.external_local_peer(call)
+        if peer is not None:
+            return dict(call=call, peer=peer, digis=list(peer.digis))
+        node = self.db.find_node(call)
+        if node is None:
+            return None
+        quality, best = self.db.find_best(node.call, VC_FAR)
+        if best is None or not quality or best.typ != FLEXNET or not best.is_up:
+            return None
+        digis = list(best.digis)
+        base, ssid = split_call(call)
+        nbase, nssid = split_call(best.call)
+        if base != nbase or ssid < nssid or ssid > max(nssid, best.ssid_high):
+            digis.append(best.call)
+        if len(digis) > 8:
+            return None
+        return dict(call=call, peer=best, digis=digis)
+
+    def digi_route(self, next_call: str):
+        """Port thread: L2 frame with our node call as next digi (TNN istomev() /
+        conl2()): AX.25 target for `next_call` (FlexNet destination or L/L+ station).
+        Returns dict(call, port_id, digis, axip) or None."""
+        if not self.enabled or not self.node_call:
+            return None
+        with self.db.lock:
+            target = self.downlink_route(next_call)
+            if target is None:
+                return None
+            peer = target['peer']
+            axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
+            return dict(call=target['call'], port_id=peer.port_id, digis=list(target['digis']), axip=axip)
+
+    def l4_target(self, call: str) -> str:
+        """Port thread: NET/ROM node for an L2 connect via our node call (TNN conprm2() CP_L4CON),
+        '' if `call` is no reachable NET/ROM node."""
+        if not self.enabled or not self.node_call:
+            return ''
+        with self.db.lock:
+            node = self.db.find_node(call)
+            if node is None or node.call == self.node_call or self.is_own_call(node.call):
+                return ''
+            quality, best = self.db.find_best(node.call)
+            return node.call if best is not None and quality else ''
+
+    def l2_uplink_to_l4(self, conn, dest: str, uplink_via: list):
+        """Port thread: link an accepted AX.25 connection 'USER > DEST via ... NODECALL' with a
+        NET/ROM L4 circuit to DEST (routing bridge FlexNet/L2 -> NET/ROM)."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        user = norm_call(conn.to_call_str)
+        session = NetRomL4Session(self.popt, dest_call=dest, own_call=user, port_id=conn.port_id)
+        session.cli_remote = False          # pure transfer, no CLI on either side
+        session.l2_uplink = True
+        self.popt.connection_manager.l4_sessions[session.uid] = session
+        session.LINK_Connection, session.is_link = conn, True
+        conn.LINK_Connection, conn.is_link = session, True
+        self.db.log_change('l4', f'L2 uplink {user} via {self.node_call} -> L4 {dest}')
+        self._q.put(('l4_connect', session, dest, user, list(uplink_via)))
+
+    def cli_l4_connect(self, conn, dest: str):
+        """CLI thread: node CLI 'C <node|alias>' (TNN ccpcon() -> L4 connect): link the user's
+        AX.25 connection with a new NET/ROM circuit. On the circuit's end the user is
+        returned to the node CLI. Returns (session | None, error text)."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        if not self.enabled or not self.node_call:
+            return None, 'NET/ROM routing is disabled'
+        with self.db.lock:
+            node = self.db.find_node(dest) or self.db.find_alias(dest)
+            if node is None or node.call == self.node_call or self.is_own_call(node.call):
+                return None, ''
+            quality, peer = self.db.find_best(node.call, DG)
+            if peer is None or not quality:
+                return None, ''
+            node_call, node_alias = node.call, node.alias
+        user = norm_call(conn.to_call_str)
+        session = NetRomL4Session(self.popt, dest_call=node_call, own_call=user, port_id=peer.port_id)
+        session.cli_remote = False
+        session.cli_uplink = True
+        session.dest_alias = node_alias
+        session.via_call = peer.call
+        self.popt.connection_manager.l4_sessions[session.uid] = session
+        session.LINK_Connection, session.is_link = conn, True
+        conn.LINK_Connection, conn.is_link = session, True
+        self.db.log_change('l4', f'CLI {user} -> L4 {node_call}')
+        self._q.put(('l4_connect', session, node_call, user))
+        return session, ''
+
+    def accept_l4(self, local_call: str, user_call: str) -> bool:
+        return self.enabled
+
+    def stat(self, name: str):
+        self.counters[name] = self.counters.get(name, 0) + 1
+
+    @staticmethod
+    def transit_blocked(in_peer, out_peer) -> bool:
+        """PoPT transit lock between two links (symmetric, config no_transit_with)."""
+        if in_peer is None or out_peer is None or in_peer is out_peer:
+            return False
+        return out_peer.call in in_peer.no_transit_with or in_peer.call in out_peer.no_transit_with
+
+    def get_port(self, port_id: int):
+        try:
+            return self.popt.port_manager.ax25_ports.get(int(port_id))
+        except Exception:
+            return None
+
+    def post(self, *event):
+        self._q.put(event)
+
+    def trace(self, direction: str, peer, frame: bytes, size: int | None = None, kind: str = ''):
+        """Debug monitor ring buffer (short summary, decoded lazily by the GUI) and traffic
+        monitor. size: real length when frame is shortened, kind: traffic kind if not NET/ROM."""
+        self._trace_seq += 1
+        self.trace_buf.append((self._trace_seq, time.time(), direction, peer.call, peer.port_id, bytes(frame[:256])))
+        if DEBUG_LOG.frames_on:
+            DEBUG_LOG.frame(direction, peer.call, peer.port_id, frame, size)
+        self.traffic.count(direction, peer.call, peer.port_id, frame, size=size, kind=kind)
+
+    def count_traffic(self, direction: str, call: str, port_id: int, size: int, kind: str):
+        """Traffic without a trace entry (received NODES UI of links, IP/ARP over AX.25)."""
+        self.traffic.count(direction, call, port_id, b'', size=size, kind=kind)
+
+    def _port_byte_counters(self) -> dict:
+        mh = getattr(self.popt, 'get_MH', None)
+        return mh.get_port_byte_counters() if mh is not None else {}
+
+    @staticmethod
+    def _port_info(port_id: int) -> tuple[str, int]:
+        from cfg.popt_config import POPT_CFG
+        cfg = POPT_CFG.get_port_CFG_fm_id(port_id) or {}
+        return str(cfg.get('parm_PortName', '') or ''), int(cfg.get('parm_baud', 0) or 0)
+
+    # ================================================================ port thread API
+    def claim_incoming_link(self, conn):
+        """AX25Conn.__init__ (port thread): is this incoming connection a node interlink?"""
+        if not self.enabled:
+            return None
+        if norm_call(conn.my_call_str) != self.node_call:
+            return None
+        peer = self._claim_map.get((norm_call(conn.to_call_str), int(conn.port_id)))
+        if peer is None or not peer.enabled:
+            return None
+        return self
+
+    def on_l3_link_up(self, conn):
+        self._q.put(('link_up', conn))
+
+    def on_l3_link_down(self, conn):
+        self._q.put(('link_down', conn, str(getattr(conn, 'l2_end_reason', '') or '')))
+
+    def on_l3_link_reset(self, conn):
+        self._q.put(('link_reset', conn))
+
+    def on_l3_frame(self, conn, pid: int, data: bytes):
+        self._q.put(('rx', conn, pid, data))
+
+    def _heard_nodes_ui(self, port_id: int, conf: dict):
+        call = str(conf.get('from_call_str', '')).upper()
+        payload = bytes(conf.get('payload', b''))
+        entry = self.heard_nodes.get((call, port_id))
+        if entry is None:
+            if len(self.heard_nodes) >= 200:
+                oldest = min(self.heard_nodes, key=lambda k: self.heard_nodes[k]['last'])
+                del self.heard_nodes[oldest]
+            entry = self.heard_nodes[(call, port_id)] = dict(
+                call=call, port_id=port_id, alias='', count=0, entries=0, first=time.time(), last=0.0, digis='')
+        entry['count'] += 1
+        entry['last'] = time.time()
+        entry['digis'] = ' '.join(conf.get('via_calls_str', []) or [])
+        try:
+            dec = codec.decode_nodes_broadcast(payload)
+            entry['alias'] = dec.get('node_id', '') or entry['alias']
+            entry['entries'] = int(dec.get('entry_count', 0))
+        except Exception as ex:
+            entry['error'] = str(ex)
+        self.trace('RXUI?', _Heard(call, port_id), payload)
+
+    def on_ui_frame(self, port_id: int, frame_conf: dict):
+        if not self.enabled:
+            return
+        dest = str(frame_conf.get('to_call_str', '')).upper()
+        # l2rx.c: NET/ROM UI to "NODES" or directly to us (THENETMOD bakes to the peer call)
+        if dest != codec.NODES_CALL and dest != self.node_call:
+            return
+        self._q.put(('ui', port_id, frame_conf))
+
+    def on_ip_ui(self, port_id: int, pid: int, frame_conf: dict):
+        """Port thread: UI frame with PID IP/ARP (l3misc.c L2CIP/L2CARP are not bound to a
+        neighbour). Only for our node call (IP, ARP) or QST (ARP request), fully digipeated."""
+        if not self.enabled or not self.node_call:
+            return
+        dest = str(frame_conf.get('to_call_str', '')).upper()
+        if dest != self.node_call and not (pid == PID_ARP and dest == QST_CALL):
+            return
+        if not all(bit for _call, bit in frame_conf.get('via_calls_str_c_bit', [])):
+            return
+        self._q.put(('ip_ui', port_id, pid, frame_conf))
+
+    # ================================================================ core thread
+    def core_task(self):
+        self._watchdog()
+        self.links.core_task()
+        cm = getattr(self.popt, 'connection_manager', None)
+        for session in list(getattr(cm, 'l4_sessions', {}).values()):
+            if session.is_disco():
+                continue
+            try:
+                session.cron()
+            except Exception as ex:
+                logger.exception(f'Routing: L4 session cron error: {ex}')
+            if getattr(session, 'downlink', False):
+                continue
+            try:
+                if session.ft_obj is None and session.pipe is None:
+                    session.cli.cli_cron()
+            except Exception as ex:
+                logger.exception(f'Routing: L4 session CLI cron error: {ex}')
+
+    def _watchdog(self):
+        """PoPT core thread: the worker loop runs at least every 50 ms. If it was not seen for
+        STALL_WARN s (blocked, deadlock, endless loop), log once where it is (its stack)."""
+        if not self._running or self._thread is None:
+            return
+        idle = time.monotonic() - self._beat
+        if idle < STALL_WARN:
+            if self._stall_reported:
+                self._stall_reported = False
+                WLOG.warning('routing worker runs again')
+            return
+        if self._stall_reported:
+            return
+        self._stall_reported = True
+        import sys
+        import traceback
+        frame = sys._current_frames().get(self._thread.ident)
+        stack = ''.join(traceback.format_stack(frame)) if frame is not None else '(no frame)'
+        WLOG.warning(f'routing worker stalled for {idle:.0f} s, queue={self._q.qsize()}, '
+                     f'alive={self._thread.is_alive()}:\n{stack}')
+
+    def _handle_timed(self, event):
+        t0 = time.monotonic()
+        self._handle(event)
+        took = time.monotonic() - t0
+        if took >= SLOW_EVENT:
+            WLOG.warning(f'slow event {event[0]}: {took:.2f} s')
+
+    # ================================================================ worker
+    def _worker(self):
+        next_sec = time.monotonic() + 1
+        second = 0
+        while self._running:
+            self._beat = time.monotonic()
+            try:
+                event = self._q.get(timeout=0.05)
+            except queue.Empty:
+                event = None
+            try:
+                with self.db.lock:
+                    if event is not None:
+                        if event[0] == 'stop':
+                            break
+                        self._handle_timed(event)
+                        # drain what is already there before timers
+                        while not self._q.empty():
+                            event = self._q.get_nowait()
+                            if event[0] == 'stop':
+                                self._running = False
+                                break
+                            self._handle_timed(event)
+                        backlog = self._q.qsize()
+                        if backlog >= QUEUE_WARN and time.monotonic() - self._queue_warned > 60:
+                            self._queue_warned = time.monotonic()
+                            WLOG.warning(f'worker queue backlog {backlog} events')
+                    if self.enabled:
+                        self.l4.fast_service()
+                    now = time.monotonic()
+                    if now >= next_sec:
+                        next_sec = now + 1
+                        second += 1
+                        if self.enabled:
+                            self._second_tick(second)
+                    if now >= self._publish_next:
+                        self._publish_snapshot(now)
+            except Exception as ex:
+                logger.exception(f'Routing worker error in event '
+                                 f'{event[0] if isinstance(event, tuple) and event else "-"}: {ex}')
+        logger.info('Routing: worker stopped')
+
+    def _second_tick(self, second: int):
+        self.links.tick()
+        self.lplus.tick()
+        self.flex.service()
+        self.l3.l3rtt_service()
+        self.l4.second_tick()
+        self.nrr.second_tick()
+        self.check.tick()
+        if second % 10 == 0:
+            for peer in self.db.peers:
+                self.l3.brosrv10(peer)
+        if second % 60 == 0:
+            if THENETMOD:
+                self.l3.broadcast_bake()
+                self.l3.obs_tick()
+            self.db.minute_tick(self.params['l3_max_lt'])
+            for call in self.db.drop_unreachable_nodes():
+                self.l4.node_lost(call)
+                self.ip.node_removed(call)
+            self.ip.minute_tick()
+            self.traffic.minute_tick()
+            self.history.hour.nodes(len(self.db.nodes))
+            if self.history.hour_due(time.time()):
+                self._close_hour()
+
+    def _close_hour(self, partial: bool = False):
+        """Worker: hour record for data/routing (counters, check states, traffic of the hour)."""
+        self.history.close_hour(time.time(), len(self.db.nodes), sum(1 for p in self.db.peers if p.is_up),
+                                self.check.counts(), self.traffic.take_hour(), partial=partial)
+
+    def _handle(self, event):
+        kind = event[0]
+        if kind == 'rx':
+            _, conn, pid, data = event
+            peer = self.db.find_peer_by_conn(conn) or self._attach(conn)
+            if peer is None:
+                return
+            if pid == codec.NETROM_PID and peer.typ != FLEXNET:
+                self.l3.rx_frame(peer, data)
+            elif pid == FLEXNET_PID and peer.typ == FLEXNET:
+                self.flex.rx(peer, data)
+            elif pid in (PID_IP, PID_ARP):
+                # l3misc.c: IP/ARP on an interlink is allowed
+                self.ip.rx_ax25(peer.port_id, pid, data, peer.call)
+            else:
+                self.stat(f'rx_pid_{pid:02x}')
+        elif kind == 'ui':
+            _, port_id, conf = event
+            peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
+            if peer is None or not peer.enabled or peer.internal:
+                # TNN ignores NODES from stations that are no configured link; we only
+                # remember them (GUI 'heard NODES', helps to add links) and never route.
+                self.stat('nodes_ui_ignored')
+                self._heard_nodes_ui(port_id, conf)
+                return
+            if conf.get('via_calls_str'):
+                self.stat('nodes_ui_digipeated')   # only direct broadcasts (TNN: sdl3ui to NODES)
+                return
+            payload = bytes(conf.get('payload', b''))
+            self.count_traffic('RX', peer.call, peer.port_id, len(payload), 'nodes')
+            self.l3.rx_ui_broadcast(peer, payload)
+        elif kind == 'ip_ui':
+            _, port_id, pid, conf = event
+            self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper())
+        elif kind == 'ip_kernel_rx':
+            self.ip.kernel_rx(event[1])
+        elif kind == 'link_up':
+            self._link_up(event[1])
+        elif kind == 'link_down':
+            self._link_down(event[1], event[2] if len(event) > 2 else '')
+        elif kind == 'link_reset':
+            self._link_reset(event[1])
+        elif kind == 'link_connecting':
+            _, peer, conn = event
+            peer.conn = conn
+        elif kind == 'link_failed':
+            _, peer, text = event
+            peer.set_link_state('down')
+            peer.demand_queue.clear()
+            peer.last_error = text
+        elif kind == 'lplus':
+            self.lplus.event(*event[1:])
+        elif kind == 'reload':
+            self.load_config()
+            self._publish_next = 0.0        # show the new config at once
+            if len(event) > 1 and event[1] is not None:
+                event[1].set()
+        elif kind == 'l4_downlink':
+            self.l4.downlink_result(event[1], bool(event[2]))
+        elif kind == 'gui':
+            self._gui_action(*event[1:])
+        elif kind == 'peer_quality':
+            self._set_peer_quality(*event[1:])
+        elif kind == 'l4_connect':
+            session, dest, user_call = event[1:4]
+            uplink_via = event[4] if len(event) > 4 else None
+            cir = self.l4.connect(session, dest, user_call, uplink_via=uplink_via)
+            if cir is None:
+                session.circuit = None
+                session.on_netrom_disconnect('failure')
+            else:
+                session.circuit = cir
+
+    def _set_peer_quality(self, call: str, port_id: int, quality: int):
+        """l3thenet.c RoutesL4Para(): QUAL=10..255 for a THENET link, out of range only
+        repairs an unusable quality (worqua)."""
+        peer = self.db.find_peer(call, port_id)
+        if peer is None or peer.typ != THENET:
+            return
+        if 9 < quality < 256:
+            peer.quality = quality
+        elif peer.quality < 1:
+            peer.quality = int(self.params.get('min_quality', 0))
+        self.db.log_change('link', f'{peer.call}: quality set to {peer.quality} by sysop')
+
+    def _gui_action(self, action: str, arg1, arg2):
+        if action == 'l4_disc':
+            if 0 <= int(arg1) < len(self.l4.circuits):
+                self.l4.request_disconnect(self.l4.circuits[int(arg1)])
+            return
+        peer = self.db.find_peer(arg1, arg2)
+        if peer is None:
+            return
+        if action == 'measure' and peer.is_up and is_netrom_class(peer.typ):
+            peer.rttstart = 0
+            self.l3.send_l3srtt_frame(peer)
+        elif action == 'disconnect':
+            peer.next_connect = time.time() + 60
+            self.links.disconnect(peer)
+            self.db.log_change('link', f'{peer.call}: disconnect by sysop')
+
+    def _attach(self, conn):
+        peer = self.db.find_peer(conn.to_call_str, conn.port_id)
+        if peer is None:
+            return None
+        if peer.conn is not None and peer.conn is not conn:
+            logger.info(f'Routing: {peer.call} new L2 link replaces the old one')
+        peer.conn = conn
+        return peer
+
+    def _link_up(self, conn):
+        peer = self._attach(conn)
+        if peer is None:
+            return
+        peer.set_link_state('up')
+        peer.connect_tries = 0
+        peer.last_error = ''
+        if peer.typ == FLEXNET:
+            self.flex.link_up(peer)
+        elif is_netrom_class(peer.typ):
+            # netrom_status(L2MCONNT): connect_peer() drops the routes (not N-), type is detected again
+            if peer.typ != THENET:
+                self.db.clear_peer(peer)
+            self._netrom_status_tail(peer)
+            peer.l3_activity = time.time()      # l3misc.c: noatou = SetL4Timeout()
+            if peer.demand_queue:
+                self.l3.flush_demand_queue(peer)
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
+
+    def _link_reset(self, conn):
+        """SABM on the established interlink (l2tol3 L2MLRESF: reset, then new neighbour)."""
+        peer = self.db.find_peer_by_conn(conn)
+        if peer is None or not peer.is_up:
+            return
+        peer.stats['resets'] += 1
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} link reset')
+        if peer.typ == FLEXNET:
+            self.flex.link_up(peer)
+        elif is_netrom_class(peer.typ):
+            self.db.reset_peer(peer)
+            self._netrom_status_tail(peer)
+
+    @staticmethod
+    def _netrom_status_tail(peer):
+        """End of netrom_status(): measure at once, TNN/INP detected again, broadcast timer restarts."""
+        peer.rttstart = 0
+        peer.rtt_time = 0
+        peer.brotim = 0
+        if peer.typ in (INP, TNN):
+            peer._apply_type(NETROM)
+
+    def _link_down(self, conn, reason: str = ''):
+        peer = self.db.find_peer_by_conn(conn)
+        if peer is None:
+            return
+        peer.conn = None
+        peer.set_link_state('down')
+        peer.demand_queue.clear()
+        peer.l3_activity = 0.0
+        peer.stats['resets'] += 1
+        peer.next_connect = max(peer.next_connect, time.time() + 10)
+        if peer.typ == FLEXNET:
+            self.flex.link_down(peer)
+        elif is_netrom_class(peer.typ):
+            # netrom_status(L2MDISCF/L2MFAILW/L2MBUSYF): routes over the segment are dropped,
+            # a N- segment keeps them on a normal disconnect (THENETMOD, link on demand)
+            self.db.update_peer_quality(peer, 0, DONT_CHANGE_QUAL)
+            if not (THENETMOD and peer.typ == THENET and reason == ''):
+                self.db.clear_peer(peer)
+            self._netrom_status_tail(peer)
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} down{" (" + reason + ")" if reason else ""}')
+
+    # ================================================================ NODES UI
+    def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):
+        """UI NODES frame. to_peer: addressed to the neighbour's call instead of 'NODES'
+        (TNN-CB THENETMOD bcast() to CALL)."""
+        port = self.get_port(peer.port_id)
+        if port is None or not self.node_call:
+            return False
+        dest = ' '.join([peer.call if to_peer else codec.NODES_CALL] + list(peer.digis))
+        axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else None
+        if axip is not None and not axip[0]:
+            return False
+        try:
+            port.send_UI_frame(own_call=self.node_call, add_str=dest, text=bytes(payload), pid=codec.NETROM_PID,
+                               axip_add=axip)
+            peer.stats['tx_frames'] += 1
+            self.trace('TX-UI', peer, payload)
+            return True
+        except Exception as ex:
+            logger.error(f'Routing: NODES UI to {peer.call} failed: {ex}', exc_info=True)
+            return False
+
+    # ================================================================ L4 <-> sessions
+    def l4_event(self, cir, kind: str, session=None):
+        if kind == 'incoming':
+            self._new_incoming_session(cir)
+            return
+        if kind == 'downlink':
+            target = self.downlink_route(cir.downlink)
+            if target is None:
+                self.l4.downlink_result(cir, False)
+                return
+            peer = target['peer']
+            axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
+            self.links.request('downlink', (cir, target['call'], target['digis'], peer.port_id, axip))
+            return
+        self.check.l4_result(cir, kind)
+        session = session or cir.session
+        if session is None:
+            return
+        if kind == 'connected':
+            session.on_netrom_connected()
+        else:
+            session.on_netrom_disconnect(kind)
+
+    def l4_deliver(self, cir, data: bytes):
+        if cir.session is not None:
+            try:
+                cir.session.receive_netrom_data(data)
+            except Exception as ex:
+                logger.error(f'Routing: L4 session rx error: {ex}', exc_info=True)
+
+    def _peer_port(self, call: str) -> int:
+        _node, peer, _q = self.db.iscall(call)
+        return peer.port_id if peer is not None else 0
+
+    def start_downlink(self, cir, peer_call: str, digis: list, port_id: int, axip: tuple):
+        """Core thread: L4 circuit -> AX.25 connection '<user> via <node>-<port>' to a local station."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        if cir.state != LINK_SETUP or not cir.downlink:
+            return
+        try:
+            session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=self.node_call,
+                                      port_id=port_id, circuit=cir)
+            session._incoming_conn = True
+            session.cli_remote = False
+        except Exception as ex:
+            logger.error(f'Routing: cannot create downlink session: {ex}', exc_info=True)
+            self.post('l4_downlink', cir, False)
+            return
+        cir.session = session
+        cm = self.popt.connection_manager
+        cm.l4_sessions[session.uid] = session
+        self.db.log_change('l4', f'cir {cir.index:02x}: downlink {cir.user_call} -> {peer_call} (port {port_id})')
+        session.start_downlink(peer_call, digis, port_id, axip)
+
+    def _new_incoming_session(self, cir):
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        try:
+            session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=cir.local_call,
+                                      port_id=self._peer_port(cir.l3node), circuit=cir)
+            session._incoming_conn = True
+            session.via_calls = [cir.origin_node] if cir.origin_node != cir.user_call else []
+        except Exception as ex:
+            logger.error(f'Routing: cannot create L4 session: {ex}', exc_info=True)
+            self.l4.request_disconnect(cir)
+            return
+        cir.session = session
+        cm = self.popt.connection_manager
+        cm.l4_sessions[session.uid] = session
+        cm.insert_new_connection_PH(new_conn=session, ind=1)
+        cm.accept_new_connection(session)
+        session.start_cli()
+
+    # ================================================================ route trace (NRR)
+    def route_trace(self, dest: str, requester: str = 'GUI', via: str = '') -> tuple[int, str]:
+        """Any thread: start a NET/ROM Record Route request (TNN 'NODES <call>').
+        via: PoPT first hop test over this neighbour."""
+        if not self.enabled or not self.node_call:
+            return 0, 'NET/ROM routing is disabled'
+        with self.db.lock:
+            return self.nrr.request(norm_call(dest), requester, via=norm_call(via) if via else '')
+
+    def get_route_traces(self, after_seq: int = 0) -> list:
+        with self.db.lock:
+            return self.nrr.get_results(after_seq)
+
+    def ip_ping(self, target: int, requester: str = '') -> int:
+        """Any thread: TNN PING. 0 = no route, else the request token."""
+        if not self.enabled or not self.node_call:
+            return 0
+        with self.db.lock:
+            return self.ip.ping.ping(target, requester)
+
+    def get_ping_results(self, after_seq: int = 0) -> list:
+        with self.db.lock:
+            return self.ip.ping.results(after_seq)
+
+    def l4_connect(self, own_call: str, dest: str, channel: int = 1):
+        """GUI/CLI thread: open a NET/ROM L4 circuit to `dest` (node call or alias)."""
+        from ax25.ax25_netrom.l4_session import NetRomL4Session
+        if not self.enabled:
+            return None, '*** NET/ROM routing is disabled'
+        with self.db.lock:
+            node = self.db.find_node(dest) or self.db.find_alias(dest)
+            if node is None:
+                return None, f'*** NET/ROM: {dest} unknown'
+            _q, peer = self.db.find_best(node.call)
+            target = self.downlink_route(dest if self.db.find_node(dest) else node.call) if peer is None else None
+            if peer is None and target is None:
+                return None, f'*** NET/ROM: no route to {node.call}'
+            port_id = (peer or (target or {}).get('peer')).port_id
+        if target is not None:
+            # FlexNet / local destination: plain AX.25 connect via the neighbour (l7conn.c conl2)
+            tpeer = target['peer']
+            axip = self.links.resolve_axip(tpeer) if self.links.is_axip_port(port_id) else ('', 0)
+            conn, msg = self.popt.connection_manager.new_outgoing_connection(
+                dest_call=target['call'], own_call=own_call, via_calls=target['digis'], port_id=port_id,
+                axip_add=axip, exclusive=True, channel=channel)
+            return conn or None, msg
+        session = NetRomL4Session(self.popt, dest_call=node.call, own_call=own_call, port_id=port_id)
+        session.cli_remote = False      # operator QSO: like an outgoing AX25Conn no station CLI
+        cm = self.popt.connection_manager
+        cm.l4_sessions[session.uid] = session
+        cm.insert_new_connection_PH(new_conn=session, ind=channel)
+        self._q.put(('l4_connect', session, node.call, own_call))
+        msg = f'*** NET/ROM link setup to {node.call}{":" + node.alias if node.alias else ""} via {peer.call}'
+        session.send_sys_Msg_to_gui('\r' + msg + '\r')
+        return session, msg
+
+    def l4_send(self, cir, data: bytes) -> bool:
+        ok = self.l4.queue_user_data(cir, data)
+        if ok:
+            self._q.put(('wake',))
+        return ok
+
+    def l4_disconnect(self, cir):
+        self.l4.request_disconnect(cir)
+        self._q.put(('wake',))
+
+    # ================================================================ GUI snapshot
+    def snapshot(self) -> dict:
+        """Complete snapshot (CLI, tests). Takes the DB lock: not for the Tk thread."""
+        with self.db.lock:
+            return self.build_snapshot(SNAP_PARTS)
+
+    def build_snapshot(self, parts) -> dict:
+        """Copy of the requested parts. Caller holds db.lock."""
+        parts = set(parts)
+        snap = {}
+        if parts & {'peers', 'nodes', 'changes'}:
+            snap.update(self.db.snapshot(with_nodes='nodes' in parts))
+        if 'circuits' in parts:
+            snap['circuits'] = [cir.snapshot() for cir in self.l4.active()]
+        if 'heard' in parts:
+            snap['heard_nodes'] = [dict(v) for v in self.heard_nodes.values()]
+        if 'l3heard' in parts:
+            snap['l3heard'] = dict(max=self.l3heard.max, start=self.l3heard.start, entries=[
+                dict(call=e.call, port_id=e.port_id, last=e.last, rx_bytes=e.rx_bytes, tx_bytes=e.tx_bytes)
+                for e in self.l3heard.newest_first()])
+        if 'status' in parts:
+            snap['status'] = dict(
+                enabled=self.enabled, node_call=self.node_call, alias=self.alias, status=self.status_text,
+                status_code=self.status_code[0], status_args=dict(self.status_code[1]),
+                params=dict(self.params), counters=dict(self.counters), tic10=self.tic10(),
+                bridge=self.bridge.snapshot(), running=self._running,
+                num_peers=len(self.db.peers), num_nodes=len(self.db.nodes),
+                num_circuits=len(self.l4.active()), check=self.check.counts(),
+                last_change=self.db.changes[-1][0] if self.db.changes else 0.0,
+            )
+        if 'ip' in parts:
+            snap['ip'] = self.ip.snapshot()
+        if 'nrr' in parts:
+            snap['nrr'] = self.nrr.get_results(0)
+        if 'ping' in parts:
+            snap['ping'] = self.ip.ping.results(0)
+        if 'traffic' in parts:
+            snap['traffic'] = self.traffic.snapshot()
+        if 'check' in parts:
+            snap['check'] = self.check.snapshot()
+        snap['parts'] = frozenset(parts)
+        snap['time'] = time.time()
+        return snap
+
+    def want_snapshot(self, *parts):
+        """Any thread (no lock): a reader needs these parts in the published snapshot."""
+        now = time.monotonic()
+        first = False
+        for part in parts:
+            if part in SNAP_PARTS:
+                first = first or part not in self._snap_want
+                self._snap_want[part] = now
+        if first:
+            self._publish_next = 0.0
+
+    def latest_snapshot(self) -> dict | None:
+        """Any thread (no lock): the last snapshot the worker published (never changed afterwards)."""
+        return self._published
+
+    def _publish_snapshot(self, now: float):
+        """Worker (holds db.lock): build the parts that were asked for recently, at most 1/s."""
+        self._publish_next = now + 1.0
+        wanted = [part for part, ts in list(self._snap_want.items()) if now - ts <= SNAP_WANT_TTL]
+        for part in [p for p in list(self._snap_want) if p not in wanted]:
+            self._snap_want.pop(part, None)
+        if not wanted:
+            self._published = None
+            return
+        try:
+            self._published = self.build_snapshot(wanted)
+        except Exception as ex:
+            logger.exception(f'Routing: snapshot error: {ex}')
+
+    def get_trace(self, after_seq: int = 0) -> list:
+        """Any thread, no lock (the deque is copied in one C call)."""
+        for _ in range(3):
+            try:
+                items = list(self.trace_buf)
+                break
+            except RuntimeError:            # mutated during the copy
+                continue
+        else:
+            return []
+        return [item for item in items if item[0] > after_seq]

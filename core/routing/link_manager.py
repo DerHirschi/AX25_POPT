@@ -1,0 +1,232 @@
+"""
+Link manager: builds the peer table from the configuration, keeps the L2
+interlinks (AX.25 connections from the node call to the neighbours) up and
+resolves AXIP addresses.
+
+AXIP resolution order (user requirement):
+    1. address configured at the link
+    2. MH list (last heard address of the call on that port)
+    3. UserDB (only the AXIP address is taken from it)
+
+Connect/disconnect requests are executed in the PoPT core thread
+(`core_task`), because creating connections touches the GUI.
+"""
+import time
+from collections import deque
+
+from cfg.logger_config import logger
+from core.routing.debug_log import get as get_debug_log
+from core.routing.config import link_type_id, local_type_id
+from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, DEFAULT_LT, L4NOBAKE
+from core.routing.routing_db import Peer
+from ax25.ax25_netrom.codec import norm_call
+
+DLOG = get_debug_log('link')
+
+RECONNECT_MIN = 30
+LOCAL_ROUTE_QUALITY = 10     # TNN l3nbr.c register_neigb() with LOCAL_ROUTEFIX
+RECONNECT_MAX = 600
+
+
+class LinkManager:
+    def __init__(self, engine):
+        self.e = engine
+        self._requests = deque()        # executed in core thread
+
+    # ---- configuration -------------------------------------------------
+    def build_peers(self, routing_cfg: dict) -> list[Peer]:
+        old = {peer.key: peer for peer in self.e.db.peers}
+        peers = []
+        for link in routing_cfg.get('links', []):
+            peer = Peer(dict(link, typ=link_type_id(link.get('typ', 'N'))))
+            prev = old.get(peer.key)
+            if prev is not None and prev.soll_typ == peer.soll_typ:
+                # keep runtime state of unchanged links
+                prev.cfg, prev.alias, prev.hidden, prev.enabled = peer.cfg, peer.alias, peer.hidden, peer.enabled
+                prev.axip, prev.info, prev.constatus = peer.axip, peer.info, peer.constatus
+                prev.no_export_via, prev.no_transit_with = peer.no_export_via, peer.no_transit_with
+                peer = prev
+            peers.append(peer)
+        for local in routing_cfg.get('local', []):
+            if not local.get('enabled', True):
+                continue
+            call = norm_call(local.get('call'))
+            if not call or call == self.e.node_call:
+                continue
+            peer = Peer(dict(call=call, alias=local.get('alias', ''), port_id=-1,
+                             typ=local_type_id(local.get('typ', 'L')),
+                             hidden=bool(local.get('hidden', False)), internal=True, enabled=True,
+                             info='PoPT station'))
+            prev = old.get(peer.key)
+            if prev is not None and prev.soll_typ == peer.soll_typ:
+                prev.alias, prev.hidden = peer.alias, peer.hidden
+                peer = prev
+            peers.append(peer)
+        return peers
+
+    def setup_static_routes(self):
+        """Local links (L/L+) and own PoPT stations: permanent route.
+        TNN register_neigb(): link quality 1 ('Messung simulieren'), route quality
+        10 (= 100 ms, LOCAL_ROUTEFIX is set in TNN allmodif.h; without it 400)."""
+        for peer in self.e.db.peers:
+            if peer.soll_typ not in (LOCAL, LOCAL_M) or not peer.enabled:
+                continue
+            if peer.soll_typ == LOCAL_M and not peer.internal:
+                # L+ is measured (local_measure.py), no simulated first measurement
+                node = self.e.db.find_node(peer.call)
+                if node is not None and peer.routes.get(node.call) is not None:
+                    self.apply_local_alias(peer, node)
+                continue
+            peer.quality = 1
+            peer.link_state = 'up' if peer.internal else 'static'
+            node = self.e.db.add_route(peer, peer.call, LOCAL_ROUTE_QUALITY)
+            if node is not None:
+                self.e.db.update_lt(peer, peer.call, 1)
+                self.apply_local_alias(peer, node)
+
+    @staticmethod
+    def apply_local_alias(peer, node):
+        alias = (peer.alias or '')
+        if peer.hidden and not alias.startswith('#'):
+            alias = '#' + (alias or peer.call.split('-')[0])[:5]
+        if alias != node.alias:
+            # set directly: an alias may also be removed again
+            node.alias = alias[:6]
+            node.changed = time.time()
+
+    # ---- AXIP ---------------------------------------------------------------
+    def resolve_axip(self, peer) -> tuple:
+        if peer.axip[0]:
+            return peer.axip
+        call = peer.digis[0] if peer.digis else peer.call
+        try:
+            mh = self.e.popt.get_MH()
+            entry = mh.mh_get_data_fm_call(call, peer.port_id) if mh else None
+            if entry is not None and entry.axip_add and entry.axip_add[0]:
+                return tuple(entry.axip_add)
+        except Exception as ex:
+            logger.debug(f'Routing: MH AXIP lookup {call}: {ex}')
+        try:
+            from UserDB.UserDBmain import USER_DB
+            axip = USER_DB.get_AXIP(call)
+            if axip and axip[0]:
+                return tuple(axip)
+        except Exception as ex:
+            logger.debug(f'Routing: UserDB AXIP lookup {call}: {ex}')
+        return '', 0
+
+    def is_axip_port(self, port_id: int) -> bool:
+        port = self.e.get_port(port_id)
+        return getattr(port, 'port_typ', '') == 'AXIP'
+
+    # ---- link control (worker thread) -------------------------------------------
+    def needs_l2_link(self, peer) -> bool:
+        if not peer.enabled or peer.internal:
+            return False
+        if peer.soll_typ in (LOCAL, LOCAL_M):
+            return False
+        if L4NOBAKE and peer.soll_typ == NETROM:
+            return False    # l3rtt.c L4NOBAKE: type open - wait for the neighbour's link
+        if peer.on_demand:
+            return False    # l3rtt.c THENETMOD: no permanent connect, toneig()/iscall() connect
+        return True
+
+    def connect_on_demand(self, peer):
+        """Worker thread: TNN connbr() from toneig()/iscall() for a N- segment without link."""
+        if peer.conn is not None or peer.link_state == 'connecting' or not peer.enabled:
+            return
+        if not self.e.node_call:
+            return
+        peer.connect_tries += 1
+        peer.set_link_state('connecting')
+        self.e.db.log_change('link', f'{peer.call}: N- link on demand')
+        self._requests.append(('connect', peer))
+
+    def idle_check(self, now: float):
+        """THENETMOD SetL4Timeout(): a N- link on demand without L3 traffic for L4-Timeout
+        seconds is dropped (no-activity timeout of the L2 link)."""
+        limit = int(self.e.params.get('l4_timeout', 900))
+        for peer in self.e.db.peers:
+            if peer.on_demand and peer.is_up and peer.conn is not None and peer.l3_activity:
+                if now - peer.l3_activity >= limit:
+                    peer.l3_activity = 0.0
+                    self.e.db.log_change('link', f'{peer.call}: no L3 activity for {limit} s, N- link down')
+                    self.disconnect(peer)
+
+    def tick(self):
+        """Every second: (re)connect links that are down."""
+        now = time.time()
+        self.idle_check(now)
+        for peer in self.e.db.peers:
+            if not self.needs_l2_link(peer):
+                if peer.conn is not None and not peer.enabled:
+                    self.disconnect(peer)
+                continue
+            if peer.conn is not None or peer.link_state == 'connecting':
+                if peer.link_state == 'connecting' and now - peer.last_change > 120:
+                    peer.set_link_state('down')     # request lost
+                    peer.demand_queue.clear()
+                continue
+            if now < peer.next_connect:
+                continue
+            peer.connect_tries += 1
+            delay = min(RECONNECT_MAX, RECONNECT_MIN * (2 ** min(5, peer.connect_tries - 1)))
+            peer.next_connect = now + delay
+            if peer.soll_typ != INP:
+                self.e.l3.send_mini_beacon(peer)
+            peer.set_link_state('connecting')
+            self._requests.append(('connect', peer))
+            DLOG.debug('connect %s port %s try %d, next try in %d s', peer.call, peer.port_id,
+                       peer.connect_tries, delay)
+
+    def request(self, action: str, obj):
+        """Worker thread: work that has to run in the core thread (connection manager)."""
+        self._requests.append((action, obj))
+
+    def disconnect(self, peer):
+        if peer.conn is not None:
+            self._requests.append(('disconnect', peer.conn))
+
+    def l2_srtt10(self, peer) -> int:
+        """L2 smoothed RTT in 10 ms (for THENET peers)."""
+        try:
+            return max(1, int(float(peer.conn.RTT_Timer.rtt_average) * 100))
+        except Exception:
+            return 100
+
+    # ---- core thread -----------------------------------------------------------
+    def core_task(self):
+        while self._requests:
+            try:
+                action, obj = self._requests.popleft()
+            except IndexError:
+                return
+            try:
+                if action == 'connect':
+                    self._connect(obj)
+                elif action in ('disconnect', 'disconnect_conn'):
+                    obj.conn_disco()
+                elif action == 'measure':
+                    self.e.lplus.connect(obj)
+                elif action == 'downlink':
+                    self.e.start_downlink(*obj)
+            except Exception as ex:
+                logger.error(f'Routing: link {action} failed: {ex}', exc_info=True)
+
+    def _connect(self, peer):
+        node_call = self.e.node_call
+        if not node_call or peer.conn is not None:
+            return
+        cm = self.e.popt.connection_manager
+        axip = self.resolve_axip(peer) if self.is_axip_port(peer.port_id) else ('', 0)
+        conn, msg = cm.new_outgoing_connection(
+            dest_call=peer.call, own_call=node_call, via_calls=list(peer.digis), port_id=peer.port_id,
+            axip_add=axip, exclusive=True, is_service=True,
+        )
+        if not conn:
+            peer.last_error = str(msg).strip()
+            DLOG.info('connect %s port %s refused: %s', peer.call, peer.port_id, peer.last_error)
+            self.e.post('link_failed', peer, peer.last_error)
+            return
+        conn.set_l3_link(self.e)
+        self.e.post('link_connecting', peer, conn)
