@@ -87,7 +87,8 @@ class TestAutoRoute(RoutingSimBase):
     def test_refused_link_stays_cli(self):
         self.set_auto()
         conn = self.incoming('FAR1')
-        self.assertIsNone(self.a.claim_auto_link(conn, 0xCF))
+        # refused: False = the frame is dropped by the connection (never given to the CLI)
+        self.assertIs(self.a.claim_auto_link(conn, 0xCF), False)
         drain(self.a)
         self.assertIsNone(self.a.db.find_peer('FAR1', 0))
         refused = self.a.auto.snapshot()['refused']
@@ -137,6 +138,47 @@ class TestAutoRoute(RoutingSimBase):
         self.a.auto.tick(now + 61)
         self.assertIsNone(self.a.db.find_peer('NEAR1', 0))
         self.assertNotIn(('NEAR1', 0), self.a._claim_map)
+
+    def _l3rtt_from(self, call):
+        return codec.encode_l3rtt(origin=call, tic10=1234, srtt=0, rtt=0, ident=1, alias='TST',
+                                  version='TNN', inp=True, maxtime=0)
+
+    def test_recheck_after_config_change(self):
+        """Log 2026-12-18 17:25: TEST01 refused (unknown distance), the switch was turned on
+        afterwards. TNN sends only one L3RTT and waits 180 s: the kept frame must be processed."""
+        self.set_auto(max_km=0, unknown=False)
+        conn = self.incoming('NOLOC')
+        conn.l3_state_id = 5
+        conn.l3_link = None
+        sent = []
+        conn.send_l3_frame = lambda payload, pid=0xCF: sent.append(bytes(payload)) or True
+        frame = self._l3rtt_from('NOLOC')
+        self.assertIs(self.a.claim_auto_link(conn, 0xCF, frame), False)
+        drain(self.a)
+        self.assertIn(('NOLOC', 0), self.a.auto.waiting)
+        self.a._auto_recheck()                                  # nothing changed: still refused
+        self.assertIsNone(self.a.db.find_peer('NOLOC', 0))
+        self.set_auto(max_km=0, unknown=True)
+        self.a._auto_recheck()
+        peer = self.a.db.find_peer('NOLOC', 0)
+        self.assertTrue(peer.auto and peer.is_up)
+        self.assertIs(conn.l3_link, self.a)
+        self.assertFalse(self.a.auto.waiting)
+        self.assertNotIn(('NOLOC', 0), self.a.auto.refused)
+        # the kept L3RTT was answered (echoed back like TNN)
+        self.assertTrue(any(f[:7] == frame[:7] for f in sent))
+
+    def test_recheck_forgets_closed_connection(self):
+        self.set_auto(max_km=0, unknown=False)
+        conn = self.incoming('NOLOC')
+        conn.l3_state_id = 0                                    # disconnected meanwhile
+        conn.l3_link = None
+        self.a.claim_auto_link(conn, 0xCF, b'')
+        drain(self.a)
+        self.set_auto(max_km=0, unknown=True)
+        self.a._auto_recheck()
+        self.assertIsNone(self.a.db.find_peer('NOLOC', 0))
+        self.assertFalse(self.a.auto.waiting)
 
     def test_max_links(self):
         self.set_auto(max_km=0, unknown=True, max_links=1)

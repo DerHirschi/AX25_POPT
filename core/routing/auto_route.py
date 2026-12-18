@@ -39,6 +39,7 @@ PID_NETROM, PID_FLEXNET = 0xCF, 0xCE
 NETROM_TYPE = {1: THENET, 2: INP, 4: NETROM}
 FLEX_MODES = (3, 4)
 MAX_REFUSED = 100
+RECHECK_MAX_AGE = 600       # s: a refused incoming link is decided again after a config change
 INFO = 'AutoRoute'
 
 
@@ -70,6 +71,7 @@ class AutoRoute:
         self.locate = _default_locate              # tests replace it
         self.peers: dict[tuple, Peer] = {}         # (call, port_id) -> auto peer
         self.refused: OrderedDict[tuple, dict] = OrderedDict()   # (call, port_id) -> last refusal
+        self.waiting: dict[tuple, dict] = {}       # (call, port_id) -> refused open connection + frame
         self.added = 0
 
     # ------------------------------------------------------------------ config
@@ -112,18 +114,44 @@ class AutoRoute:
             return None, 'too_far', km
         return typ, '', km
 
-    def refuse(self, call: str, port_id: int, reason: str, km, source: str):
-        """Remember the last refusal per station (GUI/CLI, debug log), nothing else happens."""
+    def refuse(self, call: str, port_id: int, reason: str, km, source: str, conn=None, pid: int = 0,
+               data: bytes = b''):
+        """Remember the last refusal per station (GUI/CLI, logs). An incoming connection (conn)
+        is kept with its last NET/ROM frame: recheck() decides again after a config change."""
         key = (norm_call(call), int(port_id))
         entry = self.refused.pop(key, None) or dict(call=key[0], port_id=key[1], count=0, first=time.time())
+        changed = entry.get('reason') != reason
         entry.update(reason=reason, km=km, source=source, last=time.time())
         entry['count'] += 1
         self.refused[key] = entry
         while len(self.refused) > MAX_REFUSED:
             self.refused.popitem(last=False)
-        if entry['count'] == 1:
-            DLOG.info('autoroute %s port %s refused: %s%s', key[0], key[1], reason,
-                      f' ({km:.0f} km)' if km is not None else '')
+        if conn is not None:
+            self.waiting[key] = dict(conn=conn, pid=pid, data=bytes(data), time=time.time())
+        if changed:
+            dist = f' ({km:.0f} km)' if km is not None else ''
+            DLOG.info('autoroute %s port %s refused: %s%s', key[0], key[1], reason, dist)
+            logger.info(f'Routing: autoroute {key[0]} port {key[1]} refused: {reason}{dist}')
+
+    def recheck(self) -> list:
+        """After configure(): (conn, pid, data, typ, km) of refused incoming links that are still
+        connected and are allowed now. Old or closed ones are forgotten."""
+        now = time.time()
+        result = []
+        for key, item in list(self.waiting.items()):
+            conn = item['conn']
+            alive = getattr(conn, 'l3_state_id', 0) >= 5 and getattr(conn, 'l3_link', None) is None
+            if not alive or now - item['time'] > RECHECK_MAX_AGE:
+                del self.waiting[key]
+                continue
+            typ, reason, km = self.decide(key[0], key[1], item['pid'])
+            if typ is None:
+                continue
+            del self.waiting[key]
+            self.refused.pop(key, None)
+            DLOG.info('autoroute %s port %s: accepted after config change', key[0], key[1])
+            result.append((conn, item['pid'], item['data'], typ, km))
+        return result
 
     # ------------------------------------------------------------------ add / keep / remove (worker)
     def add(self, call: str, port_id: int, typ: int, km, source: str) -> Peer:
@@ -139,6 +167,7 @@ class AutoRoute:
         peer.auto_down_since = time.time()
         self.peers[key] = peer
         self.refused.pop(key, None)
+        self.waiting.pop(key, None)
         self.added += 1
         self.e.db.set_peers(list(self.e.db.peers) + [peer])
         self.e.refresh_claim_map()

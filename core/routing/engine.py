@@ -182,6 +182,8 @@ class RoutingEngine:
             self.db.set_peers(peers)
             self._local_calls = frozenset(p.call for p in peers if p.internal)
             self.refresh_claim_map()
+            if self.enabled:
+                self._auto_recheck()
             self.links.setup_static_routes()
             self.check.configure(routing.get('check', {}))
             DEBUG_LOG.configure(routing.get('debug', {}))
@@ -375,10 +377,12 @@ class RoutingEngine:
                            if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))
                            or (p.enabled and getattr(p, 'auto', False))}
 
-    def claim_auto_link(self, conn, pid: int):
+    def claim_auto_link(self, conn, pid: int, data: bytes = b''):
         """Port thread (AX25Conn RX): first I-frame with PID 0xCF/0xCE on an incoming connection
         to the node call that is no configured link. Autorouting (TNN L4AUTO): the connection
-        becomes an interlink if the port mode and the distance filter allow it."""
+        becomes an interlink if the port mode and the distance filter allow it.
+        Returns self (claimed), False (refused: the frame is kept for a recheck after a config
+        change and not given to the CLI) or None (no autorouting on this connection)."""
         if not self.enabled or not getattr(conn, 'is_incoming_conn', False):
             return None
         if norm_call(conn.my_call_str) != self.node_call or not self.auto.mode(int(conn.port_id)):
@@ -386,10 +390,21 @@ class RoutingEngine:
         call, port_id = norm_call(conn.to_call_str), int(conn.port_id)
         typ, reason, km = self.auto.decide(call, port_id, int(pid))
         if typ is None:
-            self._q.put(('auto_refused', call, port_id, reason, km, 'link'))
-            return None
+            self._q.put(('auto_refused', call, port_id, reason, km, 'link', conn, int(pid), bytes(data)))
+            return False
         self._q.put(('auto_link', conn, typ, km))
         return self
+
+    def _auto_recheck(self):
+        """Worker, after a config load: refused incoming links that are still connected are
+        decided again with the new settings. TNN sends one L3RTT after the connect and waits up
+        to 180 s (l3rtt.c): the kept frame is processed now, so the neighbour gets its answer."""
+        for conn, pid, data, typ, km in self.auto.recheck():
+            conn.l3_link = self
+            if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
+                self._link_up(conn)
+                if data:
+                    self._handle(('rx', conn, pid, data))
 
     def claim_incoming_link(self, conn):
         """AX25Conn.__init__ (port thread): is this incoming connection a node interlink?"""
