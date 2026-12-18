@@ -69,6 +69,7 @@ class PRPAdminWindow(tk.Toplevel):
         self._prp = None
         self._client = None
         self._last_station_scan = 0.0
+        self._explicit_uids = set()     # eingehende Verbindungen, die ausdrücklich gewählt wurden
         self._status_until = 0.0
         self._login_sent = 0.0
         self._view = None
@@ -180,8 +181,14 @@ class PRPAdminWindow(tk.Toplevel):
         res = {}
         for conn in ph.connection_manager.get_all_connections(with_null=True).values():
             prp = getattr(conn, 'prp', None)
-            if isinstance(prp, PRPremote):         # NetRom-L4 hat ein Dummy ohne Admin
-                res[str(conn.uid)] = (conn, prp)
+            if not isinstance(prp, PRPremote):     # NetRom-L4 hat ein Dummy ohne Admin
+                continue
+            uid = str(conn.uid)
+            # Eingehende Verbindung: die Gegenstation steuert uns, nicht umgekehrt. Nur zeigen,
+            # wenn sie ausdrücklich gewählt wurde (Seitenleiste dieses Kanals).
+            if getattr(conn, 'is_incoming_conn', False) and uid not in self._explicit_uids:
+                continue
+            res[uid] = (conn, prp)
         return res
 
     @staticmethod
@@ -220,6 +227,8 @@ class PRPAdminWindow(tk.Toplevel):
 
     def select_station(self, uid):
         """ Von außen (PRP-Seitenleiste): diese Verbindung auswählen """
+        if uid:
+            self._explicit_uids.add(str(uid))
         self._scan_stations(prefer=uid)
         if self._st_tree.exists(uid):
             self._st_tree.selection_set(uid)
