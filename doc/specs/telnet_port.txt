@@ -89,9 +89,14 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
   echo_off         Passwort-Echo per Telnet-Aushandlung aus   (False)
   guest_login      unbekannte Rufzeichen ohne Passwort        (False)
   show_monitor     Telnet-Verkehr im Monitor anzeigen         (False)
-  link_ports       'all' oder Liste der Port-IDs, über die Telnet-Nutzer
-                   weiterconnecten dürfen (AX.25 und NET/ROM-L4;
-                   der Telnet-Port selbst nie)
+  link_ports       'all' oder Liste der Port-IDs, auf denen Telnet-Nutzer
+                   Verkehr auslösen dürfen (der Telnet-Port selbst nie).
+                   Bedeutung (Entscheidung des Nutzers 2026-12-19): auf
+                   gesperrten Ports wird für Telnet-Nutzer NIE gesendet.
+                   AX.25-Connect: Prüfung beim Aufbau (die L2-Verbindung
+                   bleibt auf ihrem Port). NET/ROM-L4: Aufbau geprüft;
+                   Filter je Frame, PING und Wegtest folgen von DEV-NetRom
+                   (Schnittstelle port.link_port_allowed(port_id)).
 
   Grenzen (Vorgabe / min / max):
   max_sessions       10 / 1 / 100      Sitzungen gesamt
