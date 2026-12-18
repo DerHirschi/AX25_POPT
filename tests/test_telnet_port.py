@@ -1,0 +1,624 @@
+import cli  # noqa: F401
+"""DEV-Telnet T2/T3: virtual AX.25 station, Telnet port with real AX25Conn + node CLI, TCP server."""
+import shutil
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_ports.telnet import telnet_auth
+from ax25.ax25_ports.telnet.access_log import TelnetAccessLog
+from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, getNew_telnet_cfg, validate_telnet_cfg, \
+    link_port_allowed
+from ax25.ax25_ports.telnet.security_hook import TelnetSecurity, FailLock, fallback_probe
+from ax25.ax25_ports.telnet.telnet_server import TelnetServer
+from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CONNECTED, CLOSED, WINDOW, DISCONNECTING
+from cfg.default_config import getNew_port_cfg, getNew_station_cfg
+from cfg.popt_config import POPT_CFG
+
+USER = 'MD2SAW'
+NODE = 'MD1NOD'
+
+
+def popt_frame(flag, cmd=False, pf=False, nr=0, ns=0, payload=b'', to=USER, frm=NODE) -> bytes:
+    """ A frame as PoPT (node) sends it to the user. """
+    frame = AX25Frame(dict(from_call_str=frm, to_call_str=to, via_calls=[]))
+    getattr(frame.ctl_byte, f'{flag}cByte')()
+    frame.ctl_byte.cmd, frame.ctl_byte.pf, frame.ctl_byte.nr, frame.ctl_byte.ns = cmd, pf, nr, ns
+    if flag == 'I':
+        frame.pid_byte.text()
+        frame.payload = payload
+    frame.encode_ax25frame()
+    return bytes(frame.data_bytes)
+
+
+def decode(raw: bytes):
+    frame = AX25Frame()
+    frame.decode_ax25frame(raw)
+    return frame
+
+
+class TestVirtualStation(unittest.TestCase):
+    def setUp(self):
+        self.now = [100.0]
+        self.client = bytearray()
+        self.closed = []
+        self.vs = VirtualStation(USER, NODE, to_client=self.client.extend, on_closed=self.closed.append,
+                                 clock=lambda: self.now[0])
+
+    def frames(self):
+        return [decode(raw) for raw in self.vs.take_rx_frames()]
+
+    def connect(self):
+        self.vs.connect()
+        sabm = self.frames()
+        self.assertEqual([f.ctl_byte.flag for f in sabm], ['SABM'])
+        self.assertEqual((sabm[0].from_call.call_str, sabm[0].to_call.call_str), (USER, NODE))
+        self.assertEqual(sabm[0].addr_uid, self.vs.uid)
+        self.vs.on_tx_frame(popt_frame('UA', pf=True))
+        self.assertEqual(self.vs.state, CONNECTED)
+
+    def test_connect_retry_and_timeout(self):
+        self.vs.connect()
+        self.frames()
+        for _ in range(3):
+            self.now[0] += 3.1
+            self.vs.tick()
+            self.assertEqual([f.ctl_byte.flag for f in self.frames()], ['SABM'])
+        self.now[0] += 3.1
+        self.vs.tick()
+        self.assertEqual((self.vs.state, self.closed), (CLOSED, ['timeout']))
+
+    def test_dm_refused(self):
+        self.vs.connect()
+        self.vs.on_tx_frame(popt_frame('DM', pf=True))
+        self.assertEqual(self.closed, ['refused'])
+
+    def test_data_from_popt_acknowledged(self):
+        self.connect()
+        self.vs.on_tx_frame(popt_frame('I', cmd=True, ns=0, payload=b'Hello\r'))
+        self.vs.on_tx_frame(popt_frame('I', cmd=True, ns=1, payload=b'World\r'))
+        self.assertEqual(bytes(self.client), b'Hello\rWorld\r')
+        acks = self.frames()
+        self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.nr, f.ctl_byte.cmd) for f in acks], [('RR', 2, False)])
+
+    def test_out_of_sequence_rej_once(self):
+        self.connect()
+        self.vs.on_tx_frame(popt_frame('I', cmd=True, ns=1, payload=b'x'))
+        self.vs.on_tx_frame(popt_frame('I', cmd=True, ns=2, payload=b'y'))
+        self.assertEqual(bytes(self.client), b'')
+        self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.nr) for f in self.frames()], [('REJ', 0)])
+
+    def test_poll_answered_with_final(self):
+        self.connect()
+        self.vs.on_tx_frame(popt_frame('RR', cmd=True, pf=True, nr=0))
+        frames = self.frames()
+        self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.pf, f.ctl_byte.cmd) for f in frames], [('RR', True, False)])
+
+    def test_window_and_ack(self):
+        self.connect()
+        self.vs.send_data(b'a' * (256 * 10))
+        frames = self.frames()
+        self.assertEqual(len(frames), WINDOW)
+        self.assertEqual([f.ctl_byte.ns for f in frames], list(range(7)))
+        self.assertTrue(all(len(f.payload) == 256 for f in frames))
+        self.vs.on_tx_frame(popt_frame('RR', nr=3))
+        frames = self.frames()
+        self.assertEqual([f.ctl_byte.ns for f in frames], [7, 0, 1])
+        self.assertEqual(self.vs.rx_bytes, 2560)
+
+    def test_rej_go_back_n_and_rnr(self):
+        self.connect()
+        self.vs.send_data(b'b' * 600)            # 3 frames
+        self.frames()
+        self.vs.on_tx_frame(popt_frame('REJ', nr=1))
+        self.assertEqual([f.ctl_byte.ns for f in self.frames()], [1, 2])
+        self.vs.on_tx_frame(popt_frame('RNR', nr=3))
+        self.vs.send_data(b'c' * 10)
+        self.assertEqual(self.frames(), [])
+        self.vs.on_tx_frame(popt_frame('RR', nr=3))
+        self.assertEqual([f.ctl_byte.ns for f in self.frames()], [3])
+
+    def test_ack_timeout_polls(self):
+        self.connect()
+        self.vs.send_data(b'x')
+        self.frames()
+        self.now[0] += 6
+        self.vs.tick()
+        frames = self.frames()
+        self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.cmd, f.ctl_byte.pf) for f in frames], [('RR', True, True)])
+        # final answer without our frame acknowledged -> resend
+        self.vs.on_tx_frame(popt_frame('RR', pf=True, nr=0))
+        self.assertEqual([f.ctl_byte.ns for f in self.frames()], [0])
+
+    def test_disc_both_sides(self):
+        self.connect()
+        self.vs.on_tx_frame(popt_frame('DISC', cmd=True, pf=True))
+        self.assertEqual([f.ctl_byte.flag for f in self.frames()], ['UA'])
+        self.assertEqual(self.closed, ['popt'])
+        vs = VirtualStation(USER, NODE, on_closed=self.closed.append, clock=lambda: self.now[0])
+        vs.connect()
+        vs.on_tx_frame(popt_frame('UA', pf=True))
+        vs.disconnect()
+        self.assertEqual(vs.state, DISCONNECTING)
+        self.assertEqual(decode(vs.take_rx_frames()[-1]).ctl_byte.flag, 'DISC')
+        vs.on_tx_frame(popt_frame('UA', pf=True))
+        self.assertEqual(self.closed, ['popt', 'client'])
+
+    def test_garbage_never_raises(self):
+        self.connect()
+        self.vs.on_tx_frame(b'\x00\x01')
+        self.vs.on_tx_frame(b'')
+        self.assertEqual(self.vs.state, CONNECTED)
+
+
+class TestTelnetConfig(unittest.TestCase):
+    def test_normalize_and_validate(self):
+        cfg = normalize_telnet_cfg({'max_sessions': '500', 'login_timeout': 'x', 'station': ' md1nod ',
+                                    'link_ports': ['1', 2, 'a', 2]})
+        self.assertEqual((cfg['max_sessions'], cfg['login_timeout'], cfg['station']), (100, 60, 'MD1NOD'))
+        self.assertEqual(cfg['link_ports'], [1, 2])
+        self.assertEqual(normalize_telnet_cfg(None), getNew_telnet_cfg())
+        errors = validate_telnet_cfg(dict(getNew_telnet_cfg(), max_per_ip=0, idle_timeout='x'))
+        self.assertIn(('max_per_ip', 'tn_err_range'), errors)
+        self.assertIn(('idle_timeout', 'tn_err_number'), errors)
+        self.assertIn(('station', 'tn_err_station'), errors)
+        self.assertTrue(link_port_allowed({'link_ports': 'all'}, 3))
+        self.assertFalse(link_port_allowed({'link_ports': [1]}, 3))
+
+
+class TestFailLockAndProbe(unittest.TestCase):
+    def test_faillock(self):
+        now = [0.0]
+        lock = FailLock(3, 60, 600, clock=lambda: now[0])
+        self.assertFalse(lock.fail('192.0.2.1'))
+        self.assertFalse(lock.fail('192.0.2.1'))
+        self.assertTrue(lock.fail('192.0.2.1'))
+        self.assertTrue(lock.is_locked('192.0.2.1'))
+        now[0] = 601
+        self.assertFalse(lock.is_locked('192.0.2.1'))
+        lock.fail('192.0.2.2')
+        now[0] = 700
+        self.assertFalse(lock.fail('192.0.2.2'))       # outside the window
+        self.assertFalse(lock.fail('192.0.2.2', lock=False))
+        self.assertFalse(lock.fail('192.0.2.2', lock=False))
+
+    def test_probe(self):
+        self.assertEqual(fallback_probe(b'GET / HTTP/1.1\r\n'), 'http')
+        self.assertEqual(fallback_probe(b'\x16\x03\x01\x00'), 'tls')
+        self.assertEqual(fallback_probe(b'\xff\xfb\x18\xff\xfd\x01'), '')
+        self.assertEqual(fallback_probe(b'MD2SAW\r\n'), '')
+
+    def test_external_security_calls(self):
+        sec = MagicMock(active=True)
+        sec.allow.return_value = False
+        hook = TelnetSecurity(4, getNew_telnet_cfg(), get_security=lambda: sec, probe=fallback_probe)
+        self.assertTrue(hook.external)
+        self.assertEqual(hook.allow('192.0.2.1'), 'banned')
+        for _ in range(10):
+            self.assertFalse(hook.login_fail('192.0.2.1', USER, 'bad_pw'))  # external system bans, not us
+        hook.login_ok('192.0.2.1', USER)
+        sec.report.assert_any_call('telnet', '192.0.2.1', 'login_ok', port_id=4, user=USER)
+        sec.report.assert_any_call('telnet', '192.0.2.1', 'login_fail', port_id=4, user=USER, reason='bad_pw')
+        null = TelnetSecurity(4, getNew_telnet_cfg(), get_security=lambda: SimpleNamespace(active=False))
+        self.assertFalse(null.external)
+        self.assertEqual(null.allow('192.0.2.1'), '')
+
+
+# ---------------------------------------------------------------------- port with real AX25Conn
+class FakeSession:
+    def __init__(self, call):
+        self.call, self.ip, self.since, self.queued_lines = call, '192.0.2.5', time.time(), []
+        self.out = bytearray()
+        self.end_by = None
+
+    def send(self, data):
+        self.out += data
+
+    def end(self, by):
+        self.end_by = by
+
+
+class FakeServer:
+    def __init__(self, port):
+        self.ended = []
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def session_ended(self, session, by, rx, tx):
+        self.ended.append((session.call, by, rx, tx))
+
+
+def setup_popt_cfg(port_id=7, cli='NODE', telnet=None):
+    stat = getNew_station_cfg()
+    stat.update(stat_parm_Call=NODE, stat_parm_cli=cli)
+    POPT_CFG.set_stat_CFG_fm_conf(stat)
+    cfg = getNew_port_cfg()
+    cfg.update(parm_PortNr=port_id, parm_PortName='TN', parm_PortTyp='TELNET', parm_PortParm=('127.0.0.1', 0),
+               parm_StationCalls=[NODE], parm_telnet=dict(telnet or {'station': NODE}))
+    POPT_CFG.set_port_CFG_fm_id(port_id, cfg)
+
+
+def make_handler():
+    from UserDB.UserDBmain import UserDB
+    handler = MagicMock()
+    handler.is_running = True
+    handler.userDB = UserDB()
+    handler.get_routing_engine = lambda: None
+    return handler
+
+
+class TestTelnetPort(unittest.TestCase):
+    PORT_ID = 7
+
+    def setUp(self):
+        from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
+        setup_popt_cfg(self.PORT_ID)
+        self.port = TelnetPort(self.PORT_ID, make_handler(), server_factory=FakeServer)
+        self.port.set_block_incoming_conn(0)
+
+    def run_port(self, seconds=0.3):
+        end = time.time() + seconds
+        while time.time() < end:
+            buf = self.port._rx()
+            if buf and buf.raw_data:
+                self.port._process_rx_buf(buf)
+            self.port._task_Port()
+            self.port._tx_handler()
+            for conn in list(self.port.connections.values()):
+                conn.rx_tx_buf_guiData.clear() if hasattr(conn.rx_tx_buf_guiData, 'clear') else None
+            time.sleep(0.002)
+
+    def login(self, call=USER):
+        session = FakeSession(call)
+        self.assertTrue(self.port.reserve_call(call))
+        self.port.submit_session(session)
+        self.run_port()
+        return session
+
+    def test_fixed_params_and_node(self):
+        cfg = POPT_CFG.get_port_CFG_fm_id(self.PORT_ID)
+        self.assertEqual((cfg['parm_PacLen'], cfg['parm_MaxFrame'], cfg['parm_TXD']), (256, 7, 0))
+        self.assertEqual(self.port.node_station(), NODE)
+        self.assertTrue(self.port.device_is_running)
+        self.assertTrue(self.port.is_virtual_port)
+
+    def test_node_cli_session(self):
+        session = self.login()
+        self.assertEqual(list(self.port.connections), [f'{USER}:{NODE}'])
+        conn = self.port.connections[f'{USER}:{NODE}']
+        self.assertEqual(conn.cli_type, 'NODE')
+        self.assertIn(f'{NODE} ('.encode(), bytes(session.out))      # node prompt
+        session.out.clear()
+        self.port.submit_input(session, b'?\r')
+        self.run_port()
+        self.assertIn(b'ROUTES', bytes(session.out))                 # node CLI command list
+        self.assertEqual(self.port.get_telnet_sessions()[0]['call'], USER)
+
+    def test_client_leaves(self):
+        session = self.login()
+        self.port.submit_client_closed(session)
+        self.run_port()
+        self.assertEqual(session.end_by, 'client')
+        self.assertEqual(self.port.server.ended[0][:2], (USER, 'client'))
+        self.assertEqual(self.port.session_count(), 0)
+        self.assertTrue(self.port.reserve_call(USER))               # call free again
+
+    def test_popt_disconnects(self):
+        session = self.login()
+        session.out.clear()
+        self.port.submit_input(session, b'BYE\r')
+        self.run_port(0.6)
+        self.assertEqual(session.end_by, 'popt')
+        self.assertEqual(self.port.session_count(), 0)
+        self.assertEqual(self.port.server.ended[0][:2], (USER, 'popt'))
+
+    def test_large_output_window(self):
+        session = self.login()
+        conn = self.port.connections[f'{USER}:{NODE}']
+        conn.send_data(b'Z' * 5000 + b'\r')
+        self.run_port(1.0)
+        self.assertEqual(bytes(session.out).count(b'Z'), 5000)
+
+    def test_no_tx_on_air_and_no_outgoing(self):
+        frame = AX25Frame(dict(from_call_str=NODE, to_call_str='CQ', via_calls=[]))
+        frame.ctl_byte.UIcByte()
+        frame.pid_byte.text()
+        frame.payload = b'beacon'
+        frame.encode_ax25frame()
+        self.port._tx_device(frame)                     # no station 'CQ': dropped, no exception
+        self.assertFalse(self.port.build_new_connection(NODE, 'DL1ABC', []))
+
+    def test_link_port_gate(self):
+        self.port.telnet_cfg['link_ports'] = [1, 2]
+        self.assertTrue(self.port.link_port_allowed(1))
+        self.assertFalse(self.port.link_port_allowed(3))
+        self.assertFalse(self.port.link_port_allowed(self.PORT_ID))
+
+    def test_duplicate_call_reserved(self):
+        self.login()
+        self.assertFalse(self.port.reserve_call(USER))
+
+    def test_station_without_node_cli(self):
+        from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
+        setup_popt_cfg(8, cli='USER')
+        port = TelnetPort(8, make_handler(), server_factory=FakeServer)
+        self.assertFalse(port.device_is_running)
+        self.assertEqual(port.node_station(), '')
+
+
+# ---------------------------------------------------------------------- TCP server
+class FakePort:
+    def __init__(self, **cfg):
+        self.port_id = 9
+        self.telnet_cfg = normalize_telnet_cfg(dict(dict(station=NODE, fail_lock_count=3), **cfg))
+        self.sessions, self.inputs, self.closed = [], [], []
+        self._reserved = set()
+        self.node = NODE
+
+    def port_get_port_cfg(self):
+        return {'parm_PortParm': ('127.0.0.1', 0)}
+
+    def node_station(self):
+        return self.node
+
+    def reserve_call(self, call):
+        if call in self._reserved:
+            return False
+        self._reserved.add(call)
+        return True
+
+    def release_call(self, call):
+        self._reserved.discard(call)
+
+    def submit_session(self, session):
+        self.sessions.append(session)
+        session.send(b'Welcome to the node\rMD1NOD> ')
+
+    def submit_input(self, session, data):
+        self.inputs.append(data)
+        if data.strip() == b'BYE':
+            session.send(b'73\r')
+            session.end('popt')
+
+    def submit_client_closed(self, session):
+        self.closed.append(session.call)
+
+
+class FakeUserDB:
+    def __init__(self):
+        self.db = {
+            'MD2SAW': SimpleNamespace(telnet_access='password', blocked=False,
+                                      telnet_pw_hash=telnet_auth.hash_password('geheim1', iterations=1000)),
+            'DL1CAL': SimpleNamespace(telnet_access='call', blocked=False, telnet_pw_hash=None),
+            'DL2BLK': SimpleNamespace(telnet_access='call', blocked=True, telnet_pw_hash=None),
+            'DL3OFF': SimpleNamespace(telnet_access='off', blocked=False, telnet_pw_hash=None),
+        }
+
+    def get_entry(self, call, add_new=True):
+        assert not add_new, 'telnet must never create user DB entries'
+        return self.db.get(call)
+
+
+class Client:
+    def __init__(self, addr):
+        self.sock = socket.create_connection(addr, timeout=2)
+        self.buf = b''
+
+    def send(self, data):
+        self.sock.sendall(data)
+
+    def read_until(self, token: bytes, timeout=3.0):
+        end = time.time() + timeout
+        while token not in self.buf and time.time() < end:
+            self.sock.settimeout(max(0.05, end - time.time()))
+            try:
+                chunk = self.sock.recv(4096)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            self.buf += chunk
+        found = token in self.buf
+        data, self.buf = (self.buf.split(token, 1)[0] + token, self.buf.split(token, 1)[1]) if found else (self.buf, b'')
+        return data if found else None
+
+    def closed(self, timeout=3.0) -> bool:
+        end = time.time() + timeout
+        while time.time() < end:
+            self.sock.settimeout(0.2)
+            try:
+                chunk = self.sock.recv(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                return True
+            if not chunk:
+                return True
+            self.buf += chunk
+        return False
+
+    def close(self):
+        self.sock.close()
+
+
+class TestTelnetServer(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_tn_srv_')
+        self.log = TelnetAccessLog(self.dir)
+        self.clients = []
+
+    def start(self, **cfg):
+        self.port = FakePort(**cfg)
+        self.server = TelnetServer(self.port, user_db=FakeUserDB(), access_log=self.log,
+                                   security=TelnetSecurity(9, self.port.telnet_cfg, get_security=lambda: None,
+                                                           probe=fallback_probe))
+        self.server.start()
+        return self.server.local_addr
+
+    def client(self):
+        client = Client(self.server.local_addr)
+        self.clients.append(client)
+        return client
+
+    def tearDown(self):
+        for client in self.clients:
+            client.close()
+        if hasattr(self, 'server'):
+            self.server.stop()
+        self.log.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def kinds(self):
+        return [entry['k'] + ':' + str((entry.get('d') or {}).get('reason', (entry.get('d') or {}).get('mode', '')))
+                for entry in self.log.recent(0)]
+
+    def wait(self, cond, timeout=3.0):
+        end = time.time() + timeout
+        while not cond() and time.time() < end:
+            time.sleep(0.02)
+        return cond()
+
+    def test_password_login_and_bye(self):
+        self.start(banner='PoPT Telnet')
+        c = self.client()
+        self.assertIsNotNone(c.read_until(b'Call: '))
+        c.send(b'md2saw-3\r\n')
+        self.assertIsNotNone(c.read_until(b'Password: '))
+        c.send(b'geheim1\r\n')
+        self.assertIsNotNone(c.read_until(b'MD1NOD> '))
+        self.assertEqual(self.port.sessions[0].call, 'MD2SAW-3')
+        c.send(b'MH\r\nBYE\r\n')
+        self.assertIsNotNone(c.read_until(b'73\r\n'))
+        self.assertTrue(c.closed())
+        self.assertEqual(self.port.inputs, [b'MH\r', b'BYE\r'])
+        self.assertIn('login_ok:password', self.kinds())
+
+    def test_call_only_with_nc_style_client(self):
+        self.start()
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(b'DL1CAL\n')                       # bare LF like nc/scripts
+        self.assertIsNotNone(c.read_until(b'MD1NOD> '))
+        self.assertIn('login_ok:call', self.kinds())
+
+    def test_wrong_password_three_times(self):
+        self.start(max_attempts=3, fail_lock_count=10)
+        c = self.client()
+        for _ in range(3):
+            c.read_until(b'Call: ')
+            c.send(b'MD2SAW\r\n')
+            c.read_until(b'Password: ')
+            c.send(b'falsch\r\n')
+        self.assertIsNotNone(c.read_until(b'Too many failed logins'))
+        self.assertTrue(c.closed())
+        self.assertEqual(self.kinds().count('login_fail:bad_pw'), 3)
+        self.assertEqual(self.port.sessions, [])
+
+    def test_unknown_blocked_off_same_answer(self):
+        self.start(max_attempts=5, fail_lock_count=10)
+        c = self.client()
+        for call in (b'DL9XYZ', b'DL2BLK', b'DL3OFF'):
+            c.read_until(b'Call: ')
+            c.send(call + b'\r\n')
+            self.assertIsNotNone(c.read_until(b'Password: '), call)   # no hint whether the call exists
+            c.send(b'x\r\n')
+            self.assertIsNotNone(c.read_until(b'Login incorrect.'), call)
+        self.assertEqual([k for k in self.kinds() if k.startswith('login_fail')],
+                         ['login_fail:unknown', 'login_fail:blocked', 'login_fail:off'])
+
+    def test_guest_login(self):
+        self.start(guest_login=True)
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(b'DL9XYZ\r\n')
+        self.assertIsNotNone(c.read_until(b'MD1NOD> '))
+        self.assertIn('login_ok:guest', self.kinds())
+
+    def test_already_connected(self):
+        self.start()
+        self.port.reserve_call('DL1CAL')
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(b'DL1CAL\r\n')
+        self.assertIsNotNone(c.read_until(b'Already connected.'))
+        self.assertIn('login_fail:busy', self.kinds())
+
+    def test_limits_per_ip_and_total(self):
+        self.start(max_per_ip=2, max_sessions=5)
+        first = [self.client(), self.client()]
+        for c in first:
+            c.read_until(b'Call: ')
+        third = self.client()
+        self.assertIsNotNone(third.read_until(b'Too many connections'))
+        self.assertTrue(third.closed())
+        self.assertIn('rejected:limit_ip', self.kinds())
+
+    def test_probe_closes_without_login(self):
+        self.start()
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n')
+        self.assertTrue(c.closed())
+        self.assertIn('rejected:probe:http', self.kinds())
+
+    def test_faillock_without_security(self):
+        self.start(max_attempts=10, fail_lock_count=3)
+        c = self.client()
+        for _ in range(3):
+            c.read_until(b'Call: ')
+            c.send(b'MD2SAW\r\n')
+            c.read_until(b'Password: ')
+            c.send(b'falsch\r\n')
+        self.assertTrue(c.closed())
+        again = self.client()
+        self.assertTrue(again.closed())                  # locked IP: closed without a word
+        self.assertIn('rejected:locked', self.kinds())
+
+    def test_login_timeout(self):
+        self.start(login_timeout=10)
+        self.server._clock = lambda: time.monotonic() + 11 * (len(self.server._sessions) > 0)
+        c = self.client()
+        self.assertIsNotNone(c.read_until(b'Login timeout'))
+        self.assertTrue(c.closed())
+
+    def test_telnet_client_negotiation_and_echo_off(self):
+        self.start(echo_off=True)
+        c = self.client()
+        c.send(bytes((255, 253, 24, 255, 251, 31)))      # DO TTYPE, WILL NAWS
+        c.read_until(b'Call: ')
+        c.send(b'MD2SAW\r\x00')
+        data = c.read_until(b'Password: ')
+        self.assertIn(bytes((255, 251, 1)), data)         # WILL ECHO before the password
+        c.send(b'geheim1\r\n')
+        self.assertIsNotNone(c.read_until(b'MD1NOD> '))
+
+    def test_client_disconnect_online(self):
+        self.start()
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(b'DL1CAL\r\n')
+        c.read_until(b'MD1NOD> ')
+        c.close()
+        self.assertTrue(self.wait(lambda: self.port.closed == ['DL1CAL']))
+
+    def test_parallel_sessions(self):
+        self.start(max_sessions=20, max_per_ip=20)
+        clients = [self.client() for _ in range(15)]
+        for c in clients:
+            c.read_until(b'Call: ')
+            c.send(b'DL1CAL\r\n')
+        self.assertTrue(self.wait(lambda: self.kinds().count('login_fail:busy') == 14))
+        self.assertEqual(len(self.port.sessions), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,180 @@
+"""
+Telnet port <-> PoPT security system (DEV-Security, core/security; spec doc/specs/security_api.txt).
+
+The security system is optional for the Telnet port: if core.security is not there (other
+branch) or not started, a small own protection works instead (FailLock: n failed logins of one
+IP in a time window lock that IP for some minutes, memory only). With an active security system
+the IP bans, rules, archive and statistics are done there – FailLock then only counts, it never
+locks (no double bans).
+
+All methods are called from the telnet server thread; nothing blocks, nothing raises.
+"""
+import time
+from collections import OrderedDict, deque
+
+from cfg.logger_config import logger
+
+SERVICE = 'telnet'
+FAILLOCK_MAX_IPS = 1000
+
+# fallback signatures if core.security.detect is missing (only unambiguous ones)
+_FALLBACK_PROBES = (
+    ('http', (b'GET ', b'POST ', b'HEAD ', b'PUT ', b'OPTIONS ', b'CONNECT ')),
+    ('ssh', (b'SSH-',)),
+)
+
+
+def _load_security():
+    try:
+        from core.security import get_security
+        return get_security
+    except ImportError:
+        return None
+
+
+def _load_probe():
+    try:
+        from core.security.detect import probe
+        return probe
+    except ImportError:
+        return None
+
+
+def fallback_probe(data: bytes, expect: str = 'text') -> str:
+    data = bytes(data[:64])
+    if len(data) >= 3 and data[0] == 0x16 and data[1] == 0x03 and data[2] <= 0x04:
+        return 'tls'
+    upper = data.upper()
+    for name, prefixes in _FALLBACK_PROBES:
+        if any(upper.startswith(prefix) for prefix in prefixes):
+            return name
+    return ''
+
+
+class FailLock:
+    """ Own protection without security system: failed logins per IP in a sliding window. """
+
+    def __init__(self, count: int, window: float, lock_time: float, clock=time.time):
+        self.count = int(count)
+        self.window = float(window)
+        self.lock_time = float(lock_time)
+        self._clock = clock
+        self._fails = OrderedDict()      # ip -> deque of times (LRU, bounded)
+        self._locked = {}                # ip -> until
+
+    def configure(self, count: int, window: float, lock_time: float):
+        self.count, self.window, self.lock_time = int(count), float(window), float(lock_time)
+
+    def is_locked(self, ip: str) -> bool:
+        until = self._locked.get(ip)
+        if until is None:
+            return False
+        if self._clock() >= until:
+            del self._locked[ip]
+            return False
+        return True
+
+    def fail(self, ip: str, lock: bool = True) -> bool:
+        """ Count a failed login; True if the IP is locked now. """
+        now = self._clock()
+        times = self._fails.pop(ip, None) or deque(maxlen=max(1, self.count))
+        times.append(now)
+        self._fails[ip] = times
+        while len(self._fails) > FAILLOCK_MAX_IPS:
+            self._fails.popitem(last=False)
+        recent = [t for t in times if now - t <= self.window]
+        if lock and len(recent) >= self.count:
+            self._locked[ip] = now + self.lock_time
+            times.clear()
+            if len(self._locked) > FAILLOCK_MAX_IPS:
+                for old in sorted(self._locked, key=self._locked.get)[:len(self._locked) - FAILLOCK_MAX_IPS]:
+                    del self._locked[old]
+            return True
+        return False
+
+    def ok(self, ip: str):
+        self._fails.pop(ip, None)
+
+    def locked_ips(self) -> dict:
+        now = self._clock()
+        return {ip: until for ip, until in self._locked.items() if until > now}
+
+
+class TelnetSecurity:
+    def __init__(self, port_id: int, cfg: dict, clock=time.time, get_security=None, probe=None):
+        self.port_id = int(port_id)
+        self._get_security = get_security if get_security is not None else _load_security()
+        self._probe = probe if probe is not None else (_load_probe() or fallback_probe)
+        self.faillock = FailLock(cfg.get('fail_lock_count', 5), cfg.get('fail_lock_window', 600),
+                                 cfg.get('fail_lock_time', 600), clock)
+
+    def _sec(self):
+        if self._get_security is None:
+            return None
+        try:
+            sec = self._get_security()
+        except Exception as ex:
+            logger.debug(f'Telnet security: {ex}')
+            return None
+        return sec if getattr(sec, 'active', True) else None
+
+    @property
+    def external(self) -> bool:
+        """ True if the PoPT security system is running (it does the IP bans). """
+        return self._sec() is not None
+
+    def _call(self, name: str, *args, **kwargs):
+        sec = self._sec()
+        if sec is None:
+            return None
+        try:
+            return getattr(sec, name)(*args, **kwargs)
+        except Exception as ex:
+            logger.warning(f'Telnet security: {name}: {ex}')
+            return None
+
+    # ------------------------------------------------------------------ service
+    def register(self, local: tuple):
+        self._call('register_service', SERVICE, proto='tcp', port_id=self.port_id, local=tuple(local))
+
+    def unregister(self):
+        self._call('unregister_service', SERVICE, port_id=self.port_id)
+
+    # ------------------------------------------------------------------ checks
+    def allow(self, ip: str) -> str:
+        """ '' = ok, else the reason (banned | locked). """
+        if self.faillock.is_locked(ip):
+            return 'locked'
+        if self._call('allow', SERVICE, ip) is False:
+            return 'banned'
+        return ''
+
+    def allow_tx(self, ip: str) -> bool:
+        return self._call('allow_tx', SERVICE, ip) is not False
+
+    def probe(self, data: bytes) -> str:
+        try:
+            return self._probe(data, 'text') or ''
+        except Exception as ex:
+            logger.debug(f'Telnet security: probe: {ex}')
+            return ''
+
+    # ------------------------------------------------------------------ events
+    def connected(self, ip: str):
+        self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id)
+
+    def protocol_probe(self, ip: str, proto: str):
+        self._call('report', SERVICE, ip, 'protocol_probe', port_id=self.port_id, proto=proto)
+
+    def login_fail(self, ip: str, call: str, reason: str) -> bool:
+        """ True if the own FailLock locked the IP now. """
+        self._call('report', SERVICE, ip, 'login_fail', port_id=self.port_id, user=call, reason=reason)
+        return self.faillock.fail(ip, lock=not self.external)
+
+    def login_ok(self, ip: str, call: str):
+        self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, user=call)
+        self.faillock.ok(ip)
+
+    def count(self, ip: str, rx: int = 0, tx: int = 0):
+        if rx or tx:
+            self._call('count', SERVICE, ip, rx=rx, tx=tx, port_id=self.port_id)
