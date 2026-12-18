@@ -292,13 +292,12 @@ class TelnetServer:
             return
         ip = str(addr[0])
         cfg = self._port.telnet_cfg
-        reason = self.security.allow(ip)
+        reason = self.security.admit(ip)
         if reason:
             # banned/locked: close without a word (no information for scanners)
             self.access_log.log('rejected', self.port_id, ip, reason=reason)
             self._hard_close(sock)
             return
-        self.security.connected(ip)
         if len(self._sessions) >= int(cfg['max_sessions']):
             reason = 'limit'
         elif self._count_ip(ip) >= int(cfg['max_per_ip']):
@@ -350,11 +349,16 @@ class TelnetServer:
         session.rx_count += len(data)
         if session.state == CLOSING:
             return
+        if not self.security.rx_allowed(session.ip):
+            self.access_log.log('rejected', self.port_id, session.ip, session.call, reason='banned')
+            if session.state == ONLINE:
+                self._port.submit_client_closed(session)
+            self._close(session, 'banned', notify_port=False)
+            return
         if session.first_data and session.state == LOGIN:
             session.first_data = False
-            proto = self.security.probe(data)
+            proto = self.security.check_first(session.ip, data)
             if proto:
-                self.security.protocol_probe(session.ip, proto)
                 self.access_log.log('rejected', self.port_id, session.ip, reason=f'probe:{proto}')
                 self._close(session, 'probe', notify_port=False)
                 return
@@ -384,7 +388,7 @@ class TelnetServer:
         LOG_BOOK.warning(f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})')
         if reason in NOT_A_LOGIN_FAIL:
             return
-        if self.security.login_fail(session.ip, call, reason):
+        if self.security.login_fail(session.ip, call, reason, attempt=session.login.attempts):
             self.access_log.log('rejected', self.port_id, session.ip, call, reason='locked')
             session.send(b'\r*** Too many failed logins. Bye.\r')
             self._begin_close(session, 'locked')
@@ -484,8 +488,7 @@ class TelnetServer:
             self._port.submit_client_closed(session)
             self._close(session, 'client', notify_port=False)
             return
-        if session.state == LOGIN and session.login.state == AUTH_WAIT:
-            pass    # the auth result is dropped (session no longer in LOGIN after close)
+        # a pending auth result is dropped later (session no longer in LOGIN)
         self._close(session, session.end_by or 'client', notify_port=False)
 
     def _close(self, session, reason: str, notify_port: bool = True):
@@ -506,7 +509,7 @@ class TelnetServer:
             self._port.submit_client_closed(session)
         if not session.call:
             # never logged in: no logout line, but keep the connect line meaningful
-            if reason not in ('probe',):
+            if reason not in ('probe', 'banned'):     # already logged as 'rejected'
                 self.access_log.log('rejected', self.port_id, session.ip, reason=f'closed:{reason}')
 
     def _count_traffic(self):

@@ -193,20 +193,40 @@ class TestFailLockAndProbe(unittest.TestCase):
         self.assertEqual(fallback_probe(b'\xff\xfb\x18\xff\xfd\x01'), '')
         self.assertEqual(fallback_probe(b'MD2SAW\r\n'), '')
 
-    def test_external_security_calls(self):
+    def test_external_security_api1(self):
         sec = MagicMock(active=True)
+        sec.accept.return_value = False
+        sec.check_data.return_value = False
         sec.allow.return_value = False
         hook = TelnetSecurity(4, getNew_telnet_cfg(), get_security=lambda: sec, probe=fallback_probe)
         self.assertTrue(hook.external)
-        self.assertEqual(hook.allow('192.0.2.1'), 'banned')
-        for _ in range(10):
-            self.assertFalse(hook.login_fail('192.0.2.1', USER, 'bad_pw'))  # external system bans, not us
+        self.assertEqual(hook.admit('192.0.2.1'), 'banned')
+        sec.accept.assert_called_with('telnet', '192.0.2.1', port_id=4)
+        self.assertFalse(hook.rx_allowed('192.0.2.1'))
+        self.assertEqual(hook.check_first('192.0.2.1', b'GET / HTTP/1.0\r\n'), 'http')
+        sec.check_data.assert_called_with('telnet', '192.0.2.1', b'GET / HTTP/1.0\r\n', expect='text', port_id=4)
+        sec.check_data.return_value = True
+        self.assertEqual(hook.check_first('192.0.2.1', b'GET / HTTP/1.0\r\n'), '')   # the system decides
+        sec.report.assert_not_called()                  # accept/check_data report themselves
+        for attempt in range(1, 11):
+            self.assertFalse(hook.login_fail('192.0.2.1', USER, 'bad_pw', attempt))  # external bans, not us
         hook.login_ok('192.0.2.1', USER)
-        sec.report.assert_any_call('telnet', '192.0.2.1', 'login_ok', port_id=4, user=USER)
-        sec.report.assert_any_call('telnet', '192.0.2.1', 'login_fail', port_id=4, user=USER, reason='bad_pw')
+        sec.report.assert_any_call('telnet', '192.0.2.1', 'login_ok', port_id=4, call=USER)
+        sec.report.assert_any_call('telnet', '192.0.2.1', 'login_fail', port_id=4, call=USER, reason='bad_pw',
+                                   attempt=10)
+
+    def test_security_before_api1_and_null(self):
+        sec = MagicMock(spec=['active', 'allow', 'allow_tx', 'report', 'count'], active=True)
+        sec.allow.return_value = True
+        hook = TelnetSecurity(4, getNew_telnet_cfg(), get_security=lambda: sec, probe=fallback_probe)
+        self.assertEqual(hook.admit('192.0.2.1'), '')
+        sec.report.assert_called_with('telnet', '192.0.2.1', 'tcp_connect', port_id=4)
+        self.assertEqual(hook.check_first('192.0.2.1', b'SSH-2.0-x\r\n'), 'ssh')
+        sec.report.assert_called_with('telnet', '192.0.2.1', 'protocol_probe', port_id=4, probe='ssh')
         null = TelnetSecurity(4, getNew_telnet_cfg(), get_security=lambda: SimpleNamespace(active=False))
         self.assertFalse(null.external)
-        self.assertEqual(null.allow('192.0.2.1'), '')
+        self.assertEqual(null.admit('192.0.2.1'), '')
+        self.assertTrue(null.rx_allowed('192.0.2.1'))
 
 
 # ---------------------------------------------------------------------- port with real AX25Conn

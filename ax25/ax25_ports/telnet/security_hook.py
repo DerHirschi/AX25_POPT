@@ -1,6 +1,8 @@
 """
 Telnet port <-> PoPT security system (DEV-Security, core/security; spec doc/specs/security_api.txt).
 
+Security API 1 (doc/specs/security_api.txt of DEV-Security): accept, check_data, allow,
+allow_tx, report (login_fail/login_ok with call=, reason=, attempt=), count.
 The security system is optional for the Telnet port: if core.security is not there (other
 branch) or not started, a small own protection works instead (FailLock: n failed logins of one
 IP in a time window lock that IP for some minutes, memory only). With an active security system
@@ -141,18 +143,44 @@ class TelnetSecurity:
         self._call('unregister_service', SERVICE, port_id=self.port_id)
 
     # ------------------------------------------------------------------ checks
-    def allow(self, ip: str) -> str:
-        """ '' = ok, else the reason (banned | locked). """
+    def admit(self, ip: str) -> str:
+        """ Right after accept(). '' = ok, else the reason (locked | banned).
+        Security API 1: sec.accept() reports tcp_connect / not_whitelisted itself. """
         if self.faillock.is_locked(ip):
             return 'locked'
-        if self._call('allow', SERVICE, ip) is False:
-            return 'banned'
-        return ''
+        sec = self._sec()
+        if sec is None:
+            return ''
+        if hasattr(sec, 'accept'):
+            ok = self._call('accept', SERVICE, ip, port_id=self.port_id)
+        else:       # API before 'accept'
+            ok = self._call('allow', SERVICE, ip)
+            if ok is not False:
+                self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id)
+        return 'banned' if ok is False else ''
+
+    def rx_allowed(self, ip: str) -> bool:
+        """ Every receive of a session: False = IP banned in the meantime. """
+        return self._call('allow', SERVICE, ip) is not False
 
     def allow_tx(self, ip: str) -> bool:
         return self._call('allow_tx', SERVICE, ip) is not False
 
-    def probe(self, data: bytes) -> str:
+    def check_first(self, ip: str, data: bytes) -> str:
+        """ First bytes of a session: '' = ok, else the foreign protocol (session must close).
+        With the security system it reports protocol_probe itself (rule: ban at once). """
+        sec = self._sec()
+        if sec is not None and hasattr(sec, 'check_data'):
+            ok = self._call('check_data', SERVICE, ip, bytes(data[:256]), expect='text', port_id=self.port_id)
+            if ok is not False:
+                return ''
+            return self._probe_name(data) or 'other'
+        proto = self._probe_name(data)
+        if proto and sec is not None:
+            self._call('report', SERVICE, ip, 'protocol_probe', port_id=self.port_id, probe=proto)
+        return proto
+
+    def _probe_name(self, data: bytes) -> str:
         try:
             return self._probe(data, 'text') or ''
         except Exception as ex:
@@ -160,19 +188,14 @@ class TelnetSecurity:
             return ''
 
     # ------------------------------------------------------------------ events
-    def connected(self, ip: str):
-        self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id)
-
-    def protocol_probe(self, ip: str, proto: str):
-        self._call('report', SERVICE, ip, 'protocol_probe', port_id=self.port_id, proto=proto)
-
-    def login_fail(self, ip: str, call: str, reason: str) -> bool:
-        """ True if the own FailLock locked the IP now. """
-        self._call('report', SERVICE, ip, 'login_fail', port_id=self.port_id, user=call, reason=reason)
+    def login_fail(self, ip: str, call: str, reason: str, attempt: int = 0) -> bool:
+        """ True if the own FailLock locked the IP now (only without security system). """
+        self._call('report', SERVICE, ip, 'login_fail', port_id=self.port_id, call=str(call or ''),
+                   reason=str(reason), attempt=int(attempt))
         return self.faillock.fail(ip, lock=not self.external)
 
     def login_ok(self, ip: str, call: str):
-        self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, user=call)
+        self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, call=str(call))
         self.faillock.ok(ip)
 
     def count(self, ip: str, rx: int = 0, tx: int = 0):
