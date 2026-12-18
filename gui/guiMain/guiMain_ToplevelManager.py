@@ -23,7 +23,7 @@ from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.guiPlotPort import PlotWindow
 from gui.prp.guiPRP_remote import PRP_remoteGUI
-from gui.prp.guiPRP_admin import PRP_AdminGUI
+from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
 from gui.settings.guiDualPortSettings import DualPortSettingsWin
 from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings

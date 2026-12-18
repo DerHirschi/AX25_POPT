@@ -305,9 +305,8 @@ class PRP_ControlFrame(ttk.Frame):
             return
         self._main_gui.toplevel_manager.open_window('prp_admin')
         admin_win = self._main_gui.toplevel_manager.prp_admin_win
-        if admin_win and hasattr(admin_win, '_on_conn_selected'):
-            admin_win._conn_var.set(conn.uid)
-            admin_win._on_conn_selected()
+        if admin_win and hasattr(admin_win, 'select_station'):
+            admin_win.select_station(str(conn.uid))
 
     def rx_response(self, response: str):
         self._pending_cmd_since = None

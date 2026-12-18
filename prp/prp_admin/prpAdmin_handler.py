@@ -89,7 +89,7 @@ SUB_OP_OPS = {
     9:  ('restart',        ('restart',)),               # RESTART_POPT
     10: ('reboot',         ('reboot',)),                # REBOOT
     11: ('shutdown',       ('shutdown',)),              # SHUTDOWN
-    12: ('info',           ('info', 'chunk')),          # FILE_DOWNLOAD
+    12: ('info',           ('info', 'chunk', 'list')),  # FILE_DOWNLOAD (list: Dateibrowser)
     13: ('chunk',          ('chunk',)),                 # FILE_CHUNK_REQ
     14: ('sysinfo',        ('sysinfo',)),               # SYS_INFO
     15: ('ping',           ('ping',)),                  # PING
@@ -192,7 +192,7 @@ class PRPAdminHandler:
                    if (now - p['ts']).total_seconds() > ADMIN_PENDING_TIMEOUT]
         for seq in expired:
             logger.warning(f"PRP Admin [{self.uid}]: Pending-Request Seq {seq} timeout")
-            del self._pending_requests[seq]
+            self._pending_requests.pop(seq, None)
 
     # ===================================================================
     # Oeffentliche API
@@ -247,12 +247,16 @@ class PRPAdminHandler:
     # Client: Admin-Request senden
     # ===================================================================
     def send_admin_request(self, sub_op_id, payload=b'', encrypted=False, callback=None):
+        return self.send_admin_request_seq(sub_op_id, payload, encrypted, callback) is not None
+
+    def send_admin_request_seq(self, sub_op_id, payload=b'', encrypted=False, callback=None):
+        """ Wie send_admin_request, gibt aber die Seq (oder None) zurück - für Aufträge/Abbruch """
         if sub_op_id not in self._module_map:
             logger.error(f"PRP Admin: Unbekannte Sub-OP {sub_op_id}")
-            return False
+            return None
         if encrypted:
             logger.error("PRP Admin: Verschuesselung wird nicht unterstuetzt (kein Crypto-Backend)")
-            return False
+            return None
 
         seq = self._processor.get_next_seq(self.uid)
         admin_flag = (0x80 if encrypted else 0x00) | (sub_op_id & 0x1F)
@@ -262,16 +266,20 @@ class PRPAdminHandler:
         full_payload.append(seq)
         full_payload.extend(payload)
 
-        success = self._send_admin_frame(request=True, data=bytes(full_payload))
+        # Erst eintragen, dann senden: die Antwort kann (lokal/AXIP) sehr schnell kommen
+        self._pending_requests[seq] = {
+            'op': sub_op_id,
+            'ts': datetime.now(),
+            'callback': callback or self._default_response_callback
+        }
+        if not self._send_admin_frame(request=True, data=bytes(full_payload)):
+            self._pending_requests.pop(seq, None)
+            return None
+        return seq
 
-        if success:
-            self._pending_requests[seq] = {
-                'op': sub_op_id,
-                'ts': datetime.now(),
-                'callback': callback or self._default_response_callback
-            }
-
-        return success
+    def cancel_request(self, seq):
+        """ Client: Antwort auf diesen Request verwerfen (lokal) """
+        return self._pending_requests.pop(seq, None) is not None
 
     # ===================================================================
     # Server: Sub-OP ausfuehren
@@ -381,7 +389,7 @@ class PRPAdminHandler:
     # Client: Response empfangen
     # ===================================================================
     def _handle_response(self, seq, sub_op_id, payload, nack=False):
-        pending = self._pending_requests.get(seq)
+        pending = self._pending_requests.pop(seq, None)
         if not pending:
             logger.debug(f"PRP Admin [{self.uid}]: Unerwartete Response Seq {seq}")
             return
@@ -400,8 +408,6 @@ class PRPAdminHandler:
         except Exception as e:
             import traceback
             logger.error(f"PRP Admin [{self.uid}]: Callback-Fehler: {e}\n{traceback.format_exc()}")
-
-        del self._pending_requests[seq]
 
     # ===================================================================
     # Response/NACK senden (Server)
