@@ -1326,6 +1326,191 @@ for _key, _all in _MON.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
     _TR_PRPA[_key] = _all[2:]
 
+# ======================================================================
+# Log-Stream (Phase 4): Tab Logs, Ansicht „Live“, Leuchte
+# Reihenfolge: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES
+# ======================================================================
+_LIVE = {
+    'prpa_live_mode': (
+        'Live', 'Live', 'Live', 'En direct', 'Živě', 'Na żywo', 'Ao vivo', 'Dal vivo', 'Онлайн', 'Наживо',
+        'En vivo'),
+    'prpa_logs_mode_fetch': (
+        'Abrufen', 'Load', 'Ophalen', 'Charger', 'Načíst', 'Pobierz', 'Carregar', 'Carica', 'Загрузить',
+        'Завантажити', 'Cargar'),
+    'prpa_live_start': (
+        'Live mitlesen', 'Follow live', 'Live meelezen', 'Suivre en direct', 'Sledovat živě', 'Śledź na żywo',
+        'Seguir ao vivo', 'Segui dal vivo', 'Читать онлайн', 'Читати наживо', 'Seguir en vivo'),
+    'prpa_live_stop': (
+        'Live beenden', 'Stop live', 'Live stoppen', 'Arrêter le direct', 'Ukončit živě', 'Zakończ na żywo',
+        'Parar ao vivo', 'Ferma dal vivo', 'Остановить', 'Зупинити', 'Detener en vivo'),
+    'prpa_live_off': (
+        'Aus. Die Station schickt neue Logzeilen von selbst, sobald der Link frei ist.',
+        'Off. The station sends new log lines on its own whenever the link is free.',
+        'Uit. Het station stuurt nieuwe logregels zelf zodra de link vrij is.',
+        'Arrêté. La station envoie elle-même les nouvelles lignes dès que la liaison est libre.',
+        'Vypnuto. Stanice posílá nové řádky logu sama, jakmile je linka volná.',
+        'Wyłączone. Stacja sama wysyła nowe wiersze logu, gdy łącze jest wolne.',
+        'Desligado. A estação envia novas linhas de log sozinha quando a ligação está livre.',
+        'Spento. La stazione invia da sola nuove righe di log quando il collegamento è libero.',
+        'Выключено. Станция сама отправляет новые строки лога, когда канал свободен.',
+        'Вимкнено. Станція сама надсилає нові рядки логу, коли канал вільний.',
+        'Apagado. La estación envía sola las líneas nuevas cuando el enlace está libre.'),
+    'prpa_live_running': (
+        'Läuft, {} Zeilen, {} empfangen', 'Running, {} lines, {} received',
+        'Actief, {} regels, {} ontvangen', 'En cours, {} lignes, {} reçus', 'Běží, {} řádků, {} přijato',
+        'Działa, {} wierszy, {} odebrano', 'A correr, {} linhas, {} recebidos', 'Attivo, {} righe, {} ricevuti',
+        'Работает, строк: {}, получено {}', 'Працює, рядків: {}, отримано {}', 'En marcha, {} líneas, {} recibidos'),
+    'prpa_live_login_first': (
+        'Der Log-Stream braucht eine Anmeldung. Melde dich links an.',
+        'The log stream needs a login. Log in on the left.',
+        'De logstream vereist aanmelding. Meld je links aan.',
+        'Le flux de journal demande une connexion. Connecte-toi à gauche.',
+        'Log-stream vyžaduje přihlášení. Přihlas se vlevo.',
+        'Strumień logów wymaga logowania. Zaloguj się po lewej.',
+        'O fluxo de logs exige sessão iniciada. Inicie sessão à esquerda.',
+        "Il flusso di log richiede l'accesso. Accedi a sinistra.",
+        'Для потока логов нужен вход. Войди слева.',
+        'Для потоку логів потрібен вхід. Увійди ліворуч.',
+        'El flujo de logs necesita iniciar sesión. Inicia sesión a la izquierda.'),
+    'prpa_live_unsupported': (
+        'Diese Station kann noch keinen Log-Stream (PoPT ab {}). Logs lassen sich unter „Abrufen“ holen.',
+        'This station cannot stream logs yet (PoPT {} or later). Use "Load" instead.',
+        'Dit station kan nog geen logstream (PoPT vanaf {}). Gebruik "Ophalen".',
+        'Cette station ne sait pas encore diffuser ses journaux (PoPT {} ou plus). Utilise « Charger ».',
+        'Tato stanice zatím neumí log-stream (PoPT od {}). Použij „Načíst“.',
+        'Ta stacja nie obsługuje jeszcze strumienia logów (PoPT od {}). Użyj „Pobierz”.',
+        'Esta estação ainda não envia fluxo de logs (PoPT {} ou mais). Use "Carregar".',
+        'Questa stazione non supporta ancora il flusso di log (PoPT da {}). Usa "Carica".',
+        'Эта станция пока не умеет поток логов (PoPT от {}). Используй «Загрузить».',
+        'Ця станція ще не вміє потік логів (PoPT від {}). Скористайся «Завантажити».',
+        'Esta estación aún no envía flujo de logs (PoPT {} o posterior). Usa "Cargar".'),
+    'prpa_live_refused': (
+        'Die Station hat den Log-Stream nicht gestartet. Dafür braucht es Admin-Rechte dort.',
+        'The station did not start the log stream. It needs admin rights there.',
+        'Het station heeft de logstream niet gestart. Daarvoor zijn daar beheerrechten nodig.',
+        "La station n'a pas démarré le flux. Il faut des droits d'admin sur la station.",
+        'Stanice log-stream nespustila. Potřebuješ tam práva správce.',
+        'Stacja nie uruchomiła strumienia logów. Potrzebne są tam uprawnienia admina.',
+        'A estação não iniciou o fluxo de logs. São precisos direitos de admin lá.',
+        'La stazione non ha avviato il flusso di log. Servono diritti di amministratore.',
+        'Станция не запустила поток логов. Нужны права администратора на ней.',
+        'Станція не запустила потік логів. Потрібні права адміністратора на ній.',
+        'La estación no inició el flujo de logs. Hacen falta permisos de administrador allí.'),
+    'prpa_live_no_source': (
+        'Wähle mindestens eine Quelle.', 'Choose at least one source.', 'Kies minstens één bron.',
+        'Choisis au moins une source.', 'Vyber aspoň jeden zdroj.', 'Wybierz co najmniej jedno źródło.',
+        'Escolha pelo menos uma fonte.', 'Scegli almeno una fonte.', 'Выбери хотя бы один источник.',
+        'Обери хоча б одне джерело.', 'Elige al menos una fuente.'),
+    'prpa_live_sum': (
+        'Die Station schickt ab {} aus {}, {}', 'The station sends {} and above from {}, {}',
+        'Het station stuurt vanaf {} uit {}, {}', 'La station envoie à partir de {} depuis {}, {}',
+        'Stanice posílá od {} z {}, {}', 'Stacja wysyła od {} z {}, {}', 'A estação envia a partir de {} de {}, {}',
+        'La stazione invia da {} in su da {}, {}', 'Станция отправляет от {} из {}, {}',
+        'Станція надсилає від {} з {}, {}', 'La estación envía desde {} de {}, {}'),
+    'prpa_live_sum_wait': (
+        'sammelt {} s (Fehler sofort)', 'batches {} s (errors at once)', 'bundelt {} s (fouten direct)',
+        'regroupe {} s (erreurs immédiatement)', 'sdružuje {} s (chyby hned)', 'grupuje {} s (błędy od razu)',
+        'agrupa {} s (erros de imediato)', 'raggruppa {} s (errori subito)', 'группирует {} с (ошибки сразу)',
+        'групує {} с (помилки одразу)', 'agrupa {} s (errores al instante)'),
+    'prpa_live_sum_nowait': (
+        'ohne Sammeln', 'no batching', 'zonder bundelen', 'sans regroupement', 'bez sdružování',
+        'bez grupowania', 'sem agrupamento', 'senza raggruppamento', 'без группировки', 'без групування',
+        'sin agrupar'),
+    'prpa_live_edit': (
+        'Einstellungen', 'Settings', 'Instellingen', 'Réglages', 'Nastavení', 'Ustawienia', 'Definições',
+        'Impostazioni', 'Настройки', 'Налаштування', 'Ajustes'),
+    'prpa_live_edit_close': (
+        'Einstellungen schließen', 'Close settings', 'Instellingen sluiten', 'Fermer les réglages',
+        'Zavřít nastavení', 'Zamknij ustawienia', 'Fechar definições', 'Chiudi impostazioni',
+        'Закрыть настройки', 'Закрити налаштування', 'Cerrar ajustes'),
+    'prpa_live_level': (
+        'Ab Stufe', 'From level', 'Vanaf niveau', 'À partir de', 'Od úrovně', 'Od poziomu', 'A partir do nível',
+        'Dal livello', 'От уровня', 'Від рівня', 'Desde nivel'),
+    'prpa_live_sources': (
+        'Quellen', 'Sources', 'Bronnen', 'Sources', 'Zdroje', 'Źródła', 'Fontes', 'Fonti', 'Источники', 'Джерела',
+        'Fuentes'),
+    'prpa_live_apply': (
+        'Einstellungen übernehmen', 'Apply settings', 'Instellingen toepassen', 'Appliquer les réglages',
+        'Použít nastavení', 'Zastosuj ustawienia', 'Aplicar definições', 'Applica impostazioni',
+        'Применить настройки', 'Застосувати налаштування', 'Aplicar ajustes'),
+    'prpa_live_hint': (
+        'Jede Zeile kostet Sendezeit. Warnungen aus wenigen Quellen sind meist genug; Info und Debug nur kurz '
+        'zur Fehlersuche. Gleiche Folgezeilen gehen als Zähler raus.',
+        'Every line costs airtime. Warnings from a few sources are usually enough; use info and debug only '
+        'briefly for troubleshooting. Repeated lines go out as a counter.',
+        'Elke regel kost zendtijd. Waarschuwingen uit enkele bronnen volstaan meestal; info en debug alleen '
+        'kort bij foutzoeken. Herhaalde regels gaan als teller.',
+        "Chaque ligne coûte du temps d'émission. Les avertissements de quelques sources suffisent souvent ; "
+        'info et debug seulement brièvement pour un dépannage. Les lignes répétées partent comme compteur.',
+        'Každý řádek stojí vysílací čas. Obvykle stačí varování z několika zdrojů; info a debug jen krátce '
+        'při hledání chyb. Opakované řádky jdou jako počítadlo.',
+        'Każdy wiersz kosztuje czas nadawania. Zwykle wystarczą ostrzeżenia z kilku źródeł; info i debug tylko '
+        'krótko do szukania błędów. Powtórzenia idą jako licznik.',
+        'Cada linha custa tempo de emissão. Avisos de poucas fontes costumam bastar; info e debug só por pouco '
+        'tempo para diagnóstico. Linhas repetidas seguem como contador.',
+        'Ogni riga costa tempo di trasmissione. Di solito bastano gli avvisi di poche fonti; info e debug solo '
+        'brevemente per la diagnosi. Le righe ripetute partono come contatore.',
+        'Каждая строка стоит эфирного времени. Обычно хватает предупреждений из немногих источников; info и '
+        'debug только ненадолго для поиска ошибок. Повторы идут счётчиком.',
+        'Кожен рядок коштує ефірного часу. Зазвичай досить попереджень із кількох джерел; info і debug лише '
+        'ненадовго для пошуку помилок. Повтори йдуть лічильником.',
+        'Cada línea cuesta tiempo de emisión. Suelen bastar los avisos de pocas fuentes; info y debug solo un '
+        'rato para depurar. Las líneas repetidas van como contador.'),
+    'prpa_live_repeat': (
+        '↑ noch {}× wiederholt', '↑ repeated {}× more', '↑ nog {}× herhaald', '↑ répété encore {}×',
+        '↑ opakováno ještě {}×', '↑ powtórzone jeszcze {}×', '↑ repetido mais {}×', '↑ ripetuto altre {}×',
+        '↑ повторено ещё {}×', '↑ повторено ще {}×', '↑ repetido {}× más'),
+    'prpa_live_dropped': (
+        '… {} Zeilen verworfen (Puffer der Station voll)', '… {} lines dropped (station buffer full)',
+        '… {} regels weggegooid (buffer van het station vol)', '… {} lignes perdues (tampon de la station plein)',
+        '… {} řádků zahozeno (buffer stanice plný)', '… {} wierszy odrzucono (bufor stacji pełny)',
+        '… {} linhas descartadas (buffer da estação cheio)', '… {} righe scartate (buffer della stazione pieno)',
+        '… {} строк отброшено (буфер станции полон)', '… {} рядків відкинуто (буфер станції повний)',
+        '… {} líneas descartadas (búfer de la estación lleno)'),
+    'prpa_live_lvl_debug': (
+        'Debug', 'debug', 'debug', 'débogage', 'ladění', 'debug', 'depuração', 'debug', 'отладка', 'налагодження',
+        'depuración'),
+    'prpa_live_lvl_info': (
+        'Info', 'info', 'info', 'info', 'info', 'info', 'info', 'info', 'инфо', 'інфо', 'info'),
+    'prpa_live_lvl_warning': (
+        'Warnung', 'warning', 'waarschuwing', 'avertissement', 'varování', 'ostrzeżenie', 'aviso', 'avviso',
+        'предупреждение', 'попередження', 'aviso'),
+    'prpa_live_lvl_error': (
+        'Fehler', 'error', 'fout', 'erreur', 'chyba', 'błąd', 'erro', 'errore', 'ошибка', 'помилка', 'error'),
+    'prpa_live_lvl_critical': (
+        'kritisch', 'critical', 'kritiek', 'critique', 'kritické', 'krytyczny', 'crítico', 'critico',
+        'критично', 'критично', 'crítico'),
+    'prpa_live_src_popt': (
+        'PoPT', 'PoPT', 'PoPT', 'PoPT', 'PoPT', 'PoPT', 'PoPT', 'PoPT', 'PoPT', 'PoPT', 'PoPT'),
+    'prpa_live_src_bbs': (
+        'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS'),
+    'prpa_live_src_admin': (
+        'PRP-Admin', 'PRP admin', 'PRP-beheer', 'Admin PRP', 'PRP admin', 'Admin PRP', 'Admin PRP', 'Admin PRP',
+        'PRP-админ', 'PRP-адмін', 'Admin PRP'),
+    'prpa_live_src_netrom': (
+        'NetRom-Verkehr', 'NetRom traffic', 'NetRom-verkeer', 'Trafic NetRom', 'Provoz NetRom', 'Ruch NetRom',
+        'Tráfego NetRom', 'Traffico NetRom', 'Трафик NetRom', 'Трафік NetRom', 'Tráfico NetRom'),
+    'prpa_live_src_logbook': (
+        'Logbuch', 'Logbook', 'Logboek', 'Carnet de trafic', 'Deník', 'Dziennik', 'Livro de registo', 'Log di stazione',
+        'Аппаратный журнал', 'Апаратний журнал', 'Libro de guardia'),
+    'prpa_led_log_on': (
+        'Log-Stream läuft.', 'Log stream running.', 'Logstream actief.', 'Flux de journal en cours.',
+        'Log-stream běží.', 'Strumień logów działa.', 'Fluxo de logs ativo.', 'Flusso di log attivo.',
+        'Поток логов работает.', 'Потік логів працює.', 'Flujo de logs en marcha.'),
+    'prpa_led_log_wait': (
+        'Log-Stream wird umgeschaltet.', 'Switching the log stream.', 'Logstream wordt omgeschakeld.',
+        'Changement du flux de journal.', 'Přepínám log-stream.', 'Przełączanie strumienia logów.',
+        'A mudar o fluxo de logs.', 'Cambio flusso di log.', 'Переключаю поток логов.', 'Перемикаю потік логів.',
+        'Cambiando el flujo de logs.'),
+    'prpa_led_log_off': (
+        'Log-Stream aus.', 'Log stream off.', 'Logstream uit.', 'Flux de journal arrêté.', 'Log-stream vypnut.',
+        'Strumień logów wyłączony.', 'Fluxo de logs desligado.', 'Flusso di log spento.', 'Поток логов выключен.',
+        'Потік логів вимкнено.', 'Flujo de logs apagado.'),
+}
+for _key, _all in _LIVE.items():
+    STR_TABLE_PRP[_key] = _L(*_all[:2])
+    _TR_PRPA[_key] = _all[2:]
+
 for _key, _tr in _TR_PRPA.items():
     _de, _en = STR_TABLE_PRP[_key][:2]
     STR_TABLE_PRP[_key] = (_de, _en) + tuple(_tr[:8]) + (_tr[8],)

@@ -14,6 +14,11 @@ from .theme import tr, theme_bg, fmt_duration, fmt_bytes, fmt_age
 ASK_ABOVE_SECONDS = 120
 
 
+def wrap_to_width(label):
+    """ ttk.Label bricht auf seine tatsächliche Breite um (statt fester wraplength) """
+    label.bind('<Configure>', lambda e: label.configure(wraplength=max(80, e.width)), add='+')
+
+
 class TabBase(ttk.Frame):
     def __init__(self, master, win):
         super().__init__(master, padding=(14, 12))

@@ -6,7 +6,7 @@ from fnc.lzhuf import LZHUF_Comp
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
-    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS
+    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM
 from prp.prp_dec_fnc import pack_6bit_int_and_bool, unpack_6bit_int_and_bool, unpack_time_hms_to_datetime
 
 
@@ -44,6 +44,7 @@ class PRPProtocolHandler:
             PRP_OPT_LOGOUT:         self._handle_logout,
             PRP_OPT_STATE_UPDATE:   self._handle_state_update,
             PRP_OPT_PRP_ADMIN:      self._handle_prp_admin,
+            PRP_OPT_LOG_STREAM:     self._handle_log_stream,
             PRP_OPT_ESC_CLI:        self._handle_cli_esc,
             PRP_OPT_PRP_BATCH:      self._handle_batch,
         }
@@ -201,7 +202,11 @@ class PRPProtocolHandler:
             if opt_id not in PRP_DONT_ACK:
                 if payload == PRP_NACK:
                     ack = False
-                if ack:
+                if ack and opt_id == PRP_OPT_STATE_UPDATE:
+                    # Die Antwort trägt die tatsächlich übernommenen States: rx_resp_remote_state_update
+                    # gleicht sie ab. Pauschal-ACK würde abgelehnte Keys als übernommen eintragen.
+                    pass
+                elif ack:
                     # ACK CFG und update Remote-States
                     self._state_manager.ack_pending_remote_states(opt_id)
                 else:
@@ -269,7 +274,11 @@ class PRPProtocolHandler:
             if opt_id not in PRP_DONT_ACK:
                 if payload == PRP_NACK:
                     ack = False
-                if ack:
+                if ack and opt_id == PRP_OPT_STATE_UPDATE:
+                    # Die Antwort trägt die tatsächlich übernommenen States: rx_resp_remote_state_update
+                    # gleicht sie ab. Pauschal-ACK würde abgelehnte Keys als übernommen eintragen.
+                    pass
+                elif ack:
                     # ACK CFG und update Remote-States
                     self._state_manager.ack_pending_remote_states(opt_id)
                 else:
@@ -347,6 +356,12 @@ class PRPProtocolHandler:
     def _handle_prp_admin(self, tx, payload):
         """ PRP-Admin 27 """
         self._prp_admin.handle_admin_frame(payload=payload, is_tx=tx)
+        return b''
+
+    def _handle_log_stream(self, tx, payload):
+        """ Log-Stream 28 (nur Server -> Client) """
+        if tx:
+            self._prp_root.prp_log_stream.handle_rx(payload)
         return b''
 
     def _handle_cli_esc(self, tx, payload):

@@ -41,10 +41,20 @@ class PRPStateManager:
 
             # == Login/Auth
             login_ok        = False,    # Auth OK / !! PRIVATE !!!
+
+            # == Log-Stream (Phase 4) - neue Keys nur hier anhängen (Key-ID = Position)
+            log_stream      = False,    # Log-Stream an (OPT 28)
+            log_level       = 30,       # ab Stufe (10/20/30/40/50)
+            log_src         = 0b00111,  # Quellen-Bitmaske, siehe prp_log_stream.LOG_SOURCES
+            log_wait        = 30,       # Sekunden Zeilen sammeln (ERROR sofort)
         )
 
         # == Benötigt Rechte
-        self._check_rights = ('gui_rem_mon', 'cli_rem_mon', 'cli_esc')
+        self._check_rights = ('gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'log_stream')
+        # Recht, das ein State-Key prüft (sonst der Key selbst); Logs sind Admin-Daten
+        self._rights_fnc   = {'log_stream': 'prp_admin'}
+        # Nur für angemeldete Gegenstationen
+        self._needs_login  = ('log_stream',)
 
         # =======================================================
         # Init Remote States / Bestätigt States der Gegenstation
@@ -90,6 +100,9 @@ class PRPStateManager:
         if key == 'rem_mon_port' and not (0 <= value <= 19):
             logger.error(f"PRPStateManager: rem_mon_port außerhalb 0-19: {value}")
             return False
+        if not self._plausible(key, value):
+            logger.error(f"PRPStateManager: {key} unplausibel: {value}")
+            return False
 
         if key in self._private_states:
             logger.warning(f"Lokaler Zugriff auf privaten State '{key}' = {value}")
@@ -125,13 +138,15 @@ class PRPStateManager:
             if key == 'rem_mon_port' and not (0 <= value <= 19):
                 logger.error(f"PRPStateManager: rem_mon_port außerhalb 0-19")
                 return False
+            if not self._plausible(key, value):
+                logger.error(f"PRPStateManager: {key} unplausibel: {value}")
+                return False
 
             validated[key] = value
 
         for key, value in validated.items():
-            if key in self._check_rights:
-                if not self._prp_root.prp_rights.is_function_allowed(self._prp_root.to_call_str, key):
-                    continue
+            if not self.is_key_allowed(key, value):
+                continue
             self._own_states[key] = value
             logger.debug(f"PRP State updated: {key} = {value}")
 
@@ -250,12 +265,12 @@ class PRPStateManager:
 
     @staticmethod
     def _encode_value(key: str, value):
-        if key in ['cli_rem_mon', 'gui_rem_mon', 'cli_esc', 'login_ok']:
+        if key in ['cli_rem_mon', 'gui_rem_mon', 'cli_esc', 'login_ok', 'log_stream']:
             return bytes([1 if value else 0])
-        if key == 'rem_mon_port':
+        if key in ('rem_mon_port', 'log_level', 'log_src'):
             return bytes([value & 0xFF])
-        if key == 'batch_wait':
-            return value.to_bytes(2, 'little')
+        if key in ('batch_wait', 'log_wait'):
+            return int(value).to_bytes(2, 'little')
         if key == 'batch_mode':
             modes = {'auto': 0, 'on': 1, 'off': 2}
             return bytes([modes.get(value, 0)])
@@ -267,11 +282,13 @@ class PRPStateManager:
 
     @staticmethod
     def _decode_value(key: str, data: bytes):
-        if key in ['cli_rem_mon', 'gui_rem_mon', 'cli_esc', 'login_ok']:
+        if not data:
+            return None
+        if key in ['cli_rem_mon', 'gui_rem_mon', 'cli_esc', 'login_ok', 'log_stream']:
             return bool(data[0])
-        if key == 'rem_mon_port':
+        if key in ('rem_mon_port', 'log_level', 'log_src'):
             return data[0]
-        if key == 'batch_wait':
+        if key in ('batch_wait', 'log_wait'):
             return int.from_bytes(data, 'little')
         if key == 'batch_mode':
             modes = {0: 'auto', 1: 'on', 2: 'off'}
@@ -305,20 +322,23 @@ class PRPStateManager:
 
         # Prüfe Rechte + Validierung → sammle erlaubte
         applied_updates = {}
+        changed = {}
         for key, value in updates.items():
-            if key in self._check_rights:
-                if not self._prp_root.prp_rights.is_function_allowed(self._prp_root.to_call_str, key):
-                    logger.info(f"PRP State: {key} abgelehnt (Rechte fehlen)")
-                    continue
-            # Weitere Validierung...
-            if self.set_own(key, value):  # Oder direkt in update_own
+            if not self.is_key_allowed(key, value):
+                logger.info(f"PRP State: {key} abgelehnt (Rechte fehlen)")
+                continue
+            old = self.get_own(key)
+            if self.set_own(key, value):
                 applied_updates[key] = value
+                if old != value:
+                    changed[key] = value
 
-        # Response mit tatsächlich übernommenen States
-        self._tx_resp_remote_state_update(applied_updates=applied_updates)
+        # Response mit tatsächlich übernommenen States. Nichts übernommen -> NACK,
+        # sonst hielte der Client ein abgelehntes Update (leeres ACK) für angenommen.
+        self._tx_resp_remote_state_update(applied_updates=applied_updates or None)
 
-        # Aktionen ausführen (z. B. Monitor abort bei gui_rem_mon=False)
-        self._response_state_update(applied_updates)
+        # Aktionen ausführen (z. B. Monitor abort bei gui_rem_mon=False) - nur echte Änderungen
+        self._response_state_update(changed)
 
         self._prp_root.handle_response(PRP_OPT_STATE_UPDATE)
 
@@ -390,16 +410,39 @@ class PRPStateManager:
         self.del_pending(PRP_OPT_STATE_UPDATE)
 
     # == Response nach, erhalten eines Updates
-    def _response_state_update(self, state_update: dict):
-        """ Checke State-updates auf Änderungen und führe Action aus """
-        # == Remote Monitor
-        if self.has_changed(state_update, 'gui_rem_mon'):
-            # == Remote Monitor STOP
-            if not state_update['gui_rem_mon']:
-                # == Lösche TX-Buffer & sende ABORT-Resp
-                self._prp_root.prp_remote_monitor.abort()
-                return
+    def _response_state_update(self, changed: dict):
+        """ Aktionen für tatsächlich geänderte States (changed = neue Werte, bereits gesetzt) """
+        # == Remote Monitor STOP: TX-Buffer löschen & ABORT senden
+        if 'gui_rem_mon' in changed and not changed['gui_rem_mon']:
+            self._prp_root.prp_remote_monitor.abort()
+        # == Log-Stream an/aus
+        if 'log_stream' in changed:
+            if changed['log_stream']:
+                self._prp_root.prp_log_stream.start()
+            else:
+                self._prp_root.prp_log_stream.stop()
         # == CLI-ESC Sync
-        if self.has_changed(state_update, 'cli_esc'):
-            # == Sync CLI-ESC Own State with remote State
-            self.set_remote('cli_esc', state_update['cli_esc'])
+        if 'cli_esc' in changed:
+            self.set_remote('cli_esc', changed['cli_esc'])
+
+    # ===================================================================
+    # Rechte / Plausibilität
+    # ===================================================================
+    def is_key_allowed(self, key: str, value=True):
+        """ Ausschalten ist immer erlaubt; Einschalten prüft Recht (und ggf. Login) der Gegenstation """
+        if key not in self._check_rights or value is False:
+            return True
+        call = self._prp_root.to_call_str
+        if key in self._needs_login and not self._prp_root.prp_auth.is_authenticated(call):
+            return False
+        return bool(self._prp_root.prp_rights.is_function_allowed(call, self._rights_fnc.get(key, key)))
+
+    @staticmethod
+    def _plausible(key: str, value):
+        if key == 'log_level':
+            return value in (10, 20, 30, 40, 50)
+        if key == 'log_src':
+            return 0 <= value <= 0xFF
+        if key == 'log_wait':
+            return 0 <= value <= 600
+        return True

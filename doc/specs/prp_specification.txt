@@ -8,8 +8,8 @@
                    ||>>_     //   \\_  ||>>_
                   (__)__)   (__)  (__)(__)__)
 ══════════════════════════════════════════════════════════════════════════
-                   PoPT Remote Protocol v1.5
-                (Stand: 04. Januar 2026)
+                   PoPT Remote Protocol v1.6
+                (Stand: 18. Dezember 2026)
 ══════════════════════════════════════════════════════════════════════════
 
 1. Allgemeine Paketstruktur (Layer 4 – gilt für OPT-ID 0–63)
@@ -82,6 +82,7 @@ OPT-ID | Richtung TX (CMD)         | Richtung RX (RESP/ACK)      | Payload
  25    | Logout                    | ACK Logout                 | leer
  26    | State Update              | ACK State Update           | Binäres State-Update (siehe 5.1) / b'OK' oder b'FAIL'
  27    | PRP-Admin                 | ACK/NACK                   | Admin-spezifisch
+ 28    | (–)                       | Log-Stream Daten           | Log-Datensätze (siehe 5.2), Server → Client
  62    | CLI-Escape                | (kein ACK)                 | CLI-Payload
  63    | PRP-Batch Frames          | (kein ACK)                 | Mehrere komplette PRP-Frames (inkl. Flags)
 
@@ -100,15 +101,76 @@ Key-ID Zuordnung (dynamisch, basierend auf Reihenfolge in _own_states):
 
     ID  Key-Name         Typ            Kodierung
     ───────────────────────────────────────────────────────────────
-     0  cli_rem_mon      bool           0x00 = False, 0x01 = True
-     1  gui_rem_mon      bool           0x00 / 0x01
-     2  rem_mon_port     uint8          0–255
-     3  rem_mon_incl     Call-Liste     Null-getrennte UTF-8 Calls + \x00\x00
-     4  rem_mon_excl     Call-Liste     dto.
-     5  batch_mode       enum           0=auto, 1=on, 2=off
-     6  batch_wait       uint16 little  Sekunden
-     7  cli_esc          bool           0x00 / 0x01
-     8  login_ok         bool           (serverseitig ignoriert!)
+     0  stat_identy      (nur Handshake, nie per State Update)
+     1  cli_rem_mon      bool           0x00 = False, 0x01 = True
+     2  gui_rem_mon      bool           0x00 / 0x01
+     3  rem_mon_port     uint8          0–255
+     4  rem_mon_incl     Call-Liste     Null-getrennte UTF-8 Calls + \x00\x00
+     5  rem_mon_excl     Call-Liste     dto.
+     6  batch_mode       enum           0=auto, 1=on, 2=off
+     7  batch_wait       uint16 little  Sekunden
+     8  cli_esc          bool           0x00 / 0x01
+     9  login_ok         bool           (serverseitig ignoriert!)
+    10  log_stream       bool           Log-Stream an/aus (ab v1.6, Login + Recht prp_admin)
+    11  log_level        uint8          Mindeststufe: 10/20/30/40/50 (DEBUG … CRITICAL)
+    12  log_src          uint8          Quellen-Bitmaske, siehe 5.2
+    13  log_wait         uint16 little  Sammelzeit in Sekunden, 0–600
+
+  v1.5 hatte in dieser Tabelle alle IDs um eins zu niedrig angegeben; maßgeblich
+  ist die Reihenfolge der Keys im Code (stat_identy = 0). Neue Keys werden nur
+  hinten angehängt, damit alte IDs gleich bleiben.
+
+  Antwort des Servers (RX-Richtung, OPT 26):
+  • Payload = die Keys, die er tatsächlich übernommen hat, im gleichen Format.
+    Der Client trägt nur diese als Gegenstellen-Zustand ein; nicht bestätigte
+    Keys gelten als abgelehnt.
+  • Payload = NACK, wenn kein einziger Key übernommen wurde (fehlendes Recht,
+    keine Anmeldung, unplausibler Wert).
+  • Unbekannte Key-IDs werden übersprungen. Ältere Stationen (< v1.6) kennen die
+    Log-Keys nicht; der Client bietet den Log-Stream deshalb erst ab PoPT-Version
+    PRP_VER_LOG_STREAM an (Versionsangabe aus dem Handshake).
+  • Ausschalten (bool → False) ist immer erlaubt, auch ohne Anmeldung.
+
+══════════════════════════════════════════════════════════════════════════
+5.2 Log-Stream – OPT-ID 28 (ab v1.6)
+══════════════════════════════════════════════════════════════════════════
+
+Der Client schaltet den Stream per State Update ein (log_stream = True plus
+log_level, log_src, log_wait). Der Server schickt danach von selbst Frames mit
+OPT-ID 28, TX-Flag = 1, LZHUF-komprimiert. Es gibt kein ACK.
+
+Quellen (Bit in log_src):
+    Bit 0  PoPT          (Logger "PoPT")
+    Bit 1  BBS           (Logger "BBS")
+    Bit 2  PRP-Admin     (Logger "PRP-Admin")
+    Bit 3  NetRom        (Logger "NetRomTraffic")
+    Bit 4  Logbuch       (Logger "Logbook")
+
+Payload = Folge von Datensätzen, jeder:
+
+┌──────────────┬────────────────────────┬────────────────────┬──────┐
+│ Zeit (3B BCD)│ Kopf (1B)              │ Text (UTF-8)       │ 0x00 │
+│ HH MM SS     │ Bit 7–5 Stufe, 4–0 Src │ max. 200 Zeichen   │      │
+└──────────────┴────────────────────────┴────────────────────┴──────┘
+
+  Stufe 1–5 = DEBUG, INFO, WARNING, ERROR, CRITICAL.
+  Stufe 0   = Meta-Datensatz; Src ist dann der Meta-Typ, Text die Anzahl (ASCII):
+      1  REPEAT   die vorige Zeile wiederholte sich n-mal
+      2  DROPPED  n Zeilen verworfen, weil der Ringpuffer der Station voll war
+  0x00 im Logtext wird durch ein Leerzeichen ersetzt; Zeilenumbrüche ebenso.
+
+Server-Verhalten:
+  • Puffer: Ring mit 200 Zeilen; Überlauf zählt DROPPED.
+  • Gleiche Folgezeilen werden zu REPEAT zusammengefasst. Wiederholt sich die
+    zuletzt gesendete Zeile, geht nur noch REPEAT raus.
+  • Gesendet wird nur, wenn keine normale CLI wartet und die Stream-Queue leer
+    ist (Vorrang der CLI, siehe Phase 2), frühestens nach log_wait Sekunden;
+    ERROR und CRITICAL sofort.
+  • Ein Frame ist höchstens PacLen × MaxFrame groß (ein Sendefenster).
+  • Eigene PRP-Meldungen unter WARNING werden nicht gestreamt (keine
+    Rückkopplung: der Stream erzeugt selbst Logzeilen).
+  • Logout, Disconnect oder log_stream = False beenden den Stream; ein
+    angefangener Frame wird per ABORT (OPT 21) abgebrochen.
 
 ══════════════════════════════════════════════════════════════════════════
 6. Kompressions-Logik

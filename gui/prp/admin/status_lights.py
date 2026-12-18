@@ -1,5 +1,6 @@
 """
-Statusleuchten im Stationskopf: die PRP-Symbole der Seitenleiste (⮔ ⚿ ⌨ ⎚ ⭿), an das Theme angepasst.
+Statusleuchten im Stationskopf: die PRP-Symbole der Seitenleiste (⮔ ⚿ ⌨ ⎚ ⭿) plus Log-Stream (▤),
+an das Theme angepasst.
 
 Jede Leuchte hat einen Zustand aus der Palette:
     ready   an (grün)          air     läuft gerade / wartet auf Antwort (bernstein, blinkt langsam)
@@ -27,6 +28,7 @@ LIGHTS = (
     ('login',     '⚿', 1.75),
     ('cli_esc',   '⌨', 1.7),
     ('monitor',   '⎚', 2.0),
+    ('log',       '▤', 1.7),
     ('pending',   '⭿', 1.7),
 )
 

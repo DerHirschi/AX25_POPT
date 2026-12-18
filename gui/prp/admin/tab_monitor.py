@@ -19,7 +19,7 @@ from cfg.logger_config import logger
 from fnc.str_fnc import tk_filter_bad_chars
 from prp.prp_const import PRP_OPT_STATE_UPDATE
 
-from .common import TabBase
+from .common import TabBase, wrap_to_width
 from .theme import tr, palette, style_text, fmt_age
 
 HISTORY_ON_SWITCH = 400          # so viele gepufferte Pakete beim Stationswechsel anzeigen
@@ -57,11 +57,6 @@ def tree_row(pack: dict):
     row = ('TX' if pack.get('tx', False) else 'RX', stamp, pack.get('port', ''), pack.get('from_call_str', ''), pack.get('to_call_str', ''), via,
            pack.get('ctl_flag', ''), pack.get('pid_flag', ''), len(payload), text[:200])
     return [tk_filter_bad_chars(v) if isinstance(v, str) else v for v in row]
-
-
-def _wrap_to_width(label):
-    """ ttk.Label bricht auf seine tatsächliche Breite um (statt fester wraplength) """
-    label.bind('<Configure>', lambda e: label.configure(wraplength=max(80, e.width)), add='+')
 
 
 class MonitorTab(TabBase):
@@ -107,7 +102,7 @@ class MonitorTab(TabBase):
         self._run_btn.grid(row=0, column=0, sticky='w')
         self._run_lbl = ttk.Label(bar, justify='left')
         self._run_lbl.grid(row=0, column=1, sticky='ew', padx=(12, 10))
-        _wrap_to_width(self._run_lbl)
+        wrap_to_width(self._run_lbl)
         self._build_display_menu(bar).grid(row=0, column=2, sticky='e', padx=(0, 10))
         views = ttk.Frame(bar)
         views.grid(row=0, column=3, sticky='e')
@@ -179,7 +174,7 @@ class MonitorTab(TabBase):
         line.columnconfigure(0, weight=1)
         self._sum_lbl = ttk.Label(line, style='PRPQuiet.TLabel', justify='left')
         self._sum_lbl.grid(row=0, column=0, sticky='ew', padx=(0, 10))
-        _wrap_to_width(self._sum_lbl)
+        wrap_to_width(self._sum_lbl)
         self._filter_btn = ttk.Button(line, command=self._toggle_filter)
         self._filter_btn.grid(row=0, column=1, sticky='e')
 
@@ -206,7 +201,7 @@ class MonitorTab(TabBase):
         hint = ttk.Label(ed, text=tr('prpa_mon_remote_hint') + ' ' + tr('prpa_mon_calls_hint'),
                          style='PRPQuiet.TLabel', justify='left')
         hint.grid(row=2, column=0, columnspan=4, sticky='ew', pady=(4, 0))
-        _wrap_to_width(hint)
+        wrap_to_width(hint)
         self._apply_btn = ttk.Button(ed, text=tr('prpa_mon_apply'), command=self._apply_filter)
         self._apply_btn.grid(row=3, column=0, columnspan=4, sticky='w', pady=(8, 0))
         ed.grid_remove()

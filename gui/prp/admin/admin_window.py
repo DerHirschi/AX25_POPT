@@ -397,6 +397,17 @@ class PRPAdminWindow(tk.Toplevel):
         else:
             lights.set('monitor', 'off', tip=tr('prpa_led_mon_off'))
 
+        # == Log-Stream
+        stream = getattr(prp, 'prp_log_stream', None)
+        if not prp.is_handshake or stream is None or not stream.remote_supports():
+            lights.set('log', 'off', tip=tr('prpa_led_log_off'))
+        elif any(k.startswith('log_') for k in pending_states):
+            lights.set('log', 'air', 'slow', tr('prpa_led_log_wait'))
+        elif rem.get('log_stream') and login_ok:
+            lights.set('log', 'ready', tip=tr('prpa_led_log_on'))
+        else:
+            lights.set('log', 'off', tip=tr('prpa_led_log_off'))
+
         # == Offen: Admin-Aufträge, Zustandsänderungen, Anmeldung
         jobs = sum(1 for j in client.get_jobs() if not j.is_final) if client is not None else 0
         open_items = jobs + (1 if pending_states else 0) + (1 if waiting else 0)

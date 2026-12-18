@@ -3,6 +3,7 @@
 PRP_SW_RESTR             = 'PoPT'       # Software restriction
 PRP_VER_RESTR            = '2.123.20'   # Version restriction - Allgemein
 PRP_VER_RESTR_HANDSHAKE  = '2.123.24'   # Version restriction - Handshake
+PRP_VER_LOG_STREAM       = '2.127.14'   # Ab dieser PoPT-Version: Log-Stream (OPT 28, log_*-States)
 ####################################################################################
 PRP_FLAG  = b'\x8D\x81'      # PRP Flag
 ####################################################################################
@@ -25,6 +26,7 @@ PRP_OPT_LOGIN_RESP      = 24 # Login Response
 PRP_OPT_LOGOUT          = 25 # Logout
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
 PRP_OPT_PRP_ADMIN       = 27 # PRP-Admin
+PRP_OPT_LOG_STREAM      = 28 # Log-Stream (Server -> Client, kein ACK, Stream-Queue)
 # 30er-Bereich reserviert für L3
 PRP_OPT_L3_SYN          = 30  # Layer 3 SYN
 PRP_OPT_L3_ACK          = 31  # Layer 3 ACK
@@ -59,6 +61,7 @@ PRP_CTL_TAB = {
                 25: 'Logout',
                 26: 'State Update',
                 27: 'PRP-Admin',
+                28: 'Log-Stream',
                 30: 'L3-SYN',
                 31: 'L3-ACK',
                 32: 'L3-FIN',

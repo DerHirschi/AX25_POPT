@@ -11,6 +11,7 @@ from .prp_const import PRP_OPT_21, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_S
 from .prp_control_handler import PRPControlHandler
 from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
+from .prp_log_stream import PRPLogStream
 from .prp_protocol_handler import PRPProtocolHandler
 from .prp_remote_monitor import PRPRemoteMonitor
 from .prp_rx_processor import PRP_RX_Processor
@@ -75,6 +76,8 @@ class PRPremote:
         self._prp_control    = PRPControlHandler(self)
         # == Remote Monitor
         self._remote_monitor = PRPRemoteMonitor(self)
+        # == Log-Stream (OPT 28)
+        self._log_stream     = PRPLogStream(self)
 
         # ===================================================================
         # Helper TX-Buffer
@@ -170,6 +173,10 @@ class PRPremote:
         return self._cli_esc
 
     @property
+    def prp_log_stream(self):
+        return self._log_stream
+
+    @property
     def prp_admin(self):
         return self._prp_admin
 
@@ -180,6 +187,7 @@ class PRPremote:
         """ Called fm ax25Conn """
         self._handshake.tasker()
         self._remote_monitor.task()
+        self._log_stream.task()
         self._prp_admin.task()
         # == PRP L3
         if self._use_transporter():
