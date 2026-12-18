@@ -121,15 +121,33 @@ class ApplyConfigTest(unittest.TestCase):
         self.assertEqual(self.cfg.routing['params']['autoipr'], 2)
         self.assertEqual(result['overwritten'], [])
 
-    def test_gui_input_wins_and_reports_overwritten(self):
+    def test_changes_elsewhere_survive(self):
         base = self.cfg.get_routing_cfg()
         self.admin.link_set('TEST01', 2, enabled=False)        # CLI meanwhile
         new = copy.deepcopy(base)
         new['alias'] = 'NEWAL'
         result = self.admin.apply_config(new, base=base)
-        self.assertTrue(self.cfg.routing['links'][0]['enabled'])  # GUI draft is stored
+        self.assertFalse(self.cfg.routing['links'][0]['enabled'])  # untouched in the editor: kept
         self.assertEqual(self.cfg.routing['alias'], 'NEWAL')
+        self.assertEqual(result['overwritten'], [])
+
+    def test_gui_input_wins_and_reports_overwritten(self):
+        base = self.cfg.get_routing_cfg()
+        self.admin.link_set('TEST01', 2, enabled=False)        # CLI meanwhile
+        new = copy.deepcopy(base)
+        new['links'][0]['info'] = 'edited in the GUI'           # same link edited in the editor
+        result = self.admin.apply_config(new, base=base)
+        self.assertTrue(self.cfg.routing['links'][0]['enabled'])  # GUI draft is stored
         self.assertEqual(result['overwritten'], ['links[TEST01/2].enabled'])
+
+    def test_check_switch_of_other_tab_survives(self):
+        base = self.cfg.get_routing_cfg()
+        self.admin.check_set(effect=True)                       # tab 'Check' meanwhile
+        new = copy.deepcopy(base)
+        new['alias'] = 'NEWAL'
+        result = self.admin.apply_config(new, base=base)
+        self.assertTrue(self.cfg.routing['check']['effect'])
+        self.assertEqual(result['overwritten'], [])
 
     def test_errors_block_apply(self):
         new = self.cfg.get_routing_cfg()

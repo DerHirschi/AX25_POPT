@@ -131,7 +131,7 @@ class RoutingAdmin:
         GUI started from, and the stored config) so the GUI can show them.
         Raises AdminValidationError when the draft has errors."""
         from core.routing.config import normalize_routing_cfg
-        from core.routing.config_check import validate, has_errors, diff_configs
+        from core.routing.config_check import validate, has_errors, diff_configs, merge_configs
         problems = validate(draft, ports=ports, node_stations=node_stations)
         if has_errors(problems):
             raise AdminValidationError(problems)
@@ -140,7 +140,18 @@ class RoutingAdmin:
         with self._lock:
             popt_cfg = self._cfg()
             stored = popt_cfg.get_routing_cfg()
-            overwritten = diff_configs(base, stored) if base is not None else []
+            overwritten = []
+            if base is not None:
+                # only what the editor changed replaces the stored config (check / debug
+                # settings of other tabs and CLI changes elsewhere stay)
+                base = normalize_routing_cfg(base)
+                base.pop('migrated_from', None)
+                stored_n = normalize_routing_cfg(stored)
+                stored_n.pop('migrated_from', None)
+                new = normalize_routing_cfg(merge_configs(base, new, stored_n))
+                new.pop('migrated_from', None)
+                changed = set(diff_configs(stored_n, new))
+                overwritten = [p for p in diff_configs(base, stored_n) if p in changed]
             new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
             popt_cfg.set_routing_cfg(new)
             self._save(popt_cfg)
