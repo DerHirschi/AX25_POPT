@@ -264,3 +264,30 @@ def test_cli_esc_only_with_real_saving():
     assert frame is not None and len(frame) + 16 <= len(CLI_TEXT)
     # andere OPT-IDs unverändert: kleine Frames gehen weiter unkomprimiert
     assert ENC.h.encode_frame(26, True, b'\x08\x01\x01') is not None
+
+
+def test_loopback_tx_and_rx_copy_are_not_repeats():
+    """ Fehlerbericht: bei Loopback zeigte die RX-Kopie nur '[PRP] repeated frame (already shown)' """
+    frame = ENC.frame(62, True, CLI_TEXT)
+    dec = PRPMonDecoder()
+    tx = _conf(frame, 0)
+    tx['tx'] = True
+    rx = _conf(frame, 0)
+    dec.feed(tx)
+    dec.feed(rx)
+    for c in (tx, rx):
+        assert not c['prp_mon']['dup']
+        out = monitor_frame_inp(c, MON)
+        assert 'repeated' not in out and 'Zeile 00' in out
+
+
+def test_repeated_plain_text_is_always_shown():
+    """ Klartext auf einem Link mit PRP: eine L2-Wiederholung wird normal angezeigt, nicht ausgeblendet """
+    dec = PRPMonDecoder()
+    dec.feed(_conf(ENC.frame(62, True, CLI_TEXT), 0))
+    text = b'Hallo, normaler Text\r'
+    first, again = _conf(text, 1), _conf(text, 1)
+    dec.feed(first)
+    dec.feed(again)
+    assert 'prp_mon' not in again
+    assert 'Hallo, normaler Text' in monitor_frame_inp(again, MON)

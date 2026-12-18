@@ -19,6 +19,29 @@ STR_TABLE_PRP = {
         'PRP-Admin: дозволити виконання команд (RUN_COMMAND)',
         'PRP-Admin: permitir ejecutar comandos (RUN_COMMAND)',
     ),
+    'prp_admin_run_cmd_all_warn': (
+        '⚠ Whitelist ist leer: Jeder Befehl ist erlaubt. Ein angemeldeter Admin kann beliebige Programme '
+        'starten. Trage die erlaubten Befehle ein (durch Leerzeichen getrennt).',
+        '⚠ Whitelist is empty: every command is allowed. A logged-in admin can start any program. '
+        'Enter the allowed commands (separated by spaces).',
+        '⚠ Whitelist is leeg: elk commando is toegestaan. Een ingelogde admin kan elk programma starten. '
+        'Vul de toegestane commando\'s in (gescheiden door spaties).',
+        '⚠ La liste blanche est vide : toute commande est autorisée. Un admin connecté peut lancer '
+        'n\'importe quel programme. Saisissez les commandes autorisées (séparées par des espaces).',
+        '⚠ Whitelist je prázdný: povolen je každý příkaz. Přihlášený admin může spustit libovolný program. '
+        'Zadejte povolené příkazy (oddělené mezerami).',
+        '⚠ Biała lista jest pusta: dozwolone jest każde polecenie. Zalogowany admin może uruchomić dowolny '
+        'program. Wpisz dozwolone polecenia (oddzielone spacjami).',
+        '⚠ A lista branca está vazia: qualquer comando é permitido. Um admin com sessão iniciada pode '
+        'executar qualquer programa. Introduza os comandos permitidos (separados por espaços).',
+        '⚠ La whitelist è vuota: ogni comando è consentito. Un admin connesso può avviare qualsiasi '
+        'programma. Inserisci i comandi consentiti (separati da spazi).',
+        '⚠ Белый список пуст: разрешена любая команда. Вошедший администратор может запустить любую '
+        'программу. Укажите разрешённые команды (через пробел).',
+        '⚠ Білий список порожній: дозволена будь-яка команда. Адміністратор після входу може запустити '
+        'будь-яку програму. Вкажіть дозволені команди (через пробіл).',
+        '⚠ La lista blanca está vacía: se permite cualquier comando. Un admin conectado puede ejecutar '
+        'cualquier programa. Introduce los comandos permitidos (separados por espacios).'),
     'prp_admin_run_cmd_hint': (
         'Achtung: Ein eingeloggter PRP-Admin kann damit Programme auf diesem Rechner starten. '
         'Rufzeichen sind auf Funk fälschbar. Nur mit Whitelist verwenden.',

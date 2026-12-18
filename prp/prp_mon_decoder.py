@@ -72,7 +72,8 @@ def _lzhuf_size(data: bytes):
 
 
 class _Link:
-    __slots__ = ('buf', 'need', 'opt', 'tx', 'z', 'len', 'parts', 'recent', 'last', 'last_ns', 'tail', 'chk')
+    __slots__ = ('buf', 'need', 'opt', 'tx', 'z', 'len', 'parts', 'recent', 'recent_prp', 'last', 'last_ns',
+                 'tail', 'chk')
 
     def __init__(self):
         self.buf = bytearray()       # laufendes PRP-Frame ab Flag
@@ -80,6 +81,7 @@ class _Link:
         self.opt = self.tx = self.z = self.len = None
         self.parts = 0
         self.recent = deque(maxlen=DUP_WINDOW)
+        self.recent_prp = deque(maxlen=DUP_WINDOW)   # Signaturen der Frames mit PRP-Anteil
         self.last = 0.0
         self.last_ns = None
         self.tail = b''              # letztes Byte 0x8D: evtl. halbes Flag
@@ -110,7 +112,9 @@ class PRPMonDecoder:
         payload = bytes(conf.get('payload') or b'')
         if not payload:
             return None
-        key = (conf.get('port'), conf.get('from_call_str'), conf.get('to_call_str'))
+        # Richtung gehört zum Schlüssel: bei Loopback/eigenen Verbindungen erscheint derselbe Frame als
+        # TX und als RX - das sind zwei Kopien, keine Wiederholung (sonst 'repeated frame' statt Inhalt)
+        key = (conf.get('port'), bool(conf.get('tx')), conf.get('from_call_str'), conf.get('to_call_str'))
         now = time.time()
         with self._lock:
             self._expire(now)
@@ -128,6 +132,8 @@ class PRPMonDecoder:
             ns = conf.get('ctl_ns')
             sig = (ns, zlib.crc32(payload))
             if sig in link.recent:
+                if sig not in link.recent_prp:
+                    return None           # wiederholter Klartext: normal anzeigen wie immer
                 res = {'dup': True, 'items': [], 'rest': b''}
                 conf['prp_mon'] = res
                 return res
@@ -140,6 +146,9 @@ class PRPMonDecoder:
             link.last_ns = ns
             rest = self._scan(link, payload, items)
             pending = bool(link.buf or link.tail)
+            # nur Frames mit PRP-Anteil gelten bei Wiederholung als 'schon gezeigt'
+            if items or pending or len(rest) < len(payload):
+                link.recent_prp.append(sig)
         if not items and not pending:
             return None
         res = {'dup': False, 'items': items, 'rest': rest}

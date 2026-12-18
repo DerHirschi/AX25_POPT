@@ -87,6 +87,27 @@ class PRPSettings(ttk.Frame):
             textvariable=self._run_cmd_whitelist_var,
         ).grid(row=8, column=1, sticky="w", padx=15, pady=8)
 
+        # Aktiv + leere Whitelist = jeder Befehl erlaubt: deutlich warnen (Text, nicht nur Farbe)
+        self._run_cmd_warn = ttk.Label(
+            main_frame,
+            text=self._getTabStr('prp_admin_run_cmd_all_warn'),
+            wraplength=600,
+            foreground='#b00020',
+        )
+        self._run_cmd_warn.grid(row=9, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 8))
+        self._run_cmd_var.trace_add('write', lambda *_: self._update_run_cmd_warn())
+        self._run_cmd_whitelist_var.trace_add('write', lambda *_: self._update_run_cmd_warn())
+
+    def _update_run_cmd_warn(self):
+        try:
+            open_all = bool(self._run_cmd_var.get()) and not self._run_cmd_whitelist_var.get().split()
+        except tk.TclError:
+            open_all = False
+        if open_all:
+            self._run_cmd_warn.grid()
+        else:
+            self._run_cmd_warn.grid_remove()
+
     def _load_cfg(self):
         cfg = POPT_CFG.prp_cfg
         try:
@@ -98,6 +119,7 @@ class PRPSettings(ttk.Frame):
         self._handshake_timeout_var.set(max(60, min(timeout, 3600)))
         self._run_cmd_var.set(bool(cfg.get('admin_run_cmd', False)))
         self._run_cmd_whitelist_var.set(' '.join(cfg.get('admin_run_cmd_whitelist', [])))
+        self._update_run_cmd_warn()
 
     def save_config(self):
         try:
