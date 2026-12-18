@@ -183,7 +183,9 @@ Admin-Payload (vor PRP-Kompression/Escaping):
 │   (1B)     │ (1B)  │                      │
 └────────────┴───────┴──────────────────────┘
 
-  ADMIN-FLAG  Bit 7  E   verschlüsselt – nicht erlaubt, wird mit NACK abgelehnt
+  ADMIN-FLAG  Bit 7  S   Request: signiert, die letzten 4 Byte der Daten sind das
+                         HMAC-Tag (siehe unten). Antwort: immer 0.
+                         (Früher E = verschlüsselt: im Amateurfunk unzulässig.)
               Bit 6  N   NACK (nur Antwort, Daten leer)
               Bit 5  V2  Request: Client versteht v2-Antworten
                          Antwort: Daten sind im v2-Format
@@ -195,6 +197,19 @@ Aushandlung: Requests bleiben kompaktes JSON. Ältere Server ignorieren Bit 5
 und antworten mit JSON; ein v2-Server antwortet nur auf Requests mit Bit 5 im
 v2-Format. Der Client erkennt das Format an jeder Antwort selbst. Antworten an
 ältere Clients sind JSON ohne Leerzeichen (separators ',' ':').
+
+Signierte Anfragen (ab PoPT PRP_VER_ADM_SIG):
+  Schlüssel nach erfolgreichem Login (beide Seiten):
+      K   = HMAC-SHA256(SHA256(Passwort), "PRP-ADM-SIG" ‖ Nonce)
+  Tag am Ende der Anfrage:
+      TAG = HMAC-SHA256(K, ZÄHLER(4B LE) ‖ ADMIN-FLAG(mit S) ‖ SEQ ‖ Daten)[0:4]
+  ZÄHLER zählt jede signierte Anfrage der Verbindung ab 0 (steht nicht im Frame).
+  Der Server akzeptiert den erwarteten Zähler bis +8 und setzt danach fort; eine
+  alte Anfrage lässt sich nicht wiederholen. Nach 3 falschen Tags endet die
+  Anmeldung. Ist die Gegenstation laut Handshake-Version signierfähig, lehnt der
+  Server unsignierte Anfragen ab (NACK); ältere Clients bleiben unsigniert.
+  Inhalt bleibt Klartext: die Signatur belegt nur die Herkunft (Schutz gegen
+  übernommene Verbindungen und gefälschte Rufzeichen).
 
 v2-Antwort, Daten:
 ┌───────┬──────────────────────────┬────────────────────┐

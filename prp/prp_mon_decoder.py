@@ -335,6 +335,9 @@ class PRPMonDecoder:
         flag, seq, body = data[0], data[1], bytes(data[2:])
         sub = SUB_OP_NAME.get(flag & 0x1F, str(flag & 0x1F))
         parts = [('REQ' if tx else 'RESP'), sub, f'#{seq}']
+        if tx and flag & 0x80:
+            body = body[:-4]          # HMAC-Tag (signierte Anfrage), nichts Lesbares
+            parts.append('signed')
         if not tx and flag & 0x40:
             parts.append('NACK')
         elif not tx and flag & 0x20:

@@ -1593,15 +1593,15 @@ for _key, _all in _P3.items():
 
 # == Phase 3a: PRP im Haupt-Monitor (Optionen -> Monitor)
 _P3A = {
-    'prp_mon_dec': (
+    'prpa_mon_dec': (
         'PRP-Inhalt', 'PRP content', 'PRP-inhoud', 'Contenu PRP', 'Obsah PRP', 'Treść PRP', 'Conteúdo PRP',
         'Contenuto PRP', 'Содержимое PRP', 'Вміст PRP', 'Contenido PRP'),
-    'prp_mon_dec_off': (
+    'prpa_mon_dec_off': (
         'Nur Kopf', 'Header only', 'Alleen kop', 'En-tête seul', 'Jen hlavička', 'Tylko nagłówek',
         'Só cabeçalho', 'Solo intestazione', 'Только заголовок', 'Лише заголовок', 'Solo cabecera'),
-    'prp_mon_dec_short': (
+    'prpa_mon_dec_short': (
         'Kurz', 'Short', 'Kort', 'Court', 'Krátce', 'Krótko', 'Curto', 'Breve', 'Кратко', 'Коротко', 'Breve'),
-    'prp_mon_dec_full': (
+    'prpa_mon_dec_full': (
         'Vollständig', 'Full', 'Volledig', 'Complet', 'Úplně', 'Pełna', 'Completo', 'Completo', 'Полностью',
         'Повністю', 'Completo'),
 }

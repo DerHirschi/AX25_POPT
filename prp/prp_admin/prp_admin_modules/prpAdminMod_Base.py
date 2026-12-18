@@ -23,10 +23,10 @@ class PRPAdminModuleBase(ABC):
     def has_admin_rights(self):
         return self._prp_admin_root.has_admin_access
 
-    def send_response(self, data=b'', encrypted=False, sub_op_id=None):
+    def send_response(self, data=b'', sub_op_id=None):
         if sub_op_id is None:
             sub_op_id = self._sub_op_id
-        self._prp_admin_root.send_response(data, encrypted=encrypted,
+        self._prp_admin_root.send_response(data,
                                            sub_op_id=sub_op_id, seq=self._request_seq)
         self._response_sent = True
 

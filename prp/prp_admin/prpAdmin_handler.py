@@ -22,7 +22,8 @@ Bit 7 6 5 4 3 2 1 0
     +---+---+---+---+---+---+---+---+
     |E  |N  |V2 | Sub-OP-ID (0-31)  |
     +---+---+---+---+---+---+---+---+
-    Bit 7 = E (Encrypted: nicht unterstützt, wird abgelehnt)
+    Bit 7 = S (Request: signiert, 4-Byte-HMAC am Ende, siehe prpAdmin_sig.py; früher E = Encrypted:
+              Verschlüsselung ist im Amateurfunk unzulässig. Antworten: immer 0)
     Bit 6 = N (NACK: Antwort ist eine Ablehnung/Fehler, Payload ggf. leer)
     Bit 5 = V2 (Request: Client versteht v2-Antworten / Antwort: Payload ist v2, siehe prpAdmin_v2.py)
     Bit 4-0 = Sub-OP-ID (0-31 -> 32 Admin-Funktionen)
@@ -32,7 +33,7 @@ SEQ-Byte (Byte 6):
 
 PAYLOAD (ab Byte 7):
   - Variable Länge
-  - Wenn E=1 -> verschlüsselt
+  - Wenn S=1 -> die letzten 4 Byte sind das HMAC-Tag
   - Inhalt abhängig von Sub-OP-ID (z. B. binär, JSON, Text)
 
 
@@ -47,6 +48,7 @@ from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_FNC_PRP_ADMIN
 
 from .prpAdmin_decoder import PRPAdminDecoder
 from .prpAdmin_processor import PRPAdminProcessor
+from .prpAdmin_sig import ADMIN_FLAG_SIG, SIG_MAX_FAILS, remote_supports_sig
 from .prpAdmin_v2 import (ADMIN_FLAG_V2, PART_MIN, ST_ERROR, compact_json, result_to_body, encode_response,
                           parse_part, decode_body)
 
@@ -235,17 +237,11 @@ class PRPAdminHandler:
         except ValueError:
             logger.warning(f"PRP-Admin [{self.uid}]: Ungueltiges Payload")
             return
+        if is_tx and not self._check_signature(decoded, payload):
+            return
         data    = decoded['data']
         seq     = decoded['seq']
         sub_op_id = decoded['sub_op_id']
-
-        if decoded['encrypted']:
-            # Es gibt (noch) keinen Crypto-Backend/Key-Austausch im PRP-Stack.
-            # Statt mit AttributeError im RX-Task abzustuerzen, sauber ablehnen.
-            logger.error(f"PRP-Admin [{self.uid}]: Verschuesselte Admin-Frames werden nicht unterstuetzt")
-            if is_tx:
-                self.send_nack(seq=seq, sub_op_id=sub_op_id)
-            return
 
         if is_tx:
             if decoded.get('v2'):
@@ -280,10 +276,10 @@ class PRPAdminHandler:
     # ===================================================================
     # Client: Admin-Request senden
     # ===================================================================
-    def send_admin_request(self, sub_op_id, payload=b'', encrypted=False, callback=None):
-        return self.send_admin_request_seq(sub_op_id, payload, encrypted, callback) is not None
+    def send_admin_request(self, sub_op_id, payload=b'', callback=None):
+        return self.send_admin_request_seq(sub_op_id, payload, callback) is not None
 
-    def send_admin_request_seq(self, sub_op_id, payload=b'', encrypted=False, callback=None, v2=False):
+    def send_admin_request_seq(self, sub_op_id, payload=b'', callback=None, v2=False):
         """
         Wie send_admin_request, gibt aber die Seq (oder None) zurück - für Aufträge/Abbruch.
         v2=True: Bit V2 setzen, der Server darf schlank (v2) antworten. Ältere Server ignorieren das Bit.
@@ -291,12 +287,8 @@ class PRPAdminHandler:
         if sub_op_id not in self._module_map:
             logger.error(f"PRP Admin: Unbekannte Sub-OP {sub_op_id}")
             return None
-        if encrypted:
-            logger.error("PRP Admin: Verschuesselung wird nicht unterstuetzt (kein Crypto-Backend)")
-            return None
-
         seq = self._processor.get_next_seq(self.uid)
-        admin_flag = (0x80 if encrypted else 0x00) | (ADMIN_FLAG_V2 if v2 else 0x00) | (sub_op_id & 0x1F)
+        admin_flag = (ADMIN_FLAG_V2 if v2 else 0x00) | (sub_op_id & 0x1F)
 
         full_payload = bytearray()
         full_payload.append(admin_flag)
@@ -577,7 +569,7 @@ class PRPAdminHandler:
     # ===================================================================
     # Response/NACK senden (Server)
     # ===================================================================
-    def send_response(self, data=b'', encrypted=False, sub_op_id=0, seq=0):
+    def send_response(self, data=b'', sub_op_id=0, seq=0):
         """
         Server: Antwort senden. data = JSON-Bytes (v1-Form mit "status") oder (dict, raw_bytes).
         Versteht der Client v2, geht sie schlank raus (Status-Byte, Hash, ggf. in Teilen), sonst
@@ -591,7 +583,7 @@ class PRPAdminHandler:
                     logger.error(f"PRP Admin [{self.uid}]: Binärantwort für v1-Client verworfen (Sub-OP {sub_op_id})")
                     result = {'status': 'error', 'reason': 'binary response needs v2'}
                 data = compact_json(result)
-            admin_flag = (0x80 if encrypted else 0x00) | (sub_op_id & 0x1F)
+            admin_flag = sub_op_id & 0x1F
             self._send_admin_frame(request=False, data=bytes([admin_flag, seq]) + bytes(data))
             return
         if result is None:
@@ -637,4 +629,52 @@ class PRPAdminHandler:
     # Frame senden
     # ===================================================================
     def _send_admin_frame(self, request, data, prio=True):
+        if request:
+            signer = self._signer
+            if signer is not None and signer.can_sign and self._remote_signs:
+                data = signer.sign(bytes(data))
         return self._prp_root.prp_tx_reliable(opt_id=PRP_OPT_PRP_ADMIN, tx_flag=request, data=data, prio=prio)
+
+    # ===================================================================
+    # Signatur (Phase 6, S2/S3)
+    # ===================================================================
+    @property
+    def _signer(self):
+        return getattr(getattr(self._prp_root, 'prp_auth', None), 'admin_sig', None)
+
+    @property
+    def _remote_signs(self):
+        """ Gegenstation kennt signierte Anfragen (Version aus dem Handshake) """
+        sm = getattr(self._prp_root, 'prp_state_manager', None)
+        if sm is None:
+            return False
+        try:
+            return remote_supports_sig(sm.get_remote('stat_identy'))
+        except (AttributeError, KeyError):
+            return False
+
+    def _check_signature(self, decoded, payload) -> bool:
+        """
+        Server: signierte Anfrage prüfen (Tag abtrennen), unsignierte nur von Stationen akzeptieren,
+        die noch nicht signieren können. False: abgelehnt (NACK ist raus).
+        """
+        signer = self._signer
+        if not decoded['signed']:
+            if signer is not None and self._remote_signs:
+                logger.warning(f"PRP-Admin [{self.uid}]: Unsignierte Anfrage von signierfähiger Station abgelehnt")
+                self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
+                return False
+            return True
+        data = signer.verify(payload) if signer is not None else None
+        if data is None:
+            logger.warning(f"PRP-Admin [{self.uid}]: Signatur falsch (Sub-OP {decoded['sub_op_id']}, "
+                           f"Seq {decoded['seq']})")
+            self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
+            if signer is not None and signer.fails >= SIG_MAX_FAILS:
+                auth = getattr(self._prp_root, 'prp_auth', None)
+                if auth is not None:
+                    auth.revoke_admin_login()
+            return False
+        decoded['data'] = data[2:]
+        decoded['signed'] = bool(data[0] & ADMIN_FLAG_SIG)
+        return True
