@@ -415,3 +415,95 @@ class TestTrafficFirstMinute(unittest.TestCase):
         clock[0] += 60
         meter.minute_tick()
         self.assertAlmostEqual(meter.snapshot()['ports'][0]['routing_share'], 10.0)
+
+
+class TestHardNrrFailure(RoutingSimBase):
+    """NRR answers with 'no route' / 'loop' are failures and lock the way at once."""
+
+    def setUp(self):
+        super().setUp()
+        from core.routing.config import getNew_check_cfg
+        self.cfg = getNew_check_cfg()
+        self.a.check.configure(self.cfg)
+        self.advance(15)
+
+    def configure(self, **values):
+        self.cfg.update(values)
+        self.a.check.configure(self.cfg)
+
+    def test_answer_status(self):
+        from ax25.ax25_netrom.nrr import answer_status
+        self.assertEqual(answer_status([dict(call='A'), dict(call='B', echo=True, reason='')]), 'ok')
+        self.assertEqual(answer_status([dict(call='B', echo=True, reason='no route')]), 'no_route')
+        self.assertEqual(answer_status([dict(call='B', echo=True, reason='loop')]), 'loop')
+        self.assertEqual(answer_status([dict(call='B', echo=True, reason='local')]), 'ok')
+        self.assertEqual(answer_status([dict(call='B', echo=True, reason='flexgate')]), 'ok')
+
+    def _break_b(self):
+        """BBB forgets its way to CCC (not yet announced): it answers our NRR with 'no route'."""
+        self.b.db.block_route(self.b.db.find_peer('CCC'), 'CCC')
+
+    def test_no_route_answer_locks(self):
+        self.configure(effect=True, passive=False)
+        self._break_b()
+        self.a.route_trace('CCC')
+        pump()
+        result = self.a.get_route_traces()[-1]
+        self.assertEqual(result['status'], 'no_route')
+        self.assertIn('<no route>', result['text'])
+        state = self.a.check.pairs[('CCC', 'BBB')]
+        # manual, passive off: a definite answer counts anyway and locks at once
+        self.assertEqual(state.state, 'dead')
+        self.assertTrue(state.blocked)
+        self.assertEqual(self.a.db.find_peer('BBB').routes['CCC'].quality, 0)
+        self.assertNotIn('CCC', self.a.check.paths)
+
+    def test_no_route_effect_off_display_only(self):
+        self._break_b()
+        self.a.route_trace('CCC')
+        pump()
+        state = self.a.check.pairs[('CCC', 'BBB')]
+        self.assertEqual(state.state, 'dead')
+        self.assertFalse(state.blocked)
+        self.assertTrue(self.a.db.find_peer('BBB').routes['CCC'].quality)
+
+    def test_loop_answer(self):
+        chk = self.a.check
+        chk.nrr_result(dict(dest='CCC', via='BBB', status='loop', text='Route (DG): AAA BBB CCC BBB*<loop> AAA'))
+        self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'dead')
+        self.assertIn('loop', self.a.db.changes[-1][2])
+
+    def test_manual_timeout_still_needs_passive(self):
+        self.configure(passive=False)
+        self.a.check.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
+        self.assertNotIn(('CCC', 'BBB'), self.a.check.pairs)
+        self.configure(passive=True)
+        self.a.check.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
+        self.assertEqual(self.a.check.pairs[('CCC', 'BBB')].state, 'suspect')
+
+    def test_suspect_rechecked_inside_window(self):
+        self.configure(on_demand=True, per_dest=6, fail_window=30, fail_count=3, min_gap=60)
+        chk = self.a.check
+        self.assertEqual(chk.recheck_gap(), 600)
+        chk.observe('CCC', 'BBB', False, 'l4')
+        chk.tick()
+        self.assertEqual(chk.sent['auto'], 1)
+        chk.pending.clear()
+        self.a.nrr.pending.clear()
+        state = chk.pairs[('CCC', 'BBB')]
+        state.last_check = time.time()
+        chk.next_auto = 0
+        chk.tick()
+        self.assertEqual(chk.sent['auto'], 1)           # not before recheck_gap
+        state.last_check -= 601
+        chk.tick()
+        self.assertEqual(chk.sent['auto'], 2)           # again, not only after per_dest (6 h)
+        chk.pending.clear()
+        self.a.nrr.pending.clear()
+        # outside fail_window: no more checks on demand
+        state.since -= 31 * 60
+        state.last_check -= 601
+        chk.next_auto = 0
+        chk.tick()
+        self.assertEqual(chk.sent['auto'], 2)
+        self.assertFalse(chk._demand)

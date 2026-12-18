@@ -15,6 +15,11 @@ Fixes:
   Zeichensatz-Erkennung wie beim AX.25 Monitor), CR/LF werden als Zeilen dargestellt.
 - popt_cfg.popt: Speichern der Hauptkonfiguration leert nicht mehr kurzzeitig
   Stations- und Port-Konfiguration der laufenden Instanz.
+- Routing-Prüfung: NRR-Antworten mit "no route" oder "loop" galten als Erfolg.
+  Sie zählen jetzt als eindeutiger Fehler und sperren den Weg sofort
+  (bei eingeschalteter Wirkung), auch bei manueller Abfrage.
+  Ein verdächtiger Weg wird bei Bedarf innerhalb des Fehlerfensters erneut
+  geprüft und nicht erst nach dem Intervall "Je Ziel höchstens alle (h)".
 
 Optimierung/Änderungen:
 - Scheduler Performance optimiert (CPU Last).

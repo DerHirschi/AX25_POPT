@@ -9,8 +9,14 @@ Per (destination, neighbour) pair a state  ok -> suspect -> dead -> ok  is kept 
     interval, byte budget per hour, pause while circuits run or the first hop is busy.
 
 'dead' needs fail_count failures within fail_window, at least one of them from an NRR
-check (a single failure never locks). ok_count successes (spaced by min_gap) or a new
-announcement after a withdrawal reactivate it; max_block ends every lock.
+check (a single timeout or L4 failure never locks). An NRR answer that came back with
+'no route' or 'loop' is a definite failure of that way: it makes the pair 'dead' at once and
+always counts, also a manual one with the passive signals off. ok_count successes (spaced by
+min_gap) or a new announcement after a withdrawal reactivate it; max_block ends every lock.
+
+On demand a suspect pair is checked again over the same neighbour every
+max(min_gap, fail_window / fail_count) while it is suspect and inside fail_window, so that
+fail_count checks fit into the window; alternatives and cyclic checks keep per_dest.
 
 Effect (config check.effect, default off -> display only, 'dead, ignored'): the route gets
 local quality 0 and further reports of that neighbour for that destination are ignored
@@ -28,6 +34,7 @@ MAX_PAIRS = 2000
 MAX_EVENTS = 20
 NRR_BASE = 20                    # L3 + L4 header of an NRR frame
 NRR_ENTRY = 8                    # call + quality byte per hop entry
+HARD_FAIL = ('no_route', 'loop')  # NRR answers that prove the way is broken (nrr.answer_status)
 
 
 def nrr_cost(hops: int) -> int:
@@ -147,15 +154,18 @@ class RouteCheck:
         info = self.pending.pop(result.get('uid'), None)
         if not dest or not via or result.get('flex'):
             return
-        ok = result.get('status') == 'ok'
+        status = result.get('status')
+        ok = status == 'ok'
+        hard = status if status in HARD_FAIL else ''
         if ok:
             path = [h['call'] for h in result.get('hops', [])]
             if path:
                 self.paths[dest] = path
         detail = result.get('text', '')[:80]
-        if not ok and not self.cfg.get('passive', True) and not (info or {}).get('auto'):
+        if not ok and not hard and not self.cfg.get('passive', True) and not (info or {}).get('auto'):
             return
-        self.observe(dest, via, ok, 'nrr' if (info or {}).get('auto') else 'nrr-manual', detail, active=True)
+        self.observe(dest, via, ok, 'nrr' if (info or {}).get('auto') else 'nrr-manual', detail, active=True,
+                     hard=hard)
 
     def on_request(self, uid: int, dest: str, via: str, hops: int, auto: bool):
         """A NRR request was sent (planner or manual): count it against the byte budget."""
@@ -169,7 +179,9 @@ class RouteCheck:
         if auto:
             self.next_auto = time.time() + self.cfg.get('min_gap', 60)
 
-    def observe(self, dest: str, nbr: str, ok: bool, source: str, detail: str = '', active: bool = False):
+    def observe(self, dest: str, nbr: str, ok: bool, source: str, detail: str = '', active: bool = False,
+                hard: str = ''):
+        """hard: reason of a definite failure ('no_route' / 'loop' NRR answer) -> 'dead' at once."""
         now = time.time()
         self.e.history.count(f"{source.split('-')[0]}_{'ok' if ok else 'fail'}", nbr)
         state = self._pair(dest, nbr)
@@ -193,6 +205,11 @@ class RouteCheck:
             return
         state.oks = 0
         state.fails.append((now, active))
+        if state.state == DEAD:
+            return
+        if hard:
+            self._set(state, DEAD, f"{source}: {hard.replace('_', ' ')}")
+            return
         if state.state == OK:
             self._set(state, SUSPECT, source)
             if self.cfg.get('on_demand') and (dest, nbr) not in self._demand:
@@ -284,19 +301,31 @@ class RouteCheck:
         links = self.cfg.get('links') or []
         return not links or peer.call in links
 
-    def _due(self, dest: str, nbr: str, now: float) -> bool:
+    def _due(self, dest: str, nbr: str, now: float, interval: float = 0.0) -> bool:
         state = self.pairs.get((dest, nbr))
-        return state is None or now - state.last_check >= self.cfg.get('per_dest', 6) * 3600
+        interval = interval or self.cfg.get('per_dest', 6) * 3600
+        return state is None or now - state.last_check >= interval
+
+    def recheck_gap(self) -> float:
+        """s between on-demand checks of a suspect pair: fail_count checks fit into fail_window."""
+        window = self.cfg.get('fail_window', 30) * 60
+        return max(float(self.cfg.get('min_gap', 60)), window / max(1, int(self.cfg.get('fail_count', 3))))
 
     def _next_candidate(self, now: float):
-        # 1. on demand: suspect pairs, the best way first, then the alternatives
-        while self._demand:
-            dest, nbr = self._demand[0]
+        # 1. on demand: suspect pairs, the suspect way again (recheck_gap), then the alternatives
+        window = self.cfg.get('fail_window', 30) * 60
+        recheck = self.recheck_gap()
+        for key in list(self._demand):
+            state = self.pairs.get(key)
+            if state is None or state.state != SUSPECT or now - state.since > window:
+                self._demand.remove(key)
+                continue
+            dest, nbr = key
             ways = self._ways(dest, with_alternatives=self.cfg.get('alternatives', True), first=nbr)
             for peer, hops in ways:
-                if self._due(dest, peer.call, now) and self._allowed_peer(peer):
+                gap = recheck if peer.call == nbr else 0.0
+                if self._due(dest, peer.call, now, gap) and self._allowed_peer(peer):
                     return dest, peer, hops
-            self._demand.popleft()
         # 2. cyclic: every destination once per interval over its best way
         if not self.cfg.get('cyclic'):
             return None
