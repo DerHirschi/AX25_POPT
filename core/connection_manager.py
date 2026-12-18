@@ -241,6 +241,10 @@ class ConnectionManager:
             return False, 'Error: Invalid Port'
         if self._popt_handler.port_manager.ax25_ports[port_id].dualPort_primaryPort:
             port_id = self._popt_handler.port_manager.ax25_ports[port_id].dualPort_primaryPort.port_id
+        # link_conn from a port that limits the target ports (Telnet port: allowed ports per port cfg)
+        port_gate = getattr(getattr(link_conn, 'own_port', None), 'link_port_allowed', None)
+        if port_gate is not None and not port_gate(port_id):
+            return False, f'Error: Port {port_id} not allowed'
         if self._popt_handler.port_manager.ax25_ports[port_id].port_typ == 'AXIP':
             if not axip_add:
                 return False, f'Error: No AXIP Address - PORT-ID: {port_id}'
