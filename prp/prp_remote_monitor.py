@@ -59,8 +59,9 @@ class PRPRemoteMonitor:
     def _is_batch_mode_auto(self):
         return self._state_manager.get_own('batch_mode') == 'auto'
 
-    def _can_send_next_batch(self, payload_len: int):
-        return self._prp_tx_buffer.can_send_next_prp_batch(payload_len)
+    def _can_send_next_batch(self):
+        """ Erst neue Monitor-Daten einreihen, wenn Prio, CLI und Stream-Queue frei sind (Phase 2) """
+        return self._prp_root.can_send_stream()
 
 
     # ===================================================================
@@ -109,11 +110,9 @@ class PRPRemoteMonitor:
         #    self._prp_root.connection.cli.cli_update_monitor(ax25frame_conf)
 
         # Batch-Entscheidung
-        payload_len = self._prp_root.connection.get_PacLen * self._prp_root.connection.get_MaxPac
-
         if (self._is_batch_mode() or
                 not self._batch_buffer.is_empty or
-                (self._is_batch_mode_auto() and not self._can_send_next_batch(payload_len))):
+                (self._is_batch_mode_auto() and not self._can_send_next_batch())):
             self._batch_buffer.buffer_write(ax25frame_conf)
             return
 
@@ -166,11 +165,7 @@ class PRPRemoteMonitor:
         if self._batch_timer > time.time() and not buffer_limit:
             return
 
-        if self._prp_root.connection is None:
-            payload_len = 750 # TODO payload_len für PRP-L3
-        else:
-            payload_len = self._prp_root.connection.get_PacLen * self._prp_root.connection.get_MaxPac
-        if not self._can_send_next_batch(payload_len) and not buffer_limit:
+        if not self._can_send_next_batch() and not buffer_limit:
             return
 
         # Timer resetten
@@ -189,7 +184,9 @@ class PRPRemoteMonitor:
         # Als echter Batch senden
         batch_frames = self._build_batch_frames()
         if batch_frames:
-            self._prp_protocol.prp_batch_tx(batch_frames)
+            # Batch-Frames auf ein L2-Sendefenster begrenzen (Preemption bleibt billig)
+            self._prp_protocol.prp_batch_tx(batch_frames,
+                                            max_frame_len=self._prp_root.get_stream_frame_budget())
 
         # Buffer leeren (falls nicht bereits durch _build_batch_frames geschehen)
         self._batch_buffer.buffer_clear()

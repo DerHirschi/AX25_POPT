@@ -453,8 +453,38 @@ class PRPremote:
         if not self._rights.get_prp_cli_esc_always(self._to_call_str):
             if not self._rights.is_function_allowed(self._to_call_str, 'cli_esc'):
                 return False
+        # Reihenfolge der CLI-Ausgabe wahren: CLI-ESC läuft über die Prio-Queue und würde
+        # sonst an noch wartender Raw-CLI vorbeiziehen -> dann ebenfalls raw senden.
+        if self._raw_cli_waiting():
+            return False
 
         return self._cli_esc.send_cli_data(payload)
+
+    # ===================================================================
+    # ==== TX-Status / Stream-Steuerung (Phase 2)
+    # ===================================================================
+    def _raw_cli_waiting(self):
+        raw_buf = getattr(self._connection, 'tx_buf_rawData', None)
+        return bool(raw_buf is not None and not raw_buf.is_empty)
+
+    def can_send_stream(self):
+        """ Stream-Erzeuger (Remote-Monitor, Log-Stream) dürfen neue Daten einreihen """
+        return self._tx_buffer.can_send_stream(raw_waiting=self._raw_cli_waiting())
+
+    def get_stream_frame_budget(self):
+        """ Max. Größe eines Stream-Frames: ein L2-Sendefenster (PacLen × MaxFrame) """
+        conn = self._connection
+        try:
+            return max(64, int(conn.get_PacLen) * int(conn.get_MaxPac))
+        except (AttributeError, TypeError, ValueError):
+            return 256
+
+    def get_tx_stats(self):
+        """ Momentaufnahme der TX-Puffer für die GUI """
+        stats = self._tx_buffer.get_stats()
+        raw_buf = getattr(self._connection, 'tx_buf_rawData', None)
+        stats['raw_cli_bytes'] = raw_buf.length if raw_buf is not None else 0
+        return stats
 
     # CLI-ESC Status Meldungen für gui.QSO
     def get_cli_esc_sender_status(self):

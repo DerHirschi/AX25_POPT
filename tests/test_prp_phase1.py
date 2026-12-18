@@ -206,6 +206,16 @@ def test_b10_monitor_frame_does_not_touch_tx_meta():
 # ======================================================================
 # Admin-Handler (B4, B7, S1, S4)
 # ======================================================================
+class _FakeConn:
+    """ Wie ax25Connection: is_tx_buff_empty ist eine Property """
+    def __init__(self):
+        self.l2_empty = True
+
+    @property
+    def is_tx_buff_empty(self):
+        return self.l2_empty
+
+
 class _AdminRoot:
     def __init__(self, admin_ok=True):
         self.to_call_str = 'MD2SAW'
@@ -214,8 +224,7 @@ class _AdminRoot:
         self.tx_busy = False
         self.prp_rights = Mock()
         self.prp_rights.is_function_allowed = Mock(return_value=admin_ok)
-        self.connection = Mock()
-        self.connection.is_tx_buff_empty = Mock(return_value=True)
+        self.connection = _FakeConn()
 
     def prp_tx_reliable(self, opt_id, tx_flag, data, prio=False, pac_size=None):
         assert opt_id == PRP_OPT_PRP_ADMIN
@@ -289,10 +298,10 @@ def test_b4_restart_runs_only_after_tx_done(monkeypatch):
     admin.task()
     assert calls == []                              # Antwort noch nicht raus
     root.tx_busy = False
-    root.connection.is_tx_buff_empty.return_value = False
+    root.connection.l2_empty = False
     admin.task()
     assert calls == []                              # L2 noch unbestätigt
-    root.connection.is_tx_buff_empty.return_value = True
+    root.connection.l2_empty = True
     admin.task()
     assert calls == ['restart']
     admin.task()

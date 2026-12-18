@@ -348,12 +348,16 @@ class PRPAdminHandler:
         if self._prp_root.is_tx_buffer():
             return False
         conn = self._prp_root.connection
-        if conn is not None and hasattr(conn, 'is_tx_buff_empty'):
+        if conn is None:
+            return True
+        # ax25Connection.is_tx_buff_empty ist eine Property (Methode bei anderen Verbindungstypen)
+        empty = getattr(conn, 'is_tx_buff_empty', True)
+        if callable(empty):
             try:
-                return bool(conn.is_tx_buff_empty())
+                empty = empty()
             except (AttributeError, TypeError):
                 return True
-        return True
+        return bool(empty)
 
     def task(self):
         """ Called fm PRPremote.tasker() """

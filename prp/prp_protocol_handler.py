@@ -31,6 +31,8 @@ class PRPProtocolHandler:
         self._cli_esc        = prp_root.prp_cli_esc
         self._prp_admin      = prp_root.prp_admin
         self._transport      = prp_root.prp_transport
+        # Geschätzte Kompressionsrate (roh/komprimiert) der Batch-Frames, wird laufend nachgeführt
+        self._batch_ratio    = 2.0
 
         # Command Dispatch
         self._handler_map = {
@@ -393,11 +395,46 @@ class PRPProtocolHandler:
 
         return cli_data
 
-    def prp_batch_tx(self, prp_frames):
-        """ Fasst mehrere PRP-Frames zu einem komprimierten Frame zusammen """
+    def prp_batch_tx(self, prp_frames, max_frame_len=None):
+        """
+        Fasst mehrere PRP-Frames zu komprimierten Batch-Frames zusammen.
+        :param max_frame_len: Max. Größe eines Batch-Frames auf dem Band (Phase 2: ein L2-Sendefenster,
+                              PacLen × MaxFrame). None = altes Verhalten (PRP_BATCH_MAX_PAY Rohdaten).
+        """
         if not prp_frames:
             return
+        if not max_frame_len:
+            self._prp_batch_tx_legacy(prp_frames)
+            return
 
+        n = len(prp_frames)
+        i = 0
+        while i < n:
+            # Gruppe anhand der geschätzten Kompressionsrate wählen
+            target_raw = max_frame_len * self._batch_ratio
+            j, raw = i, 0
+            while j < n and (j == i or raw + len(prp_frames[j]) <= target_raw):
+                raw += len(prp_frames[j])
+                j   += 1
+            data2send = None
+            for _ in range(3):  # Max. 3 Kompressionsläufe (LZHUF ≈ 25-30 ms/KB)
+                data2send = self.encode_frame(opt_id=PRP_OPT_PRP_BATCH, tx=True,
+                                              data=b''.join(prp_frames[i:j]), compress=True)
+                if not data2send or len(data2send) <= max_frame_len or j - i == 1:
+                    break
+                # Zu groß: Gruppe anteilig verkleinern
+                shrink_to = raw * max_frame_len / len(data2send) * 0.9
+                while j - i > 1 and raw > shrink_to:
+                    j   -= 1
+                    raw -= len(prp_frames[j])
+            if data2send:
+                self._batch_ratio = min(4.0, max(1.0, raw / len(data2send)))
+                logger.debug(f"PRP-Batch: {j - i} Frames, {raw} -> {len(data2send)} Bytes "
+                             f"(max {max_frame_len})")
+                self._prp_tx_buffer.write_to_buffer((PRP_OPT_PRP_BATCH, data2send), prio=False)
+            i = j
+
+    def _prp_batch_tx_legacy(self, prp_frames):
         batch_data = bytearray()
         n = 0
         for prp_frame in prp_frames:
@@ -412,9 +449,6 @@ class PRPProtocolHandler:
                 if not data2send:
                     batch_data = bytearray()
                     continue
-                logger.debug(f"Sende Batch len      : {len(batch_data)} Bytes")
-                logger.debug(f"Sende Batch-Paket len: {len(data2send)} Bytes")
-                logger.debug(f"Comp Ratio           : {len(batch_data) / len(data2send)}")
                 self._prp_tx_buffer.write_to_buffer((PRP_OPT_PRP_BATCH, data2send), prio=False)
                 batch_data = bytearray()
         # Und den Rest
@@ -422,9 +456,6 @@ class PRPProtocolHandler:
             data2send = self.encode_frame(opt_id=PRP_OPT_PRP_BATCH, tx=True, data=batch_data, compress=True)
             if not data2send:
                 return
-            logger.debug(f"Sende Batch Rest len      : {len(batch_data)} Bytes")
-            logger.debug(f"Sende Batch-Paket Rest len: {len(data2send)} Bytes")
-            logger.debug(f"Comp Ratio Rest           : {len(batch_data) / len(data2send)}")
             self._prp_tx_buffer.write_to_buffer((PRP_OPT_PRP_BATCH, data2send), prio=False)
 
     # ===================================================================

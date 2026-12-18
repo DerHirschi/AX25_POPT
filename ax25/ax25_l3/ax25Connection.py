@@ -350,20 +350,9 @@ class AX25Conn:
 
 
     def _get_payload_fm_tx_buffer(self):
-        """ TX-Buffer / PRP-Buffer / PRP-Prio-Buffer """
-        ######################################
-        # PRP TX Buffer !!                   #
-        data     = self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen))
-        data_len = len(data)
-        #################################################
-        # Normal TX Buffer                              #
-        if data_len < self.parm_PacLen:                 #
-            if not self.tx_buf_rawData.is_empty:
-                pac_len = int(self.parm_PacLen) - data_len  #
-                data   += self.tx_buf_rawData.buffer_read(pac_len)
-
-        #################################################
-        return data
+        """ PRP-Prio > normale CLI (Raw-TX-Buffer) > PRP-Stream, siehe prp/prp_tx_buffer.py """
+        return self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen),
+                                                                      raw_buf=self.tx_buf_rawData)
 
     # ========= RX
     def handle_rx(self, ax25_frame):
