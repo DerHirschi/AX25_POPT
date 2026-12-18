@@ -480,13 +480,23 @@ class TestHardNrrFailure(RoutingSimBase):
         self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'dead')
         self.assertIn('loop', self.a.db.changes[-1][2])
 
-    def test_manual_timeout_still_needs_passive(self):
+    def test_manual_timeout_counts_without_passive(self):
+        # 'no answer' of a manual check: suspect, locked after fail_count (also with passive off)
+        self.configure(passive=False, effect=True)
+        chk = self.a.check
+        for expected in ('suspect', 'suspect', 'dead'):
+            chk.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
+            state = chk.pairs[('CCC', 'BBB')]
+            self.assertEqual(state.state, expected)
+        self.assertTrue(state.blocked)
+        self.assertEqual(self.a.db.find_peer('BBB').routes['CCC'].quality, 0)
+        self.assertNotIn(('CCC', 'BBB'), chk._verify)     # verification only for 'no route' / 'loop'
+
+    def test_passive_off_still_ignores_l4(self):
         self.configure(passive=False)
-        self.a.check.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
+        cir = type('Cir', (), dict(l3node='CCC', end_cause=''))()
+        self.a.check.l4_result(cir, 'failure')
         self.assertNotIn(('CCC', 'BBB'), self.a.check.pairs)
-        self.configure(passive=True)
-        self.a.check.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
-        self.assertEqual(self.a.check.pairs[('CCC', 'BBB')].state, 'suspect')
 
     def test_suspect_rechecked_inside_window(self):
         self.configure(on_demand=True, per_dest=6, fail_window=30, fail_count=3, min_gap=60)

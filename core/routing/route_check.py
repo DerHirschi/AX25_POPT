@@ -9,7 +9,9 @@ Per (destination, neighbour) pair a state  ok -> suspect -> dead -> ok  is kept 
     interval, byte budget per hour, pause while circuits run or the first hop is busy.
 
 'dead' needs fail_count failures within fail_window, at least one of them from an NRR
-check (a single timeout or L4 failure never locks). An NRR answer that came back with
+check (a single timeout or L4 failure never locks). Every NRR result counts, a manual one
+too with the passive signals off ('passive' only switches the L4 signals); a timeout ('no
+answer') is such a normal failure and makes the pair suspect. An NRR answer that came back with
 'no route' or 'loop' is a definite failure of that way: it makes the pair 'dead' at once and
 always counts, also a manual one with the passive signals off. ok_count successes (spaced by
 min_gap) or a new announcement after a withdrawal reactivate it; max_block ends every lock.
@@ -204,8 +206,8 @@ class RouteCheck:
             else:
                 self.observe(dest, via, False, 'verify', detail, active=True)
             return
-        if not ok and not hard and not self.cfg.get('passive', True) and not (info or {}).get('auto'):
-            return
+        # every NRR result counts, also a manual one with the passive signals off: a timeout
+        # ('no answer') is a normal failure (suspect, locked after fail_count in fail_window)
         self.observe(dest, via, ok, 'nrr' if (info or {}).get('auto') else 'nrr-manual', detail, active=True,
                      hard=hard)
 
