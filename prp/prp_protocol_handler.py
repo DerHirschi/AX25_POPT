@@ -168,6 +168,10 @@ class PRPProtocolHandler:
                       1 = Mehr Fragments folgen
                       0 = Letztes Fragment
             """
+            if not self._transport.use_transporter:
+                # L3 ist auf diesem Verbindungstyp aus (B9): nicht antworten, nur verwerfen
+                logger.debug(f"PRP: L3-Frame {opt_id} ohne aktiven Transport verworfen - UID: {self._prp_root.uid}")
+                return b''
             return self._transport.handle_transport_frame(unpacked_prp_opt, payload)
 
         # =============================================

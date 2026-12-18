@@ -59,14 +59,10 @@ class PRPremote:
         self._tx_buffer      = PrpTxBuffer()
         # == RX Processor
         self._rx_processor   = PRP_RX_Processor(self)
-        # == L2 Transport-Adapter
-        #adapter        = PRPTransportAdapter()
-        #mock_transport = MockAx25Transport(name=prp_config['uid'])
-        #adapter.register_transport(mock_transport)
-        # == Transport Layer
+        # == Transport Layer (L3, EXPERIMENTELL): auf AX.25-L2 aus (L2 sichert bereits, W8).
+        # Der Scheduler entsteht erst, wenn der Verbindungstyp L3 wirklich nutzt (B9).
         self._transport      = PRPTransportLayer(self, adapter=transport_adapter)
-        # == TX-Scheduler
-        self._tx_scheduler   = PRPTxScheduler(self)
+        self._tx_scheduler   = None
         # == CLI-ESC
         self._cli_esc        = PRPCLIStreamHandler(self)
         # == PRP-Admin
@@ -92,6 +88,8 @@ class PRPremote:
         self._transport.set_conn_type(conn_typ)
         # = Helper
         self._use_transporter = lambda : self._transport.use_transporter
+        if self._use_transporter():
+            self._tx_scheduler = PRPTxScheduler(self)
 
 
     @property
@@ -195,7 +193,8 @@ class PRPremote:
         # == PRP L3
         if self._use_transporter():
             self._transport.tasker()
-            self._tx_scheduler.tasker()
+            if self._tx_scheduler is not None:
+                self._tx_scheduler.tasker()
             #self._transport_adapter.tasker()
         return True
 
@@ -244,7 +243,7 @@ class PRPremote:
         frame = self._protocol.encode_frame(opt_id,
                                             tx_flag,
                                             data,
-                                            False,
+                                            True,     # B8: L3 komprimiert wie L4
                                             True,
                                             True)
         if not frame:

@@ -1,6 +1,10 @@
 # prp/prp_transport_layer.py
 """
 PRP Transport Layer – Zuverlässiger Transport über PRP
+
+EXPERIMENTELL / im Betrieb aus: Auf AX.25-L2-Verbindungen (conn_typ 'ax25_l3') ist use_transport False,
+L2 sichert bereits (doppelte Bestätigung kostet Halbduplex-Turnarounds, ROADMAP W8). Gedacht für spätere
+verbindungslose Wege (UI/APRS/NetRom-Datagramme). PRPTxScheduler entsteht nur bei use_transport.
 - Handhabt ACK/NACK mit selektivem Bitmuster
 - Seq-Tracking, Reordering, Retrys
 - Selektiv pro OPT-ID aktivierbar

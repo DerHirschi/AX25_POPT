@@ -5,6 +5,19 @@ from prp.prp_const import PRP_FLAG, PRP_ABORT_FRAME, PRP_FEND
 from prp.prp_dec_fnc import unpack_6bit_int_and_bool
 
 
+def _escaping_ok(data, start: int, end: int) -> bool:
+    """ Payload-Bereich data[start:end] eines (evtl. unvollständigen) Frames gegen die Escape-Regel prüfen """
+    seg = data[start:end]
+    if PRP_FEND[0] in seg:
+        return False
+    j = seg.find(b'\x8f')
+    while j != -1:
+        if j + 1 < len(seg) and seg[j + 1] not in (0x92, 0x9B):
+            return False
+        j = seg.find(b'\x8f', j + 2)
+    return True
+
+
 class PRP_RX_Processor:
     """
     Verarbeitet eingehende Rohdaten (aus AX25-Connection).
@@ -90,6 +103,15 @@ class PRP_RX_Processor:
                         i = full_abort_index
                         continue
 
+                # == R1: falscher Kopf (8D 81 im Klartext)? Im echten Payload gibt es kein rohes 8D und
+                # 8F steht nur vor 92/9B. Dann ist das Flag Text: ein Byte weiter neu suchen, statt den
+                # folgenden Klartext bis zur vermeintlichen Länge zu verschlucken.
+                if opt_id not in range(30, 40) and not _escaping_ok(data, i + 5, min(data_len, i + 5 + length)):
+                    self._next_pack_meta = None
+                    rest_data.append(data[i])
+                    i += 1
+                    continue
+
                 # == Immer noch kein komplettes PRP-Frame ?
                 if frame_end > data_len:
                     # Frame unvollständig -> puffern
@@ -103,13 +125,14 @@ class PRP_RX_Processor:
                 try:
                     # == Process PRP-Frame
                     rest_data += self._prp_root.prp_rx_process(rem_mon_pack)
-                except EncodingWarning as ex:
-                    logger.debug("PRP: Data Chunk:")
-                    logger.debug(f"PRP:   DATA  : {data}")
-                    logger.debug(f"PRP:   DATA H: {bytearray2hexstr(data)}")
-                    logger.debug(f"PRP:   REST  : {rest_data}")
-                    logger.debug(f"PRP:   REST H: {bytearray2hexstr(rest_data)}")
-                    raise ex
+                except EncodingWarning:
+                    # R1: CRC falsch -> kein PRP-Frame. Das Flag-Byte ist Text, ab dem nächsten Byte
+                    # weitersuchen (vorher ging der ganze Block samt Klartext und Folge-Frames verloren).
+                    logger.debug(f"PRP: CRC-Fehler, Resync ab Byte {i + 1}: {bytearray2hexstr(data[i:frame_end])}")
+                    self._next_pack_meta = None
+                    rest_data.append(data[i])
+                    i += 1
+                    continue
 
                 self._next_pack_meta = None
                 # == Springe zum nächsten Byte nach dem Frame
@@ -159,56 +182,3 @@ class PRP_RX_Processor:
 
     def clear_comp_pack_meta(self):
         self._comp_pack_meta = None
-"""
-# test_prp_rx_processor.py
-#from prp.prp_rx_processor import PRP_RX_Processor
-from prp.prp_remote_monitor import PRPRemoteMonitor
-from prp.prp_tx_buffer import PrpTxBuffer
-from prp.prp_state_manager import PRPStateManager
-from prp.prp_protocol_handler import PRPProtocolHandler
-from prp.prp_handshake_handler import PRPHandshakeHandler
-from prp.prp_auth_handler import PRPAuthHandler
-from prp.prp_control_handler import PRPControlHandler
-
-# Mock-Klasse für PRPremote (nur das Nötigste)
-class MockPRPremote:
-    def __init__(self):
-        self.cli = None
-        self.uid = 'TEST'
-        self.tx_buffer = PrpTxBuffer()
-        self.state_manager = PRPStateManager(self)
-        self.handshake = PRPHandshakeHandler(self)
-        self.prp_auth = PRPAuthHandler(self)
-        self.rx_processor = PRP_RX_Processor(self)
-        self.protocol = PRPProtocolHandler(self)
-        self.prp_control = PRPControlHandler(self)
-        self.remote_monitor = PRPRemoteMonitor(self)
-
-    def send_cli_esc_abort_recv_status(self):
-        print("!!! ABORT ERKANNT UND VERWORFEN !!!")
-
-    def prp_rx_process(self, frame):
-        print(f"Frame dekodiert: {len(frame)} Bytes")
-        return b''
-
-    def local_response_handler(self, opt_id, resp_ok):
-        print(f"Response Handler: OPT {opt_id}, OK: {resp_ok}")
-
-if __name__ == '__main__':
-    mock = MockPRPremote()
-    processor = mock.rx_processor
-
-    # Dein Log-Datenstrom als bytes
-    data = bytes.fromhex(
-        "8d81ffb50013010000190de6e7b198fcee844843d8641c75784c29f08c0337e25fb462d8c6d58f920c47845bab03fed347cf16d7a3deeff57b7da992d37bacc58036945dce7d350d053cecf8027b33314a0801f1ff7ea561f39dfca3fd3f0e49fffd646d996adbef8c9667dce3183ecfb47ff3074217cd14817ee5185544787411ad6982a2bd9e79d905033c38bb0dcd68618d811500000f648d811a01004fd7790d0d2023204162676562726f6368656e20210d0d4d4431544553202830333a31313a3336293e"
-    )
-
-    print(f"Datenlänge: {len(data)} Bytes")
-    print("Starte Verarbeitung...\n")
-
-    result = processor.process(data)
-
-    print("\nVerarbeitung abgeschlossen.")
-    print(f"Zurückgegebene Non-PRP-Daten: {result!r}")
-
-"""

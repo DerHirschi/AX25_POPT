@@ -260,6 +260,10 @@ v2-Argumente einzelner Sub-OPs (ältere Server ignorieren sie):
 - Wenn komprimiertes Ergebnis kürzer → F2 = 1 und komprimiertes Payload senden
 - Sonst → F2 = 0 und Original-Payload senden
 - Empfänger dekomprimiert nur bei F2 = 1
+Empfang (R1): LEN und CRC sind nicht escaped. Ein Kopf gilt erst als PRP, wenn das
+Payload der Escape-Regel genügt und die CRC stimmt. Sonst ist das 8D Klartext; die
+Suche geht ab dem nächsten Byte weiter, nichts wird verworfen.
+
 - CLI-ESC (OPT 62): nur senden, wenn das fertige Frame (inkl. Escaping, Kopf und CRC) mindestens
   16 Byte kürzer ist als der Klartext. Sonst geht der Text als normale CLI-Ausgabe raus: gleich viel
   oder weniger Sendezeit und für jeden Mithörer lesbar.
