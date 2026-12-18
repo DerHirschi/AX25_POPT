@@ -56,5 +56,16 @@ class TestMonitorNetromTx(unittest.TestCase):
         self.assertEqual(frame.get_frame_conf()['netrom_cfg'], {})
 
 
+class TestRoutingMonitorNrr(unittest.TestCase):
+    def test_nrr_is_readable(self):
+        from core.routing.frame_text import describe
+        head = bytes([0x00, 0x01, 0x12, 0x34, 0x00])
+        entries = [(codec.encode_ax25call('MD1TES'), 2), (codec.encode_ax25call('DB0OST'), 0x80 | 3)]
+        frame = codec.encode_nrr('DB0OST', 'MD1TES', 25, head, entries)
+        text = describe('RX', frame)
+        self.assertIn('NRR uid=4660', text)
+        self.assertIn('MD1TES DB0OST*', text)
+
+
 if __name__ == '__main__':
     unittest.main()

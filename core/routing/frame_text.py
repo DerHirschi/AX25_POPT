@@ -42,6 +42,11 @@ def describe(direction: str, frame: bytes) -> str:
             return f"INP RIF ({len(rips)}) {items}"
         dec = codec.decode_l3(frame)
         head = f"{dec['call_from']}>{dec['call_to']} ttl={dec['time_to_live']}"
+        if codec.is_nrr(frame):
+            nrr = codec.decode_nrr(frame)
+            hops = ' '.join(codec.nrr_entry_call(raw) + ('*' if lt & codec.NRR_ECHO_FLAG else '')
+                            for raw, lt in nrr['entries'])
+            return f"{head} NRR uid={nrr['uid']} {hops}"
         if dec['call_to'] == codec.L3RTT_CALL:
             if dec.get('is_broad'):
                 return f"{head} BROAD ({len(dec.get('node_nb_list', {}))})"
