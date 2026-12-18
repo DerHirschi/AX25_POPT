@@ -1,12 +1,13 @@
 """Tab 'Links': TNN-like state of every configured link (TNN commands L + R) and link actions."""
 import tkinter as tk
-from tkinter import ttk, simpledialog
+from tkinter import ttk, simpledialog, messagebox
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from core.routing.config import getNew_link_cfg
 from gui.routing.status_model import link_state
-from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, source_text, lock_text
+from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, source_text, lock_text, \
+    link_off_from_auto, is_auto_link
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag, STATE_SYMBOL
 from gui.routing.link_dialog import LinkDialog, port_choices
 
@@ -95,7 +96,7 @@ class LinksTab(ttk.Frame):
                 f"{alias}:{peer['call']}" if alias else peer['call'],
                 typ,
                 s('rt_internal') if peer['internal'] else peer['port_id'],
-                peer_auto_text(s, peer),
+                peer_auto_text(s, peer) if is_auto_link(peer, snap) else '',
                 f'{STATE_SYMBOL[tag]} {state}',
                 f"{dst_count.get(peer['call'], 0)}/{peer['num_routes']}",
                 f"{fmt_ms(peer['my_quality'])}/{fmt_ms(peer['his_quality'])}",
@@ -152,7 +153,7 @@ class LinksTab(ttk.Frame):
                                          idle=peer.get('l3_idle', 0)),
             s('rt_link_detail_export').format(calls=' '.join(peer.get('no_export_via', [])) or '-'),
         ]
-        if peer.get('auto'):
+        if is_auto_link(peer, self._snap):
             entry = next((a for a in (self._snap.get('auto') or {}).get('links', [])
                           if (a['call'], a['port_id']) == (peer['call'], peer['port_id'])), {})
             lines.append(s('rt_link_detail_auto').format(since=fmt_age(entry.get('since', 0)) or '-',
@@ -193,12 +194,23 @@ class LinksTab(ttk.Frame):
         admin = self._win.admin()
         if peer is None or admin is None or peer['internal']:
             return
-        if peer.get('auto'):                    # not in the config: keep it first
-            self._win.set_status(self._getTabStr('rt_auto_not_configured').format(call=peer['call']), 'wait')
+        if is_auto_link(peer, self._snap):      # not in the config: store it as disabled link
+            self._auto_off(peer, admin)
             return
         new = not peer['enabled']
         text = self._getTabStr('rt_done_enabled' if new else 'rt_done_disabled').format(call=peer['call'])
         self._win.submit(admin.link_set, peer['call'], peer['port_id'], enabled=new, done_text=text)
+
+    def _auto_off(self, peer, admin):
+        """Switch an automatic link off: it is stored as configured, disabled link (a configured
+        link always wins, so autorouting does not take the station again). Switching it on again
+        is 'Link on/off' on that configured link; deleting it in the configuration releases it."""
+        s = self._getTabStr
+        if not messagebox.askyesno(s('rt_btn_enable_toggle'), s('rt_ask_auto_off').format(call=peer['call']),
+                                   parent=self):
+            return
+        self._win.submit(admin.link_put, dict(getNew_link_cfg(), **link_off_from_auto(peer)), None,
+                         done_text=s('rt_done_auto_off').format(call=peer['call']))
 
     def _take_auto(self):
         """Automatic link -> configured link: the link dialog, prefilled with call, port and
@@ -206,11 +218,11 @@ class LinksTab(ttk.Frame):
         peer = self._selected_peer()
         if peer is None or self._win.admin() is None:
             return
-        if not peer.get('auto'):
+        if not is_auto_link(peer, self._snap):
             self._win.set_status(self._getTabStr('rt_auto_already_configured').format(call=peer['call']))
             return
         link = dict(getNew_link_cfg(), **link_from_auto(peer))
-        configured = [p for p in self._snap.get('peers', []) if not p.get('auto')]
+        configured = [p for p in self._snap.get('peers', []) if not is_auto_link(p, self._snap)]
         LinkDialog(self, port_choices(), link, self._store_link,
                    [dict(call=p['call'], port_id=p['port_id']) for p in configured], self._win.add_win_gc,
                    new=True, link_calls=[p['call'] for p in configured])
