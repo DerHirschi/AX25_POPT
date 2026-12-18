@@ -36,23 +36,35 @@ FAIL_SHOW_S       = 30.0       # so lange blinkt eine Leuchte nach abgelehnter A
 
 
 
-def controls_remote(conn, prp, chosen=False) -> bool:
+def _ident_typ(ident) -> str:
+    return str(getattr(ident, 'typ', '') or '')
+
+
+def controls_remote(prp) -> bool:
     """
-    Gehört diese Verbindung in die Stationsliste? Gesteuert wird immer von einer Sysop-Station aus:
-    ist das eigene Rufzeichen dieser Verbindung eine Sysop-Station, steuern wir die Gegenstation
-    (bei Sysop <-> Sysop, z. B. Loopback MD2SAW > MD2SAW-1, erscheinen so beide Enden). Ist es
-    ein Node, sind wir die gesteuerte Seite. Eigene Kennung noch unbekannt: ausgehende Verbindungen
-    und ausdrücklich gewählte (Seitenleiste dieses Kanals) zeigen.
+    Gehört diese Verbindung in die Stationsliste? Gesteuert wird immer von einer Sysop-Station aus.
+    Maßgeblich ist zuerst die Kennung, die die Gegenstation im Handshake geschickt hat (zuverlässig,
+    auch bei Loopback, wo Richtung und eigene CLI-Kennung täuschen können):
+    - Gegenstation ist keine Sysop-Station (Node, BBS ...): wir steuern sie -> zeigen
+    - Gegenstation ist Sysop: nur zeigen, wenn wir selbst Sysop sind (Loopback MD2SAW > MD2SAW-1)
+    Vor dem Handshake: eigene CLI-Kennung (Node -> wir werden gesteuert). Ist auch die unbekannt,
+    zeigen - sonst ließe sich der Handshake für diese Verbindung gar nicht starten.
     """
     get_own = getattr(getattr(prp, 'cli', None), 'get_own_stat_identy', None)
     try:
-        own = get_own() if callable(get_own) else None
+        own_typ = _ident_typ(get_own()) if callable(get_own) else ''
     except (AttributeError, TypeError, ValueError):
-        own = None
-    typ = getattr(own, 'typ', '')
-    if typ:
-        return typ == 'SYSOP'
-    return chosen or not getattr(conn, 'is_incoming_conn', False)
+        own_typ = ''
+    try:
+        rem_typ = _ident_typ(prp.prp_state_manager.get_remote('stat_identy'))
+    except AttributeError:
+        rem_typ = ''
+    if rem_typ:
+        return rem_typ != 'SYSOP' or own_typ == 'SYSOP'
+    if own_typ:
+        return own_typ == 'SYSOP'
+    return True
+
 
 def _signs(prp) -> bool:
     """ Admin-Anfragen an diese Station gehen signiert raus (Schlüssel da, Gegenstelle kann es) """
@@ -88,7 +100,6 @@ class PRPAdminWindow(tk.Toplevel):
         self._prp = None
         self._client = None
         self._last_station_scan = 0.0
-        self._explicit_uids = set()     # eingehende Verbindungen, die ausdrücklich gewählt wurden
         self._status_until = 0.0
         self._login_sent = 0.0
         self._view = None
@@ -203,7 +214,7 @@ class PRPAdminWindow(tk.Toplevel):
             if not isinstance(prp, PRPremote):     # NetRom-L4 hat ein Dummy ohne Admin
                 continue
             uid = str(conn.uid)
-            if not controls_remote(conn, prp, uid in self._explicit_uids):
+            if not controls_remote(prp):
                 continue
             res[uid] = (conn, prp)
         return res
@@ -244,8 +255,6 @@ class PRPAdminWindow(tk.Toplevel):
 
     def select_station(self, uid):
         """ Von außen (PRP-Seitenleiste): diese Verbindung auswählen """
-        if uid:
-            self._explicit_uids.add(str(uid))
         self._scan_stations(prefer=uid)
         if self._st_tree.exists(uid):
             self._st_tree.selection_set(uid)
