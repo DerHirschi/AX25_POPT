@@ -238,7 +238,7 @@ class LogsTab(TabBase):
             pend = self.prp.prp_state_manager.pending_states.get(PRP_OPT_STATE_UPDATE) or {}
         except AttributeError:
             return False
-        return any(k.startswith('log_') for k in pend)
+        return any(k.startswith('log_') for k in list(pend))
 
     def _settings(self):
         lvl = {v: k for k, v in self._lvl_labels.items()}.get(self._lvl_var.get(), 30)

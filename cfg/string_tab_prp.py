@@ -1607,6 +1607,30 @@ _P3A = {
 }
 # == Phase 5 Rest: PRP-Leiste in der Seitenleiste (guiPRP_control.py)
 _P3A.update({
+    'prpa_login_no_pw': (
+        'Kein Passwort für {} hinterlegt. Trage es in der Benutzerdatenbank ein (PRP-Passwort).',
+        'No password stored for {}. Enter it in the user database (PRP password).',
+        'Geen wachtwoord opgeslagen voor {}. Vul het in de gebruikersdatabase in (PRP-wachtwoord).',
+        "Aucun mot de passe enregistré pour {}. Saisissez-le dans la base d'utilisateurs (mot de passe PRP).",
+        'Pro {} není uloženo heslo. Zadejte ho v databázi uživatelů (heslo PRP).',
+        'Brak zapisanego hasła dla {}. Wpisz je w bazie użytkowników (hasło PRP).',
+        'Nenhuma palavra-passe guardada para {}. Introduza-a na base de utilizadores (palavra-passe PRP).',
+        'Nessuna password salvata per {}. Inseriscila nel database utenti (password PRP).',
+        'Для {} не сохранён пароль. Укажите его в базе пользователей (пароль PRP).',
+        'Для {} не збережено пароль. Вкажіть його в базі користувачів (пароль PRP).',
+        'No hay contraseña guardada para {}. Introdúcela en la base de usuarios (contraseña PRP).'),
+    'prpa_con_station': (
+        'Konsole für {}',
+        'Console for {}',
+        'Console voor {}',
+        'Console pour {}',
+        'Konzole pro {}',
+        'Konsola dla {}',
+        'Consola para {}',
+        'Console per {}',
+        'Консоль для {}',
+        'Консоль для {}',
+        'Consola para {}'),
     'prpa_need_login': (
         'Erst anmelden. Ohne Anmeldung lehnt die Station Verwaltungsanfragen ab.',
         'Log in first. Without a login the station refuses admin requests.',

@@ -59,6 +59,7 @@ def test_sessions_get_real_prp():
 def test_plain_text_still_reaches_cli():
     _eng, a, b = _pair()
     a.send_data(b'Hallo Node\r', gui_echo=False)
+    a.cron()          # Klartext geht wie bei AX.25 über den PRP-Sendepuffer raus (nie mitten in einen Frame)
     b.cli.cli_exec.assert_called_with(b'Hallo Node\r')
 
 
@@ -100,3 +101,64 @@ def test_link_sessions_pass_data_untouched():
     frame = b'\x8d\x81\x14\x00\x00xx'
     b.receive_netrom_data(frame)
     assert b.LINK_rx_buff.buffer_flush() == frame
+
+
+def test_plain_text_never_inside_prp_frame_on_l4():
+    """ Review-Fund: CLI-Text ging per l4_send sofort raus, mitten in einen halb gesendeten PRP-Frame """
+    import os
+    eng, a, b = _pair()
+    a.prp.manual_handshake()
+    for _ in range(20):
+        a.cron()
+        b.cron()
+    wire = []
+
+    class _Hold:
+        def l4_send(self, cir, data):
+            cir.tx_in.append(bytes(data))
+            wire.append(bytes(data))
+            return True
+    b._popt_handler.get_routing_engine = lambda: _Hold()
+    b.prp.prp_tx(27, False, os.urandom(1000), prio=True, compress=False)
+    b.parm_MaxFrame = 2
+    b.cron()
+    b.tx_buf_rawData.buffer_write(b'CLI TEXT\r')
+    for _ in range(4):
+        b.circuit.tx_in.clear()
+        b.cron()
+    stream = b''.join(wire)
+    assert stream.endswith(b'CLI TEXT\r')
+    a.cli.cli_exec.reset_mock()
+    for w in wire:
+        a.receive_netrom_data(w)
+    assert [c.args[0] for c in a.cli.cli_exec.call_args_list] == [b'CLI TEXT\r']
+
+
+def test_remote_monitor_skips_netrom_interlinks():
+    """ Review-Fund: Interlink-Frames des eigenen Circuits wurden mitgeschickt -> Rückkopplung """
+    import datetime
+    from ax25.ax25_l2.ax25dec_enc import AX25Frame
+
+    def conf(frm, to, cf):
+        frame = AX25Frame(dict(from_call_str=frm, to_call_str=to, via_calls=[], axip_add=('', 0)))
+        frame.ctl_byte.IcByte()
+        frame.pid_byte.pac_types[0xCF if cf else 0xF0]()
+        frame.payload = b'\x00' * 30
+        frame.encode_ax25frame()
+        c = frame.get_frame_conf()
+        c.update(tx=True, port=1, rx_time=datetime.datetime.now(), uid=f'{frm}:{to}')
+        return c
+    eng, a, b = _pair()
+    a.prp.manual_handshake()
+    for _ in range(20):
+        a.cron()
+        b.cron()
+    sm = b.prp.prp_state_manager
+    sm.set_own('gui_rem_mon', True)
+    sm.set_own('rem_mon_port', 1)
+    seen = []
+    b._prp_remote.remote_monitor_update = lambda c: seen.append((c['from_call_str'], c['to_call_str']))
+    b.remote_monitor_update_tx(conf('MD2SAW-1', 'NODE2', True))    # Interlink (PID CF)
+    b.remote_monitor_update_tx(conf('NODE2', 'MD2SAW-1', False))   # RR/I auf demselben Link
+    b.remote_monitor_update_tx(conf('DL1ABC', 'DB0XYZ', False))    # normaler Verkehr
+    assert seen == [('DL1ABC', 'DB0XYZ')]

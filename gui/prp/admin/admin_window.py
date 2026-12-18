@@ -241,12 +241,16 @@ class PRPAdminWindow(tk.Toplevel):
             text = f'{symbol} {prp.to_call_str}'
             ch = tr('prpa_ch').format(int(getattr(conn, 'ch_index', 0)))
             if tree.exists(uid):
-                if tree.item(uid, 'text') != text or tree.item(uid, 'tags') != (state,):
+                if (tree.item(uid, 'text') != text or tree.item(uid, 'tags') != (state,)
+                        or tuple(tree.item(uid, 'values')) != (ch,)):
                     tree.item(uid, text=text, values=(ch,), tags=(state,))
             else:
                 tree.insert('', 'end', iid=uid, text=text, values=(ch,), tags=(state,))
         self._stations = {uid: prp for uid, (_c, prp) in found.items()}
-        if self._uid not in found:
+        if self._uid in found and found[self._uid][1] is not self._prp:
+            # Schnell neu verbunden, gleiche UID: neue PRP-Instanz übernehmen (die alte ist tot)
+            self._select(self._uid)
+        elif self._uid not in found:
             target = prefer if prefer in found else (next(iter(sorted(found))) if found else None)
             if target:
                 tree.selection_set(target)
@@ -369,9 +373,12 @@ class PRPAdminWindow(tk.Toplevel):
         if state == 'none':
             prp.manual_handshake()
         elif state == 'handshake':
-            self._login_sent = time.time()
             self._login_failed = 0.0
-            prp.cmd_login_request()
+            if prp.cmd_login_request():
+                self._login_sent = time.time()
+            else:
+                # nichts gesendet (meist kein Passwort hinterlegt): sagen, statt 120 s zu warten
+                self.set_status(tr('prpa_login_no_pw').format(prp.to_call_str), 'danger')
         else:
             prp.cmd_logout()
             if self._client is not None:
@@ -449,7 +456,7 @@ class PRPAdminWindow(tk.Toplevel):
         stream = getattr(prp, 'prp_log_stream', None)
         if not prp.is_handshake or stream is None or not stream.remote_supports():
             lights.set('log', 'off', tip=tr('prpa_led_log_off'))
-        elif any(k.startswith('log_') for k in pending_states):
+        elif any(k.startswith('log_') for k in list(pending_states)):
             lights.set('log', 'air', 'slow', tr('prpa_led_log_wait'))
         elif rem.get('log_stream') and login_ok:
             lights.set('log', 'ready', tip=tr('prpa_led_log_on'))
@@ -547,6 +554,13 @@ class PRPAdminWindow(tk.Toplevel):
         return False
 
     def destroy_win(self):
+        for tab, _k in self._tabs:
+            closing = getattr(tab, 'on_close', None)
+            if callable(closing):
+                try:
+                    closing()
+                except tk.TclError:
+                    pass
         try:
             self._gui_root.toplevel_manager.prp_admin_win = None
         except AttributeError:

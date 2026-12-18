@@ -319,6 +319,10 @@ class PRPAdminClient:
                     job.rx_bytes = rx_bytes
                 elif job.state == JOB_RECEIVING:
                     job.rx_bytes = job.rx_total   # Frame komplett, wird verarbeitet
+                if receiving and job.activity == now:
+                    # Link ist belegt: die dahinter wartenden Aufträge laufen nicht ab
+                    for other in waiting[1:]:
+                        other.activity = now
 
     # ======================================================================
     # Cache

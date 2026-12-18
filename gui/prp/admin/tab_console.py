@@ -20,6 +20,20 @@ DANGEROUS = ('RESTART_POPT', 'REBOOT', 'SHUTDOWN', 'DISCONNECT_ALL', 'RUN_COMMAN
              'CLEAR_LOGS', 'CLEAR_STATS', 'SET_CONFIG', 'SET_USERDB')
 
 
+def _printable(value):
+    """ Ergebnis für json.dumps: Binäranteile (v2 '_raw') als Text bzw. Größe statt TypeError """
+    if isinstance(value, dict):
+        return {k: _printable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_printable(v) for v in value]
+    if isinstance(value, (bytes, bytearray)):
+        try:
+            return bytes(value).decode('utf-8')
+        except UnicodeDecodeError:
+            return f'<{len(value)} B binär>'
+    return value
+
+
 def parse_console_line(line: str):
     """ 'GET_CONFIG op=get key=gui' -> ('GET_CONFIG', {'op': 'get', 'key': 'gui'}); ValueError bei Fehler """
     line = line.strip()
@@ -83,6 +97,12 @@ class ConsoleTab(TabBase):
         self._entry.bind('<Tab>', self._complete)
 
     def on_station(self):
+        # Ausgabe der vorigen Station weg: sonst sieht es aus, als liefe die nächste Eingabe dorthin
+        self._out.configure(state='normal')
+        self._out.delete('1.0', tk.END)
+        self._out.configure(state='disabled')
+        if self.prp is not None:
+            self._write(tr('prpa_con_station').format(self.call), 'meta')
         pal = palette(self)
         style_text(self._out)
         self._out.tag_configure('cmd', font=self.fonts.mono_bold)
@@ -126,7 +146,7 @@ class ConsoleTab(TabBase):
         meta = tr('prpa_con_meta').format(job.sub_op, fmt_bytes(job.rx_total), fmt_duration(took))
         self._write(meta, 'meta')
         if job.result is not None:
-            self._write(json.dumps(job.result, indent=2, ensure_ascii=False), '' if job.ok else 'err')
+            self._write(json.dumps(_printable(job.result), indent=2, ensure_ascii=False), '' if job.ok else 'err')
         else:
             self._write(tr('prpa_error_reason').format(job.error), 'err')
 

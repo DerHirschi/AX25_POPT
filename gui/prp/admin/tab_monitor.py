@@ -239,6 +239,7 @@ class MonitorTab(TabBase):
         self._uid = uid
         self._clear()
         self._expect = None
+        self._last_rx = 0.0
         if self.prp is None:
             return
         self._load_remote_settings()

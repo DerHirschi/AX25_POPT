@@ -1,0 +1,86 @@
+"""
+PRP-Admin-Fenster: Befunde der Code-Prüfung (Login ohne Passwort, Editor-Änderungen, schnelles
+Neuverbinden, Konsole mit Binäranteil, Download beim Stationswechsel). Braucht DISPLAY (xvfb-run).
+"""
+import time
+from types import SimpleNamespace
+from tests.test_prp_admin_gui_flow import setup  # noqa: F401  (Fixture)
+
+
+def _hs(s):
+    s.win._auth_action(); s.pump()
+    assert s.a.prp.is_handshake
+
+
+def test_login_no_password(setup):
+    s = setup
+    _hs(s)
+    s.a.prp._rights.get_auth_password = lambda c: ''
+    s.a.prp._rights.get_sys_password = lambda c: ''
+    s.win._auth_action()
+    s.pump(30)
+    # nichts gesendet: kein 120-s-Warten, sondern sofort ein Hinweis
+    assert str(s.win._auth_btn.cget('state')) != 'disabled'
+    assert s.win._login_sent == 0.0 or time.time() - s.win._login_sent > 60
+    assert s.a.prp.to_call_str in s.win._status.cget('text')
+
+
+def test_login_nack_feedback(setup):
+    s = setup
+    _hs(s)
+    s.a.prp._rights.get_auth_password = lambda c: 'falsch'
+    s.win._auth_action()
+    s.pump(40)
+    assert not s.a.prp.get_rem_state_by_key('login_ok')
+    assert s.win._login_failed > 0.0
+
+
+def test_editor_changes_lost_without_login(setup):
+    s = setup
+    _hs(s)
+    ed = s.win._tabs[2][0]
+    ed._values['x'] = {'a': 1}
+    ed._changes['x.a'] = 2
+    ed._send_changes()
+    s.pump(3)
+    assert ed._changes == {'x.a': 2}       # nicht angemeldet, nichts gesendet: Änderung bleibt
+
+
+def test_stale_prp_after_fast_reconnect(setup):
+    s = setup
+    win = s.win
+    old = win._prp
+    from tests.test_prp_netrom_l4 import _pair
+    # simulate: connection gone and a new one with the same PRP uid in between two scans
+    eng2, a2, b2 = _pair()
+    a2.prp._uid = old.uid
+    a2.cli.get_own_stat_identy = s.a.cli.get_own_stat_identy
+    b2.cli.get_own_stat_identy = s.b.cli.get_own_stat_identy
+    a2.cli.stat_identifier = None
+    a2.ch_index = 1
+    ph = SimpleNamespace(connection_manager=SimpleNamespace(get_all_connections=lambda with_null=True: {1: a2}))
+    s.gui_root.get_PH_mainGUI = lambda: ph
+    win._last_station_scan = 0
+    win.tasker()
+    assert win._prp is a2.prp              # neue Instanz übernommen, nicht die tote
+
+
+def test_console_raw_result(setup):
+    s = setup
+    con = s.win._tabs[7][0]
+    job = SimpleNamespace(done_at=1.0, sent_at=0.5, created=0.0, sub_op='GET_LOGS', rx_total=10,
+                          result={'status': 'ok', '_raw': b'log line\n'}, ok=True, error='')
+    con._on_done(job)
+    assert 'log line' in con._out.get('1.0', 'end')
+
+
+def test_files_switch_does_not_cancel(setup):
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    files = s.win._tabs[5][0]
+    job = files.request('SYS_INFO', {}, label='x', on_done=lambda j: None)   # stands in for a running range job
+    files._dl = {'client': files.client, 'job': job, 'path': 'p', 'name': 'n', 'target': 'x.part',
+                 'chunks': 1, 'size': 1, 'next': 0, 'data': bytearray(), 'wire': 0, 'received': 0, 'started': 0}
+    s.win._select(None)
+    assert job.is_final                # Gegenstation bekommt CANCEL, Auftrag ist zu
+    assert job.seq not in s.a.prp.prp_admin._pending_requests

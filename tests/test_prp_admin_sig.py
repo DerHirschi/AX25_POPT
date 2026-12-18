@@ -107,9 +107,18 @@ def test_tampered_body_rejected():
 
 
 def test_unsigned_from_capable_client_rejected():
-    cl, sv = _pair(keys=False)            # Client hat keinen Schlüssel, kann aber signieren
+    # Gegenstation ist angemeldet (Server hat den Schlüssel), schickt aber unsigniert: ablehnen
+    cl, sv = _pair(keys=False)
+    sv.prp_auth.admin_sig.set_rx_key(derive_key(hashlib.sha256(b'geheim').digest(), os.urandom(16)))
     got = _ping(cl)
     assert got == [] or not _ok(got)
+
+
+def test_unsigned_without_login_decided_by_rights_only():
+    # Nicht angemeldet (kein Schlüssel, Rechtestufe ohne Login-Pflicht): wie vor der Signatur
+    cl, sv = _pair(keys=False)
+    assert _ok(_ping(cl))
+    assert _ok(_ping(cl))                 # und die Folge bleibt nicht hängen
 
 
 def test_old_peers_stay_unsigned():

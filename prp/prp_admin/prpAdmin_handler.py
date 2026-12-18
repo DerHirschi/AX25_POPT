@@ -220,7 +220,7 @@ class PRPAdminHandler:
         if (now - self._last_cleanup).total_seconds() < self._cleanup_interval:
             return
         self._last_cleanup = now
-        expired = [seq for seq, p in self._pending_requests.items()
+        expired = [seq for seq, p in list(self._pending_requests.items())
                    if (now - p['ts']).total_seconds() > ADMIN_PENDING_TIMEOUT]
         for seq in expired:
             logger.warning(f"PRP Admin [{self.uid}]: Pending-Request Seq {seq} timeout")
@@ -250,6 +250,7 @@ class PRPAdminHandler:
                 self._v2_req.pop(seq, None)
             if not self.has_admin_access:
                 self.send_nack(seq=seq, sub_op_id=sub_op_id)
+                self._processor.consume(self.remote_key, seq)   # Seq verbraucht, sonst blockiert die Folge
                 return
             self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
         else:
@@ -660,9 +661,12 @@ class PRPAdminHandler:
         """
         signer = self._signer
         if not decoded['signed']:
-            if signer is not None and self._remote_signs:
+            # Nur angemeldete Gegenstationen haben einen Schlüssel und müssen signieren. Ohne Login
+            # (Rechtestufe mit no_login) bleibt es wie vor der Signatur: Rechte entscheiden allein.
+            if signer is not None and self._remote_signs and signer.has_rx_key:
                 logger.warning(f"PRP-Admin [{self.uid}]: Unsignierte Anfrage von signierfähiger Station abgelehnt")
                 self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
+                self._processor.consume(self.remote_key, decoded['seq'])   # Seq verbraucht, sonst blockiert die Folge
                 return False
             return True
         data = signer.verify(payload) if signer is not None else None
@@ -670,6 +674,7 @@ class PRPAdminHandler:
             logger.warning(f"PRP-Admin [{self.uid}]: Signatur falsch (Sub-OP {decoded['sub_op_id']}, "
                            f"Seq {decoded['seq']})")
             self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
+            self._processor.consume(self.remote_key, decoded['seq'])   # Seq verbraucht, sonst blockiert die Folge
             if signer is not None and signer.fails >= SIG_MAX_FAILS:
                 auth = getattr(self._prp_root, 'prp_auth', None)
                 if auth is not None:

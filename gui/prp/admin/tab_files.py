@@ -154,6 +154,7 @@ class FilesTab(TabBase):
     # ======================================================================
     def on_station(self):
         if self._dl:
+            self._cancel_remote()
             self._abort(tr('prpa_files_aborted_station'))
         pal = palette(self)
         self._tree.tag_configure('dir', foreground='')
@@ -342,7 +343,8 @@ class FilesTab(TabBase):
         if not target:
             return
         self._targets[(self.call, path)] = target
-        self._dl = {'path': path, 'name': name, 'target': target, 'chunks': max(1, math.ceil(size / DEFAULT_CHUNK)),
+        self._dl = {'client': self.client,
+                    'path': path, 'name': name, 'target': target, 'chunks': max(1, math.ceil(size / DEFAULT_CHUNK)),
                     'size': size, 'next': 0, 'data': bytearray(), 'job': None, 'wire': 0, 'received': 0,
                     'started': time.time()}
         self._bar.configure(maximum=self._dl['chunks'], value=0)
@@ -515,6 +517,19 @@ class FilesTab(TabBase):
         self._reset_controls()
         self._state.configure(text=text, style='PRPReady.TLabel')
         self.win.set_status(text, 'ready')
+
+    def _cancel_remote(self):
+        """ Laufenden Teil-Auftrag abbrechen: sonst sendet die Gegenstation weiter über den Link """
+        d = self._dl
+        if d and d.get('job') is not None and d.get('client') is not None:
+            d['client'].cancel(d['job'].id)
+
+    def on_close(self):
+        """ Fenster wird geschlossen """
+        if self._dl:
+            self._cancel_remote()
+            self._close_part(self._dl)
+            self._dl = None
 
     def _stop(self):
         d = self._dl

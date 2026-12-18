@@ -497,9 +497,13 @@ class EditorTab(TabBase):
     def _send_changes(self):
         for args, label, top, paths in self._set_requests():
             values = {p: self._changes[p] for p in paths}
-            self.request(self._sub_set, args, label=label,
-                         on_done=lambda job, t=top, v=values: self._on_set(job, t, v))
-        self._changes.clear()
+            job = self.request(self._sub_set, args, label=label,
+                               on_done=lambda job, t=top, v=values: self._on_set(job, t, v))
+            if job is None or (job.is_final and not job.ok):
+                # nicht gesendet (nicht angemeldet, abgebrochen, Sendefehler): Änderungen behalten
+                continue
+            for p in paths:
+                self._changes.pop(p, None)
         self._mark_tree()
         self._update_footer()
 
