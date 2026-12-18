@@ -2,7 +2,7 @@
 Stationsliste im PRP-Admin. Gesteuert wird immer von einer Sysop-Station aus:
 - Sysop -> Node (MD2SAW CH 1 -> MD1TES CH 13 im selben PoPT): nur CH 1 (MD1TES) erscheint
 - Sysop <-> Sysop (Loopback MD2SAW > MD2SAW-1): beide Enden erscheinen
-- vor dem Handshake ohne bekannte Kennung: zeigen (sonst kein Handshake startbar)
+- vor dem Handshake: Kennung aus dem Connect-Text; keine PoPT-Kennung -> nur bei eigener Sysop-Seite
 Mit echten PRPremote-Instanzen (NET/ROM-L4-Sessions aus dem Phase-7-Test).
 """
 from types import SimpleNamespace
@@ -28,6 +28,8 @@ def _setup(own_a, own_b):
     _eng, a, b = _pair()                    # a: MD2SAW ruft MD2BBS (ausgehend), b: eingehend
     a.cli.get_own_stat_identy = (lambda: get_station_id_obj(own_a)) if own_a else (lambda: None)
     b.cli.get_own_stat_identy = (lambda: get_station_id_obj(own_b)) if own_b else (lambda: None)
+    a.cli.stat_identifier = None                 # Kennung der Gegenstation aus dem Connect-Text
+    b.cli.stat_identifier = None
     return a, b
 
 
@@ -47,9 +49,27 @@ def test_incoming_sysop_side_listed_when_we_are_sysop():
     assert _listed([a, b]) == {str(b.uid)}
 
 
-def test_unknown_identity_listed_so_handshake_can_start():
-    a, b = _setup(None, None)
-    assert _listed([a, b]) == {str(a.uid), str(b.uid)}
+def test_unknown_station_not_listed():
+    # kein PoPT erkannt, eigene Seite kein Sysop (z. B. CB0SAW ruft die Node MD1TES)
+    a, b = _setup(None, NODE)
+    assert _listed([a, b]) == set()
+
+
+def test_before_handshake_connect_identity_decides():
+    # Loopback vor dem Handshake: CH 1 kennt 'PoPTNode' aus dem Connect-Text, CH 13 'PoPT'
+    a, b = _setup(None, NODE)
+    a.cli.stat_identifier = get_station_id_obj(NODE)
+    b.cli.stat_identifier = get_station_id_obj(SYSOP)
+    assert _listed([a, b]) == {str(a.prp.uid)}
+
+
+def test_same_connection_uid_both_ends_listed():
+    # Loopback: beide Verbindungen haben dieselbe Verbindungs-UID, die PRP-UIDs unterscheiden sich
+    a, b = _setup(SYSOP, SYSOP)
+    ca = SimpleNamespace(uid='MD1TES:MD2SAW-1', prp=a.prp, ch_index=1)
+    cb = SimpleNamespace(uid='MD1TES:MD2SAW-1', prp=b.prp, ch_index=13)
+    assert str(a.prp.uid) != str(b.prp.uid)
+    assert _listed([ca, cb]) == {str(a.prp.uid), str(b.prp.uid)}
 
 
 def test_real_handshake_then_list():
@@ -102,8 +122,8 @@ def test_remote_monitor_packets_reach_admin_tab_for_incoming_side():
                           _monitor_tab=lambda: SimpleNamespace(add_packet=got.append))
     win._is_selected_prp = lambda u: aw.PRPAdminWindow._is_selected_prp(win, u)
     aw.PRPAdminWindow.rem_mon_update(win, {'n': 1}, 'MD2SAW-1:MD1TES')   # PRP-UID
-    aw.PRPAdminWindow.rem_mon_update(win, {'n': 2}, 'MD1TES:MD2SAW-1')   # Verbindungs-UID
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 2}, 'MD1TES:MD2SAW-1')   # Gegenrichtung (CH 1)
     aw.PRPAdminWindow.rem_mon_update(win, {'n': 3}, 'DL1ABC:MD2SAW')     # andere Station
     win._prp = None
     aw.PRPAdminWindow.rem_mon_update(win, {'n': 4}, 'MD2SAW-1:MD1TES')   # keine Station gewählt
-    assert got == [{'n': 1}, {'n': 2}]
+    assert got == [{'n': 1}]

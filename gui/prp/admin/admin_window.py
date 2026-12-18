@@ -43,27 +43,26 @@ def _ident_typ(ident) -> str:
 def controls_remote(prp) -> bool:
     """
     Gehört diese Verbindung in die Stationsliste? Gesteuert wird immer von einer Sysop-Station aus.
-    Maßgeblich ist zuerst die Kennung, die die Gegenstation im Handshake geschickt hat (zuverlässig,
-    auch bei Loopback, wo Richtung und eigene CLI-Kennung täuschen können):
-    - Gegenstation ist keine Sysop-Station (Node, BBS ...): wir steuern sie -> zeigen
+    Maßgeblich ist die Kennung der Gegenstation - aus dem PRP-Handshake, sonst die, die sie beim
+    Connect geschickt hat (CLI). Richtung und eigene CLI-Kennung täuschen beim Loopback.
+    - Gegenstation ist keine Sysop-Station (Node ...): wir steuern sie -> zeigen
     - Gegenstation ist Sysop: nur zeigen, wenn wir selbst Sysop sind (Loopback MD2SAW > MD2SAW-1)
-    Vor dem Handshake: eigene CLI-Kennung (Node -> wir werden gesteuert). Ist auch die unbekannt,
-    zeigen - sonst ließe sich der Handshake für diese Verbindung gar nicht starten.
+    - Gegenstation unbekannt (kein PoPT erkannt): nur zeigen, wenn wir Sysop sind
     """
-    get_own = getattr(getattr(prp, 'cli', None), 'get_own_stat_identy', None)
+    cli = getattr(prp, 'cli', None)
+    get_own = getattr(cli, 'get_own_stat_identy', None)
     try:
         own_typ = _ident_typ(get_own()) if callable(get_own) else ''
     except (AttributeError, TypeError, ValueError):
         own_typ = ''
     try:
-        rem_typ = _ident_typ(prp.prp_state_manager.get_remote('stat_identy'))
+        remote = prp.prp_state_manager.get_remote('stat_identy')
     except AttributeError:
-        rem_typ = ''
+        remote = None
+    rem_typ = _ident_typ(remote) or _ident_typ(getattr(cli, 'stat_identifier', None))
     if rem_typ:
         return rem_typ != 'SYSOP' or own_typ == 'SYSOP'
-    if own_typ:
-        return own_typ == 'SYSOP'
-    return True
+    return own_typ == 'SYSOP'
 
 
 def _signs(prp) -> bool:
@@ -201,7 +200,7 @@ class PRPAdminWindow(tk.Toplevel):
         except (AttributeError, TypeError):
             return None
         if conn is not None and isinstance(getattr(conn, 'prp', None), PRPremote):
-            return str(conn.uid)
+            return str(conn.prp.uid)
         return None
 
     def _all_prp(self):
@@ -213,10 +212,12 @@ class PRPAdminWindow(tk.Toplevel):
             prp = getattr(conn, 'prp', None)
             if not isinstance(prp, PRPremote):     # NetRom-L4 hat ein Dummy ohne Admin
                 continue
-            uid = str(conn.uid)
             if not controls_remote(prp):
                 continue
-            res[uid] = (conn, prp)
+            # Schlüssel ist die PRP-UID: beim Loopback haben beide Verbindungen dieselbe
+            # Verbindungs-UID (eine hätte die andere verdrängt), die PRP-UID ist eindeutig
+            # und ist auch die, mit der PRP Monitor-Daten und Antworten meldet.
+            res[str(prp.uid)] = (conn, prp)
         return res
 
     @staticmethod
@@ -254,7 +255,8 @@ class PRPAdminWindow(tk.Toplevel):
             tree.selection_set(prefer)
 
     def select_station(self, uid):
-        """ Von außen (PRP-Seitenleiste): diese Verbindung auswählen """
+        """ Von außen (PRP-Seitenleiste): diese Verbindung auswählen (PRP-UID) """
+        uid = str(uid) if uid else uid
         self._scan_stations(prefer=uid)
         if self._st_tree.exists(uid):
             self._st_tree.selection_set(uid)
@@ -474,10 +476,10 @@ class PRPAdminWindow(tk.Toplevel):
 
     def _is_selected_prp(self, remote_uid) -> bool:
         """ PRP meldet mit der UID der PRP-Instanz (bei eingehenden Verbindungen umgekehrt zur
-        Verbindungs-UID, die die Stationsliste führt) - mit beiden vergleichen """
+        Verbindungs-UID); die Stationsliste führt dieselbe PRP-UID """
         if remote_uid is None or self._prp is None:
             return False
-        return str(remote_uid) in (str(self._prp.uid), self._uid)
+        return str(remote_uid) == str(self._prp.uid)
 
     def rem_mon_update(self, rem_mon_ax25conf, remote_uid):
         if self._is_selected_prp(remote_uid):
