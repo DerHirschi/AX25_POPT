@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Fixes:
+- Poker: zweite Dealer-Karte war offen sichtbar, Setzrunden falsch, Chips konnten
+  negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen
 - Fehlendes APRS Symbol "/~" & "\~"
 - OSM-Tiles werden wieder geladen
@@ -68,6 +70,15 @@ Neue Implementierungen / Funktionen:
   anonymisiert) über GUI (Routing > Diagnose > Debug) oder CLI
   "ROUTING DEBUG BUNDLE" - zur Fehlersuche auf fremden Rechnern.
 - Watchdog für den Routing-Thread (Hänger/langsame Ereignisse im Log)
+- Spielsystem für die CLI (Befehl GAME, Mehrspieler an Tischen, auch gegen den Computer):
+  - Texas Hold'em (2-6 Spieler, Blinds, Side-Pots) ersetzt das alte Poker,
+    POKER startet wie bisher sofort eine Partie gegen den Computer
+  - Schach, Dame, Mühle, Vier gewinnt, Schiffe versenken, Mastermind, Tic-Tac-Toe
+  - Zuschauen, Chat am Tisch, Weiterspielen nach Verbindungsabbruch (10 Min.),
+    Zeitlimits je Zug, CLI-Befehle im Spiel mit //<Befehl>
+  - Nur ASCII, Zeilen max. 79 Zeichen, wenig Daten je Zug; das Brett bekommt
+    der Spieler am Zug nach dem Zug des Gegners (sonst mit "." oder AUTO)
+  - Wer POKER darf, darf auch GAME. Dauerhafte Poker-Chips/Highscore entfallen.
 
 ###########################################################################################################
 ###########################################################################################################
