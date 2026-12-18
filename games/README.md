@@ -183,7 +183,7 @@ KI-Zug < 0,1 s auf einem PC (läuft unter der Sperre).
 * **Vereinfachung:** Ein All-in unterhalb einer vollen Erhöhung öffnet die Setzrunde ebenfalls wieder.
 * **Änderungen gegenüber dem alten Poker:** Mehrspieler, Blinds statt Ante, korrekte Setzrunden, Side-Pots,
   keine offen sichtbare Dealer-Karte mehr, ASCII-Farben (`As Kh Td 9c`), korrekte Wheel-Erkennung.
-  Die alten `poker_*`-Texte in `cfg/string_tab.py` werden nicht mehr benutzt; persistente Chips
+  Die alten `poker_*`-Texte in `cfg/string_tab.py` sind entfernt; persistente Chips
   (`poker_chips` am UserDB-Eintrag) entfallen – jede Partie beginnt mit 500.
 
 ### Schach (`CHESS`)
