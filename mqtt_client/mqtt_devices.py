@@ -1,3 +1,4 @@
+from __future__ import annotations
 from cfg.constant import VER
 from fnc.socket_fnc import get_my_hostname
 

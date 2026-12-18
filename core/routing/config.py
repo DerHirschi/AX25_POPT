@@ -19,6 +19,7 @@ External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
 are ordinary entries in 'links' with typ L or L+.
     )
 """
+from __future__ import annotations
 import copy
 
 from cfg.constant import CLI_TYP_NODE

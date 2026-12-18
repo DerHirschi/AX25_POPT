@@ -8,6 +8,7 @@ coded in the SSID byte of the returning node (no route / local / flexgate / loop
 
 Runs in the routing worker thread (db.lock held by the caller).
 """
+from __future__ import annotations
 import time
 from collections import deque
 

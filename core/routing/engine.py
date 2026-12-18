@@ -12,6 +12,7 @@ Threads:
 NET/ROM (N-, N, N+), INP (I) on the same code path, local links (L, L+),
 FlexNet (F, ax25_flexnet/flexnet_l3.py).
 """
+from __future__ import annotations
 import os
 import queue
 import threading

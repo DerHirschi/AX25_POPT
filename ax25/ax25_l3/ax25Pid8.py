@@ -8,6 +8,7 @@ fragment IP on NET/ROM routes) are sent as PID 0x08 I-frames of at most 256 byte
     following: n, data...                   (n = number of segments still to come)
 The receiver collects them per link until n == 0.
 """
+from __future__ import annotations
 PID_SEGMENT = 0x08
 MAX_INFO = 256
 MAX_SEGMENTS = 127

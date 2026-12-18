@@ -12,6 +12,7 @@ Thread model: HourStats and RoutingHistory.event()/hour() are called by the rout
 (db.lock held) and only put lines into a queue. The writer thread does all file I/O
 (buffered, at most FLUSH_SEC old). load_history() reads the files in a GUI helper thread.
 """
+from __future__ import annotations
 import json
 import os
 import queue

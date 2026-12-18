@@ -6,6 +6,7 @@ Timers run in seconds like TNN (trasrv is called once per second, l4rest/l4tx
 on every worker loop). All methods run in the routing worker thread except
 `queue_user_data()` / `request_disconnect()` which only touch thread-safe deques.
 """
+from __future__ import annotations
 import random
 import time
 from collections import deque

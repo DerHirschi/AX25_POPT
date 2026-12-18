@@ -19,6 +19,7 @@ the port load is measured on the AX.25 frames of the port (ax25Statistics, incl.
 Thread model: count() and minute_tick() run in the routing worker (holds db.lock), the
 snapshot is built there, too. The port counters are read lock-free from ax25Statistics.
 """
+from __future__ import annotations
 import time
 from collections import deque
 

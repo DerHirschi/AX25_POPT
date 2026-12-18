@@ -9,6 +9,7 @@ TNN build options mirrored (include/allmodif.h): SHOW_DESTNODES, NONODESFIX,
 CONNECTTIME, ROUTESMOD_L3RTTSHOW, ROUTESMODVIANODES, LINKSMODINFO,
 LINKSMODSYNTAXFIX, PROXYFUNC (no proxy links in PoPT: column stays blank).
 """
+from __future__ import annotations
 import fnmatch
 import time
 

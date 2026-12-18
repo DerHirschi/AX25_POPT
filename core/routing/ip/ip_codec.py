@@ -4,6 +4,7 @@ IPv4 / ICMP / ARP (AX.25) codec for IP over NET/ROM and AX.25 – pure functions
 Reference: TheNetNode-CB src/l3ip.c (ip_route, htonip, icmp_output, icmp_input, arp_service,
 arp_send), include/ip.h.
 """
+from __future__ import annotations
 from dataclasses import dataclass
 
 from ax25.ax25_netrom.codec import decode_ax25call, encode_ax25call

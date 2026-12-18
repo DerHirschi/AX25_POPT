@@ -1,4 +1,5 @@
 """Shared helpers for the routing GUI: formatters, theme-aware state colours, sortable table."""
+from __future__ import annotations
 import time
 import tkinter as tk
 from tkinter import ttk

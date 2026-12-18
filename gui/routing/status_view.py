@@ -6,6 +6,7 @@ window (both instances) and on the overview tab of the routing window.
 update(snap) only rewrites the text when it changed (no flicker); a click on a
 line calls on_select(area, key), e.g. ('links', 'TEST01|2').
 """
+from __future__ import annotations
 import time
 import tkinter as tk
 from tkinter import font as tkfont

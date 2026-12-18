@@ -5,6 +5,7 @@ no Tk: used by the GUI (Diagnostics > Statistics) and the tests.
 
 Records of the same hour (PoPT restarted within an hour, 'partial') are merged first.
 """
+from __future__ import annotations
 import time
 
 from core.routing.traffic import OVERHEAD_KINDS

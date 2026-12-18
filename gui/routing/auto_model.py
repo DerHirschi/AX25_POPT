@@ -5,6 +5,7 @@ stations and the draft block routing['auto'] built from the widget values.
 
 `get` is the string-table lookup of the window (key -> text).
 """
+from __future__ import annotations
 from core.routing.config import AUTO_LIMITS, AUTO_MODES, AUTO_SWITCHES
 
 MODE_TYPE = {1: 'N-', 2: 'I', 3: 'F', 4: 'N'}    # link dialog type for a port mode

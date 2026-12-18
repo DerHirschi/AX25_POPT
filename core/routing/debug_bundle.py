@@ -24,6 +24,7 @@ removed.
 Runs in the calling thread (never the Tk or routing worker thread: CLI and GUI start it in
 their own helper thread). The DB lock is only held while the snapshot is copied.
 """
+from __future__ import annotations
 import hashlib
 import json
 import os

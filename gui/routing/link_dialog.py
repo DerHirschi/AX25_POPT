@@ -1,5 +1,6 @@
 """Dialog 'New link' / 'Edit link' (TNN: LINKS + TYP [P] Port ALIAS:CALL Digis), plus the PoPT
 fields export filter (no_export_via) and N- on demand (constatus)."""
+from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk, messagebox
 

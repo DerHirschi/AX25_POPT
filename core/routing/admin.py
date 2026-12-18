@@ -9,6 +9,7 @@ reload_config(), like the GUI does). Runtime-only changes (THENET link
 quality) are posted to the worker thread. Nothing here touches the routing
 tables of the worker thread directly.
 """
+from __future__ import annotations
 import copy
 import threading
 

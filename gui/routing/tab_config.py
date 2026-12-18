@@ -5,6 +5,7 @@ window's runner thread. The draft is checked with config_check.validate() after 
 change; errors block saving, warnings are shown. GUI input wins over changes made
 meanwhile on the CLI; those are listed after saving.
 """
+from __future__ import annotations
 import copy
 import time
 import tkinter as tk

@@ -12,6 +12,7 @@ Protocol classes:
     inp     – I peers
     flexnet – F peers
 """
+from __future__ import annotations
 from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M
 
 CLASSES = ('local', 'netrom', 'inp', 'flexnet')

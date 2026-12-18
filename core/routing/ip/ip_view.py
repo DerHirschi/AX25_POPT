@@ -3,6 +3,7 @@ Text views of the IP tables in TheNetNode-CB format (src/l7ip.c showroute(), sho
 ccpipa(), os/linux/kernelip.c ccpkif() STATUS, src/l7ccp.c 'STAT I').
 Call with engine.db.lock held.
 """
+from __future__ import annotations
 from core.routing import cli_view
 from core.routing.ip.ip_codec import int2ip
 from core.routing.ip.ip_service import MIB_NAMES

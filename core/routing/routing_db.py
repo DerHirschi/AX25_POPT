@@ -12,6 +12,7 @@ table. The model follows TheNetNode (src/l3tab.c):
 All mutating methods are called from the routing worker thread only.
 `lock` protects the structures for snapshot readers (GUI, CLI).
 """
+from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from threading import RLock

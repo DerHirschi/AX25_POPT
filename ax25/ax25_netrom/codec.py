@@ -12,6 +12,7 @@ References:
 This module holds no state. Fragment reassembly belongs to the L4 circuit
 (see ax25/ax25_netrom/l4.py), never to the decoder.
 """
+from __future__ import annotations
 import string
 
 from cfg.logger_config import logger
