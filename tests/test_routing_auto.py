@@ -235,3 +235,82 @@ class TestAutoRoute(RoutingSimBase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestAutoTakeOver(TestAutoRoute):
+    """GUI 'take over' / 'switch off' of an auto link: it becomes a configured link
+    (admin.link_put + config reload = build_peers() + auto.merge())."""
+
+    def reload(self, near_enabled: bool, typ: str = 'I'):
+        links = [dict(call='BBB', typ='I', port_id=0),
+                 dict(call='NEAR1', typ=typ, port_id=0, enabled=near_enabled,
+                      no_export_via=['BBB'])]
+        peers = self.a.auto.merge(self.a.links.build_peers(dict(links=links)))
+        for peer in self.a.db.peers:
+            if peer not in peers and peer.conn is not None:
+                self.a.links.disconnect(peer)
+        self.a.db.set_peers(peers)
+        self.a.refresh_claim_map()
+        return self.a.db.find_peer('NEAR1', 0)
+
+    def claim(self):
+        self.set_auto(ports={0: 2}, lock_export=True, lock_transit=True)    # INP (N: L4NOBAKE)
+        conn = self.incoming('NEAR1')
+        self.assertIs(self.a.claim_auto_link(conn, 0xCF), self.a)
+        drain(self.a)
+        peer = self.a.db.find_peer('NEAR1', 0)
+        self.assertTrue(peer.auto and peer.lock_export_all and peer.is_up)
+        self.assertEqual(peer.soll_typ, INP)
+        return peer, conn
+
+    def test_take_over_enabled(self):
+        auto, conn = self.claim()
+        peer = self.reload(True)
+        self.assertIs(peer, auto)                      # runtime state kept: same object, connection
+        self.assertIs(peer.conn, conn)
+        self.assertTrue(peer.is_up)
+        self.assertFalse(peer.auto)
+        self.assertEqual((peer.auto_km, peer.auto_source, peer.auto_since), (None, '', 0.0))
+        self.assertFalse(peer.lock_export_all or peer.lock_transit_all)
+        self.assertEqual(peer.no_export_via, frozenset({'BBB'}))   # its own filter applies
+        self.assertTrue(self.a.links.needs_l2_link(peer))          # PoPT connects it itself again
+        self.assertNotIn(('NEAR1', 0), self.a.auto.peers)
+        self.assertEqual(self.a.auto.snapshot()['links'], [])
+        self.assertFalse(peer.snapshot()['auto'])
+        other = self.a.db.find_peer('BBB')
+        self.assertFalse(self.a.transit_blocked(peer, other))
+        # autorouting setting changed later: no autorouting lock for the configured link
+        self.set_auto(ports={0: 2}, lock_export=True, lock_transit=True)
+        self.a.auto.merge(list(self.a.db.peers))
+        self.assertFalse(peer.lock_export_all or peer.lock_transit_all)
+
+    def test_take_over_disabled(self):
+        auto, conn = self.claim()
+        self.a.links._requests.clear()
+        peer = self.reload(False)
+        self.assertIs(peer, auto)
+        self.assertFalse(peer.auto or peer.enabled)
+        self.assertFalse(self.a.links.needs_l2_link(peer))
+        self.a.links.tick()                            # switched off: the link is disconnected
+        self.assertIn(('disconnect', conn), list(self.a.links._requests))
+        self.assertNotIn(('NEAR1', 0), self.a._claim_map)
+        # the neighbour connects again: the switched-off configured link wins
+        self.assertEqual(self.a.auto.decide('NEAR1', 0, 0xCF)[:2], (None, 'configured'))
+        self.assertIs(self.a.claim_auto_link(self.incoming('NEAR1'), 0xCF), False)
+        drain(self.a)
+        self.assertEqual(self.a.auto.snapshot()['refused'][0]['reason'], 'configured')
+        self.assertFalse(self.a.db.find_peer('NEAR1', 0).auto)
+
+    def test_configured_link_deleted_frees_station(self):
+        self.claim()
+        self.reload(False)
+        peers = self.a.auto.merge(self.a.links.build_peers(dict(links=[dict(call='BBB', typ='I', port_id=0)])))
+        self.a.db.set_peers(peers)
+        self.assertIsNone(self.a.db.find_peer('NEAR1', 0))
+        self.assertEqual(self.a.auto.decide('NEAR1', 0, 0xCF)[1], '')   # autorouting may take it again
+
+    def test_type_changed_new_peer(self):
+        auto, _conn = self.claim()
+        peer = self.reload(True, typ='F')              # other type than the auto link (I): new link
+        self.assertIsNot(peer, auto)
+        self.assertFalse(peer.auto or peer.lock_export_all)

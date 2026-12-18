@@ -25,6 +25,9 @@ Fixes:
 - Routing-Prüfung: Die gemerkte Qualität eines gesperrten Wegs wurde durch
   Fast-Learn (z. B. die NRR-Antwort selbst) bzw. doppelte Filterung überschrieben;
   "wieder angekündigt" konnte dadurch fälschlich freigeben.
+- Autorouting: Ein als fester Link übernommener oder ausgeschalteter Auto-Link
+  blieb intern ein Auto-Link (wurde nie selbst aufgebaut, behielt die
+  Export-/Transit-Sperre des Autoroutings, Anzeige "auto").
 
 Optimierung/Änderungen:
 - Scheduler Performance optimiert (CPU Last).

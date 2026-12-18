@@ -45,6 +45,8 @@ class LinkManager:
                 prev.cfg, prev.alias, prev.hidden, prev.enabled = peer.cfg, peer.alias, peer.hidden, peer.enabled
                 prev.axip, prev.info, prev.constatus = peer.axip, peer.info, peer.constatus
                 prev.no_export_via, prev.no_transit_with = peer.no_export_via, peer.no_transit_with
+                if prev.auto:
+                    self._take_over_auto(prev)
                 peer = prev
             peers.append(peer)
         for local in routing_cfg.get('local', []):
@@ -63,6 +65,25 @@ class LinkManager:
                 peer = prev
             peers.append(peer)
         return peers
+
+    def _take_over_auto(self, peer: Peer):
+        """An auto link is now a configured link (GUI 'take over' / 'switch off', LINKS +):
+        it keeps its runtime state (connection, measurements, routes), but no longer counts as
+        an autorouting link. Its own export filter / transit lock apply, not the autorouting
+        locks against all links, and an enabled link is connected by PoPT itself again."""
+        peer.auto = False
+        peer.auto_km = None
+        peer.auto_source = ''
+        peer.auto_since = 0.0
+        peer.auto_down_since = 0.0
+        peer.lock_export_all = False
+        peer.lock_transit_all = False
+        peer.connect_tries = 0
+        peer.next_connect = 0.0
+        state = 'enabled' if peer.enabled else 'disabled'
+        self.e.db.log_change('link', f'{peer.call} port {peer.port_id}: autoroute link taken over as '
+                                     f'configured link ({state})')
+        DLOG.info('%s port %s: auto link taken over as configured link (%s)', peer.call, peer.port_id, state)
 
     def setup_static_routes(self):
         """Local links (L/L+) and own PoPT stations: permanent route.
