@@ -15,7 +15,7 @@ import sys
 from dataclasses import dataclass, field
 
 from ax25.ax25_netrom.codec import is_valid_call
-from core.routing.config import LINK_TYPES, CHECK_LIMITS, norm_alias
+from core.routing.config import LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, norm_alias
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import ip2int, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE
@@ -58,9 +58,12 @@ def _ip(text):
         return None
 
 
-def validate(draft: dict, ports=None, node_stations=None, platform: str | None = None) -> list[Problem]:
+def validate(draft: dict, ports=None, node_stations=None, platform: str | None = None,
+             node_ports=None, own_locator: str | None = None) -> list[Problem]:
     """draft: routing config as the GUI holds it. ports: existing port ids (None = not checked).
-    node_stations: PoPT stations with CLI NODE (None = not checked)."""
+    node_stations: PoPT stations with CLI NODE (None = not checked).
+    node_ports: ports of the node call, own_locator: locator of the station settings
+    (autorouting warnings; None = not checked)."""
     problems = []
     add = problems.append
     draft = draft if isinstance(draft, dict) else {}
@@ -148,6 +151,27 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
     for item in list(check.get('blocked', []) or []):
         if isinstance(item, (list, tuple)) and len(item) == 2 and _norm_call(item[1]) not in link_calls:
             add(Problem(WARNING, 'check', 'rt_val_check_link_unknown', dict(call=_norm_call(item[1]))))
+
+    # ---- autorouting (TNN PORT L4AUTO) ----------------------------------------------
+    auto = draft.get('auto', {}) if isinstance(draft.get('auto'), dict) else {}
+    for key, (_default, low, high) in AUTO_LIMITS.items():
+        if key not in auto:
+            continue
+        number = _int(auto.get(key))
+        if number is None or not low <= number <= high:
+            add(Problem(ERROR, f'auto {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
+                                                                         value=auto.get(key))))
+    auto_ports = {}
+    for port_id, mode in dict(auto.get('ports', {}) or {}).items():
+        port_id, mode = _int(port_id), _int(mode)
+        if port_id is not None and mode:
+            auto_ports[port_id] = mode
+    if node_ports is not None:
+        for port_id in sorted(p for p in auto_ports if p not in set(node_ports)):
+            add(Problem(WARNING, 'auto', 'rt_val_auto_port_not_node', dict(port=port_id)))
+    max_km = _int(auto.get('max_km', 0))
+    if own_locator is not None and auto_ports and max_km and not str(own_locator).strip():
+        add(Problem(WARNING, 'auto', 'rt_val_auto_km_no_locator', dict(km=max_km)))
 
     # ---- IP -------------------------------------------------------------------
     ip_cfg = draft.get('ip', {}) if isinstance(draft.get('ip'), dict) else {}
