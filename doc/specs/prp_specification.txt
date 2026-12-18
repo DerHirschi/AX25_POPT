@@ -245,6 +245,17 @@ v2-Argumente einzelner Sub-OPs (ältere Server ignorieren sie):
 - Wenn komprimiertes Ergebnis kürzer → F2 = 1 und komprimiertes Payload senden
 - Sonst → F2 = 0 und Original-Payload senden
 - Empfänger dekomprimiert nur bei F2 = 1
+- CLI-ESC (OPT 62): nur senden, wenn das fertige Frame (inkl. Escaping, Kopf und CRC) mindestens
+  16 Byte kürzer ist als der Klartext. Sonst geht der Text als normale CLI-Ausgabe raus: gleich viel
+  oder weniger Sendezeit und für jeden Mithörer lesbar.
+
+Mithören (Monitor): Ein PRP-Frame verteilt sich meist auf mehrere I-Frames. PoPT setzt den Strom je
+Link (Port + Von + An, je Richtung, nur I-Frames mit PID F0) wieder zusammen
+(prp/prp_mon_decoder.py): Wiederholungen werden an N(S) + Inhalt erkannt, verpasste Frames als
+„unvollständig“ markiert, erst die CRC macht ein Frame gültig. Ein falscher Kopf im Klartext fällt
+spätestens an der Escape-Regel (kein rohes 8D, 8F nur vor 92/9B) oder an der CRC auf; die
+verschluckten Bytes erscheinen dann als normaler Text. Komprimierte Frames werden bis 64 kB
+ausgepackt. Login-Frames zeigen keine Nonces oder Hashes.
 
 ══════════════════════════════════════════════════════════════════════════
 7. Layer 3: Zuverlässiger Transport (OPT-ID 30–39)

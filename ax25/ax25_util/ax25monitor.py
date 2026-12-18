@@ -1,6 +1,7 @@
 from ax25.ax25_netrom.ax25NetRom import NetRom_decode_UI_mon, NetRom_decode_I_mon
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from prp.prp_dec_fnc import decode_prp_metadata
+from prp.prp_mon_decoder import render_prp_mon
 from cfg.logger_config import logger
 # from ax25.ax25NetRom import NetRom_decode_I
 from ax25aprs.aprs_dec import format_aprs_f_monitor
@@ -77,7 +78,16 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     # ==============================
     # PRP Erkennung & Metadaten
     # ==============================
-    prp_packets, rest_data = decode_prp_metadata(payload)
+    # prp_mon: an der Eingangsstelle zusammengesetzt (prp_mon_decoder), prp_dec = off/short/full
+    prp_dec = mon_cfg.get('prp_dec', 'short')
+    if ax25_frame_conf.get('prp_mon') is not None and prp_dec != 'off':
+        prp_str, payload = render_prp_mon(ax25_frame_conf['prp_mon'], prp_dec, bool(hex_out), PARAM_MAX_MON_WIDTH)
+        out_str += prp_str
+        if not payload and not hex_out:
+            return out_str
+        prp_packets, rest_data = None, payload
+    else:
+        prp_packets, rest_data = decode_prp_metadata(payload)
     if prp_packets:
         n = 0
         for prp_meta in prp_packets:
@@ -280,7 +290,15 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     # ==============================
     # PRP Erkennung & Metadaten
     # ==============================
-    prp_packets, rest_data = decode_prp_metadata(payload)
+    prp_dec = mon_cfg.get('prp_dec', 'short')
+    if ax25_frame_conf.get('prp_mon') is not None and prp_dec != 'off':
+        prp_str, payload = render_prp_mon(ax25_frame_conf['prp_mon'], prp_dec, False, PARAM_MAX_MON_WIDTH)
+        out_str += prp_str
+        if not payload:
+            return out_str
+        prp_packets, rest_data = None, payload
+    else:
+        prp_packets, rest_data = decode_prp_metadata(payload)
     if prp_packets:
         n = 0
         for prp_meta in prp_packets:

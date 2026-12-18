@@ -1591,6 +1591,24 @@ for _key, _all in _P3.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
     _TR_PRPA[_key] = _all[2:]
 
+# == Phase 3a: PRP im Haupt-Monitor (Optionen -> Monitor)
+_P3A = {
+    'prp_mon_dec': (
+        'PRP-Inhalt', 'PRP content', 'PRP-inhoud', 'Contenu PRP', 'Obsah PRP', 'Treść PRP', 'Conteúdo PRP',
+        'Contenuto PRP', 'Содержимое PRP', 'Вміст PRP', 'Contenido PRP'),
+    'prp_mon_dec_off': (
+        'Nur Kopf', 'Header only', 'Alleen kop', 'En-tête seul', 'Jen hlavička', 'Tylko nagłówek',
+        'Só cabeçalho', 'Solo intestazione', 'Только заголовок', 'Лише заголовок', 'Solo cabecera'),
+    'prp_mon_dec_short': (
+        'Kurz', 'Short', 'Kort', 'Court', 'Krátce', 'Krótko', 'Curto', 'Breve', 'Кратко', 'Коротко', 'Breve'),
+    'prp_mon_dec_full': (
+        'Vollständig', 'Full', 'Volledig', 'Complet', 'Úplně', 'Pełna', 'Completo', 'Completo', 'Полностью',
+        'Повністю', 'Completo'),
+}
+for _key, _all in _P3A.items():
+    STR_TABLE_PRP[_key] = _L(*_all[:2])
+    _TR_PRPA[_key] = _all[2:]
+
 for _key, _tr in _TR_PRPA.items():
     _de, _en = STR_TABLE_PRP[_key][:2]
     STR_TABLE_PRP[_key] = (_de, _en) + tuple(_tr[:8]) + (_tr[8],)

@@ -6,7 +6,7 @@ from fnc.lzhuf import LZHUF_Comp
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
-    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM
+    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM, PRP_FRAME_OVERHEAD, PRP_ESC_MIN_GAIN
 from prp.prp_dec_fnc import pack_6bit_int_and_bool, unpack_6bit_int_and_bool, unpack_time_hms_to_datetime
 
 
@@ -73,6 +73,10 @@ class PRPProtocolHandler:
             # Escaping
             data = data.replace(PRP_FESC, PRP_FESC_TFESC)
             data = data.replace(PRP_FEND, PRP_FESC_TFEND)
+            # CLI-ESC: nur wenn das fertige Frame spürbar kürzer ist als der Klartext. Sonst geht der Text
+            # normal raus - kürzer oder gleich lang auf dem Band und für jeden Mithörer lesbar (Phase 3a).
+            if not send_uncompressed and len(data) + PRP_FRAME_OVERHEAD + PRP_ESC_MIN_GAIN > data_len:
+                return None
 
         # Meta Date für Status Msg (nur CLI-ESC/Admin, siehe PRP_TX_META_OPT_IDS)
         if opt_id in PRP_TX_META_OPT_IDS:
@@ -180,6 +184,7 @@ class PRPProtocolHandler:
         if opt_id < 20:
             try:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
+                self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
             except (IndexError, ValueError, KeyError, TypeError) as e:
@@ -252,6 +257,7 @@ class PRPProtocolHandler:
         if opt_id < 20:
             try:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
+                self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
             except (IndexError, ValueError, KeyError, TypeError) as e:

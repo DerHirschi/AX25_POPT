@@ -361,6 +361,7 @@ def getNew_maniGUI_parm():
         gui_cfg_mon_dec_aprs        = True,
         gui_cfg_mon_dec_nr          = True,
         gui_cfg_mon_dec_hex         = False,
+        gui_cfg_mon_prp_dec         = 'short',   # PRP im Monitor: off / short / full
         gui_cfg_mon_dec_distance    = True,
         gui_cfg_mon_encoding        = 'Auto',
         gui_cfg_mon_scroll          = True,

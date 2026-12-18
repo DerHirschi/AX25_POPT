@@ -78,6 +78,8 @@ PRP_RM_RESP_LOGOUT  = 'rsp_logout'  # Remote Login FAILED | Logout
 ####################################################################################
 # Parameter
 PRP_BATCH_MAX_PAY  = 1024   # Max Raw-Data(PRP-Frames size) Threshold for Batch
+PRP_FRAME_OVERHEAD = 7      # Flag(2) + OPT(1) + LEN(2) + CRC(2)
+PRP_ESC_MIN_GAIN   = 16     # CLI-ESC: so viele Bytes muss das Frame kürzer sein als der Klartext
 PRP_BATCH_MIN_PACK = 4      # Min PRP-Frames to send as Batch
 
 ####################################################################################

@@ -12,6 +12,7 @@ from .prp_control_handler import PRPControlHandler
 from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
 from .prp_log_stream import PRPLogStream
+from .prp_mon_decoder import PRPMonDecoder
 from .prp_protocol_handler import PRPProtocolHandler
 from .prp_remote_monitor import PRPRemoteMonitor
 from .prp_rx_processor import PRP_RX_Processor
@@ -78,6 +79,8 @@ class PRPremote:
         self._remote_monitor = PRPRemoteMonitor(self)
         # == Log-Stream (OPT 28)
         self._log_stream     = PRPLogStream(self)
+        # == Remote-Monitor: PRP der Gegenstation mitlesbar (Phase 3a), Zustand je Verbindung
+        self._prp_mon_decoder = PRPMonDecoder()
 
         # ===================================================================
         # Helper TX-Buffer
@@ -302,6 +305,13 @@ class PRPremote:
             return b''
 
     # ====== Processing PRP-Frame
+    def prp_mon_feed(self, mon_conf: dict):
+        """ Remote-Monitor-Frame: PRP-Inhalte zusammensetzen (conf['prp_mon']) """
+        try:
+            self._prp_mon_decoder.feed(mon_conf)
+        except Exception as e:  # Monitor darf die Verbindung nie stören
+            logger.warning(f"PRP-Mon decoder: {e}")
+
     def prp_rx_process(self, frame: bytes):
         """
         Wird vom RX_Processor aufgerufen, sobald ein vollständiges Frame extrahiert wurde.
