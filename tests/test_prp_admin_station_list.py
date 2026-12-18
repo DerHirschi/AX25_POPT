@@ -91,3 +91,19 @@ def test_loopback_sysop_sysop_after_handshake_both_listed():
     _handshake(a, b)
     b._incoming_conn = True
     assert _listed([a, b]) == {str(a.uid), str(b.uid)}
+
+
+def test_remote_monitor_packets_reach_admin_tab_for_incoming_side():
+    """ Monitor-Pakete kommen mit der PRP-UID. Bei einer eingehenden AX.25-Verbindung ist die
+    umgekehrt zur Verbindungs-UID, die die Stationsliste führt (Fehlerbericht: alte GUI zeigte
+    die Daten, der Monitor-Tab nicht) """
+    got = []
+    win = SimpleNamespace(_uid='MD1TES:MD2SAW-1', _prp=SimpleNamespace(uid='MD2SAW-1:MD1TES'),
+                          _monitor_tab=lambda: SimpleNamespace(add_packet=got.append))
+    win._is_selected_prp = lambda u: aw.PRPAdminWindow._is_selected_prp(win, u)
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 1}, 'MD2SAW-1:MD1TES')   # PRP-UID
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 2}, 'MD1TES:MD2SAW-1')   # Verbindungs-UID
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 3}, 'DL1ABC:MD2SAW')     # andere Station
+    win._prp = None
+    aw.PRPAdminWindow.rem_mon_update(win, {'n': 4}, 'MD2SAW-1:MD1TES')   # keine Station gewählt
+    assert got == [{'n': 1}, {'n': 2}]

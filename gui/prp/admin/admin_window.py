@@ -472,12 +472,19 @@ class PRPAdminWindow(tk.Toplevel):
             return []
         return list(buf) if buf else []
 
+    def _is_selected_prp(self, remote_uid) -> bool:
+        """ PRP meldet mit der UID der PRP-Instanz (bei eingehenden Verbindungen umgekehrt zur
+        Verbindungs-UID, die die Stationsliste führt) - mit beiden vergleichen """
+        if remote_uid is None or self._prp is None:
+            return False
+        return str(remote_uid) in (str(self._prp.uid), self._uid)
+
     def rem_mon_update(self, rem_mon_ax25conf, remote_uid):
-        if remote_uid is not None and str(remote_uid) == self._uid:
+        if self._is_selected_prp(remote_uid):
             self._monitor_tab().add_packet(rem_mon_ax25conf)
 
     def gui_prp_response_handler(self, response, remote_uid):
-        if remote_uid is None or str(remote_uid) != self._uid or self._prp is None:
+        if not self._is_selected_prp(remote_uid):
             return
         if response == PRP_RM_RESP_LOGIN:
             self._login_sent = 0.0
