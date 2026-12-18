@@ -1,6 +1,6 @@
 from cfg.constant import PARAM_MAX_MON_WIDTH
 from cfg.logger_config import logger
-from fnc.str_fnc import find_eol
+from fnc.str_fnc import try_decode
 
 
 def NetRom_decode_UI_mon(netrom_cfg: dict):
@@ -153,11 +153,14 @@ def NetRom_decode_I_mon(netrom_cfg: dict) -> str:
         monitor_str += f"├►Fragmented: {'Pending' if dec_opt.get('More-Follows') else 'Complete'}\n"
     information = netrom_cfg.get('information', b'')
     if information:
-        monitor_str += f"├────▶ Payload▽ (ASCII) len={len(information)}\n"
         try:
-            info_str = information.decode('ASCII', 'ignore') if isinstance(information, (bytes, bytearray)) else str(information)
-            eol = find_eol(information) if isinstance(information, (bytes, bytearray)) else '\n'
-            payload_lines = info_str.split(eol if isinstance(eol, str) else '\n')
+            if isinstance(information, (bytes, bytearray)):
+                # same text detection as the AX.25 monitor (UTF-8, CP437, Latin-1 ...): umlauts stay
+                info_str, decoding = try_decode(bytes(information), ignore=True)
+            else:
+                info_str, decoding = str(information), 'Text'
+            monitor_str += f"├────▶ Payload▽ ({decoding}) len={len(information)}\n"
+            payload_lines = info_str.replace('\r\n', '\n').replace('\r', '\n').split('\n')
             while '' in payload_lines:
                 payload_lines.remove('')
             count = len(payload_lines)

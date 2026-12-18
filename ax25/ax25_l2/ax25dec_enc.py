@@ -725,6 +725,9 @@ class AX25Frame:
 
 
     def _decode_netrom(self):
+        """netrom_cfg for the monitor (RX and TX). Never raises: a frame that cannot be
+        decoded is shown as binary, it is still sent/processed."""
+        self._netrom_cfg = {}
         if self.pid_byte.hex != 0xCF:
             return
         if self.ctl_byte.flag == 'I':
@@ -743,6 +746,8 @@ class AX25Frame:
                 )
             except NetRomDecodingERROR:
                 return
+            except Exception as e:
+                NetRomDecodingERROR(ax25_frame_conf=self.get_frame_conf(), e_text=f"{e}")
             return
 
     def encode_ax25frame(self, digi=False):
@@ -822,6 +827,8 @@ class AX25Frame:
             raise AX25EncodingERROR
         # Build address UID
         self._build_uid(dec=False)
+        # NET/ROM content of own frames for the monitor (TX was shown as <BIN> before)
+        self._decode_netrom()
         # Replace Kiss Flags with Kiss ESC ( C0 > DB DC )
         # self.hexstr = arschloch_kiss_frame(self.hexstr)
 
