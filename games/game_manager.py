@@ -57,20 +57,20 @@ TXT = {
     'rematch_vote':  ('{0} will Revanche (NEW).', '{0} wants a rematch (NEW).'),
     'no_rematch':    ('Keine Revanche moeglich, ein Spieler fehlt.', 'No rematch, a player is missing.'),
     'auto_on':       ('Brett nach jedem Zug: AN', 'Board after every move: ON'),
-    'auto_off':      ('Brett nach jedem Zug: AUS (. = Brett)', 'Board after every move: OFF (. = board)'),
+    'auto_off':      ('Brett nur nach Gegnerzug (. = Brett)', 'Board only after the opponent moved (. = board)'),
     'who_line':      ('{0}{1} {2}', '{0}{1} {2}'),
     'gone':          ('(Verbindung weg)', '(link lost)'),
     'chat':          ('{0}> {1}', '{0}> {1}'),
     'internal':      ('Interner Fehler, Tisch {0} wird geschlossen.', 'Internal error, closing table {0}.'),
     'help':          (
         'Befehle am Tisch:\r'
-        ' .        Brett/Tisch anzeigen   AUTO  Brett nach jedem Zug an/aus\r'
+        ' .        Brett/Tisch anzeigen   AUTO  Brett auch nach eigenem Zug\r'
         ' ?        Hilfe                  RULES Regeln\r'
         ' WHO      Spieler                \'text Nachricht an den Tisch\r'
         ' EXIT     Tisch verlassen (laufendes Spiel = aufgeben)\r'
         ' //<cmd>  normaler CLI-Befehl',
         'Table commands:\r'
-        ' .        show board/table       AUTO  board after every move on/off\r'
+        ' .        show board/table       AUTO  board after own move too\r'
         ' ?        help                   RULES rules\r'
         ' WHO      players                \'text message to the table\r'
         ' EXIT     leave table (running game = resign)\r'
@@ -522,9 +522,16 @@ class GameManager:
         self._after_step(tb, changed=False)
 
     def _after_step(self, tb, changed):
-        """ AI moves, auto boards, game end """
+        """ AI moves, boards, game end
+
+        After a move the board goes to every player who is now on turn (when the
+        turn came from someone else), to AUTO players after every move and to
+        all players when the game ends.
+        """
+        before = set(tb.turn_key or ())
         if changed:
             tb.turn_key = None          # every move restarts the move timer
+        ai_moved = False
         steps = 0
         while tb.state == RUN and not tb.game.over and steps < self.MAX_AI_STEPS:
             ai_idx = [i for i in tb.game.turn() if tb.seats[i].ai or tb.seats[i].left]
@@ -541,12 +548,16 @@ class GameManager:
                         self._log_err(f'AI move rejected ({tb.gcls.key}): {e.key} {e.fmt_args}')
                         out = tb.game.leave(i)
                 self._deliver(tb, out)
-                changed = True
+                changed = ai_moved = True
                 if tb.game.over:
                     break
         if changed and tb.state == RUN:
+            now_on = set() if tb.game.over else set(tb.game.turn())
             for i, s in enumerate(tb.seats):
-                if s.auto and s.link is not None:
+                if s.link is None or s.left:
+                    continue
+                if (s.auto or tb.game.over
+                        or (i in now_on and (ai_moved or i not in before))):
                     self._send(s.link, tb.game.view(i, s.link.lang) + '\r')
         if tb.state == RUN and tb.game.over:
             tb.state = OVER

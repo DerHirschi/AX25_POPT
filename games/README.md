@@ -39,8 +39,8 @@ Jede Zeile geht an das Spiel – kein Befehlsvorsatz, kein Zeitstempel-Prompt.
 | Eingabe | Wirkung |
 |---|---|
 | Spielzug | z. B. `e2e4`, `c3-d4`, `4`, `R 20` – siehe die Spiele |
-| `.` | Brett/Tisch anzeigen (nur auf Anforderung!) |
-| `AUTO` | Brett nach jedem Zug an/aus (Standard: aus; bei Vier gewinnt/Tic-Tac-Toe an) |
+| `.` | Brett/Tisch jederzeit anzeigen |
+| `AUTO` | Brett zusätzlich nach dem **eigenen** Zug an/aus (Standard: aus; bei Vier gewinnt/Tic-Tac-Toe an). Nach dem Zug des Gegners/der KI kommt das Brett immer |
 | `?` / `RULES` / `WHO` | Hilfe / Regeln / Spieler (`*` = am Zug) |
 | `'text` | Nachricht an alle am Tisch |
 | `START` / `AI` | Wartezimmer: Spiel starten (Eröffner) / Computerspieler hinzufügen |
@@ -91,8 +91,9 @@ entlassen → CLI zurück in den Befehlszustand). Die CLI liefert `_CliLink`, di
 2. Das Spiel prüft und ändert seinen Zustand und liefert ein `Out` mit Nachrichten: `to(seat, key, *args)`,
    `all(key, …)`, `others(seat, key, …)`. Ungültiges → `GameError(key, …)` nur an den Absender, der Zustand
    bleibt unverändert.
-3. Der Manager lässt Computerspieler ziehen (`ai_command()` → `action()`), hängt bei `AUTO` die Ansicht an,
-   erkennt das Spielende und startet die Zugzeit neu.
+3. Der Manager lässt Computerspieler ziehen (`ai_command()` → `action()`), schickt die Ansicht an jeden Spieler,
+   der danach am Zug ist (nach einem Zug des Gegners/der KI), bei `AUTO` nach jedem Zug, am Spielende an
+   alle Spieler; er erkennt das Spielende und startet die Zugzeit neu.
 4. Erst **nach** Freigabe der Sperre werden die gesammelten Texte gesendet (je Empfänger zu einem Block
    zusammengefasst → wenige Pakete; eine hängende Verbindung blockiert niemanden).
 
@@ -164,7 +165,7 @@ Mehr ist nicht nötig – keine Änderung an CLI, Rechten oder Core. Optionale A
 `auto_default`, `start_view`; überschreibbar: `leave()`, `timeout()`, `status()`.
 
 **Regeln für Spiele:** nur ASCII, Zeilen ≤ 79 Zeichen, Meldungen nach einem Zug in einer Zeile, keine
-Brett-Ausgabe pro Zug (dafür gibt es `.` und `AUTO`), eigener Zufallsgenerator `self.rng` (testbar),
+eigene Brett-Ausgabe pro Zug (das macht der Manager), eigener Zufallsgenerator `self.rng` (testbar),
 KI-Zug < 0,1 s auf einem PC (läuft unter der Sperre).
 
 ---
@@ -221,7 +222,7 @@ Je 9 Steine: setzen (`d2`), ziehen (`d2-d3`), mit 3 Steinen springen. Mühle →
 
 ### Vier gewinnt (`C4`)
 7×6, Eingabe Spalte `1`–`7`; waagerecht/senkrecht/diagonal; volles Brett = unentschieden. KI: Negamax
-Tiefe 4. Das Brett (9 kurze Zeilen) kommt standardmäßig nach jedem Zug (`AUTO` aus = nur der Zug).
+Tiefe 4. Das Brett (9 kurze Zeilen) kommt standardmäßig nach jedem Zug (`AUTO` aus = nach dem eigenen Zug nur der Zug).
 
 ### Schiffe versenken (`BS`)
 10×10 (A–J, 1–10), Flotte 5-4-3-3-2, Schiffe berühren sich nicht. Zufällige Aufstellung, `NEU` würfelt neu,
@@ -243,17 +244,18 @@ Gemessen (Bytes Nutzdaten je Aktion, ohne AX.25-Overhead, Mittel über 12 Aktion
 
 | Spiel | Start | Ziehender | Gegner | Ansicht `.` |
 |---|---:|---:|---:|---:|
-| Poker (2 Spieler) | 290 | 69 | 94 | 102 |
-| Schach | 346 | 11 | 27 | 196 |
-| Dame | 351 | 14 | 30 | 205 |
-| Mühle | 358 | 11 | 48 | 167 |
-| Vier gewinnt (AUTO an) | 301 | 137 | 153 | 127 |
-| Schiffe versenken | 564 | 22 | 35 | 344 |
+| Poker (2 Spieler) | 284 | 70 | 196 | 83 |
+| Schach | 343 | 10 | 222 | 195 |
+| Dame | 348 | 13 | 234 | 204 |
+| Mühle | 355 | 10 | 214 | 166 |
+| Vier gewinnt (AUTO an) | 298 | 136 | 152 | 126 |
+| Schiffe versenken | 561 | 21 | 349 | 343 |
 | Mastermind | 87 | 21 | – | 157 |
-| Tic-Tac-Toe (AUTO an) | 229 | 73 | 87 | 57 |
+| Tic-Tac-Toe (AUTO an) | 226 | 71 | 85 | 56 |
 
-Grundsätze: Brett nur beim Start, beim Wiederverbinden und auf Anforderung; ein Zug = eine Zeile an alle
-(`DL1AAA: Nf3`) plus `Du bist am Zug.` an den Nächsten; alle Nachrichten eines Schritts an einen Empfänger in
+Grundsätze: Brett beim Start, beim Wiederverbinden, auf Anforderung, für den Spieler, der nach dem Zug des
+Gegners/der KI am Zug ist, und am Spielende; ein Zug = eine Zeile an alle (`DL1AAA: Nf3`) plus
+`Du bist am Zug.` und das Brett an den Nächsten; der Ziehende bekommt nur seine Zugzeile; alle Nachrichten eines Schritts an einen Empfänger in
 **einem** `send()`; keine Animationen, keine zyklischen Ausgaben (nur die eine Erinnerung bei Zeitablauf);
 keine ANSI-Sequenzen.
 

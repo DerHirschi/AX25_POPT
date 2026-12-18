@@ -290,8 +290,56 @@ class TestTraffic(unittest.TestCase):
         gm, _ = make_manager()
         a, b, _ = chess_table(gm)
         gm.input(a, 'e4')
-        self.assertLess(len(a.take()), 40)       # 'DL1AAA: e4\r'
-        self.assertLess(len(b.take()), 40)       # 'DL1AAA: e4\rYour move.\r'
+        self.assertLess(len(a.take()), 40)       # 'DL1AAA: e4\r', no board for the mover
+        out_b = b.take()                         # move, 'Your move.' and the board
+        self.assertLess(len(out_b), 260)
+
+
+class TestBoardAfterMove(unittest.TestCase):
+    def test_board_to_player_on_turn(self):
+        gm, _ = make_manager()
+        a, b, tb = chess_table(gm)
+        gm.input(a, 'e4')
+        self.assertNotIn(tb.game.view(0, 0), a.take())
+        self.assertTrue(b.take().endswith(tb.game.view(1, 1) + '\r'))
+        gm.input(b, 'e5')
+        self.assertTrue(a.take().endswith(tb.game.view(0, 0) + '\r'))
+        self.assertNotIn(tb.game.view(1, 1), b.take())
+
+    def test_rejected_move_sends_no_board(self):
+        gm, _ = make_manager()
+        a, b, tb = chess_table(gm)
+        gm.input(a, 'e5')
+        self.assertNotIn(tb.game.view(0, 0), a.take())
+        self.assertEqual(b.take(), '')
+
+    def test_board_after_ai_move(self):
+        for key in ('CHESS', 'DAME', 'MILL', 'BS', 'POKER'):
+            gm = GameManager(rng_factory=lambda: random.Random(3))
+            lk = FakeLink('DL1AAA', lang=0)
+            gm.create(lk, key, ai=True)
+            tb = gm.tables[1]
+            if key == 'BS':
+                gm.input(lk, 'OK')          # end of setup is no opponent move
+            for _ in range(30):
+                if tb.state != RUN or 0 not in tb.game.turn():
+                    break
+                lk.take()
+                gm.input(lk, tb.game.ai_command(0))
+                if tb.state == RUN and 0 in tb.game.turn():
+                    self.assertTrue(lk.take().endswith(tb.game.view(0, 0) + '\r'), key)
+                    break
+            else:
+                self.fail(key)
+
+    def test_final_board_to_all_players(self):
+        gm, _ = make_manager()
+        a, b, tb = chess_table(gm)
+        for lk, mv in ((a, 'f3'), (b, 'e5'), (a, 'g4'), (b, 'Qh4')):
+            gm.input(lk, mv)
+        self.assertEqual(tb.state, OVER)
+        self.assertIn(tb.game.view(0, 0), a.take())
+        self.assertIn(tb.game.view(1, 1), b.take())
 
     def test_all_output_ascii_and_narrow(self):
         for g in game_list():
