@@ -172,7 +172,7 @@ class AutoRoute:
         self.e.db.set_peers(list(self.e.db.peers) + [peer])
         self.e.refresh_claim_map()
         dist = f', {km:.0f} km' if km is not None else ', distance unknown'
-        self.e.db.log_change('link', f'{peer.call} port {peer.port_id}: autoroute ({peer.type_code}, '
+        self.e.db.log_change('link', f'{peer.call} port {peer.port_id}: autoroute ({peer.soll_code}, '
                                      f'{source}{dist})')
         logger.info(f'Routing: autoroute link {peer.call} port {peer.port_id} added ({source}{dist})')
         return peer
