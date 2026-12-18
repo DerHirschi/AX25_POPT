@@ -392,6 +392,8 @@ class AX25Conn:
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
         """ Routing Interlink (NET/ROM, INP, FlexNet) """
+        if self.l3_link is None and self.is_incoming_conn and int(self._rx_pid) in (0xCF, 0xCE):
+            self._claim_auto_link(int(self._rx_pid))
         if self.l3_link is not None:
             self._l3_rx(int(self._rx_pid), bytes(data))
             return
@@ -439,6 +441,19 @@ class AX25Conn:
                 self.l3_link = engine.claim_incoming_link(self)
         except Exception as ex:
             logger.error(f"Conn {self.uid}: Routing claim_incoming_link error: {ex}")
+            self.l3_link = None
+
+    def _claim_auto_link(self, pid: int):
+        """ Routing autorouting (TNN L4AUTO): unknown neighbour sends NET/ROM / FlexNet frames """
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        claim = getattr(engine, 'claim_auto_link', None)
+        if claim is None:
+            return
+        try:
+            self.l3_link = claim(self, pid)
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing claim_auto_link error: {ex}")
             self.l3_link = None
 
     def set_l3_link(self, handler):

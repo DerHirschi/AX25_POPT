@@ -94,6 +94,12 @@ class Peer:
         self.stats = dict(rx_frames=0, tx_frames=0, rx_bytes=0, tx_bytes=0, rx_l3=0, tx_l3=0,
                           rx_nodes=0, tx_nodes=0, rx_rtt=0, tx_rtt=0, errors=0, timeouts=0, resets=0)
         self.last_error = ''
+        # autorouting (core/routing/auto_route.py): runtime link, not in the config
+        self.auto = False
+        self.auto_km = None
+        self.auto_source = ''
+        self.auto_since = 0.0
+        self.auto_down_since = 0.0
         self._apply_type(self.typ)
         if self.soll_typ in (LOCAL, ) or self.internal:
             self.quality = 1        # measurement simulated (register_neigb)
@@ -155,6 +161,7 @@ class Peer:
             stats=dict(self.stats), last_error=self.last_error,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
+            auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
         )
 
 

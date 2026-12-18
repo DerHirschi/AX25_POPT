@@ -30,6 +30,13 @@ Optimierung/Änderungen:
   Fehler (auch in Threads und der GUI) werden mit Traceback geloggt.
 
 Neue Implementierungen / Funktionen:
+- Autorouting wie TNN L4AUTO (Modus je Port: 0 aus, 1 THENET, 2 INP, 3 FlexNet, 4 alle):
+  unbekannte Nachbarn, die NET/ROM- oder FlexNet-Frames senden, werden zur Laufzeit als
+  Link aufgenommen. Zusätzlich: nur Stationen bis max. x km (wenn die Entfernung über
+  Locator bekannt ist), Stationen mit unbekannter Entfernung aufnehmen ja/nein,
+  Höchstzahl automatischer Links, Entfernen nach x Minuten ohne Link.
+  PoPT baut zu automatischen Links nie selbst eine Dauerverbindung auf.
+  Konsole: ROUTING AUTO. Standard: aus.
 - Routing (NET/ROM, INP, FlexNet) nach dem Vorbild von TheNetNode-CB (TNN):
   - NET/ROM L3/L4 inkl. INP (RIF/RIP, L3RTT-Laufzeitmessung, Horizont)
   - NODES Broadcasts senden/empfangen, Export-Filter je Link

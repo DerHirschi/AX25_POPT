@@ -333,6 +333,11 @@ class CliCmdRouting(CliModulBase):
                 return '\r' + self._check(engine, sub, words[1:])
             except AdminError as ex:
                 return f'\r{ex}\r'
+        if sub == 'AUTO':
+            try:
+                return '\r' + self._auto(engine, words[1:])
+            except (AdminError, ValueError) as ex:
+                return f'\r{ex}\r'
         if sub == 'DEBUG':
             if not self._is_sysop():
                 return '\r # Sysop login (SYS) required\r'
@@ -349,7 +354,7 @@ class CliCmdRouting(CliModulBase):
             return '\r' + self._status(engine)
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT ON|OFF] | '
-                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | DEBUG ...]\r')
+                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO ... | DEBUG ...]\r')
 
     DEBUG_SYNTAX = ('Syntax: ROUTING DEBUG [<category>|ALL ON|OFF | FRAMES ON|OFF [call ...] | '
                     'ANON ON|OFF | BUNDLE [note]]\r')
@@ -396,6 +401,34 @@ class CliCmdRouting(CliModulBase):
 
     CHECK_SWITCH = {'CYCLIC': 'cyclic', 'DEMAND': 'on_demand', 'EFFECT': 'effect', 'PASSIVE': 'passive',
                     'HISTORY': 'history'}
+
+    AUTO_SYNTAX = ('Syntax: ROUTING AUTO [PORT <n> <0..4> | KM <0..20000> | UNKNOWN ON|OFF | '
+                   'MAX <1..100> | IDLE <min>]\r')
+
+    def _auto(self, engine, words: list) -> str:
+        """ROUTING AUTO: autorouting (TNN L4AUTO) with distance filter. Changes: sysop only."""
+        words = [w.upper() for w in words]
+        if words:
+            if not self._is_sysop():
+                return ' # Sysop login (SYS) required\r'
+            admin = engine.admin
+            key = words[0]
+            if key == 'PORT' and len(words) == 3 and words[1].isdigit() and words[2] in '01234':
+                admin.auto_set(ports={int(words[1]): int(words[2])})
+            elif key == 'KM' and len(words) == 2 and words[1].isdigit():
+                admin.auto_set(max_km=int(words[1]))
+            elif key == 'UNKNOWN' and len(words) == 2 and words[1] in ('ON', 'OFF'):
+                admin.auto_set(unknown=words[1] == 'ON')
+            elif key == 'MAX' and len(words) == 2 and words[1].isdigit():
+                admin.auto_set(max_links=int(words[1]))
+            elif key == 'IDLE' and len(words) == 2 and words[1].isdigit():
+                admin.auto_set(idle_min=int(words[1]))
+            else:
+                return self.AUTO_SYNTAX
+            logger.info(f'{self._logTag}ROUTING AUTO {" ".join(words)} by {self._to_call_str}')
+        with engine.db.lock:
+            snap = engine.auto.snapshot()
+        return cli_view.show_auto(snap)
 
     def _check(self, engine, sub: str, words: list) -> str:
         """ROUTING CHECK / BLOCK / UNBLOCK (PoPT, Phase 7). Changes: sysop only."""
