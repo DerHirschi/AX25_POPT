@@ -15,7 +15,8 @@ from cfg.popt_config import POPT_CFG
 from core.routing.config import CHECK_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, Tooltip, fmt_age, fmt_clock, fmt_bytes
-from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, \
+from gui.gui_classes.row_menu_model import call_from_shown
+from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, recheck_text, \
     until_of, verify_due, fmt_until, collect_limits
 
 PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state', 'rt_col_state', 200),
@@ -55,12 +56,17 @@ class CheckTab(ttk.Frame):
         for index, key in enumerate(LIMITS):
             _default, low, high = CHECK_LIMITS[key]
             row, col = index % half, (index // half) * 2
-            ttk.Label(lim, text=s(f'rt_check_lim_{key}')).grid(row=row, column=col, sticky='w',
-                                                               padx=(12 if col else 0, 0))
+            label = ttk.Label(lim, text=s(f'rt_check_lim_{key}'))
+            label.grid(row=row, column=col, sticky='w', padx=(12 if col else 0, 0))
+            if key == 'recheck_min':
+                Tooltip(label, s('rt_check_tip_recheck_min'))
             var = tk.StringVar(self)
             ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7).grid(row=row, column=col + 1,
                                                                                   sticky='e', padx=(6, 0), pady=1)
             self._lim[key] = var
+        # effective recheck gap from the core snapshot (empty with an older core)
+        self._recheck_eff = ttk.Label(lim, text='')
+        self._recheck_eff.grid(row=half, column=0, columnspan=3, sticky='w', pady=(4, 0))
         ttk.Button(lim, text=s('rt_btn_apply'), command=self._apply).grid(row=half, column=3, sticky='e', pady=(4, 0))
         self._build_lock(top)
         # ---- below: ways, history / hints
@@ -77,6 +83,8 @@ class CheckTab(ttk.Frame):
         self._btn_check = ttk.Button(bar, text=s('rt_btn_check_via'), command=self._check)
         self._btn_check.pack(side=tk.RIGHT, padx=2)
         self.pairs = SortableTree(right, PAIR_COLUMNS, height=5)
+        self.pairs.row_menu([('copy', 'rt_copy_dest', 'dest', call_from_shown),
+                             ('copy', 'rt_copy_link', 'nbr', call_from_shown), ('copy_rows', 'rm_copy_rows')])
         self.pairs.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
         self.pairs.tree.bind('<<TreeviewSelect>>', lambda _e: self._selected_changed())
         bottom = ttk.Frame(pane)
@@ -141,6 +149,7 @@ class CheckTab(ttk.Frame):
                 var.set(bool(cfg.get(key)))
             for key, var in self._lim.items():
                 var.set(str(cfg.get(key, CHECK_LIMITS[key][0])))
+        self._recheck_eff.configure(text=recheck_text(check, s))
         nxt = check.get('next_auto') or 0
         self._budget.configure(text=s('rt_check_budget_text').format(
             used=fmt_bytes(check.get('used', 0)), budget=fmt_bytes(check.get('budget', 0)),

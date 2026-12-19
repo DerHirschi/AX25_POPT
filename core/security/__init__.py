@@ -43,14 +43,49 @@ def report_conn(conn, service: str, kind: str, **detail):
                      call=str(getattr(conn, 'to_call_str', '') or ''), **detail)
 
 
+# CLI command log (cli/cli_cmd_log.py, DEV-CLI B5a): result of the command resolution -> event kind
+CMD_EVENT_KINDS = {'unknown': 'cmd_unknown', 'denied': 'cmd_denied'}
+
+
+def on_cli_command(event: dict):
+    """ Listener of the CLI command log (CLI thread, must be cheap): unknown and not allowed commands
+        become events of the service 'cli' (rule cmd_probe). Commands and ambiguous abbreviations
+        that worked are ignored; arguments are never stored. """
+    kind = CMD_EVENT_KINDS.get(event.get('res'))
+    if kind is None:
+        return
+    try:
+        port_id = int(event.get('port', -1))
+    except (TypeError, ValueError):
+        port_id = -1
+    _instance.report('cli', event.get('ip') or '', kind, port_id=port_id,
+                     call=str(event.get('peer') or ''), cmd=str(event.get('cmd') or '')[:20],
+                     cli=str(event.get('cli_type') or ''))
+
+
+def _cmd_log_listener(attach: bool) -> bool:
+    """ (Un)register on_cli_command. Without cli/cli_cmd_log.py (older branch) nothing happens. """
+    try:
+        from cli import cli_cmd_log
+    except Exception:
+        return False
+    if attach:
+        cli_cmd_log.add_listener(on_cli_command)
+    else:
+        cli_cmd_log.remove_listener(on_cli_command)
+    return True
+
+
 def install(api):
     global _instance
     _instance = api if api is not None else _NULL
+    _cmd_log_listener(api is not None)
 
 
 def uninstall():
     global _instance
     _instance = _NULL
+    _cmd_log_listener(False)
 
 
 def create_security(popt_cfg, data_path: str, user_db=None, port_ids=None, clock=None):

@@ -7,7 +7,13 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP, CLI_TYP_D
     CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab, conv_timestamp_delta
+from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab
+from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, fetch_conn_hist, side_row, image_key
+from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
+from gui.gui_classes.table_models import traces_change_key
+from gui.guiMain.mon_filter_model import describe
+from gui.routing.common import Tooltip
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
@@ -39,11 +45,11 @@ class SideTabbedFrame:
         self._mh_iid_map  = {}  # Map: unique_key (z.B. call-port) -> Treeview IID
         # Tracer Tab
         self._trace_tree_data       = []
-        self._trace_tree_data_old   = {}
+        self._trace_tree_data_old   = None     # change key (table_models.traces_change_key)
         # Connect Tab
         self._connects_iid_map  = {}  # Map: ch_id -> Treeview IID
-        # Connect History
-        self._old_conn_hist_len = 0
+        # Connect History (G3: display limit, reset detection – conn_hist_model)
+        self._conn_hist_feed = ConnHistFeed(SIDE_MAX_ROWS)
         ##########################################
         # GUI Vars
         self._max_frame_var  = tk.StringVar( frame, value='1')
@@ -318,6 +324,10 @@ class SideTabbedFrame:
         self._tree.tag_configure("dx_alarm", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
 
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
+        # RM2: right-click menu without selecting (selecting a row opens the connect dialog)
+        self._mh_menu = RowMenu(self._tree, (
+            ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_route', 'mh_route'),
+            ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call')), self._getTabStr)
 
         btn_frame = ttk.Frame(tab2_mh)
         btn_frame.pack(pady=5)
@@ -519,6 +529,20 @@ class SideTabbedFrame:
                      values=dec_val,
                      ).place(x=80, y=140)
         build_prp_mon_option(mon_filter_f, self._root_class.mon_prp_dec_var, x=5, y=172)
+        # G4: monitor filter (calls / frame type / PID) – rules in gui/guiMain/mon_filter_model.py
+        self._mon_filter_on_var = tk.BooleanVar(mon_filter_f, value=False)
+        ttk.Checkbutton(mon_filter_f,
+                        variable=self._mon_filter_on_var,
+                        text=self._getTabStr('monf_enabled'),
+                        command=self._on_mon_filter_toggle).place(x=5, y=228)
+        ttk.Button(mon_filter_f,
+                   text=self._getTabStr('monf_edit'),
+                   command=lambda: self._root_class.toplevel_manager.open_window('mon_filter')
+                   ).place(x=5, y=252)
+        self._mon_filter_info_var = tk.StringVar(mon_filter_f, value='')
+        info = ttk.Label(mon_filter_f, textvariable=self._mon_filter_info_var)
+        info.place(x=95, y=256)
+        self._mon_filter_tip = Tooltip(info, '')          # full text; the label shows one short line
 
         ##########################################################################
 
@@ -569,6 +593,9 @@ class SideTabbedFrame:
         self._trace_tree.column("distance",                  stretch=tk.NO, width=60)
         self._trace_tree.column("path",     anchor='center', stretch=tk.YES, width=180)
         self._trace_tree.bind('<<TreeviewSelect>>', self._trace_entry_selected)
+        self._trace_menu = RowMenu(self._trace_tree, (
+            ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'), ('copy_rows', 'rm_copy_rows'),
+            ('sep',), self._rm_userdb('call')), self._getTabStr)
 
         btn_frame_tr = ttk.Frame(tab7_tracer)
         btn_frame_tr.grid(row=1, column=0, columnspan=2)
@@ -646,6 +673,10 @@ class SideTabbedFrame:
 
         self._connects_tree.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
+        self._connects_menu = RowMenu(self._connects_tree, (
+            ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'), ('copy_rows', 'rm_copy_rows'),
+            ('sep',), ('action', 'rm_goto_channel', self._rm_goto_channel, 'channel'),
+            self._rm_userdb('call')), self._getTabStr)
         self._connects_tree.pack(fill='both', expand=True)
         ######################################
         # Connect History Tab
@@ -684,6 +715,10 @@ class SideTabbedFrame:
         #self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         #self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
         self._conn_his_tab.pack(fill='both', expand=True)
+        self._conn_his_rows = BoundedTree(self._conn_his_tab, SIDE_MAX_ROWS)
+        self._conn_his_menu = RowMenu(self._conn_his_tab, (
+            ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'), ('copy_rows', 'rm_copy_rows'),
+            ('sep',), self._rm_userdb('call')), self._getTabStr)
         ######################################
         # Btn Frame
         btn_frame3 = ttk.Frame(main_f)
@@ -789,6 +824,21 @@ class SideTabbedFrame:
             all_ports[port_id].monitor_out = self._root_class.mon_port_on_vars[port_id].get()
     """
 
+    def update_mon_filter_info(self):
+        """G4: show the monitor filter state (after load, dialog, toggle)."""
+        mon_filter = getattr(self._root_class, 'mon_filter', None)
+        if mon_filter is None or not hasattr(self, '_mon_filter_info_var'):
+            return
+        self._mon_filter_on_var.set(bool(mon_filter.cfg['enabled']))
+        text = describe(mon_filter, self._getTabStr)
+        self._mon_filter_info_var.set(text if len(text) <= 24 else text[:23] + '\u2026')
+        self._mon_filter_tip.set_text(text)
+
+    def _on_mon_filter_toggle(self):
+        cfg = self._root_class.mon_filter.to_config()
+        cfg['enabled'] = bool(self._mon_filter_on_var.get())
+        self._root_class.set_mon_filter(cfg)
+
     def update_mon_port_id(self):
         port_handler = self._root_class.get_PH_mainGUI()
         if port_handler.get_all_ports().keys():
@@ -857,6 +907,18 @@ class SideTabbedFrame:
                 self._toplevelMng.open_new_conn_win()
             if self._toplevelMng.new_conn_win:
                 self._toplevelMng.new_conn_win.preset_ent(call, port)
+
+    # RM2 menu actions (open / switch only)
+    def _rm_userdb(self, column: str):
+        return 'action', 'rm_open_userdb', lambda call: open_userdb(self._root_class, call), column
+
+    def _rm_goto_channel(self, ch_text: str):
+        try:
+            ch_id = int(ch_text)
+        except (TypeError, ValueError):
+            return
+        if ch_id > 0:
+            self._root_class.switch_channel(ch_id)
 
     def _connects_entry_selected(self, event=None):
         selected_items = self._connects_tree.selection()
@@ -986,46 +1048,13 @@ class SideTabbedFrame:
                 self._connects_iid_map[ch_id] = iid
 
     def _update_conn_his(self):
-        mh = self._get_mh()
-        if not hasattr(mh, 'get_conn_hist'):
+        rebuild, entries = self._conn_hist_feed.update(fetch_conn_hist(self._get_mh()))
+        rows = feed_rows(entries, side_row, self._conn_typ_icon_tab, image_key)
+        if rebuild:
+            self._conn_his_rows.fill(rows)
             return
-        conn_history = mh.get_conn_hist()
-        if len(conn_history) == self._old_conn_hist_len:
-            return
-        new_entries = conn_history[self._old_conn_hist_len:]
-        for ent in new_entries:  # Reversed, um neueste zuerst einzufügen
-            ent: dict
-            typ = ent.get('typ', '')
-            image_typ = str(ent.get('image_typ', ''))
-
-            image = self._conn_typ_icon_tab.get(image_typ, None)
-            tags = ()  # Optional: tags = ('disco',) if ent.disco else ()
-
-            # Formatiere Dauer (dauer: Time)
-            if ent.get('disco', False):
-                duration_str = conv_timestamp_delta(ent.get('duration'))
-            else:
-                duration_str = "--:--:--"
-
-            # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
-
-            ent_values = (
-                ent.get('ch_id', 0),           # channel
-                ent.get('from_call' ,''),       # call (To)
-                ent.get('own_call', ''),   # own_call (Station)
-                ent.get('port_id', -1),    # port
-                ent.get('distance', -1),    # Distance
-                typ,  # typ
-                duration_str,  # dauer (Time)
-                time_str,  # time (Duration)
-            )
-            if image:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
-            else:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
-
-        self._old_conn_hist_len = len(conn_history)
+        for values, image, tags in rows:
+            self._conn_his_rows.add(values, image, tags)
 
     ################################################
     # MH
@@ -1083,8 +1112,9 @@ class SideTabbedFrame:
     def _format_trace_tree_data(self):
         port_handler = self._root_class.get_PH_mainGUI()
         traces: dict = dict(port_handler.get_aprs_ais().tracer_traces_get())
-        if self._trace_tree_data_old != len(str(traces)):
-            self._trace_tree_data_old = len(str(traces))
+        change_key = traces_change_key(traces)
+        if self._trace_tree_data_old != change_key:
+            self._trace_tree_data_old = change_key
             self._trace_tree_data = []
             for k in traces.keys():
                 pack: dict = traces[k][-1]

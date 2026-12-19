@@ -7,6 +7,9 @@ from ax25.ax25_util.ax25monitor import monitor_frame_inp
 from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, FONT, DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, \
     DEF_PORT_MON_RX_COL, PARAM_MAX_MON_LEN, POPT_BANNER, VER
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_autoscroll import AutoScroll
+from gui.gui_classes.autoscroll_model import count_lines
+from gui.guiMain.mon_color_model import CATEGORIES, tag_name
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 
 
@@ -56,7 +59,14 @@ class MonitorFrame(ttk.Frame):
         )
         self.mon_txt.pack(side='left', fill='both', expand=True)
         mon_scrollbar.pack(side='left', fill='y', expand=False)
-        self.mon_txt.config(yscrollcommand=mon_scrollbar.set)
+        # G5: follow while the end is visible; "Auto scrolling" (mon_scroll_var) = always jump to the end
+        self._scroller = AutoScroll([self.mon_txt], always=self._mon_scroll_var.get,
+                                    hint_text=lambda n: self._getTabStr('asc_new_lines').format(n))
+
+        def yscroll(first, last):
+            mon_scrollbar.set(first, last)
+            self._scroller.on_yview(first, last)
+        self.mon_txt.config(yscrollcommand=yscroll)
 
     def set_tags(self):
         self.mon_txt.configure(state="normal")
@@ -82,7 +92,17 @@ class MonitorFrame(ttk.Frame):
                                     )
         self.mon_txt.tag_config("sys-msg", foreground=MON_SYS_MSG_CLR_FG,
                                 background=MON_SYS_MSG_CLR_BG)
+        self.set_category_tags()
         self.mon_txt.configure(state="disabled")
+        self.mon_txt.tag_raise(tk.SEL)
+
+    def set_category_tags(self):
+        """G6b: foreground per category on top of the port colours; switched-off categories get no colour."""
+        colors = getattr(self._gui_root, 'mon_colors', None)
+        for cat in CATEGORIES:
+            ent = colors.cfg[cat] if colors is not None else {'on': False}
+            self.mon_txt.tag_config(tag_name(cat), foreground=ent['fg'] if ent['on'] else '')
+            self.mon_txt.tag_raise(tag_name(cat))
         self.mon_txt.tag_raise(tk.SEL)
     # ================================
     def monitor_start_msg(self):
@@ -120,6 +140,7 @@ class MonitorFrame(ttk.Frame):
         """ Called from AX25Conn """
         ins = 'SYS {0}: *** {1}\n'.format(datetime.now().strftime('%H:%M:%S'), var)
 
+        was_at_end = self._scroller.at_end()
         self.mon_txt.configure(state="normal")
         # always at the end: the INSERT mark moves with a click into the monitor
         ind = self.mon_txt.index('end-1c')
@@ -127,7 +148,7 @@ class MonitorFrame(ttk.Frame):
         ind2 = self.mon_txt.index('end-1c')
         self.mon_txt.tag_add("sys-msg", ind, ind2)
         self.mon_txt.configure(state="disabled")
-        self._see_end_mon_win()
+        self._scroller.after_insert(was_at_end, 1)
         """
         if 'Lob: ' in var:
             var = var.split('Lob: ')
@@ -150,6 +171,9 @@ class MonitorFrame(ttk.Frame):
             "decoding": str(self._setting_mon_encoding.get()),
         }
 
+        was_at_end = self._scroller.at_end()     # G5: before the insert
+        colors = getattr(self._gui_root, 'mon_colors', None)       # G6b
+        colors = colors if colors is not None and colors.active else None
         end_idx = self.mon_txt.index('end-1c')  # Cache Index
         for axframe in mon_batch:
             port_conf    = axframe.get('port_conf', {})
@@ -165,6 +189,10 @@ class MonitorFrame(ttk.Frame):
             ind_start = f"{end_idx} + {len(full_text) - len(var)}c"
             tag = f"tx{port_id}" if tx else f"rx{port_id}"
             tags_to_add.append((tag, ind_start, f"{ind_start} + {len(var)}c"))
+            if colors is not None:
+                cat = colors.category(axframe_conf)
+                if cat:
+                    tags_to_add.append((tag_name(cat), ind_start, f"{ind_start} + {len(var)}c"))
 
         # Batch-Insert
         self.mon_txt.insert(tk.END, full_text)
@@ -176,20 +204,18 @@ class MonitorFrame(ttk.Frame):
 
         # Periodisches Cleanup (statt pro Task)
         cut_len = int(self.mon_txt.index('end-1c').split('.')[0]) - PARAM_MAX_MON_LEN + 1
-        if cut_len > 0:
-            self.mon_txt.delete('1.0', f"{cut_len}.0")
+        if cut_len > 1:
+            self._scroller.cut_top(cut_len - 1)     # lines 1 .. cut_len-1, view kept for a reader
 
-        # Autoscroll
-        tr = float(self.mon_txt.index(tk.END)) - float(self.mon_txt.index(tk.INSERT)) < 15
-        if tr or self._mon_scroll_var.get():
-            self._see_end_mon_win()
+        # Autoscroll (G5)
+        self._scroller.after_insert(was_at_end, count_lines(full_text))
 
         self.mon_txt.configure(state="disabled", exportselection=True)
         return True
 
     # ================================
     def _see_end_mon_win(self):
-        self.mon_txt.see("end")
+        self._scroller.to_end()
     # ===================================
     def get_mon_txt(self):
         return self.mon_txt

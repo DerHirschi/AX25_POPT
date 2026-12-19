@@ -9,6 +9,7 @@ from core.routing.config import getNew_link_cfg
 from fnc.str_fnc import get_strTab
 from gui.routing.auto_model import refused_rows, auto_info, MODE_TYPE
 from gui.routing.common import SortableTree, fmt_age, fmt_bytes
+from gui.gui_classes.row_menu_model import call_from_shown, is_empty
 from gui.routing.link_dialog import LinkDialog, port_choices
 
 L3MH_COLUMNS = [
@@ -41,7 +42,7 @@ REFUSED_COLUMNS = [
 
 
 class HeardTab(ttk.Frame):
-    parts = ('l3heard', 'heard', 'peers', 'auto')
+    parts = ('l3heard', 'heard', 'peers', 'auto', 'nodes')     # nodes: 'check route' only for known destinations
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -72,10 +73,41 @@ class HeardTab(ttk.Frame):
         self.refused = SortableTree(refused, REFUSED_COLUMNS, height=5)
         self.refused.pack(fill=tk.BOTH, expand=True)
         self.refused.tree.bind('<Double-1>', lambda _e: self._add_refused())
+        self._build_menus(s, window)
         pane.add(top, weight=1)
         pane.add(bottom, weight=1)
         pane.add(refused, weight=1)
         self._snap = {}
+
+    # ------------------------------------------------------------------ RM4 right-click menus
+    def _build_menus(self, s, window):
+        """L3-MHeard: the menu of Betrieb › Ziele (node_menu: check route, trace, L4 from an own station)
+        plus copy and 'add as link' (dialog, like the double click below). Heard nodes / refused: copy and
+        'add as link' (= double click). Actions that send exist already there (no new kinds)."""
+        own = list(window.own_station_calls())
+        l4 = [('action', f"{s('rt_btn_l4_connect')} ({station})" if len(own) > 1 else 'rt_btn_l4_connect',
+               lambda call, c=station: self._win.l4_connect(c, call)) for station in own]
+        self.l3mh.row_menu([
+            ('action', 'rt_btn_check_route', self._win.check_route, self._is_known_node),
+            ('action', 'rt_btn_trace', lambda call: self._win.show('network', 'trace', select=call))] + l4 + [
+            ('sep',), ('action', 'rt_btn_add_as_link', self._add_l3mh_link, lambda v: not is_empty(v.get('port'))),
+            ('sep',), ('copy', 'rm_copy_call', 'call'), ('copy_rows', 'rm_copy_rows')])
+        self.heard.row_menu([('action', 'rt_btn_add_as_link', lambda _iid: self._add_link()), ('sep',),
+                             ('copy', 'rm_copy_call', 'call', call_from_shown), ('copy', 'rm_copy_via', 'digis'),
+                             ('copy_rows', 'rm_copy_rows')])
+        self.refused.row_menu([('action', 'rt_btn_add_as_link', lambda _iid: self._add_refused()), ('sep',),
+                               ('copy', 'rm_copy_call', 'call', call_from_shown), ('copy_rows', 'rm_copy_rows')])
+
+    def _is_known_node(self, values) -> bool:
+        return values.get('#iid') in {n.get('call') for n in self._snap.get('nodes', [])}
+
+    def _add_l3mh_link(self, call: str):
+        item = next((e for e in self._snap.get('l3heard', {}).get('entries', []) if e['call'] == call), None)
+        if item is None or item.get('port_id') is None or self._win.admin() is None:
+            return
+        link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ='N')
+        LinkDialog(self, port_choices(self._win.popt), link, self._store, [], self._win.add_win_gc, new=True,
+                   link_calls=[p['call'] for p in self._snap.get('peers', [])])
 
     def update_snapshot(self, snap: dict):
         self._snap = snap

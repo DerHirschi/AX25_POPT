@@ -1,5 +1,6 @@
 from collections import deque
 
+from ax25aprs import aprs_constant
 from ax25aprs.aprs_constant import APRS_IGATE_RATE_LIMIT, APRS_INET_PORT_ID
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
@@ -29,8 +30,10 @@ class APRSiGate:
         if not self._igate_call:
             logger.info("APRS-IGate: No APRS Station (Call) configured yet. APRS-IGate disabled!")
             self._igate_active = False
+        self._log_is_to_rf_lock()
         # ====================
         self._dupe_cache = {}
+        self._dupe_purge_time = 0
         self._tx_counter = []
         # ====================
         # === Verlauf/Monitor
@@ -49,9 +52,20 @@ class APRSiGate:
         self._igate_max_distance = ais_cfg.get('igate_max_distance', 80)     # km für IS→RF
         self._igate_local_time   = ais_cfg.get('igate_local_time',   45)     # Minuten, wie lange eine Station "lokal" gilt
         self._igate_ports        = ais_cfg.get('igate_ports',        [])     # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
+        self._igate_dup_time     = ais_cfg.get('igate_dup_time',     30)     # Block Duplicate Packet for x sec.
 
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self._igate_call = ais_cfg.get('ais_call', '').upper()
+        if not self._igate_call:
+            # same rule as at start
+            logger.info("APRS-IGate: No APRS Station (Call) configured yet. APRS-IGate disabled!")
+            self._igate_active = False
+        self._log_is_to_rf_lock()
+
+    def _log_is_to_rf_lock(self):
+        if self._igate_active and self._igate_is_to_rf and not aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED:
+            logger.warning("APRS-IGate: IS→RF ist eingeschaltet, aber bis zur Überarbeitung gesperrt. "
+                           "Es wird nichts vom APRS-IS auf HF gesendet.")
 
     ##########################
     # I-Gate Helper
@@ -150,6 +164,9 @@ class APRSiGate:
            Sehr restriktiv! Standard ist nur Messages + Positions von lokalen Stationen."""
         if not (self._igate_active and self._igate_is_to_rf):
             return None
+        if not aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED:
+            # locked until round A3 (user decision N8, question 5)
+            return None
 
         packet_format = aprs_pack.get('format', '')
 
@@ -202,8 +219,6 @@ class APRSiGate:
 
             aprs_pack['dir'] = 'in'
             aprs_pack['tx_port'] = node.get('port_id')
-            self._monitor_buffer.append(aprs_pack)
-            self._update_igate_mon_gui(aprs_pack)
             return aprs_pack
 
         # 4. Bei Positions/Objects/WX: nur wenn Station kürzlich gehört wurde (oder eigene Config-Regel)
@@ -217,19 +232,32 @@ class APRSiGate:
                 if dist <= self._igate_max_distance or dist < 0:
                     aprs_pack['dir'] = 'in'
                     aprs_pack['tx_port'] = node.get('port_id')
-                    self._monitor_buffer.append(aprs_pack)
-                    self._update_igate_mon_gui(aprs_pack)
                     return aprs_pack
 
         return None
 
+    def gated_to_rf(self, aprs_pack: dict):
+        """ IS -> RF: show the packet in the IGate monitor only after the port accepted the frame """
+        self._monitor_buffer.append(aprs_pack)
+        self._update_igate_mon_gui(aprs_pack)
+
     def _is_duplicate(self, raw):
         now = time.time()
+        self._purge_dupes(now)
         if raw in self._dupe_cache:
             if now - self._dupe_cache[raw] < self._igate_dup_time:
                 return True
         self._dupe_cache[raw] = now
         return False
+
+    def _purge_dupes(self, now):
+        """ Drop expired entries (at most once per dup time). Expired entries never count as
+        duplicate, so the gating decisions stay the same; the cache no longer grows without end. """
+        if now < self._dupe_purge_time:
+            return
+        self._dupe_purge_time = now + max(1, self._igate_dup_time)
+        self._dupe_cache = {k: t for k, t in self._dupe_cache.items()
+                            if now - t < self._igate_dup_time}
 
     def _allow_tx(self):
         now = time.time()
