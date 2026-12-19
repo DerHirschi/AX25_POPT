@@ -299,8 +299,10 @@ _DE_EN_GENERAL = {
     'cfg_gen_log_retention_days': ('Aufbewahren (Tage)', 'Keep (days)'),
     'cfg_gen_log_max_mb': ('Größe je Datei (MB)', 'Size per file (MB)'),
     'cfg_gen_log_files': ('Anzahl Dateien', 'Number of files'),
-    'cfg_gen_logs_hint': ('Ältere Logdateien werden gelöscht. Größe und Anzahl gelten für das Hauptlog.',
-                          'Older log files are deleted. Size and number apply to the main log.'),
+    'cfg_gen_logs_hint': ('Logdateien älter als die eingestellten Tage werden beim Start gelöscht. Größe und Anzahl '
+                          'gelten je Hauptlog (eine Datei je Programmstart) und wirken sofort.',
+                          'Log files older than the set days are deleted at start. Size and number apply per main '
+                          'log (one per program start) and take effect at once.'),
     'cfg_gen_colors': ('Farben Vorschreibfenster', 'Colours of the pre-write window'),
     'cfg_gen_color_sent': ('Gesendeter Text', 'Sent text'),
     'cfg_gen_color_typed': ('Eingegebener Text', 'Typed text'),
@@ -406,19 +408,24 @@ _TR_GENERAL = {
     'cfg_gen_log_files': ('Aantal bestanden', 'Nombre de fichiers', 'Počet souborů', 'Liczba plików',
                           'Número de ficheiros', 'Numero di file', 'Количество файлов', 'Кількість файлів',
                           'Número de archivos'),
-    'cfg_gen_logs_hint': ('Oudere logbestanden worden verwijderd. Grootte en aantal gelden voor het hoofdlog.',
-                          'Les anciens fichiers journaux sont supprimés. Taille et nombre valent pour le journal '
-                          'principal.',
-                          'Starší soubory protokolu se mažou. Velikost a počet platí pro hlavní protokol.',
-                          'Starsze pliki dziennika są usuwane. Rozmiar i liczba dotyczą głównego dziennika.',
-                          'Ficheiros de registo antigos são apagados. Tamanho e número aplicam-se ao registo '
-                          'principal.',
-                          'I file di log più vecchi vengono eliminati. Dimensione e numero valgono per il log '
-                          'principale.',
-                          'Старые файлы журнала удаляются. Размер и количество относятся к основному журналу.',
-                          'Старі файли журналу видаляються. Розмір і кількість стосуються основного журналу.',
-                          'Los archivos de registro antiguos se borran. Tamaño y número valen para el registro '
-                          'principal.'),
+    'cfg_gen_logs_hint': ('Logbestanden ouder dan het ingestelde aantal dagen worden bij het starten verwijderd. '
+                          'Grootte en aantal gelden per hoofdlog (één per programmastart) en werken direct.',
+                          'Les journaux plus anciens que le nombre de jours réglé sont supprimés au démarrage. Taille et '
+                          'nombre valent par journal principal (un par démarrage) et s’appliquent tout de suite.',
+                          'Soubory protokolu starší než nastavený počet dní se mažou při spuštění. Velikost a počet '
+                          'platí pro hlavní protokol (jeden na spuštění) a platí ihned.',
+                          'Pliki dziennika starsze niż ustawiona liczba dni są usuwane przy starcie. Rozmiar i liczba '
+                          'dotyczą głównego dziennika (jeden na uruchomienie) i działają od razu.',
+                          'Ficheiros de registo mais antigos que os dias definidos são apagados ao iniciar. Tamanho e '
+                          'número aplicam-se a cada registo principal (um por arranque) e valem de imediato.',
+                          'I file di log più vecchi dei giorni impostati vengono eliminati all’avvio. Dimensione e '
+                          'numero valgono per log principale (uno per avvio) e hanno effetto subito.',
+                          'Файлы журнала старше заданного числа дней удаляются при запуске. Размер и количество '
+                          'относятся к основному журналу (один на запуск) и действуют сразу.',
+                          'Файли журналу, старші за задану кількість днів, видаляються під час запуску. Розмір і '
+                          'кількість стосуються основного журналу (один на запуск) і діють одразу.',
+                          'Los archivos de registro más antiguos que los días fijados se borran al iniciar. Tamaño y '
+                          'número valen por registro principal (uno por arranque) y se aplican al momento.'),
     'cfg_gen_colors': ('Kleuren voorschrijfvenster', 'Couleurs de la fenêtre de pré-saisie', 'Barvy okna předpisu',
                        'Kolory okna wstępnego pisania', 'Cores da janela de pré-escrita',
                        'Colori della finestra di pre-scrittura', 'Цвета окна предварительного ввода',
