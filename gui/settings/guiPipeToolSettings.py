@@ -553,6 +553,9 @@ class PipeToolSettings(tk.Toplevel):
         self.destroy()
         self._root.toplevel_manager.settings_win = None
 
+    # Uniform close API (see gui/guiToplevelBase.py)
+    destroy_win = _destroy_win
+
     def tasker(self):
         pass
 
