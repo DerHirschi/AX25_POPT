@@ -376,6 +376,16 @@ SQLITE_CREATE_MH_TAB = SQL_CREATE_MH_TAB.replace(
     ""
 )
 """
+# Marks on incoming mails (BBS B0.17, BBS>DB-5): one row per mail and mark, e.g. 'TEXT_INCOMPLETE'.
+# Same text for MySQL and SQLite; the BBS repair tool outside PoPT uses exactly this statement.
+# pms_in_msg itself stays untouched (older PoPT versions ignore this table).
+SQL_CREATE_PMS_IN_MARK_TAB = ("CREATE TABLE IF NOT EXISTS pms_in_mark (\n"
+                              "	`MSGID` int NOT NULL,\n"
+                              "	`BID` varchar(20) NULL,\n"
+                              "	`mark` varchar(30) NOT NULL,\n"
+                              "	`ts` varchar(30) NOT NULL,\n"
+                              "	PRIMARY KEY (MSGID, mark)\n"
+                              ");")
 ########################################################################
 SQL_BBS_TABLES = {
     "pms_in_msg": SQL_CREATE_PMS_IN_MAIL_TAB,
@@ -383,6 +393,7 @@ SQL_BBS_TABLES = {
     "fwdNodes": SQL_CREATE_FWD_NODES_TAB,
     "pms_out_msg": SQL_CREATE_PMS_OUT_MAIL_TAB,
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
+    "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
 }
 SQLITE_BBS_TABLES = {
     "pms_in_msg": SQLITE_CREATE_PMS_IN_MAIL_TAB,
@@ -390,6 +401,7 @@ SQLITE_BBS_TABLES = {
     "fwdNodes": SQL_CREATE_FWD_NODES_TAB,
     "pms_out_msg": SQLITE_CREATE_PMS_OUT_MAIL_TAB,
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
+    "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
 }
 USERDB_TABLES = {
     # "user_db": SQL_CREATE_USERDB_TAB,

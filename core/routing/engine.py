@@ -17,6 +17,7 @@ import os
 import queue
 import threading
 import time
+from datetime import datetime
 from collections import deque
 
 from ax25.ax25_netrom import codec
@@ -359,6 +360,47 @@ class RoutingEngine:
         alias), no frame on a port. (session, '') linked, (None, text) refused,
         (None, '') `dest` is no local station."""
         return local_link.connect(self, conn, dest)
+
+    def user_rows(self) -> list:
+        """Any thread, read only (CLI 'USER', TNN l7user circuit lines): one dict per L4
+        circuit in use and per local link (its user side). Keys: session, kind ('l4'|'local'),
+        node ('ALIAS:CALL'), user, st ('SET'|'CON'|'DRQ'), win, rx (out of sequence frames),
+        tx (unacknowledged frames), rtt (s, smoothed), time (s), chain (local chain), hidden."""
+        from ax25.ax25_netrom.l4 import LINK_SETUP, CONNECTED, DISC_REQUEST
+        states = {LINK_SETUP: 'SET', CONNECTED: 'CON', DISC_REQUEST: 'DRQ'}
+        now = time.time()
+        rows = []
+        with self.db.lock:
+            for cir in self.l4.circuits:
+                st = states.get(cir.state)
+                if st is None:
+                    continue
+                node = self.db.find_node(cir.l3node)
+                alias = node.alias if node is not None else ''
+                rows.append(dict(session=cir.session, kind='l4',
+                                 node=f'{alias}:{cir.l3node}' if alias else cir.l3node,
+                                 user=cir.user_call, st=st, win=int(cir.window), rx=len(cir.rx_os),
+                                 tx=cir.numtx, rtt=cir.srtt / 100.0, time=int(now - cir.created),
+                                 chain=(), hidden=bool(node is not None and node.hidden)))
+        cm = getattr(self.popt, 'connection_manager', None)
+        sessions = list(dict(getattr(cm, 'l4_sessions', None) or {}).values())
+        locals_ = [s for s in sessions if getattr(s, 'is_local_link', None) and s.cli_uplink
+                   and not s.is_disco()]
+        if not locals_:
+            return rows
+        stations = {st['call']: st for st in self.local_stations()}
+        for ses in locals_:
+            target = ses._wire
+            call = norm_call(ses.to_call_str)
+            st = stations.get(call)
+            started = getattr(ses, 'time_start', None)
+            rows.append(dict(session=ses, kind='local',
+                             node=local_link.station_str(st) if st is not None else call,
+                             user=norm_call(ses.my_call_str), st='CON', win=None, rx=None, tx=None, rtt=None,
+                             time=int((datetime.now() - started).total_seconds()) if started else None,
+                             chain=tuple(getattr(target, 'local_chain', ()) or ()),
+                             hidden=bool(st is not None and st['hidden'])))
+        return rows
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
         return self.enabled

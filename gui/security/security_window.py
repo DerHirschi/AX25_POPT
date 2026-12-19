@@ -127,6 +127,10 @@ class SecurityWindow:
             tab.pending_select = select
         self.refresh()
 
+    def open_events(self, service: str = ''):
+        """ Events tab filtered to one service (click on a circle of the system schema). """
+        self.show('events', service=service)
+
     def refresh(self):
         """ Update the visible tab at the next tasker() call. """
         self._next_data = 0.0
