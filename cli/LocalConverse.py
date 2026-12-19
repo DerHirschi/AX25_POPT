@@ -1,161 +1,102 @@
-import threading
-from datetime import datetime
+""" Facade of the converse for the rest of PoPT (popt_core, cliConv).
 
-from cfg.constant import LO_CONV_DEF_CH_NAME
+The work is done by the Tk-free engine in converse/; this module keeps the old class
+names and methods. Users are keyed by their connection object, not by ch_index (F8:
+L4 sessions and Telnet share ch_index values with AX.25 connections).
+"""
+from cfg.constant import LO_CONV_DEF_CH_NAME, VER
 from cfg.logger_config import logger
-from cfg.log_helpers import safe_text
+from converse.engine import ConverseEngine
 
 
 class ConverseChannel:
-    def __init__(self, channel_name: str, channel_number: int):
-        self._channel_name = channel_name
-        self._channel_numb = channel_number
-        self._members = {}
-        # Port threads, L4 sessions and Telnet call in concurrently: iterate over copies only
-        self._lock    = threading.RLock()
+    """ Read-only view of one engine channel (compatibility) """
 
-    def add_member(self, connection):
-        conn_id = int(connection.ch_index)
-        with self._lock:
-            if conn_id in self._members:
-                logger.warning(f'Member TermCH: {conn_id} already in Channel: {self._channel_name}')
-                self.remove_member(self._members[conn_id])
-            self._members[conn_id] = connection
-        return True
+    def __init__(self, engine: ConverseEngine, number: int):
+        self._engine = engine
+        self._channel_numb = int(number)
 
-    def remove_member(self, connection):
-        conn_id = int(connection.ch_index)
-        with self._lock:
-            if conn_id not in self._members:
-                logger.debug(f'Member TermCH: {conn_id} not in Channel: {self._channel_name}')
-                return False
-            del self._members[conn_id]
-        return True
-
-    #######################################
-    def channel_broadcast(self, message: bytes, connection):
-        own_conn_id   = int(connection.ch_index)
-        own_conn_call = str(connection.to_call_str)
-        prompt = f"{self._channel_numb}:{own_conn_call}> ".encode('UTF-8', 'ignore')
-        message = prompt + message
-        for conn_id, conn in self.get_channel_members().items():
-            if conn_id == own_conn_id:
-                continue
-            conn.send_data(message, use_prp=True)
-
-    #######################################
     def get_channel_members(self):
-        with self._lock:
-            return dict(self._members)
+        """ {connection: connection} of the local members (copy) """
+        return {handle: handle for handle in self._engine.channel_members(self._channel_numb)}
 
     def get_channel_name(self):
-        return str(self._channel_name)
+        if self._channel_numb == 0:
+            return str(LO_CONV_DEF_CH_NAME)
+        return f"Channel {self._channel_numb}"
 
-    #######################################
     def get_participant_count(self):
-        with self._lock:
-            return int(len(self._members))
-
-    #######################################
-    def close_conv_channel(self):
-        with self._lock:
-            self._members.clear()
+        return len(self._engine.channel_members(self._channel_numb))
 
 
 class LocalConverse:
-    def __init__(self, port_handler):
+    def __init__(self, port_handler=None, hostname: str = '', limits: dict = None):
         logger.info("Local-Converse: Init")
-        #self._port_handler = port_handler
-        self._participants = {}  # Dictionary: {conn_id: channel_id}
-        # Join/leave must be atomic against other port threads
-        self._lock         = threading.RLock()
-        self._channels     = {
-            0: ConverseChannel(LO_CONV_DEF_CH_NAME, 0)
-        }
+        self._engine = ConverseEngine(hostname=hostname, limits=limits, version=VER)
 
-    def add_participant(self, connection):
-        """Fügt einen Teilnehmer zum Kanal hinzu"""
-        conn_id = int(connection.ch_index)
-        with self._lock:
-            self._participants[conn_id] = 0
-            self._channels[0].add_member(connection)
-        self.broadcast_sysMsg_to_converse(
-            f"{0}:{connection.to_call_str} has joined the Converse".encode('UTF-8', 'ignore'),
-            connection)
-        logger.debug(f"Channel 0: Added participant {conn_id}")
-
-    def remove_participant(self, connection):
-        """Entfernt einen Teilnehmer aus dem Kanal"""
-        conn_id = int(connection.ch_index)
-        with self._lock:
-            if conn_id not in self._participants:
-                # Already left: conn_cleanup() runs on every cron tick in L3 state 0
-                return
-            ch_id, ch = self._get_members_channel(connection)
-            del self._participants[conn_id]
-        self.broadcast_sysMsg_to_converse(
-            f"{ch_id}:{connection.to_call_str} is leaving the Converse".encode('UTF-8', 'ignore'),
-            connection)
-
-        if hasattr(ch, 'remove_member'):
-            ch.remove_member(connection)
-        else:
-            logger.warning(f"Converse: {connection.to_call_str} left, but channel {ch_id} does not exist")
-        logger.debug(f"Converse {ch_id}: Removed participant {conn_id}")
-
-    def broadcast_to_channel(self, message: b'', connection):
-        """Sendet eine Nachricht an alle Teilnehmer außer dem Sender"""
-        ch_id, ch = self._get_members_channel(connection)
-        if ch is None:
-            return
-        ch.channel_broadcast(message, connection)
-        # No user text in the log (user data), only who and how much
-        logger.debug(f"Converse CH {ch_id}: message from {connection.to_call_str}, len={len(message)}")
-
-    def broadcast_sysMsg_to_converse(self, message: b'', connection):
-        conn_id = int(connection.ch_index)
-        prompt = f"*** ({datetime.now().strftime('%H:%M:%S')}) - ".encode('UTF-8', 'ignore')
-        message = prompt + message + b'\r'
-        for ch_id, channel in self.get_channels().items():
-            for ch_conn_id, connection in channel.get_channel_members().items():
-                if conn_id == ch_conn_id:
-                    continue
-                connection.send_data(message)
-        logger.debug(f"Converse: system message: {safe_text(message.decode('UTF-8', 'replace'))}")
+    @property
+    def engine(self) -> ConverseEngine:
+        return self._engine
 
     ##########################################
-    def _get_members_channel(self, connection):
-        conn_id = int(connection.ch_index)
-        with self._lock:
-            ch_id = self._participants.get(conn_id)
-        channel = self._channels.get(ch_id, None)
-        if channel is None:
-            logger.warning(f"Converse: {connection.to_call_str} is not in a channel (channel {ch_id})")
-        return ch_id, channel
+    def add_participant(self, connection, channel: int = 0, encoding: str = 'UTF-8', sysop: bool = False) -> bool:
+        """ Login of a connection. False: refused (e.g. the call is already logged in) """
+        def sink(data: bytes, _conn=connection):
+            _conn.send_data(data, use_prp=True)
+        return self._engine.login(connection,
+                                  str(connection.to_call_str),
+                                  sink,
+                                  encoding=encoding,
+                                  channel=channel,
+                                  sysop=sysop,
+                                  host=str(getattr(connection, 'my_call_str', '') or ''))
+
+    def remove_participant(self, connection, reason: str = '/quit'):
+        """ Safe to call more than once (conn_cleanup runs on every cron tick in L3 state 0) """
+        self._engine.logout(connection, reason)
+
+    def is_participant(self, connection) -> bool:
+        return self._engine.is_logged_in(connection)
+
+    def on_line(self, connection, line: bytes) -> bool:
+        """ One input line without CR. False: the user has left the converse """
+        return self._engine.on_line(connection, line)
+
+    def broadcast_to_channel(self, message: bytes, connection):
+        """ Text of a participant to its channel (old API) """
+        for line in bytes(message).replace(b'\n', b'\r').split(b'\r'):
+            if line and not line.startswith(b'/'):
+                self._engine.on_line(connection, line)
+
+    def broadcast_sysMsg_to_converse(self, message: bytes, connection=None):
+        self._engine.system_message(bytes(message).decode('UTF-8', 'replace').strip('\r'),
+                                    exclude=connection)
 
     ##########################################
     def get_participant_count(self):
-        """Gibt die Anzahl der Teilnehmer im Kanal zurück"""
-        with self._lock:
-            return len(self._participants)
+        return self._engine.user_count()
 
-    #####################################
     def get_channels(self):
-        with self._lock:
-            return dict(self._channels)
+        return {n: ConverseChannel(self._engine, n) for n in self._engine.channel_numbers()}
 
     def get_channel(self, ch_id: int):
-        with self._lock:
-            return self._channels.get(ch_id, None)
+        if ch_id not in self._engine.channel_numbers():
+            return None
+        return ConverseChannel(self._engine, ch_id)
 
     def get_channel_name(self, ch_id):
-        if ch_id not in self._channels:
-            return ''
-        return self._channels[ch_id].get_channel_name()
+        ch = self.get_channel(ch_id)
+        return ch.get_channel_name() if ch is not None else ''
 
-    #####################################
+    def snapshot(self) -> dict:
+        return self._engine.snapshot()
+
+    ##########################################
+    def tick(self):
+        self._engine.tick()
+
+    def shutdown(self, reason: str = 'shutdown'):
+        self._engine.shutdown(reason)
+
     def close_converse(self):
-        with self._lock:
-            for ch_name, channel in self._channels.items():
-                channel.close_conv_channel()
-            self._participants = {}
+        self._engine.shutdown()
