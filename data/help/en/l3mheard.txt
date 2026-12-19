@@ -1,0 +1,9 @@
+# PoPT CLI help (l3mheard, en) - lines <= 79 chars, see data/help/README.txt
+@short Heard NET/ROM nodes (layer 3)
+@syntax L3 [<n>|*|<call>|mask]
+@see NODES, MH
+Nodes heard on layer 3, newest first (default 10). * = all entries,
+a call or a mask with * or ? = only matching entries.
+@sysop
+L3 = <n> sets the capacity of the list, L3 - [<call>] deletes one entry or
+the whole list.

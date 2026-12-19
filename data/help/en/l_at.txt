@@ -1,0 +1,8 @@
+# PoPT CLI help (l_at, en) - lines <= 79 chars, see data/help/README.txt
+@short List bulletins to a distribution
+@syntax L@ <distribution>
+@see L<, L>, SB
+Lists the bulletins sent to the distribution <distribution>. The name
+must match exactly as stored (e.g. EU or WW).
+Example:
+  L@ WW

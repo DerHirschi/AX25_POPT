@@ -58,8 +58,7 @@ class BaycomLogin(object):
         # TODO FBB can handle random fill just after real response
         # TODO Maybe own gui_classes for each SW
         if self.attempt_count == self.attempts:
-            print(f'{self.attempt_count}>{self.attempts}')
-            return ''
+            return ''       # all attempts sent; stays silent (Baycom rule, log guide)
 
         res = get_baycom_pw(self._sys_pw, inp)
         if not res:

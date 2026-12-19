@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (user, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Benutzerdatenbank: Liste oder ein Eintrag
+@syntax USER [call]
+@see NAME, QTH, LOC
+Ohne Rufzeichen: alle Rufzeichen in der Benutzerdatenbank dieser Station.
+Mit Rufzeichen: die öffentlichen Angaben dieses Eintrags.
+Beispiel:
+  USER MD1ABC

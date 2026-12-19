@@ -1,0 +1,5 @@
+# PoPT CLI help (chinfo, en) - lines <= 79 chars, see data/help/README.txt
+@short Info about your MCast channel
+@syntax CHINFO
+@see CH, CHLIST
+Shows the settings of the channel you are in.

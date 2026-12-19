@@ -20,6 +20,8 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
+from cli import cli_cmd_log as cmd_log
+from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
@@ -37,6 +39,28 @@ class DefaultCLI(object):
     sw_id         = ''
     can_sidestop  = True
     new_aprs_msg_noty = False
+
+    # Commands of DefaultCLI itself (registry, cli/cli_help/registry.py)
+    CMDS_SESSION = (
+        CliCmd('QUIT',    1, '_cmd_q',                 short='Quit', area='general', str_vars=True),
+        CliCmd('BYE',     1, '_cmd_q',                 short='Bye', area='general', str_vars=True),
+        CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general', log_args='none'),
+        CliCmd('CONNECT', 1, '_cmd_connect',           short='Connect', area='node', subs=('VIA',)),
+        CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node'),
+        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node'),
+    )
+    CMDS_CHANNEL = (
+        CliCmd('CH',  2, '_cmd_ch',  short_key='cmd_help_ch', area='node', log_args='none'),
+        CliCmd('RTT', 2, '_cmd_rtt', short_key='cmd_help_rtt', area='stat'),
+    )
+    CMDS_BELL = (
+        CliCmd('BELL', 2, '_cmd_bell', short_key='cmd_help_bell', area='general', log_args='none'),
+    )
+    # Sysop login (handlers in BaycomLoginServer, see self._BaycomAuth_srv)
+    CMDS_AUTH = (
+        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop', log_args='none'),
+        CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop'),
+    )
 
     def __init__(self, connection):
         self._logTag = f"CLI-{self.cli_name}: "
@@ -130,91 +154,29 @@ class DefaultCLI(object):
         self._CliMonitor      = CliCmdMonitor(self)
         self._security_cmds   = CliCmdSecurity(self)
 
+        # Command registry (cli/cli_help/registry.py): name -> CliCmd, filled by _register()
+        self._cmd_meta = {}
         # Standard Commands ( GLOBAL )
-        self._command_set = {
-
-            # CMD: (needed lookup len(cmd), cmd_fnc, Help-Str, Str-Vars allowed)
-            'QUIT':     (1, self._cmd_q,                            'Quit',              True),
-            'BYE':      (1, self._cmd_q,                            'Bye',               True),
-            'ECHO':     (1, self._cmd_echo,                         'Echo',              False),
-
-            # NODE Stuff
-            'CONNECT':  (1, self._cmd_connect,                      'Connect',           False),
-            'C!':       (2, self._cmd_connect_exclusive,            'Connect Exclusive (No MH-Path-Lookup)', False),
-            'CONV':     (3, self._cmd_conv,                         'Converse',                                 False),
-
-            # Statistics
-            'PSTAT':    (2, self._statistics_cmds.cmd_pstat,        f"Port {self._getTabStr_CLI('statistic')}", False),
-            'BWSTAT':   (2, self._statistics_cmds.cmd_bwstat,       self._getTabStr_CLI('cmd_help_bwstat'),     False),
-            'CSTAT':    (2, self._statistics_cmds.cmd_cstats,       self._getTabStr_CLI('cmd_help_cstat'),      False),
-            'WX':       (0, self._statistics_cmds.cmd_wx,           self._getTabStr_CLI('cmd_help_wx'),         False),
-
-            # MH
-            'MH':       (0, self._my_heard_cmds.cmd_mh,             'MYHeard List',                         False),
-            'LMH':      (0, self._my_heard_cmds.cmd_mhl,            'Long MYHeard List',                    False),
-            'AXIP':     (2, self._my_heard_cmds.cmd_axip,           'AXIP-MH List',                         False),
-            'DXLIST':   (2, self._my_heard_cmds.cmd_dxlist,         'DX/Tracer Alarm List',                 False),
-            'CHIST':    (3, self._my_heard_cmds.cmd_chist,          self._getTabStr_CLI('cmd_help_chist'),  False),
-            'ATR':      (2, self._my_heard_cmds.cmd_aprs_trace,     'APRS-Tracer',                          False),
-
-            # Path
-            'PATH':     (2, self._path_cmds.cmd_path,               'Routing / Path to station', False),
-            #'ROUTE':    (2, self._path_cmds.cmd_path,               'Routing / Path to station', False),
-
-            # Status
-            'PORT':     (1, self._status_cmds.cmd_port,             'Ports',                                    False),
-            'LCSTATUS': (2, self._status_cmds.cmd_lcstatus,         self._getTabStr_CLI('cmd_help_lcstatus'),   False),
-
-            #
-            'CH':       (2, self._cmd_ch,                           self._getTabStr_CLI('cmd_help_ch'),         False),
-            'RTT':      (2, self._cmd_rtt,                          self._getTabStr_CLI('cmd_help_rtt'),        False),
-            # Remote Monitor
-            # 'PREMON':   (2, self._cmd_set_gui_remote_mon,         "PoPT Remote Monitor", False),
-
-            # APRS Chat
-            'ACHAT':    (2, self._aprs_chat_cmds.cmd_aprs_chat,     'APRS Chat / Messenger',                       False),
-            'AMSGS':    (2, self._aprs_chat_cmds.cmd_aprs_msgs,     'APRS Messages',                        False),
-            'ACLEAR':   (3, self._aprs_chat_cmds.cmd_aprs_clear,    self._getTabStr_CLI('cmd_help_aclear'), False),
-            #
-            'BELL':     (2, self._cmd_bell,                         self._getTabStr_CLI('cmd_help_bell'),   False),
-
-            # User/Station Info
-            'INFO':     (1, self._infos_cmds.cmd_i,                 'Info',                                 True),
-            'LINFO':    (2, self._infos_cmds.cmd_li,                'Long Info',                            True),
-            'NEWS':     (2, self._infos_cmds.cmd_news,              'NEWS',                                 True),
-            'POPT':     (4, self._infos_cmds.cmd_popt_banner,       'PoPT Banner',                          False),
-            'VERSION':  (3, self._infos_cmds.cmd_ver,               'Version',                              False),
-
-            # USER DB
-            'USER':     (2, self._user_db_cmds.cmd_user_db_detail,  self._getTabStr_CLI('cmd_help_user_db'),    False),
-            'NAME':     (1, self._user_db_cmds.cmd_set_name,        self._getTabStr_CLI('cmd_help_set_name'),   False),
-            'QTH':      (3, self._user_db_cmds.cmd_set_qth,         self._getTabStr_CLI('cmd_help_set_qth'),    False),
-            'LOC':      (3, self._user_db_cmds.cmd_set_loc,         self._getTabStr_CLI('cmd_help_set_loc'),    False),
-            'ZIP':      (3, self._user_db_cmds.cmd_set_zip,         self._getTabStr_CLI('cmd_help_set_zip'),    False),
-            'PRMAIL':   (2, self._user_db_cmds.cmd_set_pr_mail,     self._getTabStr_CLI('cmd_help_set_prmail'), False),
-            'EMAIL':    (0, self._user_db_cmds.cmd_set_e_mail,      self._getTabStr_CLI('cmd_help_set_email'),  False),
-            'WEB':      (3, self._user_db_cmds.cmd_set_http,        self._getTabStr_CLI('cmd_help_set_http'),   False),
-
-            # CLI OPT/ CLI-CFG
-            'OP':       (2, self._cli_cfg_cmds.cmd_op,     self._getTabStr_CLI('cmd_op'),                       False),
-            'LANG':     (4, self._cli_cfg_cmds.cmd_lang,   self._getTabStr_CLI('cli_change_language'),          False),
-            'UMLAUT':   (2, self._cli_cfg_cmds.cmd_umlaut, self._getTabStr_CLI('auto_text_encoding'),           False),
-            'ENCODER':  (3, self._cli_cfg_cmds.cmd_enc,    self._getTabStr_CLI('cli_text_encoding_cmd_help'),   False),
-            #
-            'HELP':     (1, self._help_cmds.cmd_help,                         self._getTabStr_CLI('help'),        False),
-            '?':        (0, self._help_cmds.cmd_shelp,                        self._getTabStr_CLI('cmd_shelp'),   False),
-            # Games (games/, cli_cmd_game.py)
-            'GAME':     (2, self._game_cmds.cmd_game,               "Games: Poker, Chess, Checkers, Mill ...", False),
-            'POKER':    (3, self._game_cmds.cmd_poker,              "Poker (Texas Hold'em)",            False),
-            # === Baycom Auth
-            'SYS':      (3, self._BaycomAuth_srv.cmd_baycomSrv_login,  "Sys Login (BaycomAuth)", False),
-            'LOGOUT':   (4, self._BaycomAuth_srv.cmd_baycomSrv_logout, "Sys Logout", False),
-            # === Security system (sysop)
-            'SEC':      (3, self._security_cmds.cmd_sec,              "Security: bans, calls, events (SEC ?)", False),
-            # ==== Monitor
-            'MONITOR':  (2, self._CliMonitor.cmd_monitor,               self._CliMonitor.short_help_str, False),
-
-        }
+        # Built from the CliCmd declarations of the modules (cli/cli_help/registry.py).
+        # Keep this order: it is the order of the old table (candidate list of ambiguous input).
+        self._command_set = {}
+        self._register(self,                  self.CMDS_SESSION)       # QUIT BYE ECHO CONNECT C! CONV
+        self._register(self._statistics_cmds, self._statistics_cmds.CLI_CMDS)
+        self._register(self._my_heard_cmds,   self._my_heard_cmds.CLI_CMDS)
+        self._register(self._path_cmds,       self._path_cmds.CLI_CMDS)
+        self._register(self._status_cmds,     self._status_cmds.CLI_CMDS)
+        self._register(self,                  self.CMDS_CHANNEL)       # CH RTT
+        self._register(self._aprs_chat_cmds,  self._aprs_chat_cmds.CLI_CMDS)
+        self._register(self,                  self.CMDS_BELL)
+        self._register(self._infos_cmds,      self._infos_cmds.CLI_CMDS)
+        self._register(self._user_db_cmds,    self._user_db_cmds.CLI_CMDS)
+        self._register(self._cli_cfg_cmds,    self._cli_cfg_cmds.CLI_CMDS)
+        self._register(self._help_cmds,       self._help_cmds.CLI_CMDS)
+        self._register(self._game_cmds,       self._game_cmds.CLI_CMDS)
+        self._register(self._BaycomAuth_srv,  self.CMDS_AUTH)          # SYS LOGOUT
+        self._register(self._security_cmds,   self._security_cmds.CLI_CMDS)
+        # ==== Monitor
+        self._register(self._CliMonitor,      self._CliMonitor.CLI_CMDS)
 
         # ============================================
         self._StrCommands  = CliStrCommands(self)
@@ -271,6 +233,11 @@ class DefaultCLI(object):
     def CliMonitor(self):
         return self._CliMonitor
 
+    def help_page(self, name: str, sub: str = '', fallback_en: bool = True) -> str:
+        """ Help page of a command for the sub help of a module ('SEC ?', 'GAME ?', '//H').
+            '' if there is none: the module keeps its own text. """
+        return self._help_cmds.page_text(name, sub, fallback_en)
+
     ########################################################
     @property
     def connection(self):
@@ -299,6 +266,21 @@ class DefaultCLI(object):
     @property
     def command_set(self):
         return self._command_set
+
+    @property
+    def cmd_meta(self):
+        """ name -> CliCmd of the registered commands (help system) """
+        return self._cmd_meta
+
+    def _register(self, module, cmds):
+        """ Register commands declared as CliCmd (cli/cli_help/registry.py). Fills the old
+            command table (min_len, function, help_str, str_vars) in declaration order;
+            an existing name is replaced in place (keeps its position, like dict.update). """
+        for cmd in cmds:
+            fnc = getattr(module, cmd.handler)
+            short = self._getTabStr_CLI(cmd.short_key) if cmd.short_key else cmd.short
+            self._command_set[cmd.name] = (cmd.min_len, fnc, short, cmd.str_vars)
+            self._cmd_meta[cmd.name] = cmd
 
     #######################
     # Input Parameter
@@ -674,27 +656,28 @@ class DefaultCLI(object):
             inp_cmd = str(self._cmd.decode(self._encoding[0], 'ignore'))
             inp_cmd = inp_cmd.replace(' ', '')
             cmds    = self.get_allowed_cmds()
-            treffer = []
-            for cmd in cmds:
-                if self._command_set[cmd][0]:
-                    if inp_cmd == cmd[:self._command_set[cmd][0]]:
-                        treffer = [cmd]
-                        break
-                if inp_cmd == cmd[:len(inp_cmd)]:
-                    treffer.append(cmd)
+            treffer = resolve_cmd(inp_cmd, cmds, lambda c: self._command_set[c][0])
 
             self._cmd = b''
 
             # == Keine Treffer
             if not treffer:
+                # command log: 'denied' = exists but not allowed (the user still sees 'unknown')
+                known = resolve_cmd(inp_cmd, list(self._command_set), lambda c: self._command_set[c][0])
+                if len(known) == 1:
+                    self._log_cmd(known[0], cmd_log.RES_DENIED)
+                else:
+                    self._log_cmd(inp_cmd, cmd_log.RES_UNKNOWN)
                 return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
 
             # == Mehrere Treffer
             if len(treffer) > 1:
+                self._log_cmd(inp_cmd, cmd_log.RES_AMBIGUOUS)
                 return (f"\r # {self._getTabStr_CLI('cmd_not_known')}"
                         f"\r # {(' '.join(treffer))} ?\r")
 
             cmd = treffer[0]
+            self._log_cmd(cmd, cmd_log.RES_OK)
 
             # == Ist ausführbar?
             if not callable(self._command_set[cmd][1]):
@@ -714,6 +697,17 @@ class DefaultCLI(object):
             return ''
 
         return ""
+
+    def _log_cmd(self, cmd: str, res: str):
+        """ Command log (cli/cli_cmd_log.py). Never stops the command. """
+        try:
+            meta = self._cmd_meta.get(cmd)
+            words = [w.decode(self._encoding[0], 'ignore') if isinstance(w, bytes) else str(w)
+                     for w in self._parameter]
+            cmd_log.emit(cmd_log.make_event(self._connection, self.cli_name, cmd, words, res,
+                                            self.is_sysop_auth, meta.log_args if meta else ''))
+        except Exception as ex:
+            logger.debug(self._logTag + f"CLI: command log failed: {ex!r}")
 
     def exec_cmd(self):
         if not self._last_line.endswith(b'\r'):

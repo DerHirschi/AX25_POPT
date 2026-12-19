@@ -1,0 +1,9 @@
+# PoPT CLI help (sr, en) - lines <= 79 chars, see data/help/README.txt
+@short Reply to a message
+@syntax SR <number>
+@see SP, R
+Sends a personal reply to the sender of bulletin <number>. The title is
+"Re: <title>"; PoPT asks for the text only (end with /EX or Ctrl-Z).
+For one of your personal messages SR shows the message (like R).
+Example:
+  SR 42

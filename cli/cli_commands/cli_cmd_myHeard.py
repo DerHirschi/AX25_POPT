@@ -2,11 +2,23 @@ from datetime import timedelta, datetime
 
 from cfg.constant import BOOL_ON_OFF
 from cfg.popt_config import POPT_CFG
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
+from cli.cli_units import fmt_distance
 from fnc.str_fnc import get_timedelta_CLIstr, get_timedelta_str_fm_sec
 
 
 class CliCmdMyHeard(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('MH',     0, 'cmd_mh',         short='MYHeard List', area='mh'),
+        CliCmd('LMH',    0, 'cmd_mhl',        short='Long MYHeard List', area='mh'),
+        CliCmd('AXIP',   2, 'cmd_axip',       short='AXIP-MH List', area='mh'),
+        CliCmd('DXLIST', 2, 'cmd_dxlist',     short='DX/Tracer Alarm List', area='mh'),
+        CliCmd('CHIST',  3, 'cmd_chist',      short_key='cmd_help_chist', area='stat'),
+        CliCmd('ATR',    2, 'cmd_aprs_trace', short='APRS-Tracer', area='aprs'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
         self._mh = self._popt_handler.get_MH
@@ -15,6 +27,7 @@ class CliCmdMyHeard(CliModulBase):
     # MH
     def cmd_mh(self):
         last_port_id = len(self._popt_handler.get_all_port_ids())
+        all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
             0,  # Entry's
@@ -30,6 +43,8 @@ class CliCmdMyHeard(CliModulBase):
                 parm = self._parameter[1]
         else:
             port = self._parameter[1]
+        if all_ports:
+            parm, port = 20, -1
         ret = self._get_mh_out_cli(max_ent=parm, port_id=port)
         return ret + '\r'
 
@@ -64,6 +79,7 @@ class CliCmdMyHeard(CliModulBase):
     # LMH
     def cmd_mhl(self):
         last_port_id = len(self._popt_handler.get_all_port_ids())
+        all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
             0,  # Entry's
@@ -80,6 +96,8 @@ class CliCmdMyHeard(CliModulBase):
         else:
             port = self._parameter[1]
 
+        if all_ports:
+            parm, port = 10, -1
         ret = self._get_mh_long_out_cli(max_ent=parm, port_id=port)
 
         return ret + '\r'
@@ -113,8 +131,7 @@ class CliCmdMyHeard(CliModulBase):
                 userdb_ent = self._user_db.get_entry(sort_list[call].own_call, add_new=False)
                 if userdb_ent:
                     loc = userdb_ent.LOC
-                    if userdb_ent.Distance:
-                        dis = str(userdb_ent.Distance)
+                    dis = fmt_distance(userdb_ent.Distance)
                     typ = userdb_ent.TYP
 
                 out += (f' {time_delta_str:9}{str(sort_list[call].port_id).ljust(5)}{sort_list[call].own_call:10}'
@@ -196,7 +213,7 @@ class CliCmdMyHeard(CliModulBase):
             try:
                 parm = int(self._parameter[0])
             except ValueError:
-                pass
+                pass    # no number given by the user: keep the default
         ret = self._get_axip_out_cli(max_ent=parm)
 
         return ret + '\r'
@@ -233,7 +250,7 @@ class CliCmdMyHeard(CliModulBase):
             try:
                 parm = int(self._parameter[0])
             except ValueError:
-                pass
+                pass    # no number given by the user: keep the default
         ret = self._get_alarm_out_cli(max_ent=parm)
 
         return ret + '\r'
@@ -284,7 +301,7 @@ class CliCmdMyHeard(CliModulBase):
             try:
                 parm = int(self._parameter[0])
             except ValueError:
-                pass
+                pass    # no number given by the user: keep the default
         data = aprs_ais.tracer_traces_get()
         if not data:
             return f'\r # {self._getTabStr_CLI("cli_no_tracer_data")}\r\r'

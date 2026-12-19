@@ -1,0 +1,13 @@
+# PoPT CLI help (sb, en) - lines <= 79 chars, see data/help/README.txt
+@short Send a bulletin
+@syntax SB <board>
+@syntax SB <board>@<distribution>
+@see SP, L@, LB
+Sends a bulletin to the board <board>. Write it without spaces
+(<board>@<distribution>). Without distribution, or with a local
+distribution or board of this mail box, it stays local; otherwise it is
+forwarded.
+Then PoPT asks for the title (an empty title cancels) and the text.
+End the text with /EX or Ctrl-Z on a line of its own.
+Example:
+  SB ALL@WW

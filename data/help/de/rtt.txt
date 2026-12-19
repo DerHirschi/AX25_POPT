@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (rtt, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Paketlaufzeit messen
+@syntax RTT
+Schickt einen Zeitstempel über die Verbindung und zeigt die Laufzeit, wenn
+er zurückkommt. Geht nur, wenn die Gegenseite (PoPT/Terminal) //E-Befehle
+zurücksendet.

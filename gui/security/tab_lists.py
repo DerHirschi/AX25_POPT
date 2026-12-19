@@ -107,10 +107,13 @@ class BansTab(ttk.Frame):
             self._empty.pack(anchor='w', pady=8, before=self._tree)
         self._show_detail()
 
-    def select_item(self, key: str):
+    def select_item(self, key: str) -> bool:
+        """ False while the row is not there yet (the window keeps trying, see PENDING_SELECT_SEC). """
         if self._tree.tree.exists(key):
             self._tree.tree.selection_set(key)
             self._tree.tree.see(key)
+            return True
+        return False
 
     def prefill(self, target: str = '', reason: str = '', **_kw):
         self._target.set(target)
@@ -147,6 +150,7 @@ class BansTab(ttk.Frame):
                 self._target.set('')
                 self._reason.set('')
                 self.pending_select = ban['key']
+                self._win.refresh()
                 return
             if 'protected' in err and not force:
                 answer = simpledialog.askstring(tr('sec_confirm_title'), tr('sec_confirm_protected').format(target),
@@ -263,10 +267,13 @@ class CallsTab(ttk.Frame):
             self._empty.pack(anchor='w', pady=8, before=self._tree)
         self._show_detail()
 
-    def select_item(self, key: str):
+    def select_item(self, key: str) -> bool:
+        """ False while the row is not there yet (the window keeps trying, see PENDING_SELECT_SEC). """
         if self._tree.tree.exists(key):
             self._tree.tree.selection_set(key)
             self._tree.tree.see(key)
+            return True
+        return False
 
     def prefill(self, call: str = '', **_kw):
         self._call.set(call)

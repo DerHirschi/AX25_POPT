@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 from tkintermapview import TkinterMapView
@@ -6,6 +7,7 @@ from PIL import Image, ImageTk
 from io import BytesIO
 
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 
 
 class SafeTkinterMapView(TkinterMapView):
@@ -65,7 +67,7 @@ class SafeTkinterMapView(TkinterMapView):
                     self.tile_image_cache[f"{zoom}{x}{y}"] = image_tk
                     return image_tk
             except Exception as e:
-                logger.warning(e)
+                log_throttled(logger, logging.WARNING, 'map_tile_cache', f"Map: tile cache read failed: {e!r}")
 
         # Online-Request mit korrektem User-Agent
         try:
@@ -98,7 +100,8 @@ class SafeTkinterMapView(TkinterMapView):
                 return image_tk
 
         except Exception as e:
-            logger.error(f"Tile request failed: {e}")  # falls Logger verfügbar
+            # tile server/network: not our error; many tiles fail at once -> one line per minute
+            log_throttled(logger, logging.WARNING, 'map_tile_request', f"Map: tile request failed: {e}")
             pass
 
         return self.empty_tile_image
@@ -136,7 +139,7 @@ class SafeTkinterMapView(TkinterMapView):
                 try:
                     image = self.request_image(zoom, x, y, db_cursor=None)
                 except Exception as e:
-                    logger.error(f"Error in request_image: {e}")
+                    log_throttled(logger, logging.ERROR, 'map_request_image', f"Map: request_image failed: {e!r}")
                     self.image_load_queue_tasks.append(task)
                     continue
                 if image is None:
@@ -157,7 +160,7 @@ class SafeTkinterMapView(TkinterMapView):
                 try:
                     canvas_tile.set_image(image)  # Im Hauptthread
                 except Exception as e:
-                    logger.error(f"Error in set_image: {e}")
+                    log_throttled(logger, logging.ERROR, 'map_set_image', f"Map: set_image failed: {e!r}")
             n -= 1
         if n == 15:
             return False

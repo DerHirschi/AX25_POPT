@@ -27,6 +27,24 @@ class TestUserPortFilter(unittest.TestCase):
         self.assertIsNone(user_port_filter(SimpleNamespace(own_port=SimpleNamespace())))   # radio port
         self.assertIsNone(user_port_filter(None))
 
+    def test_user_connection_passed_on(self):
+        """Telnet T6: link_port_allowed(port_id, conn) decides per user (guest or not). The filter
+        must pass the user's own connection, else one guest online restricts every Telnet user."""
+        calls = []
+
+        def gate(port_id, conn=None):
+            calls.append((port_id, conn))
+            return conn is not None and conn.to_call_str == 'MD8TES' and port_id == 1
+
+        conn = user_conn(gate)
+        port_ok = user_port_filter(conn)
+        self.assertTrue(port_ok(1))
+        self.assertFalse(port_ok(2))
+        self.assertEqual(calls, [(1, conn), (2, conn)])
+        other = user_conn(gate)
+        other.to_call_str = 'MD9TES'
+        self.assertFalse(user_port_filter(other)(1))
+
 
 class TestPortFilterRouting(RoutingSimBase):
     """A knows CCC over BBB (port 0) and over the faster DDD (port 1, locked for the user)."""

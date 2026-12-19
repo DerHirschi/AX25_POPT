@@ -535,6 +535,7 @@ class TestTelnetPort(unittest.TestCase):
             from core.routing.routing_db import user_port_filter, RoutingDB
         except ImportError:
             self.skipTest('DEV-NetRom port filter not on this branch')
+        self.login()                # the filter decides per user: an unknown connection is limited
         conn = SimpleNamespace(own_port=self.port, to_call_str=USER)
         self.port.telnet_cfg['link_ports'] = [1]
         port_ok = user_port_filter(conn)
@@ -545,6 +546,18 @@ class TestTelnetPort(unittest.TestCase):
         self.assertTrue(port_ok(2))
         self.assertFalse(port_ok(self.PORT_ID))
         self.assertIn('port_ok', RoutingDB.find_best.__code__.co_varnames)
+
+    def test_netrom_port_filter_per_user_with_guest_online(self):
+        """ T6 in the routing filter: a guest online must not restrict a full user (DEV-NetRom). """
+        from core.routing.routing_db import user_port_filter
+        self.login()
+        self.login('MD3GST', mode='guest')
+        self.port.telnet_cfg.update(link_ports='all', guest_link_ports=[])
+        full = user_port_filter(SimpleNamespace(own_port=self.port, to_call_str=USER))
+        guest = user_port_filter(SimpleNamespace(own_port=self.port, to_call_str='MD3GST'))
+        self.assertTrue(full(1))
+        self.assertFalse(guest(1))
+        self.assertFalse(full(self.PORT_ID))
 
     def test_duplicate_call_reserved(self):
         self.login()

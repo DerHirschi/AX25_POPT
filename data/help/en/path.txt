@@ -1,0 +1,10 @@
+# PoPT CLI help (path, en) - lines <= 79 chars, see data/help/README.txt
+@short Known paths to a station (from the MH data)
+@syntax PATH <call> [SHORT|count]
+@see MH, CONNECT
+Shows the paths over which <call> was heard, with last seen time, port and
+distance. SHORT (or BEST) shows only the best path, a number limits the
+list (default 10).
+Examples:
+  PATH MD1ABC
+  PATH MD1ABC SHORT

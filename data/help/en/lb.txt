@@ -1,0 +1,8 @@
+# PoPT CLI help (lb, en) - lines <= 79 chars, see data/help/README.txt
+@short List all bulletins
+@syntax LB
+@see LM, L<, L>, L@, R
+Lists all bulletins of the mail box, newest first.
+Columns: message number, type/status, size, to @ BBS, from, date/time,
+title. Read a message with R <number>.
+Long lists stop after each page (see OP).

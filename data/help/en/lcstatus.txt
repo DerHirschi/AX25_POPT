@@ -1,0 +1,5 @@
+# PoPT CLI help (lcstatus, en) - lines <= 79 chars, see data/help/README.txt
+@short Connected terminal channels (detailed)
+@syntax LCSTATUS
+@see CH
+Who is connected on which terminal channel of this PoPT.

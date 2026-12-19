@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (atr, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short APRS-Tracer: letzte Ergebnisse
+@syntax ATR [anzahl]
+@see DXLIST, WX
+Ergebnisse des APRS-Tracers dieser Station, Standard 10 Einträge.

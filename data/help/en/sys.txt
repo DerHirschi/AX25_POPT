@@ -1,0 +1,11 @@
+# PoPT CLI help (sys, en) - lines <= 79 chars, see data/help/README.txt
+@short Sysop login (BayCom procedure)
+@syntax SYS
+@see LOGOUT, HELP
+PoPT answers with five numbers, e.g. 'Enter password chars> 2 5 1 4 3'.
+Send one line that contains the characters of your sysop password at these
+positions, in this order. Other characters around them are allowed, so the
+real answer can be hidden. PoPT does not say whether the answer was right;
+after a successful login the sysop commands and sysop help are available.
+The station must have a sysop password for your call, otherwise:
+'Login not allowed'.

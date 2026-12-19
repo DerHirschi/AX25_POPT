@@ -1,0 +1,6 @@
+@short Abbreviating commands
+Every command can be abbreviated as long as it stays unique among the
+commands you may use. Some commands have a fixed short form that wins over
+others, shown in brackets: CONNECT (C) - 'C' is always CONNECT.
+If an abbreviation fits several commands, PoPT lists them.
+The help shows the short form: ? <command> or HELP <command>.

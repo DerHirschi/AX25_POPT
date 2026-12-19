@@ -1,9 +1,16 @@
 from cfg.constant import CLI_TYP_NO_CLI
 from cfg.popt_config import POPT_CFG
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 
 
 class CliCmdStatus(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('PORT',     1, 'cmd_port',     short='Ports', area='node'),
+        CliCmd('LCSTATUS', 2, 'cmd_lcstatus', short_key='cmd_help_lcstatus', area='node'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
 

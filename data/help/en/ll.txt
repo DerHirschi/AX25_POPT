@@ -1,0 +1,8 @@
+# PoPT CLI help (ll, en) - lines <= 79 chars, see data/help/README.txt
+@short List the latest messages
+@syntax LL <number>
+@see LB, LM, R
+Lists the latest <number> messages (your personal messages and
+bulletins), newest first. Without a number nothing is listed.
+Example:
+  LL 10

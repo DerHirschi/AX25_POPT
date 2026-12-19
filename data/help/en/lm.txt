@@ -1,0 +1,5 @@
+# PoPT CLI help (lm, en) - lines <= 79 chars, see data/help/README.txt
+@short List your personal messages
+@syntax LM
+@see LN, R, K, KM
+Lists all personal messages to you. Status P = read, PN = new.

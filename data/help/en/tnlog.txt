@@ -1,0 +1,9 @@
+# PoPT CLI help (tnlog, en) - lines <= 79 chars, see data/help/README.txt
+@short Telnet access log (sysop)
+@syntax TNLOG [n] [call|ip-prefix]
+@syntax TNLOG F [n] [call|ip-prefix]
+@syntax TNLOG S
+Last n entries of the telnet access log (default 20, max. 200), filtered
+by call or the start of an IP address. F = only failed logins and refused
+connections, S = telnet users online now.
+Only the entries of the running PoPT; the full history is in the GUI.

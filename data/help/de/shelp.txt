@@ -1,0 +1,7 @@
+# PoPT CLI-Hilfe (shelp, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Kurzhilfe: Befehlsnamen oder eine Zeile
+@syntax ?
+@syntax ? <befehl>
+@see HELP
+? allein listet die Namen der Befehle, die du benutzen darfst.
+? <befehl> zeigt eine Zeile: Name, Kürzel und was er tut.
