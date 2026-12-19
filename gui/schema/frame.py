@@ -94,7 +94,7 @@ class SystemSchemaFrame(ttk.Frame):
         self._style_var = tk.BooleanVar(self, value=(style != 'dark'))
         tr = self._tr
 
-        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick)
+        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick, demo=self._demo)
         self._closed = False
         self._loop_id = None
         if win is not None:          # tab: no manager tasker, own loop

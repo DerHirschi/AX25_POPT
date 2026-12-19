@@ -369,13 +369,20 @@ def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
     igate = a.get('igate', 'off')
     node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
     if igate == 'up':           # user (GUI-43): each direction on its own, readable without colour
-        node.lines.append('  '.join(f"{label} {_onoff(a.get(key), tr)}" for key, label in IGATE_DIRS))
+        node.lines.append('  '.join(f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS))
     if a.get('rx_per_min') is not None:
         node.lines.append(f"RX {a.get('rx_per_min')}/min")
     node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)
 
 
 IGATE_DIRS = (('rf_to_is', 'RF→IS'), ('is_to_rf', 'IS→RF'))
+
+
+def _igate_dir(a: dict, key: str, tr) -> str:
+    # IS->RF can be locked by the user's decision (APRS>GUI-3): 'locked', not just 'off'
+    if key == 'is_to_rf' and a.get('is_to_rf_locked'):
+        return tr('sy_locked')
+    return _onoff(a.get(key), tr)
 
 
 def _onoff(value, tr) -> str:

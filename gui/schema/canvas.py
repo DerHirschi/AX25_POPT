@@ -43,10 +43,20 @@ def colors(widget, style: str) -> dict:
     return out
 
 
+def demo_colors(c: dict) -> dict:
+    """Demo mode (GUI-45): no state colours at all - simulated values must never look like a real alarm."""
+    out = dict(c)
+    for key in (m.OK, m.ACTIVE, m.WARN, m.FAULT, m.OFF, m.NODATA):
+        out[key] = c['dim']
+    out['sel'] = c['fg']
+    return out
+
+
 class SchemaCanvas(tk.Canvas):
     def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
-                 on_pick: Optional[Callable[[str, str], None]] = None):
+                 on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False):
         super().__init__(master, highlightthickness=0, width=MIN_W, height=MIN_H)
+        self._demo = demo
         self._tr = tr
         self._style = style
         self._on_pick = on_pick
@@ -61,6 +71,8 @@ class SchemaCanvas(tk.Canvas):
         self._f_text = base.copy()
         self._f_title = base.copy()
         self._f_title.configure(weight='bold')
+        self._f_mark = base.copy()
+        self._f_mark.configure(size=30, weight='bold')
         self.bind('<Configure>', lambda _e: self.redraw(force=True))
         self.tag_bind('pick', '<Button-1>', self._click)
 
@@ -130,6 +142,8 @@ class SchemaCanvas(tk.Canvas):
         self._texts.clear()
         self._chars.clear()
         c = colors(self, self._style)
+        if self._demo:
+            c = demo_colors(c)
         self.configure(background=c['bg'])
         if width < 100 or height < 100:
             return
@@ -159,6 +173,9 @@ class SchemaCanvas(tk.Canvas):
             self._draw_node(node, boxes[node.id], c, node.id in self._path, compact)
         self._draw_header(view, width, c)
         self._draw_legend(height, c)
+        if self._demo:          # across the whole schema, on top of the boxes
+            self.create_text(width / 2, height / 2, text=self._tr('sy_demo_mark'), angle=18, fill=c['dim'],
+                             font=self._f_mark)
 
     def _draw_edge(self, e: m.SchemaEdge, p1, p2, side: str, c: dict, selected: bool, lane: int = 0):
         (x1, y1), (x2, y2) = p1, p2
@@ -206,7 +223,7 @@ class SchemaCanvas(tk.Canvas):
             self.create_oval(x - r, y - r, x + r, y + r, outline=col, width=2, fill=col, tags=tag)
         elif e.sec_level == 'half':
             self.create_arc(x - r, y - r, x + r, y + r, start=90, extent=180, fill=col, outline=col, tags=tag)
-        mark = {'alert': '!', 'busy': '…'}.get(e.sec_alarm, '')
+        mark = '' if self._demo else {'alert': '!', 'busy': '…'}.get(e.sec_alarm, '')
         if mark:
             self.create_text(x + r + 3, y - r, text=mark, anchor='w', fill=c[m.WARN], font=self._f_title, tags=tag)
 
@@ -218,8 +235,8 @@ class SchemaCanvas(tk.Canvas):
         self.create_rectangle(x, y, x + w, y + h, outline=col, width=2, dash=dash, fill=c['bg'], tags=tag)
         if selected:
             self.create_rectangle(x - 4, y - 4, x + w + 4, y + h + 4, outline=c['sel'], width=2, tags=tag)
-        mark = m.STATE_MARK.get(node.state, '')
-        title = node.title.upper() if node.state == m.FAULT else node.title
+        mark = '' if self._demo else m.STATE_MARK.get(node.state, '')
+        title = node.title.upper() if node.state == m.FAULT and not self._demo else node.title
         self.create_text(x + 7, y + 5, text=f'{title} {mark}'.strip(), anchor='nw', fill=col, font=self._f_title,
                          tags=tag)
         if not compact:
@@ -233,6 +250,8 @@ class SchemaCanvas(tk.Canvas):
         conns = '–' if h['conns'] is None else h['conns']
         clock = time.strftime('%H:%M:%S', time.localtime(view.ts)) if view.ts else ''
         dec = m.decimal_sep(self._tr)
+        if self._demo:
+            return f"{self._tr('sy_demo_mark')}   {clock}"
         return (f"{clock}   ▲ {m.fmt_rate(h['rate_tx'], dec)}  ▼ {m.fmt_rate(h['rate_rx'], dec)}   "
                 f"CONN {conns}   ⚠ {h['warnings']}")
 

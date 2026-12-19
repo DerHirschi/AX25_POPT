@@ -15,6 +15,8 @@ from typing import Callable, Optional
 
 ROUTING_PARTS = ('status', 'peers')
 SEC_FIELDS = ('service', 'port_id', 'level', 'alarm', 'sentence')
+APRS_FIELDS = ('igate', 'rf_to_is', 'is_to_rf', 'is_to_rf_locked', 'rf_to_is_pkts', 'is_to_rf_pkts', 'beacon',
+               'digi', 'rx_per_min')
 LINK_UP = ('up', 'static')
 # path tokens of DEV-CLI conn_row (CLI>GUI-1) -> boxes of the schema
 PATH_TOKEN = {'digi': 'digi', 'axip': 'security', 'telnet': 'security', 'netrom': 'router', 'local': 'local',
@@ -60,7 +62,7 @@ class SchemaSources:
             'digi': _safe(self._digi, ports_raw),
             'telnet': None,
             'mcast': _safe(self._mcast),
-            'aprs': None,                   # no agreed contract yet (DEV-APRS aprs_state)
+            'aprs': _safe(self._aprs),
             'bbs': _safe(self._bbs),
         }
 
@@ -161,6 +163,13 @@ class SchemaSources:
         server = _call(self._core, 'get_mcast_server')
         snap = _call(server, 'mcast_snapshot')
         return dict(snap) if isinstance(snap, dict) else None
+
+    def _aprs(self) -> Optional[dict]:
+        """DEV-APRS aprs_state() (APRS>GUI-3): read-only mapping, None = no data."""
+        state = _call(_call(self._core, 'get_aprs_ais'), 'aprs_state')
+        if state is None:
+            return None
+        return {key: state.get(key) for key in APRS_FIELDS if key in state}
 
     def _bbs(self) -> Optional[dict]:
         state = _call(_call(self._core, 'get_bbs'), 'fwd_state')

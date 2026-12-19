@@ -103,7 +103,7 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(core.get_routing_engine().wanted, src.ROUTING_PARTS)
         self.assertEqual(inp['local'], {'stations': 1, 'open': 1})
         self.assertEqual(inp['digi']['active'], 1)
-        for key in ('aprs', 'mcast', 'bbs', 'telnet'):                          # no contract in ai-dev yet
+        for key in ('aprs', 'mcast', 'bbs', 'telnet'):                          # not in this core
             self.assertIsNone(inp[key], key)
         view = m.build_view(inp)                                                # the model takes it as it is
         self.assertEqual(view.nodes['router'].state, m.WARN)
@@ -153,6 +153,20 @@ class TestCollect(unittest.TestCase):
             inp = src.SchemaSources(Core()).collect()
         self.assertIsNone(inp['conns'])
         self.assertEqual(m.build_view(inp).nodes['cli'].state, m.NODATA)
+
+    def test_aprs_state(self):
+        from types import MappingProxyType
+        state = MappingProxyType({'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'is_to_rf_locked': True,
+                                  'beacon': 'ok', 'digi': False, 'rx_per_min': 4, 'beacons': ['x'], 'extra': 1})
+        core = Core()
+        core.get_aprs_ais = lambda: NS(aprs_state=lambda: state)
+        inp = collect(core)
+        self.assertEqual(set(inp['aprs']), set(src.APRS_FIELDS) - {'rf_to_is_pkts', 'is_to_rf_pkts'})
+        self.assertNotIn('beacons', inp['aprs'])
+        view = m.build_view(inp)
+        self.assertEqual(view.edge('aprsis', 'aprs').arrow, 'first')
+        core.get_aprs_ais = lambda: NS(aprs_state=lambda: None)
+        self.assertIsNone(collect(core)['aprs'])
 
     def test_contracts_used_when_present(self):
         mcast = NS(mcast_snapshot=lambda: {'active': True, 'members': 2})
