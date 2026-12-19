@@ -21,6 +21,7 @@ from gui.routing.common import palette
 
 REFRESH_MS = 30000          # preset periods follow the clock
 POLL_MS = 100               # results from the hub thread
+ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
 TIME_FMT = '%d.%m.%Y %H:%M'
 
 
@@ -46,8 +47,10 @@ class StatWindow(PoPTToplevel):
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
         self._poll_id = None
+        self._missed_refresh = False
         self.model = StatViewModel(self._hub) if self._hub is not None else None
         self._build()
+        self.bind('<Map>', self._on_map, add='+')
         if self.model is None:
             self._status.configure(text=self._getTabStr('stat_win_not_available').format(
                 self._getTabStr('stat_not_available')))
@@ -186,10 +189,25 @@ class StatWindow(PoPTToplevel):
             self._nav.selection_set(current)
             self._nav.see(current)
 
+    def _iconic(self) -> bool:
+        try:
+            return self.state() == 'iconic'
+        except tk.TclError:
+            return False
+
+    def _on_map(self, _event=None):
+        """ restored from minimised: catch up with a refresh skipped meanwhile """
+        if self._missed_refresh and self.model is not None:
+            self._missed_refresh = False
+            if self.model.period_name:
+                self.model.refresh()
+
     def _schedule_refresh(self):
         def tick():
             self._after_ids = [a for a in self._after_ids if a != after_id]
-            if self.model.period_name:
+            if self._iconic():
+                self._missed_refresh = True     # minimised: no queries, see _on_map
+            elif self.model.period_name:
                 self.model.refresh()        # -> 'range' change -> reload
             self._schedule_refresh()
         after_id = self.after(REFRESH_MS, tick)
@@ -222,6 +240,9 @@ class StatWindow(PoPTToplevel):
     def _poll(self):
         """ Tk thread: take the results the hub thread queued (runs while the window is open) """
         self._poll_id = None
+        if self._iconic():
+            self._poll_id = self.after(ICONIC_POLL_MS, self._poll)
+            return
         while True:
             try:
                 gen, req, result = self._inbox.get_nowait()
@@ -254,9 +275,10 @@ class StatWindow(PoPTToplevel):
         if layout == getattr(self, '_layout', None) and self.body.winfo_children():
             return
         self._layout = layout
+        self._dispose_panels()
         for child in self.body.winfo_children():
             child.destroy()
-        self._widgets = {}
+        gc.collect()                        # chart cycles (Tk images) freed here in the Tk thread
         self._kpi_cur = self._kpi_cmp = None
         tr = self._getTabStr
         self._area_titles = {a['id']: tr(a['title_key']) for a in self.model.nav()}
@@ -298,6 +320,13 @@ class StatWindow(PoPTToplevel):
         grid.columnconfigure(0, weight=1)
         grid.columnconfigure(1, weight=1)
         ttk.Label(self.body, text=tr('stat_win_zoom_hint')).pack(anchor=tk.E, padx=6)
+
+    def _dispose_panels(self):
+        """ free the figures of the chart panels (view change, close) """
+        for widget in getattr(self, '_widgets', {}).values():
+            if isinstance(widget, ChartPanel):
+                widget.dispose()
+        self._widgets = {}
 
     def _zoom(self, start, end):
         self._call(self.model.zoom, start, end)
@@ -343,10 +372,7 @@ class StatWindow(PoPTToplevel):
             self._poll_id = None
         self._gen += 1                      # late hub results are dropped
         self._pending = 0
-        for widget in getattr(self, '_widgets', {}).values():
-            if isinstance(widget, ChartPanel):
-                widget.dispose()
-        self._widgets = {}
+        self._dispose_panels()
         super().destroy_win()
         # matplotlib canvases hold Tk images in reference cycles; collect them here in the Tk thread,
         # a later collection in another thread would delete Tk images from there

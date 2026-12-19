@@ -135,6 +135,29 @@ class TestStatWindow(unittest.TestCase):
             self.win._reset_port_stat()
         mh.PortStat_reset.assert_called_once_with()
 
+    def test_minimised_no_refresh_no_poll(self):
+        from unittest.mock import patch
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        with patch.object(self.win, 'state', return_value='iconic'), \
+                patch.object(self.win.model, 'refresh') as refresh, \
+                patch.object(self.win, '_on_result') as on_result:
+            self.win._inbox.put((self.win._gen, None, None))
+            self.win._poll()
+            on_result.assert_not_called()                        # stays in the queue
+            for after_id in list(self.win._after_ids):
+                self.win.after_cancel(after_id)
+            self.win._after_ids = []
+            self.win._schedule_refresh()
+            tick = self.root.tk.call('after', 'info', self.win._after_ids[0])[0]
+            self.root.tk.call(tick)
+            refresh.assert_not_called()
+        self.assertTrue(self.win._missed_refresh)
+        with patch.object(self.win.model, 'refresh') as refresh:
+            self.win._on_map()
+        refresh.assert_called_once_with()
+        self.assertFalse(self.win._missed_refresh)
+        self.win._inbox.get_nowait()
+
     def test_close_cancels_timers_and_deregisters(self):
         self.assertTrue(self.win._after_ids)
         gen = self.win._gen
@@ -214,6 +237,21 @@ class TestPortViewsRender(unittest.TestCase):
                 else:
                     self.assertIsInstance(widget, TablePanel)
                     self.assertTrue(widget.tree.tree.get_children(''), (view, idx))
+
+    def test_view_change_disposes_charts(self):
+        from unittest.mock import patch
+        from gui.plots.statistic import window as wmod
+        from gui.plots.statistic.panels import ChartPanel
+        self.win.model.select('ports', 'traffic')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        charts = [w for w in self.win._widgets.values() if isinstance(w, ChartPanel)]
+        self.assertTrue(charts)
+        with patch.object(ChartPanel, 'dispose', autospec=True, side_effect=ChartPanel.dispose) as dispose, \
+                patch.object(wmod.gc, 'collect', wraps=wmod.gc.collect) as collect:
+            self.win.model.select('ports', 'load')
+        self.assertEqual(sorted(id(c.args[0]) for c in dispose.call_args_list), sorted(id(c) for c in charts))
+        self.assertTrue(collect.called)
+        self.assertTrue(all(not c.fig.axes for c in charts))
 
     def test_drag_zoom_sets_range(self):
         from gui.plots.statistic.panels import ChartPanel
