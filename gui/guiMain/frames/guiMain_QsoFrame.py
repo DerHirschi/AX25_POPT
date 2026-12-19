@@ -326,9 +326,9 @@ class QsoFrame(ttk.Frame):
                 tr = True
             self._qso_txt.configure(state="normal")
 
-            ind = self._qso_txt.index(tk.INSERT)
+            ind = self._qso_txt.index('end-1c')       # not INSERT: that mark moves with a click
             self._qso_txt.insert('end', data)
-            ind2 = self._qso_txt.index(tk.INSERT)
+            ind2 = self._qso_txt.index('end-1c')
             self._qso_txt.tag_add(tag_name, ind, ind2)
 
             # ==== Line Limit
@@ -369,9 +369,9 @@ class QsoFrame(ttk.Frame):
                 tr = True
             self._qso_txt.configure(state="normal")
 
-            ind = self._qso_txt.index(tk.INSERT)
+            ind = self._qso_txt.index('end-1c')       # not INSERT: that mark moves with a click
             self._qso_txt.insert('end', data)
-            ind2 = self._qso_txt.index(tk.INSERT)
+            ind2 = self._qso_txt.index('end-1c')
             self._qso_txt.tag_add(tag_name, ind, ind2)
             self._qso_txt.configure(state="disabled",
                                    exportselection=True

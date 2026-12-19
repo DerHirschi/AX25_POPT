@@ -1,6 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """DEV-GUI G2 monitor fixes with Tk widgets under xvfb, the main GUI is not started:
-M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off, M3 SYS lines always at the end of the monitor."""
+M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off, M3 SYS lines always at the end of the monitor;
+QSO window: tag ranges of SYS/PRP lines, QSO text copied into ChVars only on demand."""
 import tkinter as tk
 import unittest
 from datetime import datetime
@@ -9,6 +10,7 @@ from tkinter import ttk
 
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
+from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
 
 
 class _Var:
@@ -107,6 +109,29 @@ class TestMonitorSysMsg(TkCase):
         self.assertTrue(lines[3].startswith('SYS ') and lines[3].endswith('*** port up'), lines)
         ranges = [str(i) for i in text.tag_ranges('sys-msg')]
         self.assertEqual(ranges, ['4.0', '5.0'])
+
+
+class TestQsoFrame(TkCase):
+    def fake_qso(self, text='old 1\nold 2\n'):
+        qso = tk.Text(self.root)
+        qso.insert('end', text)
+        qso.mark_set(tk.INSERT, '1.1')                  # a click into the QSO window
+        qso.configure(state='disabled')
+        ch_var = SimpleNamespace(output_win=text, new_tags=[], autoscroll=False, rx_beep_tr=False,
+                                 new_data_tr=False)
+        gui_root = SimpleNamespace(channel_index=1, get_ch_var=lambda ch_index=None: ch_var,
+                                   ch_status_update=lambda: None)
+        fake = SimpleNamespace(_qso_txt=qso, _gui_root=gui_root, _qso_line_limit=lambda: None,
+                               see_end_qso_win=lambda: None)
+        return fake, qso, ch_var
+
+    def test_sys_msg_tag_covers_the_new_lines(self):
+        fake, qso, _ch = self.fake_qso()
+        QsoFrame.sysMsg_to_qso_task(fake, ('hello', 1))
+        start, end = [str(i) for i in qso.tag_ranges('SYS-MSG')]
+        self.assertEqual(start, '3.0')
+        self.assertIn('hello', qso.get(start, end))
+        self.assertEqual(qso.get('1.0', start), 'old 1\nold 2\n')
 
 
 if __name__ == '__main__':
