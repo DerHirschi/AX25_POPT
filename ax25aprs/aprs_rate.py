@@ -16,10 +16,12 @@ class RateCounter:
         self._clock = clock
         self._lock = threading.Lock()
         self._buckets = deque()     # [bucket_start, count], oldest first
+        self._total = 0
 
     def add(self, n=1):
         start = int(self._clock()) // self._bucket * self._bucket
         with self._lock:
+            self._total += n
             if self._buckets and self._buckets[-1][0] == start:
                 self._buckets[-1][1] += n
             else:
@@ -32,6 +34,12 @@ class RateCounter:
         with self._lock:
             self._drop_old(now)
             return sum(c for s, c in self._buckets if s + self._bucket > oldest)
+
+    @property
+    def total(self):
+        """ Events since start """
+        with self._lock:
+            return self._total
 
     def _drop_old(self, now):
         limit = now - self._max_window - self._bucket

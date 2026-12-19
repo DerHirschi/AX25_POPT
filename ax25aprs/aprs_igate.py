@@ -366,6 +366,8 @@ class APRSiGate:
             'rf_to_is':        rf_to_is,
             'is_to_rf':        is_to_rf and not locked,
             'is_to_rf_locked': locked,
+            'rf_to_is_pkts':   self._rf_to_is_count.total,
+            'is_to_rf_pkts':   self._is_to_rf_count.total,
             'rf_to_is_10min':  self._rf_to_is_count.count(600),
             'is_to_rf_10min':  self._is_to_rf_count.count(600),
         }

@@ -1,4 +1,3 @@
-import ipaddress
 import time
 from collections import deque
 from types import MappingProxyType
@@ -51,7 +50,6 @@ class APRSmain(object):
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
         self._tx_count          = RateCounter(max_window=60, bucket=5)
-        self._ais_server_name   = ''
         self._beacons_enabled   = self._count_enabled_beacons()
         """ Loop Control """
         self.loop_is_running            = False
@@ -119,7 +117,6 @@ class APRSmain(object):
             return False
         logger.info("APRS-IS: connecting to server")
         logger.debug(f"APRS-IS: server {mask_host(ais_host[0])} port {ais_host[1]}")
-        self._ais_server_name = self._server_display_name(ais_host[0])
         self._watchdog_reset()
         if not self._ais_active:
             logger.error("APRS-IS: Connecting to APRS-Server failed!")
@@ -529,14 +526,18 @@ class APRSmain(object):
     # State for status displays (system schema, DEV-GUI)
     def aprs_state(self):
         """ Read-only snapshot, no Tk, no DB, callable from any thread (cheap, polled every 2 s).
+        Contract with DEV-GUI (system schema, GUI>APRS-4); no server name, address or passcode.
 
-        ais:        'off' | 'connecting' | 'up'   (APRS-IS connection)
-        server:     server host name, '' for an IP address (never the address itself)
-        rx_per_min: APRS packets received in the last 60 s (RF + APRS-IS)
-        tx_per_min: APRS frames/lines accepted for sending in the last 60 s (RF + APRS-IS)
-        beacon:     'on' if at least one beacon is enabled, else 'off'; beacons: number enabled
-        digi:       digipeater enabled
-        igate:      see APRSiGate.igate_state()
+        igate:            'off' | 'connecting' | 'up'   (APRS-IS connection)
+        igate_active:     IGate switched on (and a call is set)
+        rf_to_is:         IGate forwards RF -> Internet
+        is_to_rf:         IGate forwards Internet -> RF (effective)
+        is_to_rf_locked:  switched on in the config, but locked (user decision, until round A3)
+        rf_to_is_pkts / is_to_rf_pkts:    packets per direction since start
+        rf_to_is_10min / is_to_rf_10min:  packets per direction in the last 10 minutes
+        beacon:           'ok' if at least one beacon is enabled, else 'off'; beacons: number enabled
+        digi:             digipeater enabled
+        rx_per_min / tx_per_min: APRS packets received / accepted for sending in the last 60 s (RF + IS)
         """
         if not self._ais_active:
             ais = 'off'
@@ -544,26 +545,24 @@ class APRSmain(object):
             ais = 'up'
         else:
             ais = 'connecting'
+        igate = self._i_gate.igate_state()
         beacons = self._beacons_enabled
         return MappingProxyType({
-            'ais':        ais,
-            'server':     self._ais_server_name if ais != 'off' else '',
-            'rx_per_min': self._rx_count.count(60),
-            'tx_per_min': self._tx_count.count(60),
-            'beacon':     'on' if beacons else 'off',
-            'beacons':    beacons,
-            'digi':       self._digi.is_enabled,
-            'igate':      MappingProxyType(self._i_gate.igate_state()),
+            'igate':           ais,
+            'igate_active':    igate['active'],
+            'rf_to_is':        igate['rf_to_is'],
+            'is_to_rf':        igate['is_to_rf'],
+            'is_to_rf_locked': igate['is_to_rf_locked'],
+            'rf_to_is_pkts':   igate['rf_to_is_pkts'],
+            'is_to_rf_pkts':   igate['is_to_rf_pkts'],
+            'rf_to_is_10min':  igate['rf_to_is_10min'],
+            'is_to_rf_10min':  igate['is_to_rf_10min'],
+            'beacon':          'ok' if beacons else 'off',
+            'beacons':         beacons,
+            'digi':            self._digi.is_enabled,
+            'rx_per_min':      self._rx_count.count(60),
+            'tx_per_min':      self._tx_count.count(60),
         })
-
-    @staticmethod
-    def _server_display_name(host) -> str:
-        host = str(host or '').strip()
-        try:
-            ipaddress.ip_address(host.strip('[]'))
-            return ''
-        except ValueError:
-            return host
 
     @staticmethod
     def _count_enabled_beacons() -> int:
