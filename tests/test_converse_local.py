@@ -169,6 +169,32 @@ class TestFixes(_Base):
             t.join()
         self.assertEqual(errors, [])
 
+    def test_f2_line_split_over_frames(self):
+        self.a.cli_exec(b'Hello Wor')
+        self.assertEqual(self.sent_b, [])               # waits for the end of the line
+        self.a.cli_exec(b'ld\r')
+        self.assertEqual(text(self.sent_b), '0:MD1AAA> Hello World\r')
+
+    def test_f2_line_endings(self):
+        self.a.cli_exec(b'one\r\n')
+        self.a.cli_exec(b'two\n')
+        self.a.cli_exec(b'three\r')
+        self.a.cli_exec(b'\n')                          # rest of a CRLF split over two frames
+        self.assertEqual(text(self.sent_b), '0:MD1AAA> one\r0:MD1AAA> two\r0:MD1AAA> three\r')
+
+    def test_f2_command_split_over_frames(self):
+        self.a.cli_exec(b'/')
+        self.a.cli_exec(b'L\r')
+        self.assertIn('Channel 0 (Default)', text(self.sent_a))
+        self.assertEqual(self.sent_b, [])
+
+    def test_f2_overlong_line_is_passed_on(self):
+        from cli.cli_frontends.cliConv import CONV_MAX_LINE
+        self.a.cli_exec(b'x' * (CONV_MAX_LINE + 10))
+        self.assertEqual(len(self.sent_b), 1)
+        self.a.cli_exec(b'\r')
+        self.assertEqual(len(self.sent_b), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

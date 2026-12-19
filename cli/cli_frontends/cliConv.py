@@ -3,6 +3,8 @@ from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_CONVERSE
 from cli.cli_main.cliMain import DefaultCLI
 from fnc.str_fnc import get_time_delta
 
+# Longest input line; a longer line without CR is passed on in parts (TNN: 2000)
+CONV_MAX_LINE = 2000
 
 
 class ConverseCLI(DefaultCLI):
@@ -13,6 +15,7 @@ class ConverseCLI(DefaultCLI):
     can_sidestop = False
 
     def __init__(self, connection):
+        self._line_buf = b''    # incomplete input line (frames end anywhere)
         super().__init__(connection)
         self._converse: LocalConverse = self._port_handler.get_loConverse()
         self._current_channel_id      = 0  # Standardkanal
@@ -111,16 +114,30 @@ class ConverseCLI(DefaultCLI):
     def _s1(self):
         """Hauptstatus für Eingabeverarbeitung"""
         #self._software_identifier()
-        self._input = self._raw_input
+        lines = self._get_lines(self._raw_input)
+        if not lines:
+            return ''
+        self._input = b'\r'.join(lines) + b'\r'
         if self._is_prefix():
             # Kommando erkannt
             ret = self._find_cmd()
             self.send_output(ret, self._env_var_cmd)
         else:
             # Kein Kommando, Nachricht an Kanal weiterleiten
-            message = self._raw_input.replace(b'\n', b'\r')
+            message = b'\r'.join(lines) + b'\r'
             self._converse.broadcast_to_channel(message, self._connection)
         return ''
+
+    def _get_lines(self, data: bytes):
+        """ Complete input lines (CR, LF or CRLF); keeps the rest until the next frame.
+        Empty lines are dropped (Enter alone, CRLF split over two frames). """
+        data = self._line_buf + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        parts = data.split(b'\r')
+        self._line_buf = parts.pop()
+        while len(self._line_buf) >= CONV_MAX_LINE:
+            parts.append(self._line_buf[:CONV_MAX_LINE])
+            self._line_buf = self._line_buf[CONV_MAX_LINE:]
+        return [line for line in parts if line]
 
     def _s2(self):
         """Überschreiben, um Quit zu handhaben"""
