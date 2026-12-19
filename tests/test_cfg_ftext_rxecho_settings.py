@@ -194,6 +194,7 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(tab.has_changes())
         self.assertTrue(tab.save_config())
         self.assertEqual(rx_echo[1].rx_ports, {0: ['MD1ABC']})
+        self.assertEqual(self.cfg.get_rx_echo_links(), [(0, 1, ('MD1ABC',))])   # saved (question 22)
         self.assertFalse(tab.has_changes())
         tab._tree.selection_set('0>1')
         tab.remove_selected()

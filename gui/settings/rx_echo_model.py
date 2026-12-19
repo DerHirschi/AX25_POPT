@@ -1,8 +1,9 @@
 """
 Tk-free model of the settings tab "RX-Echo" (K7, gui/settings/guiRxEchoSettings.py).
 
-RX-Echo sends frames received on one radio port out again on another one. The rules live
-only at runtime in PortManager.rx_echo {port_id: RxEchoVars} (not in the config file):
+RX-Echo sends frames received on one radio port out again on another one. The rules are saved
+in the config (rx_echo_cfg, core part cfg/rx_echo_cfg.py) and live at runtime in
+PortManager.rx_echo {port_id: RxEchoVars}:
     rx_echo[dst].rx_ports[src] = [calls]   used by PortManager.rx_echo_input (radio path)
     rx_echo[src].tx_ports[dst] = [calls]   mirror for the display
 An empty call list means "all stations".
@@ -18,17 +19,10 @@ everybody) are sent on dst.
 """
 import re
 
+from cfg.rx_echo_cfg import normalize_call, apply_links, merge_links  # noqa: F401  (used by the tab)
 from fnc.ax25_fnc import validate_ax25Call
 
 _SPLIT = re.compile(r'[\s,;]+')
-
-
-def normalize_call(call: str) -> str:
-    """ Upper case, SSID 0 without suffix (like the call strings of received frames). """
-    call = str(call).strip().upper()
-    if call.endswith('-0'):
-        call = call[:-2]
-    return call
 
 
 def parse_calls(text: str):
@@ -74,12 +68,3 @@ def set_link(links: list, src, dst, calls_text: str, port_ids):
 
 def remove_link(links: list, src, dst) -> list:
     return [link for link in links if (link[0], link[1]) != (src, dst)]
-
-
-def apply_links(rx_echo: dict, links: list):
-    """ Write the links into the runtime objects (only ports that are running). """
-    for port_id, echo_vars in dict(rx_echo or {}).items():
-        rx_ports = {src: list(calls) for src, dst, calls in links if dst == port_id and src in rx_echo}
-        tx_ports = {dst: list(calls) for src, dst, calls in links if src == port_id and dst in rx_echo}
-        echo_vars.rx_ports = rx_ports
-        echo_vars.tx_ports = tx_ports

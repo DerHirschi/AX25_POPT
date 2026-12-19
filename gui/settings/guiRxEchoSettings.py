@@ -150,5 +150,7 @@ class RxEchoSettings(SettingsTab):
         if self._tree is None or not self.has_changes():
             return False
         model.apply_links(self._rx_echo, self._links)
+        # saved too (question 22); rules with a port that is not running now stay in the config
+        POPT_CFG.set_rx_echo_links(model.merge_links(POPT_CFG.get_rx_echo_links(), self._links, self._port_ids))
         self._start_links = list(self._links)
         return True

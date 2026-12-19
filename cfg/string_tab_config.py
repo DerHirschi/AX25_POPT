@@ -496,12 +496,12 @@ _DE_EN_K7B = {
                          'Kodierung wählen.',
                          'F{}: {} has no such characters: {} – replace them or choose another encoding.'),
     # ------------------------------------------------------------ tab RX-Echo (K7)
-    'cfg_echo_hint': ('Was ein Port empfängt, sendet ein anderer Port noch einmal aus. Gilt bis zum Neustart von PoPT '
-                      '(wird nicht in der Konfiguration gespeichert) und nur, wenn RX-Echo im Seitenbereich '
-                      'eingeschaltet ist. Änderungen wirken nach „Speichern“ oder „OK“.',
-                      'What one port receives, another port sends out again. Valid until PoPT restarts (not saved '
-                      'in the configuration) and only when RX-Echo is switched on in the side panel. Changes apply '
-                      'after "Save" or "OK".'),
+    'cfg_echo_hint': ('Was ein Port empfängt, sendet ein anderer Port noch einmal aus. Die Weiterleitungen werden '
+                      'gespeichert und beim Start der Ports wieder eingerichtet; sie wirken nur, wenn RX-Echo im '
+                      'Seitenbereich eingeschaltet ist. Änderungen wirken nach „Speichern“ oder „OK“.',
+                      'What one port receives, another port sends out again. The forwardings are saved and set up '
+                      'again when the ports start; they only work when RX-Echo is switched on in the side panel. '
+                      'Changes apply after "Save" or "OK".'),
     'cfg_echo_no_ports': ('RX-Echo braucht mindestens zwei laufende Funk-Ports.',
                           'RX-Echo needs at least two running radio ports.'),
     'cfg_echo_rule': ('Weiterleitung', 'Forwarding'),
@@ -560,33 +560,16 @@ _TR_K7B = {
                          'F{}: в {} нет этих символов: {} – замените их или выберите другую кодировку.',
                          'F{}: у {} немає цих символів: {} – замініть їх або виберіть інше кодування.',
                          'F{}: {} no tiene estos caracteres: {} – sustitúyalos o elija otra codificación.'),
-    'cfg_echo_hint': ('Wat een poort ontvangt, zendt een andere poort nogmaals uit. Geldt tot een herstart van PoPT '
-                      '(niet opgeslagen in de configuratie) en alleen als RX-Echo in het zijpaneel aan staat. '
-                      'Wijzigingen werken na "Opslaan" of "OK".',
-                      'Ce qu’un port reçoit, un autre port le réémet. Valable jusqu’au redémarrage de PoPT (non '
-                      'enregistré dans la configuration) et seulement si RX-Echo est activé dans le panneau latéral. '
-                      'Les modifications s’appliquent après « Enregistrer » ou « OK ».',
-                      'Co jeden port přijme, jiný port znovu vyšle. Platí do restartu PoPT (neukládá se do '
-                      'konfigurace) a jen když je RX-Echo zapnuto v postranním panelu. Změny platí po „Uložit“ '
-                      'nebo „OK“.',
-                      'To, co odbierze jeden port, inny port nadaje ponownie. Obowiązuje do ponownego uruchomienia '
-                      'PoPT (nie jest zapisywane w konfiguracji) i tylko gdy RX-Echo jest włączone w panelu bocznym. '
-                      'Zmiany działają po „Zapisz” lub „OK”.',
-                      'O que uma porta recebe, outra porta volta a transmitir. Vale até reiniciar o PoPT (não é '
-                      'guardado na configuração) e só com o RX-Echo ligado no painel lateral. As alterações aplicam-se '
-                      'após "Guardar" ou "OK".',
-                      'Ciò che una porta riceve, un’altra porta lo ritrasmette. Vale fino al riavvio di PoPT (non '
-                      'salvato nella configurazione) e solo se RX-Echo è attivo nel pannello laterale. Le modifiche '
-                      'valgono dopo "Salva" o "OK".',
-                      'То, что принимает один порт, другой порт передаёт снова. Действует до перезапуска PoPT (не '
-                      'сохраняется в конфигурации) и только при включённом RX-Echo на боковой панели. Изменения '
-                      'применяются после «Сохранить» или «OK».',
-                      'Те, що приймає один порт, інший порт передає знову. Діє до перезапуску PoPT (не зберігається '
-                      'в конфігурації) і лише коли RX-Echo увімкнено на бічній панелі. Зміни діють після «Зберегти» '
-                      'або «OK».',
-                      'Lo que recibe un puerto, otro puerto lo vuelve a transmitir. Vale hasta reiniciar PoPT (no se '
-                      'guarda en la configuración) y solo con RX-Echo activado en el panel lateral. Los cambios se '
-                      'aplican tras "Guardar" u "OK".'),
+    'cfg_echo_hint': (
+        'Wat een poort ontvangt, zendt een andere poort nogmaals uit. De doorschakelingen worden opgeslagen en bij het starten van de poorten opnieuw ingesteld; ze werken alleen als RX-Echo in het zijpaneel aan staat. Wijzigingen werken na "Opslaan" of "OK".',
+        'Ce qu’un port reçoit, un autre port le réémet. Les renvois sont enregistrés et rétablis au démarrage des ports ; ils n’agissent que si RX-Echo est activé dans le panneau latéral. Les modifications s’appliquent après « Enregistrer » ou « OK ».',
+        'Co jeden port přijme, jiný port znovu vyšle. Přesměrování se ukládají a při startu portů se znovu nastaví; platí jen když je RX-Echo zapnuto v postranním panelu. Změny platí po „Uložit“ nebo „OK“.',
+        'To, co odbierze jeden port, inny port nadaje ponownie. Przekierowania są zapisywane i odtwarzane przy starcie portów; działają tylko gdy RX-Echo jest włączone w panelu bocznym. Zmiany działają po „Zapisz” lub „OK”.',
+        'O que uma porta recebe, outra porta volta a transmitir. Os reencaminhamentos são guardados e repostos no arranque das portas; só funcionam com o RX-Echo ligado no painel lateral. As alterações aplicam-se após "Guardar" ou "OK".',
+        'Ciò che riceve una porta, un’altra porta lo ritrasmette. Gli inoltri vengono salvati e ripristinati all’avvio delle porte; funzionano solo se RX-Echo è attivo nel pannello laterale. Le modifiche valgono dopo «Salva» o «OK».',
+        'То, что принимает один порт, другой порт передаёт снова. Пересылки сохраняются и восстанавливаются при запуске портов; они действуют, только если RX-Echo включён на боковой панели. Изменения действуют после «Сохранить» или «OK».',
+        'Те, що приймає один порт, інший порт передає знову. Пересилання зберігаються й відновлюються під час запуску портів; вони діють, лише якщо RX-Echo увімкнено на боковій панелі. Зміни діють після «Зберегти» або «OK».',
+        'Lo que recibe un puerto, otro puerto lo vuelve a transmitir. Los reenvíos se guardan y se restablecen al arrancar los puertos; solo funcionan con RX-Echo activado en el panel lateral. Los cambios se aplican tras «Guardar» u «OK».'),
     'cfg_echo_no_ports': ('RX-Echo heeft minstens twee actieve radiopoorten nodig.',
                           'RX-Echo nécessite au moins deux ports radio actifs.',
                           'RX-Echo potřebuje alespoň dva běžící rádiové porty.',

@@ -13,6 +13,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_C
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
+from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
 
 
@@ -25,7 +26,6 @@ class Main_CFG:
         logger.info('Main CFG: Init')
         self._config = {}
         self._save_lock = threading.Lock()      # one writer of the main config file at a time
-        # TODO RX-Echo CFG
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
@@ -36,6 +36,9 @@ class Main_CFG:
             ##########################
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
+            ##########################
+            # RX-Echo rules, applied when a port starts (cfg/rx_echo_cfg.py)
+            'rx_echo_cfg': getNew_rx_echo_cfg,
             ##########################
             # -- BBS
             'bbs_main': getNew_BBS_cfg,
@@ -209,6 +212,16 @@ class Main_CFG:
 
     def set_unit_cfg(self, unit_cfg: dict):
         self._config['unit_cfg'] = normalize_unit_cfg(unit_cfg)
+
+    def get_rx_echo_links(self) -> list:
+        """ [(src port, dst port, calls tuple)], normalized (cfg/rx_echo_cfg.py) """
+        return links_from_cfg(self._config.get('rx_echo_cfg', {}))
+
+    def set_rx_echo_links(self, links: list):
+        self._config['rx_echo_cfg'] = cfg_from_links(links)
+
+    def set_rx_echo_cfg(self, rx_echo_cfg: dict):
+        self._config['rx_echo_cfg'] = normalize_rx_echo_cfg(rx_echo_cfg)
 
     ####################
     # File Fnc

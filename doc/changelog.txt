@@ -103,8 +103,12 @@ Neue Implementierungen / Funktionen:
 - Einstellungen > RX-Echo: Liste der Weiterleitungen ("Empfangen auf" -> "Senden auf", optional
   nur von bestimmten Rufzeichen) statt zwei Häkchen je Port-Paar. Änderungen wirken nach
   "Speichern"/"OK" (vorher sofort beim Anklicken). Rufzeichen werden geprüft und in Großbuchstaben
-  übernommen (vorher griff ein klein geschriebenes Rufzeichen im RX-Feld nie). Wie bisher gelten
-  die Weiterleitungen bis zum Neustart von PoPT.
+  übernommen (vorher griff ein klein geschriebenes Rufzeichen im RX-Feld nie).
+- RX-Echo-Weiterleitungen werden jetzt in der Konfiguration gespeichert und beim Start der Ports
+  wieder eingerichtet (vorher gingen sie mit jedem Neustart verloren). Regeln für Ports, die gerade
+  nicht laufen, bleiben erhalten. Sie gehören beim Export/Import zum Bereich "Allgemein"; beim
+  Zusammenführen ersetzt eine Regel aus der Datei die lokale für dasselbe Port-Paar. Importierte
+  Regeln wirken ab dem nächsten Start der Ports.
 - Einstellungen > Digipeater neu geordnet (Betrieb, Sende-Port, VIA-Rufzeichen, Flusskontrolle).
   Der Sende-Port ist jetzt eine Auswahl (SSID = Port, Port aus der MH-Liste, Empfangs-Port) statt
   zwei Häkchen, die sich gegenseitig sperrten. Zahlen werden geprüft (vorher brach Speichern bei
