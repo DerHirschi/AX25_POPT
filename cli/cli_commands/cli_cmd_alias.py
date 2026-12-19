@@ -4,6 +4,7 @@
   ALIAS + <alias> <cmd line> sysop: add / change an alias of this CLI type
   ALIAS - <alias>            sysop: remove it
 """
+from cfg.constant import CLI_TYP_NO_CLI
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli import cli_alias
@@ -52,8 +53,10 @@ class CliCmdAlias(CliModulBase):
             for alias in sorted(aliases):
                 out += f' {alias:<10} {aliases[alias]}\r'
         sysop = self._is_sysop()
+        # users see only reachable stations: switched on, not hidden, with a CLI
         stations = [st for st in self._cliMain._local_stations()
-                    if sysop or (st.get('enabled', True) and not st.get('hidden'))]
+                    if sysop or (st.get('enabled', True) and not st.get('hidden')
+                                 and str(st.get('cli', '') or '').upper() != CLI_TYP_NO_CLI)]
         if stations:
             out += '\r Local:\r'
             line = ''

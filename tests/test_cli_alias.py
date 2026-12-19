@@ -8,7 +8,8 @@ from cli_fake import make_cli
 
 STATIONS = [dict(call='MD2BOX', alias='BBS', cli='BOX', hidden=False, enabled=True),
             dict(call='MD2SAW', alias='SAW', cli='MCAST', hidden=True, enabled=True),
-            dict(call='MD2OFF', alias='OFF', cli='NODE', hidden=False, enabled=False)]
+            dict(call='MD2OFF', alias='OFF', cli='NODE', hidden=False, enabled=False),
+            dict(call='MD2NOC', alias='', cli='NO-CLI', hidden=False, enabled=True)]
 
 
 class FakeEngine:
@@ -175,6 +176,7 @@ class TestAliasCli(unittest.TestCase):
         self.assertIn('BBS:MD2BOX(BOX)', out)
         self.assertNotIn('MD2SAW', out)                 # hidden for users
         self.assertNotIn('MD2OFF', out)                 # switched off
+        self.assertNotIn('MD2NOC', out)                 # no CLI: not reachable
         c, _ = self.cli(sysop=True)
         out_sysop = run(c, 'ALIAS')
         self.assertIn('SAW:MD2SAW(MCAST)*', out_sysop)
