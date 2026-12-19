@@ -1259,9 +1259,9 @@ class SQL_Database(DBBase):
 
     def bbs_trash_in_msg_by_MID(self, msg_ids: list):
         id_str, id_data = self._in_list(msg_ids)
-        query = ("DELETE FROM pms_in_msg "
-                 f"WHERE MSGID IN {id_str};")
-        self._commit_query_bin(query, id_data)
+        with self.transaction():
+            self._commit_query_bin(f"DELETE FROM pms_in_mark WHERE MSGID IN {id_str};", id_data)
+            self._commit_query_bin(f"DELETE FROM pms_in_msg WHERE MSGID IN {id_str};", id_data)
         return True
 
     def bbs_trash_out_msg_by_MID(self, msg_ids: list):
