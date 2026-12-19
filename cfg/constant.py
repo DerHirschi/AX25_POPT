@@ -325,7 +325,7 @@ TNC_KISS_START_CMD = [
     b'KISSM\r',
     b'^M\r',
     b'KISS ON\r',
-    b'\x11\x18\x1bJHOST1\r',
+    b'\x00\x01\x05JHOST0',     # TNC in WA8DED host mode: leave host mode first (host mode command block), then ESC @K
 ]
 
 TNC_KISS_END_CMD = [
@@ -333,7 +333,7 @@ TNC_KISS_END_CMD = [
     b'\xc0\xff\xc0\r',
     b'KISS OFF\r',
     b'restart\r',
-    b'\x11\x18\x1bJHOST0\r',
+    b'\x11\x18\x1bJHOST1\r',   # after KISS end (C0 FF C0): TNC back into WA8DED host mode
     ]
 
 #########################################
