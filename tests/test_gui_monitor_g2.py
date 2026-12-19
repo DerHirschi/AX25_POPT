@@ -1,7 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """DEV-GUI G2 monitor fixes with Tk widgets under xvfb, the main GUI is not started:
 M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off, M3 SYS lines always at the end of the monitor;
-QSO window: tag ranges of SYS/PRP lines, QSO text copied into ChVars only on demand."""
+QSO window: tag ranges of SYS/PRP lines, QSO text copied into ChVars only on demand; M6 dual-port monitor limits."""
 import tkinter as tk
 import unittest
 from datetime import datetime
@@ -178,6 +178,28 @@ class TestChannelSwitchSync(TkCase):
             Pacman=mock.Mock(), _kanal_switch=mock.Mock())
         PoPT_GUI_Main._ch_btn_clk(fake, 1)
         self.assertEqual(order, ['sync', ('rebuild', 'live text\n')])
+
+
+class TestDualPortLimits(TkCase):
+    def test_m6_text_keeps_the_newest_lines(self):
+        from gui import guiDualPortMon as dp
+        text = tk.Text(self.root)
+        text.insert('end', ''.join(f'l{i}\n' for i in range(30)))
+        with mock.patch.object(dp, 'DP_MAX_LINES', 10):
+            dp.DP_MonitorTab._limit_lines(text)
+        lines = text.get('1.0', 'end-1c').split('\n')
+        self.assertLessEqual(len(lines), 10)
+        self.assertEqual(lines[-2], 'l29')                  # newest kept
+
+    def test_m6_buffer_is_bounded(self):
+        from gui import guiDualPortMon as dp
+        port = SimpleNamespace(check_dualPort=lambda: True, dualPort_monitor_buf=list(range(50)))
+        fake = SimpleNamespace(_port=port, _port_mon_buf=list(range(-20, 0)))
+        with mock.patch.object(dp, 'DP_MAX_BUF', 30):
+            got = dp.DP_MonitorTab._get_mon_buf(fake)
+        self.assertEqual(got, list(range(50)))
+        self.assertEqual(port.dualPort_monitor_buf, [])
+        self.assertEqual(fake._port_mon_buf, list(range(20, 50)))
 
 
 if __name__ == '__main__':

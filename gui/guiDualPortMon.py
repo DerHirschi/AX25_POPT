@@ -2,10 +2,13 @@ import tkinter as tk
 from tkinter import ttk, TclError, Menu
 
 from ax25.ax25_util.ax25monitor import monitor_frame_inp
-from cfg.constant import FONT
+from cfg.constant import FONT, PARAM_MAX_MON_LEN
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
+
+DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monitor)
+DP_MAX_BUF = 2000                   # frame pairs kept for redrawing after the tab was closed
 
 
 class DP_MonitorTab(ttk.Frame):
@@ -106,6 +109,8 @@ class DP_MonitorTab(ttk.Frame):
             return []
         tmp = list(self._port.dualPort_monitor_buf)
         self._port_mon_buf += tmp
+        if len(self._port_mon_buf) > DP_MAX_BUF:
+            del self._port_mon_buf[:-DP_MAX_BUF]
         self._port.dualPort_monitor_buf = self._port.dualPort_monitor_buf[len(tmp):]
         return tmp
 
@@ -184,8 +189,16 @@ class DP_MonitorTab(ttk.Frame):
             if scroll:
                 self._see_end()
         if mon_buf:
-            self._primPort_text.configure(state='disabled')
-            self._secPort_text.configure(state='disabled')
+            for text in (self._primPort_text, self._secPort_text):
+                self._limit_lines(text)
+                text.configure(state='disabled')
+
+    @staticmethod
+    def _limit_lines(text):
+        """Keep the last DP_MAX_LINES lines (both sides end with the newest frame, so they stay aligned)."""
+        cut = int(text.index('end-1c').split('.')[0]) - DP_MAX_LINES
+        if cut > 0:
+            text.delete('1.0', f'{cut + 1}.0')
 
     def _set_tags(self):
         self._primPort_text.tag_config('TX',
