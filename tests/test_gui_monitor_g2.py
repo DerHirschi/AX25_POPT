@@ -1,7 +1,8 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """DEV-GUI G2 monitor fixes with Tk widgets under xvfb, the main GUI is not started:
 M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off, M3 SYS lines always at the end of the monitor;
-QSO window: tag ranges of SYS/PRP lines, QSO text copied into ChVars only on demand; M6 dual-port monitor limits."""
+QSO window: tag ranges of SYS/PRP lines, QSO text copied into ChVars only on demand; M6 dual-port monitor limits;
+MH window rebuilds the tree only when its rows changed."""
 import tkinter as tk
 import unittest
 from datetime import datetime
@@ -200,6 +201,21 @@ class TestDualPortLimits(TkCase):
         self.assertEqual(got, list(range(50)))
         self.assertEqual(port.dualPort_monitor_buf, [])
         self.assertEqual(fake._port_mon_buf, list(range(20, 50)))
+
+
+class TestMhCompare(unittest.TestCase):
+    def test_unchanged_rows_do_not_rebuild(self):
+        from gui.guiMH.guiMH import MHWin
+        rows = [(('MD1TES', '0 P', '', '', '1', '0', '', '', '0', 'a', 'b'), False)]
+        calls = []
+        fake = SimpleNamespace(_tree_data=list(rows), _old_mh_data={},
+                               _update_tree=lambda: calls.append('tree'), _update_map=lambda: calls.append('map'))
+        MHWin._update_mh(fake)
+        MHWin._update_mh(fake)                              # same rows: nothing to do
+        self.assertEqual(calls, ['tree', 'map'])
+        fake._tree_data = rows + [(('MD2TES',) + rows[0][0][1:], True)]
+        MHWin._update_mh(fake)
+        self.assertEqual(calls, ['tree', 'map', 'tree', 'map'])
 
 
 if __name__ == '__main__':
