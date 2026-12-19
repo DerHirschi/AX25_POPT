@@ -3,7 +3,10 @@ AX.25 exceptions. Log guide: exceptions do not log themselves (that gave 2-3 lin
 also for exceptions that were caught and handled); the place that handles them writes one
 line, str(exception) carries the context.
 """
+import errno
+
 from cfg.logger_config import logger
+from cfg.log_helpers import mask_host
 
 
 class AX25EncodingERROR(Exception):
@@ -17,13 +20,15 @@ class AX25EncodingERROR(Exception):
 
 
 class AX25DecodingERROR(Exception):
-    """ Received data is not a valid AX.25 frame (the decoder logs the reason at DEBUG/WARNING). """
-    def __init__(self, frame=None):
-        super().__init__()
+    """ Received data is not a valid AX.25 frame. reason says why ('too short');
+    the port that received it logs one line with it. """
+    def __init__(self, frame=None, reason: str = ''):
+        super().__init__(reason)
         self.payload = getattr(frame, 'payload', None) if frame is not None else None
+        self.reason = str(reason or '')
 
     def __str__(self):
-        return 'AX.25 decoding error'
+        return 'AX.25 decoding error' + (f': {self.reason}' if self.reason else '')
 
 
 class AX25DeviceERROR(Exception):
@@ -53,6 +58,22 @@ def log_device_fail(port=None, reason=''):
     AX25DeviceFAIL(port) only for its log lines). """
     text = str(AX25DeviceFAIL(port))
     logger.error(f'{text}: {reason}' if reason else text, stacklevel=2)
+
+
+def log_close_error(port_id, ex: Exception):
+    """ Closing a device that is already gone (EBADF, ENOTCONN, EPIPE) is normal at shutdown: DEBUG.
+    Anything else while closing: one WARNING line. """
+    if isinstance(ex, OSError) and ex.errno in (errno.EBADF, errno.ENOTCONN, errno.EPIPE):
+        logger.debug(f"Port {port_id}: closing device: {ex}", stacklevel=2)
+        return
+    logger.warning(f"Port {port_id}: error while closing device: {ex!r}", stacklevel=2)
+
+
+def fmt_addr(addr) -> str:
+    """ (host, port) of a device or client -> 'host-<hash>:port' (no addresses in the logs) """
+    if not addr or not addr[0]:
+        return '-'
+    return f'{mask_host(addr[0])}:{addr[1] if len(addr) > 1 else ""}'
 
 
 class AX25ConnectionERROR(Exception):

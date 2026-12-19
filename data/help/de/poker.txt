@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (poker, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Poker (Texas Hold'em) gegen den Computer
+@syntax POKER [n]
+@syntax POKER RULES
+@see GAME
+Startet Texas Hold'em gegen n Computerspieler (1..5, Standard 1), wie
+GAME POKER AI n. Sitzt du schon an einem Tisch, geht es dorthin zurück.
+POKER RULES zeigt die Regeln.

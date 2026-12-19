@@ -1,0 +1,5 @@
+# PoPT CLI help (logout, en) - lines <= 79 chars, see data/help/README.txt
+@short End the sysop login
+@syntax LOGOUT
+@see SYS
+Ends the sysop status of this connect. Without login nothing happens.

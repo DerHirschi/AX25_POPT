@@ -1,0 +1,8 @@
+# PoPT CLI help (ipaddr, en) - lines <= 79 chars, see data/help/README.txt
+@short IP address of this node
+@syntax IPA
+@see IPROUTE, ARP, KERNELIF
+Shows the IP address of this node.
+@sysop
+IPA a.b.c.d[/bits] sets the address and tells the INP neighbours.
+IPA - removes it (PoPT).

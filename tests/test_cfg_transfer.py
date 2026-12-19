@@ -1,0 +1,423 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""
+DEV-Config K5: configuration export/import core (cfg/cfg_transfer.py).
+
+Every test runs in its own temporary working directory (all PoPT paths are relative);
+a second directory plays the "other" PoPT installation the export is imported into.
+Addresses are documentation examples (RFC 5737), secrets are dummies.
+"""
+import datetime
+import json
+import math
+import os
+import pickle
+import tempfile
+import unittest
+from collections import OrderedDict, deque
+
+from cfg import cfg_transfer as T
+from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_BEACON_cfg
+from cfg.popt_config import Main_CFG
+from cfg_tmpdir import TmpDataDirMixin
+
+SECRET = 'dummy-secret-123'
+
+
+def station(call, **kw):
+    cfg = getNew_station_cfg()
+    cfg.update(stat_parm_Call=call, **kw)
+    return cfg
+
+
+def port(nr, typ='AXIP', parm=('203.0.113.7', 10093), **kw):
+    cfg = getNew_port_cfg()
+    cfg.update(parm_PortNr=nr, parm_PortName='P{}'.format(nr), parm_PortTyp=typ, parm_PortParm=parm)
+    cfg.update(kw)
+    return cfg
+
+
+def write_text(call, suffix, text):
+    path = 'data/userdata/{0}/{0}{1}'.format(call, suffix)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as f:
+        f.write(text)
+
+
+def read_text(call, suffix):
+    path = 'data/userdata/{0}/{0}{1}'.format(call, suffix)
+    with open(path) as f:
+        return f.read()
+
+
+def filled_cfg() -> Main_CFG:
+    """ Main_CFG with a bit of everything, saved to the current data/ dir. """
+    cfg = Main_CFG()
+    cfg.set_stat_CFG_fm_conf(station('MD1ABC', stat_parm_Name='Alpha'))
+    cfg.set_stat_CFG_fm_conf(station('MD2XYZ', stat_parm_Name='Bravo', stat_parm_PacLen=128))
+    write_text('MD1ABC', '.ctx', 'Hallo $destName\n')
+    write_text('MD1ABC', '.btx', 'Bye\n')
+    cfg.set_port_CFG_fm_id(0, port(0))
+    cfg.set_port_CFG_fm_id(1, port(1, typ='KISSSER', parm=('/dev/ttyUSB0', 9600)))
+    cfg.save_PORT_CFG_to_file()
+    beacon = getNew_BEACON_cfg()
+    beacon.update(own_call='MD1ABC', text='Bake')
+    cfg.set_Beacon_tasks([beacon])
+    ais = cfg.get_CFG_aprs_ais()
+    ais.update(ais_call='MD1ABC', ais_pass=SECRET, ais_host=('aprs.example.org', 14580))
+    ais['aprs_msg_pool']['message'].append(('runtime', 'msg'))
+    cfg.set_CFG_aprs_ais(ais)
+    mcast = cfg.get_MCast_CFG()
+    mcast['mcast_axip_list'] = {'MD3MC': ('203.0.113.9', 10093)}
+    cfg.set_MCast_CFG(mcast)
+    routing = cfg.get_routing_cfg()
+    routing['node_call'] = 'MD1ABC'
+    routing['links'] = [dict(call='MD4NOD', alias='NODE', typ='N', port_id=0, digis=[], hidden=False,
+                             enabled=True, axip_ip='203.0.113.10', axip_port=10093, info='')]
+    cfg.set_routing_cfg(routing)
+    gui = cfg.load_guiPARM_main()
+    gui['gui_f_text_tab'][1] = (b'\xe4 F1 \x00', 'CP437')
+    gui['gui_parm_connect_history'] = {'MD5RT': {'runtime': True}}
+    cfg.set_guiPARM_main(gui)
+    cfg.set_conn_hist([{'call': 'MD6HIS'}])
+    cfg.save_MAIN_CFG_to_file()
+    return cfg
+
+
+class CodecTest(unittest.TestCase):
+    def roundtrip(self, value):
+        text = json.dumps(T.encode_value(value), allow_nan=True)
+        return T.decode_value(json.loads(text))
+
+    def test_types_survive(self):
+        value = {
+            'bytes': b'\x00\xff\xe4',
+            'tuple': (1, ('a', b'x'), []),
+            1: 'int key',
+            (2, 'x'): 'tuple key',
+            'odict': OrderedDict([('b', 1), ('a', 2)]),
+            'set': {1, 2, 3},
+            'frozen': frozenset(('x',)),
+            'deque': deque([1, 2], maxlen=5),
+            'dt': datetime.datetime(2026, 12, 19, 5, 6, 7, 123),
+            'date': datetime.date(2026, 1, 2),
+            'td': datetime.timedelta(days=-1, seconds=5, microseconds=7),
+            'nested': {'__t': 'not a tag', 'f': 1.5, 'n': None, 'b': True},
+            'list': [{3: 4}, (5,)],
+        }
+        back = self.roundtrip(value)
+        self.assertEqual(back, value)
+        self.assertIs(type(back['tuple']), tuple)
+        self.assertIs(type(back['odict']), OrderedDict)
+        self.assertEqual(list(back['odict']), ['b', 'a'])
+        self.assertEqual(back['deque'].maxlen, 5)
+        self.assertIs(type(back['frozen']), frozenset)
+        self.assertIs(type(back[1]), str)
+        self.assertIs(type(back['nested']['b']), bool)
+
+    def test_float_specials(self):
+        self.assertTrue(math.isinf(self.roundtrip(float('inf'))))
+
+    def test_plain_json_stays_plain(self):
+        value = {'a': [1, 'x', None, {'b': False}]}
+        self.assertEqual(T.encode_value(value), value)
+
+    def test_unknown_type_is_refused(self):
+        with self.assertRaises(T.TransferError):
+            T.encode_value(object())
+
+    def test_unknown_or_broken_tag_is_refused(self):
+        with self.assertRaises(T.TransferError):
+            T.decode_value({'__t': 'pickle', 'data': 'x'})
+        with self.assertRaises(T.TransferError):
+            T.decode_value({'__t': 'bytes', 'b64': '%%%'})
+        with self.assertRaises(T.TransferError):
+            T.decode_value({'__t': 'tuple'})
+
+
+class SectionMapTest(TmpDataDirMixin, unittest.TestCase):
+    def test_every_config_key_is_exported_or_runtime(self):
+        cfg = Main_CFG()
+        exported = [key for keys in T.SECTIONS.values() for key in keys]
+        self.assertEqual(len(exported), len(set(exported)), 'key in two sections')
+        self.assertFalse(set(exported) & T.RUNTIME_KEYS)
+        self.assertEqual(set(exported) | T.RUNTIME_KEYS, set(cfg._default_cfg_tab))
+
+
+class ExportTest(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.cfg = filled_cfg()
+
+    def test_header(self):
+        doc = T.loads_export(T.dumps_export(T.build_export(self.cfg, popt_version='9.9.9')))
+        self.assertEqual(doc['format'], 'popt-config')
+        self.assertEqual(doc['format_version'], T.FORMAT_VERSION)
+        self.assertEqual(doc['schema'], T.SCHEMA_VERSION)
+        self.assertEqual(doc['popt_ver'], '9.9.9')
+        self.assertEqual(list(doc['sections']), list(T.SECTIONS))
+
+    def test_text_is_utf8_json(self):
+        text = T.dumps_export(T.build_export(self.cfg))
+        json.loads(text)
+        self.assertIn('Hallo $destName', text)
+
+    def test_no_runtime_data(self):
+        text = T.dumps_export(T.build_export(self.cfg))
+        for word in ('MD6HIS', 'MD5RT', 'aprs_msg_pool', 'conn_history', 'aprs_node_tab',
+                     'gui_channel_vars', 'be_tracer_traced_packets'):
+            self.assertNotIn(word, text)
+
+    def test_secrets_left_out_by_default(self):
+        doc = T.build_export(self.cfg)
+        text = T.dumps_export(doc)
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn('ais_pass', doc['sections']['aprs']['aprs_ais'])
+        self.assertIn(('aprs_ais', 'ais_pass'), doc['stripped']['aprs'])
+        self.assertFalse(doc['with_secrets'])
+
+    def test_secrets_on_request(self):
+        doc = T.build_export(self.cfg, with_secrets=True)
+        self.assertEqual(doc['sections']['aprs']['aprs_ais']['ais_pass'], SECRET)
+        self.assertEqual(doc['stripped'], {})
+
+    def test_strip_addresses(self):
+        doc = T.build_export(self.cfg, strip_addresses=True)
+        text = T.dumps_export(doc)
+        for word in ('203.0.113', 'aprs.example.org'):
+            self.assertNotIn(word, text)
+        sec = doc['sections']
+        self.assertNotIn('parm_PortParm', sec['ports']['port_cfgs'][0])
+        self.assertEqual(sec['ports']['port_cfgs'][1]['parm_PortParm'], ('/dev/ttyUSB0', 9600))
+        self.assertNotIn('axip_ip', sec['routing']['routing']['links'][0])
+        self.assertIsInstance(sec['routing']['routing']['ip'], dict)     # sub config, no address
+        self.assertNotIn('mcast_axip_list', sec['mcast']['mcast_cfg'])
+
+    def test_addresses_kept_by_default(self):
+        text = T.dumps_export(T.build_export(self.cfg))
+        self.assertIn('203.0.113.7', text)
+
+    def test_station_texts(self):
+        doc = T.build_export(self.cfg, sections=['stations'])
+        self.assertEqual(list(doc['sections']), ['stations'])
+        texts = doc['sections']['stations']['texts']
+        self.assertEqual(texts, {'MD1ABC': {'stat_parm_ctext': 'Hallo $destName\n', 'stat_parm_btext': 'Bye\n'}})
+
+    def test_export_does_not_touch_running_config(self):
+        before = pickle.dumps(self.cfg._config, 2)
+        T.build_export(self.cfg)
+        self.assertEqual(pickle.dumps(self.cfg._config, 2), before)
+
+    def test_unknown_section_refused(self):
+        with self.assertRaises(T.TransferError):
+            T.build_export(self.cfg, sections=['stations', 'mh_list'])
+
+    def test_save_and_load_file(self):
+        T.save_export('out/export.json', T.build_export(self.cfg))
+        self.assertEqual(os.listdir('out'), ['export.json'])
+        doc = T.load_export('out/export.json')
+        self.assertIn('ports', doc['sections'])
+
+
+class ValidateTest(unittest.TestCase):
+    def doc(self, **kw):
+        doc = {'format': 'popt-config', 'format_version': 1, 'schema': 1, 'sections': {}}
+        doc.update(kw)
+        return json.dumps(doc)
+
+    def assertRefused(self, text):
+        with self.assertRaises(T.TransferError):
+            T.loads_export(text)
+
+    def test_minimal_ok(self):
+        self.assertEqual(T.loads_export(self.doc())['sections'], {})
+
+    def test_refused(self):
+        self.assertRefused('no json')
+        self.assertRefused(pickle.dumps({'format': 'popt-config'}, 2))
+        self.assertRefused(json.dumps([1, 2]))
+        self.assertRefused(self.doc(format='other'))
+        self.assertRefused(self.doc(format_version=2))
+        self.assertRefused(self.doc(format_version=True))
+        self.assertRefused(self.doc(format_version='1'))
+        self.assertRefused(self.doc(schema=T.SCHEMA_VERSION + 1))
+        self.assertRefused(self.doc(schema=None))
+        self.assertRefused(self.doc(sections=[]))
+
+    def test_section_content_checked(self):
+        self.assertRefused(self.doc(sections={'ports': {'mh_cfg': {}}}))
+        self.assertRefused(self.doc(sections={'stations': {'stat_cfgs': {'../etc': {}}}}))
+        self.assertRefused(self.doc(sections={'stations': {'stat_cfgs': {'NOCALL': {}}}}))
+        self.assertRefused(self.doc(sections={'stations': {'texts': {'MD1ABC': {'stat_parm_Name': 'x'}}}}))
+        bad_port = T.encode_value({'port_cfgs': {99: {'parm_PortTyp': 'AXIP'}}})
+        self.assertRefused(self.doc(sections={'ports': bad_port}))
+        no_typ = T.encode_value({'port_cfgs': {0: {'parm_PortTyp': ''}}})
+        self.assertRefused(self.doc(sections={'ports': no_typ}))
+        self.assertRefused(self.doc(sections={'gui': {'gui_main_parm': {'__t': 'pickle'}}}))
+
+    def test_unknown_section_ignored(self):
+        doc = T.loads_export(self.doc(sections={'future': {'x': 1}}))
+        self.assertEqual(doc['ignored'], ['future'])
+        self.assertEqual(doc['sections'], {})
+
+    def test_too_big(self):
+        self.assertRefused(b' ' * (T.MAX_IMPORT_SIZE + 1))
+
+
+class ImportTest(TmpDataDirMixin, unittest.TestCase):
+    """ Export from installation A, import into installation B (second temp dir). """
+
+    def setUp(self):
+        super().setUp()
+        self.src = filled_cfg()
+        self.text_full = T.dumps_export(T.build_export(self.src, with_secrets=True))
+        self.text = T.dumps_export(T.build_export(self.src))
+        self.src_sections = {name: T._read_section(self.src, name) for name in T.SECTIONS}
+        self._dst_tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._dst_tmp.name)
+        os.makedirs(os.path.join('data', 'userdata'))
+        self.dst = Main_CFG()
+
+    def tearDown(self):
+        super().tearDown()
+        self._dst_tmp.cleanup()
+
+    def all_replace(self, doc):
+        return {name: T.MODE_REPLACE for name in doc['sections']}
+
+    def test_full_roundtrip_into_empty_installation(self):
+        doc = T.loads_export(self.text_full)
+        result = T.apply_import(self.dst, doc, modes=self.all_replace(doc))
+        self.assertTrue(result['restart'])
+        for name in T.SECTIONS:
+            self.assertEqual(T._read_section(self.dst, name), self.src_sections[name], name)
+        # and the same after a restart from the files
+        reloaded = Main_CFG()
+        for name in T.SECTIONS:
+            self.assertEqual(T._read_section(reloaded, name), self.src_sections[name], name)
+        self.assertEqual(read_text('MD1ABC', '.ctx'), 'Hallo $destName\n')
+
+    def test_preview_of_own_export_is_empty(self):
+        os.chdir(self._tmp.name)
+        doc = T.loads_export(self.text_full)
+        for modes in (None, self.all_replace(doc)):
+            preview = T.preview_import(self.src, doc, modes)
+            for name, info in preview.items():
+                self.assertEqual(info['changes'], [], name)
+                self.assertFalse(info['restart'])
+
+    def test_preview_shows_changes_and_restart(self):
+        doc = T.loads_export(self.text)
+        preview = T.preview_import(self.dst, doc)
+        self.assertIn(('added', ('port_cfgs', 0)), preview['ports']['changes'])
+        self.assertTrue(preview['ports']['restart'])
+        self.assertFalse(preview['beacons']['restart'])
+        self.assertIn(('changed', ('aprs_ais', 'ais_call')), preview['aprs']['changes'])
+
+    def test_preview_writes_nothing(self):
+        before = sorted(os.listdir('data'))
+        T.preview_import(self.dst, T.loads_export(self.text))
+        self.assertEqual(sorted(os.listdir('data')), before)
+
+    def test_local_secret_kept_when_not_exported(self):
+        ais = self.dst.get_CFG_aprs_ais()
+        ais['ais_pass'] = 'local-secret'
+        self.dst.set_CFG_aprs_ais(ais)
+        doc = T.loads_export(self.text)
+        for mode in T.MODES:
+            T.apply_import(self.dst, doc, modes={'aprs': mode}, sections=['aprs'], backup=False)
+            self.assertEqual(self.dst.get_CFG_aprs_ais()['ais_pass'], 'local-secret')
+            self.assertEqual(self.dst.get_CFG_aprs_ais()['ais_call'], 'MD1ABC')
+
+    def test_stripped_address_keeps_local_value(self):
+        os.chdir(self._tmp.name)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src, strip_addresses=True)))
+        os.chdir(self._dst_tmp.name)
+        self.dst.set_port_CFG_fm_id(0, port(0, parm=('198.51.100.1', 8000)))
+        T.apply_import(self.dst, doc, modes={'ports': T.MODE_REPLACE}, sections=['ports'])
+        self.assertEqual(self.dst.get_port_CFG_fm_id(0)['parm_PortParm'], ('198.51.100.1', 8000))
+        self.assertEqual(self.dst.get_port_CFG_fm_id(0)['parm_PortName'], 'P0')
+
+    def test_runtime_subkeys_stay_local(self):
+        ais = self.dst.get_CFG_aprs_ais()
+        ais['aprs_msg_pool']['bulletin'].append(('local', 'bln'))
+        self.dst.set_CFG_aprs_ais(ais)
+        T.apply_import(self.dst, T.loads_export(self.text_full), modes={'aprs': T.MODE_REPLACE},
+                       sections=['aprs'], backup=False)
+        pool = self.dst.get_CFG_aprs_ais()['aprs_msg_pool']
+        self.assertEqual(pool['bulletin'], [('local', 'bln')])
+        self.assertEqual(pool['message'], [])
+
+    def test_merge_and_replace(self):
+        mcast = self.dst.get_MCast_CFG()
+        mcast['mcast_axip_list'] = {'MD7LOC': ('198.51.100.2', 10093)}
+        self.dst.set_MCast_CFG(mcast)
+        local_beacon = getNew_BEACON_cfg()
+        local_beacon.update(own_call='MD7LOC')
+        self.dst.set_Beacon_tasks([local_beacon])
+        doc = T.loads_export(self.text)
+        T.apply_import(self.dst, doc, sections=['mcast', 'beacons'], backup=False)
+        self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD7LOC', 'MD3MC'})
+        self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD7LOC', 'MD1ABC'])
+        T.apply_import(self.dst, doc, modes={'mcast': T.MODE_REPLACE, 'beacons': T.MODE_REPLACE},
+                       sections=['mcast', 'beacons'], backup=False)
+        self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD3MC'})
+        self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD1ABC'])
+
+    def test_station_merge_keeps_local_fields_replace_does_not(self):
+        self.dst.set_stat_CFG_fm_conf(station('MD2XYZ', stat_parm_Name='Lokal', stat_parm_MaxFrame=5,
+                                              local_extra='x'))
+        self.dst.set_stat_CFG_fm_conf(station('MD8OWN'))
+        doc = T.loads_export(self.text)
+        T.apply_import(self.dst, doc, sections=['stations'], backup=False)
+        conf = self.dst.get_stat_CFG_fm_call('MD2XYZ')
+        self.assertEqual((conf['stat_parm_Name'], conf['stat_parm_PacLen']), ('Bravo', 128))
+        self.assertEqual(conf['local_extra'], 'x')
+        T.apply_import(self.dst, doc, modes={'stations': T.MODE_REPLACE}, sections=['stations'], backup=False)
+        conf = self.dst.get_stat_CFG_fm_call('MD2XYZ')
+        self.assertNotIn('local_extra', conf)
+        self.assertEqual(conf['stat_parm_MaxFrame'], getNew_station_cfg()['stat_parm_MaxFrame'])
+        # stations that are not in the file are never deleted
+        self.assertIn('MD8OWN', self.dst.get_stat_CFG_keys())
+
+    def test_only_selected_sections(self):
+        doc = T.loads_export(self.text)
+        result = T.apply_import(self.dst, doc, sections=['beacons'], backup=False)
+        self.assertEqual(result['sections'], ['beacons'])
+        self.assertFalse(result['restart'])
+        self.assertEqual(self.dst.get_port_CFGs(), {})
+        self.assertEqual(self.dst.get_stat_CFGs(), {})
+        with self.assertRaises(T.TransferError):
+            T.apply_import(self.dst, T.loads_export(T.dumps_export(T.build_export(self.dst, ['gui']))),
+                           sections=['ports'])
+
+    def test_bad_mode_refused_before_anything_is_written(self):
+        doc = T.loads_export(self.text)
+        with self.assertRaises(T.TransferError):
+            T.apply_import(self.dst, doc, modes={'ports': 'overwrite'})
+        self.assertFalse(os.path.exists('data/backup'))
+        self.assertEqual(self.dst.get_port_CFGs(), {})
+
+    def test_backup_before_import(self):
+        self.dst.set_stat_CFG_fm_conf(station('MD8OWN'))
+        write_text('MD8OWN', '.itx', 'Info')
+        self.dst.set_port_CFG_fm_id(3, port(3))
+        self.dst.save_PORT_CFG_to_file()
+        self.dst.save_MAIN_CFG_to_file()
+        files = ['popt_cfg.popt', 'port3.popt', 'userdata/MD8OWN/statMD8OWN.popt', 'userdata/MD8OWN/MD8OWN.itx']
+        before = {f: TmpDataDirMixin.read_bytes(os.path.join('data', f)) for f in files}
+        result = T.apply_import(self.dst, T.loads_export(self.text))
+        self.assertTrue(result['backup'].startswith(os.path.join('data', 'backup')))
+        for f in files:
+            self.assertEqual(TmpDataDirMixin.read_bytes(os.path.join(result['backup'], f)), before[f], f)
+        self.assertNotEqual(TmpDataDirMixin.read_bytes('data/popt_cfg.popt'), before['popt_cfg.popt'])
+
+    def test_backup_dir_not_overwritten(self):
+        now = datetime.datetime(2026, 12, 19, 6, 0, 0)
+        first = T.make_backup(now)
+        second = T.make_backup(now)
+        self.assertNotEqual(first, second)
+        self.assertTrue(os.path.isdir(first) and os.path.isdir(second))
+
+
+if __name__ == '__main__':
+    unittest.main()

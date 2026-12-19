@@ -60,6 +60,23 @@ AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1
 # lock_export / lock_transit: new auto links are locked against all other links
 AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
 
+# Ports without a radio (Telnet port): never routing links or autorouting there.
+# Same rule as gui/routing/port_model.py: port type in the config or the running port object.
+VIRTUAL_PORT_TYPES = ('TELNET',)
+
+
+def virtual_port_ids(port_cfgs: dict, running=None) -> set:
+    """Ids of the virtual ports. port_cfgs: {port_id: port cfg} (POPT_CFG.get_port_CFGs()),
+    running: {port_id: port object} of the running ports (optional)."""
+    result = set()
+    for port_id, cfg in dict(port_cfgs or {}).items():
+        if str((cfg or {}).get('parm_PortTyp', '')).upper() in VIRTUAL_PORT_TYPES:
+            result.add(int(port_id))
+    for port_id, port in dict(running or {}).items():
+        if getattr(port, 'is_virtual_port', False) is True:
+            result.add(int(port_id))
+    return result
+
 
 def getNew_auto_cfg() -> dict:
     cfg = {key: value[0] for key, value in AUTO_LIMITS.items()}

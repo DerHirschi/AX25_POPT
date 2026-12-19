@@ -1,3 +1,4 @@
+import logging
 import random
 import time
 import re
@@ -298,21 +299,35 @@ def is_byte_ascii(s: int):
 def get_weekDay_fm_dt(now_weekday):
     return ['MO', 'DI', 'MI', 'DO', 'FR', 'SA', 'SO'][now_weekday]
 
+_STR_WARNED = set()        # (problem, key, language) already logged: each gap once per run
+_STR_WARNED_MAX = 5000
+
+
+def _str_warn_once(level: int, problem: str, str_key, lang_index, msg: str):
+    """ Missing translations are logged once per key and language, not on every call (HELP asks
+    for dozens of keys at once). """
+    mark = (problem, str_key, lang_index)
+    if mark in _STR_WARNED:
+        return
+    if len(_STR_WARNED) < _STR_WARNED_MAX:
+        _STR_WARNED.add(mark)
+    logger.log(level, msg, stacklevel=3)
+
+
 def get_strTab(str_key: str, lang_index=1, warning=True, fallback=False):
     if not str_key:
         return str_key
     if str_key not in STR_TABLE.keys():
         if warning:
-            logger.warning(f"get_strTab() str_key: {str_key}")
-            logger.warning(f"  No translation found for: {str_key}")
-            logger.warning(f"  Ignore warning if no translation is needed.")
+            _str_warn_once(logging.WARNING, 'key', str_key, None,
+                           f"String table: no entry for key {str_key!r} (ignore if no translation is needed)")
         return str_key
     lang_tab = STR_TABLE.get(str_key, ())
     try:
         transl_str = lang_tab[lang_index]
     except IndexError:
-        logger.error(f"get_strTab() str_key: {str_key}")
-        logger.error(f"  Language not found- Lang-Ind: {lang_index}")
+        _str_warn_once(logging.ERROR, 'lang', str_key, lang_index,
+                       f"String table: language index {lang_index} missing for key {str_key!r}")
         return str_key
 
     if transl_str:
@@ -320,13 +335,11 @@ def get_strTab(str_key: str, lang_index=1, warning=True, fallback=False):
 
     # ===== Fallback if no Translation
     if fallback:
-        logger.error(f"get_strTab() Fallback Error !!!!!")
-        logger.error(f"  Translation empty for KEY: {str_key}")
-        logger.error(f"  Lang-Ind: {lang_index}")
+        _str_warn_once(logging.ERROR, 'fallback', str_key, lang_index,
+                       f"String table: key {str_key!r} has no text in the fallback language either")
         return str_key
-    logger.warning(f"get_strTab() Fallback no Translation found !!")
-    logger.warning(f"  Translation empty for KEY: {str_key}")
-    logger.warning(f"  Lang-Ind: {lang_index}")
+    _str_warn_once(logging.WARNING, 'empty', str_key, lang_index,
+                   f"String table: key {str_key!r} has no text for language {lang_index}, using fallback")
     return get_strTab(str_key, fallback=True)
 
 

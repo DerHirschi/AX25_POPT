@@ -12,6 +12,7 @@ At a table the CLI is in state 20: every input line goes to the game,
 '//<cmd>' runs a normal CLI command. The game logic and all tables live in
 games.game_manager.GAME_MANAGER (shared by all connections).
 """
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from games.game_manager import GAME_MANAGER
 from games.registry import find_game, game_list
@@ -40,6 +41,12 @@ class _CliLink:
 
 
 class CliCmdGame(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('GAME',  2, 'cmd_game',  short='Games: Poker, Chess, Checkers, Mill ...', area='game', subs=('RULES', 'JOIN')),
+        CliCmd('POKER', 3, 'cmd_poker', short="Poker (Texas Hold'em)", area='game'),
+    )
+
     STATE_ID = 20
 
     HELP = (
@@ -110,7 +117,7 @@ class CliCmdGame(CliModulBase):
             return '\r' + self._manager.lobby_text(lang)
         sub = args[0].upper()
         if sub in ('?', 'H', 'HELP'):
-            return '\r' + self.HELP[lang_col(lang)]
+            return self._cliMain.help_page('GAME', fallback_en=False) or '\r' + self.HELP[lang_col(lang)]
         if sub in ('RULES', 'REGELN', 'R?'):
             gcls = find_game(args[1]) if len(args) > 1 else None
             if gcls is None:

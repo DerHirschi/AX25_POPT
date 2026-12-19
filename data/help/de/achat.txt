@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (achat, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short APRS-Chat / Messenger
+@syntax ACHAT [<call>|ALL|QST|CQ] [port]
+@see AMSGS, ACLEAR
+Öffnet den APRS-Chat mit <call> (Standard ALL) auf [port] (Standard 0) und
+zeigt die letzten Nachrichten. Eingegebene Zeilen gehen als APRS-Nachricht
+hinaus.
+Im Chat:
+  //H            Hilfe           //EXIT oder //Q  Chat verlassen
+  //WIDE <1..7>  max. Hops       //AMSGS [n]      Nachrichten
+  //ACHAT <call> [port]          Ziel wechseln

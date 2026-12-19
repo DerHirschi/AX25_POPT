@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (ipstat, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short IP-Statistik
+@syntax IPSTAT [*]
+@see IPROUTE, PING
+IP-Statistik dieses Knotens (TheNetNode STAT I). IPSTAT * zeigt dazu die
+PoPT-Zähler, Ankündigungen und verworfene Pakete.

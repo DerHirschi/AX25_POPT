@@ -80,8 +80,8 @@ class PoPT_GUI_Main:
         try:
             self.main_win.iconbitmap("favicon.ico")
         except Exception as ex:
-            logger.warning(self._logTag + f"Couldn't load favicon.ico: {ex}")
-            logger.info(self._logTag + "Try to load popt.png.")
+            # .ico is not supported on every platform (Linux): expected, popt.png follows
+            logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")
             try:
                 self.main_win.iconphoto(False, tk.PhotoImage(file='popt.png'))
             except Exception as ex:
@@ -354,7 +354,6 @@ class PoPT_GUI_Main:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
         except (ValueError, tk.TclError):
             pass
-        guiCfg['gui_parm_new_call_alarm']   = bool(self._mh.parm_new_call_alarm)
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_connect_history']  = dict(self.connect_history)
@@ -1145,11 +1144,14 @@ class PoPT_GUI_Main:
         if self.setting_noty_bell.get():
             if self.setting_sound.get():
                 SOUND.bell_sound()
-            th = threading.Thread(target=self._noty_bell, args=(ch_id, msg))
-            th.start()
-            self.add_thread_gc(th)
+            # Tk is not thread-safe: the dialog used to run in its own thread. As its own
+            # after() callback it does not block the GUI tasker either: the modal dialog
+            # runs a nested event loop in which the tasker keeps being scheduled.
+            self.main_win.after(0, self._noty_bell, ch_id, msg)
 
     def _noty_bell(self, ch_id, msg=''):
+        if self._quit:
+            return
         conn = self.get_conn(ch_id)
         if not conn:
             return

@@ -59,6 +59,13 @@ class TestMainLogFilter(unittest.TestCase):
         self.assertFalse(self.f.filter(_record('Logbook', logging.INFO)))
         self.assertFalse(self.f.filter(_record('Logbook', logging.ERROR)))
 
+    def test_cmd_log_not_in_main_log_but_own_file(self):
+        self.assertFalse(self.f.filter(_record('CmdLog', logging.INFO)))
+        self.assertTrue(lc.CMD_LOG.handlers)
+        self.assertTrue(lc.CMD_LOG.handlers[0].baseFilename.endswith('.log'))
+        self.assertIn('cmd', lc.LOG_PRUNE_PREFIXES)
+        self.assertTrue(lc.CMD_LOG.propagate)       # filter, not propagate=False (see _MainLogFilter)
+
     def test_bbs_and_prp_admin_from_warning(self):
         for name in ('BBS', 'PRP-Admin'):
             self.assertFalse(self.f.filter(_record(name, logging.INFO)), name)
@@ -77,11 +84,13 @@ class TestLogCfg(unittest.TestCase):
         lc.apply_logging_cfg({})
 
     def test_defaults(self):
-        self.assertEqual(lc.getNew_logging_cfg(), {'retention_days': 30, 'max_mb': 20, 'files': 5})
+        self.assertEqual(lc.getNew_logging_cfg(), {'retention_days': 30, 'max_mb': 20, 'files': 5, 'cmd_log': True})
 
     def test_normalize_clamps_and_repairs(self):
         cfg = lc.normalize_logging_cfg({'retention_days': 0, 'max_mb': 'x', 'files': 999})
-        self.assertEqual(cfg, {'retention_days': 1, 'max_mb': 20, 'files': 50})
+        self.assertEqual(cfg, {'retention_days': 1, 'max_mb': 20, 'files': 50, 'cmd_log': True})
+        self.assertFalse(lc.normalize_logging_cfg({'cmd_log': False})['cmd_log'])
+        self.assertTrue(lc.normalize_logging_cfg({'cmd_log': 'no'})['cmd_log'])
         self.assertEqual(lc.normalize_logging_cfg(None), lc.getNew_logging_cfg())
 
     def test_apply_sets_rotation(self):
@@ -91,7 +100,7 @@ class TestLogCfg(unittest.TestCase):
 
     def test_popt_cfg_has_log_cfg(self):
         from cfg.popt_config import POPT_CFG
-        self.assertEqual(set(POPT_CFG.get_logging_cfg()), {'retention_days', 'max_mb', 'files'})
+        self.assertEqual(set(POPT_CFG.get_logging_cfg()), {'retention_days', 'max_mb', 'files', 'cmd_log'})
 
 
 class TestPruneOldLogs(unittest.TestCase):

@@ -1,0 +1,9 @@
+# PoPT CLI help (umlaut, en) - lines <= 79 chars, see data/help/README.txt
+@short Detect your text encoding from an umlaut
+@syntax UMLAUT <ä>
+@see ENCODER
+Type the command with the character a-umlaut as parameter. PoPT detects
+your terminal's encoding from it and uses it from now on.
+Without parameter: shows the current encoding.
+Example:
+  UM ä

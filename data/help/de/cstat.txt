@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (cstat, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Connect-Statistik der letzten 7 Tage
+@syntax CSTAT
+@see CHIST
+Anzahl der Connects zu dieser Station je Tag und Stunde, letzte 7 Tage.

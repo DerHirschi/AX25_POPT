@@ -1,0 +1,11 @@
+# PoPT CLI help (setaxip, en) - lines <= 79 chars, see data/help/README.txt
+@short Show or set your AXIP address
+@syntax SETAXIP
+@syntax SETAXIP <host> <port>
+@see CHINFO
+Without parameters: shows the AXIP address and port the server uses for
+you. With host and port you can store a host name (e.g. a dynamic DNS
+name) instead of the address. It must point to the address and port you
+are connected from now.
+Example:
+  SETAXIP myhost.example.org 8093

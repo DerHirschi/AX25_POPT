@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (aclear, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Deine APRS-Nachrichten löschen
+@syntax ACLEAR
+@see AMSGS
+Löscht alle gespeicherten APRS-Nachrichten von und an dein Rufzeichen auf
+dieser Station.
