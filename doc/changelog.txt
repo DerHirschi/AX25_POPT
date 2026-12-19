@@ -9,6 +9,8 @@ Fixes:
 - MH-Liste: ein fehlerhaftes Frame konnte die MH-Verarbeitung dauerhaft blockieren.
 - Port-Statistik: zwei Minuten im Abstand von genau einer Stunde wurden zu einer
   Zeile zusammengefasst.
+- Port-Statistik: nach jedem automatischen Speichern wurde die laufende Minute beim
+  Minutenwechsel noch einmal komplett geschrieben (Frames und Bytes doppelt gezählt).
 - Poker: zweite Dealer-Karte war offen sichtbar, Setzrunden falsch, Chips konnten
   negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen

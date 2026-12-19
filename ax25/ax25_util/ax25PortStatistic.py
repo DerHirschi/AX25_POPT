@@ -130,11 +130,13 @@ class PortStatistic:
 
     # ---- DB access ------------------------------------------------------------
     def save(self):
-        """ Write the counters of the running minute (program end). """
+        """ Write the counters of the running minute (autosave, program end) and start them anew.
+        The buffer is cleared, so the minute flush only writes what came after the save: a minute
+        may get two partial rows, but no frame is counted twice (F1). """
         if not self._db:
             return
         with self._lock:
-            buf = dict(self._stat_buf)
+            buf, self._stat_buf = self._stat_buf, {}
         for port_id, data_struc in buf.items():
             data_struc = dict(data_struc)
             data_struc['port_id'] = port_id

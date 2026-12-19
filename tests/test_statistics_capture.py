@@ -3,8 +3,7 @@
 ax25PortStatistic.PortStatistic sums frames per port into a minute buffer; on the first frame of
 another minute the buffer is written as one PortStatistic row per port. ax25Statistics.MH is the
 facade with the historic method names. The tests pin the current behaviour, including the known
-fault F1 from berichte/BERICHT_STATISTIK_ANALYSE.md; its wanted behaviour is kept as an
-expectedFailure test, so the fix in round S2a turns it into an "unexpected success".
+faults from berichte/BERICHT_STATISTIK_ANALYSE.md: F2 fixed in S0, F1 fixed in S2a.
 """
 import unittest
 from collections import deque
@@ -155,25 +154,22 @@ class TestSavePortStat(_ClockCase):
         mh.port_statistic.add_frame(0, frame())
         mh.save_PortStat()                                            # must not raise
 
-    # --- F1: the buffer is not cleared -> the minute is written twice ---------------------------
-    def test_F1_autosave_then_minute_change_writes_minute_twice(self):
+    # --- F1 (fixed in S2a): the save clears the buffer, no frame is written twice -------------
+    def test_F1_autosave_then_minute_change_counts_each_frame_once(self):
         self.feed()
         self.mh.save_PortStat()                                       # autosave in the middle of 10:05
         self.feed()
         self.at(10, 6)
         self.feed()
         times = [r['time'] for r in self.db.rows]
-        self.assertEqual(times, ['2026-12-19 10:05:00', '2026-12-19 10:05:00'])
-        self.assertEqual([r['N_pack'] for r in self.db.rows], [1, 2])   # second row contains the first
+        self.assertEqual(times, ['2026-12-19 10:05:00', '2026-12-19 10:05:00'])   # two partial rows
+        self.assertEqual([r['N_pack'] for r in self.db.rows], [1, 1])
 
-    @unittest.expectedFailure
-    def test_F1_wanted_each_frame_counted_once(self):
+    def test_save_twice_without_frames_writes_nothing_more(self):
         self.feed()
         self.mh.save_PortStat()
-        self.feed()
-        self.at(10, 6)
-        self.feed()
-        self.assertEqual(sum(r['N_pack'] for r in self.db.rows if r['time'] == '2026-12-19 10:05:00'), 2)
+        self.mh.save_PortStat()
+        self.assertEqual(len(self.db.rows), 1)
 
 
 class TestMhInput(unittest.TestCase):
