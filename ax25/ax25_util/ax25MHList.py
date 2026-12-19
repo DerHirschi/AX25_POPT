@@ -1,0 +1,515 @@
+"""
+    PoPT - MH list (heard stations)
+
+    One MyHeard entry per (port, call): last/first seen, counters, last and all
+    digipeater routes, destinations, AXIP address, locator/distance (from UserDB)
+    and the DX alarm that is triggered by new or long unseen stations.
+
+    Threads
+      * process_frame()  core tasker thread (MH.mh_task)
+      * readers          GUI / CLI / port threads; they iterate over snapshots
+                         (list(...)) because the tasker may add entries meanwhile.
+"""
+import copy
+import pickle
+import threading
+import time
+from collections import deque
+from datetime import datetime
+
+from UserDB.UserDBmain import USER_DB
+from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict
+from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI
+from cfg.logger_config import logger, LOG_BOOK
+from cfg.popt_config import POPT_CFG
+from fnc.socket_fnc import check_ip_add_format
+from fnc.str_fnc import conv_time_for_sorting, conv_time_for_key
+
+SHORT_MH_LEN = 40
+_MUTABLE_ATTS = ('to_calls', 'route', 'all_routes')
+
+
+class MyHeard:
+    """
+    The class attributes are the defaults (and the attribute list used by the
+    pickle/dict converters in cfg/cfg_fnc.py). __init__ gives every entry its own
+    mutable containers and timestamps: before the 2026-12 refactoring all new
+    entries shared ONE to_calls dict and ONE all_routes list (class attributes) and
+    first_seen was the import time of the module.
+    """
+    own_call   = ''
+    to_calls   = {}
+    last_dest  = ''
+    route              = []     # Last Route
+    all_routes         = []
+    port               = ''
+    port_id            = 0
+    first_seen_port    = None
+    first_seen         = datetime.now()
+    last_seen          = datetime.now()
+    pac_n      = 0  # N Packets
+    byte_n     = 0  # N Bytes
+    h_byte_n   = 0  # N Header Bytes
+    rej_n      = 0  # N REJ
+    axip_add   = '', 0  # IP, Port
+    axip_fail  = 0  # Fail Counter
+    locator    = ''
+    distance   = -1
+
+    def __init__(self):
+        now = datetime.now()
+        self.to_calls   = {}
+        self.route      = []
+        self.all_routes = []
+        self.first_seen = now
+        self.last_seen  = now
+
+
+def get_dx_tx_alarm_his_pack(
+        port_id: int,
+        call_str: str,
+        via: str,
+        path: list,
+        locator: str,
+        distance: float,
+        typ: str,
+):
+    now = datetime.now()
+    return {
+        'ts': now,
+        'port_id': port_id,
+        'call_str': call_str,
+        'via': via,
+        'path': path,
+        'loc': locator,
+        'dist': distance,
+        'typ': typ,
+        'key': f"{conv_time_for_key(now)}{call_str}",
+
+    }
+
+
+def _repair_shared_containers(mh_db: dict):
+    """
+    Entries saved by older versions may share to_calls/all_routes with other entries
+    (see MyHeard). Shared containers hold the routes/destinations of *all* stations
+    created in one session and cannot be attributed any more: they are rebuilt from
+    the entry's own last route/destination. Returns the number of repaired entries.
+    """
+    usage = {}
+    for port_db in mh_db.values():
+        for ent in port_db.values():
+            for att in ('to_calls', 'all_routes'):
+                obj = getattr(ent, att, None)
+                if obj is not None:
+                    usage[id(obj)] = usage.get(id(obj), 0) + 1
+    repaired = 0
+    for port_db in mh_db.values():
+        for ent in port_db.values():
+            shared = any(usage.get(id(getattr(ent, att, None)), 0) > 1 for att in ('to_calls', 'all_routes'))
+            if not shared:
+                continue
+            route = list(getattr(ent, 'route', []) or [])
+            ent.all_routes = [route]
+            ent.to_calls = {}
+            if getattr(ent, 'last_dest', ''):
+                ent.to_calls[ent.last_dest] = {','.join(route): ent.last_seen}
+            repaired += 1
+    return repaired
+
+
+class MHList:
+    def __init__(self, popt_handler):
+        self._port_handler                  = popt_handler
+        self.dx_alarm_trigger               = False
+        self.last_dx_alarm                  = time.time()
+        self._MH_db: {int: {str: MyHeard}}  = {}
+        self._short_MH                      = deque([], maxlen=SHORT_MH_LEN)
+        # Held by the tasker while frames are processed and by save_mh_data() while copying.
+        self._lock                          = threading.Lock()
+        ############################
+        # MH
+        self._load_mh_file()
+        self._init_short_MH()
+        ##################
+        # History Data
+        self._dx_alarm_hist         = []       # For GUI MH
+        self.dx_alarm_perma_hist    = {}       # CLI DX List
+        ##################
+        # Parameter
+        self.parm_new_call_alarm    = False
+        self.parm_distance_alarm    = 50
+        self.parm_lastseen_alarm    = 1
+        self.parm_alarm_ports       = []
+        self._load_fm_cfg()
+
+    # ===========================
+    @property
+    def MH_db(self):
+        return dict(self._MH_db)
+
+    # ===========================
+    # Load / Save
+    def _load_mh_file(self):
+        mh_load = {}
+        logger.info(f"MH: loading MH fm {CFG_mh_data_file}")
+        try:
+            with open(CFG_mh_data_file, 'rb') as inp:
+                mh_load = pickle.load(inp)
+        except (FileNotFoundError, EOFError):
+            logger.warning(f"MH: {CFG_mh_data_file} not found. Creating new MH !")
+        except (pickle.UnpicklingError, AttributeError, ImportError) as e:
+            logger.error(f"MH: {CFG_mh_data_file} unreadable ({e!r}). Creating new MH !")
+            mh_load = {}
+
+        if mh_load:
+            if type(list(mh_load.keys())[0]) is int:    # New (each Port own MH)
+                logger.info("MH: loading new MH")
+                self._load_MH_new(mh_load)
+            else:
+                # Load old MH List Format VER < '2.101.4'
+                logger.info("MH: loading old MH")
+                self._load_MH_old(mh_load)
+        self._load_MH_update_ent()
+        repaired = _repair_shared_containers(self._MH_db)
+        if repaired:
+            logger.warning(f"MH: {repaired} entries had shared route/destination data (old bug), rebuilt")
+
+    def _load_MH_old(self, mh_load):
+        if not mh_load:
+            return
+        for call in mh_load:
+            if type(mh_load[call]) is dict:
+                load_ent = set_obj_att_fm_dict(new_obj=MyHeard(), input_obj=mh_load[call])
+            else:
+                load_ent = set_obj_att(new_obj=MyHeard(), input_obj=mh_load[call])
+            port = int(load_ent.port_id)
+            if port not in self._MH_db.keys():
+                self._MH_db[port] = {}
+            self._MH_db[port][call] = load_ent
+
+    def _load_MH_new(self, mh_load):
+        if not mh_load:
+            return
+        for port in list(mh_load.keys()):
+            if port not in self._MH_db.keys():
+                self._MH_db[port] = {}
+            for call in list(mh_load[port].keys()):
+                if type(mh_load[port][call]) is dict:
+                    try:
+                        if type(mh_load[port][call]['to_calls']) is list:
+                            # FIX old MH
+                            mh_load[port][call]['to_calls'] = {}
+                        self._MH_db[port][call] = set_obj_att_fm_dict(new_obj=MyHeard(), input_obj=mh_load[port][call])
+                    except KeyError:
+                        pass
+                else:
+                    if hasattr(mh_load[port][call], 'to_calls'):
+                        if type(mh_load[port][call].to_calls) is list:
+                            # FIX old MH
+                            mh_load[port][call].to_calls = {}
+                        self._MH_db[port][call] = set_obj_att(new_obj=MyHeard(), input_obj=mh_load[port][call])
+
+    def _load_MH_update_ent(self):
+        """ Add attributes introduced by newer versions (fresh containers per entry). """
+        for port in list(self._MH_db.keys()):
+            for call in list(self._MH_db[port].keys()):
+                ent = self._MH_db[port][call]
+                defaults = None
+                for att in dir(MyHeard):
+                    if att.startswith('__') or hasattr(ent, att):
+                        continue
+                    defaults = defaults or MyHeard()
+                    setattr(ent, att, copy.copy(getattr(defaults, att)))
+
+    def save_mh_data(self):
+        logger.info('MH: Save MH')
+        self._save_to_cfg()
+        with self._lock:
+            tmp_mh = copy.deepcopy(self._MH_db)
+        for k in list(tmp_mh.keys()):
+            tmp_mh[k] = cleanup_obj_dict(tmp_mh[k])
+        try:
+            with open(CFG_mh_data_file, 'wb') as outp:
+                pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL)
+        except FileNotFoundError:
+            with open(CFG_mh_data_file, 'xb') as outp:
+                pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL)
+        logger.info('MH: Save MH complete')
+
+    ###############################
+    # Main CFG/PARAM
+    def _load_fm_cfg(self):
+        mh_cfg = POPT_CFG.get_CFG_MH()
+        self._dx_alarm_hist = mh_cfg.get('dx_alarm_hist', [])
+        self.dx_alarm_perma_hist = mh_cfg.get('dx_alarm_perma_hist', {})
+        self.parm_new_call_alarm = mh_cfg.get('parm_new_call_alarm', False)
+        self.parm_distance_alarm = mh_cfg.get('parm_distance_alarm', 50)
+        self.parm_lastseen_alarm = mh_cfg.get('parm_lastseen_alarm', 1)
+        self.parm_alarm_ports = mh_cfg.get('parm_alarm_ports', [])
+
+    def _save_to_cfg(self):
+        mh_cfg = POPT_CFG.get_CFG_MH()
+        mh_cfg['dx_alarm_hist'] = list(self._dx_alarm_hist)
+        mh_cfg['dx_alarm_perma_hist'] = dict(self.dx_alarm_perma_hist)
+        mh_cfg['parm_new_call_alarm'] = bool(self.parm_new_call_alarm)
+        mh_cfg['parm_distance_alarm'] = int(self.parm_distance_alarm)
+        mh_cfg['parm_lastseen_alarm'] = int(self.parm_lastseen_alarm)
+        mh_cfg['parm_alarm_ports'] = list(self.parm_alarm_ports)
+        POPT_CFG.set_CFG_MH(mh_cfg)
+
+    #########################
+    # DX Alarm
+    def _set_dx_alarm(self, ent):
+        port_id = ent.port_id
+        if port_id in self.parm_alarm_ports:
+            self.dx_alarm_trigger   = True
+            self.last_dx_alarm      = time.time()
+            self._dx_alarm_hist.append(ent.own_call)
+            self._add_dx_alarm_hist(ent=ent)
+            self._port_handler.api.set_dxAlarm()
+
+    def _add_dx_alarm_hist(self, ent):
+        via = ''
+        if ent.route:
+            via = ent.route[-1]
+        hist_struc = get_dx_tx_alarm_his_pack(
+            port_id=int(ent.port_id),
+            call_str=str(ent.own_call),
+            via=str(via),
+            path=list(ent.route),
+            locator=str(ent.locator),
+            distance=int(ent.distance),
+            typ='MHEARD',
+        )
+        self.dx_alarm_perma_hist[str(hist_struc['key'])] = dict(hist_struc)
+        LOG_BOOK.info(f"DX-ALARM: {ent.own_call} - Port: {int(ent.port_id)} - LOC: {str(ent.locator)} "
+                      f"- Dist:{int(round(ent.distance))}")
+        if ent.route:
+            LOG_BOOK.info(f"DX-ALARM: {ent.own_call} - Route: {'>'.join(ent.route)}")
+
+    def is_dx_alarm_f_call(self, call: str):
+        return bool(call in self._dx_alarm_hist)
+
+    def reset_dx_alarm_his(self):
+        self._dx_alarm_hist     = []
+        self.dx_alarm_trigger   = False
+
+    def reset_dxHistory(self):
+        self.dx_alarm_trigger = False
+        self._dx_alarm_hist = []  # For GUI MH
+        self.dx_alarm_perma_hist = {}  # CLI DX List
+
+    def get_dx_alarm_perma_his(self):
+        return self.dx_alarm_perma_hist
+
+    #########################
+    # Frame input (core tasker thread, self._lock held by the caller)
+    def process_frame(self, data, digi=''):
+        org_port_id = data['port_id']
+        primary_port_id = data['primary_port_id']
+        port_id = primary_port_id if primary_port_id != -1 else org_port_id
+
+        ax25_frame = data['ax_frame']
+        rx_time = ax25_frame.get('rx_time') or datetime.now()
+        dx_alarm = False
+        if port_id not in self._MH_db:
+            self._MH_db[int(port_id)] = {}
+        ########################
+        # MH Entry
+        call_str = digi or ax25_frame.get('from_call_str', '')
+        if not call_str:
+            return
+        ent = self._MH_db[port_id].get(call_str)
+        if ent is None:
+            ent = self._MH_db[port_id][call_str] = MyHeard()
+            ent.first_seen = rx_time
+            if self.parm_new_call_alarm:
+                dx_alarm = True
+        ent.last_seen  = rx_time
+        # KNOWN ISSUE (documented in the refactoring report, deliberately NOT changed):
+        # the "not heard for n days" DX alarm compares *after* last_seen was updated,
+        # so it never fires. Fixing it would suddenly trigger alarms (sound/GPIO/tracer)
+        # users have never seen; to be decided by the project owner.
+        unseen_days = (datetime.now() - ent.last_seen).days
+        ent.own_call   = call_str
+        ent.pac_n += 1
+        if primary_port_id != -1:
+            ent.port = f"{primary_port_id}-{org_port_id}"
+        else:
+            ent.port = f"{org_port_id}"
+        ent.port_id = int(port_id)
+        if getattr(ent, 'first_seen_port', None) is None:
+            ent.first_seen_port = org_port_id
+        payload_len = ax25_frame.get('payload_len', 0)
+        ent.byte_n   += payload_len
+        ent.h_byte_n += len(ax25_frame.get('ax25_raw', b'')) - payload_len
+        if ax25_frame.get('ctl_flag', '') == 'REJ':
+            ent.rej_n += 1
+        # Routes
+        ent.route = []  # Last Route
+        last_digi = ''
+        if not digi:
+            for via_call, c_bit in ax25_frame.get('via_calls_str_c_bit', []):
+                if not c_bit:
+                    break
+                ent.route.append(via_call)
+                last_digi = via_call
+
+        if ent.route not in ent.all_routes:
+            ent.all_routes.append(list(ent.route))
+        # TO Calls
+        to_c_str = ax25_frame.get('to_call_str', '')
+        route_key = ','.join(ent.route)
+        ent.to_calls.setdefault(to_c_str, {})[route_key] = rx_time
+        ent.last_dest = to_c_str
+        # Update AXIP Address
+        axip_add = ax25_frame.get('axip_add', ('', 0))
+        if axip_add[0]:
+            if not ent.axip_add[0] or check_ip_add_format(axip_add[0]):
+                ent.axip_add = axip_add
+        # Get Locator and Distance from User-DB
+        db_ent = USER_DB.get_entry(call_str, add_new=True)
+        if db_ent:
+            ent.locator = str(db_ent.LOC)
+            ent.distance = float(db_ent.Distance)
+
+        if not dx_alarm and self.parm_lastseen_alarm and unseen_days >= self.parm_lastseen_alarm:
+            if self.parm_distance_alarm and ent.distance != -1:
+                dx_alarm = ent.distance >= self.parm_distance_alarm
+            else:
+                dx_alarm = True
+
+        if dx_alarm:
+            self._set_dx_alarm(ent=ent)
+        if ent in self._short_MH:
+            self._short_MH.remove(ent)
+        self._short_MH.append(ent)
+
+        if digi:
+            USER_DB.set_typ(call_str=digi, add_new=False, typ=CLI_TYP_DIGI)
+        elif last_digi:
+            self.process_frame(data, last_digi)
+
+    #########################
+    # Queries
+    def get_dualPort_lastRX(self, call: str, port_id: int):
+        if not call:
+            return None
+        ent = self._MH_db.get(port_id, {}).get(call, None)
+        if hasattr(ent, 'port'):
+            tmp_portID = str(ent.port)
+            if '-' not in tmp_portID:
+                return None
+            try:
+                return int(tmp_portID.split('-')[-1])
+            except ValueError:
+                return None
+        return None
+
+    def get_dualPort_firstRX(self, call: str, port_id: int):
+        if not call:
+            return None
+        ent = self._MH_db.get(port_id, {}).get(call, None)
+        return getattr(ent, 'first_seen_port', None)
+
+    def mh_get_data_fm_call(self, call_str, port_id=-1):
+        if port_id == -1:
+            for port_db in list(self._MH_db.values()):
+                if call_str in port_db:
+                    return port_db[call_str]
+            return False
+        return self._MH_db.get(port_id, {}).get(call_str, False)
+
+    def output_sort_entr(self, n: int = 0):
+        """ For MH in Side Panel """
+        ret = list(self._short_MH)
+        ret.reverse()
+        return ret[:n]
+
+    def _iter_entries(self):
+        """ Snapshot of all entries (safe while the tasker adds entries). """
+        for port_db in list(self._MH_db.values()):
+            yield from list(port_db.values())
+
+    def _init_short_MH(self):
+        temp = {}
+        for ent in self._iter_entries():
+            time_str = conv_time_for_sorting(ent.last_seen)
+            if time_str in temp:
+                time_str += '-1'
+            temp[time_str] = ent
+        for k in sorted(temp.keys(), reverse=True):
+            self._short_MH.appendleft(temp[k])
+            if len(self._short_MH) == SHORT_MH_LEN:
+                break
+
+    def get_mh_db_by_port(self, port: int):
+        return self._MH_db.get(port, {})
+
+    def get_sort_mh_entry(self, flag_str: str, reverse: bool):
+        key_fnc = {
+            'last': lambda e: conv_time_for_sorting(e.last_seen),
+            'first': lambda e: conv_time_for_sorting(e.first_seen),
+            'port': lambda e: str(e.port_id),
+            'call': lambda e: e.own_call,
+            'loc': lambda e: e.locator,
+            'dist': lambda e: str(e.distance),
+            'pack': lambda e: str(e.pac_n),
+            'rej': lambda e: str(e.rej_n),
+            'route': lambda e: str(e.route),
+            'axip': lambda e: str(e.axip_add),
+            'axipfail': lambda e: str(e.axip_fail),
+        }[flag_str]
+        temp = {}
+        for ent in self._iter_entries():
+            key = key_fnc(ent)
+            while key in temp:
+                key += '1'
+            temp[key] = ent
+        return {k: temp[k] for k in sorted(temp.keys(), reverse=not reverse)}
+
+    def get_AXIP_fm_DB_MH(self, call_str: str, param_fail=0):
+        if not call_str:
+            return '', 0
+        userdb_axip = USER_DB.get_AXIP(call_str)
+        if userdb_axip and userdb_axip[0]:
+            return userdb_axip
+        for port_db in list(self._MH_db.values()):
+            ent = port_db.get(call_str)
+            if ent is not None and ent.axip_add[0]:
+                return ent.axip_add
+        return '', 0
+
+    def mh_ip_failed(self, axip: str, port_id: int):
+        for ent in list(self._MH_db.get(port_id, {}).values()):
+            if ent.axip_add == axip:
+                ent.axip_fail += 1
+
+    def mh_out_beacon(self, max_ent=12):
+        tmp = self.get_sort_mh_entry('last', False)
+        ret = ''
+        n = 0
+        c = 0
+        dbl = []
+        for ent in tmp.values():
+            if n == 6:
+                n = 0
+                ret += '\r'
+            call = f"{ent.own_call.split('-')[0]} "
+            if call not in dbl:
+                dbl.append(call)
+                ret += call
+                n += 1
+                c += 1
+            if c >= max_ent:
+                return ret
+        return ret
+
+    def reset_mainMH(self):
+        with self._lock:
+            self.dx_alarm_trigger = False
+            self._MH_db = {}
+            self._short_MH.clear()
+            self._dx_alarm_hist = []  # For GUI MH
+            self.dx_alarm_perma_hist = {}  # CLI DX List

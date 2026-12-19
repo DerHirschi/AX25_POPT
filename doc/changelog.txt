@@ -1,6 +1,14 @@
 ###########################################################################################################
 # 2.127.x
 Fixes:
+- MH-Liste/Port-Statistik: alle neuen MH-Einträge teilten sich eine Ziel- und eine
+  Routenliste, "zuerst gehört" war die Startzeit des Programms; in gespeicherten
+  MH-Dateien wird das beim Laden repariert.
+- MH-Liste: Locator/Entfernung einer über Digipeater gehörten Station kam vom letzten
+  Digipeater statt von der Station.
+- MH-Liste: ein fehlerhaftes Frame konnte die MH-Verarbeitung dauerhaft blockieren.
+- Port-Statistik: zwei Minuten im Abstand von genau einer Stunde wurden zu einer
+  Zeile zusammengefasst.
 - Poker: zweite Dealer-Karte war offen sichtbar, Setzrunden falsch, Chips konnten
   negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen
