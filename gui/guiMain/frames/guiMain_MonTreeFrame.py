@@ -273,7 +273,10 @@ class MonitorTreeFrame(ttk.Frame):
         for i in self._mon_tree.get_children():
             self._mon_tree.delete(i)
         batch_len = MON_BATCH_TO_PROCESS * 2
-        mon_buff = list(self.mon_pack_buff)
+        # the buffer holds frames of all ports: skip ports switched off in the monitor (as the live path does)
+        port_on = getattr(self._gui_root, 'mon_port_on_vars', {})
+        mon_buff = [conf for conf in self.mon_pack_buff
+                    if conf.get('port', -1) in port_on and port_on[conf.get('port', -1)].get()]
         while mon_buff:
             self._gui_root.monitor_tree_update(mon_buff[:batch_len])
             mon_buff = mon_buff[batch_len:]

@@ -82,6 +82,16 @@ class TestMonitorTree(TkCase):
                                                          frame(port=0)])
         self.assertEqual(self.calls_in_tree(tree), ['MD2TES'])
 
+    def test_m2_rebuild_skips_ports_switched_off(self):
+        fake, tree, queued = self.fake_tree_frame(ports_on={0: True, 1: False})
+        fake.mon_pack_buff = [frame(port=0), frame(port=1, fm='MD2TES'), frame(port=7, fm='MD3TES'),
+                              frame(port=0, fm='MD4TES')]
+        tree.insert('', 0, values=('old',))
+        MonitorTreeFrame._monitor_tree_on_filter_chg(fake)
+        self.assertEqual(tree.get_children(), ())           # cleared
+        sent = [conf['from_call_str'] for batch in queued for conf in batch]
+        self.assertEqual(sent, ['MD1TES', 'MD4TES'])         # port 1 off, port 7 unknown
+
 
 if __name__ == '__main__':
     unittest.main()
