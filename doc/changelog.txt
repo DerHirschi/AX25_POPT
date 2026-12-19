@@ -33,6 +33,13 @@ Fixes:
   der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.
 - APRS Baken-Tracer (MH-Fenster): der gespeicherte Port wurde über die Listenposition statt
   über die Port-Nummer gesucht.
+- Hauptfenster: Ein offenes Info-Fenster (Über PoPT, Tastenbelegung, Privileg, FT-Manager)
+  blockierte das Öffnen der Einstellungen. Jedes dieser Fenster hat jetzt einen eigenen Platz;
+  die Einstellungs-Editoren selbst sind weiterhin nur einzeln offen.
+- Glocke (Bell-Benachrichtigung): Der Dialog lief in einem eigenen Thread (Tk ist nicht
+  thread-sicher) und läuft jetzt im GUI-Thread.
+- Beenden: Locator-Rechner, Datei-Senden-Fenster, APRS-PN-Nachrichten und PRP-Remote
+  werden jetzt ordentlich geschlossen.
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
