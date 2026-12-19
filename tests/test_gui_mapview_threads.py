@@ -1,7 +1,8 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """gui/MapView/tkMapView_override.py: tile threads must not create (or drop) Tk images.
 The worker and pre-cache threads download PIL images only; PhotoImages are made in the Tk thread.
-(Random deadlock before: PhotoImage.__del__ ran in a worker while the Tk thread waited in Thread.start.)"""
+The threads live as long as the map; the tasker does not start threads (random deadlock before: a GC
+in a freshly started thread ran tkinter Variable.__del__ while the Tk thread waited in Thread.start)."""
 import threading
 import unittest
 from unittest import mock
@@ -42,6 +43,9 @@ def bare_map(zoom=5):
     m.pre_cache_position = (10, 20)
     m.last_pre_cache_position = None
     m._radius = 1
+    m._wake = threading.Condition()
+    m._stop = threading.Event()
+    m._image_load_thread_pool = []
     return m
 
 
@@ -120,6 +124,56 @@ class TestTileThreads(unittest.TestCase):
         self.assertIsInstance(image, Image.Image)
         self.assertEqual(FakePhoto.made_in, [])
         self.assertEqual(m.tile_image_cache, {})
+
+
+class TestThreadLifetime(unittest.TestCase):
+    def test_tasker_starts_no_thread_while_workers_live(self):
+        m = bare_map()
+        alive = mock.Mock(is_alive=lambda: True)
+        m._image_load_thread_pool = [alive] * mv.TILE_WORKERS
+        m.pre_cache_thread = alive
+        m.image_load_queue_tasks = [((5, 1, 2), FakeTile())]
+        with mock.patch.object(mv.threading, 'Thread', side_effect=AssertionError('Thread.start in Tk thread')):
+            m._img_loader_task()
+            self.assertFalse(m._pre_cache_task())
+
+    def test_dead_worker_is_replaced(self):
+        m = bare_map()
+        m._image_load_thread_pool = [mock.Mock(is_alive=lambda: False)]
+        started = []
+        with mock.patch.object(mv.threading, 'Thread',
+                               side_effect=lambda **kw: mock.Mock(start=lambda: started.append(kw['target']))):
+            m._img_loader_task()
+        self.assertEqual(len(started), mv.TILE_WORKERS)
+        self.assertTrue(all(t == m._worker_loop for t in started))
+
+    def test_worker_wakes_for_work_and_ends_on_destroy(self):
+        m = bare_map()
+        done = threading.Event()
+        m._fetch_tile = lambda z, x, y, db_cursor=None: (done.set(), Image.new('RGB', (4, 4)))[1]
+        worker = threading.Thread(target=m._worker_loop)
+        worker.start()
+        m.image_load_queue_tasks.append(((5, 1, 2), FakeTile()))
+        with m._wake:
+            m._wake.notify_all()
+        self.assertTrue(done.wait(3), 'worker did not pick up the task')
+        # what destroy() does for the threads
+        m.running = False
+        m._stop.set()
+        with m._wake:
+            m._wake.notify_all()
+        worker.join(3)
+        self.assertFalse(worker.is_alive())
+
+    def test_pre_cache_loop_ends_on_stop(self):
+        m = bare_map()
+        m._fetch_tile = lambda z, x, y, db_cursor=None: None
+        t = threading.Thread(target=m._pre_cache_loop)
+        t.start()
+        m.running = False
+        m._stop.set()
+        t.join(3)
+        self.assertFalse(t.is_alive())
 
 
 if __name__ == '__main__':

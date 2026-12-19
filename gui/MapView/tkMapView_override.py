@@ -1,9 +1,12 @@
 """TkinterMapView with own tile threads (OSM user agent, tile cache, pre-cache).
 
-Thread rule (DEV-GUI 2026-12-19): the worker and pre-cache threads only download tiles as PIL images.
-ImageTk.PhotoImage objects are created, cached and released only in the Tk thread (tasker):
-a PhotoImage made or dropped in a worker could run Tk code (__del__) in the wrong thread and
-deadlock the GUI (seen in the GUI smoke with the locator map open)."""
+Thread rules (DEV-GUI 2026-12-19):
+* The worker and pre-cache threads only download tiles as PIL images. ImageTk.PhotoImage objects
+  are created, cached and released only in the Tk thread (tasker).
+* The threads run for the life of the map and are woken up; the Tk thread does not start threads
+  while the map runs. Before, every tick started new threads; Thread.start() blocks the Tk thread until
+  the new thread runs, and a garbage collection in that new thread can run tkinter __del__ (e.g. a
+  Variable of a closed window), which waits for the Tk thread -> random deadlock (GUI smoke, DEV-Config)."""
 import logging
 import threading
 import time
@@ -15,6 +18,9 @@ from io import BytesIO
 
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
+
+TILE_WORKERS = 15                   # parallel tile downloads (Erhöht auf 15 für bessere Zoom-Performance)
+PRE_CACHE_PAUSE = 0.2               # s between pre-cache rounds
 
 
 class SafeTkinterMapView(TkinterMapView):
@@ -30,9 +36,14 @@ class SafeTkinterMapView(TkinterMapView):
         self._radius = 1
         self._image_load_thread_pool = []
         self._pre_cached = deque()              # (key, PIL image) from the pre-cache thread
+        self._wake = threading.Condition()      # wakes idle tile workers
+        self._stop = threading.Event()
         self.running = True
-        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache)
+        # all threads once, here; the tasker only restarts one that died
+        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache_loop)
         self.pre_cache_thread.start()
+        for _i in range(TILE_WORKERS):
+            self._start_worker()
 
     """Override's"""
     def pre_cache(self):
@@ -124,21 +135,41 @@ class SafeTkinterMapView(TkinterMapView):
 
         return None
 
+    def _start_worker(self):
+        image_load_thread = threading.Thread(daemon=False, target=self._worker_loop)
+        image_load_thread.start()
+        self._image_load_thread_pool.append(image_load_thread)
+
+    def _worker_loop(self):
+        """Tile worker for the life of the map: load while there are tasks, else wait to be woken."""
+        while self.running:
+            if self.image_load_queue_tasks:
+                self._load_images_background()
+                continue
+            with self._wake:
+                self._wake.wait(1.0)
+
+    def _pre_cache_loop(self):
+        while self.running:
+            self._pre_cache()
+            self._stop.wait(PRE_CACHE_PAUSE)
+
     def _img_loader_task(self):
+        """Tk thread: wake the workers when there is work; restart only a worker that died."""
         for thr in list(self._image_load_thread_pool):
             if not thr.is_alive():
                 self._image_load_thread_pool.remove(thr)
-
-        for i in range(15 - len(self._image_load_thread_pool)):  # Erhöht auf 15 für bessere Zoom-Performance
-            image_load_thread = threading.Thread(daemon=False, target=self._load_images_background)
-            image_load_thread.start()
-            self._image_load_thread_pool.append(image_load_thread)
+        for _i in range(TILE_WORKERS - len(self._image_load_thread_pool)):
+            self._start_worker()
+        if self.image_load_queue_tasks:
+            with self._wake:
+                self._wake.notify_all()
 
     def _pre_cache_task(self):
+        """Tk thread: restart the pre-cache thread only if it died."""
         if self.pre_cache_thread.is_alive():
             return False
-        self.pre_cache_thread.join()
-        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache)
+        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache_loop)
         self.pre_cache_thread.start()
         return True
 
@@ -255,6 +286,9 @@ class SafeTkinterMapView(TkinterMapView):
 
     def destroy(self):
         self.running = False
+        self._stop.set()
+        with self._wake:
+            self._wake.notify_all()             # idle workers end now
         self.image_load_queue_tasks = []
         self.image_load_queue_results = []
         self._pre_cached.clear()
