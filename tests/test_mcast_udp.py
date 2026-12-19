@@ -138,8 +138,9 @@ class TestMcastServerRing(McastEnv):
         servers = []
         try:
             socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(3)]
-            for s in socks:
-                s.bind((LOCAL, 0))
+            # each server on its own loopback IP (fixed addresses compare the IP only, review MULTICAST-5 b)
+            for n, s in enumerate(socks):
+                s.bind((f'127.0.0.{n + 2}', 0))
             addrs = [s.getsockname() for s in socks]
             for s in socks:
                 s.close()

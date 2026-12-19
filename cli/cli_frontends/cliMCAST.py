@@ -89,7 +89,7 @@ class MCastCLI(DefaultCLI):
         if not hasattr(mcast_server, 'register_new_member'):
             logger.error("CLI: Attribute Error Mcast-Server. _register_mcast_member()")
             return 'CLI: Attribute Error Mcast-Server'
-        return mcast_server.register_new_member(self._to_call_str)
+        return mcast_server.register_new_member(self._to_call_str, port_id=getattr(self._connection, 'port_id', None))
 
     def _cmd_mcast_move_channel(self):
         mcast_server = self._port_handler.get_mcast_server()

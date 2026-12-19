@@ -45,6 +45,17 @@ class HostCache:
             self._cache[host] = (ip, now + (self._ttl if ip else self._neg_ttl))
         return ip
 
+    def peek(self, host: str):
+        """ Cached IP without lookup: IP, '' (lookup failed) or None (not looked up yet / expired) """
+        host = str(host or '')
+        if not host or check_ip_add_format(host):
+            return host
+        with self._lock:
+            entry = self._cache.get(host)
+        if entry and entry[1] > time.time():
+            return entry[0]
+        return None
+
     def same_address(self, stored: tuple, heard: tuple) -> bool:
         """ Is the stored member address (host name or IP, port) the address a frame was heard from? """
         if not stored or not heard:

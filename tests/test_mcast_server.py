@@ -7,9 +7,11 @@ fails, the forwarding behaviour was changed. Tests named 'B<n> (M1)' were expect
 import logging
 import time
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from ax25.ax25Error import AX25DeviceERROR
+import ax25.ax25_ports.ax25Multicast as mcast_mod
 from log_capture import LogCapture
 from mcast_fake import McastEnv, make_frame, mcast_cfg, SERVER_CALL, IP_A, IP_B, IP_C, IP_D
 
@@ -95,6 +97,26 @@ class TestForwarding(McastEnv):
         self.assertIsNone(self.srv.get_mcast_port())
 
 
+class TestRegistrationPort(McastEnv):
+    """ review MULTICAST-5 e): registration only via the MCast port """
+
+    def setUp(self):
+        self.make_server(three_members())
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+
+    def test_other_port_refused(self):
+        self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ', port_id=0))
+        self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ'))
+        self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
+
+    def test_mcast_port_accepted(self):
+        self.assertIn('registered', self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id))
+
+    def test_no_port_refused(self):
+        self.srv.del_mcast_port()
+        self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ', port_id=3))
+
+
 class TestFixedAddress(McastEnv):
     """ Frage 3 (M3): addresses set by the sysop or by SETAXIP are fixed """
 
@@ -124,6 +146,44 @@ class TestFixedAddress(McastEnv):
     def test_ssid_of_fixed_member_from_other_address_is_dropped(self):
         self.rx(make_frame('MD2BBB', IP_D, 10099, ssid=3))
         self.assertEqual(self.port.tx, [])
+
+    def test_fixed_address_other_udp_port_is_accepted(self):
+        """ review MULTICAST-5 b): only the IP counts (NAT may change the source port) """
+        self.rx(make_frame('MD2BBB', IP_B, 10099))
+        self.assertEqual(sorted(self.port.tx_targets()), [(IP_A, 10093), (IP_C, 10095)])
+        self.assertNotIn('dropped', [kw.get('action') for _a, kw in self.reports])
+
+    def test_unresolvable_fixed_host_is_not_dropped(self):
+        """ review MULTICAST-5 b): a DNS failure never makes a member a spoofer; event once """
+        self.srv.set_member_ip('MD2BBB', ('gone.example', 10094))
+        for n in range(3):
+            self.rx(make_frame('MD2BBB', IP_B, 10094, payload=str(n)))
+        self.assertEqual(len(self.port.tx), 6)
+        actions = [kw.get('action') for _a, kw in self.reports]
+        self.assertEqual(actions.count('unresolved'), 1)
+        self.assertNotIn('dropped', actions)
+
+    def test_no_dns_lookup_under_the_server_lock(self):
+        """ review MULTICAST-5 c): host names are resolved before the lock is taken """
+        self.srv.set_member_ip('MD2BBB', ('mcast-a.example', 10094))
+        locked = []
+        orig = self._resolve
+        def resolve(host):
+            locked.append(self.srv._lock._is_owned())
+            return orig(host)
+        self.dns_lookups = []
+        with mock.patch.object(mcast_mod, 'get_ip_by_hostname', side_effect=resolve):
+            self.rx(make_frame('MD2BBB', IP_A, 10094))
+            self.rx(make_frame('MD2BBB', IP_D, 10094, payload='x'))
+        self.assertTrue(locked)
+        self.assertEqual(locked, [False] * len(locked))
+
+    def test_pruned_learned_address_is_not_fixed(self):
+        """ review MULTICAST-5 d) """
+        self.srv.set_member_ip('MD5OLD', (IP_D, 10093))
+        self.srv._mcast_member_timeout['MD5OLD'] = time.time() - 25 * 3600
+        self.srv._prune_learned()
+        self.assertFalse(self.srv.is_fixed('MD5OLD'))
 
     def test_frame_from_fixed_address_is_forwarded(self):
         self.rx(make_frame('MD2BBB', IP_B, 10094))
@@ -443,7 +503,7 @@ class TestNonMember(McastEnv):
         self.assertEqual(len(self.srv.get_mcast_cfgs()['mcast_axip_list']), 4)
         self.srv.mcast_save_cfgs()
         self.assertEqual(sorted(self.store.cfg['mcast_axip_list']), ['MD1AAA', 'MD2BBB', 'MD3CCC', 'MD4DDD'])
-        self.srv.register_new_member('MD5X07')
+        self.srv.register_new_member('MD5X07', port_id=self.port.port_id)
         self.assertIn('MD5X07', self.srv.get_mcast_cfgs()['mcast_axip_list'])
 
     def test_learned_addresses_limited_and_aged(self):
@@ -485,7 +545,7 @@ class TestRegistration(McastEnv):
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
         self.port.ui.clear()
         with LogCapture() as cap:
-            ret = self.srv.register_new_member('MD7XYZ')
+            ret = self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id)
         self.assertIn('registered', ret)
         self.assertEqual(cap.messages(logging.WARNING), [])             # M1: no 'not in Member list' noise
         self.assertEqual(self.srv.get_member_channel('MD7XYZ'), 0)
@@ -499,22 +559,22 @@ class TestRegistration(McastEnv):
     def test_register_unknown_station(self):
         """ never heard via AXIP (e.g. connected via radio): friendly answer, INFO (question 15) """
         with LogCapture() as cap:
-            self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ'))
+            self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id))
         self.assertEqual([r for r in cap.records if r.levelno >= logging.WARNING], [])
 
     def test_register_timed_out_station(self):
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
         self.srv._mcast_member_timeout['MD7XYZ'] = time.time() - 2 * 3600
-        self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ'))
+        self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id))
 
     def test_register_twice(self):
-        self.assertIn('already registered', self.srv.register_new_member('MD1AAA'))
+        self.assertIn('already registered', self.srv.register_new_member('MD1AAA', port_id=self.port.port_id))
 
     def test_register_only_by_sysop(self):
         self.store.cfg['mcast_new_user_reg'] = False
         self.srv.reinit_mcast_cfgs()
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
-        self.assertIn('contact Sysop', self.srv.register_new_member('MD7XYZ'))
+        self.assertIn('contact Sysop', self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id))
         self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
 
 
@@ -636,7 +696,7 @@ class TestConfig(McastEnv):
         """ B9 (M1): public methods take the server lock; nested calls must not deadlock """
         self.make_server(three_members())
         with self.srv._lock:
-            self.assertIn('registered', self.srv.register_new_member('MD1AAA'))
+            self.assertIn('registered', self.srv.register_new_member('MD1AAA', port_id=self.port.port_id))
 
 
 if __name__ == '__main__':

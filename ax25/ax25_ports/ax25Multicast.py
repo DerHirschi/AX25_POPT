@@ -354,8 +354,26 @@ class ax25Multicast:
 
     #################################################################
     # RX/TX/Tasker Stuff
-    @_locked
+    def _prefetch_host(self, frame):
+        """ Resolve a host name address of the sender BEFORE taking the server lock (a slow resolver must not
+            block RX, GUI and CLI); under the lock only the cache is read (HostCache.peek). """
+        try:
+            member_call = self._get_member_call(str(frame.from_call.call_str))
+            add = self._mcast_member_add_list.get(member_call, ()) if member_call else ()
+            if add:
+                self._hosts.resolve(add[0])
+        except Exception as ex:
+            log_throttled(logger, logging.DEBUG, ('mcast_prefetch',), f'MCast: host prefetch: {ex!r}')
+
     def mcast_update_member_ip(self, ax25frame):
+        if not self._mcast_server_call:
+            return
+        if hasattr(ax25frame, 'from_call'):
+            self._prefetch_host(ax25frame)
+        with self._lock:
+            self._mcast_update_member_ip(ax25frame)
+
+    def _mcast_update_member_ip(self, ax25frame):
         if not self._mcast_server_call:
             return
         if not all((
@@ -419,6 +437,7 @@ class ax25Multicast:
         for call in drop:
             self._mcast_member_add_list.pop(call, None)
             self._mcast_member_timeout.pop(call, None)
+            self._fixed_add.discard(call)
         if drop:
             logger.debug(f'MCast: forgot {len(drop)} learned addresses, {len(learned) - len(drop)} left')
 
@@ -436,7 +455,19 @@ class ax25Multicast:
             return False
         fixed = self._mcast_member_add_list.get(member_call, ())
         heard = tuple(frame.axip_add or ())
-        if not fixed or self._hosts.same_address(fixed, heard):
+        if not fixed or not heard:
+            return False
+        # only the IP counts (review MULTICAST-5): NAT may change the UDP source port
+        fixed_ip = self._hosts.peek(fixed[0])
+        if not fixed_ip:
+            # host name not resolvable (or not yet): never drop on a DNS failure, note it
+            if self._spoof_limit.allow(member_call, '?dns'):
+                get_security().report('mcast', heard[0], 'ip_change', call=member_call, old_ip=str(fixed[0]),
+                                      action='unresolved')
+                log_throttled(logger, logging.INFO, ('mcast_unresolved', member_call),
+                              f'MCast: fixed address of {member_call} not resolvable, frames accepted')
+            return False
+        if fixed_ip == heard[0]:
             return False
         self._spoof_last = frame
         self.spoof_dropped += 1
@@ -478,8 +509,8 @@ class ax25Multicast:
             self._mcast_member_add_list[member_call] = tuple(axip_add)
             logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 3")
             return True
-        # Check if DomainName returns an IP
-        if not self._hosts.resolve(old_member_add[0]):
+        # Check if DomainName returns an IP (cache only: resolved before the lock, see _prefetch_host)
+        if self._hosts.peek(old_member_add[0]) == '':
             # Replacing DomainName with IP
             self._mcast_member_add_list[member_call] = tuple(axip_add)
             logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 4")
@@ -507,6 +538,7 @@ class ax25Multicast:
 
         if uid in self._mcast_port.connections.keys():
             return
+        self._prefetch_host(ax25frame)
         with self._lock:
             if self._check_dup(ax25frame):
                 return
@@ -618,9 +650,14 @@ class ax25Multicast:
     #########################################################
     # Remote Stuff
     @_locked
-    def register_new_member(self, member_call: str):
-        """ Called from CLI """
+    def register_new_member(self, member_call: str, port_id=None):
+        """ Called from CLI with the port of the connection: registration only via the MCast port """
         call_str = str(member_call)
+        mcast_port_id = getattr(self._mcast_port, 'port_id', None)
+        if port_id is None or mcast_port_id is None or port_id != mcast_port_id:
+            # e.g. connected via a radio port, even if an AXIP address was heard recently (question 15, review)
+            logger.info(f"MCast: {call_str} tries to register via port {port_id}, not the MCast port")
+            return "MCast: Registration only via AXIP. Please connect this server via AXIP."
         member_call = self._get_member_call(member_call)
         if not member_call or not self._get_member_ip(member_call):
             # e.g. connected via a radio port: no AXIP address heard (user decision, question 15)

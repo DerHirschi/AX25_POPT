@@ -45,8 +45,9 @@ Fixes:
   Ohne eine solche Station ist der Server aus (eine WARNING im Log).
 - AXIP-MCast-Server: Der Standardkanal kann nicht gelöscht werden; Mitglieder eines gelöschten
   Kanals kommen in den Standardkanal (bisher wurden sie zu Nicht-Mitgliedern).
-- AXIP-MCast-Server: Registrierung ohne AXIP-Adresse (z. B. über Funk) bekommt den Hinweis
-  "nur über AXIP" statt einer Fehlermeldung.
+- AXIP-MCast-Server: Registrierung nur über den MCast-Port; über Funk oder einen anderen Port
+  kommt der Hinweis "nur über AXIP" (bisher Fehlermeldung bzw. Registrierung, wenn zufällig eine
+  AXIP-Adresse des Rufzeichens bekannt war).
 - AXIP-MCast-Server: Adressen von Nicht-Mitgliedern werden nicht mehr dauerhaft in der
   Konfiguration gespeichert (höchstens 256 im Speicher, nach 24 h vergessen); gespeichert werden
   nur Kanalmitglieder.
@@ -68,8 +69,10 @@ Fixes:
   über andere Server, Duplikat) wird nicht erneut weitergeleitet und verschiebt keine
   Mitgliedsadresse (Port-Parameter parm_Multicast_anti_spam, bisher ungenutzt; 0 = aus).
 - AXIP-MCast-Server: Adressen, die der Sysop eingetragen oder das Mitglied mit SETAXIP gesetzt hat,
-  sind fest: Frames mit diesem Rufzeichen von einer anderen Adresse werden verworfen und dem
-  Sicherheitssystem gemeldet (bisher übernahm jeder solche Frame die Adresse). Nur gelernte
+  sind fest: Frames mit diesem Rufzeichen von einer anderen IP werden verworfen und dem
+  Sicherheitssystem gemeldet (bisher übernahm jeder solche Frame die Adresse). Verglichen wird nur
+  die IP (ein anderer UDP-Port hinter NAT ist erlaubt); ist ein fester Domainname nicht
+  auflösbar, wird nichts verworfen. Nur gelernte
   Adressen folgen weiter dem letzten Frame. Der Sysop kann eine Domainnamen-Adresse jetzt auch
   durch eine IP ersetzen.
 - AXIP-MCast-Server: neue Kanaloption "Own station/RX-Echo" (Standard aus): Frames, die die

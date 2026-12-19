@@ -65,8 +65,17 @@ class TestMcastCli(McastEnv):
     def test_connect_registers(self):
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
         c = self.cli('MD7XYZ')
+        c._connection.port_id = self.port.port_id                       # connected via the MCast port
         self.assertIn('registered', c._register_mcast_member())
         self.assertEqual(self.srv.get_member_channel('MD7XYZ'), 0)
+
+    def test_connect_via_radio_port_not_registered(self):
+        """ review MULTICAST-5 e): an AXIP address heard recently does not allow a registration via radio """
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        c = self.cli('MD7XYZ')
+        c._connection.port_id = 0                                       # radio port
+        self.assertIn('only via AXIP', c._register_mcast_member())
+        self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
 
 
 class FakeTabs:
@@ -156,7 +165,7 @@ class TestMcastSettingsTab(McastEnv):
         self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
         win = self.tab_window()
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
-        self.srv.register_new_member('MD7XYZ')
+        self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id)
         win._tab_list[0].cfg['ch_name'] = 'Renamed'
         self.assertTrue(self.gm.MulticastSettings.save_config(win))
         cfg = self.srv.get_mcast_cfgs()
