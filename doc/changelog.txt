@@ -63,6 +63,11 @@ Fixes:
 - AXIP-MCast-Server: Der Port-Parameter "Anti-Spam" (Standard 2 s) wirkt jetzt: derselbe Frame
   innerhalb dieser Zeit (Schleife über andere Server, Duplikat) wird nicht erneut weitergeleitet
   und verschiebt keine Mitgliedsadresse. 0 schaltet den Filter ab.
+- AXIP-MCast-Server: Adressen, die der Sysop eingetragen oder das Mitglied mit SETAXIP gesetzt hat,
+  sind fest: Frames mit diesem Rufzeichen von einer anderen Adresse werden verworfen und dem
+  Sicherheitssystem gemeldet (bisher übernahm jeder solche Frame die Adresse). Nur gelernte
+  Adressen folgen weiter dem letzten Frame. Der Sysop kann eine Domainnamen-Adresse jetzt auch
+  durch eine IP ersetzen.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur

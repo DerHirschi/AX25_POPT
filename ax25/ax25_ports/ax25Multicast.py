@@ -123,6 +123,11 @@ class ax25Multicast:
         self._mcast_ch_conf: dict           = self._mcast_conf.get('mcast_ch_conf', {})
         self._mcast_server_call: str        = self._get_server_call()
         self._mcast_member_add_list: dict   = self._mcast_conf.get('mcast_axip_list', {})
+        # addresses set by the sysop or by SETAXIP: frames from another address are dropped (question 3)
+        self._fixed_add: set                = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
+        self._spoof_limit = WelcomeLimiter()
+        self._spoof_last = None
+        self.spoof_dropped = 0
         ##########################
         # Channel Init
         self._mcast_member_timeout = {}
@@ -193,6 +198,7 @@ class ax25Multicast:
         self._mcast_ch_conf: dict = self._mcast_conf.get('mcast_ch_conf', {})
         self._mcast_server_call: str = self._get_server_call()
         self._mcast_member_add_list: dict = self._mcast_conf.get('mcast_axip_list', {})
+        self._fixed_add = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
         ##########################
         # Channel Init
         self._mcast_member_timeout = {}
@@ -298,6 +304,7 @@ class ax25Multicast:
         # only addresses of channel members are kept; learned non-members live in memory (question 1)
         members = self._member_set()
         conf['mcast_axip_list'] = {call: add for call, add in self._mcast_member_add_list.items() if call in members}
+        conf['mcast_fixed_add'] = sorted(call for call in self._fixed_add if call in conf['mcast_axip_list'])
         conf['mcast_ch_conf'] = ch_conf
         return conf
 
@@ -326,6 +333,7 @@ class ax25Multicast:
                 channel.del_ch_member(member_call)
         if member_call in self._mcast_member_add_list:
             del self._mcast_member_add_list[member_call]
+        self._fixed_add.discard(member_call)
         return True
 
     #################################################################
@@ -346,6 +354,8 @@ class ax25Multicast:
         call = str(ax25frame.from_call.call)
         call_str = str(ax25frame.from_call.call_str)
         if not self._is_member(call_str) and not self._is_candidate(ax25frame):
+            return
+        if self._is_spoofed(ax25frame):
             return
         self._report_ip_change(call if call in self._mcast_member_add_list else call_str, ax25frame.axip_add)
         is_new = call not in self._mcast_member_add_list and call_str not in self._mcast_member_add_list
@@ -395,6 +405,32 @@ class ax25Multicast:
             self._mcast_member_timeout.pop(call, None)
         if drop:
             logger.debug(f'MCast: forgot {len(drop)} learned addresses, {len(learned) - len(drop)} left')
+
+    def is_fixed(self, member_call: str) -> bool:
+        member_call = self._get_member_call(str(member_call))
+        return bool(member_call) and member_call in self._fixed_add
+
+    def _is_spoofed(self, frame) -> bool:
+        """ Frame with the call of a member with a fixed address, heard from another address (question 3).
+            Decided once per frame (address update and forwarding); reported limited per call/IP. """
+        if self._spoof_last is frame:
+            return True
+        member_call = self._get_member_call(str(frame.from_call.call_str))
+        if not member_call or member_call not in self._fixed_add:
+            return False
+        fixed = self._mcast_member_add_list.get(member_call, ())
+        heard = tuple(frame.axip_add or ())
+        if not fixed or self._hosts.same_address(fixed, heard):
+            return False
+        self._spoof_last = frame
+        self.spoof_dropped += 1
+        ip = heard[0] if heard else ''
+        if self._spoof_limit.allow(member_call, ip):
+            get_security().report('mcast', ip, 'ip_change', call=member_call, old_ip=str(fixed[0]), action='dropped')
+            log_throttled(logger, logging.INFO, ('mcast_spoof', member_call),
+                          f'MCast: frames of {member_call} from another address dropped (fixed address)')
+            logger.debug(f'MCast: {member_call} heard from {_fmt_add(heard)}, fixed {_fmt_add(fixed)}')
+        return True
 
     def _report_ip_change(self, member_call: str, axip_add):
         """ Security: a member call heard from another IP than before (hint only, spoofing check) """
@@ -457,6 +493,8 @@ class ax25Multicast:
             return
         with self._lock:
             if self._check_dup(ax25frame):
+                return
+            if self._is_spoofed(ax25frame):
                 return
             members = self._get_channel_members_fm_member_call(member_call=call)
             if members is not None:
@@ -635,10 +673,22 @@ class ax25Multicast:
         return tuple(self._get_member_ip(member_call))
 
     @_locked
-    def set_member_ip(self, member_call: str, axip_add: tuple):
-        if not all((member_call, axip_add)):
+    def set_member_ip(self, member_call: str, axip_add: tuple, fixed: bool = True):
+        """ Address set by the sysop (GUI) or the member (SETAXIP): fixed unless fixed=False (question 3) """
+        if not all((member_call, axip_add)) or len(tuple(axip_add)) < 2:
             return False
-        return self._update_member_ip_list(member_call, axip_add)
+        member_call = self._get_member_call(str(member_call)) or str(member_call)
+        if member_call == self._mcast_conf.get('mcast_server_call', ''):
+            return False
+        self._mcast_member_add_list[member_call] = tuple(axip_add)
+        if fixed:
+            self._fixed_add.add(member_call)
+        else:
+            self._fixed_add.discard(member_call)
+        self._spoof_last = None
+        logger.info(f'MCast: address of {member_call} set{" (fixed)" if fixed else ""}')
+        logger.debug(f'MCast: {member_call} -> {_fmt_add(axip_add)}')
+        return True
 
     @_locked
     def get_member_channel(self, member_call: str ):

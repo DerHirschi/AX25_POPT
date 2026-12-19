@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from cfg.default_config import getNew_mcast_cfg
+from cfg import log_helpers
 from cfg.popt_config import POPT_CFG
 from ax25.ax25_ports import ax25Multicast as mcast_mod
 
@@ -109,6 +110,7 @@ class McastEnv(unittest.TestCase):
         self.store = McastCfgStore(cfg)
         self.reports = []
         self.dns_lookups = []
+        log_helpers._THROTTLE.reset()           # throttled log lines of earlier tests must not hide ours
         patches = [
             mock.patch.object(mcast_mod, 'get_ip_by_hostname', side_effect=self._resolve),
             mock.patch.object(POPT_CFG, 'get_port_CFG_fm_id',

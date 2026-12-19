@@ -43,6 +43,16 @@ class TestMcastCli(McastEnv):
         out = self.call_cmd(self.cli(), '_cmd_mcast_set_member_axip', f'{IP_D} 10093')
         self.assertIn('not the same one you called from', out)
 
+    def test_setaxip_fixes_address(self):
+        """ Frage 3 (M3): SETAXIP makes the address fixed """
+        c = self.cli()
+        c._user_db = SimpleNamespace(set_AXIP=lambda *a, **kw: True)
+        out = self.call_cmd(c, '_cmd_mcast_set_member_axip', f'{IP_A} 10093')
+        self.assertIn('set successfully', out)
+        self.assertTrue(self.srv.is_fixed('MD1AAA'))
+        self.rx(make_frame('MD1AAA', IP_D, 10093))
+        self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_A, 10093))
+
     def test_setaxip_without_known_address_shows_error(self):
         out = self.call_cmd(self.cli('MD7XYZ'), '_cmd_mcast_set_member_axip')
         self.assertIn('No Address found', out)
@@ -153,6 +163,15 @@ class TestMcastSettingsTab(McastEnv):
         self.assertEqual(cfg['mcast_ch_conf'][0]['ch_name'], 'Renamed')
         self.assertIn('MD7XYZ', cfg['mcast_ch_conf'][0]['ch_members'])
         self.assertEqual(cfg['mcast_axip_list']['MD7XYZ'], (IP_D, 10097))
+
+    def test_ok_keeps_fixed_address_set_after_opening(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        self.srv.set_member_ip('MD1AAA', (IP_B, 10093))
+        win._tab_list[0].cfg['ch_name'] = 'Renamed'
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(self.store.cfg['mcast_fixed_add'], ['MD1AAA'])
+        self.assertTrue(self.srv.is_fixed('MD1AAA'))
 
     def test_del_default_channel_refused(self):
         win = self.stand_in([0, 1], 'CH 0')

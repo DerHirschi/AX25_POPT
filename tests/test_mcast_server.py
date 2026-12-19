@@ -77,8 +77,8 @@ class TestForwarding(McastEnv):
             self.rx(frame)
         self.assertEqual(len(self.port.tx), 6)
 
-    def test_member_address_follows_any_frame(self):
-        """ Ist-Zustand, Frage 3 (B3): a frame with a member call from another IP takes over the address """
+    def test_learned_member_address_follows_any_frame(self):
+        """ Frage 3: an address that was only learned (not set by sysop/SETAXIP) follows the frames as before """
         self.rx(make_frame('MD2BBB', IP_D, 10099))
         self.assertEqual(self.srv.get_member_ip('MD2BBB'), (IP_D, 10099))
         self.rx(make_frame('MD1AAA', IP_A, 10093))
@@ -92,6 +92,79 @@ class TestForwarding(McastEnv):
         self.port.tx_error = AX25DeviceERROR()
         self.rx(make_frame('MD1AAA', IP_A, 10093))
         self.assertIsNone(self.srv.get_mcast_port())
+
+
+class TestFixedAddress(McastEnv):
+    """ Frage 3 (M3): addresses set by the sysop or by SETAXIP are fixed """
+
+    def setUp(self):
+        cfg = three_members()
+        cfg['mcast_fixed_add'] = ['MD2BBB']
+        self.make_server(cfg)
+
+    def test_frame_from_other_address_is_dropped(self):
+        with LogCapture() as cap:
+            self.rx(make_frame('MD2BBB', IP_D, 10099))
+        self.assertEqual(self.port.tx, [])
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), (IP_B, 10094))
+        args, kw = self.reports[-1]
+        self.assertEqual((args[0], args[1], args[2]), ('mcast', IP_D, 'ip_change'))
+        self.assertEqual((kw['call'], kw['action']), ('MD2BBB', 'dropped'))
+        info = cap.messages(logging.INFO)
+        self.assertTrue(any('MD2BBB' in m and 'dropped' in m for m in info))
+        self.assertFalse(any(IP_D in m for m in info))                     # no IP on INFO
+
+    def test_spoofed_frames_reported_once(self):
+        for n in range(5):
+            self.rx(make_frame('MD2BBB', IP_D, 10099, payload=str(n)))
+        self.assertEqual(len([r for r in self.reports if r[1].get('action') == 'dropped']), 1)
+        self.assertEqual(self.srv.spoof_dropped, 5)
+
+    def test_ssid_of_fixed_member_from_other_address_is_dropped(self):
+        self.rx(make_frame('MD2BBB', IP_D, 10099, ssid=3))
+        self.assertEqual(self.port.tx, [])
+
+    def test_frame_from_fixed_address_is_forwarded(self):
+        self.rx(make_frame('MD2BBB', IP_B, 10094))
+        self.assertEqual(sorted(self.port.tx_targets()), [(IP_A, 10093), (IP_C, 10095)])
+        self.assertEqual(self.reports, [])
+
+    def test_fixed_member_still_receives(self):
+        self.rx(make_frame('MD2BBB', IP_D, 10099))
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertIn((IP_B, 10094), self.port.tx_targets())
+
+    def test_fixed_host_name_matches_resolved_ip(self):
+        self.srv.set_member_ip('MD2BBB', ('mcast-a.example', 10094))
+        self.rx(make_frame('MD2BBB', IP_A, 10094))
+        self.assertEqual(len(self.port.tx), 2)
+
+    def test_set_member_ip_fixes_and_is_saved(self):
+        self.assertFalse(self.srv.is_fixed('MD1AAA'))
+        self.assertTrue(self.srv.set_member_ip('MD1AAA', (IP_C, 10093)))
+        self.assertTrue(self.srv.is_fixed('MD1AAA'))
+        self.srv.mcast_save_cfgs()
+        self.assertEqual(self.store.cfg['mcast_fixed_add'], ['MD1AAA', 'MD2BBB'])
+        self.srv.reinit_mcast_cfgs()
+        self.assertTrue(self.srv.is_fixed('MD1AAA'))
+
+    def test_set_member_ip_replaces_host_name(self):
+        """ before M3 the sysop could not replace a still resolving host name (kept the DN) """
+        self.srv.set_member_ip('MD2BBB', ('localhost', 10094))
+        self.assertTrue(self.srv.set_member_ip('MD2BBB', (IP_C, 10094)))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), (IP_C, 10094))
+
+    def test_set_member_ip_not_fixed(self):
+        self.srv.set_member_ip('MD2BBB', (IP_C, 10094), fixed=False)
+        self.assertFalse(self.srv.is_fixed('MD2BBB'))
+
+    def test_deleted_member_is_not_fixed(self):
+        self.srv.del_member('MD2BBB')
+        self.assertFalse(self.srv.is_fixed('MD2BBB'))
+        self.assertNotIn('MD2BBB', self.srv.get_mcast_cfgs()['mcast_fixed_add'])
+
+    def test_server_call_cannot_be_set(self):
+        self.assertFalse(self.srv.set_member_ip(SERVER_CALL, (IP_C, 10094)))
 
 
 class TestDuplicateFilter(McastEnv):

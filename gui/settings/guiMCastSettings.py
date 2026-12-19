@@ -619,6 +619,8 @@ class MulticastSettings(ttk.Frame):
 
         conf: dict = dict(self._mcast_cfg)
         conf['mcast_axip_list'] = member_add_list
+        # fixed addresses (sysop/SETAXIP, question 3) also from the current server state
+        conf['mcast_fixed_add'] = sorted(call for call in current.get('mcast_fixed_add', []) if call in member_add_list)
         conf['mcast_ch_conf'] = dict(ch_configs)
         conf['mcast_new_user_reg'] = bool(self._reg_new_user.get())
         try:

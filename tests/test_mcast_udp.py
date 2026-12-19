@@ -131,7 +131,7 @@ class TestMcastUdp(McastEnv):
 class TestMcastServerRing(McastEnv):
     """ Fragen 3/4 (B3, B4): three servers that know the same member forward a frame in a circle. """
 
-    def _ring(self, rounds=6):
+    def _ring(self, rounds=6, fixed=False):
         """ S0 <- MD1AAA; each server has the next one as a member 'MD8S<n>', all know MD1AAA.
             Returns (handled frames, MD1AAA address at S0, MD1AAA's own address). """
         a = Member('MD1AAA')
@@ -146,6 +146,8 @@ class TestMcastServerRing(McastEnv):
             for n in range(3):
                 nxt = addrs[(n + 1) % 3]
                 cfg = mcast_cfg(members={'MD1AAA': a.addr, f'MD8S{n}': nxt}, server_call=f'MD0SV{n}')
+                if fixed:
+                    cfg['mcast_fixed_add'] = ['MD1AAA']
                 srv = UdpServer(self, cfg)
                 srv.sock.close()                                     # rebind to the reserved address
                 srv.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -176,6 +178,13 @@ class TestMcastServerRing(McastEnv):
         handled, s0_add, a_add, _addrs = self._ring()
         self.assertLess(handled, 6)
         self.assertEqual(s0_add, a_add)
+
+    def test_three_servers_loop_stopped_by_fixed_address(self):
+        """ Frage 3 (M3): filter off, but MD1AAA's address is fixed: S0 drops the copy from S2 """
+        handled, s0_add, a_add, _addrs = self._ring(fixed=True)
+        self.assertLess(handled, 6)
+        self.assertEqual(s0_add, a_add)
+        self.assertIn('dropped', [kw.get('action') for _a, kw in self.reports])
 
 
 if __name__ == '__main__':
