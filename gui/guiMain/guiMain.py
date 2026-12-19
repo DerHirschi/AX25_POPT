@@ -80,8 +80,8 @@ class PoPT_GUI_Main:
         try:
             self.main_win.iconbitmap("favicon.ico")
         except Exception as ex:
-            logger.warning(self._logTag + f"Couldn't load favicon.ico: {ex}")
-            logger.info(self._logTag + "Try to load popt.png.")
+            # .ico is not supported on every platform (Linux): expected, popt.png follows
+            logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")
             try:
                 self.main_win.iconphoto(False, tk.PhotoImage(file='popt.png'))
             except Exception as ex:

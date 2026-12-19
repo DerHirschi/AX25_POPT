@@ -19,20 +19,22 @@ Quellcode; jede Zeile sagt, wo (Modul:Zeile) und in welchem Kontext
   admin<yymmdd>.log       PRP-Admin    (Logger 'PRP-Admin')
   log_book<yymmdd>.log    Logbuch      (Logger 'Logbook')
   netrom_traffic<..>.log  NET/ROM      (Logger 'NetRomTraffic')
+  cmd<yymmdd>.log         CLI-Befehle  (Logger 'CmdLog', Schalter log_cfg['cmd_log'])
   routing.log             Routing      (Logger 'Routing.*')
   security.log            fail2ban-Schnittstelle (Logger 'PoPT.security.f2b')
                           – Format ist fest, nicht ändern.
 
-  Im Hauptlog erscheinen BBS und PRP-Admin erst ab WARNING, das Logbuch
-  gar nicht (Filter am Datei-Handler, nicht propagate=False: der
+  Im Hauptlog erscheinen BBS und PRP-Admin erst ab WARNING, Logbuch und
+  Command-Log gar nicht (Filter am Datei-Handler, nicht propagate=False: der
   PRP-Log-Stream hängt am Root-Logger und braucht alle Records).
 
   Aufbewahrung: beim Start werden popt*, log_book*, bbs*, admin*,
-  netrom_traffic* älter als 30 Tage gelöscht; offene Dateien nie.
+  netrom_traffic*, cmd* älter als 30 Tage gelöscht; offene Dateien nie.
   Einstellungen in der Hauptkonfiguration unter 'log_cfg':
       retention_days  30   (1 … 3650)
       max_mb          20   (1 … 1000)   Größe je Hauptlog-Teil
       files            5   (1 … 50)     Teile je Hauptlog
+      cmd_log       True                Command-Log der CLI schreiben
 
 
 2. Zeilenformat (Hauptlog)
