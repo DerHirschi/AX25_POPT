@@ -1,0 +1,5 @@
+# PoPT CLI help (cstat, en) - lines <= 79 chars, see data/help/README.txt
+@short Connect statistics of the last 7 days
+@syntax CSTAT
+@see CHIST
+Number of connects to this station per day and hour, last 7 days.

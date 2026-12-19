@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (c_excl, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Connect ohne Weg aus der MH-Liste
+@syntax C! <call> [via1 [via2 ...]] [port]
+@see CONNECT
+Wie CONNECT, aber PoPT sucht keinen Weg in der MH-Liste und nutzt kein
+Netz-Routing: der Connect geht genau wie angegeben hinaus.
+Beispiel:
+  C! MD1ABC 1

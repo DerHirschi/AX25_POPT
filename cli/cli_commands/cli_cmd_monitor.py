@@ -1,7 +1,13 @@
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 
 
 class CliCmdMonitor(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('MONITOR', 2, 'cmd_monitor', short='Monitor [port] +/- [CALL] [CALL] ...', area='node'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
         self.short_help_str = "Monitor [port] +/- [CALL] [CALL] ..."

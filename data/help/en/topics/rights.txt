@@ -1,0 +1,4 @@
+@short Which commands you may use
+The sysop decides with user levels which commands you may use. Some
+commands are only available after the sysop login (SYS) of this station.
+? and HELP only show the commands you may use.

@@ -1,0 +1,8 @@
+# PoPT CLI help (zip, en) - lines <= 79 chars, see data/help/README.txt
+@short Set or show your ZIP code
+@syntax ZIP [value]
+@see USER
+Without value: shows the stored value. With value: stores it in the user
+database of this station. Only the first word is stored.
+Example:
+  ZIP 12345

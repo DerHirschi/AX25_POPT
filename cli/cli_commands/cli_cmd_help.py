@@ -13,12 +13,18 @@ so the help never tells which sysop commands exist.
 """
 from cli.cli_help import help_render as render
 from cli.cli_help.help_store import HELP_STORE
-from cli.cli_help.registry import resolve_cmd, default_help_key, ACCESS_RIGHTS
+from cli.cli_help.registry import CliCmd, resolve_cmd, default_help_key, ACCESS_RIGHTS
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import get_strTab
 
 
 class CliCmdHelp(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('HELP', 1, 'cmd_help',  short_key='help', area='general'),
+        CliCmd('?',    0, 'cmd_shelp', short_key='cmd_shelp', area='general'),
+    )
+
     def __init__(self, cli_main, store=None):
         super().__init__(cli_main=cli_main)
         self._store = store or HELP_STORE

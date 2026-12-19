@@ -1,0 +1,4 @@
+@short Welche Befehle du benutzen darfst
+Der Sysop legt mit Benutzerstufen fest, welche Befehle du benutzen darfst.
+Manche Befehle gibt es erst nach dem Sysop-Login (SYS) dieser Station.
+? und HELP zeigen nur die Befehle, die du benutzen darfst.

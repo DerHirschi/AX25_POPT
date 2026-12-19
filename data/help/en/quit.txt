@@ -1,0 +1,6 @@
+# PoPT CLI help (quit, en) - lines <= 79 chars, see data/help/README.txt
+@short Quit: disconnect from this station
+@syntax QUIT
+@see BYE, CONV
+Ends the session. PoPT shows the connect time and the station's bye text,
+then disconnects as soon as everything has been sent.
