@@ -2,7 +2,7 @@ import re
 from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
-    SOH, NUL, EOT, STX, MSG_XH_INFO, LF
+    SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
@@ -40,6 +40,90 @@ def reply_subject(subject) -> str:
     if subject[:3].upper() == 'RE:':
         return subject
     return f"Re: {subject}"
+
+
+def _is_head_line(line: bytes) -> bool:
+    """ RFC-822 like header line of a forwarded mail (From:, To  :, X-Info: ...). """
+    low = line.lower()
+    for head in MSG_HEADER_ALL:
+        if low.startswith(head.lower()):
+            return True
+    return low.startswith(b'x-') and b':' in low[:40] and b' ' not in low[:low.find(b':')]
+
+
+def split_fwd_message(msg: bytes, eol: bytes) -> dict:
+    """
+    F1: split a received mail line by line like fbb does (FBB-Referenz F.3), nothing is lost:
+      line 0           title
+      R: lines         blank lines between R: lines are skipped (LZH path of fbb)
+      head block       optional From:/To:/X-... lines after 0..1 blank lines (OpenBCM: direct, fbb: one blank)
+      text             after the blank line that ends the head block; without head block after the
+                       blank line that follows the R: lines; further leading blank lines are cut.
+    Returns subject, stamps, head_lines, header (everything before the text, without trailing
+    blank lines), body and
+    body_offset (byte offset of the text in msg). msg itself stays the raw text.
+    """
+    lines = msg.split(eol)
+    n     = len(lines)
+    i     = 1
+    stamps = []
+    while i < n:
+        line = lines[i]
+        if line.startswith(STAMP):
+            stamps.append(line)
+            i += 1
+            continue
+        if not line.strip():
+            j = i
+            while j < n and not lines[j].strip():
+                j += 1
+            if j < n and lines[j].startswith(STAMP):
+                i = j
+                continue
+        break
+
+    head_lines = []
+    j = i
+    if j < n and not lines[j].strip():
+        j += 1
+    if j < n and _is_head_line(lines[j]):
+        while j < n and _is_head_line(lines[j]):
+            head_lines.append(lines[j])
+            j += 1
+        body_start = j
+    else:
+        body_start = i
+    while body_start < n and not lines[body_start].strip():
+        body_start += 1
+    head_end = body_start
+    while head_end > 1 and not lines[head_end - 1].strip():
+        head_end -= 1
+    # no trailing blank lines: on forward the header is rebuilt as header + blank line + text
+    header      = eol.join(lines[:head_end])
+    body        = eol.join(lines[body_start:])
+    body_offset = len(msg) - len(body)
+    return dict(
+        subject     = lines[0] if lines else b'',
+        stamps      = stamps,
+        head_lines  = head_lines,
+        header      = header,
+        body        = body,
+        body_offset = body_offset,
+    )
+
+
+def prefer_head_value(head_value: str, proposal_value: str) -> str:
+    """
+    B0.13: From:/To: carry the full call/topic, OpenBCM cuts the proposal to 6 characters
+    (CALLINFO -> CALLIN). Use the head value if the proposal value is its prefix, else the proposal.
+    """
+    head_value     = (head_value or '').strip().upper().split('-')[0]
+    proposal_value = (proposal_value or '').strip().upper()
+    if not head_value:
+        return proposal_value
+    if not proposal_value or head_value.startswith(proposal_value):
+        return head_value
+    return proposal_value
 
 
 def parse_forward_header(header):

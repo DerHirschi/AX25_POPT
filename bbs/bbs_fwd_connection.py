@@ -3,7 +3,7 @@ import time
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, EOM, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
-from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid
+from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, split_fwd_message, prefer_head_value
 from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import find_eol
 from cfg.logger_config import logger, BBS_LOG
@@ -397,9 +397,9 @@ class BBSConnection:
                     self.end_conn()
                     return
                 self._rx_msg_header[bid]['subject'] = result.get('title', b'')
-                self._parse_msg(result.get('decompressed', b''))
+                self._parse_msg_safe(result.get('decompressed', b''))
             else:
-                self._parse_msg(next_mail)
+                self._parse_msg_safe(next_mail)
         if not self._rx_msg_header:
             #    self._connection_tx(b'FF\r')
             #    self._state = 11
@@ -703,48 +703,45 @@ class BBSConnection:
         # print(f"_msg_header.keys: {self._rx_msg_header.keys()}")
         return pn_check, trigger
 
+    def _parse_msg_safe(self, msg: bytes):
+        """
+        B0.3 (F8/F9): an error in one mail must not spoil the session. The mail is dropped
+        (its BID leaves the queue of proposals), so the next mail keeps its own BID.
+        """
+        if not self._rx_msg_header:
+            return
+        bid = list(self._rx_msg_header.keys())[0]
+        try:
+            self._parse_msg(msg)
+        except Exception as ex:
+            BBS_LOG.error(self._logTag + f"MSG-Parser> Mail {bid} dropped, parser error: {ex!r}")
+            logger.exception(self._logTag + f"MSG-Parser> BID {bid}")
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
+        # _parse_msg removes the BID on success and on DB errors; make sure it is gone
+        self._rx_msg_header.pop(bid, None)
+
     def _parse_msg(self, msg: b''):
         # TODO: Again ..
         logTag  = self._logTag + f"MSG-Parser> "
         logger.debug(f"msg: {msg}")
         # Find EOL Syntax
         eol = find_eol(msg)
-        header_eol = eol + eol
-        BBS_LOG.debug(logTag + f"header_eol: {header_eol}")
         # BID und Binärmodus bestimmen
         bid = list(self._rx_msg_header.keys())[0]
         bin_mode = self._rx_msg_header.get(bid, {}).get('bin_mode', False)
         if bin_mode:
             subject = self._rx_msg_header.get(bid, {}).get('subject', b'')
             msg = subject + eol + msg
-        # msg_len     = len(msg)
-        lines       = msg.split(header_eol)
-        short       = len(lines) < 3
-
-        if not short:
-            logger.debug("Not Short <<<<<<<<<<<<<<<<<")
-            try:
-                h1_lines        = lines[0].split(eol)
-                h2_lines        = lines[1].split(eol)
-                header          = header_eol.join((lines[0], lines[1]))
-                msg             = header_eol.join(lines[2:])
-                subject         = h1_lines[0].decode("ASCII", 'ignore')
-                raw_stamps      = h1_lines[1:]
-            except IndexError:
-                BBS_LOG.error(logTag + f"IndexError: {lines}")
-                return
-        else:
-            logger.debug("Short <<<<<<<<<<<<<<<<<")
-            try:
-                h1_lines    = lines[0].split(eol)
-                h2_lines    = []
-                header      = lines[0]
-                msg         = header_eol.join(lines[1:])
-                subject     = h1_lines[0].decode("ASCII", 'ignore')
-                raw_stamps  = h1_lines[1:]
-            except IndexError:
-                BBS_LOG.error(logTag + f"IndexError: {lines}")
-                return
+        # F1: line based split like fbb, the raw text is kept (B2)
+        raw_msg     = msg
+        parts       = split_fwd_message(msg, eol)
+        lines       = [parts['subject']]
+        h1_lines    = [parts['subject']] + parts['stamps']
+        h2_lines    = parts['head_lines']
+        header      = parts['header']
+        msg         = parts['body']
+        subject     = parts['subject'].decode("ASCII", 'ignore')
+        raw_stamps  = parts['stamps']
         logger.debug("#########################################")
         logger.debug(f"h1_lines : {h1_lines}")
         logger.debug(f"h2_lines : {h2_lines}")
@@ -877,16 +874,21 @@ class BBSConnection:
             BBS_LOG.warning(logTag + f"ValueError: to_address split @: {to_address}")
             receiver_call, receiver_bbs = to_address, ''
 
-        if sender_call != self._rx_msg_header[bid]['sender']:
-            BBS_LOG.error(logTag + "Error: Sender Call != Header Sender Call")
-            BBS_LOG.error(logTag + f"{sender_call} != {self._rx_msg_header[bid]['sender']}")
-            sender_call = self._rx_msg_header[bid]['sender']
-        if receiver_call != self._rx_msg_header[bid]['receiver']:
-            BBS_LOG.error(logTag + "Error: Receiver Call != Header Receiver Call")
-            BBS_LOG.error(logTag + f"{receiver_call} != {self._rx_msg_header[bid]['receiver']}")
-            receiver_call = self._rx_msg_header[bid]['receiver']
+        # B0.13: From:/To: win over the (maybe cut) proposal fields
+        for key, head_val in (('sender', sender_call), ('receiver', receiver_call)):
+            prop_val = self._rx_msg_header[bid][key]
+            new_val  = prefer_head_value(head_val, prop_val)
+            if head_val and new_val != head_val.upper():
+                BBS_LOG.info(logTag + f"{key}: From:/To: {head_val} != proposal {prop_val}, using proposal")
+            if key == 'sender':
+                sender_call = new_val
+            else:
+                receiver_call = new_val
         if not '.' in sender_bbs and '.' in self._rx_msg_header[bid]['sender_bbs']:
             sender_bbs = self._rx_msg_header[bid]['sender_bbs']
+        if not '.' in sender_bbs and path_data:
+            # B0.13: origin BBS from the lowest R: line
+            sender_bbs = path_data[-1].get('bbs_address', '') or sender_bbs
         if not '.' in receiver_bbs and '.' in self._rx_msg_header[bid]['recipient_bbs']:
             receiver_bbs = self._rx_msg_header[bid]['recipient_bbs']
 
@@ -897,6 +899,9 @@ class BBSConnection:
 
         self._rx_msg_header[bid]['msg']           = msg.replace(eol, LF)
         self._rx_msg_header[bid]['header']        = header.replace(eol, LF)
+        # B2/C1: raw text and text offset, stored once the DB has the columns (B1)
+        self._rx_msg_header[bid]['raw']           = raw_msg
+        self._rx_msg_header[bid]['body_offset']   = parts['body_offset']
         self._rx_msg_header[bid]['path']          = path
         self._rx_msg_header[bid]['fwd_path']      = parse_fwd_paths(path) # TODO: get Time from Header timecode
         # 'R:230513/2210z @:CB0ESN.#E.W.DLNET.DEU.EU [E|JO31MK] obcm1.07b5 LT:007'
