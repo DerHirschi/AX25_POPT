@@ -12,12 +12,10 @@ FLUSH PRIVILEGES;
 """
 import time
 
-#from cfg.constant import DEBUG_LOG
 from cfg.logger_config import logger
 import mysql.connector
-from mysql.connector.errors import ProgrammingError
 
-from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
+from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError, SQLIntegrityError, SQLDataError
 
 MYSQL_CONN_ATTEMPTS = 3
 
@@ -31,7 +29,6 @@ class SQL_DB:
             try:
                 logger.debug(f"MySQL: connect attempt {attempt}/{MYSQL_CONN_ATTEMPTS}")
                 self.conn = mysql.connector.connect(**config)
-                # return mysql.connector.connect(**config)
                 break
             except (mysql.connector.Error, IOError) as err:
                 if MYSQL_CONN_ATTEMPTS is attempt:
@@ -48,61 +45,78 @@ class SQL_DB:
             self.conn.close()
             self.conn = None
 
-    def execute_query(self, query: str):
-        if self.conn:
-            if self.conn.is_connected():
-                try:
-                    with self.conn.cursor() as cursor:
-                        # print(f"Query: {query}")
-                        # cursor.execute(query)
-                        cursor.execute(query)
-                        return cursor.fetchall()
-                        # return cursor.execute(query).fetchall()
-                except AttributeError:
-                    logger.error("MySQL: connector version error, reinstall it: pip uninstall mysql-connector-python "
-                                 "mysql-connector; pip install mysql-connector-python")
-                    self.conn.close()
-                    raise SQLConnectionError("MySQL: Version error !")
-                # db_conn.close()
-                except ReferenceError:
-                    logger.warning("MySQL: ReferenceError !")
-                    time.sleep(0.3)
-                    return self.execute_query(query)
-                except ProgrammingError as e:
-                    logger.error(f'MySQL: query failed: {e}')
-                    raise SQLSyntaxError(e)
+    def _connected(self) -> bool:
+        try:
+            return bool(self.conn) and self.conn.is_connected()
+        except Exception:
+            return False
 
-        self.conn = None
-        logger.debug("MySQL: no connection")     # the caller (db_main) logs it once
-        raise SQLConnectionError("MYSQL (execute_query): Could not connect")
+    def _map_error(self, error: Exception):
+        """ mysql.connector error -> sql_Error class (the caller in db_base logs it). """
+        if isinstance(error, mysql.connector.errors.IntegrityError):
+            return SQLIntegrityError(error)
+        if isinstance(error, mysql.connector.errors.DataError):
+            return SQLDataError(error)
+        if not self._connected():
+            self.conn = None
+            return SQLConnectionError(f"MySQL: {error}")
+        return SQLSyntaxError(error)
+
+    def _execute(self, query: str, data=None, retry=True):
+        if not self._connected():
+            self.conn = None
+            logger.debug("MySQL: no connection")     # the caller (db_base) logs it once
+            raise SQLConnectionError("MYSQL (execute_query): Could not connect")
+        try:
+            cursor = self.conn.cursor()
+        except mysql.connector.Error as e:
+            raise self._map_error(e) from e
+        try:
+            if data is None:
+                cursor.execute(query)
+            else:
+                cursor.execute(query, data)
+            # no result set after INSERT/UPDATE/DDL: fetchall() would raise
+            return cursor.fetchall() if cursor.with_rows else []
+        except AttributeError:
+            logger.error("MySQL: connector version error, reinstall it: pip uninstall mysql-connector-python "
+                         "mysql-connector; pip install mysql-connector-python")
+            self.conn.close()
+            self.conn = None
+            raise SQLConnectionError("MySQL: Version error !")
+        except ReferenceError:
+            if not retry:
+                raise SQLConnectionError("MySQL: ReferenceError")
+            logger.warning("MySQL: ReferenceError, retrying once")
+            time.sleep(0.3)
+            return self._execute(query, data, retry=False)
+        except mysql.connector.Error as e:
+            raise self._map_error(e) from e
+        finally:
+            try:
+                cursor.close()
+            except Exception:
+                pass
+
+    def execute_query(self, query: str):
+        return self._execute(query)
 
     def execute_query_bin(self, query_str: str, query_data: tuple):
-        if self.conn:
-            if self.conn.is_connected():
-                try:
-                    # with self.conn.cursor() as cursor:
-                    cursor = self.conn.cursor()
-                    # print(f"Query: {query_str}")
-                    # print(f"QData: {query_data}")
-                    cursor.execute(query_str, query_data)
-                    return cursor.fetchall()
-                except AttributeError:
-                    logger.error("MySQL: connector version error, reinstall it: pip uninstall mysql-connector-python "
-                                 "mysql-connector; pip install mysql-connector-python")
-                    self.conn.close()
-                    raise SQLConnectionError("MySQL: Version error !")
-                except mysql.connector.errors.DataError as e:
-                    logger.error(f"MySQL: data error: {e}, query: {query_str}")
-                    logger.debug(f"MySQL: query data: {query_data}")
-                    raise e
-                # db_conn.close()
-        self.conn = None
-        logger.debug("MySQL: no connection")     # the caller (db_main) logs it once
-        raise SQLConnectionError("MYSQL (execute_query): Could not connect")
+        return self._execute(query_str, query_data)
 
     def commit_query(self):
         if self.conn:
-            self.conn.commit()
+            try:
+                self.conn.commit()
+            except mysql.connector.Error as e:
+                raise self._map_error(e) from e
+
+    def rollback(self):
+        if self.conn:
+            try:
+                self.conn.rollback()
+            except mysql.connector.Error as e:
+                raise self._map_error(e) from e
 
     def get_all_tables(self):
         """

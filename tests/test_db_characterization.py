@@ -10,15 +10,15 @@ In-memory SQLite and a MySQL stand-in only; no files, no network. All data is in
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import inspect
 import re
-import sqlite3
 import threading
+import time
 import unittest
 from datetime import datetime
 
 from sql_db import sql_str
 from sql_db.db_main import SQL_Database
-from sql_db.sql_Error import SQLSyntaxError
-from db_fixtures import (DEST_BBS, OTHER, OWN, OWN_BBS, STAT_TIME, make_memory_db, make_mysql_db,
+from sql_db.sql_Error import SQLIntegrityError, SQLSyntaxError
+from db_fixtures import (DEST_BBS, OTHER, OWN, OWN_BBS, STAT_TIME, lock_is_free, make_memory_db, make_mysql_db,
                          make_sqlite_backend)
 
 PUBLIC_METHODS = [
@@ -43,7 +43,7 @@ PUBLIC_METHODS = [
     'bbs_unhold_msg_by_BID', 'bbs_update_out_msg', 'check_tables_exists', 'close_db', 'create_db_tables', 'db_commit',
     'fwd_node_get', 'pms_copy_outMsg_by_MID', 'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid',
     'pms_save_outMsg_by_MID', 'pms_setFlag_fwdQ_by_MID', 'pms_setFlag_outMsg_by_MID', 'pms_set_bid',
-    'update_db_tables',
+    'transaction', 'update_db_tables',
 ]
 
 # (method, args, row count, row length, first column of each row) on make_memory_db(all_states=True)
@@ -264,55 +264,12 @@ class TestWrites(unittest.TestCase):
 class TestKnownBugs(unittest.TestCase):
     """ Today's behaviour of known bugs (ids from BERICHT_DB_ANALYSE.md). Each test flips in the round fixing it. """
 
-    def test_b1_lock_stays_set_after_integrity_error(self):
-        """ B1 (D2): an exception other than SQLConnectionError leaves _access set; later calls would wait forever. """
-        db = make_memory_db()
-        query = "INSERT INTO pms_fwd_q (FWDID, BID, MID, from_call, from_bbs, from_bbs_call, to_call, to_bbs, " \
-                "to_bbs_call, fwd_bbs_call, type) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s);"
-        data = ('O1-' + DEST_BBS, 'O1', 1, OWN, OWN_BBS, OWN_BBS, 'MD3AAA', DEST_BBS, DEST_BBS, DEST_BBS, 'P')
-        with self.assertRaises(sqlite3.IntegrityError):
-            db._commit_query_bin(query, data)
-        self.assertTrue(db._access)
-
-    def test_b1_lock_stays_set_after_syntax_error(self):
-        db = make_memory_db()
-        with self.assertRaises(SQLSyntaxError):
-            db._commit_query("SELECT * FROM no_such_table;")
-        self.assertTrue(db._access)
-
-    def test_b1_lock_free_after_success(self):
-        db = make_memory_db()
-        db.bbs_get_ll(OWN)
-        self.assertFalse(db._access)
-
-    def test_b1_waiting_caller_blocks(self):
-        """ B1 (D2): with the flag left set, the next caller does not come back. """
-        db = make_memory_db()
-        db._access = True
-        done = threading.Event()
-        worker = threading.Thread(target=lambda: (db.bbs_get_MID(), done.set()), daemon=True)
-        worker.start()
-        self.assertFalse(done.wait(0.3))
-        db._access = False
-        self.assertTrue(done.wait(2))
-
     def test_b2_port_stat_index_never_created(self):
         """ B2 (D4): check_tables_exists('port_stat') skips the index ('port_stat' is looked up in the table dict). """
         db = make_memory_db(with_data=False)
         db.check_tables_exists('port_stat')
         idx = db.db.conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='PortStatistic'")
         self.assertEqual([r[0] for r in idx if not r[0].startswith('sqlite_')], [])
-
-    def test_b3_wx_insert_not_committed(self):
-        """ B3 (D2): aprsWX_insert_data uses _send_query_bin; the insert stays in an open transaction. """
-        db = make_memory_db()
-        db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
-        self.assertTrue(db.db.conn.in_transaction)
-
-    def test_b3_ack_not_committed(self):
-        db = make_memory_db()
-        db.bbs_ack_fwdQ_by_FWD_ID('O1-' + DEST_BBS, 'S+')
-        self.assertTrue(db.db.conn.in_transaction)
 
     def test_b5_wx_call_missing_comma(self):
         """ B5 (D6, with gui/plots/guiAPRS_wx_plot.py): 'rx_time " "distance' -> 17 columns, rx_time alias
@@ -330,24 +287,172 @@ class TestKnownBugs(unittest.TestCase):
         self.assertEqual(db.db.conn.execute("SELECT luminosity FROM APRSwx").fetchone()[0], '')
 
 
-    def test_b8_db_off_type_errors(self):
-        """ B8 (D2): with db=None the access methods return None and callers index it. """
-        db = make_memory_db()
-        db.db = None
-        for call in (lambda: db.bbs_check_mid_exists('P1'), lambda: db.bbs_check_fwdID_exists('x'),
-                     db.bbs_get_MID):
-            with self.assertRaises(TypeError):
-                call()
-        with self.assertRaises(AttributeError):
-            db.pms_get_bid()
-        self.assertIsNone(db.bbs_get_ll(OWN))
-
     def test_b16_injection_filter_drops_mail(self):
         """ B16 (D6, BBS>DB-3): a harmless text that looks like SQL makes bbs_insert_msg_fm_fwd drop the mail. """
         db = make_memory_db()
         msg = dict(FWD_MSG, msg=b"SQL quiz: what does ' or 1=1 do in a login form?")
         self.assertFalse(db.bbs_insert_msg_fm_fwd(msg))
         self.assertFalse(db.bbs_check_mid_exists('F1'))
+
+
+class TestLockAndErrors(unittest.TestCase):
+    """ D2: RLock instead of the _access flag (B1), driver errors as sql_Error classes, commits for writes (B3),
+    safe results with the database switched off (B8). """
+
+    FWD_DUP = ("INSERT INTO pms_fwd_q (FWDID, BID, MID, from_call, from_bbs, from_bbs_call, to_call, to_bbs, "
+               "to_bbs_call, fwd_bbs_call, type) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s);")
+    FWD_DUP_DATA = ('O1-' + DEST_BBS, 'O1', 1, OWN, OWN_BBS, OWN_BBS, 'MD3AAA', DEST_BBS, DEST_BBS, DEST_BBS, 'P')
+
+    def test_b1_lock_free_after_integrity_error(self):
+        db = make_memory_db()
+        with self.assertLogs('PoPT', 'ERROR'):
+            with self.assertRaises(SQLIntegrityError):
+                db._commit_query_bin(self.FWD_DUP, self.FWD_DUP_DATA)
+        self.assertTrue(lock_is_free(db))
+        self.assertEqual(db.bbs_get_MID(), 2)
+
+    def test_b1_lock_free_after_syntax_error(self):
+        db = make_memory_db()
+        for call in (lambda: db._commit_query("SELECT * FROM no_such_table;"),
+                     lambda: db._send_query_bin("SELECT * FROM no_such_table WHERE a=%s;", (1,))):
+            with self.assertLogs('PoPT', 'ERROR'):
+                with self.assertRaises(SQLSyntaxError):
+                    call()
+            self.assertTrue(lock_is_free(db))
+
+    def test_b1_lock_free_after_success(self):
+        db = make_memory_db()
+        db.bbs_get_ll(OWN)
+        self.assertTrue(lock_is_free(db))
+
+    def test_b1_error_in_one_thread_does_not_block_another(self):
+        """ Thread A fails inside a transaction, thread B (waiting for the lock) gets its answer right after. """
+        db = make_memory_db()
+        a_inside, results = threading.Event(), []
+
+        def thread_a():
+            try:
+                with db.transaction():
+                    a_inside.set()
+                    time.sleep(0.2)
+                    db._run(self.FWD_DUP, self.FWD_DUP_DATA)
+            except SQLIntegrityError:
+                results.append('A failed')
+
+        def thread_b():
+            a_inside.wait(2)
+            results.append(db.bbs_get_MID())
+
+        with self.assertLogs('PoPT', 'ERROR'):
+            workers = [threading.Thread(target=thread_a, daemon=True), threading.Thread(target=thread_b, daemon=True)]
+            for w in workers:
+                w.start()
+            for w in workers:
+                w.join(3)
+        self.assertEqual(results, ['A failed', 2])
+
+    def test_lock_serialises_threads(self):
+        db = make_memory_db()
+        with db.transaction():
+            done = threading.Event()
+            threading.Thread(target=lambda: (db.bbs_get_MID(), done.set()), daemon=True).start()
+            self.assertFalse(done.wait(0.2))
+        self.assertTrue(done.wait(2))
+
+    def test_b3_writes_are_committed(self):
+        db = make_memory_db()
+        db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        self.assertFalse(db.db.conn.in_transaction)
+        db.bbs_ack_fwdQ_by_FWD_ID('O1-' + DEST_BBS, 'S+')
+        self.assertFalse(db.db.conn.in_transaction)
+        db.bbs_ack_outMsg_by_BID('O1', 'S+')
+        self.assertFalse(db.db.conn.in_transaction)
+        db.pms_set_bid(100)
+        self.assertFalse(db.db.conn.in_transaction)
+        self.assertEqual(db.pms_get_bid(), 99)
+
+    def test_b8_db_off_safe_results(self):
+        db = make_memory_db()
+        db.db = None
+        self.assertIs(db.bbs_check_mid_exists('P1'), False)
+        self.assertIs(db.bbs_check_fwdID_exists('x'), False)
+        self.assertEqual(db.bbs_get_MID(), 0)
+        self.assertEqual(db.pms_get_bid(), 1)
+        self.assertIs(db.pms_set_bid(5), False)
+        self.assertIsNone(db.bbs_get_ll(OWN))
+        db.db_commit()
+        with db.transaction():
+            self.assertIsNone(db._run("SELECT 1;"))
+
+    def test_connection_lost_switches_db_off(self):
+        db = make_memory_db()
+        db.db.close()      # backend without connection -> SQLConnectionError
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertIsNone(db.bbs_get_ll(OWN))
+        self.assertIsNone(db.db)
+        self.assertTrue(db.error)
+        self.assertTrue(lock_is_free(db))
+
+    def test_rollback_after_error_outside_transaction(self):
+        """ A failing statement leaves no open transaction behind. """
+        db = make_memory_db()
+        with self.assertLogs('PoPT', 'ERROR'):
+            with self.assertRaises(SQLIntegrityError):
+                db._commit_query_bin(self.FWD_DUP, self.FWD_DUP_DATA)
+        self.assertFalse(db.db.conn.in_transaction)
+
+
+class TestTransaction(unittest.TestCase):
+    """ D2: transaction() commits several statements together or none of them. """
+
+    SET_FLAG = "UPDATE pms_out_msg SET flag=%s WHERE MID=%s;"
+
+    def flags(self, db):
+        return [r[0] for r in db.db.conn.execute("SELECT flag FROM pms_out_msg ORDER BY MID")]
+
+    def test_commit_together(self):
+        db = make_memory_db()
+        with db.transaction():
+            db._commit_query_bin(self.SET_FLAG, ('S+', 1))
+            self.assertTrue(db.db.conn.in_transaction)      # no commit inside the block
+            db._commit_query_bin(self.SET_FLAG, ('S+', 2))
+        self.assertFalse(db.db.conn.in_transaction)
+        self.assertEqual(self.flags(db), ['S+', 'S+'])
+
+    def test_rollback_on_error(self):
+        db = make_memory_db()
+        with self.assertRaises(ValueError):
+            with db.transaction():
+                db._commit_query_bin(self.SET_FLAG, ('S+', 1))
+                raise ValueError('stop')
+        self.assertEqual(self.flags(db), ['F', 'F'])
+        self.assertTrue(lock_is_free(db))
+
+    def test_rollback_on_sql_error(self):
+        db = make_memory_db()
+        with self.assertLogs('PoPT', 'ERROR'):
+            with self.assertRaises(SQLIntegrityError):
+                with db.transaction():
+                    db._commit_query_bin(self.SET_FLAG, ('S+', 1))
+                    db._commit_query_bin(TestLockAndErrors.FWD_DUP, TestLockAndErrors.FWD_DUP_DATA)
+        self.assertEqual(self.flags(db), ['F', 'F'])
+
+    def test_nested_joins_outer(self):
+        db = make_memory_db()
+        with self.assertRaises(ValueError):
+            with db.transaction():
+                with db.transaction():
+                    db._commit_query_bin(self.SET_FLAG, ('S+', 1))
+                self.assertTrue(db.db.conn.in_transaction)  # inner end does not commit
+                raise ValueError('stop')
+        self.assertEqual(self.flags(db), ['F', 'F'])
+
+    def test_mysql_commit_once(self):
+        db, fake = make_mysql_db(self)
+        with db.transaction():
+            db._commit_query_bin(self.SET_FLAG, ('S+', 1))
+            db._commit_query_bin(self.SET_FLAG, ('S+', 2))
+        self.assertEqual(fake.commits, 1)
 
 
 class TestMySqlPath(unittest.TestCase):

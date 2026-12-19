@@ -3,6 +3,7 @@
 No files are opened, no port handler and no GUI are needed. All calls, BIDs and texts are invented.
 """
 import sqlite3
+import threading
 
 from sql_db.db_main import SQL_Database
 from sql_db.sql_str import SQLITE_APRS_TABLES, SQLITE_BBS_TABLES, SQLITE_PORT_STATISTIK_TAB
@@ -18,8 +19,8 @@ def _bare_database(backend, mysql=False) -> SQL_Database:
     """ SQL_Database without running __init__ (no config, no connection attempt). """
     db = SQL_Database.__new__(SQL_Database)
     db._logTag = "Database: "
+    db._init_base()
     db.error = False
-    db._access = False
     db._port_handler = None
     db.MYSQL = mysql
     db._db_config = {}
@@ -136,11 +137,30 @@ class FakeMySQL:
     def commit_query(self):
         self.commits += 1
 
+    def rollback(self):
+        self.rollbacks = getattr(self, 'rollbacks', 0) + 1
+
     def get_all_tables(self):
         return []
 
     def close(self):
         pass
+
+
+def lock_is_free(db, timeout=1.0) -> bool:
+    """ True if another thread can take the DB lock (the RLock is reentrant, so this thread cannot tell). """
+    got = []
+
+    def probe():
+        ok = db._lock.acquire(timeout=timeout)
+        got.append(ok)
+        if ok:
+            db._lock.release()
+
+    worker = threading.Thread(target=probe, daemon=True)
+    worker.start()
+    worker.join(timeout + 1)
+    return got == [True]
 
 
 def make_mysql_db(case=None, result=None):
