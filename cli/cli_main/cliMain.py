@@ -56,6 +56,9 @@ class DefaultCLI(object):
         CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
                deny=('BOX', 'MCAST')),
         CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',)),
+        # TNN sends 'convers' on a converse host link (DEV-Converse V2b): hidden, only from CONVE on
+        CliCmd('CONVERS', 5, '_cmd_conv',              short='Converse (TNN host link)', area='conv',
+               hidden=True, help_key='conv', deny=('MCAST',)),
     )
     CMDS_CHANNEL = (
         CliCmd('CH',  2, '_cmd_ch',  short_key='cmd_help_ch', area='node', log_args='none'),
@@ -271,6 +274,11 @@ class DefaultCLI(object):
     @property
     def command_set(self):
         return self._command_set
+
+    def resolve(self, inp: str, cmds) -> list:
+        """ Commands matching the input (registry.resolve_cmd, hidden commands only in full). """
+        return resolve_cmd(inp, cmds, lambda c: self._command_set[c][0],
+                           lambda c: bool(getattr(self._cmd_meta.get(c), 'hidden', False)))
 
     @property
     def cmd_meta(self):
@@ -671,7 +679,7 @@ class DefaultCLI(object):
             inp_cmd = str(self._cmd.decode(self._encoding[0], 'ignore'))
             inp_cmd = inp_cmd.replace(' ', '')
             cmds    = self.get_allowed_cmds()
-            treffer = resolve_cmd(inp_cmd, cmds, lambda c: self._command_set[c][0])
+            treffer = self.resolve(inp_cmd, cmds)
 
             self._cmd = b''
 
@@ -682,7 +690,7 @@ class DefaultCLI(object):
                 if ret is not None:
                     return ret
                 # command log: 'denied' = exists but not allowed (the user still sees 'unknown')
-                known = resolve_cmd(inp_cmd, list(self._command_set), lambda c: self._command_set[c][0])
+                known = self.resolve(inp_cmd, list(self._command_set))
                 if len(known) == 1:
                     self._log_cmd(known[0], cmd_log.RES_DENIED)
                 else:

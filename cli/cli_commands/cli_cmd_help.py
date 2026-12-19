@@ -15,7 +15,7 @@ import os
 
 from cli.cli_help import help_render as render
 from cli.cli_help.help_store import HELP_STORE, lang_dir
-from cli.cli_help.registry import CliCmd, resolve_cmd, default_help_key, ACCESS_RIGHTS
+from cli.cli_help.registry import CliCmd, default_help_key, ACCESS_RIGHTS
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import get_strTab
 
@@ -95,7 +95,7 @@ class CliCmdHelp(CliModulBase):
         if arg == 'INDEX' and len(words) == 1 and 'INDEX' not in allowed:
             names = [n for n in self._listed(allowed) if self._store.has_page(self._key(n), self._lang)]
             return self._out(render.index_page(names, self._store.list_topics(self._lang)))
-        hits = resolve_cmd(arg, allowed, lambda c: self._cliMain.command_set[c][0])
+        hits = self._cliMain.resolve(arg, allowed)
         if len(hits) == 1:
             return self._out(self._detail(hits[0], words[1:]))
         topic = self._store.get_topic(arg, self._lang)
@@ -144,7 +144,7 @@ class CliCmdHelp(CliModulBase):
         allowed = list(self._cliMain.get_allowed_cmds())
         if not words:
             return render.short_list(self._listed(allowed))
-        hits = resolve_cmd(words[0].upper(), allowed, lambda c: self._cliMain.command_set[c][0])
+        hits = self._cliMain.resolve(words[0].upper(), allowed)
         if len(hits) == 1:
             name = hits[0]
             return self._out(render.one_line(name, self._cliMain.command_set[name][0], self._short(name)))
