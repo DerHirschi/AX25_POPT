@@ -59,7 +59,11 @@ def save_rx_error(raw: bytes, bid: str, partner: str, reason: str, path=RX_ERROR
             n += 1
         with open(file, 'wb') as f:
             f.write(head + raw[:file_max])
-        _prune(path, max_files, max_bytes)
-        return file
     except Exception:
         return ''
+    try:
+        _prune(path, max_files, max_bytes)
+    except Exception:
+        # BBS-13: the mail is written, a failing clean-up must not hide its file name
+        pass
+    return file

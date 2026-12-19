@@ -100,6 +100,12 @@ class TestKeepRxError(unittest.TestCase):
             save_rx_error(b'c', str(i), 'MD7BOX', 'x', path=self.dir, max_files=3)
         self.assertEqual(3, len(os.listdir(self.dir)))
 
+    def test_prune_error_still_returns_name(self):
+        from bbs import bbs_rx_error_store
+        with mock.patch.object(bbs_rx_error_store, '_prune', side_effect=OSError('gone')):
+            f = save_rx_error(b'x', '1', 'MD7BOX', 'x', path=self.dir)
+        self.assertTrue(f and os.path.isfile(f))
+
     def test_unwritable_returns_empty(self):
         blocker = os.path.join(self._tmp.name, 'file')
         open(blocker, 'w').close()
