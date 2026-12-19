@@ -5,7 +5,7 @@ Neu:
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
   /verbose, /width, /charset, /all, /imsg, /quit ...), Ausgaben im TNN-Format,
-  Zeichensatz je Teilnehmer, Flutschutz (5 Zeilen in 10 s). Name ist das Rufzeichen
+  Zeichensatz je Teilnehmer, Flutschutz (20 Zeilen in 10 s). Name ist das Rufzeichen
   ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
   Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
   Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
