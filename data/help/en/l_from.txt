@@ -1,0 +1,7 @@
+# PoPT CLI help (l_from, en) - lines <= 79 chars, see data/help/README.txt
+@short List bulletins from a call
+@syntax L< <call>
+@see L>, L@, LB
+Lists the bulletins written by <call>.
+Example:
+  L< MD1ABC

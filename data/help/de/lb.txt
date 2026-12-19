@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (lb, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Alle Bulletins auflisten
+@syntax LB
+@see LM, L<, L>, L@, R
+Listet alle Bulletins der Mailbox, neueste zuerst.
+Spalten: Nachrichtennummer, Typ/Status, Groesse, an @ BBS, von,
+Datum/Zeit, Titel. Lesen mit R <nummer>.
+Lange Listen halten nach jeder Seite an (siehe OP).

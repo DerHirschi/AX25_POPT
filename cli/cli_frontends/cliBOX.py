@@ -6,6 +6,7 @@ from bbs.bbs_fnc import generate_sid
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
+from cli.cli_help.registry import CliCmd
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from fnc.ax25_fnc import validate_ax25Call
@@ -19,6 +20,26 @@ class BoxCLI(DefaultCLI):
     sw_id               = BBS_SW_ID
     can_sidestop        = True
     new_aprs_msg_noty   = True
+
+    # Mail box commands (registry, cli/cli_help/registry.py). Names, short forms, handlers and
+    # order unchanged; only the declaration moved here (DEV-CLI B6, agreed by DEV-Koordination).
+    CMDS_BOX = (
+        CliCmd('LB',      2, '_cmd_box_lb',      short_key='cmd_lb',      area='bbs'),
+        CliCmd('LN',      2, '_cmd_box_ln',      short_key='cmd_ln',      area='bbs'),
+        CliCmd('LM',      2, '_cmd_box_lm',      short_key='cmd_lm',      area='bbs'),
+        CliCmd('LL',      2, '_cmd_box_ll',      short_key='cmd_ll',      area='bbs'),
+        CliCmd('L<',      2, '_cmd_box_l_from',  short_key='cmd_l_from',  area='bbs'),
+        CliCmd('L>',      2, '_cmd_box_l_to',    short_key='cmd_l_to',    area='bbs'),
+        CliCmd('L@',      2, '_cmd_box_l_at',    short_key='cmd_l_at',    area='bbs'),
+        CliCmd('R',       1, '_cmd_box_r',       short_key='cmd_r',       area='bbs'),
+        CliCmd('SP',      2, '_cmd_box_sp',      short_key='cmd_sp',      area='bbs'),
+        CliCmd('SB',      2, '_cmd_box_sb',      short_key='cmd_sb',      area='bbs'),
+        CliCmd('SR',      2, '_cmd_box_sr',      short_key='cmd_sr',      area='bbs'),
+        CliCmd('KM',      2, '_cmd_box_km',      short_key='cmd_km',      area='bbs'),
+        CliCmd('K',       1, '_cmd_box_k',       short_key='cmd_k',       area='bbs'),
+        CliCmd('MR',      2, '_cmd_box_mr',      short_key='cmd_mr',      area='bbs'),
+        CliCmd('FWDINFO', 4, '_cmd_box_fwdinfo', short_key='cmd_fwdinfo', area='bbs'),
+    )
 
     def __init__(self, connection):
         DefaultCLI.__init__(self, connection=connection)
@@ -47,25 +68,7 @@ class BoxCLI(DefaultCLI):
         self._s9_state          = 0
 
     def init(self):
-        self._command_set.update({
-            # BOX
-            'LB'     : (2, self._cmd_box_lb, self._getTabStr_CLI('cmd_lb'), False),
-
-            'LN'     : (2, self._cmd_box_ln, self._getTabStr_CLI('cmd_ln'), False),
-            'LM'     : (2, self._cmd_box_lm, self._getTabStr_CLI('cmd_lm'), False),
-            'LL'     : (2, self._cmd_box_ll, self._getTabStr_CLI('cmd_ll'), False),
-            'L<'     : (2, self._cmd_box_l_from, self._getTabStr_CLI('cmd_l_from'), False),
-            'L>'     : (2, self._cmd_box_l_to, self._getTabStr_CLI('cmd_l_to'), False),
-            'L@'     : (2, self._cmd_box_l_at, self._getTabStr_CLI('cmd_l_at'), False),
-            'R'      : (1, self._cmd_box_r, self._getTabStr_CLI('cmd_r'), False),
-            'SP'     : (2, self._cmd_box_sp, self._getTabStr_CLI('cmd_sp'), False),
-            'SB'     : (2, self._cmd_box_sb, self._getTabStr_CLI('cmd_sb'), False),
-            'SR'     : (2, self._cmd_box_sr, self._getTabStr_CLI('cmd_sr'), False),
-            'KM'     : (2, self._cmd_box_km, self._getTabStr_CLI('cmd_km'), False),
-            'K'      : (1, self._cmd_box_k, self._getTabStr_CLI('cmd_k'), False),
-            'MR'     : (2, self._cmd_box_mr, self._getTabStr_CLI('cmd_mr'), False),
-            'FWDINFO': (4, self._cmd_box_fwdinfo, self._getTabStr_CLI('cmd_fwdinfo'), False),
-        })
+        self._register(self, self.CMDS_BOX)
 
         self._StateManager.add_state(0, self._s0)
         self._StateManager.add_state(1, self._s1)

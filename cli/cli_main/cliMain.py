@@ -58,7 +58,7 @@ class DefaultCLI(object):
     )
     # Sysop login (handlers in BaycomLoginServer, see self._BaycomAuth_srv)
     CMDS_AUTH = (
-        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop'),
+        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop', log_args='none'),
         CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop'),
     )
 

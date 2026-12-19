@@ -1,0 +1,7 @@
+# PoPT CLI-Hilfe (l_from, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bulletins von einem Rufzeichen auflisten
+@syntax L< <call>
+@see L>, L@, LB
+Listet die Bulletins, die <call> geschrieben hat.
+Beispiel:
+  L< MD1ABC
