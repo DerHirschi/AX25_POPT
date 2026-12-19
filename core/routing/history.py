@@ -8,6 +8,16 @@ Files (JSON lines, one object per line, never committed):
                            node-, nrr, check, cfg, ip); route+/route-/l4 are only counted
     hours_YYYY-MM.jsonl    one record per hour (see HourStats.record())
 
+Hour record fields of R2 (2026-12-19, read by DEV-Statistik via load_history/history_stats; sums,
+counts and maxima only, no stored means, so hours add up to days):
+    counts['flap']         nodes lost (node-) and learned again (node+) within FLAP_WINDOW s
+    flaps                  {node: n} the FLAP_TOP nodes that flapped most in this hour
+    flaps_rest             sum of the flaps of all other nodes
+    flaps_via              {node: link} best link of a flapping node at the end of the hour ('' = gone)
+    links[link]['flap']    flaps of the nodes that are reached over this link at the end of the hour
+    link_min               {link: [minutes up, minutes seen]} availability per link (minute tick)
+    rtt                    {link: [sum, count, max]} measured L3RTT / L+ round trip, unit 10 ms
+
 Thread model: HourStats and RoutingHistory.event()/hour() are called by the routing worker
 (db.lock held) and only put lines into a queue. The writer thread does all file I/O
 (buffered, at most FLUSH_SEC old). load_history() reads the files in a GUI helper thread.
@@ -18,10 +28,14 @@ import os
 import queue
 import threading
 import time
+from collections import deque
 
 from cfg.logger_config import logger
 
 FLUSH_SEC = 60
+FLAP_WINDOW = 600           # s: node lost and learned again within this time = one flap
+FLAP_TOP = 20               # nodes per hour with their own flap count (the rest as one sum)
+RECENT_HOURS = 24           # closed hours kept in memory (CLI ROUTING FLAP, no file I/O in the worker)
 COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
 LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text starts with the link call
 
@@ -53,6 +67,9 @@ class HourStats:
         self.links = {}                # link -> {kind: n}
         self.nodes_min = None
         self.nodes_max = None
+        self.flaps = {}                # node -> n
+        self.link_min = {}             # link -> [minutes up, minutes seen]
+        self.rtt = {}                  # link -> [sum, count, max] (10 ms)
 
     def count(self, kind: str, link: str = '', num: int = 1):
         self.counts[kind] = self.counts.get(kind, 0) + num
@@ -64,13 +81,50 @@ class HourStats:
         self.nodes_min = num if self.nodes_min is None else min(self.nodes_min, num)
         self.nodes_max = num if self.nodes_max is None else max(self.nodes_max, num)
 
+    def flap(self, node: str):
+        self.flaps[node] = self.flaps.get(node, 0) + 1
+        self.count('flap')
+
+    def link_minute(self, link: str, up: bool):
+        entry = self.link_min.setdefault(link, [0, 0])
+        entry[0] += 1 if up else 0
+        entry[1] += 1
+
+    def add_rtt(self, link: str, rtt: int):
+        rtt = int(rtt)
+        entry = self.rtt.get(link)
+        if entry is None:
+            self.rtt[link] = [rtt, 1, rtt]
+        else:
+            entry[0] += rtt
+            entry[1] += 1
+            entry[2] = max(entry[2], rtt)
+
+    def top_flaps(self, num: int = FLAP_TOP) -> tuple:
+        """({node: n} of the num nodes that flapped most, sum of the others)."""
+        ranked = sorted(self.flaps.items(), key=lambda item: (-item[1], item[0]))
+        return dict(ranked[:num]), sum(n for _node, n in ranked[num:])
+
     def record(self, end: float, nodes: int, links_up: int, check: dict, traffic: dict,
-               partial: bool = False) -> dict:
+               partial: bool = False, via=None) -> dict:
+        """via(node) -> link call of its best route ('' = none), only for the flapping nodes."""
         self.nodes(nodes)
+        flaps, rest = self.top_flaps()
+        flaps_via = {}
+        for node, num in self.flaps.items():
+            link = via(node) if via is not None else ''
+            if node in flaps:
+                flaps_via[node] = link
+            if link:
+                entry = self.links.setdefault(link, {})
+                entry['flap'] = entry.get('flap', 0) + num
         return dict(t=self.start, end=end, hour=time.strftime('%Y-%m-%d %H', time.localtime(self.start)),
                     partial=partial, nodes=nodes, nodes_min=self.nodes_min, nodes_max=self.nodes_max,
                     links_up=links_up, counts=dict(self.counts), links={k: dict(v) for k, v in self.links.items()},
-                    check=dict(check), traffic=traffic.get('traffic', {}), ports=traffic.get('ports', {}))
+                    check=dict(check), traffic=traffic.get('traffic', {}), ports=traffic.get('ports', {}),
+                    flaps=flaps, flaps_rest=rest, flaps_via=flaps_via,
+                    link_min={k: list(v) for k, v in self.link_min.items()},
+                    rtt={k: list(v) for k, v in self.rtt.items()})
 
 
 class RoutingHistory:
@@ -82,26 +136,62 @@ class RoutingHistory:
         self._thread = None
         self.hour = HourStats(hour_start(time.time()))
         self.errors = 0
+        self.recent = deque(maxlen=RECENT_HOURS)    # closed hour records (also with history off)
+        self._lost = {}                             # node -> time of node- (flap detection)
 
     # ------------------------------------------------------------------ worker side
     def on_change(self, kind: str, text: str):
         """RoutingDB.change_hook: every change log entry."""
         link = link_of(kind, text)
         self.hour.count(kind, link)
+        if kind in ('node-', 'node+'):
+            self._node_change(kind, text.split(' ', 1)[0].strip())
         if self.enabled and kind not in COUNT_ONLY:
             self._put('events', dict(t=int(time.time() * 10) / 10, k=kind, x=text, l=link))
 
     def count(self, kind: str, link: str = ''):
         self.hour.count(kind, link)
 
+    def rtt(self, link: str, value: int):
+        """Worker: a measured round trip time of a link (10 ms)."""
+        self.hour.add_rtt(link, value)
+
+    def _node_change(self, kind: str, node: str, now: float | None = None):
+        """node- remembers the time; node+ within FLAP_WINDOW counts one flap."""
+        now = time.time() if now is None else now
+        if kind == 'node-':
+            if len(self._lost) > 5000:          # bounded: forget the oldest losses
+                for old in sorted(self._lost, key=self._lost.get)[:1000]:
+                    del self._lost[old]
+            self._lost[node] = now
+            return
+        lost = self._lost.pop(node, None)
+        if lost is not None and now - lost <= FLAP_WINDOW:
+            self.hour.flap(node)
+
+    def recent_flaps(self, hours: int = 1) -> tuple:
+        """Worker (CLI ROUTING FLAP, status block): ({node: n}, {node: link}, rest) of the running
+        hour and the last hours-1 closed hours; newest link wins; rest = flaps_rest of those hours."""
+        flaps, via, rest = dict(self.hour.flaps), {}, 0
+        closed = max(0, min(int(hours), RECENT_HOURS + 1) - 1)
+        for record in (list(self.recent)[-closed:] if closed else []):
+            for node, num in record.get('flaps', {}).items():
+                flaps[node] = flaps.get(node, 0) + num
+            via.update({k: v for k, v in record.get('flaps_via', {}).items() if v})
+            rest += record.get('flaps_rest', 0)
+        return flaps, via, rest
+
     def hour_due(self, now: float) -> bool:
         return now - self.hour.start >= 3600
 
     def close_hour(self, now: float, nodes: int, links_up: int, check: dict, traffic: dict,
-                   partial: bool = False):
-        record = self.hour.record(now, nodes, links_up, check, traffic, partial=partial)
+                   partial: bool = False, via=None):
+        record = self.hour.record(now, nodes, links_up, check, traffic, partial=partial, via=via)
+        self.recent.append(record)
         if self.enabled:
             self._put('hours', record)
+        for node in [n for n, t in self._lost.items() if now - t > FLAP_WINDOW]:
+            del self._lost[node]
         self.hour = HourStats(hour_start(now))
         self.hour.nodes(nodes)
 

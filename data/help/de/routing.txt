@@ -3,7 +3,7 @@
 @syntax ROUTING [STAT]
 @syntax ROUTING CIRCUITS
 @syntax ROUTING LOG [n]
-@syntax ROUTING CHECK | AUTO | DEBUG
+@syntax ROUTING CHECK | AUTO | DEBUG | FLAP
 @see LINKS, ROUTES, NODES
 ROUTING zeigt den Zustand des NET/ROM-Routings: Knoten, aktive Links,
 Knotenzahl, L4-Verbindungen und Zähler. CIRCUITS listet die
@@ -46,3 +46,8 @@ ROUTING DEBUG STATUS NOW         Statusblock sofort ins Log und zeigen
 ROUTING DEBUG SIZE <1..100> <1..50>  MB je Datei, Anzahl Dateien
 ROUTING DEBUG MARK <text>        Markierung ins Log schreiben
 ROUTING DEBUG BUNDLE [notiz]     Debug-Paket (zip) nach data/logs/ schreiben
+@sub FLAP
+ROUTING FLAP [1..24] zeigt die Knoten, die in den letzten Stunden
+(Standard 1) verschwunden und binnen 10 Minuten wieder aufgetaucht sind
+("Flattern"), mit Anzahl und dem Link, über den sie erreicht werden.
+Die Zahlen stehen auch je Stunde in data/routing/hours_*.jsonl.

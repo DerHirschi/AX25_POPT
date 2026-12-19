@@ -613,6 +613,8 @@ class RoutingEngine:
             self.ip.minute_tick()
             self.traffic.minute_tick()
             self.history.hour.nodes(len(self.db.nodes))
+            for peer in self.db.peers:
+                self.history.hour.link_minute(peer.call, peer.is_up)
             self._status_tick()
             if self.history.hour_due(time.time()):
                 self._close_hour()
@@ -650,6 +652,10 @@ class RoutingEngine:
                  f'  {"link":<10} {"port":>4} {"typ":<5} {"state":<10} {"q":>4} {"my":>4} {"his":>4} {"rts":>3} '
                  f'{"rx_fr":>6} {"tx_fr":>6} {"rx_b":>8} {"tx_b":>8} {"err":>3} {"tmo":>3} {"rst":>3} '
                  f'flags / last error']
+        flaps, _rest = self.flap_report(1, 5)
+        if flaps:
+            lines.insert(2, '  flapping 1h: ' + '  '.join(
+                f'{node} x{count}' + (f' via {link}' if link else '') for node, count, link in flaps))
         for p in sorted(peers, key=lambda x: (x.port_id, x.call)):
             st = p.stats
             flags = [name for name, on in (('auto', p.auto), ('off', not p.enabled),
@@ -668,7 +674,24 @@ class RoutingEngine:
     def _close_hour(self, partial: bool = False):
         """Worker: hour record for data/routing (counters, check states, traffic of the hour)."""
         self.history.close_hour(time.time(), len(self.db.nodes), sum(1 for p in self.db.peers if p.is_up),
-                                self.check.counts(), self.traffic.take_hour(), partial=partial)
+                                self.check.counts(), self.traffic.take_hour(), partial=partial,
+                                via=self.best_link_call)
+
+    def best_link_call(self, node: str) -> str:
+        """Worker (db.lock held): call of the link of the best route to node, '' = none."""
+        quality, peer = self.db.find_best(node, DG)
+        return peer.call if peer is not None and quality else ''
+
+    def flap_report(self, hours: int = 1, num: int = 20) -> tuple:
+        """Worker (db.lock held): ([(node, flaps, link)], rest) of the last `hours` hours (running
+        hour included), most flaps first; rest = flaps of the nodes not listed. Link: best route
+        now, else the one at the end of the hour."""
+        flaps, via, rest = self.history.recent_flaps(hours)
+        ranked = sorted(flaps.items(), key=lambda item: (-item[1], item[0]))
+        num = max(1, int(num))
+        rest += sum(count for _node, count in ranked[num:])
+        return [(node, count, self.best_link_call(node) or via.get(node, ''))
+                for node, count in ranked[:num]], rest
 
     def _handle(self, event):
         kind = event[0]

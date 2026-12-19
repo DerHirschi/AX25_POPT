@@ -171,6 +171,12 @@ Neue Implementierungen / Funktionen:
   Bei Modus 0 (aus) werden NET/ROM-Daten an den Node-Call nur geloggt und verworfen,
   nicht mehr an die Konsole gegeben.
   Konsole: ROUTING AUTO. Standard: aus.
+- Routing-Statistik: "flatternde" Knoten (verschwinden und tauchen binnen 10 Minuten wieder
+  auf) werden je Stunde gezählt, mit dem Link, über den sie laufen. Dazu je Link und Stunde
+  die Verfügbarkeit (Minuten "up") und die gemessene Laufzeit (L3RTT/L+, Mittel und Maximum).
+  Gespeichert in data/routing/hours_*.jsonl. Konsole: ROUTING FLAP [Stunden]; der
+  Statusblock im routing.log nennt die häufigsten Flatterer der letzten Stunde.
+  ROUTING AUTO zeigt Entfernungen in der eingestellten Einheit (km oder mi).
 - Routing-/IP-Befehle der Node-CLI: Alle Tabellen kann jeder Benutzer abrufen, sofern ihm der
   Befehl nach den Benutzerrechten erlaubt ist (auch ROUTING DEBUG, KERNELIF STATUS).
   Änderungen nur mit Sysop-Status; ein Änderungsversuch ohne ihn zeigt einen Hinweis und
