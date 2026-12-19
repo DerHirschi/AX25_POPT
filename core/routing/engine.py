@@ -512,8 +512,8 @@ class RoutingEngine:
                 session.cron()
             except Exception as ex:
                 logger.exception(f'Routing: L4 session cron error: {ex}')
-            if getattr(session, 'downlink', False):
-                continue
+            if getattr(session, 'downlink', False) or getattr(session, 'bbs_connection', None) is not None:
+                continue      # downlink / BBS forward: no CLI (like AX25Conn._app_cron)
             try:
                 if session.ft_obj is None and session.pipe is None:
                     session.cli.cli_cron()

@@ -15,6 +15,10 @@ Fixes:
   Whitelist und Schutzliste. Sie werden jetzt wie die IPv4-Adresse behandelt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
+- NET/ROM: Verbindet sich eine Forward-Partner-BBS über einen NET/ROM-Circuit (L4),
+  bricht das nicht mehr mit einem Fehler im Routing ab: der BBS-Forward läuft jetzt
+  auch über L4-Circuits. Die Meldung "PRP: CLI has no get_own_stat_identy" beim
+  Aufbau eines L4-Circuits ist ebenfalls behoben.
 - Monitor: von PoPT selbst gesendete NET/ROM Frames (L4-Daten, INP-RIF, NODES)
   wurden als "<BIN> (UnicodeDecodeError)" angezeigt, empfangene dagegen korrekt.
 - Monitor: NET/ROM Nutzdaten verlieren keine Umlaute mehr (automatische
