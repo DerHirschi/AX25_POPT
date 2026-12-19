@@ -18,7 +18,7 @@ from unittest import mock
 
 from sql_db import sqlite as sqlite_backend
 from sql_db.db_main import SQL_Database
-from db_fixtures import DEST_BBS, OWN, seed, seed_states
+from db_fixtures import DEST_BBS, seed, seed_states
 from db_schema_2_127_11 import SQLITE_TABLES_2_127_11
 from test_db_characterization import FWD_MSG, ROW_SHAPES
 
