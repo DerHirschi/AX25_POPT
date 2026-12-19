@@ -86,6 +86,33 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(len(U.user_list(rows, ())), 2)                   # digi not in the short form
         self.assertTrue(any('MD5AAA' in line for line in U.user_list(rows, ('L',))))
 
+    def test_gui_fields(self):
+        # extra fields for the GUI system schema (DEV-GUI, GUI>CLI-3); USER ignores them
+        user = Conn('MD1ABC', via_calls=['MD1DIG'])
+        down = Conn('MD1JKL', port=1, incoming=False)
+        link(user, down)
+        axip = Conn('MD1AXP', port=2, own_port=SimpleNamespace(port_id=2, port_typ='AXIP'))
+        circ = Conn('MD9XYZ', uid='NR-1', incoming=True)
+        loc = LocalSession('MD2BOX', uid='LL-1', incoming=False)
+        loc_user = Conn('MD1KLM')
+        link(loc_user, loc)
+        term = Conn('MD5OUT', incoming=False)
+        fwd = Conn('MD3BBS', incoming=False, bbs_connection=object())
+        digi = dict(src='MD5AAA', dst='MD5BBB', port=0, st='IXF')
+        rows = C.collect(handler([user, down, axip, loc_user, term, fwd], l4=[circ, loc], digis=[digi]),
+                         telnet_ips={'MD1TEL': '192.0.2.9'}, aliases={})
+        rows += C.collect(handler([Conn('MD1TEL')]), telnet_ips={'MD1TEL': '192.0.2.9'}, aliases={})
+        got = {r['up']: (r['uid'], r['digis'], r['path'], r['bbs']) for r in rows}
+        self.assertEqual(got['MD1ABC'], ('AX-MD1ABC', ['MD1DIG'], ['port:0', 'digi', 'port:1'], False))
+        self.assertEqual(got['MD1AXP'][2], ['port:2', 'axip'])
+        self.assertEqual(got['MD9XYZ'][2], ['netrom'])
+        self.assertEqual(got['MD5AAA'][2], ['port:0', 'digi'])
+        self.assertEqual(got['MD1TEL'][2], ['telnet'])
+        self.assertEqual(got['MD1KLM'][2], ['port:0', 'local'])
+        by_uid = {r['uid']: r for r in rows}
+        self.assertEqual(by_uid['AX-MD5OUT']['path'], ['port:0', 'host'])
+        self.assertTrue(by_uid['AX-MD3BBS']['bbs'])
+
     def test_broken_sources(self):
         self.assertEqual(C.collect(SimpleNamespace()), [])
 

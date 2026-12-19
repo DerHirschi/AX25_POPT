@@ -81,8 +81,40 @@ def _link_target(link, aliases: dict):
     return text, ('setup' if state in STATE_SETUP else 'con')
 
 
+def _path(row: dict, conn) -> list:
+    """ Path tokens for the GUI system schema (DEV-GUI): 'port:<n>', 'digi', 'axip', 'telnet',
+        'netrom', 'local', 'host'. First the hop of the user, then the linked hop. USER ignores them. """
+    out = []
+    if row.get('port') is not None:
+        out.append('port:{}'.format(row['port']))
+    if row.get('digis'):
+        out.append('digi')
+    if str(getattr(getattr(conn, 'own_port', None), 'port_typ', '') or '').upper() == 'AXIP':
+        out.append('axip')
+    if row.get('kind') == 'host':
+        out.append('telnet')
+    if _is_local(conn):
+        out.append('local')
+    elif row.get('kind') == 'l4':
+        out.append('netrom')
+    if row.get('target') == TERMINAL or row.get('state') == 'out':
+        out.append('host')
+    link = getattr(conn, 'LINK_Connection', None)
+    if link is not None:
+        if _is_local(link):
+            out.append('local')
+        elif _is_l4(link):
+            out.append('netrom')
+        elif _port_id(link) is not None:
+            out.append('port:{}'.format(_port_id(link)))
+            if getattr(link, 'via_calls', None):
+                out.append('digi')
+    return out
+
+
 def conn_row(conn, aliases=None, telnet_ips=None) -> dict:
-    """ One USER row for a connection that started here (uplink) or goes out without uplink. """
+    """ One USER row for a connection that started here (uplink) or goes out without uplink.
+        Extra fields for the GUI (USER ignores them): uid, digis, path, bbs. """
     aliases = aliases or {}
     telnet_ips = telnet_ips or {}
     incoming = bool(getattr(conn, 'is_incoming_conn', False))
@@ -120,6 +152,10 @@ def conn_row(conn, aliases=None, telnet_ips=None) -> dict:
         row['calls'] = [call]
         row['sysop_only'] = bool(getattr(conn, 'bbs_connection', None)) or \
             str(getattr(conn, 'cli_type', '')).startswith('Task')
+    row['uid'] = str(getattr(conn, 'uid', '') or '')
+    row['digis'] = [str(c) for c in (getattr(conn, 'via_calls', None) or ())]
+    row['bbs'] = bool(getattr(conn, 'bbs_connection', None))
+    row['path'] = _path(row, conn)
     return row
 
 
@@ -192,7 +228,8 @@ def _digi_rows(popt_handler) -> list:
                 out.append(dict(kind='l2', digi=True, up=str(d.get('src', '')), dst=str(d.get('dst', '')),
                                 target=str(d.get('dst', '')), port=d.get('port'), st=str(d.get('st', '')),
                                 rx_bytes=d.get('rx_bytes'), tx_bytes=d.get('tx_bytes'), time=d.get('time'),
-                                state='con', calls=[str(d.get('dst', ''))]))
+                                state='con', calls=[str(d.get('dst', ''))], uid='', digis=[],
+                                bbs=False, path=['port:{}'.format(d.get('port')), 'digi']))
         except Exception as ex:
             logger.debug('USER: digi rows not readable: {}'.format(ex))
     return out
