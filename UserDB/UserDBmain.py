@@ -209,11 +209,19 @@ class UserDB:
                          f"Starting with an empty User-DB, saving is disabled until the next start.")
             return {}
         if not raw.strip():
+            # an empty file (e.g. written over after an empty start) must not cost the backup
+            backup = self._read_backup()
+            if backup:
+                logger.warning(f"User-DB: {CFG_user_db_json} is empty. "
+                               f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+                return backup
             logger.info(f"User-DB: {CFG_user_db_json} is empty, starting with an empty User-DB")
             return {}
         data = self._parse_json(raw)
         if data is not None:
-            self._write_backup(raw)
+            if data or not self._read_backup():
+                # an empty DB never replaces a backup that still holds entries
+                self._write_backup(raw)
             return data
         # broken file: keep a copy of it, then try the backup of the last good start
         kept = self._keep_broken_file()

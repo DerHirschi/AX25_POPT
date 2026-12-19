@@ -148,6 +148,33 @@ class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(list(db.db.keys()), ['ALL'])
         self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
 
+    def test_empty_file_loads_backup_and_keeps_it(self):
+        _write_json(self.GOOD)
+        _new_db()                                   # good start -> backup
+        for content in (b'', b'  \n'):
+            self._broken(content)
+            db = _new_db()
+            self.assertEqual(db.get_entry('MD1ABC', add_new=False).Name, 'Erika')
+            with open('data/UserDB.json.bak') as file:
+                self.assertEqual(json.load(file), self.GOOD)
+
+    def test_empty_dict_does_not_replace_backup(self):
+        _write_json(self.GOOD)
+        _new_db()
+        _write_json({})
+        _new_db()
+        with open('data/UserDB.json.bak') as file:
+            self.assertEqual(json.load(file), self.GOOD)
+
+    def test_empty_file_after_empty_start_survives_two_starts(self):
+        _write_json(self.GOOD)
+        _new_db()
+        self._broken(b'')
+        db = _new_db()
+        db.save_data()                              # writes the restored entries again
+        db = _new_db()
+        self.assertEqual(db.get_entry('MD1ABC', add_new=False).Name, 'Erika')
+
     def test_unreadable_file_blocks_saving(self):
         from unittest.mock import patch
         _write_json(self.GOOD)

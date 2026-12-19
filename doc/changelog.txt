@@ -131,8 +131,9 @@ Fixes:
   automatische Speichern überschrieb die Datei endgültig. Jetzt bleibt die beschädigte Datei als
   UserDB.json.corrupt-<Zeit> erhalten und PoPT lädt die Sicherung UserDB.json.bak (Stand des
   letzten fehlerfreien Starts, wird bei jedem Start geschrieben). Ist die Datei nicht lesbar
-  (Rechte), wird sie bis zum nächsten Start nicht überschrieben. Eine Neuinstallation meldet
-  keinen Fehler mehr.
+  (Rechte), wird sie bis zum nächsten Start nicht überschrieben. Eine leere UserDB.json lädt
+  ebenfalls die Sicherung; eine leere User-DB überschreibt nie eine gefüllte Sicherung. Eine
+  Neuinstallation meldet keinen Fehler mehr.
 - User-DB: Beim Speichern wurde für Stationen ohne jede Verbindung die Speicherzeit als
   "letzte Verbindung" eingetragen; neue Einträge trugen als "zuletzt bearbeitet" die Startzeit
   des Programms. Bereits gespeicherte falsche Werte bleiben vorerst stehen.
