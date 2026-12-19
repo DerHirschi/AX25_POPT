@@ -73,6 +73,10 @@ Optimierung/Änderungen:
   PoPT-Version), bleiben jetzt erhalten statt gelöscht zu werden; fehlende Unter-
   Einstellungen bekommen ihren Standardwert. Hinweis Downgrade: ältere PoPT-Versionen
   löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
+- Konfiguration, Stations-/Port-Dateien, User-DB und MH-Liste werden atomar gespeichert
+  (temporäre Datei + Ersetzen): Ein Absturz oder Fehler beim Speichern hinterlässt keine
+  leere oder kaputte Datei mehr, die alte bleibt erhalten. Das Speichern der Haupt-
+  konfiguration ist schneller (die alte Datei wird vorher nicht mehr gelesen).
 
 Neue Implementierungen / Funktionen:
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,

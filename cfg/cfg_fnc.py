@@ -1,6 +1,7 @@
 import json
 import pickle
 import os
+import tempfile
 
 from cfg.constant import CFG_data_path, CFG_usertxt_path, CFG_ft_downloads, MAX_PORTS, CFG_logging_path, \
     CFG_bbs_data_path, CFG_bbs_import_path, STYLES_AWTHEMES_PATH
@@ -48,23 +49,47 @@ def cleanup_obj_dict(inp_dict: dict):
     return tmp
 
 
-def save_to_pickle_file(filename: str, data):
-    old_cfg = load_fm_pickle_file(filename)
+# Read once at import: os.umask() can only be read by setting it (not thread safe later).
+_UMASK = os.umask(0o022)
+os.umask(_UMASK)
 
+
+def write_file_atomic(path: str, write_fn, binary=True):
+    """ Writes a file via a temporary file in the same directory + os.replace().
+    write_fn(file_obj) does the actual dump. If it raises (or PoPT dies while writing),
+    the old file stays untouched; before, the target was truncated first and a failed
+    dump left an empty or broken file. Exceptions are re-raised unchanged.
+    The file mode is the one of the existing file, else the one open() would give. """
+    directory = os.path.dirname(path) or '.'
+    fd, tmp_path = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp', dir=directory)
     try:
-        with open(CFG_data_path + filename, 'wb') as file:
-            pickle.dump(data, file, 2)
-    except FileNotFoundError:
-        with open(CFG_data_path + filename, 'xb') as file:
-            pickle.dump(data, file, 2)
+        with os.fdopen(fd, 'wb' if binary else 'w') as file:
+            write_fn(file)
+            file.flush()
+            os.fsync(file.fileno())
+        # mkstemp creates the file with mode 0600
+        try:
+            mode = os.stat(path).st_mode & 0o777
+        except FileNotFoundError:
+            mode = 0o666 & ~_UMASK
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def save_to_pickle_file(filename: str, data):
+    # Format unchanged (pickle protocol 2). The old file stays valid if dumping fails, so the
+    # former "load the old file first and write it back on error" fallback is not needed.
+    # Same exceptions handled as before; others still reach the caller (old file kept).
+    try:
+        write_file_atomic(CFG_data_path + filename, lambda file: pickle.dump(data, file, 2))
     except (EOFError, TypeError) as e:
-        # print(f"save_to_file Error: {e}")
-        logger.error(f"save_to_file Error: {e}")
-        logger.error(f"save_to_file Error: {data}")
-        # print(f"save_to_file Error: {data}")
-        if old_cfg:
-            logger.info(f"save_to_file Error: Backup old CFG")
-            save_to_pickle_file(filename, old_cfg)
+        logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
 
 
 def load_fm_pickle_file(filename: str):
@@ -79,25 +104,11 @@ def load_fm_pickle_file(filename: str):
         raise
 
 def save_to_json_file(filename: str, data):
+    # atomic, see save_to_pickle_file: the old file stays valid if dumping fails
     try:
-        old_cfg = load_fm_json_file(filename)
+        write_file_atomic(CFG_data_path + filename, lambda file: json.dump(data, file), binary=False)
     except Exception as e:
-        logger.warning(f"Konnte alte CFG nicht laden: {e}")
-        old_cfg = None
-    try:
-        with open(CFG_data_path + filename, 'w') as file:
-            json.dump(data, file)
-    except FileNotFoundError:
-        with open(CFG_data_path + filename, 'x') as file:
-            json.dump(data, file)
-    except Exception as e:
-        # print(f"save_to_file Error: {e}")
-        logger.error(f"save_to_file Error: {e}")
-        #logger.error(f"save_to_file Error: {data}")
-        # print(f"save_to_file Error: {data}")
-        if old_cfg:
-            logger.info(f"save_to_file Error: Backup old CFG")
-            save_to_json_file(filename, old_cfg)
+        logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
         raise e
 
 
