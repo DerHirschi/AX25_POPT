@@ -14,6 +14,7 @@ from core.core_tasker import PoPTCoreTasker
 from core.pipe_manager import PipeManager
 from core.port_manager import PortManager
 from core.qso_store import QsoStore
+from core.shutdown_steps import ShutdownCoordinator
 from core.thread_manager import ThreadManager
 from poptGPIO.poptGPIO_main import poptGPIO_main
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
@@ -71,6 +72,8 @@ class PoPTCore(object):
         self._monitor_buffer            = BoundedBuffer(MON_BUFFER_MAX)
         self._remote_monitor_buffer_tx  = BoundedBuffer(REMOTE_MON_BUFFER_MAX)
         self._qso_store                 = QsoStore()
+        # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
+        self._shutdown                  = ShutdownCoordinator()
         #######################################################
         # Init UserDB
         self._userDB        = USER_DB
@@ -167,6 +170,8 @@ class PoPTCore(object):
             return
         self._closing   = True
         logger.info("PH: Closing PoPT")
+        # Services end their own work first (e.g. BBS forward), at most 5 s, while everything still runs
+        self._shutdown.run(port_id=None)
         # self.block_all_ports(1)
         self.is_running = False
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
@@ -414,6 +419,10 @@ class PoPTCore(object):
 
     def get_qso_store(self):
         return self._qso_store
+
+    def get_shutdown_coordinator(self):
+        """ register(ShutdownStep), add_listener(cb) - see core/shutdown_steps.py """
+        return self._shutdown
 
     ######################################
     # Remote Monitor Stuff
