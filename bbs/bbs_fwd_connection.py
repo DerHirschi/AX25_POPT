@@ -906,9 +906,11 @@ class BBSConnection:
                 stamp_bid = str(tmp_bid)
             if stamp_bid != tmp_bid and tmp_bid:
                 BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
-            stamp_bid = str(tmp_bid)
+            # BBS-18: an R: line without number/'$:' (e.g. WinBox) is valid and carries no BID
+            if tmp_bid:
+                stamp_bid = str(tmp_bid)
 
-            if bid != stamp_bid and bid:
+            if bid != stamp_bid and bid and tmp_bid:
                 BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
                 if bid in self._rx_msg_header and stamp_bid in self._rx_msg_header:
                     BBS_LOG.error(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
