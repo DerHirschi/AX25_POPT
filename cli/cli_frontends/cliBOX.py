@@ -2,7 +2,7 @@ from datetime import datetime
 
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
-from bbs.bbs_fnc import generate_sid
+from bbs.bbs_fnc import generate_sid, reply_subject
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
@@ -410,7 +410,7 @@ class BoxCLI(DefaultCLI):
         elif self._s9_state == 3:
             if self._raw_input == eol and self._user_db_ent.LOC:
                 pass
-            if self._raw_input.endswith(eol):
+            elif self._raw_input.endswith(eol):
                 loc = self._raw_input.replace(eol, b'').decode(self._encoding[0], 'ignore').upper()
                 self._user_db_ent.LOC = str(loc)
             if self._user_db_ent.PRmail:
@@ -923,7 +923,7 @@ class BoxCLI(DefaultCLI):
         return ret
 
     def _cmd_box_sp(self):
-        self._decode_param(defaults=[''])
+        self._decode_param()
         if not self._parameter:
             return self._getTabStr_CLI('box_error_no_address')
 
@@ -935,7 +935,8 @@ class BoxCLI(DefaultCLI):
             logger.error(self._logTag + "_cmd_box_sp: User-DB available")
             return "\r # Error: No User-DB available !\r\r"
         #print(self._parameter)
-        parameter: str  = self._parameter[0]
+        # 'SP CALL @ BBS' arrives as several parameters: join them (B7)
+        parameter: str  = ''.join(self._parameter)
         to_address      = parameter.replace(' ', '').split('@')
         call            = to_address[0].upper()
         try:
@@ -989,7 +990,7 @@ class BoxCLI(DefaultCLI):
         return ret
 
     def _cmd_box_sb(self):
-        self._decode_param(defaults=[''])
+        self._decode_param()
         if not self._parameter:
             return self._getTabStr_CLI('box_error_no_address')
 
@@ -998,7 +999,8 @@ class BoxCLI(DefaultCLI):
             logger.error(self._logTag + "_cmd_box_sb: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
 
-        parameter: str  = self._parameter[0]
+        # 'SP CALL @ BBS' arrives as several parameters: join them (B7)
+        parameter: str  = ''.join(self._parameter)
         to_address      = parameter.replace(' ', '').split('@')
         call            = to_address[0].upper()
         try:
@@ -1043,10 +1045,10 @@ class BoxCLI(DefaultCLI):
             msg_id = int(self._parameter[0])
         except (ValueError, IndexError):
             return self._getTabStr_CLI('box_parameter_error')
+        # F6: reply to own PN as well as to bulletins (was: PN only displayed)
         msg = bbs.get_pn_msg_by_id(msg_id=msg_id, call=self._to_call)
-        if msg:
-            return self._fnc_box_r(msg)
-        msg = bbs.get_bl_msg_by_id(msg_id=msg_id)
+        if not msg:
+            msg = bbs.get_bl_msg_by_id(msg_id=msg_id)
         if not msg:
             return self._getTabStr_CLI('box_r_no_msg_found').format(msg_id)
         ####################
@@ -1087,7 +1089,7 @@ class BoxCLI(DefaultCLI):
             sender_bbs=str(self._bbs_address),
             receiver=str(from_call),
             recipient_bbs=str(from_bbs),
-            subject=f"Re: {subject}"
+            subject=reply_subject(subject)
         ))
         self.change_cli_state(8)
         self._send_msg_state = 1

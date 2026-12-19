@@ -32,6 +32,16 @@ def build_fwd_proposal(typ: str, from_call: str, to_bbs: str, to_bbs_call: str, 
     return f"{typ} {from_call} {(to_bbs or '').strip() or to_bbs_call} {to_call} {bid} {size}"
 
 
+def reply_subject(subject) -> str:
+    """ 'Re: <subject>' without stacking 'Re: Re: ...'. """
+    if isinstance(subject, (bytes, bytearray)):
+        subject = bytes(subject).decode('latin-1')
+    subject = str(subject or '').strip()
+    if subject[:3].upper() == 'RE:':
+        return subject
+    return f"Re: {subject}"
+
+
 def parse_forward_header(header):
     # FB P MD2BBS MD2SAW MD2SAW 18243-MD2BBS 502
     # FB P MD2BBS MD2SAW MD2SAW 18245-MD2BBS 502
