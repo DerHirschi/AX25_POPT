@@ -29,12 +29,12 @@ def link(a, b):
     a.LINK_Connection, b.LINK_Connection = b, a
 
 
-def handler(conns, l4=(), digis=(), conv=()):
+def handler(conns, l4=(), digis=(), conv=(), engine=None):
     port = SimpleNamespace(connections={c.uid: c for c in conns}, digi_rows=lambda: list(digis))
     loconv = SimpleNamespace(user_rows=lambda: list(conv))
     return SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={0: port}),
                            connection_manager=SimpleNamespace(l4_sessions={c.uid: c for c in l4}),
-                           get_routing_engine=lambda: None, get_loConverse=lambda: loconv)
+                           get_routing_engine=lambda: engine, get_loConverse=lambda: loconv)
 
 
 class TestCollect(unittest.TestCase):
@@ -112,6 +112,31 @@ class TestCollect(unittest.TestCase):
         by_uid = {r['uid']: r for r in rows}
         self.assertEqual(by_uid['AX-MD5OUT']['path'], ['port:0', 'host'])
         self.assertTrue(by_uid['AX-MD3BBS']['bbs'])
+
+    def test_netrom_user_rows(self):
+        # engine.user_rows() (DEV-NetRom): state, window, counters and RTT of L4 circuits
+        incoming = Conn('MD1ABC', uid='NR-1', incoming=True)
+        user = Conn('MD1DEF')
+        out = Conn('MD9XYZ', uid='NR-2', incoming=False, dest_alias='DBX')
+        link(user, out)
+        rows_l4 = [dict(session=incoming, kind='l4', node='NOD:MD1NOD', user='MD1ABC', st='CON', win=4, rx=0,
+                        tx=2, rtt=1.5, time=60, chain=(), hidden=False),
+                   dict(session=out, kind='l4', node='DBX:MD9XYZ', user='MD1DEF', st='SET', win=4, rx=0,
+                        tx=0, rtt=0.0, time=1, chain=(), hidden=False)]
+        engine = SimpleNamespace(user_rows=lambda: rows_l4, local_stations=lambda: [])
+        rows = C.collect(handler([user], l4=[incoming, out], engine=engine), telnet_ips={})
+        got = {r['up']: r for r in rows}
+        self.assertEqual([got['MD1ABC'][k] for k in ('st', 'win', 'rx', 'tx', 'rtt', 'via')],
+                         ['CON', 4, 0, 2, 1.5, 'NOD:MD1NOD'])
+        self.assertEqual(got['MD1DEF']['state'], 'setup')
+
+    def test_netrom_user_rows_broken(self):
+        def boom():
+            raise RuntimeError('changed interface')
+        incoming = Conn('MD1ABC', uid='NR-1', incoming=True)
+        engine = SimpleNamespace(user_rows=boom, local_stations=lambda: [])
+        rows = C.collect(handler([], l4=[incoming], engine=engine), telnet_ips={})
+        self.assertEqual([(r['up'], r['st'], r['win']) for r in rows], [('MD1ABC', 'CON', None)])
 
     def test_broken_sources(self):
         self.assertEqual(C.collect(SimpleNamespace()), [])

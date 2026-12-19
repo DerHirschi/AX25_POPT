@@ -4,7 +4,8 @@ copies of the dicts); every source on its own: a missing or broken source leaves
 
 Sources (owners): AX.25 connections of the ports (DEV-AX25/DEV-Core), digipeated links
 (AX25Port.digi_rows(), DEV-AX25), NET/ROM L4 sessions and local links (DEV-NetRom,
-connection_manager.l4_sessions), converse channels (get_loConverse().user_rows(), DEV-Converse),
+connection_manager.l4_sessions, circuit values from engine.user_rows()), converse channels
+(get_loConverse().user_rows(), DEV-Converse),
 telnet sessions (DEV-Telnet, sysop: IP).
 Deliberately NOT ConnectionManager.get_all_connections(): it renumbers channel indexes.
 """
@@ -189,6 +190,7 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_cha
         aliases = _local_aliases(popt_handler)
     if conv_channels is None:
         conv_channels = _conv_channels(popt_handler)
+    l4_info = _l4_rows(popt_handler)
     # the outgoing half of a pair: linked to an incoming connection (user, L4 or local target side)
     linked_out = set()
     for conn in conns:
@@ -204,12 +206,46 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_cha
             row['own'] = own_conn is not None and conn is own_conn
             if row.get('target') == CLI_TARGET['CONV'] and id(conn) in conv_channels:
                 row['target'] = 'Conv {}'.format(conv_channels[id(conn)])
+            _add_l4_info(row, conn, l4_info)
             rows.append(row)
         except Exception as ex:
             logger.debug('USER: connection skipped: {}'.format(ex))
     known = {(r.get('up'), r.get('port')) for r in rows}
     rows += [r for r in _digi_rows(popt_handler) if (r['up'], r['port']) not in known]
     return rows
+
+
+def _l4_rows(popt_handler) -> dict:
+    """ id(session) -> row of engine.user_rows() (DEV-NetRom): L4 state, window, counters, RTT. """
+    out = {}
+    try:
+        engine = popt_handler.get_routing_engine()
+        fnc = getattr(engine, 'user_rows', None)
+        for r in (fnc() if callable(fnc) else ()) or ():
+            if r.get('session') is not None:
+                out[id(r['session'])] = r
+    except Exception as ex:
+        logger.debug('USER: L4 rows not readable: {}'.format(ex))
+    return out
+
+
+def _add_l4_info(row: dict, conn, l4_info: dict):
+    """ L4 circuit values for a NET/ROM row and the setup state of a link into a circuit. """
+    if not l4_info:
+        return
+    info = l4_info.get(id(conn))
+    if info is not None and row.get('kind') == 'l4' and info.get('kind') == 'l4':
+        for key in ('st', 'win', 'rx', 'tx', 'rtt'):
+            if info.get(key) is not None:
+                row[key] = info[key]
+        if info.get('node'):
+            row['via'] = str(info['node'])
+        if info.get('st') == 'SET' and row.get('state') == 'con':
+            row['state'] = 'setup'
+    link = getattr(conn, 'LINK_Connection', None)
+    linked = l4_info.get(id(link)) if link is not None else None
+    if linked is not None and linked.get('kind') == 'l4' and linked.get('st') == 'SET':
+        row['state'] = 'setup'
 
 
 def _digi_rows(popt_handler) -> list:
