@@ -27,7 +27,7 @@ from ax25.ax25_netrom.nrr import NetRomNRR
 from cfg.constant import VER, SERVICE_CH_START, CFG_data_path
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
-from core.routing.config import resolve_node_call, get_node_stations
+from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
     is_netrom_class,
@@ -102,6 +102,7 @@ class RoutingEngine:
         self._running = False
         self._t0 = time.monotonic()
         self._local_calls = frozenset()
+        self.virtual_ports = frozenset()    # ports without radio (Telnet): no links, no autorouting
         self._claim_map = {}            # (node_call, peer_call, port) -> True (read by port threads)
         self._snap_want = {}            # part -> monotonic time of the last request (GUI threads)
         self._published = None          # last published GUI snapshot (replaced as a whole)
@@ -174,6 +175,7 @@ class RoutingEngine:
                     peer.routes.clear()
             self.node_call = node_call
             self.alias = routing.get('alias', '') or (node_call.split('-')[0][:6] if node_call else '')
+            self.virtual_ports = self._find_virtual_ports(POPT_CFG)
             self.auto.configure(routing.get('auto', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
@@ -222,6 +224,17 @@ class RoutingEngine:
 
     def is_local_station(self, call: str) -> bool:
         return norm_call(call) in self._local_calls
+
+    def _find_virtual_ports(self, popt_cfg) -> frozenset:
+        """load_config(): virtual ports (Telnet) from the port config and the running ports.
+        Without a PoPT handler (tests, simulation) there are none."""
+        if self.popt is None:
+            return frozenset()
+        try:
+            running = dict(getattr(getattr(self.popt, 'port_manager', None), 'ax25_ports', None) or {})
+        except (TypeError, ValueError, RuntimeError):
+            running = {}
+        return frozenset(virtual_port_ids(popt_cfg.get_port_CFGs(), running))
 
     def is_own_call(self, call: str) -> bool:
         call = norm_call(call)
