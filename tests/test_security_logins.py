@@ -49,6 +49,11 @@ class TestConnIp(LoginEnv):
 
 
 class TestBaycomLogin(LoginEnv):
+    def setUp(self):
+        super().setUp()
+        from cli.cli_main import BaycomLoginServer as mod
+        mod._FAIL_SERIES.clear()            # module level: counts over all connections
+
     def server(self):
         srv = BaycomLoginServer.__new__(BaycomLoginServer)
         srv._connection = axip_conn()
@@ -83,6 +88,48 @@ class TestBaycomLogin(LoginEnv):
             srv._check_response()
         self.assertEqual(self.kinds(), [('sys_login', 'login_ok', IP, 'MD2XYZ-1')])
         self.assertFalse(self.eng.bans.is_banned(IP))
+
+    def fakes(self, srv, n):
+        for _ in range(n):
+            srv._text_input = 'wrong'
+            srv._check_response()
+
+    def test_r3_series_above_20_is_reported_once(self):
+        """ More than 20 failed answers in a row: one WARNING line (no answers) and one
+            login_fail_series event; 20 stay silent (user decision 2026-12-19, round 3). """
+        srv = self.server()
+        with self.assertLogs('PoPT', level='DEBUG') as logs:
+            self.fakes(srv, 20)
+        self.assertFalse([line for line in logs.output if not line.startswith('DEBUG')])
+        self.assertEqual(self.kinds(), [])
+        srv2 = self.server()                       # a reconnect does not reset the series
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.fakes(srv2, 15)
+        self.assertEqual(len(logs.output), 1, logs.output)
+        self.assertIn('more than 20 failed SYS answers in a row', logs.output[0])
+        self.assertFalse(any('wrong' in line for line in logs.output))
+        self.eng.pump()
+        self.assertEqual([(e['service'], e['kind'], e['ip'], e['detail'].get('count')) for e in self.eng._events],
+                         [('sys_login', 'login_fail_series', IP, 21)])
+        self.assertEqual([a['rule'] for a in self.eng._alerts], ['login_fail_series'])
+        self.assertFalse(self.eng.bans.is_banned(IP))          # default mode warn
+
+    def test_r3_login_ok_resets_series(self):
+        srv = self.server()
+        self.fakes(srv, 20)
+        srv._text_input = 'xxk3x9qyy'
+        srv._check_response()
+        srv = self.server()
+        self.fakes(srv, 20)
+        self.assertEqual([k for _s, k, _i, _c in self.kinds()], ['login_ok'])
+
+    def test_r3_series_per_call(self):
+        srv = self.server()
+        self.fakes(srv, 15)
+        other = self.server()
+        other._to_call_str = 'MD3ABC'
+        self.fakes(other, 15)
+        self.assertEqual(self.kinds(), [])
 
 
 class TestPrpLogin(LoginEnv):

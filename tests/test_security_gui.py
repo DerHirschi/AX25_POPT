@@ -314,6 +314,17 @@ class TestWindow(unittest.TestCase):
         tab._unban()
         self.assertTrue(self.wait(lambda: not tab._tree.tree.exists('198.51.100.77')))
 
+    def test_r3_pending_select_waits_for_row(self):
+        """ Round 3 (flaky test): the row of a ban may come with a later snapshot; the window keeps
+            the pending selection instead of dropping it at the first miss. """
+        tab = self.win.tabs['bans']
+        self.win.show('bans', select='198.51.100.78')
+        self.wait(lambda: False, 0.3)                      # several tasker rounds without the row
+        self.assertEqual(tab.pending_select, '198.51.100.78')
+        self.sec.ban('198.51.100.78', 30, reason='test')
+        self.assertTrue(self.wait(lambda: tab._tree.selected() == '198.51.100.78'))
+        self.assertEqual(tab.pending_select, '')
+
     def test_protected_ban_needs_typed_confirmation(self):
         from tkinter import simpledialog
         self.eng.protect.replace([{'net': '192.0.2.0/24', 'note': 'lan'}])

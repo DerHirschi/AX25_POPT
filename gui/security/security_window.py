@@ -29,6 +29,7 @@ from gui.security.tab_analysis import StatsTab, TrafficTab
 from gui.security.tab_rules import RulesTab
 
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
+PENDING_SELECT_SEC = 5.0     # s: how long a row to select (after a ban) may take to appear
 TAB_ORDER = ('overview', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules')
 
 
@@ -53,6 +54,7 @@ class SecurityWindow:
         self._quit = False
         self._next_data = 0.0
         self._tab_seen = {}             # tab -> snapshot seq it shows
+        self._select_since = {}         # tab -> monotonic time its pending_select was first tried
         self.snap = {}
         bg = theme_background(self._window)
         if bg:
@@ -92,6 +94,20 @@ class SecurityWindow:
             self._status.configure(foreground=color)
         except tk.TclError:
             pass
+
+    def _try_select(self, tab, now: float):
+        """ Select a pending row (tab.pending_select). The row may come with a later snapshot (a ban done
+            in the worker thread is not in the snapshot yet), so keep trying for PENDING_SELECT_SEC. """
+        select = getattr(tab, 'pending_select', '') if tab is not None else ''
+        if not select:
+            self._select_since.pop(tab, None)
+            return
+        first = self._select_since.setdefault(tab, now)
+        if tab.select_item(select) is not False or now - first > PENDING_SELECT_SEC:
+            tab.pending_select = ''
+            self._select_since.pop(tab, None)
+        else:
+            self._next_data = now + 0.1     # look again soon
 
     def visible_tab(self):
         try:
@@ -141,11 +157,8 @@ class SecurityWindow:
                 self._tab_seen[tab] = seq
                 self.snap = snap
                 tab.update_snapshot(snap)
-                select = getattr(tab, 'pending_select', '')
-                if select:
-                    tab.pending_select = ''
-                    tab.select_item(select)
                 ret = True
+            self._try_select(tab, now)
         except tk.TclError:
             return False
         except Exception as ex:

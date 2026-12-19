@@ -131,7 +131,7 @@ class CliCmdSecurity(CliModulBase):
             if 'protected' in str(err):
                 return f'\r # {err}\r # Use SEC BAN! to ban it anyway\r'
             return f'\r # Error: {err}\r'
-        logger.warning(f'Security: {self._who()} banned {ban["key"]} ({reason})')
+        logger.info(f'Security: {self._who()} banned {ban["key"]} ({reason})')
         return cli_view.show_ban_detail(ban)
 
     def _unban(self, sec, args) -> str:
@@ -139,7 +139,7 @@ class CliCmdSecurity(CliModulBase):
             return '\r # SEC UNBAN <ip|net>\r'
         if not sec.unban(args[0]):
             return f'\r # {args[0]} is not banned\r'
-        logger.warning(f'Security: {self._who()} unbanned {args[0]}')
+        logger.info(f'Security: {self._who()} unbanned {args[0]}')
         return f'\r # {args[0]} unbanned\r'
 
     def _call(self, sec, args) -> str:
@@ -165,7 +165,7 @@ class CliCmdSecurity(CliModulBase):
                               note=self._who())
         if not done:
             return f'\r # Error: no such port\r'
-        logger.warning(f'Security: {self._who()} blocked call {call} ({action}) on {done}')
+        logger.info(f'Security: {self._who()} blocked call {call} ({action}) on {done}')
         return (f'\r # {call} {"ignored" if action == "I" else "rejected"} on port '
                 f'{",".join(str(p) for p in done)}'
                 f'{" for " + cli_view.fmt_duration(duration) if duration else ""}\r')
