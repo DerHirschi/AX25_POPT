@@ -3,7 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
 
 from gui.gui_classes.ansi_model import (AnsiDecoder, strip_ansi, style_tag, parse_style_tag, tag_options, PALETTE,
-                                        CSI_MAX, STR_MAX, wrap_segments)
+                                        CSI_MAX, STR_MAX, wrap_segments, contrast)
 from fnc.str_fnc import zeilenumbruch_lines
 
 E = '\x1b'
@@ -74,6 +74,29 @@ class TestTags(unittest.TestCase):
         opts = tag_options((1, None, True), '#aaaaaa', '#000001')
         self.assertEqual(opts['foreground'], PALETTE[1])
         self.assertEqual(opts['background'], '#000001')
+
+
+class TestSecurity(unittest.TestCase):
+    """Additions of DEV-Security (SECURITY>GUI-2)."""
+    def test_c1_8bit_controls(self):
+        d = AnsiDecoder()
+        self.assertEqual(d.feed('a\x9b31mb\x9b0mc'), [('a', None), ('b', (1, None, False)), ('c', None)])
+        self.assertEqual(strip_ansi('x\x9d0;title\x9cy\x9d52;c;SGVsbG8=\x07z\x906n\x9cw\x9b6nv'), 'xyzwv')
+
+    def test_hidden_text_gets_visible_colour(self):
+        opts = tag_options((0, 0, False), '#123456', '#000011')          # 30 on 40
+        self.assertEqual(opts['foreground'], '#123456')
+        opts = tag_options((0, None, False), '#00ff00', '#000000')       # black text on a black theme
+        self.assertEqual(opts['foreground'], '#00ff00')
+        opts = tag_options((None, 2, False), PALETTE[2], '#000000')      # background = station text colour
+        self.assertGreaterEqual(contrast(opts['foreground'], opts['background']), 1.5)
+        opts = tag_options((1, 7, True), '#ffffff', '#000000')            # normal colours stay
+        self.assertEqual((opts['foreground'], opts['background']), (PALETTE[1], PALETTE[7]))
+
+    def test_contrast(self):
+        self.assertEqual(contrast('#000000', '#000000'), 1.0)
+        self.assertAlmostEqual(contrast('#000000', '#ffffff'), 21.0, places=1)
+        self.assertEqual(contrast('red', 'black'), 21.0)                  # named colours: not judged
 
 
 class TestWrap(unittest.TestCase):

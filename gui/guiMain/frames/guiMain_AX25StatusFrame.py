@@ -294,6 +294,9 @@ class AX25StatusFrame(ttk.Frame):
             self.ansi_var.set(0)
             return
         ch_vars.ansi_opt = bool(self.ansi_var.get())
+        qso_frame = getattr(self._gui_root, 'qso_frame', None)
+        if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
+            qso_frame.reset_ansi(self._gui_root.channel_index)       # no half sequence from before
 
     # ===========================================
     def _chk_rx_beep(self):

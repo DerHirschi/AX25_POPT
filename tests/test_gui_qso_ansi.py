@@ -99,5 +99,63 @@ class TestQsoAnsi(QsoAnsiCase):
         self.assertEqual(self.f._qso_txt.tag_cget(tag, 'foreground'), PALETTE[4])
 
 
+class TestQsoAnsiAttacks(QsoAnsiCase):
+    """SECURITY>GUI-2: nothing executed, nothing sent, text readable afterwards."""
+    def setUp(self):
+        super().setUp()
+        self.ch[1].ansi_opt = True
+        self.conn = mock.Mock(user_db_ent=None, my_call_str='MD1TES', my_call='MD1TES', ch_index=1,
+                              to_call_str='TEST01')
+
+    def check(self, payload, expected):
+        self.rx(payload)
+        self.assertEqual(self.text(), expected)
+        self.assertEqual(self.conn.method_calls, [])                    # nothing sent / called back
+
+    def test_osc52_clipboard(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append('before')
+        self.check(f'a{E}]52;c;cm0gLXJmIH4={chr(7)}b\n', 'ab\n')
+        self.assertEqual(self.root.clipboard_get(), 'before')
+
+    def test_osc8_link(self):
+        self.check(f'{E}]8;;http://example.invalid/{E}\\click{E}]8;;{E}\\ ok\n', 'click ok\n')
+
+    def test_dsr(self):
+        self.check(f'x{E}[6ny{E}[5n\x9b6nz\n', 'xyz\n')
+
+    def test_long_csi_readable(self):
+        self.rx(f'a{E}[' + '9;' * 200 + 'mb\nnext line\n')
+        self.assertNotIn(E, self.text())
+        self.assertTrue(self.text().endswith('b\nnext line\n'))
+        self.assertEqual(self.conn.method_calls, [])
+
+
+class TestQsoAnsiReset(QsoAnsiCase):
+    def test_switch_off_clears_half_sequence(self):
+        self.ch[1].ansi_opt = True
+        self.rx(f'a{E}[3')                                              # half colour sequence
+        self.f.reset_ansi(1)
+        self.rx('1mX')
+        self.assertEqual(self.text(), 'a1mX')                            # not coloured by the old half
+
+    def test_new_connection_fresh_state(self):
+        class Conn:                                                      # weak-referenceable like the real one
+            user_db_ent = None
+            my_call_str = my_call = 'MD1TES'
+            ch_index = 1
+            to_call_str = 'TEST01'
+        self.ch[1].ansi_opt = True
+        self.conn = Conn()
+        self.rx(f'{E}[31mred')
+        del self.conn
+        import gc
+        gc.collect()
+        self.conn = Conn()
+        self.rx('plain')
+        tag = style_tag('RX-MD1TES', (1, None, False))
+        self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges(tag)], ['1.0', '1.3'])
+
+
 if __name__ == '__main__':
     unittest.main()

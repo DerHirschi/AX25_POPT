@@ -1,3 +1,4 @@
+import weakref
 import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
@@ -26,7 +27,7 @@ class QsoFrame(ttk.Frame):
         #self._channel_index = gui_root_cl.channel_index
         # ================================
         self._all_tag_calls = []
-        self._ansi_dec      = {}        # G8: ch_index -> (id(conn), AnsiDecoder)
+        self._ansi_dec      = {}        # G8: ch_index -> (weakref(conn), AnsiDecoder)
         self._ansi_tags     = set()     # combined ANSI tags configured in the QSO window
         self._bold_font     = None
         # ================================
@@ -169,15 +170,23 @@ class QsoFrame(ttk.Frame):
         if new:
             self._qso_txt.tag_raise(tk.SEL)
 
+    def reset_ansi(self, ch_index: int):
+        """Forget colour state and unfinished sequences of a channel (ANSI switched off, disconnect)."""
+        self._ansi_dec.pop(ch_index, None)
+
     def _ansi_segments(self, conn, ch_var, text: str):
         """[(text, style)] for RX text; plain text with one segment when ANSI is off for the channel."""
         if not getattr(ch_var, 'ansi_opt', False):
             self._ansi_dec.pop(conn.ch_index, None)
             return [(tk_filter_bad_chars(text), None)]
-        conn_id, dec = self._ansi_dec.get(conn.ch_index, (None, None))
-        if dec is None or conn_id != id(conn):                  # new connection: fresh colour state
+        conn_ref, dec = self._ansi_dec.get(conn.ch_index, (None, None))
+        if dec is None or conn_ref() is not conn:               # new connection: fresh colour state
             dec = AnsiDecoder()
-            self._ansi_dec[conn.ch_index] = (id(conn), dec)
+            try:
+                conn_ref = weakref.ref(conn)
+            except TypeError:                                   # object without weak references (tests)
+                conn_ref = (lambda c: (lambda: c))(conn)
+            self._ansi_dec[conn.ch_index] = (conn_ref, dec)
         segments = []
         for seg, style in dec.feed(text.replace('\r\n', '\n')):
             seg = tk_filter_bad_chars(seg)
