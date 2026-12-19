@@ -102,6 +102,18 @@ class TestCmdLog(unittest.TestCase):
         with patch('cfg.popt_config.POPT_CFG.get_logging_cfg', return_value={}):
             self.assertTrue(cmd_log.is_enabled())
 
+    def test_host_commands_masked(self):
+        """ Commands with IPs/hosts as arguments declare log_args='mask'. """
+        from cli.cli_commands.cli_cmd_ip import CliCmdIp
+        from cli.cli_commands.cli_cmd_security import CliCmdSecurity
+        from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
+        decl = {c.name: c.log_args for m in (CliCmdIp, CliCmdSecurity, CliCmdTelnet) for c in m.CLI_CMDS}
+        for name in ('IPROUTE', 'ARP', 'IPADDR', 'PING', 'SEC', 'TNLOG'):
+            self.assertEqual(decl[name], cmd_log.LOG_MASK, name)
+        masked = cmd_log.mask_args(['BAN', '192.0.2.7', '60'], cmd_log.LOG_MASK)
+        self.assertNotIn('192.0.2.7', masked)
+        self.assertTrue(masked.startswith('BAN '))
+
     def test_mask_modes(self):
         self.assertEqual(cmd_log.mask_args(['a', 'b'], cmd_log.LOG_NONE), '<3 chars>')
         self.assertEqual(cmd_log.mask_args([], cmd_log.LOG_NONE), '')
