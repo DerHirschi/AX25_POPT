@@ -42,6 +42,13 @@ Fixes:
 - Autorouting: Ein als fester Link übernommener oder ausgeschalteter Auto-Link
   blieb intern ein Auto-Link (wurde nie selbst aufgebaut, behielt die
   Export-/Transit-Sperre des Autoroutings, Anzeige "auto").
+- Routing/Telnet: War ein Gast am Telnet-Port eingeloggt, galt die Gast-Freigabe
+  ("auch Gäste") für NET/ROM-Verbindungen und Routentests aller Telnet-Nutzer.
+  Die Port-Freigabe gilt jetzt je Nutzer.
+- Routing: Auf virtuellen Ports (Telnet, ohne Funk) gibt es kein Autorouting und keine
+  Routing-Links mehr, auch wenn ein Port nachträglich zum Telnet-Port wird (Link wird
+  mit Warnung im Log ignoriert, ROUTING AUTO PORT lehnt den Port ab). Die Konfig-Prüfung
+  meldet "virtueller Port" statt "Port gibt es nicht".
 - Port-Einstellungen: ungültige Eingaben (z. B. Buchstaben im Port-Feld, PacLen außerhalb
   30-256) brachen das Speichern mit einem Fehler ab bzw. wurden still begrenzt. Jetzt wird
   der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.
