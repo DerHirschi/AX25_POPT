@@ -117,6 +117,7 @@ class PortManager:
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_reinit', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Reinit Port {port_id}")
         #self.disco_conn_fm_port(port_id)
+        self._run_shutdown_steps(port_id)
         self.close_port(port_id)
         time.sleep(1)  # Cooldown for Device
         if not self.init_port(port_id=port_id):
@@ -130,6 +131,23 @@ class PortManager:
             self._popt_handler.pipe_manager.pipeTool_init_by_port(port_id)
         ##########################
         # Pipe-Tool Init
+
+    def _run_shutdown_steps(self, port_id: int):
+        """
+        Services end their work on this port first (e.g. BBS forward), fixed 5 s.
+        Runs in the reinit thread, not in the port loop (the port must still send).
+        """
+        if port_id not in self.ax25_ports:
+            return
+        get_coord = getattr(self._popt_handler, 'get_shutdown_coordinator', None)
+        if not callable(get_coord):
+            return
+        try:
+            res = get_coord().run(port_id=port_id)
+            if res.get('done') or res.get('forced'):
+                logger.info(f"PortManager: port {port_id} teardown steps: {res}")
+        except Exception as ex:
+            logger.error(f"PortManager: teardown steps port {port_id} failed: {ex!r}", exc_info=True)
 
     # =================================
     # Close

@@ -1,5 +1,6 @@
 from datetime import datetime
 import threading
+import time
 
 from cli.LocalConverse import LocalConverse
 from cli.cliMonitorManager import CliMonitorManager
@@ -35,6 +36,7 @@ from cfg.constant import CFG_data_path
 # limit them, so the core runs without GUI for a long time (newest frames are kept)
 MON_BUFFER_MAX        = 2000
 REMOTE_MON_BUFFER_MAX = 1000
+MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped monitor frames
 
 
 class PoPTCore(object):
@@ -72,6 +74,7 @@ class PoPTCore(object):
         self._monitor_buffer            = BoundedBuffer(MON_BUFFER_MAX)
         self._remote_monitor_buffer_tx  = BoundedBuffer(REMOTE_MON_BUFFER_MAX)
         self._qso_store                 = QsoStore()
+        self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
         # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
         self._shutdown                  = ShutdownCoordinator()
         #######################################################
@@ -420,6 +423,21 @@ class PoPTCore(object):
 
     def get_qso_store(self):
         return self._qso_store
+
+    def mon_drop_report_task(self):
+        """
+        Core tasker (30 s): monitor buffers are bounded (BoundedBuffer), frames are dropped
+        when nobody reads them. Report the count at most once a minute, only if > 0.
+        """
+        now = time.monotonic()
+        if now < self._mon_drop_report_t:
+            return
+        self._mon_drop_report_t = now + MON_DROP_REPORT_S
+        for name, buf in (('monitor', self._monitor_buffer),
+                          ('remote monitor', self._remote_monitor_buffer_tx)):
+            dropped = buf.get_dropped(reset=True)
+            if dropped:
+                logger.warning(f"PH: {name} buffer full (max {buf.maxlen}), {dropped} frames dropped")
 
     def get_shutdown_coordinator(self):
         """ register(ShutdownStep), add_listener(cb) - see core/shutdown_steps.py """

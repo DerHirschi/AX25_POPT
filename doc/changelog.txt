@@ -135,10 +135,12 @@ Optimierung/Änderungen:
   Windows auch Ctrl+Break und Schließen des Konsolenfensters. Ersteinrichtung ohne GUI auf der
   Konsole oder mit --call/--name/--locator/--qth/--lang; --start-blocked lässt eingehende
   Verbindungen gesperrt. Ohne GUI werden Verbindungen jetzt aufgeräumt (QSO-Daten landen in
-  einem Ringspeicher je Verbindung), Monitorpuffer sind begrenzt, RX-Echo gilt wie gespeichert.
+  einem Ringspeicher je Verbindung), Monitorpuffer sind begrenzt (verworfene Frames: Warnung
+  im Log höchstens einmal je Minute), RX-Echo gilt wie gespeichert.
   Beispiel für systemd: doc/Scripts/popt.service.
 - Beenden: Warten auf Port-Threads und übrige Threads ist begrenzt (Port 10 s, Threads 30 s),
-  PoPT hängt nicht mehr, wenn ein Gerät nicht schließt.
+  PoPT hängt nicht mehr, wenn ein Gerät nicht schließt. Dienste (z. B. BBS-Forward) beenden
+  ihre Arbeit vor dem Beenden und vor dem Neustart eines Ports (höchstens 5 s).
 - Speichern: Der Autosave schreibt die Hauptkonfiguration jetzt im Hintergrund (eigener
   Schreib-Thread). Die Oberfläche und der Funkverkehr warten nicht mehr auf die Festplatte.
   Beim Beenden wird alles Ausstehende geschrieben; klappt das nicht, wird einmal direkt
