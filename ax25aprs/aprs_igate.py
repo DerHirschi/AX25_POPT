@@ -208,8 +208,6 @@ class APRSiGate:
 
             aprs_pack['dir'] = 'in'
             aprs_pack['tx_port'] = node.get('port_id')
-            self._monitor_buffer.append(aprs_pack)
-            self._update_igate_mon_gui(aprs_pack)
             return aprs_pack
 
         # 4. Bei Positions/Objects/WX: nur wenn Station kürzlich gehört wurde (oder eigene Config-Regel)
@@ -223,11 +221,14 @@ class APRSiGate:
                 if dist <= self._igate_max_distance or dist < 0:
                     aprs_pack['dir'] = 'in'
                     aprs_pack['tx_port'] = node.get('port_id')
-                    self._monitor_buffer.append(aprs_pack)
-                    self._update_igate_mon_gui(aprs_pack)
                     return aprs_pack
 
         return None
+
+    def gated_to_rf(self, aprs_pack: dict):
+        """ IS -> RF: show the packet in the IGate monitor only after the port accepted the frame """
+        self._monitor_buffer.append(aprs_pack)
+        self._update_igate_mon_gui(aprs_pack)
 
     def _is_duplicate(self, raw):
         now = time.time()

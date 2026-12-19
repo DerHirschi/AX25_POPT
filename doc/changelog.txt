@@ -19,6 +19,8 @@ Fixes:
   (ACK) wird wie bisher für jede Kopie gesendet.
 - APRS-WX: Die Korrektur fehlerhafter Wetterwerte (Feuchte "h100", Luftdruck mit 4 Stellen)
   veränderte auch Kommentare, Rufzeichen und Pfad ("b9" → "b09"). Sie wirkt jetzt nur auf die Wetterfelder.
+- APRS-IGate-Monitor: IS→RF-Pakete erscheinen nur noch, wenn der Port das Frame wirklich
+  angenommen hat (bisher auch bei abgelehnten Frames als "gegated" angezeigt).
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

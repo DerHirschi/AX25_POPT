@@ -274,7 +274,8 @@ class APRSmain(object):
         new_packet =  self._i_gate.should_gate_to_rf(packet)
         if new_packet is not None:
             new_packet['digi'] = True
-            self.send_APRS_as_UI(new_packet)  # oder eine eigene _send_igate_to_rf Methode
+            if self.send_APRS_as_UI(new_packet):
+                self._i_gate.gated_to_rf(new_packet)
 
         # datetime.now().strftime('%d/%m/%y %H:%M:%S'),
         self._aprs_process_rx(aprs_pack=packet)
@@ -348,16 +349,17 @@ class APRSmain(object):
             self.send_APRS_as_UI(pack)
 
     def send_APRS_as_UI(self, pack):
+        """ Returns True if the port accepted the UI frame """
         port_id = pack.get('tx_port', '') or pack.get('port_id', '')
         if not port_id:
-            return
+            return False
         try:
             port_id = int(port_id)
         except ValueError:
-            return
+            return False
         ax_port = self._port_handler.get_all_ports().get(port_id, None)
         if not ax_port:
-            return
+            return False
         path      = pack.get('path', [])
         msg_text  = pack.get('raw_message_text', '').encode('UTF-8', 'ignore')
         from_call = pack.get('from', '')
@@ -369,14 +371,18 @@ class APRSmain(object):
             if elm.upper() not in ['TCPIP', 'TCPXX']:
                 add_str += f" {elm}"
 
-        ax_port.send_UI_frame(
+        sent = ax_port.send_UI_frame(
             own_call=from_call,
             add_str=add_str,
             text=msg_text,
             cmd_poll=(False, False),
             digi=digi
         )
-        logger.debug(f"APRS →RF: {from_call} ({add_str}) auf Port {port_id}")
+        if sent:
+            logger.debug(f"APRS →RF: {from_call} ({add_str}) auf Port {port_id}")
+        else:
+            logger.debug(f"APRS →RF: Port {port_id} hat das Frame von {from_call} nicht angenommen")
+        return bool(sent)
 
     def _send_APRS_as_AIS(self, pack):
         # print(f"send_as_AIS : {pack}")
