@@ -177,12 +177,12 @@ class TestMonitorTags(unittest.TestCase):
 class TestTexts(unittest.TestCase):
     def test_eleven_languages(self):
         from cfg.string_tab import STR_TABLE
-        keys = ['monc_tab', 'monc_hint', 'monc_choose', 'monc_pms_call', 'monc_bad_color'] + \
-               [f'monc_cat_{c}' for c in CATEGORIES]
+        keys = ['cfg_monc_tab', 'cfg_monc_hint', 'cfg_monc_choose', 'cfg_monc_pms_call', 'cfg_monc_bad_color'] + \
+               [f'cfg_monc_cat_{c}' for c in CATEGORIES]
         for key in keys:
             self.assertEqual(len(STR_TABLE[key]), 11, key)
             self.assertTrue(all(STR_TABLE[key]), key)
-        for row in (STR_TABLE['monc_bad_color'], STR_TABLE['monc_pms_call']):
+        for row in (STR_TABLE['cfg_monc_bad_color'], STR_TABLE['cfg_monc_pms_call']):
             for txt in row:
                 txt.format('a', 'b')
 

@@ -155,6 +155,9 @@ Neue Implementierungen / Funktionen:
   den Text (Cursor) über das Mitscrollen, nicht der sichtbare Bereich.
 - Vollbild (F11) und Menüleiste aus/ein (Strg+F11), auch im Menü "Einstellungen". Beides wird
   gespeichert. Im Vollbild ist auch die Titelleiste weg.
+- Monitor-Farben nach Art (Einstellungen > Monitor-Farben): Frames der eigenen PMS/BBS, PRP,
+  NET/ROM und APRS bekommen auf Wunsch eine eigene Schriftfarbe, zusätzlich zu den Portfarben.
+  Standard: alles aus.
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
   Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
   Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,

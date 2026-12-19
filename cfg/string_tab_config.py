@@ -858,10 +858,64 @@ _TR_K7C = {
 }
 
 
+# DEV-GUI G6b: settings tab "Monitor colours" (gui/settings/guiMonColorSettings.py). Appended by DEV-GUI,
+# agreed with DEV-Config (CONFIG>GUI-7). The nine other languages were translated by an AI agent.
+_DE_EN_G6 = {
+    'cfg_monc_tab': ('Monitor-Farben', 'Monitor colours'),
+    'cfg_monc_hint': ('Frames dieser Arten bekommen im Monitor eine eigene Schriftfarbe, zusätzlich zu den '
+                  'Portfarben. Passen mehrere, gilt die oberste Zeile.',
+                  'Frames of these kinds get their own text colour in the monitor, on top of the port '
+                  'colours. If several match, the top row wins.'),
+    'cfg_monc_cat_pms': ('Eigene PMS/BBS', 'Own PMS/BBS'),
+    'cfg_monc_cat_prp': ('PRP', 'PRP'),
+    'cfg_monc_cat_netrom': ('NET/ROM', 'NET/ROM'),
+    'cfg_monc_cat_aprs': ('APRS', 'APRS'),
+    'cfg_monc_choose': ('Farbe …', 'Colour …'),
+    'cfg_monc_pms_call': ('Rufzeichen der eigenen PMS/BBS: {}', 'Call of the own PMS/BBS: {}'),
+    'cfg_monc_bad_color': ('{}: keine gültige Farbe „{}“ (Form #rrggbb)', '{}: not a valid colour "{}" (form #rrggbb)'),
+}
+
+_TR_G6 = {
+    'cfg_monc_tab': ('Monitorkleuren', 'Couleurs moniteur', 'Barvy monitoru', 'Kolory monitora', 'Cores do monitor',
+                 'Colori monitor', 'Цвета монитора', 'Кольори монітора', 'Colores del monitor'),
+    'cfg_monc_hint': ('Frames van deze soorten krijgen in de monitor een eigen tekstkleur, bovenop de poortkleuren. '
+                  'Passen er meerdere, dan geldt de bovenste regel.',
+                  'Les trames de ces types reçoivent leur propre couleur de texte dans le moniteur, en plus des '
+                  'couleurs de port. Si plusieurs correspondent, la ligne du haut l’emporte.',
+                  'Rámce těchto druhů dostanou v monitoru vlastní barvu textu navíc k barvám portů. '
+                  'Pokud jich platí více, rozhoduje horní řádek.',
+                  'Ramki tych rodzajów otrzymują w monitorze własny kolor tekstu, oprócz kolorów portów. '
+                  'Jeśli pasuje kilka, decyduje górny wiersz.',
+                  'Frames destes tipos recebem uma cor de texto própria no monitor, além das cores das portas. '
+                  'Se vários coincidirem, vale a linha de cima.',
+                  'I frame di questi tipi ricevono un colore di testo proprio nel monitor, oltre ai colori delle '
+                  'porte. Se ne corrispondono più, vale la riga in alto.',
+                  'Кадры этих видов получают в мониторе собственный цвет текста поверх цветов портов. '
+                  'Если подходят несколько, действует верхняя строка.',
+                  'Кадри цих видів отримують у моніторі власний колір тексту поверх кольорів портів. '
+                  'Якщо підходять кілька, діє верхній рядок.',
+                  'Las tramas de estos tipos reciben un color de texto propio en el monitor, además de los '
+                  'colores de los puertos. Si coinciden varios, vale la fila superior.'),
+    'cfg_monc_cat_pms': ('Eigen PMS/BBS', 'PMS/BBS propre', 'Vlastní PMS/BBS', 'Własny PMS/BBS', 'PMS/BBS própria',
+                     'PMS/BBS propria', 'Своя PMS/BBS', 'Власна PMS/BBS', 'PMS/BBS propia'),
+    'cfg_monc_choose': ('Kleur …', 'Couleur …', 'Barva …', 'Kolor …', 'Cor …', 'Colore …', 'Цвет …', 'Колір …',
+                    'Color …'),
+    'cfg_monc_pms_call': ('Roepnaam van eigen PMS/BBS: {}', 'Indicatif de la PMS/BBS propre : {}',
+                      'Značka vlastní PMS/BBS: {}', 'Znak własnego PMS/BBS: {}', 'Indicativo da PMS/BBS própria: {}',
+                      'Nominativo della PMS/BBS propria: {}', 'Позывной своей PMS/BBS: {}',
+                      'Позивний власної PMS/BBS: {}', 'Indicativo de la PMS/BBS propia: {}'),
+    'cfg_monc_bad_color': ('{}: geen geldige kleur "{}" (vorm #rrggbb)', '{} : couleur non valide « {} » (forme #rrggbb)',
+                       '{}: neplatná barva „{}“ (tvar #rrggbb)', '{}: nieprawidłowy kolor „{}” (postać #rrggbb)',
+                       '{}: cor inválida "{}" (forma #rrggbb)', '{}: colore non valido "{}" (forma #rrggbb)',
+                       '{}: недопустимый цвет «{}» (формат #rrggbb)', '{}: неприпустимий колір «{}» (формат #rrggbb)',
+                       '{}: color no válido "{}" (forma #rrggbb)'),
+}
+
+
 def _build() -> dict:
     table = {}
-    translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C)
-    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C):
+    translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6)
+    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6):
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     return table

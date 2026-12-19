@@ -1,7 +1,7 @@
 """
-DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view and monitor colours (G6), merged into cfg/string_tab.STR_TABLE.
+DEV-GUI texts for the monitor filter (G4), autoscroll (G5) and view (G6), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, monc_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_. (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -31,18 +31,6 @@ _DE_EN = {
     'asc_new_lines': ('{} neue Zeilen \u2013 ans Ende', '{} new lines \u2013 to the end'),
     'view_fullscreen': ('Vollbild', 'Full screen'),
     'view_menubar': ('Menüleiste', 'Menu bar'),
-    'monc_tab': ('Monitor-Farben', 'Monitor colours'),
-    'monc_hint': ('Frames dieser Arten bekommen im Monitor eine eigene Schriftfarbe, zusätzlich zu den '
-                  'Portfarben. Passen mehrere, gilt die oberste Zeile.',
-                  'Frames of these kinds get their own text colour in the monitor, on top of the port '
-                  'colours. If several match, the top row wins.'),
-    'monc_cat_pms': ('Eigene PMS/BBS', 'Own PMS/BBS'),
-    'monc_cat_prp': ('PRP', 'PRP'),
-    'monc_cat_netrom': ('NET/ROM', 'NET/ROM'),
-    'monc_cat_aprs': ('APRS', 'APRS'),
-    'monc_choose': ('Farbe …', 'Colour …'),
-    'monc_pms_call': ('Rufzeichen der eigenen PMS/BBS: {}', 'Call of the own PMS/BBS: {}'),
-    'monc_bad_color': ('{}: keine gültige Farbe „{}“ (Form #rrggbb)', '{}: not a valid colour "{}" (form #rrggbb)'),
 }
 
 _TR_MON = {
@@ -98,39 +86,6 @@ _TR_MON = {
                         'Schermo intero', 'Полный экран', 'Повний екран', 'Pantalla completa'),
     'view_menubar': ('Menubalk', 'Barre de menus', 'Panel nabídek', 'Pasek menu', 'Barra de menus',
                      'Barra dei menu', 'Строка меню', 'Рядок меню', 'Barra de menús'),
-    'monc_tab': ('Monitorkleuren', 'Couleurs moniteur', 'Barvy monitoru', 'Kolory monitora', 'Cores do monitor',
-                 'Colori monitor', 'Цвета монитора', 'Кольори монітора', 'Colores del monitor'),
-    'monc_hint': ('Frames van deze soorten krijgen in de monitor een eigen tekstkleur, bovenop de poortkleuren. '
-                  'Passen er meerdere, dan geldt de bovenste regel.',
-                  'Les trames de ces types reçoivent leur propre couleur de texte dans le moniteur, en plus des '
-                  'couleurs de port. Si plusieurs correspondent, la ligne du haut l’emporte.',
-                  'Rámce těchto druhů dostanou v monitoru vlastní barvu textu navíc k barvám portů. '
-                  'Pokud jich platí více, rozhoduje horní řádek.',
-                  'Ramki tych rodzajów otrzymują w monitorze własny kolor tekstu, oprócz kolorów portów. '
-                  'Jeśli pasuje kilka, decyduje górny wiersz.',
-                  'Frames destes tipos recebem uma cor de texto própria no monitor, além das cores das portas. '
-                  'Se vários coincidirem, vale a linha de cima.',
-                  'I frame di questi tipi ricevono un colore di testo proprio nel monitor, oltre ai colori delle '
-                  'porte. Se ne corrispondono più, vale la riga in alto.',
-                  'Кадры этих видов получают в мониторе собственный цвет текста поверх цветов портов. '
-                  'Если подходят несколько, действует верхняя строка.',
-                  'Кадри цих видів отримують у моніторі власний колір тексту поверх кольорів портів. '
-                  'Якщо підходять кілька, діє верхній рядок.',
-                  'Las tramas de estos tipos reciben un color de texto propio en el monitor, además de los '
-                  'colores de los puertos. Si coinciden varios, vale la fila superior.'),
-    'monc_cat_pms': ('Eigen PMS/BBS', 'PMS/BBS propre', 'Vlastní PMS/BBS', 'Własny PMS/BBS', 'PMS/BBS própria',
-                     'PMS/BBS propria', 'Своя PMS/BBS', 'Власна PMS/BBS', 'PMS/BBS propia'),
-    'monc_choose': ('Kleur …', 'Couleur …', 'Barva …', 'Kolor …', 'Cor …', 'Colore …', 'Цвет …', 'Колір …',
-                    'Color …'),
-    'monc_pms_call': ('Roepnaam van eigen PMS/BBS: {}', 'Indicatif de la PMS/BBS propre : {}',
-                      'Značka vlastní PMS/BBS: {}', 'Znak własnego PMS/BBS: {}', 'Indicativo da PMS/BBS própria: {}',
-                      'Nominativo della PMS/BBS propria: {}', 'Позывной своей PMS/BBS: {}',
-                      'Позивний власної PMS/BBS: {}', 'Indicativo de la PMS/BBS propia: {}'),
-    'monc_bad_color': ('{}: geen geldige kleur "{}" (vorm #rrggbb)', '{} : couleur non valide « {} » (forme #rrggbb)',
-                       '{}: neplatná barva „{}“ (tvar #rrggbb)', '{}: nieprawidłowy kolor „{}” (postać #rrggbb)',
-                       '{}: cor inválida "{}" (forma #rrggbb)', '{}: colore non valido "{}" (forma #rrggbb)',
-                       '{}: недопустимый цвет «{}» (формат #rrggbb)', '{}: неприпустимий колір «{}» (формат #rrggbb)',
-                       '{}: color no válido "{}" (forma #rrggbb)'),
 }
 
 
