@@ -22,7 +22,8 @@ class TestPanelTexts(unittest.TestCase):
         conn = next(c for c in v.conns if c.uid == 'T1')
         text = conn_detail(conn, v, lambda k: k)
         self.assertIn('MD4DEF', text)
-        self.assertIn('P4 TELNET → sy_security → sy_host', text)
+        self.assertIn('  P4 TELNET\n  → sy_security\n  → sy_host', text)
+        self.assertIn(f'4.0{m.NBSP}kB', text)                         # number and unit stay together
         self.assertIn('Telnet Port 4: schützt, 1 Sperre', text)
 
     def test_pick_node_and_edge(self):

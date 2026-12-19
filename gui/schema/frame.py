@@ -33,13 +33,17 @@ def fmt_duration(sec) -> str:
 
 def conn_detail(conn: m.SchemaConn, view: m.SchemaView, tr) -> str:
     """Text of the selection panel for a connection (Tk-free)."""
+    dec = m.decimal_sep(tr)
     names = [view.nodes[n].title for n in conn.path if n in view.nodes]
     lines = [f'{conn.call}   ({conn.kind}, Port {conn.port if conn.port is not None else "–"})',
-             f"{tr('sy_path')}: {' → '.join(names) if names else '–'}",
-             f"{tr('sy_since')} {fmt_duration(conn.since)}   ▲ {conn.tx if conn.tx is not None else '–'} B"
-             f"   ▼ {conn.rx if conn.rx is not None else '–'} B"
-             + (f"   RTT {conn.rtt:.1f} s" if isinstance(conn.rtt, (int, float)) else ''),
-             f"{tr('sy_warnings')}: {'; '.join(conn.warnings) if conn.warnings else tr('sy_none')}"]
+             f"{tr('sy_path')}:"]
+    # one hop per line: a box title never breaks in the middle
+    lines += [f"  {'→ ' if i else ''}{name}" for i, name in enumerate(names)] or ['  –']
+    lines.append(f"{tr('sy_since')} {fmt_duration(conn.since)}")
+    lines.append(f"▲ {m.fmt_bytes(conn.tx, dec)}   ▼ {m.fmt_bytes(conn.rx, dec)}"
+                 + (f"   RTT{m.NBSP}{conn.rtt:.1f}".replace('.', dec) + f"{m.NBSP}s"
+                    if isinstance(conn.rtt, (int, float)) else ''))
+    lines.append(f"{tr('sy_warnings')}: {'; '.join(conn.warnings) if conn.warnings else tr('sy_none')}")
     return '\n'.join(lines)
 
 
@@ -57,7 +61,7 @@ def pick_detail(kind: str, ident: str, view: m.SchemaView, tr) -> str:
         return ''
     na, nb = view.nodes.get(a), view.nodes.get(b)
     lines = [f"{na.title if na else a} ↔ {nb.title if nb else b}   {e.proto}".rstrip(),
-             f"{tr(f'sy_state_{e.state}')}   {m.fmt_rate(e.rate) if e.rate else ''}".rstrip()]
+             f"{tr(f'sy_state_{e.state}')}   {m.fmt_rate(e.rate, m.decimal_sep(tr)) if e.rate else ''}".rstrip()]
     if e.sec_level or e.sec_text:
         lines.append(f"Security: {e.sec_text or e.sec_level}")
     return '\n'.join(lines)

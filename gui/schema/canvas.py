@@ -177,7 +177,7 @@ class SchemaCanvas(tk.Canvas):
             self.create_line(*pts, fill=c['sel'], width=width + 7, tags=tag)
         arrow = None if e.state in (m.OFF, m.NODATA) else 'both'
         self.create_line(*pts, fill=col, width=width, dash=dash, arrow=arrow, arrowshape=(8, 10, 3), tags=tag)
-        if e.proto:
+        if e.proto and (not outer or lane == 0):     # one label per port side, not one per line
             if outer:       # beside the port box, above the stub
                 anchor = 'sw' if side == 'r' else 'se'
                 px, py = x1 + (3 if side == 'r' else -3), y1 - 10
@@ -220,7 +220,8 @@ class SchemaCanvas(tk.Canvas):
         h = view.header
         conns = '–' if h['conns'] is None else h['conns']
         clock = time.strftime('%H:%M:%S', time.localtime(view.ts)) if view.ts else ''
-        return (f"{clock}   ▲ {m.fmt_rate(h['rate_tx'])}  ▼ {m.fmt_rate(h['rate_rx'])}   "
+        dec = m.decimal_sep(self._tr)
+        return (f"{clock}   ▲ {m.fmt_rate(h['rate_tx'], dec)}  ▼ {m.fmt_rate(h['rate_rx'], dec)}   "
                 f"CONN {conns}   ⚠ {h['warnings']}")
 
     def _draw_header(self, view: m.SchemaView, width: int, c: dict):

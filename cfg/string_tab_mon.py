@@ -66,6 +66,7 @@ _DE_EN = {
     'sy_sec_alerts': ('Alarme 1 h', 'Alerts 1 h'),
     'sy_users': ('User', 'Users'),
     'sy_menu': ('Gesamtsystem', 'Overall system'),
+    'sy_decimal': (',', '.'),
     'sy_lg_active': ('aktiv', 'active'),
     'sy_lg_warn': ('Warnung', 'warning'),
     'sy_lg_fault': ('Störung', 'fault'),
