@@ -35,6 +35,7 @@ class SQL_DB:
             try:
                 res = cursor.execute(query_str)
             except OperationalError as e:
+                logger.error(f'SQLite: query failed: {e}')
                 raise SQLSyntaxError(e)
             rows = res.fetchall()
             return rows

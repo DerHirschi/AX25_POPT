@@ -1,14 +1,14 @@
-from cfg.logger_config import logger
+"""
+SQL exceptions. They do not log themselves (log guide): the place that handles them writes one
+line, str(exception) carries the reason.
+"""
 
 
 class SQLConnectionError(Exception):
     def __init__(self, er=''):
-        if er:
-            logger.error(f'SQL Init Error: {er}')
-            print(f'SQL Init Error: {er}')
+        super().__init__(er)
+
 
 class SQLSyntaxError(Exception):
     def __init__(self, er=''):
-        if er:
-            logger.error(f'SQL Syntax Error: {er}')
-
+        super().__init__(er)

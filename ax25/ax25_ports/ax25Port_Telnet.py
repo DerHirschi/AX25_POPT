@@ -18,7 +18,7 @@ import queue
 import threading
 import time
 
-from ax25.ax25Error import AX25DeviceFAIL
+from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
@@ -66,7 +66,7 @@ class TelnetPort(AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     # ------------------------------------------------------------------ device
     def init(self):

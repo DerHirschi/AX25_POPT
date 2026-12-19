@@ -11,7 +11,7 @@ from core.security.config import getNew_security_cfg, normalize_security_cfg, SE
 from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
-from cfg.logger_config import logger
+from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 
 
 class Main_CFG:
@@ -25,7 +25,7 @@ class Main_CFG:
             'first_setup': False,
             ##########################
             # Logging
-            #'log_cfg': getNew_Log_cfg,
+            'log_cfg': getNew_logging_cfg,      # retention/size of the log files (cfg/logger_config.py)
             ##########################
             # -- BBS
             'bbs_main': getNew_BBS_cfg,
@@ -154,6 +154,7 @@ class Main_CFG:
                     self._config[cfg_key] = new_cfg
         self._normalize_routing_cfg()
         self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
+        self._config['log_cfg'] = apply_logging_cfg(self._config.get('log_cfg', {}))
         if self._config['security'].get('cli_rights', 0) < 1:
             # once: SEC (security system) for the 'basic' level after the SYS login
             # ('extended' and 'admin' have 'all' there); it shows IPs of other users
@@ -191,6 +192,12 @@ class Main_CFG:
         old_rights = int(self._config.get('security', {}).get('cli_rights', 0) or 0)
         self._config['security'] = normalize_security_cfg(copy.deepcopy(security))
         self._config['security']['cli_rights'] = max(old_rights, self._config['security']['cli_rights'])
+
+    def get_logging_cfg(self) -> dict:
+        return copy.deepcopy(self._config.get('log_cfg', {}))
+
+    def set_logging_cfg(self, log_cfg: dict):
+        self._config['log_cfg'] = apply_logging_cfg(copy.deepcopy(log_cfg))
 
     ####################
     # File Fnc

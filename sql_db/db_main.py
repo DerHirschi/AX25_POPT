@@ -47,9 +47,9 @@ class SQL_Database:
         try:
             self.db = SQL_DB(self._db_config)
             logger.info("Database: Init complete")
-        except SQLConnectionError:
+        except SQLConnectionError as e:
             self.error = True
-            logger.error("Database: Init Error !")
+            logger.error(f"Database: Init Error ! {e or ''}")
 
         self._convert_str_list = lambda str_list: "('" + "','".join([str(x) for x in str_list]) + "')"
 
@@ -221,7 +221,8 @@ class SQL_Database:
             self._access = True
             try:
                 ret = self.db.execute_query(query)
-            except SQLConnectionError:
+            except SQLConnectionError as e:
+                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
                 self.error = True
                 self.db = None
                 self._access = False
@@ -239,7 +240,8 @@ class SQL_Database:
             self._access = True
             try:
                 ret = self.db.execute_query_bin(query, data)
-            except SQLConnectionError:
+            except SQLConnectionError as e:
+                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
                 self.error = True
                 self.db = None
                 self._access = False
@@ -256,13 +258,14 @@ class SQL_Database:
             self._access = True
             try:
                 ret = self.db.execute_query(query)
-            except SQLConnectionError:
+            except SQLConnectionError as e:
+                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
                 self.error = True
                 self.db = None
                 self._access = False
                 return None
             except SQLSyntaxError:
-                raise SQLSyntaxError
+                raise
             else:
                 self.db.commit_query()
                 self._access = False
@@ -278,7 +281,8 @@ class SQL_Database:
             self._access = True
             try:
                 ret = self.db.execute_query_bin(query, data)
-            except SQLConnectionError:
+            except SQLConnectionError as e:
+                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
                 self.error = True
                 self.db = None
                 self._access = False

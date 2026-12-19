@@ -376,8 +376,8 @@ class ax25Multicast:
             try:
                 self._mcast_port.tx_multicast(frame_copy)
                 #logger.debug(f"MCast: Gesendet an {member} - {member_ip}")
-            except AX25DeviceERROR:
-                logger.error(f"MCast: Fehler beim Senden an {member_ip}")
+            except AX25DeviceERROR as ex:
+                logger.error(f"MCast: Fehler beim Senden an {member_ip}: {ex}")
                 self._mcast_port = None
                 return
 

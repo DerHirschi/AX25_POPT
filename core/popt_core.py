@@ -6,7 +6,7 @@ from cli.cliMonitorManager import CliMonitorManager
 from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
 from cfg.popt_config import POPT_CFG
-from cfg.logger_config import logger
+from cfg.logger_config import logger, prune_old_logs
 from classes.CLbuffers import ListBuffer
 from core.connection_manager import ConnectionManager
 from core.core_api import CoreAPI
@@ -33,6 +33,8 @@ from cfg.constant import CFG_data_path
 class PoPTCore(object):
     def __init__(self, gui_app=True):
         logger.info("PH: Init")
+        # log files older than the retention time (config key log_cfg) – once per start
+        prune_old_logs(POPT_CFG.get_logging_cfg().get('retention_days'))
         ###########################
         # Init SQL-DB
         logger.info("PH: Database Init")
@@ -217,7 +219,8 @@ class PoPTCore(object):
         if self._bbs is None:
             try:
                 self._bbs = BBS(self)
-            except bbsInitError:
+            except bbsInitError as ex:
+                logger.error(f"PH: BBS init failed: {ex}")
                 self._bbs = None
 
     #######################################################################

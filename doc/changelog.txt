@@ -45,6 +45,13 @@ Optimierung/Änderungen:
 - Log-Datei enthält den Thread-Namen, Log-Level per Umgebungsvariable
   POPT_LOG_LEVEL einstellbar, System-Infos beim Start, nicht abgefangene
   Fehler (auch in Threads und der GUI) werden mit Traceback geloggt.
+- Logs: einheitliches Zeilenformat mit Millisekunden und Modul:Zeile, Standard-Pegel
+  INFO (DEBUG per POPT_LOG_LEVEL=DEBUG). Das Hauptlog rotiert bei 20 MB (5 Teile),
+  Log-Dateien älter als 30 Tage werden beim Start gelöscht (Konfiguration 'log_cfg').
+  BBS- und PRP-Admin-Meldungen stehen im Hauptlog erst ab WARNING, das Logbuch nur
+  noch in seiner eigenen Datei. Fehlerklassen (AX.25, Datenbank, BBS) schreiben beim
+  Erzeugen keine eigenen Log-Zeilen mehr; doppelte und kontextlose Fehlerzeilen
+  entfallen, Gerätefehler nennen Port und Ursache. Leitfaden: doc/specs/logging.txt.
 - Port-Einstellungen neu in Feldgruppen aufgebaut (Verbindung, AX.25-Parameter, Stationen,
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
