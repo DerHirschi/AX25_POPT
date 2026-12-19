@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from ax25.ax25Error import AX25DeviceERROR
 from ax25.ax25_ports.mcast import stat_provider
 from cfg.log_helpers import mask_host
-from core.statistics.hub import StatisticsHub
+from core.statistics.hub import DEFAULT_PROVIDERS, StatisticsHub
 from tests.mcast_fake import IP_A, IP_B, IP_C, IP_D, SERVER_CALL, McastEnv, make_frame, mcast_cfg
 
 KEYS = {'active', 'members', 'members_active', 'learned', 'channels', 'rx_pkts', 'tx_pkts', 'dups', 'spoofed',
@@ -237,6 +237,9 @@ class TestProvider(SnapshotBase):
         self.assertFalse(prov.available()[0])
         self.assertEqual(prov.kpis(0, 1), [])
         self.assertIsNone(prov.snapshot())
+
+    def test_registered_by_default(self):
+        self.assertIn('ax25.ax25_ports.mcast.stat_provider:make', DEFAULT_PROVIDERS)
 
 
 class TestTkFree(unittest.TestCase):
