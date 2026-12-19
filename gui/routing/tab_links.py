@@ -223,7 +223,7 @@ class LinksTab(ttk.Frame):
             return
         link = dict(getNew_link_cfg(), **link_from_auto(peer))
         configured = [p for p in self._snap.get('peers', []) if not is_auto_link(p, self._snap)]
-        LinkDialog(self, port_choices(), link, self._store_link,
+        LinkDialog(self, port_choices(self._win.popt), link, self._store_link,
                    [dict(call=p['call'], port_id=p['port_id']) for p in configured], self._win.add_win_gc,
                    new=True, link_calls=[p['call'] for p in configured])
 

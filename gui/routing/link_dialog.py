@@ -8,6 +8,7 @@ from ax25.ax25_netrom.codec import is_valid_call, norm_call
 from cfg.popt_config import POPT_CFG
 from core.routing.config import getNew_link_cfg, normalize_link, norm_alias, LOCAL_LINK_TYPES
 from fnc.str_fnc import get_strTab
+from gui.routing.port_model import routing_ports, running_ports
 
 TYPE_CHOICES = [
     ('L', 'rt_type_L'),
@@ -20,13 +21,11 @@ TYPE_CHOICES = [
 ]
 
 
-def port_choices() -> dict:
-    """{port_id: (name, type)} of the configured PoPT ports."""
-    result = {}
-    for port_id, cfg in POPT_CFG.get_port_CFGs().items():
-        if cfg:
-            result[int(port_id)] = (cfg.get('parm_PortName', ''), cfg.get('parm_PortTyp', ''))
-    return result
+def port_choices(popt=None) -> dict:
+    """{port_id: (name, type)} of the configured PoPT ports that can carry routing (links,
+    autorouting, IP/ARP). Virtual ports (Telnet) are left out; `popt` (optional) also asks
+    the running port objects."""
+    return routing_ports(POPT_CFG.get_port_CFGs(), running_ports(popt) if popt is not None else None)
 
 
 class LinkDialog(tk.Toplevel):

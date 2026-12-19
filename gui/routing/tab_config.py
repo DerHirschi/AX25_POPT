@@ -285,7 +285,7 @@ class ConfigTab(ttk.Frame):
         ttk.Label(ports, text='IP').grid(row=0, column=1)
         ttk.Label(ports, text='ARP').grid(row=0, column=2)
         self._port_vars = {}
-        for row, (port_id, (name, typ)) in enumerate(sorted(port_choices().items())):
+        for row, (port_id, (name, typ)) in enumerate(sorted(port_choices(self._win.popt).items())):
             ttk.Label(ports, text=f'{port_id}: {name}').grid(row=row + 1, column=0, sticky='w')
             ip_var, arp_var = tk.BooleanVar(self), tk.BooleanVar(self)
             ttk.Checkbutton(ports, variable=ip_var, command=self._mark).grid(row=row + 1, column=1)
@@ -309,7 +309,7 @@ class ConfigTab(ttk.Frame):
         ports.pack(side=tk.LEFT, anchor='n', fill=tk.Y)
         self._auto_modes = {}           # port_id -> (combobox, note label)
         modes = mode_texts(s)
-        choices = sorted(port_choices().items())
+        choices = sorted(port_choices(self._win.popt).items())
         if not choices:
             ttk.Label(ports, text=s('rt_auto_no_ports')).grid(row=0, column=0, sticky='w')
         for index, (port_id, (name, typ)) in enumerate(choices):
@@ -517,7 +517,7 @@ class ConfigTab(ttk.Frame):
         """Edit on an automatic link: the link dialog prefilled with call, port and type; OK
         puts it into the draft as configured link (it replaces the auto link when saved)."""
         link = dict(getNew_link_cfg(), **link_from_auto(peer))
-        LinkDialog(self, port_choices(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
+        LinkDialog(self, port_choices(self._win.popt), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
                    new=True, link_calls=[lk['call'] for lk in self._cfg['links']
                                          if lk['typ'] not in LOCAL_LINK_TYPES])
 
@@ -579,7 +579,7 @@ class ConfigTab(ttk.Frame):
 
     def _run_check(self, extra: list | None = None):
         draft = self._collect()
-        problems = validate(draft, ports=set(port_choices()), node_stations=get_node_stations(POPT_CFG),
+        problems = validate(draft, ports=set(port_choices(self._win.popt)), node_stations=get_node_stations(POPT_CFG),
                             node_ports=get_station_ports(POPT_CFG, draft.get('node_call', '')),
                             own_locator=POPT_CFG.get_guiCFG_locator())
         text = self._check
@@ -611,7 +611,7 @@ class ConfigTab(ttk.Frame):
         self._mark()
 
     def _dialog(self, link, local):
-        LinkDialog(self, port_choices(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
+        LinkDialog(self, port_choices(self._win.popt), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
                    local_only=local, link_calls=[lk['call'] for lk in self._cfg['links']
                                                  if lk['typ'] not in LOCAL_LINK_TYPES])
 
@@ -786,7 +786,7 @@ class ConfigTab(ttk.Frame):
             self._fill_all()
             self._run_check(extra)
             self._state.configure(text=self._getTabStr('rt_cfg_saved'))
-        self._win.submit(admin.apply_config, draft, self._base, set(port_choices()),
+        self._win.submit(admin.apply_config, draft, self._base, set(port_choices(self._win.popt)),
                          get_node_stations(POPT_CFG), on_done=done)
 
     def _reload(self):
