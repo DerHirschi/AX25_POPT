@@ -7,6 +7,7 @@ from ax25.ax25_ports import AX25DeviceTAB
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
+from cfg.rx_echo_cfg import apply_links
 from fnc.str_fnc import get_strTab
 
 class RxEchoVars(object):
@@ -87,6 +88,8 @@ class PortManager:
         # Gather all Ports in dict: ax25_ports
         self.ax25_ports[port_id]    = temp
         self.rx_echo[port_id]       = RxEchoVars(port_id) # TODO Cleanup / OPT
+        # saved RX-Echo rules between the running ports (rebinds the dicts, see cfg/rx_echo_cfg.py)
+        apply_links(self.rx_echo, POPT_CFG.get_rx_echo_links())
         """ Pipe Tool """
         self._popt_handler.pipe_manager.pipeTool_init_by_port(port_id)
         if hasattr(self._popt_handler, 'api'):
@@ -118,7 +121,7 @@ class PortManager:
             port = self.ax25_ports[port_id]
             port.set_block_incoming_conn(0)
         except Exception as ex:
-            logger.error(f"PortManager: Error Reinit port: {ex}")
+            logger.error(f'PortManager: port reinit failed: {ex!r}', exc_info=True)
         if hasattr(self._popt_handler, 'pipe_manager'):
             self._popt_handler.pipe_manager.pipeTool_init_by_port(port_id)
         ##########################

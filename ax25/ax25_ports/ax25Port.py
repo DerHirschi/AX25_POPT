@@ -281,7 +281,7 @@ class AX25Port(object):
                 try:
                     engine.on_ip_ui(int(self.port_id), int(ax25_frame.pid_byte.hex), ax25_frame_conf)
                 except Exception as error:
-                    logger.error(self._logTag + f'Routing IP UI handler error: {error}')
+                    logger.error(self._logTag + f'Routing IP UI handler error: {error}', exc_info=True)
         if int(ax25_frame.pid_byte.hex) == 0xCF:   # NET/ROM NODES broadcast
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
@@ -289,7 +289,7 @@ class AX25Port(object):
                 try:
                     engine.on_ui_frame(int(self.port_id), ax25_frame_conf)
                 except Exception as error:
-                    logger.error(self._logTag + f'Routing UI handler error: {error}')
+                    logger.error(self._logTag + f'Routing UI handler error: {error}', exc_info=True)
         """
         netrom_cfg = ax25_frame_conf.get('netrom_cfg', {})
         if netrom_cfg:     # Net-Rom
@@ -371,7 +371,7 @@ class AX25Port(object):
         try:
             route = engine.digi_route(next_call)
         except Exception as ex:
-            logger.error(self._logTag + f'Routing digi lookup error: {ex}')
+            logger.error(self._logTag + f'Routing digi lookup error: {ex}', exc_info=True)
             return False
         if route is None:
             if last:
@@ -401,7 +401,7 @@ class AX25Port(object):
             digi_conn.digi_rx_handle(ax25_frame)
         except Exception as ex:
             # never let a failed setup take the port thread down
-            logger.error(self._logTag + f' Routing digi setup failed: {type(ex).__name__} {ex}')
+            logger.error(self._logTag + f' Routing digi setup failed: {type(ex).__name__} {ex}', exc_info=True)
             return True
         self._digi_connections[uid] = digi_conn
         LOG_BOOK.info(f"*** Routing digi: {ax25_frame.from_call.call_str} > {ax25_frame.to_call.call_str} "
@@ -414,7 +414,7 @@ class AX25Port(object):
         try:
             dest = engine.l4_target(ax25_frame.to_call.call_str)
         except Exception as ex:
-            logger.error(self._logTag + f'Routing L4 lookup error: {ex}')
+            logger.error(self._logTag + f'Routing L4 lookup error: {ex}', exc_info=True)
             return False
         if not dest:
             return False
@@ -427,14 +427,14 @@ class AX25Port(object):
         try:
             conn = AX25Conn(ax25_frame, port=self, stat_cfg_fallback=node_call)
         except Exception as ex:
-            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}')
+            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}', exc_info=True)
             return True
         conn.digi_call = node_call
         self.connections[uid] = conn
         try:
             engine.l2_uplink_to_l4(conn, dest, [ca.call_str for ca in uplink_via])
         except Exception as ex:
-            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}')
+            logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}', exc_info=True)
             conn.conn_disco()
             return True
         LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {node_call}")
@@ -835,7 +835,7 @@ class AX25Port(object):
                     else:
                         el.encode_ax25frame()
                 except Exception as ex:
-                    logger.error(ex)
+                    logger.error(f"Port {self.port_id}: encoding frame failed: {ex!r}", exc_info=True)
                     continue
                 try:
                     self.tx(frame=el)
@@ -1042,8 +1042,7 @@ class AX25Port(object):
                 logger.error(f"Port {self.port_id}: AttributeError while adding AX25Pipe")
                 return None
             except Exception as ex:
-                logger.error(f"Port {self.port_id}: Error while adding AX25Pipe")
-                logger.error(ex)
+                logger.error(f"Port {self.port_id}: adding AX25Pipe failed: {ex!r}", exc_info=True)
                 return None
         self.pipes[pipe.get_pipe_uid()] = pipe
         return pipe

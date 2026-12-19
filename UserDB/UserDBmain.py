@@ -10,7 +10,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 
 from fnc.ax25_fnc import call_tuple_fm_call_str, validate_ax25Call, validate_aprs_call
-from cfg.cfg_fnc import set_obj_att, cleanup_obj_dict, set_obj_att_fm_dict
+from cfg.cfg_fnc import set_obj_att, cleanup_obj_dict, set_obj_att_fm_dict, write_file_atomic
 from fnc.loc_fnc import locator_to_coordinates, locator_distance, coordinates_to_locator, clean_locator
 from fnc.str_fnc import conv_time_for_sorting, conv_time_DE_str, str_to_datetime
 from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json
@@ -500,8 +500,8 @@ class UserDB:
                 db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
         tmp = cleanup_obj_dict(self.db)
         try:
-            with open(CFG_user_db_json, 'w') as savefile:
-                json.dump(tmp, savefile)
+            # atomic: a failing dump no longer truncates the user DB file
+            write_file_atomic(CFG_user_db_json, lambda savefile: json.dump(tmp, savefile), binary=False)
         except FileNotFoundError as e:
             # print("ERROR SAVE ClientDB: " + str(e))
             logger.error("User-DB: Save User-DB > " + str(e))
