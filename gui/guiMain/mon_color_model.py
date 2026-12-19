@@ -10,10 +10,11 @@ Categories, first match wins (CATEGORIES order):
     pms     from or to the own PMS/BBS call (any SSID)
     prp     frame carries PRP data (prp_mon)
     netrom  NET/ROM (netrom_cfg or PID 0xcf)
-    aprs    UI frame, PID 0xf0, destination APxxxx or ALL/QST/CQ
+    aprs    UI frame, PID 0xf0, destination APxxxx or ALL/QST/CQ/BEACON
 """
 import re
 
+CFG_KEY = 'gui_cfg_mon_cat_colors'     # in gui_main_parm; proposed to DEV-Config (GUI>CONFIG-6), rename here only
 CATEGORIES = ('pms', 'prp', 'netrom', 'aprs')
 DEFAULT_FG = {
     'pms':    '#ffb000',
@@ -47,6 +48,16 @@ def normalize(cfg) -> dict:
         out[cat]['on'] = bool(ent.get('on', False))
         out[cat]['fg'] = clean_color(ent.get('fg'), DEFAULT_FG[cat])
     return out
+
+
+def check(cfg: dict) -> list:
+    """Form values -> [(category, bad value)]; empty = ok. Colours must be #rrggbb."""
+    bad = []
+    for cat in CATEGORIES:
+        fg = (cfg.get(cat) or {}).get('fg')
+        if not (isinstance(fg, str) and _COLOR_RE.match(fg.strip())):
+            bad.append((cat, str(fg)))
+    return bad
 
 
 def base_call(call) -> str:

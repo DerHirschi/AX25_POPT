@@ -16,7 +16,7 @@ from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.guiMain_ViewMode import ViewMode
-from gui.guiMain.mon_color_model import MonitorColors
+from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
@@ -780,7 +780,7 @@ class PoPT_GUI_Main:
         """G6b: monitor colours by category from gui_main_parm; call again after the settings changed them."""
         if gui_cfg is None:
             gui_cfg = POPT_CFG.load_guiPARM_main()
-        self.mon_colors = MonitorColors(gui_cfg.get('gui_cfg_mon_cat_colors', {}),
+        self.mon_colors = MonitorColors(gui_cfg.get(MON_COLORS_CFG_KEY, {}),
                                         pms_calls=(POPT_CFG.get_BBS_cfg().get('user', ''),))
         if hasattr(self, 'monFrame'):
             self.monFrame.set_category_tags()

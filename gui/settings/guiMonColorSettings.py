@@ -1,0 +1,103 @@
+"""
+Settings tab "Monitor colours" (DEV-GUI G6b): own foreground colour per frame category in the monitor,
+on top of the port colours. Per category: on/off, colour (#rrggbb, typed or chosen).
+
+Values and checks in the Tk-free model gui/guiMain/mon_color_model.py; stored in gui_main_parm under
+mon_color_model.CFG_KEY. After saving, the main window reloads the colours (PoPT_GUI_Main.load_mon_colors).
+Registration in gui/settings/guiSettingsMain.py: agreed with DEV-Config (GUI>CONFIG-6).
+"""
+import tkinter as tk
+from tkinter import ttk, colorchooser
+
+from cfg.popt_config import POPT_CFG
+from gui.guiMain import mon_color_model as model
+from gui.settings.settings_base import SettingsTab
+
+SAMPLE_BG = '#000000'
+
+
+class MonColorSettings(SettingsTab):
+    def __init__(self, tabctl, settings_win=None):
+        SettingsTab.__init__(self, tabctl, settings_win, padding=(14, 8))
+        self._start = self._stored()
+        self._on_vars = {}
+        self._fg_vars = {}
+        self._samples = {}
+        self.columnconfigure(3, weight=1)
+        hint = ttk.Label(self, text=self._get('monc_hint'), wraplength=600, justify='left')
+        hint.grid(row=0, column=0, columnspan=4, sticky='we', pady=(0, 10))
+        self.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 40)), add='+')
+        for row, cat in enumerate(model.CATEGORIES, start=1):
+            self._build_row(row, cat)
+        pms = model.base_call(POPT_CFG.get_BBS_cfg().get('user', ''))
+        pms_text = pms if pms and pms != 'NOCALL' else '-'
+        ttk.Label(self, text=self._get('monc_pms_call').format(pms_text)).grid(
+            row=len(model.CATEGORIES) + 1, column=0, columnspan=4, sticky='w', pady=(10, 0))
+        error_label = ttk.Label(self, anchor='w', justify='left')
+        error_label.grid(row=len(model.CATEGORIES) + 2, column=0, columnspan=4, sticky='we', pady=(4, 0))
+        self.set_error_label(error_label)
+
+    # ------------------------------------------------------------------ widgets
+    def _build_row(self, row: int, cat: str):
+        ent = self._start[cat]
+        on_var = tk.BooleanVar(self, value=ent['on'])
+        fg_var = tk.StringVar(self, value=ent['fg'])
+        self._on_vars[cat] = on_var
+        self._fg_vars[cat] = fg_var
+        ttk.Checkbutton(self, text=self._get(f'monc_cat_{cat}'), variable=on_var).grid(
+            row=row, column=0, sticky='w', pady=2)
+        entry = ttk.Entry(self, textvariable=fg_var, width=9)
+        entry.grid(row=row, column=1, sticky='w', padx=(10, 4))
+        ttk.Button(self, text=self._get('monc_choose'), command=lambda c=cat: self._choose(c)).grid(
+            row=row, column=2, sticky='w', padx=4)
+        sample = tk.Label(self, text=f' {self._get(f"monc_cat_{cat}")} ', background=SAMPLE_BG,
+                          font=('Courier', 10))
+        sample.grid(row=row, column=3, sticky='w', padx=(10, 0))
+        self._samples[cat] = sample
+        fg_var.trace_add('write', lambda *_a, c=cat: self._update_sample(c))
+        self._update_sample(cat)
+
+    def _update_sample(self, cat: str):
+        fg = model.clean_color(self._fg_vars[cat].get(), '')
+        try:
+            self._samples[cat].configure(foreground=fg or 'grey')
+        except tk.TclError:
+            pass
+
+    def _choose(self, cat: str):
+        initial = model.clean_color(self._fg_vars[cat].get(), model.DEFAULT_FG[cat])
+        _rgb, hex_col = colorchooser.askcolor(color=initial, parent=self,
+                                              title=self._get(f'monc_cat_{cat}'))
+        if hex_col:
+            self._fg_vars[cat].set(hex_col)
+
+    # ------------------------------------------------------------------ values
+    @staticmethod
+    def _stored() -> dict:
+        return model.normalize(POPT_CFG.load_guiPARM_main().get(model.CFG_KEY, {}))
+
+    def form(self) -> dict:
+        return {cat: {'on': bool(self._on_vars[cat].get()), 'fg': self._fg_vars[cat].get().strip()}
+                for cat in model.CATEGORIES}
+
+    def has_changes(self) -> bool:
+        return model.normalize(self.form()) != self._stored()
+
+    def save_config(self) -> bool:
+        form = self.form()
+        self.errors = [(cat, 'monc_bad_color', (self._get(f'monc_cat_{cat}'), val))
+                       for cat, val in model.check(form)]
+        self.show_errors()
+        if self.errors:
+            return False
+        new = model.normalize(form)
+        gui_cfg = POPT_CFG.load_guiPARM_main()
+        if model.normalize(gui_cfg.get(model.CFG_KEY, {})) == new:
+            return False
+        gui_cfg[model.CFG_KEY] = new
+        POPT_CFG.save_guiPARM_main(gui_cfg)
+        self._start = new
+        root = self._settings_win.get_root_gui() if hasattr(self._settings_win, 'get_root_gui') else None
+        if hasattr(root, 'load_mon_colors'):
+            root.load_mon_colors()
+        return True

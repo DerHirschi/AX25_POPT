@@ -2,12 +2,13 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """G6b: monitor colours by category (PMS, PRP, NET/ROM, APRS) on top of the port colours."""
 import json
 import tkinter as tk
+from tkinter import ttk
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from gui.guiMain.mon_color_model import (MonitorColors, normalize, default_config, CATEGORIES, tag_name,
-                                         DEFAULT_FG)
+                                         DEFAULT_FG, CFG_KEY, check)
 from gui.guiMain.frames import guiMain_MonFrame as mf
 
 
@@ -63,6 +64,65 @@ class TestModel(unittest.TestCase):
         self.assertIsNone(c.category(frame(to_call_str='NOCALL')))
 
 
+class TestCheck(unittest.TestCase):
+    def test_check(self):
+        self.assertEqual(check(default_config()), [])
+        cfg = default_config()
+        cfg['aprs']['fg'] = 'green'
+        self.assertEqual(check(cfg), [('aprs', 'green')])
+
+
+class TestSettingsTab(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f'no display: {e}')
+        from gui.settings import guiMonColorSettings as tabmod
+        self.store = {'gui_cfg_sound': True}
+        cfg = tabmod.POPT_CFG
+        self.patches = [
+            mock.patch.object(cfg, 'load_guiPARM_main', side_effect=lambda: json.loads(json.dumps(self.store))),
+            mock.patch.object(cfg, 'save_guiPARM_main', side_effect=lambda d: self.store.update(d)),
+            mock.patch.object(cfg, 'get_BBS_cfg', return_value={'user': 'TEST01'}),
+        ]
+        for p in self.patches:
+            p.start()
+        self.gui = mock.Mock()
+        nb = ttk.Notebook(self.root)
+        self.tab = tabmod.MonColorSettings(nb, SimpleNamespace(get_root_gui=lambda: self.gui))
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.root.destroy()
+
+    def test_defaults_and_no_change(self):
+        self.assertEqual(normalize(self.tab.form()), default_config())
+        self.assertFalse(self.tab.has_changes())
+        self.assertFalse(self.tab.save_config())
+        self.assertNotIn(CFG_KEY, self.store)
+
+    def test_save(self):
+        self.tab._on_vars['aprs'].set(True)
+        self.tab._fg_vars['aprs'].set('#123ABC')
+        self.assertTrue(self.tab.has_changes())
+        self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.store[CFG_KEY]['aprs'], {'on': True, 'fg': '#123abc'})
+        self.assertTrue(self.store['gui_cfg_sound'])                      # other keys kept
+        self.gui.load_mon_colors.assert_called_once_with()
+        self.assertFalse(self.tab.has_changes())
+
+    def test_bad_colour_saves_nothing(self):
+        self.tab._on_vars['netrom'].set(True)
+        self.tab._fg_vars['netrom'].set('blau')
+        self.assertFalse(self.tab.save_config())
+        self.assertEqual(len(self.tab.errors), 1)
+        self.assertIn('blau', self.tab.error_lines()[0])
+        self.assertNotIn(CFG_KEY, self.store)
+        self.gui.load_mon_colors.assert_not_called()
+
+
 class TestMonitorTags(unittest.TestCase):
     def setUp(self):
         try:
@@ -112,6 +172,19 @@ class TestMonitorTags(unittest.TestCase):
         order = list(self.text.tag_names())
         self.assertGreater(order.index(tag_name('aprs')), order.index('rx0'))
         self.assertEqual(order[-1], 'sel')
+
+
+class TestTexts(unittest.TestCase):
+    def test_eleven_languages(self):
+        from cfg.string_tab import STR_TABLE
+        keys = ['monc_tab', 'monc_hint', 'monc_choose', 'monc_pms_call', 'monc_bad_color'] + \
+               [f'monc_cat_{c}' for c in CATEGORIES]
+        for key in keys:
+            self.assertEqual(len(STR_TABLE[key]), 11, key)
+            self.assertTrue(all(STR_TABLE[key]), key)
+        for row in (STR_TABLE['monc_bad_color'], STR_TABLE['monc_pms_call']):
+            for txt in row:
+                txt.format('a', 'b')
 
 
 if __name__ == '__main__':
