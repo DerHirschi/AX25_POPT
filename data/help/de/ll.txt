@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (ll, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Die neuesten Nachrichten auflisten
+@syntax LL <anzahl>
+@see LB, LM, R
+Listet die neuesten <anzahl> Nachrichten (deine persoenlichen und
+Bulletins), neueste zuerst. Ohne Anzahl wird nichts gelistet.
+Beispiel:
+  LL 10

@@ -1,0 +1,8 @@
+# PoPT CLI help (l_to, en) - lines <= 79 chars, see data/help/README.txt
+@short List messages to a call or board
+@syntax L> <call|board>
+@see L<, L@, LB
+Lists bulletins to <call> or to the board <board>, and the personal
+messages you sent to <call>.
+Example:
+  L> ALL

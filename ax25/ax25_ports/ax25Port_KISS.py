@@ -1,13 +1,15 @@
+import logging
 import socket
 import time
 
 import serial
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from fnc.os_fnc import is_linux, is_macos
 
 
@@ -79,8 +81,7 @@ class KISSSerial(AX25Port):
 
                 self.device_is_running = True
             except Exception as e:
-                logger.error(self._logTag + f'Error. Cant connect to KISS Serial Device {self._port_param}')
-                logger.error(e)
+                logger.error(self._logTag + f'KISS serial device {self._port_param} open failed: {e}')
                 self.close_device()
                 raise AX25DeviceFAIL
             else:
@@ -99,10 +100,8 @@ class KISSSerial(AX25Port):
                         if self.tnc_protocol.set_param:
                             self.set_kiss_parm()
                     except Exception as e:
-                        logger.error(self._logTag +
-                            f"Can not set Serial Device into KISS MODE")
-                        logger.error(self._logTag + f"Device: {self._port_param}")
-                        logger.error(e)
+                        logger.error(self._logTag + f"KISS serial device {self._port_param}: "
+                                                    f"setting KISS mode failed: {e}")
                         raise e
 
     def _reinit(self):
@@ -110,7 +109,7 @@ class KISSSerial(AX25Port):
         try:
             self.init()
         except Exception as e:
-            logger.error(f"Port {self.port_id}: Error: {e}")
+            logger.error(f"Port {self.port_id}: serial device reinit failed: {e}")
             raise AX25DeviceFAIL
 
     def close_device(self):
@@ -153,7 +152,7 @@ class KISSSerial(AX25Port):
                 self.device.write(self.tnc_protocol.set_all_parameter())
             # except serial.portNotOpenError:
             except Exception as e:
-                logger.error(f"Port {self.port_id}: SetKiss Failed !! {e}")
+                logger.error(f"Port {self.port_id}: setting KISS parameters failed: {e}")
                 self.device_is_running = False
                 self.close_device()
                 raise AX25DeviceFAIL
@@ -201,27 +200,24 @@ class KISSSerial(AX25Port):
                 # self.init()
                 self._reinit()
             except Exception as e:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
-                logger.error(f"Port {self.port_id}: Error: {e}")
+                logger.error(f'Port {self.port_id}: serial device reinit failed: {e}')
                 self.close_device()
                 raise AX25DeviceERROR
         if self.device is None:
-            logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
+            logger.error(f'Port {self.port_id}: serial device reinit failed (no device)')
             self.close_device()
             raise AX25DeviceERROR
 
         try:
             self.device.write(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except Exception as e:
-            logger.warning(
-                f'Port {self.port_id}: Error. Cant send Packet to KISS Serial Device. Try Reinit Device {self._port_param}')
-            logger.warning('{}'.format(e))
+            log_throttled(logger, logging.WARNING, ('kiss_ser_tx', self.port_id),
+                          f'Port {self.port_id}: sending to serial device failed, reinit: {e}')
             try:
                 # self.init()
                 self._reinit()
             except Exception as e:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
-                logger.error(f"Port {self.port_id}: Error: {e}")
+                logger.error(f'Port {self.port_id}: serial device reinit failed: {e}')
                 self.close_device()
                 raise AX25DeviceERROR
 
@@ -256,8 +252,7 @@ class KissTCP(AX25Port):
                 self.device_is_running = True
 
             except Exception as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to KISS TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
+                logger.error(f'Port {self.port_id}: KISS TCP connect to {fmt_addr(self._port_param)} failed: {e}')
                 self.close_device()
                 raise AX25DeviceFAIL
 
@@ -320,8 +315,7 @@ class KissTCP(AX25Port):
             try:
                 self.device.sendall(self.tnc_protocol.set_all_parameter())
             except Exception as e:
-                logger.error(f"Port {self.port_id}: SetKiss Failed !! {e}")
-                logger.error('{}'.format(e))
+                logger.error(f"Port {self.port_id}: setting KISS parameters failed: {e}")
                 raise AX25DeviceFAIL
 
     def _rx(self):
@@ -353,13 +347,12 @@ class KissTCP(AX25Port):
             self.device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
             # self.device.sendall(b'\xC0' + b'\x00' + frame.bytes + b'\xC0')
         except Exception as e:
-            logger.error(f'Port {self.port_id}: Error. Cant send Packet to KISS TCP Device. Try Reinit Device {self._port_param}')
-            logger.error('{}'.format(e))
+            log_throttled(logger, logging.WARNING, ('kiss_tcp_tx', self.port_id),
+                          f'Port {self.port_id}: sending to KISS TCP device failed, reinit: {e}')
             try:
                 self.init()
             except Exception as e:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
-                logger.error(f"Port {self.port_id}: Error: {e}")
+                logger.error(f'Port {self.port_id}: KISS TCP reinit ({fmt_addr(self._port_param)}) failed: {e}')
                 raise AX25DeviceFAIL
         # else:
         #     self._mh.bw_mon_inp(frame, self.port_id)

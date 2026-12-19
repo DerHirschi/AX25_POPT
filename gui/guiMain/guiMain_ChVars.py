@@ -55,6 +55,7 @@ class GUIChannels:
         current_ch_vars = self.get_ch_var(ch_index=self._gui_root.channel_index)
         current_ch_vars.input_win = self._inp_txt.get('1.0', 'end')
         current_ch_vars.input_win_tags  = get_all_tags(self._inp_txt)
+        current_ch_vars.output_win = self._qso_txt.get('1.0', 'end-1c')   # see QsoFrame.sync_output_win
         current_ch_vars.output_win_tags = get_all_tags(self._qso_txt)
         current_ch_vars.input_win_cursor_index = self._inp_txt.index(tk.INSERT)
         # guiCfg = POPT_CFG.load_guiCH_VARS()

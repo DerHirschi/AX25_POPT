@@ -1,5 +1,6 @@
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
+from cli.cli_units import fmt_distance
 from fnc.str_fnc import get_timedelta_CLIstr
 
 class CliCmdPath(CliModulBase):
@@ -51,7 +52,7 @@ class CliCmdPath(CliModulBase):
 
         dist = self._user_db.get_distance(ent.own_call)
         if dist > 0:
-            out += f"Dist: {int(dist)} km\r\r"
+            out += f"Dist: {fmt_distance(dist)}\r\r"
 
         # Sortiere Pfade nach Länge (kürzeste zuerst)
         sorted_routes = sorted(ent.all_routes, key=len)

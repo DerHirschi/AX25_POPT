@@ -39,5 +39,45 @@ class TestCloseErrors(unittest.TestCase):
         self.assertIn('Port 2', cap.messages(logging.WARNING)[0])
 
 
+class _FailSock:
+    def sendall(self, data):
+        raise BrokenPipeError(32, 'Broken pipe')
+
+
+class _Proto:
+    @staticmethod
+    def encode_tnc(data, ch=0):
+        return data
+
+
+class _Frame:
+    data_bytes = b'x'
+
+
+class TestKissTcpTxThrottled(unittest.TestCase):
+    """ L9: a dead KISS TCP device gave 2 ERROR lines per frame plus 2 per failed reinit """
+    def test_one_warning_one_error_per_frame(self):
+        from cfg import log_helpers
+        from ax25.ax25Error import AX25DeviceFAIL
+        log_helpers._THROTTLE.reset()
+        port = ax25Port_KISS.KissTCP.__new__(ax25Port_KISS.KissTCP)
+        port.port_id = 5
+        port.device = _FailSock()
+        port.tnc_protocol = _Proto()
+        port._port_param = ('192.0.2.7', 10093)
+
+        def _init():
+            raise OSError('connection refused')
+        port.init = _init
+        with LogCapture('PoPT') as cap:
+            for _ in range(3):
+                with self.assertRaises(AX25DeviceFAIL):
+                    port._tx_device(_Frame())
+        self.assertEqual(len(cap.messages(logging.WARNING)), 1)
+        errors = cap.messages(logging.ERROR)
+        self.assertEqual(len(errors), 3)
+        self.assertNotIn('192.0.2.7', ' '.join(errors))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,7 @@
+# PoPT CLI help (k, en) - lines <= 79 chars, see data/help/README.txt
+@short Delete messages
+@syntax K <number> [<number> ...]
+@see KM, LM
+Deletes your personal messages with the given numbers (up to 5).
+Example:
+  K 42 43

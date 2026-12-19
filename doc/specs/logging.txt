@@ -79,6 +79,10 @@ Quellcode; jede Zeile sagt, wo (Modul:Zeile) und in welchem Kontext
   - Baycom-SYS-Fehlversuche bleiben still (höchstens DEBUG ohne Antwort);
     mehr als 20 Fehlversuche am Stück: eine gedrosselte WARNING ohne Antworten.
   - Ausnahmen loggen nicht im Konstruktor; geloggt wird, wo sie behandelt werden.
+    Unerwartete Ausnahmen in Auffang-Blöcken (except Exception) mit exc_info,
+    Ursachen von außen (Gerät, Netz, Gegenstation) ohne Traceback, nie ERROR.
+  - Logbuch: eine Zeile je Ereignis
+    'CH 3 - MD1ABC: *** Connected fm DB0XYZ - <uid> - Port: 1'.
   - Kein print() im Programmcode, keine Trennlinien oder Banner.
 
 
@@ -91,6 +95,11 @@ Quellcode; jede Zeile sagt, wo (Modul:Zeile) und in welchem Kontext
   mask_host(host)                          'host-<hash>' wie das Debug-Paket
   safe_text(value, max_len=80)             Text aus dem Netz bereinigen
   log_ctx(port_id, port_name, ch, own, peer, service)   Kontext-Präfix
+  fmt_logbook(ch, own, text, uid, port_id) eine Logbuch-Zeile je Ereignis
 
   ax25/ax25Error.py: log_device_fail(port, reason) – eine ERROR-Zeile für
-  einen Gerätefehler ohne raise.
+  einen Gerätefehler ohne raise; log_close_error(port_id, ex) – Fehler beim
+  Schließen (EBADF/ENOTCONN/EPIPE nur DEBUG); fmt_addr(addr) – (host, port)
+  als 'host-<hash>:port'.
+  prp/prp_log_stream.py: mask_ips(text) – IPv4/IPv6 in Zeilen, die über
+  den PRP-Log-Stream (Funk) gehen, werden immer maskiert.
