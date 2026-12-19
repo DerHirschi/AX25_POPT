@@ -14,7 +14,7 @@ class CliCmdMyHeard(CliModulBase):
         CliCmd('MH',     0, 'cmd_mh',         short='MYHeard List', area='mh'),
         CliCmd('LMH',    0, 'cmd_mhl',        short='Long MYHeard List', area='mh'),
         CliCmd('AXIP',   2, 'cmd_axip',       short='AXIP-MH List', area='mh'),
-        CliCmd('DXLIST', 2, 'cmd_dxlist',     short='DX/Tracer Alarm List', area='mh'),
+        CliCmd('DXLIST', 2, 'cmd_dxlist',     short='DX/Tracer Alarm List', area='mh', subs=('RESET',)),
         CliCmd('CHIST',  3, 'cmd_chist',      short_key='cmd_help_chist', area='stat'),
         CliCmd('ATR',    2, 'cmd_aprs_trace', short='APRS-Tracer', area='aprs'),
     )
@@ -248,13 +248,47 @@ class CliCmdMyHeard(CliModulBase):
     def cmd_dxlist(self):
         parm = 10
         if self._parameter:
+            arg = self._parameter[0]
+            if isinstance(arg, bytes):
+                arg = arg.decode('ASCII', 'ignore')
+            arg = str(arg).replace('\r', '').strip().upper()
+            if arg and 'RESET'.startswith(arg) and not arg.isdigit():
+                return self._dx_alarm_reset()
             try:
-                parm = int(self._parameter[0])
+                parm = int(arg)
             except ValueError:
                 pass    # no number given by the user: keep the default
         ret = self._get_alarm_out_cli(max_ent=parm)
 
         return ret + '\r'
+
+    # Reset of the DX alarm (symbol, GPIO): sysop only (STATISTIK>CLI-6, user answer N16)
+    SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
+
+    def _dx_alarm_reset(self):
+        if not getattr(self._cliMain, 'is_sysop_auth', False):
+            return self.SYSOP_REQUIRED
+        ack = getattr(self._mh, 'acknowledge_dx_alarm', None)
+        if not callable(ack):
+            return '\r # DX alarm reset not available\r'
+        was_on = bool(getattr(self._mh, 'dx_alarm_trigger', False))
+        ack()
+        if was_on:
+            return '\r # DX alarm reset\r'
+        return '\r # No active DX alarm\r'
+
+    # DX history 'reason' (MH list since ef076202): new | lastseen (+ days) | dist
+    @staticmethod
+    def _dx_reason(ent: dict) -> str:
+        reason = str(ent.get('reason', '') or '')
+        if reason == 'lastseen':
+            days = ent.get('unseen_days', 0) or 0
+            try:
+                days = int(days)
+            except (TypeError, ValueError):
+                days = 0
+            return f'seen {days}d' if days > 0 else 'seen'
+        return reason or '-'
 
     def _get_alarm_out_cli(self, max_ent=10):
         alarm_his       = dict(self._mh.dx_alarm_perma_hist)
@@ -266,7 +300,7 @@ class CliCmdMyHeard(CliModulBase):
         if not alarm_his:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
         out = '\r'
-        out += "-----Time-Port---Call------via-------LOC------Dist------Type---\r"
+        out += "-----Time-Port---Call------via-------LOC------Dist------Type---Reason---\r"
         max_c = 0
         key_list = list(alarm_his.keys())
         key_list.sort(reverse=True)
@@ -286,7 +320,9 @@ class CliCmdMyHeard(CliModulBase):
             port    = str(ent.get('port_id', -1))
             call    = ent.get('call_str', '')
 
-            out += f' {time_delta_str} {port:6} {call:10}{via:10}{loc:9}{dis:10}{typ}\r'
+            reason  = self._dx_reason(ent)
+
+            out += f' {time_delta_str} {port:6} {call:10}{via:10}{loc:9}{dis:10}{typ:7}{reason}\r'
 
         return out
 
