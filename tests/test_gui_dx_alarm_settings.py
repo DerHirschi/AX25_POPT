@@ -2,6 +2,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """GUI-27: DX alarm settings in the MH window - port check boxes use the real port ids, typed values
 count, the 'no port' hint, the activate switch works like the side frame switch."""
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from gui.guiMH import dx_alarm_model as dm
@@ -32,6 +33,25 @@ class TestModel(unittest.TestCase):
         self.assertEqual(dm.alarm_ports({}), [])
 
 
+class TestUnits(unittest.TestCase):
+    """GUI-27: distance column and distance setting follow cfg/units.py; stored values stay km."""
+    def test_display_distance(self):
+        self.assertEqual(dm.display_distance(412, 'metric'), '412')
+        self.assertEqual(dm.display_distance(412, 'imperial'), '256')
+        self.assertEqual(dm.display_distance('n/a', 'imperial'), 'n/a')
+
+    def test_alarm_row_unit(self):
+        row = dm.alarm_row({'call_str': 'MD1TES', 'dist': 100}, None, lambda k: k, lambda t: '', 'imperial')
+        self.assertEqual(row[5], '62')
+
+    def test_distance_setting_km(self):
+        self.assertEqual(dm.distance_setting_km('120', 50, 'metric'), 120)
+        self.assertEqual(dm.distance_setting_km('100', 50, 'imperial'), 161)
+        self.assertIsNone(dm.distance_setting_km('31', 50, 'imperial'))      # shown value: no km -> mi -> km drift
+        self.assertIsNone(dm.distance_setting_km('', 50, 'imperial'))
+        self.assertEqual(dm.distance_setting_km('0', 50, 'imperial'), 0)
+
+
 class TestMHSettings(unittest.TestCase):
     def make(self, ports=(0, 2, 5), alarm_ports=()):
         mh = SimpleNamespace(parm_alarm_ports=list(alarm_ports), parm_distance_alarm=50, parm_lastseen_alarm=1,
@@ -58,7 +78,9 @@ class TestMHSettings(unittest.TestCase):
     def test_typed_values(self):
         fake, mh = self.make()
         fake._alarm_distance_var.set('120')
-        MHWin._set_alarm_distance(fake, None)          # as from <KeyRelease>
+        with mock.patch.object(dm, 'to_display_distance', lambda km, cfg=None: km), \
+                mock.patch.object(dm, 'from_display_distance', lambda v, cfg=None: v):
+            MHWin._set_alarm_distance(fake, None)      # as from <KeyRelease> (metric)
         self.assertEqual(mh.parm_distance_alarm, 120)
         fake._alarm_distance_var.set('12x')            # while typing: unchanged
         MHWin._set_alarm_distance(fake, None)

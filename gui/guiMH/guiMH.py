@@ -15,7 +15,8 @@ from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_con
     image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
-from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field
+from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
+from cfg.units import distance_unit, to_display_distance
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
@@ -190,7 +191,7 @@ class MHWin(PoPTToplevel):
         a_f4 = ttk.Frame(alarm_f2)
         a_f4.pack(side='left', padx=30)
 
-        ttk.Label(a_f4, text=self._getTabStr('dxa_distance').format('km') + ' ').pack(side='left', )
+        ttk.Label(a_f4, text=self._getTabStr('dxa_distance').format(distance_unit()) + ' ').pack(side='left', )
         spin = ttk.Spinbox(a_f4,
                            from_=0,
                            to=20000,
@@ -372,7 +373,7 @@ class MHWin(PoPTToplevel):
         self._alarm_tree.heading('mh_alarm_reason', text=self._getTabStr('dxa_col_reason'))
         self._alarm_tree.heading('mh_port',       text='Port',          )
         self._alarm_tree.heading('mh_loc',        text='LOC',           )
-        self._alarm_tree.heading('mh_dist',       text='km',            )
+        self._alarm_tree.heading('mh_dist',       text=distance_unit())
         self._alarm_tree.heading('mh_nPackets',   text=self._getTabStr('dxa_col_packets'))
         self._alarm_tree.heading('mh_route',      text='Route',         )
         self._alarm_tree.heading('mh_first_seen', text=self._getTabStr('dxa_col_first'))
@@ -541,7 +542,7 @@ class MHWin(PoPTToplevel):
         mh = self.get_mh()
         self._alarm_newCall_var.set(bool(mh.parm_new_call_alarm))
         self._alarm_seenSince_var.set(str(mh.parm_lastseen_alarm))
-        self._alarm_distance_var.set(str(mh.parm_distance_alarm))
+        self._alarm_distance_var.set(str(round(to_display_distance(mh.parm_distance_alarm))))
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         tracer_duration = ais_cfg.get('be_auto_tracer_duration', 60)
         self._tracer_duration_var.set(str(tracer_duration))
@@ -606,11 +607,11 @@ class MHWin(PoPTToplevel):
         self._no_port_hint.configure(text=self._getTabStr('dxa_no_port') if none else '')
 
     def _set_alarm_distance(self, event=None):
-        var = parse_int_field(self._alarm_distance_var.get(), 0, 20000)
-        if var is None:
-            return
         mh = self.get_mh()
-        mh.parm_distance_alarm = var
+        km = distance_setting_km(self._alarm_distance_var.get(), mh.parm_distance_alarm)
+        if km is None:
+            return
+        mh.parm_distance_alarm = km
 
     def _set_alarm_last_seen(self, event=None):
         var = parse_int_field(self._alarm_seenSince_var.get(), 0, 365)
