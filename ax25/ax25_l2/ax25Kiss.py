@@ -424,7 +424,7 @@ class Kiss:
         - http://en.wikipedia.org/wiki/KISS_(TNC)#Description
         """
         if not self.is_enabled:
-            return inp
+            return inp, 0       # callers unpack (frame, channel) - a bare frame raised ValueError
         if len(inp) < 3:
             return None, None
         if not inp.endswith(FEND):

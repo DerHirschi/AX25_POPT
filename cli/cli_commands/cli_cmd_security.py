@@ -1,0 +1,165 @@
+"""
+CLI command SEC: view and control of the security system (core/security).
+
+    SEC                  overview            SEC BANS [ip]     bans / ban details
+    SEC CALLS            call block list     SEC EV [n]        last events
+    SEC TRAFFIC          traffic per service and top IPs
+    SEC BAN <ip|net> [min|P] [reason]   SEC BAN! ... (protected address)   SEC UNBAN <ip|net>
+    SEC CALL <call> I|R [port|*] [min]  SEC CALL <call> - [port|*]
+
+The output shows IP addresses of other users: every SEC command needs the security sysop
+(SYS login, or the user right 'security_sysop' / 'all'). Views come from the published
+snapshot (no lock); changes go through the security admin (saved in the background).
+"""
+from cfg.logger_config import logger
+from cli.cli_const import CLI_RIGHT_SECURITY_SYSOP
+from cli.cli_modulBase import CliModulBase
+from core.security import get_security
+from core.security import cli_view
+from core.security.calls import norm_call
+
+
+def _is_number(word: str) -> bool:
+    """ Plain ASCII digits only ('²'.isdigit() is True, int('²') fails - review S11). """
+    return bool(word) and word.isascii() and word.isdecimal() and len(word) <= 9
+
+SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
+
+
+class CliCmdSecurity(CliModulBase):
+    SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
+
+    # ---- helpers ---------------------------------------------------------
+    def _words(self) -> list:
+        enc = self._get_encoding()[0]
+        words = []
+        for el in self._parameter:
+            if isinstance(el, bytes):
+                el = el.decode(enc, 'ignore')
+            words += str(el).replace('\r', ' ').split()
+        return words
+
+    def _is_sec_sysop(self) -> bool:
+        auth = getattr(self._cliMain, '_BaycomAuth_srv', None)
+        if getattr(auth, 'is_auth', False):
+            return True
+        check = getattr(getattr(self._cliMain, 'rights_manager', None), 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            return bool(check(self._connection.to_call_str, CLI_RIGHT_SECURITY_SYSOP, False))
+        except Exception as ex:
+            logger.error(f'{self._logTag}security rights check failed: {ex}')
+            return False
+
+    @staticmethod
+    def _sub(word: str) -> str:
+        """ Abbreviations: B=BANS, C=CALLS, E=EV, T=TRAFFIC; BAN/CALL/UNBAN must be written out. """
+        word = word.upper()
+        if word in SUB_CMDS:
+            return word
+        for full in ('BANS', 'CALLS', 'EV', 'TRAFFIC'):
+            if full.startswith(word):
+                return full
+        return ''
+
+    # ---- command ---------------------------------------------------------
+    def cmd_sec(self):
+        try:
+            return self._cmd_sec()
+        except Exception as ex:      # never let a command end the port thread (review S3/S11)
+            logger.error(f'Security: SEC command failed: {ex!r}')
+            return f'\r # SEC: error ({type(ex).__name__})\r'
+
+    def _cmd_sec(self):
+        if not self._is_sec_sysop():
+            return self.SYSOP_REQUIRED
+        sec = get_security()
+        if not getattr(sec, 'active', False):
+            return '\r # Security system is not running\r'
+        words = self._words()
+        snap = sec.snapshot() or {}
+        if not words:
+            return cli_view.show_overview(snap)
+        sub, args = self._sub(words[0]), words[1:]
+        if sub in ('HELP', '?'):
+            return cli_view.HELP
+        if sub == 'BANS':
+            return cli_view.show_bans(snap, args[0] if args else '')
+        if sub == 'CALLS':
+            return cli_view.show_calls(snap)
+        if sub == 'EV':
+            count = int(args[0]) if args and _is_number(args[0]) else 20
+            return cli_view.show_events(snap, count)
+        if sub == 'TRAFFIC':
+            return cli_view.show_traffic(snap)
+        if sub in ('BAN', 'BAN!'):
+            return self._ban(sec, args, force=sub == 'BAN!')
+        if sub == 'UNBAN':
+            return self._unban(sec, args)
+        if sub == 'CALL':
+            return self._call(sec, args)
+        return '\r # SEC: unknown sub command' + cli_view.HELP
+
+    # ---- changes ---------------------------------------------------------
+    def _who(self) -> str:
+        return f'CLI {self._to_call_str}'
+
+    def _ban(self, sec, args, force: bool) -> str:
+        if not args:
+            return '\r # SEC BAN <ip|net> [min|P] [reason]\r'
+        target, rest = args[0], args[1:]
+        duration = None                                     # next step of the increasing ban time
+        if rest and rest[0].upper() == 'P':
+            duration = 0                                    # permanent only with P, never with 0 (S11)
+            rest = rest[1:]
+        elif rest and _is_number(rest[0]):
+            minutes = int(rest[0])
+            if minutes <= 0:
+                return '\r # SEC BAN: minutes must be 1 or more (P = permanent)\r'
+            duration = minutes * 60
+            rest = rest[1:]
+        reason = ' '.join(rest) or 'manual (CLI)'
+        ban, err = sec.ban(target, duration, reason=reason, note=self._who(), force=force)
+        if ban is None:
+            if 'protected' in str(err):
+                return f'\r # {err}\r # Use SEC BAN! to ban it anyway\r'
+            return f'\r # Error: {err}\r'
+        logger.warning(f'Security: {self._who()} banned {ban["key"]} ({reason})')
+        return cli_view.show_ban_detail(ban)
+
+    def _unban(self, sec, args) -> str:
+        if not args:
+            return '\r # SEC UNBAN <ip|net>\r'
+        if not sec.unban(args[0]):
+            return f'\r # {args[0]} is not banned\r'
+        logger.warning(f'Security: {self._who()} unbanned {args[0]}')
+        return f'\r # {args[0]} unbanned\r'
+
+    def _call(self, sec, args) -> str:
+        usage = '\r # SEC CALL <call> I|R [port|*] [min]   /   SEC CALL <call> - [port|*]\r'
+        if len(args) < 2:
+            return usage
+        call, action = norm_call(args[0]), args[1].upper()
+        if not call or action not in ('I', 'R', '-'):
+            return usage
+        ports = 'all'
+        rest = args[2:]
+        if rest and (_is_number(rest[0]) or rest[0] == '*'):
+            ports = 'all' if rest[0] == '*' else [int(rest[0])]
+            rest = rest[1:]
+        if action == '-':
+            done = sec.unblock_call(call, ports, source='manual')
+            if not done:
+                return f'\r # {call} is not blocked\r'
+            return f'\r # {call} unblocked on port {",".join(str(p) for p in done)}\r'
+        duration = int(rest[0]) * 60 if rest and _is_number(rest[0]) and int(rest[0]) > 0 else None
+        reason = ' '.join(rest[1:] if duration else rest) or 'manual (CLI)'
+        done = sec.block_call(call, 1 if action == 'I' else 2, ports, duration, reason=reason,
+                              note=self._who())
+        if not done:
+            return f'\r # Error: no such port\r'
+        logger.warning(f'Security: {self._who()} blocked call {call} ({action}) on {done}')
+        return (f'\r # {call} {"ignored" if action == "I" else "rejected"} on port '
+                f'{",".join(str(p) for p in done)}'
+                f'{" for " + cli_view.fmt_duration(duration) if duration else ""}\r')

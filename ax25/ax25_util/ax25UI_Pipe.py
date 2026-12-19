@@ -6,6 +6,7 @@ import serial
 
 from cfg.default_config import getNew_pipe_cfg
 from cfg.logger_config import logger
+from core.security import get_security
 from classes.CLbuffers import ListBuffer
 from fnc.file_fnc import check_file
 from fnc.ax25_fnc import validate_ax25Call, build_ax25uid
@@ -15,6 +16,8 @@ from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 
 
 class AX25Pipe(object):
+    _sec_checked = True     # security: first client data checked for foreign protocols
+
     def __init__(self,
                  connection=None,
                  pipe_cfg: dict=None,
@@ -304,7 +307,8 @@ class AX25Pipe(object):
             logger.error(f"Pipe ({self._backend_typ}): can't init Device !!")
             logger.error(f"  {ex}")
             raise ex
-
+        get_security().register_service('pipe', proto='tcp', port_id=self._sec_port_id(),
+                                        local=(server_ip, server_port))
         self._is_running = True
 
     def _be_tcp_server_cron(self):
@@ -331,8 +335,6 @@ class AX25Pipe(object):
     def _be_tcp_server_wait_f_client(self):
         try:
             self._tcp_connection, self._tcp_address = self._device.accept()
-            self.e_count = 0
-            logger.info(f"Pipe ({self._backend_typ}): {self._tcp_address} has connected to the Pipe-Server ...")
         except OSError:
             # Timeout
             return
@@ -343,6 +345,14 @@ class AX25Pipe(object):
             self._tx_data += ' # Pipe Error: Connection Error\r'.encode(self._parm_txt_encoder, 'ignore')
             self.close_pipe(disco_ax25=True)
             return
+        # Security: banned / not whitelisted / connection flood (core/security)
+        if not get_security().accept('pipe', self._tcp_address[0], port_id=self._sec_port_id()):
+            logger.warning(f"Pipe ({self._backend_typ}): {self._tcp_address} refused (security)")
+            self._sec_close_client()
+            return
+        self.e_count = 0
+        self._sec_checked = False
+        logger.info(f"Pipe ({self._backend_typ}): {self._tcp_address} has connected to the Pipe-Server ...")
         send_at_init     = self._pipe_cfg.get('pipe_be_send_at_init', '')
         c_text           = self._pipe_cfg.get('pipe_parm_c_text', '')
         if send_at_init:
@@ -356,18 +366,36 @@ class AX25Pipe(object):
         """ TCP-Server RX > AX25 TX """
         if not self._is_running or self._is_error_limit():
             return
+        conn = self._tcp_connection
+        if conn is None:
+            return
+        security = get_security()
+        client_ip = self._tcp_address[0] if self._tcp_address else ''
+        if not security.allow('pipe', client_ip):
+            logger.warning(f"Pipe ({self._backend_typ}): {self._tcp_address} banned, closing")
+            self._sec_close_client()
+            return
         try:
-            data = self._tcp_connection.recv(4096)
+            data = conn.recv(4096)
             if not data:
                 logger.info(f"Pipe ({self._backend_typ}): Connection closed by Client !!")
                 self.close_pipe(disco_ax25=True)
                 return
-
+            if not self._sec_checked:
+                self._sec_checked = True
+                if not security.check_data('pipe', client_ip, data, 'text', self._sec_port_id()):
+                    logger.warning(f"Pipe ({self._backend_typ}): foreign protocol from {self._tcp_address}, closing")
+                    self._sec_close_client()
+                    return
+            security.count('pipe', client_ip, rx=len(data), port_id=self._sec_port_id())
             self._tx_data += data
             return
         except socket.timeout:
             return
         except Exception as ex:
+            if self._tcp_connection is not conn:
+                # client was closed by security meanwhile - the server keeps listening (review S5)
+                return
             logger.error(f"Pipe ({self._backend_typ}): Server Error while receiving from Client !!")
             logger.error(f"  Address: {self._tcp_address}")
             logger.error(f"  {ex}")
@@ -381,13 +409,28 @@ class AX25Pipe(object):
         """ AX25 RX > TCP-Server TX """
         if not self._is_running or self._is_error_limit():
             return False
+        conn = self._tcp_connection
+        if conn is None:
+            # no client (not yet connected, or closed by security): drop the data, the server keeps
+            # listening. Before, None.sendall() switched the whole pipe off (review S5).
+            self._rx_data = bytearray()
+            return False
+        security = get_security()
+        client_ip = self._tcp_address[0] if self._tcp_address else ''
+        if not security.allow_tx('pipe', client_ip):
+            self._rx_data = bytearray()
+            self._sec_close_client()
+            return False
         data = self._rx_data
         self._rx_data = bytearray()
         try:
-            self._tcp_connection.sendall(data)
+            conn.sendall(data)
+            security.count('pipe', client_ip, tx=len(data), port_id=self._sec_port_id())
             return True
 
         except Exception as ex:
+            if self._tcp_connection is not conn:
+                return False
             logger.error(f"Pipe ({self._backend_typ}): Server Error while sending to Client !!")
             logger.error(f"  Address: {self._tcp_address}")
             logger.error(f"  {ex}")
@@ -396,6 +439,23 @@ class AX25Pipe(object):
             self._tx_data += ' # Pipe Error: Server Error\r'.encode(self._parm_txt_encoder, 'ignore')
             self.close_pipe(disco_ax25=True)
             return False
+
+    def _sec_port_id(self) -> int:
+        try:
+            return int(self._pipe_cfg.get('pipe_parm_port', -1))
+        except (TypeError, ValueError):
+            return -1
+
+    def _sec_close_client(self):
+        """ Security: drop the current TCP client, keep the server socket listening. """
+        conn = self._tcp_connection
+        self._tcp_connection, self._tcp_address = None, None
+        if conn is None:
+            return
+        try:
+            conn.close()
+        except OSError:
+            pass
 
     # ====================================================================
     # Pipe <> TCP Client

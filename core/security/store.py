@@ -1,0 +1,213 @@
+"""
+PoPT security: persistence in data/security/ (outside the SQL database and the pickled config).
+
+    bans.json                 active bans + repeat counters (atomic: temp file, fsync, os.replace)
+    events_YYYY-MM.jsonl      events, condensed per minute and (ip, service, kind, port)
+    hours_YYYY-MM.jsonl       hour statistics (events per kind/service, bans) for the charts
+    actions_YYYY-MM.jsonl     bans, unbans, alerts (who/why) – the ban history
+
+The jsonl files are written by one writer thread (append, flushed every few seconds) and removed
+after `retention_days` (user decision 10: 360 days). Reading (load_range) is blocking file I/O:
+callers run it in a worker, never in the Tk thread or a port thread.
+"""
+import json
+import os
+import queue
+import threading
+import time
+
+from cfg.logger_config import logger
+
+MAX_EVENT_LINES_DAY = 100000    # event records per day (~15 MB) - flood of spoofed source IPs (review S4)
+FLUSH_SEC = 5.0
+MAX_LOAD_LINES = 200000         # guard for one load_range() call
+NAMES = ('events', 'hours', 'actions')
+
+
+def month_key(ts: float) -> str:
+    return time.strftime('%Y-%m', time.localtime(ts))
+
+
+def write_json_atomic(path: str, obj):
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as file:
+        json.dump(obj, file, ensure_ascii=False, separators=(',', ':'))
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(tmp, path)
+
+
+def read_json(path: str, default=None):
+    try:
+        with open(path, encoding='utf-8') as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError) as ex:
+        logger.error(f'Security: {path} not readable: {ex}')
+        try:
+            os.replace(path, path + '.bad')
+            logger.error(f'Security: {path} moved to {path}.bad')
+        except OSError:
+            pass
+        return default
+
+
+class SecurityStore:
+    def __init__(self, path: str, retention_days: int = 360):
+        self.path = path
+        self.retention_days = int(retention_days)
+        self._q = queue.SimpleQueue()
+        self._thread = None
+        self.errors = 0
+        self.written = 0
+        self.dropped = 0                # archive lines not written (daily limit, unserializable)
+
+    @property
+    def bans_file(self) -> str:
+        return os.path.join(self.path, 'bans.json')
+
+    # ------------------------------------------------------------------ bans
+    def load_bans(self) -> dict:
+        data = read_json(self.bans_file, {})
+        return data if isinstance(data, dict) else {}
+
+    def save_bans(self, data: dict) -> bool:
+        try:
+            os.makedirs(self.path, exist_ok=True)
+            write_json_atomic(self.bans_file, data)
+            return True
+        except OSError as ex:
+            self.errors += 1
+            logger.error(f'Security: saving bans failed: {ex}')
+            return False
+
+    # ------------------------------------------------------------------ archive (writer thread)
+    def put(self, name: str, obj: dict):
+        if name in NAMES:
+            self._q.put((name, obj))
+
+    def start(self):
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._writer, name='PoPT-SecurityStore', daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 3.0):
+        if self._thread is None:
+            return
+        self._q.put(None)
+        self._thread.join(timeout=timeout)
+        self._thread = None
+
+    def _writer(self):
+        buffer, first, last_cleanup = {}, None, 0.0
+        day, day_lines, day_warned = '', 0, False
+        while True:
+            try:
+                item = self._q.get(timeout=FLUSH_SEC)
+            except queue.Empty:
+                item = False
+            stop = item is None
+            # Every step guarded: an exception must never end this thread (review S9) – the queue
+            # would then grow without limit.
+            try:
+                if item:
+                    name, obj = item
+                    today = time.strftime('%Y-%m-%d')
+                    if today != day:
+                        day, day_lines, day_warned = today, 0, False
+                    if name == 'events' and day_lines >= MAX_EVENT_LINES_DAY:
+                        self.dropped += 1
+                        if not day_warned:
+                            day_warned = True
+                            logger.warning(f'Security: archive limit of {MAX_EVENT_LINES_DAY} event records '
+                                           f'per day reached, more are dropped today')
+                    else:
+                        line = json.dumps(obj, separators=(',', ':'), ensure_ascii=False, default=str)
+                        fname = f'{name}_{month_key(float(obj.get("t") or time.time()))}.jsonl'
+                        buffer.setdefault(fname, []).append(line)
+                        first = first or time.monotonic()
+                        if name == 'events':
+                            day_lines += 1
+                if buffer and (stop or time.monotonic() - first >= FLUSH_SEC
+                               or sum(map(len, buffer.values())) > 500):
+                    self._flush(buffer)
+                    buffer, first = {}, None
+                if time.time() - last_cleanup > 86400:
+                    last_cleanup = time.time()
+                    self.cleanup()
+            except Exception as ex:
+                self.errors += 1
+                self.dropped += 1
+                logger.error(f'Security: archive writer: {ex!r}')
+                if buffer and first and time.monotonic() - first >= 10 * FLUSH_SEC:
+                    buffer, first = {}, None        # do not retry a broken buffer forever
+            if stop:
+                return
+
+    def _flush(self, buffer: dict):
+        try:
+            os.makedirs(self.path, exist_ok=True)
+            for fname, lines in buffer.items():
+                with open(os.path.join(self.path, fname), 'a', encoding='utf-8') as file:
+                    file.write('\n'.join(lines) + '\n')
+                self.written += len(lines)
+        except OSError as ex:
+            self.errors += 1
+            logger.error(f'Security: archive write to {self.path} failed: {ex}')
+
+    def cleanup(self, now=None):
+        """ Delete month files whose month ended more than retention_days ago. """
+        now = time.time() if now is None else now
+        limit = month_key(now - self.retention_days * 86400)
+        try:
+            names = os.listdir(self.path)
+        except OSError:
+            return
+        for name in names:
+            if not name.endswith('.jsonl') or '_' not in name:
+                continue
+            month = name.rsplit('_', 1)[1][:-6]
+            if len(month) == 7 and month < limit:
+                try:
+                    os.remove(os.path.join(self.path, name))
+                    logger.info(f'Security: {name} removed (older than {self.retention_days} days)')
+                except OSError as ex:
+                    logger.error(f'Security: {name} not removed: {ex}')
+
+    # ------------------------------------------------------------------ reading (blocking)
+    def load_range(self, name: str, since: float, until=None, match=None, limit: int = MAX_LOAD_LINES) -> list:
+        """ Records of `name` with since <= t < until; match(obj) -> bool filters (e.g. one IP). """
+        until = time.time() if until is None else until
+        ret = []
+        for month in _months(since, until):
+            try:
+                with open(os.path.join(self.path, f'{name}_{month}.jsonl'), encoding='utf-8') as file:
+                    for line in file:
+                        try:
+                            obj = json.loads(line)
+                        except ValueError:
+                            continue
+                        ts = obj.get('t', 0)
+                        if since <= ts < until and (match is None or match(obj)):
+                            ret.append(obj)
+                            if len(ret) >= limit:
+                                return ret
+            except FileNotFoundError:
+                continue
+            except OSError as ex:
+                logger.error(f'Security: reading {name}_{month} failed: {ex}')
+        return ret
+
+
+def _months(since: float, until: float) -> list:
+    result, ts = [], since
+    last = month_key(until)
+    while True:
+        key = month_key(ts)
+        if key not in result:
+            result.append(key)
+        if key >= last:
+            return result
+        ts += 86400 * 27

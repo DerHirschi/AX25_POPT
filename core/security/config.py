@@ -1,0 +1,183 @@
+"""
+PoPT security: configuration (POPT_CFG key 'security', user decision 1).
+
+The config holds only settings; bans, history and statistics live in data/security/
+(store.py), so the pickled main config does not grow with attacks.
+
+    {
+      'version':          1,
+      'enabled':          True,      # master switch: False = allow everything, record nothing
+      'tx_block':         True,      # decision 5: never send to banned IPs (all IP services)
+      'ban_base_min':     10,        # decision 4: 10 min, x2, max 7 days, forget after 30 days
+      'ban_factor':       2.0,
+      'ban_max_min':      10080,
+      'ban_forget_days':  30,
+      'ban_permanent_after': 0,      # n-th ban becomes permanent (0 = never)
+      'retention_days':   360,       # decision 10: event/statistics archive
+      'f2b_log':          False,     # decision 8: fail2ban compatible log data/logs/security.log
+      'auto_protect':     True,      # decision 3: known partners on the protection list
+      'protect_private':  True,      # private/loopback networks on the protection list
+      'protect':          [{'net': '192.0.2.0/24', 'note': '...'}],   # manual protection list
+      'whitelist':        {'tnc_emu': {'enabled': False, 'nets': [{'net': ..., 'note': ...}]}},
+      'rules':            {rule_id: {'mode', 'count', 'window'[, 'pps', 'pps_window']}},
+      'cli_rights':       0,         # once: SEC merged into the stored right levels (popt_config)
+    }
+"""
+import copy
+import ipaddress
+
+from core.security.rules import RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, default_rules_cfg
+
+SECURITY_CFG_VERSION = 1
+# CLI commands of the security system (cli/cli_cmd_security.py). Defined here, not in cli/cli_const.py:
+# cfg/popt_config.py merges them into the right levels while it loads, and importing the cli package
+# there would be circular (cli -> cliMain -> rights_manager -> POPT_CFG).
+SECURITY_CLI_CMDS = ['SEC']
+
+PRIVATE_NETS = ('127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16',
+                '::1/128', 'fc00::/7', 'fe80::/10')
+
+_RANGES = {
+    'ban_base_min': (1, 525600),
+    'ban_factor': (1.0, 100.0),
+    'ban_max_min': (1, 5256000),
+    'ban_forget_days': (0, 3650),
+    'ban_permanent_after': (0, 1000),
+    'retention_days': (1, 3650),
+    'cli_rights': (0, 100),
+}
+
+
+def getNew_security_cfg() -> dict:
+    return {
+        'version': SECURITY_CFG_VERSION,
+        'enabled': True,
+        'tx_block': True,
+        'ban_base_min': 10,
+        'ban_factor': 2.0,
+        'ban_max_min': 7 * 24 * 60,
+        'ban_forget_days': 30,
+        'ban_permanent_after': 0,
+        'retention_days': 360,
+        'f2b_log': False,
+        'auto_protect': True,
+        'protect_private': True,
+        'protect': [],
+        'whitelist': {},
+        'rules': default_rules_cfg(),
+        'cli_rights': 0,        # migration step of the CLI right levels (cfg/popt_config.py)
+    }
+
+
+def parse_net(text):
+    """ ip_network for '203.0.113.5', '203.0.113.0/24', '2001:db8::/32'; None if invalid. """
+    try:
+        return ipaddress.ip_network(str(text).strip(), strict=False)
+    except (ValueError, TypeError):
+        return None
+
+
+def _norm_net_list(entries) -> list:
+    ret, seen = [], set()
+    for ent in entries or []:
+        if isinstance(ent, str):
+            ent = {'net': ent, 'note': ''}
+        if not isinstance(ent, dict):
+            continue
+        net = parse_net(ent.get('net', ''))
+        if net is None or str(net) in seen:
+            continue
+        seen.add(str(net))
+        ret.append({'net': str(net), 'note': str(ent.get('note', ''))[:200]})
+    return ret
+
+
+def _clamp(value, low, high, cast):
+    try:
+        value = cast(value)
+    except (TypeError, ValueError):
+        return None
+    return min(max(value, low), high)
+
+
+def normalize_security_cfg(cfg) -> dict:
+    """ Complete, clamp and clean a stored config (unknown keys dropped, missing ones added). """
+    new = getNew_security_cfg()
+    if not isinstance(cfg, dict):
+        return new
+    for key in ('enabled', 'tx_block', 'f2b_log', 'auto_protect', 'protect_private'):
+        if key in cfg:
+            new[key] = bool(cfg[key])
+    for key, (low, high) in _RANGES.items():
+        if key in cfg:
+            cast = float if isinstance(new[key], float) else int
+            value = _clamp(cfg[key], low, high, cast)
+            if value is not None:
+                new[key] = value
+    new['protect'] = _norm_net_list(cfg.get('protect', []))
+    whitelist = {}
+    for service, ent in (cfg.get('whitelist', {}) or {}).items():
+        if not isinstance(ent, dict):
+            continue
+        whitelist[str(service)] = {'enabled': bool(ent.get('enabled', False)),
+                                   'nets': _norm_net_list(ent.get('nets', []))}
+    new['whitelist'] = whitelist
+    rules = new['rules']
+    for rule_id, ent in (cfg.get('rules', {}) or {}).items():
+        if rule_id not in RULE_DEFS or not isinstance(ent, dict):
+            continue
+        if ent.get('mode') in MODES:
+            rules[rule_id]['mode'] = ent['mode']
+        for key, (low, high) in (('count', COUNT_RANGE), ('window', WINDOW_RANGE),
+                                 ('pps', PPS_RANGE), ('pps_window', (1, 3600))):
+            if key in ent and key in rules[rule_id]:
+                value = _clamp(ent[key], low, high, int)
+                if value is not None:
+                    rules[rule_id][key] = value
+    return new
+
+
+def validate_security_cfg(cfg: dict) -> list:
+    """ Errors as (path, message) – values out of range are errors here (normalize would clamp silently). """
+    errors = []
+    if not isinstance(cfg, dict):
+        return [('', 'no dict')]
+    for key, (low, high) in _RANGES.items():
+        if key not in cfg:
+            continue
+        try:
+            value = float(cfg[key])
+        except (TypeError, ValueError):
+            errors.append((key, 'not a number'))
+            continue
+        if not low <= value <= high:
+            errors.append((key, f'out of range {low}..{high}'))
+    for idx, ent in enumerate(cfg.get('protect', []) or []):
+        net = ent.get('net', '') if isinstance(ent, dict) else ent
+        if parse_net(net) is None:
+            errors.append((f'protect[{idx}]', f'invalid network {net!r}'))
+    for service, ent in (cfg.get('whitelist', {}) or {}).items():
+        for idx, net_ent in enumerate((ent or {}).get('nets', []) or []):
+            net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
+            if parse_net(net) is None:
+                errors.append((f'whitelist.{service}[{idx}]', f'invalid network {net!r}'))
+    for rule_id, ent in (cfg.get('rules', {}) or {}).items():
+        if rule_id not in RULE_DEFS:
+            errors.append((f'rules.{rule_id}', 'unknown rule'))
+            continue
+        if ent.get('mode', 'warn') not in MODES:
+            errors.append((f'rules.{rule_id}.mode', f'one of {MODES}'))
+        for key, (low, high) in (('count', COUNT_RANGE), ('window', WINDOW_RANGE), ('pps', PPS_RANGE)):
+            if key in ent:
+                try:
+                    value = int(ent[key])
+                except (TypeError, ValueError):
+                    errors.append((f'rules.{rule_id}.{key}', 'not a number'))
+                    continue
+                if not low <= value <= high:
+                    errors.append((f'rules.{rule_id}.{key}', f'out of range {low}..{high}'))
+    return errors
+
+
+def copy_cfg(cfg: dict) -> dict:
+    return copy.deepcopy(cfg)

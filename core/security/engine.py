@@ -1,0 +1,576 @@
+"""
+PoPT security: the engine (one worker thread 'PoPT-Security').
+
+Hot path (port/server threads, never blocking):
+    allow(service, ip)      published ban view + whitelist lookup, O(1) for single addresses
+    allow_tx(service, ip)   same for sending (user decision 5)
+    report(...)             SimpleQueue.put
+    count(...)              TrafficMonitor (one short lock)
+
+Worker (pump() / tick() – also called directly by the unit tests, without the thread):
+    * events: live list, hour statistics, archive (condensed per minute), fail2ban log
+    * rules: sliding window per (rule, ip), LRU limited; fire -> ban (mode 'ban', not protected) or alert
+    * once a second: packet rate (flood), expiry of bans and timed call blocks, banned hits,
+      minute/hour flush, persistence of bans (debounced), snapshot for GUI/CLI
+
+Bans, call blocks and config changes made by the admin (GUI, CLI) run in the caller's thread;
+they only take the short locks of BanTable/CallBlockList and never do file I/O there.
+"""
+import ipaddress
+import os
+import queue
+import threading
+import time
+from collections import OrderedDict, deque
+
+from cfg.logger_config import logger
+from core.security.bans import BanTable, NetSet, norm_ip, norm_target, PERMANENT
+from core.security.calls import CallBlockList, norm_call
+from core.security.config import normalize_security_cfg, PRIVATE_NETS
+from core.security.detect import probe, describe
+from core.security.f2b_log import F2BLog
+from core.security.rules import build_rules, rules_for
+from core.security.store import SecurityStore, write_json_atomic, read_json
+from core.security.traffic import TrafficMonitor
+
+LIVE_EVENTS = 2000          # events kept in memory for GUI/CLI
+LIVE_ALERTS = 500
+LIVE_ACTIONS = 500
+MAX_MINUTE_KEYS = 500       # (ip, service, kind, port) archive records per minute; the rest is summed as ip '*'
+MAX_QUEUE = 50000           # reported events waiting for the worker; more are dropped (counted)
+MAX_WINDOWS = 10000         # (rule, ip) sliding windows kept (LRU)
+HOURS_KEPT = 48             # hour statistics kept in memory (older ones: archive)
+SAVE_DELAY = 2.0            # debounce of bans.json / call_bans.json
+SNAPSHOT_EVENTS = 300
+SNAPSHOT_BANS = 2000
+FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
+MAX_QUEUE_PER_PUMP = 5000
+
+# kinds that are 'failures' (fail2ban log)
+FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe', 'login_fail',
+                        'not_whitelisted'))
+# kinds that never feed a rule window
+NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked'))
+
+
+def hour_floor(ts: float) -> float:
+    return ts - ts % 3600
+
+
+def minute_floor(ts: float) -> float:
+    return ts - ts % 60
+
+
+def _new_hour(start: float) -> dict:
+    return {'t': start, 'events': {}, 'bans': 0, 'unbans': 0, 'alerts': 0, 'banned_hits': 0, 'tx_blocked': 0}
+
+
+class SecurityEngine:
+    def __init__(self, cfg: dict, data_path: str, call_cfg_get=None, call_cfg_set=None, port_ids=None,
+                 clock=time.time):
+        self._clock = clock
+        self._cfg = normalize_security_cfg(cfg)
+        self.bans = BanTable(clock=clock)
+        self.protect = NetSet()
+        self._protect_auto = []             # [{'net', 'note'}] from the auto-protect provider
+        self._whitelists = {}               # service -> NetSet (only enabled ones)
+        self.rules = {}
+        self.traffic = TrafficMonitor(clock=clock)
+        self.store = SecurityStore(data_path, self._cfg['retention_days'])
+        self.f2b = F2BLog()
+        self.calls = CallBlockList(call_cfg_get or (lambda: {}), call_cfg_set or (lambda _cfg: None),
+                                   port_ids=port_ids, clock=clock)
+        self._q = queue.SimpleQueue()
+        self._events = deque(maxlen=LIVE_EVENTS)
+        self._alerts = deque(maxlen=LIVE_ALERTS)
+        self._actions = deque(maxlen=LIVE_ACTIONS)
+        self._windows = OrderedDict()       # (rule_id, ip) -> deque of timestamps
+        self._alerted = {}                  # (rule_id, ip) -> ts of the last alert
+        self._flood_last = {}               # ip -> ts of the last flood event
+        self._banned_hits = {}              # ip -> count (written by port threads)
+        self._tx_blocked = {}               # ip -> suppressed sends (written by port threads)
+        self._minute_start = minute_floor(clock())
+        self._minute = {}                   # (ip, service, kind, port) -> [count, first_ts, detail]
+        self._hour = _new_hour(hour_floor(clock()))
+        self._hours = deque(maxlen=HOURS_KEPT)
+        self._services = {}                 # (service, port_id) -> {'proto', 'local', 'since'}
+        self._alert_callbacks = []
+        self._tick_callbacks = []
+        self._seq = 0                       # running number of live events (GUI change detection)
+        self._last_save = 0.0
+        self._last_tick = 0.0
+        self._thread = None
+        self._running = False
+        self._stop = threading.Event()
+        self.snapshot_data = {}             # published snapshot (replaced as a whole)
+        self.errors = 0
+        self.dropped_events = 0             # reports dropped because the queue was full
+        self.overflow_minutes = 0           # minutes in which MAX_MINUTE_KEYS was reached
+        self.apply_cfg(self._cfg)
+
+    # ================================================================== config
+    @property
+    def cfg(self) -> dict:
+        return self._cfg
+
+    @property
+    def enabled(self) -> bool:
+        return self._cfg['enabled']
+
+    def apply_cfg(self, cfg: dict):
+        cfg = normalize_security_cfg(cfg)
+        self._cfg = cfg
+        self.bans.set_params(cfg)
+        self.rules = build_rules(cfg['rules'])
+        self.store.retention_days = cfg['retention_days']
+        self.f2b.set_enabled(cfg['f2b_log'])
+        whitelists = {}
+        for service, ent in cfg['whitelist'].items():
+            if ent.get('enabled'):
+                whitelists[service] = NetSet(ent.get('nets', []))
+        self._whitelists = whitelists
+        self._rebuild_protect()
+
+    def set_auto_protect(self, entries: list):
+        """ Known partners (admin.collect_partners); replaces the previous automatic entries. """
+        self._protect_auto = list(entries or [])
+        self._rebuild_protect()
+
+    def _rebuild_protect(self):
+        entries = list(self._cfg['protect'])
+        if self._cfg['protect_private']:
+            entries += [{'net': net, 'note': 'private'} for net in PRIVATE_NETS]
+        else:
+            entries += [{'net': '127.0.0.0/8', 'note': 'localhost'}, {'net': '::1/128', 'note': 'localhost'}]
+        if self._cfg['auto_protect']:
+            entries += self._protect_auto
+        self.protect.replace(entries)
+
+    def is_protected(self, ip: str) -> bool:
+        return self.protect.contains(ip)
+
+    # ================================================================== hot path
+    def allow(self, service: str, ip) -> bool:
+        """ May this IP use the service (receive side)? Port/server threads, never blocks. """
+        if not ip or not self._cfg['enabled']:
+            return True
+        if self.bans.is_banned(ip):
+            self._banned_hits[ip] = self._banned_hits.get(ip, 0) + 1
+            return False
+        whitelist = self._whitelists.get(service)
+        if whitelist is not None and not whitelist.contains(ip):
+            return False
+        return True
+
+    def allow_tx(self, service: str, ip) -> bool:
+        """ May PoPT send to this IP (decision 5: never to banned IPs)? """
+        if not ip or not self._cfg['enabled'] or not self._cfg['tx_block']:
+            return True
+        if self.bans.is_banned(ip):
+            self._tx_blocked[ip] = self._tx_blocked.get(ip, 0) + 1
+            return False
+        return True
+
+    def is_whitelisted(self, service: str, ip) -> bool:
+        whitelist = self._whitelists.get(service)
+        return whitelist is None or whitelist.contains(ip)
+
+    def report(self, service: str, ip, kind: str, port_id: int = -1, **detail):
+        if not self._cfg['enabled']:
+            return
+        if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
+            self.dropped_events += 1
+            return
+        self._q.put((self._clock(), str(service), ip or '', str(kind), int(port_id), detail))
+
+    def accept(self, service: str, ip, port_id: int = -1) -> bool:
+        """ TCP servers: call right after accept(). False = close the socket at once (banned or
+            not on the service whitelist - the latter is reported as 'not_whitelisted').
+            Every accepted or refused connection is reported as 'tcp_connect' (rule conn_flood). """
+        if not ip or not self._cfg['enabled']:
+            return True
+        if self.bans.is_banned(ip):
+            self._banned_hits[ip] = self._banned_hits.get(ip, 0) + 1
+            return False
+        self.report(service, ip, 'tcp_connect', port_id)
+        if not self.is_whitelisted(service, ip):
+            self.report(service, ip, 'not_whitelisted', port_id)
+            return False
+        return True
+
+    def check_data(self, service: str, ip, data: bytes, expect: str = 'any', port_id: int = -1) -> bool:
+        """ First bytes of a TCP session. A foreign protocol (HTTP, TLS, SSH ...) is always reported as
+            'protocol_probe'. False = close the session: only if the rule protocol_probe is in mode
+            'ban' (default; it then also bans). Modes 'off'/'warn' only report (user decision S2). """
+        if not data or not self._cfg['enabled']:
+            return True
+        name = probe(data, expect)
+        if not name:
+            return True
+        self.report(service, ip, 'protocol_probe', port_id, probe=name, detail=describe(name),
+                     head=bytes(data[:32]).hex())
+        rule = self.rules.get('protocol_probe')
+        return not (rule is not None and rule.mode == 'ban' and rule.matches(service, 'protocol_probe'))
+
+    def count(self, service: str, ip, rx: int = 0, tx: int = 0, port_id: int = -1, packets: int = 1):
+        if self._cfg['enabled']:
+            self.traffic.count(service, ip or '', rx, tx, port_id, packets)
+
+    def register_service(self, service: str, proto: str = '', port_id: int = -1, local=None):
+        self._services[(str(service), int(port_id))] = {'proto': proto, 'local': tuple(local or ()),
+                                                        'since': self._clock()}
+
+    def unregister_service(self, service: str, port_id: int = -1):
+        self._services.pop((str(service), int(port_id)), None)
+
+    def add_tick_callback(self, fnc):
+        """ fnc() – called once a second in the worker thread; must be cheap. """
+        self._tick_callbacks.append(fnc)
+
+    def add_alert_callback(self, fnc):
+        """ fnc(alert_dict) – called in the worker thread (e.g. CoreAPI.sysmsg_to_gui). """
+        self._alert_callbacks.append(fnc)
+
+    # ================================================================== worker
+    def start(self):
+        if self._thread is not None:
+            return
+        self._load()
+        self.store.start()
+        self._running = True
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name='PoPT-Security', daemon=True)
+        self._thread.start()
+        logger.info(f'Security: started ({len(self.bans)} bans, {len(self.calls)} blocked calls)')
+
+    def stop(self, timeout: float = 3.0):
+        if self._thread is None:
+            return
+        self._running = False
+        self._stop.set()
+        self._q.put(None)
+        self._thread.join(timeout=timeout)
+        self._thread = None
+        self.pump(10 ** 6)                  # events still queued at shutdown
+        self._flush_minute(force=True)
+        self._close_hour(partial=True)
+        self._save(force=True)
+        self.store.stop()
+        self.f2b.set_enabled(False)
+        logger.info('Security: stopped')
+
+    def _run(self):
+        while self._running:
+            try:
+                item = self._q.get(timeout=0.25)
+            except queue.Empty:
+                item = False
+            try:
+                if item:
+                    self._process(item)
+                    self.pump(MAX_QUEUE_PER_PUMP)
+                if self._clock() - self._last_tick >= 1.0:
+                    self.tick()
+            except Exception as ex:
+                self.errors += 1
+                logger.error(f'Security worker: {ex}', exc_info=True)
+
+    def pump(self, limit: int = MAX_QUEUE_PER_PUMP) -> int:
+        """ Process queued events (worker; tests call it directly). """
+        done = 0
+        while done < limit:
+            try:
+                item = self._q.get_nowait()
+            except queue.Empty:
+                break
+            if item:
+                self._process(item)
+            done += 1
+        return done
+
+    def _process(self, item):
+        ts, service, ip, kind, port_id, detail = item
+        if ip:
+            ip = norm_ip(ip) or ip
+        self._seq += 1
+        event = {'n': self._seq, 't': ts, 'service': service, 'ip': ip, 'kind': kind, 'port': port_id}
+        if detail:
+            event['detail'] = {k: v for k, v in detail.items() if v not in (None, '')}
+        self._record_event(event)
+        if kind == 'call_blocked':
+            self.calls.hit(port_id, detail.get('call', ''), ip)
+        if kind == 'login_ok' and ip:
+            for key in [key for key in self._windows if key[1] == ip and key[0] == 'login_fail']:
+                del self._windows[key]
+        if not ip or kind in NO_RULE_KINDS:
+            return
+        for rule in rules_for(self.rules, service, kind):
+            if rule.mode == 'off':
+                continue
+            key = (rule.rule_id, ip)
+            window = self._windows.get(key)
+            if window is None:
+                window = self._windows[key] = deque(maxlen=max(rule.count, 1))
+                if len(self._windows) > MAX_WINDOWS:
+                    self._windows.popitem(last=False)
+            else:
+                self._windows.move_to_end(key)
+            window.append(ts)
+            while window and window[0] < ts - rule.window:
+                window.popleft()
+            if len(window) >= rule.count:
+                window.clear()
+                self._fire(rule, ip, service, port_id, ts)
+
+    def _record_event(self, event: dict):
+        self._events.append(event)
+        key = f"{event['service']}:{event['kind']}"
+        events = self._hour['events']
+        events[key] = events.get(key, 0) + 1
+        mkey = (event['ip'], event['service'], event['kind'], event['port'])
+        ent = self._minute.get(mkey)
+        if ent is None and len(self._minute) >= MAX_MINUTE_KEYS:
+            # many source IPs in one minute (spoofed UDP): the rest is summed up under ip '*' (S4)
+            mkey = ('*', event['service'], event['kind'], event['port'])
+            ent = self._minute.get(mkey)
+            if ent is None:
+                self.overflow_minutes += 1
+        if ent is None:
+            self._minute[mkey] = [1, event['t'], event.get('detail', {}) if mkey[0] != '*' else {}]
+        else:
+            ent[0] += 1
+        if event['kind'] in FAIL_KINDS and event['ip']:
+            self.f2b.fail(event['ip'], event['service'], event['kind'], event['port'])
+
+    def _evidence(self, ip: str, limit: int = 10) -> list:
+        ret = []
+        for event in reversed(list(self._events)):      # copy: the worker appends meanwhile (S3)
+            if event['ip'] == ip:
+                ret.append({k: event[k] for k in ('t', 'service', 'kind', 'port') if k in event})
+                if len(ret) >= limit:
+                    break
+        return list(reversed(ret))
+
+    def _fire(self, rule, ip: str, service: str, port_id: int, ts: float):
+        protected = self.is_protected(ip)
+        reason = (f"{rule.count}x {'/'.join(sorted(rule.events))} in {int(rule.window)} s "
+                  f"({service}{'' if port_id < 0 else f', port {port_id}'})")
+        if rule.rule_id == 'flood':
+            reason = f'packet rate above {rule.pps}/s over {rule.pps_window} s ({service})'
+        if rule.mode == 'ban' and not protected and not self.bans.is_banned(ip):
+            ban = self.bans.ban(ip, None, reason=reason, rule=rule.rule_id, source='auto', service=service,
+                                evidence=self._evidence(ip))
+            if ban:
+                self._hour['bans'] += 1
+                self._action('ban', ban, ts)
+                self.f2b.ban(ip, ban['until'], rule.rule_id)
+                span = 'permanent' if ban['until'] == PERMANENT else f"{int(ban['until'] - ts)} s"
+                logger.warning(f"Security: banned {ip} ({reason}), {span}, ban #{ban['count']}")
+            return
+        last = self._alerted.get((rule.rule_id, ip), 0)
+        if ts - last < rule.window:
+            return
+        self._alerted[(rule.rule_id, ip)] = ts
+        if len(self._alerted) > MAX_WINDOWS:
+            for key in sorted(self._alerted, key=self._alerted.get)[:len(self._alerted) - MAX_WINDOWS]:
+                del self._alerted[key]
+        alert = {'t': ts, 'ip': ip, 'rule': rule.rule_id, 'service': service, 'port': port_id,
+                 'mode': rule.mode, 'protected': protected, 'reason': reason}
+        self._alerts.append(alert)
+        self._hour['alerts'] += 1
+        self.store.put('actions', dict(alert, action='alert'))
+        logger.info(f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
+        for fnc in list(self._alert_callbacks):
+            try:
+                fnc(dict(alert))
+            except Exception as ex:
+                logger.debug(f'Security: alert callback: {ex}')
+
+    def _action(self, action: str, ban: dict, ts=None):
+        rec = {'t': ts or self._clock(), 'action': action, 'key': ban.get('key', ''),
+               'until': ban.get('until', 0), 'count': ban.get('count', 0), 'rule': ban.get('rule', ''),
+               'source': ban.get('source', ''), 'reason': ban.get('reason', ''), 'service': ban.get('service', '')}
+        self._actions.append(rec)
+        self.store.put('actions', rec)
+
+    # ------------------------------------------------------------------ once a second
+    def tick(self):
+        now = self._clock()
+        self._last_tick = now
+        self.traffic.tick()
+        rule = self.rules.get('flood')
+        if rule is not None and rule.mode != 'off' and rule.pps:
+            for ip, rate in self.traffic.flood_candidates(rule.pps, rule.pps_window):
+                if now - self._flood_last.get(ip, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
+                    continue
+                self._flood_last[ip] = now
+                totals = self.traffic.ip_totals(ip) or {}
+                service = (totals.get('services') or ['axip'])[0]
+                self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
+            if len(self._flood_last) > MAX_WINDOWS:
+                self._flood_last = {ip: ts for ip, ts in self._flood_last.items() if now - ts < 3600}
+        for attr, kind in (('_banned_hits', 'banned_hit'), ('_tx_blocked', 'tx_blocked')):
+            counts = getattr(self, attr)
+            setattr(self, attr, {})
+            for ip, num in list(counts.items()):        # a port thread may still write the old dict (S7)
+                self._hour['banned_hits' if kind == 'banned_hit' else 'tx_blocked'] += num
+                key = f'*:{kind}'
+                self._hour['events'][key] = self._hour['events'].get(key, 0) + num
+                mkey = (ip, '*', kind, -1)
+                if mkey not in self._minute and len(self._minute) >= MAX_MINUTE_KEYS:
+                    mkey = ('*', '*', kind, -1)
+                ent = self._minute.get(mkey)
+                if ent is None:
+                    self._minute[mkey] = [num, now, {}]
+                else:
+                    ent[0] += num
+        for ban in self.bans.expire():
+            self._hour['unbans'] += 1
+            self._action('expire', ban, now)
+            self.f2b.unban(ban['key'])
+        for port_id, call in self.calls.expire():
+            self._actions.append({'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
+            self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
+        self._flush_minute()
+        if hour_floor(now) != self._hour['t']:
+            self._close_hour()
+        self._save()
+        for fnc in list(self._tick_callbacks):
+            try:
+                fnc()
+            except Exception as ex:
+                logger.debug(f'Security: tick callback: {ex}')
+        self.publish_snapshot()
+
+    def _flush_minute(self, force: bool = False):
+        now = self._clock()
+        if not force and minute_floor(now) == self._minute_start:
+            return
+        minute, self._minute = self._minute, {}
+        start, self._minute_start = self._minute_start, minute_floor(now)
+        for (ip, service, kind, port_id), (num, first, detail) in minute.items():
+            rec = {'t': first, 'm': start, 'ip': ip, 'service': service, 'kind': kind, 'port': port_id, 'n': num}
+            if detail:
+                rec['detail'] = detail
+            self.store.put('events', rec)
+
+    def _close_hour(self, partial: bool = False):
+        hour = self._hour
+        if hour['events'] or hour['bans'] or hour['alerts'] or hour['unbans']:
+            rec = dict(hour, end=self._clock(), partial=partial, bans_active=len(self.bans))
+            self.store.put('hours', rec)
+        self._hours.append(hour)
+        self._hour = _new_hour(hour_floor(self._clock()))
+
+    def _save(self, force: bool = False):
+        now = self._clock()
+        if not force and now - self._last_save < SAVE_DELAY:
+            return
+        if self.bans.dirty or force:
+            if self.store.save_bans(self.bans.to_dict()):
+                self.bans.dirty = False
+            self._last_save = now
+        if self.calls.dirty or force:
+            try:
+                os.makedirs(self.store.path, exist_ok=True)
+                write_json_atomic(os.path.join(self.store.path, 'call_bans.json'), self.calls.meta_to_dict())
+            except OSError as ex:
+                self.errors += 1
+                logger.error(f'Security: saving call_bans.json failed: {ex}')
+            self._last_save = now
+
+    def _load(self):
+        self.bans.load_dict(self.store.load_bans())
+        self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
+
+    # ================================================================== admin (any thread)
+    def ban(self, target, duration=None, reason='', source='manual', note='', service=''):
+        key = norm_target(target)[0]
+        if not key:
+            return None
+        ban = self.bans.ban(key, duration, reason=reason or 'manual', rule='', source=source, note=note,
+                            service=service, evidence=self._evidence(key))
+        if ban:
+            self._hour['bans'] += 1
+            self._action('ban', ban)
+            self.f2b.ban(key, ban['until'], 'manual')
+            self.report('*', key if '/' not in key else '', 'manual', action='ban', source=source)
+            logger.info(f"Security: {source} ban {key} ({reason})")
+        return ban
+
+    def unban(self, target, source='manual') -> bool:
+        ban = self.bans.get(target)
+        if not self.bans.unban(target):
+            return False
+        self._hour['unbans'] += 1
+        self._action('unban', dict(ban or {'key': norm_target(target)[0]}, source=source))
+        self.f2b.unban(norm_target(target)[0])
+        logger.info(f'Security: {source} unban {norm_target(target)[0]}')
+        return True
+
+    def block_call(self, call, state=1, ports='all', duration=None, reason='', source='manual', note=''):
+        port_ids = self.calls.block(call, state, ports, duration, reason, source, note)
+        if port_ids:
+            rec = {'t': self._clock(), 'action': 'call_block', 'key': norm_call(call), 'state': int(state),
+                   'ports': port_ids, 'reason': reason, 'source': source}
+            self._actions.append(rec)
+            self.store.put('actions', rec)
+        return port_ids
+
+    def unblock_call(self, call, ports='all', source='manual'):
+        port_ids = self.calls.unblock(call, ports)
+        if port_ids:
+            rec = {'t': self._clock(), 'action': 'call_unblock', 'key': norm_call(call), 'ports': port_ids,
+                   'source': source}
+            self._actions.append(rec)
+            self.store.put('actions', rec)
+        return port_ids
+
+    # ================================================================== snapshot
+    def publish_snapshot(self):
+        now = self._clock()
+        events = list(self._events)
+        last_hour = sum(1 for ev in events if ev['t'] >= now - 3600)
+        hours = list(self._hours) + [self._hour]
+        day_events = sum(sum(h['events'].values()) for h in hours if h['t'] >= now - 86400)
+        bans = sorted(self.bans.list(), key=lambda b: (b['until'] == PERMANENT, b['until']), reverse=True)
+        self.snapshot_data = {
+            't': now,
+            'seq': self._seq,
+            'generation': (self.bans.generation, self.calls.generation),
+            'status': {
+                'enabled': self._cfg['enabled'],
+                'running': self._running,
+                'bans': len(bans),
+                'calls': len(self.calls),
+                'protect': len(self.protect),
+                'events_1h': last_hour,
+                'events_24h': day_events,
+                'alerts_24h': sum(h['alerts'] for h in hours if h['t'] >= now - 86400),
+                'banned_hits_24h': sum(h['banned_hits'] for h in hours if h['t'] >= now - 86400),
+                'tx_blocked_24h': sum(h.get('tx_blocked', 0) for h in hours if h['t'] >= now - 86400),
+                'last_event': events[-1]['t'] if events else 0,
+                'queue': self._q.qsize() if hasattr(self._q, 'qsize') else 0,
+                'errors': self.errors + self.store.errors,
+                'dropped': self.dropped_events + self.store.dropped,
+                'f2b_log': self.f2b.enabled,
+            },
+            'bans': bans[:SNAPSHOT_BANS],
+            'calls': self.calls.list(),
+            'events': events[-SNAPSHOT_EVENTS:],
+            'alerts': list(self._alerts)[-100:],
+            'actions': list(self._actions)[-100:],
+            'hours': [dict(h, events=dict(h['events'])) for h in hours],
+            'traffic': self.traffic.snapshot(),
+            'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],
+            'protect': self.protect.entries(),
+        }
+        return self.snapshot_data
+
+
+def is_ip(text) -> bool:
+    try:
+        ipaddress.ip_address(str(text))
+        return True
+    except ValueError:
+        return False

@@ -123,6 +123,9 @@ class GuiUtilities:
         MenuTools.add_command(label=self._getTabStr('right_level_editor'),
                               command=lambda: self._toplevelMng.open_window('right_level_editor'),
                               underline=0)
+        MenuTools.add_command(label=self._getTabStr('sec_menu'),
+                              command=lambda: self._toplevelMng.open_security_win(),
+                              underline=0)
         MenuTools.add_command(label='Block List',
                               command=lambda: self._toplevelMng.open_BlockList_win(),
                               underline=0)

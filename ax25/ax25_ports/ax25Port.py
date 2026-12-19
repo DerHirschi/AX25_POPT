@@ -13,6 +13,7 @@ from cfg.logger_config import logger, LOG_BOOK
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL
+from core.security import get_security
 
 
 class AX25Port(object):
@@ -446,6 +447,8 @@ class AX25Port(object):
             block_list  = POPT_CFG.get_block_list_by_id(self.port_id)
             block_state = block_list.get(ax25_frame.from_call.call, 0)
             gui = self._popt_handler.get_gui()
+            if block_state in (1, 2):
+                self._report_call_blocked(ax25_frame, block_state)
             if block_state == 1:
                 LOG_BOOK.info(f"*** Connection ignored (Block List)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
                 if hasattr(gui, 'set_port_block_warning'):
@@ -482,6 +485,12 @@ class AX25Port(object):
                     self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
                     return True
         return False
+
+    def _report_call_blocked(self, ax25_frame, block_state: int):
+        """ Call block list hit -> security statistics (core/security, PLAN_SECURITY 2.8) """
+        axip_add = getattr(ax25_frame, 'axip_add', None) or ('', 0)
+        get_security().report('ax25', axip_add[0] if axip_add else '', 'call_blocked', port_id=self.port_id,
+                              call=ax25_frame.from_call.call, action='ignore' if block_state == 1 else 'reject')
 
     ########################################################
     # DIGI
@@ -720,6 +729,8 @@ class AX25Port(object):
             logger.warning(f'Port {self.port_id}: kiss-org {buf.kiss_frame}')
             logger.warning(f'Port {self.port_id}: kiss-hex {bytearray2hexstr(buf.kiss_frame)}')
             logger.warning("-------------------------------------------------------------------")
+            if buf.axip_add and buf.axip_add[0]:
+                get_security().report('axip', buf.axip_add[0], 'decode_error', port_id=self.port_id)
             return
         ax25frame.axip_add          = buf.axip_add
         ax25frame_conf              = ax25frame.get_frame_conf()

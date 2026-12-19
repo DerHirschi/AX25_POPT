@@ -8,6 +8,7 @@ from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
 from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
 from cli.cli_commands.cli_cmd_path import CliCmdPath
+from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
@@ -127,6 +128,7 @@ class DefaultCLI(object):
         self._game_cmds       = CliCmdGame(self)
         self._BaycomAuth_srv  = BaycomLoginServer(self)
         self._CliMonitor      = CliCmdMonitor(self)
+        self._security_cmds   = CliCmdSecurity(self)
 
         # Standard Commands ( GLOBAL )
         self._command_set = {
@@ -207,6 +209,8 @@ class DefaultCLI(object):
             # === Baycom Auth
             'SYS':      (3, self._BaycomAuth_srv.cmd_baycomSrv_login,  "Sys Login (BaycomAuth)", False),
             'LOGOUT':   (4, self._BaycomAuth_srv.cmd_baycomSrv_logout, "Sys Logout", False),
+            # === Security system (sysop)
+            'SEC':      (3, self._security_cmds.cmd_sec,              "Security: bans, calls, events (SEC ?)", False),
             # ==== Monitor
             'MONITOR':  (2, self._CliMonitor.cmd_monitor,               self._CliMonitor.short_help_str, False),
 

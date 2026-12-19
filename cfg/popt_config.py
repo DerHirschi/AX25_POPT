@@ -6,6 +6,7 @@ from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
     getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
+from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
 from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
@@ -64,6 +65,9 @@ class Main_CFG:
             ##########################
             # -- Routing
             'routing': getNew_routing_cfg,
+            ##########################
+            # -- Security (IP bans, core/security)
+            'security': getNew_security_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -142,13 +146,19 @@ class Main_CFG:
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
         for cfg_key, cfg in self._config.items():
-            if cfg_key not in ['gui_channel_vars', 'routing']:
+            if cfg_key not in ['gui_channel_vars', 'routing', 'security']:
                 new_cfg = self.get_default_CFG_by_key(cfg_key)
                 if new_cfg:
                     for k in new_cfg.keys():
                         new_cfg[k] = cfg.get(k, new_cfg[k])
                     self._config[cfg_key] = new_cfg
         self._normalize_routing_cfg()
+        self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
+        if self._config['security'].get('cli_rights', 0) < 1:
+            # once: SEC (security system) for the 'basic' level after the SYS login
+            # ('extended' and 'admin' have 'all' there); it shows IPs of other users
+            self.merge_into_right_level_tab('basic', 'with_login', SECURITY_CLI_CMDS)
+            self._config['security']['cli_rights'] = 1
 
     def _normalize_routing_cfg(self):
         """ Routing config schema v2 (incl. migration of the old WIP 'netrom' block) """
@@ -173,6 +183,14 @@ class Main_CFG:
         old_rights = int(self._config.get('routing', {}).get('cli_rights', 0) or 0)
         self._config['routing'] = normalize_routing_cfg(copy.deepcopy(routing))
         self._config['routing']['cli_rights'] = max(old_rights, self._config['routing'].get('cli_rights', 0))
+
+    def get_security_cfg(self) -> dict:
+        return copy.deepcopy(self._config.get('security', {}))
+
+    def set_security_cfg(self, security: dict):
+        old_rights = int(self._config.get('security', {}).get('cli_rights', 0) or 0)
+        self._config['security'] = normalize_security_cfg(copy.deepcopy(security))
+        self._config['security']['cli_rights'] = max(old_rights, self._config['security']['cli_rights'])
 
     ####################
     # File Fnc

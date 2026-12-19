@@ -26,6 +26,8 @@ from bbs.bbs_main import BBS
 from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
+from core.security import create_security, install as install_security, uninstall as uninstall_security
+from cfg.constant import CFG_data_path
 
 
 class PoPTCore(object):
@@ -74,6 +76,12 @@ class PoPTCore(object):
         # Init Routing Table
         logger.info("PH: Routing Engine Init")
         self._routing_engine    = RoutingEngine(self)
+        #######################################################
+        # Security (IP bans, call block list) - before the ports: they ask it for every packet
+        logger.info("PH: Security Init")
+        self._security = create_security(POPT_CFG, CFG_data_path + 'security', user_db=USER_DB)
+        install_security(self._security)
+        self._security.start()
         #######################################################
         # Init Ports/Devices with Config and running as Thread
         logger.info(f"PH: Port Init Max-Ports {MAX_PORTS}")
@@ -155,6 +163,10 @@ class PoPTCore(object):
         self.pipe_manager.close_all_pipes()
         # Ports
         self.port_manager.close_all_ports()
+        # Security (after the ports: saves bans and statistics)
+        logger.info("PH: Closing Security")
+        self._security.stop()
+        uninstall_security()
         # BBS
         if hasattr(self._bbs, 'close'):
             logger.info("PH: Closing BBS")
@@ -418,6 +430,9 @@ class PoPTCore(object):
     @property
     def CliMonManager(self):
         return self._cliMon_manager
+
+    def get_security(self):
+        return self._security
 
     def get_routing_engine(self):
         return self._routing_engine

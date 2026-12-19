@@ -1,0 +1,192 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+
+import shutil
+import tempfile
+import time
+import unittest
+from unittest.mock import MagicMock, patch
+
+from core.security import cli_view, install, uninstall
+from core.security.admin import SecurityAdmin
+from core.security.api import SecurityAPI
+from core.security.config import getNew_security_cfg
+from core.security.engine import SecurityEngine
+
+IP_A = '203.0.113.7'
+IP_P = '198.51.100.9'          # protected in these tests
+
+
+def make_node_cli(sysop=True):
+    from cli.cli_frontends.cliNODE import NodeCLI
+    conn = MagicMock()
+    conn.get_stat_cfg = {'stat_parm_Call': 'XXNONE'}
+    conn.my_call_str, conn.to_call_str, conn.port_id = 'TEST01', 'MD8TES', 0
+    conn.own_port.popt_handler.get_routing_engine.return_value = None
+    with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
+        node = NodeCLI(conn)
+    node._BaycomAuth_srv._is_auth = sysop
+    node._encoding = ('UTF-8', 'ignore')
+    node.rights_manager = MagicMock()
+    node.rights_manager.is_cli_right.return_value = False
+    return node
+
+
+class SecCliEnv(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_sec_cli_')
+        self.cfg = {0: {}, 1: {}}
+        self.eng = SecurityEngine(getNew_security_cfg(), self.dir, call_cfg_get=lambda: self.cfg,
+                                  call_cfg_set=self.set_block, port_ids=lambda: [0, 1])
+        self.eng.protect.replace([IP_P])
+        self.eng._running = True
+        install(SecurityAPI(self.eng, SecurityAdmin(self.eng)))
+
+    def set_block(self, cfg):
+        self.cfg = cfg
+
+    def tearDown(self):
+        uninstall()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def run_sec(self, node, args=''):
+        self.eng.publish_snapshot()
+        node.set_parameter([a.encode() for a in args.split()] if args else [])
+        return node._command_set['SEC'][1]()
+
+
+class TestSecCli(SecCliEnv):
+    def test_needs_sysop(self):
+        node = make_node_cli(sysop=False)
+        self.assertIn('Sysop login', self.run_sec(node))
+        node.rights_manager.is_cli_right.return_value = True          # right 'security_sysop'
+        self.assertIn('PoPT Security', self.run_sec(node))
+
+    def test_overview_frame_ascii_and_width(self):
+        self.eng.register_service('axip', proto='udp', port_id=1, local=('0.0.0.0', 10093))
+        self.eng.count('axip', IP_A, rx=1234, port_id=1)
+        self.eng.ban(IP_A, 600, reason='test garbage')
+        out = self.run_sec(make_node_cli())
+        lines = out.strip('\r').split('\r')
+        self.assertTrue(all(len(ln) <= cli_view.WIDTH for ln in lines), max(len(ln) for ln in lines))
+        self.assertTrue(all(ord(ch) < 128 for ch in out))
+        self.assertTrue(lines[0].startswith('+-[ PoPT Security ]'))
+        self.assertIn('axip', out)
+        self.assertIn('1.2k', out)
+        self.assertIn(IP_A, out)
+
+    def test_ban_unban_and_force(self):
+        node = make_node_cli()
+        out = self.run_sec(node, f'BAN {IP_A} 30 bot scanning')
+        self.assertIn('bot scanning', out)
+        ban = self.eng.bans.get(IP_A)
+        self.assertAlmostEqual(ban['until'] - ban['start'], 1800, delta=2)
+        self.assertEqual(ban['note'], 'CLI MD8TES')
+        self.assertIn('protected', self.run_sec(node, f'BAN {IP_P}'))
+        self.assertIn('SEC BAN!', self.run_sec(node, f'BAN {IP_P}'))
+        self.assertFalse(self.eng.bans.is_banned(IP_P))
+        self.run_sec(node, f'BAN! {IP_P} P')
+        self.assertEqual(self.eng.bans.get(IP_P)['until'], 0)
+        self.assertIn('unbanned', self.run_sec(node, f'UNBAN {IP_A}'))
+        self.assertIn('not banned', self.run_sec(node, f'UNBAN {IP_A}'))
+        self.assertIn('Error', self.run_sec(node, 'BAN nonsense'))
+
+    def test_s11_zero_minutes_and_unicode_digits(self):
+        node = make_node_cli()
+        self.assertIn('1 or more', self.run_sec(node, f'BAN {IP_A} 0'))
+        self.assertFalse(self.eng.bans.is_banned(IP_A))               # "0" was permanent before
+        out = self.run_sec(node, f'BAN {IP_A} \u00b2 superscript')     # isdigit() -> int() raised
+        self.assertTrue(self.eng.bans.is_banned(IP_A), out)
+        self.assertNotEqual(self.eng.bans.get(IP_A)['until'], 0)
+        self.run_sec(node, 'EV \u00b2')
+        self.run_sec(node, 'CALL N0CALL R \u00b2')
+
+    def test_s3_error_in_command_does_not_raise(self):
+        node = make_node_cli()
+
+        def broken(*args, **kwargs):
+            raise RuntimeError('deque mutated during iteration')
+
+        self.eng.ban = broken
+        out = self.run_sec(node, f'BAN {IP_A} 10')                   # ended the port thread before
+        self.assertIn('error', out)
+
+    def test_bans_list_and_detail(self):
+        node = make_node_cli()
+        self.eng.ban(IP_A, 600, reason='r1')
+        self.eng.ban('192.0.2.0/24', 0, reason='net')
+        self.assertIn('Active bans (2)', self.run_sec(node, 'BANS'))
+        self.assertIn('Target  : ' + IP_A, self.run_sec(node, 'B ' + IP_A))     # abbreviation B = BANS
+        detail = self.run_sec(node, 'BANS 192.0.2')
+        self.assertIn('(network)', detail)
+        self.assertIn('permanent', detail)
+
+    def test_calls(self):
+        node = make_node_cli()
+        self.assertIn('empty', self.run_sec(node, 'CALLS'))
+        self.assertIn('rejected on port 1 for 1h00', self.run_sec(node, 'CALL md2xyz-3 R 1 60 spam'))
+        self.assertEqual(self.cfg[1], {'MD2XYZ': 2})
+        self.assertIn('ignored on port 0,1', self.run_sec(node, 'CALL MD3ABC I'))
+        self.assertIn('no such port', self.run_sec(node, 'CALL MD3ABC I 7'))
+        self.assertNotIn(7, self.cfg)
+        out = self.run_sec(node, 'C')
+        self.assertIn('Call block list (3)', out)
+        self.assertIn('reject', out)
+        self.assertIn('unblocked on port 0,1', self.run_sec(node, 'CALL MD3ABC -'))
+        self.assertIn('not blocked', self.run_sec(node, 'CALL MD3ABC -'))
+
+    def test_events_and_traffic(self):
+        node = make_node_cli()
+        for _ in range(3):
+            self.eng.report('axip', IP_A, 'crc_error', port_id=1)
+        self.eng.pump()
+        self.eng.count('axip', IP_A, rx=100, tx=50, port_id=1)
+        out = self.run_sec(node, 'EV 2')
+        self.assertIn('Events (last 2)', out)
+        self.assertIn('CRC error', out)
+        self.assertIn('Top IPs', self.run_sec(node, 'T'))
+        self.assertIn('SEC BAN <ip|net>', self.run_sec(node, '?'))
+        self.assertIn('unknown sub command', self.run_sec(node, 'XYZ'))
+
+    def test_not_running(self):
+        uninstall()
+        self.assertIn('not running', self.run_sec(make_node_cli()))
+
+
+class TestSecCommandSet(unittest.TestCase):
+    def test_lookup_and_lists(self):
+        from cli.cli_const import CLI_DEF_CMD_NODE, CLI_DEF_CMD_SYSOP, CLI_DEF_CMD_ALL
+        self.assertIn('SEC', CLI_DEF_CMD_NODE)
+        self.assertIn('SEC', CLI_DEF_CMD_SYSOP)
+        self.assertNotIn('SEC', CLI_DEF_CMD_ALL)               # never in 'no_login' of basic users
+        node = make_node_cli()
+        node._command_set = {k: (v[0], (lambda name: (lambda: name))(k), v[2], v[3])
+                             for k, v in node._command_set.items()}
+        node.get_allowed_cmds = lambda: list(node._command_set)
+        for text, cmd in (('SEC', 'SEC'), ('SYS', 'SYS')):
+            node._cmd = text.encode()
+            self.assertEqual(node._find_cmd(), cmd)
+
+    def test_rights_migration(self):
+        from cfg.popt_config import POPT_CFG
+        tab = POPT_CFG.right_level_tab
+        self.assertIn('SEC', tab['basic']['with_login'])
+        self.assertNotIn('SEC', tab['basic']['no_login'])
+        self.assertGreaterEqual(POPT_CFG.get_security_cfg()['cli_rights'], 1)
+        cfg = POPT_CFG.get_security_cfg()
+        cfg['cli_rights'] = 0
+        POPT_CFG.set_security_cfg(cfg)                         # never undone by a later save
+        self.assertGreaterEqual(POPT_CFG.get_security_cfg()['cli_rights'], 1)
+
+
+class TestViewHelpers(unittest.TestCase):
+    def test_durations(self):
+        self.assertEqual([cli_view.fmt_duration(s) for s in (0, 45, 600, 7500, 90000)],
+                         ['perm.', '45s', '10m', '2h05', '1d01h'])
+        self.assertEqual(cli_view.fmt_bytes(1234567), '1.2M')
+        self.assertEqual(cli_view.cut('abcdef', 4), 'abc~')
+        now = time.time()
+        self.assertEqual(len(cli_view.fmt_time(now, now)), 5)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -6,9 +6,15 @@ from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
+from core.security import get_security
+
+SEC_SERVICE = 'tnc_emu'
+SEC_HEAD_LEN = 8          # first bytes of a client session checked for foreign protocols
 
 
 class TNC_EMU_TCP_SRV(AX25Port):
+    _sec_head = None        # first bytes of the client session (security probe), None = checked
+
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -42,6 +48,8 @@ class TNC_EMU_TCP_SRV(AX25Port):
                 self.device.bind(self._port_param)
                 self.device.listen(1)
                 self.device_is_running = True
+                get_security().register_service(SEC_SERVICE, proto='tcp', port_id=self.port_id,
+                                                local=self._port_param)
 
             except (OSError, ConnectionRefusedError, ConnectionError) as e:
                 logger.error(f'Port {self.port_id}: Error. Cant open TNC-EMU Device {self._port_param}')
@@ -108,6 +116,13 @@ class TNC_EMU_TCP_SRV(AX25Port):
             except OSError:
                 # Timeout
                 return None
+            # Security: banned / not whitelisted / connection flood (core/security, decision 7)
+            if not get_security().accept(SEC_SERVICE, self._tnc_emu_client_address[0], port_id=self.port_id):
+                logger.warning(f'Port {self.port_id}: TNC-EMU Device: Client refused (security). '
+                               f'{self._tnc_emu_client_address}')
+                self._sec_close_client()
+                return None
+            self._sec_head = bytearray()
             logger.info(
                 f'Port {self.port_id}: TNC-EMU Device: Client connection accepted. {self._tnc_emu_client_address}')
             self._tnc_emu_connection.settimeout(0.2)
@@ -132,6 +147,12 @@ class TNC_EMU_TCP_SRV(AX25Port):
                         raise e
             return None
         else:
+            security = get_security()
+            client_ip = self._tnc_emu_client_address[0] if self._tnc_emu_client_address else ''
+            if not security.allow(SEC_SERVICE, client_ip):
+                logger.warning(f'Port {self.port_id}: TNC-EMU Device: Client banned, closing. {client_ip}')
+                self._sec_close_client()
+                return None
             while self._loop_is_running and self.device_is_running:
                 try:
                     recv_buff += self._tnc_emu_connection.recv(1)
@@ -143,11 +164,22 @@ class TNC_EMU_TCP_SRV(AX25Port):
                     raise AX25DeviceERROR(e, self)
 
                 if recv_buff:
-                    de_kiss_fr = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
+                    if self._sec_head is not None:
+                        self._sec_head += recv_buff[-1:]
+                        if len(self._sec_head) >= SEC_HEAD_LEN:
+                            head, self._sec_head = bytes(self._sec_head), None
+                            if not security.check_data(SEC_SERVICE, client_ip, head, 'kiss', self.port_id):
+                                logger.warning(f'Port {self.port_id}: TNC-EMU Device: foreign protocol from '
+                                               f'{client_ip}, closing.')
+                                self._sec_close_client()
+                                return None
+                    de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
                     if de_kiss_fr is not None:
+                        security.count(SEC_SERVICE, client_ip, rx=len(recv_buff), port_id=self.port_id)
                         ret = RxBuf()
                         ret.raw_data = bytes(de_kiss_fr)
                         ret.kiss_frame = bytes(recv_buff)
+                        ret.tnc_channel = int(tnc_channel)
                         return ret
                     if self.tnc_protocol.unknown_kiss_frame(recv_buff):
                         recv_buff = b''
@@ -160,12 +192,30 @@ class TNC_EMU_TCP_SRV(AX25Port):
                     return None
             return None
 
+    def _sec_close_client(self):
+        """ Security: drop the current client connection (the server socket stays open). """
+        conn = self._tnc_emu_connection
+        self._tnc_emu_connection, self._tnc_emu_client_address, self._sec_head = None, None, None
+        if conn is None:
+            return
+        try:
+            conn.close()
+        except OSError:
+            pass
+
     def _tx_device(self, frame, tnc_channel=0):
         if self._tnc_emu_connection is None:
             return
+        security = get_security()
+        client_ip = self._tnc_emu_client_address[0] if self._tnc_emu_client_address else ''
+        if not security.allow_tx(SEC_SERVICE, client_ip):
+            self._sec_close_client()
+            return
         ###################################
         try:
-            self._tnc_emu_connection.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
+            data = self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel)
+            self._tnc_emu_connection.sendall(data)
+            security.count(SEC_SERVICE, client_ip, tx=len(data), port_id=self.port_id)
         except (ConnectionRefusedError, ConnectionError, BrokenPipeError) as e:
             logger.warning(
                 f'Port {self.port_id}: Error. TNC-EMU Device. Try Reinit Device {self._port_param}')
@@ -338,11 +388,12 @@ class TNC_EMU_TCP_CL(AX25Port):
                     raise AX25DeviceERROR(e, self)
 
             if recv_buff:
-                de_kiss_fr = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
+                de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
                 if de_kiss_fr is not None:
                     ret = RxBuf()
                     ret.raw_data = bytes(de_kiss_fr)
                     ret.kiss_frame = bytes(recv_buff)
+                    ret.tnc_channel = int(tnc_channel)
                     return ret
                 if self.tnc_protocol.unknown_kiss_frame(recv_buff):
                     recv_buff = b''

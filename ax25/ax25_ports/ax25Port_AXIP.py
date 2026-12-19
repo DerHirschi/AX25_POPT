@@ -8,6 +8,9 @@ from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
 from fnc.socket_fnc import get_ip_by_hostname
+from core.security import get_security
+
+AXIP_RX_SIZE = 800      # recvfrom() buffer; a datagram of this size was probably truncated
 
 
 class AXIP(AX25Port):
@@ -49,6 +52,7 @@ class AXIP(AX25Port):
                 raise AX25DeviceFAIL
 
             self.device_is_running = True
+            get_security().register_service('axip', proto='udp', port_id=self.port_id, local=self._port_param)
             # MCast
             if self._port_cfg.get('parm_axip_Multicast', False):
                 logger.info(f"Port {self.port_id}: Set Multicast to Server !!")
@@ -83,13 +87,22 @@ class AXIP(AX25Port):
     def _rx(self):
         #self.port_w_dog = time.time()
         try:
-            udp_recv = self.device.recvfrom(800)
+            udp_recv = self.device.recvfrom(AXIP_RX_SIZE)
             recv_buff = udp_recv[0]
             to_call_ip_addr = udp_recv[1]
+            # Security: banned IPs are dropped before decoding (core/security)
+            security = get_security()
+            src_ip = to_call_ip_addr[0] if to_call_ip_addr else ''
+            if not security.allow('axip', src_ip):
+                return RxBuf()
+            security.count('axip', src_ip, rx=len(recv_buff), port_id=self.port_id)
+            if len(recv_buff) >= AXIP_RX_SIZE:
+                security.report('axip', src_ip, 'oversize', port_id=self.port_id, size=len(recv_buff))
+                return RxBuf()
             ###################################
             # CRC
             crc = recv_buff[-2:]
-            crc = int(bytearray2hexstr(crc[::-1]), 16)
+            crc = int(bytearray2hexstr(crc[::-1]), 16) if len(crc) == 2 else -1
             pack = recv_buff[:-2]
             calc_crc = crc_x25(pack)
             ret = RxBuf()
@@ -97,6 +110,8 @@ class AXIP(AX25Port):
             if calc_crc == crc:
                 ret.raw_data = pack
                 ret.kiss_frame = b''
+            else:
+                security.report('axip', src_ip, 'crc_error', port_id=self.port_id, size=len(recv_buff))
             return ret
         except BlockingIOError:
             return RxBuf()  # Keine Daten verfügbar
@@ -116,6 +131,10 @@ class AXIP(AX25Port):
             return
         if axip_add:
             frame.axip_add = (axip_add, int(frame.axip_add[1]))
+        # Security: never send to a banned IP (user decision 5)
+        security = get_security()
+        if not security.allow_tx('axip', axip_add):
+            return
         ###################################
         # CRC
         calc_crc = crc_x25(frame.data_bytes)
@@ -123,6 +142,7 @@ class AXIP(AX25Port):
         ###################################
         try:
             self.device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
+            security.count('axip', axip_add, tx=len(frame.data_bytes) + 2, port_id=self.port_id)
             # self.device.settimeout(0.1)
         except (ConnectionRefusedError, ConnectionError, socket.timeout, socket.error) as e:
             logger.warning(f"Port {self.port_id}: Error. Cant send Packet to AXIP Device. Try Reinit Device {frame.axip_add}")

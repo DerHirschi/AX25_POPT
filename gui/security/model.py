@@ -1,0 +1,553 @@
+"""
+Security window: Tk-free model (texts, rows, graph data, input parsing).
+
+Everything the tabs show is built here from the engine snapshot (core/security/engine.py
+publish_snapshot) or from archive records (store.load_range), so it can be tested without a
+display. Texts come from cfg/string_tab_security.py through the translator `s` (key -> text);
+tests pass `lambda k: k`.
+
+Design: berichte/DESIGN_SECURITY_GUI.md (watch strip, event groups, state as a sentence).
+"""
+import time
+
+from cfg.popt_config import POPT_CFG
+from core.security.cli_view import fmt_bytes, fmt_duration
+from core.security.config import parse_net
+from core.security.rules import RULE_DEFS, TCP_SERVICES
+from fnc.str_fnc import get_strTab
+
+# Event groups of the watch strip and the statistics: (group, kinds, symbol, stipple)
+GROUPS = (
+    ('garbage', ('crc_error', 'decode_error', 'oversize'), '░', 'gray50'),
+    ('probe', ('protocol_probe', 'not_whitelisted'), '◇', 'gray75'),
+    ('login', ('login_fail',), '✕', ''),
+    ('flood', ('flood',), '≋', 'gray25'),
+    ('calls', ('call_blocked',), '☎', 'gray50'),
+    ('knock', ('banned_hit', 'tx_blocked'), '○', 'gray12'),
+)
+KIND_GROUP = {kind: group for group, kinds, _sym, _st in GROUPS for kind in kinds}
+GROUP_SYMBOL = {group: sym for group, _k, sym, _st in GROUPS}
+GROUP_STIPPLE = {group: st for group, _k, _sym, st in GROUPS}
+GROUP_IDS = tuple(g[0] for g in GROUPS)
+
+# Colour pairs (light theme, dark theme); see DESIGN_SECURITY_GUI.md
+SEC_COLORS = {
+    'garbage': ('#9a5b00', '#f2b955'),
+    'probe':   ('#6a4fa0', '#b9a3e6'),
+    'login':   ('#a8231a', '#ff8f85'),
+    'flood':   ('#b3461d', '#ff9e6b'),
+    'calls':   ('#34588a', '#94b8e8'),
+    'knock':   ('#7c7c7c', '#9d9d9d'),
+    'ok':      ('#1d6b3a', '#7fcf95'),
+    'other':   ('#0e6670', '#62c7d1'),
+}
+STATE_SYMBOL = {'ok': '●', 'busy': '◐', 'off': '○', 'down': '✕'}
+
+RULE_GROUP = {'axip_garbage': 'garbage', 'flood': 'flood', 'protocol_probe': 'probe', 'conn_flood': 'probe',
+              'login_fail': 'login', 'not_whitelisted': 'probe', 'mcast_new_member': 'other'}
+BUSY_EVENTS_HOUR = 100          # more events in the last hour = "noticeable"
+MAX_EVENT_ROWS = 2000           # events table (live + archive)
+RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
+          '180d': (180 * 86400, 86400)}           # range -> (span, bucket) in seconds
+WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
+
+
+def tr(key: str) -> str:
+    """ Text in the GUI language (cfg/string_tab_security.py). """
+    return get_strTab(key, POPT_CFG.get_guiCFG_language())
+
+
+# ---------------------------------------------------------------------- small formatters
+def fmt_clock(ts, now=None) -> str:
+    """ HH:MM today, else DD.MM. HH:MM """
+    if not ts:
+        return '-'
+    now = now or time.time()
+    loc = time.localtime(ts)
+    if loc[:3] == time.localtime(now)[:3]:
+        return time.strftime('%H:%M', loc)
+    return time.strftime('%d.%m. %H:%M', loc)
+
+
+def fmt_ago(ts, now, s=tr) -> str:
+    if not ts:
+        return '-'
+    return s('sec_ago').format(fmt_duration(max(now - ts, 1)))
+
+
+def fmt_until(until, now, s=tr) -> str:
+    """ 'until 14:20 (9m left)' / 'permanent' """
+    if not until:
+        return s('sec_permanent')
+    return s('sec_until_left').format(fmt_clock(until, now), fmt_duration(max(until - now, 0)))
+
+
+def kind_label(kind: str, s=tr) -> str:
+    return s(f'sec_kind_{kind}')
+
+
+def group_of(kind: str) -> str:
+    return KIND_GROUP.get(kind, 'other')
+
+
+def detail_text(detail) -> str:
+    """ Short info of an event: call/user, protocol, attempt, reason. """
+    if not detail:
+        return ''
+    parts = []
+    for key in ('call', 'user', 'probe', 'action', 'reason', 'attempt', 'old_ip', 'size'):
+        val = detail.get(key)
+        if val in (None, ''):
+            continue
+        parts.append(f'#{val}' if key == 'attempt' else (f'{val} B' if key == 'size' else str(val)))
+    return ' '.join(parts)
+
+
+# ---------------------------------------------------------------------- overview
+def state_sentence(snap: dict, now=None, s=tr):
+    """ (text, state) – state: ok | busy | off | down (symbol and colour in the window). """
+    now = now or time.time()
+    st = (snap or {}).get('status') or {}
+    if not st or not st.get('running', True):
+        return s('sec_state_down'), 'down'
+    if not st.get('enabled', True):
+        return s('sec_state_off'), 'off'
+    alerts_1h = sum(1 for a in snap.get('alerts', []) if a.get('t', 0) >= now - 3600)
+    busy = alerts_1h > 0 or st.get('events_1h', 0) > BUSY_EVENTS_HOUR
+    parts = [s('sec_state_busy' if busy else 'sec_state_calm').format(st.get('events_1h', 0))]
+    parts.append(s('sec_state_bans').format(st.get('bans', 0)))
+    last_ban = max((b.get('start', 0) for b in snap.get('bans', [])), default=0)
+    if last_ban:
+        parts.append(s('sec_state_last_ban').format(fmt_ago(last_ban, now, s)))
+    if alerts_1h:
+        parts.append(s('sec_state_alerts').format(alerts_1h))
+    return s('sec_state_on') + ' ' + ', '.join(parts) + '.', 'busy' if busy else 'ok'
+
+
+def strip_hours(snap: dict, now=None, hours: int = 24) -> list:
+    """ Watch strip: one entry per hour (oldest first, the running hour last):
+        {'t': hour start, 'groups': {group: n}, 'bans': n, 'total': n, 'current': bool} """
+    now = now or time.time()
+    cur = now - now % 3600
+    by_t = {}
+    for hour in (snap or {}).get('hours', []):
+        by_t[hour.get('t', 0) - hour.get('t', 0) % 3600] = hour
+    ret = []
+    for idx in range(hours - 1, -1, -1):
+        start = cur - idx * 3600
+        hour = by_t.get(start, {})
+        groups = dict.fromkeys(GROUP_IDS, 0)
+        for key, num in (hour.get('events') or {}).items():
+            group = KIND_GROUP.get(key.split(':', 1)[-1])
+            if group:
+                groups[group] += num
+        ret.append({'t': start, 'groups': groups, 'bans': hour.get('bans', 0),
+                    'total': sum(groups.values()), 'current': idx == 0})
+    return ret
+
+
+def group_totals(buckets: list) -> dict:
+    tot = dict.fromkeys(GROUP_IDS, 0)
+    for bucket in buckets:
+        for group, num in bucket['groups'].items():
+            tot[group] = tot.get(group, 0) + num
+    return tot
+
+
+def strip_tooltip(bucket: dict, s=tr) -> str:
+    start = time.strftime('%H:%M', time.localtime(bucket['t']))
+    end = time.strftime('%H:%M', time.localtime(bucket['t'] + 3600))
+    lines = [f'{start} – {end}']
+    for group in GROUP_IDS:
+        if bucket['groups'].get(group):
+            lines.append(f"{GROUP_SYMBOL[group]} {s('sec_group_' + group)}: {bucket['groups'][group]}")
+    if bucket.get('bans'):
+        lines.append(f"◆ {s('sec_bans_count').format(bucket['bans'])}")
+    if len(lines) == 1:
+        lines.append(s('sec_strip_quiet'))
+    return '\n'.join(lines)
+
+
+def overview_facts(snap: dict, s=tr) -> list:
+    """ Quiet list under the strip: (label, value) """
+    st = (snap or {}).get('status') or {}
+    return [
+        (s('sec_fact_bans'), str(st.get('bans', 0))),
+        (s('sec_fact_calls'), str(st.get('calls', 0))),
+        (s('sec_fact_protect'), str(st.get('protect', 0))),
+        (s('sec_fact_events'), f"{st.get('events_1h', 0)} / {st.get('events_24h', 0)}"),
+        (s('sec_fact_alerts'), str(st.get('alerts_24h', 0))),
+        (s('sec_fact_knocks'), f"{st.get('banned_hits_24h', 0)} / {st.get('tx_blocked_24h', 0)}"),
+    ]
+
+
+def service_lines(snap: dict, s=tr) -> list:
+    rows = []
+    for svc in sorted((snap or {}).get('services', []), key=lambda x: (x.get('service', ''), x.get('port_id', -1))):
+        local = svc.get('local') or ()
+        local = f'{local[0]}:{local[1]}' if len(local) >= 2 else ''
+        port = svc.get('port_id', -1)
+        port = s('sec_port_n').format(port) if port is not None and port >= 0 else ''
+        rows.append(' '.join(p for p in (svc.get('service', ''), port, (svc.get('proto') or '').upper(), local) if p))
+    return rows or [s('sec_no_services')]
+
+
+# ---------------------------------------------------------------------- bans
+def ban_sentence(ban: dict, s=tr) -> str:
+    """ Reason as a sentence in the GUI language. """
+    count = ban.get('count', 1)
+    if ban.get('source') == 'auto':
+        rule = ban.get('rule', '')
+        text = s('sec_ban_auto').format(s(f'sec_rule_{rule}') if rule in RULE_DEFS else rule)
+    else:
+        text = s('sec_ban_manual').format(ban.get('reason') or s('sec_no_reason'))
+    if count > 1:
+        text += ' ' + s('sec_ban_repeat').format(count)
+    return text
+
+
+def ban_tag(ban: dict) -> str:
+    if not ban.get('until'):
+        return 'login'
+    if ban.get('source') == 'auto':
+        return RULE_GROUP.get(ban.get('rule', ''), 'other')
+    return 'calls'
+
+
+def ban_rows(bans: list, now=None, s=tr) -> list:
+    """ (iid, values, tags): target, until, count, reason sentence, source """
+    now = now or time.time()
+    rows = []
+    for ban in sorted(bans, key=lambda b: b.get('start', 0), reverse=True):
+        rows.append((ban.get('key', ''), (
+            ban.get('key', ''),
+            fmt_until(ban.get('until'), now, s),
+            str(ban.get('count', 1)),
+            ban_sentence(ban, s),
+            s('sec_source_' + (ban.get('source') or 'manual')),
+        ), (ban_tag(ban),)))
+    return rows
+
+
+def ban_detail(ban: dict, now=None, s=tr, calls=None) -> list:
+    """ Lines (text, tag) for the detail pane. calls: call list of the snapshot (link call <-> IP). """
+    now = now or time.time()
+    if not ban:
+        return [(s('sec_select_ban'), '')]
+    lines = [
+        (f"{ban.get('key', '')}{' ' + s('sec_is_net') if ban.get('is_net') else ''}", ban_tag(ban)),
+        (ban_sentence(ban, s), ''),
+        (s('sec_detail_since').format(fmt_clock(ban.get('start'), now)) + ', ' +
+         fmt_until(ban.get('until'), now, s), ''),
+    ]
+    if ban.get('reason') and ban.get('source') == 'auto':
+        lines.append((s('sec_detail_technical').format(ban['reason']), 'off'))
+    if ban.get('service'):
+        lines.append((s('sec_detail_service').format(ban['service']), ''))
+    if ban.get('note'):
+        lines.append((s('sec_detail_note').format(ban['note']), ''))
+    linked = sorted({c['call'] for c in (calls or []) if ban.get('key') in c.get('ips', [])})
+    if linked:
+        lines.append((s('sec_detail_calls').format(', '.join(linked)), 'calls'))
+    evidence = ban.get('evidence') or []
+    if evidence:
+        lines.append(('', ''))
+        lines.append((s('sec_detail_evidence'), ''))
+        for ev in evidence:
+            port = ev.get('port', -1)
+            lines.append((f"  {fmt_clock(ev.get('t'), now)}  {ev.get('service', '')}"
+                          f"{' ' + s('sec_port_n').format(port) if port is not None and port >= 0 else ''}  "
+                          f"{GROUP_SYMBOL.get(group_of(ev.get('kind')), '·')} {kind_label(ev.get('kind', ''), s)}",
+                          group_of(ev.get('kind', ''))))
+    return lines
+
+
+def parse_duration(text: str):
+    """ Ban duration input -> seconds, None (= next step of the increasing ban time) or 0 (= permanent).
+        '' -> None, '30' / '30m' -> 1800, '2h', '1d', 'P' / 'perm' -> 0. Raises ValueError. """
+    text = str(text or '').strip().lower().replace(' ', '')
+    if not text:
+        return None
+    if text in ('p', 'perm', 'permanent', 'dauerhaft', '0'):
+        return 0
+    unit = 60
+    if text[-1] in 'mhdw':
+        unit = {'m': 60, 'h': 3600, 'd': 86400, 'w': 7 * 86400}[text[-1]]
+        text = text[:-1]
+    if not text.isdigit() or int(text) <= 0:
+        raise ValueError('duration')
+    return int(text) * unit
+
+
+# ---------------------------------------------------------------------- call block list
+def call_rows(calls: list, now=None, s=tr) -> list:
+    now = now or time.time()
+    rows = []
+    for c in calls:
+        state = c.get('state', 0)
+        rows.append((f"{c.get('port_id')}|{c.get('call')}", (
+            c.get('call', ''),
+            str(c.get('port_id', '')),
+            ('⊘ ' if state == 2 else '◌ ') + s('sec_call_state_%d' % state),
+            fmt_until(c.get('until'), now, s) if c.get('until') else s('sec_no_end'),
+            str(c.get('hits', 0)),
+            fmt_clock(c.get('last_hit'), now) if c.get('last_hit') else '-',
+            c.get('reason') or s('sec_source_' + (c.get('source') or 'manual')),
+        ), ('login' if state == 2 else 'calls',)))
+    return rows
+
+
+def call_detail(entry: dict, now=None, s=tr, bans=None) -> list:
+    now = now or time.time()
+    if not entry:
+        return [(s('sec_select_call'), '')]
+    state = entry.get('state', 0)
+    lines = [
+        (f"{entry.get('call', '')} – {s('sec_port_n').format(entry.get('port_id'))}", 'calls'),
+        (s('sec_call_sentence_%d' % state), 'login' if state == 2 else ''),
+        (s('sec_detail_since').format(fmt_clock(entry.get('since'), now)) + ', ' +
+         (fmt_until(entry.get('until'), now, s) if entry.get('until') else s('sec_no_end')), ''),
+        (s('sec_call_hits').format(entry.get('hits', 0), fmt_clock(entry.get('last_hit'), now)), ''),
+    ]
+    if entry.get('reason'):
+        lines.append((s('sec_detail_reason').format(entry['reason']), ''))
+    if entry.get('note'):
+        lines.append((s('sec_detail_note').format(entry['note']), ''))
+    if entry.get('source') == 'legacy':
+        lines.append((s('sec_call_legacy'), 'off'))
+    banned = {b.get('key') for b in (bans or [])}
+    for ip in entry.get('ips', []):
+        lines.append((s('sec_call_ip').format(ip) + (' – ' + s('sec_banned') if ip in banned else ''),
+                      'login' if ip in banned else ''))
+    return lines
+
+
+# ---------------------------------------------------------------------- events
+def event_rows(events: list, now=None, s=tr, service='', group='', text='', limit=MAX_EVENT_ROWS) -> list:
+    """ Live events (snapshot) or archive minute records ('n' = count). Newest first, filtered. """
+    now = now or time.time()
+    text = (text or '').strip().upper()
+    rows = []
+    for idx in range(len(events) - 1, -1, -1):
+        ev = events[idx]
+        kind = ev.get('kind', '')
+        if service and ev.get('service') != service:
+            continue
+        if group and group_of(kind) != group:
+            continue
+        detail = detail_text(ev.get('detail'))
+        if text and text not in (ev.get('ip') or '').upper() and text not in detail.upper():
+            continue
+        port = ev.get('port', -1)
+        iid = f'a{idx}' if ev.get('m') is not None else f"e{ev.get('n', idx)}"
+        rows.append((iid, (
+            fmt_clock(ev.get('t'), now) + (time.strftime(':%S', time.localtime(ev['t'])) if ev.get('t') else ''),
+            ev.get('service', ''),
+            str(port) if port is not None and port >= 0 else '',
+            ev.get('ip') or '–',
+            f"{GROUP_SYMBOL.get(group_of(kind), '·')} {kind_label(kind, s)}",
+            str(ev.get('n', 1)) if ev.get('m') is not None else '1',
+            detail,
+        ), (group_of(kind),)))
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def event_services(events: list) -> list:
+    return sorted({ev.get('service', '') for ev in events if ev.get('service')})
+
+
+# ---------------------------------------------------------------------- statistics
+def hour_buckets(hours: list, since: float, until: float, bucket: int) -> list:
+    """ Hour records (snapshot 'hours' + archive 'hours') -> buckets for the statistics graph:
+        [{'t', 'groups': {group: n}, 'bans', 'alerts', 'connects'}] oldest first, no gaps. """
+    start = since - since % bucket
+    if bucket >= 86400:                       # local midnight for day buckets
+        lt = time.localtime(since)
+        start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    count = int((until - start) // bucket) + 1
+    buckets = [{'t': start + i * bucket, 'groups': dict.fromkeys(GROUP_IDS, 0), 'bans': 0, 'alerts': 0,
+                'connects': 0} for i in range(count)]
+    seen = set()
+    for hour in hours:
+        ts = hour.get('t', 0)
+        if ts in seen or not since - 3600 < ts <= until:
+            continue
+        seen.add(ts)
+        idx = int((ts - start) // bucket)
+        if not 0 <= idx < count:
+            continue
+        b = buckets[idx]
+        for key, num in (hour.get('events') or {}).items():
+            kind = key.split(':', 1)[-1]
+            if kind == 'tcp_connect':
+                b['connects'] += num
+            group = KIND_GROUP.get(kind)
+            if group:
+                b['groups'][group] += num
+        b['bans'] += hour.get('bans', 0)
+        b['alerts'] += hour.get('alerts', 0)
+    return buckets
+
+
+def top_counts(records: list, key: str, top: int = 10) -> list:
+    """ Archive events (minute records with 'n') -> [(value, count)] """
+    counts = {}
+    for rec in records:
+        val = rec.get(key)
+        if val:
+            counts[val] = counts.get(val, 0) + int(rec.get('n', 1))
+    return sorted(counts.items(), key=lambda kv: kv[1], reverse=True)[:top]
+
+
+def bucket_label(ts: float, bucket: int) -> str:
+    if bucket < 86400:
+        lt = time.localtime(ts)
+        return time.strftime('%H' if lt.tm_hour else '%d.%m.', lt)
+    return time.strftime('%d.%m.', time.localtime(ts))
+
+
+# ---------------------------------------------------------------------- traffic
+def traffic_rows(snap: dict, s=tr) -> list:
+    traffic = (snap or {}).get('traffic') or {}
+    totals = traffic.get('services', {})
+    current = (traffic.get('current_minute') or {}).get('data', {})
+    minutes = traffic.get('minutes') or []
+    last = minutes[-1][1] if minutes else {}
+    keys = set(totals)
+    regs = {(v.get('service'), v.get('port_id', -1)): v for v in (snap or {}).get('services', [])}
+    keys |= set(regs)
+    rows = []
+    for key in sorted(keys, key=lambda k: (str(k[0]), k[1] if k[1] is not None else -1)):
+        tot = totals.get(key, [0, 0, 0, 0])
+        lm = last.get(key, [0, 0, 0, 0])
+        cur = current.get(key, [0, 0, 0, 0])
+        reg = regs.get(key, {})
+        local = reg.get('local') or ()
+        rows.append((f'{key[0]}|{key[1]}', (
+            key[0], str(key[1]) if key[1] is not None and key[1] >= 0 else '',
+            (reg.get('proto') or '').upper(), f'{local[0]}:{local[1]}' if len(local) >= 2 else '',
+            f'{fmt_bytes(lm[0] / 60)}B/s', f'{fmt_bytes(lm[1] / 60)}B/s',
+            fmt_bytes(tot[0]), fmt_bytes(tot[1]), str(tot[2] + tot[3]),
+            fmt_bytes(cur[0] + cur[1]),
+        ), ('ok' if reg else 'knock',)))
+    return rows
+
+
+def minute_series(snap: dict, key=None) -> list:
+    """ Last 60 full minutes (oldest first) of (rx_bytes, tx_bytes) – one service (key) or all.
+        The running minute is left out (it would look like a drop). """
+    traffic = (snap or {}).get('traffic') or {}
+    data = list(traffic.get('minutes') or [])[-60:]
+    series = []
+    for _ts, values in data:
+        rx = tx = 0
+        for k, v in values.items():
+            if key is None or tuple(k) == tuple(key):
+                rx += v[0]
+                tx += v[1]
+        series.append((rx, tx))
+    return [(0, 0)] * (60 - len(series)) + series
+
+
+def top_ip_rows(snap: dict, now=None, banned=(), s=tr) -> list:
+    now = now or time.time()
+    traffic = (snap or {}).get('traffic') or {}
+    rows = []
+    for ent in traffic.get('top_ips', [])[:50]:
+        ip = ent.get('ip', '')
+        is_banned = ip in banned
+        rows.append((ip, (
+            ip, ', '.join(ent.get('services', [])), fmt_bytes(ent.get('rx_bytes')), fmt_bytes(ent.get('tx_bytes')),
+            str(ent.get('rx_pkts', 0) + ent.get('tx_pkts', 0)), str(ent.get('pps', 0)),
+            fmt_ago(ent.get('last'), now, s), s('sec_banned') if is_banned else '',
+        ), ('login' if is_banned else '',)))
+    return rows
+
+
+# ---------------------------------------------------------------------- rules / settings
+def rule_params(rule_id: str) -> list:
+    """ Editable numeric parameters of a rule (beside mode). """
+    base = ['count', 'window']
+    if 'pps' in RULE_DEFS.get(rule_id, {}):
+        base += ['pps', 'pps_window']
+    return base
+
+
+def merge_cfg(base: dict, edited: dict, current: dict, path: str = ''):
+    """ Three-way merge (GUI_LEITFADEN): only what was edited in the window overwrites `current`
+        (changes made meanwhile e.g. by the CLI stay). Returns (merged, overwritten_paths). """
+    merged = dict(current)
+    overwritten = []
+    for key in set(edited) | set(base):
+        sub = f'{path}.{key}' if path else str(key)
+        e_val, b_val, c_val = edited.get(key), base.get(key), current.get(key)
+        if isinstance(e_val, dict) and isinstance(b_val, dict) and isinstance(c_val, dict):
+            merged[key], over = merge_cfg(b_val, e_val, c_val, sub)
+            overwritten += over
+            continue
+        if e_val == b_val:
+            continue                                    # not edited here: keep current
+        if c_val != b_val and c_val != e_val:
+            overwritten.append(sub)                     # changed elsewhere too: the window wins
+        merged[key] = e_val
+    return merged, overwritten
+
+
+def protect_rows(snap: dict, cfg: dict, s=tr) -> list:
+    """ Effective protection list: manual entries (removable) and automatic ones (info). """
+    manual = {norm_net(e['net']) for e in (cfg or {}).get('protect', [])}
+    rows = []
+    for ent in (snap or {}).get('protect', []):
+        net = ent.get('net', '')
+        is_manual = norm_net(net) in manual
+        note = ent.get('note', '')
+        if note == 'private':
+            note = s('sec_protect_private')
+        elif note == 'localhost':
+            note = s('sec_protect_localhost')
+        rows.append((norm_net(net), (net, s('sec_protect_manual') if is_manual else s('sec_protect_auto'), note),
+                     ('ok' if is_manual else 'knock',)))
+    rows.sort(key=lambda r: r[2] != ('ok',))
+    return rows
+
+
+def norm_net(text) -> str:
+    """ '192.0.2.10' and '192.0.2.10/32' -> the same key. """
+    net = parse_net(text)
+    return str(net) if net is not None else str(text)
+
+
+def bucket_tooltip(bucket: dict, size: int, s=tr) -> str:
+    """ Tooltip of a statistics bar (hour, 6 h or day bucket). """
+    if size < 86400:
+        return strip_tooltip(bucket, s) if size == 3600 else \
+            time.strftime('%d.%m. %H:%M', time.localtime(bucket['t'])) + '\n' + \
+            strip_tooltip(bucket, s).split('\n', 1)[1]
+    head = time.strftime('%a %d.%m.%Y', time.localtime(bucket['t']))
+    return head + '\n' + strip_tooltip(bucket, s).split('\n', 1)[1]
+
+
+def load_stats(sec, range_key: str, snap_hours: list, now=None) -> dict:
+    """ Runner thread: archive hours + events for a range -> everything the statistics tab shows. """
+    now = now or time.time()
+    span, size = RANGES[range_key]
+    since = now - span
+    hours = list(snap_hours or [])
+    if span > 86400:
+        hours = sec.load_archive('hours', since, now + 1, None) + hours
+    buckets = hour_buckets(hours, since, now, size)
+    for bucket in buckets:
+        bucket['total'] = sum(bucket['groups'].values())
+    events = sec.load_archive('events', since, now + 1, None)
+    actions = sec.load_archive('actions', since, now + 1, None)
+    return {
+        'range': range_key, 'size': size, 'buckets': buckets,
+        'top_ips': top_counts([e for e in events if e.get('kind') not in ('tcp_connect', 'login_ok')], 'ip'),
+        'top_kinds': top_counts(events, 'kind'),
+        'bans': sum(1 for a in actions if a.get('action') == 'ban'),
+        'alerts': sum(1 for a in actions if a.get('action') == 'alert'),
+        'connects': sum(b['connects'] for b in buckets),
+        'events': sum(b['total'] for b in buckets),
+    }

@@ -19,6 +19,7 @@ from cfg.logger_config import logger
 
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from cfg.string_tab_prp import STR_TABLE_PRP
+from cfg.string_tab_security import STR_TABLE_SECURITY
 
 STR_TABLE = {
     #  GER
@@ -6848,6 +6849,8 @@ for k, tpl_item in dict(STR_TABLE).items():
 STR_TABLE.update(STR_TABLE_ROUTING)
 # PRP-Admin: complete rows incl. ESP, see cfg/string_tab_prp.py
 STR_TABLE.update(STR_TABLE_PRP)
+# Security window (DEV-Security S5): complete rows incl. ESP, see cfg/string_tab_security.py
+STR_TABLE.update(STR_TABLE_SECURITY)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

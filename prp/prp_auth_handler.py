@@ -5,6 +5,7 @@ import os
 
 from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key
 from cfg.logger_config import logger
+from core.security import report_conn
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
     PRP_OPT_LOGIN_RESP,
@@ -129,6 +130,10 @@ class PRPAuthHandler:
             self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_RESP, tx_flag=True, data=response, prio=True)
             logger.debug("PRP Auth: Login-Response gesendet")
 
+    def _sec_conn(self):
+        """ AX.25 connection of this PRP session (security report: call, port, AXIP address) """
+        return getattr(self._prp_root, 'connection', None) or self._prp_root
+
     def _verify_response(self, response: bytes):
         """Server: Prüft Client-Response"""
         if not self._login_nonce:
@@ -141,6 +146,7 @@ class PRPAuthHandler:
             # der den Port-Thread beendet hat; ein leeres Passwort hätte jeden durchgelassen.
             logger.warning(f"PRP Auth: Kein Passwort für {self._call} hinterlegt – Login abgelehnt "
                            f"(UID: {self._prp_root.uid})")
+            report_conn(self._sec_conn(), 'prp', 'login_fail', reason='no password')
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
@@ -150,11 +156,13 @@ class PRPAuthHandler:
         expected = hashlib.sha256(pw_hash + self._login_nonce).digest()
         if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")
+            report_conn(self._sec_conn(), 'prp', 'login_ok')
             self.admin_sig.set_rx_key(derive_key(pw_hash, self._login_nonce))
             self._state_manager.set_own('login_ok', True)
             self._send_login_ack(True)
         else:
             logger.warning(f"PRP Auth: Login fehlgeschlagen – UID: {self._prp_root.uid}")
+            report_conn(self._sec_conn(), 'prp', 'login_fail')
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)

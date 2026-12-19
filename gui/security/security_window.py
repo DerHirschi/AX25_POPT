@@ -1,0 +1,206 @@
+"""
+Security window (menu Tools > Security; the old "Block List" entry opens the Calls tab).
+
+Tabs: overview (watch strip), bans, calls (AX.25 call block list), events, statistics,
+traffic, rules. Design: DEV-Security berichte/DESIGN_SECURITY_GUI.md.
+
+Threading (AGENTS/wissen/GUI_LEITFADEN.md):
+    reading  – the engine publishes a finished snapshot once a second (engine.snapshot_data);
+               the window looks at it every DATA_INTERVAL and only updates the visible tab;
+    changing – ban/unban/block_call/config/archive loads run in the window's AdminRunner thread;
+               results come back in tasker() (Tk thread) and show in the status line.
+Life cycle like the routing window: guiMain's ToplevelManager calls tasker() while the window
+is open; close() withdraws, stops the runner and hands the window to guiMain's win_gc, which
+destroys the Toplevel once the runner has ended (all_dead()).
+"""
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from cfg.logger_config import logger
+from core.security import get_security
+from gui.routing.admin_runner import AdminRunner
+from gui.routing.common import theme_background
+from gui.security.model import tr
+from gui.security.widgets import sec_palette
+from gui.security.tab_overview import OverviewTab
+from gui.security.tab_lists import BansTab, CallsTab, EventsTab
+from gui.security.tab_analysis import StatsTab, TrafficTab
+from gui.security.tab_rules import RulesTab
+
+DATA_INTERVAL = 0.5         # s: check for a new published snapshot
+TAB_ORDER = ('overview', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules')
+
+
+class SecurityWindow:
+    def __init__(self, gui_root, tab: str = '', security=None):
+        self._gui_root = gui_root
+        self.sec = security if security is not None else get_security()
+        self.runner = AdminRunner('PoPT-SecurityGUI')
+        main_win = gui_root.main_win
+        self._window = tk.Toplevel(main_win)
+        self._window.title(tr('sec_win_title'))
+        width = min(1180, self._window.winfo_screenwidth() - 40)
+        height = min(720, self._window.winfo_screenheight() - 60)
+        self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
+        self._window.minsize(780, 460)
+        self._window.protocol('WM_DELETE_WINDOW', self.close)
+        try:
+            self._window.iconphoto(False, tk.PhotoImage(file='popt.png'))
+        except Exception:
+            pass
+        self.is_destroyed = False
+        self._quit = False
+        self._next_data = 0.0
+        self._tab_seen = {}             # tab -> snapshot seq it shows
+        self.snap = {}
+        bg = theme_background(self._window)
+        if bg:
+            self._window.configure(background=bg)
+        self._status_var = tk.StringVar(self._window, value='')
+        self._status = ttk.Label(self._window, textvariable=self._status_var, anchor='w')
+        self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 4))
+        self._book = ttk.Notebook(self._window)
+        self._book.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        self.tabs = {}
+        for key, cls in (('overview', OverviewTab), ('bans', BansTab), ('calls', CallsTab),
+                         ('events', EventsTab), ('stats', StatsTab), ('traffic', TrafficTab),
+                         ('rules', RulesTab)):
+            frame = cls(self._book, self)
+            self._book.add(frame, text=tr(f'sec_tab_{key}'))
+            self.tabs[key] = frame
+        self._book.bind('<<NotebookTabChanged>>', lambda _e: self.refresh())
+        gui_root.toplevel_manager.security_win = self
+        if not getattr(self.sec, 'active', False):
+            self.set_status(tr('sec_state_down'), 'down')
+        if tab:
+            self.show(tab)
+
+    # ---- properties used by the tabs
+    @property
+    def window(self):
+        return self._window
+
+    @property
+    def admin(self):
+        return getattr(self.sec, 'admin', None)
+
+    def set_status(self, text: str, tag: str = ''):
+        self._status_var.set(text)
+        try:
+            color = sec_palette(self._status).get(tag, '') if tag else ''
+            self._status.configure(foreground=color)
+        except tk.TclError:
+            pass
+
+    def visible_tab(self):
+        try:
+            return self._book.nametowidget(self._book.select())
+        except (tk.TclError, KeyError):
+            return None
+
+    def show(self, key: str, select: str = '', **prefill):
+        """ Switch to a tab; select a row (ban key, 'port|CALL') or prefill a form (target=…). """
+        tab = self.tabs.get(key)
+        if tab is None:
+            return
+        self._book.select(tab)
+        if prefill and hasattr(tab, 'prefill'):
+            tab.prefill(**prefill)
+        if select and hasattr(tab, 'select_item'):
+            tab.pending_select = select
+        self.refresh()
+
+    def refresh(self):
+        """ Update the visible tab at the next tasker() call. """
+        self._next_data = 0.0
+        tab = self.visible_tab()
+        if tab is not None:
+            self._tab_seen.pop(tab, None)
+
+    # ---- tasker (Tk thread)
+    def tasker(self) -> bool:
+        if self._quit:
+            if not self.is_destroyed and self.all_dead():
+                self.is_destroyed = True
+                try:
+                    self._window.destroy()
+                except tk.TclError:
+                    pass
+            return False
+        ret = self.runner.poll()
+        now = time.monotonic()
+        if now < self._next_data:
+            return ret
+        self._next_data = now + DATA_INTERVAL
+        try:
+            snap = self.sec.snapshot() or {}
+            tab = self.visible_tab()
+            seq = (snap.get('t'), snap.get('seq'))
+            if tab is not None and hasattr(tab, 'update_snapshot') and self._tab_seen.get(tab) != seq:
+                self._tab_seen[tab] = seq
+                self.snap = snap
+                tab.update_snapshot(snap)
+                select = getattr(tab, 'pending_select', '')
+                if select:
+                    tab.pending_select = ''
+                    tab.select_item(select)
+                ret = True
+        except tk.TclError:
+            return False
+        except Exception as ex:
+            logger.exception(f'Security window: {ex}')
+        return ret
+
+    # ---- actions (runner thread)
+    def submit(self, fnc, *args, done_text: str = '', on_done=None, **kwargs):
+        """ Run a blocking call in the runner thread; report the result in the status line. """
+        def finished(result, error):
+            if error is not None:
+                logger.error(f'Security window: action failed: {error}')
+                self.set_status(tr('sec_action_failed').format(error), 'login')
+                if on_done is not None:
+                    on_done(None, error)
+                return
+            if done_text:
+                self.set_status(done_text, 'ok')
+            if on_done is not None:
+                on_done(result, None)
+            self.refresh()
+        self.runner.submit(fnc, *args, on_done=finished, **kwargs)
+
+    # ---- window
+    def lift(self):
+        try:
+            self._window.deiconify()
+            self._window.lift()
+        except tk.TclError:
+            pass
+
+    def add_win_gc(self, win):
+        self._gui_root.add_win_gc(win)
+
+    def close(self):
+        if self._quit:
+            return
+        self._quit = True
+        try:
+            self._window.withdraw()
+        except tk.TclError:
+            pass
+        self.runner.stop()
+        for tab in self.tabs.values():
+            if hasattr(tab, 'close'):
+                tab.close()
+        if getattr(self._gui_root.toplevel_manager, 'security_win', None) is self:
+            self._gui_root.toplevel_manager.security_win = None
+        self._gui_root.add_win_gc(self)
+
+    def destroy(self):
+        self.close()
+
+    def destroy_win(self):
+        self.close()
+
+    def all_dead(self) -> bool:
+        return not self.runner.is_alive()

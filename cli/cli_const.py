@@ -1,3 +1,5 @@
+from core.security.config import SECURITY_CLI_CMDS as CLI_SECURITY_CMDS
+
 #######################################################
 # CLI Default Commands
 """
@@ -16,6 +18,9 @@ CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3M
 CLI_IP_CMDS = ['IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT']
 # User right (User-DB / right levels): routing changes in the NODE CLI without SYS login
 CLI_RIGHT_ROUTING_SYSOP = 'routing_sysop'
+# Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
+# (right level 'basic': with_login), or with the user right 'security_sysop'
+CLI_RIGHT_SECURITY_SYSOP = 'security_sysop'
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
 
@@ -79,6 +84,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                                 'PATH',
                      # ==== AUTH
 
+                     'SEC',
                      'SYS',
                      'LOGOUT',
                       # ==== Monitor
@@ -163,6 +169,8 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'L3MHEARD',
                      'ROUTING',
                      'IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT',
+                     # ==== Security (cli_cmd_security.py)
+                     'SEC',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -286,7 +294,8 @@ CLI_DEF_CMD_MCAST = ['QUIT',
 CLI_DEF_CMD_ALL = []
 
 for el in CLI_DEF_CMD_BASIC + CLI_DEF_CMD_SYSOP + CLI_DEF_CMD_NODE + CLI_DEF_CMD_BOX + CLI_DEF_CMD_MCAST:
-    if el not in CLI_DEF_CMD_ALL:
+    # CLI_DEF_CMD_ALL is the 'no_login' default of the right levels: SEC only after the SYS login
+    if el not in CLI_DEF_CMD_ALL and el not in CLI_SECURITY_CMDS:
         CLI_DEF_CMD_ALL.append(el)
 
 CLI_DEF_CMD_ALL = sorted(CLI_DEF_CMD_ALL)
