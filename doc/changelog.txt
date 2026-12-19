@@ -11,6 +11,7 @@ Fixes:
   Zeile zusammengefasst.
 - Port-Statistik: nach jedem automatischen Speichern wurde die laufende Minute beim
   Minutenwechsel noch einmal komplett geschrieben (Frames und Bytes doppelt gezählt).
+- Port-Statistik-Fenster: die Anzahl der UI- und der UA-Frames war vertauscht.
 - Poker: zweite Dealer-Karte war offen sichtbar, Setzrunden falsch, Chips konnten
   negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen

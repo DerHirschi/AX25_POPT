@@ -1,9 +1,8 @@
 """Characterisation tests (DEV-Statistik S1): column mapping and aggregation of the port statistic window
 (gui/plots/guiPlotPort.py, _PlotPanel), without building any widget.
 
-The panel reads PortStatistic rows by position. Pinned: the byte columns are right, the count
-columns of UI and UA are swapped (F5 in berichte/BERICHT_STATISTIK_ANALYSE.md; wanted mapping as
-expectedFailure).
+The panel reads PortStatistic rows by position; byte and count columns must match the table
+(F5 in berichte/BERICHT_STATISTIK_ANALYSE.md: UI/UA counts were swapped, fixed in S2a).
 """
 import unittest
 
@@ -28,19 +27,9 @@ class TestColumns(unittest.TestCase):
         for ft in _PlotPanel.FRAME_TYPES:
             self.assertEqual(_PlotPanel._BYTE_COL[ft], COL[ft], ft)
 
-    def test_count_columns_match_table_except_ui_ua(self):
+    def test_count_columns_match_table(self):
         for ft in _PlotPanel.FRAME_TYPES:
-            if ft in ('UI', 'UA'):
-                continue
             self.assertEqual(_PlotPanel._COUNT_COL[ft], COL[f'n_{ft}'], ft)
-
-    def test_F5_ui_and_ua_counts_are_swapped(self):
-        self.assertEqual(_PlotPanel._COUNT_COL['UI'], COL['n_UA'])
-        self.assertEqual(_PlotPanel._COUNT_COL['UA'], COL['n_UI'])
-
-    @unittest.expectedFailure
-    def test_F5_wanted_ui_count_column(self):
-        self.assertEqual(_PlotPanel._COUNT_COL['UI'], COL['n_UI'])
 
 
 class TestTableData(unittest.TestCase):
@@ -52,7 +41,7 @@ class TestTableData(unittest.TestCase):
         self.assertEqual((cnt['I'], byt['I']), (14, 400))
         self.assertEqual((cnt['RR'], byt['RR']), (2, 32))
         self.assertEqual((byt['UI'], byt['UA']), (250, 16))
-        self.assertEqual((cnt['UI'], cnt['UA']), (1, 5))            # F5: counts swapped
+        self.assertEqual((cnt['UI'], cnt['UA']), (5, 1))
 
     def test_empty_cache(self):
         cnt, byt = _panel(None).get_table_data()
