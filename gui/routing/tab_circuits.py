@@ -5,6 +5,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, fmt_age
+from gui.gui_classes.row_menu_model import call_from_shown
 
 COLUMNS = [
     ('cir', 'rt_col_cir', 110, tk.CENTER),
@@ -39,6 +40,9 @@ class CircuitsTab(ttk.Frame):
         self._count.pack(side=tk.LEFT)
         ttk.Button(top, text=self._getTabStr('rt_btn_cir_disc'), command=self._disconnect).pack(side=tk.RIGHT)
         self.table = SortableTree(self, COLUMNS, height=16)
+        self.table.row_menu([('copy', 'rt_copy_user', 'user', call_from_shown),
+                             ('copy', 'rt_copy_l3_partner', 'node', call_from_shown),
+                             ('copy', 'rm_copy_station', 'local', call_from_shown), ('copy_rows', 'rm_copy_rows')])
         self.table.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
 
     def select_item(self, iid: str):

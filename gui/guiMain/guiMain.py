@@ -1,6 +1,5 @@
 import time
 import tkinter as tk
-from collections import deque
 from tkinter import ttk, messagebox
 import threading
 from core.popt_core import PoPTCore
@@ -14,6 +13,11 @@ from gui.guiMain.frames.guiMain_ChBtnFrame import ChBtnFrame
 from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
+from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
+from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
+from gui.guiMain.guiMain_ViewMode import ViewMode
+from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
+from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
@@ -33,7 +37,7 @@ from gui.plots.guiLiveConnPath import LiveConnPath
 
 
 
-class PoPT_GUI_Main:
+class PoPT_GUI_Main(GuiAlarmMixin):
     def __init__(self, popt_handler: PoPTCore):
         ######################################
         # GUI Stuff
@@ -105,7 +109,7 @@ class PoPT_GUI_Main:
         #####################
         # Buffer
         self.connect_history        = POPT_CFG.load_guiPARM_main().get('gui_parm_connect_history', {})
-        self._remote_mon_pack_buff  = {}
+        self._remote_mon_pack_buff  = RemoteMonBuffers()   # G3: bounded per UID and in UIDs
         #####################
         # GUI VARS
         # GLb Setting Vars
@@ -147,6 +151,8 @@ class PoPT_GUI_Main:
         for port_id in all_ports:
             self.mon_port_on_vars[port_id] = tk.BooleanVar(self.main_win)
             self.mon_port_on_vars[port_id].set(True)
+        self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
+        self.mon_colors             = MonitorColors()   # G6b: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_port_var.set('0')
         ################################################
         # Controlling
@@ -260,11 +266,14 @@ class PoPT_GUI_Main:
 
         ######################################################################
         # GUI Utility Stuff
+        # G6: full screen / menu bar on-off (F11, Ctrl+F11, menu "Settings")
+        self.view_mode = ViewMode(self.main_win, lambda: getattr(getattr(self, '_guiUtils', None), 'menubar', None))
         self._guiUtils = GuiUtilities(self)
         self._guiUtils.init_menubar()       # MenuBär
         self._guiUtils.init_r_click_men()   # R-Click Menu
         self._guiUtils.set_binds()          # Global Key-Bindings
         self._guiUtils.set_keybinds()       # Key-Bindings
+        self.view_mode.bind_keys()          # G6: F11, Ctrl+F11
 
         # ===============================
         # GUI Tasker
@@ -350,6 +359,10 @@ class PoPT_GUI_Main:
         guiCfg['gui_cfg_mon_dec_hex']       = bool(self.mon_dec_hex_var.get())
         guiCfg['gui_cfg_mon_prp_dec']       = str(self.mon_prp_dec_var.get())
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
+        guiCfg['gui_cfg_mon_ports_off']     = [p for p, var in self.mon_port_on_vars.items() if not var.get()]
+        guiCfg['gui_cfg_mon_filter']        = self.mon_filter.to_config()
+        if hasattr(self, 'view_mode'):
+            self.view_mode.save(guiCfg)     # G6: gui_cfg_fullscreen, gui_cfg_menubar
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
         except (ValueError, tk.TclError):
@@ -404,6 +417,16 @@ class PoPT_GUI_Main:
         self.mon_dec_nr_var.set(guiCfg.get('gui_cfg_mon_dec_nr', True))
         self.mon_dec_dist_var.set(guiCfg.get('gui_cfg_mon_dec_distance', True))
         self.mon_dec_aprs_var.set(guiCfg.get('gui_cfg_mon_dec_aprs', True))
+        # G4: monitor port on/off and filter (stored since G4; before: all ports on after a restart)
+        for port_id in normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', []), self.mon_port_on_vars):
+            self.mon_port_on_vars[port_id].set(False)
+        self.mon_filter = MonitorFilter(guiCfg.get('gui_cfg_mon_filter', {}))
+        if hasattr(self, 'view_mode'):
+            self.view_mode.load(guiCfg)     # G6
+        self.load_mon_colors(guiCfg)        # G6b (written by the settings window, not by _save_GUIvars)
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if hasattr(side, 'update_mon_filter_info'):
+                side.update_mon_filter_info()
         # OWN Loc and QTH
         #self.own_loc = guiCfg.get('gui_cfg_locator', '')
         #self.own_qth = guiCfg.get('gui_cfg_qth', '')
@@ -668,6 +691,8 @@ class PoPT_GUI_Main:
             self.AX25StatusBar.rx_beep_var.set(0)
             self.AX25StatusBar.rx_beep_box.configure(bg=bg)
 
+        self.AX25StatusBar.ansi_var.set(1 if (getattr(ch_vars, 'ansi_opt', False) and self.channel_index) else 0)
+
         if ch_vars.timestamp_opt and self.channel_index:
             self.AX25StatusBar.ts_box_var.set(True)
             #self._ts_box_box.configure(bg='green')
@@ -703,8 +728,7 @@ class PoPT_GUI_Main:
         self._GuiTasker.add_tasker_q(self.init_popt_remote_task, uid, prio=False)
 
     def init_popt_remote_task(self, uid: str):
-        if uid not in self._remote_mon_pack_buff:
-            self._remote_mon_pack_buff[uid] = deque([] * 10000, maxlen=10000)
+        self._remote_mon_pack_buff.init_uid(uid)
         # Update Remote Mon GUI if open
         if hasattr(self.toplevel_manager.prp_remote_win, 'prp_connection_init'):
             self.toplevel_manager.prp_remote_win.prp_connection_init(uid)
@@ -740,16 +764,32 @@ class PoPT_GUI_Main:
             return
 
         # == Remote Monitor Buffer
-        if remote_uid not in self._remote_mon_pack_buff:
-            self._remote_mon_pack_buff[remote_uid] = deque([] * 10000, maxlen=10000)
-        self._remote_mon_pack_buff[remote_uid].append(rem_mon_ax25conf)
+        self._remote_mon_pack_buff.append(remote_uid, rem_mon_ax25conf)
 
         # == Update Remote Mon GUI if open
         self.toplevel_manager.prp_remote_update_mon(rem_mon_ax25conf, remote_uid)
 
     # === Getta
+    def set_mon_filter(self, cfg: dict):
+        """G4: new monitor filter (from the filter dialog); redraws the monitor table."""
+        self.mon_filter = MonitorFilter(cfg)
+        if hasattr(self, 'mon_tree_frame'):
+            self.mon_tree_frame.rebuild()
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if hasattr(side, 'update_mon_filter_info'):
+                side.update_mon_filter_info()
+
+    def load_mon_colors(self, gui_cfg=None):
+        """G6b: monitor colours by category from gui_main_parm; call again after the settings changed them."""
+        if gui_cfg is None:
+            gui_cfg = POPT_CFG.load_guiPARM_main()
+        self.mon_colors = MonitorColors(gui_cfg.get(MON_COLORS_CFG_KEY, {}),
+                                        pms_calls=(POPT_CFG.get_BBS_cfg().get('user', ''),))
+        if hasattr(self, 'monFrame'):
+            self.monFrame.set_category_tags()
+
     def get_remote_monitor_pack_buffer(self):
-        return dict(self._remote_mon_pack_buff)
+        return self._remote_mon_pack_buff.as_dict()
 
     #######################################################################
     #######################################################################
@@ -944,230 +984,7 @@ class PoPT_GUI_Main:
             self.ft_next_tx_var.set(next_tx)
 
     #########################################
-    def set_tracer(self, state=None):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            ais_obj.set_be_tracer_active(bool(self.setting_tracer.get()))
-        else:
-            self.setting_tracer.set(False)
-        self.set_auto_tracer()
-        # FIXME
-        # self.tabbed_sideFrame.set_auto_tracer_state()
-        # self.tabbed_sideFrame.set_auto_tracer_state()
-        # self.set_tracer_icon()
-
-    def get_tracer(self):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            return bool(ais_obj.get_be_tracer_active)
-        return False
-
-    def set_tracer_fm_aprs(self):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            self.setting_tracer.set(ais_obj.get_be_tracer_active)
-        else:
-            self.setting_tracer.set(False)
-        self.tabbed_sideFrame.set_auto_tracer_state()
-        self.tabbed_sideFrame2.set_auto_tracer_state()
-
-    def set_auto_tracer(self, event=None):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        set_to = False
-        if ais_obj is not None:
-            self.set_tracer_fm_aprs()
-            if self.setting_tracer.get():
-                set_to = False
-            else:
-                set_to = bool(self.setting_auto_tracer.get())
-            ais_obj.tracer_auto_tracer_set(set_to)
-        self.setting_auto_tracer.set(set_to)
-        self.tabbed_sideFrame.set_auto_tracer_state()
-        self.tabbed_sideFrame2.set_auto_tracer_state()
-        # self.set_tracer_icon()
-
-    def set_auto_tracer_duration(self, dur):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            if type(dur) is int:
-                ais_obj.tracer_auto_tracer_duration_set(dur)
-                self.set_auto_tracer()
-
-    ########
-    def set_dx_alarm(self, event=None):
-        dx_alarm = bool(self.setting_dx_alarm.get())
-        if not dx_alarm:
-            self.setting_auto_tracer.set(False)
-        self.set_auto_tracer()
-        if self.Alarm_Frame:
-            self.Alarm_Frame.set_dxAlarm_active(dx_alarm)
-
-    def get_dx_alarm(self):
-        return bool(self.setting_dx_alarm.get())
-
-    ######################################################################
-    # Alarm/Icon Frame
-    def set_aprsMail_alarm(self):
-        if self.toplevel_manager.aprs_pn_msg_win:
-            self._GuiTasker.add_tasker_q(self.reset_aprsMail_alarm_task)
-        else:
-            self._GuiTasker.add_tasker_q(self.set_aprsMail_alarm_task)
-
-    def set_aprsMail_alarm_task(self):
-        self.Alarm_Frame.set_aprsMail_alarm(True)
-        SOUND.new_aprs_mail_sound()
-
-    def reset_aprsMail_alarm(self):
-        self._GuiTasker.add_tasker_q(self.reset_aprsMail_alarm_task)
-
-    def reset_aprsMail_alarm_task(self):
-        self.Alarm_Frame.set_aprsMail_alarm(False)
-
-    def dx_alarm(self):
-        self._GuiTasker.add_tasker_q(self.dx_alarm_task)
-
-    def dx_alarm_task(self):
-        """ Alarm when new User in MH List """
-        if self.setting_dx_alarm.get():
-            self.Alarm_Frame.set_dxAlarm(True)
-
-    def tracer_alarm(self):
-        self._GuiTasker.add_tasker_q(self.tracer_alarm_task)
-
-    def tracer_alarm_task(self):
-        """ Tracer Alarm """
-        self._tracer_alarm = True
-        self.Alarm_Frame.set_tracerAlarm(True)
-
-    def reset_tracer_alarm(self):
-        self._GuiTasker.add_tasker_q(self.reset_tracer_alarm_task)
-
-    def reset_tracer_alarm_task(self):
-        """ Tracer Alarm """
-        if self._tracer_alarm:
-            self.Alarm_Frame.set_tracerAlarm(False)
-            self._tracer_alarm = False
-
-    def reset_dx_alarm(self):
-        self._GuiTasker.add_tasker_q(self.reset_dx_alarm_task)
-
-    def reset_dx_alarm_task(self):
-        dx_alarm = bool(self.setting_dx_alarm.get())
-        self.Alarm_Frame.set_dxAlarm_active(dx_alarm)
-        self.tabbed_sideFrame.reset_dx_alarm()
-        self.tabbed_sideFrame2.reset_dx_alarm()
-
-    def pmsMail_alarm(self):
-        self._GuiTasker.add_tasker_q(self.pmsMail_alarm_task)
-
-    def pmsMail_alarm_task(self):
-        if self.toplevel_manager.MSG_Center_win:
-            return
-        self.Alarm_Frame.set_pmsMailAlarm(True)
-        SOUND.new_bbs_mail_sound()
-
-    def reset_pmsMail_alarm(self):
-        self._GuiTasker.add_tasker_q(self.reset_pmsMail_alarm_task)
-
-    def reset_pmsMail_alarm_task(self):
-        self.Alarm_Frame.set_pmsMailAlarm(False)
-
-    def pmsFwd_alarm(self):
-        self._GuiTasker.add_tasker_q(self.pmsFwd_alarm_task)
-
-    def pmsFwd_alarm_task(self):
-        self.Alarm_Frame.set_pms_fwd_alarm(True)
-
-    def reset_pmsFwd_alarm(self):
-        self._GuiTasker.add_tasker_q(self.reset_pmsFwd_alarm_task)
-
-    def reset_pmsFwd_alarm_task(self):
-        self.Alarm_Frame.set_pms_fwd_alarm(False)
-        if self.toplevel_manager.MSG_Center_win:
-            self.toplevel_manager.MSG_Center_win.tree_update_task()
-
-    def set_diesel(self):
-        self._GuiTasker.add_tasker_q(self.set_diesel_task)
-
-    def set_diesel_task(self):
-        self.Alarm_Frame.set_diesel(True)
-        self._init_state = 0
-
-    def reset_diesel(self):
-        self._GuiTasker.add_tasker_q(self.reset_diesel_task)
-
-    def reset_diesel_task(self):
-        self.Alarm_Frame.set_diesel(False)
-
-    def set_rxEcho_icon(self, alarm_set=True):
-        self._GuiTasker.add_tasker_q(self.set_rxEcho_icon_task, alarm_set)
-
-    def set_rxEcho_icon_task(self, alarm_set=True):
-        self.Alarm_Frame.set_rxEcho_icon(alarm_set=alarm_set)
-
-    def set_Beacon_icon(self, alarm_set=True):
-        self._GuiTasker.add_tasker_q(self.set_Beacon_icon_task, alarm_set)
-
-    def set_Beacon_icon_task(self, alarm_set=True):
-        self.Alarm_Frame.set_beacon_icon(alarm_set=alarm_set)
-
-    def set_port_block_warning(self):
-        self._GuiTasker.add_tasker_q(self.set_port_block_warning_task)
-
-    def set_port_block_warning_task(self):
-        self.Alarm_Frame.set_PortBlocking_warning()
-
-    def _reset_noty_bell(self):
-        conn = self.get_conn(self.channel_index)
-        if not conn:
-            return
-        if conn.noty_bell:
-            conn.noty_bell = False
-            self._popt_handler.api.reset_noty_bell_PH()
-
-    def reset_noty_bell_alarm(self):
-        self._GuiTasker.add_tasker_q(self.reset_noty_bell_alarm_task)
-
-    def reset_noty_bell_alarm_task(self):
-        self.Alarm_Frame.set_Bell_alarm(False)
-        self.Alarm_Frame.set_Bell_active(self.setting_noty_bell.get())
-
-    def set_noty_bell(self, ch_id, msg=''):
-        self._GuiTasker.add_tasker_q(self.set_noty_bell_task, (ch_id, msg))
-
-    def set_noty_bell_task(self, arg: tuple):
-        ch_id, msg = arg
-        conn = self.get_conn(ch_id)
-        if not conn:
-            return
-        self.Alarm_Frame.set_Bell_alarm()
-
-        if self.setting_noty_bell.get():
-            if self.setting_sound.get():
-                SOUND.bell_sound()
-            # Tk is not thread-safe: the dialog used to run in its own thread. As its own
-            # after() callback it does not block the GUI tasker either: the modal dialog
-            # runs a nested event loop in which the tasker keeps being scheduled.
-            self.main_win.after(0, self._noty_bell, ch_id, msg)
-
-    def _noty_bell(self, ch_id, msg=''):
-        if self._quit:
-            return
-        conn = self.get_conn(ch_id)
-        if not conn:
-            return
-        if not msg:
-            msg = f"{conn.to_call_str} {self._getTabStr('cmd_bell_gui_msg')}"
-        if messagebox.askokcancel(f"Bell {self._getTabStr('channel')} {ch_id}",
-                                  msg, parent=self.main_win):
-            if not self._quit:
-                self.switch_channel(ch_id)
-
-    def set_noty_bell_active(self):
-        self._GuiTasker.add_tasker_q(self.set_noty_bell_active_task)
-
-    def set_noty_bell_active_task(self):
-        self.Alarm_Frame.set_Bell_active(self.setting_noty_bell.get())
+    # Alarms, bell, DX alarm, tracer: gui/guiMain/guiMain_AlarmMixin.py (G7)
 
     #####################################
     def chk_master_sprech_on(self):

@@ -1,10 +1,52 @@
 ###########################################################################################################
 # 2.127.x
 Fixes:
+- MH-Liste/Port-Statistik: alle neuen MH-Einträge teilten sich eine Ziel- und eine
+  Routenliste, "zuerst gehört" war die Startzeit des Programms; in gespeicherten
+  MH-Dateien wird das beim Laden repariert.
+- MH-Liste: Locator/Entfernung einer über Digipeater gehörten Station kam vom letzten
+  Digipeater statt von der Station.
+- MH-Liste: ein fehlerhaftes Frame konnte die MH-Verarbeitung dauerhaft blockieren.
+- Port-Statistik: zwei Minuten im Abstand von genau einer Stunde wurden zu einer
+  Zeile zusammengefasst.
+- Port-Statistik: nach jedem automatischen Speichern wurde die laufende Minute beim
+  Minutenwechsel noch einmal komplett geschrieben (Frames und Bytes doppelt gezählt).
+- Port-Statistik-Fenster: die Anzahl der UI- und der UA-Frames war vertauscht.
+- DX-Alarm: "Station n Tage nicht gehört" löste nie aus (verglich erst nach dem Setzen
+  von "zuletzt gehört"). Jetzt zählt die Lücke zur vorigen Empfangszeit, unabhängig von
+  der Entfernung. Der Entfernungsalarm ist eine eigene Bedingung und meldet eine ferne
+  Station einmal, sobald ihre Entfernung bekannt wird. ACHTUNG: dadurch gibt es jetzt
+  Alarme (Ton/GPIO/Tracer), die vorher nie kamen; Schwellen in den MH-Einstellungen.
+- Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
+  nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
+  Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
+  primären Ports, siehe Handbuch "Dual Port".)
 - Poker: zweite Dealer-Karte war offen sichtbar, Setzrunden falsch, Chips konnten
   negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen
 - Fehlendes APRS Symbol "/~" & "\~"
+- APRS-Digi: Ein Pfad mit "TRACE" ohne SSID brach die Verarbeitung des Pakets mit einem
+  Fehler ab; ungültige SSIDs im Pfad erzeugten eine ERROR-Zeile. Sendeverhalten unverändert.
+- APRS-Einstellungen: Ausschalten von APRS-IS ohne bestehende Verbindung führte zu einem Fehler.
+  Digi-Einstellungen (und beim IGate Doppelpaket-Zeit/fehlendes Rufzeichen) gelten jetzt nach
+  dem Speichern sofort, nicht erst nach einem Neustart.
+- APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
+  jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
+- APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur
+  vom APRS-Server) und in der IGate-Tabelle angezeigt. Sie werden nicht digipeatet/gegated.
+- APRS-Nachrichten: Wiederholungen und Kopien (über andere Digis/APRS-Server) wurden jedes Mal
+  neu gespeichert, angezeigt und gemeldet (auch im CLI-Chat). Jetzt nur einmal; die Bestätigung
+  (ACK) wird wie bisher für jede Kopie gesendet.
+- APRS-WX: Die Korrektur fehlerhafter Wetterwerte (Feuchte "h100", Luftdruck mit 4 Stellen)
+  veränderte auch Kommentare, Rufzeichen und Pfad ("b9" → "b09"). Sie wirkt jetzt nur auf die Wetterfelder.
+- APRS-IGate-Monitor: IS→RF-Pakete erscheinen nur noch, wenn der Port das Frame wirklich
+  angenommen hat (bisher auch bei abgelehnten Frames als "gegated" angezeigt).
+- APRS-Monitor: IGate- und Digi-Tabelle werden nur noch aus dem GUI-Thread aktualisiert
+  (vorher direkt aus den Empfangs-Threads, mit Tk-Zugriff außerhalb des GUI-Threads).
+- APRS-IGate IS→RF ist vorerst gesperrt: Es wird nichts vom APRS-IS auf HF gesendet, auch wenn
+  die Option eingeschaltet ist (Warnung im Log). Die Funktion wird standardkonform neu gebaut.
+- APRS-Monitor: Warteschlange begrenzt (auch bei ausgeblendetem Fenster wuchs sie bisher ohne Ende);
+  bei Überlauf werden die ältesten Aktualisierungen verworfen (Warnung im Log, höchstens einmal pro Minute).
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
@@ -15,6 +57,10 @@ Fixes:
   Whitelist und Schutzliste. Sie werden jetzt wie die IPv4-Adresse behandelt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
+- NET/ROM: Verbindet sich eine Forward-Partner-BBS über einen NET/ROM-Circuit (L4),
+  bricht das nicht mehr mit einem Fehler im Routing ab: der BBS-Forward läuft jetzt
+  auch über L4-Circuits. Die Meldung "PRP: CLI has no get_own_stat_identy" beim
+  Aufbau eines L4-Circuits ist ebenfalls behoben.
 - Monitor: von PoPT selbst gesendete NET/ROM Frames (L4-Daten, INP-RIF, NODES)
   wurden als "<BIN> (UnicodeDecodeError)" angezeigt, empfangene dagegen korrekt.
 - Monitor: NET/ROM Nutzdaten verlieren keine Umlaute mehr (automatische
@@ -77,6 +123,10 @@ Fixes:
 - Dual-Port-Monitor: Textfelder und Puffer wuchsen ohne Grenze (jetzt wie der Monitor).
 - Karten (MH, APRS, Locator-Rechner, User-DB, Routing): seltenes Einfrieren der GUI beim
   Laden von Kartenkacheln behoben (Kachelbilder entstehen nur noch im GUI-Thread).
+- Connect-History (Seitenleisten, MH-Fenster): Die Tabellen zeigen die neuesten 500 bzw. 2000
+  Verbindungen statt aller (die gespeicherte Historie bleibt vollständig); Löschen der Historie
+  im MH-Fenster leert jetzt auch die Seitenleisten. Anzeige "Total" im MH-Fenster zählt die
+  angezeigten Zeilen.
 
 Optimierung/Änderungen:
 - Start ohne GUI (Server-Betrieb): "python3 PoPT.py --nogui", Umgebungsvariable POPT_NOGUI=1
@@ -89,6 +139,10 @@ Optimierung/Änderungen:
   Beispiel für systemd: doc/Scripts/popt.service.
 - Beenden: Warten auf Port-Threads und übrige Threads ist begrenzt (Port 10 s, Threads 30 s),
   PoPT hängt nicht mehr, wenn ein Gerät nicht schließt.
+- Speichern: Der Autosave schreibt die Hauptkonfiguration jetzt im Hintergrund (eigener
+  Schreib-Thread). Die Oberfläche und der Funkverkehr warten nicht mehr auf die Festplatte.
+  Beim Beenden wird alles Ausstehende geschrieben; klappt das nicht, wird einmal direkt
+  gespeichert. Ein älterer Stand überschreibt dabei nie einen neueren.
 - Handbuch DE/EN/NL: Gliederung mit Kapitel-/Abschnittsüberschriften, Titelseite,
   Inhaltsverzeichnis und Lesezeichen im PDF.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
@@ -150,6 +204,38 @@ Optimierung/Änderungen:
   eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
 
 Neue Implementierungen / Funktionen:
+- Monitor-Filter (Seitenleiste > Monitor > "Filter …"): Rufzeichen (von/an/via, * und ?
+  als Platzhalter, ohne SSID passt jede SSID), Frametyp (I, UI, S, U und einzeln RR, REJ,
+  SABM, DISC ...) und PID (nur I- und UI-Frames), jeweils "nur zeigen" oder "ausblenden".
+  Gilt für Monitor-Text und -Tabelle und wird gespeichert, ebenso die Port-Schalter des
+  Monitors (bisher nach jedem Neustart alle an).
+- Autoscroll in Monitor, QSO-Fenster und Dual-Port-Monitor: Wer hochscrollt, bleibt stehen;
+  ein Knopf zeigt "n neue Zeilen – ans Ende". Am Ende folgt die Anzeige wieder von selbst.
+  Der Schalter "Autoscroll" springt wie bisher immer ans Ende. Bisher entschied ein Klick in
+  den Text (Cursor) über das Mitscrollen, nicht der sichtbare Bereich.
+- Vollbild (F11) und Menüleiste aus/ein (Strg+F11), auch im Menü "Einstellungen". Beides wird
+  gespeichert. Im Vollbild ist auch die Titelleiste weg.
+- Monitor-Farben nach Art (Einstellungen > Monitor-Farben): Frames der eigenen PMS/BBS, PRP,
+  NET/ROM und APRS bekommen auf Wunsch eine eigene Schriftfarbe, zusätzlich zu den Portfarben.
+  Standard: alles aus.
+- MH-Fenster, DX-Alarm-Tabelle: neue Spalten "Alarm" (Zeitpunkt des Alarms) und "Grund"
+  (neue Station, wieder da nach n Tagen, Entfernung, APRS-Tracer; ältere Einträge ohne Grund).
+- QSO-Fenster: ANSI-Farben je Kanal (Kästchen "ANSI" in der Statuszeile, Standard aus).
+  Ausgewertet werden nur Farben (16) und fett; alle anderen Escape-Folgen (Cursor, Löschen,
+  Fenstertitel, Links ...) werden entfernt und nie ausgeführt. Ist ANSI aus, bleibt alles wie bisher.
+- QSO exportieren für den Drucker (Bearbeiten-Menü und Rechtsklick im QSO-Fenster): Textdatei mit
+  höchstens 80 Spalten, Seitenvorschub, CP437 oder ASCII, auf Wunsch Kopfzeile mit Seitenzahl
+  und nur der markierte Text.
+- Rechtsklick-Menüs in Monitor-Tabelle, MH-Fenster (Liste, DX-Alarme, Connect-History) und
+  User-DB-Connect-History: Rufzeichen, Via, Locator, Route, AXIP, Daten oder ganze Zeile(n)
+  kopieren (genau wie angezeigt), in der User-DB öffnen, Monitor nur auf dieses Rufzeichen filtern.
+  Der Rechtsklick ändert die Auswahl nicht; gesendet, getrennt oder gelöscht wird darüber nie.
+- Rechtsklick-Menüs auch in der Seitenleiste (MH, Tracer, Verbindungen, Connect-History) und im
+  Beacon-Tracer des MH-Fensters; bei Verbindungen zusätzlich "Zum Kanal wechseln".
+- Rechtsklick-Menüs in den Routing-Tabellen: L3-MHeard hat dasselbe Menü wie Betrieb > Ziele
+  (Route prüfen, Route-Trace, L4-Verbindung) und "Als Link anlegen ..."; Links, Circuits, Prüfung
+  und IP: Rufzeichen, Ziel, IP oder Zeile(n) kopieren. Aktionen wählen die Zeile unter der Maus,
+  senden nur, wo es sie schon als Knopf oder Menü gab, und behalten ihre Rückfrage.
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
   Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
   Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,
@@ -160,6 +246,9 @@ Neue Implementierungen / Funktionen:
   Statistik, Traffic, Regeln. Die Rufzeichen-Sperrliste (bisher Fenster "Block List") ist dort
   aufgegangen. Konsole (Sysop): SEC. Daten in data/security/. Spezifikation:
   doc/specs/security_api.txt
+- Sicherheit: neue Regel "cmd_probe" – unbekannte oder nicht erlaubte Konsolen-Befehle (aus dem
+  Befehlslog, ohne Argumente) zählen als Ereignis des Dienstes "cli"; 20 in 10 Minuten = Meldung
+  (ab Werk nur melden).
 - Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
   Fehlversuche desselben Dienstes zurück. SYS-Login (Baycom): einzelne falsche Antworten bleiben
   absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login
@@ -247,6 +336,17 @@ Neue Implementierungen / Funktionen:
   Bei Modus 0 (aus) werden NET/ROM-Daten an den Node-Call nur geloggt und verworfen,
   nicht mehr an die Konsole gegeben.
   Konsole: ROUTING AUTO. Standard: aus.
+- Routing-Statistik: "flatternde" Knoten (verschwinden und tauchen binnen 10 Minuten wieder
+  auf) werden je Stunde gezählt, mit dem Link, über den sie laufen. Dazu je Link und Stunde
+  die Verfügbarkeit (Minuten "up") und die gemessene Laufzeit (L3RTT/L+, Mittel und Maximum).
+  Gespeichert in data/routing/hours_*.jsonl. Konsole: ROUTING FLAP [Stunden]; der
+  Statusblock im routing.log nennt die häufigsten Flatterer der letzten Stunde.
+  ROUTING AUTO zeigt Entfernungen in der eingestellten Einheit (km oder mi).
+- FlexNet-Routentest: Ist ein Ziel nur über NET/ROM erreichbar, schreibt PoPT in seine Antwort
+  "<poptgate>" statt "<tnngate>" (reiner Anzeigetext, TNN und PoPT werten ihn nicht aus).
+- Routing-Prüfung: Der Abstand der Nachprüfungen eines verdächtigen Wegs ist direkt einstellbar
+  (Tab Prüfung bzw. ROUTING CHECK RECHECK <Minuten>); 0 = automatisch wie bisher
+  (Fehlerfenster / Fehlerzahl, mindestens Mindestabstand). ROUTING CHECK zeigt den Abstand an.
 - Routing-/IP-Befehle der Node-CLI: Alle Tabellen kann jeder Benutzer abrufen, sofern ihm der
   Befehl nach den Benutzerrechten erlaubt ist (auch ROUTING DEBUG, KERNELIF STATUS).
   Änderungen nur mit Sysop-Status; ein Änderungsversuch ohne ihn zeigt einen Hinweis und

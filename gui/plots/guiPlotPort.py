@@ -20,7 +20,7 @@ class _PlotPanel:
     _BYTE_COL = {'I': 4, 'SABM': 5, 'DM': 6, 'DISC': 7, 'REJ': 8, 'SREJ': 9,
                  'RR': 10, 'RNR': 11, 'UA': 12, 'UI': 13, 'FRMR': 14}
     _COUNT_COL = {'I': 15, 'SABM': 16, 'DM': 17, 'DISC': 18, 'REJ': 19, 'SREJ': 20,
-                  'RR': 21, 'RNR': 22, 'UI': 23, 'UA': 24, 'FRMR': 25}
+                  'RR': 21, 'RNR': 22, 'UA': 23, 'UI': 24, 'FRMR': 25}
 
     COLORS = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b',
               '#e377c2', '#7f7f7f', '#bcbd22', '#17becf', '#aec7e8']
@@ -596,6 +596,11 @@ class PlotWindow(tk.Toplevel):
     def destroy_plot(self):
         #for p in self._panels:
         #    p.destroy()
+        for p in self._panels:
+            # plt.subplots() registers the figure in pyplot (TkAgg: own hidden window); free it (AP-13b)
+            fig = getattr(p, '_fig', None)
+            if fig is not None:
+                plt.close(fig)
         self._panels = []
         self._icon_img = None
         self._root_win.toplevel_manager.port_stat_win = None

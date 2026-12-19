@@ -1,0 +1,139 @@
+"""Connect history for the GUI tables – Tk-free model (DEV-GUI G3, Cleanup AP-13f GUI part).
+
+The data side (``mh.get_conn_hist()``: list of dicts, fields from ``getNew_ConnHistory_struc``) is unchanged.
+This module decides what a table has to show:
+
+* ``fetch_conn_hist(mh)`` – the one place where the GUI reads the history (later: core interface / "since n").
+* ``ConnHistFeed`` – remembers what a table already shows; returns only new entries, detects a reset
+  (``reset_conn_hist()`` replaces the list) and limits the table to the newest ``max_rows`` entries.
+* ``side_row()`` / ``mh_row()`` – column values for the side bar and the MH window.
+
+No Tk here: testable without a display, usable for a remote GUI later (B-0049).
+"""
+from typing import Callable, List, Optional, Tuple
+
+from cfg.constant import CLI_TYP_TASK_FWD
+from fnc.str_fnc import conv_time_DE_str, conv_timestamp_delta, format_number
+
+SIDE_MAX_ROWS = 500         # side bar tables (decision F17: display limit only, data unchanged)
+MH_MAX_ROWS   = 2000        # MH window table
+
+
+def fetch_conn_hist(mh) -> list:
+    """The GUI's only read of the connect history. [] if there is no MH object (yet)."""
+    if not hasattr(mh, 'get_conn_hist'):
+        return []
+    return mh.get_conn_hist()
+
+
+class ConnHistFeed:
+    """What one table shows of the connect history.
+
+    ``update(history)`` returns ``(rebuild, entries)``:
+    * ``rebuild`` False – append ``entries`` (oldest first) to the table, newest on top.
+    * ``rebuild`` True  – clear the table and fill it with ``entries`` (oldest first).
+    ``entries`` holds at most ``max_rows`` entries that pass the row filter.
+    """
+
+    def __init__(self, max_rows: int, row_filter: Optional[Callable[[dict], bool]] = None):
+        self.max_rows = max(1, int(max_rows))
+        self._filter = row_filter
+        self._seen = 0                  # entries of the history already handled
+        self._first = None              # first entry (object) – a new list means reset
+        self._force = True
+
+    def set_filter(self, row_filter: Optional[Callable[[dict], bool]]):
+        """New filter: the next update rebuilds the table."""
+        self._filter = row_filter
+        self._force = True
+
+    def reset(self):
+        """Table was cleared from outside: the next update rebuilds it."""
+        self._force = True
+
+    def update(self, history: list) -> Tuple[bool, List[dict]]:
+        first = history[0] if history else None
+        rebuild = (self._force
+                   or len(history) < self._seen
+                   or (self._seen and first is not self._first))
+        if rebuild:
+            start = 0
+        elif len(history) == self._seen:
+            return False, []
+        else:
+            start = self._seen
+        self._force = False
+        self._seen = len(history)
+        self._first = first
+        return rebuild, self._newest(history, start)
+
+    def _newest(self, history: list, start: int) -> List[dict]:
+        """The newest max_rows entries from history[start:] that pass the filter, oldest first."""
+        out = []
+        for i in range(len(history) - 1, start - 1, -1):
+            ent = history[i]
+            if self._filter is None or self._filter(ent):
+                out.append(ent)
+                if len(out) >= self.max_rows:
+                    break
+        out.reverse()
+        return out
+
+
+def mh_filter(port_filter: str, typ_filter: str) -> Optional[Callable[[dict], bool]]:
+    """Row filter of the MH window (port / type combo boxes); None = all rows."""
+    if not port_filter and not typ_filter:
+        return None
+    typ_want = {'FWD': CLI_TYP_TASK_FWD}.get(typ_filter, typ_filter)
+
+    def keep(ent: dict) -> bool:
+        if port_filter and port_filter != str(ent.get('port_id', -1)):
+            return False
+        if typ_filter and ent.get('typ', '') != typ_want:
+            return False
+        return True
+    return keep
+
+
+def _duration(ent: dict) -> str:
+    if ent.get('disco', False):
+        return conv_timestamp_delta(ent.get('duration'))
+    return "--:--:--"
+
+
+def side_row(ent: dict) -> tuple:
+    """Columns of the side bar table: channel, call, own_call, port, dist, typ, dauer, time."""
+    return (
+        ent.get('ch_id', 0),
+        ent.get('from_call', ''),
+        ent.get('own_call', ''),
+        ent.get('port_id', -1),
+        ent.get('distance', -1),
+        ent.get('typ', ''),
+        _duration(ent),
+        conv_time_DE_str(ent.get('time')),
+    )
+
+
+def mh_row(ent: dict) -> tuple:
+    """Columns of the MH window table (see guiMH columns)."""
+    return (
+        ent.get('ch_id', 0),
+        ent.get('from_call', ''),
+        ent.get('own_call', ''),
+        ent.get('port_id', -1),
+        ent.get('distance', -1),
+        ent.get('locator', ''),
+        ent.get('typ', ''),
+        '>'.join(ent.get('via', [])),
+        _duration(ent),
+        format_number(ent.get('tx_bytes_n', 0)),
+        format_number(ent.get('rx_bytes_n', 0)),
+        format_number(ent.get('tx_pack_n', 0)),
+        format_number(ent.get('rx_pack_n', 0)),
+        conv_time_DE_str(ent.get('time')),
+    )
+
+
+def image_key(ent: dict) -> str:
+    return str(ent.get('image_typ', ''))

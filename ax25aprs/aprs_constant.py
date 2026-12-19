@@ -4,6 +4,12 @@ APRS_INET_PORT_ID           = 'I-NET'
 APRS_CQ_ADDRESSES           = ['ALL', 'QST', 'CQ']
 APRS_POS_BEACON_COMMENT_MAX = 40
 APRS_IGATE_RATE_LIMIT       = 30 # Max 30 Pakete/Min an IS
+# IS -> RF gating is locked until it is rebuilt to the spec (round A3); the setting
+# 'igate_is_to_rf' has no effect while this is False.
+APRS_IGATE_IS_TO_RF_ALLOWED = False
+# Formats only the PoPT fallback parser (aprs_is_override.parse) understands.
+# Receive/display only: such packets are never digipeated or gated.
+APRS_FALLBACK_FORMATS       = ('igate',)
 APRS_SW_ID_TAP = {
     # Deine Original-Einträge (leicht korrigiert/ergänzt)
     APRS_SW_ID: 'PoPT - Python other Packet Terminal',

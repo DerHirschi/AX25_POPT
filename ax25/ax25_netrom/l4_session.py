@@ -40,6 +40,15 @@ class _DummyPRP:
         return b''
 
 
+class _PreCLI:
+    """ Placeholder CLI until _init_cli(): no identity yet (same result as NoneCLI) """
+    stat_identifier = None
+
+    @staticmethod
+    def get_own_stat_identy():
+        return None
+
+
 class _DummyUser:
     Language = -1
     sysop = False
@@ -51,6 +60,12 @@ class _DummyUser:
     Bytes_rx = 0
     sys_pw = ''
     is_new = True
+    # read by cliMain.__init__ (a CLI is built for every session, also for unknown calls)
+    Encoding = 'UTF-8'
+    software_str = ''
+    CText = ''
+    Name = ''
+    TYP = ''
 
 
 
@@ -138,6 +153,10 @@ class NetRomL4Session:
             self._stat_cfg['stat_parm_Call'] = self.my_call_str
         self.circuit = circuit
         self._disconnected = False
+        self._bbs_rx = ByteArrayBuffer()          # BBS forward: RX (worker thread) -> cron (core thread)
+        # Like AX25Conn (NoneCLI there): PRP asks session.cli for the own station identity while it is
+        # created. The real CLI follows in _init_cli(); PRP reads the identity again for the handshake.
+        self.cli = _PreCLI()
         self._prp_remote = self._init_prp()
         self.L3_State = _NetRomL3State()
         self._init_cli()
@@ -373,6 +392,12 @@ class NetRomL4Session:
             return
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
+        if self.bbs_connection is not None:
+            # BBS forward is running (like AX25Conn: before PRP and CLI): the bytes belong to the
+            # forward protocol, binary (LZHUF) included, and are passed on unchanged
+            self.rx_buf_last_data = bytearray(data)
+            self._bbs_rx.buffer_write(bytes(data))
+            return
         if self._has_prp:
             data = self._prp_remote.prp_rx(bytes(data))   # PRP-Frames heraus, Rest ist Text
             if not data:
@@ -457,6 +482,7 @@ class NetRomL4Session:
             return
         self._disconnected = True
         self.circuit = None
+        self._bbsFwd_disc()
         text = {'busy': 'Busy fm', 'failure': 'Failure with'}.get(reason, 'Disconnected fm')
         self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} (NET/ROM)\r')
         if self.cli_uplink and self.is_link:
@@ -488,6 +514,83 @@ class NetRomL4Session:
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()
         self._prp_raw_out.buffer_clear()
+
+    # ------------------------------------------------------------------
+    # BBS forward over the circuit. Same interface as AX25Conn; bbs.BBSConnection uses port_id,
+    # to_call_str, rx_buf_last_data, send_data(), conn_disco() and bbs_connection of the session.
+    def _log_ctx(self) -> str:
+        return f'NET/ROM L4 {self.my_call_str}>{self.to_call_str}:'
+
+    def _get_bbs(self):
+        get_bbs = getattr(self._popt_handler, 'get_bbs', None)
+        bbs = get_bbs() if get_bbs else None
+        if bbs is None:
+            logger.warning(f'{self._log_ctx()} BBS forward refused: BBS not running')
+        return bbs
+
+    def _bbs_set(self, bbs_conn, what: str) -> bool:
+        if bbs_conn is None:
+            logger.warning(f'{self._log_ctx()} BBS forward refused ({what}): BBS did not accept, see bbs log')
+            return False
+        self.bbs_connection = bbs_conn
+        logger.info(f'{self._log_ctx()} BBS forward started ({what})')
+        return True
+
+    def bbsFwd_init(self):
+        """ Outgoing forward (we connected the partner BBS) """
+        if self.bbs_connection or self._disconnected:
+            return False
+        bbs = self._get_bbs()
+        if bbs is None:
+            return False
+        return self._bbs_set(bbs.init_tx_fwd(self), 'outgoing')
+
+    def bbsFwd_start_reverse(self):
+        """ Manual forward on a connection that is already up (partner identified as BBS) """
+        ident = getattr(self.cli, 'stat_identifier', None)
+        if self.bbs_connection or self._disconnected or ident is None \
+                or getattr(ident, 'typ', '') != 'BBS' or getattr(ident, 'e', False):
+            return False
+        bbs = self._get_bbs()
+        if bbs is None:
+            return False
+        return self._bbs_set(bbs.init_rev_fwd_conn(self), 'reverse')
+
+    def bbsFwd_start(self):
+        """ Incoming forward: called by cliBOX when a configured FWD partner connects us """
+        if self._disconnected:
+            return False
+        if self.bbs_connection:
+            logger.warning(f'{self._log_ctx()} BBS forward already running')
+            return False
+        bbs = self._get_bbs()
+        if bbs is None:
+            return False
+        return self._bbs_set(bbs.init_fwd_conn(self), 'incoming')
+
+    def _bbsFwd_cron(self):
+        """ Core thread: RX data into the forward state machine, then let it work """
+        bbs_conn = self.bbs_connection
+        if bbs_conn is None:
+            return False
+        data = self._bbs_rx.buffer_flush()
+        if data and not bbs_conn.connection_rx(bytes(data)):
+            self.exec_cli(bytes(data))       # like AX25Conn: not taken by the forward -> CLI
+        if self.bbs_connection is not None:
+            self.bbs_connection.connection_cron()
+        return True
+
+    def _bbsFwd_disc(self):
+        bbs_conn = self.bbs_connection
+        if bbs_conn is None:
+            return False
+        self._bbs_rx.buffer_clear()
+        try:
+            bbs_conn.end_conn()
+        except Exception as ex:
+            logger.error(f'{self._log_ctx()} BBS forward: end failed: {ex}', exc_info=True)
+        self.bbs_connection = None
+        return True
 
     # ------------------------------------------------------------------
     # Linked connections (node CLI 'C <call>' and L/L+ downlinks)
@@ -573,6 +676,7 @@ class NetRomL4Session:
             data = self.tx_buf_rawData.buffer_flush()
             if data:
                 self.send_data(bytes(data), gui_echo=True)
+        self._bbsFwd_cron()
         if self._has_prp:
             self._prp_cron()
         elif not self._prp_raw_out.is_empty:

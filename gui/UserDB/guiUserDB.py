@@ -694,6 +694,8 @@ class UserDB(tk.Toplevel):
             self._set_var_to_ent()
 
     def _select_entry_fm_key(self, key: str):
+        if key not in self._user_db.db.keys() and '-' in str(key):   # RM1: call with SSID, entry without
+            key = str(key).split('-')[0]
         if key in self._user_db.db.keys():
             self.current_ent = self._user_db.db[key]
             self._set_var_to_ent()

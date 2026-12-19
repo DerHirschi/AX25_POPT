@@ -21,6 +21,7 @@ from gui.settings.guiMCastSettings import MulticastSettings
 from gui.settings.guiPortSettings import PortSettingsWin
 from gui.settings.guiPRPSettings import PRPSettings
 from gui.settings.guiRxEchoSettings import RxEchoSettings
+from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 
 
@@ -65,6 +66,7 @@ class SettingsMain(tk.Toplevel):
             'F-Text'            : FTextSettings,
             'MCast'             : MulticastSettings,
             'RX-Echo'           : RxEchoSettings,
+            'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire

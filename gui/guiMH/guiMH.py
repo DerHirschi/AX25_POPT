@@ -4,15 +4,19 @@ import time
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, Menu, messagebox
-from ax25.ax25_util.ax25Statistics import MyHeard
 from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_BOX, \
     CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
-from fnc.str_fnc import conv_time_DE_str, get_strTab, conv_timestamp_delta, format_number
+from fnc.str_fnc import conv_time_DE_str, get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
+from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_conn_hist, mh_row, mh_filter, \
+    image_key
+from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
+from gui.guiMH.dx_alarm_model import alarm_row
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 
@@ -46,7 +50,7 @@ class MHWin(tk.Toplevel):
         # Vars
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
-        self._old_conn_hist_len      = 0
+        self._conn_hist_feed         = ConnHistFeed(MH_MAX_ROWS)   # G3: display limit, reset detection
         self._old_alarm_his_len      = 0
         self._old_mh_data            = {}
         self._rev_ent                = False
@@ -304,6 +308,7 @@ class MHWin(tk.Toplevel):
 
         scrollbar_y = ttk.Scrollbar(co_tree_f, orient='vertical', command=self._conn_his_tab.yview)
         self._conn_his_tab.configure(yscrollcommand=scrollbar_y.set)
+        self._conn_his_rows = BoundedTree(self._conn_his_tab, MH_MAX_ROWS)
         scrollbar_y.pack(side='left', fill='y')
 
         # self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
@@ -349,6 +354,8 @@ class MHWin(tk.Toplevel):
         # #### DX Alarm TREE
         columns = (
             'mh_call',
+            'mh_alarm_ts',      # G7
+            'mh_alarm_reason',  # G7
             'mh_port',
             'mh_loc',
             'mh_dist',
@@ -367,6 +374,8 @@ class MHWin(tk.Toplevel):
         scrollbar.pack(side='left', fill='y', expand=False)
 
         self._alarm_tree.heading('mh_call',       text='Call',          )
+        self._alarm_tree.heading('mh_alarm_ts',   text=self._getTabStr('dxa_col_time'))
+        self._alarm_tree.heading('mh_alarm_reason', text=self._getTabStr('dxa_col_reason'))
         self._alarm_tree.heading('mh_port',       text='Port',          )
         self._alarm_tree.heading('mh_loc',        text='LOC',           )
         self._alarm_tree.heading('mh_dist',       text='km',            )
@@ -376,6 +385,8 @@ class MHWin(tk.Toplevel):
         self._alarm_tree.heading('mh_last_seen',  text='Letzte Paket',  )
         #self._tree.heading('mh_ip_fail', text='Fail', command=lambda: self._sort_entry('axipfail'))
         self._alarm_tree.column("mh_call",        anchor='w', stretch=tk.NO,  width=90)
+        self._alarm_tree.column("mh_alarm_ts",    anchor='w', stretch=tk.NO,  width=140)
+        self._alarm_tree.column("mh_alarm_reason", anchor='w', stretch=tk.NO, width=150)
         self._alarm_tree.column("mh_port",        anchor='w', stretch=tk.NO,  width=60)
         self._alarm_tree.column("mh_loc",         anchor='w', stretch=tk.NO,  width=80)
         self._alarm_tree.column("mh_dist",        anchor='w', stretch=tk.NO,  width=60)
@@ -477,6 +488,26 @@ class MHWin(tk.Toplevel):
         self._tree.bind(        '<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._tree))
         self._alarm_tree.bind(  '<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._alarm_tree))
         self._conn_his_tab.bind('<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._conn_his_tab))
+        # RM1 right-click menus: copy / open only, selection unchanged
+        userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
+        self._row_menus = [
+            RowMenu(self._tree, (
+                ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
+                ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',)), self._getTabStr),
+            RowMenu(self._alarm_tree, (
+                ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
+                ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
+                userdb + ('mh_call',)), self._getTabStr),
+            RowMenu(self._conn_his_tab, (
+                ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
+                ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
+                ('sep',), userdb + ('call',)), self._getTabStr),
+            RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
+                ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
+                ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),
+                userdb + ('call',)), self._getTabStr),
+        ]
         #################################
         self._init_menubar()
         #################################
@@ -613,67 +644,15 @@ class MHWin(tk.Toplevel):
     ##########################
     # Connection History
     def _update_conn_his(self):
-        mh = self.get_mh()
-        if not hasattr(mh, 'get_conn_hist'):
-            return
-        conn_history = mh.get_conn_hist()
-        if len(conn_history) == self._old_conn_hist_len:
-            return
-        new_entries = conn_history[self._old_conn_hist_len:]
-        port_filter_var = self._port_filter_var.get()
-        typ_filter_var  = self._typ_filter_var.get()
-        n = 0
-        for ent in new_entries:  # Reversed, um neueste zuerst einzufügen
-            ent: dict
-            port = ent.get('port_id', -1)
-            typ  = ent.get('typ', '')
-            if port_filter_var and port_filter_var != str(port):
-                continue
-
-            if typ_filter_var and typ != {
-                'FWD': CLI_TYP_TASK_FWD,
-            }.get(typ_filter_var, typ_filter_var):
-                continue
-
-            image_typ = str(ent.get('image_typ', ''))
-
-            image = self._conn_typ_icon_tab.get(image_typ, None)
-            tags = ()  # Optional: tags = ('disco',) if ent.disco else ()
-
-            # Formatiere Dauer (dauer: Time)
-            if ent.get('disco', False):
-                duration_str = conv_timestamp_delta(ent.get('duration'))
-            else:
-                duration_str = "--:--:--"
-
-            # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
-
-            ent_values = (
-                ent.get('ch_id', 0),        # channel
-                ent.get('from_call' ,''),   # call (To)
-                ent.get('own_call', ''),    # own_call (Station)
-                port,     # port
-                ent.get('distance', -1),    # Distance
-                ent.get('locator', ''),
-                typ,  # typ
-                '>'.join(ent.get('via', [])),
-                duration_str,  # dauer (Time)
-                format_number(ent.get('tx_bytes_n', 0)),  #
-                format_number(ent.get('rx_bytes_n', 0)),  #
-                format_number(ent.get('tx_pack_n', 0)),  #
-                format_number(ent.get('rx_pack_n', 0)),  #
-                time_str,  # time (Duration)
-            )
-            if image:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
-            else:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
-
-            n += 1
-
-        self._update_conn_hist_label(n)
-        self._old_conn_hist_len = len(conn_history)
+        rebuild, entries = self._conn_hist_feed.update(fetch_conn_hist(self.get_mh()))
+        rows = feed_rows(entries, mh_row, self._conn_typ_icon_tab, image_key)
+        if rebuild:
+            self._conn_his_rows.fill(rows)
+        else:
+            for values, image, tags in rows:
+                self._conn_his_rows.add(values, image, tags)
+        if rebuild or rows:
+            self._update_conn_hist_label(len(self._conn_his_rows))
 
     def _sort_conn_his(self, flag: str):
         # Thanks Grok-AI
@@ -719,9 +698,7 @@ class MHWin(tk.Toplevel):
             self._conn_his_tab.move(k, '', index)
 
     def _on_filter_select(self):
-        for i in self._conn_his_tab.get_children():
-            self._conn_his_tab.delete(i)
-        self._old_conn_hist_len = 0
+        self._conn_hist_feed.set_filter(mh_filter(self._port_filter_var.get(), self._typ_filter_var.get()))
         self._update_conn_his()
     ##########################
     # DX History
@@ -766,26 +743,11 @@ class MHWin(tk.Toplevel):
             port = ent.get('port_id', -1)
             if self._port_filter_var.get() != str(port) and self._port_filter_var.get():
                 continue
-            call   = ent.get('call_str', '')
-            mh_ent = mh.mh_get_data_fm_call(call, port)
-            mh_ent: MyHeard
-            pac_n       = 'n/a'
-            first_seen  = 'n/a'
-            last_seen   = 'n/a'
-            if mh_ent:
-                pac_n       = mh_ent.pac_n
-                first_seen  = mh_ent.first_seen
-                last_seen   = mh_ent.last_seen
-            self._alarm_tree_data.append(((
-                                        f"{call}",
-                                        f"{port}",
-                                        f"{ent.get('loc', '')}",
-                                        f"{ent.get('dist', 'n/a')}",
-                                        f"{pac_n}",
-                                        f"{' '.join(ent.get('path', []))}",
-                                        f'{conv_time_DE_str(first_seen)}',
-                                        f'{conv_time_DE_str(last_seen)}',
-                                    ), None))
+            if len(self._alarm_tree_data) >= MH_MAX_ROWS:     # G3: display limit, newest first
+                break
+            mh_ent = mh.mh_get_data_fm_call(ent.get('call_str', ''), port)
+            # G7: alarm time and reason columns (gui/guiMH/dx_alarm_model.py)
+            self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, conv_time_DE_str), None))
     ##########################
     def entry_selected(self, event):
         pass
@@ -1072,8 +1034,7 @@ class MHWin(tk.Toplevel):
                                   message=self._getTabStr('msg_box_delete_data_msg'), parent=self):
             mh = self.get_mh()
             mh.reset_conn_hist()
-            self._old_conn_hist_len = 0
-            delete_tree(self._conn_his_tab)
+            self._conn_hist_feed.reset()
             self._update_conn_his()
 
     def _reset_tracer_history(self):

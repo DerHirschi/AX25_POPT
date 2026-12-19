@@ -1,0 +1,142 @@
+══════════════════════════════════════════════════════════════════════════
+            PoPT STATISTIK – Hub und Anbieter-Schnittstelle
+══════════════════════════════════════════════════════════════════════════
+                  (Stand: 19. Dezember 2026, S3)
+══════════════════════════════════════════════════════════════════════════
+
+Leitbild: Ein Statistik-Fenster für alle Bereiche. DEV-Statistik baut den
+Rahmen (Hub, Fenster, Graph-Bausteine); jeder Bereich hängt sich als
+„Statistik-Anbieter“ ein und liefert seine Daten. Anbieter schreiben keinen
+GUI-Code: sie beschreiben Kennzahlen, Tabellen und Ansichten, die GUI und die
+CLI zeichnen daraus generische Panels bzw. Texte.
+
+Paket: core/statistics/ (Kern, ohne Tk, Python >= 3.8)
+  types.py        Datentypen (dataclasses, to_dict() -> JSON-fähig)
+  provider.py     Basisklasse StatProvider
+  hub.py          StatisticsHub (Anmeldung, Abfragen, Puffer, Hub-Thread, CSV)
+  periods.py      Zeiträume, Auflösung, Eimer (Ortszeit)
+  csv_export.py   CSV RFC 4180 / Excel (deutsch)
+  port_provider.py  Anbieter „ports“
+
+
+1. Datentypen (core/statistics/types.py)
+══════════════════════════════════════════════════════════════════════════
+
+Alle Felder nur str/int/float/bool/None/list/dict. Werte metrisch und
+unformatiert; Umrechnung/Formatierung macht der Leser (cfg/units.py).
+Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
+
+  MetricDef(id, title_key, unit, kind, entity_type, resolutions, ratio_of,
+            cli_label, public)
+      unit:  count bytes bytes_s percent ms s distance temperature pressure
+             wind rain humidity text time
+      kind:  counter (Summe je Eimer) | gauge (min/mean/max) | peak (max)
+             | ratio (ratio_of = [Zähler, Nenner])
+      entity_type: None | port | link | node | station | service | bbs
+      cli_label: höchstens 12 ASCII-Zeichen (CLI-Spaltenkopf)
+  ColumnDef(id, title_key, unit, cli_label)
+  TableDef(id, title_key, columns, default_sort, entity_type, public)
+  PanelDef(type, refs, options, title_key)
+      type: timeseries stacked bar heatmap profile pie histogram table kpi
+  ViewDef(id, title_key, panels)
+  Entity(id, label)                  label ohne Vertrauliches (Hosts maskiert)
+  Query(metric_ids, start, end, resolution='auto', entity_ids=None)
+      start/end: Epoch-Sekunden; resolution: minute | hour | day | auto
+  Series(metric_id, values, entity_id, vmin, vmax)     None = keine Daten
+  SeriesSet(resolution, buckets, series, coverage, source)
+      buckets: Epoch-Sekunden der Eimeranfänge; coverage 0..1 je Eimer
+  Table(table_id, rows, total)
+  Kpi(id, title_key, value, unit, trend, severity, compare, cli_label, public)
+  Event(ts, kind, title_key, args, entity_id, severity)
+  Snapshot(ts, kpis, tables, state)  Zustand JETZT; state = freie Schlüssel
+                                     des Anbieters (z. B. state['bbs'])
+
+
+2. Anbieter (core/statistics/provider.py)
+══════════════════════════════════════════════════════════════════════════
+
+  class XyzStatProvider(StatProvider):
+      id = 'xyz'; title_key = 'stat_area_xyz'; order = 40; public = False
+      available()            -> (True, '') | (False, reason_key)
+      metrics() / tables() / views()
+      entities(entity_type, start, end) -> [Entity]
+      series(Query)          -> SeriesSet
+      table(table_id, start, end, entity_ids=None, limit=200) -> Table
+      kpis(start, end)       -> [Kpi]       0–3 Kacheln fürs Dashboard
+      events(start, end, kinds=None) -> [Event]
+      coverage()             -> {resolution: ältester Zeitpunkt}
+      snapshot()             -> Snapshot | None     (optional)
+
+  def make(popt_core): return XyzStatProvider(...)   # Fabrik
+
+Regeln
+  1. Nur lesen, thread-sicher, schnell (Richtwert < 200 ms je Aufruf,
+     snapshot() < 50 ms nur aus dem Speicher, kein Datei-/DB-Zugriff).
+  2. Kein Tk, kein gui.*; Rückgaben aus types.py.
+  3. Zähler als Summen je Eimer, Messgrößen als min/max/Summe+Anzahl –
+     nie gespeicherte Mittelwerte. ratio rechnet aus zwei Zählern.
+  4. Keine Passwörter/Login-Daten; Hosts/IPs nur maskiert
+     (cfg/log_helpers.mask_host).
+  5. public (Anbieter, Kpi, TableDef, MetricDef): True = auch für
+     Nicht-Sysop-Benutzer der CLI. Je Kpi/Tabelle darf es nur einschränken.
+  6. Fehler wirft der Anbieter einfach; der Hub fängt sie, loggt gedrosselt
+     (log_throttled) und liefert None/[] („nicht verfügbar“).
+
+
+3. Hub (core/statistics/hub.py)
+══════════════════════════════════════════════════════════════════════════
+
+  hub = StatisticsHub(popt_core, factories=DEFAULT_PROVIDERS)
+  hub.register('core.routing.stat_provider:make')     # oder ein Objekt
+      Fabrik-Pfade werden erst beim ersten Zugriff importiert (keine
+      Importzyklen beim Start). Fehlschlag: geloggt, Anbieter fehlt.
+  hub.providers()        -> [{id, title_key, order, public, available, reason}]
+  hub.describe(id)       -> {metrics, tables, views, …} als dict
+  hub.series(id, Query)  ('auto' wird über coverage() aufgelöst)
+  hub.table(id, table_id, start, end, entity_ids=None, limit=200)
+  hub.kpis(start, end, provider_id=None, public_only=False) -> [(id, Kpi)]
+  hub.events(start, end, kinds=None, public_only=False)     -> [(id, Event)]
+  hub.snapshot(id, max_age=5.0)    fragt erst, wenn der gepufferte Wert
+                                   älter als max_age Sekunden ist
+  hub.period('1h'|'24h'|'7d'|'30d'|'1y', now=None) -> (start, end)
+  hub.cached(kind, id, callback=None, max_age=30, **args)
+      Nicht blockierend: sofort das letzte Ergebnis (oder None); ist es zu
+      alt, holt der Hub-Thread neu und ruft callback(result) IM HUB-THREAD
+      (GUI: mit after() übergeben). kind: series(query) | table(table_id,
+      start, end, …) | kpis(start, end, public_only) | events(start, end,
+      kinds, public_only) | snapshot
+  hub.start() / hub.stop(timeout=2.0)   Thread „StatisticsHub“; stop kommt
+                                        innerhalb der Zeitgrenze zurück
+  hub.export_csv(fileobj, SeriesSet|Table, dialect, labels)
+
+Direkte Aufrufe laufen im Thread des Aufrufers: nie aus dem Tk-Thread.
+
+
+4. Zeiträume und Auflösung (periods.py)
+══════════════════════════════════════════════════════════════════════════
+
+Ortszeit (wie die Statistik-Tabellen). Eimer: Minute, Stunde, Tag (ab
+Mitternacht, sommerzeitfest). auto: feinste Auflösung mit höchstens
+1440 Minuten- bzw. 744 Stunden-Eimern, für die am Zeitraumbeginn noch Daten
+vorliegen (coverage()), sonst Tag.
+
+
+5. CSV (csv_export.py)
+══════════════════════════════════════════════════════════════════════════
+
+  rfc4180    Komma, CRLF, Dezimalpunkt, Anführungszeichen nach Bedarf
+  excel_de   Semikolon, CRLF, Dezimalkomma, UTF-8-BOM
+Zeit als 'JJJJ-MM-TT hh:mm:ss' (Ortszeit), Werte roh, None -> leer.
+Datei mit newline='' und encoding='utf-8' öffnen.
+
+
+6. Anbieter „ports“ (port_provider.py)
+══════════════════════════════════════════════════════════════════════════
+
+Verlauf aus PortStatistic (Minutenzeilen, nur RX; Stunden-/Tagestabellen
+folgen mit S2b). Kennzahlen: frames, bytes (mit Header), payload, n_<Typ>,
+bytes_<Typ>, busy_pct (Bytes / (Baud/8 · Sekunden)), rej_ratio (REJ/I).
+Tabellen: types (Typ, Anzahl, Bytes, Anteil, Ø Größe), ports (Port, Frames,
+I, UI, Nutzdaten, Header, REJ, Belegung). snapshot().state['ports'][id]:
+rx_bytes, tx_bytes, rx_frames, tx_frames (seit Start), busy_pct_10min,
+busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
