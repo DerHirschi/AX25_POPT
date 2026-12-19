@@ -1,12 +1,13 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """DEV-GUI G2 monitor fixes with Tk widgets under xvfb, the main GUI is not started:
-M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off."""
+M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off, M3 SYS lines always at the end of the monitor."""
 import tkinter as tk
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
 from tkinter import ttk
 
+from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 
 
@@ -91,6 +92,21 @@ class TestMonitorTree(TkCase):
         self.assertEqual(tree.get_children(), ())           # cleared
         sent = [conf['from_call_str'] for batch in queued for conf in batch]
         self.assertEqual(sent, ['MD1TES', 'MD4TES'])         # port 1 off, port 7 unknown
+
+
+class TestMonitorSysMsg(TkCase):
+    def test_m3_sys_line_goes_to_the_end(self):
+        text = tk.Text(self.root)
+        text.insert('end', 'line 1\nline 2\nline 3\n')
+        text.mark_set(tk.INSERT, '1.2')                 # a click into the monitor
+        text.configure(state='disabled')
+        fake = SimpleNamespace(mon_txt=text, _see_end_mon_win=lambda: None)
+        MonitorFrame.sysMsg_to_monitor_task(fake, 'port up')
+        lines = text.get('1.0', 'end-1c').split('\n')
+        self.assertEqual(lines[:3], ['line 1', 'line 2', 'line 3'])
+        self.assertTrue(lines[3].startswith('SYS ') and lines[3].endswith('*** port up'), lines)
+        ranges = [str(i) for i in text.tag_ranges('sys-msg')]
+        self.assertEqual(ranges, ['4.0', '5.0'])
 
 
 if __name__ == '__main__':
