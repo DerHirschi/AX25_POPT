@@ -70,6 +70,31 @@ class DefaultCLI(object):
                deny=('MCAST',)),
         CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop', deny=('MCAST',)),
     )
+    # Command modules of every CLI type: (attribute, class, name of the CliCmd tuple).
+    # The module object is stored as self.<attribute> ('' = DefaultCLI itself, no object); its
+    # commands come from <module>.<tuple> or, if the module has none, from self.<tuple>
+    # (CMDS_AUTH: declared here, handled by BaycomLoginServer).
+    # Order = order of the command table = candidate order of ambiguous input: append new modules.
+    # A frontend adds its own commands in init() (e.g. NodeCLI: routing, IP, telnet).
+    CLI_MODULES = (
+        ('',                 None,               'CMDS_SESSION'),   # QUIT BYE ECHO CONNECT C! CONV
+        ('_statistics_cmds', CliCmdStatistics,   'CLI_CMDS'),
+        ('_my_heard_cmds',   CliCmdMyHeard,      'CLI_CMDS'),
+        ('_path_cmds',       CliCmdPath,         'CLI_CMDS'),
+        ('_status_cmds',     CliCmdStatus,       'CLI_CMDS'),
+        ('',                 None,               'CMDS_CHANNEL'),   # CH RTT
+        ('_aprs_chat_cmds',  CliCmdAprsChat,     'CLI_CMDS'),
+        ('',                 None,               'CMDS_BELL'),
+        ('_infos_cmds',      CliCmdInfos,        'CLI_CMDS'),
+        ('_user_db_cmds',    CliCmdUserDB,       'CLI_CMDS'),
+        ('_cli_cfg_cmds',    CliCmdCliCFG,       'CLI_CMDS'),
+        ('_help_cmds',       CliCmdHelp,         'CLI_CMDS'),
+        ('_game_cmds',       CliCmdGame,         'CLI_CMDS'),
+        ('_alias_cmds',      CliCmdAlias,        'CLI_CMDS'),
+        ('_BaycomAuth_srv',  BaycomLoginServer,  'CMDS_AUTH'),      # SYS LOGOUT
+        ('_security_cmds',   CliCmdSecurity,     'CLI_CMDS'),
+        ('_CliMonitor',      CliCmdMonitor,      'CLI_CMDS'),
+    )
 
     def __init__(self, connection):
         self._logTag = f"CLI-{self.cli_name}: "
@@ -150,45 +175,13 @@ class DefaultCLI(object):
 
         # ============================================
         # Command sets Init
-        self._statistics_cmds = CliCmdStatistics(self)
-        self._my_heard_cmds   = CliCmdMyHeard(self)
-        self._infos_cmds      = CliCmdInfos(self)
-        self._status_cmds     = CliCmdStatus(self)
-        self._user_db_cmds    = CliCmdUserDB(self)
-        self._help_cmds       = CliCmdHelp(self)
-        self._aprs_chat_cmds  = CliCmdAprsChat(self)
-        self._path_cmds       = CliCmdPath(self)
-        self._cli_cfg_cmds    = CliCmdCliCFG(self)
-        self._game_cmds       = CliCmdGame(self)
-        self._alias_cmds      = CliCmdAlias(self)
-        self._BaycomAuth_srv  = BaycomLoginServer(self)
-        self._CliMonitor      = CliCmdMonitor(self)
-        self._security_cmds   = CliCmdSecurity(self)
-
         # Command registry (cli/cli_help/registry.py): name -> CliCmd, filled by _register()
         self._cmd_meta = {}
         # Standard Commands ( GLOBAL )
         # Built from the CliCmd declarations of the modules (cli/cli_help/registry.py).
         # Keep this order: it is the order of the old table (candidate list of ambiguous input).
         self._command_set = {}
-        self._register(self,                  self.CMDS_SESSION)       # QUIT BYE ECHO CONNECT C! CONV
-        self._register(self._statistics_cmds, self._statistics_cmds.CLI_CMDS)
-        self._register(self._my_heard_cmds,   self._my_heard_cmds.CLI_CMDS)
-        self._register(self._path_cmds,       self._path_cmds.CLI_CMDS)
-        self._register(self._status_cmds,     self._status_cmds.CLI_CMDS)
-        self._register(self,                  self.CMDS_CHANNEL)       # CH RTT
-        self._register(self._aprs_chat_cmds,  self._aprs_chat_cmds.CLI_CMDS)
-        self._register(self,                  self.CMDS_BELL)
-        self._register(self._infos_cmds,      self._infos_cmds.CLI_CMDS)
-        self._register(self._user_db_cmds,    self._user_db_cmds.CLI_CMDS)
-        self._register(self._cli_cfg_cmds,    self._cli_cfg_cmds.CLI_CMDS)
-        self._register(self._help_cmds,       self._help_cmds.CLI_CMDS)
-        self._register(self._game_cmds,       self._game_cmds.CLI_CMDS)
-        self._register(self._alias_cmds,      self._alias_cmds.CLI_CMDS)
-        self._register(self._BaycomAuth_srv,  self.CMDS_AUTH)          # SYS LOGOUT
-        self._register(self._security_cmds,   self._security_cmds.CLI_CMDS)
-        # ==== Monitor
-        self._register(self._CliMonitor,      self._CliMonitor.CLI_CMDS)
+        self._add_modules(self.CLI_MODULES)
 
         # ============================================
         self._StrCommands  = CliStrCommands(self)
@@ -283,6 +276,15 @@ class DefaultCLI(object):
     def cmd_meta(self):
         """ name -> CliCmd of the registered commands (help system) """
         return self._cmd_meta
+
+    def _add_modules(self, modules):
+        """ Creates and registers command modules, see CLI_MODULES: (attribute, class, tuple name). """
+        for attr, cls, cmds in modules:
+            module = self
+            if attr:
+                module = cls(self)
+                setattr(self, attr, module)
+            self._register(module, getattr(module, cmds, None) or getattr(self, cmds))
 
     def _register(self, module, cmds):
         """ Register commands declared as CliCmd (cli/cli_help/registry.py). Fills the old
