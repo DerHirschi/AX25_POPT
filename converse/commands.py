@@ -2,9 +2,11 @@
 
 Command recognition like TNN: lower case, the first table entry that starts with the
 typed word wins (/q = quit, /l = links, /lis = list, /m = msg, /w = who, /n = nickname).
-Host commands (/\\377\\200...) follow in V2; from users they are ignored, as in TNN.
+Host commands (/\\377\\200...) from users are ignored, as in TNN (host links: hostcmds.py).
 """
+from converse import hostproto as hp
 from converse import texts
+from converse.hostlink import RemoteUser
 
 # Allowed per-session charsets (/charset); names as Python codecs
 CHARSETS = {
@@ -144,6 +146,7 @@ class ConverseCommands:
             for p in self._users.values():
                 if p is not user and (p.verbose or set(p.channels) & set(user.channels)):
                     self._emit(p, note)
+            self._lflood(hp.fmt('away', user.name, self.hostname, int(user.away_time), user.away))
         else:
             self._emit(user, f"{ts}Actually you were marked as being here :-)\r")
 
@@ -207,6 +210,8 @@ class ConverseCommands:
             self._get_channel(new, create=True)
             user.channels[new] = op
             self._user_change(user, -1, new, user.pers)
+            if op:
+                self._lflood(hp.fmt('oper', 'conversd', new, user.name))
             user.invitation = -1 if user.invitation == new else user.invitation
         user.channel = new
         cnt = self.count_users(new)
@@ -226,8 +231,20 @@ class ConverseCommands:
         self._emit(user, f"*** Charset in/out is {user.encoding}.\r")
 
     def _c_hosts(self, user, arg):
-        # Without host links (V2) only this host is known
-        self._emit(user, f"*** Host: {self.hostname} (local)\r")
+        """ TNN /hosts: reachable destinations, three per line (/hosts <dest> and '#' in V2c) """
+        dests = [d for d in sorted(self._dests.values(), key=lambda x: x.name) if d.rtt]
+        if not dests:
+            self._emit(user, f"*** Host: {self.hostname} (local)\r")
+            return
+        out, line = '', ''
+        for i, d in enumerate(dests):
+            line += f"{d.name:<9.9} ({d.rev:<8.8}) {texts.duration_short(d.rtt):>3} "
+            if i % 3 == 2:
+                out += line.rstrip() + '\r'
+                line = ''
+        if line:
+            out += line.rstrip() + '\r'
+        self._emit(user, out)
 
     def _c_imsg(self, user, arg):
         to, _, text = arg.partition(' ')
@@ -266,10 +283,20 @@ class ConverseCommands:
                 self._emit(user, f"{ts}You have not joined channel {words[1]}.\r")
                 return
         target = self.find_user(words[0])
+        if target is None and self._host_links():
+            if self._rate(user):
+                name = hp.cut_name(words[0].lower())
+                self._lflood(hp.fmt('invi', user.name, name, number))
+                self._emit(user, f"{ts}Invitation for {name} sent to the other hosts.\r")
+            return
         if target is None:
             self._emit(user, f"{ts}No such user: {words[0].lower()}.\r")
             return
         if not self._rate(user):
+            return
+        if isinstance(target, RemoteUser):
+            self._links_invite(user.name, target, number)
+            self._emit(user, f"{ts}Invitation sent to {target.display_name()}@{target.host}.\r")
             return
         target.invitation = number
         self._emit(target, f"\a\a{ts}Message from {user.display_name()}@{user.host}:\r"
@@ -278,9 +305,12 @@ class ConverseCommands:
 
     def _c_links(self, user, arg):
         if arg and user.sysop:
-            self._emit(user, "*** Host links are not available yet.\r")
+            self._emit(user, "*** Setting up host links is not available yet.\r")
             return
-        self._emit(user, "*** No host links.\r")
+        if not self._links:
+            self._emit(user, "*** No host links.\r")
+            return
+        self._emit(user, '\r'.join(self._links_rows(user.sysop)) + '\r')
 
     def _c_leave(self, user, arg):
         number = user.channel if not arg else self._parse_channel(arg.split()[0])
@@ -316,9 +346,7 @@ class ConverseCommands:
             else:
                 continue
             n = 9
-            for p in self._users.values():
-                if number not in p.channels:
-                    continue
+            for p in self._members(number):
                 mark = '!' if p.sysop else ('@' if p.channels.get(number) else '')
                 mark += 'G' if p.away else ''
                 entry = f" {p.display_name()}" + (f"({mark})" if mark else '')
@@ -389,6 +417,8 @@ class ConverseCommands:
                         self._channel_notice(number, f"{ts}{target.display_name()}@{target.host} "
                                                      f"is {'now' if sign == '+' else 'no longer'} "
                                                      f"a channel operator.\r")
+                        if sign == '+':
+                            self._lflood(hp.fmt('oper', user.name, number, target.name))
             elif c in 'sptiml':
                 if number == 0:
                     continue    # TNN: no flags on channel 0
@@ -401,6 +431,7 @@ class ConverseCommands:
         if changed:
             self._channel_notice(number, f"{ts}{user.display_name()}@{user.host} set mode of channel "
                                          f"{number} to {texts.flags_str(ch.flags) or '-'}.\r")
+            self._lflood(self._mode_line(number, ch.flags))
 
     def _c_nick(self, user, arg):
         nick = arg.split()[0] if arg else ''
@@ -416,6 +447,7 @@ class ConverseCommands:
             return
         user.nick = nick
         self._emit(user, f"*** Nickname set up: {nick}\r")
+        self._links_nick(user)
 
     def _c_nonick(self, user, arg):
         user.nick = ''
@@ -488,17 +520,19 @@ class ConverseCommands:
         if number not in user.channels or ('t' in ch.flags and not user.is_op(number)):
             self._emit(user, f"{ts}You are not an operator.\r")
             return
+        when = max(int(self._clock()), int(ch.topic_time) + 1)
         if topic == '@':
-            ch.set_topic('', '', self._clock())
+            ch.set_topic('', '', when)
             self._emit(user, f"{ts}Channel topic on channel {number} removed.\r")
             note = f"{ts}{user.display_name()}@{user.host} removed the topic of {self._chan_label(number)}.\r"
         else:
-            ch.set_topic(topic[:TOPIC_MAX], user.name, self._clock())
+            ch.set_topic(topic[:TOPIC_MAX], user.name, when)
             self._emit(user, f"{ts}Channel topic set on channel {number} from {user.name} "
                              f"({texts.ts(ch.topic_time, self._clock())}).\r")
             note = f"{ts}{user.display_name()}@{user.host} set the topic of {self._chan_label(number)}:\r" \
                    f"    {ch.topic}\r"
         self._channel_notice(number, note, exclude=user)
+        self._lflood(hp.fmt('topi', user.name, self.hostname, when, number, ch.topic))
 
     def _c_uptime(self, user, arg):
         self._emit(user, f"*** {self.hostname} is up for {texts.duration(self._clock() - self.start_time)}.\r")
