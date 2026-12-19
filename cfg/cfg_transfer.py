@@ -60,7 +60,7 @@ SECTIONS = OrderedDict([
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg')),
+    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg')),
 ])
 # Config keys that hold runtime data or state, never configuration.
 RUNTIME_KEYS = frozenset((

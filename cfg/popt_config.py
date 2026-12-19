@@ -12,6 +12,7 @@ from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SY
 from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
+from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
 
 
@@ -32,6 +33,9 @@ class Main_CFG:
             ##########################
             # Logging
             'log_cfg': getNew_logging_cfg,      # retention/size of the log files (cfg/logger_config.py)
+            ##########################
+            # Units of the display (cfg/units.py); stored values stay metric
+            'unit_cfg': getNew_unit_cfg,
             ##########################
             # -- BBS
             'bbs_main': getNew_BBS_cfg,
@@ -199,6 +203,12 @@ class Main_CFG:
 
     def set_logging_cfg(self, log_cfg: dict):
         self._config['log_cfg'] = apply_logging_cfg(copy.deepcopy(log_cfg))
+
+    def get_unit_cfg(self) -> dict:
+        return normalize_unit_cfg(self._config.get('unit_cfg', {}))
+
+    def set_unit_cfg(self, unit_cfg: dict):
+        self._config['unit_cfg'] = normalize_unit_cfg(unit_cfg)
 
     ####################
     # File Fnc
