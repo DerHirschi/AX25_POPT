@@ -37,7 +37,7 @@ class MHWin(PoPTToplevel):
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
         self._conn_hist_feed         = ConnHistFeed(MH_MAX_ROWS)   # G3: display limit, reset detection
-        self._old_alarm_his_len      = 0
+        self._old_alarm_his_len      = None  # (count, newest key) of the shown DX history
         self._old_mh_data            = {}
         self._rev_ent                = False
         self._rev_conn_his           = False
@@ -508,7 +508,7 @@ class MHWin(PoPTToplevel):
         # Tasker
         self._tasker_dict = {
             #0: self._update_mh,
-            #1: self._update_dx_his,
+            1: self._update_dx_his,         # GUI-27: new alarms appear while the tab is open
             3: self._update_conn_his,
         }
         #################################
@@ -691,8 +691,9 @@ class MHWin(PoPTToplevel):
     ##########################
     # DX History
     def _update_dx_his(self, force_update=False):
-        self._format_alarm_tree_data(force_update)
-        self._update_alarm_tree()
+        # GUI-27: rebuild only on a change (runs every 2 s while the tab is shown)
+        if self._format_alarm_tree_data(force_update):
+            self._update_alarm_tree()
         # self._update_map()
 
     def _update_alarm_tree(self):
@@ -706,7 +707,7 @@ class MHWin(PoPTToplevel):
         mh = self.get_mh()
         if not hasattr(mh, 'get_dx_alarm_perma_his') or not hasattr(mh, 'mh_get_data_fm_call'):
             logger.error("Attribute Error: mh.get_dx_alarm_perma_his()")
-            return
+            return False
         dx_alarm_his = mh.get_dx_alarm_perma_his()
         """
           return {
@@ -721,9 +722,11 @@ class MHWin(PoPTToplevel):
         'key': f"{conv_time_for_key(now)}{call_str}",
               """
         his_keys = list(dx_alarm_his.keys())
-        if len(his_keys) == self._old_alarm_his_len and not force_update:
-            return
-        self._old_alarm_his_len = len(his_keys)
+        # count and newest key: the history is bounded, the count alone stays the same when it is full
+        sig = (len(his_keys), his_keys[-1] if his_keys else None)
+        if sig == self._old_alarm_his_len and not force_update:
+            return False
+        self._old_alarm_his_len = sig
         his_keys.reverse()
         self._alarm_tree_data = []
         for k in his_keys:
@@ -736,6 +739,7 @@ class MHWin(PoPTToplevel):
             mh_ent = mh.mh_get_data_fm_call(ent.get('call_str', ''), port)
             # G7: alarm time and reason columns (gui/guiMH/dx_alarm_model.py)
             self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, conv_time_DE_str), None))
+        return True
     ##########################
     def entry_selected(self, event):
         pass
@@ -1013,7 +1017,7 @@ class MHWin(PoPTToplevel):
                                   message=self._getTabStr('msg_box_delete_data_msg'), parent=self):
             mh = self.get_mh()
             mh.reset_dxHistory()
-            self._old_alarm_his_len = 0
+            self._old_alarm_his_len = None
             delete_tree(self._alarm_tree)
             self._update_dx_his()
 

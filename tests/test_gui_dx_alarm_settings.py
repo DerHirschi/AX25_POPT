@@ -68,5 +68,26 @@ class TestMHSettings(unittest.TestCase):
         self.assertEqual(mh.parm_lastseen_alarm, 365)
 
 
+class TestLiveUpdate(unittest.TestCase):
+    """GUI-27: the DX tab refreshes every 2 s, but rebuilds the table only when the history changed -
+    also when the bounded history is full (same count, new newest entry)."""
+    def test_rebuild_only_on_change(self):
+        his = {'k1': {'call_str': 'MD1TES', 'port_id': 1}, 'k2': {'call_str': 'MD2XYZ', 'port_id': 1}}
+        mh = SimpleNamespace(get_dx_alarm_perma_his=lambda: dict(his), mh_get_data_fm_call=lambda c, p: None)
+        built = []
+        fake = SimpleNamespace(get_mh=lambda: mh, _port_filter_var=_Var(''), _old_alarm_his_len=None,
+                               _alarm_tree_data=[], _getTabStr=lambda k: k)
+        fake._format_alarm_tree_data = lambda force: MHWin._format_alarm_tree_data(fake, force)
+        fake._update_alarm_tree = lambda: built.append([r[0][0] for r in fake._alarm_tree_data])
+        MHWin._update_dx_his(fake)
+        MHWin._update_dx_his(fake)                                 # unchanged: no rebuild
+        self.assertEqual(built, [['MD2XYZ', 'MD1TES']])
+        del his['k1']
+        his['k3'] = {'call_str': 'TEST01', 'port_id': 2}          # full history: same count, new entry
+        MHWin._update_dx_his(fake)
+        self.assertEqual(built[-1], ['TEST01', 'MD2XYZ'])
+        MHWin._update_dx_his(fake, force_update=True)
+        self.assertEqual(len(built), 3)
+
 if __name__ == '__main__':
     unittest.main()
