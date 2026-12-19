@@ -116,6 +116,22 @@ class TestUserDbFallback(unittest.TestCase):
         self.assertIsNone(fake.current_ent)
 
 
+class TestSideFrameActions(unittest.TestCase):
+    def test_goto_channel(self):
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame as Side
+        root = mock.Mock()
+        fake = SimpleNamespace(_root_class=root)
+        Side._rm_goto_channel(fake, '3')
+        root.switch_channel.assert_called_once_with(3)
+        for bad in ('', '0', 'x', None):
+            Side._rm_goto_channel(fake, bad)
+        self.assertEqual(root.switch_channel.call_count, 1)
+        kind, label, cb, col = Side._rm_userdb(SimpleNamespace(_root_class=root), 'call')
+        self.assertEqual((kind, label, col), ('action', 'rm_open_userdb', 'call'))
+        cb('MD1TES')
+        root.toplevel_manager.open_user_db_win.assert_called_once_with(ent_key='MD1TES')
+
+
 class TestStrings(unittest.TestCase):
     def test_rm_texts(self):
         keys = [k for k in STR_TABLE if k.startswith('rm_')]

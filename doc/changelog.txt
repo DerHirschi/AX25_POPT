@@ -170,6 +170,8 @@ Neue Implementierungen / Funktionen:
   User-DB-Connect-History: Rufzeichen, Via, Locator, Route, AXIP, Daten oder ganze Zeile(n)
   kopieren (genau wie angezeigt), in der User-DB öffnen, Monitor nur auf dieses Rufzeichen filtern.
   Der Rechtsklick ändert die Auswahl nicht; gesendet, getrennt oder gelöscht wird darüber nie.
+- Rechtsklick-Menüs auch in der Seitenleiste (MH, Tracer, Verbindungen, Connect-History) und im
+  Beacon-Tracer des MH-Fensters; bei Verbindungen zusätzlich "Zum Kanal wechseln".
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
   Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
   Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,

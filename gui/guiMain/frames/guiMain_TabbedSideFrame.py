@@ -10,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, fetch_conn_hist, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.gui_classes.table_models import traces_change_key
 from gui.guiMain.mon_filter_model import describe
 from gui.routing.common import Tooltip
@@ -323,6 +324,10 @@ class SideTabbedFrame:
         self._tree.tag_configure("dx_alarm", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
 
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
+        # RM2: right-click menu without selecting (selecting a row opens the connect dialog)
+        self._mh_menu = RowMenu(self._tree, (
+            ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_route', 'mh_route'),
+            ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call')), self._getTabStr)
 
         btn_frame = ttk.Frame(tab2_mh)
         btn_frame.pack(pady=5)
@@ -588,6 +593,9 @@ class SideTabbedFrame:
         self._trace_tree.column("distance",                  stretch=tk.NO, width=60)
         self._trace_tree.column("path",     anchor='center', stretch=tk.YES, width=180)
         self._trace_tree.bind('<<TreeviewSelect>>', self._trace_entry_selected)
+        self._trace_menu = RowMenu(self._trace_tree, (
+            ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'), ('copy_rows', 'rm_copy_rows'),
+            ('sep',), self._rm_userdb('call')), self._getTabStr)
 
         btn_frame_tr = ttk.Frame(tab7_tracer)
         btn_frame_tr.grid(row=1, column=0, columnspan=2)
@@ -665,6 +673,10 @@ class SideTabbedFrame:
 
         self._connects_tree.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
+        self._connects_menu = RowMenu(self._connects_tree, (
+            ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'), ('copy_rows', 'rm_copy_rows'),
+            ('sep',), ('action', 'rm_goto_channel', self._rm_goto_channel, 'channel'),
+            self._rm_userdb('call')), self._getTabStr)
         self._connects_tree.pack(fill='both', expand=True)
         ######################################
         # Connect History Tab
@@ -704,6 +716,9 @@ class SideTabbedFrame:
         #self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
         self._conn_his_tab.pack(fill='both', expand=True)
         self._conn_his_rows = BoundedTree(self._conn_his_tab, SIDE_MAX_ROWS)
+        self._conn_his_menu = RowMenu(self._conn_his_tab, (
+            ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'), ('copy_rows', 'rm_copy_rows'),
+            ('sep',), self._rm_userdb('call')), self._getTabStr)
         ######################################
         # Btn Frame
         btn_frame3 = ttk.Frame(main_f)
@@ -892,6 +907,18 @@ class SideTabbedFrame:
                 self._toplevelMng.open_new_conn_win()
             if self._toplevelMng.new_conn_win:
                 self._toplevelMng.new_conn_win.preset_ent(call, port)
+
+    # RM2 menu actions (open / switch only)
+    def _rm_userdb(self, column: str):
+        return 'action', 'rm_open_userdb', lambda call: open_userdb(self._root_class, call), column
+
+    def _rm_goto_channel(self, ch_text: str):
+        try:
+            ch_id = int(ch_text)
+        except (TypeError, ValueError):
+            return
+        if ch_id > 0:
+            self._root_class.switch_channel(ch_id)
 
     def _connects_entry_selected(self, event=None):
         selected_items = self._connects_tree.selection()

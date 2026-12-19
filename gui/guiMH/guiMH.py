@@ -503,6 +503,10 @@ class MHWin(tk.Toplevel):
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
                 ('sep',), userdb + ('call',)), self._getTabStr),
+            RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
+                ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
+                ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),
+                userdb + ('call',)), self._getTabStr),
         ]
         #################################
         self._init_menubar()
