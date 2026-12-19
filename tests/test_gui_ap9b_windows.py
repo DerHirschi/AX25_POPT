@@ -4,6 +4,7 @@ and close/reopen behaviour."""
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from gui.guiMain import guiMain_ToplevelManager as tlm
 from gui.guiToplevelBase import PoPTToplevel
@@ -100,6 +101,46 @@ class TestGroupC(_Case):
         close_toplevel(win)                                       # shutdown path
         self.assertEqual(closed, [0, 1])
         self.assertIsNone(self.tm.dualPortMon_win)
+
+
+class TestGroupE(_Case):
+    """Connect mask: only the window class changed - open, close (button/Escape/WM/shutdown) and reopen
+    behave as before, and none of it starts a connection."""
+    def setUp(self):
+        super().setUp()
+        self.ph = mock.MagicMock()
+        self.ph.get_all_ports.return_value = {}
+        self.ph.connection_manager.get_free_ssid_s_fm_call.return_value = []
+        self.gui_root.get_PH_mainGUI = lambda: self.ph
+        self.gui_root.connect_history = {}
+        self.gui_root.channel_index = 1
+        self.gui_root.guiChannels = SimpleNamespace(get_free_channel=lambda _i: 2,
+                                                    get_all_free_channels=lambda: [2, 3])
+
+    def open(self):
+        self.tm.open_new_conn_win()
+        return self.tm.new_conn_win
+
+    def test_open_close_reopen(self):
+        from gui.guiNewConnWin import NewConnWin
+        win = self.open()
+        self.assertIsInstance(win, NewConnWin)
+        self.assertIsInstance(win, PoPTToplevel)
+        size, x, y = self.geometry(win)
+        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('640x220', 0, 0))
+        self.assertEqual(win.resizable(), (True, True))
+        self.assertIs(self.open(), win)                            # second open: same window
+        for close in (lambda w: w._destroy_new_conn_win(),          # cancel button / Escape
+                      lambda w: w.tk.call(w.protocol('WM_DELETE_WINDOW'))):  # window close button
+            close(win)
+            self.assertIsNone(self.tm.new_conn_win)
+            self.assertFalse(win.winfo_exists())
+            new = self.open()
+            self.assertIsNot(new, win)
+            win = new
+        self.tm.destroy_win()                                       # shutdown path of the manager
+        self.assertFalse(win.winfo_exists())
+        self.ph.connection_manager.new_outgoing_connection.assert_not_called()
 
 
 if __name__ == '__main__':
