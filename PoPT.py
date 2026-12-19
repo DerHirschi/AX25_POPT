@@ -1,7 +1,7 @@
 from core.popt_core import PoPTCore
 
 from cfg.cfg_fnc import init_dir_struct
-from cfg.constant import VER, POPT_BANNER, CONSOLE_LOG
+from cfg.constant import VER, POPT_BANNER_LINES, CONSOLE_LOG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.os_fnc import is_windows, is_macos
@@ -11,9 +11,9 @@ GUI = True
 if __name__ == '__main__':
     # ========================================
     # Logging
-    # Banner on the console only; the log gets one start line (system info: cfg/logger_config.py)
+    # Banner: console here, the main log file gets it from cfg/logger_config.write_log_banner()
     if CONSOLE_LOG:
-        print('\n'.join(POPT_BANNER.split('\r')[1:-2]))
+        print('\n'.join(POPT_BANNER_LINES))
     if is_macos():
         logger.info(f"PoPT {VER}: starting (MacOS)")
     elif is_windows():

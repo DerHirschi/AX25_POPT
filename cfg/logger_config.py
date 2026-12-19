@@ -128,6 +128,25 @@ for el in lg_msg:
     logger.warning(f'Directory {el} not found ! Creating new Directory.')
 
 
+def write_log_banner(handler=None):
+    """ The PoPT ASCII banner once at the top of the main log file (each start, not after a rotation).
+        Written to the file stream directly, not as a log record: no timestamp prefix (stays readable),
+        not on the console (PoPT.py prints it there) and not in the PRP log stream (would go out over RF). """
+    from cfg.constant import POPT_BANNER_LINES, VER
+    handler = handler or main_log_handler
+    text = '\n'.join(POPT_BANNER_LINES + (f'Version: {VER}', '')) + '\n'
+    handler.acquire()
+    try:
+        if handler.stream is None:
+            handler.stream = handler._open()
+        handler.stream.write(text)
+        handler.flush()
+    except (OSError, ValueError) as ex:
+        logger.debug(f'Log banner not written: {ex}')
+    finally:
+        handler.release()
+
+
 def _log_system_info():
     import platform
     import sys
@@ -218,6 +237,7 @@ def tk_report_callback_exception(exc_type, exc, tb):
     logger.error('Tk callback exception', exc_info=(exc_type, exc, tb))
 
 
+write_log_banner()
 _log_system_info()
 _install_exception_hooks()
 
