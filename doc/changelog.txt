@@ -197,6 +197,13 @@ Optimierung/Änderungen:
   eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
 
 Neue Implementierungen / Funktionen:
+- Lokaler Interlink: Ein Benutzer kann von der CLI einer PoPT-Station direkt zu einer anderen
+  Station desselben PoPT wechseln (z. B. vom Node zur BBS und aus der BBS weiter), ohne Funk und
+  ohne NET/ROM. Ziele sind alle eigenen Stationen; Alias, "versteckt" und "aus" kommen aus der
+  Liste der lokalen Stationen im Routing, die Node-Station hat den Node-Alias. Höchstens 3
+  lokale Sprünge, keine Station doppelt in der Kette. Endet die Zielstation, kommt
+  "*** Reconnected to ALIAS:CALL" mit dem Prompt der vorigen Station. (Grundlage; die
+  Befehle in den CLIs folgen.)
 - Monitor-Filter (Seitenleiste > Monitor > "Filter …"): Rufzeichen (von/an/via, * und ?
   als Platzhalter, ohne SSID passt jede SSID), Frametyp (I, UI, S, U und einzeln RR, REJ,
   SABM, DISC ...) und PID (nur I- und UI-Frames), jeweils "nur zeigen" oder "ausblenden".

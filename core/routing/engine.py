@@ -38,6 +38,7 @@ from core.routing.ip.ip_service import IpService
 from core.routing.ip.ip_codec import PID_IP, PID_ARP, QST_CALL
 from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
+from core.routing import local_link
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.routing_db import RoutingDB, user_port_filter
 from core.routing.traffic import TrafficMeter
@@ -346,6 +347,18 @@ class RoutingEngine:
         self.db.log_change('l4', f'CLI {user} -> L4 {node_call}')
         self._q.put(('l4_connect', session, node_call, user))
         return session, ''
+
+    def local_stations(self) -> list:
+        """Any thread: the PoPT stations of this host as local link targets (also without
+        NET/ROM routing): dict(call, alias, cli, hidden, enabled)."""
+        from cfg.popt_config import POPT_CFG
+        return local_link.local_stations(POPT_CFG, POPT_CFG.get_routing_cfg(), self.node_call, self.alias)
+
+    def local_connect(self, conn, dest: str):
+        """CLI thread: link the user connection `conn` to the local station `dest` (call or
+        alias), no frame on a port. (session, '') linked, (None, text) refused,
+        (None, '') `dest` is no local station."""
+        return local_link.connect(self, conn, dest)
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
         return self.enabled
