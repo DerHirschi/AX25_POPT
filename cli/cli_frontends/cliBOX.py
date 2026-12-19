@@ -67,6 +67,7 @@ class BoxCLI(DefaultCLI):
         #
         self._send_msg_state    = 0
         self._s9_state          = 0
+        self._no_fwd_warned     = False
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -194,9 +195,12 @@ class BoxCLI(DefaultCLI):
         pms_cfg: dict = bbs.get_pms_cfg()
         fwd_start = getattr(self._connection, 'bbsFwd_start', None)
         if self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys() and not callable(fwd_start):
-            # KOORDINATION>BBS-5: e.g. a NET/ROM L4 circuit without BBS forward support yet
-            logger.warning(self._logTag + f"_s1: {self._to_call}: no BBS forward on {type(self._connection).__name__}, "
-                                          "serving as normal BOX user")
+            # KOORDINATION>BBS-5: e.g. a NET/ROM L4 circuit without BBS forward support yet.
+            # _s1 runs for every input line: warn once per connection.
+            if not self._no_fwd_warned:
+                self._no_fwd_warned = True
+                logger.warning(self._logTag + f"_s1: {self._to_call}: no BBS forward on "
+                                              f"{type(self._connection).__name__}, serving as normal BOX user")
         elif self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys():
             if fwd_start():
                 return ''

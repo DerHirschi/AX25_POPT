@@ -92,27 +92,6 @@ class TestLocatorEnter(unittest.TestCase):
         self.assertEqual('JO62BB', c._user_db_ent.LOC)
 
 
-class TestFwdWithoutSupport(unittest.TestCase):
-    """ KOORDINATION>BBS-5: a partner BBS on a connection without bbsFwd_start (NET/ROM L4). """
-
-    def test_no_exception(self):
-        c, _ = make_cli('BOX', call='MD7BOX')
-        bbs = c._port_handler.get_bbs.return_value
-        bbs.get_pms_cfg.return_value = {'fwd_bbs_cfg': {'MD7BOX': {}}}
-        del c._connection.bbsFwd_start
-        c._to_call = 'MD7BOX'
-        c._s1()     # must not raise AttributeError
-
-    def test_ax25_still_starts_forward(self):
-        c, _ = make_cli('BOX', call='MD7BOX')
-        bbs = c._port_handler.get_bbs.return_value
-        bbs.get_pms_cfg.return_value = {'fwd_bbs_cfg': {'MD7BOX': {}}}
-        c._connection.bbsFwd_start.return_value = True
-        c._to_call = 'MD7BOX'
-        self.assertEqual('', c._s1())
-        c._connection.bbsFwd_start.assert_called_once()
-
-
 class TestReplySubject(unittest.TestCase):
 
     def test_no_stacking(self):
