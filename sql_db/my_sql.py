@@ -79,6 +79,7 @@ class SQL_DB:
                     time.sleep(0.3)
                     return self.execute_query(query)
                 except ProgrammingError as e:
+                    logger.error(f'MySQL: query failed: {e}')
                     raise SQLSyntaxError(e)
 
         self.conn = None

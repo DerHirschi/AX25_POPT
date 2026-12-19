@@ -12,7 +12,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
-from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL
+from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
 
 
@@ -162,8 +162,8 @@ class AX25Port(object):
             logger.debug(f'Port {self.port_id}: TX byte count: {ex}')
         try:
             self._tx_device(frame, tnc_channel)
-        except (AX25DeviceERROR, AX25DeviceFAIL):
-            logger.error(f"Error: tx_device() Port: {self.port_id}")
+        except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+            logger.error(f"Port {self.port_id}: TX device error, closing port: {ex}")
             self.close()
 
     def _tx_device(self, frame, tnc_channel=0):
@@ -677,7 +677,7 @@ class AX25Port(object):
         if self.multi_ch_tnc.init_multi_channel_tnc():
 
             return
-        AX25DeviceFAIL(self)
+        log_device_fail(self, 'multi channel TNC slave')
 
     def task_multi_ch_slave(self):
         """ Multi Channel Slave Port Task """
@@ -1286,7 +1286,9 @@ class AX25Port(object):
                 buf: RxBuf = self._rx()
                 if buf and buf.raw_data:
                     self._process_rx_buf(buf)
-            except (AX25DeviceERROR, AX25DeviceFAIL):
+            except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+                # the exceptions do not log themselves any more: one line here
+                logger.error(f"Port {self.port_id}: port loop stopped: {ex}")
                 break
             # Port Tasker
             self._task_Port()

@@ -1,7 +1,7 @@
 import socket
 import time
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
 from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
@@ -21,12 +21,12 @@ class TNC_EMU_TCP_SRV(AX25Port):
         if self.is_multi_ch_slave():
             if self.multi_ch_tnc.init_multi_channel_tnc():
                 return
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
         try:
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
@@ -240,12 +240,12 @@ class TNC_EMU_TCP_CL(AX25Port):
         if self.is_multi_ch_slave():
             if self.multi_ch_tnc.init_multi_channel_tnc():
                 return
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
         try:
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:

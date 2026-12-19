@@ -1,7 +1,7 @@
 import socket
 
 from ax25 import crc_x25
-from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR
+from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail
 from ax25.ax25_l2.ax25Kiss import Kiss
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from .ax25Port import AX25Port
@@ -21,7 +21,7 @@ class AXIP(AX25Port):
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     def init(self):
 
@@ -170,7 +170,7 @@ class AXIP(AX25Port):
         try:
             self._tx_device(frame, multicast=False)
         except AX25DeviceERROR as e:
-            logger.error(f"Port {self.port_id}: AX25DeviceERROR tx_multicast()")
+            logger.error(f"Port {self.port_id}: multicast TX failed: {e}")
             self.close()
             raise e
     """

@@ -1,10 +1,24 @@
 """
-TODO: Cleanup/OPT
+Logging setup of PoPT (log guide: AGENTS/wissen/LOG_LEITFADEN.md, doc/specs/logging.txt).
 
+Files in data/logs/:
+    popt<yymmdd-HHMM>.log       main log, one per start, rotated by size (popt….log.1 …)
+    log_book<yymmdd>.log        log book (connections), not in the main log
+    bbs<yymmdd>.log             BBS log; WARNING and above also in the main log
+    admin<yymmdd>.log           PRP admin log; WARNING and above also in the main log
+    netrom_traffic<yymmdd>.log  NET/ROM traffic (does not propagate)
+    routing.log, security.log   own writers (core/routing/debug_log.py, core/security/f2b_log.py)
+
+Main log line: '2026-12-19 21:08:29.839 INFO     [MainThread] PoPT popt_config:118: text'
+(DEBUG: 'module.function:line'). The level names stay the full logging names: the PRP admin
+log module filters on them. Logger names stay 'PoPT', 'BBS', 'PRP-Admin', 'Logbook',
+'NetRomTraffic': the PRP log stream maps exactly these names.
 """
 
 import os
+import time
 import logging
+import logging.handlers
 from datetime import datetime
 
 from cfg.constant import DEBUG_LOG, CFG_logging_path, CFG_data_path, CONSOLE_LOG, BBS_DEBUG_LOG
@@ -26,15 +40,55 @@ dt_str = datetime.now().strftime('%y%m%d-%H%M')
 # (debugging on a foreign host). Thread names are always logged: PoPT runs many threads.
 _env_level = os.environ.get('POPT_LOG_LEVEL', '').strip().upper()
 _debug = DEBUG_LOG if _env_level not in ('DEBUG', 'INFO', 'WARNING') else _env_level == 'DEBUG'
+LOG_DATEFMT = '%Y-%m-%d %H:%M:%S'
+LOG_FORMAT = ('%(asctime)s.%(msecs)03d %(levelname)-8s [%(threadName)s] %(name)s '
+              '%(module)s:%(lineno)d: %(message)s')
+LOG_FORMAT_DEBUG = ('%(asctime)s.%(msecs)03d %(levelname)-8s [%(threadName)s] %(name)s '
+                    '%(module)s.%(funcName)s:%(lineno)d: %(message)s')
 if _debug:
     log_level = logging.DEBUG
-    log_format = "%(asctime)s - %(levelname)s - [%(threadName)s] %(name)s: %(filename)s.%(funcName)s()> %(message)s"
+    log_format = LOG_FORMAT_DEBUG
 else:
     log_level = logging.WARNING if _env_level == 'WARNING' else logging.INFO
-    log_format = "%(asctime)s - %(levelname)s - [%(threadName)s] %(name)s: %(message)s"
+    log_format = LOG_FORMAT
 
 f_name = f'{CFG_logging_path}popt{dt_str}.log'
 f_mode = 'a'
+
+# Size limits and retention (config key 'logging', see getNew_logging_cfg / apply_logging_cfg)
+LOG_LIMITS = dict(retention_days=(30, 1, 3650), max_mb=(20, 1, 1000), files=(5, 1, 50))
+# log files that prune_old_logs may delete (own writers like routing.log/security.log rotate themselves)
+LOG_PRUNE_PREFIXES = ('popt', 'log_book', 'bbs', 'admin', 'netrom_traffic')
+
+
+def getNew_logging_cfg() -> dict:
+    return {key: limits[0] for key, limits in LOG_LIMITS.items()}
+
+
+def normalize_logging_cfg(cfg) -> dict:
+    out = getNew_logging_cfg()
+    for key, (default, low, high) in LOG_LIMITS.items():
+        try:
+            out[key] = min(high, max(low, int((cfg or {}).get(key, default))))
+        except (TypeError, ValueError):
+            out[key] = default
+    return out
+
+
+class _MainLogFilter(logging.Filter):
+    """ Main log: the log book has its own file; BBS and PRP admin only from WARNING on (their
+    complete logs have own files). A filter on the file handler, not propagate=False: the PRP
+    log stream hangs at the root logger and needs these records. """
+    def filter(self, record):
+        if record.name == 'Logbook':
+            return False
+        if record.name in ('BBS', 'PRP-Admin'):
+            return record.levelno >= logging.WARNING
+        return True
+
+
+def _formatter(fmt=None):
+    return logging.Formatter(fmt or log_format, datefmt=LOG_DATEFMT)
 
 logging.getLogger("matplotlib").setLevel(logging.WARNING)
 logging.getLogger("chardet").setLevel(logging.WARNING)
@@ -45,19 +99,18 @@ logging.getLogger("gtts").setLevel(logging.WARNING)
 logging.getLogger("urllib3").setLevel(logging.WARNING)
 logging.getLogger("PIL").setLevel(logging.WARNING)
 
-logging.basicConfig(
-    # format="%(asctime)s - %(levelname)s - %(name)s: %(filename)s:%(funcName)s()> %(message)s",
-    format=log_format,
-    filename=f_name,
-    filemode=f_mode,
-    level=log_level
-)
+main_log_handler = logging.handlers.RotatingFileHandler(
+    f_name, mode=f_mode, maxBytes=LOG_LIMITS['max_mb'][0] * 1024 * 1024,
+    backupCount=LOG_LIMITS['files'][0] - 1, encoding='utf-8')
+main_log_handler.setFormatter(_formatter())
+main_log_handler.addFilter(_MainLogFilter())
+logging.basicConfig(handlers=[main_log_handler], level=log_level)
 
 ###########################################
 # Logger
 logger = logging.getLogger('PoPT')
 if CONSOLE_LOG:
-    formatter = logging.Formatter(log_format)
+    formatter = _formatter()
     streamHandler = logging.StreamHandler()
     streamHandler.setFormatter(formatter)
     logger.addHandler(streamHandler)
@@ -98,6 +151,59 @@ def _install_exception_hooks():
 
     sys.excepthook = main_hook
     threading.excepthook = thread_hook
+
+
+def apply_logging_cfg(cfg) -> dict:
+    """ Size limits of the main log from the config (key 'logging'); returns the normalized cfg. """
+    cfg = normalize_logging_cfg(cfg)
+    main_log_handler.maxBytes = cfg['max_mb'] * 1024 * 1024
+    main_log_handler.backupCount = cfg['files'] - 1
+    return cfg
+
+
+def _open_log_files() -> set:
+    """ Base names of all log files a handler writes to right now (never delete those). """
+    names = set()
+    loggers = [logging.getLogger()] + [lg for lg in logging.root.manager.loggerDict.values()
+                                       if isinstance(lg, logging.Logger)]
+    for lg in loggers:
+        for handler in lg.handlers:
+            path = getattr(handler, 'baseFilename', None)
+            if path:
+                names.add(os.path.basename(path))
+    return names
+
+
+def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> list:
+    """ Deletes PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) whose last change
+    is older than retention_days. Open log files are kept. Returns the deleted names. """
+    path = path or CFG_logging_path
+    days = normalize_logging_cfg({'retention_days': retention_days})['retention_days'] \
+        if retention_days is not None else LOG_LIMITS['retention_days'][0]
+    limit = (time.time() if now is None else now) - days * 86400
+    keep = _open_log_files()
+    deleted = []
+    try:
+        names = sorted(os.listdir(path))
+    except OSError as ex:
+        logger.warning(f'Logs: cannot list {path}: {ex}')
+        return deleted
+    for name in names:
+        base, _sep, suffix = name.partition('.log')
+        if not _sep or not base.startswith(LOG_PRUNE_PREFIXES) or (suffix and not suffix[1:].isdigit()):
+            continue
+        if name in keep:
+            continue
+        full = os.path.join(path, name)
+        try:
+            if os.path.isfile(full) and os.path.getmtime(full) < limit:
+                os.remove(full)
+                deleted.append(name)
+        except OSError as ex:
+            logger.warning(f'Logs: cannot delete {name}: {ex}')
+    if deleted:
+        logger.info(f'Logs: {len(deleted)} log files older than {days} days removed')
+    return deleted
 
 
 def tk_report_callback_exception(exc_type, exc, tb):
