@@ -79,6 +79,9 @@ class TestNoData(unittest.TestCase):
     def test_no_ports(self):
         v = view_at(1, ports=None)
         self.assertEqual(v.nodes['none:radio'].state, m.NODATA)
+        v = view_at(1, ports=[])                                  # known: none set up
+        self.assertEqual((v.nodes['none:radio'].state, v.nodes['none:radio'].lines), (m.OFF, ['sy_no_ports']))
+        self.assertNotIn('none:ip', v.nodes)
 
     def test_security_missing_means_question_not_guess(self):
         v = view_at(1, security=None)

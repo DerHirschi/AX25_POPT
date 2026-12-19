@@ -168,6 +168,8 @@ def _rate(prev: Optional['SchemaView'], node_id: str, rx, tx, ts: float) -> Tupl
         return None, None
     old = prev.counters.get(node_id)
     dt = ts - prev.ts
+    if dt <= 0 and old == (rx, tx):         # same source snapshot again: keep the last rate (STATISTIK>GUI-12)
+        return prev.rates.get(node_id, (None, None))
     if old is None or dt <= 0 or rx < old[0] or tx < old[1]:        # restart of a counter: no rate this tick
         return None, None
     return (rx - old[0]) / dt, (tx - old[1]) / dt
@@ -212,6 +214,10 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
             node = SchemaNode(f'none:{side}', 'port', tr('sy_ports'), (col, 0), side)
             node.state, node.lines = NODATA, [tr('sy_no_data')]
             view.nodes[node.id] = node
+    elif not radio:        # known, but no radio port configured: say so (the IP side has MCast/APRS-IS boxes)
+        node = SchemaNode('none:radio', 'port', tr('sy_ports'), (0, 0), 'radio')
+        node.state, node.lines = OFF, [tr('sy_no_ports')]
+        view.nodes[node.id] = node
     # services on the IP side without an own port box
     ip_row = min(len(ip), MAX_SIDE_PORTS)
     _mcast(view, inputs.get('mcast'), (4, ip_row), prev, tr)
