@@ -30,6 +30,7 @@ from gui.settings.guiDualPortSettings import DualPortSettingsWin
 from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
 from gui.settings.guiSettingsMain import SettingsMain
+from gui.guiToplevelBase import close_toplevel
 
 # Windows opened through open_settings_window(); each key has its own slot.
 SETTINGS_WINDOWS = {
@@ -391,8 +392,14 @@ class ToplevelManager:
         ]:
             if hasattr(wn, 'destroy_win'):
                 wn.destroy_win()
+            elif hasattr(wn, '_destroy_win'):   # older close name (APRS PN, PRP remote)
+                wn._destroy_win()
             if hasattr(wn, 'destroy'):
                 wn.destroy()
+        # Windows that stop their own threads/hand themselves to the win GC:
+        # close only, no raw destroy() afterwards.
+        for wn in (self.locator_calc_window, self.FileSend_win):
+            close_toplevel(wn)
     # ================================
 
 

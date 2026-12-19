@@ -127,5 +127,31 @@ class TestRealSettingsMap(unittest.TestCase):
             self.assertNotIn(key, tlm.SETTINGS_EXCLUSIVE)
 
 
+class TestShutdownPath(unittest.TestCase):
+    """ ToplevelManager.destroy_win() at program end (no Tk needed). """
+    def setUp(self):
+        self.calls = []
+        self.tm = tlm.ToplevelManager(SimpleNamespace(get_PH_mainGUI=lambda: None))
+
+    def _win(self, name, *methods):
+        return SimpleNamespace(**{m: (lambda m=m: self.calls.append(f'{name}.{m}')) for m in methods})
+
+    def test_old_close_name_is_used(self):
+        self.tm.prp_remote_win = self._win('prp', '_destroy_win', 'destroy')
+        self.tm.destroy_win()
+        self.assertEqual(self.calls, ['prp._destroy_win', 'prp.destroy'])
+
+    def test_destroy_win_preferred(self):
+        self.tm.mh_window = self._win('mh', 'destroy_win', '_destroy_win', 'destroy')
+        self.tm.destroy_win()
+        self.assertEqual(self.calls, ['mh.destroy_win', 'mh.destroy'])
+
+    def test_locator_and_file_send_closed_without_raw_destroy(self):
+        self.tm.locator_calc_window = self._win('loc', 'destroy_win', 'destroy')
+        self.tm.FileSend_win = self._win('fs', 'destroy_win', 'destroy')
+        self.tm.destroy_win()
+        self.assertEqual(self.calls, ['loc.destroy_win', 'fs.destroy_win'])
+
+
 if __name__ == '__main__':
     unittest.main()
