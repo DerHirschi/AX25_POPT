@@ -1,0 +1,154 @@
+"""
+Frozen SQLite schema of PoPT 2.127.11 (git 5f836cd4^, sql_db/sql_str.py: SQLITE_BBS_TABLES, SQLITE_APRS_TABLES,
+SQLITE_PORT_STATISTIK_TAB). Used by test_db_upgrade.py to build a database as that version left it.
+Do not edit: it is a snapshot of an old release, not the current schema.
+"""
+
+SQLITE_TABLES_2_127_11 = {
+    'pms_in_msg': (
+        'CREATE TABLE pms_in_msg (\n'
+        '\t`MSGID` INTEGER PRIMARY KEY AUTOINCREMENT,\n'
+        '\t`BID` varchar(20) NOT NULL,\n'
+        '\t`from_call` VARCHAR(100) NOT NULL,\n'
+        '\t`from_bbs` VARCHAR(100) NULL,\n'
+        '\t`to_call` varchar(100) NOT NULL,\n'
+        '\t`to_bbs` varchar(100) NULL,\n'
+        '\t`size` BIGINT UNSIGNED NULL,\n'
+        '\t`subject` varchar(100) NULL,\n'
+        '\t`header` BLOB,\n'
+        '\t`msg` LONGBLOB,\n'
+        '\t`path` VARCHAR(2048) NULL,\n'
+        '\t`time` varchar(30) NULL,\n'
+        '\t`rx_time` varchar(30) NULL,\n'
+        '\t`new` TINYINT(1) DEFAULT 1 NOT NULL,\n'
+        " `flag` varchar(2) DEFAULT 'IN' NOT NULL,\n"
+        ' `typ` varchar(2) NOT NULL\n'
+        ');\n'
+    ),
+    'fwdPaths': (
+        'CREATE TABLE fwdPaths (\n'
+        '`path` varchar(300) NOT NULL,\n'
+        'destBBS varchar(30) NOT NULL,\n'
+        'fromBBS varchar(30) NOT NULL,\n'
+        'hops TINYINT DEFAULT 0 NOT NULL,\n'
+        'destR1 varchar(10) NULL,\n'
+        'destR2 varchar(10) NULL,\n'
+        'destR3 varchar(10) NULL,\n'
+        'destR4 varchar(10) NULL,\n'
+        'destR5 varchar(10) NULL,\n'
+        'destR6 varchar(10) NULL,\n'
+        'lastUpdate varchar(30) NOT NULL,\n'
+        'PRIMARY KEY (`path`)\n'
+        ');\n'
+    ),
+    'fwdNodes': (
+        'CREATE TABLE fwdNodes (\n'
+        '`node` varchar(10) NOT NULL,\n'
+        'Address varchar(30) NULL,\n'
+        'destR1 varchar(10) NULL,\n'
+        'destR2 varchar(10) NULL,\n'
+        'destR3 varchar(10) NULL,\n'
+        'destR4 varchar(10) NULL,\n'
+        'destR5 varchar(10) NULL,\n'
+        'destR6 varchar(10) NULL,\n'
+        'locator varchar(8) NULL,\n'
+        'lastUpdate varchar(30) NOT NULL,\n'
+        'PRIMARY KEY (`node`)\n'
+        ');\n'
+    ),
+    'pms_out_msg': (
+        'CREATE TABLE pms_out_msg (\n'
+        '`MID` INTEGER PRIMARY KEY AUTOINCREMENT,\n'
+        '`BID` varchar(12),\n'
+        '`from_call` VARCHAR(10) NOT NULL,\n'
+        '`from_bbs` VARCHAR(40) NULL,\n'
+        '`from_bbs_call` VARCHAR(100) NULL,\n'
+        '`to_call` varchar(10) NOT NULL,\n'
+        '`to_bbs` varchar(40) NULL,\n'
+        '`to_bbs_call` varchar(10) NULL,\n'
+        '`size` BIGINT UNSIGNED NULL,\n'
+        '`subject` varchar(100) NULL,\n'
+        '`header` BLOB,\n'
+        '`msg` LONGBLOB,\n'
+        '`time` varchar(30) NULL,\n'
+        '`tx_time` varchar(30) NULL,\n'
+        '`utctime` varchar(30) NULL,\n'
+        '`type` varchar(1) NOT NULL,\n'
+        "`flag` varchar(2) DEFAULT 'E'\n"
+        ');\n'
+    ),
+    'pms_fwd_q': (
+        'CREATE TABLE pms_fwd_q (\n'
+        '`FWDID` varchar(20) NOT NULL,\n'
+        '`BID` varchar(12) NOT NULL,\n'
+        '`MID` INT NOT NULL,\n'
+        '`from_call` varchar(10) NOT NULL,`from_bbs` varchar(40) NOT NULL,`from_bbs_call` varchar(10) NOT NULL,`to_call` varchar(10) NOT NULL,`to_bbs` varchar(40) NOT NULL,`to_bbs_call` varchar(10) NOT NULL,`fwd_bbs_call` varchar(10) NOT NULL,`size` BIGINT UNSIGNED NULL,\n'
+        '`subject` varchar(100) NULL,\n'
+        '`type` varchar(1) NOT NULL,\n'
+        "`flag` varchar(2) DEFAULT 'F' NOT NULL,\n"
+        '`try` TINYINT DEFAULT 0,\n'
+        '`tx_time` varchar(30) NULL,\n'
+        'PRIMARY KEY (FWDID)\n'
+        ');\n'
+    ),
+    'APRSwx': (
+        'CREATE TABLE APRSwx (\n'
+        '`ID` INTEGER PRIMARY KEY AUTOINCREMENT,\n'
+        '`from_call` varchar(9) NOT NULL,\n'
+        '`to_call` varchar(9) NOT NULL,\n'
+        '`via` varchar(9),\n'
+        '`path` varchar(100) NOT NULL,\n'
+        '`port_id` varchar(6) NOT NULL,\n'
+        '`symbol` varchar(2),\n'
+        '`symbol_table` varchar(2),\n'
+        '`locator` varchar(8),\n'
+        '`distance` varchar(8),\n'
+        '`latitude` varchar(9),\n'
+        '`longitude` varchar(9),\n'
+        "`pressure` varchar(8) DEFAULT '',\n"
+        "`humidity` varchar(5) DEFAULT '',\n"
+        "`rain_1h` varchar(8) DEFAULT '',\n"
+        "`rain_24h` varchar(8) DEFAULT '',\n"
+        "`rain_since_midnight` varchar(8) DEFAULT '',\n"
+        "`temperature` varchar(5) DEFAULT '',\n"
+        "`wind_direction` varchar(8) DEFAULT '',\n"
+        "`wind_gust` varchar(8) DEFAULT '',\n"
+        "`wind_speed` varchar(8) DEFAULT '',\n"
+        "`luminosity` varchar(8) DEFAULT '',\n"
+        '`raw_timestamp` varchar(10) NOT NULL,\n'
+        '`rx_time` varchar(19) NOT NULL,\n'
+        "`comment` varchar(200) DEFAULT '');\n"
+    ),
+    'PortStatistic': (
+        'CREATE TABLE `PortStatistic`(\n'
+        '`ID` INTEGER PRIMARY KEY AUTOINCREMENT,\n'
+        '`time` varchar(19) NOT NULL,\n'
+        '`port_id` UNSIGNED TINYINT(255) NOT NULL,\n'
+        '`N_pack` UNSIGNED SMALLINT(255) DEFAULT 0,\n'
+        '`I` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`SABM` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`DM` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`DISC` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`REJ` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`SREJ` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`RR` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`RNR` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`UA` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`UI` UNSIGNED INT(255)  DEFAULT 0,\n'
+        '`FRMR` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_I` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_SABM` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_DM` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_DISC` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_REJ` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_SREJ` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_RR` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_RNR` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_UA` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`n_UI` UNSIGNED INT(255)  DEFAULT 0,\n'
+        '`n_FRMR` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`DATA_W_HEADER` UNSIGNED INT(255) DEFAULT 0,\n'
+        '`DATA` UNSIGNED INT(255) DEFAULT 0\n'
+        ');\n'
+    ),
+}
