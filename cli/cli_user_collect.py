@@ -2,8 +2,10 @@
 USER command: rows for cli/cli_user_list.py from the running node. Only reads (getattr with defaults,
 copies of the dicts); every source on its own: a missing or broken source leaves its rows out.
 
-Sources (owners): AX.25 connections of the ports (DEV-AX25/DEV-Core), NET/ROM L4 sessions and local
-links (DEV-NetRom, connection_manager.l4_sessions), telnet sessions (DEV-Telnet, sysop: IP).
+Sources (owners): AX.25 connections of the ports (DEV-AX25/DEV-Core), digipeated links
+(AX25Port.digi_rows(), DEV-AX25), NET/ROM L4 sessions and local links (DEV-NetRom,
+connection_manager.l4_sessions), converse channels (get_loConverse().user_rows(), DEV-Converse),
+telnet sessions (DEV-Telnet, sysop: IP).
 Deliberately NOT ConnectionManager.get_all_connections(): it renumbers channel indexes.
 """
 from datetime import datetime
@@ -131,7 +133,7 @@ def _is_uplink(conn, linked_out: set) -> bool:
     return True
 
 
-def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None) -> list:
+def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_channels=None) -> list:
     """ All USER rows of this node; own_conn: connection of the asking user ('>').
         telnet_ips / aliases given for tests; otherwise read here. """
     conns = []
@@ -149,6 +151,8 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None) -> list:
         telnet_ips = _telnet_ips(popt_handler)
     if aliases is None:
         aliases = _local_aliases(popt_handler)
+    if conv_channels is None:
+        conv_channels = _conv_channels(popt_handler)
     # the outgoing half of a pair: linked to an incoming connection (user, L4 or local target side)
     linked_out = set()
     for conn in conns:
@@ -162,10 +166,49 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None) -> list:
         try:
             row = conn_row(conn, aliases, telnet_ips)
             row['own'] = own_conn is not None and conn is own_conn
+            if row.get('target') == CLI_TARGET['CONV'] and id(conn) in conv_channels:
+                row['target'] = 'Conv {}'.format(conv_channels[id(conn)])
             rows.append(row)
         except Exception as ex:
             logger.debug('USER: connection skipped: {}'.format(ex))
+    known = {(r.get('up'), r.get('port')) for r in rows}
+    rows += [r for r in _digi_rows(popt_handler) if (r['up'], r['port']) not in known]
     return rows
+
+
+def _digi_rows(popt_handler) -> list:
+    """ Digipeated L2 links (PoPT only digipeats): rows for 'U L' / 'U +' only (digi=True). """
+    out = []
+    try:
+        ports = list((popt_handler.port_manager.ax25_ports or {}).values())
+    except Exception:
+        return out
+    for port in ports:
+        fnc = getattr(port, 'digi_rows', None)
+        if not callable(fnc):
+            continue
+        try:
+            for d in fnc() or ():
+                out.append(dict(kind='l2', digi=True, up=str(d.get('src', '')), dst=str(d.get('dst', '')),
+                                target=str(d.get('dst', '')), port=d.get('port'), st=str(d.get('st', '')),
+                                rx_bytes=d.get('rx_bytes'), tx_bytes=d.get('tx_bytes'), time=d.get('time'),
+                                state='con', calls=[str(d.get('dst', ''))]))
+        except Exception as ex:
+            logger.debug('USER: digi rows not readable: {}'.format(ex))
+    return out
+
+
+def _conv_channels(popt_handler) -> dict:
+    """ id(connection) -> converse channel of the local participants. """
+    out = {}
+    try:
+        conv = popt_handler.get_loConverse()
+        for r in (conv.user_rows() if conv is not None else ()) or ():
+            if r.get('conn') is not None and r.get('channel') is not None:
+                out[id(r['conn'])] = int(r['channel'])
+    except Exception as ex:
+        logger.debug('USER: converse not readable: {}'.format(ex))
+    return out
 
 
 def _telnet_ips(popt_handler) -> dict:

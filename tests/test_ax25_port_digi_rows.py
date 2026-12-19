@@ -56,5 +56,35 @@ class TestDigiRows(unittest.TestCase):
                           'WDB', 'WRB', 'WBB', 'RDB', 'RRB', 'RBB'])
 
 
+
+class TestDigiSnapshot(unittest.TestCase):
+    def test_snapshot(self):
+        rx = SimpleNamespace(to_call_str='MD1ABC', l3_state_id=5)
+        tx = SimpleNamespace(to_call_str='MD2XYZ-5', own_port=SimpleNamespace(port_id=4))
+        digi = FakeDigi(rx, tx)
+        port = _port({'a': digi, 'b': digi, 'c': FakeDigi(SimpleNamespace(to_call_str='MD3QQQ'), None),
+                      'd': object()})
+        port._digi_frames = {'rx': 7, 'tx': 6, 'ui': 2}
+        snap = port.digi_snapshot()
+        self.assertEqual(snap, {'active': 2,
+                                'routes': [(2, 4, 'MD1ABC', 'MD2XYZ-5'), (2, None, 'MD3QQQ', '')],
+                                'frames': {'rx': 7, 'tx': 6, 'ui': 2}})
+        snap['frames']['rx'] = 0                  # a copy, not the live counter
+        self.assertEqual(port._digi_frames['rx'], 7)
+
+    def test_counters(self):
+        from classes.CLbuffers import ListBuffer
+        port = _port({})
+        port._digi_frames = {'rx': 0, 'tx': 0, 'ui': 0}
+        port._digi_buf = ListBuffer()
+        port._digi_TXD = 0
+        port._port_cfg = {'parm_MaxFrame': 5}
+        port.tx = lambda frame: None
+        for flag in ('UI', 'I', 'UI'):
+            port.add_frame_to_digiBuff(SimpleNamespace(ctl_byte=SimpleNamespace(flag=flag)))
+        self.assertTrue(port._tx_digi_buf())
+        self.assertEqual(port.digi_snapshot()['frames'], {'rx': 3, 'tx': 3, 'ui': 2})
+
+
 if __name__ == '__main__':
     unittest.main()

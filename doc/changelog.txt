@@ -141,6 +141,8 @@ Fixes:
 - AXIP-MCast-Server: neue Kanaloption "Own station/RX-Echo" (Standard aus): Frames, die die
   eigene Station oder das RX-Echo auf dem MCast-Port sendet, gehen an die Mitglieder dieses
   Kanals. Bisher kamen RX-Echo-Frames dort nie an (sie wurden im AXIP-Port verworfen).
+- AXIP-MCast-Server: Ein zweiter AXIP-Port mit Multicast-Schalter (nur einer ist möglich) gab
+  seine empfangenen und gesendeten Frames trotzdem an den MCast-Server weiter.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur
@@ -394,6 +396,8 @@ Neue Implementierungen / Funktionen:
 - Sicherheit: neue Regel "cmd_probe" – unbekannte oder nicht erlaubte Konsolen-Befehle (aus dem
   Befehlslog, ohne Argumente) zählen als Ereignis des Dienstes "cli"; 20 in 10 Minuten = Meldung
   (ab Werk nur melden).
+- Sicherheit: Beispiel-Filter und -Jail für fail2ban in doc/Scripts/fail2ban/ (übernimmt die
+  Sperren aus dem optionalen fail2ban-Log in die Firewall des Rechners).
 - Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
   Fehlversuche desselben Dienstes zurück. SYS-Login (Baycom): einzelne falsche Antworten bleiben
   absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login

@@ -45,13 +45,15 @@ SNAPSHOT_EVENTS = 300
 SNAPSHOT_BANS = 2000
 FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
 MAX_QUEUE_PER_PUMP = 5000
+MAX_SVC_KEYS = 200          # (service, port_id) counters for the per-service status (system schema)
+SVC_MINUTES = 61            # minute buckets kept per service (last hour)
 
 # kinds that are 'failures' (fail2ban log)
 FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe', 'login_fail',
                         'login_fail_series',
                         'not_whitelisted'))
 # kinds that never feed a rule window
-NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked'))
+NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked', 'mcast_notice_limit'))
 
 
 def hour_floor(ts: float) -> float:
@@ -95,6 +97,7 @@ class SecurityEngine:
         self._hour = _new_hour(hour_floor(clock()))
         self._hours = deque(maxlen=HOURS_KEPT)
         self._services = {}                 # (service, port_id) -> {'proto', 'local', 'since'}
+        self._svc = {}                      # (service, port_id) -> {'m': deque [minute, events, alerts], 'last'}
         self._alert_callbacks = []
         self._tick_callbacks = []
         self._seq = 0                       # running number of live events (GUI change detection)
@@ -331,8 +334,39 @@ class SecurityEngine:
                 window.clear()
                 self._fire(rule, ip, service, port_id, ts)
 
+    def _svc_count(self, service: str, port_id: int, ts: float, alert: bool = False):
+        """ Per-service minute counters (worker thread) for status['per_service']. """
+        key = (service, port_id)
+        ent = self._svc.get(key)
+        if ent is None:
+            if len(self._svc) >= MAX_SVC_KEYS:
+                return
+            ent = self._svc[key] = {'m': deque(maxlen=SVC_MINUTES), 'last': 0.0}
+        minute = minute_floor(ts)
+        minutes = ent['m']
+        if not minutes or minutes[-1][0] < minute:
+            minutes.append([minute, 0, 0])
+        minutes[-1][2 if alert else 1] += 1
+        if not alert and ts > ent['last']:
+            ent['last'] = ts
+
+    def _per_service(self, now: float, bans: list) -> dict:
+        """ {(service, port_id): {'events_1h', 'alerts_1h', 'last'}} plus bans per service name. """
+        since = minute_floor(now - 3600)
+        ret = {}
+        for key, ent in list(self._svc.items()):
+            minutes = [m for m in list(ent['m']) if m[0] >= since]
+            ret[key] = {'events_1h': sum(m[1] for m in minutes), 'alerts_1h': sum(m[2] for m in minutes),
+                        'last': ent['last']}
+        by_service = {}
+        for ban in bans:
+            name = ban.get('service') or ''
+            by_service[name] = by_service.get(name, 0) + 1
+        return {'lines': ret, 'bans': by_service}
+
     def _record_event(self, event: dict):
         self._events.append(event)
+        self._svc_count(event['service'], event['port'], event['t'])
         key = f"{event['service']}:{event['kind']}"
         events = self._hour['events']
         events[key] = events.get(key, 0) + 1
@@ -388,6 +422,7 @@ class SecurityEngine:
                  'mode': rule.mode, 'protected': protected, 'reason': reason}
         self._alerts.append(alert)
         self._hour['alerts'] += 1
+        self._svc_count(service, port_id, ts, alert=True)
         self.store.put('actions', dict(alert, action='alert'))
         logger.info(f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
         for fnc in list(self._alert_callbacks):
@@ -564,6 +599,7 @@ class SecurityEngine:
                 'errors': self.errors + self.store.errors,
                 'dropped': self.dropped_events + self.store.dropped,
                 'f2b_log': self.f2b.enabled,
+                'per_service': self._per_service(now, bans),
             },
             'bans': bans[:SNAPSHOT_BANS],
             'calls': self.calls.list(),
