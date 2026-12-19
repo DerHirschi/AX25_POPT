@@ -89,8 +89,14 @@ from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END
 from cfg.logger_config import logger
 from cfg.log_helpers import fmt_hex
+import crcmod.predefined
+
 from ax25 import crc_x25
-from fnc.crc_fnc import crc16_ccitt
+
+# SMACK CRC (SMACK 1.0, DL5UE/DK5SG; doc-other/specs/SMACK.DOC): CRC16 x^16+x^15+x^2+1, reflected, initial value 0,
+# over the command byte and the data, appended low byte first. ("crc-16" in crcmod = CRC-16/ARC, check 0xBB3D)
+# K10: PoPT used CRC-CCITT (0x1021, init 0xFFFF) before, which no SMACK TNC computes.
+crc16_smack = crcmod.predefined.mkCrcFun('crc-16')
 
 
 #############################
@@ -192,6 +198,7 @@ class Kiss:
         self._can_smack_ext     = False     # Cfg. SMACK-EXT lookup (buggy)
         #
         self._no_crc_count      = 0
+        self._crc_ok_count      = 0         # 'auto': consecutive matching CRCs (K4)
         self._is_smack          = False
         self._is_smack_ext      = False     # SMACK-EXTENDED (The Firmware 2.42)
         # TNC EMU Ctrl
@@ -218,15 +225,16 @@ class Kiss:
                 cmd = end_cmd
             end_cmd = [(cmd, cr)]
 
+        start_cmd = self._drop_hostmode_start(start_cmd, port_cfg.get('parm_PortNr', -1))
         self._START_TNC_KISS = self._build_tnc_cmds(start_cmd)
         self._END_TNC_KISS   = self._build_tnc_cmds(end_cmd)
 
-        # SET TNC-Parameter
-        self._txd_frame    = FEND + KISS_TXD(self._tnc_ch)  + bytes.fromhex(hex(port_cfg.get('parm_kiss_TXD', 35))[2:].zfill(2))   + FEND
-        self._pers_frame   = FEND + KISS_PERS(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Pers', 160))[2:].zfill(2)) + FEND
-        self._slot_frame   = FEND + KISS_SLOT(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Slot', 30))[2:].zfill(2))  + FEND
-        self._tail_frame   = FEND + KISS_TAIL(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Tail', 15))[2:].zfill(2))  + FEND
-        self._duplex_frame = FEND + KISS_DUPL(self._tnc_ch) + bytes.fromhex(str(port_cfg.get('parm_kiss_F_Duplex', 0)).zfill(2))   + FEND
+        # SET TNC-Parameter (KISS_TXD() & co. already start with FEND - one FEND per frame, no empty frame before)
+        self._txd_frame    = KISS_TXD(self._tnc_ch)  + bytes.fromhex(hex(port_cfg.get('parm_kiss_TXD', 35))[2:].zfill(2))   + FEND
+        self._pers_frame   = KISS_PERS(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Pers', 160))[2:].zfill(2)) + FEND
+        self._slot_frame   = KISS_SLOT(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Slot', 30))[2:].zfill(2))  + FEND
+        self._tail_frame   = KISS_TAIL(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Tail', 15))[2:].zfill(2))  + FEND
+        self._duplex_frame = KISS_DUPL(self._tnc_ch) + bytes.fromhex(str(port_cfg.get('parm_kiss_F_Duplex', 0)).zfill(2))   + FEND
 
         # one INFO line (TXD/Pers/... are in the port init line), TNC commands at DEBUG
         fcs_note = ' (Direwolf default)' if port_cfg.get('parm_kiss_fcs_mode', 'auto') == 'off' else ''
@@ -235,6 +243,19 @@ class Kiss:
         logger.debug(f"Port {self._port_id}: KISS start_cmd={self._START_TNC_KISS} end_cmd={self._END_TNC_KISS}")
 
     ######################################################################
+    @staticmethod
+    def _drop_hostmode_start(cmd_list: list, port_id):
+        """ H1: 'JHOST1' switches a TheFirmware TNC into WA8DED host mode, it reads every following KISS frame
+            as host mode block afterwards (permanent desync). It never belongs into a KISS start sequence. """
+        res = []
+        for cmd, cr in cmd_list:
+            if b'JHOST1' in bytes(cmd):
+                logger.warning(f"Port {port_id}: KISS start command {bytes(cmd)} skipped: JHOST1 switches the TNC "
+                               f"into WA8DED host mode, not into KISS")
+                continue
+            res.append((cmd, cr))
+        return res
+
     @staticmethod
     def _build_tnc_cmds(cmd_list: list):
         res = bytearray()
@@ -371,11 +392,9 @@ class Kiss:
                 return True
             # if inp.startswith(FEND + SMACK_FRAME_0):
             if int(inp[1] / 16) in range(8, 16):
-                logger.warning(f"Kiss: Received Frame for TNC-SMACK-CH {inp[1] - 128}. Multi-Channel TNCs are not supported yet.")
-                #logger.warning(f"Kiss: SMACK is not supported yet.")
-                logger.warning(f"Kiss: {inp}")
-                self._is_smack = True
-                self._fcs_mode = 'on'
+                # K5: not decodable (bad SMACK CRC, parameter echo): no mode switch here, only a valid
+                # SMACK frame switches (decode_tnc_multi_ch)
+                logger.warning(f"Kiss: Received undecodable frame, command byte 0x{inp[1]:02x} > {inp}")
                 return True
             logger.warning(f"Kiss: TNC KISS Frames ? > {inp}")
             return True
@@ -393,13 +412,22 @@ class Kiss:
 
     @staticmethod
     def _get_smack_crc(de_kissed_frame: bytes):
-        if len(de_kissed_frame) < 2:
-            return de_kissed_frame, 0, 0
+        """ de_kissed_frame: command byte + data + CRC (low, high), already un-escaped """
+        if len(de_kissed_frame) < 3:
+            return de_kissed_frame, 0, -1
 
         crc_received = int.from_bytes(de_kissed_frame[-2:], 'little')
         pack = de_kissed_frame[:-2]
-        calc_crc = crc16_ccitt(pack)
+        calc_crc = crc16_smack(bytes(pack))
         return pack, crc_received, calc_crc
+
+    @staticmethod
+    def _unescape(data: bytes):
+        return data.replace(FESC_TFEND, FEND).replace(FESC_TFESC, FESC)
+
+    @staticmethod
+    def _escape(data: bytes):
+        return data.replace(FESC, FESC_TFESC).replace(FEND, FESC_TFEND)
 
     #############################################################
     # KISS it
@@ -420,27 +448,31 @@ class Kiss:
             return None, None
         if not inp.startswith(FEND):
             return None, None
-        if inp[1] / 16 not in range(0, 16):
-            # No KISS-Data Frames 00, 10, 20, ...
-            logger.warning(f"De-Kiss: No KISS/SMACK-Data Frames: {int(inp[1] / 16)} ")
-            logger.debug(f"> {inp}")
-            logger.debug(f"> {inp.hex()}")
+        # K2: several FENDs in a row are allowed between frames ("C0 C0 00 ..."); they delimit empty frames
+        body = bytes(inp).strip(FEND)
+        if not body:
+            return None, None
+        cmd = body[0]
+        if cmd == FESC[0]:
+            # escaped command byte: SMACK channel 4 (0xC0) needs FESC TFEND
+            cmd = self._unescape(body[:2])[0]
+        if cmd & 0x0F:
+            # No KISS-Data Frame: parameter echo, G8BPQ multi-drop ack ($xC) / poll ($xE) (K11, not supported)
+            if (cmd & 0x0F) in (0x0C, 0x0E):
+                logger.debug(f"De-Kiss: G8BPQ multi-drop frame 0x{cmd:02x} not supported, ignored")
+            else:
+                logger.debug(f"De-Kiss: No KISS/SMACK-Data Frame: 0x{cmd:02x} > {inp.hex()}")
             return None, None
 
         if self._is_smack_ext:
             # SMACK-EXT
-            tnc_ch       = int(inp[1] / 16)
-            org_pack     = inp[1:-1]
-            return self._do_smack_ext_crc_in_packet(org_pack), tnc_ch
+            tnc_ch       = cmd >> 4
+            return self._do_smack_ext_crc_in_packet(body), tnc_ch
 
-        if inp[1] / 16 in range(0, 8):
+        if not cmd & 0x80:
             # KISS & SMACK-EXT
-            #logger.debug(f"De-Kiss: Receiving packet on TNC Channel: {int(inp[1] / 16)} ")
-            #logger.debug(f"> {inp}")
-            #logger.debug(f"> {inp.hex()}")
-
-            tnc_ch       = int(inp[1] / 16)
-            org_pack     = inp[1:-1]
+            tnc_ch       = cmd >> 4
+            org_pack     = body
             ###################################
             # SMACK-EXT Erkennung (vor Escaping!) ---
             if self._can_smack_ext:
@@ -463,21 +495,18 @@ class Kiss:
                     return None, None
             ###################################
             # Escape KISS
-            org_pack = org_pack.replace(FESC_TFEND, FEND)
-            org_pack = org_pack.replace(FESC_TFESC, FESC)
-            return self._do_kiss_crc_in_packet(org_pack), tnc_ch
+            return self._do_kiss_crc_in_packet(self._unescape(org_pack)), tnc_ch
 
-        if int(inp[1] / 16) in range(8, 16):
-            # SMACK
-            logger.warning(f"De-Kiss: Receiving SMACK packet on TNC Channel: {int(inp[1] / 16)} ")
-            # logger.warning(f"Kiss: SMACK is not supported yet.")
-            logger.warning(f"Kiss: {inp}")
-            tnc_ch         = int(inp[1] / 16)
+        # SMACK: bit 7 of the command byte = data frame with CRC, channel in bits 4-6.
+        # The CRC is checked after un-escaping (SMACK 1.0, chapter 4).
+        tnc_ch = (cmd >> 4) & 0x07
+        frame  = self._do_smack_crc_in_packet(self._unescape(body))
+        if frame is not None and not self._is_smack:
+            # SMACK 1.0: the host sends with CRC as soon as it received the first valid CRC frame,
+            # only a reset ends that (K2/K8: only a *valid* SMACK frame switches)
+            logger.info(f"Port {self._port_id}: SMACK frame received, sending with CRC from now on")
             self._is_smack = True
-            self._fcs_mode = 'on'
-            org_pack = inp[1:-1]
-            return self._do_smack_crc_in_packet(org_pack), tnc_ch
-        return None, None
+        return frame, tnc_ch
 
     def de_kiss_ax25kernel(self, inp: bytes):
         """
@@ -492,17 +521,14 @@ class Kiss:
             return inp
         if len(inp) < 2:
             return None
-        if inp[0] / 16 not in range(0, 8):
+        if inp[0] & 0x8F:
+            # not a data frame (command byte) or no KISS channel 0-7
             return None
-        if int(inp[0] / 16) in range(1, 8):
-            logger.warning(f"De-Kiss ax25Kernel: Receiving packet on TNC Channel: {int(inp[0] / 16)} ")
-        ###################################
-        # Escape
-        org_pack = inp[1:]
-        org_pack = org_pack.replace(FESC_TFEND, FEND)
-        org_pack = org_pack.replace(FESC_TFESC, FESC)
-
-        return self._do_kiss_crc_in_packet(org_pack)
+        if inp[0] >> 4:
+            logger.warning(f"De-Kiss ax25Kernel: Receiving packet on TNC Channel: {inp[0] >> 4} ")
+        # K9: the kernel (mkiss) does the KISS escaping itself and delivers <KISS byte><AX.25 frame>;
+        # _do_kiss_crc_in_packet() strips the KISS byte (before: it got inp[1:] and stripped one more byte)
+        return self._do_kiss_crc_in_packet(bytes(inp))
 
     def _do_kiss_crc_in_packet(self, org_pack: bytes):
         if self._fcs_mode == 'off':
@@ -511,12 +537,17 @@ class Kiss:
         pack, recv_crc, calc_crc = self._get_crc(org_pack)
         if recv_crc == calc_crc:
             if self._fcs_mode == 'auto':
-                logger.info(f"KISS CRC OK → using KISS | Port {self._port_id}")
-                self._fcs_mode = 'on'
+                # K4: a single matching CRC can be chance (1:65536) - switch for good after 3 in a row only
+                self._crc_ok_count += 1
+                self._no_crc_count  = 0
+                if self._crc_ok_count >= 3:
+                    logger.info(f"KISS CRC OK → using KISS | Port {self._port_id}")
+                    self._fcs_mode = 'on'
             return pack[1:]
 
         if self._fcs_mode == 'auto':
             logger.info("KISS CRC failed → no valid mode")
+            self._crc_ok_count = 0
             self._no_crc_count += 1
             if self._no_crc_count > 3:
                 self._fcs_mode = 'off'
@@ -559,23 +590,18 @@ class Kiss:
         if not self.is_enabled:
             return inp
 
-        if self._fcs_mode == 'on':
-            if self._is_smack:
-                calc_crc = crc16_ccitt(inp)  # ← SMACK CRC!
-                inp = inp + calc_crc.to_bytes(2, 'little')  # ← Little-Endian!
-            else:
-                calc_crc = crc_x25(inp)
-                inp = inp + calc_crc
-
-        # SMACK braucht KEIN Escaping!
         if self._is_smack:
-            return FEND + SMACK_FRAME_0 + inp + FEND
-        else:
-            inp = inp.replace(FESC, FESC_TFESC)
-            inp = inp.replace(FEND, FESC_TFEND)
+            # SMACK 1.0: CRC16 over command byte + data, low byte first, then the usual KISS escaping
+            # (K8/K10: before, CRC-CCITT of the data only, .to_bytes() on bytes -> AttributeError, no escaping)
+            cmd = bytes([0x80 | ((tnc_channel & 0x07) << 4)])
+            block = cmd + bytes(inp)
+            return FEND + self._escape(block + crc16_smack(block).to_bytes(2, 'little')) + FEND
 
-            # return KISS_DATA_FRAME_0(inp)
-            return KISS_DATA_FRAME(inp, tnc_channel)
+        if self._fcs_mode == 'on':
+            # K3: crc_x25() returns int; the CRC covers the command byte like on receive (_get_crc)
+            inp = bytes(inp) + crc_x25(KISS_CHANNEL_TAB[tnc_channel] + bytes(inp)).to_bytes(2, 'little')
+
+        return KISS_DATA_FRAME(self._escape(bytes(inp)), tnc_channel)
 
     def kiss_ax25kernel(self, inp: bytearray):
         """
@@ -590,13 +616,10 @@ class Kiss:
             return inp
 
         if self._fcs_mode == 'on':
-            calc_crc = crc_x25(inp)
-            inp = inp + calc_crc
-
-        inp = inp.replace(FESC, FESC_TFESC)
-        inp = inp.replace(FEND, FESC_TFEND)
-
-        return AX25KERNEL_DATA_FRAME_0(inp)
+            # K3: crc_x25() returns int
+            inp = bytes(inp) + crc_x25(DATA_FRAME_0 + bytes(inp)).to_bytes(2, 'little')
+        # K9: no escaping - the kernel KISS driver (mkiss) escapes itself
+        return AX25KERNEL_DATA_FRAME_0(bytes(inp))
 
 
     #############################################################################
@@ -614,3 +637,67 @@ class Kiss:
         return self._START_TNC_KISS
 
 
+class KissDeframer:
+    """
+    Stream framing for KISS byte streams (TCP, serial) - finding K1/K2/K6.
+    A socket read or serial read is no frame boundary: one read may hold several frames, half a frame,
+    or several FENDs in a row. feed() collects the bytes and returns the complete frames, each as
+    FEND + body + FEND (still escaped, input for Kiss.decode_tnc_multi_ch()).
+    Like the Linux mkiss driver every FEND ends a frame and starts the next one; empty frames
+    (FEND FEND) are dropped. Bytes before the first FEND (TNC banner, echo of start commands) are
+    collected as text (pop_text()).
+    """
+    MAX_FRAME = 4096        # longer without FEND: garbage, drop and wait for the next FEND
+    MAX_TEXT  = 256
+
+    def __init__(self):
+        self._buf       = bytearray()
+        self._in_frame  = False
+        self._text      = bytearray()
+        self.dropped    = 0
+
+    def reset(self):
+        self._buf.clear()
+        self._text.clear()
+        self._in_frame  = False
+
+    def feed(self, data: bytes) -> list:
+        frames = []
+        if not data:
+            return frames
+        buf = self._buf
+        buf += data
+        while buf:
+            if not self._in_frame:
+                i = buf.find(0xC0)
+                if i < 0:
+                    self._add_text(buf)
+                    buf.clear()
+                    break
+                if i:
+                    self._add_text(buf[:i])
+                del buf[:i + 1]
+                self._in_frame = True
+                continue
+            j = buf.find(0xC0)
+            if j < 0:
+                if len(buf) > self.MAX_FRAME:
+                    self.dropped += 1
+                    buf.clear()
+                    self._in_frame = False
+                break
+            if j:
+                frames.append(FEND + bytes(buf[:j]) + FEND)
+            # the closing FEND opens the next frame
+            del buf[:j + 1]
+        return frames
+
+    def _add_text(self, data):
+        room = self.MAX_TEXT - len(self._text)
+        if room > 0:
+            self._text += data[:room]
+
+    def pop_text(self) -> bytes:
+        text = bytes(self._text)
+        self._text.clear()
+        return text

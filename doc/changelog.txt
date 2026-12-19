@@ -1,6 +1,23 @@
 ###########################################################################################################
 # 2.127.x
 Fixes:
+- KISS-TCP/KISS seriell/AGWPE: Kamen zwei Frames in einem TCP-Paket an, wurden sie zu einem
+  verschmolzen; ein auf zwei Pakete verteiltes Frame ging verloren. Der Datenstrom wird jetzt
+  sauber in Frames zerlegt. KISS seriell liest nicht mehr Byte für Byte.
+- KISS: Zwei FEND-Bytes hintereinander (C0 C0, bei vielen TNCs üblich) schalteten den Port
+  dauerhaft in den SMACK-Modus; danach scheiterte jedes Senden (Port praktisch tot bis zum
+  Neustart). Nur ein SMACK-Frame mit gültiger Prüfsumme schaltet jetzt um.
+- SMACK: Prüfsumme nach SMACK-Spezifikation (CRC16, wie WAMPES/TNC-Firmware) statt CRC-CCITT;
+  Senden mit SMACK brach mit Fehler ab, empfangene SMACK-Frames wurden alle verworfen.
+- KISS mit FCS ("on"): Senden brach mit Fehler ab. Bei "auto" schaltet erst die dritte passende
+  Prüfsumme in Folge auf "on" (vorher reichte ein zufälliger Treffer).
+- Linux-Kernel-Port (AX25KERNEL): beim Empfang fehlte jedem Frame das erste Byte, Bytes C0/DB
+  wurden doppelt maskiert bzw. verfälscht. KISS-Parameter für den Kernel-Port ohne falsches C0.
+- KISS: TNC-Parameter (TXD, Persistence, ...) wurden mit doppeltem FEND (Leerframe davor)
+  gesendet.
+- KISS-Startbefehle: "JHOST1" schaltet einen TNC mit TheFirmware in den WA8DED-Hostmode statt in
+  KISS und wird beim Start jetzt übersprungen (Warnung im Log). Auswahlliste: Start bietet
+  "Hostmode verlassen" (Hostmode-Befehl JHOST0), Ende bietet "zurück in den Hostmode" (JHOST1).
 - MH-Liste/Port-Statistik: alle neuen MH-Einträge teilten sich eine Ziel- und eine
   Routenliste, "zuerst gehört" war die Startzeit des Programms; in gespeicherten
   MH-Dateien wird das beim Laden repariert.

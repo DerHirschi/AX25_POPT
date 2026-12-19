@@ -56,6 +56,7 @@ def _kiss_serial(device):
     port.device = device
     port.device_is_running = True
     port._loop_is_running = True
+    port._init_kiss_rx()                # X3: stream framing state (K1)
     return port
 
 
