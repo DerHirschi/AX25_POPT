@@ -239,6 +239,20 @@ class TestWrites(unittest.TestCase):
         self.db.bbs_trash_out_msg_by_MID([4])
         self.assertIsNone(self.one("SELECT MID FROM pms_out_msg WHERE MID=4"))
 
+    def test_in_mark_table(self):
+        """ BBS B0.17 (BBS>DB-5): marks live in pms_in_mark; created on start for old DBs, removed with the mail. """
+        old = make_memory_db(with_data=False)
+        old.db.conn.execute("DROP TABLE pms_in_mark")
+        with self.assertLogs('PoPT', 'WARNING'):
+            old.check_tables_exists('bbs')
+        old.db.conn.execute(sql_str.SQL_CREATE_PMS_IN_MARK_TAB)       # the repair tool: no error on a second run
+        mark = "INSERT INTO pms_in_mark (MSGID, BID, mark, ts) VALUES (?,?,'TEXT_INCOMPLETE',?)"
+        self.conn.executemany(mark, [(6, 'B3', STAT_TIME), (2, 'P1', STAT_TIME)])
+        self.conn.commit()
+        self.db.bbs_trash_in_msg_by_MID([6])
+        self.assertIsNone(self.one("SELECT MSGID FROM pms_in_msg WHERE MSGID=6"))
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT MSGID FROM pms_in_mark")], [2])
+
     def test_bid_counter(self):
         self.db.pms_set_bid(100)
         self.assertEqual(self.db.pms_get_bid(), 99)
