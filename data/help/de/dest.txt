@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (dest, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short FlexNet-Ziele
+@syntax D [*]
+@syntax D [-]<qualität> [<<nachbar>] [maske]
+@syntax D <call>
+@see NODES, ROUTES
+Wie NODES, für FlexNet-Ziele mit ihren SSID-Bereichen.
+D <call> zeigt die Wege zu diesem Ziel.

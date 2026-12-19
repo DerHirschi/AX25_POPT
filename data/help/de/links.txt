@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (links, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Eingetragene Links dieses Knotens
+@syntax L
+@see ROUTES, ROUTING
+Listet die eingetragenen Links (Typ, Port, Alias:Rufzeichen, Digis).
+@sysop
+L + <typ> <port> <alias>:<call> [digi1 [digi2]] [INFO=<text>]
+L - <typ> <port> <call>
+Typen: L, L+ (lokal), N-, N, N+ (NET/ROM), I (INP), F (FlexNet).
+Proxy-Links (P) gibt es nicht. Die Änderung wird gespeichert und vom
+Routing neu geladen.
+Beispiel:
+  L + N 1 NODE:MD1NOD

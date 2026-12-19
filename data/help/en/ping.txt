@@ -1,0 +1,7 @@
+# PoPT CLI help (ping, en) - lines <= 79 chars, see data/help/README.txt
+@short Ping an IP address over the packet network
+@syntax PING <a.b.c.d>
+@see IPROUTE, IPADDR
+Sends an ICMP echo request over the IP route; the answer is shown when it
+comes back (up to 60 s). Needs an own IP address (IPA). Numbers only, no
+host names. Not possible from ports with a port filter (e.g. Telnet).

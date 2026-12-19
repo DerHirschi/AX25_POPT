@@ -1,0 +1,19 @@
+# PoPT CLI help (nodes, en) - lines <= 79 chars, see data/help/README.txt
+@short NET/ROM nodes known to this node
+@syntax N [*]
+@syntax N [-]<quality> [<<neighbour>] [mask]
+@syntax N <node|alias> [*]
+@see DEST, ROUTES, L3MHEARD, CONNECT
+N lists the reachable nodes (TheNetNode syntax). N * also shows hidden
+nodes and quality/port. Filters: a number = minimum quality (-number =
+maximum), <call = only nodes over this neighbour, a mask with * or ? on
+call and alias (ALIAS: = alias only, :CALL = call only).
+N <node> shows the routes to this node and starts a route test; the
+answer comes when it is back (up to 2 minutes).
+Examples:
+  N
+  N 100 <MD1NOD
+  N DB*
+  N MD1NOD
+@sysop
+N <node> VIA <neighbour>: route test over this first hop (PoPT).

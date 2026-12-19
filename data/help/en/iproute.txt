@@ -1,0 +1,10 @@
+# PoPT CLI help (iproute, en) - lines <= 79 chars, see data/help/README.txt
+@short IP routes of this node
+@syntax IPR [a.b.c.d[/bits]]
+@see ARP, IPADDR, PING
+Lists the IP routes (TheNetNode IPROUTE), or only the route for one
+address or network.
+@sysop
+IPR a.b.c.d/bits + [D] [port|K|NETROM] [gateway] [metric]
+IPR a.b.c.d/bits -
+D = dynamic route, K = kernel interface (see KERNELIF), default NETROM.

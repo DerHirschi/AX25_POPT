@@ -1,0 +1,8 @@
+# PoPT CLI help (dest, en) - lines <= 79 chars, see data/help/README.txt
+@short FlexNet destinations
+@syntax D [*]
+@syntax D [-]<quality> [<<neighbour>] [mask]
+@syntax D <call>
+@see NODES, ROUTES
+Like NODES, for FlexNet destinations with their SSID ranges.
+D <call> shows the routes to this destination.

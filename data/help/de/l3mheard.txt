@@ -1,0 +1,9 @@
+# PoPT CLI-Hilfe (l3mheard, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Gehörte NET/ROM-Knoten (Schicht 3)
+@syntax L3 [<n>|*|<call>|maske]
+@see NODES, MH
+Auf Schicht 3 gehörte Knoten, die neuesten zuerst (Standard 10). * = alle
+Einträge, ein Rufzeichen oder eine Maske mit * oder ? = nur passende.
+@sysop
+L3 = <n> setzt die Größe der Liste, L3 - [<call>] löscht einen Eintrag oder
+die ganze Liste.

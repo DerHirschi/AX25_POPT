@@ -18,33 +18,13 @@ class NodeCLI(DefaultCLI):
     def init(self):
         # Routing commands in TheNetNode syntax (NODES, ROUTES, LINKS, ...)
         self._routing_cmds = CliCmdRouting(self)
-        rt = self._routing_cmds
-        self._command_set.update({
-            # CMD: (needed lookup len(cmd), cmd_fnc, Help-Str, Str-Vars allowed)
-            'NODES':    (1, rt.cmd_nodes,    'NET/ROM Nodes  (N [*|qual|mask|<call>])',        False),
-            'DEST':     (1, rt.cmd_dest,     'FlexNet Destinations',                           False),
-            'ROUTES':   (1, rt.cmd_routes,   'Routing Links  (R [*|<call>])',                  False),
-            'LINKS':    (1, rt.cmd_links,    'Links (Sysop: L +/- TYP PORT ALIAS:CALL [Digis])', False),
-            'PARMS':    (2, rt.cmd_parms,    'Routing Parameters (Sysop: PA <nr> <value>)',    False),
-            'L4PARMS':  (2, rt.cmd_l4parms,  'L4 / N- Parameters (Sysop: L4 <nr> <value>)',    False),
-            'L3MHEARD': (2, rt.cmd_l3heard,  'L3 MHeard (heard NET/ROM nodes)',                False),
-            'ROUTING':  (5, rt.cmd_routing,  'Routing status / circuits / log (PoPT)',         False),
-        })
+        self._register(self._routing_cmds, CliCmdRouting.CLI_CMDS)
         # IP over NET/ROM / AX.25 (TNN IPROUTE, ARP, IPADDR, PING, KERNELIF, STAT I)
         self._ip_cmds = CliCmdIp(self)
-        ip = self._ip_cmds
-        self._command_set.update({
-            'IPROUTE':  (3, ip.cmd_iproute,  'IP Routes (Sysop: IPR a.b.c.d/bits +/- ...)',    False),
-            'ARP':      (3, ip.cmd_arp,      'ARP Table (Sysop: ARP a.b.c.d +/- ...)',         False),
-            'IPADDR':   (3, ip.cmd_ipaddr,   'Own IP address (Sysop: IPA a.b.c.d/bits)',       False),
-            'PING':     (2, ip.cmd_ping,     'PING <ipaddr>',                                  False),
-            'KERNELIF': (4, ip.cmd_kernelif, 'Kernel IP interface (Sysop, TUN)',               False),
-            'IPSTAT':   (3, ip.cmd_ipstat,   'IP statistics (TNN STAT I) [*]',                 False),
-        })
+        self._register(self._ip_cmds, CliCmdIp.CLI_CMDS)
         # Telnet access log (sysop only, not in the right levels: see get_allowed_cmds)
         self._telnet_cmds = CliCmdTelnet(self)
-        self._command_set['TNLOG'] = (5, self._telnet_cmds.cmd_tnlog, 'Telnet access log (Sysop) [n|S|F] [call]',
-                                      False)
+        self._register(self._telnet_cmds, CliCmdTelnet.CLI_CMDS)
         # TNN abbreviations: N = NODES, PA = PARMS
         for cmd, look_len in (('NAME', 2), ('PATH', 3)):
             if cmd in self._command_set:
