@@ -1,7 +1,7 @@
 # PoPT CLI-Hilfe (loc, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Deinen QTH-Locator setzen oder anzeigen
 @syntax LOC [wert]
-@see USER
+@see UDB, USER
 Ohne Wert: zeigt den gespeicherten Wert. Mit Wert: speichert ihn in der
 Benutzerdatenbank dieser Station. Nur das erste Wort wird gespeichert.
 Aus dem Locator wird die Entfernung berechnet.

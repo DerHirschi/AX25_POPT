@@ -22,7 +22,8 @@ Row (dict), all keys optional:
 import fnmatch
 import time
 
-from cli.cli_status_fmt import (Column, table, clip, limit, fmt_bytes, fmt_uptime, NONE_TXT, LINE_WIDTH)
+from cli.cli_status_fmt import (Column, table, clip, limit, fmt_bytes, fmt_uptime, to_text, NONE_TXT,
+                                LINE_WIDTH)
 
 MAX_SHORT_LINES = 20
 ARROWS = {'con': '<-->', 'setup': '<..>', 'out': '==>'}

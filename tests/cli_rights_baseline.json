@@ -80,6 +80,7 @@
   "SR",
   "SYS",
   "U",
+  "UDB",
   "UMLAUT",
   "USER",
   "VERSION",
@@ -149,7 +150,8 @@
   "ACLEAR",
   "PATH",
   "SYS",
-  "LOGOUT"
+  "LOGOUT",
+  "UDB"
  ],
  "CONV": [
   "L",
@@ -191,7 +193,8 @@
   "VERSION",
   "POPT",
   "HELP",
-  "?"
+  "?",
+  "UDB"
  ],
  "NODE": [
   "QUIT",
@@ -258,7 +261,8 @@
   "PING",
   "KERNELIF",
   "IPSTAT",
-  "SEC"
+  "SEC",
+  "UDB"
  ],
  "ROUTING": [
   "NODES",
@@ -322,6 +326,7 @@
   "SEC",
   "SYS",
   "LOGOUT",
-  "MONITOR"
+  "MONITOR",
+  "UDB"
  ]
 }

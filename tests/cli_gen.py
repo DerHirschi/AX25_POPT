@@ -63,9 +63,11 @@ def add_to_list(src: str, list_name: str, names) -> str:
     close = i - 1
     line_start = src.rfind('\n', 0, close) + 1
     indent = ' ' * (len(src[line_start:close]) - len(src[line_start:close].lstrip()))
-    if not src[line_start:close].strip():       # ']' on its own line
+    if not src[line_start:close].strip():       # ']' on its own line: indent of the line before
         head = src[:line_start]
         tail = src[line_start:]
+        prev = head.rstrip('\n').rsplit('\n', 1)[-1]
+        indent = ' ' * (len(prev) - len(prev.lstrip()))
     else:
         head = src[:close].rstrip()
         if not head.endswith(','):

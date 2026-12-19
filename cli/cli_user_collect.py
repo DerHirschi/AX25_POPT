@@ -1,0 +1,193 @@
+"""
+USER command: rows for cli/cli_user_list.py from the running node. Only reads (getattr with defaults,
+copies of the dicts); every source on its own: a missing or broken source leaves its rows out.
+
+Sources (owners): AX.25 connections of the ports (DEV-AX25/DEV-Core), NET/ROM L4 sessions and local
+links (DEV-NetRom, connection_manager.l4_sessions), telnet sessions (DEV-Telnet, sysop: IP).
+Deliberately NOT ConnectionManager.get_all_connections(): it renumbers channel indexes.
+"""
+from datetime import datetime
+
+from cfg.logger_config import logger
+
+# AX.25 L3 state index (ax25_L3_StateTab.py) -> TNN link state
+L2_STATE = ('DSC', 'DSC', 'SET', 'FMR', 'DRQ', 'IXF', 'REJ', 'WAK', 'DBS', 'RBS', 'BBS', 'WDB', 'WRB',
+            'WBB', 'RDB')
+STATE_SETUP = (2,)
+# CLI type (cfg/constant.py CLI_TYP_*) -> USER target text
+CLI_TARGET = {'NODE': 'Node', 'BOX': 'BBS', 'USER': 'Sysop', 'MCAST': 'MCAST', 'CONV': 'Conv'}
+TERMINAL = 'Term'
+
+
+def _age(conn):
+    start = getattr(conn, 'time_start', None)
+    if not isinstance(start, datetime):
+        return None
+    return max(0, int((datetime.now() - start).total_seconds()))
+
+
+def _is_l4(conn) -> bool:
+    return str(getattr(conn, 'uid', '')).startswith(('NR-', 'LL'))
+
+
+def _is_local(conn) -> bool:
+    fnc = getattr(conn, 'is_local_link', None)
+    try:
+        return bool(fnc()) if callable(fnc) else False
+    except Exception:
+        return False
+
+
+def _port_id(conn):
+    port = getattr(conn, 'own_port', None)
+    pid = getattr(port, 'port_id', getattr(conn, 'port_id', None))
+    return pid if isinstance(pid, int) and pid >= 0 else None
+
+
+def _l3_state(conn):
+    try:
+        return int(conn.l3_state_id)
+    except Exception:
+        return None
+
+
+def _rtt(conn):
+    try:
+        value = float(conn.RTT_Timer.get_rtt_avrg())
+    except Exception:
+        return None
+    return value if 0 < value < 999 else None
+
+
+def _cli_target(conn) -> str:
+    cli = getattr(conn, 'cli', None)
+    return CLI_TARGET.get(str(getattr(cli, 'cli_name', '') or ''), TERMINAL)
+
+
+def _link_target(link, aliases: dict):
+    """ (target text, state) for the connection the user is linked to. """
+    call = str(getattr(link, 'to_call_str', '') or '')
+    if _is_local(link):
+        alias = aliases.get(call) or aliases.get(call.split('-')[0]) or ''
+        return 'Local({})'.format('{}:{}'.format(alias, call) if alias else call), 'con'
+    if _is_l4(link):
+        alias = str(getattr(link, 'dest_alias', '') or '')
+        return 'Circuit({})'.format('{}:{}'.format(alias, call) if alias else call), 'con'
+    state = _l3_state(link)
+    port = _port_id(link)
+    text = '{} {}'.format(port, call) if port is not None else call
+    return text, ('setup' if state in STATE_SETUP else 'con')
+
+
+def conn_row(conn, aliases=None, telnet_ips=None) -> dict:
+    """ One USER row for a connection that started here (uplink) or goes out without uplink. """
+    aliases = aliases or {}
+    telnet_ips = telnet_ips or {}
+    incoming = bool(getattr(conn, 'is_incoming_conn', False))
+    call = str(getattr(conn, 'to_call_str', '') or '')
+    row = dict(up=call, port=_port_id(conn), time=_age(conn),
+               rx_bytes=getattr(conn, 'rx_byte_count', None), tx_bytes=getattr(conn, 'tx_byte_count', None),
+               rtt=_rtt(conn), dst=str(getattr(conn, 'my_call_str', '') or ''))
+    if _is_l4(conn):
+        alias = str(getattr(conn, 'dest_alias', '') or '')
+        node = str(getattr(conn, 'via_call', '') or '')
+        row.update(kind='l4', port=None, st='CON', win=None, rx=None, tx=None,
+                   via='{}:{}'.format(alias, node) if alias and node else (node or alias))
+    elif call in telnet_ips or str(getattr(getattr(conn, 'own_port', None), 'port_typ', '')).upper() == 'TELNET':
+        row.update(kind='host', via='Telnet', port=None, host=telnet_ips.get(call, ''))
+    else:
+        state = _l3_state(conn)
+        row.update(kind='l2', st=L2_STATE[state] if state is not None and 0 <= state < len(L2_STATE) else '',
+                   rx=getattr(conn, 'vr', None), tx=len(getattr(conn, 'tx_buf_unACK', {}) or {}),
+                   re=getattr(conn, 'n2', None))
+        axip = tuple(getattr(conn, 'axip_add', ()) or ())
+        if axip and axip[0]:
+            row['host'] = '{}:{}'.format(axip[0], axip[1]) if len(axip) > 1 else str(axip[0])
+    link = getattr(conn, 'LINK_Connection', None)
+    if link is not None:
+        row['target'], row['state'] = _link_target(link, aliases)
+        row['calls'] = [str(getattr(link, 'to_call_str', '') or '')]
+    elif incoming or _is_l4(conn):
+        row['target'], row['state'] = _cli_target(conn), 'con'
+        if _l3_state(conn) in STATE_SETUP:
+            row['state'] = 'setup'
+    else:
+        # outgoing without uplink: terminal of the sysop, forward, beacon, autolink
+        row['target'], row['state'] = call, 'out'
+        row['up'] = str(getattr(conn, 'my_call_str', '') or '')
+        row['calls'] = [call]
+        row['sysop_only'] = bool(getattr(conn, 'bbs_connection', None)) or \
+            str(getattr(conn, 'cli_type', '')).startswith('Task')
+    return row
+
+
+def _is_uplink(conn, linked_out: set) -> bool:
+    """ False for the outgoing half of a user's link (shown on the uplink row) and for the
+        target side of a local link (a hop of the user's chain). """
+    if id(conn) in linked_out:
+        return False
+    if _is_local(conn):
+        return False
+    return True
+
+
+def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None) -> list:
+    """ All USER rows of this node; own_conn: connection of the asking user ('>').
+        telnet_ips / aliases given for tests; otherwise read here. """
+    conns = []
+    try:
+        for port in list((getattr(popt_handler.port_manager, 'ax25_ports', {}) or {}).values()):
+            if port:
+                conns += [c for c in list((getattr(port, 'connections', {}) or {}).values()) if c]
+    except Exception as ex:
+        logger.debug('USER: ports not readable: {}'.format(ex))
+    try:
+        conns += [c for c in list((popt_handler.connection_manager.l4_sessions or {}).values()) if c]
+    except Exception as ex:
+        logger.debug('USER: L4 sessions not readable: {}'.format(ex))
+    if telnet_ips is None:
+        telnet_ips = _telnet_ips(popt_handler)
+    if aliases is None:
+        aliases = _local_aliases(popt_handler)
+    # the outgoing half of a pair: linked to an incoming connection (user, L4 or local target side)
+    linked_out = set()
+    for conn in conns:
+        link = getattr(conn, 'LINK_Connection', None)
+        if link is not None and bool(getattr(conn, 'is_incoming_conn', False)):
+            linked_out.add(id(link))
+    rows = []
+    for conn in conns:
+        if not _is_uplink(conn, linked_out):
+            continue
+        try:
+            row = conn_row(conn, aliases, telnet_ips)
+            row['own'] = own_conn is not None and conn is own_conn
+            rows.append(row)
+        except Exception as ex:
+            logger.debug('USER: connection skipped: {}'.format(ex))
+    return rows
+
+
+def _telnet_ips(popt_handler) -> dict:
+    out = {}
+    try:
+        for port in list((popt_handler.port_manager.ax25_ports or {}).values()):
+            fnc = getattr(port, 'get_telnet_sessions', None)
+            if callable(fnc):
+                for ses in fnc() or ():
+                    out[str(ses.get('call', ''))] = str(ses.get('ip', '') or '')
+    except Exception as ex:
+        logger.debug('USER: telnet sessions not readable: {}'.format(ex))
+    return out
+
+
+def _local_aliases(popt_handler) -> dict:
+    out = {}
+    try:
+        engine = popt_handler.get_routing_engine()
+        for st in (engine.local_stations() if engine is not None else ()) or ():
+            if st.get('alias') and not st.get('hidden'):
+                out[str(st.get('call', ''))] = str(st['alias'])
+    except Exception as ex:
+        logger.debug('USER: local stations not readable: {}'.format(ex))
+    return out

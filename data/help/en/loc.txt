@@ -1,7 +1,7 @@
 # PoPT CLI help (loc, en) - lines <= 79 chars, see data/help/README.txt
 @short Set or show your QTH locator
 @syntax LOC [value]
-@see USER
+@see UDB, USER
 Without value: shows the stored value. With value: stores it in the user
 database of this station. Only the first word is stored.
 The locator is used to compute the distance.

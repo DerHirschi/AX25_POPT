@@ -90,6 +90,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                      'LOGOUT',
                       # ==== Monitor
                       'MONITOR',
+                      'UDB',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -173,6 +174,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT',
                      # ==== Security (cli_cmd_security.py)
                      'SEC',
+                     'UDB',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -240,6 +242,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    # ==== AUTH
                    'SYS',
                    'LOGOUT',
+                   'UDB',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -291,7 +294,9 @@ CLI_DEF_CMD_MCAST = ['QUIT',
                               'VERSION',
                               'POPT',
                               'HELP',
-                              '?']
+                              '?',
+                              'UDB',
+                              ]
 
 
 CLI_DEF_CMD_ALL = []
