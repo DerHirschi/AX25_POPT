@@ -23,6 +23,7 @@ from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
 from cfg.string_tab_config import STR_TABLE_CONFIG
 from cfg.string_tab_mon import STR_TABLE_MON
+from cfg.string_tab_bbs import STR_TABLE_BBS
 
 STR_TABLE = {
     #  GER
@@ -6860,6 +6861,8 @@ STR_TABLE.update(STR_TABLE_SECURITY)
 STR_TABLE.update(STR_TABLE_CONFIG)
 # DEV-GUI monitor filter (G4): complete rows incl. ESP, see cfg/string_tab_mon.py
 STR_TABLE.update(STR_TABLE_MON)
+# DEV-BBS (J3 forward stop texts): complete rows incl. ESP, see cfg/string_tab_bbs.py
+STR_TABLE.update(STR_TABLE_BBS)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

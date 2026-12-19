@@ -43,6 +43,9 @@ class BBSConnection:
         self._tx_msg_BIDs    = []
         self._tx_fs_list     = ''    # '++-='
         self._send_next_time = []
+        # J3: clean stop at reinit/exit (no new proposals, finish the current block, FQ on our turn)
+        self._stop_req       = False
+        self._closed         = False
         BBS_LOG.info(self._logTag + f'New FWD Connection> {self._dest_bbs_call} - TX: {tx}')
         ################################
 
@@ -106,8 +109,64 @@ class BBSConnection:
         return True
 
     def connection_cron(self):
+        if self._closed:
+            return
+        if self._stop_req and self._state in (0, 1, 20):
+            # Handshake not done yet: nothing in flight, just leave
+            BBS_LOG.info(self._logTag + f'Stop requested during handshake (state {self._state})')
+            self._close(send_fq=False)
+            return
         self._exec_state()
         self._check_conn_timeout()
+
+    ###########################
+    # J3: clean stop
+    def request_stop(self):
+        """ Non blocking. The port loop ends the session on our next turn with FQ. """
+        if not self._stop_req:
+            BBS_LOG.info(self._logTag + f'Stop requested (state {self._state})')
+        self._stop_req = True
+
+    def is_stop_requested(self) -> bool:
+        return self._stop_req
+
+    def is_busy_with_msg(self) -> bool:
+        """ True while a mail block is in flight (receiving mails or waiting for FS / sending) """
+        return self._state in (4, 5) or bool(self._rx_msg_header)
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def force_end(self):
+        """ Deadline reached: end without error count. Unacked out mails stay in the FWD-Q
+        (acked only on the partner's next FS/FF), incoming mails not complete are not stored:
+        the next run starts clean. """
+        if self._closed:
+            return
+        BBS_LOG.warning(self._logTag + f'Forced end (state {self._state})')
+        self._close(send_fq=False)
+
+    def _send_ff_or_quit(self, next_state: int):
+        """ Our turn and nothing (more) to propose: FF, or FQ if a stop is requested """
+        if self._stop_req:
+            BBS_LOG.info(self._logTag + 'Stop requested: sending FQ')
+            self._close(send_fq=True)
+            return
+        self._connection_tx(b'FF\r')
+        self._state = next_state
+
+    def _close(self, send_fq: bool):
+        """ Clean end: no '**', no error count """
+        if self._closed:
+            return
+        self._closed = True
+        if send_fq:
+            try:
+                self._connection_tx(b'FQ\r')
+            except Exception as ex:
+                BBS_LOG.warning(self._logTag + f'FQ not sent: {ex}')
+        self._state = 21
+        self._cleanup_and_disco()
 
     def _get_lines_fm_rx_buff(self, data, cut_rx_buff=False):
         if type(data) is str:
@@ -242,7 +301,8 @@ class BBSConnection:
 
     def end_conn(self):
         # State 21
-        logTag = self._logTag + 'End-Conn > '
+        if self._closed:
+            return
 
         if self._state in [0, 1, 2, 3, 5, 20]:
             self._send_abort()
@@ -254,6 +314,11 @@ class BBSConnection:
             """ F*** OpenBCM 1.08-6-g5b69 """
             self._connection_tx(b'FQ\r')
 
+        self._closed = True
+        self._cleanup_and_disco()
+
+    def _cleanup_and_disco(self):
+        logTag = self._logTag + 'End-Conn > '
         BBS_LOG.info(logTag + f'try to remove bbsConn > {self._dest_bbs_call} - State: {self._state}')
         if not self._bbs.end_fwd_conn(self):
             BBS_LOG.error(logTag + f'Error, end_fwd_conn() - {self._dest_bbs_call}')
@@ -346,8 +411,7 @@ class BBSConnection:
             self._connection_tx(tx)
             self._state = 5
         else:
-            self._connection_tx(b'FF\r')
-            self._state = 3
+            self._send_ff_or_quit(3)
 
     def _wait_f_new_msg_header(self):
         # 3
@@ -373,8 +437,7 @@ class BBSConnection:
                 self._connection_tx(b'FQ\r')
                 self._state = 21
                 """
-                self._connection_tx(b'FF\r')
-                self._state = 11
+                self._send_ff_or_quit(11)
                 # self.end_conn()
         elif self._get_lines_fm_rx_buff('FQ', cut_rx_buff=False):
             self._state = 21
@@ -386,6 +449,9 @@ class BBSConnection:
             self.end_conn()
 
     def _is_fwd_q(self):
+        if self._stop_req:
+            # J3: no new proposals while stopping
+            return False
         self._check_msg_to_fwd()
         if self._tx_msg_header:
             return True
@@ -416,8 +482,7 @@ class BBSConnection:
                 self._connection_tx(tx)
                 self._state = 5
             else:
-                self._connection_tx(b'FF\r')
-                self._state = 11
+                self._send_ff_or_quit(11)
             #if self._rx_buff:
             #    logger.debug(f"bin: {bin_mode}")
             #    logger.debug(f"rx_buff: {self._rx_buff}")
