@@ -1,6 +1,29 @@
 import aprslib
 from UserDB.UserDBmain import USER_DB
-from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES, APRS_SW_ID_TAP
+from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES, APRS_SW_ID_TAP, APRS_FALLBACK_FORMATS
+from ax25aprs import aprs_is_override
+
+
+def parse_aprs_with_fallback(packet):
+    """ For RF frames: aprslib.parse(); if aprslib does not know the format, try the PoPT parser
+    (aprs_is_override.parse, already used for the APRS-IS stream) and accept only
+    APRS_FALLBACK_FORMATS (e.g. '<IGATE,' status).
+    Such packets are marked 'popt_fallback' (receive/display only, never digi/IGate).
+    Raises the aprslib exception otherwise, like aprslib.parse(). """
+    try:
+        return aprslib.parse(packet)
+    except aprslib.UnknownFormat:
+        try:
+            pack = aprs_is_override.parse(packet)
+        except (aprslib.UnknownFormat, aprslib.ParseError):
+            pack = {}
+        if pack.get('format', '') not in APRS_FALLBACK_FORMATS:
+            raise
+    if isinstance(packet, bytes):
+        packet = aprs_is_override._unicode_packet(packet)
+    pack['raw'] = packet.rstrip("\r\n")     # the fallback keeps only the body in 'raw'
+    pack['popt_fallback'] = True
+    return pack
 from fnc.loc_fnc import coordinates_to_locator, locator_distance
 
 
@@ -17,7 +40,7 @@ def parse_aprs_fm_ax25frame(ax25frame_conf: dict):
         # print(f"APRS Data decoding error: {ax25frame.data}")
         return {}
     try:
-        return aprslib.parse(aprs_msg_input)
+        return parse_aprs_with_fallback(aprs_msg_input)
     except aprslib.UnknownFormat:
         return {}
     except aprslib.ParseError:

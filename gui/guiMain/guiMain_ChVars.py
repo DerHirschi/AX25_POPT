@@ -24,6 +24,7 @@ class ChVars(object):
     t2speech            = False
     t2speech_buf        = ''
     autoscroll          = True
+    ansi_opt            = False     # G8: ANSI colours in the QSO window for this channel
     # live_path_plot_data = {}
     # live_path_plot_last_node = 'HOME'
 

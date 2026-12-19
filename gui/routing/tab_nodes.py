@@ -6,6 +6,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.constants import rtt2qual
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, fmt_ms, fmt_age
+from gui.gui_classes.row_menu_model import call_from_shown
 
 NODE_COLUMNS = [
     ('node', 'rt_col_alias_call', 150),
@@ -66,9 +67,10 @@ class NodesTab(ttk.Frame):
         pane.add(self.nodes, weight=3)
         pane.add(frame, weight=1)
         self.nodes.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_routes())
-        self.nodes.context_menu([(s('rt_btn_check_route'), self._check_route),
-                                 (s('rt_btn_trace'), lambda _c: self._trace()),
-                                 (s('rt_btn_l4_connect'), lambda _c: self._connect())])
+        self.nodes.row_menu([('action', 'rt_btn_check_route', self._check_route),
+                             ('action', 'rt_btn_trace', lambda _c: self._trace()),
+                             ('action', 'rt_btn_l4_connect', lambda _c: self._connect()), ('sep',),
+                             ('copy', 'rm_copy_call', 'node', call_from_shown), ('copy_rows', 'rm_copy_rows')])
         self._snap = {}
         self.dirty = False
 

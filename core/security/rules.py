@@ -21,6 +21,8 @@ Event kinds (reported by the IP services through SecurityAPI.report()):
                                         failed answers stay silent - fake answers hide the real one)
     mcast_new_member, ip_change         MCast: new member registered, call heard from another IP
     not_whitelisted                     TCP client rejected by the whitelist of the service
+    cmd_unknown, cmd_denied             CLI command log (service 'cli'): unknown command / command that
+                                        exists but is not allowed for the user (never the arguments)
     call_blocked                        the call block list (POPT_CFG 'block_list') ignored/rejected a
                                         connect or digi frame (service 'ax25'; ip only via AXIP)
     banned_hit                          a banned IP keeps trying (statistics only, never a rule)
@@ -34,10 +36,10 @@ ANY = '*'
 
 EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 'protocol_probe',
                'login_fail', 'login_ok', 'login_fail_series', 'mcast_new_member', 'ip_change', 'not_whitelisted',
-               'call_blocked', 'banned_hit', 'tx_blocked', 'manual')
+               'call_blocked', 'cmd_unknown', 'cmd_denied', 'banned_hit', 'tx_blocked', 'manual')
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
-KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp')
+KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli')
 TCP_SERVICES = ('tnc_emu', 'pipe', 'telnet', 'smtp', 'pop3', 'nntp')
 
 # rule id -> definition. count/window/mode are the defaults (editable in the config).
@@ -78,6 +80,11 @@ RULE_DEFS = {
         'events': ('not_whitelisted',),
         'services': (ANY,),
         'count': 10, 'window': 60, 'mode': 'warn',
+    },
+    'cmd_probe': {                           # CLI command log (DEV-CLI B5a); default proposed, user decides
+        'events': ('cmd_unknown', 'cmd_denied'),
+        'services': (ANY,),
+        'count': 20, 'window': 600, 'mode': 'warn',
     },
     'mcast_new_member': {                    # decision 6: optional, default off
         'events': ('mcast_new_member',),

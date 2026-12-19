@@ -84,6 +84,7 @@ class CliCmdIp(CliCmdRouting):
         try:
             ports = self._popt_handler.port_manager.ax25_ports
         except Exception:
+            logger.debug('IP CLI: port list not available', exc_info=True)
             ports = {}
         # virtual ports (Telnet) have no radio: no IP routes or ARP entries there
         if word.isdigit() and int(word) in ports and not getattr(ports[int(word)], 'is_virtual_port', False):

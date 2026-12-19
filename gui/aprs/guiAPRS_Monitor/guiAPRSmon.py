@@ -1,5 +1,6 @@
 import datetime
 import time
+from collections import deque
 import random
 import tkinter as tk
 
@@ -59,8 +60,12 @@ class AISmonitor(tk.Toplevel):
         self._aprs_icon_tab_24       = root_win.guiIcon.get_aprs_icon_tab_24()
         self.call_filter_list        = []
         ####
-        self._tasker_q               = []
-        self._tasker_q_prio          = []
+        # Bounded: while the window is hidden nothing is processed (W6). The trees keep at most
+        # APRS_MAX_TREE_ITEMS rows, older queued updates would scroll out anyway.
+        self._tasker_q               = deque(maxlen=APRS_MAX_TREE_ITEMS)
+        self._tasker_q_prio          = deque(maxlen=APRS_MAX_TREE_ITEMS)
+        self._tasker_q_dropped       = 0
+        self._tasker_q_drop_log_time = 0.0
         self._10_sec_task_timer      = time.time() + 10
         ####
         self._marker_timeout         = 30  # Minuten, bis Marker gelöscht wird (anpassen nach Bedarf)
@@ -314,12 +319,14 @@ class AISmonitor(tk.Toplevel):
     #############################################################
     # IGate Tree
     def igate_tree_update(self, pack: dict):
-        self._igate_mon_cl.igate_tree_update(pack)
+        # called from the APRS-IS / port RX threads: no Tk access here (T2)
+        self._add_tasker_q("igate_tree_update", pack)
 
     #############################################################
     # DIGI Tree
     def digi_tree_update(self, pack: dict):
-        self._digi_mon_cl.digi_tree_update(pack)
+        # called from the port RX threads: no Tk access here (T2)
+        self._add_tasker_q("digi_tree_update", pack)
 
     #############################################################
     # Obj Tree
@@ -417,11 +424,9 @@ class AISmonitor(tk.Toplevel):
 
         while any((self._tasker_q_prio, self._tasker_q)) and tasker_n:
             if self._tasker_q_prio:
-                task, arg = self._tasker_q_prio[0]
-                self._tasker_q_prio = self._tasker_q_prio[1:]
+                task, arg = self._tasker_q_prio.popleft()
             elif self._tasker_q:
-                task, arg = self._tasker_q[0]
-                self._tasker_q = self._tasker_q[1:]
+                task, arg = self._tasker_q.popleft()
             else:
                 break
             if task == 'pack_to_mon':
@@ -433,23 +438,32 @@ class AISmonitor(tk.Toplevel):
                 self._add_to_tree_task(tree_data, tree, add_to_end, auto_scroll, replace_ent)
             elif task == 'update_igate_tab':
                 self._update_igate_tab_task(arg)
+            elif task == 'igate_tree_update':
+                self._igate_mon_cl.igate_tree_update(arg)
+            elif task == 'digi_tree_update':
+                self._digi_mon_cl.digi_tree_update(arg)
             tasker_n -= 1
 
         return True
 
     def _add_tasker_q(self, fnc: str, arg, prio=True):
-        if prio:
-            if (fnc, None) in self._tasker_q_prio:
-                return
-            self._tasker_q_prio.append(
-                (fnc, arg)
-            )
-        else:
-            if (fnc, None) in self._tasker_q:
-                return
-            self._tasker_q.append(
-                (fnc, arg)
-            )
+        queue = self._tasker_q_prio if prio else self._tasker_q
+        # only argument-less tasks are de-duplicated (no scan over the queue for packets)
+        if arg is None and (fnc, None) in queue:
+            return
+        if len(queue) == queue.maxlen:
+            self._log_tasker_q_drop()
+        queue.append((fnc, arg))
+
+    def _log_tasker_q_drop(self):
+        self._tasker_q_dropped += 1
+        now = time.time()
+        if now < self._tasker_q_drop_log_time:
+            return
+        self._tasker_q_drop_log_time = now + 60
+        logger.warning(f"APRS-Monitor: Warteschlange voll ({APRS_MAX_TREE_ITEMS} Einträge), ältere "
+                       f"Aktualisierungen werden verworfen (seit letzter Meldung: {self._tasker_q_dropped})")
+        self._tasker_q_dropped = 0
 
     def pack_to_mon(self, pack):
         self._add_tasker_q("pack_to_mon", pack)

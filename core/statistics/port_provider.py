@@ -1,0 +1,285 @@
+"""
+    PoPT - statistics provider 'ports': traffic per AX.25 port.
+
+    History from the PortStatistic table (minute rows, RX; compacted hour/day tables follow in
+    S2b), state NOW from ax25PortStatistic (byte counters since start, 10 s load buckets).
+    Load % = bytes / (baud / 8 * seconds) per bucket. Until TX is recorded per minute (S2c) the
+    history load is based on received frames only (busy_basis 'rx').
+"""
+import time
+from datetime import datetime
+
+from cfg.constant import SQL_TIME_FORMAT
+from cfg.popt_config import POPT_CFG
+from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
+from core.statistics.provider import StatProvider
+from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot,
+                                   Table, TableDef, ViewDef)
+
+FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
+# PortStatistic row layout (SELECT *), see sql_db/sql_str.py
+COL = {'time': 1, 'port_id': 2, 'N_pack': 3, 'DATA_W_HEADER': 26, 'DATA': 27}
+COL.update({ft: 4 + i for i, ft in enumerate(('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UA', 'UI', 'FRMR'))})
+COL.update({f'n_{ft}': 15 + i for i, ft in
+            enumerate(('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UA', 'UI', 'FRMR'))})
+
+# metric id -> row column (counters)
+_COUNTERS = {'frames': 'N_pack', 'bytes': 'DATA_W_HEADER', 'payload': 'DATA'}
+_COUNTERS.update({f'n_{ft}': f'n_{ft}' for ft in FRAME_TYPES})
+_COUNTERS.update({f'bytes_{ft}': ft for ft in FRAME_TYPES})
+
+
+def _row_dt(value):
+    if isinstance(value, datetime):
+        return value
+    return datetime.strptime(str(value)[:19], SQL_TIME_FORMAT)
+
+
+class PortStatProvider(StatProvider):
+    id = 'ports'
+    title_key = 'stat_area_ports'
+    order = 10
+    public = True
+
+    def __init__(self, get_mh, get_ports, get_port_cfgs=POPT_CFG.get_port_CFGs, clock=time.time):
+        """ get_mh() -> MH (or None), get_ports() -> {port_id: port with .portname},
+        get_port_cfgs() -> {port_id: cfg dict with parm_baud} """
+        self._get_mh = get_mh
+        self._get_ports = get_ports
+        self._get_port_cfgs = get_port_cfgs
+        self._clock = clock
+
+    # ---------------------------------------------------------------- description
+    def available(self):
+        mh = self._get_mh()
+        if mh is None:
+            return False, 'stat_no_mh'
+        if getattr(getattr(mh, 'port_statistic', None), '_db', None) is None:
+            return False, 'stat_no_db'
+        return True, ''
+
+    def metrics(self):
+        out = [
+            MetricDef('frames', 'stat_m_frames', 'count', 'counter', 'port', cli_label='Frames'),
+            MetricDef('bytes', 'stat_m_bytes', 'bytes', 'counter', 'port', cli_label='Bytes'),
+            MetricDef('payload', 'stat_m_payload', 'bytes', 'counter', 'port', cli_label='Payload'),
+            MetricDef('busy_pct', 'stat_m_busy', 'percent', 'gauge', 'port', cli_label='Load%'),
+            MetricDef('rej_ratio', 'stat_m_rej_ratio', 'percent', 'ratio', 'port',
+                      ratio_of=['n_REJ', 'n_I'], cli_label='REJ/I%'),
+        ]
+        for ft in FRAME_TYPES:
+            out.append(MetricDef(f'n_{ft}', f'stat_m_n_{ft}', 'count', 'counter', 'port', cli_label=ft))
+            out.append(MetricDef(f'bytes_{ft}', f'stat_m_bytes_{ft}', 'bytes', 'counter', 'port',
+                                 cli_label=f'{ft} B'))
+        return out
+
+    def tables(self):
+        return [
+            TableDef('types', 'stat_t_types', [
+                ColumnDef('type', 'stat_c_type', 'text', cli_label='Type'),
+                ColumnDef('count', 'stat_c_count', 'count', cli_label='Count'),
+                ColumnDef('bytes', 'stat_c_bytes', 'bytes', cli_label='Bytes'),
+                ColumnDef('share', 'stat_c_share', 'percent', cli_label='Share%'),
+                ColumnDef('avg_size', 'stat_c_avg_size', 'bytes', cli_label='Avg B'),
+            ], default_sort='count', entity_type='port'),
+            TableDef('ports', 'stat_t_ports', [
+                ColumnDef('port', 'stat_c_port', 'text', cli_label='Port'),
+                ColumnDef('frames', 'stat_c_frames', 'count', cli_label='Frames'),
+                ColumnDef('n_I', 'stat_c_n_i', 'count', cli_label='I'),
+                ColumnDef('n_UI', 'stat_c_n_ui', 'count', cli_label='UI'),
+                ColumnDef('payload', 'stat_c_payload', 'bytes', cli_label='Payload'),
+                ColumnDef('header', 'stat_c_header', 'bytes', cli_label='Header'),
+                ColumnDef('n_REJ', 'stat_c_n_rej', 'count', cli_label='REJ'),
+                ColumnDef('busy_pct', 'stat_c_busy', 'percent', cli_label='Load%'),
+            ], default_sort='port'),
+        ]
+
+    def views(self):
+        types = [f'n_{ft}' for ft in FRAME_TYPES]
+        return [
+            ViewDef('traffic', 'stat_v_port_traffic', [
+                PanelDef('stacked', types, {'stack_by': 'type'}, 'stat_p_frames_by_type'),
+                PanelDef('pie', ['types']),
+                PanelDef('table', ['types']),
+            ]),
+            ViewDef('load', 'stat_v_port_load', [
+                PanelDef('timeseries', ['busy_pct']),
+                PanelDef('timeseries', ['bytes', 'payload']),
+            ]),
+            ViewDef('quality', 'stat_v_port_quality', [
+                PanelDef('timeseries', ['rej_ratio']),
+                PanelDef('bar', ['n_REJ', 'n_SREJ', 'n_RNR', 'n_FRMR']),
+            ]),
+            ViewDef('profile', 'stat_v_port_profile', [
+                PanelDef('heatmap', ['frames'], {'x': 'hour', 'y': 'weekday'}),
+            ]),
+        ]
+
+    def entities(self, entity_type='port', start=0.0, end=0.0):
+        if entity_type != 'port':
+            return []
+        out = []
+        for port_id, port in sorted((self._get_ports() or {}).items()):
+            name = getattr(port, 'portname', '') or ''
+            out.append(Entity(str(port_id), f'{port_id} {name}'.strip()))
+        return out
+
+    # ---------------------------------------------------------------- data
+    def _baud(self, port_id) -> int:
+        cfg = (self._get_port_cfgs() or {}).get(int(port_id), {}) or {}
+        try:
+            return max(1, int(cfg.get('parm_baud', 1200) or 1200))
+        except (TypeError, ValueError):
+            return 1200
+
+    def _rows(self, port_id: int, start: float, end: float) -> list:
+        mh = self._get_mh()
+        if mh is None:
+            return []
+        return mh.PortStat_get_data_by_port_range(int(port_id), datetime.fromtimestamp(start),
+                                                  datetime.fromtimestamp(end)) or []
+
+    def _port_ids(self, entity_ids):
+        if entity_ids:
+            return [int(e) for e in entity_ids]
+        return sorted(int(p) for p in (self._get_ports() or {}).keys())
+
+    def _aggregate(self, rows, resolution):
+        """ {bucket start: {column: sum, '_minutes': rows}} """
+        out = {}
+        for row in rows:
+            try:
+                bucket = bucket_of(_row_dt(row[COL['time']]), resolution)
+            except (TypeError, ValueError):
+                continue
+            acc = out.get(bucket)
+            if acc is None:
+                acc = out[bucket] = {'_minutes': 0}
+            acc['_minutes'] += 1
+            for col_name in set(_COUNTERS.values()):
+                acc[col_name] = acc.get(col_name, 0) + (row[COL[col_name]] or 0)
+        return out
+
+    def series(self, query):
+        res = query.resolution if query.resolution in ('minute', 'hour', 'day') else 'hour'
+        buckets = bucket_starts(query.start, query.end, res)
+        result = SeriesSet(resolution=res, buckets=buckets, source='PortStatistic')
+        cover_sum = [0.0] * len(buckets)
+        port_ids = self._port_ids(query.entity_ids)
+        for port_id in port_ids:
+            agg = self._aggregate(self._rows(port_id, query.start, query.end), res)
+            baud = self._baud(port_id)
+            for metric_id in query.metric_ids:
+                values = []
+                for bucket in buckets:
+                    acc = agg.get(bucket)
+                    values.append(self._value(metric_id, acc, bucket, res, baud))
+                result.series.append(Series(metric_id, values, entity_id=str(port_id)))
+            for idx, bucket in enumerate(buckets):
+                acc = agg.get(bucket)
+                if acc:
+                    cover_sum[idx] += min(1.0, acc['_minutes'] * 60.0 / bucket_seconds(bucket, res))
+        if port_ids:
+            result.coverage = [round(c / len(port_ids), 4) for c in cover_sum]
+        return result
+
+    @staticmethod
+    def _value(metric_id, acc, bucket, res, baud):
+        if not acc:
+            return None
+        if metric_id in _COUNTERS:
+            return float(acc.get(_COUNTERS[metric_id], 0))
+        if metric_id == 'busy_pct':
+            capacity = baud / 8.0 * bucket_seconds(bucket, res)
+            return min(100.0, round(acc.get('DATA_W_HEADER', 0) / capacity * 100.0, 3)) if capacity else None
+        if metric_id == 'rej_ratio':
+            n_i = acc.get('n_I', 0)
+            return round(acc.get('n_REJ', 0) / n_i * 100.0, 3) if n_i else None
+        return None
+
+    def _totals(self, port_id, start, end):
+        tot = {'_minutes': 0}
+        for acc in self._aggregate(self._rows(port_id, start, end), 'day').values():
+            for key, val in acc.items():
+                tot[key] = tot.get(key, 0) + val
+        return tot
+
+    def table(self, table_id, start, end, entity_ids=None, limit=200):
+        if table_id == 'types':
+            tot = {}
+            for port_id in self._port_ids(entity_ids):
+                for key, val in self._totals(port_id, start, end).items():
+                    tot[key] = tot.get(key, 0) + val
+            all_frames = tot.get('N_pack', 0)
+            rows = []
+            for ft in FRAME_TYPES:
+                cnt, byt = tot.get(f'n_{ft}', 0), tot.get(ft, 0)
+                rows.append([ft, cnt, byt, round(cnt / all_frames * 100.0, 2) if all_frames else 0.0,
+                             round(byt / cnt, 1) if cnt else 0.0])
+            other = all_frames - sum(r[1] for r in rows)
+            if other > 0:
+                rows.append(['?', other, None, round(other / all_frames * 100.0, 2), None])
+            rows.sort(key=lambda r: -r[1])
+            return Table('types', rows[:limit], total=['', all_frames, tot.get('DATA_W_HEADER', 0), 100.0 if all_frames else 0.0, None])
+        if table_id == 'ports':
+            rows = []
+            total = ['Total', 0, 0, 0, 0, 0, 0, None]
+            names = {e.id: e.label for e in self.entities('port')}
+            seconds = max(1.0, end - start)
+            for port_id in self._port_ids(entity_ids):
+                tot = self._totals(port_id, start, end)
+                if not tot.get('N_pack'):
+                    continue
+                header = tot.get('DATA_W_HEADER', 0) - tot.get('DATA', 0)
+                busy = round(tot.get('DATA_W_HEADER', 0) / (self._baud(port_id) / 8.0 * seconds) * 100.0, 3)
+                row = [names.get(str(port_id), str(port_id)), tot.get('N_pack', 0), tot.get('n_I', 0),
+                       tot.get('n_UI', 0), tot.get('DATA', 0), header, tot.get('n_REJ', 0), min(100.0, busy)]
+                rows.append(row)
+                for idx in range(1, 7):
+                    total[idx] += row[idx]
+            return Table('ports', rows[:limit], total=total)
+        return None
+
+    def kpis(self, start, end):
+        frames = byt = 0
+        active = 0
+        for port_id in self._port_ids(None):
+            tot = self._totals(port_id, start, end)
+            frames += tot.get('N_pack', 0)
+            byt += tot.get('DATA_W_HEADER', 0)
+            active += 1 if tot.get('N_pack') else 0
+        return [
+            Kpi('frames', 'stat_k_frames', float(frames), 'count', cli_label='Frames'),
+            Kpi('bytes', 'stat_k_bytes', float(byt), 'bytes', cli_label='Bytes'),
+            Kpi('active_ports', 'stat_k_active_ports', float(active), 'count', cli_label='Ports'),
+        ]
+
+    def snapshot(self):
+        mh = self._get_mh()
+        if mh is None:
+            return None
+        counters = mh.get_port_byte_counters() or {}
+        ports = {}
+        kpis = []
+        for port_id in self._port_ids(None):
+            baud = self._baud(port_id)
+            load = mh.get_bandwidth(port_id, baud) or []
+            rx_b, tx_b, rx_f, tx_f = counters.get(port_id, (0, 0, 0, 0))
+            ports[str(port_id)] = {
+                'rx_bytes': rx_b, 'tx_bytes': tx_b, 'rx_frames': rx_f, 'tx_frames': tx_f,
+                'busy_pct_10min': round(sum(load) / len(load), 2) if load else 0.0,
+                'busy_pct_peak_10s': round(max(load), 2) if load else 0.0,
+                'busy_basis': 'rx',
+                'baud': baud,
+            }
+        if ports:
+            kpis.append(Kpi('busy_max', 'stat_k_busy_max',
+                            max(p['busy_pct_10min'] for p in ports.values()), 'percent', cli_label='Load%'))
+        return Snapshot(ts=self._clock(), kpis=kpis, state={'ports': ports})
+
+
+def make(popt_core):
+    if popt_core is None:
+        return None
+    return PortStatProvider(get_mh=lambda: popt_core.get_MH,
+                            get_ports=lambda: dict(popt_core.port_manager.ax25_ports))

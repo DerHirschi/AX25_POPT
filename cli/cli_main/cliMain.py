@@ -39,6 +39,9 @@ class DefaultCLI(object):
     sw_id         = ''
     can_sidestop  = True
     new_aprs_msg_noty = False
+    # Priority short form per frontend, overrides CliCmd.min_len in the command table
+    # (e.g. NODE: TNN 'N' = NODES, 'PA' = PARMS). name -> min_len
+    CMD_MIN_LEN   = {}
 
     # Commands of DefaultCLI itself (registry, cli/cli_help/registry.py)
     CMDS_SESSION = (
@@ -279,7 +282,8 @@ class DefaultCLI(object):
         for cmd in cmds:
             fnc = getattr(module, cmd.handler)
             short = self._getTabStr_CLI(cmd.short_key) if cmd.short_key else cmd.short
-            self._command_set[cmd.name] = (cmd.min_len, fnc, short, cmd.str_vars)
+            min_len = self.CMD_MIN_LEN.get(cmd.name, cmd.min_len)
+            self._command_set[cmd.name] = (min_len, fnc, short, cmd.str_vars)
             self._cmd_meta[cmd.name] = cmd
 
     #######################

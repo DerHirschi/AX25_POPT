@@ -178,23 +178,37 @@ class SortableTree(ttk.Frame):
         return sel[0] if sel else ''
 
     def context_menu(self, items: list[tuple]):
-        """Right-click menu on the rows. items: (label, callback(iid)); the row under the
-        mouse is selected first, so the menu always acts on what it was opened on."""
-        menu = tk.Menu(self.tree, tearoff=0)
-        for label, callback in items:
-            menu.add_command(label=label, command=lambda c=callback: c(self.selected()) if self.selected() else None)
+        """Right-click menu on the rows. items: (label, callback(iid)) - see row_menu()."""
+        return self.row_menu([('action', label, callback) for label, callback in items])
 
-        def popup(event):
-            iid = self.tree.identify_row(event.y)
-            if not iid:
-                return
-            self.tree.selection_set(iid)
-            self.tree.focus(iid)
-            try:
-                menu.tk_popup(event.x_root, event.y_root)
-            finally:
-                menu.grab_release()
-        self.tree.bind('<Button-3>', popup)
+    def row_menu(self, entries: list):
+        """RM4 right-click menu (gui/gui_classes/row_menu_model.py): opening it does not change the
+        selection; choosing an action selects the row under the mouse first and then calls
+        callback(iid), so actions written for the selection (the buttons) act on that row.
+        entries: ('copy', key, column[, transform]), ('copy_rows', key), ('sep',),
+        ('action', key, callback(iid)[, enabled(values)]); keys rt_*/rm_* are translated."""
+        from gui.gui_classes.guiCL_row_menu import RowMenu
+        get = self._getTabStr
+
+        def tr(key):
+            return get(key) if key.startswith(('rt_', 'rm_')) else key
+
+        def wrap(ent):
+            if ent[0] != 'action':
+                return ent
+            callback = ent[2]
+            enabled = ent[3] if len(ent) > 3 else None
+            return 'action', ent[1], lambda iid, c=callback: self._act_on(iid, c), '#iid', enabled
+        self.menu = RowMenu(self.tree, [wrap(e) for e in entries], tr)
+        return self.menu
+
+    def _act_on(self, iid: str, callback):
+        if not iid or not self.tree.exists(iid):
+            return
+        self.tree.selection_set(iid)
+        self.tree.focus(iid)
+        self.tree.see(iid)
+        callback(iid)
 
     def _sort_by(self, key):
         col, rev = self._sort
@@ -272,6 +286,10 @@ class Tooltip:
         widget.bind('<Enter>', self._schedule, add='+')
         widget.bind('<Leave>', self._hide, add='+')
         widget.bind('<ButtonPress>', self._hide, add='+')
+
+    def set_text(self, text: str):
+        """New help text (shown from the next hover on)."""
+        self._text = text
 
     def _schedule(self, _event=None):
         self._cancel()

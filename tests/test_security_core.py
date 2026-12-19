@@ -576,3 +576,77 @@ class TestReviewS8MappedIPv6(unittest.TestCase):
         self.assertEqual(hot_ip('198.51.100.7'), '198.51.100.7')
         self.assertEqual(hot_ip('no:ip'), 'no:ip')
         self.assertEqual(hot_ip(None), None)
+
+
+class TestRound3CmdLog(unittest.TestCase):
+    """ Round 3 part 2: CLI command log (DEV-CLI B5a) -> cmd_unknown / cmd_denied, rule cmd_probe. """
+    IP = '203.0.113.60'
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_sec_cmd_')
+        cfg = getNew_security_cfg()
+        self.eng = SecurityEngine(cfg, self.dir)
+        self.eng.protect.replace([])
+        install(SecurityAPI(self.eng, SecurityAdmin(self.eng)))
+
+    def tearDown(self):
+        uninstall()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    @staticmethod
+    def event(res, ip='203.0.113.60', cmd='XYZZY', args='secret words'):
+        return dict(time=0.0, port=2, ch=1, own='MD1AAA', peer='MD2BBB-3', cli_type='NODE', cmd=cmd,
+                    args=args, res=res, sysop=False, ip=ip)
+
+    def test_kinds_and_no_args(self):
+        from core.security import on_cli_command
+        for res in ('ok', 'ambiguous', 'unknown', 'denied'):
+            on_cli_command(self.event(res))
+        on_cli_command(self.event('unknown', ip='', cmd='A' * 40))      # radio user: statistics only
+        self.eng.pump()
+        got = [(e['service'], e['kind'], e['ip'], e['port'], e['detail'].get('cmd')) for e in self.eng._events]
+        self.assertEqual(got, [('cli', 'cmd_unknown', self.IP, 2, 'XYZZY'), ('cli', 'cmd_denied', self.IP, 2, 'XYZZY'),
+                               ('cli', 'cmd_unknown', '', 2, 'A' * 20)])
+        self.assertFalse(any('secret' in str(e) for e in self.eng._events))
+
+    def test_rule_cmd_probe(self):
+        from core.security import on_cli_command
+        from core.security.rules import RULE_DEFS
+        self.assertEqual((RULE_DEFS['cmd_probe']['count'], RULE_DEFS['cmd_probe']['window'],
+                          RULE_DEFS['cmd_probe']['mode']), (20, 600, 'warn'))
+        for n in range(19):
+            on_cli_command(self.event('unknown' if n % 2 else 'denied'))
+        self.eng.pump()
+        self.assertEqual(list(self.eng._alerts), [])
+        on_cli_command(self.event('unknown'))
+        self.eng.pump()
+        self.assertEqual([a['rule'] for a in self.eng._alerts], ['cmd_probe'])
+        self.assertFalse(self.eng.bans.is_banned(self.IP))
+
+    def test_install_attaches_listener(self):
+        import types
+        import cli as cli_pkg
+        from core.security import on_cli_command
+        fake = types.ModuleType('cli.cli_cmd_log')
+        fake.listeners = []
+        fake.add_listener = lambda fn: fn in fake.listeners or fake.listeners.append(fn)
+        fake.remove_listener = lambda fn: fn in fake.listeners and fake.listeners.remove(fn)
+        old_mod, old_attr = sys.modules.get('cli.cli_cmd_log'), getattr(cli_pkg, 'cli_cmd_log', None)
+        sys.modules['cli.cli_cmd_log'] = fake
+        cli_pkg.cli_cmd_log = fake
+        try:
+            install(SecurityAPI(self.eng, SecurityAdmin(self.eng)))
+            install(SecurityAPI(self.eng, SecurityAdmin(self.eng)))
+            self.assertEqual(fake.listeners, [on_cli_command])
+            uninstall()
+            self.assertEqual(fake.listeners, [])
+        finally:
+            if old_mod is None:
+                sys.modules.pop('cli.cli_cmd_log', None)
+            else:
+                sys.modules['cli.cli_cmd_log'] = old_mod
+            if old_attr is None:
+                if hasattr(cli_pkg, 'cli_cmd_log'):
+                    del cli_pkg.cli_cmd_log
+            else:
+                cli_pkg.cli_cmd_log = old_attr
