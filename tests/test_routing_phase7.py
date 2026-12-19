@@ -257,6 +257,10 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(link_of('link', 'TEST01 port 2 down (timeout)'), 'TEST01')
         self.assertEqual(link_of('rtt', 'TEST01: L3RTT timeout -> link reset'), 'TEST01')
         with tempfile.TemporaryDirectory() as path:
+            # old file before the writer starts: it cleans up with its first item (race otherwise)
+            old = os.path.join(path, 'events_2000-01.jsonl')
+            with open(old, 'w') as file:
+                file.write('{}\n')
             hist = RoutingHistory(path, keep_days=30)
             hist.start()
             hist.on_change('link', 'TEST01 port 2 down')
@@ -264,9 +268,6 @@ class TestHistory(unittest.TestCase):
             hist.count('l4_fail', 'TEST01')
             hist.close_hour(time.time(), 12, 2, dict(ok=1, suspect=0, dead=0, manual=0),
                             dict(traffic={'2': {'inp': [10, 20]}}, ports={}), partial=True)
-            old = os.path.join(path, 'events_2000-01.jsonl')
-            with open(old, 'w') as file:
-                file.write('{}\n')
             hist.stop()
             data = load_history(path, time.time() - 7200)
             self.assertEqual([e['k'] for e in data['events']], ['link'])
