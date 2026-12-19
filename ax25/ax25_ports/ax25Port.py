@@ -60,6 +60,7 @@ class AX25Port(object):
         self._parm_digi_TXD = self._port_cfg.get('parm_TXD', 400) * 4  # TODO add to Settings GUI
         self._digi_TXD      = time.time()
         self._digi_buf      = ListBuffer()     # RX/TX
+        self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0}      # digi_snapshot(): frames into / out of the digi buffer
         """ """
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
@@ -513,7 +514,7 @@ class AX25Port(object):
             # if call.call_str in self.digi_calls:
             if POPT_CFG.get_digi_is_enabled(call.call_str):
                 if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                    self._digi_buf.buffer_write(ax25_frame)
+                    self.add_frame_to_digiBuff(ax25_frame)
                     logger.debug(f"Simple DIGI: {ax25_frame.get_frame_conf()}")
                     # self.set_digi_TXD()
                     return True
@@ -641,11 +642,8 @@ class AX25Port(object):
         src = station that connected via us, dst = target, st = TNN link state name (see _TNN_STATE_NAMES),
         byte counters of the incoming side, time = seconds since the incoming connection began.
         """
-        rows, seen = [], set()
-        for digi in list(dict(self._digi_connections).values()):
-            if id(digi) in seen:                # one object under its rx and its tx uid
-                continue
-            seen.add(id(digi))
+        rows = []
+        for digi in self._unique_digis():
             try:
                 rx_conn = digi.get_rx_conn()
                 if rx_conn is None:
@@ -664,6 +662,38 @@ class AX25Port(object):
             except Exception as e:
                 logger.debug(self._logTag + f"digi_rows: {e}")
         return rows
+
+    def digi_snapshot(self) -> dict:
+        """
+        Read only (DEV-GUI system schema, GUI>AX25-1): Tk-free, cheap, never raises, any thread.
+        {'active': n, 'routes': [(from_port, to_port, src, dst)], 'frames': {'rx', 'tx', 'ui'}}
+        to_port is None while the onward connection is not up. frames = digipeated frames since start
+        (rx: into the digi buffer, tx: sent from it, ui: of those UI frames).
+        """
+        routes = []
+        try:
+            for digi in self._unique_digis():
+                rx_conn = digi.get_rx_conn()
+                if rx_conn is None:
+                    continue
+                tx_conn = digi.get_tx_conn()
+                tx_port = getattr(getattr(tx_conn, 'own_port', None), 'port_id', None) if tx_conn is not None else None
+                routes.append((int(self.port_id), tx_port,
+                               str(getattr(rx_conn, 'to_call_str', '')),
+                               str(getattr(tx_conn, 'to_call_str', '')) if tx_conn is not None else ''))
+        except Exception as e:
+            logger.debug(self._logTag + f"digi_snapshot: {e}")
+        frames = dict(getattr(self, '_digi_frames', {'rx': 0, 'tx': 0, 'ui': 0}))
+        return {'active': len(routes), 'routes': routes, 'frames': frames}
+
+    def _unique_digis(self):
+        """ digi connection objects of this port, each once (stored under rx and tx uid) """
+        res, seen = [], set()
+        for digi in list(dict(self._digi_connections).values()):
+            if id(digi) not in seen:
+                seen.add(id(digi))
+                res.append(digi)
+        return res
 
     def accept_digi_conn(self, uid: str):
         """
@@ -707,6 +737,7 @@ class AX25Port(object):
 
     def add_frame_to_digiBuff(self, ax25frame):
         # print(f"Add DIGI-BUFF: {ax25frame}")
+        self._digi_frames['rx'] += 1
         self._digi_buf.buffer_write(ax25frame)
 
     #################################################
@@ -921,6 +952,9 @@ class AX25Port(object):
                 self.tx(frame=fr)
             except AX25DeviceFAIL as e:
                 raise e
+            self._digi_frames['tx'] += 1
+            if getattr(getattr(fr, 'ctl_byte', None), 'flag', '') == 'UI':
+                self._digi_frames['ui'] += 1
             n += 1
         return True
 
