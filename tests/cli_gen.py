@@ -7,7 +7,9 @@ CliCmd(..., deny=...) (cli/cli_help/registry.py). The tool
 
   * adds missing names at the end of the list (one line each, nothing else in the file changes),
   * only reports list entries without a command (removing a right is a decision, not a fix),
-  * reports a name that is in a list although its declaration denies it.
+  * reports a name that is in a list although its declaration denies it,
+  * appends one new version to CLI_RIGHTS_MIGRATION with the added commands (stored right levels
+    of existing installations), except commands with level='sysop' (never by default).
 
 Usage (from the repository root, in a test copy):  python3 tests/cli_gen.py [--check]
 --check changes nothing and returns 1 if a list would change.
@@ -78,6 +80,41 @@ def add_to_list(src: str, list_name: str, names) -> str:
     return head + new + tail
 
 
+def append_migration(src: str, names) -> str:
+    """ Adds (next version, 'no_login'|'with_login', [names]) at the end of CLI_RIGHTS_MIGRATION. """
+    from cli import cli_const
+    table = tuple(getattr(cli_const, 'CLI_RIGHTS_MIGRATION', ()))
+    known = {n for _v, _k, cmds in table for n in cmds}
+    meta = _all_meta()
+    by_key = {}
+    for name in names:
+        level = getattr(meta.get(name), 'level', '')
+        if name in known or level == 'sysop':
+            continue
+        by_key.setdefault('with_login' if level == 'login' else 'no_login', []).append(name)
+    version = max([v for v, _k, _c in table] or [0])
+    for key, cmds in sorted(by_key.items()):
+        version += 1
+        m = re.search(r'^CLI_RIGHTS_MIGRATION\s*=\s*\(\n(.*?)^\)', src, re.M | re.S)
+        if m is None:
+            raise ValueError('CLI_RIGHTS_MIGRATION not found')
+        line = "    ({}, '{}', [{}]),\n".format(version, key, ', '.join("'{}'".format(c) for c in cmds))
+        src = src[:m.end(1)] + line + src[m.end(1):]
+        print('CLI_RIGHTS_MIGRATION: v{} {} {}'.format(version, key, ' '.join(cmds)))
+        if key == 'with_login':
+            print('  note: new configs take CLI_DEF_CMD_ALL as no_login: add {} to the exclusion of '
+                  'CLI_DEF_CMD_ALL and to the with_login defaults (like SEC)'.format(' '.join(cmds)))
+    return src
+
+
+def _all_meta() -> dict:
+    from cli_fake import make_cli
+    meta = {}
+    for typ in LISTS:
+        meta.update(make_cli(typ)[0].cmd_meta)
+    return meta
+
+
 def main(argv) -> int:
     check = '--check' in argv
     result = plan()
@@ -93,6 +130,11 @@ def main(argv) -> int:
             print(f"{list_name}: entries without a command (not removed): {' '.join(r['stale'])}")
         if r['denied']:
             print(f"{list_name}: in the list despite deny= (not removed): {' '.join(r['denied'])}")
+    added = []
+    for r in result.values():
+        added += [n for n in r['add'] if n not in added]
+    if added:
+        src = append_migration(src, added)
     if changed and not check:
         with open(CONST, 'w', encoding='utf-8') as f:
             f.write(src)
