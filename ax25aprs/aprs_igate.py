@@ -49,9 +49,14 @@ class APRSiGate:
         self._igate_max_distance = ais_cfg.get('igate_max_distance', 80)     # km für IS→RF
         self._igate_local_time   = ais_cfg.get('igate_local_time',   45)     # Minuten, wie lange eine Station "lokal" gilt
         self._igate_ports        = ais_cfg.get('igate_ports',        [])     # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
+        self._igate_dup_time     = ais_cfg.get('igate_dup_time',     30)     # Block Duplicate Packet for x sec.
 
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self._igate_call = ais_cfg.get('ais_call', '').upper()
+        if not self._igate_call:
+            # same rule as at start
+            logger.info("APRS-IGate: No APRS Station (Call) configured yet. APRS-IGate disabled!")
+            self._igate_active = False
 
     ##########################
     # I-Gate Helper

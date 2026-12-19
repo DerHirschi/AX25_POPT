@@ -12,8 +12,17 @@ class APRSDigiPeater:
         self._aprs_main     = aprs_main
         self._dupe_cache    = {}
         self._dupe_time     = 30
+        # === Verlauf/Monitor
+        self._monitor_buffer = deque([], maxlen=10000)
         # ====================
         # CFG
+        self._load_cfg()
+
+    def reinit(self):
+        """ Re-read the settings (same as at start); dupe cache and monitor are kept. """
+        self._load_cfg()
+
+    def _load_cfg(self):
         ais_cfg             = POPT_CFG.get_CFG_aprs_ais()
         self._mycall        = ais_cfg.get('ais_call', '').upper()
 
@@ -25,9 +34,6 @@ class APRSDigiPeater:
         self._trace_all     = digi_cfg.get('digi_trace_all',    True)
         self._dupe_time     = digi_cfg.get('digi_dup_time',     30)
         self._digi_ports    = digi_cfg.get('digi_ports',        [])
-
-        # === Verlauf/Monitor
-        self._monitor_buffer = deque([], maxlen=10000)
 
         # === Config Check
         if not self._mycall:

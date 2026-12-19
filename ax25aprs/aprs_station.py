@@ -87,7 +87,7 @@ class APRSmain(object):
         """ (Login to APRS-Server) """
         if self._ais_active:
             self._watchdog_task(run_now=True)
-        else:
+        elif self._ais is not None:
             self._ais.close()
 
         """ Trace """
@@ -95,6 +95,9 @@ class APRSmain(object):
 
         """ I-Gate Reinit """
         self._i_gate.reinit()
+
+        """ DIGI Reinit (settings take effect without restart) """
+        self._digi.reinit()
 
     def _login(self):
         ais_cfg    = POPT_CFG.get_CFG_aprs_ais()

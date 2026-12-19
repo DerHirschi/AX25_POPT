@@ -7,6 +7,9 @@ Fixes:
 - Fehlendes APRS Symbol "/~" & "\~"
 - APRS-Digi: Ein Pfad mit "TRACE" ohne SSID brach die Verarbeitung des Pakets mit einem
   Fehler ab; ungültige SSIDs im Pfad erzeugten eine ERROR-Zeile. Sendeverhalten unverändert.
+- APRS-Einstellungen: Ausschalten von APRS-IS ohne bestehende Verbindung führte zu einem Fehler.
+  Digi-Einstellungen (und beim IGate Doppelpaket-Zeit/fehlendes Rufzeichen) gelten jetzt nach
+  dem Speichern sofort, nicht erst nach einem Neustart.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
