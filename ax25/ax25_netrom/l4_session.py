@@ -5,6 +5,7 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from ax25.ax25_l3.ax25RTT import RTT
 from cfg.constant import CLI_TYP_NO_CLI, TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX
 from cfg.logger_config import LOG_BOOK, logger
+from cfg.log_helpers import fmt_logbook
 from cli import CLI_OPT, NoneCLI
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
@@ -358,9 +359,7 @@ class NetRomL4Session:
     def send_sys_Msg_to_gui(self, data: str):
         if not data:
             return
-        lb_msg = f"CH {int(self.ch_index)} - {str(self.my_call_str)}: - {str(self.uid)} - Port: {int(self.port_id)}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(f"CH {int(self.ch_index)} - {str(self.my_call_str)}: {data}")
+        LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, data, self.uid, int(self.port_id)))
         self._send_gui_QSO_sysMsg(data)
 
     def send_gui_QSO_PRPstatus(self, data: str, tx: bool, no_eol=False):

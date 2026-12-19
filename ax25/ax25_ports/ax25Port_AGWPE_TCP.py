@@ -1,10 +1,12 @@
+import logging
 import socket
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25AGWPE import AGWPEHandler
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 
 
 class AGWPE_TCP(AX25Port):
@@ -30,8 +32,7 @@ class AGWPE_TCP(AX25Port):
                 self.device_is_running = True
 
             except Exception as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to AGWPE TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
+                logger.error(f'Port {self.port_id}: AGWPE connect to {fmt_addr(self._port_param)} failed: {e}')
                 self.close_device()
                 raise AX25DeviceFAIL
 
@@ -42,7 +43,7 @@ class AGWPE_TCP(AX25Port):
                     self.device.sendall(start_cmd)
                     # print(self.device.recv(999))
                 except Exception as e:
-                    logger.error(f'Port {self.port_id}: {e}')
+                    logger.error(f'Port {self.port_id}: AGWPE start command failed: {e}')
                     self.close_device()
                     raise AX25DeviceFAIL
                 try:
@@ -69,15 +70,13 @@ class AGWPE_TCP(AX25Port):
             self.device.shutdown(socket.SHUT_RDWR)
             self.device.close()
         except Exception as e:
-            logger.error(f"Port {self.port_id}: Error while closing Port !")
-            logger.error(f"Port {self.port_id}: {e}")
+            log_close_error(self.port_id, e)
             self.device_is_running = False
             if self.device is not None:
                 try:
                     self.device.close()
                 except Exception as e:
-                    logger.error(f"Port {self.port_id}: Error while closing Port !")
-                    logger.error(f"Port {self.port_id}: {e}")
+                    log_close_error(self.port_id, e)
 
         finally:
             self.device_is_running = False
@@ -114,13 +113,12 @@ class AGWPE_TCP(AX25Port):
             self.device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes))
             # self.device.sendall(b'\xC0' + b'\x00' + frame.bytes + b'\xC0')
         except Exception as e:
-            logger.error(f'Port {self.port_id}: Error. Cant send Packet to KISS TCP Device. Try Reinit Device {self._port_param}')
-            logger.error('{}'.format(e))
+            log_throttled(logger, logging.WARNING, ('agwpe_tx', self.port_id),
+                          f'Port {self.port_id}: sending to AGWPE device failed, reinit: {e}')
             try:
                 self.init()
             except Exception as e:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
-                logger.error(f"Port {self.port_id}: Error: {e}")
+                logger.error(f'Port {self.port_id}: AGWPE reinit ({fmt_addr(self._port_param)}) failed: {e}')
                 raise AX25DeviceFAIL
         # else:
         #     self._mh.bw_mon_inp(frame, self.port_id)

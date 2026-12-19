@@ -26,10 +26,12 @@ import collections
 import datetime
 import logging
 import os
+import re
 import threading
 import time
 import weakref
 
+from cfg.log_helpers import mask_host
 from fnc.str_fnc import version_tuple
 from prp.prp_const import PRP_OPT_LOG_STREAM, PRP_OPT_21, PRP_VER_LOG_STREAM
 from prp.prp_dec_fnc import pack_time_hms, unpack_time_hms_to_datetime
@@ -59,6 +61,18 @@ RX_HISTORY     = 1000       # Client: so viele Zeilen behalten
 URGENT_LEVEL   = 40         # ab ERROR nicht auf log_wait warten
 
 _PRP_DIR = os.sep + 'prp' + os.sep
+
+# IP addresses never go out over RF (e.g. security bans name the attacker's IP in the main log)
+_IPV4_RE = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
+_IPV6_RE = re.compile(r'(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])')
+
+
+def mask_ips(text: str) -> str:
+    """ IPv4/IPv6 addresses in a log line -> host-<hash> (same mask as in the main log) """
+    text = _IPV4_RE.sub(lambda m: mask_host(m.group(0)), text)
+    # IPv6 only with '::' or all 8 groups, so times like 12:34:56 stay
+    return _IPV6_RE.sub(lambda m: mask_host(m.group(0)) if ('::' in m.group(0) or m.group(0).count(':') == 7)
+                        else m.group(0), text)
 
 
 # ======================================================================
@@ -188,7 +202,7 @@ class LogStreamHub(logging.Handler):
                 text = str(record.msg)
             if record.exc_info and record.exc_info[1] is not None:
                 text += f' [{type(record.exc_info[1]).__name__}: {record.exc_info[1]}]'
-            text = ' '.join(text.split())[:TEXT_MAX]
+            text = mask_ips(' '.join(text.split()))[:TEXT_MAX]
             ts = datetime.datetime.fromtimestamp(record.created)
             for session in list(self._subs):
                 session.offer(ts, record.levelno, src, text)

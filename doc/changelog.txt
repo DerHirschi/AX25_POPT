@@ -66,6 +66,10 @@ Fixes:
 - Mailbox: Datenbankabfragen für L<, L>, L@ abgesichert.
 - BBS-/Mailbox-Datenbankabfragen gegen manipulierte Rufzeichen und BIDs abgesichert
   (alle Werte werden als Parameter übergeben).
+- Digipeater: Gelöschte Stationen konnten in Einstellungen > Digipeater stehen bleiben, ohne
+  dass man sie entfernen konnte. War dort der Digipeater eingeschaltet, digipeatete PoPT
+  weiter für dieses Rufzeichen. Solche Einträge werden jetzt beim Start entfernt (Hinweis im
+  Log). Nach dem Löschen einer Station wird die Konfiguration sofort gespeichert.
 - Monitor-Baum: Ein Frame, der nicht zum Filter passte, verwarf den Rest des Stapels
   (bis zu 80 Frames). Beim Filterwechsel tauchten abgeschaltete Ports wieder auf.
 - Monitor/QSO: SYS-Meldungen landeten nach einem Klick in den Text mitten im Monitor bzw.
@@ -79,6 +83,8 @@ Fixes:
   angezeigten Zeilen.
 
 Optimierung/Änderungen:
+- Handbuch DE/EN/NL: Gliederung mit Kapitel-/Abschnittsüberschriften, Titelseite,
+  Inhaltsverzeichnis und Lesezeichen im PDF.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
@@ -107,6 +113,11 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Logs (L9–L12): Logbuch schreibt je Verbindungsereignis eine Zeile (vorher bis zu vier).
+  PRP-Meldungen englisch; die Warnung zu 'stat_identy' bei jedem Verbindungsaufbau ist weg
+  (DEBUG). Über den PRP-Log-Stream gehen keine IP-Adressen mehr auf Funk (maskiert).
+  Gerätefehler bei KISS (seriell/TCP) und AGWPE je eine Zeile, Sendefehler gedrosselt;
+  unerwartete Fehler in Ports und Verbindungen mit Traceback im Log.
 - Port-Einstellungen neu in Feldgruppen aufgebaut (Verbindung, AX.25-Parameter, Stationen,
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
@@ -120,6 +131,12 @@ Optimierung/Änderungen:
   löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
 - CLI MH und LMH ohne Parameter zeigen jetzt alle Ports (bisher nur Port 0); LMH zeigt die
   Entfernung gerundet mit Einheit.
+- CLI: Entfernungen (LOC, LMH, DXLIST, CHIST, PATH) folgen der Einheiten-Einstellung
+  (km oder mi).
+- Konfiguration, Stations-/Port-Dateien, User-DB und MH-Liste werden atomar gespeichert
+  (temporäre Datei + Ersetzen): Ein Absturz oder Fehler beim Speichern hinterlässt keine
+  leere oder kaputte Datei mehr, die alte bleibt erhalten. Das Speichern der Haupt-
+  konfiguration ist schneller (die alte Datei wird vorher nicht mehr gelesen).
 - GUI-Last: Das QSO-Fenster kopiert nicht mehr bei jedem empfangenen Paket den ganzen Text,
   das MH-Fenster baut Liste und Karte nur noch neu auf, wenn sich etwas geändert hat.
 - Routing-Fenster, Reiter Debug: Dateigröße, Anzahl Dateien und Statusblock-Intervall des
@@ -159,6 +176,43 @@ Neue Implementierungen / Funktionen:
   (Hosts/IPs) wahlweise entfernbar. Beim Import: Prüfung der Datei, Vorschau der Änderungen
   je Bereich, Art "zusammenführen" oder "ersetzen", automatische Sicherung nach data/backup/,
   Hinweis auf nötigen Neustart. Stationen und Ports werden beim Import nie gelöscht.
+- Einheiten metrisch/imperial (Einstellungen > Allgemein > Einheiten): Maßsystem für Anzeigen
+  wie Entfernung, Höhe und Wetter (km/m/°C/hPa oder mi/ft/°F/inHg), Windgeschwindigkeit wahlweise
+  eigen (km/h, mph, m/s, kn). Gespeichert wird weiterhin metrisch; die einzelnen Anzeigen werden
+  nach und nach umgestellt.
+- Einstellungen > Allgemein neu geordnet (Sprache und Standort, Einheiten, Darstellung,
+  automatisch speichern, Logdateien, Farben des Vorschreibfensters). Neu: Aufbewahrung, Größe und
+  Anzahl der Logdateien einstellbar. Eingaben werden geprüft (Locator, Zahlen, Farben); bei
+  Fehlern wird nichts übernommen und der Fehler im Tab angezeigt.
+- Einstellungsfenster: "OK" speichert jetzt und schließt (vorher: schließen ohne Speichern).
+  Bei ungültigen Eingaben bleibt das Fenster offen und zeigt den betroffenen Bereich.
+  "Abbrechen" (und das Schließen des Fensters) fragt nach, wenn es ungespeicherte Änderungen
+  gibt (erkannt in den Bereichen Allgemein, F-Text, RX-Echo, Digipeater und 1-Wire).
+- Einstellungen > F-Text: alle zwölf Tasten F1-F12 auf jedem Betriebssystem (vorher unter Windows
+  nur F1-F10, obwohl das Menü F11/F12 anbietet). Zeichen, die die gewählte Kodierung nicht kennt,
+  werden angezeigt und nicht mehr stillschweigend gelöscht; gespeichert wird erst, wenn sie
+  ersetzt sind oder eine passende Kodierung gewählt ist. Die Größenangabe zählt jetzt Bytes in der
+  gewählten Kodierung (vorher Zeichen).
+- Einstellungen > RX-Echo: Liste der Weiterleitungen ("Empfangen auf" -> "Senden auf", optional
+  nur von bestimmten Rufzeichen) statt zwei Häkchen je Port-Paar. Änderungen wirken nach
+  "Speichern"/"OK" (vorher sofort beim Anklicken). Rufzeichen werden geprüft und in Großbuchstaben
+  übernommen (vorher griff ein klein geschriebenes Rufzeichen im RX-Feld nie).
+- RX-Echo-Weiterleitungen werden jetzt in der Konfiguration gespeichert und beim Start der Ports
+  wieder eingerichtet (vorher gingen sie mit jedem Neustart verloren). Regeln für Ports, die gerade
+  nicht laufen, bleiben erhalten. Sie gehören beim Export/Import zum Bereich "Allgemein"; beim
+  Zusammenführen ersetzt eine Regel aus der Datei die lokale für dasselbe Port-Paar. Importierte
+  Regeln wirken ab dem nächsten Start der Ports.
+- Einstellungen > Digipeater neu geordnet (Betrieb, Sende-Port, VIA-Rufzeichen, Flusskontrolle).
+  Der Sende-Port ist jetzt eine Auswahl (SSID = Port, Port aus der MH-Liste, Empfangs-Port) statt
+  zwei Häkchen, die sich gegenseitig sperrten. Zahlen werden geprüft (vorher brach Speichern bei
+  einer Nicht-Zahl ab); gespeichert wird nur bei einer Änderung.
+- Einstellungen > 1-Wire: Sensoren, die beim Öffnen nicht antworten, werden nicht mehr beim
+  Speichern aus der Konfiguration gelöscht; sie sind markiert und lassen sich gezielt entfernen.
+  Der Bus wird im Hintergrund gelesen, ohne das Fenster aufzuhalten. Temperatur in der
+  eingestellten Einheit; Leseintervall wird geprüft.
+- Einstellungen > GPIO: Die GPIOs werden beim Speichern nur noch neu initialisiert, wenn im
+  Fenster "Pin einrichten" ein Pin geändert wurde (vorher bei jedem Speichern des
+  Einstellungsfensters).
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).

@@ -57,7 +57,7 @@ class PRPHandshakeHandler:
         """
         own_identy = self.get_own_stat_identy()
         if not own_identy or not hasattr(own_identy, 'id_str'):
-            logger.error("PRP Handshake: Keine eigene Station-Identität verfügbar")
+            logger.error("PRP Handshake: no own station identity available")
             return False
 
         logger.info(f"PRP: Initiere Handshake mit {self._prp_root.uid}")
@@ -121,7 +121,7 @@ class PRPHandshakeHandler:
         own_identy = self.get_own_stat_identy()
         if not own_identy or not hasattr(own_identy, 'id_str'):
             self._prp_root.prp_tx(opt_id=PRP_OPT_20, tx_flag=False, data=PRP_NACK, prio=True)
-            logger.warning(f"PRP: keine eigene ID {self._prp_root.uid}")
+            logger.warning(f"PRP Handshake: no own identity ({self._prp_root.uid})")
             return
 
         identy_bytes = str(own_identy.id_str).encode('ASCII', 'ignore')
@@ -143,17 +143,17 @@ class PRPHandshakeHandler:
         try:
             identy_str = payload.decode('ASCII')
         except UnicodeDecodeError:
-            logger.error(f"PRP Handshake: Unicode-Fehler bei Identität – UID: {self._prp_root.uid}")
+            logger.warning(f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
             self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
-            logger.warning(f"PRP Handshake: Ungültige Identität empfangen – UID: {self._prp_root.uid}")
+            logger.warning(f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
             self._send_response(False)
             return False
 
-        logger.info(f"PRP Handshake: Identität akzeptiert – {remote_identy.software} {remote_identy.version}")
+        logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
         self._set_remote_identy(remote_identy)
 
         if not is_response:
@@ -168,25 +168,25 @@ class PRPHandshakeHandler:
         try:
             identy_str = identy_part.decode('ASCII')
         except UnicodeDecodeError:
-            logger.error(f"PRP Handshake: Unicode-Fehler bei Identität – UID: {self._prp_root.uid}")
+            logger.warning(f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
             self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
-            logger.warning(f"PRP Handshake: Ungültige Identität – UID: {self._prp_root.uid}")
+            logger.warning(f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
             self._send_response(False)
             return False
 
         self._set_remote_identy(remote_identy)
-        logger.info(f"PRP Handshake: Identität akzeptiert – {remote_identy.software} {remote_identy.version}")
+        logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
 
         # States verarbeiten
         if states_part:
             updates = self._state_manager.decode_payload(states_part)
             if updates:
                 self._state_manager.update_remote(updates)
-                logger.info(f"PRP: Initiale Remote-States übernommen: {updates}")
+                logger.debug(f"PRP: initial remote states: {updates}")
 
         if not is_response:
             self._send_response(True)
@@ -215,7 +215,7 @@ class PRPHandshakeHandler:
     def get_own_stat_identy(self):
         """ Holt eigens Stat Identy Obj von CLI """
         if not hasattr(self._prp_root.cli, 'get_own_stat_identy'):
-            logger.error(f"PRP: Attribute Error: get_own_stat_identy")
+            logger.error("PRP: CLI has no get_own_stat_identy")
             return None
         return self._prp_root.cli.get_own_stat_identy()
 
@@ -225,10 +225,10 @@ class PRPHandshakeHandler:
     def init_from_cli(self, remote_identy):
         """Wird von CLI aufgerufen, wenn Gegenstation identifiziert wurde"""
         if not self._prp_root.prp_rights.get_prp_handshake_always(self._prp_root.to_call_str):
-            logger.info(f"PRP: Ausgehender Handshake deaktiviert für {self._prp_root.to_call_str}")
+            logger.debug(f"PRP: outgoing handshake disabled for {self._prp_root.to_call_str}")
             return
 
-        logger.info(f"PRP: Handshake erzwungen für {self._prp_root.to_call_str}")
+        logger.info(f"PRP: handshake forced for {self._prp_root.to_call_str}")
         self._set_remote_identy(remote_identy)
         self.initiate(short_format=False)
         self._notify_gui()
