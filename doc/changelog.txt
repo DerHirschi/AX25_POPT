@@ -83,6 +83,18 @@ Neue Implementierungen / Funktionen:
   (Hosts/IPs) wahlweise entfernbar. Beim Import: Prüfung der Datei, Vorschau der Änderungen
   je Bereich, Art "zusammenführen" oder "ersetzen", automatische Sicherung nach data/backup/,
   Hinweis auf nötigen Neustart. Stationen und Ports werden beim Import nie gelöscht.
+- Einheiten metrisch/imperial (Einstellungen > Allgemein > Einheiten): Maßsystem für Anzeigen
+  wie Entfernung, Höhe und Wetter (km/m/°C/hPa oder mi/ft/°F/inHg), Windgeschwindigkeit wahlweise
+  eigen (km/h, mph, m/s, kn). Gespeichert wird weiterhin metrisch; die einzelnen Anzeigen werden
+  nach und nach umgestellt.
+- Einstellungen > Allgemein neu geordnet (Sprache und Standort, Einheiten, Darstellung,
+  automatisch speichern, Logdateien, Farben des Vorschreibfensters). Neu: Aufbewahrung, Größe und
+  Anzahl der Logdateien einstellbar. Eingaben werden geprüft (Locator, Zahlen, Farben); bei
+  Fehlern wird nichts übernommen und der Fehler im Tab angezeigt.
+- Einstellungsfenster: "OK" speichert jetzt und schließt (vorher: schließen ohne Speichern).
+  Bei ungültigen Eingaben bleibt das Fenster offen und zeigt den betroffenen Bereich.
+  "Abbrechen" (und das Schließen des Fensters) fragt nach, wenn es ungespeicherte Änderungen
+  gibt (bisher nur im Bereich Allgemein erkannt).
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).
