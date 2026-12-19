@@ -60,6 +60,8 @@ class GuiUtilities:
                              underline=0)
         MenuEdit.add_command(label=self._getTabStr('save_qso_to_file'), command=self._save_to_file,
                              underline=1)
+        MenuEdit.add_command(label=self._getTabStr('qexp_menu'),
+                             command=lambda: self._toplevelMng.open_window('qso_export'))     # G8b
         MenuEdit.add_command(label=self._getTabStr('save_mon_to_file'), command=self._save_monitor_to_file,
                              underline=1)
         MenuEdit.add_separator()
@@ -281,6 +283,8 @@ class GuiUtilities:
         out_txt_men.add_separator()
         out_txt_men.add_item(self._getTabStr('copy'), self._copy_select)
         out_txt_men.add_item(self._getTabStr('save_qso_to_file'), self._save_to_file)
+        out_txt_men.add_item(self._getTabStr('qexp_menu'),
+                             lambda: self._toplevelMng.open_window('qso_export'))           # G8b
         out_txt_men.add_separator()
         out_txt_men.add_item(self._getTabStr('linkholder'),
                              lambda: self._toplevelMng.open_settings_window('l_holder'))

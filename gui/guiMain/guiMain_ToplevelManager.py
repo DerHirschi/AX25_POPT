@@ -24,6 +24,7 @@ from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.guiPlotPort import PlotWindow
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
+from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.guiPRP_remote import PRP_remoteGUI
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
 from gui.security.security_window import SecurityWindow as SecurityGUI
@@ -71,6 +72,7 @@ class ToplevelManager:
         self.wx_window              = None
         self.port_stat_win          = None
         self.mon_filter_win         = None   # G4 monitor filter dialog
+        self.qso_export_win         = None   # G8b QSO export dialog
         self.locator_calc_window    = None
         self.aprs_mon_win           = None
         self.aprs_pn_msg_win        = None
@@ -307,6 +309,7 @@ class ToplevelManager:
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
+            'qso_export': (self.qso_export_win, QsoExportWin),
 
             # TODO .......
 
@@ -393,6 +396,7 @@ class ToplevelManager:
             self.prp_admin_win,
             self.right_level_win,
             self.mon_filter_win,
+            self.qso_export_win,
         ]:
             if hasattr(wn, 'destroy_win'):
                 wn.destroy_win()

@@ -1,7 +1,7 @@
 """
-DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6) and DX alarm table (G7), merged into cfg/string_tab.STR_TABLE.
+DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7) and QSO export (G8), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, dxa_. (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_, qexp_. (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -37,6 +37,18 @@ _DE_EN = {
     'dxa_reason_lastseen': ('Wieder da nach {} Tagen', 'Back after {} days'),
     'dxa_reason_dist': ('Entfernung', 'Distance'),
     'dxa_reason_trace': ('APRS-Tracer', 'APRS tracer'),
+    'qexp_menu': ('QSO exportieren (Druck, 80 Spalten) …', 'Export QSO (print, 80 columns) …'),
+    'qexp_title': ('QSO exportieren', 'Export QSO'),
+    'qexp_codec': ('Zeichensatz', 'Character set'),
+    'qexp_lines': ('Zeilen je Seite', 'Lines per page'),
+    'qexp_lines_hint': ('66 = Endlospapier 11", 70 = A4', '66 = continuous paper 11", 70 = A4'),
+    'qexp_header': ('Kopfzeile mit Seitenzahl', 'Header line with page number'),
+    'qexp_selection': ('Nur markierten Text', 'Selected text only'),
+    'qexp_ok': ('Speichern …', 'Save …'),
+    'qexp_cancel': ('Abbrechen', 'Cancel'),
+    'qexp_page': ('Seite', 'Page'),
+    'qexp_channel': ('Kanal', 'Channel'),
+    'qexp_error': ('Export fehlgeschlagen: {}', 'Export failed: {}'),
 }
 
 _TR_MON = {
@@ -103,6 +115,39 @@ _TR_MON = {
                         'Відстань', 'Distancia'),
     'dxa_reason_trace': ('APRS-tracer', 'Traceur APRS', 'APRS tracer', 'Tracer APRS', 'Rastreador APRS',
                          'Tracer APRS', 'APRS-трассировщик', 'APRS-трасувальник', 'Rastreador APRS'),
+    'qexp_menu': ('QSO exporteren (afdruk, 80 kolommen) …', 'Exporter le QSO (impression, 80 colonnes) …',
+                  'Export QSO (tisk, 80 sloupců) …', 'Eksport QSO (druk, 80 kolumn) …',
+                  'Exportar QSO (impressão, 80 colunas) …', 'Esporta QSO (stampa, 80 colonne) …',
+                  'Экспорт QSO (печать, 80 колонок) …', 'Експорт QSO (друк, 80 колонок) …',
+                  'Exportar QSO (impresión, 80 columnas) …'),
+    'qexp_title': ('QSO exporteren', 'Exporter le QSO', 'Export QSO', 'Eksport QSO', 'Exportar QSO', 'Esporta QSO',
+                   'Экспорт QSO', 'Експорт QSO', 'Exportar QSO'),
+    'qexp_codec': ('Tekenset', 'Jeu de caractères', 'Znaková sada', 'Zestaw znaków', 'Conjunto de caracteres',
+                   'Set di caratteri', 'Кодировка', 'Кодування', 'Juego de caracteres'),
+    'qexp_lines': ('Regels per pagina', 'Lignes par page', 'Řádků na stránku', 'Wierszy na stronę',
+                   'Linhas por página', 'Righe per pagina', 'Строк на странице', 'Рядків на сторінці',
+                   'Líneas por página'),
+    'qexp_lines_hint': ('66 = kettingpapier 11", 70 = A4', '66 = papier continu 11", 70 = A4',
+                        '66 = skládaný papír 11", 70 = A4', '66 = papier składany 11", 70 = A4',
+                        '66 = papel contínuo 11", 70 = A4', '66 = modulo continuo 11", 70 = A4',
+                        '66 = рулонная бумага 11", 70 = A4', '66 = рулонний папір 11", 70 = A4',
+                        '66 = papel continuo 11", 70 = A4'),
+    'qexp_header': ('Kopregel met paginanummer', 'En-tête avec numéro de page', 'Záhlaví s číslem stránky',
+                    'Nagłówek z numerem strony', 'Cabeçalho com número de página', 'Intestazione con numero di pagina',
+                    'Заголовок с номером страницы', 'Заголовок з номером сторінки',
+                    'Encabezado con número de página'),
+    'qexp_selection': ('Alleen geselecteerde tekst', 'Texte sélectionné uniquement', 'Pouze vybraný text',
+                       'Tylko zaznaczony tekst', 'Apenas o texto selecionado', 'Solo il testo selezionato',
+                       'Только выделенный текст', 'Лише виділений текст', 'Solo el texto seleccionado'),
+    'qexp_ok': ('Opslaan …', 'Enregistrer …', 'Uložit …', 'Zapisz …', 'Salvar …', 'Salva …', 'Сохранить …',
+                'Зберегти …', 'Guardar …'),
+    'qexp_cancel': ('Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar', 'Annulla', 'Отмена', 'Скасувати',
+                    'Cancelar'),
+    'qexp_page': ('Pagina', 'Page', 'Strana', 'Strona', 'Página', 'Pagina', 'Стр.', 'Стор.', 'Página'),
+    'qexp_channel': ('Kanaal', 'Canal', 'Kanál', 'Kanał', 'Canal', 'Canale', 'Канал', 'Канал', 'Canal'),
+    'qexp_error': ('Export mislukt: {}', "Échec de l'export : {}", 'Export selhal: {}', 'Eksport nie powiódł się: {}',
+                   'Falha na exportação: {}', 'Esportazione non riuscita: {}', 'Ошибка экспорта: {}',
+                   'Помилка експорту: {}', 'Error al exportar: {}'),
 }
 
 
