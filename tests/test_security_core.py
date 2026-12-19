@@ -529,3 +529,50 @@ class TestRound3LoginPerService(unittest.TestCase):
         self.assertEqual((rule['count'], rule['mode']), (1, 'warn'))
         self.assertEqual(SYS_FAIL_SERIES, 20)
         self.assertIn('login_fail_series', self.eng.rules)
+
+
+class TestReviewS8MappedIPv6(unittest.TestCase):
+    """ Review S8: a dual-stack socket reports '::ffff:a.b.c.d'; bans, whitelist, protection and the
+        counters must treat it as the IPv4 address. """
+    MAPPED = '::ffff:198.51.100.7'
+    V4 = '198.51.100.7'
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_sec_s8_')
+        cfg = getNew_security_cfg()
+        cfg['whitelist'] = {'tnc_emu': {'enabled': True, 'nets': [{'net': '192.0.2.0/24', 'note': ''}]}}
+        self.eng = SecurityEngine(cfg, self.dir)
+        self.eng.protect.replace([{'net': '203.0.113.0/24', 'note': 'lan'}])
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_exact_and_net_ban(self):
+        self.eng.bans.ban(self.V4, 10)
+        self.eng.bans.ban('203.0.113.128/25', 10)
+        self.assertTrue(self.eng.bans.is_banned(self.MAPPED))
+        self.assertTrue(self.eng.bans.is_banned('::FFFF:203.0.113.200'))
+        self.assertFalse(self.eng.allow('axip', self.MAPPED))
+        self.assertFalse(self.eng.allow_tx('axip', self.MAPPED))
+        self.assertFalse(self.eng.accept('telnet', self.MAPPED))
+        self.assertEqual(self.eng._banned_hits, {self.V4: 2})
+
+    def test_whitelist_and_protection(self):
+        self.assertTrue(self.eng.is_whitelisted('tnc_emu', '::ffff:192.0.2.9'))
+        self.assertFalse(self.eng.is_whitelisted('tnc_emu', self.MAPPED))
+        self.assertTrue(self.eng.is_protected('::ffff:203.0.113.9'))
+
+    def test_report_and_count_use_ipv4(self):
+        self.eng.report('telnet', self.MAPPED, 'login_fail')
+        self.eng.count('axip', self.MAPPED, rx=10)
+        self.eng.pump()
+        self.assertEqual(self.eng._events[-1]['ip'], self.V4)
+        self.assertIn(self.V4, self.eng.traffic._second)
+
+    def test_ipv6_canonical_and_invalid(self):
+        from core.security.bans import hot_ip
+        self.eng.bans.ban('2001:db8::1', 10)
+        self.assertTrue(self.eng.bans.is_banned('2001:DB8:0::1'))
+        self.assertEqual(hot_ip('198.51.100.7'), '198.51.100.7')
+        self.assertEqual(hot_ip('no:ip'), 'no:ip')
+        self.assertEqual(hot_ip(None), None)

@@ -24,7 +24,7 @@ import time
 from collections import OrderedDict, deque
 
 from cfg.logger_config import logger
-from core.security.bans import BanTable, NetSet, norm_ip, norm_target, PERMANENT
+from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, PRIVATE_NETS
 from core.security.detect import probe, describe
@@ -153,6 +153,7 @@ class SecurityEngine:
     # ================================================================== hot path
     def allow(self, service: str, ip) -> bool:
         """ May this IP use the service (receive side)? Port/server threads, never blocks. """
+        ip = hot_ip(ip)
         if not ip or not self._cfg['enabled']:
             return True
         if self.bans.is_banned(ip):
@@ -165,6 +166,7 @@ class SecurityEngine:
 
     def allow_tx(self, service: str, ip) -> bool:
         """ May PoPT send to this IP (decision 5: never to banned IPs)? """
+        ip = hot_ip(ip)
         if not ip or not self._cfg['enabled'] or not self._cfg['tx_block']:
             return True
         if self.bans.is_banned(ip):
@@ -173,10 +175,12 @@ class SecurityEngine:
         return True
 
     def is_whitelisted(self, service: str, ip) -> bool:
+        ip = hot_ip(ip)
         whitelist = self._whitelists.get(service)
         return whitelist is None or whitelist.contains(ip)
 
     def report(self, service: str, ip, kind: str, port_id: int = -1, **detail):
+        ip = hot_ip(ip)
         if not self._cfg['enabled']:
             return
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
@@ -188,6 +192,7 @@ class SecurityEngine:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
             not on the service whitelist - the latter is reported as 'not_whitelisted').
             Every accepted or refused connection is reported as 'tcp_connect' (rule conn_flood). """
+        ip = hot_ip(ip)
         if not ip or not self._cfg['enabled']:
             return True
         if self.bans.is_banned(ip):
@@ -214,6 +219,7 @@ class SecurityEngine:
         return not (rule is not None and rule.mode == 'ban' and rule.matches(service, 'protocol_probe'))
 
     def count(self, service: str, ip, rx: int = 0, tx: int = 0, port_id: int = -1, packets: int = 1):
+        ip = hot_ip(ip)
         if self._cfg['enabled']:
             self.traffic.count(service, ip or '', rx, tx, port_id, packets)
 
