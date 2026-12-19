@@ -49,6 +49,7 @@ class UdpServer:
         self.port.send_UI_frame = lambda **kw: self.port.ui.append(kw)
         self.srv = env.make_server(cfg, port=False)
         self.srv.set_mcast_port(self.port)
+        self.port._mcast_server = self.srv        # as AXIP.init() does on the MCast port
         self.forwarded = 0
 
     def pump(self, wait=0.3):
@@ -115,6 +116,30 @@ class TestMcastUdp(McastEnv):
         self.assertEqual(self.m['MD3CCC'].received(), [expected])
         self.assertEqual(self.m['MD1AAA'].received(), [])            # no echo to the sender
         self.assertEqual(self.m['MD4DDD'].received(), [])            # other channel
+
+    def rx_echo_frame(self, text=b'from radio'):
+        frame = AX25Frame()
+        frame.decode_ax25frame(ui_bytes('MD5RAD', 'MD9ALL', text))
+        frame.axip_add = ('', 0)                                    # RX echo: no AXIP address
+        return frame
+
+    def test_rx_echo_frame_without_option_goes_nowhere(self):
+        """ B15: real AXIP._tx_device, channel option off (default) """
+        self.wake_all()
+        self.server.port._tx_device(self.rx_echo_frame())
+        for m in self.m.values():
+            self.assertEqual(m.received(), [])
+
+    def test_rx_echo_frame_reaches_channel_with_option(self):
+        """ Frage 6 (M3): AXIP._tx_device hands the frame to mcast_tx, members of the channel get it """
+        self.store.cfg['mcast_ch_conf'][0]['ch_rx_feed'] = True
+        self.server.srv.reinit_mcast_cfgs()
+        self.wake_all()
+        self.server.port._tx_device(self.rx_echo_frame())
+        expected = with_crc(ui_bytes('MD5RAD', 'MD9ALL', b'from radio'))
+        for call in ('MD1AAA', 'MD2BBB', 'MD3CCC'):
+            self.assertEqual(self.m[call].received(), [expected])
+        self.assertEqual(self.m['MD4DDD'].received(), [])
 
     def test_non_member_is_not_forwarded(self):
         stranger = Member('MD7XYZ')
