@@ -12,6 +12,12 @@ from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SY
 from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
+from cfg.units import getNew_unit_cfg, normalize_unit_cfg
+from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
+
+
+def _valid_port_id(port_id) -> bool:
+    return isinstance(port_id, int) and not isinstance(port_id, bool) and 0 <= port_id < MAX_PORTS
 
 
 class Main_CFG:
@@ -22,10 +28,14 @@ class Main_CFG:
         # TODO RX-Echo CFG
         self._default_cfg_tab = {
             ##########################
+            SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
             'first_setup': False,
             ##########################
             # Logging
             'log_cfg': getNew_logging_cfg,      # retention/size of the log files (cfg/logger_config.py)
+            ##########################
+            # Units of the display (cfg/units.py); stored values stay metric
+            'unit_cfg': getNew_unit_cfg,
             ##########################
             # -- BBS
             'bbs_main': getNew_BBS_cfg,
@@ -94,6 +104,7 @@ class Main_CFG:
         }
         """ Main CFGs """
         self._load_CFG_fm_file()        # Other Configs
+        migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
         self._set_all_default_CFGs()
         self._clean_old_CFGs()
         self._update_old_CFGs()
@@ -107,8 +118,6 @@ class Main_CFG:
         self._update_old_PORT_CFGs()
         """ MCast CFGs"""
         self._update_old_MCast_ch_cfgs()
-        """ BBS CFGs"""
-        self._update_BBS_cfg()
         """
         print('---------- PIPE CFG -------------')
         for call, cfg in self._config['pipe_cfgs'].items():
@@ -139,19 +148,15 @@ class Main_CFG:
                 self._config[cfg_key] = self.get_default_CFG_by_key(cfg_key)
 
     def _clean_old_CFGs(self):
-        for cfg_key in list(self._config.keys()):
-            if cfg_key not in self._default_cfg_tab.keys():
-                del self._config[cfg_key]
+        # only keys of old versions; unknown keys (e.g. of a newer PoPT) are kept
+        for cfg_key in OBSOLETE_KEYS:
+            self._config.pop(cfg_key, None)
 
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
         for cfg_key, cfg in self._config.items():
             if cfg_key not in ['gui_channel_vars', 'routing', 'security']:
-                new_cfg = self.get_default_CFG_by_key(cfg_key)
-                if new_cfg:
-                    for k in new_cfg.keys():
-                        new_cfg[k] = cfg.get(k, new_cfg[k])
-                    self._config[cfg_key] = new_cfg
+                self._config[cfg_key] = merge_defaults(self.get_default_CFG_by_key(cfg_key), cfg)
         self._normalize_routing_cfg()
         self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
         self._config['log_cfg'] = apply_logging_cfg(self._config.get('log_cfg', {}))
@@ -198,6 +203,12 @@ class Main_CFG:
 
     def set_logging_cfg(self, log_cfg: dict):
         self._config['log_cfg'] = apply_logging_cfg(copy.deepcopy(log_cfg))
+
+    def get_unit_cfg(self) -> dict:
+        return normalize_unit_cfg(self._config.get('unit_cfg', {}))
+
+    def set_unit_cfg(self, unit_cfg: dict):
+        self._config['unit_cfg'] = normalize_unit_cfg(unit_cfg)
 
     ####################
     # File Fnc
@@ -324,17 +335,17 @@ class Main_CFG:
     # Global CFG by Key
     def get_default_CFG_by_key(self, cfg_key: str):
         def_cfg = self._default_cfg_tab.get(cfg_key, None)
-        if def_cfg is not None:
-            if callable(def_cfg):
-                return def_cfg()
-        return def_cfg
+        if callable(def_cfg):
+            return def_cfg()
+        # plain defaults ({}, [], False) are shared objects: hand out a copy
+        return copy.deepcopy(def_cfg)
 
     def get_CFG_by_key(self, cfg_key: str):
         if cfg_key not in self._config.keys():
             default = self.get_default_CFG_by_key(cfg_key)
             if default is None:
                 return None
-            self._config[cfg_key] = dict(default)
+            self._config[cfg_key] = default
         return self._config[cfg_key]
 
     def set_CFG_by_key(self, cfg_key: str, data):
@@ -414,9 +425,6 @@ class Main_CFG:
     def get_guiCFG_textWin_pos(self):
         return tuple(self._config['gui_main_parm'].get('gui_cfg_txtWin_pos', (0, 1, 2)))
 
-    def get_guiCFG_STYLE_NAME(self):
-        return int(self._config['gui_main_parm'].get('gui_parm_style_name', ('black', '#d9d9d9')))
-
     def set_guiCFG_locator(self, locator: str):
         if not locator:
             return False
@@ -473,7 +481,7 @@ class Main_CFG:
         )
 
     def set_f_text_f_id(self, f_id: int, text_and_enc: tuple):
-        if 1 > f_id > 12:
+        if not isinstance(f_id, int) or not 1 <= f_id <= 12:
             return False
         if len(text_and_enc) != 2:
             return False
@@ -659,7 +667,7 @@ class Main_CFG:
         return dict(self._config.get('port_cfgs', {}))
 
     def get_port_CFG_fm_id(self, port_id: int):
-        if 0 > port_id > MAX_PORTS - 1:
+        if not _valid_port_id(port_id):
             return {}
         return dict(self._config.get('port_cfgs', {}).get(port_id, {}))
 
@@ -679,7 +687,7 @@ class Main_CFG:
         return ret
 
     def set_port_CFG_fm_id(self, port_id: int, port_cfg: dict):
-        if 0 > port_id > MAX_PORTS - 1:
+        if not _valid_port_id(port_id):
             return False
         if not port_cfg:
             return False
@@ -689,7 +697,7 @@ class Main_CFG:
         return True
 
     def del_port_CFG_fm_id(self, port_id: int):
-        if 0 > port_id > MAX_PORTS - 1:
+        if not _valid_port_id(port_id):
             return False
         if port_id not in self._config.get('port_cfgs', {}):
             return False
@@ -776,15 +784,6 @@ class Main_CFG:
 
     ###########################################
     # BBS
-    def _update_BBS_cfg(self):
-        if 'pms_main' in  self._config:
-            self._config['bbs_main'] = dict(self._config['pms_main'])
-            del self._config['pms_main']
-
-        if 'home_bbs_cfg' in self._config['bbs_main']:
-            self._config['bbs_main']['fwd_bbs_cfg'] = dict(self._config['bbs_main']['home_bbs_cfg'])
-            del self._config['bbs_main']['home_bbs_cfg']
-
     def get_BBS_cfg(self):
         return copy.deepcopy(self._config.get('bbs_main', getNew_BBS_cfg()))
 

@@ -17,6 +17,16 @@ Fixes:
   Zeichensatz-Erkennung wie beim AX.25 Monitor), CR/LF werden als Zeilen dargestellt.
 - popt_cfg.popt: Speichern der Hauptkonfiguration leert nicht mehr kurzzeitig
   Stations- und Port-Konfiguration der laufenden Instanz.
+- PRP-Admin (Konfiguration ändern): Änderungen an Stationen und Ports gingen beim
+  nächsten Start verloren, weil nur die Hauptkonfiguration gespeichert wurde.
+  Sie werden jetzt in die Stations- bzw. Port-Dateien geschrieben. Felder einer
+  unbekannten Station und das Rufzeichen einer Station lassen sich nicht mehr
+  per Feld-Änderung setzen (Fehlermeldung statt stiller Leer-Station).
+- Konfiguration: Bereichsprüfungen für Port-Nummern (0-9) und F-Text-Tasten (1-12)
+  griffen nie; ungültige Nummern werden jetzt abgewiesen. Leere Standardwerte
+  (Listen/Tabellen) wurden zwischen Konfigurationen geteilt statt kopiert.
+- Konfiguration: alte BBS-Einstellungen ('pms_main', 'home_bbs_cfg') werden jetzt
+  wirklich übernommen (die Umstellung griff bisher nie).
 - Routing-Prüfung: NRR-Antworten mit "no route" oder "loop" galten als Erfolg.
   Sie zählen jetzt als eindeutiger Fehler und sperren den Weg sofort
   (bei eingeschalteter Wirkung), auch bei manueller Abfrage.
@@ -58,6 +68,13 @@ Optimierung/Änderungen:
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
   APRS Bake/Digi/iGate/Tracer, APRS-Nachrichten) bieten keine virtuellen Ports (Telnet) mehr an.
+- Konfiguration (popt_cfg.popt) hat eine Schema-Nummer ('cfg_schema'). Ändert sie sich
+  beim Start (Update oder Downgrade), werden vorher alle Konfigurationsdateien nach
+  data/backup/<Datum-Zeit>-schema<alt>-<neu>/ kopiert (einmalig, beim ersten Start nach
+  diesem Update). Einstellungen, die diese Version nicht kennt (z. B. aus einer neueren
+  PoPT-Version), bleiben jetzt erhalten statt gelöscht zu werden; fehlende Unter-
+  Einstellungen bekommen ihren Standardwert. Hinweis Downgrade: ältere PoPT-Versionen
+  löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
 
 Neue Implementierungen / Funktionen:
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
