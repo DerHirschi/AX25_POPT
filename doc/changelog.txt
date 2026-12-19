@@ -1,6 +1,18 @@
 ###########################################################################################################
 # 2.127.x
 Fixes:
+- Converse: Beim Verbindungsende sahen alle Teilnehmer eine zweite Abmeldung
+  "None:<Rufzeichen> is leaving the Converse" (dazu Fehlerzeilen im Log).
+- Converse: Zeilen, die über mehrere Frames verteilt ankommen, werden zusammengesetzt;
+  bisher stand das Absender-Präfix mitten in der Zeile. Leere Zeilen werden nicht verteilt.
+- Converse: Mehrere Zeilen in einem Frame werden einzeln behandelt (Text vor einem
+  /-Befehl ging verloren, von zwei Befehlen lief nur der erste).
+- Converse: Bei gleichzeitigem Betrieb über mehrere Ports konnte die Verteilung mit einem
+  Fehler abbrechen ("dictionary changed size during iteration").
+- Converse: /U brach ohne User-DB-Eintrag des Teilnehmers ab.
+- Converse: CONV in einer NET/ROM-L4-Sitzung antwortet jetzt mit einem Hinweis statt
+  gar nicht (dort gibt es den Converse noch nicht).
+- Converse: Texte der Teilnehmer stehen nicht mehr im Debug-Log (nur Absender und Länge).
 - MH-Liste/Port-Statistik: alle neuen MH-Einträge teilten sich eine Ziel- und eine
   Routenliste, "zuerst gehört" war die Startzeit des Programms; in gespeicherten
   MH-Dateien wird das beim Laden repariert.
