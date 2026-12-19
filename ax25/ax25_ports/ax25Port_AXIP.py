@@ -63,7 +63,9 @@ class AXIP(AX25Port):
                     try:
                         self._mcast_server.set_mcast_port(self)
                     except MCastInitError:
-                        # self._mcast_server = None
+                        # e.g. a second AXIP port with the multicast flag: its frames must not reach the server
+                        # (RX in ax25Port._process_rx_buf, TX in _tx_device -> mcast_tx)
+                        self._mcast_server = None
                         logger.error(f"Port {self.port_id}: multicast server not set (already set or no port)")
 
     def close_device(self):
