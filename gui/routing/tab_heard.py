@@ -107,7 +107,7 @@ class HeardTab(ttk.Frame):
             return
         link = dict(getNew_link_cfg(), call=item['call'], alias=item.get('alias', ''), port_id=item['port_id'],
                     typ='N', digis=item.get('digis', '').split()[:2])
-        LinkDialog(self, port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
+        LinkDialog(self, port_choices(self._win.popt), link, self._store, [], self._win.add_win_gc, new=True,
                    link_calls=[p['call'] for p in self._snap.get('peers', [])])
 
     def _add_refused(self):
@@ -119,7 +119,7 @@ class HeardTab(ttk.Frame):
             return              # the own call is never a link
         mode = ((self._snap.get('auto') or {}).get('cfg') or {}).get('ports', {}).get(item['port_id'], 4)
         link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ=MODE_TYPE.get(mode, 'N'))
-        LinkDialog(self, port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
+        LinkDialog(self, port_choices(self._win.popt), link, self._store, [], self._win.add_win_gc, new=True,
                    link_calls=[p['call'] for p in self._snap.get('peers', [])])
 
     def _store(self, orig, link):
