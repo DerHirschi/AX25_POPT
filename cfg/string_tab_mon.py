@@ -1,7 +1,7 @@
 """
-DEV-GUI texts for the monitor filter (G4), autoscroll (G5) and view (G6), merged into cfg/string_tab.STR_TABLE.
+DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6) and DX alarm table (G7), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_. (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_. (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -31,6 +31,12 @@ _DE_EN = {
     'asc_new_lines': ('{} neue Zeilen \u2013 ans Ende', '{} new lines \u2013 to the end'),
     'view_fullscreen': ('Vollbild', 'Full screen'),
     'view_menubar': ('Menüleiste', 'Menu bar'),
+    'dxa_col_time': ('Alarm', 'Alarm'),
+    'dxa_col_reason': ('Grund', 'Reason'),
+    'dxa_reason_new': ('Neue Station', 'New station'),
+    'dxa_reason_lastseen': ('Wieder da nach {} Tagen', 'Back after {} days'),
+    'dxa_reason_dist': ('Entfernung', 'Distance'),
+    'dxa_reason_trace': ('APRS-Tracer', 'APRS tracer'),
 }
 
 _TR_MON = {
@@ -86,6 +92,17 @@ _TR_MON = {
                         'Schermo intero', 'Полный экран', 'Повний екран', 'Pantalla completa'),
     'view_menubar': ('Menubalk', 'Barre de menus', 'Panel nabídek', 'Pasek menu', 'Barra de menus',
                      'Barra dei menu', 'Строка меню', 'Рядок меню', 'Barra de menús'),
+    'dxa_col_time': ('Alarm', 'Alarme', 'Alarm', 'Alarm', 'Alarme', 'Allarme', 'Тревога', 'Тривога', 'Alarma'),
+    'dxa_col_reason': ('Reden', 'Raison', 'Důvod', 'Powód', 'Motivo', 'Motivo', 'Причина', 'Причина', 'Motivo'),
+    'dxa_reason_new': ('Nieuw station', 'Nouvelle station', 'Nová stanice', 'Nowa stacja', 'Nova estação',
+                       'Nuova stazione', 'Новая станция', 'Нова станція', 'Estación nueva'),
+    'dxa_reason_lastseen': ('Terug na {} dagen', 'De retour après {} jours', 'Zpět po {} dnech',
+                            'Powrót po {} dniach', 'De volta após {} dias', 'Di nuovo dopo {} giorni',
+                            'Снова после {} дн.', 'Знову після {} дн.', 'De vuelta tras {} días'),
+    'dxa_reason_dist': ('Afstand', 'Distance', 'Vzdálenost', 'Odległość', 'Distância', 'Distanza', 'Расстояние',
+                        'Відстань', 'Distancia'),
+    'dxa_reason_trace': ('APRS-tracer', 'Traceur APRS', 'APRS tracer', 'Tracer APRS', 'Rastreador APRS',
+                         'Tracer APRS', 'APRS-трассировщик', 'APRS-трасувальник', 'Rastreador APRS'),
 }
 
 

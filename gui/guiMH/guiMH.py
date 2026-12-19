@@ -4,7 +4,6 @@ import time
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, Menu, messagebox
-from ax25.ax25_util.ax25Statistics import MyHeard
 from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_BOX, \
     CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
@@ -16,6 +15,7 @@ from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_con
     image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
+from gui.guiMH.dx_alarm_model import alarm_row
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 
@@ -353,6 +353,8 @@ class MHWin(tk.Toplevel):
         # #### DX Alarm TREE
         columns = (
             'mh_call',
+            'mh_alarm_ts',      # G7
+            'mh_alarm_reason',  # G7
             'mh_port',
             'mh_loc',
             'mh_dist',
@@ -371,6 +373,8 @@ class MHWin(tk.Toplevel):
         scrollbar.pack(side='left', fill='y', expand=False)
 
         self._alarm_tree.heading('mh_call',       text='Call',          )
+        self._alarm_tree.heading('mh_alarm_ts',   text=self._getTabStr('dxa_col_time'))
+        self._alarm_tree.heading('mh_alarm_reason', text=self._getTabStr('dxa_col_reason'))
         self._alarm_tree.heading('mh_port',       text='Port',          )
         self._alarm_tree.heading('mh_loc',        text='LOC',           )
         self._alarm_tree.heading('mh_dist',       text='km',            )
@@ -380,6 +384,8 @@ class MHWin(tk.Toplevel):
         self._alarm_tree.heading('mh_last_seen',  text='Letzte Paket',  )
         #self._tree.heading('mh_ip_fail', text='Fail', command=lambda: self._sort_entry('axipfail'))
         self._alarm_tree.column("mh_call",        anchor='w', stretch=tk.NO,  width=90)
+        self._alarm_tree.column("mh_alarm_ts",    anchor='w', stretch=tk.NO,  width=140)
+        self._alarm_tree.column("mh_alarm_reason", anchor='w', stretch=tk.NO, width=150)
         self._alarm_tree.column("mh_port",        anchor='w', stretch=tk.NO,  width=60)
         self._alarm_tree.column("mh_loc",         anchor='w', stretch=tk.NO,  width=80)
         self._alarm_tree.column("mh_dist",        anchor='w', stretch=tk.NO,  width=60)
@@ -718,26 +724,9 @@ class MHWin(tk.Toplevel):
                 continue
             if len(self._alarm_tree_data) >= MH_MAX_ROWS:     # G3: display limit, newest first
                 break
-            call   = ent.get('call_str', '')
-            mh_ent = mh.mh_get_data_fm_call(call, port)
-            mh_ent: MyHeard
-            pac_n       = 'n/a'
-            first_seen  = 'n/a'
-            last_seen   = 'n/a'
-            if mh_ent:
-                pac_n       = mh_ent.pac_n
-                first_seen  = mh_ent.first_seen
-                last_seen   = mh_ent.last_seen
-            self._alarm_tree_data.append(((
-                                        f"{call}",
-                                        f"{port}",
-                                        f"{ent.get('loc', '')}",
-                                        f"{ent.get('dist', 'n/a')}",
-                                        f"{pac_n}",
-                                        f"{' '.join(ent.get('path', []))}",
-                                        f'{conv_time_DE_str(first_seen)}',
-                                        f'{conv_time_DE_str(last_seen)}',
-                                    ), None))
+            mh_ent = mh.mh_get_data_fm_call(ent.get('call_str', ''), port)
+            # G7: alarm time and reason columns (gui/guiMH/dx_alarm_model.py)
+            self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, conv_time_DE_str), None))
     ##########################
     def entry_selected(self, event):
         pass
