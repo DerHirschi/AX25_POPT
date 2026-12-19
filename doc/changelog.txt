@@ -35,6 +35,8 @@ Fixes:
   Historie (spürbar schneller). Die Spalten heißen jetzt richtig "Payload" und "Header"
   (bisher "Bytes RX/TX", obwohl beides Empfangenes war); neu ist die Auslastung im Zeitraum.
   Die Graphen zeigen Bytes je Stunde statt eines Mittels nur über Minuten mit Verkehr.
+- Statistik-Fenster (in Arbeit): Ansichtsmodell für Zeitraum, Auflösung, Bereich/Ansicht,
+  Auswahl, Vergleich und Zoom-Verlauf (noch ohne Fenster).
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
