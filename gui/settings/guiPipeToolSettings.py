@@ -9,6 +9,7 @@ from ax25.ax25_l2.ax25dec_enc import PIDByte
 from cfg.constant import COLOR_MAP
 from cfg.default_config import getNew_pipe_cfg
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from cfg.logger_config import logger
 from fnc.ax25_fnc import build_ax25uid
 from fnc.str_fnc import get_strTab
@@ -99,7 +100,7 @@ class PipeTab:
         ttk.Label(frm_conn, text=f"{self._getTabStr('port')}:", width=15).grid(row=row, column=0, sticky="w", padx=5,
                                                                                pady=4)
         self.port_var = tk.StringVar(value=str(self.pipe_cfg.get('pipe_parm_port', -1)))
-        ports = ['-1'] + [str(p) for p in self._port_handler.get_all_ports().keys()]
+        ports = ['-1'] + [str(p) for p in radio_port_ids(self._port_handler.get_all_ports())]
         self._port_ent = ttk.Combobox(frm_conn, textvariable=self.port_var, values=ports, width=6)
         self._port_ent.grid(row=row, column=1, sticky="w", padx=5, pady=4)
         self._port_ent.bind("<KeyRelease>", self._chk_port_id)

@@ -7,6 +7,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_const import CLI_DEF_CMD_ALL
 from fnc.str_fnc import get_strTab
+from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from prp.prp_const import PRP_FNC_TAB
 
 
@@ -233,6 +234,10 @@ class GUI_PRP_Rights(ttk.Frame):
         ttk.Checkbutton(pw_frame, text=self._getTabStr('show'), variable=self._show_pw_var,
                         command=self._toggle_pw).grid(row=0, column=2, padx=10)
 
+        # === Telnet-Zugang (T4.2) ===
+        self._telnet_frame = TelnetAccessFrame(main_frame, self._user_db_gui)
+        self._telnet_frame.pack(fill="x", pady=5, padx=5)
+
     def _get_function_name(self, func_key):
 
         for cmd in CLI_DEF_CMD_ALL:
@@ -287,6 +292,7 @@ class GUI_PRP_Rights(ttk.Frame):
                 var[0].set(False)
             self._pw_var.set("")
             self._blocked_var.set(False)
+            self._telnet_frame.load(None)
             return
 
         # Rechte aus DB laden (als dict mit 'no_login' / 'with_login')
@@ -307,6 +313,7 @@ class GUI_PRP_Rights(ttk.Frame):
 
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
+        self._telnet_frame.load(self._current_entry)
 
     def save(self):
         if not self._current_entry:
@@ -348,6 +355,8 @@ class GUI_PRP_Rights(ttk.Frame):
 
         # Blocked
         setattr(self._current_entry, 'blocked', self._blocked_var.get())
+        # Telnet access mode (password: own dialog, saved at once)
+        self._telnet_frame.save()
 
         #self._user_db.save_data()
         logger.info(f"PRP-Rechte für {self._current_entry.call_str} gespeichert")

@@ -6,6 +6,7 @@ from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.str_fnc import get_strTab, zeilenumbruch, convert_umlaute_to_ascii
 
 
@@ -37,8 +38,9 @@ class NewMessageWindow(tk.Toplevel):
         self.title(self._getTabStr('new_msg'))
         ############################################################
         port_handler = self._aprs_root.get_PH_guiAPRS_msg_sys()
-        if list(port_handler.get_all_ports().keys()):
-            self._port_var            = tk.StringVar(self, value=str(list(port_handler.get_all_ports().keys())[0]))
+        radio_ids = radio_port_ids(port_handler.get_all_ports())
+        if radio_ids:
+            self._port_var            = tk.StringVar(self, value=str(radio_ids[0]))
         else:
             self._port_var            = tk.StringVar(self, value=APRS_INET_PORT_ID)
         if POPT_CFG.get_stat_CFG_keys():
@@ -60,7 +62,7 @@ class NewMessageWindow(tk.Toplevel):
         label1 = ttk.Label(top_frame, text="Port:")
         label1.pack(side=tk.LEFT, padx=5)
 
-        port_vals = [APRS_INET_PORT_ID] + list(port_handler.get_all_ports().keys())
+        port_vals = [APRS_INET_PORT_ID] + radio_ids
         dropdown1 = ttk.Combobox(top_frame,
                                  width=3,
                                  values=port_vals,

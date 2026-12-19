@@ -1,0 +1,142 @@
+"""
+PoPT security: the public API for every IP application of PoPT (spec: doc/specs/security_api.txt).
+
+    from core.security import get_security
+    sec = get_security()                    # never None; NullSecurity until the core started it
+
+Service side (port and server threads – all calls are non-blocking):
+    sec.register_service('axip', proto='udp', port_id=3, local=('0.0.0.0', 10093))
+    sec.allow('axip', ip)          -> bool  receive: False = banned (or not on the service whitelist)
+    sec.allow_tx('axip', ip)       -> bool  send:    False = banned, do not send (decision 5)
+    sec.is_whitelisted('tnc_emu', ip) -> bool  (True if the service has no active whitelist)
+    sec.accept('tnc_emu', ip, port_id=2) -> bool  TCP server after accept(): False = close at once
+    sec.check_data('tnc_emu', ip, first_bytes, expect='kiss', port_id=2) -> bool  False = foreign protocol
+    sec.report('axip', ip, 'crc_error', port_id=3, detail='...')
+    sec.count('axip', ip, rx=123, port_id=3)          # or tx=..., packets=n
+
+Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
+    sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
+    sec.unban(target); sec.block_call(call, state, ports, duration, reason); sec.unblock_call(call, ports)
+    sec.admin -> SecurityAdmin (config, rules, protection list, whitelists)
+    sec.snapshot() -> dict  (published by the worker once a second; read without lock)
+    sec.load_archive(name, since, until, match) -> list  (blocking file I/O: worker/background only)
+"""
+
+
+class NullSecurity:
+    """ Stand-in before the core started the security system (and in unit tests): allows all. """
+    active = False
+    admin = None
+
+    def register_service(self, *args, **kwargs):
+        pass
+
+    def unregister_service(self, *args, **kwargs):
+        pass
+
+    def allow(self, service, ip) -> bool:
+        return True
+
+    def allow_tx(self, service, ip) -> bool:
+        return True
+
+    def is_whitelisted(self, service, ip) -> bool:
+        return True
+
+    def is_banned(self, ip) -> bool:
+        return False
+
+    def accept(self, service, ip, port_id=-1) -> bool:
+        return True
+
+    def check_data(self, service, ip, data, expect='any', port_id=-1) -> bool:
+        return True
+
+    def is_protected(self, ip) -> bool:
+        return False
+
+    def report(self, *args, **kwargs):
+        pass
+
+    def count(self, *args, **kwargs):
+        pass
+
+    def call_state(self, port_id, call) -> int:
+        return 0
+
+    def snapshot(self) -> dict:
+        return {}
+
+    def ban(self, *args, **kwargs):
+        return None, 'security not running'
+
+    def unban(self, *args, **kwargs) -> bool:
+        return False
+
+    def block_call(self, *args, **kwargs) -> list:
+        return []
+
+    def unblock_call(self, *args, **kwargs) -> list:
+        return []
+
+    def load_archive(self, *args, **kwargs) -> list:
+        return []
+
+
+class SecurityAPI:
+    active = True
+
+    def __init__(self, engine, admin):
+        self._engine = engine
+        self.admin = admin
+        # hot path: bound methods of the engine (no extra call level)
+        self.allow = engine.allow
+        self.allow_tx = engine.allow_tx
+        self.report = engine.report
+        self.count = engine.count
+        self.is_whitelisted = engine.is_whitelisted
+        self.accept = engine.accept
+        self.check_data = engine.check_data
+        self.register_service = engine.register_service
+        self.unregister_service = engine.unregister_service
+
+    @property
+    def engine(self):
+        return self._engine
+
+    def start(self):
+        self._engine.add_tick_callback(self.admin.refresh_partners)     # rate limited, background thread
+        self._engine.start()
+        self.admin.refresh_partners(force=True)
+
+    def stop(self):
+        self._engine.stop()
+
+    # ------------------------------------------------------------------ reading
+    def is_banned(self, ip) -> bool:
+        return self._engine.bans.is_banned(ip)
+
+    def is_protected(self, ip) -> bool:
+        return self._engine.is_protected(ip)
+
+    def call_state(self, port_id, call) -> int:
+        return self._engine.calls.state(port_id, call)
+
+    def snapshot(self) -> dict:
+        return self._engine.snapshot_data
+
+    def load_archive(self, name: str, since: float, until=None, match=None, limit: int = 200000) -> list:
+        return self._engine.store.load_range(name, since, until, match, limit)
+
+    # ------------------------------------------------------------------ admin
+    def ban(self, target, duration=None, reason='', note='', source='manual', force=False):
+        return self.admin.ban(target, duration, reason=reason, note=note, source=source, force=force)
+
+    def unban(self, target, source='manual') -> bool:
+        return self.admin.unban(target, source=source)
+
+    def block_call(self, call, state=1, ports='all', duration=None, reason='', source='manual', note=''):
+        return self._engine.block_call(call, state, ports, duration, reason, source, note)
+
+    def unblock_call(self, call, ports='all', source='manual'):
+        return self._engine.unblock_call(call, ports, source)

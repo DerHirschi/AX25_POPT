@@ -6,6 +6,7 @@ from cfg.constant import GUI_DISABLED_CLR
 from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.file_fnc import get_bin_fm_file
 from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
@@ -98,7 +99,7 @@ class BeaconTab:
         call_label.place(x=call_x, y=call_y)
         self.port_select_var = tk.StringVar(self.own_tab)
         self.port_select_var.set(str(beacon.get('port_id', 0)))  # default value
-        opt = list(self._popt_handler.get_all_ports().keys())
+        opt = radio_port_ids(self._popt_handler.get_all_ports())
         if not opt:
             opt = ['0']
         opt = [self.port_select_var.get()] + opt

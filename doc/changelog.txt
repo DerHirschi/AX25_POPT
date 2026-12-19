@@ -28,6 +28,11 @@ Fixes:
 - Autorouting: Ein als fester Link übernommener oder ausgeschalteter Auto-Link
   blieb intern ein Auto-Link (wurde nie selbst aufgebaut, behielt die
   Export-/Transit-Sperre des Autoroutings, Anzeige "auto").
+- Port-Einstellungen: ungültige Eingaben (z. B. Buchstaben im Port-Feld, PacLen außerhalb
+  30-256) brachen das Speichern mit einem Fehler ab bzw. wurden still begrenzt. Jetzt wird
+  der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.
+- APRS Baken-Tracer (MH-Fenster): der gespeicherte Port wurde über die Listenposition statt
+  über die Port-Nummer gesucht.
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
@@ -40,8 +45,30 @@ Optimierung/Änderungen:
 - Log-Datei enthält den Thread-Namen, Log-Level per Umgebungsvariable
   POPT_LOG_LEVEL einstellbar, System-Infos beim Start, nicht abgefangene
   Fehler (auch in Threads und der GUI) werden mit Traceback geloggt.
+- Port-Einstellungen neu in Feldgruppen aufgebaut (Verbindung, AX.25-Parameter, Stationen,
+  Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
+- Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
+  APRS Bake/Digi/iGate/Tracer, APRS-Nachrichten) bieten keine virtuellen Ports (Telnet) mehr an.
 
 Neue Implementierungen / Funktionen:
+- Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
+  Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
+  Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).
+  Login mit Rufzeichen und Passwort (nur als Hash in der User-DB gespeichert) oder, wenn der
+  Sysop es für ein Rufzeichen erlaubt, nur mit Rufzeichen; optional Gastzugang.
+  Grenzen für Sitzungen gesamt/je IP, Login- und Leerlauf-Zeitlimit, Fehlversuche,
+  Weiterconnect nur über erlaubte Ports (AX.25 und NET/ROM). Zugriffsprotokoll
+  (data/telnet/), Konsole (Sysop): TNLOG. Anbindung an das PoPT-Sicherheitssystem,
+  ohne dieses eigene Sperre nach wiederholten Fehllogins. Spezifikation: doc/specs/telnet_port.txt
+  GUI: Port-Einstellungen > Port-Typ TELNET mit den Unter-Tabs Einstellungen (Bind-Adresse mit
+  Hinweis bei 0.0.0.0, TCP-Port, Node-Station, Gastzugang, Passwort verbergen, Begrüßung),
+  Grenzen und Weiterverbinden, Sitzungen (live) und Zugriffsprotokoll (Filter, nur
+  Fehlversuche, Laden aus Datei). User-DB > Rechte: Abschnitt "Telnet-Zugang" (Zugangsart,
+  Passwort setzen und entfernen, Datum der Passwort-Änderung; das Passwort wird nie angezeigt).
+  Gäste und Nutzer mit Zugang "nur Rufzeichen" erreichen standardmäßig nur die Node-Konsole und
+  senden auf keinem Funk-Port; je Port freigeben unter "Grenzen und Weiterverbinden" > "auch
+  Gäste" (mit Warnhinweis). Das gilt auch für ACHAT. Beim Beenden bekommt jede Sitzung einen
+  Logout-Eintrag; Fehlversuche und Abweisungen werden höchstens 50 je IP und Tag protokolliert.
 - Routing-Prüfung: Nachprüfung, Bewährung und Backoff.
   Ein manuelles "no route"/"loop" macht den Weg nur zum Verdachtsfall; eine automatische
   Prüfung über denselben Nachbarn entscheidet. Kurz vor dem Ende einer Sperre wird der

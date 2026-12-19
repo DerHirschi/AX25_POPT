@@ -4,6 +4,7 @@ from tkinter import ttk, Menu
 from UserDB.UserDBmain import USER_DB
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
@@ -74,7 +75,7 @@ class NewConnWin(tk.Toplevel):
         own_call_frame.pack(  side=tk.TOP,    fill=tk.X, padx=62)
         lower_btn_frame.pack( side=tk.BOTTOM, fill=tk.X)
 
-        port_list = list(self._popt_handler.get_all_ports().keys())
+        port_list = radio_port_ids(self._popt_handler.get_all_ports())
         port_list.sort()
         for port in port_list:
             btn = tk.Button(port_btn_frame,

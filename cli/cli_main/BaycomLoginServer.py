@@ -3,6 +3,7 @@ import random
 from cfg.logger_config import logger
 from cli.cli_main.BaycomLogin import get_baycom_pw
 from cli.cli_modulBase import CliModulBase
+from core.security import report_conn
 
 
 class BaycomLoginServer(CliModulBase):
@@ -55,8 +56,14 @@ class BaycomLoginServer(CliModulBase):
         # ==== Logging
         if not old_auth_state and self._is_auth:
             logger.info(f"Auth[{self._my_call_str}]: {self._to_call_str} has granted SYS Privileges on this Station.")
-        elif all((not old_auth_state, self._is_auth)):
-            logger.warning(f"Auth[{self._my_call_str}]: {self._to_call_str} failed to get SYS Privileges (wrong Password). Attempt: {self._attempt_count}")
+            report_conn(self._connection, 'sys_login', 'login_ok')
+        elif not old_auth_state and not self._is_auth:
+            # Deliberately silent (user decision 2026-12-19): with the Baycom procedure sysops send fake
+            # answers to hide the real login string. Like TNN, PoPT accepts them without notice: no
+            # warning, no error text, no security report (login_fail / fail2ban). Do not "fix" this.
+            # Never log the answer itself.
+            logger.debug(f"Auth[{self._my_call_str}]: {self._to_call_str} SYS answer without match "
+                         f"(attempt {self._attempt_count})")
 
         self._text_input = ''
 

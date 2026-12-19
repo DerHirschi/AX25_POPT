@@ -21,6 +21,7 @@ from ax25.ax25Error import AX25DeviceERROR, MCastInitError
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
 
@@ -254,6 +255,7 @@ class ax25Multicast:
             return
         call = str(ax25frame.from_call.call)
         call_str = str(ax25frame.from_call.call_str)
+        self._report_ip_change(call if call in self._mcast_member_add_list else call_str, ax25frame.axip_add)
         if call in self._mcast_member_add_list:
             self._update_member_ip_list(call, tuple(ax25frame.axip_add))
             # self._mcast_member_add_list[call] = tuple(ax25frame.axip_add)
@@ -263,6 +265,14 @@ class ax25Multicast:
         # self._mcast_member_add_list[call_str] = tuple(ax25frame.axip_add)
         self._set_member_timeout(call_str)
         return
+
+    def _report_ip_change(self, member_call: str, axip_add):
+        """ Security: a member call heard from another IP than before (hint only, spoofing check) """
+        old_add = self._mcast_member_add_list.get(member_call, ())
+        if not old_add or not axip_add or not check_ip_add_format(old_add[0]):
+            return
+        if old_add[0] != axip_add[0]:
+            get_security().report('mcast', axip_add[0], 'ip_change', call=member_call, old_ip=old_add[0])
 
     def _update_member_ip_list(self, member_call: str, axip_add: tuple):
         if not all((member_call, axip_add)):
@@ -315,6 +325,8 @@ class ax25Multicast:
         members = self._get_channel_members_fm_member_call(member_call=call)
         if members is None:
             # Send UI MSG to Member
+            get_security().report('mcast', ax25frame.axip_add[0] if ax25frame.axip_add else '',
+                                  'mcast_new_member', call=call)
             self._handle_new_member(str(call))
             logger.info(f'MCast: New Member - {call} - {uid} - {ax25frame.axip_add}')
             return

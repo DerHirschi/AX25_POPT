@@ -1,0 +1,139 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+
+import shutil
+import socket
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+
+from ax25 import crc_x25
+from ax25.ax25_ports.ax25Multicast import ax25Multicast
+from ax25.ax25_ports.ax25Port import AX25Port
+from ax25.ax25_ports.ax25Port_AXIP import AXIP
+from core.security import install, uninstall
+from core.security.admin import SecurityAdmin
+from core.security.api import SecurityAPI
+from core.security.config import getNew_security_cfg
+from core.security.engine import SecurityEngine
+
+LOCAL = '127.0.0.1'
+
+
+def with_crc(data: bytes) -> bytes:
+    crc = crc_x25(data)
+    return data + bytes.fromhex(hex(crc)[2:].zfill(4))[::-1]
+
+
+class SecurityEnv(unittest.TestCase):
+    """ Real engine (no worker thread: pump() by hand) installed as get_security(). """
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_sec_axip_')
+        cfg = getNew_security_cfg()
+        cfg['rules']['axip_garbage']['mode'] = 'ban'
+        self.eng = SecurityEngine(cfg, self.dir)
+        self.api = SecurityAPI(self.eng, SecurityAdmin(self.eng))
+        install(self.api)
+
+    def tearDown(self):
+        uninstall()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class TestAxipPort(SecurityEnv):
+    def setUp(self):
+        super().setUp()
+        self.srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.srv.bind((LOCAL, 0))
+        self.srv.setblocking(False)
+        self.cli = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.cli.bind((LOCAL, 0))
+        self.cli.settimeout(0.3)
+        self.port = AXIP.__new__(AXIP)          # no config, no thread: only _rx/_tx_device are used
+        self.port.device = self.srv
+        self.port.port_id = 3
+        self.port._port_param = self.srv.getsockname()
+
+    def tearDown(self):
+        self.srv.close()
+        self.cli.close()
+        super().tearDown()
+
+    def rx(self):
+        for _ in range(50):
+            buf = self.port._rx()
+            if buf is not None and (buf.raw_data or buf.axip_add):
+                return buf
+            time.sleep(0.01)
+        return self.port._rx()
+
+    def send(self, data: bytes):
+        self.cli.sendto(data, self.srv.getsockname())
+
+    def test_valid_frame_passes_and_is_counted(self):
+        self.send(with_crc(b'\x96\x88\x84\x40\x40\x40\x60valid'))
+        buf = self.rx()
+        self.assertEqual(buf.raw_data, b'\x96\x88\x84\x40\x40\x40\x60valid')
+        totals = self.eng.traffic.ip_totals(LOCAL)
+        self.assertEqual(totals['rx_pkts'], 1)
+
+    def test_localhost_is_protected(self):
+        for _ in range(25):
+            self.send(b'garbage without crc')
+            self.rx()
+        self.eng.pump()
+        self.assertFalse(self.eng.bans.is_banned(LOCAL))           # protected: alert only
+        self.assertTrue(self.eng._alerts and self.eng._alerts[-1]['protected'])
+
+    def test_garbage_bans_and_drops(self):
+        self.eng.protect.replace([])                              # simulate a foreign address
+        for _ in range(20):
+            self.send(b'garbage without crc')
+            self.rx()
+        self.eng.pump()
+        self.assertTrue(self.eng.bans.is_banned(LOCAL))
+        self.send(with_crc(b'\x96\x88\x84\x40\x40\x40\x60valid'))
+        time.sleep(0.05)
+        buf = self.port._rx()
+        self.assertFalse(buf.raw_data)                             # dropped before decoding
+        self.eng.tick()
+        self.assertGreaterEqual(self.eng._hour['banned_hits'], 1)
+        # TX to the banned IP is suppressed (decision 5)
+        frame = SimpleNamespace(axip_add=self.cli.getsockname(), data_bytes=b'\x96\x88\x84\x40\x40\x40\x60tx')
+        self.port._tx_device(frame)
+        with self.assertRaises(socket.timeout):
+            self.cli.recvfrom(800)
+        self.eng.unban(LOCAL)
+        self.port._tx_device(frame)
+        self.assertEqual(self.cli.recvfrom(800)[0], with_crc(frame.data_bytes))
+
+    def test_oversize(self):
+        self.send(b'x' * 900)
+        self.rx()
+        self.eng.pump()
+        self.assertEqual(self.eng._events[-1]['kind'], 'oversize')
+
+
+class TestHooks(SecurityEnv):
+    def test_call_block_report(self):
+        port = AX25Port.__new__(AX25Port)
+        port.port_id = 2
+        frame = SimpleNamespace(axip_add=('198.51.100.9', 10093), from_call=SimpleNamespace(call='MD2XYZ'))
+        port._report_call_blocked(frame, 2)
+        self.eng.pump()
+        ev = self.eng._events[-1]
+        self.assertEqual((ev['service'], ev['kind'], ev['ip'], ev['detail']['call'], ev['detail']['action']),
+                         ('ax25', 'call_blocked', '198.51.100.9', 'MD2XYZ', 'reject'))
+
+    def test_mcast_ip_change(self):
+        mcast = ax25Multicast.__new__(ax25Multicast)
+        mcast._mcast_member_add_list = {'MD2XYZ': ('198.51.100.9', 10093)}
+        mcast._report_ip_change('MD2XYZ', ('203.0.113.7', 10093))
+        mcast._report_ip_change('MD2XYZ', ('198.51.100.9', 10093))     # same IP: nothing
+        self.eng.pump()
+        kinds = [(e['kind'], e['ip']) for e in self.eng._events]
+        self.assertEqual(kinds, [('ip_change', '203.0.113.7')])
+
+
+if __name__ == '__main__':
+    unittest.main()

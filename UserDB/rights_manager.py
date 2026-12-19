@@ -205,6 +205,35 @@ class PRPRightsManager:
             self._user_db.save_data()  # Speichern
             logger.info(f"PoPT Rights: Passwort für {call_str} gesetzt")
 
+    # == Telnet port access (passwords only as hash, see ax25/ax25_ports/telnet/telnet_auth.py)
+    def get_telnet_state(self, call_str: str) -> dict:
+        from ax25.ax25_ports.telnet.telnet_auth import access_state
+        return access_state(self._user_db.get_entry(call_str.split('-')[0], add_new=False))
+
+    def set_telnet_access(self, call_str: str, mode: str, password: str = None) -> str:
+        """ Sysop: access mode (off/password/call), optional new password. '' = ok, else error key. """
+        from ax25.ax25_ports.telnet.telnet_auth import set_access, apply_password
+        from fnc.str_fnc import conv_time_DE_str
+        entry = self._user_db.get_entry(call_str.split('-')[0], add_new=True)
+        if not entry:
+            return 'tn_err_call'
+        if password:
+            error = apply_password(entry, password, conv_time_DE_str())
+            if error:
+                return error
+        set_access(entry, mode)
+        self._user_db.save_data()
+        logger.info(f"PoPT Rights: Telnet access for {call_str}: {mode}{' (new password)' if password else ''}")
+        return ''
+
+    def clear_telnet_password(self, call_str: str):
+        from ax25.ax25_ports.telnet.telnet_auth import clear_password
+        entry = self._user_db.get_entry(call_str.split('-')[0], add_new=False)
+        if entry:
+            clear_password(entry)
+            self._user_db.save_data()
+            logger.info(f"PoPT Rights: Telnet password of {call_str} removed")
+
     def get_sys_password(self, call_str: str):
         """ Client PW """
         """Holt das gespeicherte Passwort aus User-DB (gekapselt)"""

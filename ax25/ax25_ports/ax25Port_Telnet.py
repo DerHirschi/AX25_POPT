@@ -1,0 +1,305 @@
+"""
+PoPT Telnet port (port type 'TELNET'): an AX25Port without radio device – the "mock-up" of a TNC.
+
+Behind the port sit virtual stations (telnet/virtual_l2.py), one per logged in telnet user. They
+connect with real AX.25 to the NODE station of the port, so PoPT handles a telnet user exactly
+like a radio user: AX25Conn, node CLI (cliNODE), GUI channel, link connections (C), rights.
+
+Threads:
+    tasker_port-<id>   AX25Port._port_loop: _rx() / _tx_device(); owns all VirtualStations
+    telnet_srv-<id>    TelnetServer: sockets, telnet codec, login, limits, security, access log
+The server talks to the port only through submit_*() (a queue) and reserve_call()/release_call()
+(short lock). The port talks to sessions only through session.send() / session.end() (thread safe).
+
+Nothing is ever sent "on air": UI frames, beacons, NODES broadcasts and frames for unknown calls
+are dropped in _tx_device(). Outgoing connections over this port are refused.
+"""
+import queue
+import threading
+import time
+
+from ax25.ax25Error import AX25DeviceFAIL
+from ax25.ax25_ports.ax25Port import AX25Port
+from ax25.ax25_ports.ax25Port_Classes import RxBuf
+from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
+from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CLOSED
+from cfg.constant import CLI_TYP_NODE
+from cfg.logger_config import logger, LOG_BOOK
+from cfg.popt_config import POPT_CFG
+
+TICK_SEC = 0.2
+LIMITED_MODES = ('guest', 'call')     # logins without password (T6)
+MAX_CMDS_PER_LOOP = 200
+
+
+def enforce_fixed_params(port_id: int) -> dict:
+    """ Fixed AX.25 parameters of the virtual link in POPT_CFG (AX25Conn reads them from there). """
+    port_cfg = dict(POPT_CFG.get_port_CFG_fm_id(port_id) or {})
+    if not port_cfg:
+        return port_cfg
+    changed = {key: value for key, value in FIXED_PORT_PARAMS.items() if port_cfg.get(key) != value}
+    if changed:
+        port_cfg.update(changed)
+        POPT_CFG.set_port_CFG_fm_id(port_id, port_cfg)
+        logger.info(f'Port {port_id}: Telnet: fixed link parameters set {sorted(changed)}')
+    return port_cfg
+
+
+class TelnetPort(AX25Port):
+    is_virtual_port = True          # not a radio port (port selection lists filter this)
+    port_kind = PORT_TYPE
+
+    def __init__(self, port_id: int, port_handler, server_factory=None):
+        enforce_fixed_params(port_id)
+        super().__init__(port_id, port_handler)
+        self.telnet_cfg = normalize_telnet_cfg(self._port_cfg.get('parm_telnet', {}))
+        self._server_factory = server_factory
+        self.server = None
+        self._cmd_q = queue.SimpleQueue()
+        self._stations = {}             # user call -> (VirtualStation, session)
+        self._rx_frames = []
+        self._next_tick = 0.0
+        self._reserved = set()          # calls with a login in progress or a session
+        self._reserved_lock = threading.Lock()
+        self._port_thread = None        # ident of the thread running the port loop (set by _rx)
+        self._server_stopped = False
+        try:
+            self.init()
+        except AX25DeviceFAIL:
+            AX25DeviceFAIL(self)
+
+    # ------------------------------------------------------------------ device
+    def init(self):
+        if not self._loop_is_running:
+            return
+        logger.info(f'Port {self.port_id}: Telnet INIT {self._port_param}')
+        station = self.node_station()
+        if not station:
+            logger.error(f"Port {self.port_id}: Telnet: no NODE station configured "
+                         f"(station '{self.telnet_cfg.get('station')}')")
+            raise AX25DeviceFAIL
+        factory = self._server_factory
+        if factory is None:
+            from ax25.ax25_ports.telnet.telnet_server import TelnetServer
+            factory = TelnetServer
+        try:
+            self.server = factory(self)
+            self._server_stopped = False
+            self.server.start()
+        except OSError as ex:
+            logger.error(f'Port {self.port_id}: Telnet: cannot listen on {self._port_param}: {ex}')
+            self.server = None
+            raise AX25DeviceFAIL
+        self.device_is_running = True
+
+    def close_device(self):
+        """ Called from the port manager (any thread) and again by the port thread after its loop ended.
+        Sessions are only torn down in the port thread (T15): it owns the virtual stations. """
+        self._loop_is_running = False
+        server = self.server
+        if server is not None and not self._server_stopped:
+            self._server_stopped = True
+            try:
+                server.stop()
+            except Exception as ex:
+                logger.error(f'Port {self.port_id}: Telnet: server stop: {ex}')
+        if self._port_thread in (None, threading.get_ident()):
+            self._end_sessions('shutdown')
+            access_log = getattr(server, 'access_log', None)
+            if access_log is not None:
+                access_log.stop()           # flush; the writer starts again with the next entry (T13)
+        self.device_is_running = False
+
+    def _end_sessions(self, by: str):
+        """ Port thread: every online session ends with a logout entry (T13). """
+        server = self.server
+        for call, (station, session) in list(self._stations.items()):
+            self._stations.pop(call, None)
+            self.release_call(call)
+            station.disconnect()
+            session.end(by)
+            if server is not None:
+                server.session_ended(session, by, station.rx_bytes, station.tx_bytes)
+
+    def node_station(self) -> str:
+        """ The NODE station of this port (decision 1), '' if none is usable. """
+        calls = POPT_CFG.get_stationCalls_fm_port(self.port_id)
+        wanted = self.telnet_cfg.get('station', '')
+        candidates = [wanted] if wanted else list(calls)
+        for call in candidates:
+            if call not in calls:
+                continue
+            stat_cfg = POPT_CFG.get_stat_CFG_fm_call(call)
+            if stat_cfg.get('stat_parm_cli', '') == CLI_TYP_NODE:
+                return call
+        return ''
+
+    def link_port_allowed(self, port_id: int, conn=None) -> bool:
+        """ May a telnet user cause traffic on port_id (decision 8, T6)?
+        conn: the user's connection -> its own rule (guests and access mode 'call' only on guest_link_ports).
+        Without conn (caller does not know the user) the guest rule applies as soon as such a user is online. """
+        if port_id == self.port_id:
+            return False
+        if conn is not None:
+            guest = self.is_limited_user(conn)
+        else:
+            guest = any(self._limited_session(session) for _station, session in list(self._stations.values()))
+        return link_port_allowed(self.telnet_cfg, port_id, guest=guest)
+
+    @staticmethod
+    def _limited_session(session) -> bool:
+        return getattr(session, 'mode', '') in LIMITED_MODES
+
+    def is_limited_user(self, conn) -> bool:
+        """ True for a guest / access mode 'call' – and for any connection that is not a known session. """
+        entry = self._stations.get(str(getattr(conn, 'to_call_str', '') or ''))
+        return entry is None or self._limited_session(entry[1])
+
+    # ------------------------------------------------------------------ server API (any thread)
+    def reserve_call(self, call: str) -> bool:
+        """ False if the call is already logged in on this port (decision 5). """
+        with self._reserved_lock:
+            if call in self._reserved:
+                return False
+            self._reserved.add(call)
+            return True
+
+    def release_call(self, call: str):
+        with self._reserved_lock:
+            self._reserved.discard(call)
+
+    def session_count(self) -> int:
+        return len(self._stations)
+
+    def submit_session(self, session):
+        """ Login done: session.call is reserved; connect its virtual station. """
+        self._cmd_q.put(('open', session, None))
+
+    def submit_input(self, session, data: bytes):
+        self._cmd_q.put(('data', session, bytes(data)))
+
+    def submit_client_closed(self, session):
+        self._cmd_q.put(('close', session, None))
+
+    def get_telnet_sessions(self) -> list:
+        """ Snapshot for GUI/CLI (port thread data, copied without lock: values may be 1 loop old). """
+        result = []
+        for call, (station, session) in list(self._stations.items()):
+            result.append(dict(call=call, ip=getattr(session, 'ip', ''), since=getattr(session, 'since', 0.0),
+                               state=station.state, rx=station.rx_bytes, tx=station.tx_bytes))
+        return result
+
+    # ------------------------------------------------------------------ port thread
+    def _handle_cmds(self):
+        for _ in range(MAX_CMDS_PER_LOOP):
+            try:
+                cmd, session, data = self._cmd_q.get_nowait()
+            except queue.Empty:
+                return
+            call = getattr(session, 'call', '')
+            if cmd == 'open':
+                self._open(session)
+            elif cmd == 'data':
+                entry = self._stations.get(call)
+                if entry is not None and entry[1] is session:
+                    if not entry[0].send_data(data):
+                        session.send(b'\r*** Input buffer full, input dropped.\r')
+                done = getattr(session, 'input_done', None)
+                if done is not None:
+                    done(len(data))           # back pressure: the server reads again (T3)
+            elif cmd == 'close':
+                entry = self._stations.get(call)
+                if entry is not None and entry[1] is session:
+                    entry[0].disconnect()
+
+    def _open(self, session):
+        call = session.call
+        node = self.node_station()
+        if not node or call in self._stations:
+            session.end('refused')
+            self.release_call(call)
+            return
+        station = VirtualStation(
+            call, node,
+            to_client=session.send,
+            on_closed=lambda by, c=call, s=session: self._station_closed(c, s, by),
+        )
+        self._stations[call] = (station, session)
+        station.connect()
+        for line in getattr(session, 'queued_lines', []) or []:
+            station.send_line(line)
+
+    def _station_closed(self, call: str, session, by: str):
+        entry = self._stations.pop(call, None)
+        self.release_call(call)
+        station = entry[0] if entry else None
+        if station is not None:
+            # last frames (UA for PoPT's DISC, DISC after FRMR) must still reach PoPT
+            self._rx_frames.extend(station.take_rx_frames())
+        if by == 'refused':
+            session.send(b'\r*** Node refused the connection.\r')
+        elif by == 'timeout':
+            session.send(b'\r*** Node does not answer.\r')
+        session.end(by)
+        server = self.server
+        if server is not None and station is not None:
+            server.session_ended(session, by, station.rx_bytes, station.tx_bytes)
+
+    def _rx(self):
+        if self._port_thread is None:
+            self._port_thread = threading.get_ident()
+        self._handle_cmds()
+        now = time.monotonic()
+        if now >= self._next_tick:
+            self._next_tick = now + TICK_SEC
+            for station, _session in list(self._stations.values()):
+                station.tick(now)
+        if not self._rx_frames:
+            for station, _session in list(self._stations.values()):
+                if station.has_rx():
+                    self._rx_frames.extend(station.take_rx_frames())
+        if not self._rx_frames:
+            return None
+        buf = RxBuf()
+        buf.raw_data = self._rx_frames.pop(0)
+        return buf
+
+    def _tx_device(self, frame, tnc_channel=0):
+        try:
+            to_call = frame.to_call.call_str
+        except AttributeError:
+            return
+        entry = self._stations.get(to_call)
+        if entry is None or entry[0].state == CLOSED:
+            return      # UI, beacons, NODES, unknown calls: nothing goes "on air"
+        entry[0].on_tx_frame(bytes(frame.data_bytes))
+
+    # ------------------------------------------------------------------ AX25Port overrides
+    def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
+        logger.warning(f'Port {self.port_id}: Telnet port: outgoing connections are not possible')
+        return False
+
+    def _update_monitor(self, ax25frame, tx: bool = True):
+        if self.telnet_cfg.get('show_monitor', False):
+            super()._update_monitor(ax25frame, tx)
+
+    def _mh_input(self, ax25frame_conf, tx: bool):
+        return      # decision 7: telnet users never appear in the MH list (see access log)
+
+    def _rx_digi_handler(self, ax25_frame):
+        return False
+
+    def _rx_UI_handler(self, ax25_frame):
+        return False
+
+    def _rx_echo(self, ax25_frame):
+        return
+
+    def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
+        call = ax25_frame.from_call.call_str
+        if call not in self._stations:
+            return True         # only our own virtual stations may connect
+        ok = super()._rx_new_conn_handler(ax25_frame, digi_call)
+        if ok and getattr(self, '_block_incoming_conn', 0):
+            LOG_BOOK.info(f'*** Telnet login of {call} while port {self.port_id} is blocked')
+        return ok

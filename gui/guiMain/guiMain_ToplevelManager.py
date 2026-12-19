@@ -11,7 +11,6 @@ from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
 from gui.ft.guiFT_Manager import FileTransferManager
 from gui.ft.guiFileTX import FileSend
 from gui.guiAbout import About
-from gui.guiBlockList import BlockList
 from gui.guiDualPortMon import DualPort_Monitor
 from gui.guiHelpKeybinds import KeyBindsHelp
 from gui.guiLocatorCalc import LocatorCalculator
@@ -24,6 +23,7 @@ from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.guiPlotPort import PlotWindow
 from gui.prp.guiPRP_remote import PRP_remoteGUI
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
+from gui.security.security_window import SecurityWindow as SecurityGUI
 from gui.settings.guiDualPortSettings import DualPortSettingsWin
 from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
@@ -54,8 +54,8 @@ class ToplevelManager:
         self.fwd_Path_plot_win      = None
         self.dualPort_settings_win  = None
         self.dualPortMon_win        = None
-        self.block_list_win         = None
         self.routingTab_win         = None
+        self.security_win           = None
         self.prp_remote_win         = None
         self.prp_admin_win          = None
         self.right_level_win        = None
@@ -94,6 +94,11 @@ class ToplevelManager:
         # Routing window (snapshot polling, admin results, MapView tiles)
         if hasattr(self.routingTab_win, 'tasker'):
             task = self.routingTab_win.tasker()
+            tasker_ret = task or tasker_ret
+
+        # Security window (snapshot polling, admin results)
+        if hasattr(self.security_win, 'tasker'):
+            task = self.security_win.tasker()
             tasker_ret = task or tasker_ret
 
         return tasker_ret
@@ -269,15 +274,16 @@ class ToplevelManager:
         MHWin(self._gui_root)
 
     def open_BlockList_win(self):
-        if hasattr(self.block_list_win, 'lift'):
-            self.block_list_win.lift()
+        """ Call block list: now the "Calls" tab of the security window. """
+        self.open_security_win('calls')
+
+    def open_security_win(self, tab: str = ''):
+        if not hasattr(self.security_win, 'lift'):
+            SecurityGUI(self._gui_root, tab=tab)
             return
-        if self.block_list_win is not None:
-            if hasattr(self.block_list_win, 'close'):
-                self.block_list_win.close()
-                self.block_list_win = None
-                return
-        self.block_list_win = BlockList(self._gui_root)
+        self.security_win.lift()
+        if tab:
+            self.security_win.show(tab)
 
     def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = ''):
         if not hasattr(self.routingTab_win, 'lift'):
@@ -305,8 +311,8 @@ class ToplevelManager:
             self.fwd_Path_plot_win,
             self.dualPort_settings_win,
             self.dualPortMon_win,
-            self.block_list_win,
             self.routingTab_win,
+            self.security_win,
             self.prp_remote_win,
             self.prp_admin_win,
             self.right_level_win,

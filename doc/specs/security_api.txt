@@ -1,0 +1,224 @@
+══════════════════════════════════════════════════════════════════════════
+              PoPT SECURITY – API für IP-Anwendungen
+══════════════════════════════════════════════════════════════════════════
+                  Paket core/security   (API-Stand 1)
+                  (Stand: 19. Dezember 2026)
+══════════════════════════════════════════════════════════════════════════
+
+Für wen: jede PoPT-Anwendung, die IP-Verkehr annimmt oder sendet (AXIP,
+MCast, TNC-EMU, Pipe, später Telnet, BBS-Weiterleitung über IP …).
+
+Grundregeln
+  • Ein Einstieg:  from core.security import get_security
+                   sec = get_security()
+    get_security() liefert nie None. Vor dem Start des Kerns (und in
+    Unit-Tests) ist es eine NullSecurity, die alles erlaubt und nichts tut.
+  • Alle Aufrufe der Dienst-Seite blockieren nie (keine Datei-I/O, keine
+    Locks über längere Zeit). Sie dürfen aus Port-Threads, Server-Threads
+    und dem Tk-Thread kommen.
+  • Kein tkinter, keine GUI-Importe im Paket – PoPT läuft auch ohne GUI.
+  • IPv4 und IPv6; IPv4-mapped (::ffff:a.b.c.d) zählt als IPv4.
+  • Python ≥ 3.8.
+
+
+1. Dienst-Namen (service)
+══════════════════════════════════════════════════════════════════════════
+
+  axip       AXIP-Port (UDP)                    eingebaut (S2)
+  mcast      AXIP-Multicast-Server              eingebaut (S2)
+  ax25       AX.25-Ebene (Rufzeichen-Sperrliste) eingebaut (S2)
+  tnc_emu    TNC-EMU-TCP-Server                 eingebaut (S3)
+  pipe       Pipe-TCP-Server                    eingebaut (S3)
+  sys_login  SYS-Login (Baycom-Passwort)        eingebaut (S4), nur login_ok:
+             Fehlversuche werden absichtlich NICHT gemeldet (Fake-Antworten
+             verschleiern den echten Login-String, wie bei TNN; Entscheidung
+             des Nutzers 2026-12-19).
+  prp        PRP-Login                          eingebaut (S4)
+  telnet     Telnet-Server                      DEV-Telnet
+
+  Neue Dienste: Name in core/security/rules.py KNOWN_SERVICES eintragen
+  (TCP-Dienste zusätzlich in TCP_SERVICES), sonst zeigt die GUI ihn nur
+  unter seinem Rohnamen.
+
+
+2. Dienst-Seite (Server- und Port-Threads)
+══════════════════════════════════════════════════════════════════════════
+
+  sec.register_service(service, proto='tcp'|'udp', port_id=-1, local=(ip, port))
+      Beim Öffnen des Sockets. Nur für die Übersicht (GUI/CLI).
+  sec.unregister_service(service, port_id=-1)
+      Beim Schließen.
+
+  sec.allow(service, ip) -> bool                     ~1 µs
+      Empfang: False = gesperrte IP oder nicht auf der Whitelist des
+      Dienstes → Paket verwerfen bzw. Sitzung schließen. Gesperrte IPs
+      werden still gezählt (Statistik „Treffer gesperrter IPs“).
+
+  sec.allow_tx(service, ip) -> bool                  ~0,5 µs
+      Senden: False = gesperrte IP → nicht senden (Entscheidung 5, gilt
+      für jede IP-Anwendung). Wird als „unterdrückte Sendung“ gezählt.
+      Bei TCP-Sitzungen: Sitzung schließen.
+
+  sec.accept(service, ip, port_id=-1) -> bool        TCP-Server
+      Direkt nach socket.accept(). False → Client-Socket sofort schließen,
+      der Server-Socket lauscht weiter. Meldet selbst:
+        tcp_connect      jede Verbindung (Regel conn_flood)
+        not_whitelisted  Client nicht auf der Whitelist
+      Gesperrte IPs werden nicht gemeldet, nur gezählt.
+
+  sec.check_data(service, ip, data, expect='any'|'kiss'|'text', port_id=-1) -> bool
+      Die ersten Bytes einer TCP-Sitzung (8–256 Byte). Ein fremdes
+      Protokoll (HTTP, TLS, SSH, SIP, RTSP, Redis, RDP, SMB, MQTT, SOCKS;
+      bei expect='kiss' auch Klartext) wird immer als protocol_probe
+      gemeldet. Rückgabe False = Sitzung schließen – nur wenn die Regel
+      protocol_probe im Modus ban steht (Vorgabe; sie sperrt dann auch).
+      Modus off/warn: nur melden, True, die Sitzung läuft weiter
+      (Entscheidung des Nutzers 2026-12-19).
+      Textprotokolle zählen nur als vollständige Protokollzeile mit exakter
+      Groß-/Kleinschreibung, z. B. „GET /x HTTP/1.1“ oder „SSH-2.0-…“.
+      Packet-Radio-Klartext wie „connect DB0XYZ“, „Get datei“ oder
+      „OPTIONS“ allein ist nie ein Treffer.
+      Nur einmal je Sitzung aufrufen.
+
+  sec.count(service, ip, rx=0, tx=0, port_id=-1, packets=1)
+      Traffic in Bytes. Je Paket/Frame einmal, getrennt nach rx und tx.
+
+  sec.report(service, ip, kind, port_id=-1, **detail)
+      Ereignis melden (Queue, verarbeitet im Thread PoPT-Security).
+      ip darf '' sein (Funk, Digi): Das Ereignis zählt in der Statistik,
+      löst aber keine IP-Regel aus.
+      detail: nur kurze, JSON-fähige Werte (str, int, float, bool).
+      Übliche Schlüssel: call, attempt, size, probe, reason.
+
+  Hilfen für AX.25-Verbindungen:
+      from core.security import report_conn, conn_ip
+      report_conn(conn, service, kind, **detail)
+          meldet mit call=conn.to_call_str, port_id=conn.port_id und der IP,
+          wenn die Verbindung DIREKT über AXIP kam (siehe 5.).
+      conn_ip(conn) -> str     dieselbe IP-Regel ohne Meldung.
+
+
+3. Ereignis-Arten (kind)
+══════════════════════════════════════════════════════════════════════════
+
+  kind               wer meldet            Regel (Vorgabe-Modus in Klammern)
+  ─────────────────  ────────────────────  ─────────────────────────────────
+  crc_error          AXIP                  axip_garbage   20 / 60 s (warn)
+  decode_error       ax25Port (AXIP)       axip_garbage
+  oversize           AXIP                  axip_garbage
+  flood              Engine (aus count)    flood          50 Pakete/s über 10 s (warn)
+  tcp_connect        accept()              conn_flood     10 / 60 s (warn)
+  protocol_probe     check_data()          protocol_probe 1 → sofort (ban)
+  login_fail         Logins                login_fail     5 / 600 s (warn)
+  login_ok           Logins                – setzt login_fail der IP zurück
+  not_whitelisted    accept()              not_whitelisted 10 / 60 s (warn)
+  mcast_new_member   MCast                 mcast_new_member 5 / 600 s (aus)
+  ip_change          MCast                 – nur Statistik/Hinweis
+  call_blocked       ax25Port              – Rufzeichen-Sperrliste, Statistik
+  banned_hit         Engine                – nur Statistik
+  tx_blocked         Engine                – nur Statistik
+  manual             Admin                 – manuelle Sperre/Entsperrung
+
+  Modi je Regel: off | warn (nur Alarm) | ban (sperren).
+  Entscheidung 2: Vorgabe ist warn; der Nutzer schaltet auf ban. Ausnahme
+  protocol_probe (ban): ein fremdes Protokoll an einem PoPT-Port ist
+  eindeutig. Geschützte Adressen werden auch dort nur gemeldet (nicht
+  gesperrt; die Sitzung wird im Modus ban trotzdem geschlossen).
+  Grenzen gegen Fluten (gefälschte UDP-Absender): höchstens 500
+  Archiv-Einträge je Minute einzeln, der Rest summiert unter IP „*“;
+  höchstens 100 000 Ereignis-Einträge im Archiv je Tag; höchstens 50 000
+  wartende Meldungen. Verworfenes zählt der Snapshot unter status.dropped.
+
+
+4. Sperren
+══════════════════════════════════════════════════════════════════════════
+
+  • Ziel: einzelne IP oder Netz (CIDR). /32 bzw. /128 = Einzeladresse.
+  • Sperrzeit steigt je Wiederholung (wie fail2ban):
+        Dauer = ban_base_min × ban_factor^(n−1), höchstens ban_max_min
+        Vorgabe 10 min × 2 → 10, 20, 40, … bis 7 Tage.
+    n vergisst sich nach ban_forget_days (Vorgabe 30) ohne neue Sperre.
+    Optional dauerhaft ab der n-ten Sperre (ban_permanent_after, 0 = nie).
+  • Verlängern verkürzt nie und eskaliert nicht.
+  • Schutzliste: geschützte Adressen werden NIE automatisch gesperrt
+    (nur Alarm). Automatisch befüllt (Entscheidung 3): localhost, private
+    Netze (abschaltbar), Routing-Partner (AXIP-Links), AXIP-Einträge der
+    UserDB. Die MCast-Mitgliederliste zählt bewusst NICHT (wird aus Frames
+    gefüllt → ein Angreifer könnte sich selbst schützen).
+    Manuelle Sperre einer geschützten Adresse nur mit force=True.
+
+  Admin-Seite (GUI, CLI):
+      sec.ban(target, duration=None|0|Sekunden, reason='', note='', force=False)
+          -> (ban|None, fehler)   None = Stufendauer, 0 = dauerhaft
+      sec.unban(target) -> bool
+      sec.is_banned(ip) / sec.is_protected(ip) -> bool
+      sec.block_call(call, state=1|2, ports='all'|[ids], duration=None, reason='')
+      sec.unblock_call(call, ports='all')
+      sec.call_state(port_id, call) -> 0 | 1 (ignorieren) | 2 (ablehnen)
+      sec.snapshot() -> dict   (vom Worker 1×/s veröffentlicht, ohne Lock lesen)
+      sec.load_archive(name, since, until=None, match=None)   blockiert! nur
+          im Hintergrund-Thread; name = 'events' | 'hours' | 'actions'
+      sec.admin   → Konfiguration, Regeln, Schutzliste, Whitelists
+
+
+5. Zuordnung der IP bei AX.25-Verbindungen (Logins)
+══════════════════════════════════════════════════════════════════════════
+
+  Eine Verbindung bekommt nur dann eine IP, wenn sie direkt über AXIP kam
+  (conn.axip_add gesetzt und keine via-Rufzeichen). Über Digipeater wäre
+  es die IP des letzten Digis – ein Fehl-Login dort darf nie den Digi
+  sperren. NET/ROM-L4-Sitzungen haben keine IP.
+
+  Bekannte Grenze: Ein Knoten (z. B. TNN), der mit dem Rufzeichen des
+  Nutzers ohne via weiterverbindet, zeigt seine eigene IP. Routing-Partner
+  stehen deshalb automatisch auf der Schutzliste; die Regel login_fail
+  steht in der Vorgabe auf warn.
+
+
+6. Einbau-Beispiel TCP-Server (z. B. Telnet)
+══════════════════════════════════════════════════════════════════════════
+
+    sec = get_security()
+    sec.register_service('telnet', proto='tcp', port_id=-1, local=(host, port))
+
+    conn, addr = server.accept()
+    if not sec.accept('telnet', addr[0]):
+        conn.close()                       # gesperrt / Whitelist
+        continue
+    first = conn.recv(256)
+    if not sec.check_data('telnet', addr[0], first, expect='text'):
+        conn.close()                       # HTTP, TLS, SSH … → protocol_probe
+        continue
+    sec.count('telnet', addr[0], rx=len(first))
+    …
+    if login_ok:
+        sec.report('telnet', addr[0], 'login_ok', call=call)
+    else:
+        sec.report('telnet', addr[0], 'login_fail', call=call, attempt=n)
+    …
+    # in der Sitzung, je Empfang / vor jedem Senden:
+    if not sec.allow('telnet', ip) or not sec.allow_tx('telnet', ip):
+        close_session()
+
+  Projekte mit eigenem Zwischenmodul (DEV-Telnet: telnet/security_hook.py)
+  rufen nur die hier genannten Namen auf. Mit NullSecurity läuft alles
+  unverändert weiter.
+
+
+7. Konfiguration (POPT_CFG-Schlüssel 'security')
+══════════════════════════════════════════════════════════════════════════
+
+  enabled, tx_block, ban_base_min, ban_factor, ban_max_min, ban_forget_days,
+  ban_permanent_after, retention_days (Vorgabe 360), f2b_log (Vorgabe aus),
+  auto_protect, protect_private, protect[], whitelist{service: {enabled,
+  nets[]}}, rules{rule_id: {mode, count, window, …}}.
+  Schreiben nur über sec.admin (prüft, wendet an, speichert im Hintergrund).
+
+  Dateien unter data/security/:
+    bans.json, call_bans.json      atomar geschrieben
+    events_JJJJ-MM.jsonl, hours_…, actions_…   Archiv, 360 Tage
+  Optional data/logs/security.log im fail2ban-Format (für eine
+  System-Firewall); Zeilen:
+    PoPT-Security: FAIL ip=… service=… kind=… port=…
+    PoPT-Security: BAN ip=… until=… rule=…
+    PoPT-Security: UNBAN ip=…

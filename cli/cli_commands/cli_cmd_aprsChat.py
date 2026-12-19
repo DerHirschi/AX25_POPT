@@ -7,6 +7,13 @@ from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import zeilenumbruch_lines
 
 
+
+def _user_may_send(conn, port_id) -> bool:
+    # late import: cli <-> ax25 ports import cycle
+    from ax25.ax25_ports.telnet.config import user_may_send
+    return user_may_send(conn, port_id)
+
+
 class CliCmdAprsChat(CliModulBase):
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
@@ -36,6 +43,8 @@ class CliCmdAprsChat(CliModulBase):
 
         if target not in APRS_CQ_ADDRESSES and not validate_ax25Call(target):
             return "\r" + self._getTabStr_CLI('aprs_chat_invalid_target') + "\r\r"
+        if not _user_may_send(self._connection, self._aprs_chat_port):
+            return f"\r # Error: Port {self._aprs_chat_port} not allowed\r\r"
 
         self._aprs_chat_target = target
 
@@ -196,6 +205,8 @@ class CliCmdAprsChat(CliModulBase):
         aprs_ais = self._popt_handler.get_aprs_ais()
         if not aprs_ais or not hasattr(aprs_ais, 'aprs_sms'):
             return "\r" + self._getTabStr_CLI('aprs_chat_no_service') + "\r\r"
+        if not _user_may_send(self._connection, self._aprs_chat_port):
+            return f"\r # Error: Port {self._aprs_chat_port} not allowed\r\r"
 
         from_call = self._to_call_str.split('-')[0]
         #my_call   = self._my_call_str.split('-')[0]
