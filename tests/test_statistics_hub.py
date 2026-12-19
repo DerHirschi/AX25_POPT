@@ -142,6 +142,23 @@ class TestHubProviders(unittest.TestCase):
         self.assertEqual(self.fake.series_calls, 1)
         self.assertEqual(self.hub._thread.name, 'StatisticsHub')
 
+    def test_thread_registered_at_core_thread_manager(self):
+        started = []
+
+        class TM:
+            def add_thread(self, thread):
+                started.append(thread.name)
+                thread.start()
+                return True
+
+        class Core:
+            thread_manager = TM()
+
+        hub = StatisticsHub(Core(), factories=[])
+        hub.start()
+        self.assertEqual(started, ['StatisticsHub'])
+        self.assertTrue(hub.stop(1.0))
+
     def test_stop_returns_within_timeout(self):
         self.hub.start()
         started = time.monotonic()

@@ -12,7 +12,8 @@
       * cached(...) returns at once (last result or None) and refreshes in the hub thread;
         the GUI uses it so the Tk thread never waits for a database (callback runs in the hub
         thread: hand over with after())
-      * start()/stop(timeout): hub thread, named 'StatisticsHub'; stop() returns within timeout
+      * start()/stop(timeout): hub thread, named 'StatisticsHub', registered at the core's thread
+        manager (thread_manager.add_thread, which starts it); stop() returns within timeout
 
     Spec: doc/specs/statistics_provider.txt
 """
@@ -228,7 +229,12 @@ class StatisticsHub:
                 return
             self._running = True
             self._thread = threading.Thread(target=self._worker, name='StatisticsHub', daemon=True)
-            self._thread.start()
+            thread_manager = getattr(self._popt, 'thread_manager', None) if self._popt is not None else None
+            registered = False
+            if thread_manager is not None and hasattr(thread_manager, 'add_thread'):
+                registered = thread_manager.add_thread(self._thread) is True      # starts the thread
+            if not registered and not self._thread.is_alive():
+                self._thread.start()
 
     def start(self):
         self._ensure_thread()
