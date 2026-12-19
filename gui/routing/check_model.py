@@ -12,8 +12,9 @@ import time
 from core.routing.config import CHECK_LIMITS
 
 SWITCHES = ('passive', 'on_demand', 'cyclic', 'alternatives', 'effect', 'history')
-LIMITS = ('min_gap', 'per_dest', 'bytes_hour', 'timeout', 'fail_count', 'fail_window', 'ok_count',
-          'max_block', 'keep_days')
+# recheck_min comes with the DEV-NetRom core aed52a32: only shown where the core knows the key
+LIMITS = tuple(k for k in ('min_gap', 'per_dest', 'bytes_hour', 'timeout', 'fail_count', 'fail_window',
+                           'recheck_min', 'ok_count', 'max_block', 'keep_days') if k in CHECK_LIMITS)
 # lock and probation (only with effect): switches and limits of their own frame
 LOCK_SWITCHES = ('verify', 'backoff')
 LOCK_LIMITS = ('probation_factor', 'probation_step', 'backoff_max')
@@ -108,3 +109,16 @@ def collect_limits(values: dict, keys) -> tuple[dict, str]:
             return {}, key
         result[key] = number
     return result, ''
+
+
+def recheck_text(check: dict, s) -> str:
+    """'effective: n min (automatic)' from snapshot['check']; '' if the core has no recheck_gap."""
+    gap = check.get('recheck_gap')
+    if gap is None:
+        return ''
+    try:
+        minutes = max(0, round(float(gap) / 60))
+    except (TypeError, ValueError):
+        return ''
+    auto = not (check.get('cfg') or {}).get('recheck_min')
+    return s('rt_check_recheck_eff').format(minutes) + (' ' + s('rt_check_recheck_auto') if auto else '')
