@@ -442,7 +442,7 @@ class AX25Conn:
             if engine is not None:
                 self.l3_link = engine.claim_incoming_link(self)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing claim_incoming_link error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing claim_incoming_link error: {ex}", exc_info=True)
             self.l3_link = None
 
     def _claim_auto_link(self, pid: int, data: bytes):
@@ -456,7 +456,7 @@ class AX25Conn:
         try:
             result = claim(self, pid, data)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing claim_auto_link error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing claim_auto_link error: {ex}", exc_info=True)
             return None
         if result:
             self.l3_link = result
@@ -490,7 +490,7 @@ class AX25Conn:
         try:
             self.l3_link.on_l3_frame(self, pid, data)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing on_l3_frame error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing on_l3_frame error: {ex}", exc_info=True)
 
     def _l3_link_event(self, up: bool):
         handler = self.l3_link
@@ -502,7 +502,7 @@ class AX25Conn:
             else:
                 handler.on_l3_link_down(self)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing link event error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing link event error: {ex}", exc_info=True)
 
     def _l3_link_reset_event(self):
         handler = getattr(self.l3_link, 'on_l3_link_reset', None)
@@ -511,7 +511,7 @@ class AX25Conn:
         try:
             handler(self)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing link reset error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing link reset error: {ex}", exc_info=True)
 
     #############################
     # I/O Buffer Helper
@@ -850,8 +850,7 @@ class AX25Conn:
                 pipe_cfg=pipe_cfg
             )
         except Exception as ex:
-            logger.error("Conn: Pipe Error (AX25Conn-set_pipe())")
-            logger.error(ex)
+            logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
             return False
         if pipe_cfg.get('pipe_parm_PacLen', 0):
             self.parm_PacLen = pipe_cfg.get('pipe_parm_PacLen', self.parm_PacLen)
