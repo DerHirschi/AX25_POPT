@@ -381,6 +381,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._save_pw_pos()
         self.guiChannels.save_Channel_Vars()
         #self._popt_handler.save_popt_data()
+        # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
+        # non-blocking, the writer keeps only the newest snapshot per file
+        POPT_CFG.request_save()
 
     def add_save_all_data_task(self):
         if self._quit:
