@@ -67,6 +67,31 @@ class TestLogin(_Base):
         self.assertIn('none login possible', dup.out())
         self.assertEqual(self.eng.user_count(), 2)
 
+    def test_nick_cannot_lock_out_a_station(self):
+        # review CONVERSE-3: MD1AAA /nick md2bbb locked MD2BBB-3 out
+        self.b.say('/q')
+        self.a.say('/nick md2bbb')
+        c = User(self.eng, 'MD2BBB-3')
+        self.assertTrue(c.ok)
+        self.assertEqual(self.eng.get_user(self.a).nick, '')     # nick cleared, a login name now
+        self.assertIn('Nickname removed', self.a.out())
+        c.out()
+        self.a.say('/msg md2bbb hi')
+        self.assertIn('<*md1aaa*>: hi', c.out())
+
+    def test_nick_of_logged_in_name_refused(self):
+        self.a.say('/nick md2bbb')
+        self.assertIn('already in use', self.a.out())
+        self.a.say('/nick MD2BBB-3')
+        self.assertIn('already in use', self.a.out())
+        self.assertEqual(self.eng.get_user(self.a).nick, '')
+
+    def test_nick_ok(self):
+        self.a.say('/nick Max')
+        self.assertIn('Nickname set up: Max', self.a.out())
+        self.a.say('hi')
+        self.assertEqual(self.b.out(), '<md1aaa:Max>: hi\r')
+
     def test_hostname_from_first_login(self):
         eng = ConverseEngine(clock=self.clock)
         eng.login('h', 'MD5EEE', lambda d: None, host='MD9NOD-3')
@@ -137,6 +162,8 @@ class TestMessages(_Base):
         self.assertIn('Grüße'.encode('ISO-8859-1'), b''.join(c.sent))
 
     def test_flood_protection(self):
+        self.assertEqual(self.eng.limits['rate_lines'], 20)     # default until configurable
+        self.eng.limits['rate_lines'] = 5
         for i in range(8):
             self.a.say(f'line {i}')
         self.assertEqual(self.b.out().count('<md1aaa>:'), 5)
@@ -144,6 +171,19 @@ class TestMessages(_Base):
         self.clock.t += 11
         self.a.say('again')
         self.assertIn('<md1aaa>: again', self.b.out())
+
+    def test_flood_protection_away_pers_invite(self):
+        self.eng.limits['rate_lines'] = 2
+        self.a.say('/join 5')
+        for i in range(3):
+            self.a.say(f'/away gone {i}')
+            self.a.say('/away')
+            self.a.say(f'/pers text {i}')
+            self.a.say('/invite md2bbb 5')
+        out_b = self.b.out()
+        self.assertLessEqual(out_b.count('has gone away') + out_b.count('is back again')
+                             + out_b.count('personal text') + out_b.count('Please join'), 2)
+        self.assertIn('Too many lines', self.a.out())
 
     def test_no_user_text_in_log(self):
         with self.assertLogs('PoPT', level='DEBUG') as cm:

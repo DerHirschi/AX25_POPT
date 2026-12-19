@@ -130,6 +130,8 @@ class ConverseCommands:
 
     def _c_away(self, user, arg):
         ts = self._ts()
+        if (arg or user.away) and not self._rate(user):
+            return
         if arg or user.away:
             user.away = arg[:256]
             user.away_time = self._clock()
@@ -266,6 +268,8 @@ class ConverseCommands:
         target = self.find_user(words[0])
         if target is None:
             self._emit(user, f"{ts}No such user: {words[0].lower()}.\r")
+            return
+        if not self._rate(user):
             return
         target.invitation = number
         self._emit(target, f"\a\a{ts}Message from {user.display_name()}@{user.host}:\r"
@@ -405,6 +409,8 @@ class ConverseCommands:
             return
         nick = nick[:NAME_MAX]
         other = self.find_user(nick)
+        if other is None and self.name_of(nick) != nick.lower():
+            other = self.find_login(self.name_of(nick))     # 'md2bbb-3' is md2bbb as well
         if other is not None and other is not user:
             self._emit(user, f"*** Nickname {nick} is already in use.\r")
             return
@@ -422,6 +428,8 @@ class ConverseCommands:
                 self._emit(user, "*** No personal text to save.\r")
                 return
             self._emit(user, f"{ts}Personal text and data saved.\r")
+            return
+        if not self._rate(user):
             return
         if arg == '@':
             user.pers = ''

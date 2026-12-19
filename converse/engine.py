@@ -18,7 +18,7 @@ from converse.session import LocalUser
 # Defaults, overridable per engine (later from POPT_CFG['converse'], DEV-Config)
 DEFAULT_LIMITS = {
     'line':         2000,   # longest input line (TNN)
-    'rate_lines':   5,      # flood protection: lines per window and user ...
+    'rate_lines':   20,     # flood protection: lines per window and user ...
     'rate_window':  10,     # ... in seconds (0 lines = off)
     'queue':        32768,  # max output bytes per user and delivery
 }
@@ -56,14 +56,20 @@ class ConverseEngine(ConverseCommands):
                 self.hostname = self.name_of(host) or name
             if handle in self._users:
                 self._logout(self._users[handle], '/quit')
-            if self.find_user(name) is not None:
-                # TNN: one login per name in the whole network (CONV_CHECK_USER)
+            if self.find_login(name) is not None:
+                # TNN: one login per name in the whole network (CONV_CHECK_USER).
+                # Login names only: a nick must never lock out a station
                 self.stats['rejected'] += 1
                 self._emit_raw(sink, encoding, '*** none login possible!\r'
                                                 f'*** {name} is already logged in.\r')
             else:
                 user = LocalUser(handle, name, str(call), self.hostname, sink, encoding, sysop, self._clock())
                 user.pers = self._pers_store.get(name, '')
+                for other in self._users.values():
+                    if other.nick and other.nick.lower() == name:
+                        # the name is a login name now: no one else may use it as nick
+                        other.nick = ''
+                        self._emit(other, f"*** Nickname removed, {name} has logged in.\r")
                 self._users[handle] = user
                 self.stats['logins'] += 1
                 self._login(user, channel)
@@ -145,6 +151,12 @@ class ConverseEngine(ConverseCommands):
         with self._lock:
             return self._users.get(handle)
 
+    def user_items(self) -> list:
+        """ [(handle, {'call', 'channel', 'since'})] of the local users (copies) """
+        with self._lock:
+            return [(u.handle, {'call': u.call, 'channel': u.channel, 'since': u.login_time})
+                    for u in self._users.values()]
+
     def user_count(self) -> int:
         with self._lock:
             return len(self._users)
@@ -189,11 +201,22 @@ class ConverseEngine(ConverseCommands):
         """ TNN: name = call without SSID, lower case """
         return str(call or '').split('-')[0].strip().lower()
 
-    def find_user(self, name: str):
-        """ Local user by name or nick (case-insensitive) """
+    def find_login(self, name: str):
+        """ Local user by login name only """
         name = str(name).lower()
         for user in self._users.values():
-            if user.name == name or (user.nick and user.nick.lower() == name):
+            if user.name == name:
+                return user
+        return None
+
+    def find_user(self, name: str):
+        """ Local user by login name, else by nick (case-insensitive) """
+        user = self.find_login(name)
+        if user is not None:
+            return user
+        name = str(name).lower()
+        for user in self._users.values():
+            if user.nick and user.nick.lower() == name:
                 return user
         return None
 
