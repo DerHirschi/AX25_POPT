@@ -63,6 +63,11 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Logs (L9–L12): Logbuch schreibt je Verbindungsereignis eine Zeile (vorher bis zu vier).
+  PRP-Meldungen englisch; die Warnung zu 'stat_identy' bei jedem Verbindungsaufbau ist weg
+  (DEBUG). Über den PRP-Log-Stream gehen keine IP-Adressen mehr auf Funk (maskiert).
+  Gerätefehler bei KISS (seriell/TCP) und AGWPE je eine Zeile, Sendefehler gedrosselt;
+  unerwartete Fehler in Ports und Verbindungen mit Traceback im Log.
 - Port-Einstellungen neu in Feldgruppen aufgebaut (Verbindung, AX.25-Parameter, Stationen,
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
