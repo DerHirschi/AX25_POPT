@@ -12,6 +12,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.debug_log import LOG, CATEGORIES, ENV_DEBUG, DEBUG_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import Tooltip
+from gui.security.widgets import ScrollFrame
 
 
 class DebugTab(ttk.Frame):
@@ -23,8 +24,11 @@ class DebugTab(ttk.Frame):
         self._win = window
         s = self._getTabStr
         st = LOG.status()
+        scroll = ScrollFrame(self)                  # small windows (780x460): scroll instead of cutting off
+        scroll.pack(fill=tk.BOTH, expand=True)
+        self._body = body = scroll.inner
 
-        log_box = ttk.LabelFrame(self, text=s('rt_dbg_log'))
+        log_box = ttk.LabelFrame(body, text=s('rt_dbg_log'))
         log_box.pack(fill=tk.X, padx=6, pady=6)
         self._file_var = tk.StringVar(self, value='')
         ttk.Label(log_box, textvariable=self._file_var).pack(anchor='w', padx=6, pady=(4, 2))
@@ -35,7 +39,7 @@ class DebugTab(ttk.Frame):
         for i, cat in enumerate(CATEGORIES):
             var = tk.BooleanVar(self, value=cat in st['categories'])
             self._cat_vars[cat] = var
-            ttk.Checkbutton(cats, text=cat, variable=var).grid(row=i // 6, column=i % 6, sticky='w', padx=(0, 14))
+            ttk.Checkbutton(cats, text=cat, variable=var).grid(row=i // 8, column=i % 8, sticky='w', padx=(0, 14))
         row = ttk.Frame(log_box)
         row.pack(fill=tk.X, padx=6, pady=4)
         self._frames = tk.BooleanVar(self, value=st['frames'])
@@ -52,7 +56,7 @@ class DebugTab(ttk.Frame):
 
         self._build_mark()
 
-        bundle_box = ttk.LabelFrame(self, text=s('rt_dbg_bundle'))
+        bundle_box = ttk.LabelFrame(body, text=s('rt_dbg_bundle'))
         bundle_box.pack(fill=tk.X, padx=6, pady=6)
         row3 = ttk.Frame(bundle_box)
         row3.pack(fill=tk.X, padx=6, pady=4)
@@ -63,40 +67,41 @@ class DebugTab(ttk.Frame):
         self._bundle_btn.pack(side=tk.LEFT, padx=4)
         self._bundle_var = tk.StringVar(self, value='')
         ttk.Entry(bundle_box, textvariable=self._bundle_var, state='readonly').pack(fill=tk.X, padx=6, pady=(0, 4))
-        ttk.Label(bundle_box, text=s('rt_dbg_bundle_hint'), wraplength=900, justify=tk.LEFT).pack(
-            anchor='w', padx=6, pady=(0, 6))
-        ttk.Label(self, text=s('rt_dbg_env_hint').format(env=ENV_DEBUG), wraplength=900,
-                  justify=tk.LEFT).pack(anchor='w', padx=12, pady=4)
+        hint = ttk.Label(bundle_box, text=s('rt_dbg_bundle_hint'), wraplength=600, justify=tk.LEFT)
+        hint.pack(anchor='w', fill=tk.X, padx=6, pady=(0, 6))
+        env_hint = ttk.Label(body, text=s('rt_dbg_env_hint').format(env=ENV_DEBUG), wraplength=600,
+                             justify=tk.LEFT)
+        env_hint.pack(anchor='w', fill=tk.X, padx=12, pady=4)
+        for label in (hint, env_hint):          # wrap at the visible width
+            label.bind('<Configure>', lambda e: e.widget.configure(wraplength=max(300, e.width - 8)))
         self._show_status()
 
     def _build_limits(self, log_box):
-        """File size, file count (with the disk maximum below) and status block interval."""
+        """File size and file count in one row, below: status block interval and the disk maximum
+        (under the file count)."""
         s = self._getTabStr
         st = LOG.status()
         lim = ttk.Frame(log_box)
         lim.pack(fill=tk.X, padx=6, pady=(0, 4))
         self._lim = {}
         self._disk_var = tk.StringVar(self, value='')
-        row = 0
-        for key, (_default, low, high) in DEBUG_LIMITS.items():
-            ttk.Label(lim, text=s(f'rt_dbg_{key}')).grid(row=row, column=0, sticky='w')
-            var = tk.StringVar(self, value=str(st.get(key, _default)))
-            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7).grid(row=row, column=1, sticky='w',
-                                                                                  padx=(6, 0), pady=1)
-            ttk.Label(lim, text=f'{low}…{high}').grid(row=row, column=2, sticky='w', padx=(4, 0))
+        place = dict(log_mb=(0, 0), log_files=(0, 3), status_min=(1, 0))
+        for key, (default, low, high) in DEBUG_LIMITS.items():
+            row, col = place.get(key, (len(place), 0))
+            ttk.Label(lim, text=s(f'rt_dbg_{key}')).grid(row=row, column=col, sticky='w', padx=(24 if col else 0, 0))
+            var = tk.StringVar(self, value=str(st.get(key, default)))
+            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=6).grid(row=row, column=col + 1,
+                                                                                  sticky='w', padx=(6, 0), pady=1)
+            ttk.Label(lim, text=f'{low}…{high}').grid(row=row, column=col + 2, sticky='w', padx=(4, 0))
             self._lim[key] = var
-            row += 1
-            if key == 'log_files':
-                ttk.Label(lim, textvariable=self._disk_var).grid(row=row, column=1, columnspan=2, sticky='w',
-                                                                 padx=(6, 0))
-                row += 1
+        ttk.Label(lim, textvariable=self._disk_var).grid(row=1, column=3, columnspan=3, sticky='w', padx=(24, 0))
         for key in ('log_mb', 'log_files'):
             self._lim[key].trace_add('write', lambda *_a: self._show_disk())
         self._show_disk()
 
     def _build_mark(self):
         s = self._getTabStr
-        mark_box = ttk.LabelFrame(self, text=s('rt_dbg_mark'))
+        mark_box = ttk.LabelFrame(self._body, text=s('rt_dbg_mark'))
         mark_box.pack(fill=tk.X, padx=6, pady=6)
         row = ttk.Frame(mark_box)
         row.pack(fill=tk.X, padx=6, pady=4)
@@ -108,10 +113,9 @@ class DebugTab(ttk.Frame):
         button.pack(side=tk.LEFT, padx=4)
         for widget in (entry, button):
             Tooltip(widget, s('rt_dbg_mark_tip'))
-        self._mark_hint = tk.StringVar(self, value='')
-        ttk.Label(mark_box, textvariable=self._mark_hint).pack(anchor='w', padx=6)
-        self._mark_line = tk.StringVar(self, value='')
-        ttk.Label(mark_box, textvariable=self._mark_line).pack(anchor='w', padx=6, pady=(0, 4))
+        self._last_mark = ''
+        self._mark_info = tk.StringVar(self, value='')     # last written mark, or why none is written
+        ttk.Label(mark_box, textvariable=self._mark_info).pack(anchor='w', padx=6, pady=(0, 4))
 
     def _limit_value(self, key):
         """Spinbox value clamped to DEBUG_LIMITS; None for input that is no number."""
@@ -139,7 +143,7 @@ class DebugTab(ttk.Frame):
         block = s('rt_dbg_status_every').format(n=st['status_min']) if st['status_min'] else s('rt_dbg_status_off')
         self._file_var.set(f"{st['file'] or s('rt_dbg_inactive')}  "
                            f"({st['log_mb']} MB x {st['log_files']}, {block}){env}")
-        self._mark_hint.set('' if st['file'] else s('rt_dbg_mark_inactive'))
+        self._mark_info.set(self._last_mark if st['file'] else s('rt_dbg_mark_inactive'))
         self._bundle_var.set(st['last_bundle'])
 
     def _apply(self):
@@ -176,7 +180,8 @@ class DebugTab(ttk.Frame):
             if error is None:
                 if self._mark_var.get().strip() == text:
                     self._mark_var.set('')
-                self._mark_line.set(line or '')
+                self._last_mark = line or ''
+                self._show_status()
         self._win.submit(LOG.mark, text, by=self._mark_by(), on_done=done)
 
     def _bundle(self):

@@ -97,13 +97,15 @@ class TestDebugTab(unittest.TestCase):
         self.assertIn('log_files', kwargs)
 
     def test_mark_calls_log_mark_and_clears_the_field(self):
-        tab, win = self.make(snap={'status': {'node_call': 'MD1TES'}})
-        with mock.patch.object(LOG, 'mark', return_value='===== MARK MD1TES: odd route =====') as mark:
+        tab, _win = self.make(snap={'status': {'node_call': 'MD1TES'}})
+        active = dict(LOG.status(), file='routing.log')
+        with mock.patch.object(LOG, 'mark', return_value='===== MARK MD1TES: odd route =====') as mark, \
+                mock.patch.object(tab_debug.LOG, 'status', return_value=active):
             tab._mark_var.set('  odd route ')
             tab._mark()
         mark.assert_called_once_with('odd route', by='MD1TES')
         self.assertEqual(tab._mark_var.get(), '')
-        self.assertIn('MARK MD1TES', tab._mark_line.get())
+        self.assertIn('MARK MD1TES', tab._mark_info.get())
 
     def test_mark_without_node_call_uses_gui(self):
         tab, _win = self.make()
@@ -126,11 +128,11 @@ class TestDebugTab(unittest.TestCase):
         with mock.patch.object(tab_debug.LOG, 'status', return_value=dict(base, status_min=0, file='')):
             tab._show_status()
             self.assertIn(tab._getTabStr('rt_dbg_status_off'), tab._file_var.get())
-            self.assertEqual(tab._mark_hint.get(), tab._getTabStr('rt_dbg_mark_inactive'))
+            self.assertEqual(tab._mark_info.get(), tab._getTabStr('rt_dbg_mark_inactive'))
         with mock.patch.object(tab_debug.LOG, 'status', return_value=dict(base, status_min=30, file='x.log')):
             tab._show_status()
             self.assertIn('30', tab._file_var.get())
-            self.assertEqual(tab._mark_hint.get(), '')
+            self.assertEqual(tab._mark_info.get(), '')
 
     def test_new_texts_have_all_languages(self):
         from cfg.string_tab_routing import STR_TABLE_ROUTING as tab
