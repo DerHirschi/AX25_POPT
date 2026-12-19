@@ -766,6 +766,9 @@ class DefaultCLI(object):
     #########################################################
     # CMD
     def _cmd_connect(self, exclusive=False):
+        if self.cli_name in self.ALIAS_ONLY_LINK_TYPES:
+            # no C/C! here, even with a right level that allows it (user decision N18/7)
+            return '\r # Only local stations\r'
         if not exclusive:
             ret = self._connect_local()
             if ret is not None:

@@ -243,6 +243,12 @@ class TestBoxAliasOnly(unittest.TestCase):
         c._command_set['CSTAT'] = (entry[0], c._statistics_cmds.cmd_cstat) + tuple(entry[2:])
         self.assertEqual(run(c, 'LS'), 'CSTATOUT')                 # other aliases: normal commands
 
+    def test_no_c_in_bbs_even_with_the_right(self):
+        c = self.box(allowed=['QUIT', 'BYE', 'CONNECT', 'C!'])
+        for line in ('C MD2BOX', 'C BBS', 'C! MD2BOX', 'C MD1ABC 1'):
+            self.assertIn('Only local stations', run(c, line), line)
+        self.assertEqual(self.link.calls, [])
+
     def test_alias_list_in_bbs(self):
         self.cfg = {'BOX': {'NODE': 'C MD2BOX'}}
         out = run(self.box(), 'ALIAS')
