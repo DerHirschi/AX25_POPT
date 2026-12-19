@@ -92,7 +92,7 @@ def fmt_delta(delta) -> str:
 
 
 def bucket_labels(buckets, resolution: str) -> list:
-    fmt = {'minute': '%H:%M', 'hour': '%d.%m. %H', 'day': '%d.%m.%y'}.get(resolution, '%d.%m. %H')
+    fmt = {'minute': '%H:%M', 'hour': '%d.%m.\n%H:00', 'day': '%d.%m.%y'}.get(resolution, '%d.%m.\n%H:00')
     return [datetime.fromtimestamp(b).strftime(fmt) for b in buckets]
 
 

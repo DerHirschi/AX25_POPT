@@ -155,9 +155,9 @@ class ChartPanel(ttk.Frame, _Themed):
         conv = [[fmt.to_display(v, unit, self._unit_cfg) for v in data[r]] for r in refs]
         if ptype == 'stacked':
             ys = [[v or 0.0 for v in row] for row in conv]
-            keep = [i for i, row in enumerate(ys) if any(row)]
+            keep = [i for i, row in enumerate(ys) if any(row)]          # colours by shown series: no repeats
             ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep],
-                         colors=[self.colors[i % len(self.colors)] for i in keep], alpha=0.85)
+                         colors=[self.colors[j % len(self.colors)] for j in range(len(keep))], alpha=0.85)
         elif ptype == 'bar' and len(refs) > 1:
             tot = [fmt.totals(row) for row in conv]
             ax.bar(range(len(refs)), tot, color=[self.colors[i % len(self.colors)] for i in range(len(refs))])
@@ -178,7 +178,7 @@ class ChartPanel(ttk.Frame, _Themed):
                 ax.plot(range(len(row)), [float('nan') if v is None else v for v in row], linestyle='--',
                         linewidth=1.0, color=self.colors[i % len(self.colors)], alpha=0.7)
         labels = fmt.bucket_labels(self._buckets, result.resolution)
-        step = max(1, n // 8)
+        step = max(1, n // 6)
         ax.set_xticks(xs[::step])
         ax.set_xticklabels(labels[::step], fontsize=7)
         ax.set_xlim(-0.5, n - 0.5)
