@@ -68,6 +68,9 @@ Fixes:
   Sicherheitssystem gemeldet (bisher übernahm jeder solche Frame die Adresse). Nur gelernte
   Adressen folgen weiter dem letzten Frame. Der Sysop kann eine Domainnamen-Adresse jetzt auch
   durch eine IP ersetzen.
+- AXIP-MCast-Server: neue Kanaloption "Own station/RX-Echo" (Standard aus): Frames, die die
+  eigene Station oder das RX-Echo auf dem MCast-Port sendet, gehen an die Mitglieder dieses
+  Kanals. Bisher kamen RX-Echo-Frames dort nie an (benötigt noch die Einhängestelle im AXIP-Port).
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur

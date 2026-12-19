@@ -7,6 +7,7 @@ fails, the forwarding behaviour was changed. Tests named 'B<n> (M1)' were expect
 import logging
 import time
 import unittest
+from types import SimpleNamespace
 
 from ax25.ax25Error import AX25DeviceERROR
 from log_capture import LogCapture
@@ -165,6 +166,88 @@ class TestFixedAddress(McastEnv):
 
     def test_server_call_cannot_be_set(self):
         self.assertFalse(self.srv.set_member_ip(SERVER_CALL, (IP_C, 10094)))
+
+
+class TestOwnStationFeed(McastEnv):
+    """ Frage 6 (M3): frames the own station / RX echo sends on the MCast port, per channel option """
+
+    def setUp(self):
+        self.make_server(three_members())
+
+    def feed(self, ch_id=0, on=True):
+        self.store.cfg['mcast_ch_conf'][ch_id]['ch_rx_feed'] = on
+        self.srv.reinit_mcast_cfgs()
+        self.wake_all()
+
+    def test_default_off(self):
+        self.wake_all()
+        self.srv.mcast_tx(make_frame('MD5RAD', '', 0))
+        self.assertEqual(self.port.tx, [])
+
+    def test_rx_echo_frame_goes_to_channel(self):
+        """ B15: RX echo frames have no address, they were dropped """
+        self.feed()
+        self.srv.mcast_tx(make_frame('MD5RAD', '', 0))
+        self.assertEqual(sorted(self.port.tx_targets()), [(IP_A, 10093), (IP_B, 10094), (IP_C, 10095)])
+
+    def test_other_channel_without_option_gets_nothing(self):
+        self.feed()
+        self.srv.mcast_tx(make_frame('MD5RAD', '', 0))
+        self.assertNotIn((IP_D, 10096), self.port.tx_targets())
+
+    def test_addressed_member_not_twice(self):
+        self.feed()
+        self.srv.mcast_tx(make_frame('MD1OWN', IP_B, 10094))
+        self.assertEqual(sorted(self.port.tx_targets()), [(IP_A, 10093), (IP_C, 10095)])
+
+    def test_server_messages_not_fed(self):
+        self.feed()
+        self.srv.mcast_tx(make_frame(SERVER_CALL, IP_B, 10094))
+        self.assertEqual(self.port.tx, [])
+
+    def test_inactive_server_feeds_nothing(self):
+        self.feed()
+        self.srv._mcast_server_call = ''
+        self.srv.mcast_tx(make_frame('MD5RAD', '', 0))
+        self.assertEqual(self.port.tx, [])
+
+    def test_never_raises(self):
+        self.feed()
+        with LogCapture() as cap:
+            self.srv.mcast_tx(SimpleNamespace(from_call=None))
+        self.assertTrue(cap.messages(logging.ERROR))
+        self.port.tx_error = AX25DeviceERROR()
+        self.srv.mcast_tx(make_frame('MD5RAD', '', 0))           # TX error: port detached, no exception
+        self.assertIsNone(self.srv.get_mcast_port())
+
+    def test_option_survives_save(self):
+        self.feed()
+        self.srv.mcast_save_cfgs()
+        self.assertTrue(self.store.cfg['mcast_ch_conf'][0]['ch_rx_feed'])
+
+
+class TestOwnStationFeedLoop(McastEnv):
+    anti_spam = 2
+
+    def test_same_frame_fed_once(self):
+        self.make_server(three_members())
+        self.store.cfg['mcast_ch_conf'][0]['ch_rx_feed'] = True
+        self.srv.reinit_mcast_cfgs()
+        self.wake_all()
+        frame = make_frame('MD5RAD', '', 0)
+        self.srv.mcast_tx(frame)
+        self.srv.mcast_tx(frame)
+        self.assertEqual(len(self.port.tx), 3)
+
+    def test_fed_frame_coming_back_is_dropped(self):
+        self.make_server(three_members())
+        self.store.cfg['mcast_ch_conf'][0]['ch_rx_feed'] = True
+        self.srv.reinit_mcast_cfgs()
+        self.wake_all()
+        self.srv.mcast_tx(make_frame('MD5RAD', '', 0))
+        sent = len(self.port.tx)
+        self.rx(make_frame('MD5RAD', IP_A, 10093))                # a member sends it back
+        self.assertEqual(len(self.port.tx), sent)
 
 
 class TestDuplicateFilter(McastEnv):

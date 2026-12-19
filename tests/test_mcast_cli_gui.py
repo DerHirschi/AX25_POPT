@@ -173,6 +173,15 @@ class TestMcastSettingsTab(McastEnv):
         self.assertEqual(self.store.cfg['mcast_fixed_add'], ['MD1AAA'])
         self.assertTrue(self.srv.is_fixed('MD1AAA'))
 
+    def test_cfg_changed_by_rx_feed_option(self):
+        """ Frage 6: the channel option counts as a change; missing in old configs = off """
+        old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
+        new = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
+        new['mcast_ch_conf'][0]['ch_rx_feed'] = False
+        self.assertFalse(self.gm.mcast_cfg_changed(old, new))
+        new['mcast_ch_conf'][0]['ch_rx_feed'] = True
+        self.assertTrue(self.gm.mcast_cfg_changed(old, new))
+
     def test_del_default_channel_refused(self):
         win = self.stand_in([0, 1], 'CH 0')
         self.gm.MulticastSettings._del_ch_btn(win)

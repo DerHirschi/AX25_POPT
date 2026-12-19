@@ -19,6 +19,7 @@ import logging
 import functools
 import threading
 import time
+from types import SimpleNamespace
 
 from ax25.ax25Error import AX25DeviceERROR, MCastInitError
 from cfg.default_config import getNew_mcast_channel_cfg
@@ -92,6 +93,10 @@ class MCastChannel:
 
     def is_private(self):
         return self._ch_conf.get('ch_private', False)
+
+    def feeds_own(self):
+        """ Frames of the own station / RX echo sent on the MCast port go to this channel (question 6) """
+        return bool(self._ch_conf.get('ch_rx_feed', False))
 
     def get_channel_name(self):
         return str(self._ch_conf.get('ch_name', ''))
@@ -516,25 +521,37 @@ class ax25Multicast:
             return
         self._mcast_tx_to_targets(frame=ax25frame, targets=targets)
 
-    """
     def mcast_tx(self, ax25frame):
-        # Input from AXIP-TX
-        if not all((
-                hasattr(ax25frame, 'from_call'),
-                hasattr(ax25frame, 'addr_uid'),
-                hasattr(self._mcast_port, 'connections')
-        )):
+        """ Input from AXIP-TX (port thread): a frame the own station or the RX echo sends on the MCast port.
+            Copied to the members of channels with 'ch_rx_feed' (question 6, default off). Forwarded member
+            frames do not come here (tx_multicast). Never raises. """
+        try:
+            self._mcast_tx(ax25frame)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('mcast_tx',), f'MCast: feeding own frame failed: {ex!r}')
+
+    def _mcast_tx(self, ax25frame):
+        if not self._mcast_server_call or not hasattr(ax25frame, 'from_call'):
             return
-        uid = str(ax25frame.addr_uid)   # TODO Check REVERSE ?????
-        if uid in self._mcast_port.connections.keys():
-            return
-        call = str(ax25frame.from_call.call)
-        ch_members = self._get_channel_members_fm_member_call(call)
-        logger.debug(f"MCast: mcast_tx ch_mem: {ch_members}")
-        if not ch_members:
-            return
-        self._mcast_tx_to_members(frame=ax25frame, member_list=ch_members)
-    """
+        with self._lock:
+            channels = [ch for ch in self._mcast_channels.values() if ch.feeds_own()]
+            if not channels:
+                return
+            if str(ax25frame.from_call.call_str) == self._mcast_server_call:
+                # server messages are meant for one member or one channel
+                return
+            if self._dup.is_dup(frame_key(ax25frame)):
+                return
+            members = []
+            for channel in channels:
+                members.extend(m for m in channel.get_ch_members() if m not in members)
+            sent_to = tuple(getattr(ax25frame, 'axip_add', ()) or ())
+            targets = self._get_tx_targets(frame=SimpleNamespace(axip_add=sent_to), member_list=members)
+        # the addressed station already got the frame directly
+        targets = self._without_sender(targets, sent_to)
+        if targets:
+            logger.debug(f'MCast: own frame of {ax25frame.from_call.call_str} fed to {len(targets)} members')
+        self._mcast_tx_to_targets(frame=ax25frame, targets=targets)
 
     def _get_tx_targets(self, frame, member_list: list):
         """ [(member, address)] for one received frame: every address once, never the sender's (call under lock) """

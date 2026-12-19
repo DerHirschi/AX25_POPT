@@ -28,8 +28,12 @@ def mcast_cfg_changed(old: dict, new: dict) -> bool:
     if set(old_ch) != set(new_ch):
         return True
     for ch_id, ch_cfg in new_ch.items():
-        for key in ('ch_name', 'ch_private', 'ch_members'):
-            if old_ch[ch_id].get(key) != ch_cfg.get(key):
+        for key in ('ch_name', 'ch_private', 'ch_rx_feed', 'ch_members'):
+            old_val, new_val = old_ch[ch_id].get(key), ch_cfg.get(key)
+            if key in ('ch_private', 'ch_rx_feed'):
+                # missing in older configs = off
+                old_val, new_val = bool(old_val), bool(new_val)
+            if old_val != new_val:
                 return True
     return False
 
@@ -231,6 +235,7 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         self._ch_id = tk.StringVar(self, value=channel_cfg.get('ch_id', '-1'))
         self._ch_name = tk.StringVar(self, value=channel_cfg.get('ch_name', ''))
         self._ch_private = tk.BooleanVar(self, value=channel_cfg.get('ch_private', False))
+        self._ch_rx_feed = tk.BooleanVar(self, value=channel_cfg.get('ch_rx_feed', False))
         self._tree_data = []
         self._member_list = {}
         self._selected_entry = ''
@@ -253,6 +258,9 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         # Private
         ch_private_chb = ttk.Checkbutton(opt_frame_0, text='Private', variable=self._ch_private)
         ch_private_chb.pack(side=tk.RIGHT, anchor=tk.E, padx=5)
+        # own station / RX echo frames sent on the MCast port are copied to this channel (question 6)
+        ttk.Checkbutton(opt_frame_0, text='Own station/RX-Echo', variable=self._ch_rx_feed
+                        ).pack(side=tk.RIGHT, anchor=tk.E, padx=5)
         mcast_cfg: dict = root_win.get_mcast().get_mcast_cfgs()
         default_ch_id = str(mcast_cfg.get('mcast_default_ch', 0))
         if self._ch_id.get() == default_ch_id:
@@ -397,6 +405,7 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         ch_cfg: dict = getNew_mcast_channel_cfg(ch_id)
         ch_cfg['ch_name'] = str(self._ch_name.get())[:10]
         ch_cfg['ch_private'] = bool(self._ch_private.get())
+        ch_cfg['ch_rx_feed'] = bool(self._ch_rx_feed.get())
         member_list = []
         member_add_list = {}
         for member, axip in self._member_list.items():
