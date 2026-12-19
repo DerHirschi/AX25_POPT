@@ -109,6 +109,34 @@ class TestFrontend(_Base):
         prev.cli_exec.assert_called_once_with(b'MH\r')
         self.assertIs(conn_c.cli, prev)
 
+    def test_refused_login_keeps_previous_cli(self):
+        from ax25.ax25_l3.ax25Connection import AX25Conn
+        conn, sent = make_conn(3, 'MD1AAA-9')
+        handler = conn.own_port.popt_handler
+        handler.get_loConverse.return_value = self.lc
+        handler.get_routing_engine.return_value = None
+        prev = conn.cli
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
+                patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
+            AX25Conn.enter_converse_cli(conn)
+        self.assertIs(conn.cli, prev)
+        self.assertIn('none login possible', text(sent))
+
+    def test_user_rows(self):
+        self.a.cli_exec(b'/join 5\r')
+        rows = {r['call']: r for r in self.lc.user_rows()}
+        self.assertEqual(rows['MD1AAA']['channel'], 5)
+        self.assertIs(rows['MD2BBB']['conn'], self.conn_b)
+        self.assertEqual(rows['MD2BBB']['via'], 'local')
+        self.assertIsInstance(rows['MD2BBB']['since'], float)
+
+    def test_hostname_from_node_call(self):
+        handler = MagicMock()
+        handler.get_routing_engine.return_value = SimpleNamespace(node_call='MD7NOD-1')
+        lc = LocalConverse(handler)
+        a, _, sent_a = make_conv_cli(lc, 1, 'MD1AAA')
+        self.assertIn('conversd @ md7nod ', text(sent_a))
+
     def test_facade_channels(self):
         self.a.cli_exec(b'/join 5\r')
         self.assertEqual(sorted(self.lc.get_channels()), [0, 5])

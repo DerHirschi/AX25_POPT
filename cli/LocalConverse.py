@@ -4,7 +4,7 @@ The work is done by the Tk-free engine in converse/; this module keeps the old c
 names and methods. Users are keyed by their connection object, not by ch_index (F8:
 L4 sessions and Telnet share ch_index values with AX.25 connections).
 """
-from cfg.constant import LO_CONV_DEF_CH_NAME, VER
+from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
 
@@ -32,6 +32,7 @@ class ConverseChannel:
 class LocalConverse:
     def __init__(self, port_handler=None, hostname: str = '', limits: dict = None):
         logger.info("Local-Converse: Init")
+        self._port_handler = port_handler
         self._engine = ConverseEngine(hostname=hostname, limits=limits, version=VER)
 
     @property
@@ -43,6 +44,8 @@ class LocalConverse:
         """ Login of a connection. False: refused (e.g. the call is already logged in) """
         def sink(data: bytes, _conn=connection):
             _conn.send_data(data, use_prp=True)
+        if not self._engine.hostname:
+            self._engine.hostname = ConverseEngine.name_of(self._node_call())
         return self._engine.login(connection,
                                   str(connection.to_call_str),
                                   sink,
@@ -72,7 +75,30 @@ class LocalConverse:
         self._engine.system_message(bytes(message).decode('UTF-8', 'replace').strip('\r'),
                                     exclude=connection)
 
+    def _node_call(self) -> str:
+        """ Converse host name: the node call of the routing, else the first NODE station
+        (sorted), else '' (then the engine takes the own call of the first login) """
+        try:
+            engine = self._port_handler.get_routing_engine() if self._port_handler is not None else None
+            call = str(getattr(engine, 'node_call', '') or '')
+            if call:
+                return call
+            from cfg.popt_config import POPT_CFG
+            nodes = sorted(POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_NODE))
+            return nodes[0] if nodes else ''
+        except Exception as ex:
+            logger.warning(f"Converse: no node call for the host name: {ex}")
+            return ''
+
     ##########################################
+    def user_rows(self) -> list:
+        """ Read only (USER command, DEV-CLI): one row per local participant """
+        rows = []
+        for handle, user in self._engine.user_items():
+            rows.append({'call': user['call'], 'channel': user['channel'], 'conn': handle,
+                         'since': user['since'], 'via': 'local'})
+        return rows
+
     def get_participant_count(self):
         return self._engine.user_count()
 

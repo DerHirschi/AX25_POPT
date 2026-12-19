@@ -40,6 +40,10 @@ class ConverseCLI(DefaultCLI):
             'Q': (0, self._cmd_q,               'Quit',                     True),
         }
 
+    def has_left(self) -> bool:
+        """ True after quit or a refused login: no longer the CLI of the connection """
+        return self._left
+
     def _engine_cmd(self, line: bytes):
         if not self._converse.on_line(self._connection, line):
             self._leave_converse(logout=False)
@@ -115,7 +119,7 @@ class ConverseCLI(DefaultCLI):
     def _s1(self):
         """Hauptstatus für Eingabeverarbeitung"""
         if self._left:
-            # Login was refused while enter_converse_cli() still set us as CLI: hand back
+            # Still set as CLI after leaving (e.g. by an older enter_converse_cli()): hand back
             self._connection.cli      = self._prev_cli
             self._connection.cli_type = str(self._prev_cli.cli_name)
             self._prev_cli.cli_exec(self._line_buf + bytes(self._raw_input))
