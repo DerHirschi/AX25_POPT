@@ -39,6 +39,8 @@ class TestUnits(unittest.TestCase):
         self.assertEqual(dm.display_distance(412, 'metric'), '412')
         self.assertEqual(dm.display_distance(412, 'imperial'), '256')
         self.assertEqual(dm.display_distance('n/a', 'imperial'), 'n/a')
+        self.assertEqual(dm.display_distance(0, 'metric'), 'n/a')      # <= 0: unknown (DEV-Statistik)
+        self.assertEqual(dm.display_distance(-1, 'imperial'), 'n/a')
 
     def test_alarm_row_unit(self):
         row = dm.alarm_row({'call_str': 'MD1TES', 'dist': 100}, None, lambda k: k, lambda t: '', 'imperial')
@@ -62,7 +64,25 @@ class TestMHSettings(unittest.TestCase):
                                _no_port_hint=hint, _getTabStr=lambda k: k,
                                _alarm_distance_var=_Var('50'), _alarm_seenSince_var=_Var('1'))
         fake._show_port_hint = lambda: MHWin._show_port_hint(fake)
+        fake._apply_alarm_cfg = lambda cfg: MHWin._apply_alarm_cfg(fake, cfg)
+        fake._get_vars = lambda: fake.reloaded.append(True)
+        fake.reloaded = []
         return fake, mh
+
+    def test_uses_set_alarm_cfg_and_reloads_on_reject(self):
+        fake, mh = self.make()
+        calls = []
+        mh.set_alarm_cfg = lambda cfg: calls.append(cfg) or cfg.get('parm_lastseen_alarm', 0) < 100
+        fake._alarm_seenSince_var.set('7')
+        MHWin._set_alarm_last_seen(fake, None)
+        self.assertEqual(calls, [{'parm_lastseen_alarm': 7}])
+        self.assertEqual(fake.reloaded, [])
+        fake._alarm_seenSince_var.set('200')                   # core rejects -> field shows stored value
+        MHWin._set_alarm_last_seen(fake, None)
+        self.assertEqual(fake.reloaded, [True])
+        fake._alarm_ports[5].set(True)
+        MHWin._set_alarm_ports(fake)
+        self.assertEqual(calls[-1], {'parm_alarm_ports': [5]})
 
     def test_checkbox_sets_real_port_id(self):
         fake, mh = self.make()

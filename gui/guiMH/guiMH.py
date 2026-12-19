@@ -202,6 +202,9 @@ class MHWin(PoPTToplevel):
                            )
         spin.pack(side='left', )
         self._bind_typed(spin, self._set_alarm_distance)
+        if not POPT_CFG.get_guiCFG_locator():
+            # GUI-27/X10: without the own locator no distance is known, so the distance alarm never fires
+            ttk.Label(a_f4, text=self._getTabStr('dxa_no_locator'), foreground='#c05000').pack(side='left', padx=10)
 
         # ###################### Ports ############################
         lower_frame_ports = ttk.Frame(alarm_f3)
@@ -595,10 +598,23 @@ class MHWin(PoPTToplevel):
         for seq in ('<KeyRelease>', '<FocusOut>', '<Return>', '<KP_Enter>'):
             spin.bind(seq, setter, add='+')
 
-    def _set_alarm_ports(self, event=None):
+    def _apply_alarm_cfg(self, cfg: dict) -> bool:
+        """GUI-27: through MHList.set_alarm_cfg (DEV-Statistik: checks, applies and stores at once);
+        cores without it: set the attributes. Rejected -> fields show the stored values again."""
         mh = self.get_mh()
-        # real port ids (GUI-27: was the position of the check box); the core reads the attribute each time
-        mh.parm_alarm_ports = alarm_ports({p: v.get() for p, v in self._alarm_ports.items()})
+        setter = getattr(mh, 'set_alarm_cfg', None)
+        if callable(setter):
+            if setter(cfg):
+                return True
+            self._get_vars()
+            return False
+        for key, value in cfg.items():
+            setattr(mh, key, value)
+        return True
+
+    def _set_alarm_ports(self, event=None):
+        # real port ids (GUI-27: was the position of the check box); a new list, the core reads the attribute
+        self._apply_alarm_cfg({'parm_alarm_ports': alarm_ports({p: v.get() for p, v in self._alarm_ports.items()})})
         self._show_port_hint()
 
     def _show_port_hint(self):
@@ -611,18 +627,16 @@ class MHWin(PoPTToplevel):
         km = distance_setting_km(self._alarm_distance_var.get(), mh.parm_distance_alarm)
         if km is None:
             return
-        mh.parm_distance_alarm = km
+        self._apply_alarm_cfg({'parm_distance_alarm': km})
 
     def _set_alarm_last_seen(self, event=None):
         var = parse_int_field(self._alarm_seenSince_var.get(), 0, 365)
-        if var is None:
+        if var is None or var == self.get_mh().parm_lastseen_alarm:
             return
-        mh = self.get_mh()
-        mh.parm_lastseen_alarm = var
+        self._apply_alarm_cfg({'parm_lastseen_alarm': var})
 
     def _set_alarm_newCall(self, event=None):
-        mh = self.get_mh()
-        mh.parm_new_call_alarm = bool(self._alarm_newCall_var.get())
+        self._apply_alarm_cfg({'parm_new_call_alarm': bool(self._alarm_newCall_var.get())})
 
     def _set_auto_tracer(self, event=None):
         dur = parse_int_field(self._tracer_duration_var.get(), 5, 1440)

@@ -79,9 +79,12 @@ def alarm_ports(checked: dict) -> list:
 
 # ---------------------------------------------------------------- units (GUI-27)
 def display_distance(km, unit_cfg=None) -> str:
-    """History/MH distance (whole km, stored metric) in the display unit, whole numbers; text ('n/a') stays."""
+    """History/MH distance (whole km, stored metric) in the display unit, whole numbers; text ('n/a') stays.
+    A number <= 0 means unknown (DEV-Statistik: 0 = UserDB entry without distance, -1 = no locator)."""
     if isinstance(km, bool) or not isinstance(km, (int, float)):
         return f'{km}'
+    if km <= 0:
+        return 'n/a'
     return f'{round(to_display_distance(km, unit_cfg))}'
 
 
