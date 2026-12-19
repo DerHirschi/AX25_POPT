@@ -328,7 +328,9 @@ class MHList:
         mh_cfg['parm_alarm_ports'] = list(self.parm_alarm_ports)
         mh_cfg['parm_alarm_auto_reset_min'] = int(self.parm_alarm_auto_reset_min)
         mh_cfg['parm_distance_direct_only'] = bool(self.parm_distance_direct_only)
-        mh_cfg['last_alive'] = time.time()          # autosave and stop: end of the running time
+        # autosave and stop: end of the running time. After a crash the downtime is too long by at most
+        # one autosave interval (fewer 'not heard' alarms, never more)
+        mh_cfg['last_alive'] = time.time()
         POPT_CFG.set_CFG_MH(mh_cfg)
 
     #########################

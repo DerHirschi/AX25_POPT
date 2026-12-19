@@ -24,7 +24,8 @@ Fixes:
   höchstens alle 5 Sekunden angestoßen, der Verlauf bleibt vollständig. Ungültige
   Alarm-Einstellungen werden abgewiesen und gültige sofort gespeichert.
 - DX-Alarm (Nutzerwunsch): Eigene Rufzeichen (alle SSIDs) lösen keinen Alarm mehr aus.
-  Die Zeit, in der PoPT aus war, zählt bei "n Tage nicht gehört" nicht mit.
+  Die Zeit, in der PoPT aus war, zählt bei "n Tage nicht gehört" nicht mit (nach einem Absturz
+  gilt die Pause ab dem letzten automatischen Speichern).
   Alle SSIDs eines Rufzeichens gelten als eine Station.
 - DX-Alarm (Nutzerwunsch): Der Entfernungsalarm gilt standardmäßig nur für direkt gehörte
   Stationen; das ist einstellbar.
