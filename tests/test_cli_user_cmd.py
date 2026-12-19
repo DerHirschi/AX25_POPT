@@ -29,11 +29,12 @@ def link(a, b):
     a.LINK_Connection, b.LINK_Connection = b, a
 
 
-def handler(conns, l4=()):
-    port = SimpleNamespace(connections={c.uid: c for c in conns})
+def handler(conns, l4=(), digis=(), conv=()):
+    port = SimpleNamespace(connections={c.uid: c for c in conns}, digi_rows=lambda: list(digis))
+    loconv = SimpleNamespace(user_rows=lambda: list(conv))
     return SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={0: port}),
                            connection_manager=SimpleNamespace(l4_sessions={c.uid: c for c in l4}),
-                           get_routing_engine=lambda: None)
+                           get_routing_engine=lambda: None, get_loConverse=lambda: loconv)
 
 
 class TestCollect(unittest.TestCase):
@@ -72,6 +73,18 @@ class TestCollect(unittest.TestCase):
                          telnet_ips={'MD1TEL': '192.0.2.9'}, aliases={})
         got = {r['up']: (r['kind'], r.get('host')) for r in rows}
         self.assertEqual(got, {'MD1AXP': ('l2', '192.0.2.5:10093'), 'MD1TEL': ('host', '192.0.2.9')})
+
+    def test_digis_and_converse_channel(self):
+        conv_user = Conn('MD1CNV', cli='CONV')
+        digi = dict(src='MD5AAA', dst='MD5BBB', port=0, st='IXF', rx_bytes=5, tx_bytes=6, time=30)
+        rows = C.collect(handler([conv_user], digis=[digi],
+                                 conv=[dict(call='MD1CNV', channel=5, conn=conv_user, since=0, via='local')]),
+                         telnet_ips={}, aliases={})
+        got = {r['up']: (r['target'], r.get('digi', False)) for r in rows}
+        self.assertEqual(got, {'MD1CNV': ('Conv 5', False), 'MD5AAA': ('MD5BBB', True)})
+        from cli import cli_user_list as U
+        self.assertEqual(len(U.user_list(rows, ())), 2)                   # digi not in the short form
+        self.assertTrue(any('MD5AAA' in line for line in U.user_list(rows, ('L',))))
 
     def test_broken_sources(self):
         self.assertEqual(C.collect(SimpleNamespace()), [])

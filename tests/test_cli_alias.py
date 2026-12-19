@@ -78,7 +78,8 @@ class TestAliasCli(unittest.TestCase):
         self.patches = [patch('cfg.popt_config.POPT_CFG.get_cli_alias_cfg', create=True,
                               side_effect=lambda: self.cfg),
                         patch('cfg.popt_config.POPT_CFG.set_cli_alias_cfg', create=True,
-                              side_effect=self._set)]
+                              side_effect=self._set),
+                        patch('cfg.popt_config.POPT_CFG.request_save', create=True)]
         for p in self.patches:
             p.start()
 
@@ -88,6 +89,15 @@ class TestAliasCli(unittest.TestCase):
 
     def _set(self, cfg):
         self.cfg = cfg
+
+    def test_change_requests_save(self):
+        from cfg.popt_config import POPT_CFG
+        c, _ = self.cli('NODE', sysop=True)
+        run(c, 'ALIAS + XY MH')
+        self.assertIn('XY', self.cfg['NODE'])
+        POPT_CFG.request_save.assert_called_once_with()
+        run(c, 'ALIAS - XY')
+        self.assertEqual(POPT_CFG.request_save.call_count, 2)
 
     def test_alias_runs_expansion_with_extra_words(self):
         c, _ = self.cli('NODE')

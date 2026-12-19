@@ -84,6 +84,15 @@ class CliCmdAlias(CliModulBase):
         return out
 
     # ---- change (sysop) --------------------------------------------------
+    @staticmethod
+    def _save(setter, cfg: dict):
+        """ Store the alias config and ask for a save (DEV-Config K2, never blocks): otherwise it
+            reaches the file only with the next autosave. """
+        setter(cfg)
+        request_save = getattr(POPT_CFG, 'request_save', None)
+        if callable(request_save):
+            request_save()
+
     def _change(self, op: str, args: list) -> str:
         getter = getattr(POPT_CFG, 'get_cli_alias_cfg', None)
         setter = getattr(POPT_CFG, 'set_cli_alias_cfg', None)
@@ -98,7 +107,7 @@ class CliCmdAlias(CliModulBase):
             if op == '-':
                 if alias not in cli_alias.aliases_for(cfg, typ):
                     return f'\r # {alias}: no alias\r'
-                setter(cli_alias.del_alias(cfg, typ, alias))
+                self._save(setter, cli_alias.del_alias(cfg, typ, alias))
                 return f'\r # {alias} removed\r'
             commands = {name: entry[0] for name, entry in self._cliMain._command_set.items()}
             winner = cli_alias.check_alias(alias, commands)
@@ -108,7 +117,7 @@ class CliCmdAlias(CliModulBase):
                 new = cli_alias.set_alias(cfg, typ, alias, ' '.join(args[1:]))
             except ValueError:
                 return '\r # ALIAS + <alias> <command> / ALIAS - <alias>\r'
-            setter(new)
+            self._save(setter, new)
             return f'\r # {alias} = {new[typ][alias]}\r'
         except Exception as ex:
             logger.error(f'CLI ALIAS: config change failed: {ex!r}', exc_info=True)

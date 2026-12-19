@@ -17,6 +17,7 @@ inputs = {
   'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits'},
   'security': [line_states entry: service, port_id, level empty|half|full, alarm calm|busy|alert, sentence],
   'local': {'stations': int, 'open': int},
+  'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)]},   # digi_snapshot() of DEV-AX25, summed
   'telnet': [{'call', 'since', 'rx', 'tx'}],
   'mcast': mcast_snapshot() dict (DEV-Multicast),
   'aprs': {'igate': 'off'|'connecting'|'up', 'beacon': 'ok'|'off', 'digi': bool, 'rx_per_min': n},
@@ -127,12 +128,39 @@ class SchemaView:
 
 
 # ------------------------------------------------------------------ formatting
-def fmt_rate(bps: Optional[float]) -> str:
+NBSP = '\u00a0'      # keeps a number and its unit on one line when a label wraps
+
+
+def decimal_sep(tr: Callable[[str], str]) -> str:
+    """Decimal separator of the GUI language (string 'sy_decimal'); '.' if the table has none."""
+    sep = tr('sy_decimal')
+    return sep if isinstance(sep, str) and len(sep) == 1 else '.'
+
+
+def _as_int(value, default: int = 0) -> int:
+    """Number from a source field; None or garbage gives the default instead of an exception."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def fmt_bytes(n, dec: str = '.') -> str:
+    if not isinstance(n, (int, float)):
+        return '–'
+    if n < 1000:
+        return f'{n:.0f}{NBSP}B'
+    if n < 1000000:
+        return f'{n / 1000:.1f}'.replace('.', dec) + f'{NBSP}kB'
+    return f'{n / 1000000:.1f}'.replace('.', dec) + f'{NBSP}MB'
+
+
+def fmt_rate(bps: Optional[float], dec: str = '.') -> str:
     if bps is None:
         return '–'
     if bps < 1000:
-        return f'{bps:.0f} B/s'
-    return f'{bps / 1000:.1f} kB/s'.replace('.', ',')
+        return f'{bps:.0f}{NBSP}B/s'
+    return f'{bps / 1000:.1f}'.replace('.', dec) + f'{NBSP}kB/s'
 
 
 def _rate(prev: Optional['SchemaView'], node_id: str, rx, tx, ts: float) -> Tuple[Optional[float], Optional[float]]:
@@ -153,7 +181,7 @@ def port_side(typ: str) -> str:
 def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[str], str] = lambda k: k) -> SchemaView:
     ts = float(inputs.get('ts') or 0.0)
     view = SchemaView(ts)
-    for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'telnet', 'mcast', 'aprs', 'bbs'):
+    for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'digi', 'telnet', 'mcast', 'aprs', 'bbs'):
         view.sources[src] = 'none' if inputs.get(src) is None else 'ok'
 
     # ---- stages
@@ -162,6 +190,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _host(view, inputs.get('host'), tr)
     _router(view.nodes['router'], inputs.get('router'), tr)
     _local(view.nodes['local'], inputs.get('local'), tr)
+    _digi(view.nodes['digi'], inputs.get('digi'), tr)
     _bbs(view.nodes['bbs'], inputs.get('bbs'), tr)
     _aprs(view.nodes['aprs'], inputs.get('aprs'), tr)
 
@@ -228,7 +257,7 @@ def _host(view: SchemaView, host: Optional[dict], tr):
     up = host.get('uptime')
     node.lines = [tr('sy_running') if host.get('running', True) else tr('sy_stopped')]
     if isinstance(up, (int, float)):
-        node.lines.append(f"{tr('sy_uptime')} {int(up // 86400)} d {int(up % 86400 // 3600)} h")
+        node.lines.append(f"{tr('sy_uptime')} {int(up // 86400)}{NBSP}d {int(up % 86400 // 3600)}{NBSP}h")
 
 
 def _nodata(node: SchemaNode, data, tr) -> bool:
@@ -244,7 +273,7 @@ def _router(node: SchemaNode, r: Optional[dict], tr):
     if not r.get('enabled'):
         node.state, node.lines = OFF, [tr('sy_off')]
         return
-    up, links = int(r.get('links_up', 0)), int(r.get('links', 0))
+    up, links = _as_int(r.get('links_up')), _as_int(r.get('links'))
     node.lines = [f"{tr('sy_links')} {up}/{links}  {tr('sy_nodes')} {r.get('nodes', 0)}",
                   f"{tr('sy_circuits')} {r.get('circuits', 0)}"]
     node.state = WARN if links and up < links else (ACTIVE if r.get('circuits') else OK)
@@ -255,6 +284,17 @@ def _local(node: SchemaNode, ll: Optional[dict], tr):
         return
     node.lines = [f"{tr('sy_stations')} {ll.get('stations', 0)}", f"{tr('sy_open')} {ll.get('open', 0)}"]
     node.state = ACTIVE if ll.get('open') else (OK if ll.get('stations') else OFF)
+
+
+def _digi(node: SchemaNode, d: Optional[dict], tr):
+    if _nodata(node, d, tr):
+        return
+    active = _as_int(d.get('active'))
+    node.lines = [f"{tr('sy_lg_active')} {active}"]
+    for route in list(d.get('routes') or [])[:2]:
+        src_port, dst_port = route[0], route[1]
+        node.lines.append(f"P{src_port}→{'?' if dst_port is None else 'P' + str(dst_port)}")
+    node.state = ACTIVE if active else OK
 
 
 def _bbs(node: SchemaNode, b: Optional[dict], tr):
@@ -285,7 +325,8 @@ def _port(view: SchemaView, p: dict, slot, side: str, prev, tr):
     rrx, rtx = _rate(prev, node.id, rx, tx, view.ts)
     if rrx is not None:
         view.rates[node.id] = (rrx, rtx)
-    node.lines = [str(p.get('name', ''))[:22], f'▲ {fmt_rate(rtx)}  ▼ {fmt_rate(rrx)}']
+    dec = decimal_sep(tr)
+    node.lines = [str(p.get('name', ''))[:22], f'▲ {fmt_rate(rtx, dec)}  ▼ {fmt_rate(rrx, dec)}']
     if not p.get('running', True):
         node.state = OFF
         node.lines[1] = tr('sy_off')
@@ -342,12 +383,13 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr):
     for x in lines:
         by_service.setdefault(str(x.get('service', '')), x)
     typ_of = {f"port:{p.get('id')}": str(p.get('typ', '')) for p in ports}
+    pid_of = {f"port:{p.get('id')}": p.get('id') for p in ports}     # the id as the source gave it
     alerts = 0
     for e in view.edges:
         if e.a.startswith('port:'):
             typ = typ_of.get(e.a, '')
             service = SECURITY_SERVICE.get(typ, 'ax25' if port_side(typ) == 'radio' else '')
-            entry = by_key.get((service, int(e.a.split(':', 1)[1]))) or by_service.get(service)
+            entry = by_key.get((service, pid_of.get(e.a))) or by_service.get(service)
         elif e.a == 'mcast':
             entry = by_service.get('mcast')
         else:

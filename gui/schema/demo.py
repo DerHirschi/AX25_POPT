@@ -49,6 +49,7 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
              'sentence': 'MCast: meldet nur'},
         ],
         'local': {'stations': 3, 'open': 1},
+        'digi': {'active': 1, 'routes': [(0, 0, 'TEST02', 'MD2XYZ')]},
         'telnet': [{'call': 'MD4DEF', 'since': 300, 'rx': 800, 'tx': 4000}],
         'mcast': {'active': True, 'members': 11, 'members_active': 7, 'channels': {0: 6, 1: 3, 2: 2},
                   'rx_pkts': 10 * step, 'tx_pkts': 30 * step},
