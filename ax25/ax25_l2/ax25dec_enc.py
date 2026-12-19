@@ -839,33 +839,28 @@ class AX25Frame:
         if 256 < len(self.data_bytes) < 15:
             # print(f'Validate Error: Pac length {len(self.data_bytes)}')
             logger.error(f'Validate Error: Pac length {len(self.data_bytes)}')
-            AX25EncodingERROR(self)
             return False
         if not self.from_call.validate():
             # print('Validate Error: From Call')
             logger.error('Validate Error: From Call')
-            AX25EncodingERROR(self)
             return False
         if not self.to_call.validate():
             # print('Validate Error: TO Call')
             logger.error('Validate Error: TO Call')
-            AX25EncodingERROR(self)
             return False
         for ca in self.via_calls:
             if not ca.validate():
                 # print('Validate Error: ca.validate')
-                AX25EncodingERROR(self)
+                logger.error('Validate Error: Via Call')
                 return False
         if not self.ctl_byte.validate_c():
             # print('Validate Error: C_Byte')
             logger.error('Validate Error: C_Byte')
-            AX25EncodingERROR(self)
             return False
         if self.ctl_byte.pid:
             if not self.pid_byte.validate_pid():
                 # print('Validate Error: PID_Byte')
                 logger.error('Validate Error: PID_Byte')
-                AX25EncodingERROR(self)
                 # return False
         return True
 

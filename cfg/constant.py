@@ -3,10 +3,10 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.19'
+VER = '2.127.20'
 
 CONSOLE_LOG     = True
-DEBUG_LOG       = True
+DEBUG_LOG       = False
 BBS_DEBUG_LOG   = False
 """ Loop Tweaking """
 MON_BATCH_TO_PROCESS = 80       # Packets fm Monitor Buffer to Process fm GUI
