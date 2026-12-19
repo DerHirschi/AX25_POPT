@@ -19,7 +19,7 @@ from fnc.str_fnc import get_strTab
 # Event groups of the watch strip and the statistics: (group, kinds, symbol, stipple)
 GROUPS = (
     ('garbage', ('crc_error', 'decode_error', 'oversize'), '░', 'gray50'),
-    ('probe', ('protocol_probe', 'not_whitelisted'), '◇', 'gray75'),
+    ('probe', ('protocol_probe', 'not_whitelisted', 'cmd_unknown', 'cmd_denied'), '◇', 'gray75'),
     ('login', ('login_fail', 'login_fail_series'), '✕', ''),
     ('flood', ('flood',), '≋', 'gray25'),
     ('calls', ('call_blocked',), '☎', 'gray50'),
@@ -44,7 +44,8 @@ SEC_COLORS = {
 STATE_SYMBOL = {'ok': '●', 'busy': '◐', 'off': '○', 'down': '✕'}
 
 RULE_GROUP = {'axip_garbage': 'garbage', 'flood': 'flood', 'protocol_probe': 'probe', 'conn_flood': 'probe',
-              'login_fail': 'login', 'login_fail_series': 'login', 'not_whitelisted': 'probe', 'mcast_new_member': 'other'}
+              'login_fail': 'login', 'login_fail_series': 'login', 'cmd_probe': 'probe', 'not_whitelisted': 'probe',
+              'mcast_new_member': 'other'}
 BUSY_EVENTS_HOUR = 100          # more events in the last hour = "noticeable"
 MAX_EVENT_ROWS = 2000           # events table (live + archive)
 RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
