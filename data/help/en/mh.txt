@@ -6,7 +6,7 @@
 Stations heard by this PoPT, newest first.
 A first number smaller than the number of ports is taken as the port,
 otherwise as the count (default 20). A count after a port is the count.
-Note: without parameters only port 0 is shown.
+Without parameters: all ports.
 Examples:
   MH
   MH 1 30

@@ -6,7 +6,7 @@
 Von diesem PoPT gehörte Stationen, die neuesten zuerst.
 Eine erste Zahl kleiner als die Anzahl der Ports gilt als Port, sonst als
 Anzahl (Standard 20). Eine Zahl nach dem Port ist die Anzahl.
-Hinweis: ohne Parameter wird nur Port 0 gezeigt.
+Ohne Parameter: alle Ports.
 Beispiele:
   MH
   MH 1 30

@@ -55,6 +55,7 @@ class CliCmd:
     access: str = ACCESS_RIGHTS  # shown on the help page: '' or ACCESS_SYSOP
     subs: tuple = ()            # sub topics in the help file (@sub NAME)
     hidden: bool = False        # executable and documented, but not listed by ? / HELP
+    log_args: str = ''          # command log (cli/cli_cmd_log.py): '' = full, 'mask' = hosts masked, 'none' = length only
 
     @property
     def key(self) -> str:

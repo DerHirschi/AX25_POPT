@@ -97,6 +97,8 @@ Optimierung/Änderungen:
   PoPT-Version), bleiben jetzt erhalten statt gelöscht zu werden; fehlende Unter-
   Einstellungen bekommen ihren Standardwert. Hinweis Downgrade: ältere PoPT-Versionen
   löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
+- CLI MH und LMH ohne Parameter zeigen jetzt alle Ports (bisher nur Port 0); LMH zeigt die
+  Entfernung gerundet mit Einheit.
 
 Neue Implementierungen / Funktionen:
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):

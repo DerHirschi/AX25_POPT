@@ -20,6 +20,7 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
+from cli import cli_cmd_log as cmd_log
 from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
@@ -43,17 +44,17 @@ class DefaultCLI(object):
     CMDS_SESSION = (
         CliCmd('QUIT',    1, '_cmd_q',                 short='Quit', area='general', str_vars=True),
         CliCmd('BYE',     1, '_cmd_q',                 short='Bye', area='general', str_vars=True),
-        CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general'),
+        CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general', log_args='none'),
         CliCmd('CONNECT', 1, '_cmd_connect',           short='Connect', area='node', subs=('VIA',)),
         CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node'),
         CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node'),
     )
     CMDS_CHANNEL = (
-        CliCmd('CH',  2, '_cmd_ch',  short_key='cmd_help_ch', area='node'),
+        CliCmd('CH',  2, '_cmd_ch',  short_key='cmd_help_ch', area='node', log_args='none'),
         CliCmd('RTT', 2, '_cmd_rtt', short_key='cmd_help_rtt', area='stat'),
     )
     CMDS_BELL = (
-        CliCmd('BELL', 2, '_cmd_bell', short_key='cmd_help_bell', area='general'),
+        CliCmd('BELL', 2, '_cmd_bell', short_key='cmd_help_bell', area='general', log_args='none'),
     )
     # Sysop login (handlers in BaycomLoginServer, see self._BaycomAuth_srv)
     CMDS_AUTH = (
@@ -661,14 +662,22 @@ class DefaultCLI(object):
 
             # == Keine Treffer
             if not treffer:
+                # command log: 'denied' = exists but not allowed (the user still sees 'unknown')
+                known = resolve_cmd(inp_cmd, list(self._command_set), lambda c: self._command_set[c][0])
+                if len(known) == 1:
+                    self._log_cmd(known[0], cmd_log.RES_DENIED)
+                else:
+                    self._log_cmd(inp_cmd, cmd_log.RES_UNKNOWN)
                 return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
 
             # == Mehrere Treffer
             if len(treffer) > 1:
+                self._log_cmd(inp_cmd, cmd_log.RES_AMBIGUOUS)
                 return (f"\r # {self._getTabStr_CLI('cmd_not_known')}"
                         f"\r # {(' '.join(treffer))} ?\r")
 
             cmd = treffer[0]
+            self._log_cmd(cmd, cmd_log.RES_OK)
 
             # == Ist ausführbar?
             if not callable(self._command_set[cmd][1]):
@@ -688,6 +697,17 @@ class DefaultCLI(object):
             return ''
 
         return ""
+
+    def _log_cmd(self, cmd: str, res: str):
+        """ Command log (cli/cli_cmd_log.py). Never stops the command. """
+        try:
+            meta = self._cmd_meta.get(cmd)
+            words = [w.decode(self._encoding[0], 'ignore') if isinstance(w, bytes) else str(w)
+                     for w in self._parameter]
+            cmd_log.emit(cmd_log.make_event(self._connection, self.cli_name, cmd, words, res,
+                                            self.is_sysop_auth, meta.log_args if meta else ''))
+        except Exception as ex:
+            logger.debug(self._logTag + f"CLI: command log failed: {ex!r}")
 
     def exec_cmd(self):
         if not self._last_line.endswith(b'\r'):

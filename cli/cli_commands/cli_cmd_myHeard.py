@@ -4,6 +4,7 @@ from cfg.constant import BOOL_ON_OFF
 from cfg.popt_config import POPT_CFG
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
+from cli.cli_units import fmt_distance
 from fnc.str_fnc import get_timedelta_CLIstr, get_timedelta_str_fm_sec
 
 
@@ -26,6 +27,7 @@ class CliCmdMyHeard(CliModulBase):
     # MH
     def cmd_mh(self):
         last_port_id = len(self._popt_handler.get_all_port_ids())
+        all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
             0,  # Entry's
@@ -41,6 +43,8 @@ class CliCmdMyHeard(CliModulBase):
                 parm = self._parameter[1]
         else:
             port = self._parameter[1]
+        if all_ports:
+            parm, port = 20, -1
         ret = self._get_mh_out_cli(max_ent=parm, port_id=port)
         return ret + '\r'
 
@@ -75,6 +79,7 @@ class CliCmdMyHeard(CliModulBase):
     # LMH
     def cmd_mhl(self):
         last_port_id = len(self._popt_handler.get_all_port_ids())
+        all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
             0,  # Entry's
@@ -91,6 +96,8 @@ class CliCmdMyHeard(CliModulBase):
         else:
             port = self._parameter[1]
 
+        if all_ports:
+            parm, port = 10, -1
         ret = self._get_mh_long_out_cli(max_ent=parm, port_id=port)
 
         return ret + '\r'
@@ -124,8 +131,7 @@ class CliCmdMyHeard(CliModulBase):
                 userdb_ent = self._user_db.get_entry(sort_list[call].own_call, add_new=False)
                 if userdb_ent:
                     loc = userdb_ent.LOC
-                    if userdb_ent.Distance:
-                        dis = str(userdb_ent.Distance)
+                    dis = fmt_distance(userdb_ent.Distance)
                     typ = userdb_ent.TYP
 
                 out += (f' {time_delta_str:9}{str(sort_list[call].port_id).ljust(5)}{sort_list[call].own_call:10}'
