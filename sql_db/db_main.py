@@ -876,7 +876,7 @@ class SQL_Database:
         return res
 
     def bbs_get_pn_msg_Tab_for_PMS(self, pms_user: list):
-        user_str = '("' + '","'.join([str(str(x)) for x in pms_user]) + '")'
+        user_str, user_data = self._in_list([str(x) for x in pms_user])
         query = ("SELECT BID, "
                  "from_call, "
                  "from_bbs, "
@@ -891,7 +891,7 @@ class SQL_Database:
                  f"WHERE to_call IN {user_str} "
                  "AND NOT flag='DL' "
                  "AND typ='P' ;")
-        res = self._commit_query(query)
+        res = self._commit_query_bin(query, user_data)
         # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
@@ -990,8 +990,8 @@ class SQL_Database:
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and "
                  "typ='B' and "
-                 f"MSGID='{msg_id}';")
-        res = self._send_query(query)
+                 "MSGID=%s;")
+        res = self._send_query_bin(query, (msg_id,))
         return res
 
     def bbs_get_bl_msg_Tab_for_GUI(self):
@@ -1070,7 +1070,7 @@ class SQL_Database:
         return res
 
     def bbs_get_fwd_q_Tab_for_PMS(self, pms_user: list):
-        user_str = '("' + '","'.join([str(str(x)) for x in pms_user]) + '")'
+        user_str, user_data = self._in_list([str(x) for x in pms_user])
         query = ("SELECT BID, "
                  "from_call, "
                  "from_bbs_call, "
@@ -1085,7 +1085,7 @@ class SQL_Database:
                  "FROM pms_fwd_q "
                  f"WHERE from_call in {user_str} "
                  "AND NOT flag='DL';")
-        res = self._send_query(query)
+        res = self._send_query_bin(query, user_data)
         # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
@@ -1737,6 +1737,7 @@ class SQL_Database:
         # print(f"WX-ids {ids}")
         if not ids:
             return []
+        id_str, id_data = self._in_list(ids)
         query = ("SELECT "
                  "`rx_time`, "
                  "`from_call`, "
@@ -1755,8 +1756,8 @@ class SQL_Database:
                  "`luminosity`, "
                  "`comment` "
                  "FROM APRSwx "
-                 f"WHERE `ID` in ({', '.join(ids)});")
-        res = self._send_query(query)
+                 f"WHERE `ID` in {id_str};")
+        res = self._send_query_bin(query, id_data)
         # print(f"WX-RES {res}")
         if not res:
             return []
@@ -1785,8 +1786,8 @@ class SQL_Database:
                  "rx_time "
                  "distance, "
                  "port_id "
-                 f"FROM APRSwx WHERE `from_call`='{call}';")
-        ret = self._send_query(query)
+                 "FROM APRSwx WHERE `from_call`=%s;")
+        ret = self._send_query_bin(query, (call,))
         if not ret:
             return []
         return ret
@@ -1795,6 +1796,7 @@ class SQL_Database:
         ids = self._aprsWX_get_ids_fm_last_ent(last_rx_days)
         if not ids:
             return []
+        id_str, id_data = self._in_list(ids)
         query = ("SELECT "
                  "`rx_time`, "
                  "`from_call`, "
@@ -1808,9 +1810,9 @@ class SQL_Database:
                  "`luminosity`, "
                  "`comment` "
                  "FROM APRSwx "
-                 f"WHERE `ID` in ({', '.join(ids)}) "
+                 f"WHERE `ID` in {id_str} "
                  f"ORDER BY CAST(distance as FLOAT) ASC;")
-        res = self._send_query(query)
+        res = self._send_query_bin(query, id_data)
         if not res:
             return []
         return res
@@ -1922,8 +1924,8 @@ class SQL_Database:
             return []
         query = ("SELECT * "
                  "FROM PortStatistic "
-                 f"WHERE port_id={port_id};")
-        ret = self._send_query(query)
+                 "WHERE port_id=%s;")
+        ret = self._send_query_bin(query, (port_id,))
         if not ret:
             return []
         return ret

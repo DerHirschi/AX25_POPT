@@ -131,7 +131,7 @@ class SQL_DB:
         return [i[0] for i in ret]
 
     def set_bid(self, bid):
-        return self.execute_query(f"ALTER TABLE pms_out_msg AUTO_INCREMENT={bid};")
+        return self.execute_query(f"ALTER TABLE pms_out_msg AUTO_INCREMENT={int(bid)};")   # no placeholder in DDL
 
     def get_bid(self):
         return self.execute_query((

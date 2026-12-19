@@ -165,5 +165,95 @@ class TestGroupB(SqlCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM pms_out_msg").fetchone()[0], 2)
 
 
+
+class TestGroupC(SqlCase):
+    """ Other lookups by call, id or port. """
+
+    def setUp(self):
+        super().setUp()
+        cols = "(from_call, to_call, path, port_id, raw_timestamp, rx_time, distance)"
+        self.conn.executemany(f"INSERT INTO APRSwx {cols} VALUES (?,?,?,?,?,?,?)", [
+            ('MD1WX', 'APRS', '', '1', '000000z', '2026-12-19 05:00:00', '3'),
+            ('MD2WX', 'APRS', '', '1', '000000z', '2026-12-19 05:00:00', '5'),
+        ])
+
+    def test_normal_values(self):
+        self.assertEqual(len(self.db.aprsWX_get_data_f_call('MD1WX')), 1)
+        self.assertEqual([r[0] for r in self.db.bbs_get_bl_msg_by_msg_id(1)], [1])
+        self.assertEqual(sorted(r[0] for r in self.db.bbs_get_pn_msg_Tab_for_PMS([OWN, OTHER])), ['P1', 'P2', 'P3'])
+        self.assertEqual(self.db.bbs_get_fwd_q_Tab_for_PMS([OWN])[0][0], 'O1')
+        self.db._aprsWX_get_ids_fm_last_ent = lambda days: ['1', '2']
+        self.assertEqual(len(self.db.aprsWX_get_data_f_wxTree()), 2)
+        self.assertEqual(len(self.db.aprsWX_get_data_f_CLItree()), 2)
+
+    def test_quote_values(self):
+        self.assertEqual(self.db.aprsWX_get_data_f_call(QUOTE), [])
+        self.assertEqual(self.db.bbs_get_bl_msg_by_msg_id(QUOTE), [])
+        self.assertEqual(self.db.bbs_get_pn_msg_Tab_for_PMS([QUOTE_LIST.replace("'", '"')]), [])
+        self.assertEqual(self.db.bbs_get_fwd_q_Tab_for_PMS([QUOTE_LIST.replace("'", '"')]), [])
+        self.db._aprsWX_get_ids_fm_last_ent = lambda days: [NUM_LIST]
+        self.assertEqual(self.db.aprsWX_get_data_f_wxTree(), [])
+
+
+class FakeMySQL:
+    """ Stand-in for sql_db/my_sql.SQL_DB: records the queries and checks the MySQL placeholder style. """
+    def __init__(self, case):
+        self.case, self.queries = case, []
+
+    def execute_query(self, query):
+        self.queries.append((query, None))
+        return [(0, 0)]
+
+    def execute_query_bin(self, query, data):
+        self.case.assertNotIn('?', query)
+        self.case.assertEqual(query.count('%s'), len(data), query)
+        self.queries.append((query, tuple(data)))
+        return [(0, 0)]
+
+    def commit_query(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class TestMySqlStyle(unittest.TestCase):
+    """ MySQL path: every changed query uses %s placeholders and never carries the value in the SQL text. """
+
+    def test_all_changed_queries(self):
+        fake = FakeMySQL(self)
+        db = SQL_Database.__new__(SQL_Database)
+        db.db, db._access, db.error = fake, False, False
+        db._aprsWX_get_ids_fm_last_ent = lambda days: [QUOTE]
+        v, lst = QUOTE, [QUOTE, QUOTE_LIST]
+        calls = [
+            (db.bbs_check_mid_exists, (v,)), (db.bbs_check_fwdID_exists, (v,)), (db.bbs_get_ll, (v,)),
+            (db.bbs_get_pn_msg_Tab_by_call, (v,)), (db.bbs_set_all_pn_msg_notNew_for_call, (v,)),
+            (db.bbs_get_new_pn_msgCount_for_Call, (v,)), (db.bbs_get_pn_msg_by_msg_id, (v, v)),
+            (db.bbs_del_old_pn_msg_by_call, (v,)), (db.bbs_del_pn_in_msg_by_IDs, (lst, v)),
+            (db.bbs_set_fwd_q_fwdActive, (lst,)), (db.bbs_unhold_msg_by_BID, (lst,)),
+            (db.bbs_get_outMsg_by_BID, (lst,)), (db.bbs_outMsg_release_wait_by_list, (lst,)),
+            (db.bbs_ack_fwdQ_by_FWD_ID, (v, 'S-')), (db.bbs_del_in_msg_by_BID_list, (lst,)),
+            (db.bbs_del_out_msg_by_BID_list, (lst,)), (db.bbs_del_fwdQ_by_FWDID, (lst,)),
+            (db.bbs_get_fwdPaths_lowHop, (v,)), (db.bbs_get_fwdPaths_mostCurrent, (v,)),
+            (db.bbs_get_in_msg_by_BID, (v,)), (db.bbs_get_in_msg_by_MID, (v,)), (db.bbs_get_out_msg_by_MID, (v,)),
+            (db.bbs_set_in_msg_notNew, (v,)), (db.bbs_get_sv_msg_for_GUI, (v,)), (db.bbs_del_in_msg_by_BID, (v,)),
+            (db.bbs_del_out_msg_by_BID, (v,)), (db.bbs_del_sv_msg_by_MID, (v,)),
+            (db.pms_setFlag_outMsg_by_MID, (v, v)), (db.pms_setFlag_fwdQ_by_MID, (v, v)),
+            (db.pms_copy_outMsg_by_MID, (v,)), (db.bbs_trash_in_msg_by_MID, (lst,)),
+            (db.bbs_trash_out_msg_by_MID, (lst,)), (db.bbs_get_bl_msg_by_msg_id, (v,)),
+            (db.bbs_get_pn_msg_Tab_for_PMS, (lst,)), (db.bbs_get_fwd_q_Tab_for_PMS, (lst,)),
+            (db.aprsWX_get_data_f_call, (v,)), (db.aprsWX_get_data_f_wxTree, ()), (db.aprsWX_get_data_f_CLItree, ()),
+            (db.PortStat_get_data_f_port, (v,)),
+        ]
+        for fnc, args in calls:
+            fake.queries.clear()
+            fnc(*args)
+            self.assertTrue(fake.queries, fnc.__name__)
+            for query, data in fake.queries:
+                self.assertNotIn("X'", query, fnc.__name__)
+                self.assertIsNotNone(data, f'{fnc.__name__}: {query}')
+
+
 if __name__ == '__main__':
     unittest.main()
