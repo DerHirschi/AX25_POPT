@@ -21,6 +21,7 @@ three nodes), local only as well:
       removed; then the next standby announcer (sorted by call) takes over
       (counter inp_ip_takeover). Every case goes into the change log ('ip').
 """
+from __future__ import annotations
 from core.routing.ip.ip_codec import int2ip, netmask, parse_cidr
 from core.routing.ip.ip_tables import NETROM
 

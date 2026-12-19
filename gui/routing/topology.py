@@ -12,6 +12,7 @@ layout_schematic() places them deterministically (sorted by call), so the pictur
 does not move between refreshes: own node in the centre, links on the inner ring,
 destinations on the outer ring next to the link of their best route.
 """
+from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 

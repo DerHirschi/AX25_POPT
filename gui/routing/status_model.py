@@ -15,6 +15,7 @@ Fixed rules, shown to the user in the legend (no own judgement of the network):
               red    : kernel interface enabled but not active
               yellow : datagrams dropped within the last DROP_WINDOW seconds
 """
+from __future__ import annotations
 import time
 
 HANG_SEC = 90               # default of the parameter cir_hang (DEFAULT_PARAMS)

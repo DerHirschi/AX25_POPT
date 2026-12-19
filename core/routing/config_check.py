@@ -10,6 +10,7 @@ Only fixed rules, no guesses about the network:
     level 'error'   – the config cannot be applied like this
     level 'warning' – applied, but probably not what was meant
 """
+from __future__ import annotations
 import copy
 import sys
 from dataclasses import dataclass, field

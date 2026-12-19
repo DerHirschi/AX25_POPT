@@ -11,6 +11,7 @@ AXIP resolution order (user requirement):
 Connect/disconnect requests are executed in the PoPT core thread
 (`core_task`), because creating connections touches the GUI.
 """
+from __future__ import annotations
 import time
 from collections import deque
 

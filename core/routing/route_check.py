@@ -38,6 +38,7 @@ resets it.
 
 Thread model: everything runs in the routing worker under db.lock.
 """
+from __future__ import annotations
 import time
 from collections import OrderedDict, deque
 

@@ -6,6 +6,7 @@ verification, and the limits collected from the widgets.
 States of the core: ok, suspect, dead, probation (+ manual locks from check.blocked).
 `get` is the string-table lookup of the window (key -> text).
 """
+from __future__ import annotations
 import time
 
 from core.routing.config import CHECK_LIMITS

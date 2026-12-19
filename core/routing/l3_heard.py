@@ -10,6 +10,7 @@ l3misc.c). The list keeps the last `max` nodes (TNN default 10, 0..5000,
 Written by the routing worker thread, read by the CLI: callers hold
 RoutingDB.lock.
 """
+from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 

@@ -8,6 +8,7 @@ Interfaces: NETROM, KERNEL or an AX.25 port id (int).
 Deviation from TNN (documented, local only): the destination is always masked when an entry
 is added – TNN's KERNELIF SETKIP adds an unmasked route that never matches (BERICHT_PHASE2_IP 2.9.1).
 """
+from __future__ import annotations
 from dataclasses import dataclass, field
 
 from core.routing.ip.ip_codec import int2ip, netmask

@@ -25,6 +25,7 @@ formats them (frame decoding included) and writes the file, so the routing worke
 waits for the disk or for decoding. The file is only opened by start() (PoPT core); tests
 and tools without a core get no routing.log, their warnings still reach the main log.
 """
+from __future__ import annotations
 import copy
 import logging
 import logging.handlers
