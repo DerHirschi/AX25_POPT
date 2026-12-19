@@ -236,6 +236,9 @@ Neue Implementierungen / Funktionen:
   Statistik, Traffic, Regeln. Die Rufzeichen-Sperrliste (bisher Fenster "Block List") ist dort
   aufgegangen. Konsole (Sysop): SEC. Daten in data/security/. Spezifikation:
   doc/specs/security_api.txt
+- Sicherheit: neue Regel "cmd_probe" – unbekannte oder nicht erlaubte Konsolen-Befehle (aus dem
+  Befehlslog, ohne Argumente) zählen als Ereignis des Dienstes "cli"; 20 in 10 Minuten = Meldung
+  (ab Werk nur melden).
 - Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
   Fehlversuche desselben Dienstes zurück. SYS-Login (Baycom): einzelne falsche Antworten bleiben
   absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login
