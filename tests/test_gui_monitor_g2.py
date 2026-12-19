@@ -1,0 +1,222 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""DEV-GUI G2 monitor fixes with Tk widgets under xvfb, the main GUI is not started:
+M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off, M3 SYS lines always at the end of the monitor;
+QSO window: tag ranges of SYS/PRP lines, QSO text copied into ChVars only on demand; M6 dual-port monitor limits;
+MH window rebuilds the tree only when its rows changed."""
+import tkinter as tk
+import unittest
+from datetime import datetime
+from unittest import mock
+from types import SimpleNamespace
+from tkinter import ttk
+
+from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
+from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
+from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
+
+
+class _Var:
+    def __init__(self, value):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+
+class _AnyIcon(dict):
+    """rx_tx_icons stand-in: one image for every icon key."""
+    def __init__(self, image):
+        super().__init__()
+        self._image = image
+
+    def get(self, _key, _default=None):
+        return self._image
+
+
+def frame(port=0, fm='MD1TES', to='TEST01'):
+    return dict(port=port, from_call_str=fm, to_call_str=to, rx_time=datetime(2026, 12, 19, 12, 0, 0),
+                payload=b'hello', ctl_flag='I', pid_flag='F0', tx=False)
+
+
+class TkCase(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+
+    def tearDown(self):
+        self.root.destroy()
+
+
+class TestMonitorTree(TkCase):
+    def fake_tree_frame(self, port_filter='', fm_filter='', to_filter='', ports_on=None):
+        tree = ttk.Treeview(self.root, columns=tuple(range(11)))
+        queued = []
+        gui_root = SimpleNamespace(
+            guiIcon=SimpleNamespace(rx_tx_icons=_AnyIcon(tk.PhotoImage(master=self.root, width=2, height=2))),
+            mon_port_on_vars={p: _Var(on) for p, on in (ports_on or {0: True, 1: True}).items()},
+            monitor_tree_update=lambda batch: queued.append(list(batch)),
+        )
+        fake = SimpleNamespace(
+            _mon_tree=tree,
+            _popt_handler=SimpleNamespace(get_userDB=lambda: SimpleNamespace(get_distance=lambda _c: 0)),
+            _mh=SimpleNamespace(is_dx_alarm_f_call=lambda _c: False),
+            _mon_tree_port_filter_var=_Var(port_filter),
+            _mon_tree_fm_call_filter_var=_Var(fm_filter),
+            _mon_tree_to_call_filter_var=_Var(to_filter),
+            _gui_root=gui_root,
+            mon_pack_buff=[],
+        )
+        return fake, tree, queued
+
+    def calls_in_tree(self, tree):
+        return [tree.item(i, 'values')[2] for i in tree.get_children()]
+
+    def test_m1_non_matching_frame_skips_only_itself(self):
+        fake, tree, _q = self.fake_tree_frame(fm_filter='MD1TES MD2TES')
+        batch = [frame(fm='MD1TES'), frame(fm='MD9TES'), frame(fm='MD2TES')]
+        MonitorTreeFrame.monitor_tree_update_task(fake, batch)
+        # newest on top; before the fix the batch stopped at MD9TES and MD2TES was lost
+        self.assertEqual(self.calls_in_tree(tree), ['MD2TES', 'MD1TES'])
+
+    def test_m1_port_filter(self):
+        fake, tree, _q = self.fake_tree_frame(port_filter='1')
+        MonitorTreeFrame.monitor_tree_update_task(fake, [frame(port=0), frame(port=1, fm='MD2TES'),
+                                                         frame(port=0)])
+        self.assertEqual(self.calls_in_tree(tree), ['MD2TES'])
+
+    def test_m2_rebuild_skips_ports_switched_off(self):
+        fake, tree, queued = self.fake_tree_frame(ports_on={0: True, 1: False})
+        fake.mon_pack_buff = [frame(port=0), frame(port=1, fm='MD2TES'), frame(port=7, fm='MD3TES'),
+                              frame(port=0, fm='MD4TES')]
+        tree.insert('', 0, values=('old',))
+        MonitorTreeFrame._monitor_tree_on_filter_chg(fake)
+        self.assertEqual(tree.get_children(), ())           # cleared
+        sent = [conf['from_call_str'] for batch in queued for conf in batch]
+        self.assertEqual(sent, ['MD1TES', 'MD4TES'])         # port 1 off, port 7 unknown
+
+
+class TestMonitorSysMsg(TkCase):
+    def test_m3_sys_line_goes_to_the_end(self):
+        text = tk.Text(self.root)
+        text.insert('end', 'line 1\nline 2\nline 3\n')
+        text.mark_set(tk.INSERT, '1.2')                 # a click into the monitor
+        text.configure(state='disabled')
+        fake = SimpleNamespace(mon_txt=text, _see_end_mon_win=lambda: None)
+        MonitorFrame.sysMsg_to_monitor_task(fake, 'port up')
+        lines = text.get('1.0', 'end-1c').split('\n')
+        self.assertEqual(lines[:3], ['line 1', 'line 2', 'line 3'])
+        self.assertTrue(lines[3].startswith('SYS ') and lines[3].endswith('*** port up'), lines)
+        ranges = [str(i) for i in text.tag_ranges('sys-msg')]
+        self.assertEqual(ranges, ['4.0', '5.0'])
+
+
+class TestQsoFrame(TkCase):
+    def fake_qso(self, text='old 1\nold 2\n'):
+        qso = tk.Text(self.root)
+        qso.insert('end', text)
+        qso.mark_set(tk.INSERT, '1.1')                  # a click into the QSO window
+        qso.configure(state='disabled')
+        ch_var = SimpleNamespace(output_win=text, new_tags=[], autoscroll=False, rx_beep_tr=False,
+                                 new_data_tr=False)
+        gui_root = SimpleNamespace(channel_index=1, get_ch_var=lambda ch_index=None: ch_var,
+                                   ch_status_update=lambda: None)
+        fake = SimpleNamespace(_qso_txt=qso, _gui_root=gui_root, _qso_line_limit=lambda: None,
+                               see_end_qso_win=lambda: None)
+        return fake, qso, ch_var
+
+    def test_sys_msg_tag_covers_the_new_lines(self):
+        fake, qso, _ch = self.fake_qso()
+        QsoFrame.sysMsg_to_qso_task(fake, ('hello', 1))
+        start, end = [str(i) for i in qso.tag_ranges('SYS-MSG')]
+        self.assertEqual(start, '3.0')
+        self.assertIn('hello', qso.get(start, end))
+        self.assertEqual(qso.get('1.0', start), 'old 1\nold 2\n')
+
+    def test_rx_in_active_channel_does_not_copy_the_text(self):
+        fake, qso, ch_var = self.fake_qso()
+        fake._all_tag_calls = ['MD1TES']
+        ch_var.last_tag_name = 'MD1TES'
+        ch_var.t2speech = False
+        ch_var.output_win = 'STALE'
+        conn = SimpleNamespace(user_db_ent=None, my_call_str='MD1TES', my_call='MD1TES', ch_index=1)
+        QsoFrame._update_qso_rx(fake, conn, b'new line\n')
+        self.assertTrue(qso.get('1.0', 'end-1c').endswith('new line\n'))
+        self.assertEqual(ch_var.output_win, 'STALE')        # no O(n) copy per packet
+        QsoFrame.sync_output_win(fake, ch_var)
+        self.assertEqual(ch_var.output_win, qso.get('1.0', 'end-1c'))
+
+    def test_rx_in_other_channel_still_buffers(self):
+        fake, qso, ch_var = self.fake_qso()
+        fake._gui_root.channel_index = 2
+        fake._all_tag_calls = ['MD1TES']
+        ch_var.last_tag_name = 'MD1TES'
+        ch_var.t2speech = False
+        conn = SimpleNamespace(user_db_ent=None, my_call_str='MD1TES', my_call='MD1TES', ch_index=1)
+        QsoFrame._update_qso_rx(fake, conn, b'other\n')
+        self.assertTrue(ch_var.output_win.endswith('other\n'))
+        self.assertEqual(ch_var.new_tags, [('RX-MD1TES', len('other\n'))])
+
+
+class TestChannelSwitchSync(TkCase):
+    def test_switch_copies_widget_text_before_rebuild(self):
+        """Also a click on the channel already shown: the rebuild must not use stale ChVars text."""
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        qso = tk.Text(self.root)
+        qso.insert('end', 'live text\n')
+        inp = tk.Text(self.root)
+        ch_var = SimpleNamespace(output_win='stale', output_win_tags={})
+        order = []
+        qso_frame = SimpleNamespace(sync_output_win=lambda cv: (order.append('sync'),
+                                                                 QsoFrame.sync_output_win(
+                                                                     SimpleNamespace(_qso_txt=qso), cv)))
+        fake = SimpleNamespace(
+            channel_index=1, get_ch_var=lambda ch_index=None: ch_var, inp_txt=inp, qso_txt=qso,
+            qso_frame=qso_frame, update_qso_Vars=lambda: order.append(('rebuild', ch_var.output_win)),
+            ch_status_update=mock.Mock(), conn_btn_update=mock.Mock(), _reset_noty_bell=mock.Mock(),
+            Pacman=mock.Mock(), _kanal_switch=mock.Mock())
+        PoPT_GUI_Main._ch_btn_clk(fake, 1)
+        self.assertEqual(order, ['sync', ('rebuild', 'live text\n')])
+
+
+class TestDualPortLimits(TkCase):
+    def test_m6_text_keeps_the_newest_lines(self):
+        from gui import guiDualPortMon as dp
+        text = tk.Text(self.root)
+        text.insert('end', ''.join(f'l{i}\n' for i in range(30)))
+        with mock.patch.object(dp, 'DP_MAX_LINES', 10):
+            dp.DP_MonitorTab._limit_lines(text)
+        lines = text.get('1.0', 'end-1c').split('\n')
+        self.assertLessEqual(len(lines), 10)
+        self.assertEqual(lines[-2], 'l29')                  # newest kept
+
+    def test_m6_buffer_is_bounded(self):
+        from gui import guiDualPortMon as dp
+        port = SimpleNamespace(check_dualPort=lambda: True, dualPort_monitor_buf=list(range(50)))
+        fake = SimpleNamespace(_port=port, _port_mon_buf=list(range(-20, 0)))
+        with mock.patch.object(dp, 'DP_MAX_BUF', 30):
+            got = dp.DP_MonitorTab._get_mon_buf(fake)
+        self.assertEqual(got, list(range(50)))
+        self.assertEqual(port.dualPort_monitor_buf, [])
+        self.assertEqual(fake._port_mon_buf, list(range(20, 50)))
+
+
+class TestMhCompare(unittest.TestCase):
+    def test_unchanged_rows_do_not_rebuild(self):
+        from gui.guiMH.guiMH import MHWin
+        rows = [(('MD1TES', '0 P', '', '', '1', '0', '', '', '0', 'a', 'b'), False)]
+        calls = []
+        fake = SimpleNamespace(_tree_data=list(rows), _old_mh_data={},
+                               _update_tree=lambda: calls.append('tree'), _update_map=lambda: calls.append('map'))
+        MHWin._update_mh(fake)
+        MHWin._update_mh(fake)                              # same rows: nothing to do
+        self.assertEqual(calls, ['tree', 'map'])
+        fake._tree_data = rows + [(('MD2TES',) + rows[0][0][1:], True)]
+        MHWin._update_mh(fake)
+        self.assertEqual(calls, ['tree', 'map', 'tree', 'map'])
+
+
+if __name__ == '__main__':
+    unittest.main()
