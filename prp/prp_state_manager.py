@@ -77,7 +77,7 @@ class PRPStateManager:
 
     def set_own(self, key: str, value):
         if key not in self._own_states:
-            logger.error(f"PRPStateManager: Unbekannter Key '{key}'")
+            logger.error(f"PRPStateManager: unknown key '{key}'")
             return False
 
         current = self._own_states[key]
@@ -86,26 +86,27 @@ class PRPStateManager:
         # Typprüfung
         if current_type is list:
             if not isinstance(value, (list, tuple)):
-                logger.error(f"PRPStateManager: Key '{key}' erwartet list/tuple")
+                logger.error(f"PRPStateManager: key '{key}' expects list/tuple")
                 return False
         elif key == 'batch_mode':
             if value not in ('auto', 'on', 'off'):
-                logger.error(f"PRPStateManager: Ungültiger batch_mode '{value}'")
+                logger.error(f"PRPStateManager: invalid batch_mode '{value}'")
                 return False
         elif current is not None and not isinstance(value, current_type):
-            logger.error(f"PRPStateManager: Key '{key}' erwartet {current_type}, bekam {type(value)}")
+            logger.error(f"PRPStateManager: key '{key}' expects {current_type.__name__}, got {type(value).__name__}")
             return False
 
         # Plausibilität
         if key == 'rem_mon_port' and not (0 <= value <= 19):
-            logger.error(f"PRPStateManager: rem_mon_port außerhalb 0-19: {value}")
+            logger.error(f"PRPStateManager: rem_mon_port outside 0-19: {value}")
             return False
         if not self._plausible(key, value):
             logger.error(f"PRPStateManager: {key} unplausibel: {value}")
             return False
 
         if key in self._private_states:
-            logger.warning(f"Lokaler Zugriff auf privaten State '{key}' = {value}")
+            # own code sets its private states (e.g. stat_identy at every session start): normal, DEBUG
+            logger.debug(f"PRPStateManager: private state '{key}' set locally")
 
         self._own_states[key] = value
         logger.debug(f"PRP State updated: {key} = {value}")
@@ -114,7 +115,7 @@ class PRPStateManager:
     def update_own(self, cfg: dict):
         """Validiert und setzt mehrere States atomar"""
         if not isinstance(cfg, dict):
-            logger.error("PRPStateManager: update_own erwartet dict")
+            logger.error("PRPStateManager: update_own expects dict")
             return False
         if not cfg:
             return True
@@ -122,21 +123,21 @@ class PRPStateManager:
         validated = {}
         for key, value in cfg.items():
             if key not in self._own_states:
-                logger.error(f"PRPStateManager: Unbekannter Key '{key}'")
+                logger.error(f"PRPStateManager: unknown key '{key}'")
                 return False
 
             current_type = type(self._own_states[key])
             if current_type is list and not isinstance(value, (list, tuple)):
-                logger.error(f"PRPStateManager: Key '{key}' erwartet list/tuple")
+                logger.error(f"PRPStateManager: key '{key}' expects list/tuple")
                 return False
             if key == 'batch_mode' and value not in ('auto', 'on', 'off'):
-                logger.error(f"PRPStateManager: Ungültiger batch_mode '{value}'")
+                logger.error(f"PRPStateManager: invalid batch_mode '{value}'")
                 return False
             if not isinstance(value, current_type):
-                logger.error(f"PRPStateManager: Key '{key}' erwartet {current_type}")
+                logger.error(f"PRPStateManager: key '{key}' expects {current_type.__name__}")
                 return False
             if key == 'rem_mon_port' and not (0 <= value <= 19):
-                logger.error(f"PRPStateManager: rem_mon_port außerhalb 0-19")
+                logger.error("PRPStateManager: rem_mon_port outside 0-19")
                 return False
             if not self._plausible(key, value):
                 logger.error(f"PRPStateManager: {key} unplausibel: {value}")
@@ -178,7 +179,7 @@ class PRPStateManager:
     # ===================================================================
     def add_pending(self, opt_id: int, cfg: dict):
         if opt_id in self._pending_remote_states:
-            logger.warning(f"PRPStateManager: OPT-ID {opt_id} bereits pending – überschreibe")
+            logger.warning(f"PRPStateManager: OPT-ID {opt_id} already pending, overwriting")
         self._pending_remote_states[opt_id] = cfg
 
     def ack_pending_remote_states(self, opt_id: int):
@@ -196,7 +197,7 @@ class PRPStateManager:
 
     def _ack_pending(self, opt_id: int):
         if opt_id not in self._pending_remote_states:
-            logger.error(f"PRPStateManager: ACK für unbekannte OPT-ID {opt_id}")
+            logger.warning(f"PRPStateManager: ACK for unknown OPT-ID {opt_id} ({getattr(self._prp_root, 'uid', '-')})")
             return False
         cfg = self._pending_remote_states.pop(opt_id)
         self.update_remote(cfg)
@@ -367,13 +368,13 @@ class PRPStateManager:
 
         if len(payload) == 1:
             if payload == PRP_NACK:
-                logger.warning(f"PRP: State-Update komplett abgelehnt - UID: {self._prp_root.uid}")
+                logger.warning(f"PRP: state update refused completely ({getattr(self._prp_root, 'uid', '-')})")
                 # Pending behalten für Retry? Oder löschen?
                 self.del_pending(PRP_OPT_STATE_UPDATE)  # Optional: löschen
                 return
 
             if payload == PRP_ACK:
-                logger.info("PRP: State-Update akzeptiert (keine Änderung nötig)")
+                logger.debug("PRP: state update accepted (no change needed)")
                 # Alles übernommen → remote = pending
                 self.update_remote(pending)
                 self.del_pending(PRP_OPT_STATE_UPDATE)
@@ -381,13 +382,13 @@ class PRPStateManager:
 
         # Vollständige Response: Parse die bestätigten States
         confirmed_states = self.decode_payload(payload)
-        logger.info(f"PRP: State-Update bestätigt: {confirmed_states}")
+        logger.debug(f"PRP: state update confirmed: {confirmed_states}")
 
         # Immer remote_states mit bestätigten Werten aktualisieren
         self.update_remote(confirmed_states)
 
         if not pending:
-            logger.debug("PRP: Kein pending Update vorhanden")
+            logger.debug("PRP: no pending update")
             return
 
         # Vergleich: Welche gesendeten States wurden übernommen?
@@ -395,16 +396,16 @@ class PRPStateManager:
         for key, sent_val in pending.items():
             recv_val = confirmed_states.get(key)
             if recv_val != sent_val:
-                logger.warning(f"PRP: {key} nicht übernommen (gesendet: {sent_val}, bestätigt: {recv_val})")
+                logger.warning(f"PRP: state {key} not taken over (sent {sent_val}, confirmed {recv_val}) ({getattr(self._prp_root, 'uid', '-')})")
                 all_confirmed = False
             else:
-                logger.debug(f"PRP: {key} erfolgreich übernommen")
+                logger.debug(f"PRP: state {key} taken over")
 
         # Nur pending löschen, wenn alles bestätigt wurde
         if all_confirmed:
-            logger.info("PRP: Alle gesendeten States bestätigt → pending gelöscht")
+            logger.debug("PRP: all sent states confirmed, pending cleared")
         else:
-            logger.info("PRP: Teilweise Übernahme → pending bleibt für Retry")
+            logger.debug("PRP: states partly taken over")
             # TODO Optional: Retry-Logik später
 
         self.del_pending(PRP_OPT_STATE_UPDATE)

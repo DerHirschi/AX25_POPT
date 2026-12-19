@@ -17,6 +17,7 @@ from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
+from cfg.log_helpers import fmt_logbook
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
@@ -441,7 +442,7 @@ class AX25Conn:
             if engine is not None:
                 self.l3_link = engine.claim_incoming_link(self)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing claim_incoming_link error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing claim_incoming_link error: {ex}", exc_info=True)
             self.l3_link = None
 
     def _claim_auto_link(self, pid: int, data: bytes):
@@ -455,7 +456,7 @@ class AX25Conn:
         try:
             result = claim(self, pid, data)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing claim_auto_link error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing claim_auto_link error: {ex}", exc_info=True)
             return None
         if result:
             self.l3_link = result
@@ -489,7 +490,7 @@ class AX25Conn:
         try:
             self.l3_link.on_l3_frame(self, pid, data)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing on_l3_frame error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing on_l3_frame error: {ex}", exc_info=True)
 
     def _l3_link_event(self, up: bool):
         handler = self.l3_link
@@ -501,7 +502,7 @@ class AX25Conn:
             else:
                 handler.on_l3_link_down(self)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing link event error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing link event error: {ex}", exc_info=True)
 
     def _l3_link_reset_event(self):
         handler = getattr(self.l3_link, 'on_l3_link_reset', None)
@@ -510,7 +511,7 @@ class AX25Conn:
         try:
             handler(self)
         except Exception as ex:
-            logger.error(f"Conn {self.uid}: Routing link reset error: {ex}")
+            logger.error(f"Conn {self.uid}: Routing link reset error: {ex}", exc_info=True)
 
     #############################
     # I/O Buffer Helper
@@ -592,9 +593,8 @@ class AX25Conn:
         if not data:
             return
 
-        lb_msg = f"CH {int(self.ch_index)} - {str(self.my_call_str)}: - {str(self.uid)} - Port: {int(self.port_id)}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(f"CH {int(self.ch_index)} - {str(self.my_call_str)}: {data}")
+        # the one logbook line for connection status messages (connection_manager does not log them again)
+        LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, data, self.uid, int(self.port_id)))
 
         self._send_gui_QSO_sysMsg(data)
 
@@ -850,8 +850,7 @@ class AX25Conn:
                 pipe_cfg=pipe_cfg
             )
         except Exception as ex:
-            logger.error("Conn: Pipe Error (AX25Conn-set_pipe())")
-            logger.error(ex)
+            logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
             return False
         if pipe_cfg.get('pipe_parm_PacLen', 0):
             self.parm_PacLen = pipe_cfg.get('pipe_parm_PacLen', self.parm_PacLen)
@@ -1518,10 +1517,7 @@ class AX25Conn:
             self._set_user_db_ent()
             #self._set_packet_param()
             self._reinit_cli()
-            lb_msg = f"CH {int(self.ch_index)} - {str(self.my_call_str)}: - {str(self.uid)} - Port: {int(self.port_id)}"
-            lb_msg_1 = f"CH {int(self.ch_index)} - {str(self.my_call_str)}: {str(tmp_line)}"
-            LOG_BOOK.info(lb_msg)
-            LOG_BOOK.info(lb_msg_1)
+            LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, tmp_line, self.uid, int(self.port_id)))
             gui = self._popt_handler.get_gui()
 
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):

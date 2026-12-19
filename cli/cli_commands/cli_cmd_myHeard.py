@@ -140,7 +140,7 @@ class CliCmdMyHeard(CliModulBase):
                 out += '\r'
         if not out:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
-        return "\r-----Time-Port-Call------via-------LOC------Dist(km)--Type---Packets\r" + out
+        return "\r-----Time-Port-Call------via-------LOC------Dist------Type---Packets\r" + out
 
     # ==============================
     # CHIST
@@ -197,8 +197,9 @@ class CliCmdMyHeard(CliModulBase):
             if db_ent:
                 if db_ent.LOC:
                     loc_dist = db_ent.LOC.ljust(8)
-                if db_ent.Distance != -1:
-                    loc_dist += f"  / {db_ent.Distance} km"
+                dist_str = fmt_distance(db_ent.Distance)
+                if dist_str:
+                    loc_dist += f"  / {dist_str}"
 
             out += f"{ts.strftime('%d.%m.%Y')} {ts.strftime('%H:%M')}    {str(dur_str).ljust(6)}  {from_call.ljust(9)} {str(port).ljust(4)}  {loc_dist[:30]}\r"
 
@@ -265,7 +266,7 @@ class CliCmdMyHeard(CliModulBase):
         if not alarm_his:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
         out = '\r'
-        out += "-----Time-Port---Call------via-------LOC------Dist(km)--Type---\r"
+        out += "-----Time-Port---Call------via-------LOC------Dist------Type---\r"
         max_c = 0
         key_list = list(alarm_his.keys())
         key_list.sort(reverse=True)
@@ -280,7 +281,7 @@ class CliCmdMyHeard(CliModulBase):
 
             via     = ent.get('via', '')
             loc     = ent.get('loc', '')
-            dis     = str(ent.get('dist', -1))
+            dis     = fmt_distance(ent.get('dist', -1))
             typ     = ent.get('typ', '')
             port    = str(ent.get('port_id', -1))
             call    = ent.get('call_str', '')

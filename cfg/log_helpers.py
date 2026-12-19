@@ -95,6 +95,18 @@ def safe_text(value, max_len: int = 80) -> str:
     return text if len(text) <= max_len else text[:max_len - 1] + '…'
 
 
+def fmt_logbook(ch, own, text, uid='', port_id=None) -> str:
+    """ One logbook line per event (was two lines, written twice):
+        fmt_logbook(3, 'MD1ABC', '*** Connected fm DB0XYZ', 'DB0XYZ:MD1ABC', 1)
+        -> 'CH 3 - MD1ABC: *** Connected fm DB0XYZ - DB0XYZ:MD1ABC - Port: 1' """
+    line = f"CH {ch} - {own}: {' '.join(str(text or '').split())}"
+    if uid:
+        line += f' - {uid}'
+    if port_id is not None:
+        line += f' - Port: {port_id}'
+    return line
+
+
 def log_ctx(port_id=None, port_name: str = '', ch=None, own: str = '', peer: str = '', service: str = '') -> str:
     """ Uniform context prefix, only the parts that are known:
         log_ctx(1, 'DW', 3, 'MD1ABC', 'DB0XYZ') -> 'Port 1 (DW) CH 3 MD1ABC>DB0XYZ:' """

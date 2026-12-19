@@ -815,7 +815,7 @@ class MHWin(tk.Toplevel):
         #self._sort_entry('last')
         if self._tree_data == self._old_mh_data:
             return
-        self._old_mh_data = dict(self._tree_data)
+        self._old_mh_data = list(self._tree_data)    # a list like _tree_data (a dict never compared equal)
         self._update_tree()
         self._update_map()
 

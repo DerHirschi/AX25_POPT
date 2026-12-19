@@ -75,7 +75,7 @@ class TestCollectLikeOldGui(unittest.TestCase):
         self.assertEqual(type(new['parm_PortParm']), tuple)
 
     def test_kiss_tcp(self):
-        cfg = port_cfg(0, 'KISSTCP', ('192.0.2.10', 8001), parm_StationCalls=['TEST1', 'TEST2'],
+        cfg = port_cfg(0, 'KISSTCP', ('192.0.2.10', 10094), parm_StationCalls=['TEST1', 'TEST2'],
                        parm_TXD=250, parm_T2_auto=False, parm_T2=1500)
         self.assertUnchanged(cfg, *roundtrip(cfg))
 
@@ -98,20 +98,20 @@ class TestCollectLikeOldGui(unittest.TestCase):
         self.assertUnchanged(cfg, *roundtrip(cfg), parm_PortParm=('ax0', 0))
 
     def test_tnc_emu_and_agwpe(self):
-        cfg = port_cfg(4, 'TNC-EMU-TCP-SRV', ('0.0.0.0', 19800), parm_MaxFrame=5, parm_MaxFrameAuto=False)
+        cfg = port_cfg(4, 'TNC-EMU-TCP-SRV', ('0.0.0.0', 10095), parm_MaxFrame=5, parm_MaxFrameAuto=False)
         self.assertUnchanged(cfg, *roundtrip(cfg))
-        cfg = port_cfg(5, 'AGWPE-TCP', ('192.0.2.11', 8000), parm_PacLen=128)
+        cfg = port_cfg(5, 'AGWPE-TCP', ('192.0.2.11', 10096), parm_PacLen=128)
         self.assertUnchanged(cfg, *roundtrip(cfg), parm_kiss_is_on=False)
 
     def test_multiport_slave_like_before(self):
-        cfg = port_cfg(6, 'KISSTCP', ('192.0.2.10', 8001), parm_kiss_multi_master=0)
+        cfg = port_cfg(6, 'KISSTCP', ('192.0.2.10', 10094), parm_kiss_multi_master=0)
         master = port_cfg(0, 'KISSSER', ('/dev/ttyUSB0', 9600))
         new, errors = roundtrip(cfg, port_cfg_of=lambda pid: master)
         # the old GUI saved an empty PortParm for slaves; the type comes from the master
         self.assertUnchanged(cfg, new, errors, parm_PortParm=('', 0), parm_PortTyp='KISSSER')
 
     def test_multiport_master_choice(self):
-        cfg = port_cfg(8, 'KISSTCP', ('192.0.2.12', 8001))
+        cfg = port_cfg(8, 'KISSTCP', ('192.0.2.12', 10094))
         form = model.form_from_cfg(cfg, 'linux', STATIONS)
         form['choice'] = model.master_choice(0)
         new, errors = model.collect(cfg, form, lambda pid: port_cfg(0, 'TNC-EMU-TCP-SRV', ('', 0)), STATIONS)
@@ -150,7 +150,7 @@ class TestCollectLikeOldGui(unittest.TestCase):
         self.assertEqual((form['paclen'], form['txd']), ('128', '250'))
 
     def test_dual_port_secondary_saves_no_stations(self):
-        cfg = port_cfg(9, 'KISSTCP', ('192.0.2.13', 8001), parm_StationCalls=['TEST3'])
+        cfg = port_cfg(9, 'KISSTCP', ('192.0.2.13', 10094), parm_StationCalls=['TEST3'])
         self.assertUnchanged(cfg, *roundtrip(cfg, station_list=False), parm_StationCalls=[])
 
     def test_stations_in_station_order(self):
@@ -170,7 +170,7 @@ class TestCollectLikeOldGui(unittest.TestCase):
 
 class TestErrors(unittest.TestCase):
     def test_invalid_numbers_are_errors_not_exceptions(self):
-        cfg = port_cfg(0, 'KISSTCP', ('h', 8001))
+        cfg = port_cfg(0, 'KISSTCP', ('h', 10094))
         form = model.form_from_cfg(cfg, 'linux', STATIONS)
         form.update(baud='12x', t3='', n2='-1', paclen='300', txd='a', param2='80a', t2_auto=False, t2='q')
         new, errors = model.collect(cfg, form, None, STATIONS)
@@ -181,7 +181,7 @@ class TestErrors(unittest.TestCase):
         self.assertIn(('paclen', 'tn_err_range', (30, 256)), errors)
 
     def test_t2_ignored_when_auto(self):
-        cfg = port_cfg(0, 'KISSTCP', ('h', 8001), parm_T2=1234)
+        cfg = port_cfg(0, 'KISSTCP', ('h', 10094), parm_T2=1234)
         form = model.form_from_cfg(cfg, 'linux', STATIONS)
         form.update(t2_auto=True, t2='')
         new, errors = model.collect(cfg, form, None, STATIONS)
@@ -331,7 +331,7 @@ class TestPortTab(unittest.TestCase):
         from cfg.popt_config import POPT_CFG
         self.cfg_patch = patch.dict(POPT_CFG._config, {
             'stat_cfgs': dict(TEST1=dict(stat_parm_cli=CLI_TYP_NODE), TEST2=dict(stat_parm_cli=CLI_TYP_SYSOP)),
-            'port_cfgs': {0: port_cfg(0, 'KISSTCP', ('192.0.2.10', 8001), parm_StationCalls=['TEST2'])},
+            'port_cfgs': {0: port_cfg(0, 'KISSTCP', ('192.0.2.10', 10094), parm_StationCalls=['TEST2'])},
         })
         self.cfg_patch.start()
         self.ports = {0: FakePort(0)}

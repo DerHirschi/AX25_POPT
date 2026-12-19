@@ -32,6 +32,7 @@ from collections import OrderedDict, deque
 from cfg.cfg_backup import make_backup
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
+from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
 FORMAT_NAME = 'popt-config'
@@ -60,7 +61,7 @@ SECTIONS = OrderedDict([
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg')),
+    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg')),
 ])
 # Config keys that hold runtime data or state, never configuration.
 RUNTIME_KEYS = frozenset((
@@ -475,6 +476,12 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
                     entry['parm_PortNr'] = entry_id
                 entries[entry_id] = entry
             new[key] = entries
+        elif key == 'rx_echo_cfg':
+            # merge per port pair: a rule in the file replaces the local one for the same src -> dst
+            links = links_from_cfg(imported)
+            if mode == MODE_MERGE:
+                links = links_from_cfg(old[key]) + links
+            new[key] = cfg_from_links(links)
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):
@@ -568,6 +575,8 @@ def _write_section(cfg, name, new):
             cfg.set_security_cfg(value)
         elif key == 'log_cfg':
             cfg.set_logging_cfg(value)
+        elif key == 'rx_echo_cfg':
+            cfg.set_rx_echo_cfg(value)          # normalized: one rule per port pair after a merge
         else:
             cfg.set_CFG_by_key(key, value)
 

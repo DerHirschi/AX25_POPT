@@ -1,6 +1,16 @@
+"""TkinterMapView with own tile threads (OSM user agent, tile cache, pre-cache).
+
+Thread rules (DEV-GUI 2026-12-19):
+* The worker and pre-cache threads only download tiles as PIL images. ImageTk.PhotoImage objects
+  are created, cached and released only in the Tk thread (tasker).
+* The threads run for the life of the map and are woken up; the Tk thread does not start threads
+  while the map runs. Before, every tick started new threads; Thread.start() blocks the Tk thread until
+  the new thread runs, and a garbage collection in that new thread can run tkinter __del__ (e.g. a
+  Variable of a closed window), which waits for the Tk thread -> random deadlock (GUI smoke, DEV-Config)."""
 import logging
 import threading
 import time
+from collections import deque
 from tkintermapview import TkinterMapView
 import requests
 from PIL import Image, ImageTk
@@ -8,6 +18,9 @@ from io import BytesIO
 
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
+
+TILE_WORKERS = 15                   # parallel tile downloads (Erhöht auf 15 für bessere Zoom-Performance)
+PRE_CACHE_PAUSE = 0.2               # s between pre-cache rounds
 
 
 class SafeTkinterMapView(TkinterMapView):
@@ -22,9 +35,15 @@ class SafeTkinterMapView(TkinterMapView):
         self.last_pre_cache_position = None
         self._radius = 1
         self._image_load_thread_pool = []
+        self._pre_cached = deque()              # (key, PIL image) from the pre-cache thread
+        self._wake = threading.Condition()      # wakes idle tile workers
+        self._stop = threading.Event()
         self.running = True
-        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache)
+        # all threads once, here; the tasker only restarts one that died
+        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache_loop)
         self.pre_cache_thread.start()
+        for _i in range(TILE_WORKERS):
+            self._start_worker()
 
     """Override's"""
     def pre_cache(self):
@@ -43,13 +62,28 @@ class SafeTkinterMapView(TkinterMapView):
             return False
         self._task_timer = time.time() + 0.1
         self._pre_cache_task()
+        self._convert_pre_cached()
         self._update_canvas_tile_images()
         self._img_loader_task()
         self._clean_cache()  # Cache-Cleanup im Hauptthread
         return True
 
     def request_image(self, zoom: int, x: int, y: int, db_cursor=None):
+        """Library API, Tk thread only: PhotoImage of one tile (cached). The threads use _fetch_tile."""
+        image = self._fetch_tile(zoom, x, y, db_cursor=db_cursor)
+        if image is None:
+            return self.empty_tile_image
+        return self._to_photo(f"{zoom}{x}{y}", image)
+
+    def _to_photo(self, key: str, image):
+        """Tk thread: PhotoImage from a PIL image, stored in the tile cache."""
+        image_tk = ImageTk.PhotoImage(image)
+        self.tile_image_cache[key] = image_tk
+        return image_tk
+
+    def _fetch_tile(self, zoom: int, x: int, y: int, db_cursor=None):
         """
+        Any thread: one tile as PIL image, None if it could not be loaded. No Tk objects here.
         Überschrieben wegen OSM Tile Usage Policy.
         Setzt einen identifizierbaren User-Agent.
         """
@@ -62,10 +96,7 @@ class SafeTkinterMapView(TkinterMapView):
                 )
                 result = db_cursor.fetchone()
                 if result:
-                    image = Image.open(BytesIO(result[0]))
-                    image_tk = ImageTk.PhotoImage(image)
-                    self.tile_image_cache[f"{zoom}{x}{y}"] = image_tk
-                    return image_tk
+                    return Image.open(BytesIO(result[0]))
             except Exception as e:
                 log_throttled(logger, logging.WARNING, 'map_tile_cache', f"Map: tile cache read failed: {e!r}")
 
@@ -95,32 +126,50 @@ class SafeTkinterMapView(TkinterMapView):
                     image.paste(image_overlay, (0, 0), image_overlay)
 
             if self.running:
-                image_tk = ImageTk.PhotoImage(image)
-                self.tile_image_cache[f"{zoom}{x}{y}"] = image_tk
-                return image_tk
+                image.load()                    # read the data now (stream), not later in the Tk thread
+                return image
 
         except Exception as e:
             # tile server/network: not our error; many tiles fail at once -> one line per minute
             log_throttled(logger, logging.WARNING, 'map_tile_request', f"Map: tile request failed: {e}")
-            pass
 
-        return self.empty_tile_image
+        return None
+
+    def _start_worker(self):
+        image_load_thread = threading.Thread(daemon=False, target=self._worker_loop)
+        image_load_thread.start()
+        self._image_load_thread_pool.append(image_load_thread)
+
+    def _worker_loop(self):
+        """Tile worker for the life of the map: load while there are tasks, else wait to be woken."""
+        while self.running:
+            if self.image_load_queue_tasks:
+                self._load_images_background()
+                continue
+            with self._wake:
+                self._wake.wait(1.0)
+
+    def _pre_cache_loop(self):
+        while self.running:
+            self._pre_cache()
+            self._stop.wait(PRE_CACHE_PAUSE)
 
     def _img_loader_task(self):
+        """Tk thread: wake the workers when there is work; restart only a worker that died."""
         for thr in list(self._image_load_thread_pool):
             if not thr.is_alive():
                 self._image_load_thread_pool.remove(thr)
-
-        for i in range(15 - len(self._image_load_thread_pool)):  # Erhöht auf 15 für bessere Zoom-Performance
-            image_load_thread = threading.Thread(daemon=False, target=self._load_images_background)
-            image_load_thread.start()
-            self._image_load_thread_pool.append(image_load_thread)
+        for _i in range(TILE_WORKERS - len(self._image_load_thread_pool)):
+            self._start_worker()
+        if self.image_load_queue_tasks:
+            with self._wake:
+                self._wake.notify_all()
 
     def _pre_cache_task(self):
+        """Tk thread: restart the pre-cache thread only if it died."""
         if self.pre_cache_thread.is_alive():
             return False
-        self.pre_cache_thread.join()
-        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache)
+        self.pre_cache_thread = threading.Thread(daemon=False, target=self._pre_cache_loop)
         self.pre_cache_thread.start()
         return True
 
@@ -133,21 +182,19 @@ class SafeTkinterMapView(TkinterMapView):
             x, y = task[0][1], task[0][2]
             canvas_tile = task[1]
 
-            image = self.get_tile_image_from_cache(zoom, x, y)
-            if image is False:
-                # request_image NICHT direkt im Thread aufrufen, sondern Daten vorbereiten
+            image = None                        # None: take the cache (or the empty tile) in the Tk thread
+            if f"{zoom}{x}{y}" not in self.tile_image_cache:      # only 'in': never hold a PhotoImage here
                 try:
-                    image = self.request_image(zoom, x, y, db_cursor=None)
+                    image = self._fetch_tile(zoom, x, y)
                 except Exception as e:
                     log_throttled(logger, logging.ERROR, 'map_request_image', f"Map: request_image failed: {e!r}")
                     self.image_load_queue_tasks.append(task)
-                    continue
-                if image is None:
-                    self.image_load_queue_tasks.append(task)
+                    task = canvas_tile = None
                     continue
 
-            # Ergebnis in die Queue für Hauptthread
+            # PIL image (or None) to the Tk thread, which makes the PhotoImage
             self.image_load_queue_results.append(((zoom, x, y), canvas_tile, image))
+            task = canvas_tile = None
 
     def _update_canvas_tile_images(self):
         n = 15
@@ -156,11 +203,16 @@ class SafeTkinterMapView(TkinterMapView):
             zoom, x, y = result[0][0], result[0][1], result[0][2]
             canvas_tile = result[1]
             image = result[2]
-            if zoom == round(self.zoom):
-                try:
-                    canvas_tile.set_image(image)  # Im Hauptthread
-                except Exception as e:
-                    log_throttled(logger, logging.ERROR, 'map_set_image', f"Map: set_image failed: {e!r}")
+            key = f"{zoom}{x}{y}"
+            try:
+                if image is not None:
+                    photo = self._to_photo(key, image)
+                else:
+                    photo = self.tile_image_cache.get(key, self.empty_tile_image)
+                if zoom == round(self.zoom):
+                    canvas_tile.set_image(photo)  # Im Hauptthread
+            except Exception as e:
+                log_throttled(logger, logging.ERROR, 'map_set_image', f"Map: set_image failed: {e!r}")
             n -= 1
         if n == 15:
             return False
@@ -183,21 +235,38 @@ class SafeTkinterMapView(TkinterMapView):
                 if not self.running:
                     return
                 if f"{zoom}{x}{self.pre_cache_position[1] + radius}" not in self.tile_image_cache and self.running:
-                    self.request_image(zoom, x, self.pre_cache_position[1] + radius, db_cursor=None)
+                    self._pre_fetch(zoom, x, self.pre_cache_position[1] + radius, db_cursor=None)
                 if f"{zoom}{x}{self.pre_cache_position[1] - radius}" not in self.tile_image_cache and self.running:
-                    self.request_image(zoom, x, self.pre_cache_position[1] - radius, db_cursor=None)
+                    self._pre_fetch(zoom, x, self.pre_cache_position[1] - radius, db_cursor=None)
 
             for y in range(self.pre_cache_position[1] - radius, self.pre_cache_position[1] + radius + 1):
                 if not self.running:
                     return
                 if f"{zoom}{self.pre_cache_position[0] + radius}{y}" not in self.tile_image_cache and self.running:
-                    self.request_image(zoom, self.pre_cache_position[0] + radius, y, db_cursor=None)
+                    self._pre_fetch(zoom, self.pre_cache_position[0] + radius, y, db_cursor=None)
                 if f"{zoom}{self.pre_cache_position[0] - radius}{y}" not in self.tile_image_cache and self.running:
-                    self.request_image(zoom, self.pre_cache_position[0] - radius, y, db_cursor=None)
+                    self._pre_fetch(zoom, self.pre_cache_position[0] - radius, y, db_cursor=None)
 
             radius += 1
 
         # Kein del hier – Cache-Cleanup in _clean_cache
+
+    def _pre_fetch(self, zoom: int, x: int, y: int, db_cursor=None):
+        """Pre-cache thread: download only; the Tk thread turns it into a PhotoImage (_convert_pre_cached)."""
+        image = self._fetch_tile(zoom, x, y, db_cursor=db_cursor)
+        if image is not None and self.running:
+            self._pre_cached.append((f"{zoom}{x}{y}", image))
+
+    def _convert_pre_cached(self, n: int = 20):
+        """Tk thread: pre-cached tiles into the tile cache."""
+        while self._pre_cached and self.running and n:
+            key, image = self._pre_cached.popleft()
+            if key not in self.tile_image_cache:
+                try:
+                    self._to_photo(key, image)
+                except Exception as e:
+                    log_throttled(logger, logging.ERROR, 'map_set_image', f"Map: set_image failed: {e!r}")
+            n -= 1
 
     def _clean_cache(self):
         """ Cache-Cleanup im Hauptthread """
@@ -217,8 +286,12 @@ class SafeTkinterMapView(TkinterMapView):
 
     def destroy(self):
         self.running = False
+        self._stop.set()
+        with self._wake:
+            self._wake.notify_all()             # idle workers end now
         self.image_load_queue_tasks = []
         self.image_load_queue_results = []
+        self._pre_cached.clear()
         self._clean_cache()  # Cache leeren im Hauptthread
         self.tile_image_cache.clear()  # Sicherstellen, dass alle Images freigegeben werden
         super().destroy()
