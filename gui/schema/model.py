@@ -17,6 +17,7 @@ inputs = {
   'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits'},
   'security': [line_states entry: service, port_id, level empty|half|full, alarm calm|busy|alert, sentence],
   'local': {'stations': int, 'open': int},
+  'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)]},   # digi_snapshot() of DEV-AX25, summed
   'telnet': [{'call', 'since', 'rx', 'tx'}],
   'mcast': mcast_snapshot() dict (DEV-Multicast),
   'aprs': {'igate': 'off'|'connecting'|'up', 'beacon': 'ok'|'off', 'digi': bool, 'rx_per_min': n},
@@ -153,7 +154,7 @@ def port_side(typ: str) -> str:
 def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[str], str] = lambda k: k) -> SchemaView:
     ts = float(inputs.get('ts') or 0.0)
     view = SchemaView(ts)
-    for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'telnet', 'mcast', 'aprs', 'bbs'):
+    for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'digi', 'telnet', 'mcast', 'aprs', 'bbs'):
         view.sources[src] = 'none' if inputs.get(src) is None else 'ok'
 
     # ---- stages
@@ -162,6 +163,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _host(view, inputs.get('host'), tr)
     _router(view.nodes['router'], inputs.get('router'), tr)
     _local(view.nodes['local'], inputs.get('local'), tr)
+    _digi(view.nodes['digi'], inputs.get('digi'), tr)
     _bbs(view.nodes['bbs'], inputs.get('bbs'), tr)
     _aprs(view.nodes['aprs'], inputs.get('aprs'), tr)
 
@@ -255,6 +257,17 @@ def _local(node: SchemaNode, ll: Optional[dict], tr):
         return
     node.lines = [f"{tr('sy_stations')} {ll.get('stations', 0)}", f"{tr('sy_open')} {ll.get('open', 0)}"]
     node.state = ACTIVE if ll.get('open') else (OK if ll.get('stations') else OFF)
+
+
+def _digi(node: SchemaNode, d: Optional[dict], tr):
+    if _nodata(node, d, tr):
+        return
+    active = int(d.get('active', 0))
+    node.lines = [f"{tr('sy_lg_active')} {active}"]
+    for route in list(d.get('routes') or [])[:2]:
+        src_port, dst_port = route[0], route[1]
+        node.lines.append(f"P{src_port}→{'?' if dst_port is None else 'P' + str(dst_port)}")
+    node.state = ACTIVE if active else OK
 
 
 def _bbs(node: SchemaNode, b: Optional[dict], tr):

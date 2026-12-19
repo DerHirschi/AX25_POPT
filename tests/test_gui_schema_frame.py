@@ -1,0 +1,72 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""SY2 (GUI-37): texts of the selection panel, digi box, and the canvas layout (boxes never overlap)."""
+import unittest
+
+from gui.schema import model as m
+from gui.schema.demo import demo_inputs
+from gui.schema.frame import conn_detail, fmt_duration, pick_detail
+from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas
+
+
+def view():
+    return m.build_view(demo_inputs(1000.0, 1))
+
+
+class TestPanelTexts(unittest.TestCase):
+    def test_duration(self):
+        self.assertEqual(fmt_duration(3725), '01:02:05')
+        self.assertEqual(fmt_duration(None), '')
+
+    def test_conn_detail(self):
+        v = view()
+        conn = next(c for c in v.conns if c.uid == 'T1')
+        text = conn_detail(conn, v, lambda k: k)
+        self.assertIn('MD4DEF', text)
+        self.assertIn('P4 TELNET → sy_security → sy_host', text)
+        self.assertIn('Telnet Port 4: schützt, 1 Sperre', text)
+
+    def test_pick_node_and_edge(self):
+        v = view()
+        self.assertIn('sy_state_warn', pick_detail('node', 'router', v, lambda k: k))
+        edge = pick_detail('edge', 'port:3|security', v, lambda k: k)
+        self.assertIn('UDP', edge)
+        self.assertIn('AXIP Port 3', edge)
+        self.assertEqual(pick_detail('node', 'nothing', v, lambda k: k), '')
+        self.assertEqual(pick_detail('edge', 'a|b', v, lambda k: k), '')
+
+
+class TestDigiBox(unittest.TestCase):
+    def test_digi_from_snapshot(self):
+        v = view()
+        self.assertEqual(v.nodes['digi'].state, m.ACTIVE)
+        self.assertIn('P0→P0', v.nodes['digi'].lines)
+
+    def test_digi_without_source(self):
+        inputs = demo_inputs(1000.0, 1)
+        inputs['digi'] = None
+        v = m.build_view(inputs)
+        self.assertEqual(v.nodes['digi'].state, m.NODATA)
+
+    def test_digi_route_not_yet_up(self):
+        inputs = demo_inputs(1000.0, 1)
+        inputs['digi'] = {'active': 1, 'routes': [(1, None, 'TEST02', 'TEST03')]}
+        self.assertIn('P1→?', m.build_view(inputs).nodes['digi'].lines)
+
+
+class TestLayout(unittest.TestCase):
+    def test_every_model_column_has_a_place(self):
+        self.assertEqual(len(COL_WEIGHTS), max(COL_INDEX.values()) + 1)
+        cols = {n.slot[0] for n in view().nodes.values()}
+        self.assertTrue(cols <= set(COL_INDEX))
+
+    def test_boxes_do_not_overlap(self):
+        for width, height in ((1320, 760), (800, 450)):
+            boxes = list(SchemaCanvas._layout(None, view(), width, height).values())
+            for i, (x1, y1, w1, h1) in enumerate(boxes):
+                for x2, y2, w2, h2 in boxes[i + 1:]:
+                    apart = x1 + w1 <= x2 or x2 + w2 <= x1 or y1 + h1 <= y2 or y2 + h2 <= y1
+                    self.assertTrue(apart, (width, (x1, y1), (x2, y2)))
+
+
+if __name__ == '__main__':
+    unittest.main()

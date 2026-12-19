@@ -1,0 +1,197 @@
+"""SystemSchemaFrame (DEV-GUI SY2): system schema canvas + connection list + selection panel.
+
+A building block (sketch §8): own window (gui/schema/window.py), later a tab of the security window and,
+compact, the side frame. Read-only: no sending, disconnecting or blocking from here (user N23/8); the only
+action is the existing RM1 monitor filter "only this call" (N23/6).
+
+source: callable returning the inputs dict of gui/schema/model.py; None = demo mode with simulated data.
+The frame works only while it is visible, every TICK seconds (N23/4).
+"""
+import time
+import tkinter as tk
+from tkinter import ttk
+from typing import Callable, Optional
+
+from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
+from gui.guiMain.mon_filter_model import only_call_config
+from gui.schema import model as m
+from gui.schema.canvas import SchemaCanvas
+from gui.schema.demo import demo_inputs
+
+TICK = 2.0
+CONN_COLUMNS = (('call', 'sy_col_call', 110), ('port', 'Port', 45), ('kind', 'sy_col_kind', 50),
+                ('time', 'sy_col_time', 70))
+
+
+def fmt_duration(sec) -> str:
+    if not isinstance(sec, (int, float)):
+        return ''
+    sec = int(sec)
+    return f'{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}'
+
+
+def conn_detail(conn: m.SchemaConn, view: m.SchemaView, tr) -> str:
+    """Text of the selection panel for a connection (Tk-free)."""
+    names = [view.nodes[n].title for n in conn.path if n in view.nodes]
+    lines = [f'{conn.call}   ({conn.kind}, Port {conn.port if conn.port is not None else "–"})',
+             f"{tr('sy_path')}: {' → '.join(names) if names else '–'}",
+             f"{tr('sy_since')} {fmt_duration(conn.since)}   ▲ {conn.tx if conn.tx is not None else '–'} B"
+             f"   ▼ {conn.rx if conn.rx is not None else '–'} B"
+             + (f"   RTT {conn.rtt:.1f} s" if isinstance(conn.rtt, (int, float)) else ''),
+             f"{tr('sy_warnings')}: {'; '.join(conn.warnings) if conn.warnings else tr('sy_none')}"]
+    return '\n'.join(lines)
+
+
+def pick_detail(kind: str, ident: str, view: m.SchemaView, tr) -> str:
+    """Text of the selection panel for a clicked box or line (Tk-free)."""
+    if kind == 'node':
+        node = view.nodes.get(ident)
+        if node is None:
+            return ''
+        mark = m.STATE_MARK.get(node.state, '')
+        return '\n'.join([f'{node.title} {mark}'.strip(), tr(f'sy_state_{node.state}')] + node.lines)
+    a, _, b = ident.partition('|')
+    e = view.edge(a, b)
+    if e is None:
+        return ''
+    na, nb = view.nodes.get(a), view.nodes.get(b)
+    lines = [f"{na.title if na else a} ↔ {nb.title if nb else b}   {e.proto}".rstrip(),
+             f"{tr(f'sy_state_{e.state}')}   {m.fmt_rate(e.rate) if e.rate else ''}".rstrip()]
+    if e.sec_level or e.sec_text:
+        lines.append(f"Security: {e.sec_text or e.sec_level}")
+    return '\n'.join(lines)
+
+
+class SystemSchemaFrame(ttk.Frame):
+    def __init__(self, master, gui_root, source: Optional[Callable[[], dict]] = None, style: str = 'dark',
+                 compact: bool = False):
+        super().__init__(master)
+        self._gui_root = gui_root
+        self._source = source
+        self._demo = source is None
+        self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
+        self._view: Optional[m.SchemaView] = None
+        self._next = 0.0
+        self._step = 0
+        self._demo_t0 = time.time()
+        self._selected = ''          # uid of the chosen connection
+        self._conn_sig = None
+        self._style_var = tk.BooleanVar(self, value=(style != 'dark'))
+        tr = self._tr
+
+        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick)
+        if compact:
+            self.canvas.pack(fill='both', expand=True)
+            self._tree = None
+            return
+        right = ttk.Frame(self)
+        right.pack(side='right', fill='y', padx=4, pady=4)
+        self.canvas.pack(side='left', fill='both', expand=True)
+
+        ttk.Label(right, text=tr('sy_conns')).pack(anchor='w')
+        tree_f = ttk.Frame(right)
+        tree_f.pack(fill='both', expand=True)
+        self._tree = ttk.Treeview(tree_f, columns=[c[0] for c in CONN_COLUMNS], show='headings', height=12,
+                                  selectmode='browse')
+        for key, label, width in CONN_COLUMNS:
+            self._tree.heading(key, text=tr(label) if label.startswith('sy_') else label)
+            self._tree.column(key, width=width, stretch=False, anchor='w')
+        bar = ttk.Scrollbar(tree_f, orient='vertical', command=self._tree.yview)
+        self._tree.configure(yscrollcommand=bar.set)
+        self._tree.pack(side='left', fill='both', expand=True)
+        bar.pack(side='left', fill='y')
+        self._tree.bind('<<TreeviewSelect>>', self._on_select)
+
+        self._detail_var = tk.StringVar(self, value=tr('sy_select_hint'))
+        ttk.Label(right, textvariable=self._detail_var, justify='left', wraplength=280,
+                  font='TkFixedFont').pack(fill='x', pady=6)
+        self._mon_btn = ttk.Button(right, text=tr('sy_monitor_btn'), command=self._monitor_only,
+                                   state='disabled')
+        self._mon_btn.pack(fill='x')
+        self._hint_var = tk.StringVar(self, value=tr('sy_demo') if self._demo else '')
+        ttk.Label(right, textvariable=self._hint_var, justify='left', wraplength=280).pack(fill='x', pady=4)
+        ttk.Checkbutton(right, text=tr('sy_theme_follow'), variable=self._style_var,
+                        command=self._on_style).pack(anchor='w', pady=4)
+
+    # ---------------------------------------------------------------- tick
+    def tasker(self) -> bool:
+        now = time.time()
+        if now < self._next:
+            return False
+        self._next = now + TICK
+        try:
+            if not self.winfo_viewable():
+                return False
+        except tk.TclError:
+            return False
+        self.tick(now)
+        return True
+
+    def tick(self, now: Optional[float] = None):
+        now = time.time() if now is None else now
+        if self._demo:
+            self._step += 1
+            inputs = demo_inputs(self._demo_t0 + TICK * self._step, self._step)   # demo clock in 2 s steps
+        else:
+            inputs = self._source()
+        self._view = m.build_view(inputs, self._view, self._tr)
+        self._fill_conns()
+        conn = self._conn()
+        self.canvas.show(self._view, conn.path if conn else [])
+        if conn is not None:
+            self._detail_var.set(conn_detail(conn, self._view, self._tr))
+
+    @property
+    def view(self) -> Optional[m.SchemaView]:
+        return self._view
+
+    # ---------------------------------------------------------------- connections
+    def _conn(self) -> Optional[m.SchemaConn]:
+        if self._view is None or not self._selected:
+            return None
+        return next((c for c in self._view.conns if c.uid == self._selected), None)
+
+    def _fill_conns(self):
+        if self._tree is None or self._view is None:
+            return
+        sig = tuple((c.uid, c.call, c.port, c.kind, int(c.since or 0) // 60) for c in self._view.conns)
+        if sig == self._conn_sig:
+            return
+        self._conn_sig = sig
+        self._tree.delete(*self._tree.get_children())
+        for c in self._view.conns:
+            self._tree.insert('', 'end', iid=c.uid, values=(c.call, '' if c.port is None else c.port, c.kind,
+                                                            fmt_duration(c.since)))
+        if self._selected and self._tree.exists(self._selected):
+            self._tree.selection_set(self._selected)
+        elif self._selected:                      # the chosen connection has ended
+            self._selected = ''
+            self._mon_btn.configure(state='disabled')
+            self._detail_var.set(self._tr('sy_select_hint'))
+
+    def _on_select(self, _event=None):
+        sel = self._tree.selection()
+        self._selected = sel[0] if sel else ''
+        conn = self._conn()
+        if conn is None or self._view is None:
+            return
+        self._detail_var.set(conn_detail(conn, self._view, self._tr))
+        self._mon_btn.configure(state='disabled' if self._demo else 'normal')
+        self.canvas.show(self._view, conn.path)
+
+    def _on_pick(self, kind: str, ident: str):
+        if self._view is not None:
+            self._detail_var.set(pick_detail(kind, ident, self._view, self._tr))
+
+    def _on_style(self):
+        self.canvas.set_style('theme' if self._style_var.get() else 'dark')
+
+    # ---------------------------------------------------------------- monitor (existing RM1 filter)
+    def _monitor_only(self):
+        conn = self._conn()
+        root = self._gui_root
+        if conn is None or self._demo or not hasattr(root, 'set_mon_filter'):
+            return
+        root.set_mon_filter(only_call_config(root.mon_filter.to_config(), conn.call))
+        self._hint_var.set(self._tr('sy_monitor_set'))

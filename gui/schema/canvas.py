@@ -1,0 +1,261 @@
+"""Drawing layer of the system schema (DEV-GUI SY2): one tk.Canvas, model in gui/schema/model.py.
+
+Boxes at their grid slots, right-angled lines with direction arrows, a security circle on the outer lines
+(○ empty / ◐ half / ● full, '?' without data, '!' alert, '…' busy), the chosen path drawn wider underneath.
+The canvas is rebuilt only when the view signature, the size, the style or the selection change; otherwise
+only the text items get new numbers (no flicker, little load).
+"""
+import time
+import tkinter as tk
+import tkinter.font as tkfont
+from typing import Callable, Dict, List, Optional
+
+from gui.routing.common import palette, theme_background, theme_foreground, is_dark
+from gui.schema import model as m
+
+# control-room style (user N23/5: default, switchable to "follow the theme")
+DARK = {'bg': '#101418', 'fg': '#d8dee4', 'dim': '#6b7785', m.OK: '#3ddc84', m.ACTIVE: '#4fc3f7',
+        m.WARN: '#ffb300', m.FAULT: '#ff5252', m.OFF: '#6b7785', m.NODATA: '#6b7785', 'sel': '#e040fb'}
+THEME_STATE = {m.OK: 'up', m.ACTIVE: 'static', m.WARN: 'wait', m.FAULT: 'down', m.OFF: 'off', m.NODATA: 'off',
+               'sel': 'own', 'dim': 'off'}
+# grid: model columns 0 radio ports, 1-3 stages, 4 IP side; narrow lanes between the port columns and the
+# stages carry the outer lines, so they never cross a stage box
+COL_WEIGHTS = (1.0, 0.3, 1.0, 1.0, 1.0, 0.3, 1.0)
+COL_INDEX = {0: 0, 1: 2, 2: 3, 3: 4, 4: 6}
+HEADER_H, LEGEND_H = 34, 30
+MIN_W, MIN_H = 900, 520     # below: compact boxes (title and state only)
+
+
+def colors(widget, style: str) -> dict:
+    if style == 'dark':
+        return dict(DARK)
+    pal = palette(widget)
+    out = {key: pal[name] for key, name in THEME_STATE.items()}
+    out['bg'] = theme_background(widget) or ('#202020' if is_dark(widget) else '#f0f0f0')
+    out['fg'] = theme_foreground(widget)
+    return out
+
+
+class SchemaCanvas(tk.Canvas):
+    def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
+                 on_pick: Optional[Callable[[str, str], None]] = None):
+        super().__init__(master, highlightthickness=0, width=MIN_W, height=MIN_H)
+        self._tr = tr
+        self._style = style
+        self._on_pick = on_pick
+        self._view: Optional[m.SchemaView] = None
+        self._path: List[str] = []
+        self._sig = None
+        self._texts: Dict[str, int] = {}        # node id -> text item of its lines
+        self._header_item = None
+        self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
+        base = tkfont.nametofont('TkFixedFont')
+        self._f_text = base.copy()
+        self._f_title = base.copy()
+        self._f_title.configure(weight='bold')
+        self.bind('<Configure>', lambda _e: self.redraw(force=True))
+        self.tag_bind('pick', '<Button-1>', self._click)
+
+    # ---------------------------------------------------------------- public
+    def set_style(self, style: str):
+        self._style = style
+        self.redraw(force=True)
+
+    def show(self, view: m.SchemaView, path: Optional[List[str]] = None):
+        self._view = view
+        self._path = list(path or [])
+        self.redraw()
+
+    def redraw(self, force: bool = False):
+        view = self._view
+        if view is None:
+            return
+        width, height = self.winfo_width(), self.winfo_height()
+        sig = (view.signature(), width, height, self._style, tuple(self._path))
+        if sig == self._sig and not force:
+            self._update_texts(view)
+            return
+        self._sig = sig
+        self._draw(view, width, height)
+
+    # ---------------------------------------------------------------- layout
+    def _layout(self, view: m.SchemaView, width: int, height: int) -> Dict[str, tuple]:
+        rows = max([5] + [n.slot[1] + 1 for n in view.nodes.values()])
+        unit = width / sum(COL_WEIGHTS)
+        starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
+        row_h = (height - HEADER_H - LEGEND_H) / rows
+        compact = width < MIN_W or height < MIN_H
+        box_w = min(220.0, unit - 16)
+        box_h = min(row_h - 12, 40.0 if compact else 84.0)
+        boxes = {}
+        for node in view.nodes.values():
+            col, row = node.slot
+            x = starts[COL_INDEX[col]] + (unit - box_w) / 2
+            y = HEADER_H + row * row_h + (row_h - box_h) / 2
+            boxes[node.id] = (x, y, box_w, box_h)
+        return boxes
+
+    @staticmethod
+    def _anchor(box, side: str, k: int = 0, n: int = 1):
+        x, y, w, h = box
+        frac = (k + 1) / (n + 1)
+        if side == 'l':
+            return x, y + h * frac
+        if side == 'r':
+            return x + w, y + h * frac
+        if side == 't':
+            return x + w * frac, y
+        return x + w * frac, y + h
+
+    def _sides(self, a, b):
+        ax, ay, aw, ah = a
+        bx, by, bw, bh = b
+        if ax + aw < bx:
+            return 'r', 'l'
+        if bx + bw < ax:
+            return 'l', 'r'
+        return ('b', 't') if ay < by else ('t', 'b')
+
+    # ---------------------------------------------------------------- draw
+    def _draw(self, view: m.SchemaView, width: int, height: int):
+        self.delete('all')
+        self._texts.clear()
+        c = colors(self, self._style)
+        self.configure(background=c['bg'])
+        if width < 100 or height < 100:
+            return
+        boxes = self._boxes = self._layout(view, width, height)
+        compact = width < MIN_W or height < MIN_H
+        on_path = set(zip(self._path, self._path[1:])) | set(zip(self._path[1:], self._path))
+        # spread the ends of several lines on one side of a box
+        ends: Dict[tuple, list] = {}
+        geo = []
+        for e in view.edges:
+            if e.a not in boxes or e.b not in boxes:
+                continue
+            sa, sb = self._sides(boxes[e.a], boxes[e.b])
+            ends.setdefault((e.a, sa), []).append(e)
+            ends.setdefault((e.b, sb), []).append(e)
+            geo.append((e, sa, sb))
+        for (nid, side), lst in ends.items():
+            key = (lambda ed: boxes[ed.b if ed.a == nid else ed.a][1]) if side in 'lr' else \
+                (lambda ed: boxes[ed.b if ed.a == nid else ed.a][0])
+            lst.sort(key=key)
+        for e, sa, sb in geo:
+            la, lb = ends[(e.a, sa)], ends[(e.b, sb)]
+            p1 = self._anchor(boxes[e.a], sa, la.index(e), len(la))
+            p2 = self._anchor(boxes[e.b], sb, lb.index(e), len(lb))
+            self._draw_edge(e, p1, p2, sa, c, (e.a, e.b) in on_path, la.index(e))
+        for node in view.nodes.values():
+            self._draw_node(node, boxes[node.id], c, node.id in self._path, compact)
+        self._draw_header(view, width, c)
+        self._draw_legend(height, c)
+
+    def _draw_edge(self, e: m.SchemaEdge, p1, p2, side: str, c: dict, selected: bool, lane: int = 0):
+        (x1, y1), (x2, y2) = p1, p2
+        outer = e.a.startswith(('port:', 'mcast', 'aprsis', 'more:'))
+        if side in 'lr' and outer:
+            # outer lines: own lane right next to their port box, the security circle on the stub before it,
+            # so lines of several ports neither cross the stage boxes nor hide each other's circles
+            sign = 1 if side == 'r' else -1
+            xm = x1 + sign * (30 + 6 * lane)
+            pts = (x1, y1, xm, y1, xm, y2, x2, y2)
+            mid = (x1 + sign * 14, y1)
+        elif side in 'lr':
+            xm = (x1 + x2) / 2
+            pts = (x1, y1, xm, y1, xm, y2, x2, y2)
+            mid = (xm, (y1 + y2) / 2)
+        else:
+            ym = (y1 + y2) / 2
+            pts = (x1, y1, x1, ym, x2, ym, x2, y2)
+            mid = ((x1 + x2) / 2, ym)
+        col = c.get(e.state, c[m.OK])
+        width = {1: 1, 2: 2, 3: 4}[e.width]
+        dash = (4, 4) if e.state in (m.OFF, m.NODATA) else None
+        tag = ('pick', f'e:{e.a}|{e.b}')
+        if selected:
+            self.create_line(*pts, fill=c['sel'], width=width + 7, tags=tag)
+        arrow = None if e.state in (m.OFF, m.NODATA) else 'both'
+        self.create_line(*pts, fill=col, width=width, dash=dash, arrow=arrow, arrowshape=(8, 10, 3), tags=tag)
+        if e.proto:
+            if outer:       # beside the port box, above the stub
+                anchor = 'sw' if side == 'r' else 'se'
+                px, py = x1 + (3 if side == 'r' else -3), y1 - 10
+            else:
+                anchor, px, py = 'sw', mid[0] + 6, mid[1] - 12
+            self.create_text(px, py, text=e.proto, anchor=anchor, fill=c['fg'], font=self._f_text, tags=tag)
+        if e.a.startswith(('port:', 'mcast')) and (e.sec_level or e.sec_text):
+            self._circle(mid[0], mid[1], e, col, c, tag)
+
+    def _circle(self, x, y, e: m.SchemaEdge, col: str, c: dict, tag):
+        r = 8
+        self.create_oval(x - r, y - r, x + r, y + r, outline=col, width=2, fill=c['bg'], tags=tag)
+        if e.sec_level is None:
+            self.create_text(x, y, text='?', fill=col, font=self._f_text, tags=tag)
+        elif e.sec_level == 'full':
+            self.create_oval(x - r, y - r, x + r, y + r, outline=col, width=2, fill=col, tags=tag)
+        elif e.sec_level == 'half':
+            self.create_arc(x - r, y - r, x + r, y + r, start=90, extent=180, fill=col, outline=col, tags=tag)
+        mark = {'alert': '!', 'busy': '…'}.get(e.sec_alarm, '')
+        if mark:
+            self.create_text(x + r + 3, y - r, text=mark, anchor='w', fill=c[m.WARN], font=self._f_title, tags=tag)
+
+    def _draw_node(self, node: m.SchemaNode, box, c: dict, selected: bool, compact: bool):
+        x, y, w, h = box
+        col = c.get(node.state, c[m.OK])
+        tag = ('pick', f'n:{node.id}')
+        dash = (4, 3) if node.state in (m.OFF, m.NODATA) else None
+        self.create_rectangle(x, y, x + w, y + h, outline=col, width=2, dash=dash, fill=c['bg'], tags=tag)
+        if selected:
+            self.create_rectangle(x - 4, y - 4, x + w + 4, y + h + 4, outline=c['sel'], width=2, tags=tag)
+        mark = m.STATE_MARK.get(node.state, '')
+        title = node.title.upper() if node.state == m.FAULT else node.title
+        self.create_text(x + 7, y + 5, text=f'{title} {mark}'.strip(), anchor='nw', fill=col, font=self._f_title,
+                         tags=tag)
+        if not compact:
+            self._texts[node.id] = self.create_text(x + 7, y + 23, text='\n'.join(node.lines), anchor='nw',
+                                                    fill=c['fg'], font=self._f_text, tags=tag)
+
+    def _header_text(self, view: m.SchemaView) -> str:
+        h = view.header
+        conns = '–' if h['conns'] is None else h['conns']
+        clock = time.strftime('%H:%M:%S', time.localtime(view.ts)) if view.ts else ''
+        return (f"{clock}   ▲ {m.fmt_rate(h['rate_tx'])}  ▼ {m.fmt_rate(h['rate_rx'])}   "
+                f"CONN {conns}   ⚠ {h['warnings']}")
+
+    def _draw_header(self, view: m.SchemaView, width: int, c: dict):
+        self.create_text(12, 8, text=self._tr('sy_title'), anchor='nw', fill=c['fg'], font=self._f_title)
+        self._header_item = self.create_text(width - 12, 8, text=self._header_text(view), anchor='ne',
+                                             fill=c['fg'], font=self._f_text)
+
+    def _draw_legend(self, height: int, c: dict):
+        y = height - LEGEND_H + 8
+        items = [('━ ok', c[m.OK]), ('━ ' + self._tr('sy_lg_active'), c[m.ACTIVE]),
+                 ('━ ⚠ ' + self._tr('sy_lg_warn'), c[m.WARN]), ('━ ✖ ' + self._tr('sy_lg_fault'), c[m.FAULT]),
+                 ('┅ ' + self._tr('sy_off') + ' / ?', c[m.OFF]), ('━ ' + self._tr('sy_lg_path'), c['sel']),
+                 ('○ ◐ ● Security', c['fg'])]
+        x = 12
+        for text, col in items:
+            item = self.create_text(x, y, text=text, anchor='nw', fill=col, font=self._f_text)
+            bbox = self.bbox(item)
+            x = (bbox[2] if bbox else x + 100) + 18
+
+    def _update_texts(self, view: m.SchemaView):
+        for nid, item in self._texts.items():
+            node = view.nodes.get(nid)
+            if node is not None:
+                self.itemconfigure(item, text='\n'.join(node.lines))
+        if self._header_item is not None:
+            self.itemconfigure(self._header_item, text=self._header_text(view))
+
+    # ---------------------------------------------------------------- pick
+    def _click(self, _event):
+        if self._on_pick is None:
+            return
+        for tag in self.gettags('current'):
+            if tag.startswith('n:'):
+                self._on_pick('node', tag[2:])
+                return
+            if tag.startswith('e:'):
+                self._on_pick('edge', tag[2:])
+                return
