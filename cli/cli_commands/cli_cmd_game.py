@@ -117,7 +117,7 @@ class CliCmdGame(CliModulBase):
             return '\r' + self._manager.lobby_text(lang)
         sub = args[0].upper()
         if sub in ('?', 'H', 'HELP'):
-            return '\r' + self.HELP[lang_col(lang)]
+            return self._cliMain.help_page('GAME', fallback_en=False) or '\r' + self.HELP[lang_col(lang)]
         if sub in ('RULES', 'REGELN', 'R?'):
             gcls = find_game(args[1]) if len(args) > 1 else None
             if gcls is None:

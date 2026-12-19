@@ -252,5 +252,43 @@ class TestCliHelpCommands(HelpDirs):
             lines_ok(self, self.run_cmd(self.cli(typ, sysop=True), 'cmd_help'))
 
 
+
+class TestSubHelp(HelpDirs):
+    """ DefaultCLI.help_page(): sub help of modules ('SEC ?', 'GAME ?', '//H' in the APRS chat) """
+    def cli(self, **kw):
+        c, sent = make_cli('NODE', **kw)
+        c._help_cmds._store = self.store
+        return c
+
+    def test_no_page_empty(self):
+        self.assertEqual(self.cli().help_page('CONNECT'), '')
+        self.assertEqual(self.cli().help_page('NOSUCHCMD'), '')
+
+    def test_page_and_sub(self):
+        self.put(self.shipped, 'en', 'connect.txt', CONNECT_EN)
+        c = self.cli()
+        self.assertIn('=== CONNECT (C) ===', c.help_page('connect'))
+        self.assertIn('Digipeaters', c.help_page('CONNECT', 'VIA'))
+        self.assertEqual(c.help_page('CONNECT', 'NOPE'), '')
+
+    def test_fallback_en_switch(self):
+        self.put(self.shipped, 'en', 'connect.txt', CONNECT_EN)
+        de = self.cli(lang=LANG_DE)
+        self.assertIn('Connects you', de.help_page('CONNECT'))
+        self.assertEqual(de.help_page('CONNECT', fallback_en=False), '')
+        self.put(self.shipped, 'de', 'connect.txt', '@short Verbinden\nVerbindet dich.\n')
+        self.assertIn('Verbindet dich.', de.help_page('CONNECT', fallback_en=False))
+
+    def test_game_question_mark(self):
+        c = self.cli(lang=LANG_DE)
+        c.set_parameter([b'?'])
+        self.put(self.shipped, 'en', 'game.txt', '@short Games\nNew game help.\n')
+        old = c._game_cmds.cmd_game()           # only EN page: the old (translated) text stays
+        self.assertNotIn('New game help.', old)
+        self.put(self.shipped, 'de', 'game.txt', '@short Spiele\nNeue Spielhilfe.\n')
+        c.set_parameter([b'?'])
+        self.assertIn('Neue Spielhilfe.', c._game_cmds.cmd_game())
+
+
 if __name__ == '__main__':
     unittest.main()

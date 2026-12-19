@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (logout, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Sysop-Login beenden
+@syntax LOGOUT
+@see SYS
+Beendet den Sysop-Status dieser Verbindung. Ohne Login passiert nichts.

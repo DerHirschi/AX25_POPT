@@ -55,6 +55,11 @@ class DefaultCLI(object):
     CMDS_BELL = (
         CliCmd('BELL', 2, '_cmd_bell', short_key='cmd_help_bell', area='general'),
     )
+    # Sysop login (handlers in BaycomLoginServer, see self._BaycomAuth_srv)
+    CMDS_AUTH = (
+        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop'),
+        CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop'),
+    )
 
     def __init__(self, connection):
         self._logTag = f"CLI-{self.cli_name}: "
@@ -167,12 +172,8 @@ class DefaultCLI(object):
         self._register(self._cli_cfg_cmds,    self._cli_cfg_cmds.CLI_CMDS)
         self._register(self._help_cmds,       self._help_cmds.CLI_CMDS)
         self._register(self._game_cmds,       self._game_cmds.CLI_CMDS)
-        # CMD: (needed lookup len(cmd), cmd_fnc, Help-Str, Str-Vars allowed) - not yet declared (B5)
-        # === Baycom Auth
-        self._command_set['SYS']    = (3, self._BaycomAuth_srv.cmd_baycomSrv_login,  "Sys Login (BaycomAuth)", False)
-        self._command_set['LOGOUT'] = (4, self._BaycomAuth_srv.cmd_baycomSrv_logout, "Sys Logout", False)
-        # === Security system (sysop)
-        self._command_set['SEC']    = (3, self._security_cmds.cmd_sec, "Security: bans, calls, events (SEC ?)", False)
+        self._register(self._BaycomAuth_srv,  self.CMDS_AUTH)          # SYS LOGOUT
+        self._register(self._security_cmds,   self._security_cmds.CLI_CMDS)
         # ==== Monitor
         self._register(self._CliMonitor,      self._CliMonitor.CLI_CMDS)
 
@@ -230,6 +231,11 @@ class DefaultCLI(object):
     @property
     def CliMonitor(self):
         return self._CliMonitor
+
+    def help_page(self, name: str, sub: str = '', fallback_en: bool = True) -> str:
+        """ Help page of a command for the sub help of a module ('SEC ?', 'GAME ?', '//H').
+            '' if there is none: the module keeps its own text. """
+        return self._help_cmds.page_text(name, sub, fallback_en)
 
     ########################################################
     @property

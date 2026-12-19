@@ -11,8 +11,10 @@ CLI commands HELP and ? (help system, DEV-CLI P0; TNN like):
 Help is only given for commands the user may use: anything else gets "No HELP available" (TNN),
 so the help never tells which sysop commands exist.
 """
+import os
+
 from cli.cli_help import help_render as render
-from cli.cli_help.help_store import HELP_STORE
+from cli.cli_help.help_store import HELP_STORE, lang_dir
 from cli.cli_help.registry import CliCmd, resolve_cmd, default_help_key, ACCESS_RIGHTS
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import get_strTab
@@ -116,6 +118,26 @@ class CliCmdHelp(CliModulBase):
                 return render.no_help(f'{name} {rest[0]}')
         return render.detail_page(name, min_len, self._short(name), page, sub=sub,
                                   is_sysop=self._is_sysop(), access=access)
+
+    def page_text(self, name: str, sub: str = '', fallback_en: bool = True) -> str:
+        """ Rendered help page of a command for its own sub help ('SEC ?', 'GAME ?', '//H').
+            '' = no page (the caller keeps its old text). fallback_en=False: only a page in
+            the user's language (the old text may be translated, an EN page would not be). """
+        name = str(name).upper()
+        if name not in self._cliMain.command_set:
+            return ''
+        page = self._store.get_page(self._key(name), self._lang)
+        if page is None:
+            return ''
+        if not fallback_en and os.sep + lang_dir(self._lang) + os.sep not in page.path:
+            return ''
+        sub = str(sub or '').upper()
+        if sub and sub not in page.subs:
+            return ''
+        meta = self._meta(name)
+        return self._out(render.detail_page(name, self._cliMain.command_set[name][0], self._short(name), page,
+                                            sub=sub, is_sysop=self._is_sysop(),
+                                            access=meta.access if meta else ACCESS_RIGHTS))
 
     def cmd_shelp(self):
         words = self._words()

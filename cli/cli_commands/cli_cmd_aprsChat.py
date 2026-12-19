@@ -192,7 +192,7 @@ class CliCmdAprsChat(CliModulBase):
 
         # Hilfe
         if text in ('//H', '//HELP', '//?'):
-            return self._aprs_chat_help()
+            return self._cliMain.help_page('ACHAT', fallback_en=False) or self._aprs_chat_help()
 
         # WIDE (set max Hops)
         if text in ('//WIDE', '//W', '//WI'):
