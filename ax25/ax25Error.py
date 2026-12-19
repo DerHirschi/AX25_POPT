@@ -17,13 +17,15 @@ class AX25EncodingERROR(Exception):
 
 
 class AX25DecodingERROR(Exception):
-    """ Received data is not a valid AX.25 frame (the decoder logs the reason at DEBUG/WARNING). """
-    def __init__(self, frame=None):
-        super().__init__()
+    """ Received data is not a valid AX.25 frame. reason says why ('too short');
+    the port that received it logs one line with it. """
+    def __init__(self, frame=None, reason: str = ''):
+        super().__init__(reason)
         self.payload = getattr(frame, 'payload', None) if frame is not None else None
+        self.reason = str(reason or '')
 
     def __str__(self):
-        return 'AX.25 decoding error'
+        return 'AX.25 decoding error' + (f': {self.reason}' if self.reason else '')
 
 
 class AX25DeviceERROR(Exception):

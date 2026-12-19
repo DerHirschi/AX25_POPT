@@ -1,4 +1,5 @@
 import datetime
+import logging
 import time
 
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
@@ -7,10 +8,10 @@ from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection
 from ax25.ax25_l3.ax25Connection import AX25Conn
-from ax25.ax25_l2.ax25dec_enc import AX25Frame, bytearray2hexstr
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
-from cfg.log_helpers import log_ctx
+from cfg.log_helpers import log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
@@ -722,14 +723,13 @@ class AX25Port(object):
         ax25frame = AX25Frame()
         try:
             ax25frame.decode_ax25frame(buf.raw_data)
-        except AX25DecodingERROR:
-            logger.warning("-------------------------------------------------------------------")
-            logger.warning(f'Port {self.port_id}: decoding: ')
-            logger.warning(f'Port {self.port_id}: org {buf.raw_data}')
-            logger.warning(f'Port {self.port_id}: hex {bytearray2hexstr(buf.raw_data)}')
-            logger.warning(f'Port {self.port_id}: kiss-org {buf.kiss_frame}')
-            logger.warning(f'Port {self.port_id}: kiss-hex {bytearray2hexstr(buf.kiss_frame)}')
-            logger.warning("-------------------------------------------------------------------")
+        except AX25DecodingERROR as ex:
+            # received garbage is not our error: one throttled WARNING per port, full frame at DEBUG
+            raw = buf.raw_data or b''
+            log_throttled(logger, logging.WARNING, ('ax25_decode', self.port_id),
+                          f"{log_ctx(self.port_id, self.portname)} {ex}, len {len(raw)}, hex {fmt_hex(raw, 32)}")
+            logger.debug(f"{log_ctx(self.port_id, self.portname)} {ex}, hex {fmt_hex(raw, 400)}, "
+                         f"kiss {fmt_hex(buf.kiss_frame or b'', 400)}")
             if buf.axip_add and buf.axip_add[0]:
                 get_security().report('axip', buf.axip_add[0], 'decode_error', port_id=self.port_id)
             return
