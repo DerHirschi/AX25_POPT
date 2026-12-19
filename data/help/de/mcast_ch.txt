@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (mcast_ch, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short MCast-Kanal wechseln
+@syntax CH <kanal>
+@see CHLIST, CHINFO
+Wechselt in einen anderen Kanal dieses AXIP-Multicast-Servers (siehe
+CHLIST). Private Kanäle (P) lassen sich so nicht betreten.
+Beispiel:
+  CH 2

@@ -1,5 +1,6 @@
 from cfg.constant import CLI_TYP_MCAST
 from cfg.logger_config import logger
+from cli.cli_help.registry import CliCmd
 from cli.cli_main.cliMain import DefaultCLI
 from fnc.socket_fnc import get_ip_by_hostname
 
@@ -11,22 +12,22 @@ class MCastCLI(DefaultCLI):
     sw_id = 'PoPTMCast'
     can_sidestop = True
 
-    # Extra CMDs for this CLI
+    # Extra CMDs for this CLI (registry, cli/cli_help/registry.py). CH replaces the
+    # terminal channel CH of DefaultCLI here (own help page mcast_ch).
+    CMDS_MCAST = (
+        CliCmd('CH',      2, '_cmd_mcast_move_channel',    short_key='cmd_help_mcast_move_ch', help_key='mcast_ch',
+               area='mcast'),
+        CliCmd('CHLIST',  3, '_cmd_mcast_channels',        short_key='cmd_help_mcast_channels', area='mcast'),
+        CliCmd('CHINFO',  3, '_cmd_mcast_channel_info',    short_key='cmd_help_mcast_ch_info', area='mcast'),
+        CliCmd('SETAXIP', 5, '_cmd_mcast_set_member_axip', short_key='cmd_help_mcast_set_axip', area='mcast'),
+    )
 
     def init(self):
         # NO USER-DB Ctext
         self._c_text = self.load_fm_file(self._stat_cfg_index_call + '.ctx')
         self._c_text = self._c_text.replace('\n', '\r')
         # Standard Commands ( GLOBAL )
-        self._command_set.update( {
-            # CMD: (needed lookup len(cmd), cmd_fnc, HElp-Str)
-            # MCAST ######################################################
-            'CH':       (2, self._cmd_mcast_move_channel, self._getTabStr_CLI('cmd_help_mcast_move_ch'), False),
-            'CHLIST':   (3, self._cmd_mcast_channels, self._getTabStr_CLI('cmd_help_mcast_channels'), False),
-            'CHINFO':   (3, self._cmd_mcast_channel_info, self._getTabStr_CLI('cmd_help_mcast_ch_info'), False),
-            'SETAXIP':  (5, self._cmd_mcast_set_member_axip, self._getTabStr_CLI('cmd_help_mcast_set_axip'), False),
-            ##############################################################
-        })
+        self._register(self, self.CMDS_MCAST)
 
         state_exec = {
             0: self._s0,  # C-Text
