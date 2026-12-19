@@ -145,7 +145,8 @@ class APRSsms:
     @staticmethod
     def _aprs_msg_sys_new_bn(aprs_pack: dict):
         try:
-            print(f"aprs Bulletin-MSG fm {aprs_pack['from']} {aprs_pack['port_id']} - {aprs_pack.get('message_text', '')}")
+            logger.debug(f"APRS: bulletin from {aprs_pack['from']} on port {aprs_pack['port_id']}: "
+                         f"{aprs_pack.get('message_text', '')}")
         except Exception as ex:
             logger.debug('_aprs_msg_sys_new_bn: Dummy')
             logger.debug(ex)

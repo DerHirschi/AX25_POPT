@@ -130,7 +130,6 @@ else:
                 logger.info(f"PoPT-MQTT: Befehl empfangen → {topic} | {payload}")
                 # Hier kannst du später weitere Befehle hinzufügen
             except Exception as e:
-                print(msg.payload)
                 logger.warning(f"PoPT-MQTT: Ungültiges JSON auf {msg.topic}: {e}")
                 logger.debug(f"PoPT-MQTT: payload: {msg.payload}")
 
@@ -145,10 +144,6 @@ else:
 
             logger.info(f"PoPT-Notify erhalten an: {station}, Text: {message}")
 
-
-            # Beispiel: Einfache Konsolenausgabe (ersetze durch deine echte Anzeige)
-            print(
-                f"\n=== PoPT NOTIFICATION ===\nNachricht: {message}\n========================\n")
 
 
         # ==================== DISCOVERY (alles zentral) ====================
