@@ -5,6 +5,8 @@ Fixes:
   negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen
 - Fehlendes APRS Symbol "/~" & "\~"
+- APRS-Digi: Ein Pfad mit "TRACE" ohne SSID brach die Verarbeitung des Pakets mit einem
+  Fehler ab; ungültige SSIDs im Pfad erzeugten eine ERROR-Zeile. Sendeverhalten unverändert.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
