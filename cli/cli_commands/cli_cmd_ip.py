@@ -24,6 +24,7 @@ from core.routing.constants import INP
 from core.routing.ip import ip_view
 from core.routing.ip.ip_codec import int2ip, ip2int, netmask
 from core.routing.ip.ip_kernel import setup_hint
+from core.routing.routing_db import user_port_filter
 
 PING_WAIT = 60          # s: a ping answer is still delivered to the user
 
@@ -70,9 +71,12 @@ class CliCmdIp(CliCmdRouting):
             ports = self._popt_handler.port_manager.ax25_ports
         except Exception:
             ports = {}
-        if word.isdigit() and int(word) in ports:
+        # virtual ports (Telnet) have no radio: no IP routes or ARP entries there
+        if word.isdigit() and int(word) in ports and not getattr(ports[int(word)], 'is_virtual_port', False):
             return int(word)
         for port_id, port in ports.items():
+            if getattr(port, 'is_virtual_port', False):
+                continue
             if str(getattr(port, 'portname', '') or '').upper() == word.upper():
                 return int(port_id)
         return None
@@ -236,6 +240,10 @@ class CliCmdIp(CliCmdRouting):
         prefix = self._prefix(engine)
         if address is None:
             return f'\r{prefix}Syntax: PING <ipaddr>\r'
+        if user_port_filter(self._connection) is not None:
+            # port filter of the user's port (Telnet link_ports): the IP route may lead over any
+            # port, so no PING (user decision 2026-12-19: never send on locked ports)
+            return f'\r{prefix}PING: not allowed on this port\r'
         with engine.db.lock:
             have_ip = bool(engine.ip.my_ip)
         if not have_ip:

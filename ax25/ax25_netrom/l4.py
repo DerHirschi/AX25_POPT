@@ -46,6 +46,7 @@ class Circuit:
         self.disc_wanted = False
         self.downlink = ''          # external local (L/L+) station this circuit is converted to (destca)
         self.end_cause = ''         # PoPT route check: 'node_lost' = ended because the node vanished
+        self.port_ok = None         # PoPT: port filter of the user's uplink port (Telnet link_ports)
         self.stats = dict(tx_frames=0, rx_frames=0, tx_bytes=0, rx_bytes=0, retries=0, naks=0, chokes=0)
         self.clear()
 
@@ -112,8 +113,8 @@ class NetRomL4:
                 return cir
         return None
 
-    def _to_l3(self, l3node: str, transport: bytes) -> bool:
-        ok = self.e.l3.send_l4(l3node, transport)
+    def _to_l3(self, l3node: str, transport: bytes, port_ok=None) -> bool:
+        ok = self.e.l3.send_l4(l3node, transport, port_ok)
         if not ok:
             self.e.stat('l4_no_route')
         return ok
@@ -178,17 +179,19 @@ class NetRomL4:
         for call in cir.uplink_via:
             data += codec.encode_ax25call(call)
         data.append(0)
-        self._to_l3(cir.l3node, bytes(data))
+        self._to_l3(cir.l3node, bytes(data), port_ok=cir.port_ok)
         self._t3(cir)
 
     def _sdisrq(self, cir: Circuit):
-        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, 0, codec.OP_DISCONNECT_REQUEST))
+        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, 0, codec.OP_DISCONNECT_REQUEST),
+                    port_ok=cir.port_ok)
         self._t3(cir)
 
     def _sndack(self, cir: Circuit):
         choke, nak = self._ack_flags(cir)
         opcode = codec.encode_opcode(codec.OP_INFO_ACK, choke=choke, nak=nak)
-        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, cir.vr & 0xFF, opcode))
+        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, cir.vr & 0xFF, opcode),
+                    port_ok=cir.port_ok)
 
     def _sndfrm(self, cir: Circuit, item: list):
         """sndfrm(): item = [data, more, seq, time_left, tries]"""
@@ -196,7 +199,7 @@ class NetRomL4:
         choke, nak = self._ack_flags(cir)
         opcode = codec.encode_opcode(codec.OP_INFO, choke=choke, nak=nak, more=more)
         transport = codec.l4_header(cir.part_idx, cir.part_id, seq & 0xFF, cir.vr & 0xFF, opcode) + data
-        self._to_l3(cir.l3node, transport)
+        self._to_l3(cir.l3node, transport, port_ok=cir.port_ok)
         item[3] = self._t1(cir, item[4])
         cir.stats['tx_frames'] += 1
         cir.stats['tx_bytes'] += len(data)
@@ -215,9 +218,10 @@ class NetRomL4:
             cir.disc_wanted = True
 
     # ---- connect (worker thread) -------------------------------------------
-    def connect(self, session, dest_node: str, user_call: str, uplink: str = '', uplink_via=None) -> Circuit | None:
-        """newcir()"""
-        node, best, _q = self.e.db.iscall(dest_node)
+    def connect(self, session, dest_node: str, user_call: str, uplink: str = '', uplink_via=None,
+                port_ok=None) -> Circuit | None:
+        """newcir(). port_ok (PoPT): port filter of the user's uplink port, kept for every frame."""
+        node, best, _q = self.e.db.iscall(dest_node, port_ok=port_ok)
         if node is None or best is None:
             return None
         cir = self._free()
@@ -236,6 +240,7 @@ class NetRomL4:
         cir.my_id = self._rand.randrange(256)
         cir.window = self.p['t_window']
         cir.disc_wanted = False
+        cir.port_ok = port_ok
         cir.tx_in.clear()
         self._new_state(cir, LINK_SETUP)
         self._sconrq(cir)
@@ -280,7 +285,8 @@ class NetRomL4:
                     self._end(cir, 'busy')
             return
         if opcode == codec.OP_DISCONNECT_REQUEST:
-            self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, 0, codec.OP_DISCONNECT_ACK))
+            self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, 0, codec.OP_DISCONNECT_ACK),
+                        port_ok=cir.port_ok)
             self._end(cir, 'disc')
             return
         if opcode == codec.OP_DISCONNECT_ACK:
@@ -364,6 +370,7 @@ class NetRomL4:
             return
         cir.clear()
         cir.outgoing = False
+        cir.port_ok = None          # incoming circuit: no uplink port filter
         cir.created = time.time()
         cir.user_call, cir.origin_node, cir.uplink, cir.uplink_via = user_call, org_node, uplink, via
         cir.part_idx, cir.part_id = idx, cid
@@ -397,14 +404,14 @@ class NetRomL4:
             else:
                 refuse = codec.l4_header(cir.part_idx, cir.part_id, 0, 0,
                                          codec.encode_opcode(codec.OP_CONNECT_ACK, choke=True))
-                self._to_l3(cir.l3node, refuse)
+                self._to_l3(cir.l3node, refuse, port_ok=cir.port_ok)
                 self._end(cir, 'busy')
         elif cir.state == CONNECTED and not ok:
             self.request_disconnect(cir)
 
     def _send_conack(self, cir: Circuit):
         transport = codec.l4_header(cir.part_idx, cir.part_id, cir.index, cir.my_id, codec.OP_CONNECT_ACK)
-        self._to_l3(cir.l3node, transport + bytes([cir.window & 0xFF]))
+        self._to_l3(cir.l3node, transport + bytes([cir.window & 0xFF]), port_ok=cir.port_ok)
 
     def _chksts(self, cir: Circuit, nr: int, opbyte: int):
         fropen = cir.unacked
@@ -461,6 +468,7 @@ class NetRomL4:
         """l4nsta(): circuit is gone, report to the session."""
         self._new_state(cir, DISCONNECTED)
         cir.clear()
+        cir.port_ok = None
         cir.tx_in.clear()
         session, cir.session = cir.session, None
         self.e.l4_event(cir, reason, session=session)

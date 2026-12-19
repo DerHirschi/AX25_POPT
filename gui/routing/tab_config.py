@@ -13,13 +13,14 @@ from tkinter import ttk, messagebox, simpledialog
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
-    LOCAL_LINK_TYPES, AUTO_LIMITS, get_station_ports, normalize_auto_cfg
+    LOCAL_LINK_TYPES, AUTO_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
-from gui.routing.auto_model import mode_texts, collect_auto
+from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
+    auto_peers_for_config, is_auto_link
 from gui.routing.common import SortableTree, palette
 from gui.routing.link_dialog import LinkDialog, port_choices
 
@@ -64,7 +65,7 @@ EXTERNAL_CHECK = 1.0        # s: how often the visible tab compares its base wit
 
 
 class ConfigTab(ttk.Frame):
-    parts = ()
+    parts = ('peers', 'auto')           # automatic links are listed with the configured ones
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -77,6 +78,8 @@ class ConfigTab(ttk.Frame):
         self._loading = False
         self._next_external = 0.0
         self._external_seen = None      # stored config already reported as not mergeable
+        self._auto_peers = []           # automatic links of the last snapshot (not in the config)
+        self._auto_snap = {}
         # ---- right column: save buttons, state, check list (keeps the full height for the tables) ----
         side = ttk.Frame(self, width=280)
         side.pack(side=tk.RIGHT, fill=tk.Y, padx=4, pady=4)
@@ -415,6 +418,12 @@ class ConfigTab(ttk.Frame):
                 s('rt_yes') if link['typ'] == 'N-' and link.get('constatus', True) else '',
                 ' '.join(link.get('no_export_via', [])), ' '.join(link.get('no_transit_with', [])), link['info'],
             ), ('up' if link['enabled'] else 'off',)))
+        for peer in auto_peers_for_config(self._auto_snap, self._cfg['links']):
+            rows.append((auto_iid(peer), (
+                f"{peer['alias']}:{peer['call']}" if peer.get('alias') else peer['call'],
+                peer.get('soll_typ') or peer.get('typ', ''), peer['port_id'], ' '.join(peer.get('digis', [])), '',
+                '', s('rt_cfg_auto_row'), '', '', '', s('rt_cfg_auto_row_info'),
+            ), ('static',)))
         self._links.set_rows(rows)
         self._ext.set_rows(ext_rows)
         calls = sorted({lk['call'] for lk in self._cfg['links']} |
@@ -488,6 +497,36 @@ class ConfigTab(ttk.Frame):
             return '', 0
         address, _, bits = text.partition('/')
         return address.strip(), bits.strip() or 32
+
+    # ================================================================ automatic links
+    def update_snapshot(self, snap: dict):
+        """Only the automatic links are taken from the snapshot; the list is rewritten when
+        one appears, goes or changes its type (not on every snapshot)."""
+        peers = [p for p in snap.get('peers', []) if is_auto_link(p, snap)]
+        if [(p['call'], p['port_id'], p.get('soll_typ'), p.get('alias')) for p in peers] != \
+                [(p['call'], p['port_id'], p.get('soll_typ'), p.get('alias')) for p in self._auto_peers]:
+            self._auto_peers = peers
+            self._auto_snap = dict(peers=peers, auto=snap.get('auto'))
+            self._fill_links()
+
+    def _auto_peer(self, iid: str):
+        return next((p for p in self._auto_peers if auto_iid(p) == iid), None)
+
+    def _keep_auto(self, peer):
+        """Edit on an automatic link: the link dialog prefilled with call, port and type; OK
+        puts it into the draft as configured link (it replaces the auto link when saved)."""
+        link = dict(getNew_link_cfg(), **link_from_auto(peer))
+        LinkDialog(self, port_choices(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
+                   new=True, link_calls=[lk['call'] for lk in self._cfg['links']
+                                         if lk['typ'] not in LOCAL_LINK_TYPES])
+
+    def _auto_off(self, peer):
+        """Delete on an automatic link: it cannot be deleted (autorouting would take it again),
+        so it goes into the draft as configured, disabled link."""
+        if not messagebox.askyesno(self._getTabStr('rt_btn_delete'),
+                                   self._getTabStr('rt_ask_auto_off_cfg').format(call=peer['call']), parent=self):
+            return
+        self._store_link(None, dict(getNew_link_cfg(), **link_off_from_auto(peer)))
 
     # ================================================================ changes made elsewhere
     def tasker(self) -> bool:
@@ -579,13 +618,19 @@ class ConfigTab(ttk.Frame):
         self._dialog(None, local)
 
     def _edit_link(self, local=False):
-        link = self._find_link((self._ext if local else self._links).selected())
+        iid = (self._ext if local else self._links).selected()
+        link = self._find_link(iid)
         if link is not None:
             self._dialog(link, local)
+        elif not local and self._auto_peer(iid) is not None:
+            self._keep_auto(self._auto_peer(iid))
 
     def _del_link(self, local=False):
-        link = self._find_link((self._ext if local else self._links).selected())
+        iid = (self._ext if local else self._links).selected()
+        link = self._find_link(iid)
         if link is None:
+            if not local and self._auto_peer(iid) is not None:
+                self._auto_off(self._auto_peer(iid))
             return
         if messagebox.askyesno(self._getTabStr('rt_btn_delete'),
                                self._getTabStr('rt_ask_delete_link').format(call=link['call'], port=link['port_id']),

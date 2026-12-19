@@ -27,6 +27,7 @@ from core.routing import cli_view
 from core.routing.admin import AdminError, PARMS_TAB, L4PARMS_TAB, find_param
 from core.routing.config import LINK_TYPES
 from core.routing.constants import PARAM_LIMITS, THENET
+from core.routing.routing_db import user_port_filter
 
 NRR_WAIT = 120          # s: answer of a route test is still delivered to the user
 
@@ -90,7 +91,8 @@ class CliCmdRouting(CliModulBase):
             args = ' '.join(words[:-2])
         text, test_call = cli_view.show_nodes(engine, args, dest=dest)
         if test_call:
-            uid, err = engine.route_trace(test_call, requester=self._to_call_str, via=via)
+            uid, err = engine.route_trace(test_call, requester=self._to_call_str, via=via,
+                                          port_ok=user_port_filter(self._connection))
             if uid:
                 self._pending_traces[uid] = time.time()
             elif err:

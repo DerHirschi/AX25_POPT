@@ -38,7 +38,7 @@ from core.routing.ip.ip_codec import PID_IP, PID_ARP, QST_CALL
 from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
-from core.routing.routing_db import RoutingDB
+from core.routing.routing_db import RoutingDB, user_port_filter
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
@@ -302,16 +302,21 @@ class RoutingEngine:
     def cli_l4_connect(self, conn, dest: str):
         """CLI thread: node CLI 'C <node|alias>' (TNN ccpcon() -> L4 connect): link the user's
         AX.25 connection with a new NET/ROM circuit. On the circuit's end the user is
-        returned to the node CLI. Returns (session | None, error text)."""
+        returned to the node CLI. Returns (session | None, error text).
+        A user port with a port filter (Telnet: link_ports, user decision 2026-12-19 'never send
+        on locked ports') gets the best way over an allowed port, for every frame of the circuit."""
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         if not self.enabled or not self.node_call:
             return None, 'NET/ROM routing is disabled'
+        port_ok = user_port_filter(conn)
         with self.db.lock:
             node = self.db.find_node(dest) or self.db.find_alias(dest)
             if node is None or node.call == self.node_call or self.is_own_call(node.call):
                 return None, ''
-            quality, peer = self.db.find_best(node.call, DG)
+            quality, peer = self.db.find_best(node.call, DG, port_ok=port_ok)
             if peer is None or not quality:
+                if port_ok is not None and self.db.find_best(node.call, DG)[0]:
+                    return None, f'No route to {node.call} over an allowed port'
                 return None, ''
             node_call, node_alias = node.call, node.alias
         user = norm_call(conn.to_call_str)
@@ -320,6 +325,7 @@ class RoutingEngine:
         session.cli_uplink = True
         session.dest_alias = node_alias
         session.via_call = peer.call
+        session.port_ok = port_ok
         self.popt.connection_manager.l4_sessions[session.uid] = session
         session.LINK_Connection, session.is_link = conn, True
         conn.LINK_Connection, conn.is_link = session, True
@@ -724,7 +730,8 @@ class RoutingEngine:
         elif kind == 'l4_connect':
             session, dest, user_call = event[1:4]
             uplink_via = event[4] if len(event) > 4 else None
-            cir = self.l4.connect(session, dest, user_call, uplink_via=uplink_via)
+            cir = self.l4.connect(session, dest, user_call, uplink_via=uplink_via,
+                                  port_ok=getattr(session, 'port_ok', None))
             if cir is None:
                 session.circuit = None
                 session.on_netrom_disconnect('failure')
@@ -936,13 +943,15 @@ class RoutingEngine:
         session.start_cli()
 
     # ================================================================ route trace (NRR)
-    def route_trace(self, dest: str, requester: str = 'GUI', via: str = '') -> tuple[int, str]:
+    def route_trace(self, dest: str, requester: str = 'GUI', via: str = '', port_ok=None) -> tuple[int, str]:
         """Any thread: start a NET/ROM Record Route request (TNN 'NODES <call>').
-        via: PoPT first hop test over this neighbour."""
+        via: PoPT first hop test over this neighbour. port_ok: requester with a port filter
+        (user_port_filter()): the request leaves on an allowed port only."""
         if not self.enabled or not self.node_call:
             return 0, 'NET/ROM routing is disabled'
         with self.db.lock:
-            return self.nrr.request(norm_call(dest), requester, via=norm_call(via) if via else '')
+            return self.nrr.request(norm_call(dest), requester, via=norm_call(via) if via else '',
+                                    port_ok=port_ok)
 
     def get_route_traces(self, after_seq: int = 0) -> list:
         with self.db.lock:

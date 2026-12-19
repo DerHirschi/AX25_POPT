@@ -180,6 +180,13 @@ class Peer:
         )
 
 
+def user_port_filter(conn):
+    """Port filter of a user connection: link_port_allowed(port_id) -> bool of its port
+    (Telnet port: link_ports, never the Telnet port itself), None = every port.
+    The method is kept, not a port list: a changed port configuration applies at once."""
+    return getattr(getattr(conn, 'own_port', None), 'link_port_allowed', None)
+
+
 def _smooth(old: int, new: int) -> int:
     """l3tab.c:smooth()"""
     new = max(RTT_MIN, int(new))
@@ -386,11 +393,15 @@ class RoutingDB:
             return min(HORIZON, route_qual + peer.quality)
         return route_qual
 
-    def find_best(self, call: str, options: int = DG, notthis: Peer | None = None) -> tuple[int, Peer | None]:
-        """do_find_best_qual(): lowest transport time over usable peers."""
+    def find_best(self, call: str, options: int = DG,
+                  notthis: Peer | None = None, port_ok=None) -> tuple[int, Peer | None]:
+        """do_find_best_qual(): lowest transport time over usable peers.
+        port_ok(port_id) -> bool (PoPT): only links on allowed ports (Telnet uplink: link_ports)."""
         best_q, best_p = 0, None
         for peer in self.peers:
             if peer is notthis or not (peer.options & options):
+                continue
+            if port_ok is not None and not port_ok(peer.port_id):
                 continue
             entry = peer.routes.get(call)
             if entry is None:
@@ -400,11 +411,11 @@ class RoutingDB:
                 best_q, best_p = quality, peer
         return best_q, best_p
 
-    def iscall(self, call: str, options: int = DG) -> tuple[Node | None, Peer | None, int]:
+    def iscall(self, call: str, options: int = DG, port_ok=None) -> tuple[Node | None, Peer | None, int]:
         node = self.find_node(call)
         if node is None:
             return None, None, 0
-        quality, peer = self.find_best(node.call, options)
+        quality, peer = self.find_best(node.call, options, port_ok=port_ok)
         return node, peer, quality
 
     def update_peer_quality(self, peer: Peer, my_quality: int = DONT_CHANGE_QUAL,

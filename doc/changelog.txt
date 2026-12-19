@@ -25,8 +25,15 @@ Fixes:
 - Routing-Prüfung: Die gemerkte Qualität eines gesperrten Wegs wurde durch
   Fast-Learn (z. B. die NRR-Antwort selbst) bzw. doppelte Filterung überschrieben;
   "wieder angekündigt" konnte dadurch fälschlich freigeben.
+- Autorouting: Ein als fester Link übernommener oder ausgeschalteter Auto-Link
+  blieb intern ein Auto-Link (wurde nie selbst aufgebaut, behielt die
+  Export-/Transit-Sperre des Autoroutings, Anzeige "auto").
 
 Optimierung/Änderungen:
+- Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
+  eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
+  (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
+  IPR/ARP nehmen keinen virtuellen Port (Telnet) an.
 - Scheduler Performance optimiert (CPU Last).
 - Custom APRS-Symbole "L&" & "D&" und weitere (LoRa ?) hinzugefügt, by CT1DRB
 - SQLite Performance Konfiguration

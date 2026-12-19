@@ -100,3 +100,36 @@ def link_from_auto(peer: dict) -> dict:
     return dict(call=peer['call'], alias=peer.get('alias', ''), port_id=peer['port_id'],
                 typ=peer.get('soll_typ') or peer.get('typ') or 'N', digis=list(peer.get('digis', []))[:2],
                 info='')
+
+
+def link_off_from_auto(peer):
+    """'Link on/off' on an automatic link: the same link as configured, disabled link. A
+    configured link of the same call/port always wins (auto_route.decide), so autorouting
+    does not take the station again while the entry exists."""
+    return dict(link_from_auto(peer), enabled=False)
+
+
+def auto_iid(peer):
+    """Row id of an automatic link in the configuration's link list."""
+    return f"auto|{peer['call']}|{peer['port_id']}"
+
+
+def is_auto_link(peer, snap):
+    """True for a link autorouting added and still holds. The peer flag alone is not enough: a
+    configured link that replaced an automatic one can keep the flag (the core reuses the peer
+    object), so the snapshot's autorouting list decides when the snapshot has it."""
+    if not peer.get('auto'):
+        return False
+    auto = (snap or {}).get('auto')
+    if auto is None:
+        return True
+    return any(a['call'] == peer['call'] and int(a['port_id']) == int(peer['port_id'])
+               for a in auto.get('links', []))
+
+
+def auto_peers_for_config(snap, links):
+    """Automatic links of the snapshot that have no configured link in the draft (yet):
+    shown in Konfiguration › Node und Links so they can be kept or switched off."""
+    have = {(lk['call'], int(lk['port_id'])) for lk in links}
+    return [p for p in (snap or {}).get('peers', []) or []
+            if is_auto_link(p, snap) and (p['call'], int(p['port_id'])) not in have]
