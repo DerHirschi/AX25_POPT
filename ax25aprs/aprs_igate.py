@@ -31,6 +31,7 @@ class APRSiGate:
             self._igate_active = False
         # ====================
         self._dupe_cache = {}
+        self._dupe_purge_time = 0
         self._tx_counter = []
         # ====================
         # === Verlauf/Monitor
@@ -230,11 +231,21 @@ class APRSiGate:
 
     def _is_duplicate(self, raw):
         now = time.time()
+        self._purge_dupes(now)
         if raw in self._dupe_cache:
             if now - self._dupe_cache[raw] < self._igate_dup_time:
                 return True
         self._dupe_cache[raw] = now
         return False
+
+    def _purge_dupes(self, now):
+        """ Drop expired entries (at most once per dup time). Expired entries never count as
+        duplicate, so the gating decisions stay the same; the cache no longer grows without end. """
+        if now < self._dupe_purge_time:
+            return
+        self._dupe_purge_time = now + max(1, self._igate_dup_time)
+        self._dupe_cache = {k: t for k, t in self._dupe_cache.items()
+                            if now - t < self._igate_dup_time}
 
     def _allow_tx(self):
         now = time.time()
