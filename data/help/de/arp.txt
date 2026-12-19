@@ -8,4 +8,5 @@ ARP a.b.c.d + [P] <port> [DG|VC] <call> [digi1 [digi2]]
 ARP a.b.c.d + [P] NETROM <call>
 ARP a.b.c.d - [port]
 P = veröffentlichen (ARP-Anfragen für diese Adresse beantworten), DG/VC =
-Datagramm- oder Verbindungsmodus.
+Datagramm- oder Verbindungsmodus (VC derzeit wie DG). Telnet-/virtuelle
+Ports werden als Port abgelehnt.

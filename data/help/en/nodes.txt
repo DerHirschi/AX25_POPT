@@ -9,7 +9,8 @@ nodes and quality/port. Filters: a number = minimum quality (-number =
 maximum), <call = only nodes over this neighbour, a mask with * or ? on
 call and alias (ALIAS: = alias only, :CALL = call only).
 N <node> shows the routes to this node and starts a route test; the
-answer comes when it is back (up to 2 minutes).
+answer comes when it is back (up to 2 minutes). From a port with a port
+filter (e.g. Telnet) it only goes over an allowed first neighbour.
 Examples:
   N
   N 100 <MD1NOD

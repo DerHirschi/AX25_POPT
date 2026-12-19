@@ -8,4 +8,5 @@ ARP a.b.c.d + [P] <port> [DG|VC] <call> [digi1 [digi2]]
 ARP a.b.c.d + [P] NETROM <call>
 ARP a.b.c.d - [port]
 P = publish (answer ARP requests for this address), DG/VC = datagram or
-virtual circuit mode.
+virtual circuit mode (VC is sent like DG for now). Telnet/virtual ports
+are not accepted as port.

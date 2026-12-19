@@ -38,9 +38,11 @@ ROUTING DEBUG zeigt das Routing-Debug-Log (data/logs/routing.log): Datei,
 Größe, Statusintervall, Kategorien, Frames, Anonymisierung, letztes Paket.
 @sysop
 ROUTING DEBUG <kategorie>|ALL ON|OFF
+  Kategorien: link l3 l4 nrr check ip cfg worker
 ROUTING DEBUG FRAMES ON [call ...] | OFF
-ROUTING DEBUG ANON ON|OFF        Log anonymisieren
-ROUTING DEBUG STATUS <0..1440>   Status alle n Min. (0 = aus), NOW = jetzt
+ROUTING DEBUG ANON ON|OFF        Hostadressen im Debug-Paket unkenntlich
+ROUTING DEBUG STATUS <0..1440>   Statusblock alle n Min. (0 = aus)
+ROUTING DEBUG STATUS NOW         Statusblock sofort ins Log und zeigen
 ROUTING DEBUG SIZE <1..100> <1..50>  MB je Datei, Anzahl Dateien
 ROUTING DEBUG MARK <text>        Markierung ins Log schreiben
 ROUTING DEBUG BUNDLE [notiz]     Debug-Paket (zip) nach data/logs/ schreiben

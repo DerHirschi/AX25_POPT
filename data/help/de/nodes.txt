@@ -10,7 +10,9 @@ versteckte Knoten und Qualität/Port. Filter: eine Zahl = Mindestqualität
 Maske mit * oder ? auf Rufzeichen und Alias (ALIAS: = nur Alias,
 :CALL = nur Rufzeichen).
 N <knoten> zeigt die Wege zu diesem Knoten und startet einen Routentest;
-die Antwort kommt, sobald sie zurück ist (bis 2 Minuten).
+die Antwort kommt, sobald sie zurück ist (bis 2 Minuten). Von einem Port
+mit Portfilter (z. B. Telnet) geht er nur über einen erlaubten ersten
+Nachbarn.
 Beispiele:
   N
   N 100 <MD1NOD

@@ -5,4 +5,7 @@
 @syntax D <call>
 @see NODES, ROUTES
 Like NODES, for FlexNet destinations with their SSID ranges.
-D <call> shows the routes to this destination.
+D <call> shows the routes to this destination and starts a route test;
+the answer comes when it is back (up to 2 minutes).
+From a port with a port filter (e.g. Telnet) the route test only goes
+over an allowed first neighbour.

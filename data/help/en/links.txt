@@ -7,6 +7,7 @@ Lists the configured links (type, port, alias:call, digis).
 L + <type> <port> <alias>:<call> [digi1 [digi2]] [INFO=<text>]
 L - <type> <port> <call>
 Types: L, L+ (local), N-, N, N+ (NET/ROM), I (INP), F (FlexNet).
+L + for an automatic link (autorouting) makes it a fixed link.
 Proxy links (P) are not supported. The change is saved and the routing
 reloads it.
 Example:
