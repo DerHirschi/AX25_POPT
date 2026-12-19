@@ -1,5 +1,5 @@
 # PoPT CLI help (pstat, en) - lines <= 79 chars, see data/help/README.txt
-@short Port statistics (packets, frames, bytes)
+@short Port statistics (frames, bytes, load)
 @syntax PSTAT [hours]
 @see BWSTAT, PORT
 Received frames, I- and UI-frames, payload, header and REJ per port for
