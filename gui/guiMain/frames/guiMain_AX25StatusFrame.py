@@ -35,6 +35,7 @@ class AX25StatusFrame(ttk.Frame):
         self._status_t3_var     = tk.StringVar(self)
         self.rx_beep_var        = tk.IntVar(self)
         self.ts_box_var         = tk.IntVar(self)
+        self.ansi_var           = tk.IntVar(self)       # G8
         # ================================
         self._init_ax25status_frame()
 
@@ -155,6 +156,23 @@ class AX25StatusFrame(ttk.Frame):
                                           highlightthickness=0,
                                           )
         self.rx_beep_box.pack(side='left', anchor='w')
+        # Checkbox ANSI colours (G8, per channel)
+        self.ansi_box = tk.Checkbutton(rx_beep_f,
+                                       text="ANSI",
+                                       bg=bg,
+                                       font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                                       activebackground=bg,
+                                       background=bg,
+                                       borderwidth=0,
+                                       onvalue=1, offvalue=0,
+                                       foreground=fg,
+                                       variable=self.ansi_var,
+                                       command=self._chk_ansi,
+                                       border=False,
+                                       relief="flat",
+                                       highlightthickness=0,
+                                       )
+        self.ansi_box.pack(side='left', anchor='w')
         # TODO Checkbox Time Stamp
         """
         self._ts_box_box = ttk.Checkbutton(ts_f,
@@ -268,6 +286,14 @@ class AX25StatusFrame(ttk.Frame):
                 self._status_rtt_var.set('')
                 ret = True
         return ret
+
+    # ===========================================
+    def _chk_ansi(self):
+        ch_vars = self._gui_root.get_ch_var()
+        if not self._gui_root.channel_index:
+            self.ansi_var.set(0)
+            return
+        ch_vars.ansi_opt = bool(self.ansi_var.get())
 
     # ===========================================
     def _chk_rx_beep(self):

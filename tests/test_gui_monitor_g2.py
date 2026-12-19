@@ -127,6 +127,9 @@ class TestQsoFrame(TkCase):
         fake = SimpleNamespace(_qso_txt=qso, _gui_root=gui_root, _qso_line_limit=lambda: None,
                                see_end_qso_win=lambda: None,
                                _scroller=mock.Mock(at_end=lambda: True))       # G5 autoscroll helper
+        fake._ansi_dec, fake._ansi_tags = {}, set()                                  # G8 ANSI helpers
+        fake._ansi_segments = lambda *a: QsoFrame._ansi_segments(fake, *a)
+        fake._config_ansi_tags = lambda: QsoFrame._config_ansi_tags(fake)
         return fake, qso, ch_var
 
     def test_sys_msg_tag_covers_the_new_lines(self):

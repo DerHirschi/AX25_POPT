@@ -691,6 +691,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.AX25StatusBar.rx_beep_var.set(0)
             self.AX25StatusBar.rx_beep_box.configure(bg=bg)
 
+        self.AX25StatusBar.ansi_var.set(1 if (getattr(ch_vars, 'ansi_opt', False) and self.channel_index) else 0)
+
         if ch_vars.timestamp_opt and self.channel_index:
             self.AX25StatusBar.ts_box_var.set(True)
             #self._ts_box_box.configure(bg='green')

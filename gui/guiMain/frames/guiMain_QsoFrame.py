@@ -1,5 +1,6 @@
 import tkinter as tk
 from tkinter import ttk
+from tkinter import font as tkfont
 
 from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, FONT, DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_BG_COL, \
     DEF_STAT_QSO_RX_COL, TAG_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_BG, TAG_QSO_PRP_STATUS_RX, \
@@ -9,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_new_tags, set_all_tags, limit_ch_vars_output
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
+from gui.gui_classes.ansi_model import AnsiDecoder, style_tag, parse_style_tag, tag_options, wrap_segments
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
 
 
@@ -24,6 +26,9 @@ class QsoFrame(ttk.Frame):
         #self._channel_index = gui_root_cl.channel_index
         # ================================
         self._all_tag_calls = []
+        self._ansi_dec      = {}        # G8: ch_index -> (id(conn), AnsiDecoder)
+        self._ansi_tags     = set()     # combined ANSI tags configured in the QSO window
+        self._bold_font     = None
         # ================================
         self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         # ================================
@@ -129,8 +134,56 @@ class QsoFrame(ttk.Frame):
                                 selectforeground=CLR_QSO_PRP_STATUS_BG,
                                 )
 
+        self._ansi_tags = set()
+        self._config_ansi_tags()                # base colours may have changed
         self._qso_txt.configure(state="disabled")
         self._qso_txt.tag_raise(tk.SEL)
+
+    # ================================
+    # G8 ANSI colours (only in the QSO window, per channel, default off)
+    def _get_bold_font(self):
+        size = self._gui_root.text_size
+        if self._bold_font is None:
+            self._bold_font = tkfont.Font(family=FONT, size=size, weight='bold')
+        elif self._bold_font.cget('size') != size:
+            self._bold_font.configure(size=size)
+        return self._bold_font
+
+    def _config_ansi_tags(self):
+        """Configure combined ANSI tags not yet known (new style, restored or buffered channel text)."""
+        new = False
+        for tag in self._qso_txt.tag_names():
+            if tag in self._ansi_tags:
+                continue
+            base, style = parse_style_tag(tag)
+            if style is None:
+                continue
+            base_fg = self._qso_txt.tag_cget(base, 'foreground') or DEF_QSO_SYSMSG_FG
+            base_bg = self._qso_txt.tag_cget(base, 'background') or DEF_QSO_SYSMSG_BG
+            opts = tag_options(style, base_fg, base_bg)
+            if style[2]:
+                opts['font'] = self._get_bold_font()
+            self._qso_txt.tag_config(tag, **opts)
+            self._ansi_tags.add(tag)
+            new = True
+        if new:
+            self._qso_txt.tag_raise(tk.SEL)
+
+    def _ansi_segments(self, conn, ch_var, text: str):
+        """[(text, style)] for RX text; plain text with one segment when ANSI is off for the channel."""
+        if not getattr(ch_var, 'ansi_opt', False):
+            self._ansi_dec.pop(conn.ch_index, None)
+            return [(tk_filter_bad_chars(text), None)]
+        conn_id, dec = self._ansi_dec.get(conn.ch_index, (None, None))
+        if dec is None or conn_id != id(conn):                  # new connection: fresh colour state
+            dec = AnsiDecoder()
+            self._ansi_dec[conn.ch_index] = (id(conn), dec)
+        segments = []
+        for seg, style in dec.feed(text.replace('\r\n', '\n')):
+            seg = tk_filter_bad_chars(seg)
+            if seg:
+                segments.append((seg, style))
+        return segments
 
     # ================================
     def update_qso_win(self):
@@ -234,7 +287,8 @@ class QsoFrame(ttk.Frame):
         my_call = str(conn.my_call)
         Ch_var = self._gui_root.get_ch_var(ch_index=conn.ch_index)
         out = data.decode(txt_enc, 'ignore')
-        out = tk_filter_bad_chars(out)
+        segments = self._ansi_segments(conn, Ch_var, out)       # G8: also does tk_filter_bad_chars
+        out = ''.join(seg for seg, _style in segments)
 
         # Write RX Date to Window/Channel Buffer
         # Ch_var.output_win += out
@@ -257,16 +311,23 @@ class QsoFrame(ttk.Frame):
             # Max wide
             eol = find_eol_in_str(out, default='\n')
             out = zeilenumbruch_lines(out, PARAM_MAX_MON_WIDTH, eol)
+            if len(segments) > 1 or (segments and segments[0][1] is not None):
+                segments = wrap_segments(segments, out, eol)
+            else:
+                segments = [(out, None)]
 
             was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
 
             # configuring a tag called start
-            ind = self._qso_txt.index('end-1c')
-            self._qso_txt.insert('end', out)
-            ind2 = self._qso_txt.index('end-1c')
-            if tag_name_rx:
-                self._qso_txt.tag_add(tag_name_rx, ind, ind2)
+            for seg, style in segments:
+                ind = self._qso_txt.index('end-1c')
+                self._qso_txt.insert('end', seg)
+                ind2 = self._qso_txt.index('end-1c')
+                if tag_name_rx:
+                    self._qso_txt.tag_add(style_tag(tag_name_rx, style), ind, ind2)
+            if any(style is not None for _seg, style in segments):
+                self._config_ansi_tags()
 
             # ==== Line Limit
             self._qso_line_limit()
@@ -289,9 +350,10 @@ class QsoFrame(ttk.Frame):
 
             Ch_var.output_win += out
             if tag_name_rx:
-                Ch_var.new_tags.append(
-                    (tag_name_rx, len(out))
-                )
+                for seg, style in segments:
+                    Ch_var.new_tags.append(
+                        (style_tag(tag_name_rx, style), len(seg))
+                    )
             limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
         Ch_var.rx_beep_tr = True
 
@@ -315,6 +377,7 @@ class QsoFrame(ttk.Frame):
 
         set_all_tags(self._qso_txt, ch_vars.output_win_tags)
         set_new_tags(self._qso_txt, ch_vars.new_tags)
+        self._config_ansi_tags()                # G8
         # ==== Line Limit
         self._qso_line_limit()
         ch_vars.output_win = self._qso_txt.get('1.0', 'end-1c')

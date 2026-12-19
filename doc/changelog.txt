@@ -160,6 +160,9 @@ Neue Implementierungen / Funktionen:
   Standard: alles aus.
 - MH-Fenster, DX-Alarm-Tabelle: neue Spalten "Alarm" (Zeitpunkt des Alarms) und "Grund"
   (neue Station, wieder da nach n Tagen, Entfernung, APRS-Tracer; ältere Einträge ohne Grund).
+- QSO-Fenster: ANSI-Farben je Kanal (Kästchen "ANSI" in der Statuszeile, Standard aus).
+  Ausgewertet werden nur Farben (16) und fett; alle anderen Escape-Folgen (Cursor, Löschen,
+  Fenstertitel, Links ...) werden entfernt und nie ausgeführt. Ist ANSI aus, bleibt alles wie bisher.
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
   Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
   Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,

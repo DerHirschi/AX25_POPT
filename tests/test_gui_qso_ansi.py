@@ -1,0 +1,103 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""G8: ANSI colours in the QSO window (real Tk text, fake root/connection)."""
+import tkinter as tk
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from gui.guiMain.guiMain_ChVars import ChVars
+from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
+from gui.gui_classes.ansi_model import PALETTE, style_tag
+
+E = '\x1b'
+
+
+class QsoAnsiCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError as e:
+            raise unittest.SkipTest(f'no display: {e}')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def setUp(self):
+        self.ch = {1: ChVars(), 2: ChVars()}
+        for v in self.ch.values():
+            v.output_win, v.new_tags, v.output_win_tags = '', [], {}
+        self.gui = SimpleNamespace(channel_index=1, text_size=11,
+                                   get_ch_var=lambda ch_index=0: self.ch[ch_index or self.gui.channel_index])
+        f = QsoFrame.__new__(QsoFrame)
+        f._gui_root = self.gui
+        f._qso_txt = tk.Text(self.root)
+        f._scroller = mock.Mock(at_end=lambda: True)
+        f._all_tag_calls = ['MD1TES']
+        f._ansi_dec, f._ansi_tags, f._bold_font = {}, set(), None
+        f._qso_txt.tag_config('RX-MD1TES', foreground='#123456', background='#000011')
+        self.f = f
+        self.conn = SimpleNamespace(user_db_ent=None, my_call_str='MD1TES', my_call='MD1TES', ch_index=1,
+                                    to_call_str='TEST01')
+
+    def rx(self, text, ch=1):
+        self.conn.ch_index = ch
+        self.f._update_qso_rx(self.conn, text.encode())
+
+    def text(self):
+        return self.f._qso_txt.get('1.0', 'end-1c')
+
+
+class TestQsoAnsi(QsoAnsiCase):
+    def test_off_is_unchanged(self):
+        self.rx(f'a{E}[31mb\r\n')
+        self.assertEqual(self.text(), 'a[31mb\n')                      # as before G8: only ESC removed
+        self.assertEqual(self.f._qso_txt.tag_ranges('RX-MD1TES')[0].string, '1.0')
+
+    def test_on_colours_and_bold(self):
+        self.ch[1].ansi_opt = True
+        self.rx(f'a{E}[1;31mred{E}[0mb{E}]0;x\x07\r\n')
+        self.assertEqual(self.text(), 'aredb\n')
+        tag = style_tag('RX-MD1TES', (1, None, True))
+        self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges(tag)], ['1.1', '1.4'])
+        self.assertEqual(self.f._qso_txt.tag_cget(tag, 'foreground'), PALETTE[1])
+        self.assertEqual(self.f._qso_txt.tag_cget(tag, 'background'), '#000011')    # base background kept
+        self.assertTrue(self.f._qso_txt.tag_cget(tag, 'font'))
+        self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges('RX-MD1TES')], ['1.0', '1.1', '1.4', '2.0'])
+
+    def test_colour_over_packets_and_new_connection(self):
+        self.ch[1].ansi_opt = True
+        self.rx(f'{E}[32mx')
+        self.rx('y')
+        tag = style_tag('RX-MD1TES', (2, None, False))
+        self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges(tag)], ['1.0', '1.2'])
+        self.conn = SimpleNamespace(**vars(self.conn))                   # other connection on the channel
+        self.rx('z')
+        self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges(tag)], ['1.0', '1.2'])
+
+    def test_wrapping_keeps_tags(self):
+        self.ch[1].ansi_opt = True
+        word = 'w' * 50
+        self.rx(f'{word} {E}[33m{word}{E}[0m end\n')
+        lines = self.text().split('\n')
+        self.assertEqual(lines[:3], [word, word + ' end', ''])
+        tag = style_tag('RX-MD1TES', (3, None, False))
+        self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges(tag)], ['2.0', '2.50'])
+
+    def test_inactive_channel_buffer_and_restore(self):
+        self.ch[2].ansi_opt = True
+        self.rx(f'p{E}[34mq{E}[mr\n', ch=2)
+        self.assertEqual(self.ch[2].output_win, 'pqr\n')
+        self.assertEqual(self.ch[2].new_tags, [('RX-MD1TES', 1), (style_tag('RX-MD1TES', (4, None, False)), 1),
+                                               ('RX-MD1TES', 2)])
+        self.gui.channel_index = 2
+        self.f.update_qso_Vars()
+        tag = style_tag('RX-MD1TES', (4, None, False))
+        self.assertEqual([str(i) for i in self.f._qso_txt.tag_ranges(tag)], ['1.1', '1.2'])
+        self.assertEqual(self.f._qso_txt.tag_cget(tag, 'foreground'), PALETTE[4])
+
+
+if __name__ == '__main__':
+    unittest.main()
