@@ -4,45 +4,26 @@ from tkinter import ttk, messagebox, simpledialog
 
 from UserDB.UserDBmain import USER_DB
 from cfg.constant import COLOR_MAP
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV
 from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
+from gui.guiToplevelBase import PoPTToplevel
 
 
-class RightLevelEditor(tk.Toplevel):
+class RightLevelEditor(PoPTToplevel):
     """
     Toplevel-Fenster zum Bearbeiten der globalen Rechte-Level und glb_rights
     """
 
     def __init__(self, parent):
-        super().__init__(parent.main_win)
-
-        self._root_win  = parent
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-
-        parent.toplevel_manager.right_level_win = self
-
-        win_width  = 1000
-        win_height = 650
-        self.style = parent.style
+        # AP-9b (USERDB>GUI-2): window class only; contents and rights logic unchanged (DEV-UserDB)
+        super().__init__(parent,
+                         title=get_strTab("right_level_editor_title", POPT_CFG.get_guiCFG_language()),
+                         size=(1000, 650),
+                         offset=(0, 0),
+                         manager_attr='right_level_win')
         self.style_name = parent.style_name
-        self.title(self._getTabStr("right_level_editor_title"))
-        self.geometry(f"{win_width}x"
-                      f"{win_height}+"
-                      f"{self._root_win.main_win.winfo_x()}+"
-                      f"{self._root_win.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-        self.resizable(True, True)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
         fg, self._bg = COLOR_MAP.get(self.style_name, ('#000000', '#d9d9d9'))
 
         # Funktionen
@@ -362,10 +343,6 @@ class RightLevelEditor(tk.Toplevel):
 
             POPT_CFG.set_right_level_tab(self._levels)
             self._default_level_combo['values'] = list(self._levels.keys())
-
-    def destroy_win(self):
-        self._root_win.toplevel_manager.right_level_win = None
-        self.destroy()
 
     def close(self):
         self._save_glb_rights()

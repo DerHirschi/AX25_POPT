@@ -2,12 +2,12 @@ import tkinter as tk
 from tkinter import ttk, Menu
 
 from UserDB.UserDBmain import USER_DB
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
+from gui.guiToplevelBase import PoPTToplevel
 
 
 def getNew_ConnHistory(own_call: str,
@@ -24,27 +24,16 @@ def getNew_ConnHistory(own_call: str,
     }
 
 
-class NewConnWin(tk.Toplevel):
+class NewConnWin(PoPTToplevel):
     def __init__(self, root_gui):
-        tk.Toplevel.__init__(self, master=root_gui.main_win)
-        self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        # AP-9b: only the window boilerplate comes from PoPTToplevel; registration (new_conn_win, once
+        # built) and closing (_destroy_new_conn_win, destroy_win is its alias) are unchanged
+        super().__init__(root_gui, title=get_strTab('newcon_title', POPT_CFG.get_guiCFG_language()),
+                         size=(640, 220), offset=(0, 0))
         self._main          = root_gui
         self._popt_handler  = root_gui.get_PH_mainGUI()
-        self.style          = self._main.style
         self._conn_hist     = self._main.connect_history
-        self.title(self._getTabStr('newcon_title'))
-        self.geometry(f"640x220+{self._main.main_win.winfo_x()}+{self._main.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self._destroy_new_conn_win)
-        self.resizable(True, True)
         self.attributes("-topmost", True)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
         #################################################
         # Vars
         ch_id = self._main.guiChannels.get_free_channel(self._main.channel_index)
@@ -472,3 +461,6 @@ class NewConnWin(tk.Toplevel):
     def _destroy_new_conn_win(self):
         self.destroy()
         self._main.toplevel_manager.new_conn_win = None
+
+    def destroy_win(self):          # PoPTToplevel close handler (WM_DELETE_WINDOW, shutdown)
+        self._destroy_new_conn_win()

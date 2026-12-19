@@ -3,16 +3,22 @@ PoPT main window: alarm/icon frame, notification bell, DX alarm and APRS tracer 
 
 Moved unchanged out of gui/guiMain/guiMain.py; PoPT_GUI_Main inherits it. Every public ``x()`` may be
 called from any thread: it only queues ``x_task()`` in the GUI tasker, which runs it in the Tk thread.
-Uses on the host: _GuiTasker, Alarm_Frame, toplevel_manager, tabbed_sideFrame(2), setting_* Tk variables,
+Uses on the host: setting_sound, _GuiTasker, Alarm_Frame, toplevel_manager, tabbed_sideFrame(2), setting_* Tk variables,
 _popt_handler, _tracer_alarm, _quit, _init_state, _getTabStr, get_conn(), switch_channel(), main_win,
 channel_index.
 """
+import time
 from tkinter import messagebox
 
 from sound.popt_sound import SOUND
 
 
+DX_SOUND_MIN_GAP = 60     # s; DX alarm sound at most this often (a series of alarms rings once)
+
+
 class GuiAlarmMixin:
+    _dx_sound_ts = 0.0     # time of the last DX alarm sound; 0 after acknowledging (GUI-29)
+
     def set_tracer(self, state=None):
         ais_obj = self._popt_handler.get_aprs_ais()
         if ais_obj is not None:
@@ -99,6 +105,18 @@ class GuiAlarmMixin:
         """ Alarm when new User in MH List """
         if self.setting_dx_alarm.get():
             self.Alarm_Frame.set_dxAlarm(True)
+            self._dx_alarm_sound()
+
+    def _dx_alarm_sound(self):
+        """GUI-29 (user N16): DX alarm audible with the existing sound switch; at most every
+        DX_SOUND_MIN_GAP s, the first alarm after acknowledging rings at once."""
+        if not self.setting_sound.get():
+            return
+        now = time.time()
+        if self._dx_sound_ts and now - self._dx_sound_ts < DX_SOUND_MIN_GAP:
+            return
+        self._dx_sound_ts = now
+        SOUND.bell_sound()
 
     def tracer_alarm(self):
         self._GuiTasker.add_tasker_q(self.tracer_alarm_task)
@@ -121,6 +139,7 @@ class GuiAlarmMixin:
         self._GuiTasker.add_tasker_q(self.reset_dx_alarm_task)
 
     def reset_dx_alarm_task(self):
+        self._dx_sound_ts = 0.0
         dx_alarm = bool(self.setting_dx_alarm.get())
         self.Alarm_Frame.set_dxAlarm_active(dx_alarm)
         self.tabbed_sideFrame.reset_dx_alarm()
