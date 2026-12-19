@@ -2,13 +2,16 @@
 (core/routing/debug_log.py, core/routing/debug_bundle.py).
 
 Settings are saved by RoutingAdmin.debug_set() and the bundle is written in the window's
-runner thread; the Tk thread only reads LOG.status() (plain values)."""
+runner thread; the Tk thread only reads LOG.status() (plain values). File size, file count and
+the status block interval come with their ranges from DEBUG_LIMITS; a sysop mark
+(LOG.mark(), like CLI ROUTING DEBUG MARK) is also written in the runner thread."""
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
-from core.routing.debug_log import LOG, CATEGORIES, ENV_DEBUG
+from core.routing.debug_log import LOG, CATEGORIES, ENV_DEBUG, DEBUG_LIMITS
 from fnc.str_fnc import get_strTab
+from gui.routing.common import Tooltip
 
 
 class DebugTab(ttk.Frame):
@@ -40,11 +43,14 @@ class DebugTab(ttk.Frame):
         ttk.Label(row, text=s('rt_dbg_frame_calls')).pack(side=tk.LEFT, padx=(12, 2))
         self._calls = tk.StringVar(self, value=' '.join(st['frame_calls']))
         ttk.Entry(row, textvariable=self._calls, width=30).pack(side=tk.LEFT)
+        self._build_limits(log_box)
         row2 = ttk.Frame(log_box)
         row2.pack(fill=tk.X, padx=6, pady=(0, 6))
         self._anon = tk.BooleanVar(self, value=st['anonymize'])
         ttk.Checkbutton(row2, text=s('rt_dbg_anonymize'), variable=self._anon).pack(side=tk.LEFT)
         ttk.Button(row2, text=s('rt_dbg_apply'), command=self._apply).pack(side=tk.RIGHT)
+
+        self._build_mark()
 
         bundle_box = ttk.LabelFrame(self, text=s('rt_dbg_bundle'))
         bundle_box.pack(fill=tk.X, padx=6, pady=6)
@@ -63,11 +69,77 @@ class DebugTab(ttk.Frame):
                   justify=tk.LEFT).pack(anchor='w', padx=12, pady=4)
         self._show_status()
 
+    def _build_limits(self, log_box):
+        """File size, file count (with the disk maximum below) and status block interval."""
+        s = self._getTabStr
+        st = LOG.status()
+        lim = ttk.Frame(log_box)
+        lim.pack(fill=tk.X, padx=6, pady=(0, 4))
+        self._lim = {}
+        self._disk_var = tk.StringVar(self, value='')
+        row = 0
+        for key, (_default, low, high) in DEBUG_LIMITS.items():
+            ttk.Label(lim, text=s(f'rt_dbg_{key}')).grid(row=row, column=0, sticky='w')
+            var = tk.StringVar(self, value=str(st.get(key, _default)))
+            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7).grid(row=row, column=1, sticky='w',
+                                                                                  padx=(6, 0), pady=1)
+            ttk.Label(lim, text=f'{low}…{high}').grid(row=row, column=2, sticky='w', padx=(4, 0))
+            self._lim[key] = var
+            row += 1
+            if key == 'log_files':
+                ttk.Label(lim, textvariable=self._disk_var).grid(row=row, column=1, columnspan=2, sticky='w',
+                                                                 padx=(6, 0))
+                row += 1
+        for key in ('log_mb', 'log_files'):
+            self._lim[key].trace_add('write', lambda *_a: self._show_disk())
+        self._show_disk()
+
+    def _build_mark(self):
+        s = self._getTabStr
+        mark_box = ttk.LabelFrame(self, text=s('rt_dbg_mark'))
+        mark_box.pack(fill=tk.X, padx=6, pady=6)
+        row = ttk.Frame(mark_box)
+        row.pack(fill=tk.X, padx=6, pady=4)
+        self._mark_var = tk.StringVar(self, value='')
+        entry = ttk.Entry(row, textvariable=self._mark_var, width=60)
+        entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        entry.bind('<Return>', lambda _e: self._mark())
+        button = ttk.Button(row, text=s('rt_dbg_mark_set'), command=self._mark)
+        button.pack(side=tk.LEFT, padx=4)
+        for widget in (entry, button):
+            Tooltip(widget, s('rt_dbg_mark_tip'))
+        self._mark_hint = tk.StringVar(self, value='')
+        ttk.Label(mark_box, textvariable=self._mark_hint).pack(anchor='w', padx=6)
+        self._mark_line = tk.StringVar(self, value='')
+        ttk.Label(mark_box, textvariable=self._mark_line).pack(anchor='w', padx=6, pady=(0, 4))
+
+    def _limit_value(self, key):
+        """Spinbox value clamped to DEBUG_LIMITS; None for input that is no number."""
+        _default, low, high = DEBUG_LIMITS[key]
+        try:
+            value = int(str(self._lim[key].get()).strip())
+        except (ValueError, tk.TclError):
+            return None
+        return max(low, min(high, value))
+
+    def _show_disk(self):
+        mb, files = self._limit_value('log_mb'), self._limit_value('log_files')
+        self._disk_var.set(self._getTabStr('rt_dbg_disk_max').format(mb=mb * files)
+                           if mb is not None and files is not None else '')
+
+    def _load_limits(self):
+        st = LOG.status()
+        for key, var in self._lim.items():
+            var.set(str(st.get(key, DEBUG_LIMITS[key][0])))
+
     def _show_status(self):
+        s = self._getTabStr
         st = LOG.status()
         env = f"  env {ENV_DEBUG}: {' '.join(st['env'])}" if st['env'] else ''
-        self._file_var.set(f"{st['file'] or self._getTabStr('rt_dbg_inactive')}  "
-                           f"({st['log_mb']} MB x {st['log_files']}){env}")
+        block = s('rt_dbg_status_every').format(n=st['status_min']) if st['status_min'] else s('rt_dbg_status_off')
+        self._file_var.set(f"{st['file'] or s('rt_dbg_inactive')}  "
+                           f"({st['log_mb']} MB x {st['log_files']}, {block}){env}")
+        self._mark_hint.set('' if st['file'] else s('rt_dbg_mark_inactive'))
         self._bundle_var.set(st['last_bundle'])
 
     def _apply(self):
@@ -76,9 +148,36 @@ class DebugTab(ttk.Frame):
             return
         cats = sorted(c for c, var in self._cat_vars.items() if var.get())
         calls = [c for c in self._calls.get().upper().replace(',', ' ').split() if c]
+        limits = {}
+        for key in self._lim:
+            value = self._limit_value(key)
+            if value is not None:               # no number: keep the stored value
+                limits[key] = value
+
+        def done(_result, _error):
+            self._load_limits()
+            self._show_status()
         self._win.submit(admin.debug_set, categories=cats, frames=self._frames.get(), frame_calls=calls,
                          anonymize=self._anon.get(), done_text=self._getTabStr('rt_dbg_applied'),
-                         on_done=lambda _r, _e: self._show_status())
+                         on_done=done, **limits)
+
+    def _mark_by(self) -> str:
+        snap = getattr(self._win, 'snap', None)
+        status = snap.get('status') if isinstance(snap, dict) else None
+        call = status.get('node_call', '') if isinstance(status, dict) else ''
+        return call or 'GUI'
+
+    def _mark(self):
+        text = self._mark_var.get().strip()
+        if not text:
+            return
+
+        def done(line, error):
+            if error is None:
+                if self._mark_var.get().strip() == text:
+                    self._mark_var.set('')
+                self._mark_line.set(line or '')
+        self._win.submit(LOG.mark, text, by=self._mark_by(), on_done=done)
 
     def _bundle(self):
         engine = self._win.engine
