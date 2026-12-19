@@ -182,6 +182,20 @@ class TestMcastSettingsTab(McastEnv):
         new['mcast_ch_conf'][0]['ch_rx_feed'] = True
         self.assertTrue(self.gm.mcast_cfg_changed(old, new))
 
+    def test_ok_applies_notice_cooldown(self):
+        """ N17: cooldown field in the MCast tab """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        win._notice_cd_var = SimpleNamespace(get=lambda: '30')
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(self.store.cfg['mcast_welcome_cooldown'], 30)
+        self.assertEqual(self.srv._welcome._interval, 1800)
+
+    def test_missing_cooldown_is_default(self):
+        old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
+        new = dict(old, mcast_welcome_cooldown=10)
+        self.assertFalse(self.gm.mcast_cfg_changed(old, new))
+
     def test_del_default_channel_refused(self):
         win = self.stand_in([0, 1], 'CH 0')
         self.gm.MulticastSettings._del_ch_btn(win)

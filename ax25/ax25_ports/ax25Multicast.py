@@ -29,7 +29,8 @@ from cfg.popt_config import POPT_CFG
 from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
-from .mcast.limits import WelcomeLimiter, PartnerCache, partner_source, learned_to_drop
+from .mcast.limits import WelcomeLimiter, PartnerCache, partner_source, learned_to_drop, REPORT_INTERVAL, \
+    WELCOME_MAX_PER_MIN, WELCOME_COOLDOWN_MIN
 from .mcast.hosts import HostCache
 from .mcast.dupfilter import DupFilter, frame_key
 
@@ -39,6 +40,11 @@ def _fmt_add(axip_add) -> str:
     if not axip_add or not axip_add[0]:
         return '-'
     return f'{mask_host(axip_add[0])}:{axip_add[1] if len(axip_add) > 1 else ""}'
+
+
+# notice to non-members (KOORDINATION>MULTICAST-3), plain ASCII for every terminal
+WELCOME_TEXT_DEFAULT = ('-= MCast: Bitte zuerst anmelden: connect $serverCall / '
+                        'Please register first: connect $serverCall =-')
 
 
 def _locked(method):
@@ -112,7 +118,10 @@ class ax25Multicast:
         self._mcast_port = None
         self._lock = threading.RLock()
         # growth/flood limits (user decisions 1, 2, 7)
+        # notice UI to non-members: once per call/IP and cooldown (N17), total cap with security event
         self._welcome = WelcomeLimiter()
+        self._new_report = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
+        self._brake_reported = 0.0
         self._partners = PartnerCache(partner_source(POPT_CFG, port_handler.get_userDB()))
         self._next_prune = 0.0
         # host name members: resolved IPs cached, no lookup per frame (question 5)
@@ -127,10 +136,11 @@ class ax25Multicast:
         self._mcast_default_ch: int         = self._mcast_conf.get('mcast_default_ch', 0)
         self._mcast_ch_conf: dict           = self._mcast_conf.get('mcast_ch_conf', {})
         self._mcast_server_call: str        = self._get_server_call()
+        self._apply_welcome_limits()
         self._mcast_member_add_list: dict   = self._mcast_conf.get('mcast_axip_list', {})
         # addresses set by the sysop or by SETAXIP: frames from another address are dropped (question 3)
         self._fixed_add: set                = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
-        self._spoof_limit = WelcomeLimiter()
+        self._spoof_limit = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
         self._spoof_last = None
         self.spoof_dropped = 0
         ##########################
@@ -202,6 +212,7 @@ class ax25Multicast:
         self._mcast_default_ch: int = self._mcast_conf.get('mcast_default_ch', 0)
         self._mcast_ch_conf: dict = self._mcast_conf.get('mcast_ch_conf', {})
         self._mcast_server_call: str = self._get_server_call()
+        self._apply_welcome_limits()
         self._mcast_member_add_list: dict = self._mcast_conf.get('mcast_axip_list', {})
         self._fixed_add = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
         ##########################
@@ -510,14 +521,21 @@ class ax25Multicast:
         if members is None:
             ip = ax25frame.axip_add[0] if ax25frame.axip_add else ''
             with self._lock:
-                # questions 2 and 7: only candidates, one welcome per call/IP in 10 min, max. 20 per minute
-                if not self._is_candidate(ax25frame) or not self._welcome.allow(call, ip):
+                # question 7: only candidates. Once per call/IP and cooldown (N17), total cap per minute
+                if not self._is_candidate(ax25frame):
+                    return
+                braked_before = self._welcome.braked
+                if not self._welcome.allow(call, ip):
+                    if self._welcome.braked > braked_before:
+                        self._report_brake(ip)
                     return
                 self._handle_new_member(str(call))
-            # B18: reported once per welcome, not per frame
-            get_security().report('mcast', ip, 'mcast_new_member', call=call)
-            logger.info(f'MCast: new station {call} heard, registration offered')
-            logger.debug(f'MCast: new station {call} from {_fmt_add(ax25frame.axip_add)} ({uid})')
+                report = self._new_report.allow(call, ip)
+            if report:
+                # B18: security report and log line once per call/IP in 10 min, not per frame
+                get_security().report('mcast', ip, 'mcast_new_member', call=call)
+                logger.info(f'MCast: new station {call} heard, registration notice sent')
+                logger.debug(f'MCast: new station {call} from {_fmt_add(ax25frame.axip_add)} ({uid})')
             return
         self._mcast_tx_to_targets(frame=ax25frame, targets=targets)
 
@@ -737,8 +755,42 @@ class ax25Multicast:
 
     #########################################################
     # Member Stuff
+    def _apply_welcome_limits(self):
+        """ mcast_welcome_cooldown (minutes, 0 = every frame) and mcast_welcome_max_per_min (0 = off) """
+        try:
+            cooldown = float(self._mcast_conf.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
+        except (TypeError, ValueError):
+            cooldown = WELCOME_COOLDOWN_MIN
+        self._welcome.set_interval(cooldown * 60)
+        self._welcome.set_max_per_min(self._mcast_conf.get('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN))
+
+    def _report_brake(self, ip: str):
+        """ Total notice cap hit (flood, forged sender IPs?): security event once a minute """
+        now = time.time()
+        if now - self._brake_reported < 60:
+            return
+        self._brake_reported = now
+        get_security().report('mcast', ip, 'mcast_notice_limit', suppressed=self._welcome.braked)
+        logger.warning(f'MCast: registration notice limit reached ({self._welcome.braked} suppressed so far)')
+
+    def _get_welcome_text(self, member_call: str) -> str:
+        """ Notice for non-members: 'mcast_welcome_text' of the config, else the short DE/EN default.
+            $serverCall/$ownCall = server call, $destCall = the station, other StringVars as in beacons. """
+        text = str(self._mcast_conf.get('mcast_welcome_text', '') or WELCOME_TEXT_DEFAULT)
+        text = (text.replace('$serverCall', self._mcast_server_call)
+                .replace('$ownCall', self._mcast_server_call)
+                .replace('$destCall', str(member_call)))
+        if '$' not in text:
+            return text
+        try:
+            from cli.StringVARS import replace_StringVARS
+            return replace_StringVARS(text, port=self._mcast_port, port_handler=self._mcast_port_handler)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('mcast_welcome_vars',), f'MCast: notice text variables: {ex!r}')
+            return text
+
     def _handle_new_member(self, member_call: str):
-        text = self._getTabStr('mcast_new_user_beacon').format(self._mcast_server_call)
+        text = self._get_welcome_text(member_call)
         if not all((member_call, text)):
             return
         self._send_UI_to_user(member_call, text)

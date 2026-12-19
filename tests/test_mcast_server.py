@@ -372,22 +372,68 @@ class TestNonMember(McastEnv):
         self.assertIn(SERVER_CALL.encode(), text)
         self.assertIn('mcast_new_member', [a[2] for a, _kw in self.reports])
 
-    def test_welcome_once_per_call_and_ip(self):
-        """ question 2 (B2): one welcome per call and IP in 10 min; B18: one security report per welcome """
-        for _ in range(5):
-            self.rx(make_frame('MD7XYZ', IP_D, 10097))
+    def test_notice_once_per_call_and_ip_and_cooldown(self):
+        """ N17: notice on the first frame, again only after the cooldown (default 10 min) per call/IP;
+            B18: one security report per call/IP """
+        for n in range(5):
+            self.rx(make_frame('MD7XYZ', IP_D, 10097, payload=str(n)))
         self.assertEqual(len(self.port.ui), 1)
         self.assertEqual([a[2] for a, _kw in self.reports].count('mcast_new_member'), 1)
-        self.rx(make_frame('MD7XYZ', IP_C, 10097))                       # other IP: welcomed again
+        self.rx(make_frame('MD7XYZ', IP_C, 10097))                       # other IP: notice again
         self.assertEqual(len(self.port.ui), 2)
         self.srv._welcome._sent = {k: t - 601 for k, t in self.srv._welcome._sent.items()}
-        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.rx(make_frame('MD7XYZ', IP_D, 10097, payload='x'))
         self.assertEqual(len(self.port.ui), 3)
 
-    def test_welcome_global_cap(self):
-        for n in range(30):
-            self.rx(make_frame(f'MD5X{n:02d}', IP_D, 10100 + n))
+    def test_notice_cooldown_configurable(self):
+        self.store.cfg['mcast_welcome_cooldown'] = 0                    # 0 = every frame
+        self.srv.reinit_mcast_cfgs()
+        for n in range(5):
+            self.rx(make_frame('MD7XYZ', IP_D, 10097, payload=str(n)))
+        self.assertEqual(len(self.port.ui), 5)
+        self.store.cfg['mcast_welcome_cooldown'] = 1
+        self.srv.reinit_mcast_cfgs()
+        self.srv._welcome._sent = {k: t - 61 for k, t in self.srv._welcome._sent.items()}
+        self.rx(make_frame('MD7XYZ', IP_D, 10097, payload='y'))
+        self.assertEqual(len(self.port.ui), 6)
+
+    def test_notice_total_cap(self):
+        """ question 2: at most 20 notices per minute in total, security event once """
+        with LogCapture() as cap:
+            for n in range(30):
+                self.rx(make_frame(f'MD5X{n:02d}', IP_D, 10093))
         self.assertEqual(len(self.port.ui), 20)
+        self.assertEqual([a[2] for a, _kw in self.reports].count('mcast_notice_limit'), 1)
+        self.assertEqual(len(cap.messages(logging.WARNING)), 1)
+        self.assertFalse(any(IP_D in m for m in cap.messages(logging.WARNING)))
+
+    def test_notice_total_cap_off(self):
+        self.store.cfg['mcast_welcome_max_per_min'] = 0
+        self.srv.reinit_mcast_cfgs()
+        for n in range(30):
+            self.rx(make_frame(f'MD5X{n:02d}', IP_D, 10093))
+        self.assertEqual(len(self.port.ui), 30)
+
+    def test_notice_memory_bounded(self):
+        from ax25.ax25_ports.mcast.limits import WelcomeLimiter, WELCOME_MEMORY_MAX
+        lim = WelcomeLimiter(max_per_min=0)
+        for n in range(3 * WELCOME_MEMORY_MAX):
+            lim.allow(f'MD5Z{n}', IP_D)
+        self.assertLessEqual(len(lim._sent), WELCOME_MEMORY_MAX)
+
+    def test_notice_default_text(self):
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        text = self.port.ui[0][3].decode()
+        self.assertIn(f'connect {SERVER_CALL}', text)
+        self.assertIn('anmelden', text)
+        self.assertNotIn('$', text)
+
+    def test_notice_text_from_config_with_stringvars(self):
+        from cfg.constant import VER
+        self.store.cfg['mcast_welcome_text'] = 'Hi $destCall, connect $serverCall first ($ver)'
+        self.srv.reinit_mcast_cfgs()
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertEqual(self.port.ui[0][3].decode(), f'Hi MD7XYZ, connect {SERVER_CALL} first (PoPT {VER})')
 
     def test_learned_addresses_stay_in_memory(self):
         """ question 1 (B1): learned non-member addresses are usable (registration) but never saved """

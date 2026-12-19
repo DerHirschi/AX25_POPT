@@ -5,6 +5,7 @@ from tkinter import ttk
 from cfg.constant import MAX_MCAST_CH
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.popt_config import POPT_CFG
+from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN
 from cfg.logger_config import logger
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.socket_fnc import get_ip_by_hostname
@@ -24,6 +25,9 @@ def mcast_cfg_changed(old: dict, new: dict) -> bool:
     for key in ('mcast_member_timeout', 'mcast_member_init_timeout', 'mcast_new_user_reg', 'mcast_default_ch'):
         if old.get(key) != new.get(key):
             return True
+    # missing in older configs = default
+    if old.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN) != new.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN):
+        return True
     old_ch, new_ch = old.get('mcast_ch_conf', {}), new.get('mcast_ch_conf', {})
     if set(old_ch) != set(new_ch):
         return True
@@ -459,6 +463,9 @@ class MulticastSettings(ttk.Frame):
         # Vars
         self._init_to_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_member_init_timeout', 5)))
         self._member_to_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_member_timeout', 60)))
+        # registration notice to non-members: again after this many minutes per call/IP (N17)
+        self._notice_cd_var = tk.StringVar(
+            self, str(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN)))
         self._reg_new_user = tk.BooleanVar(self, bool(self._mcast_cfg.get('mcast_new_user_reg', True)))
         #####################################################################
         upper_frame_1 = ttk.Frame(self)
@@ -489,6 +496,17 @@ class MulticastSettings(ttk.Frame):
                                width=4
                                )
         init_to.pack(side=tk.LEFT, anchor=tk.W, padx=5)
+        ###
+        notice_cd_frame = ttk.Frame(upper_frame_1)
+        notice_cd_frame.pack(side=tk.LEFT, anchor=tk.W, padx=20)
+        ttk.Label(notice_cd_frame, text='Notice Cooldown').pack(side=tk.LEFT, padx=5)
+        ttk.Spinbox(notice_cd_frame,
+                    textvariable=self._notice_cd_var,
+                    from_=0,
+                    to=1440,
+                    increment=5,
+                    width=5
+                    ).pack(side=tk.LEFT, anchor=tk.W, padx=5)
         ###
         # reg_new_user_frame = tk.Frame(upper_frame_1)
         # reg_new_user_frame.pack(side=tk.LEFT, anchor=tk.W, padx=80)
@@ -534,6 +552,7 @@ class MulticastSettings(ttk.Frame):
         self._mcast_cfg: dict = self._mcast.get_mcast_cfgs()
         self._init_to_var.set(str(self._mcast_cfg.get('mcast_member_init_timeout', 5)))
         self._member_to_var.set(str(self._mcast_cfg.get('mcast_member_timeout', 60)))
+        self._notice_cd_var.set(str(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN)))
         self._reg_new_user.set(bool(self._mcast_cfg.get('mcast_new_user_reg', True)))
         for ch_id, tab in self._tab_list.items():
             if hasattr(tab, 'set_ch_conf'):
@@ -640,6 +659,11 @@ class MulticastSettings(ttk.Frame):
             conf['mcast_member_init_timeout'] = int(self._init_to_var.get())
         except ValueError:
             conf['mcast_member_init_timeout'] = int(self._mcast_cfg.get('mcast_member_init_timeout', 5))
+        notice_cd = getattr(self, '_notice_cd_var', None)
+        try:
+            conf['mcast_welcome_cooldown'] = max(0, int(notice_cd.get()))
+        except (AttributeError, ValueError):
+            conf['mcast_welcome_cooldown'] = int(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
         conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
         return conf
 

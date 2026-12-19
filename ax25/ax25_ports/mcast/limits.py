@@ -1,6 +1,6 @@
 """Limits of the AXIP MCast server against growth and floods (DEV-Multicast M2, user decisions 1, 2, 7).
 
-* WelcomeLimiter   welcome UI to a non-member at most once per (call, IP) and interval, plus a global cap
+* WelcomeLimiter   at most once per (call, IP) and cooldown (0 = every frame), plus a global cap (0 = off)
 * learned_to_drop  which learned non-member addresses to forget (age, count)
 * PartnerCache     known AXIP partners (routing links, UserDB AXIP entries) - not MCast candidates
 
@@ -8,8 +8,11 @@ No locks inside: the server calls them under its own lock.
 """
 import time
 
-WELCOME_INTERVAL = 600      # s: one welcome per call and IP (question 2)
-WELCOME_MAX_PER_MIN = 20    # welcomes in total per minute (question 2)
+WELCOME_COOLDOWN_MIN = 10   # minutes per call and IP, configurable (user decision N17)
+WELCOME_INTERVAL = WELCOME_COOLDOWN_MIN * 60
+WELCOME_MAX_PER_MIN = 20    # notices in total per minute, protection only (question 2), 0 = off
+WELCOME_MEMORY_MAX = 1024   # (call, IP) entries kept for the cooldown (question 1: memory only, bounded, aged)
+REPORT_INTERVAL = 600       # s: security report / log line per call and IP
 LEARNED_MAX = 256           # learned non-member addresses kept in memory (question 1)
 LEARNED_MAX_AGE = 24 * 3600  # s (question 1)
 PARTNER_REFRESH = 60        # s
@@ -24,17 +27,35 @@ class WelcomeLimiter:
         self._minute = []       # times of the welcomes of the last 60 s
         self.suppressed = 0
 
+        self.braked = 0         # suppressed by the global cap
+
+    def set_interval(self, seconds):
+        try:
+            self._interval = max(0.0, float(seconds))
+        except (TypeError, ValueError):
+            self._interval = WELCOME_INTERVAL
+
+    def set_max_per_min(self, max_per_min):
+        try:
+            self._max_per_min = max(0, int(max_per_min))
+        except (TypeError, ValueError):
+            self._max_per_min = WELCOME_MAX_PER_MIN
+
     def allow(self, call: str, ip: str) -> bool:
         now = self._clock()
         self._minute = [t for t in self._minute if now - t < 60]
-        if len(self._sent) > 4 * LEARNED_MAX:
+        if len(self._sent) >= WELCOME_MEMORY_MAX:
             self._sent = {k: t for k, t in self._sent.items() if now - t < self._interval}
+            if len(self._sent) >= WELCOME_MEMORY_MAX:
+                newest = sorted(self._sent.items(), key=lambda kv: kv[1])[len(self._sent) // 2:]
+                self._sent = dict(newest)
         last = self._sent.get((call, ip))
-        if last is not None and now - last < self._interval:
+        if self._interval and last is not None and now - last < self._interval:
             self.suppressed += 1
             return False
-        if len(self._minute) >= self._max_per_min:
+        if self._max_per_min and len(self._minute) >= self._max_per_min:
             self.suppressed += 1
+            self.braked += 1
             return False
         self._sent[(call, ip)] = now
         self._minute.append(now)

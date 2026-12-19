@@ -50,8 +50,12 @@ Fixes:
 - AXIP-MCast-Server: Adressen von Nicht-Mitgliedern werden nicht mehr dauerhaft in der
   Konfiguration gespeichert (höchstens 256 im Speicher, nach 24 h vergessen); gespeichert werden
   nur Kanalmitglieder.
-- AXIP-MCast-Server: Die Begrüßung an Nicht-Mitglieder kommt höchstens einmal je Rufzeichen und
-  IP in 10 Minuten und insgesamt höchstens 20-mal je Minute (bisher bei jedem Frame).
+- AXIP-MCast-Server: Der Hinweis zur Anmeldung an nicht angemeldete Stationen kam bei jedem Frame.
+  Jetzt kommt er beim ersten Frame und danach erst wieder nach einer Wartezeit je Rufzeichen und
+  IP (MCast-Tab "Notice Cooldown", Standard 10 min, 0 = jeder Frame), insgesamt höchstens 20-mal
+  je Minute (mcast_welcome_max_per_min, 0 = aus; Erreichen wird dem Sicherheitssystem gemeldet).
+  Kurzer Standardtext deutsch/englisch; eigener Text mit StringVars möglich (mcast_welcome_text,
+  $serverCall, $destCall, ...).
 - AXIP-MCast-Server: Routing-Partner, AXIP-Einträge der User-DB und Frames an eigene Stationen
   werden auf dem MCast-Port nicht mehr als neue Teilnehmer behandelt (Frames an das
   Server-Rufzeichen weiterhin, für die Registrierung).
