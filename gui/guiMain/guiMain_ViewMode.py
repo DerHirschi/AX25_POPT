@@ -3,7 +3,8 @@
 F11        : full screen on/off (hides the title bar as well)
 Ctrl+F11   : menu bar on/off
 Both are also in the menu "Settings" and are stored in gui_main_parm (gui_cfg_fullscreen, gui_cfg_menubar).
-With the menu bar hidden, Ctrl+F11 brings it back; all other keys keep working.
+With the menu bar hidden, Ctrl+F11 or the right-click menus of input, QSO and monitor (GUI-31) bring it back;
+all other keys keep working. Hiding it shows a hint once (notify, e.g. a system line in the monitor).
 """
 import tkinter as tk
 
@@ -14,9 +15,11 @@ ACCEL_MENUBAR    = 'Ctrl+F11'
 
 
 class ViewMode:
-    def __init__(self, main_win: tk.Tk, get_menubar):
+    def __init__(self, main_win: tk.Tk, get_menubar, notify=None):
         self._win = main_win
         self._get_menubar = get_menubar         # the menu bar may be built after this object
+        self._notify = notify                   # GUI-31: called once each time the menu bar gets hidden
+        self._menubar_shown = True              # applied state (a menu checkbutton sets the var before us)
         self.fullscreen_var = tk.BooleanVar(main_win, value=False)
         self.menubar_var    = tk.BooleanVar(main_win, value=True)
 
@@ -52,6 +55,9 @@ class ViewMode:
         except tk.TclError:
             return
         self.menubar_var.set(on)
+        was_shown, self._menubar_shown = self._menubar_shown, on
+        if was_shown and not on and self._notify is not None:
+            self._notify()
 
     def apply_menu_vars(self):
         """Menu checkbuttons changed the vars: apply them."""
