@@ -64,6 +64,8 @@ Fixes:
 - Beenden: Locator-Rechner, Datei-Senden-Fenster, APRS-PN-Nachrichten und PRP-Remote
   werden jetzt ordentlich geschlossen.
 - Mailbox: Datenbankabfragen für L<, L>, L@ abgesichert.
+- BBS-/Mailbox-Datenbankabfragen gegen manipulierte Rufzeichen und BIDs abgesichert
+  (alle Werte werden als Parameter übergeben).
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
