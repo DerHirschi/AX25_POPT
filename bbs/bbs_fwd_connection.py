@@ -4,6 +4,7 @@ from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_ERR_
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, EOM, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
 from bbs.bbs_charset import subject_from_bytes
+from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
     split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
 from cli.cliStationIdent import get_station_id_obj
@@ -520,6 +521,8 @@ class BBSConnection:
             for bid in bids:
                 fwd_id = self._get_fwd_id(bid)
                 self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
+                # BBS-11: released to 'S=' again when the session ends (like FWD_LATER)
+                self._send_next_time.append(fwd_id)
                 self._bbs.ack_next_fwd_q(fwd_id, 'SW')
             self._tx_msg_header = b''
             self._state = 21
@@ -788,8 +791,10 @@ class BBSConnection:
 
     def _parse_msg_safe(self, msg: bytes):
         """
-        B0.3 (F8/F9): an error in one mail must not spoil the session. The mail is dropped
-        (its BID leaves the queue of proposals), so the next mail keeps its own BID.
+        B0.3 (F8/F9): an error in one mail must not spoil the session: its BID leaves the
+        queue of proposals, so the next mail keeps its own BID.
+        BBS-11: the partner already got '+' and will not send it again, so the raw text is
+        kept in data/bbs/rx_error/ and the sysop gets a PN. Never dropped silently.
         """
         if not self._rx_msg_header:
             return
@@ -797,11 +802,31 @@ class BBSConnection:
         try:
             self._parse_msg(msg)
         except Exception as ex:
-            BBS_LOG.error(self._logTag + f"MSG-Parser> Mail {bid} dropped, parser error: {ex!r}")
             logger.exception(self._logTag + f"MSG-Parser> BID {bid}")
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
+            self._keep_rx_error(msg, bid, f"parser error: {type(ex).__name__}")
         # _parse_msg removes the BID on success and on DB errors; make sure it is gone
         self._rx_msg_header.pop(bid, None)
+
+    def _keep_rx_error(self, msg: bytes, bid: str, reason: str):
+        subject = self._rx_msg_header.get(bid, {}).get('subject', b'') or b''
+        if isinstance(subject, str):
+            subject = subject.encode('latin-1', 'replace')
+        raw = bytes(msg or b'')
+        if self._rx_msg_header.get(bid, {}).get('bin_mode', False) and subject and not raw.startswith(subject):
+            # binary mails: the title comes from the LZHUF header, keep it with the text
+            raw = subject + b'\r' + raw
+        file = save_rx_error(raw, bid, self._dest_bbs_call, reason)
+        BBS_LOG.error(self._logTag + f"MSG-Parser> Mail {bid} not stored ({reason}), "
+                                     f"raw text kept: {file or 'NOT SAVED'}")
+        try:
+            self._bbs.send_sysop_msg(
+                topic='RX MAIL ERROR',
+                msg=(f"Mail from {self._dest_bbs_call} could not be stored.\r"
+                     f"BID: {bid}\rReason: {reason}\r"
+                     f"Raw text: {file or 'NOT SAVED, see BBS log'}\r"))
+        except Exception as ex:
+            logger.error(self._logTag + f"MSG-Parser> sysop msg failed: {ex!r}")
 
     def _parse_msg(self, msg: b''):
         # TODO: Again ..
@@ -1044,6 +1069,8 @@ class BBSConnection:
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")
+            # BBS-11: '+' was sent, the partner will not send it again: keep the raw text
+            self._keep_rx_error(self._rx_msg_header[bid].get('raw', b''), bid, 'DB insert failed')
             del self._rx_msg_header[bid]
             return
 
