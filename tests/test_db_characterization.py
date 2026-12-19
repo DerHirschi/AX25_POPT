@@ -1,0 +1,378 @@
+""" DEV-DB round D1: characterization of sql_db as it is today (ai-dev cb98a6f8).
+
+These tests pin the current behaviour before sql_db is reworked (lock, split into modules, schema versions):
+public method names, result row shapes (readers access rows by position), write effects, and the MySQL/SQLite
+schema parity. Known bugs are pinned as they are today in the class TestKnownBugs; each test names the bug id
+from DEV-DB/berichte/BERICHT_DB_ANALYSE.md and is turned around in the round that fixes it.
+
+In-memory SQLite and a MySQL stand-in only; no files, no network. All data is invented.
+"""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import inspect
+import re
+import sqlite3
+import threading
+import unittest
+from datetime import datetime
+
+from sql_db import sql_str
+from sql_db.db_main import SQL_Database
+from sql_db.sql_Error import SQLSyntaxError
+from db_fixtures import (DEST_BBS, OTHER, OWN, OWN_BBS, STAT_TIME, make_memory_db, make_mysql_db,
+                         make_sqlite_backend)
+
+PUBLIC_METHODS = [
+    'PortStat_delete_data', 'PortStat_get_data_f_port', 'PortStat_get_data_f_port_range', 'PortStat_insert_data',
+    'aprsWX_delete_data', 'aprsWX_get_data_f_CLItree', 'aprsWX_get_data_f_call', 'aprsWX_get_data_f_wxTree',
+    'aprsWX_insert_data', 'bbs_ack_fwdQ_by_FWD_ID', 'bbs_ack_outMsg_by_BID', 'bbs_check_fwdID_exists',
+    'bbs_check_mid_exists', 'bbs_del_fwdQ_by_FWDID', 'bbs_del_in_msg_by_BID', 'bbs_del_in_msg_by_BID_list',
+    'bbs_del_old_pn_msg_by_call', 'bbs_del_out_msg_by_BID', 'bbs_del_out_msg_by_BID_list', 'bbs_del_pn_in_msg_by_IDs',
+    'bbs_del_sv_msg_by_MID', 'bbs_get_MID', 'bbs_get_bl_msg_Tab_for_CLI', 'bbs_get_bl_msg_Tab_for_GUI',
+    'bbs_get_bl_msg_by_msg_id', 'bbs_get_bl_msg_for_GUI', 'bbs_get_fwdPaths', 'bbs_get_fwdPaths_lowHop',
+    'bbs_get_fwdPaths_mostCurrent', 'bbs_get_fwd_q_Tab_for_BBS_gui', 'bbs_get_fwd_q_Tab_for_GUI',
+    'bbs_get_fwd_q_Tab_for_PMS', 'bbs_get_hold_Tab_for_BBS_gui', 'bbs_get_in_msg_by_BID', 'bbs_get_in_msg_by_MID',
+    'bbs_get_l_at', 'bbs_get_l_from', 'bbs_get_l_to', 'bbs_get_ll', 'bbs_get_msg_fm_outTab_by_mid',
+    'bbs_get_msg_fwd_check', 'bbs_get_new_pn_msgCount_for_Call', 'bbs_get_outMsg_by_BID', 'bbs_get_out_Tab_for_GUI',
+    'bbs_get_out_msg_by_MID', 'bbs_get_out_msg_for_GUI', 'bbs_get_pn_msg_Tab_by_call', 'bbs_get_pn_msg_Tab_for_GUI',
+    'bbs_get_pn_msg_Tab_for_PMS', 'bbs_get_pn_msg_by_msg_id', 'bbs_get_sv_msg_Tab_for_GUI', 'bbs_get_sv_msg_for_GUI',
+    'bbs_get_trash_inTab_for_BBS_gui', 'bbs_get_trash_outTab_for_BBS_gui', 'bbs_insert_incoming_msg_to_fwd',
+    'bbs_insert_local_msg_to_fwd', 'bbs_insert_msg_fm_fwd', 'bbs_insert_msg_to_fwd', 'bbs_insert_new_msg',
+    'bbs_outMsg_release_all_wait', 'bbs_outMsg_release_wait_by_list', 'bbs_outMsg_wait_by_FWD_ID',
+    'bbs_set_all_bl_msg_notNew', 'bbs_set_all_pn_msg_notNew', 'bbs_set_all_pn_msg_notNew_for_call',
+    'bbs_set_fwd_q_fwdActive', 'bbs_set_in_msg_notNew', 'bbs_trash_in_msg_by_MID', 'bbs_trash_out_msg_by_MID',
+    'bbs_unhold_msg_by_BID', 'bbs_update_out_msg', 'check_tables_exists', 'close_db', 'create_db_tables', 'db_commit',
+    'fwd_node_get', 'pms_copy_outMsg_by_MID', 'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid',
+    'pms_save_outMsg_by_MID', 'pms_setFlag_fwdQ_by_MID', 'pms_setFlag_outMsg_by_MID', 'pms_set_bid',
+    'update_db_tables',
+]
+
+# (method, args, row count, row length, first column of each row) on make_memory_db(all_states=True)
+ROW_SHAPES = [
+    ('PortStat_get_data_f_port', (1,), 1, 28, [1]),
+    ('PortStat_get_data_f_port_range', (1, datetime(2026, 12, 1)), 1, 28, [1]),
+    ('bbs_get_bl_msg_Tab_for_CLI', (), 2, 9, [1, 5]),
+    ('bbs_get_bl_msg_Tab_for_GUI', (), 2, 10, [1, 5]),
+    ('bbs_get_bl_msg_by_msg_id', (1,), 1, 16, [1]),
+    ('bbs_get_bl_msg_for_GUI', ('B1',), 1, 16, [1]),
+    ('bbs_get_fwdPaths', (), 1, 11, [DEST_BBS + '>' + OWN_BBS]),
+    ('bbs_get_fwdPaths_lowHop', (DEST_BBS,), 1, 3, [DEST_BBS]),
+    ('bbs_get_fwdPaths_mostCurrent', (DEST_BBS,), 1, 3, [DEST_BBS]),
+    ('bbs_get_fwd_q_Tab_for_BBS_gui', (), 2, 13, [1, 2]),
+    ('bbs_get_fwd_q_Tab_for_GUI', (), 2, 11, ['O1', 'O2']),
+    ('bbs_get_fwd_q_Tab_for_PMS', ([OWN],), 2, 11, ['O1', 'O2']),
+    ('bbs_get_hold_Tab_for_BBS_gui', (), 1, 10, [7]),
+    ('bbs_get_in_msg_by_BID', ('P1',), 1, 16, [2]),
+    ('bbs_get_in_msg_by_MID', (2,), 1, 15, ['P']),
+    ('bbs_get_l_at', (OWN_BBS, OWN), 1, 10, [5]),
+    ('bbs_get_l_from', ('MD1XYZ',), 2, 10, [5, 1]),
+    ('bbs_get_l_to', (OTHER, OWN), 1, 10, [8]),
+    ('bbs_get_msg_fwd_check', (), 1, 16, [8]),
+    ('bbs_get_outMsg_by_BID', (['O1', 'O2'],), 2, 4, ['O1', 'O2']),
+    ('bbs_get_out_Tab_for_GUI', (), 3, 10, ['O1', 'O2', '']),
+    ('bbs_get_out_msg_by_MID', (1,), 1, 13, ['P']),
+    ('bbs_get_out_msg_for_GUI', ('O1',), 1, 17, [1]),
+    ('bbs_get_pn_msg_Tab_by_call', (OWN,), 1, 9, [2]),
+    ('bbs_get_pn_msg_Tab_for_GUI', (), 5, 10, [2, 3, 4, 7, 8]),
+    ('bbs_get_pn_msg_Tab_for_PMS', ([OWN, OTHER],), 5, 10, ['P1', 'P2', 'P3', 'P4', 'P5']),
+    ('bbs_get_pn_msg_by_msg_id', (2, OWN), 1, 16, [2]),
+    ('bbs_get_sv_msg_Tab_for_GUI', (), 1, 8, [3]),
+    ('bbs_get_sv_msg_for_GUI', (1,), 1, 17, [1]),
+    ('bbs_get_trash_inTab_for_BBS_gui', (), 1, 10, [6]),
+    ('bbs_get_trash_outTab_for_BBS_gui', (), 1, 10, [4]),
+    ('fwd_node_get', (), 1, 10, [DEST_BBS]),
+    ('pms_get_active_fwd_q', (), 2, 16, ['O1-' + DEST_BBS, 'O2-' + DEST_BBS]),
+    ('pms_get_active_fwd_q_for_GUI', (), 2, 12, ['O1-' + DEST_BBS, 'O2-' + DEST_BBS]),
+]
+
+WX = {
+    'from': 'MD1WX', 'to': 'APRS', 'via': 'MD1GW', 'path': ['MD1GW', 'qAR'], 'port_id': 1, 'symbol': '_',
+    'symbol_table': '/', 'locator': 'JO00aa00', 'distance': 3.14, 'latitude': 50.0, 'longitude': 10.0,
+    'raw_timestamp': '191200z', 'comment': 'test wx',
+    'weather': {'pressure': 1013.25, 'humidity': 80, 'temperature': 2.04, 'wind_direction': 90, 'wind_gust': 3.0,
+                'wind_speed': 1.5, 'rain_1h': 0.25, 'rain_24h': 1.0, 'rain_since_midnight': 0.5, 'luminosity': 120},
+}
+
+FWD_MSG = {
+    'bid_mid': 'F1', 'sender': 'MD4AAA', 'sender_bbs': 'MD4BBS.#XX.DEU.EU', 'receiver': OWN,
+    'recipient_bbs': OWN_BBS, 'subject': 'hello', 'message_type': 'P', 'flag': 'IN', 'message_size': '12',
+    'msg': b'line1\r\nline2', 'header': b'R:261219/0500Z\r\n', 'time': '2026-12-19 05:00:00',
+    'path': [], 'fwd_path': [],
+}
+
+
+def table_columns(create_sql: str) -> list:
+    """ Column names of a CREATE TABLE text, in order (constraint lines skipped). """
+    body = create_sql[create_sql.index('(') + 1:create_sql.rindex(')')]
+    cols = []
+    for part in re.split(r',\s*(?![^()]*\))', body):
+        part = part.strip()
+        if not part or re.match(r'(PRIMARY|UNIQUE|KEY|INDEX|CONSTRAINT|FOREIGN)\b', part, re.I):
+            continue
+        cols.append(part.split()[0].strip('`'))
+    return cols
+
+
+class TestInventory(unittest.TestCase):
+    """ The public interface of SQL_Database; the split into modules (D3) must keep it. """
+
+    def test_public_methods(self):
+        names = sorted(n for n, _ in inspect.getmembers(SQL_Database, inspect.isfunction) if not n.startswith('_'))
+        self.assertEqual(names, sorted(PUBLIC_METHODS))
+
+
+class TestSchemaParity(unittest.TestCase):
+    """ MySQL and SQLite DDL: same tables, same column names in the same order (rows are read by position). """
+
+    PAIRS = [
+        (sql_str.SQL_BBS_TABLES, sql_str.SQLITE_BBS_TABLES),
+        (sql_str.APRS_TABLES, sql_str.SQLITE_APRS_TABLES),
+        (sql_str.PORT_STATISTIK_TAB, sql_str.SQLITE_PORT_STATISTIK_TAB),
+    ]
+
+    def test_same_tables_and_columns(self):
+        for mysql_tabs, sqlite_tabs in self.PAIRS:
+            self.assertEqual(sorted(mysql_tabs), sorted(sqlite_tabs))
+            for tab in mysql_tabs:
+                self.assertEqual(table_columns(mysql_tabs[tab]), table_columns(sqlite_tabs[tab]), tab)
+
+    def test_parser_matches_sqlite(self):
+        conn = make_sqlite_backend().conn
+        for _, sqlite_tabs in self.PAIRS:
+            for tab, ddl in sqlite_tabs.items():
+                real = [r[1] for r in conn.execute(f"PRAGMA table_info(`{tab}`)")]
+                self.assertEqual(table_columns(ddl), real, tab)
+
+
+class TestRowShapes(unittest.TestCase):
+    """ Result rows of the read methods: count, length, first column. """
+
+    def setUp(self):
+        self.db = make_memory_db(all_states=True)
+
+    def test_row_shapes(self):
+        for name, args, count, length, first in ROW_SHAPES:
+            with self.subTest(name):
+                rows = getattr(self.db, name)(*args)
+                self.assertEqual(len(rows), count)
+                self.assertEqual({len(r) for r in rows}, {length})
+                self.assertEqual([r[0] for r in rows], first)
+
+    def test_scalar_results(self):
+        self.assertIs(self.db.bbs_check_fwdID_exists('O1-' + DEST_BBS), True)
+        self.assertIs(self.db.bbs_check_mid_exists('P1'), True)
+        self.assertIs(self.db.bbs_check_mid_exists('NOPE'), False)
+        self.assertEqual(self.db.bbs_get_MID(), 4)
+        self.assertEqual(self.db.pms_get_bid(), 4)
+        self.assertEqual(self.db.bbs_get_new_pn_msgCount_for_Call(OTHER), 2)
+
+    def test_out_msg_as_dict(self):
+        msg = self.db.bbs_get_msg_fm_outTab_by_mid(1)
+        self.assertEqual(list(msg), ['mid', 'bid_mid', 'sender', 'sender_bbs', 'sender_bbs_call', 'receiver',
+                                     'recipient_bbs', 'recipient_bbs_call', 'message_size', 'subject', 'header',
+                                     'msg', 'time', 'tx-time', 'utctime', 'message_type', 'flag'])
+        self.assertEqual((msg['bid_mid'], msg['msg'], msg['flag']), ('O1', b'm1', 'F'))
+
+    def test_aprs_wx_reads(self):
+        self.db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        self.db.db_commit()
+        self.assertEqual({len(r) for r in self.db.aprsWX_get_data_f_wxTree()}, {16})
+        self.assertEqual({len(r) for r in self.db.aprsWX_get_data_f_CLItree()}, {11})
+        self.assertEqual(len(self.db.aprsWX_get_data_f_call('MD1WX')), 1)
+
+    def test_empty_db(self):
+        db = make_memory_db(with_data=False)
+        self.assertEqual(db.bbs_get_MID(), 0)
+        self.assertEqual(db.bbs_get_ll(OWN), [])
+        self.assertEqual(db.aprsWX_get_data_f_wxTree(), [])
+        self.assertEqual(db.PortStat_get_data_f_port(1), [])
+        self.assertEqual(db.PortStat_get_data_f_port(None), [])
+
+
+class TestWrites(unittest.TestCase):
+    """ Effects of write methods on the in-memory DB. """
+
+    def setUp(self):
+        self.db = make_memory_db(all_states=True)
+        self.conn = self.db.db.conn
+
+    def one(self, query, args=()):
+        return self.conn.execute(query, args).fetchone()
+
+    def test_insert_msg_fm_fwd(self):
+        self.assertTrue(self.db.bbs_insert_msg_fm_fwd(dict(FWD_MSG)))
+        row = self.one("SELECT MSGID, BID, to_call, size, msg, header, flag, typ, new FROM pms_in_msg WHERE BID='F1'")
+        self.assertEqual(row, (9, 'F1', OWN, 12, b'line1\nline2', b'R:261219/0500Z\n', 'IN', 'P', 1))
+
+    def test_insert_msg_fm_fwd_rejects(self):
+        for key, value in (('bid_mid', ''), ('message_size', 'x'), ('message_type', 'X'), ('receiver', '')):
+            with self.subTest(key):
+                self.assertFalse(self.db.bbs_insert_msg_fm_fwd(dict(FWD_MSG, **{key: value})))
+        self.assertEqual(self.one("SELECT COUNT(*) FROM pms_in_msg")[0], 8)
+
+    def test_flag_changes(self):
+        self.db.bbs_set_in_msg_notNew('P1')
+        self.assertEqual(self.one("SELECT new FROM pms_in_msg WHERE BID='P1'")[0], 0)
+        self.db.bbs_outMsg_wait_by_FWD_ID('O1-' + DEST_BBS)
+        self.assertEqual(self.one("SELECT flag, try FROM pms_fwd_q WHERE BID='O1'"), ('SW', 1))
+        self.db.bbs_outMsg_release_all_wait()
+        self.assertEqual(self.one("SELECT flag FROM pms_fwd_q WHERE BID='O1'")[0], 'S=')
+        self.db.bbs_set_all_pn_msg_notNew()
+        self.db.bbs_set_all_bl_msg_notNew()
+        self.assertEqual(self.one("SELECT SUM(new) FROM pms_in_msg")[0], 0)
+
+    def test_fwd_check_resets_flag(self):
+        self.assertEqual([r[0] for r in self.db.bbs_get_msg_fwd_check()], [8])
+        self.assertEqual(self.one("SELECT flag FROM pms_in_msg WHERE MSGID=8")[0], 'F')
+
+    def test_trash_and_delete(self):
+        self.db.bbs_del_sv_msg_by_MID(3)
+        self.assertEqual(self.one("SELECT flag FROM pms_out_msg WHERE MID=3")[0], 'DL')
+        self.db.bbs_del_fwdQ_by_FWDID(['O2-' + DEST_BBS])
+        self.assertEqual(self.one("SELECT flag FROM pms_fwd_q WHERE BID='O2'")[0], 'DL')
+        self.db.bbs_trash_out_msg_by_MID([4])
+        self.assertIsNone(self.one("SELECT MID FROM pms_out_msg WHERE MID=4"))
+
+    def test_bid_counter(self):
+        self.db.pms_set_bid(100)
+        self.assertEqual(self.db.pms_get_bid(), 99)
+        self.conn.execute("INSERT INTO pms_out_msg (from_call, to_call, type) VALUES (?,?,?)", (OWN, OTHER, 'P'))
+        self.assertEqual(self.db.bbs_get_MID(), 100)
+
+    def test_port_stat(self):
+        self.db.PortStat_insert_data({'time': '2026-12-19 05:01:00', 'port_id': 2, 'N_pack': 7, 'DATA': 99})
+        rows = self.db.PortStat_get_data_f_port(2)
+        self.assertEqual([(r[1], r[2], r[3], r[27]) for r in rows], [('2026-12-19 05:01:00', 2, 7, 99)])
+        self.assertIsNone(self.db.PortStat_insert_data({'port_id': 2}))
+        rng = self.db.PortStat_get_data_f_port_range(1, datetime(2026, 12, 19, 4), datetime(2026, 12, 19, 6), 10)
+        self.assertEqual([r[1] for r in rng], [STAT_TIME])
+        self.db.PortStat_delete_data()
+        self.assertEqual(self.one("SELECT COUNT(*) FROM PortStatistic")[0], 0)
+
+    def test_aprs_wx_delete(self):
+        self.db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        self.db.aprsWX_delete_data()
+        self.assertEqual(self.one("SELECT COUNT(*) FROM APRSwx")[0], 0)
+
+
+class TestKnownBugs(unittest.TestCase):
+    """ Today's behaviour of known bugs (ids from BERICHT_DB_ANALYSE.md). Each test flips in the round fixing it. """
+
+    def test_b1_lock_stays_set_after_integrity_error(self):
+        """ B1 (D2): an exception other than SQLConnectionError leaves _access set; later calls would wait forever. """
+        db = make_memory_db()
+        query = "INSERT INTO pms_fwd_q (FWDID, BID, MID, from_call, from_bbs, from_bbs_call, to_call, to_bbs, " \
+                "to_bbs_call, fwd_bbs_call, type) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s);"
+        data = ('O1-' + DEST_BBS, 'O1', 1, OWN, OWN_BBS, OWN_BBS, 'MD3AAA', DEST_BBS, DEST_BBS, DEST_BBS, 'P')
+        with self.assertRaises(sqlite3.IntegrityError):
+            db._commit_query_bin(query, data)
+        self.assertTrue(db._access)
+
+    def test_b1_lock_stays_set_after_syntax_error(self):
+        db = make_memory_db()
+        with self.assertRaises(SQLSyntaxError):
+            db._commit_query("SELECT * FROM no_such_table;")
+        self.assertTrue(db._access)
+
+    def test_b1_lock_free_after_success(self):
+        db = make_memory_db()
+        db.bbs_get_ll(OWN)
+        self.assertFalse(db._access)
+
+    def test_b1_waiting_caller_blocks(self):
+        """ B1 (D2): with the flag left set, the next caller does not come back. """
+        db = make_memory_db()
+        db._access = True
+        done = threading.Event()
+        worker = threading.Thread(target=lambda: (db.bbs_get_MID(), done.set()), daemon=True)
+        worker.start()
+        self.assertFalse(done.wait(0.3))
+        db._access = False
+        self.assertTrue(done.wait(2))
+
+    def test_b2_port_stat_index_never_created(self):
+        """ B2 (D4): check_tables_exists('port_stat') skips the index ('port_stat' is looked up in the table dict). """
+        db = make_memory_db(with_data=False)
+        db.check_tables_exists('port_stat')
+        idx = db.db.conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='PortStatistic'")
+        self.assertEqual([r[0] for r in idx if not r[0].startswith('sqlite_')], [])
+
+    def test_b3_wx_insert_not_committed(self):
+        """ B3 (D2): aprsWX_insert_data uses _send_query_bin; the insert stays in an open transaction. """
+        db = make_memory_db()
+        db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        self.assertTrue(db.db.conn.in_transaction)
+
+    def test_b3_ack_not_committed(self):
+        db = make_memory_db()
+        db.bbs_ack_fwdQ_by_FWD_ID('O1-' + DEST_BBS, 'S+')
+        self.assertTrue(db.db.conn.in_transaction)
+
+    def test_b5_wx_call_missing_comma(self):
+        """ B5 (D6, with gui/plots/guiAPRS_wx_plot.py): 'rx_time " "distance' -> 17 columns, rx_time alias
+        'rx_time distance' at index 15, the plot reads data[15] as time. """
+        db = make_memory_db()
+        db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        rows = db.aprsWX_get_data_f_call('MD1WX')
+        self.assertEqual(len(rows[0]), 17)
+        datetime.strptime(rows[0][15], '%Y-%m-%d %H:%M:%S')
+
+    def test_b6_luminosity_not_stored(self):
+        """ B6 (D6): luminosity is read from data_struc['luminosity'] instead of data_struc['weather']. """
+        db = make_memory_db()
+        db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        self.assertEqual(db.db.conn.execute("SELECT luminosity FROM APRSwx").fetchone()[0], '')
+
+    def test_b7_ll_lists_deleted_bulletins(self):
+        """ B7 (BBS>DB-1): OR without brackets in bbs_get_ll lists deleted (DL) bulletins. """
+        db = make_memory_db(all_states=True)
+        self.assertIn(6, [r[0] for r in db.bbs_get_ll(OWN)])
+
+    def test_b8_db_off_type_errors(self):
+        """ B8 (D2): with db=None the access methods return None and callers index it. """
+        db = make_memory_db()
+        db.db = None
+        for call in (lambda: db.bbs_check_mid_exists('P1'), lambda: db.bbs_check_fwdID_exists('x'),
+                     db.bbs_get_MID):
+            with self.assertRaises(TypeError):
+                call()
+        with self.assertRaises(AttributeError):
+            db.pms_get_bid()
+        self.assertIsNone(db.bbs_get_ll(OWN))
+
+    def test_b16_injection_filter_drops_mail(self):
+        """ B16 (D6, BBS>DB-3): a harmless text that looks like SQL makes bbs_insert_msg_fm_fwd drop the mail. """
+        db = make_memory_db()
+        msg = dict(FWD_MSG, msg=b"SQL quiz: what does ' or 1=1 do in a login form?")
+        self.assertFalse(db.bbs_insert_msg_fm_fwd(msg))
+        self.assertFalse(db.bbs_check_mid_exists('F1'))
+
+
+class TestMySqlPath(unittest.TestCase):
+    """ MySQL-only branches on the stand-in: dialect texts and placeholders. """
+
+    def test_dialect_branches(self):
+        db, fake = make_mysql_db(self)
+        db.aprsWX_delete_data()
+        db.PortStat_delete_data()
+        self.assertEqual([q for q, _ in fake.queries], ["TRUNCATE TABLE APRSwx;", "TRUNCATE TABLE PortStatistic;"])
+
+    def test_fwd_path_upsert(self):
+        db, fake = make_mysql_db(self)
+        db._fwd_paths_insert([DEST_BBS, OWN_BBS])
+        upserts = [q for q, _ in fake.queries if 'fwdPaths' in q]
+        self.assertTrue(upserts)
+        self.assertTrue(all('ON DUPLICATE KEY UPDATE' in q for q in upserts))
+
+    def test_writes_use_placeholders(self):
+        db, fake = make_mysql_db(self, result=[(0, 0)])
+        db.PortStat_insert_data({'time': STAT_TIME, 'port_id': 1})
+        db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
+        db.bbs_insert_msg_fm_fwd(dict(FWD_MSG))
+        for query, data in fake.queries:
+            self.assertIsNotNone(data, query)
+            self.assertNotIn('MD4AAA', query)
+            self.assertNotIn('MD1WX', query)
+
+
+if __name__ == '__main__':
+    unittest.main()
