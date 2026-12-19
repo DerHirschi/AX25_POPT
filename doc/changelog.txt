@@ -155,6 +155,11 @@ Neue Implementierungen / Funktionen:
   - SEC ?, GAME ? und //H im APRS-Chat zeigen die passende Hilfeseite.
   - Hilfeseiten für alle Befehle der Node-, Terminal- und MCast-CLI, u. a. Routing (NODES,
     ROUTES, LINKS, ROUTING ...), IP (IPR, ARP, PING ...), SYS, SEC und TNLOG.
+- CLI Befehls-Log: jeder CLI-Befehl einer Gegenstation als eine Zeile in
+  data/logs/cmd<JJMMTT>.log (Port, Kanal, Rufzeichen, Befehl, Ergebnis ok/unbekannt/
+  mehrdeutig/nicht erlaubt). Schalter log_cfg 'cmd_log', Standard an; nicht im Hauptlog.
+  Freitext und SYS nur als Länge, IPs/Hosts maskiert, nie SYS-Antworten oder Nachrichtentexte.
+  Das Sicherheitssystem kann die Ereignisse auswerten.
 
 ###########################################################################################################
 ###########################################################################################################
