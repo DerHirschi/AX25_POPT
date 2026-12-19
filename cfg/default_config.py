@@ -509,6 +509,11 @@ def getNew_mcast_cfg():
         mcast_new_user_reg=True,           # 1 = YES, 0 = NO JUST by SYSOP via GUI(Config)
         mcast_member_timeout=60,        # Minutes
         mcast_member_init_timeout=5,    # Minutes - Member Timeout after MCast re/init
+        # DEV-Multicast M3 / N17 (read with .get and the same defaults in ax25Multicast)
+        mcast_fixed_add=[],             # calls with a fixed address (sysop/SETAXIP)
+        mcast_welcome_cooldown=10,      # minutes between welcome notices, 0 = every frame
+        mcast_welcome_max_per_min=20,   # protection, 0 = off
+        mcast_welcome_text='',          # '' = standard text DE/EN
     )
 
 def getNew_mcast_channel_cfg(channel_id: int):
@@ -517,6 +522,7 @@ def getNew_mcast_channel_cfg(channel_id: int):
         ch_name='Lobby',
         ch_private=False,
         ch_members=[],
+        ch_rx_feed=False,               # feed own station/RX-Echo into the channel (DEV-Multicast M3)
     )
 #####################################################
 # 1Wire

@@ -1,8 +1,9 @@
 import logging
 import socket
+from collections import deque
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
-from ax25.ax25_l2.ax25AGWPE import AGWPEHandler
+from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
@@ -13,6 +14,9 @@ class AGWPE_TCP(AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = AGWPEHandler(self._port_cfg)
+        # K1: a recv() is no frame boundary - complete frames wait here, _rx() hands out one per call
+        self._agw_deframer = AGWPEDeframer()
+        self._agw_rx_queue = deque()
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -23,6 +27,8 @@ class AGWPE_TCP(AX25Port):
         if self._loop_is_running:
             # print("KISS TCP INIT")
             logger.info(f'Port {self.port_id}: AGWPE TCP INIT')
+            self._agw_deframer.reset()
+            self._agw_rx_queue.clear()
             sock_timeout = 0.2
             # self.kiss = b'\x00'
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM)
@@ -47,8 +53,9 @@ class AGWPE_TCP(AX25Port):
                     self.close_device()
                     raise AX25DeviceFAIL
                 try:
-                    recv_buff = self.device.recv(999)
-                    self.tnc_protocol.decode_tnc(recv_buff)
+                    recv_buff = self.device.recv(4096)
+                    for agw_frame in self._agw_deframer.feed(recv_buff):
+                        self.tnc_protocol.decode_tnc(agw_frame)
                 except socket.timeout:
                     pass
                 except Exception as e:
@@ -86,27 +93,25 @@ class AGWPE_TCP(AX25Port):
         #self.ende = True
 
     def _rx(self):
-        #self.port_w_dog = time.time()
-        try:
-            recv_buff = self.device.recv(999)
-        except socket.timeout:
-            return None
-        except Exception as e:
-            raise AX25DeviceERROR(e, self)
-
-        if recv_buff:
-            #print(recv_buff)
-            de_kiss_fr = self.tnc_protocol.decode_tnc(recv_buff)
+        if not self._agw_rx_queue:
+            try:
+                recv_buff = self.device.recv(4096)
+            except socket.timeout:
+                return None
+            except Exception as e:
+                raise AX25DeviceERROR(e, self)
+            if not recv_buff:
+                return None
+            self._agw_rx_queue.extend(self._agw_deframer.feed(recv_buff))
+        while self._agw_rx_queue:
+            agw_frame  = self._agw_rx_queue.popleft()
+            de_kiss_fr = self.tnc_protocol.decode_tnc(agw_frame)
             if de_kiss_fr is not None:
                 ret = RxBuf()
                 ret.raw_data   = bytes(de_kiss_fr)
-                ret.kiss_frame = bytes(recv_buff)
+                ret.kiss_frame = bytes(agw_frame)
                 return ret
-            #if self.tnc_protocol.unknown_kiss_frame(recv_buff):
-            #    return None
-            return None
-        else:
-            return None
+        return None
 
     def _tx_device(self, frame, tnc_channel=0):
         try:

@@ -1,0 +1,20 @@
+# PoPT CLI-Hilfe (alias, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Befehls-Aliase und lokale Stationen
+@syntax ALIAS
+@see CONNECT, NODES
+ALIAS zeigt die Befehls-Aliase dieser CLI und die eigenen Stationen dieses
+Hosts (Local: alias:call(typ)). Ein Alias oder eine lokale Station wird
+wie ein Befehl eingegeben: BBS = die für BBS hinterlegte Zeile, bzw. C BBS
+für eine lokale Station. Die lokale Station wird im Host verbunden, nichts
+geht über Funk. Zurück mit B oder QUIT: '*** Reconnected to ...'.
+Höchstens 3 lokale Sprünge. Befehle haben immer Vorrang vor Aliassen
+(ganzes Wort, keine Abkürzung).
+In der BBS gibt es kein C: nur Aliase des Sysops führen hinaus.
+@sysop
+ALIAS + <alias> <befehlszeile>   Alias für diesen CLI-Typ setzen
+ALIAS - <alias>                  Alias löschen
+Ein Alias 'C <eigene Station>' verbindet ohne CONNECT-Recht; in der BBS
+ist er der einzige Weg hinaus (ab Werk keiner).
+Lokale Stationen: * = für Benutzer verborgen, - = abgeschaltet.
+Beispiel:
+  ALIAS + BBS C MD2BOX

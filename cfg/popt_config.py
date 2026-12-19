@@ -16,6 +16,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
+from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -51,6 +52,18 @@ def _key_list(cfg: dict) -> str:
     return f": {', '.join(str(k) for k in cfg)}" if cfg else ''
 
 
+def _normalize_alias_cfg(raw) -> dict:
+    """ cli/cli_alias.normalize_alias_cfg (DEV-CLI); without it a deep copy of a dict of dicts,
+    so stored aliases are kept until the CLI part is there. """
+    try:
+        from cli.cli_alias import normalize_alias_cfg
+    except ImportError:
+        if not isinstance(raw, dict):
+            return {}
+        return {str(typ): dict(aliases) for typ, aliases in raw.items() if isinstance(aliases, dict)}
+    return normalize_alias_cfg(raw)
+
+
 class Main_CFG:
     def __init__(self):
         logger.info('Main CFG: Init')
@@ -76,6 +89,8 @@ class Main_CFG:
             ##########################
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
+            'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
+            'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
             ##########################
             # RX-Echo rules, applied when a port starts (cfg/rx_echo_cfg.py)
             'rx_echo_cfg': getNew_rx_echo_cfg,
@@ -141,6 +156,7 @@ class Main_CFG:
             # -- PRP/CLI Rechte Global
             'glb_rights': getNew_globalRights,
             'right_level_tab': getNew_RightLevelTab,    # Rechte Level
+            'cli_rights': 0,    # last applied version of cli.cli_const.CLI_RIGHTS_MIGRATION (state)
             ##########################
             # -- PRP Optionen
             'prp_cfg': getNew_PRP_cfg,
@@ -204,6 +220,35 @@ class Main_CFG:
             # ('extended' and 'admin' have 'all' there); it shows IPs of other users
             self.merge_into_right_level_tab('basic', 'with_login', SECURITY_CLI_CMDS)
             self._config['security']['cli_rights'] = 1
+        self._migrate_cli_rights()
+
+    def _migrate_cli_rights(self):
+        """ New CLI commands for the stored levels 'basic' and 'extended' (DEV-CLI CLI-29).
+        cli.cli_const.CLI_RIGHTS_MIGRATION = ((version, 'no_login'|'with_login', [CMD, ...]), ...),
+        append-only. Each version is applied once (key 'cli_rights'): only missing commands are
+        added, so a command the sysop removed later stays removed. The routing and security
+        migrations above stay as they are. """
+        from cli import cli_const
+        table = getattr(cli_const, 'CLI_RIGHTS_MIGRATION', ())
+        try:
+            done = int(self._config.get('cli_rights', 0) or 0)
+        except (TypeError, ValueError):
+            done = 0
+        for entry in sorted(table, key=lambda e: e[0]):
+            version, key, cmds = entry
+            if version <= done:
+                continue
+            if key not in ('no_login', 'with_login') or isinstance(cmds, str):
+                logger.warning(f"Main CFG: CLI rights v{version}: invalid entry {entry!r} - skipped")
+                done = version
+                continue
+            cmds = [str(cmd) for cmd in cmds]
+            for level in ('basic', 'extended'):
+                self.merge_into_right_level_tab(level, key, cmds)
+            logger.info(f"Main CFG: CLI rights v{version}: {', '.join(cmds)} added to the levels "
+                        f"basic and extended ({key})")
+            done = version
+        self._config['cli_rights'] = done
 
     def _normalize_routing_cfg(self):
         """ Routing config schema v2 (incl. migration of the old WIP 'netrom' block) """
@@ -252,6 +297,26 @@ class Main_CFG:
     @_locked
     def set_unit_cfg(self, unit_cfg: dict):
         self._config['unit_cfg'] = normalize_unit_cfg(unit_cfg)
+
+    # Converse (DEV-Converse; cfg/converse_cfg.py)
+    def get_converse_cfg(self) -> dict:
+        """ {'rate_lines': int, 'rate_window': int, ...}, a normalized copy """
+        return normalize_converse_cfg(self._config.get('converse', {}))
+
+    @_locked
+    def set_converse_cfg(self, converse_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['converse'] = normalize_converse_cfg(converse_cfg)
+
+    # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
+    def get_cli_alias_cfg(self) -> dict:
+        """ {CLI type: {ALIAS: command line}}, a normalized copy """
+        return _normalize_alias_cfg(self._config.get('cli_alias', {}))
+
+    @_locked
+    def set_cli_alias_cfg(self, alias_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['cli_alias'] = _normalize_alias_cfg(alias_cfg)
 
     def get_rx_echo_links(self) -> list:
         """ [(src port, dst port, calls tuple)], normalized (cfg/rx_echo_cfg.py) """

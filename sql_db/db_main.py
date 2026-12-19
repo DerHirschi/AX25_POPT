@@ -5,20 +5,21 @@ from bbs.bbs_constant import CR, LF
 from cfg.logger_config import logger, BBS_LOG
 from cfg.constant import MYSQL, SQL_TIME_FORMAT, MYSQL_USER, MYSQL_PASS, MYSQL_HOST, MYSQL_DB
 from fnc.sql_fnc import search_sql_injections
-from fnc.str_fnc import convert_str_to_datetime, find_eol
-from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
+from fnc.str_fnc import convert_str_to_datetime
+from sql_db.db_base import DBBase
+from sql_db.sql_Error import SQLConnectionError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
     SQLITE_BBS_TABLES, USERDB_TABLES, SQLITE_USERDB_TABLES, APRS_TABLES, SQLITE_APRS_TABLES, PORT_STATISTIK_TAB, \
     SQLITE_PORT_STATISTIK_TAB, PORT_STATISTIK_IDX, SQLITE_PORT_STATISTIK_IDX
 
 
-class SQL_Database:
+class SQL_Database(DBBase):
     def __init__(self, port_handler):
         self._logTag = "Database: "
+        self._init_base()
         logger.info("Database: Init")
         # ##########
         self.error = False
-        self._access = False
         self._port_handler = port_handler  # TODO delete when UserDB is SQL
         # self.cfg_mysql = True
         self.MYSQL = bool(MYSQL)
@@ -53,20 +54,11 @@ class SQL_Database:
 
 
         # DEV
-        # print(self.bbs_get_new_pn_msg_for_Call('MD2SAW'))
         """
         if self.db:
             # self._drope_tabel()
             self.bbs_get_fwdPaths()
         """
-
-    @staticmethod
-    def _in_list(values) -> tuple:
-        """ Bound parameters for SQL "IN (...)": ('(%s,%s)', (a, b)). Empty list: '(NULL)' (matches nothing). """
-        values = tuple(values)
-        if not values:
-            return '(NULL)', ()
-        return '(' + ','.join(['%s'] * len(values)) + ')', values
 
     def __del__(self):
         if self.db:
@@ -84,19 +76,17 @@ class SQL_Database:
             self._db_cleanup()
             time.sleep(0.1)
             logger.info(self._logTag + 'wird geschlossen')
-            self.db.close()
+            with self._lock:
+                if self.db:
+                    self.db.close()
+                    self.db = None
             logger.info(self._logTag + 'geschlossen')
 
     def check_tables_exists(self, tables: str):
         if not self.error:
             logger.info(self._logTag + f'überprüfe Tabellen: {tables}')
-            try:
-                ret = self.db.get_all_tables()
-            except SQLConnectionError as e:
-                self.error = True
-                self.db = None
-                logger.error(self._logTag + f'check_tables_exists() > {e}')
-            else:
+            ret = self._call_backend(lambda db: db.get_all_tables())
+            if ret is not None:
                 if self.MYSQL:
                     tables = {
                         'bbs': SQL_BBS_TABLES,
@@ -115,7 +105,6 @@ class SQL_Database:
                     }.get(tables, {})
                 for tab in tables.keys():
                     if tab not in ret:
-                        # print(f"Database: WARNING Table {tab} not exists !!")
                         logger.warning(self._logTag + f"Table {tab} not exists !! Creating new Table.")
                         self.create_db_tables(tables[tab])
                 if 'port_stat' in tables:
@@ -217,89 +206,6 @@ class SQL_Database:
     def db_commit(self):
         self._db_commit()
 
-    def _db_commit(self):
-        self.db.commit_query()
-
-    def _send_query(self, query):
-        # print(f"Query: {query}")
-        while self._access:
-            time.sleep(0.03)
-        if self.db:
-            self._access = True
-            try:
-                ret = self.db.execute_query(query)
-            except SQLConnectionError as e:
-                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
-                self.error = True
-                self.db = None
-                self._access = False
-                return None
-            self._access = False
-            return ret
-        return None
-
-    def _send_query_bin(self, query, data: tuple):
-        # print("Query <<BIN>>")
-        # print(query)
-        while self._access:
-            time.sleep(0.03)
-        if self.db:
-            self._access = True
-            try:
-                ret = self.db.execute_query_bin(query, data)
-            except SQLConnectionError as e:
-                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
-                self.error = True
-                self.db = None
-                self._access = False
-                return None
-            self._access = False
-            return ret
-        return None
-
-    def _commit_query(self, query):
-        # print(f"Query commit: {query}")
-        while self._access:
-            time.sleep(0.03)
-        if self.db:
-            self._access = True
-            try:
-                ret = self.db.execute_query(query)
-            except SQLConnectionError as e:
-                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
-                self.error = True
-                self.db = None
-                self._access = False
-                return None
-            except SQLSyntaxError:
-                raise
-            else:
-                self.db.commit_query()
-                self._access = False
-                return ret
-        return None
-
-    def _commit_query_bin(self, query, data: tuple):
-        # print("Query <<BIN>>")
-        # print(query)
-        while self._access:
-            time.sleep(0.03)
-        if self.db:
-            self._access = True
-            try:
-                ret = self.db.execute_query_bin(query, data)
-            except SQLConnectionError as e:
-                logger.error(f"Database: connection lost, database disabled: {e or 'no connection'}")
-                self.error = True
-                self.db = None
-                self._access = False
-                return None
-            else:
-                self.db.commit_query()
-                self._access = False
-                return ret
-        return None
-
     ############################################################
     # BBS - PMS
     def bbs_check_mid_exists(self, bid_mid: str):
@@ -309,16 +215,16 @@ class SQL_Database:
             return False
         # query = f"SELECT EXISTS(SELECT pms_pn_msg.BID FROM pms_pn_msg WHERE BID = 'MD2SAW');"
         query = "SELECT EXISTS(SELECT pms_in_msg.BID FROM pms_in_msg WHERE BID = %s);"
-        return bool(self._send_query_bin(query, (bid_mid,))[0][0])
+        ret = self._send_query_bin(query, (bid_mid,))
+        return bool(ret and ret[0][0])
 
     def bbs_check_fwdID_exists(self, fwd_id: str):
         query = "SELECT EXISTS(SELECT FWDID FROM pms_fwd_q WHERE FWDID = %s);"
-        ret = self._send_query_bin(query, (fwd_id,))[0][0]
-        return bool(ret)
+        ret = self._send_query_bin(query, (fwd_id,))
+        return bool(ret and ret[0][0])
 
     def bbs_insert_msg_fm_fwd(self, msg_struc: dict):
         eol = CR + LF
-        # print("bbs_insert_msg_fm_fwd -------------")
         bid = msg_struc.get('bid_mid', '')
         from_call = msg_struc.get('sender', '')
         from_bbs = msg_struc.get('sender_bbs', '')
@@ -343,18 +249,14 @@ class SQL_Database:
                 not to_call or \
                 not msg_size or \
                 typ not in ['B', 'P']:
-            # print(f"bbs_insert_msg_fm_fwd 1: {msg_struc}")
             return False
         for el in [from_call, from_bbs, to_call, to_bbs, subject]:
             if search_sql_injections(el):
-                # print(f"bbs_insert_msg_fm_fwd 2: {msg_struc}")
                 return False
         if search_sql_injections(msg.decode('UTF-8', 'ignore')):
-            # print(f"SQL-Injection erkannt in Nachricht {bid} von {from_call}@{from_bbs}")
             logger.warning(f"SQL-Injection erkannt in Nachricht {bid} von {from_call}@{from_bbs}")
             return False
         if search_sql_injections(subject):
-            # print(f"SQL-Injection erkannt in Betreff {bid} von {from_call}@{from_bbs}")
             logger.warning(f"SQL-Injection erkannt in Betreff {bid} von {from_call}@{from_bbs}")
             return False
         """
@@ -389,14 +291,13 @@ class SQL_Database:
         return True
 
     def bbs_get_MID(self):
-        ret = self._send_query(SQL_BBS_OUT_MAIL_TAB_IS_EMPTY)[0][0]
-        if ret:
+        ret = self._send_query(SQL_BBS_OUT_MAIL_TAB_IS_EMPTY)
+        if not ret or ret[0][0]:
             return 0
-        ret = self._send_query(SQL_GET_LAST_MSG_ID)[0][0]
-        return ret
+        ret = self._send_query(SQL_GET_LAST_MSG_ID)
+        return ret[0][0] if ret else 0
 
     def bbs_insert_new_msg(self, msg_struc: dict):
-        # print("bbs_new_msg -------------")
         # _bid = msg_struc.get('bid_mid', '')
         # R:231101/0101Z @:MD2BBS.#SAW.SAA.DEU.EU #:18445 [Salzwedel] $:18445-MD2BBS
         query = ("INSERT INTO `pms_out_msg` "
@@ -431,8 +332,6 @@ class SQL_Database:
         return self.bbs_get_MID()
 
     def bbs_insert_incoming_msg_to_fwd(self, msg_struc: dict):
-        # print("bbs_insert_incoming_msg_to_fwd -------------")
-        # print(msg_struc)
         # _bid = msg_struc.get('bid_mid', '')
         # R:231101/0101Z @:MD2BBS.#SAW.SAA.DEU.EU #:18445 [Salzwedel] $:18445-MD2BBS
         query = ("INSERT INTO `pms_out_msg` "
@@ -517,7 +416,6 @@ class SQL_Database:
         return True
 
     def bbs_insert_local_msg_to_fwd(self, msg_struc: dict):
-        # print("bbs_add_msg_to_fwd -------------")
         bid = msg_struc.get('bid_mid', '')
         mid = msg_struc.get('mid', 0)
         typ = msg_struc.get('message_type', '')
@@ -591,7 +489,6 @@ class SQL_Database:
         return True
 
     def bbs_insert_msg_to_fwd(self, msg_struc: dict):
-        # print("bbs_add_msg_to_fwd -------------")
         bid = msg_struc.get('bid_mid', '')
         mid = msg_struc.get('mid', 0)
         typ = msg_struc.get('message_type', '')
@@ -695,7 +592,6 @@ class SQL_Database:
     def bbs_get_fwd_out_Tab(self):
         query = "SELECT * FROM pms_out_msg WHERE flag='F';"
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
     """
 
@@ -718,14 +614,12 @@ class SQL_Database:
                  # "FROM pms_fwd_q WHERE flag IN ('F', 'S=', '$');")
                  "FROM pms_fwd_q;")
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def pms_get_active_fwd_q(self):
         query = ("SELECT * FROM pms_fwd_q "
                  "WHERE flag='F' or flag='S=';")
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_set_fwd_q_fwdActive(self, fwd_id_list: list):
@@ -740,7 +634,6 @@ class SQL_Database:
                  "WHERE flag='$';")
         # "WHERE flag='$' OR flag='S=';")
         res = self._commit_query_bin(query, ())
-        # print(f"res: {res}")
 
         query = ("UPDATE pms_in_msg SET flag='F' "
                  "WHERE flag='$';")
@@ -761,12 +654,11 @@ class SQL_Database:
                  "BID,"
                  "typ "
                  "FROM pms_in_msg "
-                 f"WHERE NOT flag='DL' "
-                 f"and NOT flag='H' "
-                 "and to_call=%s or typ='B' "
-                 f"ORDER BY MSGID DESC ;")
+                 "WHERE NOT flag='DL' "
+                 "and NOT flag='H' "
+                 "and (to_call=%s or typ='B') "
+                 "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (call,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # L< #######################
@@ -787,7 +679,6 @@ class SQL_Database:
                  "and from_call=%s AND typ='B' "
                  "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (from_call,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # L> #######################
@@ -811,7 +702,6 @@ class SQL_Database:
                  ") "
                  "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (to_call, own_call, to_call))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # L@ #######################
@@ -836,7 +726,6 @@ class SQL_Database:
                  # f") "
                  "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (to_bbs,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # PN #######################
@@ -855,7 +744,6 @@ class SQL_Database:
                  f"and NOT flag='H' "
                  "and to_call=%s and typ='P';")
         res = self._commit_query_bin(query, (call,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     def bbs_get_pn_msg_Tab_for_GUI(self):
@@ -872,7 +760,6 @@ class SQL_Database:
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and typ='P';")
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_pn_msg_Tab_for_PMS(self, pms_user: list):
@@ -892,7 +779,6 @@ class SQL_Database:
                  "AND NOT flag='DL' "
                  "AND typ='P' ;")
         res = self._commit_query_bin(query, user_data)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_in_msg_by_BID(self, bid: str):
@@ -981,7 +867,6 @@ class SQL_Database:
                  "MSGID=%s and "
                  "to_call=%s;")
         res = self._commit_query_bin(query, (msg_id, call))
-        # print(f"PN res: {res}")
         return res
 
     # BL #############################
@@ -1025,7 +910,6 @@ class SQL_Database:
                  "and NOT flag='H' "
                  "and typ='B';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_bl_msg_for_GUI(self, bid: str):
@@ -1049,7 +933,6 @@ class SQL_Database:
                  "tx_time "
                  "FROM pms_fwd_q WHERE NOT flag='DL';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_out_Tab_for_GUI(self):
@@ -1066,7 +949,6 @@ class SQL_Database:
                  "tx_time "
                  "FROM pms_out_msg WHERE NOT flag='DL';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_fwd_q_Tab_for_PMS(self, pms_user: list):
@@ -1086,7 +968,6 @@ class SQL_Database:
                  f"WHERE from_call in {user_str} "
                  "AND NOT flag='DL';")
         res = self._send_query_bin(query, user_data)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_fwd_q_Tab_for_BBS_gui(self):
@@ -1106,7 +987,6 @@ class SQL_Database:
                  # "FROM pms_fwd_q WHERE flag='F';")
                  "FROM pms_fwd_q WHERE flag!='DL';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_hold_Tab_for_BBS_gui(self):
@@ -1125,7 +1005,6 @@ class SQL_Database:
                  "WHERE flag='H';")
 
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_trash_inTab_for_BBS_gui(self):
@@ -1162,7 +1041,6 @@ class SQL_Database:
                  "WHERE flag='DL';")
 
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_unhold_msg_by_BID(self, bid_list: list):
@@ -1178,7 +1056,6 @@ class SQL_Database:
         query = "SELECT subject, header, msg FROM pms_out_msg WHERE BID=%s LIMIT 5;"
         query_data = (bid,)
         res = self._commit_query_bin(query, query_data)
-        # print(f"bbs_get_outMsg_by_BID res: {res}")
         return res
     """
 
@@ -1194,11 +1071,9 @@ class SQL_Database:
 
         res = self._commit_query_bin(query, query_data)
 
-        # print(f"bbs_get_outMsg_by_BID res: {res}")
         return res
         """
         res = self._send_query_bin(query, id_data)
-        # print(res)
         return res
 
     def bbs_get_sv_msg_Tab_for_GUI(self):
@@ -1213,7 +1088,6 @@ class SQL_Database:
                  "FROM pms_out_msg "
                  "WHERE flag='E';")
         res = self._send_query(query)
-        # print(f"bbs_get_sv_msg_Tab_for_GUI res: {res}")
         return res
 
     def bbs_get_sv_msg_for_GUI(self, mid: str):
@@ -1233,7 +1107,7 @@ class SQL_Database:
         # pms_fwd_q
         query = "UPDATE pms_fwd_q SET flag=%s, tx_time=%s WHERE FWDID=%s;"
         query_data = (flag, tx_time, fwd_id)
-        self._send_query_bin(query, query_data)
+        self._commit_query_bin(query, query_data)
         query = ("SELECT BID, fwd_bbs_call "
                  "FROM pms_fwd_q "
                  "WHERE FWDID=%s;")
@@ -1243,7 +1117,7 @@ class SQL_Database:
         # pms_out_msg
         query = "UPDATE pms_out_msg SET flag=%s WHERE BID=%s;"
         query_data = (flag, bid)
-        self._send_query_bin(query, query_data)
+        self._commit_query_bin(query, query_data)
         # pms_in_msg
         query = "UPDATE pms_in_msg SET flag=%s WHERE BID=%s;"
         query_data = (flag, bid)
@@ -1446,13 +1320,11 @@ class SQL_Database:
         return True
 
     def pms_set_bid(self, bid: int):
-        self.db.set_bid(bid)
-        # _query = f"ALTER TABLE pms_out_msg AUTO_INCREMENT={bid};"
-        # self.commit_query(_query)
-        return True
+        ret = self._call_backend(lambda db: db.set_bid(bid), commit=True)
+        return ret is not None
 
     def pms_get_bid(self):
-        bid = self.db.get_bid()
+        bid = self._call_backend(lambda db: db.get_bid())
         if bid:
             bid = bid[0]
             if type(bid) is tuple:
@@ -1619,7 +1491,6 @@ class SQL_Database:
     ############################################
     # APRS - WX
     def aprsWX_insert_data(self, data_struc: dict):
-        # print(f"db WX {data_struc}")
         """
         {'raw': 'CH79FL-13>APRS,TCPIP*,qAC,EIFEL-CB:@080807z4734.49N/00834.84E_258/000g000t034h99b10465P015L000www.wasnlos.ch - Wetterstation Flaach',
         'from': 'CH79FL-13',
@@ -1730,11 +1601,10 @@ class SQL_Database:
             str(now)[:19],
             str(data_struc.get('comment', ''))[:200],
         )
-        return self._send_query_bin(query, query_data)
+        return self._commit_query_bin(query, query_data)
 
     def aprsWX_get_data_f_wxTree(self, last_rx_days=0):
         ids = self._aprsWX_get_ids_fm_last_ent(last_rx_days)
-        # print(f"WX-ids {ids}")
         if not ids:
             return []
         id_str, id_data = self._in_list(ids)
@@ -1758,7 +1628,6 @@ class SQL_Database:
                  "FROM APRSwx "
                  f"WHERE `ID` in {id_str};")
         res = self._send_query_bin(query, id_data)
-        # print(f"WX-RES {res}")
         if not res:
             return []
         return res
@@ -1962,7 +1831,6 @@ class SQL_Database:
         _query = ("SELECT * "
                   f"FROM `MH` WHERE `call`='{call}';")
         res = self.commit_query(_query)
-        # print(f"MH res: {res}")
         return res
 
     def mh_set_entry(self, mh_struc):
@@ -1974,7 +1842,6 @@ class SQL_Database:
         _query = ("SELECT * "
                   f"FROM `MH` WHERE `call`='{call}';")
         res = self.commit_query(_query)
-        # print(f"MH res: {res}")
         if not res:
             return self._mh_insert_new_entry(mh_struc)
 

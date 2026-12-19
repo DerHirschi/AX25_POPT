@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (udb, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Benutzerdatenbank: Eintrag oder Suche
+@syntax UDB [call|präfix*]
+@see USER, NAME, QTH, LOC
+UDB          Anzahl der Einträge
+UDB MD1ABC   öffentliche Angaben dieses Eintrags (Name, QTH, Locator,
+             Heimat-BBS, Typ, Software, Web); nie Adressen, E-Mail, Rechte
+UDB MD1*     Suche: höchstens 20 Rufzeichen und die Zahl der Treffer
+Beispiel:
+  UDB MD1ABC

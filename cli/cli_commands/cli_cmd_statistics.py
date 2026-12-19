@@ -5,6 +5,9 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
+from core.statistics import port_provider
+from core.statistics.hub import StatisticsHub
+from core.statistics.types import Query
 from fnc.ascii_graph import generate_ascii_graph
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_timedelta_CLIstr, convert_str_to_datetime
@@ -13,10 +16,10 @@ from fnc.str_fnc import get_timedelta_CLIstr, convert_str_to_datetime
 class CliCmdStatistics(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('PSTAT',  2, 'cmd_pstat',  short='Port Statistics', area='stat'),
-        CliCmd('BWSTAT', 2, 'cmd_bwstat', short_key='cmd_help_bwstat', area='stat'),
-        CliCmd('CSTAT',  2, 'cmd_cstats', short_key='cmd_help_cstat', area='stat'),
-        CliCmd('WX',     0, 'cmd_wx',     short_key='cmd_help_wx', area='aprs'),
+        CliCmd('PSTAT',  2, 'cmd_pstat',  short='Port Statistics', area='stat', deny=('MCAST',)),
+        CliCmd('BWSTAT', 2, 'cmd_bwstat', short_key='cmd_help_bwstat', area='stat', deny=('MCAST',)),
+        CliCmd('CSTAT',  2, 'cmd_cstats', short_key='cmd_help_cstat', area='stat', deny=('MCAST',)),
+        CliCmd('WX',     0, 'cmd_wx',     short_key='cmd_help_wx', area='aprs', deny=('MCAST',)),
     )
 
     def __init__(self, cli_main):
@@ -106,189 +109,95 @@ class CliCmdStatistics(CliModulBase):
         ret = self._get_pstat_cli_out(hours=parm)
         return ret + '\r'
 
+    def _stat_ports(self):
+        """ Port statistics through the statistics hub (core/statistics); without a hub (tests,
+        early start) the 'ports' provider directly. Returns (table(port_id, start, end), series(query)). """
+        hub = getattr(self._popt_handler, 'get_statistics', lambda: None)()
+        if isinstance(hub, StatisticsHub) and hub.get_provider('ports') is not None:
+            return (lambda pid, start, end: hub.table('ports', 'ports', start, end, entity_ids=[str(pid)]),
+                    lambda query: hub.series('ports', query))
+        prov = port_provider.make(self._popt_handler)
+
+        def guarded(fnc):
+            def call(*args):
+                try:
+                    return fnc(*args)
+                except Exception:
+                    logger.warning('PSTAT: port statistics failed', exc_info=True)
+                    return None
+            return call
+        return (guarded(lambda pid, start, end: prov.table('ports', start, end, entity_ids=[str(pid)])),
+                guarded(prov.series))
+
     def _get_pstat_cli_out(self, hours=168):
+        """ Received traffic per port in the last n hours. Only the window is read (F4); the columns
+        are payload and header of received frames (F6, sending is not recorded yet); the graphs show
+        bytes per hour (F7: no mean over active minutes only). """
         mh = self._popt_handler.get_MH
         if not mh:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r\r'
 
         port_cfg = dict(POPT_CFG.get_port_CFGs())
-        now = datetime.now()
-        start_time = now - timedelta(hours=hours)
+        end = datetime.now().timestamp()
+        start = end - hours * 3600
+        get_table, get_series = self._stat_ports()
+        ports = self._popt_handler.port_manager.ax25_ports
 
-        # EXAKTE INDIzes aus deinem Plot-Script (getestet & 100% korrekt!)
-        TIME_IDX        = 1  # timestamt_dt
-        N_PACK_IDX      = 3  # Gesamt-Pakete
-        N_I_IDX         = 15  # I-Frames (Anzahl)
-        N_UI_IDX        = 24  # UI-Frames (Anzahl)
-        DATA_DOWN_IDX   = 27  # Payload ↓ (Bytes)
-        DATA_UP_IDX     = 26  # Total ↑ (mit Header) → DATA_UP = Total - Payload
-        N_REJ_IDX       = 19  # REJ
-
-        # Header
         out = '\r'
-        out += f" Port-{self._getTabStr_CLI('statistic')} – {hours} {self._getTabStr_CLI('hours')}\r"
+        out += f" Port-{self._getTabStr_CLI('statistic')} (RX) – {hours} {self._getTabStr_CLI('hours')}\r"
         out += "─" * 79 + "\r"
-        out += "Port    Packets  I-Frames  UI       Bytes RX  Bytes TX  REJ  Bandwidth(10m Avg)\r"
-        out += "------- -------  --------  -------  --------  --------  ---  ------------------\r"
-        total_pac = total_i = total_ui = total_data_down = total_data_up = total_rej = 0
-        port_data_raw = {}  # für Graphen später speichern!
-
-        for port_id in self._popt_handler.port_manager.ax25_ports.keys():
-            port = self._popt_handler.port_manager.ax25_ports[port_id]
-            port_name = str(port.portname)[:4].ljust(4)
-
-            raw_data = mh.PortStat_get_data_by_port(port_id)
-            if not raw_data:
+        out += "Port     Frames I-Frames UI-Frames  Payload   Header  REJ  Load%  Load%(10m)\r"
+        out += "------- ------- -------- --------- -------- -------- ---- ------ ----------\r"
+        total = [0, 0, 0, 0, 0, 0]
+        active = []
+        for port_id in sorted(ports.keys()):
+            table = get_table(port_id, start, end)
+            if table is None or not table.rows:
                 continue
-
-            port_data_raw[port_id] = raw_data  # speichern für Graph!
-            pac = i = ui = data_down = data_up = rej = 0
-
-            for row in raw_data:
-                try:
-                    ts_str = row[TIME_IDX]
-                    ts = convert_str_to_datetime(ts_str)
-                    if ts < start_time:
-                        continue
-
-                    pac       += row[N_PACK_IDX]
-                    i         += row[N_I_IDX]
-                    ui        += row[N_UI_IDX]
-                    data_down += row[DATA_DOWN_IDX]
-                    data_up   += row[DATA_UP_IDX] - row[DATA_DOWN_IDX]
-                    rej       += row[N_REJ_IDX]
-
-                except (IndexError, ValueError, TypeError) as e:
-                    logger.debug(f"PSTAT IndexError bei Port {port_id}: {e} | row: {row}")
-                    continue
-
-            total_pac       += pac
-            total_i         += i
-            total_ui        += ui
-            total_data_down += data_down
-            total_data_up   += data_up
-            total_rej       += rej
-
-            # Bandwidth (letzte 6 Samples = 1 Minute → 10s Avg)
+            _label, frames, n_i, n_ui, payload, header, n_rej, busy = table.rows[0]
+            active.append(port_id)
+            for idx, val in enumerate((frames, n_i, n_ui, payload, header, n_rej)):
+                total[idx] += val or 0
             bw_data = mh.get_bandwidth(port_id, baud=port_cfg.get(port_id, {}).get('parm_baud', 1200))
             bw_avg = sum(bw_data) / len(bw_data) if bw_data else 0.0
-            bw_str = f"{bw_avg:5.1f}%"
+            port_name = str(ports[port_id].portname)[:4].ljust(4)
+            out += (f"{port_id:2} {port_name} {frames:7} {n_i:8} {n_ui:9} "
+                    f"{payload // 1024:7}k {header // 1024:7}k {n_rej:4} {busy or 0:5.1f}% {bw_avg:9.1f}%\r")
 
-            out += (f"{port_id:2} {port_name} "
-                    f"{pac:7}  {i:8}  {ui:7}  "
-                    f" {data_down // 1024:6}k  "
-                    f" {data_up // 1024:6}k  "
-                    f"{rej:3}  {bw_str}\r")
+        out += "------- ------- -------- --------- -------- -------- ---- ------ ----------\r"
+        out += (f"Total   {total[0]:7} {total[1]:8} {total[2]:9} "
+                f"{total[3] // 1024:7}k {total[4] // 1024:7}k {total[5]:4}\r")
+        if not active:
+            return out + '\r\r'
 
-        # Gesamtzeile
-        out += "------- -------  --------  -------  --------  --------  ---  ------------------\r"
-        out += (f"        {total_pac:7}  {total_i:8}  {total_ui:7}  "
-                f" {total_data_down // 1024:6}k  "
-                f" {total_data_up // 1024:6}k  "
-                f"{total_rej:3}  Total\r")
+        series = get_series(Query(start=start, end=end, metric_ids=['bytes'],
+                                  entity_ids=[str(p) for p in active], resolution='hour'))
+        per_port = {}
+        for ser in (series.series if series else []):
+            per_port[ser.entity_id] = [int(v or 0) for v in ser.values]
+        if not per_port:
+            return out + '\r\r'
 
-        # Bandbreiten-Graph (immer, auch bei >24h)
-        #out += '\r' + self._get_port_bw_cli_out()
-        # ============================
-        # 2. BALKEN-DIAGRAMME (NEU!)
-        # ============================
         out += "\r\r" + "═" * 79 + "\r"
-        out += f" {self._getTabStr_CLI('history')} (Bytes) – {hours} {self._getTabStr_CLI('hours')}\r"
+        out += f" {self._getTabStr_CLI('history')} (Bytes/h, RX) – {hours} {self._getTabStr_CLI('hours')}\r"
         out += "═" * 79 + "\r\r"
-
-        # --- Gesamt über alle Ports ---
-        total_per_minute = defaultdict(int)
-        for port_id, raw_data in port_data_raw.items():
-            for row in raw_data:
-                try:
-                    ts_str = row[1]
-                    ts = convert_str_to_datetime(ts_str)
-                    if ts < start_time:
-                        continue
-                    minute_key = ts.strftime("%Y-%m-%d %H:%M")
-                    total_per_minute[minute_key] += row[DATA_UP_IDX]  # DATA_W_HEADER
-                except Exception as ex:
-                    logger.warning(ex)
-                    continue
-
-        if total_per_minute:
-            sorted_minutes = sorted(total_per_minute.items())
-            #dates = [t[0].split(" ")[0] for t in sorted_minutes]
-            #values = [t[1] for t in sorted_minutes]
-
-            # Auf Stunden reduzieren (für Lesbarkeit)
-            hourly = defaultdict(int)
-            hourly_count = defaultdict(int)
-            for (ts_str, bytes_val) in sorted_minutes:
-                hour_key = ts_str[:13] + ":00"
-                hourly[hour_key] += bytes_val
-                hourly_count[hour_key] += 1
-
-            graph_data = []
-            labels = []
-            for hk in sorted(hourly.keys()):
-                avg_bytes = hourly[hk] // max(hourly_count[hk], 1)
-                graph_data.append({"total": avg_bytes})
-                labels.append(hk[11:13] + "h")
-
-            graph = generate_ascii_graph(
-                graph_data,
-                f"{self._getTabStr_CLI('history')} (Bytes) (all Ports) – {hours}h",
-                datasets={'total': '█'},
-                chart_type='bar',
-                graph_height=10,
-                graph_width=min(len(graph_data), 78),
-                bar_mode=True,
-                expand=True
-            )
-            out += graph + "\r\r"
-
-        # --- Einzelne Ports ---
-        for port_id in sorted(port_data_raw.keys()):
-            per_minute = defaultdict(int)
-            raw_data = port_data_raw[port_id]
-
-            for row in raw_data:
-                try:
-                    ts_str = row[1]
-                    ts = convert_str_to_datetime(ts_str)
-                    if ts < start_time:
-                        continue
-                    minute_key = ts.strftime("%Y-%m-%d %H:%M")
-                    per_minute[minute_key] += row[DATA_UP_IDX]
-                except Exception as ex:
-                    logger.debug(ex)
-                    continue
-
-            if not per_minute:
+        width = max(len(v) for v in per_port.values())
+        all_ports = [sum(vals[i] for vals in per_port.values() if i < len(vals)) for i in range(width)]
+        out += generate_ascii_graph(
+            [{'total': v} for v in all_ports],
+            f"{self._getTabStr_CLI('history')} (Bytes/h) (all Ports) – {hours}h",
+            datasets={'total': '█'}, chart_type='bar', graph_height=10,
+            graph_width=min(width, 78), bar_mode=True, expand=True) + "\r\r"
+        for port_id in active:
+            values = per_port.get(str(port_id))
+            if not values or not any(values):
                 continue
-
-            sorted_minutes = sorted(per_minute.items())
-            hourly = defaultdict(int)
-            hourly_count = defaultdict(int)
-            for (ts_str, bytes_val) in sorted_minutes:
-                hour_key = ts_str[:13] + ":00"
-                hourly[hour_key] += bytes_val
-                hourly_count[hour_key] += 1
-
-            graph_data = []
-            for hk in sorted(hourly.keys()):
-                avg_bytes = hourly[hk] // max(hourly_count[hk], 1)
-                graph_data.append({f"P{port_id}": avg_bytes})
-
-            port_name = str(self._popt_handler.port_manager.ax25_ports[port_id].portname)
-            graph = generate_ascii_graph(
-                graph_data,
-                f"Port {port_id} – {port_name} – Bytes/min – {hours}h",
-                datasets={f"P{port_id}": '█'},
-                chart_type='bar',
-                graph_height=8,
-                graph_width=min(len(graph_data), 78),
-                bar_mode=True,
-                expand=True
-            )
-            out += graph + "\r\r"
-
+            port_name = str(ports[port_id].portname)
+            out += generate_ascii_graph(
+                [{f"P{port_id}": v} for v in values],
+                f"Port {port_id} – {port_name} – Bytes/h – {hours}h",
+                datasets={f"P{port_id}": '█'}, chart_type='bar', graph_height=8,
+                graph_width=min(len(values), 78), bar_mode=True, expand=True) + "\r\r"
         return out + '\r\r'
 
     # ==============================

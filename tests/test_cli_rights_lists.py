@@ -28,18 +28,27 @@ def current() -> dict:
     )
 
 
-# Commands in the table of a CLI type that are deliberately NOT in its default right list
-# (measured 2026-12-19, ai-dev af320126). A new command missing from a list fails
-# test_new_commands_in_lists: add it to the CLI_DEF_CMD_* list of cli/cli_const.py or, if it must
-# stay hidden by default, here with a reason.
-NOT_IN_LIST = {
+# Commands in the table of a CLI type that are deliberately NOT in its default right list come from
+# the declarations: CliCmd(..., deny=(<cli_name>, ...)) (cli/cli_help/registry.py). A new command
+# missing from a list fails test_new_commands_in_lists: run  python3 tests/cli_gen.py  (adds it to
+# the CLI_DEF_CMD_* lists) or, if it must stay out by default, give it deny=... with a reason.
+# Measured before the switch to deny= (2026-12-19, ai-dev af320126 + ALIAS); kept as a guard.
+NOT_IN_LIST_2026_12 = {
     'NODE': {'TNLOG'},                                  # sysop only, via get_allowed_cmds
     'SYSOP': {'ACHAT', 'AMSGS', 'ACLEAR'},              # APRS chat not on the sysop terminal
     'BOX': {'ECHO', 'CONNECT', 'C!', 'MH', 'LMH', 'AXIP', 'DXLIST', 'ATR', 'PORT', 'SEC', 'MONITOR'},
     'MCAST': {'ECHO', 'CONNECT', 'C!', 'CONV', 'PSTAT', 'BWSTAT', 'CSTAT', 'WX', 'MH', 'LMH', 'AXIP',
               'DXLIST', 'CHIST', 'ATR', 'PATH', 'PORT', 'LCSTATUS', 'RTT', 'ACHAT', 'AMSGS', 'ACLEAR',
-              'GAME', 'POKER', 'SYS', 'LOGOUT', 'SEC', 'MONITOR'},
+              'GAME', 'POKER', 'SYS', 'LOGOUT', 'SEC', 'MONITOR', 'ALIAS'},
 }
+
+
+def not_in_list(cli_obj) -> set:
+    """ Commands of this CLI object that its default right list leaves out (CliCmd.deny). """
+    return {name for name, meta in cli_obj.cmd_meta.items()
+            if name in cli_obj._command_set and not meta.in_default_list(cli_obj.cli_name)}
+
+
 # Entries of a list that are not in the table of that CLI type but needed elsewhere:
 # L/U/H/Q reach CLI_DEF_CMD_ALL only through the SYSOP list (CONV commands); OP is removed
 # from the SYSOP table because it cannot side-stop.
@@ -66,12 +75,20 @@ class TestRightLists(unittest.TestCase):
         for typ, lst in lists.items():
             cli_obj, _sent = make_cli(typ)
             table = set(cli_obj._command_set)
-            missing = table - set(lst) - NOT_IN_LIST.get(typ, set())
-            self.assertEqual(missing, set(), f'{typ}: new command(s) not in CLI_DEF_CMD_{typ}')
+            denied = not_in_list(cli_obj) if typ != 'CONV' else set()
+            missing = table - set(lst) - denied
+            self.assertEqual(missing, set(), f'{typ}: new command(s) not in CLI_DEF_CMD_{typ}, '
+                                             f'run python3 tests/cli_gen.py')
             stale = set(lst) - table - EXTRA_IN_LIST.get(typ, set())
             self.assertEqual(stale, set(), f'{typ}: list entries without a command')
-            for name in NOT_IN_LIST.get(typ, set()):
-                self.assertIn(name, table, f'{typ}: NOT_IN_LIST entry {name} has no command')
+            self.assertEqual(denied & set(lst), set(), f'{typ}: deny= but in CLI_DEF_CMD_{typ}')
+
+    def test_deny_matches_old_measurement(self):
+        """ The deny= declarations reproduce the hand-kept list of 2026-12 (no change of rights). """
+        from cli_fake import make_cli
+        for typ, expected in NOT_IN_LIST_2026_12.items():
+            cli_obj, _sent = make_cli(typ)
+            self.assertLessEqual(expected, not_in_list(cli_obj), typ)
 
     def test_basic_order_kept(self):
         """ CLI_DEF_CMD_BASIC goes into new configs (getNew_RightLevelTab): keep its order. """

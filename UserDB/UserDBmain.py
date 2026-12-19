@@ -1,11 +1,14 @@
 """
 TODO: Cleanup/Again/Crap/Bullshit/Kurva
 """
-import sys
 # import datetime
 import os
 import pickle
+import functools
 import json
+import shutil
+import threading
+import time
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 
@@ -14,6 +17,11 @@ from cfg.cfg_fnc import set_obj_att, cleanup_obj_dict, set_obj_att_fm_dict, writ
 from fnc.loc_fnc import locator_to_coordinates, locator_distance, coordinates_to_locator, clean_locator
 from fnc.str_fnc import conv_time_for_sorting, conv_time_DE_str, str_to_datetime
 from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json
+
+# Copy of UserDB.json as loaded at the last good start (report U1)
+CFG_user_db_json_bak = CFG_user_db_json + '.bak'
+# Client fields with a mutable default (module level: every class attribute is saved)
+_CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 
 
 class Client(object):
@@ -85,9 +93,28 @@ class Client(object):
     telnet_pw_hash: str or None         = None
     telnet_pw_set                       = ''                # date the sysop set the password
 
+    def __init__(self):
+        # U4: mutable class defaults were shared by all entries without an own value
+        # (an append on one entry changed every entry). Each instance gets its own copy.
+        for name in _CLIENT_MUTABLE_DEFAULTS:
+            setattr(self, name, list(getattr(Client, name)))
+
+def _locked(method):
+    """ U5: runs the method under UserDB._lock. Port threads, the core tasker, PRP and the GUI
+    add, delete and iterate entries at the same time; without the lock save_data() could fail with
+    'dictionary changed size during iteration'. """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class UserDB:
     def __init__(self):
         # print("User-DB Init")
+        self._lock = threading.RLock()          # self.db: add/delete/iterate (U5)
+        self._save_lock = threading.Lock()      # one write at a time, newest snapshot last
         self._logTag = "User-DB: "
         logger.info("User-DB: Init")
         self.not_public_vars = [    # TODO public Vars or new CLI CMD / CLI-Tab
@@ -126,39 +153,8 @@ class UserDB:
 
         ]
         self.db = {}
-        db_load = {}
-        logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json} ")
-        try:
-            with open(CFG_user_db_json, 'rb') as inp:
-                db_load = json.load(inp)
-            """
-            for ke in self.db.keys():
-                print(ke)
-            """
-        except FileNotFoundError:
-            logger.warning(f"Error while loading USER-DB json format.")
-            logger.warning(f"Try to load USER-DB with old pickle format.")
-            try:
-                with open(CFG_user_db, 'rb') as inp:
-                    db_load = pickle.load(inp)
-            except ImportError:
-                logger.error(
-                    f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} löschen und PoPT neu starten!")
-                raise
-            except Exception as ex:
-                logger.error(f"User-DB: Error while loading: {ex}")
-            except FileNotFoundError:
-                logger.warning(f"User-DB: {CFG_user_db_json} not found. Creating new User-DB !")
-                if 'linux' in sys.platform:
-                    os.system('touch {}'.format(CFG_user_db_json))
-
-        except EOFError:
-            logger.warning(f"User-DB: Can't open {CFG_user_db_json} !!!")
-        except ImportError:
-            logger.error(f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db_json} löschen und PoPT neu starten!")
-            raise
-        except Exception as ex:
-            logger.error(f"User-DB: Error while loading: {ex}")
+        self._save_blocked = False      # True: the user DB file could not be read, never overwrite it
+        db_load = self._load_db_file()
 
         default_client = Client()
         # default_client.is_new = False
@@ -196,6 +192,115 @@ class UserDB:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
         logger.info("User-DB: Init complete")
 
+    ##########################################
+    # Load (report U1/U13): a broken UserDB.json must never lead to an empty DB that the next
+    # autosave writes over the only copy of the data.
+    def _load_db_file(self) -> dict:
+        logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json}")
+        try:
+            with open(CFG_user_db_json, 'rb') as inp:
+                raw = inp.read()
+        except FileNotFoundError:
+            return self._load_old_pickle()
+        except OSError as ex:
+            # exists but cannot be read: start empty and do not save over it
+            self._save_blocked = True
+            logger.error(f"User-DB: Can't read {CFG_user_db_json} ({ex}). "
+                         f"Starting with an empty User-DB, saving is disabled until the next start.")
+            return {}
+        if not raw.strip():
+            # an empty file (e.g. written over after an empty start) must not cost the backup
+            backup = self._read_backup()
+            if backup:
+                logger.warning(f"User-DB: {CFG_user_db_json} is empty. "
+                               f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+                return backup
+            logger.info(f"User-DB: {CFG_user_db_json} is empty, starting with an empty User-DB")
+            return {}
+        data = self._parse_json(raw)
+        if data is not None:
+            if data or not self._read_backup():
+                # an empty DB never replaces a backup that still holds entries
+                self._write_backup(raw)
+            return data
+        # broken file: keep a copy of it, then try the backup of the last good start
+        kept = self._keep_broken_file()
+        if not kept:
+            self._save_blocked = True
+        backup = self._read_backup()
+        if backup is not None:
+            logger.warning(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}). "
+                           f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+            return backup
+        logger.error(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}) and no usable backup "
+                     f"exists. Starting with an empty User-DB.")
+        return {}
+
+    @staticmethod
+    def _parse_json(raw: bytes):
+        """ dict, or None if the content is not a valid user DB """
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):     # JSONDecodeError is a ValueError
+            return None
+        if not isinstance(data, dict):
+            return None
+        return data
+
+    @staticmethod
+    def _write_backup(raw: bytes):
+        """ Copy of the file as loaded at this start (= last known good state). """
+        try:
+            write_file_atomic(CFG_user_db_json_bak, lambda file: file.write(raw), binary=True)
+        except Exception as ex:
+            logger.warning(f"User-DB: Can't write backup {CFG_user_db_json_bak}: {ex}")
+
+    @staticmethod
+    def _read_backup():
+        try:
+            with open(CFG_user_db_json_bak, 'rb') as inp:
+                return UserDB._parse_json(inp.read())
+        except OSError:
+            return None
+
+    @staticmethod
+    def _keep_broken_file() -> str:
+        """ Copies the broken file to <name>.corrupt-<time> (never overwrites). '' on failure. """
+        target = f"{CFG_user_db_json}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+        n = 1
+        while os.path.exists(target):
+            target = f"{CFG_user_db_json}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{n}"
+            n += 1
+        try:
+            shutil.copy2(CFG_user_db_json, target)
+        except OSError as ex:
+            logger.error(f"User-DB: Can't copy the broken {CFG_user_db_json} to {target}: {ex}")
+            return ''
+        return target
+
+    @staticmethod
+    def _load_old_pickle() -> dict:
+        """ Old format (UserDB.popt), only read if there is no UserDB.json. """
+        try:
+            with open(CFG_user_db, 'rb') as inp:
+                data = pickle.load(inp)
+        except FileNotFoundError:
+            logger.info(f"User-DB: {CFG_user_db_json} not found. Creating new User-DB")
+            return {}
+        except ImportError:
+            logger.error(
+                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} löschen und PoPT neu starten!")
+            raise
+        except Exception as ex:
+            logger.error(f"User-DB: Error while loading the old format {CFG_user_db}: {ex}")
+            return {}
+        logger.warning(f"User-DB: {CFG_user_db_json} not found, loaded the old format {CFG_user_db}")
+        if not isinstance(data, dict):
+            logger.error(f"User-DB: {CFG_user_db} has no usable content")
+            return {}
+        return data
+
+    @_locked
     def get_entry(self, call_str: str, add_new=True, with_ssid=False):
         if not hasattr(call_str, 'upper'):
             call_str = str(call_str)
@@ -221,6 +326,7 @@ class UserDB:
         return None
 
 
+    @_locked
     def _new_entry(self, call_str):
         call_str = call_str.upper()
         if call_str in MH_BEACON_FILTER:
@@ -232,13 +338,17 @@ class UserDB:
         call_tup = call_tuple_fm_call_str(call_str)
         # if call_tup[0] not in self.db.keys():
         # print('# User DB: New User added > ' + call_str)
-        logger.info('User DB: New User added > ' + call_str)
+        # U13: one line per heard station (thousands with APRS-IS) is DEBUG (LOG_LEITFADEN)
+        logger.debug(f"User-DB: new entry {call_str}")
         self.db[call_str] = Client()
         self.db[call_str].call_str = str(call_str)
         self.db[call_str].Call = str(call_tup[0])
         self.db[call_str].SSID = int(call_tup[1])
+        # U3: the class default was computed once at import (= program start for every entry)
+        self.db[call_str].last_edit = conv_time_DE_str()
         return self.db[call_str]
 
+    @_locked
     def del_entry(self, call_str: str):
         if call_str in self.db.keys():
             del self.db[call_str]
@@ -279,6 +389,7 @@ class UserDB:
         for k in list(self.db.keys()):
             self.set_distance(k)
 
+    @_locked
     def get_keys_by_typ(self, typ='SYSOP'):
         ret = []
         for k in list(self.db.keys()):
@@ -286,6 +397,7 @@ class UserDB:
                 ret.append(k)
         return ret
 
+    @_locked
     def get_keys_by_sysop(self, sysop: str):
         ret = {
             'NODE': [],
@@ -299,6 +411,7 @@ class UserDB:
                     ret[self.db[k].TYP] = [k]
         return ret
 
+    @_locked
     def update_var_fm_dbentry(self, fm_key: str, to_key: str):
         if fm_key not in self.db.keys():
             return
@@ -340,6 +453,7 @@ class UserDB:
 
         # self.db[to_key] = new_obj
 
+    @_locked
     def get_sort_entr(self, flag_str: str, reverse: bool):
         # TODO Move to UserDBtreeview
         temp = {}
@@ -417,6 +531,7 @@ class UserDB:
         ent.Lat, ent.Lon = locator_to_coordinates(ent.LOC)
         return True
 
+    @_locked
     def get_AXIP(self, call_str):
         ret = self.db.get(call_str, None)
         if ret:
@@ -427,6 +542,7 @@ class UserDB:
             return ret.AXIP
         return '', 0
 
+    @_locked
     def set_AXIP(self, call_str: str, axip: tuple, new_user=False):
         if not all((call_str, axip)):
             return False
@@ -439,6 +555,7 @@ class UserDB:
         self.db[call_str].AXIP = tuple(axip)
         return True
 
+    @_locked
     def set_PRmail_BBS_address(self, address: str, ):
         call_str = address.split('.')[0]
         if not call_str:
@@ -450,6 +567,7 @@ class UserDB:
             ent.TYP = 'BBS'
         ent.PRmail = address
 
+    @_locked
     def set_PRmail_address(self, address: str, overwrite = False):
         if not address:
             return
@@ -467,6 +585,7 @@ class UserDB:
         if '@' in address:
             ent.PRmail = address
 
+    @_locked
     def get_all_PRmail(self):
         ret = []
         for k in list(self.db.keys()):
@@ -475,11 +594,13 @@ class UserDB:
                     ret.append(self.db[k].PRmail)
         return ret
 
+    @_locked
     def get_PRmail(self, call: str):
         return self.db.get(call, Client).PRmail
 
     ##########################################
     # Rechte
+    @_locked
     def rename_right_level(self, old_level_name: str, new_level_name: str):
         for call, db_entry in self.db.items():
             db_entry: Client
@@ -488,6 +609,7 @@ class UserDB:
                     db_entry.rights = new_level_name
 
     ##########################################
+    @_locked
     def get_database(self):
         return dict(self.db)
 
@@ -495,13 +617,20 @@ class UserDB:
     def save_data(self):
         # print('Save Client DB')
         logger.info('User-DB: Save User-DB')
-        for k, db_entry in self.db.items():
-            if type(db_entry.last_conn) != str:
-                db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
-        tmp = cleanup_obj_dict(self.db)
+        if self._save_blocked:
+            logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
+            return
         try:
-            # atomic: a failing dump no longer truncates the user DB file
-            write_file_atomic(CFG_user_db_json, lambda savefile: json.dump(tmp, savefile), binary=False)
+            with self._save_lock:
+                # U5: snapshot (as JSON text) under the lock, the slow write outside of it
+                with self._lock:
+                    for k, db_entry in self.db.items():
+                        # U2: None = never connected; conv_time_DE_str(None) would store "now"
+                        if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
+                            db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
+                    data = json.dumps(cleanup_obj_dict(self.db))
+                # atomic: a failing dump no longer truncates the user DB file
+                write_file_atomic(CFG_user_db_json, lambda savefile: savefile.write(data), binary=False)
         except FileNotFoundError as e:
             # print("ERROR SAVE ClientDB: " + str(e))
             logger.error("User-DB: Save User-DB > " + str(e))

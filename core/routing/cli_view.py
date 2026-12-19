@@ -14,6 +14,7 @@ import fnmatch
 import time
 
 from ax25.ax25_netrom.codec import norm_call, split_call
+from cfg.logger_config import logger
 from cfg.units import distance_unit, fmt_distance, to_display_distance
 from core.routing.constants import (
     DG, VC, VC_FAR, DIRTY, INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES,
@@ -208,7 +209,35 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
             else:
                 out.put('\r')
                 width = 0
-        return lines + out.text() + '\r', ''
+        text = lines + out.text() + '\r'
+    if not dest and (not args or args == '*'):
+        text += _local_line(engine, show_all=args == '*')
+    return text, ''
+
+
+def _local_line(engine, show_all: bool) -> str:
+    """NODES: the PoPT stations of this host, targets of the local interlink (user decision
+    N18/6: in NODES with the CLI type, no own command). Hidden ones only with 'NODES *'."""
+    get = getattr(engine, 'local_stations', None)
+    if get is None:
+        return ''
+    try:
+        stations = get()
+    except Exception:
+        logger.exception('Routing CLI: local station list failed')
+        return ''
+    from core.routing.local_link import NO_TARGET_CLI, station_str
+    items = [f"{station_str(st)}({st['cli']})" for st in stations
+             if st['enabled'] and st['cli'] not in NO_TARGET_CLI and (show_all or not st['hidden'])]
+    if not items:
+        return ''
+    out, line = '', 'Local:'
+    for item in items:
+        if len(line) + 1 + len(item) > 79:
+            out += line + '\r'
+            line = '      '
+        line += ' ' + item
+    return out + line + '\r'
 
 
 def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:

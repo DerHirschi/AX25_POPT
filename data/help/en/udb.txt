@@ -1,0 +1,10 @@
+# PoPT CLI help (udb, en) - lines <= 79 chars, see data/help/README.txt
+@short User database: entry or search
+@syntax UDB [call|prefix*]
+@see USER, NAME, QTH, LOC
+UDB          number of entries
+UDB MD1ABC   public data of this entry (name, QTH, locator, home BBS,
+             type, software, web); never addresses, e-mail or rights
+UDB MD1*     search: at most 20 calls and the number of hits
+Example:
+  UDB MD1ABC

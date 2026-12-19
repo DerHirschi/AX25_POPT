@@ -17,6 +17,12 @@ from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
 
+# TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
+_TNN_STATE_NAMES = {
+    1: 'DSC', 2: 'SET', 3: 'FMR', 4: 'DRQ', 5: 'IXF', 6: 'REJ', 7: 'WAK', 8: 'DBS',
+    9: 'RBS', 10: 'BBS', 11: 'WDB', 12: 'WRB', 13: 'WBB', 14: 'RDB', 15: 'RRB', 16: 'RBB',
+}
+
 
 class AX25Port(object):
     def __init__(self, port_id: int, popt_handler):
@@ -627,6 +633,37 @@ class AX25Port(object):
         logger.debug(self._logTag + f"add_digi_conn +++ tx_uid  {tx_uid}")
         self._digi_connections[tx_uid] = digi_connection
         return True
+
+    def digi_rows(self) -> list:
+        """
+        Read only (CLI USER, tables U L / U +): one dict per digipeater L2 connection of this port.
+        Called from the CLI thread: works on a copy, never raises, values may be one loop old.
+        src = station that connected via us, dst = target, st = TNN link state name (see _TNN_STATE_NAMES),
+        byte counters of the incoming side, time = seconds since the incoming connection began.
+        """
+        rows, seen = [], set()
+        for digi in list(dict(self._digi_connections).values()):
+            if id(digi) in seen:                # one object under its rx and its tx uid
+                continue
+            seen.add(id(digi))
+            try:
+                rx_conn = digi.get_rx_conn()
+                if rx_conn is None:
+                    continue
+                tx_conn = digi.get_tx_conn()
+                start = getattr(rx_conn, 'time_start', None)
+                rows.append(dict(
+                    src=str(getattr(rx_conn, 'to_call_str', '')),
+                    dst=str(getattr(tx_conn, 'to_call_str', '')) if tx_conn is not None else '',
+                    port=int(self.port_id),
+                    st=_TNN_STATE_NAMES.get(getattr(rx_conn, 'l3_state_id', None), ''),
+                    rx_bytes=getattr(rx_conn, 'rx_byte_count', None),
+                    tx_bytes=getattr(rx_conn, 'tx_byte_count', None),
+                    time=int((datetime.datetime.now() - start).total_seconds()) if start else None,
+                ))
+            except Exception as e:
+                logger.debug(self._logTag + f"digi_rows: {e}")
+        return rows
 
     def accept_digi_conn(self, uid: str):
         """
