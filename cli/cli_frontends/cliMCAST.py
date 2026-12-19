@@ -19,7 +19,8 @@ class MCastCLI(DefaultCLI):
                area='mcast'),
         CliCmd('CHLIST',  3, '_cmd_mcast_channels',        short_key='cmd_help_mcast_channels', area='mcast'),
         CliCmd('CHINFO',  3, '_cmd_mcast_channel_info',    short_key='cmd_help_mcast_ch_info', area='mcast'),
-        CliCmd('SETAXIP', 5, '_cmd_mcast_set_member_axip', short_key='cmd_help_mcast_set_axip', area='mcast'),
+        CliCmd('SETAXIP', 5, '_cmd_mcast_set_member_axip', short_key='cmd_help_mcast_set_axip', area='mcast',
+               log_args='mask'),
     )
 
     def init(self):

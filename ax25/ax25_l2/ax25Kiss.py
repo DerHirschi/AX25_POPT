@@ -88,6 +88,7 @@ b'\x00'     <- END KISS-MODE
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END
 from cfg.logger_config import logger
+from cfg.log_helpers import fmt_hex
 from ax25 import crc_x25
 from fnc.crc_fnc import crc16_ccitt
 
@@ -227,23 +228,11 @@ class Kiss:
         self._tail_frame   = FEND + KISS_TAIL(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Tail', 15))[2:].zfill(2))  + FEND
         self._duplex_frame = FEND + KISS_DUPL(self._tnc_ch) + bytes.fromhex(str(port_cfg.get('parm_kiss_F_Duplex', 0)).zfill(2))   + FEND
 
-        # ██████████████████████████████████████████████████████████████
-        # ███ LOGGING BEI INIT █████████████████████████████████████████
-        # ██████████████████████████████████████████████████████████████
-        logger.info("═" * 60)
-        logger.info(f"KISS INITIALISIERT - Port {self._port_id}")
-        logger.info(f"  Enabled:          {self.is_enabled}")
-        logger.info(f"  TNC Ch:           {self._tnc_ch}")
-        logger.info(f"  FCS Mode:         {self._fcs_mode.upper()} {'← DEFAULT FÜR DIREWOLF!' if port_cfg.get('parm_kiss_fcs_mode', 'auto') == 'off' else ''}")
-        logger.info(f"  Set KISS Params:  {self.set_param}")
-        logger.info(f"  Start-CMD: {self._START_TNC_KISS}")
-        logger.info(f"  END-CMD:   {self._END_TNC_KISS}")
-        logger.info(f"  TXD:       {port_cfg.get('parm_kiss_TXD', 35)}")
-        logger.info(f"  Pers:      {port_cfg.get('parm_kiss_Pers', 160)}")
-        logger.info(f"  Slot:      {port_cfg.get('parm_kiss_Slot', 30)}")
-        logger.info(f"  Tail:      {port_cfg.get('parm_kiss_Tail', 15)}")
-        logger.info(f"  Duplex:    {port_cfg.get('parm_kiss_F_Duplex', 0)}")
-        logger.info("═" * 60)
+        # one INFO line (TXD/Pers/... are in the port init line), TNC commands at DEBUG
+        fcs_note = ' (Direwolf default)' if port_cfg.get('parm_kiss_fcs_mode', 'auto') == 'off' else ''
+        logger.info(f"Port {self._port_id}: KISS init, enabled={self.is_enabled}, tnc_ch={self._tnc_ch}, "
+                    f"fcs={self._fcs_mode.upper()}{fcs_note}, set_params={self.set_param}")
+        logger.debug(f"Port {self._port_id}: KISS start_cmd={self._START_TNC_KISS} end_cmd={self._END_TNC_KISS}")
 
     ######################################################################
     @staticmethod
@@ -542,10 +531,8 @@ class Kiss:
         if crc == calc_crc:
             return pack[1:]
 
-        logger.debug(f"SMACK CRC-Check Port {self._port_id}")
-        logger.debug(f"  Pack-CRC ({crc}) != Clac-CRC ({calc_crc})")
-        logger.debug(f"  Pack:     {org_pack}")
-        logger.debug(f"  Pack-Hex: {org_pack.hex()}")
+        logger.debug(f"Port {self._port_id}: SMACK CRC mismatch, frame={crc} calc={calc_crc}, "
+                     f"len {len(org_pack)}, hex {fmt_hex(org_pack)}")
         return None
 
     @staticmethod

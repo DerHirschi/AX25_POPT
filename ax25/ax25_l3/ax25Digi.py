@@ -391,7 +391,6 @@ class AX25DigiConnection:
     def _set_TxConn_RNR(self):
         if not self._tx_conn:
             logger.error("Digi-Error: _set_TxConn_RNR")
-            print("Digi-Error: _set_TxConn_RNR")
             self._state_0_error()
             return
         if self._tx_conn.is_RNR:
@@ -401,7 +400,6 @@ class AX25DigiConnection:
     def _unset_TxConn_RNR(self):
         if not self._tx_conn:
             logger.error("Digi-Error: _unset_TxConn_RNR")
-            print("Digi-Error: _unset_TxConn_RNR")
             self._state_0_error()
             return
         if not self._tx_conn.is_RNR:
@@ -411,7 +409,6 @@ class AX25DigiConnection:
     def _set_RxConn_RNR(self):
         if not self._rx_conn:
             logger.error("Digi-Error: _set_RxConn_RNR")
-            print("Digi-Error: _set_RxConn_RNR")
             self._state_0_error()
             return
         if self._rx_conn.is_RNR:
@@ -421,7 +418,6 @@ class AX25DigiConnection:
     def _unset_RxConn_RNR(self):
         if not self._rx_conn:
             logger.error("Digi-Error: _unset_RxConn_RNR")
-            print("Digi-Error: _unset_RxConn_RNR")
             self._state_0_error()
             return
         if not self._rx_conn.is_RNR:

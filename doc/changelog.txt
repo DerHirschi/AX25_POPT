@@ -56,6 +56,13 @@ Fixes:
   über die Port-Nummer gesucht.
 - CLI LOC: die Antwort zeigte die Entfernung vertauscht (bei bekannter Entfernung fehlte
   die km-Angabe, sonst stand "> 0 km" da).
+- Hauptfenster: Ein offenes Info-Fenster (Über PoPT, Tastenbelegung, Privileg, FT-Manager)
+  blockierte das Öffnen der Einstellungen. Jedes dieser Fenster hat jetzt einen eigenen Platz;
+  die Einstellungs-Editoren selbst sind weiterhin nur einzeln offen.
+- Glocke (Bell-Benachrichtigung): Der Dialog lief in einem eigenen Thread (Tk ist nicht
+  thread-sicher) und läuft jetzt im GUI-Thread.
+- Beenden: Locator-Rechner, Datei-Senden-Fenster, APRS-PN-Nachrichten und PRP-Remote
+  werden jetzt ordentlich geschlossen.
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
@@ -75,6 +82,17 @@ Optimierung/Änderungen:
   noch in seiner eigenen Datei. Fehlerklassen (AX.25, Datenbank, BBS) schreiben beim
   Erzeugen keine eigenen Log-Zeilen mehr; doppelte und kontextlose Fehlerzeilen
   entfallen, Gerätefehler nennen Port und Ursache. Leitfaden: doc/specs/logging.txt.
+- Logs (Runde B): Mehrzeilige Blöcke (Konfiguration, Port-/KISS-Steckbrief, MCast,
+  Tasker-Überlast, Port-Watchdog, kaputte AX.25-Frames) sind jetzt je eine Zeile;
+  Wiederholungen erscheinen höchstens einmal je Minute mit Zähler. Kaputte Frames nennen
+  die Ursache. Kein print() mehr im laufenden Programm. Beim normalen Beenden entstehen
+  keine Fehlerzeilen mehr (KISS, APRS-IS, Port-Schleife); fehlende Übersetzungen werden
+  nur einmal je Begriff gemeldet. MCast-Adressen erscheinen nur noch maskiert auf DEBUG.
+  Neues Command-Log der CLI: data/logs/cmd<yymmdd>.log (Schalter log_cfg 'cmd_log').
+- Logs (L7/L8): Wiederholte Gerätefehler (TNC-EMU, AXIP, Kartenkacheln)
+  erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
+  Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
+  und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
 - Port-Einstellungen neu in Feldgruppen aufgebaut (Verbindung, AX.25-Parameter, Stationen,
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
@@ -86,6 +104,8 @@ Optimierung/Änderungen:
   PoPT-Version), bleiben jetzt erhalten statt gelöscht zu werden; fehlende Unter-
   Einstellungen bekommen ihren Standardwert. Hinweis Downgrade: ältere PoPT-Versionen
   löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
+- CLI MH und LMH ohne Parameter zeigen jetzt alle Ports (bisher nur Port 0); LMH zeigt die
+  Entfernung gerundet mit Einheit.
 
 Neue Implementierungen / Funktionen:
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
@@ -103,6 +123,14 @@ Neue Implementierungen / Funktionen:
   absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login
   dazwischen) ergeben eine Log-Warnung und das Ereignis "SYS-Fehlserie" (neue Regel
   "SYS-Fehlversuche am Stück", ab Werk nur melden). SEC BAN/UNBAN/CALL loggen auf INFO.
+- Konfiguration exportieren/importieren (Einstellungen > Export/Import): gewählte Bereiche
+  (Stationen mit Texten, Ports, Baken, Digi, Dual-Port, Pipes, MCast, BBS, APRS, Routing,
+  Sicherheit, Rechte/PRP, GPIO/1-Wire, Oberfläche, Allgemein) als lesbare JSON-Datei.
+  Laufzeitdaten (MH-Liste, Verlauf, APRS-Tabellen, Kanalinhalte) und die Benutzerdatenbank
+  werden nie exportiert. Geheimnisse (z. B. APRS-IS-Passcode) nur auf Wunsch, Adressen
+  (Hosts/IPs) wahlweise entfernbar. Beim Import: Prüfung der Datei, Vorschau der Änderungen
+  je Bereich, Art "zusammenführen" oder "ersetzen", automatische Sicherung nach data/backup/,
+  Hinweis auf nötigen Neustart. Stationen und Ports werden beim Import nie gelöscht.
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).

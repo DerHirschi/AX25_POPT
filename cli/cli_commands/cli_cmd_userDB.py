@@ -1,5 +1,6 @@
 from cfg.logger_config import logger
 from cli.cli_help.registry import CliCmd
+from cli.cli_units import fmt_distance
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 
@@ -119,7 +120,7 @@ class CliCmdUserDB(CliModulBase):
         if not self._parameter:
             if self._user_db_ent:
                 if self._user_db_ent.Distance:
-                    return f"\r # Locator: {self._user_db_ent.LOC} > {round(self._user_db_ent.Distance)} km\r"
+                    return f"\r # Locator: {self._user_db_ent.LOC} > {fmt_distance(self._user_db_ent.Distance)}\r"
                 return f"\r # Locator: {self._user_db_ent.LOC}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
@@ -133,7 +134,7 @@ class CliCmdUserDB(CliModulBase):
             self._user_db.set_distance(self._user_db_ent.call_str)
             if self._user_db_ent.Distance:
                 return "\r" \
-                       f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC} > {round(self._user_db_ent.Distance)} km" \
+                       f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC} > {fmt_distance(self._user_db_ent.Distance)}" \
                        "\r"
             return "\r" \
                    f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC}" \

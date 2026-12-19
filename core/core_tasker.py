@@ -1,8 +1,10 @@
+import logging
 import threading
 import time
 
 from cfg.constant import GUI_TASKER_TIME_D_UNTIL_BURN
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 from fnc.one_wire_fnc import oneWire_task, is_1wire_device
@@ -61,7 +63,8 @@ class PoPTCoreTasker:
             self._tasker_q = ListBuffer()
             return
         if self._tasker_q.length > 15:
-            logger.warning("Core-Tasker: self._tasker_q > 15 !!")
+            log_throttled(logger, logging.WARNING, 'core_tasker_q',
+                          f"Core-Tasker: task queue backlog, {self._tasker_q.length} tasks waiting")
         start_timer = time.time()
         self._prio_task()
         self._05sec_task()
@@ -79,11 +82,9 @@ class PoPTCoreTasker:
             t_delta = time.time() - start_timer
 
         if t_delta >= GUI_TASKER_TIME_D_UNTIL_BURN:
-            logger.warning(f"Core-Tasker: Overload: Loop needs {round(t_delta, 2)}s to process !!")
-            if hasattr(fnc, '__name__'):
-                logger.warning(f"   -Last Task: {fnc.__name__}")
-            logger.warning(f"   -{n} Tasks done.")
-            logger.warning(f"   -{self._tasker_q.length} Tasks still in Q.")
+            log_throttled(logger, logging.WARNING, 'core_tasker_overload',
+                          f"Core-Tasker: overload, loop took {round(t_delta, 2)} s, "
+                          f"last task={getattr(fnc, '__name__', fnc)}, done={n}, still queued={self._tasker_q.length}")
 
     # ===================================
     def _prio_task(self):
@@ -146,10 +147,9 @@ class PoPTCoreTasker:
     # Tasker Q
     def _add_task_to_q(self, fnc):
         if fnc in self._tasker_q.buffer_get:
-            if hasattr(fnc, '__name__'):
-                logger.warning(f"Core-Tasker: Task '{fnc.__name__}' already in Q")
-                return
-            logger.warning(f"Core-Tasker: Task '{fnc}' already in Q")
+            name = getattr(fnc, '__name__', str(fnc))
+            log_throttled(logger, logging.WARNING, ('core_tasker_dup', name),
+                          f"Core-Tasker: task '{name}' still queued, not added again")
             return
         self._tasker_q.buffer_write(fnc)
     # ===================================
@@ -176,9 +176,9 @@ class PoPTCoreTasker:
                 if wd_timer > 10:
                     if hasattr(port, 'reset_watchdog_timer'):
                         port.reset_watchdog_timer()
-                    logger.warning("=================Port-Watch-Dog====================")
-                    logger.warning(f"Port : {port_id}")
-                    logger.warning(f"timer: {round(wd_timer)} s")
+                    log_throttled(logger, logging.WARNING, ('port_watchdog', port_id),
+                                  f"Port {port_id} ({getattr(port, 'portname', '')}): watchdog, "
+                                  f"port loop silent for {round(wd_timer)} s")
                     #logger.info(f"Try to reinit Port {port_id}")
                     #threading.Thread(target=self.reinit_port, args=(port_id, )).start()
     #######################################################################

@@ -86,7 +86,7 @@ class BBS_FWD_Settings(ttk.Frame):
     def _add_fwdBBS_tab(self, cfg=None):
         if not cfg:
             if 'NOCALL' in self._bbs_vars.keys():
-                print("NOCALL in CFG")
+                logger.debug("BBS FWD settings: NOCALL entry in config")
             cfg = getNew_BBS_FWD_cfg()
         ###########################################
         # VARs
