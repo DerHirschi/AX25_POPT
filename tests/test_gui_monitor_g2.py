@@ -5,6 +5,7 @@ QSO window: tag ranges of SYS/PRP lines, QSO text copied into ChVars only on dem
 import tkinter as tk
 import unittest
 from datetime import datetime
+from unittest import mock
 from types import SimpleNamespace
 from tkinter import ttk
 
@@ -132,6 +133,51 @@ class TestQsoFrame(TkCase):
         self.assertEqual(start, '3.0')
         self.assertIn('hello', qso.get(start, end))
         self.assertEqual(qso.get('1.0', start), 'old 1\nold 2\n')
+
+    def test_rx_in_active_channel_does_not_copy_the_text(self):
+        fake, qso, ch_var = self.fake_qso()
+        fake._all_tag_calls = ['MD1TES']
+        ch_var.last_tag_name = 'MD1TES'
+        ch_var.t2speech = False
+        ch_var.output_win = 'STALE'
+        conn = SimpleNamespace(user_db_ent=None, my_call_str='MD1TES', my_call='MD1TES', ch_index=1)
+        QsoFrame._update_qso_rx(fake, conn, b'new line\n')
+        self.assertTrue(qso.get('1.0', 'end-1c').endswith('new line\n'))
+        self.assertEqual(ch_var.output_win, 'STALE')        # no O(n) copy per packet
+        QsoFrame.sync_output_win(fake, ch_var)
+        self.assertEqual(ch_var.output_win, qso.get('1.0', 'end-1c'))
+
+    def test_rx_in_other_channel_still_buffers(self):
+        fake, qso, ch_var = self.fake_qso()
+        fake._gui_root.channel_index = 2
+        fake._all_tag_calls = ['MD1TES']
+        ch_var.last_tag_name = 'MD1TES'
+        ch_var.t2speech = False
+        conn = SimpleNamespace(user_db_ent=None, my_call_str='MD1TES', my_call='MD1TES', ch_index=1)
+        QsoFrame._update_qso_rx(fake, conn, b'other\n')
+        self.assertTrue(ch_var.output_win.endswith('other\n'))
+        self.assertEqual(ch_var.new_tags, [('RX-MD1TES', len('other\n'))])
+
+
+class TestChannelSwitchSync(TkCase):
+    def test_switch_copies_widget_text_before_rebuild(self):
+        """Also a click on the channel already shown: the rebuild must not use stale ChVars text."""
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        qso = tk.Text(self.root)
+        qso.insert('end', 'live text\n')
+        inp = tk.Text(self.root)
+        ch_var = SimpleNamespace(output_win='stale', output_win_tags={})
+        order = []
+        qso_frame = SimpleNamespace(sync_output_win=lambda cv: (order.append('sync'),
+                                                                 QsoFrame.sync_output_win(
+                                                                     SimpleNamespace(_qso_txt=qso), cv)))
+        fake = SimpleNamespace(
+            channel_index=1, get_ch_var=lambda ch_index=None: ch_var, inp_txt=inp, qso_txt=qso,
+            qso_frame=qso_frame, update_qso_Vars=lambda: order.append(('rebuild', ch_var.output_win)),
+            ch_status_update=mock.Mock(), conn_btn_update=mock.Mock(), _reset_noty_bell=mock.Mock(),
+            Pacman=mock.Mock(), _kanal_switch=mock.Mock())
+        PoPT_GUI_Main._ch_btn_clk(fake, 1)
+        self.assertEqual(order, ['sync', ('rebuild', 'live text\n')])
 
 
 if __name__ == '__main__':
