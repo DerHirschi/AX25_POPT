@@ -103,11 +103,40 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(core.get_routing_engine().wanted, src.ROUTING_PARTS)
         self.assertEqual(inp['local'], {'stations': 1, 'open': 1})
         self.assertEqual(inp['digi']['active'], 1)
-        for key in ('security', 'aprs', 'mcast', 'bbs', 'telnet'):              # no contract in ai-dev yet
+        for key in ('aprs', 'mcast', 'bbs', 'telnet'):                          # no contract in ai-dev yet
             self.assertIsNone(inp[key], key)
         view = m.build_view(inp)                                                # the model takes it as it is
-        self.assertEqual(view.nodes['security'].state, m.NODATA)
         self.assertEqual(view.nodes['router'].state, m.WARN)
+
+    def test_security_lines(self):
+        fake = mock.Mock()
+        fake.line_states.return_value = [
+            {'service': 'axip', 'port_id': 1, 'level': 'full', 'alarm': 'alert', 'sentence': 'AXIP: 1 Sperre.',
+             'local': 'ADDRESS:PORT', 'rules': [], 'events_1h': 3}]
+        fake.system_state.return_value = ('schützt', 'ok')
+        core = Core()
+        core.get_security = lambda: NS(snapshot=lambda: {'seq': 1})
+        import gui.security as pkg
+        with mock.patch.dict('sys.modules', {'gui.security.model': fake}), \
+                mock.patch.object(pkg, 'model', fake, create=True):
+            inp = collect(core)
+        self.assertEqual(inp['security'], [{'service': 'axip', 'port_id': 1, 'level': 'full', 'alarm': 'alert',
+                                            'sentence': 'AXIP: 1 Sperre.'}])            # no 'local' address
+        self.assertEqual(fake.line_states.call_args[0][0], {'seq': 1})
+        self.assertEqual(inp['security_state'], ('schützt', 'ok'))
+        view = m.build_view(inp)
+        edge = view.edge('port:1', 'security')
+        self.assertEqual((edge.sec_level, edge.sec_service), ('full', 'axip'))
+        self.assertEqual(view.nodes['security'].state, m.WARN)                  # alert beats 'ok'
+        self.assertEqual(view.nodes['security'].lines[0], 'schützt')
+
+    def test_security_snapshot_given_by_window(self):
+        with mock.patch('cli.cli_user_collect.collect', return_value=[]):
+            inp = src.SchemaSources(Core()).collect(sec_snap={})
+        # empty snapshot: every line 'empty' (DEV-Security: "not running"), never 'no data'
+        self.assertIsNotNone(inp['security'])
+        self.assertTrue(all(set(x) == set(src.SEC_FIELDS) for x in inp['security']))
+        self.assertTrue(all(x['level'] == 'empty' for x in inp['security']))
 
     def test_sources_fail_alone(self):
         core = Core(engine=Engine(published=False), stat=False)

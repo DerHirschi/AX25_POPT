@@ -16,6 +16,7 @@ inputs = {
                        # tx_bytes, rtt, state; optional uid, path (list of node ids), digi, link, bbs
   'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits'},
   'security': [line_states entry: service, port_id, level empty|half|full, alarm calm|busy|alert, sentence],
+  'security_state': (text, 'ok'|'busy'|'off'|'down'),   # system_state() of DEV-Security, optional
   'local': {'stations': int, 'open': int},
   'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)]},   # digi_snapshot() of DEV-AX25, summed
   'telnet': [{'call', 'since', 'rx', 'tx'}],
@@ -62,7 +63,7 @@ class SchemaNode:
 
 
 class SchemaEdge:
-    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'arrow')
+    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow')
 
     def __init__(self, a: str, b: str, proto: str = '', state: str = OK):
         self.a, self.b, self.proto, self.state = a, b, proto, state
@@ -70,6 +71,7 @@ class SchemaEdge:
         self.sec_level: Optional[str] = None  # empty|half|full; None = no security line here
         self.sec_alarm = ''                 # calm|busy|alert
         self.sec_text = ''
+        self.sec_service = ''               # service of line_states (click: events of this service)
         self.arrow = 'both'                 # both|first (towards a)|last (towards b)|none: direction of the data
 
     @property
@@ -251,7 +253,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
         e.rate = sum(view.rates.get(e.a, (0.0, 0.0)))     # outer lines: rate of their port
 
-    _security(view, inputs.get('security'), ports or [], tr)
+    _security(view, inputs.get('security'), ports or [], tr, inputs.get('security_state'))
     _conns(view, inputs.get('conns'), ports or [], tr)
     _header(view)
     return view
@@ -398,7 +400,16 @@ def _edge_state(a: Optional[SchemaNode], b: Optional[SchemaNode]) -> str:
 
 
 # ------------------------------------------------------------------ security (DEV-Security line_states)
-def _security(view: SchemaView, lines: Optional[list], ports: list, tr):
+def first_sentence(text: str) -> str:
+    """'Schutz aktiv. Ruhig: 0 Ereignisse …' -> 'Schutz aktiv.' (the box has room for one short line)."""
+    head, dot, _rest = text.partition('. ')
+    return head + '.' if dot else text
+
+
+SECURITY_STATE = {'ok': OK, 'busy': ACTIVE, 'off': OFF, 'down': FAULT}     # system_state() -> box state
+
+
+def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=None):
     node = view.nodes['security']
     if lines is None:                       # no line_states yet: '?' on the lines, no guessing (N23)
         node.state, node.lines = NODATA, [tr('sy_no_data')]
@@ -429,6 +440,7 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr):
         e.sec_level = str(entry.get('level', 'empty'))
         e.sec_alarm = str(entry.get('alarm', 'calm'))
         e.sec_text = str(entry.get('sentence', ''))
+        e.sec_service = str(entry.get('service', ''))
         if e.sec_alarm == 'alert':
             alerts += 1
             if e.state in (OK, ACTIVE):
@@ -437,6 +449,10 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr):
     node.lines = [f"{tr('sy_sec_lines')} {len(lines)}  {tr('sy_sec_full')} {full}",
                   f"{tr('sy_sec_alerts')} {alerts}"]
     node.state = WARN if alerts else OK
+    if isinstance(state, (tuple, list)) and len(state) == 2:     # the same sentence as the overview tab
+        text, code = state
+        node.lines.insert(0, first_sentence(str(text)))
+        node.state = SECURITY_STATE.get(str(code), node.state) if not alerts else WARN
 
 
 # ------------------------------------------------------------------ connections and their path

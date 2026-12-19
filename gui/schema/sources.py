@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Callable, Optional
 
 ROUTING_PARTS = ('status', 'peers')
+SEC_FIELDS = ('service', 'port_id', 'level', 'alarm', 'sentence')
 LINK_UP = ('up', 'static')
 # path tokens of DEV-CLI conn_row (CLI>GUI-1) -> boxes of the schema
 PATH_TOKEN = {'digi': 'digi', 'axip': 'security', 'telnet': 'security', 'netrom': 'router', 'local': 'local',
@@ -39,8 +40,10 @@ class SchemaSources:
         self._clock = clock
 
     # ---------------------------------------------------------------- all
-    def collect(self) -> dict:
+    def collect(self, sec_snap: Optional[dict] = None) -> dict:
+        """sec_snap: the security snapshot the security window already has (SY4 tab); else read here."""
         core = self._core
+        sec = _safe(self._security, sec_snap) or (None, None)
         ports_raw = _safe(self._port_objects) or {}
         stat = _safe(self._port_stat)
         ts = getattr(stat, 'ts', None) if stat is not None else None
@@ -51,7 +54,8 @@ class SchemaSources:
             'ports': _safe(self._ports, ports_raw, stat),
             'conns': _safe(self._conns),
             'router': _safe(self._router, engine),
-            'security': None,               # SY4: DEV-Security line_states (feature/security-r3)
+            'security': sec[0],
+            'security_state': sec[1],
             'local': _safe(self._local, engine),
             'digi': _safe(self._digi, ports_raw),
             'telnet': None,
@@ -136,6 +140,21 @@ class SchemaSources:
             return None
         return {'active': sum(int(s.get('active') or 0) for s in snaps),
                 'routes': [r for s in snaps for r in s.get('routes') or ()]}
+
+    # ---------------------------------------------------------------- security (DEV-Security, SY4)
+    def _security(self, snap: Optional[dict]):
+        from gui.security import model as sec_model
+        if not hasattr(sec_model, 'line_states'):
+            return None
+        if snap is None:
+            security = _call(self._core, 'get_security')
+            snap = _call(security, 'snapshot')
+        snap = snap or {}            # empty: every line 'empty' with "not running" (SECURITY>GUI-4)
+        cfg = _call(self._cfg, 'get_CFG_by_key', 'security') if self._cfg is not None else None
+        # only what the schema shows: 'local' (address:port) is left out
+        lines = [{key: x.get(key) for key in SEC_FIELDS} for x in sec_model.line_states(snap, cfg or {})]
+        state = _safe(sec_model.system_state, snap) if hasattr(sec_model, 'system_state') else None
+        return lines, state
 
     # ---------------------------------------------------------------- MCast, BBS (contracts, hasattr)
     def _mcast(self) -> Optional[dict]:

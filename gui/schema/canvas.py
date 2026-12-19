@@ -23,7 +23,14 @@ THEME_STATE = {m.OK: 'up', m.ACTIVE: 'static', m.WARN: 'wait', m.FAULT: 'down', 
 COL_WEIGHTS = (1.0, 0.3, 1.0, 1.0, 1.0, 0.3, 1.0)
 COL_INDEX = {0: 0, 1: 2, 2: 3, 3: 4, 4: 6}
 HEADER_H, LEGEND_H = 34, 30
-MIN_W, MIN_H = 900, 520     # below: compact boxes (title and state only)
+MIN_W, MIN_H = 900, 520     # requested size of the canvas
+COMPACT_W, COMPACT_H = 640, 400     # below: compact boxes (title and state only)
+
+
+def clip_lines(lines, max_chars: int) -> str:
+    """Box text: every line cut to the box width with '…' (a number never runs over the frame)."""
+    max_chars = max(4, max_chars)
+    return '\n'.join(ln if len(ln) <= max_chars else ln[:max_chars - 1] + '…' for ln in lines)
 
 
 def colors(widget, style: str) -> dict:
@@ -47,6 +54,7 @@ class SchemaCanvas(tk.Canvas):
         self._path: List[str] = []
         self._sig = None
         self._texts: Dict[str, int] = {}        # node id -> text item of its lines
+        self._chars: Dict[str, int] = {}        # node id -> characters that fit in one line of its box
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
         base = tkfont.nametofont('TkFixedFont')
@@ -84,8 +92,8 @@ class SchemaCanvas(tk.Canvas):
         unit = width / sum(COL_WEIGHTS)
         starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
         row_h = (height - HEADER_H - LEGEND_H) / rows
-        compact = width < MIN_W or height < MIN_H
-        box_w = min(220.0, unit - 16)
+        compact = width < COMPACT_W or height < COMPACT_H
+        box_w = min(220.0, unit - 10)
         box_h = min(row_h - 12, 40.0 if compact else 84.0)
         boxes = {}
         for node in view.nodes.values():
@@ -120,12 +128,13 @@ class SchemaCanvas(tk.Canvas):
     def _draw(self, view: m.SchemaView, width: int, height: int):
         self.delete('all')
         self._texts.clear()
+        self._chars.clear()
         c = colors(self, self._style)
         self.configure(background=c['bg'])
         if width < 100 or height < 100:
             return
         boxes = self._boxes = self._layout(view, width, height)
-        compact = width < MIN_W or height < MIN_H
+        compact = width < COMPACT_W or height < COMPACT_H
         on_path = set(zip(self._path, self._path[1:])) | set(zip(self._path[1:], self._path))
         # spread the ends of several lines on one side of a box
         ends: Dict[tuple, list] = {}
@@ -189,6 +198,7 @@ class SchemaCanvas(tk.Canvas):
 
     def _circle(self, x, y, e: m.SchemaEdge, col: str, c: dict, tag):
         r = 8
+        tag = tuple(tag) + ('sec',)          # a click on the circle: events of this service
         self.create_oval(x - r, y - r, x + r, y + r, outline=col, width=2, fill=c['bg'], tags=tag)
         if e.sec_level is None:
             self.create_text(x, y, text='?', fill=col, font=self._f_text, tags=tag)
@@ -213,7 +223,9 @@ class SchemaCanvas(tk.Canvas):
         self.create_text(x + 7, y + 5, text=f'{title} {mark}'.strip(), anchor='nw', fill=col, font=self._f_title,
                          tags=tag)
         if not compact:
-            self._texts[node.id] = self.create_text(x + 7, y + 23, text='\n'.join(node.lines), anchor='nw',
+            self._chars[node.id] = int((w - 12) / max(1, self._f_text.measure('0')))
+            self._texts[node.id] = self.create_text(x + 7, y + 23, text=clip_lines(node.lines, self._chars[node.id]),
+                                                    anchor='nw',
                                                     fill=c['fg'], font=self._f_text, tags=tag)
 
     def _header_text(self, view: m.SchemaView) -> str:
@@ -245,7 +257,7 @@ class SchemaCanvas(tk.Canvas):
         for nid, item in self._texts.items():
             node = view.nodes.get(nid)
             if node is not None:
-                self.itemconfigure(item, text='\n'.join(node.lines))
+                self.itemconfigure(item, text=clip_lines(node.lines, self._chars.get(nid, 40)))
         if self._header_item is not None:
             self.itemconfigure(self._header_item, text=self._header_text(view))
 
@@ -253,7 +265,11 @@ class SchemaCanvas(tk.Canvas):
     def _click(self, _event):
         if self._on_pick is None:
             return
-        for tag in self.gettags('current'):
+        tags = self.gettags('current')
+        for tag in tags:
+            if tag.startswith('e:') and 'sec' in tags:
+                self._on_pick('sec', tag[2:])
+                return
             if tag.startswith('n:'):
                 self._on_pick('node', tag[2:])
                 return
