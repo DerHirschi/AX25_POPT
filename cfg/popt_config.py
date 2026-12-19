@@ -51,6 +51,18 @@ def _key_list(cfg: dict) -> str:
     return f": {', '.join(str(k) for k in cfg)}" if cfg else ''
 
 
+def _normalize_alias_cfg(raw) -> dict:
+    """ cli/cli_alias.normalize_alias_cfg (DEV-CLI); without it a deep copy of a dict of dicts,
+    so stored aliases are kept until the CLI part is there. """
+    try:
+        from cli.cli_alias import normalize_alias_cfg
+    except ImportError:
+        if not isinstance(raw, dict):
+            return {}
+        return {str(typ): dict(aliases) for typ, aliases in raw.items() if isinstance(aliases, dict)}
+    return normalize_alias_cfg(raw)
+
+
 class Main_CFG:
     def __init__(self):
         logger.info('Main CFG: Init')
@@ -76,6 +88,7 @@ class Main_CFG:
             ##########################
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
+            'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
             ##########################
             # RX-Echo rules, applied when a port starts (cfg/rx_echo_cfg.py)
             'rx_echo_cfg': getNew_rx_echo_cfg,
@@ -282,6 +295,16 @@ class Main_CFG:
     @_locked
     def set_unit_cfg(self, unit_cfg: dict):
         self._config['unit_cfg'] = normalize_unit_cfg(unit_cfg)
+
+    # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
+    def get_cli_alias_cfg(self) -> dict:
+        """ {CLI type: {ALIAS: command line}}, a normalized copy """
+        return _normalize_alias_cfg(self._config.get('cli_alias', {}))
+
+    @_locked
+    def set_cli_alias_cfg(self, alias_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['cli_alias'] = _normalize_alias_cfg(alias_cfg)
 
     def get_rx_echo_links(self) -> list:
         """ [(src port, dst port, calls tuple)], normalized (cfg/rx_echo_cfg.py) """
