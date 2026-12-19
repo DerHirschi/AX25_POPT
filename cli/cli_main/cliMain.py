@@ -856,7 +856,11 @@ class DefaultCLI(object):
     def _cmd_conv(self):
         self.cli_conn_cleanup()
         self.skip_prompt = True
-        self._connection.enter_converse_cli()
+        if self._connection.enter_converse_cli() is False:
+            # e.g. NET/ROM L4 sessions: no converse there (yet) - say so instead of silence
+            self.skip_prompt = False
+            return '\r # Converse is not available on this connection\r'
+        return ''
 
     # RTT CMD
     def _cmd_rtt(self):

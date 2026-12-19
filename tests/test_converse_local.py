@@ -216,6 +216,25 @@ class TestFixes(_Base):
         prev.cli_exec.assert_called_once_with(b'MH\r')
         self.assertNotIn('MH', text(self.sent_b))
 
+    def test_f5_conv_not_available_is_answered(self):
+        from cli_fake import make_cli
+        node, sent = make_cli('NODE')
+        node.change_cli_state(1)                                    # C-Text already sent
+        node._connection.enter_converse_cli.return_value = False     # like L4Session
+        node.cli_exec(b'CONV\r')
+        out = text(sent)
+        self.assertIn('Converse is not available', out)
+        self.assertIn('MD1NODE (', out)                             # prompt follows
+
+    def test_f5_conv_available_unchanged(self):
+        from cli_fake import make_cli
+        node, sent = make_cli('NODE')
+        node.change_cli_state(1)                                    # C-Text already sent
+        node._connection.enter_converse_cli.return_value = None      # like AX25Conn
+        node.cli_exec(b'CONV\r')
+        node._connection.enter_converse_cli.assert_called_once_with()
+        self.assertEqual(text(sent), '')
+
 
 if __name__ == '__main__':
     unittest.main()
