@@ -231,6 +231,7 @@ class NetRomL3:
                     and peer.rttstart == rtt['tic10'] and tic - rtt['tic10'] < 10000):
                 measured = tic - rtt['tic10'] + 2
                 peer.last_rtt = measured
+                self.e.history.rtt(peer.call, measured)
                 self.db.update_peer_quality(peer, measured // 2, DONT_CHANGE_QUAL)
                 if self.db.add_route(peer, peer.call, 1) is not None:
                     self.db.update_lt(peer, peer.call, 1)

@@ -465,9 +465,14 @@ class RouteCheck:
         return state is None or now - state.last_check >= interval
 
     def recheck_gap(self) -> float:
-        """s between on-demand checks of a suspect pair: fail_count checks fit into fail_window."""
+        """s between on-demand checks of a suspect pair: recheck_min if set, else automatic so that
+        fail_count checks fit into fail_window; never below min_gap."""
+        min_gap = float(self.cfg.get('min_gap', 60))
+        fixed = int(self.cfg.get('recheck_min', 0) or 0)
+        if fixed > 0:
+            return max(min_gap, fixed * 60.0)
         window = self.cfg.get('fail_window', 30) * 60
-        return max(float(self.cfg.get('min_gap', 60)), window / max(1, int(self.cfg.get('fail_count', 3))))
+        return max(min_gap, window / max(1, int(self.cfg.get('fail_count', 3))))
 
     def probe_lead(self) -> float:
         """s before the end of a lock when its verification NRR goes out (answer + one retry)."""
@@ -596,7 +601,7 @@ class RouteCheck:
                         if s.state == PROBATION else 0.0)
                    for s in self.pairs.values() if s.state != OK or s.events],
             verify=[dict(dest=d, nbr=n, due=t) for (d, n), t in self._verify.items()],
-            segments=self.segments(), hints=self.hints(),
+            segments=self.segments(), hints=self.hints(), recheck_gap=self.recheck_gap(),
         )
 
     def counts(self) -> dict:

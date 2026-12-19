@@ -21,10 +21,17 @@ COUNT_METRICS = {
     'l4_ok':         (('l4_ok',), True),
     'nrr_fail':      (('nrr_fail',), True),
     'check_changes': (('check',), False),
+    'flaps':         (('flap',), True),     # R2; per link: flaps of the nodes reached over it
 }
-VALUE_METRICS = ('nodes', 'nodes_min', 'links_up', 'overhead_bytes', 'payload_bytes', 'port_load_max')
-METRICS = tuple(COUNT_METRICS) + VALUE_METRICS
-LINK_METRICS = tuple(k for k, (_kinds, per_link) in COUNT_METRICS.items() if per_link)
+VALUE_METRICS = ('nodes', 'nodes_min', 'links_up', 'overhead_bytes', 'payload_bytes', 'port_load_max',
+                 'link_up_pct', 'rtt_mean', 'rtt_max')
+# R2 metrics (2026-12-19): rtt_mean / rtt_max in ms (stored in 10 ms), link_up_pct = minutes up /
+# minutes seen * 100. Not yet in METRICS (GUI metric list, needs rt_metric_* strings from DEV-GUI).
+R2_METRICS = ('flaps', 'link_up_pct', 'rtt_mean', 'rtt_max')
+METRICS = tuple(m for m in tuple(COUNT_METRICS) + VALUE_METRICS if m not in R2_METRICS)
+ALL_METRICS = tuple(COUNT_METRICS) + VALUE_METRICS
+LINK_METRICS = tuple(k for k, (_kinds, per_link) in COUNT_METRICS.items() if per_link and k not in R2_METRICS)
+ALL_LINK_METRICS = LINK_METRICS + R2_METRICS
 
 
 def merge_hours(hours: list[dict]) -> list[dict]:
@@ -38,8 +45,28 @@ def merge_hours(hours: list[dict]) -> list[dict]:
                                links={k: dict(v) for k, v in rec.get('links', {}).items()},
                                traffic={p: {k: list(v) for k, v in kinds.items()}
                                         for p, kinds in rec.get('traffic', {}).items()},
-                               ports={p: dict(v) for p, v in rec.get('ports', {}).items()})
+                               ports={p: dict(v) for p, v in rec.get('ports', {}).items()},
+                               flaps=dict(rec.get('flaps', {})), flaps_rest=rec.get('flaps_rest', 0),
+                               flaps_via=dict(rec.get('flaps_via', {})),
+                               link_min={k: list(v) for k, v in rec.get('link_min', {}).items()},
+                               rtt={k: list(v) for k, v in rec.get('rtt', {}).items()})
             continue
+        for node, num in rec.get('flaps', {}).items():
+            old['flaps'][node] = old['flaps'].get(node, 0) + num
+        old['flaps_rest'] = old.get('flaps_rest', 0) + rec.get('flaps_rest', 0)
+        old['flaps_via'].update(rec.get('flaps_via', {}))
+        for link, pair in rec.get('link_min', {}).items():
+            cur = old['link_min'].setdefault(link, [0, 0])
+            cur[0] += pair[0]
+            cur[1] += pair[1]
+        for link, triple in rec.get('rtt', {}).items():
+            cur = old['rtt'].get(link)
+            if cur is None:
+                old['rtt'][link] = list(triple)
+            else:
+                cur[0] += triple[0]
+                cur[1] += triple[1]
+                cur[2] = max(cur[2], triple[2])
         for kind, num in rec.get('counts', {}).items():
             old['counts'][kind] = old['counts'].get(kind, 0) + num
         for link, kinds in rec.get('links', {}).items():
@@ -81,6 +108,19 @@ def value(rec: dict, metric: str, link: str = '') -> float | None:
     if metric == 'port_load_max':
         loads = [p.get('load_max') for p in rec.get('ports', {}).values() if p.get('load_max') is not None]
         return max(loads) if loads else None
+    if metric == 'link_up_pct':
+        pairs = [rec.get('link_min', {}).get(link)] if link else list(rec.get('link_min', {}).values())
+        up = sum(p[0] for p in pairs if p)
+        seen = sum(p[1] for p in pairs if p)
+        return 100.0 * up / seen if seen else None
+    if metric in ('rtt_mean', 'rtt_max'):
+        triples = [rec.get('rtt', {}).get(link)] if link else list(rec.get('rtt', {}).values())
+        triples = [t for t in triples if t and t[1]]
+        if not triples:
+            return None
+        if metric == 'rtt_max':
+            return 10.0 * max(t[2] for t in triples)
+        return 10.0 * sum(t[0] for t in triples) / sum(t[1] for t in triples)
     raise KeyError(metric)
 
 
@@ -131,4 +171,48 @@ def recurring_hours(hours: list[dict], metric: str, link: str = '', min_days: in
 
 
 def links_in(hours: list[dict]) -> list[str]:
-    return sorted({link for rec in hours for link in rec.get('links', {})})
+    return sorted({link for rec in hours
+                   for link in list(rec.get('links', {})) + list(rec.get('link_min', {})) + list(rec.get('rtt', {}))})
+
+
+def top_flapping(hours: list[dict], num: int = 20) -> list[dict]:
+    """Nodes that flapped most over the given hours: [{node, flaps, hours, link}], most first.
+    hours = number of hour records with flaps of that node; link = last known best link.
+    Nodes outside the per-hour top list only count in rest_flaps() and are not listed."""
+    total, seen, via = {}, {}, {}
+    for rec in sorted(hours, key=lambda r: r.get('t', 0)):
+        for node, n in rec.get('flaps', {}).items():
+            total[node] = total.get(node, 0) + n
+            seen[node] = seen.get(node, 0) + 1
+        via.update({k: v for k, v in rec.get('flaps_via', {}).items() if v})
+    ranked = sorted(total.items(), key=lambda item: (-item[1], item[0]))[:max(1, int(num))]
+    return [dict(node=node, flaps=n, hours=seen[node], link=via.get(node, '')) for node, n in ranked]
+
+
+def rest_flaps(hours: list[dict]) -> int:
+    return sum(rec.get('flaps_rest', 0) for rec in hours)
+
+
+def link_availability(hours: list[dict]) -> list[dict]:
+    """Per link over the given hours: [{link, up_min, seen_min, pct, rtt_mean, rtt_max, rtt_num}],
+    rtt in ms. Sums first, then one division (hours add up to days)."""
+    result = {}
+    for rec in hours:
+        for link, (up, seen) in rec.get('link_min', {}).items():
+            entry = result.setdefault(link, dict(link=link, up_min=0, seen_min=0, rtt_sum=0, rtt_num=0, rtt_max=None))
+            entry['up_min'] += up
+            entry['seen_min'] += seen
+        for link, (total, num, high) in rec.get('rtt', {}).items():
+            entry = result.setdefault(link, dict(link=link, up_min=0, seen_min=0, rtt_sum=0, rtt_num=0, rtt_max=None))
+            entry['rtt_sum'] += total
+            entry['rtt_num'] += num
+            entry['rtt_max'] = high if entry['rtt_max'] is None else max(entry['rtt_max'], high)
+    rows = []
+    for link in sorted(result):
+        e = result[link]
+        rows.append(dict(link=link, up_min=e['up_min'], seen_min=e['seen_min'],
+                         pct=100.0 * e['up_min'] / e['seen_min'] if e['seen_min'] else None,
+                         rtt_mean=10.0 * e['rtt_sum'] / e['rtt_num'] if e['rtt_num'] else None,
+                         rtt_max=10.0 * e['rtt_max'] if e['rtt_max'] is not None else None,
+                         rtt_num=e['rtt_num']))
+    return rows

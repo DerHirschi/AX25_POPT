@@ -14,6 +14,7 @@ KIND_LABEL = {
     'flood': 'flood', 'tcp_connect': 'TCP connect', 'protocol_probe': 'protocol probe',
     'login_fail': 'login failed', 'login_ok': 'login ok', 'login_fail_series': 'SYS fail series', 'mcast_new_member': 'MCast member',
     'ip_change': 'IP change', 'not_whitelisted': 'not whitelisted', 'call_blocked': 'call blocked',
+    'cmd_unknown': 'unknown command', 'cmd_denied': 'command denied',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
 }
 CALL_STATE = {1: 'ignore', 2: 'reject'}

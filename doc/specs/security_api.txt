@@ -121,6 +121,12 @@ Grundregeln
   mcast_new_member   MCast                 mcast_new_member 5 / 600 s (aus)
   ip_change          MCast                 – nur Statistik/Hinweis
   call_blocked       ax25Port              – Rufzeichen-Sperrliste, Statistik
+  cmd_unknown        CLI-Befehlslog        cmd_probe      20 / 600 s (warn), Dienst 'cli'
+  cmd_denied         CLI-Befehlslog        cmd_probe      (Befehl existiert, nicht erlaubt)
+                     Quelle: cli/cli_cmd_log.py (DEV-CLI B5a), Listener
+                     core.security.on_cli_command, an-/abgemeldet in install()/
+                     uninstall(). Gespeichert: call, cmd (max. 20 Zeichen),
+                     cli; nie die Argumente. 'ok'/'ambiguous' werden ignoriert.
   banned_hit         Engine                – nur Statistik
   tx_blocked         Engine                – nur Statistik
   manual             Admin                 – manuelle Sperre/Entsperrung

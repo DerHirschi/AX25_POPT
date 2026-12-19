@@ -93,6 +93,7 @@ class LocalMeasure:
                     self.e.links.apply_local_alias(peer, node)
                 peer.set_link_state('up')
                 peer.last_rtt = rtt
+                self.e.history.rtt(peer.call, rtt)
                 peer.stats['tx_rtt'] += 1
             self._finish(peer)
         elif status == 'failed':

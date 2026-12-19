@@ -12,6 +12,7 @@ import copy
 import json
 import os
 import pickle
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -143,7 +144,7 @@ class MHFileTest(TmpDataDirMixin, unittest.TestCase):
         heard.own_call = 'TEST1'
         heard.pac_n = 7
         mh = MH.__new__(MH)
-        mh._lock = False
+        mh._lock = threading.Lock()
         mh._MH_db = {0: {'TEST1': heard}}
         expected = copy.deepcopy(mh._MH_db)
         for k in list(expected.keys()):
