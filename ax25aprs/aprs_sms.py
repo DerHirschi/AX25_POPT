@@ -42,6 +42,51 @@ class APRSsms:
                 # del arps_msg['addresse']
 
         self._callbacks = []  # Liste von Callbacks
+        # RX duplicates (retries, copies via other digis/IS): key -> last seen (time.time())
+        self._rx_seen      = {}
+        self._rx_seen_purge = 0
+        self._init_rx_seen()
+
+    # ====================
+    # RX duplicate detection (storage/notification only - ACKs are still sent for every copy)
+    _DUP_WINDOW_NUMBERED = 2 * 3600     # message with msgNo: retries over a long time
+    _DUP_WINDOW_OTHER    = 30 * 60      # message without msgNo
+    _DUP_WINDOW_BULLETIN = 24 * 3600    # bulletins are repeated for hours
+
+    @staticmethod
+    def _rx_dup_key(aprs_pack: dict):
+        return (aprs_pack.get('format', ''),
+                aprs_pack.get('from', ''),
+                aprs_pack.get('addresse', ''),
+                aprs_pack.get('message_text', ''),
+                str(aprs_pack.get('msgNo', '') or ''))
+
+    def _rx_dup_window(self, key):
+        if key[0] == 'bulletin':
+            return self._DUP_WINDOW_BULLETIN
+        if key[4]:
+            return self._DUP_WINDOW_NUMBERED
+        return self._DUP_WINDOW_OTHER
+
+    def _init_rx_seen(self):
+        for typ in ('message', 'bulletin'):
+            for pack in self.aprs_msg_pool[typ]:
+                rx_time = pack.get('rx_time', None)
+                if pack.get('tx_time') or not hasattr(rx_time, 'timestamp'):
+                    continue
+                key = self._rx_dup_key(pack)
+                self._rx_seen[key] = max(self._rx_seen.get(key, 0), rx_time.timestamp())
+
+    def _is_rx_duplicate(self, aprs_pack: dict):
+        now = time.time()
+        if now > self._rx_seen_purge:
+            self._rx_seen_purge = now + 600
+            self._rx_seen = {k: t for k, t in self._rx_seen.items()
+                             if now - t < self._rx_dup_window(k)}
+        key  = self._rx_dup_key(aprs_pack)
+        last = self._rx_seen.get(key, None)
+        self._rx_seen[key] = now
+        return last is not None and now - last < self._rx_dup_window(key)
 
     # ====================
     def aprs_sms_save(self):
@@ -94,7 +139,7 @@ class APRSsms:
                 aprs_pack['message_text'], aprs_pack['msgNo'] = extract_ack(aprs_pack.get('message_text', ''))
             if 'message_text' in aprs_pack:
                 if 'message' == aprs_pack.get('format', ''):
-                    if aprs_pack not in self.aprs_msg_pool['message']:
+                    if not self._is_rx_duplicate(aprs_pack):
                         self.aprs_msg_pool['message'].append(aprs_pack)
                         self._aprs_msg_sys_new_msg(dict(aprs_pack))
                     if aprs_pack.get('addresse', '') in POPT_CFG.get_stat_CFG_keys():
@@ -102,7 +147,7 @@ class APRSsms:
                             self._send_ack(aprs_pack)
                     self._reset_address_in_spooler(aprs_pack)
                 elif 'bulletin' == aprs_pack['format']:
-                    if aprs_pack not in self.aprs_msg_pool['bulletin']:
+                    if not self._is_rx_duplicate(aprs_pack):
                         self.aprs_msg_pool['bulletin'].append(aprs_pack)
                         self._aprs_msg_sys_new_bn(aprs_pack)
                         logger.debug(f"aprs Bulletin-MSG fm {aprs_pack['from']} {aprs_pack.get('port_id', '')} - {aprs_pack.get('message_text', '')}")

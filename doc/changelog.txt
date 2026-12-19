@@ -14,6 +14,9 @@ Fixes:
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur
   vom APRS-Server) und in der IGate-Tabelle angezeigt. Sie werden nicht digipeatet/gegated.
+- APRS-Nachrichten: Wiederholungen und Kopien (über andere Digis/APRS-Server) wurden jedes Mal
+  neu gespeichert, angezeigt und gemeldet (auch im CLI-Chat). Jetzt nur einmal; die Bestätigung
+  (ACK) wird wie bisher für jede Kopie gesendet.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
