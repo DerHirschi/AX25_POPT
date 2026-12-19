@@ -204,6 +204,8 @@ Neue Implementierungen / Funktionen:
   lokale Sprünge, keine Station doppelt in der Kette. Endet die Zielstation, kommt
   "*** Reconnected to ALIAS:CALL" mit dem Prompt der vorigen Station. (Grundlage; die
   Befehle in den CLIs folgen.)
+- NODES zeigt am Ende die Zeile "Local:" mit den erreichbaren eigenen Stationen und ihrem
+  CLI-Typ, z. B. "BBS:MD2BOX(BOX)"; versteckte nur bei "NODES *".
 - Monitor-Filter (Seitenleiste > Monitor > "Filter …"): Rufzeichen (von/an/via, * und ?
   als Platzhalter, ohne SSID passt jede SSID), Frametyp (I, UI, S, U und einzeln RR, REJ,
   SABM, DISC ...) und PID (nur I- und UI-Frames), jeweils "nur zeigen" oder "ausblenden".

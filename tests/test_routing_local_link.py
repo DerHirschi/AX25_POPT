@@ -83,6 +83,9 @@ class FakeUser:
         self.LINK_Connection = None
         self.is_link = False
 
+    def clear_tx_buff(self):                    # cli_conn_cleanup() calls it (DEV-CLI smoke test)
+        self.tx_buf_rawData.buffer_clear()
+
     def disconnect(self):                       # AX25Conn.link_disco() when the user leaves
         if self.is_link and self.LINK_Connection is not None:
             self.LINK_Connection.conn_disco()
@@ -267,6 +270,30 @@ class TestEngineApi(unittest.TestCase):
             calls = [s['call'] for s in eng.local_stations()]
             self.assertIn('MD2BOX', calls)
             self.assertEqual(eng.local_connect(FakeUser(), 'MD8XYZ'), (None, ''))
+
+
+class TestNodesLocalLine(unittest.TestCase):
+    def setUp(self):
+        from tests.test_routing_sim import make_engine
+        self.e = make_engine('MD1NOD', 'POPTNO', [])
+        stations = local_link.local_stations(SimpleNamespace(get_stat_CFGs=lambda: dict(STATIONS)), ROUTING,
+                                             'MD1NOD', 'POPTNO')
+        self.e.local_stations = lambda: stations
+
+    def test_nodes_shows_local_stations(self):
+        from core.routing import cli_view
+        text, _ = cli_view.show_nodes(self.e, '')
+        local = text.split('Local:', 1)[1]
+        self.assertIn('BBS:MD2BOX(BOX)', local)
+        self.assertIn('POPTNO:MD1NOD(NODE)', local)
+        self.assertIn('MD3BBB(USER)', local)
+        self.assertNotIn('MD4NOC', local)            # no CLI: no target
+        self.assertNotIn('MD5OFF', local)            # switched off
+        self.assertNotIn('MD3AAA', local)            # hidden
+        self.assertTrue(all(len(line) <= 79 for line in text.split('\r')))
+        self.assertIn('AAA:MD3AAA(USER)', cli_view.show_nodes(self.e, '*')[0])
+        self.assertNotIn('Local:', cli_view.show_nodes(self.e, '', dest=True)[0])
+        self.assertNotIn('Local:', cli_view.show_nodes(self.e, '50')[0])   # quality filter
 
 
 if __name__ == '__main__':
