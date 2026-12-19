@@ -51,7 +51,6 @@ class SQL_Database:
             self.error = True
             logger.error(f"Database: Init Error ! {e or ''}")
 
-        self._convert_str_list = lambda str_list: "('" + "','".join([str(x) for x in str_list]) + "')"
 
         # DEV
         # print(self.bbs_get_new_pn_msg_for_Call('MD2SAW'))
@@ -313,8 +312,8 @@ class SQL_Database:
         return bool(self._send_query_bin(query, (bid_mid,))[0][0])
 
     def bbs_check_fwdID_exists(self, fwd_id: str):
-        query = f"SELECT EXISTS(SELECT FWDID FROM pms_fwd_q WHERE FWDID = '{fwd_id}');"
-        ret = self._send_query(query)[0][0]
+        query = "SELECT EXISTS(SELECT FWDID FROM pms_fwd_q WHERE FWDID = %s);"
+        ret = self._send_query_bin(query, (fwd_id,))[0][0]
         return bool(ret)
 
     def bbs_insert_msg_fm_fwd(self, msg_struc: dict):
@@ -730,10 +729,10 @@ class SQL_Database:
         return res
 
     def bbs_set_fwd_q_fwdActive(self, fwd_id_list: list):
-        temp = self._convert_str_list(fwd_id_list)
+        temp, temp_data = self._in_list(fwd_id_list)
         query = ("UPDATE pms_fwd_q SET flag='$' "
                  f"WHERE FWDID IN {temp};")
-        self._commit_query(query)
+        self._commit_query_bin(query, temp_data)
 
     def bbs_get_msg_fwd_check(self):
         query = ("SELECT * "
@@ -901,8 +900,8 @@ class SQL_Database:
             return []
         query = ("SELECT * "
                  "FROM pms_in_msg "
-                 f"WHERE BID='{bid}';")
-        return self._commit_query(query)
+                 "WHERE BID=%s;")
+        return self._commit_query_bin(query, (bid,))
 
     def bbs_get_in_msg_by_MID(self, mid: str):
         if not mid:
@@ -923,8 +922,8 @@ class SQL_Database:
                  "new, "  ##
                  "flag "
                  "FROM pms_in_msg "
-                 f"WHERE MSGID='{mid}';")
-        return self._commit_query(query)
+                 "WHERE MSGID=%s;")
+        return self._commit_query_bin(query, (mid,))
 
     def bbs_get_out_msg_by_MID(self, mid: str):
         if not mid:
@@ -945,13 +944,13 @@ class SQL_Database:
                  # "new, "   ##
                  "flag "
                  "FROM pms_out_msg "
-                 f"WHERE MID='{mid}';")
-        return self._commit_query(query)
+                 "WHERE MID=%s;")
+        return self._commit_query_bin(query, (mid,))
 
     def bbs_set_in_msg_notNew(self, bid: str):
         query = ("UPDATE pms_in_msg SET new=0 "
-                 f"WHERE BID='{bid}';")
-        self._commit_query(query)
+                 "WHERE BID=%s;")
+        self._commit_query_bin(query, (bid,))
 
     def bbs_set_all_pn_msg_notNew(self):
         query = "UPDATE pms_in_msg SET new=0 WHERE typ='P';"
@@ -1168,10 +1167,10 @@ class SQL_Database:
 
     def bbs_unhold_msg_by_BID(self, bid_list: list):
         # id_str = "('" + "','".join(bid_list) + "')"
-        id_str = self._convert_str_list(bid_list)
+        id_str, id_str_data = self._in_list(bid_list)
         query = ("UPDATE pms_in_msg SET flag='$' "
                  f"WHERE BID in {id_str};")
-        self._commit_query(query)
+        self._commit_query_bin(query, id_str_data)
         return True
 
     """
@@ -1186,9 +1185,9 @@ class SQL_Database:
     def bbs_get_outMsg_by_BID(self, bid_list: list):
         if not bid_list:
             return []
-        bid_list = self._convert_str_list(bid_list)
+        id_str, id_data = self._in_list(bid_list)
         query = (f"SELECT BID, subject, header, msg FROM pms_out_msg "
-                 f"WHERE BID IN {bid_list};")
+                 f"WHERE BID IN {id_str};")
         """
         query = "SELECT BID, subject, header, msg FROM pms_out_msg WHERE BID IN %s;"
         query_data = (self._convert_str_list(bid_list),)
@@ -1198,7 +1197,7 @@ class SQL_Database:
         # print(f"bbs_get_outMsg_by_BID res: {res}")
         return res
         """
-        res = self._send_query(query)
+        res = self._send_query_bin(query, id_data)
         # print(res)
         return res
 
@@ -1222,8 +1221,8 @@ class SQL_Database:
             return []
         query = ("SELECT * "
                  "FROM pms_out_msg "
-                 f"WHERE MID='{mid}';")
-        return self._send_query(query)
+                 "WHERE MID=%s;")
+        return self._send_query_bin(query, (mid,))
 
     def bbs_get_out_msg_for_GUI(self, bid: str):
         query = "SELECT * FROM pms_out_msg WHERE BID=%s;"
@@ -1237,8 +1236,8 @@ class SQL_Database:
         self._send_query_bin(query, query_data)
         query = ("SELECT BID, fwd_bbs_call "
                  "FROM pms_fwd_q "
-                 f"WHERE FWDID='{fwd_id}';")
-        return self._send_query(query)
+                 "WHERE FWDID=%s;")
+        return self._send_query_bin(query, (fwd_id,))
 
     def bbs_ack_outMsg_by_BID(self, bid: str, flag: str):
         # pms_out_msg
@@ -1259,9 +1258,9 @@ class SQL_Database:
         # fwd_id_list = ['000784MD2BOX-DBO527', '000784MD2BOX-MD2BBS']
         # id_list = [str(x) for x in fwd_id_list]
         # id_str = "('" + "','".join(id_list) + "')"
-        id_str = self._convert_str_list(fwd_id_list)
+        id_str, id_str_data = self._in_list(fwd_id_list)
         query = f"UPDATE pms_fwd_q SET flag='S=' WHERE FWDID in {id_str};"
-        self._commit_query(query)
+        self._commit_query_bin(query, id_str_data)
 
     def bbs_outMsg_release_all_wait(self):
         query = f"UPDATE pms_fwd_q SET flag='S=' WHERE flag='SW';"
@@ -1296,16 +1295,16 @@ class SQL_Database:
 
     def pms_setFlag_outMsg_by_MID(self, mid: str, flag: str):
         query = ("UPDATE pms_out_msg "
-                 f"SET flag='{flag}' "
-                 f"WHERE MID='{mid}';")
-        self._commit_query(query)
+                 "SET flag=%s "
+                 "WHERE MID=%s;")
+        self._commit_query_bin(query, (flag, mid))
         return True
 
     def pms_setFlag_fwdQ_by_MID(self, mid: str, flag: str):
         query = ("UPDATE pms_fwd_q "
-                 f"SET flag='{flag}' "
-                 f"WHERE MID='{mid}';")
-        self._commit_query(query)
+                 "SET flag=%s "
+                 "WHERE MID=%s;")
+        self._commit_query_bin(query, (flag, mid))
 
     def pms_copy_outMsg_by_MID(self, mid: str):
         if not mid:
@@ -1339,9 +1338,9 @@ class SQL_Database:
              "type "
              ""
              "FROM pms_out_msg "
-             f"WHERE MID='{mid}';")
+             "WHERE MID=%s;")
 
-        return self._commit_query(q)
+        return self._commit_query_bin(q, (mid,))
 
     def bbs_del_old_pn_msg_by_call(self, call: str):
         query = ("SELECT MSGID "
@@ -1361,43 +1360,41 @@ class SQL_Database:
 
     def bbs_del_in_msg_by_BID(self, bid: str):
         query = ("UPDATE pms_in_msg SET flag='DL' "
-                 f"WHERE BID='{bid}';")
-        self._commit_query(query)
+                 "WHERE BID=%s;")
+        self._commit_query_bin(query, (bid,))
         return True
 
     def bbs_del_in_msg_by_BID_list(self, bid_list: list):
         # id_str = "('" + "','".join(bid_list) + "')"
-        id_str = self._convert_str_list(bid_list)
+        id_str, id_str_data = self._in_list(bid_list)
         query = ("UPDATE pms_in_msg SET flag='DL' "
                  f"WHERE BID IN {id_str};")
-        self._commit_query(query)
+        self._commit_query_bin(query, id_str_data)
         return True
 
     def bbs_del_out_msg_by_BID_list(self, bid_list: list):
         # id_str = "('" + "','".join(bid_list) + "')"
-        id_str = self._convert_str_list(bid_list)
+        id_str, id_str_data = self._in_list(bid_list)
         query = ("UPDATE pms_fwd_q SET flag='DL' "
                  f"WHERE BID IN {id_str};")
-        self._commit_query(query)
+        self._commit_query_bin(query, id_str_data)
         query = ("UPDATE pms_out_msg SET flag='DL' "
                  f"WHERE BID IN {id_str};")
-        self._commit_query(query)
+        self._commit_query_bin(query, id_str_data)
         return True
 
     def bbs_trash_in_msg_by_MID(self, msg_ids: list):
-        id_list = [str(x) for x in msg_ids]
-        id_str = '(' + ','.join(id_list) + ')'
+        id_str, id_data = self._in_list(msg_ids)
         query = ("DELETE FROM pms_in_msg "
                  f"WHERE MSGID IN {id_str};")
-        self._commit_query(query)
+        self._commit_query_bin(query, id_data)
         return True
 
     def bbs_trash_out_msg_by_MID(self, msg_ids: list):
-        id_list = [str(x) for x in msg_ids]
-        id_str = '(' + ','.join(id_list) + ')'
+        id_str, id_data = self._in_list(msg_ids)
         query = ("DELETE FROM pms_out_msg "
                  f"WHERE MID IN {id_str};")
-        self._commit_query(query)
+        self._commit_query_bin(query, id_data)
         return True
 
     def _bbs_trash_fwdQ(self):
@@ -1428,24 +1425,24 @@ class SQL_Database:
 
     def bbs_del_out_msg_by_BID(self, bid: str):
         query = ("UPDATE pms_fwd_q SET flag='DL' "
-                 f"WHERE BID='{bid}';")
-        self._commit_query(query)
+                 "WHERE BID=%s;")
+        self._commit_query_bin(query, (bid,))
         query = ("UPDATE pms_out_msg SET flag='DL' "
-                 f"WHERE BID='{bid}';")
-        self._commit_query(query)
+                 "WHERE BID=%s;")
+        self._commit_query_bin(query, (bid,))
         return True
 
     def bbs_del_sv_msg_by_MID(self, mid: str):
         query = ("UPDATE pms_out_msg SET flag='DL' "
-                 f"WHERE MID='{mid}';")
-        self._commit_query(query)
+                 "WHERE MID=%s;")
+        self._commit_query_bin(query, (mid,))
         return True
 
     def bbs_del_fwdQ_by_FWDID(self, fdwid_list: list):
-        temp = self._convert_str_list(fdwid_list)
+        temp, temp_data = self._in_list(fdwid_list)
         query = ("UPDATE pms_fwd_q SET flag='DL' "
                  f"WHERE FWDID IN {temp};")
-        self._commit_query(query)
+        self._commit_query_bin(query, temp_data)
         return True
 
     def pms_set_bid(self, bid: int):
@@ -1472,16 +1469,16 @@ class SQL_Database:
     def bbs_get_fwdPaths_lowHop(self, destBBS: str):
         q = ("SELECT fromBBS, hops, path "
              "FROM fwdPaths "
-             f"WHERE destBBS='{destBBS}' "
+             "WHERE destBBS=%s "
              f"ORDER BY hops ;")
-        return self._send_query(q)
+        return self._send_query_bin(q, (destBBS,))
 
     def bbs_get_fwdPaths_mostCurrent(self, destBBS: str):
         q = ("SELECT fromBBS, hops, path "
              "FROM fwdPaths "
-             f"WHERE destBBS='{destBBS}' "
+             "WHERE destBBS=%s "
              f"ORDER BY lastUpdate DESC;")
-        return self._send_query(q)
+        return self._send_query_bin(q, (destBBS,))
 
     def _fwd_paths_insert(self, path: list):
         """
