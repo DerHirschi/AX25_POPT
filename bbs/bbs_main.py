@@ -27,6 +27,7 @@ from datetime import datetime
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
+from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_mail_import import get_mail_import
@@ -688,8 +689,8 @@ class BBS:
 
             bin_mode     = False
             eol = find_eol(msg_header)
-            msg_header   = msg_header.replace(msg_sub.encode('ASCII', 'ignore') + eol, b'')
-            text_msg     = (msg_sub.encode('ASCII', 'ignore') +
+            msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
+            text_msg     = (subject_to_bytes(msg_sub) +
                             CR + LF + msg_header + CR + LF + CR + LF +
                             msg_raw + CNTRL_Z + CR)
 

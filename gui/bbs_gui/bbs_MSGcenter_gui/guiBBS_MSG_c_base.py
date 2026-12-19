@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
 
+from bbs.bbs_charset import display_text
 from bbs.bbs_constant import CR, LF
 from cfg.constant import FONT, COLOR_MAP, ENCODINGS
 from cfg.popt_config import POPT_CFG
@@ -186,7 +187,9 @@ class MSG_Center_base(ttk.Frame):
     def _fill_tree(self, tree, data, tag_fn, sort_col=None):
         delete_tree(tree)
         for row in data:
-            tree.insert('', tk.END, values=row, tags=tag_fn(row))
+            # B0.11: subjects are stored byte exact, show them in their guessed charset
+            values = [display_text(v) if isinstance(v, str) else v for v in row]
+            tree.insert('', tk.END, values=values, tags=tag_fn(row))
         if sort_col:
             self._update_sort_entry(tree, sort_col)
 
@@ -242,7 +245,7 @@ class MSG_Center_base(ttk.Frame):
         from_bbs = db_data.get(from_bbs_field, '')
         to_call = db_data.get('to_call', '')
         to_bbs = db_data.get(to_bbs_field, '')
-        subj = db_data.get('subject', '')
+        subj = display_text(db_data.get('subject', ''))
 
         if show_header and db_data.get('header'):
             msg = db_data['header'] + CR + CR + db_data['msg']

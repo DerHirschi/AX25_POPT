@@ -143,6 +143,11 @@ class TestParseMsg(unittest.TestCase):
         self.assertEqual('CALLINFO', stored[0]['receiver'])
         self.assertEqual('MD7BOX.#DD.SAX.DEU.EU', stored[0]['sender_bbs'])
 
+    def test_subject_with_high_byte_kept(self):
+        c, stored = _conn({'3C0MD7BOX00S': _hdr('MD7BOX', 'TEST', 'DEU')})
+        c._parse_msg_safe(CR.join([b'Sch\x94nen Advent', R1, b'', b'Text']))
+        self.assertEqual(b'Sch\x94nen Advent', stored[0]['subject'].encode('latin-1'))
+
     def test_parser_error_drops_only_this_mail(self):
         c, stored = _conn({'1_MD7BOX': _hdr('MD7BOX', 'TEST', 'DEU'),
                            '2_MD7BOX': _hdr('MD7BOX', 'TEST', 'DEU')})

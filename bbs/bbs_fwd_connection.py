@@ -3,6 +3,7 @@ import time
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, EOM, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
+from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
     split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
 from cli.cliStationIdent import get_station_id_obj
@@ -757,7 +758,7 @@ class BBSConnection:
         h2_lines    = parts['head_lines']
         header      = parts['header']
         msg         = parts['body']
-        subject     = parts['subject'].decode("ASCII", 'ignore')
+        subject     = subject_from_bytes(parts['subject'])     # B0.11: lossless
         raw_stamps  = parts['stamps']
         logger.debug("#########################################")
         logger.debug(f"h1_lines : {h1_lines}")

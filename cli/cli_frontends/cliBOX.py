@@ -2,6 +2,7 @@ from datetime import datetime
 
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
+from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.logger_config import logger, BBS_LOG
@@ -231,7 +232,7 @@ class BoxCLI(DefaultCLI):
         if self._send_msg_state == 0:
             # Save Subject Text
             lines = self._input.split(eol)
-            subject = lines[0].decode('ASCII', 'ignore')[:79]
+            subject = lines[0].decode(self._encoding[0], 'ignore')[:79]   # B0.11: keep umlauts
             if not subject:
                 # Nachricht fuer {} anulliert.
                 self._send_msg_state = 0
@@ -571,7 +572,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         for el in msg_list:
@@ -608,7 +609,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
 
@@ -651,7 +652,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
 
@@ -687,7 +688,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         msg_list.reverse()
@@ -724,7 +725,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         msg_list.reverse()
@@ -763,7 +764,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         msg_list.reverse()
@@ -803,7 +804,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         for el in msg_list:
@@ -909,7 +910,7 @@ class BoxCLI(DefaultCLI):
         ret += f"RX {str(self._getTabStr_CLI('date_time')).ljust(10)}: {rx_time[2:]}\r"
         ret += f"{'BID'.ljust(13)}: {BID}\r"
         ret += f"{str(self._getTabStr_CLI('message') + ' #').ljust(13)}: {MSGID}\r"
-        ret += zeilenumbruch(f"{str(self._getTabStr_CLI('titel')).ljust(13)}: {subject}\r\r")
+        ret += zeilenumbruch(f"{str(self._getTabStr_CLI('titel')).ljust(13)}: {display_text(subject)}\r\r")
         ret += msg.decode(self._encoding[0], self._encoding[1])
         ret += self._getTabStr_CLI('box_msg_foter').format(
             MSGID, to_call, from_call, BID

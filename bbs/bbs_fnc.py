@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
+from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
@@ -258,7 +259,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str):
                   eol.join(header_lines[1:]))
     """
     if not old_header:
-        new_header = subject.encode('ASCII', 'ignore') + CR + LF
+        new_header = subject_to_bytes(subject) + CR + LF
         for line in old_path:
             if not line:
                 continue
@@ -661,7 +662,8 @@ def create_bin_mail_header(title, offset="0"):
     Erstellt den Bin-Mail-Header gemäß FBB-Spezifikation.
     """
     # Titel/Filename auf 80 Bytes begrenzen und in ASCII kodieren
-    title_bytes = title.encode('ascii')[:80]
+    # O18: title.encode('ascii') raised on umlauts, the mail was never sent
+    title_bytes = subject_to_bytes(title)[:SUBJECT_MAX_BIN]
     # title_bytes = title[:80]
     # Offset auf 6 Bytes begrenzen und in ASCII kodieren
     offset_bytes = str(offset).encode('ascii')[:6]
