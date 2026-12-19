@@ -10,6 +10,7 @@ from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, bytearray2hexstr
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
+from cfg.log_helpers import log_ctx
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
@@ -82,27 +83,27 @@ class AX25Port(object):
         ##############
         # AXIP VARs
         # self.axip_anti_spam = {}
-        # ██████████████████████████████████████████████████████████████
-        # ███ LOGGING BEI INIT █████████████████████████████████████████
-        # ██████████████████████████████████████████████████████████████
-        logger.info("═" * 60)
-        logger.info(f"Port INITIALISIERT - Port {self.port_id}")
-        logger.info(f"  Typ         : {self.port_typ}")
-        logger.info(f"  Port-Name   : {self.portname}")
-        logger.info(f"  Parameter   : {self._port_cfg.get('parm_PortParm', None)}")
-        logger.info(f"  KISS Enabled: {self._port_cfg.get('parm_kiss_is_on', True)}")
-        logger.info(f"  TXD   : {self._port_cfg.get('parm_kiss_TXD', 35)}")
-        logger.info(f"  Pers  : {self._port_cfg.get('parm_kiss_Pers', 160)}")
-        logger.info(f"  Slot  : {self._port_cfg.get('parm_kiss_Slot', 30)}")
-        logger.info(f"  Tail  : {self._port_cfg.get('parm_kiss_Tail', 15)}")
-        logger.info(f"  Duplex: {self._port_cfg.get('parm_kiss_F_Duplex', 0)}")
+        # Port profile: one INFO line; the device parameter (may hold a host/IP) only at DEBUG
+        logger.info(f"{log_ctx(self.port_id, self.portname)} init, {self._port_profile()}")
+        logger.debug(f"{log_ctx(self.port_id, self.portname)} parameter {self._port_cfg.get('parm_PortParm', None)}")
+
+    def _port_profile(self) -> str:
+        """ 'type=KISSSER, kiss txd=35 pers=160 slot=30 tail=15 duplex=0, tnc_ch=1 master' """
+        cfg = self._port_cfg
+        text = f"type={self.port_typ}"
+        if cfg.get('parm_kiss_is_on', True):
+            text += (f", kiss txd={cfg.get('parm_kiss_TXD', 35)} pers={cfg.get('parm_kiss_Pers', 160)}"
+                     f" slot={cfg.get('parm_kiss_Slot', 30)} tail={cfg.get('parm_kiss_Tail', 15)}"
+                     f" duplex={cfg.get('parm_kiss_F_Duplex', 0)}")
+        else:
+            text += ", kiss off"
         if self.is_multi_ch_tnc():
-            logger.info(" == Multi Channel KISS / Multi Port TNC ==")
-            logger.info(f"  TNC-Channel   : {self.tnc_channel}")
-            logger.info(f"  Is Master Port: {self.is_multi_ch_master()}")
-            if self.is_multi_ch_slave():
-                logger.info(f"  Master Port   : {self._port_cfg.get('parm_kiss_multi_master', 0)}")
-        logger.info("═" * 60)
+            text += f", tnc_ch={self.tnc_channel}"
+            if self.is_multi_ch_master():
+                text += " master"
+            elif self.is_multi_ch_slave():
+                text += f" slave of port {cfg.get('parm_kiss_multi_master', 0)}"
+        return text
 
     # ====================================
     @property

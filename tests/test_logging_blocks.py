@@ -9,6 +9,8 @@ from cfg.popt_config import POPT_CFG, _cfg_sizes
 from core.core_tasker import PoPTCoreTasker
 from classes.CLbuffers import ListBuffer
 from log_capture import LogCapture
+from ax25.ax25_ports.ax25Port import AX25Port
+from ax25.ax25_ports import ax25Multicast
 
 SEPARATOR = re.compile(r'-{5,}|={5,}')
 
@@ -114,6 +116,40 @@ class TestTaskerLogBlocks(unittest.TestCase):
         self.assertEqual(len(warn), 2)
         self.assertIn("'task_a'", warn[0])
         self.assertIn("'task_b'", warn[1])
+
+
+class TestPortProfile(unittest.TestCase):
+    def _port(self, cfg, multi=False, slave=False):
+        port = AX25Port.__new__(AX25Port)
+        port._port_cfg = cfg
+        port.port_typ = 'KISSSER'
+        port.tnc_channel = 1
+        port.is_multi_ch_tnc = lambda: multi
+        port.is_multi_ch_master = lambda: not slave
+        port.is_multi_ch_slave = lambda: slave
+        return port
+
+    def test_one_line_profile_without_device_parameter(self):
+        port = self._port({'parm_PortParm': ('192.0.2.7', 10093), 'parm_kiss_TXD': 40})
+        text = port._port_profile()
+        self.assertEqual(text, 'type=KISSSER, kiss txd=40 pers=160 slot=30 tail=15 duplex=0')
+        self.assertNotIn('192.0.2.7', text)
+
+    def test_kiss_off_and_multi_channel(self):
+        self.assertEqual(self._port({'parm_kiss_is_on': False})._port_profile(), 'type=KISSSER, kiss off')
+        slave = self._port({'parm_kiss_is_on': False, 'parm_kiss_multi_master': 0}, multi=True, slave=True)
+        self.assertEqual(slave._port_profile(), 'type=KISSSER, kiss off, tnc_ch=1 slave of port 0')
+        master = self._port({'parm_kiss_is_on': False}, multi=True)
+        self.assertTrue(master._port_profile().endswith('tnc_ch=1 master'))
+
+
+class TestMCastAddresses(unittest.TestCase):
+    def test_fmt_add_masks_host(self):
+        text = ax25Multicast._fmt_add(('192.0.2.7', 10093))
+        self.assertNotIn('192.0.2.7', text)
+        self.assertRegex(text, r'^host-[0-9a-f]{6}:10093$')
+        self.assertEqual(ax25Multicast._fmt_add(()), '-')
+        self.assertEqual(ax25Multicast._fmt_add(('', 0)), '-')
 
 
 if __name__ == '__main__':

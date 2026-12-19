@@ -1,6 +1,9 @@
+import logging
 import threading
+import time
 
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from classes.CLbuffers import LockedDict
 
 
@@ -66,15 +69,17 @@ class ThreadManager:
     # Check Threads are alive
     def wait_for_GC_threads(self):
         n = 0
-        logger.info(f"Thread-Manager: Checking {len(self._thread_gc)} Threads..")
+        n_threads = len(self._thread_gc)
+        t_start = time.monotonic()
         for th_name, th in self._thread_gc.items():
             th: threading.Thread
             if hasattr(th, 'is_alive'):
                 n += 1
                 while th.is_alive():
-                    logger.warning(f"  !Thread {n} ({th.name}) is still alive. Waiting for Thread to be closed !")
+                    log_throttled(logger, logging.WARNING, ('thread_wait', th.name),
+                                  f"Thread-Manager: waiting for thread '{th.name}' to end")
                     th.join(timeout=1)
-            logger.info(f"  -Thread {n} ({th.name}) is done. Removing Thread.")
+            logger.debug(f"Thread-Manager: thread '{getattr(th, 'name', th_name)}' done")
             del self._thread_gc[th_name]
-        logger.info(f"Thread-Manager: done..")
+        logger.info(f"Thread-Manager: {n_threads} threads ended ({round(time.monotonic() - t_start, 1)} s)")
 
