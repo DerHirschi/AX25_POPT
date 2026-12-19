@@ -2,6 +2,7 @@ import json
 import pickle
 import os
 import tempfile
+import time
 
 from cfg.constant import CFG_data_path, CFG_usertxt_path, CFG_ft_downloads, MAX_PORTS, CFG_logging_path, \
     CFG_bbs_data_path, CFG_bbs_import_path, STYLES_AWTHEMES_PATH
@@ -49,6 +50,11 @@ def cleanup_obj_dict(inp_dict: dict):
     return tmp
 
 
+# os.replace() on Windows fails with PermissionError while another program (virus scanner,
+# backup, indexer) has the target open. Such locks are short: try again a few times.
+_REPLACE_ATTEMPTS = 5
+_REPLACE_DELAY = 0.1    # seconds between attempts
+
 # Read once at import: os.umask() can only be read by setting it (not thread safe later).
 _UMASK = os.umask(0o022)
 os.umask(_UMASK)
@@ -73,13 +79,26 @@ def write_file_atomic(path: str, write_fn, binary=True):
         except FileNotFoundError:
             mode = 0o666 & ~_UMASK
         os.chmod(tmp_path, mode)
-        os.replace(tmp_path, path)
+        _replace_with_retry(tmp_path, path)
     except BaseException:
         try:
             os.remove(tmp_path)
         except OSError:
             pass
         raise
+
+
+def _replace_with_retry(src: str, dst: str):
+    """ os.replace(), repeated on PermissionError (see _REPLACE_ATTEMPTS). The last error is raised. """
+    for attempt in range(1, _REPLACE_ATTEMPTS + 1):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS:
+                raise
+            logger.debug(f"save_to_file: {dst} locked, retry {attempt}/{_REPLACE_ATTEMPTS - 1}")
+            time.sleep(_REPLACE_DELAY)
 
 
 def save_to_pickle_file(filename: str, data):
