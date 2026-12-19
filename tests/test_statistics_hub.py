@@ -142,6 +142,26 @@ class TestHubProviders(unittest.TestCase):
         self.assertEqual(self.fake.series_calls, 1)
         self.assertEqual(self.hub._thread.name, 'StatisticsHub')
 
+    def test_same_request_twice_every_caller_answered(self):
+        got = []
+        both = threading.Event()
+
+        def cb(name):
+            def call(result):
+                got.append((name, result.resolution))
+                if len(got) == 2:
+                    both.set()
+            return call
+        self.fake.release.clear()
+        query = Query(['m'], T, T + 3600, resolution='hour')
+        self.hub.cached('series', 'fake', callback=cb('pie'), query=query)
+        self.hub.cached('series', 'fake', callback=cb('table'), query=query)     # queued once, answered twice
+        self.fake.release.set()
+        self.assertTrue(both.wait(2))
+        self.assertEqual(sorted(got), [('pie', 'hour'), ('table', 'hour')])
+        self.assertEqual(self.fake.series_calls, 1)
+        self.assertEqual(self.hub._queued, {})
+
     def test_thread_registered_at_core_thread_manager(self):
         started = []
 

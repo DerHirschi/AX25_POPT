@@ -84,6 +84,7 @@ Fixes:
   zurück, Auflösung, Vergleich), Navigation nach Bereichen und Ansichten aus dem Statistik-Hub
   (nicht verfügbare Bereiche grau mit Grund) und Statuszeile; Daten laden im Hintergrund.
   Noch nicht im Menü, die Graphen folgen.
+- Statistik-Hub: Fragten zwei Stellen dasselbe gleichzeitig ab, bekam nur die erste eine Antwort.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
