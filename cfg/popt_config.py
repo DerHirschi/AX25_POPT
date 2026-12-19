@@ -116,6 +116,7 @@ class Main_CFG:
         """ Station CFGs """
         self._load_STAT_CFG_fm_file()   # Station Configs
         self._update_old_STAT_CFGs()
+        self._clean_orphan_digi_CFGs()  # digi entries of deleted stations (field bug, CONFIG-15)
         """ Port CFGs """
         self._load_PORT_CFG_fm_file()   # Port Configs
         self._update_old_PORT_CFGs()
@@ -311,6 +312,20 @@ class Main_CFG:
             logger.info(f'Station CFG: Cleanup {conf_k}')
             # logger.debug(f'- {conf}')
 
+
+    def _clean_orphan_digi_CFGs(self):
+        """ digi_cfg entries whose station no longer exists. They are only created for stations
+        (station settings, digi tab), but stayed when the main config was not saved after a station
+        was deleted (crash, kill, shutdown) or the station folder was removed by hand - and the port
+        digipeated for such a call (ax25Port._rx_managed_digi). Pipe configs are not cleaned: their
+        own call may be any call (pipe tool entry, connection pipes), not only a station. """
+        stations = set(self._config.get('stat_cfgs', {}).keys())
+        digi_cfg = self._config.get('digi_cfg', {})
+        if not isinstance(digi_cfg, dict):
+            return
+        for call in [call for call in digi_cfg if call not in stations]:
+            del digi_cfg[call]
+            logger.info(f'Main CFG: removed digi config of deleted station {call}')
 
     ###########################################
     # PORTs
@@ -672,6 +687,9 @@ class Main_CFG:
         self.del_pipe_CFG_fm_call(call=call)
         self.del_digi_CFG_fm_call(call=call)
         del_user_data(call=call)
+        # the station folder is gone now: save at once, so the main config (digi/pipe entries)
+        # cannot stay behind it (CONFIG-15)
+        self.save_MAIN_CFG_to_file()
         return True
 
     ###########################################

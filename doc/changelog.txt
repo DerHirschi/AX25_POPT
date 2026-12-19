@@ -43,6 +43,10 @@ Fixes:
   der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.
 - APRS Baken-Tracer (MH-Fenster): der gespeicherte Port wurde über die Listenposition statt
   über die Port-Nummer gesucht.
+- Digipeater: Gelöschte Stationen konnten in Einstellungen > Digipeater stehen bleiben, ohne
+  dass man sie entfernen konnte. War dort der Digipeater eingeschaltet, digipeatete PoPT
+  weiter für dieses Rufzeichen. Solche Einträge werden jetzt beim Start entfernt (Hinweis im
+  Log). Nach dem Löschen einer Station wird die Konfiguration sofort gespeichert.
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
