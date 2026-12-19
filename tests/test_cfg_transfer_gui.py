@@ -1,6 +1,7 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """
-DEV-Config K6: settings tab Export/Import – Tk-free model and the tab itself.
+DEV-Config K6: settings tab Export/Import – Tk-free model and the tab itself
+(plus the check of all cfg_ string keys of the DEV-Config tabs).
 
 The tab tests need a display: run headless with xvfb-run -a (skipped without DISPLAY).
 Each test works in its own temporary data/ dir with a fresh Main_CFG patched in.
@@ -53,11 +54,20 @@ class StringTableTest(unittest.TestCase):
 
     def test_all_used_keys_exist_and_none_unused(self):
         used = set()
-        for rel in ('gui/settings/cfg_transfer/tab.py', 'gui/settings/cfg_transfer/model.py'):
+        for rel in ('gui/settings/cfg_transfer/tab.py', 'gui/settings/cfg_transfer/model.py',
+                    'gui/settings/guiGeneralSettings.py', 'gui/settings/general_model.py',
+                    'gui/settings/guiSettingsMain.py', 'gui/settings/guiFTextSettings.py',
+                    'gui/settings/ftext_model.py', 'gui/settings/guiRxEchoSettings.py',
+                    'gui/settings/rx_echo_model.py', 'gui/settings/guiDigiSettings.py',
+                    'gui/settings/digi_model.py', 'gui/settings/gui1WireSettings.py',
+                    'gui/settings/onewire_model.py', 'gui/settings/guiGPIO_Settings.py',
+                    'gui/settings/gpio_model.py'):
             with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
-                used |= set(re.findall(r"'(cfg_[a-z_]+)'", f.read()))
-        used.discard('cfg_sec_')
+                used |= set(re.findall(r"'(cfg_[a-z0-9_]+)'", f.read()))
+        used -= {'cfg_sec_', 'cfg_gen_log_', 'cfg_gen_log_retention_days', 'cfg_gen_log_max_mb', 'cfg_gen_log_files'}
         used |= {model.section_label_key(name) for name in T.SECTIONS}
+        from cfg.logger_config import LOG_LIMITS
+        used |= {'cfg_gen_log_' + key for key in LOG_LIMITS}     # built in the general tab
         used.add('cfg_transfer_tab')
         self.assertEqual(sorted(used - set(STR_TABLE_CONFIG)), [])
         self.assertEqual(sorted(set(STR_TABLE_CONFIG) - used), [])

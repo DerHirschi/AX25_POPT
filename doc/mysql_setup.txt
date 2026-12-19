@@ -4,7 +4,7 @@ pip install mysql-connector-python
 -------------------------------------------------------------------------
 mysql:
 CREATE DATABASE IF NOT EXISTS popt_db;
-CREATE USER 'popt'@'localhost' IDENTIFIED BY '83g6u45908k91HG2jhj5jeGG';
+CREATE USER 'popt'@'localhost' IDENTIFIED BY '<YOUR_PASSWORD>';
 GRANT ALL PRIVILEGES ON popt_db.* TO 'popt'@'localhost';
 FLUSH PRIVILEGES;
 # Reset/Set MID/BID in DB popt_db
@@ -15,6 +15,6 @@ Change in constants.py:
 MYSQL = True # MYSQL/SQLITE
 optional:
 MYSQL_USER = 'popt'
-MYSQL_PASS = '83g6u45908k91HG2jhj5jeGG'
+MYSQL_PASS = '<YOUR_PASSWORD>'
 MYSQL_HOST = '127.0.0.1'
 MYSQL_DB = 'popt_db'

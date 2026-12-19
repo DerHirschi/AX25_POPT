@@ -93,7 +93,7 @@ class PRPProtocolHandler:
         try:
             data_to_send += len(data).to_bytes(2, 'little')
         except OverflowError:
-            logger.error(f"PRP encode_frame: Daten zu groß ({len(data)} Bytes) für opt_id={opt_id} – max 65535")
+            logger.error(f"PRP encode_frame: data too large ({len(data)} bytes) for opt_id={opt_id}, max 65535")
             return None
         data_to_send += data
         # CRC

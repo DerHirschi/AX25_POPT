@@ -118,12 +118,13 @@ class MonitorFrame(ttk.Frame):
     def sysMsg_to_monitor_task(self, var: str):
         # var += bytes.fromhex('15').decode('UTF-8')+'\n'
         """ Called from AX25Conn """
-        ind = str(self.mon_txt.index(tk.INSERT))
         ins = 'SYS {0}: *** {1}\n'.format(datetime.now().strftime('%H:%M:%S'), var)
 
         self.mon_txt.configure(state="normal")
-        self.mon_txt.insert(ind, ins)
-        ind2 = self.mon_txt.index(tk.INSERT)
+        # always at the end: the INSERT mark moves with a click into the monitor
+        ind = self.mon_txt.index('end-1c')
+        self.mon_txt.insert(tk.END, ins)
+        ind2 = self.mon_txt.index('end-1c')
         self.mon_txt.tag_add("sys-msg", ind, ind2)
         self.mon_txt.configure(state="disabled")
         self._see_end_mon_win()

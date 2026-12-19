@@ -220,7 +220,7 @@ class TestFailLockAndProbe(unittest.TestCase):
         self.assertEqual(fallback_probe(b'SSH-2.0-OpenSSH_9.6\r\n'), 'ssh')
         self.assertEqual(fallback_probe(b'CONNECT host:443 HTTP/1.1\r\n'), 'http')
         # plain text a user might type is no probe (hint SECURITY>TELNET-1)
-        for text in (b'connect DB0XYZ\r\n', b'CONNECT DB0XYZ\r\n', b'Get help\r\n', b'get / http/1.1\r\n'):
+        for text in (b'connect MD0XYZ\r\n', b'CONNECT MD0XYZ\r\n', b'Get help\r\n', b'get / http/1.1\r\n'):
             self.assertEqual(fallback_probe(text), '', text)
 
     def test_external_security_api1(self):
@@ -361,7 +361,7 @@ class TestTelnetPort(unittest.TestCase):
         session = self.login()
         self.port.popt_handler.port_manager.ax25_ports = {self.PORT_ID: self.port}
         self.port.server.access_log = TelnetAccessLog(tempfile.mkdtemp(prefix='popt_tn_cli_'))
-        self.port.server.access_log.log('login_fail', self.PORT_ID, '192.0.2.9', 'DL9XYZ', reason='bad_pw')
+        self.port.server.access_log.log('login_fail', self.PORT_ID, '192.0.2.9', 'MD9XYZ', reason='bad_pw')
         self.addCleanup(self.port.server.access_log.stop)
         session.out.clear()
         self.port.submit_input(session, b'TNLOG S\r')
@@ -373,9 +373,9 @@ class TestTelnetPort(unittest.TestCase):
             self.run_port()
             self.assertIn(b'192.0.2.5', bytes(session.out))
             session.out.clear()
-            self.port.submit_input(session, b'TNLOG F dl9xyz\r')
+            self.port.submit_input(session, b'TNLOG F md9xyz\r')
             self.run_port()
-            self.assertIn(b'DL9XYZ', bytes(session.out))
+            self.assertIn(b'MD9XYZ', bytes(session.out))
 
     def test_client_leaves(self):
         session = self.login()
@@ -439,7 +439,7 @@ class TestTelnetPort(unittest.TestCase):
         frame.payload = b'beacon'
         frame.encode_ax25frame()
         self.port._tx_device(frame)                     # no station 'CQ': dropped, no exception
-        self.assertFalse(self.port.build_new_connection(NODE, 'DL1ABC', []))
+        self.assertFalse(self.port.build_new_connection(NODE, 'MD1ABC', []))
 
     def test_link_port_gate(self):
         self.port.telnet_cfg['link_ports'] = [1, 2]
@@ -452,17 +452,17 @@ class TestTelnetPort(unittest.TestCase):
         from ax25.ax25_ports.telnet.config import user_may_send
         self.assertEqual(self.port.telnet_cfg['guest_link_ports'], [])
         user = self.login()
-        guest = self.login('DL9XYZ', mode='guest')
-        caller = self.login('DL1CAL', mode='call')
+        guest = self.login('MD9XYZ', mode='guest')
+        caller = self.login('MD1CAL', mode='call')
         conns = {c.to_call_str: c for c in self.port.connections.values()}
         self.assertTrue(self.port.link_port_allowed(1, conns[USER]))
-        self.assertFalse(self.port.link_port_allowed(1, conns['DL9XYZ']))
-        self.assertFalse(self.port.link_port_allowed(1, conns['DL1CAL']))
+        self.assertFalse(self.port.link_port_allowed(1, conns['MD9XYZ']))
+        self.assertFalse(self.port.link_port_allowed(1, conns['MD1CAL']))
         self.assertFalse(self.port.link_port_allowed(1))                     # caller without conn: strict
-        self.assertFalse(user_may_send(conns['DL9XYZ'], 1))
+        self.assertFalse(user_may_send(conns['MD9XYZ'], 1))
         self.port.telnet_cfg.update(guest_link_ports=[1, 2], link_ports=[1])
-        self.assertTrue(self.port.link_port_allowed(1, conns['DL9XYZ']))
-        self.assertFalse(self.port.link_port_allowed(2, conns['DL9XYZ']))      # link_ports still applies
+        self.assertTrue(self.port.link_port_allowed(1, conns['MD9XYZ']))
+        self.assertFalse(self.port.link_port_allowed(2, conns['MD9XYZ']))      # link_ports still applies
         self.assertTrue(user_may_send(SimpleNamespace(own_port=SimpleNamespace()), 5))   # radio port: no gate
         # connect from the node CLI: the connection manager passes the user's conn to the gate
         from core.connection_manager import ConnectionManager
@@ -472,10 +472,10 @@ class TestTelnetPort(unittest.TestCase):
         mgr = SimpleNamespace(_popt_handler=SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={1: radio})),
                               _mh=lambda: SimpleNamespace(mh_get_data_fm_call=lambda c, p: None,
                                                           get_AXIP_fm_DB_MH=lambda c: ('', 0)))
-        ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'DB0ABC', 'DL9XYZ', port_id=1, axip_add=('', 0),
-                                                            link_conn=conns['DL9XYZ'])
+        ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', 'MD9XYZ', port_id=1, axip_add=('', 0),
+                                                            link_conn=conns['MD9XYZ'])
         self.assertEqual((ok, msg), (False, 'Error: Port 1 not allowed'))
-        ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'DB0ABC', USER, port_id=1, axip_add=('', 0),
+        ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', USER, port_id=1, axip_add=('', 0),
                                                             link_conn=conns[USER])
         self.assertNotEqual(msg, 'Error: Port 1 not allowed')
         for session in (guest, caller, user):
@@ -483,7 +483,7 @@ class TestTelnetPort(unittest.TestCase):
 
     def test_achat_respects_port_rules(self):
         """T2: ACHAT <call> <port> sends APRS with the user's call: only on allowed ports."""
-        guest = self.login('DL9XYZ', mode='guest')
+        guest = self.login('MD9XYZ', mode='guest')
         guest.out.clear()
         self.port.submit_input(guest, b'ACHAT ALL 1\r')
         self.run_port()
@@ -505,13 +505,13 @@ class TestTelnetPort(unittest.TestCase):
         self.assertFalse(admin._port_exists(self.PORT_ID))
         self.assertFalse(admin._port_exists(5))
         with self.assertRaises(AdminError):
-            admin.link_add('N', self.PORT_ID, 'TNET', 'DB0ABC', [])
+            admin.link_add('N', self.PORT_ID, 'TNET', 'MD0ABC', [])
 
     def test_l4_connect_only_on_allowed_ports(self):
         import threading as th
         from core.routing.engine import RoutingEngine
-        node = SimpleNamespace(call='DB0ABC', alias='ABC')
-        peer = SimpleNamespace(port_id=2, call='DB0NBR')
+        node = SimpleNamespace(call='MD0ABC', alias='ABC')
+        peer = SimpleNamespace(port_id=2, call='MD0NBR')
         def find_best(call, typ, notthis=None, port_ok=None):
             # only route over port 2; with a port filter (DEV-NetRom, per circuit) that may hide it
             if port_ok is not None and not port_ok(peer.port_id):
@@ -526,7 +526,7 @@ class TestTelnetPort(unittest.TestCase):
         session, err = RoutingEngine.cli_l4_connect(engine, conn, 'ABC')
         self.assertIsNone(session)
         # before the DEV-NetRom port filter: setup gate; after it: no route over an allowed port
-        self.assertIn(err, ('Port 2 not allowed', 'No route to DB0ABC over an allowed port'))
+        self.assertIn(err, ('Port 2 not allowed', 'No route to MD0ABC over an allowed port'))
 
     def test_netrom_port_filter_with_real_telnet_port(self):
         """ DEV-NetRom per-circuit filter (routing_db.user_port_filter / find_best(port_ok)) with the
@@ -614,9 +614,9 @@ class FakeUserDB:
         self.db = {
             'MD2SAW': SimpleNamespace(telnet_access='password', blocked=False,
                                       telnet_pw_hash=telnet_auth.hash_password('geheim1', iterations=1000)),
-            'DL1CAL': SimpleNamespace(telnet_access='call', blocked=False, telnet_pw_hash=None),
-            'DL2BLK': SimpleNamespace(telnet_access='call', blocked=True, telnet_pw_hash=None),
-            'DL3OFF': SimpleNamespace(telnet_access='off', blocked=False, telnet_pw_hash=None),
+            'MD1CAL': SimpleNamespace(telnet_access='call', blocked=False, telnet_pw_hash=None),
+            'MD2BLK': SimpleNamespace(telnet_access='call', blocked=True, telnet_pw_hash=None),
+            'MD3OFF': SimpleNamespace(telnet_access='off', blocked=False, telnet_pw_hash=None),
         }
 
     def get_entry(self, call, add_new=True):
@@ -722,7 +722,7 @@ class TestTelnetServer(unittest.TestCase):
         self.start()
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL1CAL\n')                       # bare LF like nc/scripts
+        c.send(b'MD1CAL\n')                       # bare LF like nc/scripts
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
         self.assertIn('login_ok:call', self.kinds())
 
@@ -742,7 +742,7 @@ class TestTelnetServer(unittest.TestCase):
     def test_unknown_blocked_off_same_answer(self):
         self.start(max_attempts=5, fail_lock_count=10)
         c = self.client()
-        for call in (b'DL9XYZ', b'DL2BLK', b'DL3OFF'):
+        for call in (b'MD9XYZ', b'MD2BLK', b'MD3OFF'):
             c.read_until(b'Call: ')
             c.send(call + b'\r\n')
             self.assertIsNotNone(c.read_until(b'Password: '), call)   # no hint whether the call exists
@@ -755,7 +755,7 @@ class TestTelnetServer(unittest.TestCase):
         sec = MagicMock(active=True)
         sec.accept.return_value = sec.check_data.return_value = True
         sec.allow.return_value = sec.allow_tx.return_value = True
-        sec.call_state.side_effect = lambda port_id, call: 2 if call == 'DL1CAL' else 0
+        sec.call_state.side_effect = lambda port_id, call: 2 if call == 'MD1CAL' else 0
         self.port = FakePort()
         self.server = TelnetServer(self.port, user_db=FakeUserDB(), access_log=self.log,
                                    security=TelnetSecurity(9, self.port.telnet_cfg, get_security=lambda: sec,
@@ -763,23 +763,23 @@ class TestTelnetServer(unittest.TestCase):
         self.server.start()
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'dl1cal-2\r\n')                      # call-only user, but on the block list
+        c.send(b'md1cal-2\r\n')                      # call-only user, but on the block list
         self.assertIsNotNone(c.read_until(b'Password: '))   # looks like any unknown call
         c.send(b'x\r\n')
         self.assertIsNotNone(c.read_until(b'Login incorrect.'))
         self.assertIn('login_fail:call_blocked', self.kinds())
-        sec.call_state.assert_any_call(9, 'DL1CAL')
+        sec.call_state.assert_any_call(9, 'MD1CAL')
         self.assertTrue(self.wait(lambda: any(call.args[2] == 'call_blocked' for call in sec.report.call_args_list)))
         self.assertEqual(self.port.sessions, [])
 
     def test_call_block_list_without_security(self):
         old = POPT_CFG.get_block_list()
-        POPT_CFG.set_block_list({9: {'DL1CAL': 1}})
+        POPT_CFG.set_block_list({9: {'MD1CAL': 1}})
         self.addCleanup(POPT_CFG.set_block_list, old)
         self.start()
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL1CAL\r\n')
+        c.send(b'MD1CAL\r\n')
         c.read_until(b'Password: ')
         c.send(b'x\r\n')
         self.assertIsNotNone(c.read_until(b'Login incorrect.'))
@@ -789,7 +789,7 @@ class TestTelnetServer(unittest.TestCase):
         self.start(guest_login=True)
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL9XYZ\r\n')
+        c.send(b'MD9XYZ\r\n')
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
         self.assertIn('login_ok:guest', self.kinds())
 
@@ -799,14 +799,14 @@ class TestTelnetServer(unittest.TestCase):
         from UserDB.UserDBmain import Client as UserEntry
         self.start(guest_login=True)
         self.assertEqual(UserEntry.telnet_access, '')                       # default: never configured
-        self.server.auth._user_db.db['DL9XYZ'] = SimpleNamespace(telnet_access='', blocked=False,
+        self.server.auth._user_db.db['MD9XYZ'] = SimpleNamespace(telnet_access='', blocked=False,
                                                                  telnet_pw_hash=None)
-        self.assertEqual(self.server.auth.mode_of('DL9XYZ'), 'guest')
-        self.assertEqual(self.server.auth.mode_of('DL3OFF'), 'off')
-        self.assertEqual(self.server.auth.mode_of('DL2BLK'), 'blocked')
+        self.assertEqual(self.server.auth.mode_of('MD9XYZ'), 'guest')
+        self.assertEqual(self.server.auth.mode_of('MD3OFF'), 'off')
+        self.assertEqual(self.server.auth.mode_of('MD2BLK'), 'blocked')
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL9XYZ-2\r\n')
+        c.send(b'MD9XYZ-2\r\n')
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
         self.assertIn('login_ok:guest', self.kinds())
 
@@ -816,14 +816,14 @@ class TestTelnetServer(unittest.TestCase):
         self.port.telnet_cfg['idle_timeout'] = 1
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL1CAL\r\n')
+        c.send(b'MD1CAL\r\n')
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
         session = self.port.sessions[0]
         end = time.time() + 2.5
-        while time.time() < end and 'DL1CAL' not in self.port.closed:
+        while time.time() < end and 'MD1CAL' not in self.port.closed:
             session.send(b'monitor line\r')
             time.sleep(0.1)
-        self.assertIn('DL1CAL', self.port.closed)
+        self.assertIn('MD1CAL', self.port.closed)
 
     def test_login_input_sanitized_in_log(self):
         """T11: control characters / escape sequences and overlong input never reach logs, GUI or TNLOG."""
@@ -849,7 +849,7 @@ class TestTelnetServer(unittest.TestCase):
         self.start()
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL1CAL\r\n')
+        c.send(b'MD1CAL\r\n')
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
         session = self.port.sessions[0]
         line = b'x' * 99 + b'\r\n'
@@ -871,10 +871,10 @@ class TestTelnetServer(unittest.TestCase):
 
     def test_already_connected(self):
         self.start()
-        self.port.reserve_call('DL1CAL')
+        self.port.reserve_call('MD1CAL')
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL1CAL\r\n')
+        c.send(b'MD1CAL\r\n')
         self.assertIsNotNone(c.read_until(b'Already connected.'))
         self.assertIn('login_fail:busy', self.kinds())
 
@@ -931,10 +931,10 @@ class TestTelnetServer(unittest.TestCase):
         self.start()
         c = self.client()
         c.read_until(b'Call: ')
-        c.send(b'DL1CAL\r\n')
+        c.send(b'MD1CAL\r\n')
         c.read_until(b'MD1NOD> ')
         c.close()
-        self.assertTrue(self.wait(lambda: self.port.closed == ['DL1CAL']))
+        self.assertTrue(self.wait(lambda: self.port.closed == ['MD1CAL']))
 
     def test_parallel_sessions(self):
         # fail_lock_count stays 3: 'Already connected' must never lock the IP
@@ -942,7 +942,7 @@ class TestTelnetServer(unittest.TestCase):
         clients = [self.client() for _ in range(15)]
         for c in clients:
             c.read_until(b'Call: ')
-            c.send(b'DL1CAL\r\n')
+            c.send(b'MD1CAL\r\n')
         self.assertTrue(self.wait(lambda: self.kinds().count('login_fail:busy') == 14))
         self.assertEqual(len(self.port.sessions), 1)
 
@@ -959,7 +959,7 @@ class TestTelnetEndToEnd(unittest.TestCase):
         from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
         setup_popt_cfg(self.PORT_ID, telnet={'station': NODE, 'max_attempts': 2})
         handler = make_handler()
-        auth_entry = handler.userDB.get_entry('DL1CAL', add_new=True)
+        auth_entry = handler.userDB.get_entry('MD1CAL', add_new=True)
         telnet_auth.set_access(auth_entry, 'call')
         self.dir = tempfile.mkdtemp(prefix='popt_tn_e2e_')
         self.log = TelnetAccessLog(self.dir)
@@ -998,7 +998,7 @@ class TestTelnetEndToEnd(unittest.TestCase):
         client = Client(self.port.server.local_addr)
         try:
             self.assertIsNotNone(client.read_until(b'Call: '))
-            client.send(b'dl1cal\n')
+            client.send(b'md1cal\n')
             prompt = client.read_until(b')>')
             self.assertIsNotNone(prompt)
             self.assertIn(NODE.encode(), prompt)
@@ -1021,11 +1021,11 @@ class TestTelnetEndToEnd(unittest.TestCase):
         client = Client(self.port.server.local_addr)
         try:
             client.read_until(b'Call: ')
-            client.send(b'DL9XYZ\r\n')
+            client.send(b'MD9XYZ\r\n')
             client.read_until(b'Password: ')
             client.send(b'x\r\n')
             client.read_until(b'Call: ')
-            client.send(b'DL9XYZ\r\n')
+            client.send(b'MD9XYZ\r\n')
             client.read_until(b'Password: ')
             client.send(b'x\r\n')
             self.assertIsNotNone(client.read_until(b'Too many failed logins'))
@@ -1033,4 +1033,4 @@ class TestTelnetEndToEnd(unittest.TestCase):
         finally:
             client.close()
         self.assertEqual(self.port.connections, {})
-        self.assertIsNone(self.port.server.auth._user_db.get_entry('DL9XYZ', add_new=False))
+        self.assertIsNone(self.port.server.auth._user_db.get_entry('MD9XYZ', add_new=False))
