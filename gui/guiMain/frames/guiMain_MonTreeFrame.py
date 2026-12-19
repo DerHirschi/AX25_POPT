@@ -7,6 +7,8 @@ from cfg.constant import PARAM_MAX_MON_TREE_ITEMS, MON_BATCH_TO_PROCESS
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
+from gui.guiMain.mon_filter_model import only_call_config
 
 
 class MonitorTreeFrame(ttk.Frame):
@@ -87,6 +89,13 @@ class MonitorTreeFrame(ttk.Frame):
         self._mon_tree.column("cmd_poll", anchor='center', stretch=False, width=50)
         self._mon_tree.column("size", anchor='center', stretch=False, width=45)
         self._mon_tree.column("data", anchor='w', stretch=False, width=700)
+        # RM1 right-click menu: copy / open / filter only, selection unchanged
+        self._row_menu = RowMenu(self._mon_tree, (
+            ('copy', 'rm_copy_from', 'from'), ('copy', 'rm_copy_to', 'to'), ('copy', 'rm_copy_via', 'via'),
+            ('copy', 'rm_copy_data', 'data'), ('copy_rows', 'rm_copy_rows'), ('sep',),
+            ('action', 'rm_open_userdb', lambda call: open_userdb(self._gui_root, call), 'from'),
+            ('action', 'rm_filter_call', self._filter_only_call, 'from'),
+        ), self._getTabStr)
 
         # for el in list(range(100)):
         #    mon_tree.insert('', 'end', values=(el,))
@@ -137,6 +146,10 @@ class MonitorTreeFrame(ttk.Frame):
                    ).pack(side='right', anchor='e', padx=10)
 
     # ================================
+    def _filter_only_call(self, call: str):
+        """RM1: monitor filter 'show only this call' (frame type / PID filter kept)."""
+        self._gui_root.set_mon_filter(only_call_config(self._gui_root.mon_filter.to_config(), call))
+
     def monitor_tree_update_task(self, ax25pack_batch: list):
         is_scrolled_to_top = self._mon_tree.yview()[0] == 0.0
         user_db = self._popt_handler.get_userDB()

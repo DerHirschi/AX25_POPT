@@ -16,6 +16,7 @@ from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_con
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 
@@ -487,6 +488,22 @@ class MHWin(tk.Toplevel):
         self._tree.bind(        '<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._tree))
         self._alarm_tree.bind(  '<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._alarm_tree))
         self._conn_his_tab.bind('<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._conn_his_tab))
+        # RM1 right-click menus: copy / open only, selection unchanged
+        userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
+        self._row_menus = [
+            RowMenu(self._tree, (
+                ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
+                ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',)), self._getTabStr),
+            RowMenu(self._alarm_tree, (
+                ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
+                ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
+                userdb + ('mh_call',)), self._getTabStr),
+            RowMenu(self._conn_his_tab, (
+                ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
+                ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
+                ('sep',), userdb + ('call',)), self._getTabStr),
+        ]
         #################################
         self._init_menubar()
         #################################

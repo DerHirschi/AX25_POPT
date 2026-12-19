@@ -1,7 +1,7 @@
 """
-DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7) and QSO export (G8), merged into cfg/string_tab.STR_TABLE.
+DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7), QSO export (G8) and row menus (RM), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, dxa_, qexp_. (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_, qexp_, rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -49,6 +49,20 @@ _DE_EN = {
     'qexp_page': ('Seite', 'Page'),
     'qexp_channel': ('Kanal', 'Channel'),
     'qexp_error': ('Export fehlgeschlagen: {}', 'Export failed: {}'),
+    'rm_copy_call': ('Rufzeichen kopieren', 'Copy call'),
+    'rm_copy_from': ('Von-Rufzeichen kopieren', 'Copy from-call'),
+    'rm_copy_to': ('An-Rufzeichen kopieren', 'Copy to-call'),
+    'rm_copy_station': ('Eigenes Rufzeichen kopieren', 'Copy own call'),
+    'rm_copy_via': ('Via kopieren', 'Copy via'),
+    'rm_copy_data': ('Daten kopieren', 'Copy data'),
+    'rm_copy_loc': ('Locator kopieren', 'Copy locator'),
+    'rm_copy_route': ('Route kopieren', 'Copy route'),
+    'rm_copy_path': ('Pfad kopieren', 'Copy path'),
+    'rm_copy_axip': ('AXIP-Adresse kopieren', 'Copy AXIP address'),
+    'rm_copy_rows': ('Zeile(n) kopieren', 'Copy row(s)'),
+    'rm_open_userdb': ('In User-DB öffnen', 'Open in user DB'),
+    'rm_filter_call': ('Monitor: nur dieses Rufzeichen', 'Monitor: only this call'),
+    'rm_goto_channel': ('Zum Kanal wechseln', 'Go to channel'),
 }
 
 _TR_MON = {
@@ -148,6 +162,48 @@ _TR_MON = {
     'qexp_error': ('Export mislukt: {}', "Échec de l'export : {}", 'Export selhal: {}', 'Eksport nie powiódł się: {}',
                    'Falha na exportação: {}', 'Esportazione non riuscita: {}', 'Ошибка экспорта: {}',
                    'Помилка експорту: {}', 'Error al exportar: {}'),
+    'rm_copy_call': ('Roepnaam kopiëren', "Copier l'indicatif", 'Kopírovat značku', 'Kopiuj znak',
+                     'Copiar indicativo', 'Copia nominativo', 'Копировать позывной', 'Копіювати позивний',
+                     'Copiar indicativo'),
+    'rm_copy_from': ('Van-roepnaam kopiëren', "Copier l'indicatif source", 'Kopírovat značku odesílatele',
+                     'Kopiuj znak nadawcy', 'Copiar indicativo de origem', 'Copia nominativo mittente',
+                     'Копировать позывной отправителя', 'Копіювати позивний відправника',
+                     'Copiar indicativo de origen'),
+    'rm_copy_to': ('Naar-roepnaam kopiëren', "Copier l'indicatif destinataire", 'Kopírovat značku příjemce',
+                   'Kopiuj znak odbiorcy', 'Copiar indicativo de destino', 'Copia nominativo destinatario',
+                   'Копировать позывной получателя', 'Копіювати позивний одержувача',
+                   'Copiar indicativo de destino'),
+    'rm_copy_station': ('Eigen roepnaam kopiëren', 'Copier son propre indicatif', 'Kopírovat vlastní značku',
+                        'Kopiuj własny znak', 'Copiar indicativo próprio', 'Copia il proprio nominativo',
+                        'Копировать свой позывной', 'Копіювати свій позивний', 'Copiar indicativo propio'),
+    'rm_copy_via': ('Via kopiëren', 'Copier via', 'Kopírovat via', 'Kopiuj via', 'Copiar via', 'Copia via',
+                    'Копировать via', 'Копіювати via', 'Copiar vía'),
+    'rm_copy_data': ('Gegevens kopiëren', 'Copier les données', 'Kopírovat data', 'Kopiuj dane', 'Copiar dados',
+                     'Copia dati', 'Копировать данные', 'Копіювати дані', 'Copiar datos'),
+    'rm_copy_loc': ('Locator kopiëren', 'Copier le locator', 'Kopírovat lokátor', 'Kopiuj lokator',
+                    'Copiar localizador', 'Copia locatore', 'Копировать локатор', 'Копіювати локатор',
+                    'Copiar localizador'),
+    'rm_copy_route': ('Route kopiëren', "Copier l'itinéraire", 'Kopírovat trasu', 'Kopiuj trasę', 'Copiar rota',
+                      'Copia percorso', 'Копировать маршрут', 'Копіювати маршрут', 'Copiar ruta'),
+    'rm_copy_path': ('Pad kopiëren', 'Copier le chemin', 'Kopírovat cestu', 'Kopiuj ścieżkę', 'Copiar caminho',
+                     'Copia percorso', 'Копировать путь', 'Копіювати шлях', 'Copiar ruta'),
+    'rm_copy_axip': ('AXIP-adres kopiëren', "Copier l'adresse AXIP", 'Kopírovat adresu AXIP',
+                     'Kopiuj adres AXIP', 'Copiar endereço AXIP', 'Copia indirizzo AXIP', 'Копировать адрес AXIP',
+                     'Копіювати адресу AXIP', 'Copiar dirección AXIP'),
+    'rm_copy_rows': ('Regel(s) kopiëren', 'Copier la/les ligne(s)', 'Kopírovat řádek/řádky',
+                     'Kopiuj wiersz(e)', 'Copiar linha(s)', 'Copia riga/righe', 'Копировать строку(и)',
+                     'Копіювати рядок(и)', 'Copiar fila(s)'),
+    'rm_open_userdb': ('In gebruikers-DB openen', "Ouvrir dans la base d'utilisateurs",
+                       'Otevřít v databázi uživatelů', 'Otwórz w bazie użytkowników',
+                       'Abrir na base de utilizadores', 'Apri nel DB utenti', 'Открыть в базе пользователей',
+                       'Відкрити в базі користувачів', 'Abrir en la base de usuarios'),
+    'rm_filter_call': ('Monitor: alleen deze roepnaam', 'Moniteur : seulement cet indicatif',
+                       'Monitor: jen tato značka', 'Monitor: tylko ten znak', 'Monitor: só este indicativo',
+                       'Monitor: solo questo nominativo', 'Монитор: только этот позывной',
+                       'Монітор: лише цей позивний', 'Monitor: solo este indicativo'),
+    'rm_goto_channel': ('Naar kanaal gaan', 'Aller au canal', 'Přejít na kanál', 'Przejdź do kanału',
+                        'Ir para o canal', 'Vai al canale', 'Перейти к каналу', 'Перейти до каналу',
+                        'Ir al canal'),
 }
 
 

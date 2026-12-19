@@ -166,6 +166,10 @@ Neue Implementierungen / Funktionen:
 - QSO exportieren für den Drucker (Bearbeiten-Menü und Rechtsklick im QSO-Fenster): Textdatei mit
   höchstens 80 Spalten, Seitenvorschub, CP437 oder ASCII, auf Wunsch Kopfzeile mit Seitenzahl
   und nur der markierte Text.
+- Rechtsklick-Menüs in Monitor-Tabelle, MH-Fenster (Liste, DX-Alarme, Connect-History) und
+  User-DB-Connect-History: Rufzeichen, Via, Locator, Route, AXIP, Daten oder ganze Zeile(n)
+  kopieren (genau wie angezeigt), in der User-DB öffnen, Monitor nur auf dieses Rufzeichen filtern.
+  Der Rechtsklick ändert die Auswahl nicht; gesendet, getrennt oder gelöscht wird darüber nie.
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
   Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
   Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,

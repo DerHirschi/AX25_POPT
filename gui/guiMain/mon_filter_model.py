@@ -268,3 +268,15 @@ def normalize_ports_off(val, known_ports: Optional[Iterable[int]] = None) -> Lis
     if known_ports is not None:
         out &= {int(p) for p in known_ports}
     return sorted(out)
+
+
+def only_call_config(cfg, call: str) -> dict:
+    """RM1 'Monitor: only this call': the filter cfg with the call filter set to show just this call
+    (all call fields); the frame type and PID parts stay as they are."""
+    cfg = normalize(cfg)
+    pattern = clean_pattern(str(call or '').rstrip('*'))
+    if not pattern:
+        return cfg
+    cfg['enabled'] = True
+    cfg['calls'] = {'mode': 'show', 'patterns': [pattern], 'fields': list(CALL_FIELDS)}
+    return cfg
