@@ -12,6 +12,16 @@ from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 
+OLD_FIELDS = (
+    'AXIP', 'Alias', 'BBS', 'CText', 'Call', 'Connects', 'Distance', 'Email', 'Encoding', 'HTTP', 'Info', 'LOC',
+    'Land', 'Language', 'Lat', 'Lon', 'NODE', 'Name', 'Other', 'PRmail', 'QRG1', 'QRG2', 'QRG3', 'QRG4', 'QRG5',
+    'QTH', 'SSID', 'Software', 'Sysop_Call', 'TYP', 'ZIP', 'auth_password', 'bbs_newUser', 'blocked', 'call_str',
+    'cli_sidestop', 'last_conn', 'last_edit', 'max_pac', 'pac_len', 'prp_auto_login', 'prp_cli_esc_always',
+    'prp_handshake_always', 'rights', 'routes', 'software_str', 'sys_pw', 'sys_pw_autologin', 'sys_pw_parm',
+    'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
+)
+
+
 def _write_json(data, path='data/UserDB.json'):
     with open(path, 'w') as file:
         json.dump(data, file)
@@ -187,6 +197,29 @@ class UserDBTimeFieldsTest(TmpDataDirMixin, unittest.TestCase):
             ent = db.get_entry('MD2ABC', add_new=True)
         self.assertEqual(ent.last_edit, '19.12.26 18:00:00')
         self.assertIn('last_edit', vars(ent))
+
+
+class ClientDefaultsTest(unittest.TestCase):
+    """ Report U4: mutable class defaults were shared between entries. """
+
+    def test_lists_are_not_shared(self):
+        from UserDB.UserDBmain import Client
+        a, b = Client(), Client()
+        for name in ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm'):
+            getattr(a, name).append('MD1ABC')
+            self.assertNotIn('MD1ABC', getattr(b, name), name)
+            self.assertNotIn('MD1ABC', getattr(Client, name), name)
+
+    def test_defaults_unchanged(self):
+        from UserDB.UserDBmain import Client
+        c = Client()
+        self.assertEqual((c.NODE, c.BBS, c.Other, c.routes, c.sys_pw_parm), ([], [], [], [], [5, 80, 'SYS']))
+
+    def test_saved_field_names_unchanged(self):
+        # field set of a saved entry as of ai-dev@cb98a6f8 (52 fields)
+        from cfg.cfg_fnc import convert_obj_to_dict
+        from UserDB.UserDBmain import Client
+        self.assertEqual(sorted(convert_obj_to_dict(Client())), sorted(OLD_FIELDS))
 
 
 class _NoCtx:

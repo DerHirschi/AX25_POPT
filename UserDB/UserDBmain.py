@@ -18,6 +18,8 @@ from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json
 
 # Copy of UserDB.json as loaded at the last good start (report U1)
 CFG_user_db_json_bak = CFG_user_db_json + '.bak'
+# Client fields with a mutable default (module level: every class attribute is saved)
+_CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 
 
 class Client(object):
@@ -88,6 +90,12 @@ class Client(object):
     telnet_access                       = ''                # '' = never set by the sysop (guest possible)
     telnet_pw_hash: str or None         = None
     telnet_pw_set                       = ''                # date the sysop set the password
+
+    def __init__(self):
+        # U4: mutable class defaults were shared by all entries without an own value
+        # (an append on one entry changed every entry). Each instance gets its own copy.
+        for name in _CLIENT_MUTABLE_DEFAULTS:
+            setattr(self, name, list(getattr(Client, name)))
 
 class UserDB:
     def __init__(self):
