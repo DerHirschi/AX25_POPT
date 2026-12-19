@@ -59,6 +59,10 @@ Optimierung/Änderungen:
   keine Fehlerzeilen mehr (KISS, APRS-IS, Port-Schleife); fehlende Übersetzungen werden
   nur einmal je Begriff gemeldet. MCast-Adressen erscheinen nur noch maskiert auf DEBUG.
   Neues Command-Log der CLI: data/logs/cmd<yymmdd>.log (Schalter log_cfg 'cmd_log').
+- Logs (L7/L8): Wiederholte Gerätefehler (TNC-EMU, AXIP, Kartenkacheln)
+  erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
+  Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
+  und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
 - Port-Einstellungen neu in Feldgruppen aufgebaut (Verbindung, AX.25-Parameter, Stationen,
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
