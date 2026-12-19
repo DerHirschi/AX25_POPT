@@ -100,14 +100,14 @@ class TestCredentials(unittest.TestCase):
 
 class TestLoginMachine(unittest.TestCase):
     def machine(self, **cfg):
-        needs = cfg.pop('needs', lambda call: call != 'DL1CAL')
+        needs = cfg.pop('needs', lambda call: call != 'MD1CAL')
         return LoginMachine(cfg, needs_password=needs, decoder=TelnetDecoder())
 
     def test_call_check(self):
         self.assertEqual(normalize_call(' md2saw-0 '), 'MD2SAW')
-        for call in ('MD2SAW', 'DL1ABC-15', 'K1A'):
+        for call in ('MD2SAW', 'MD1ABC-15', 'MD1'):
             self.assertTrue(simple_call_check(call), call)
-        for call in ('ABCDEF', 'DL1ABC-16', 'DL1ABCDE', 'DL-1', 'DÖ1AB', ''):
+        for call in ('ABCDEF', 'MD1ABC-16', 'DL1ABCDE', 'DL-1', 'DÖ1AB', ''):
             self.assertFalse(simple_call_check(call), call)
 
     def test_password_login(self):
@@ -125,8 +125,8 @@ class TestLoginMachine(unittest.TestCase):
     def test_call_only_login(self):
         m = self.machine()
         m.start(0)
-        self.assertEqual(m.on_line(b'DL1CAL', 1), b'')
-        self.assertEqual(m.auth_request, ('DL1CAL', None))
+        self.assertEqual(m.on_line(b'MD1CAL', 1), b'')
+        self.assertEqual(m.auth_request, ('MD1CAL', None))
         m.auth_result(True, 'call')
         self.assertEqual(m.state, DONE)
 
