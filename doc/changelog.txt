@@ -1,5 +1,14 @@
 ###########################################################################################################
 # 2.127.x
+Neu:
+- Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
+  Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
+  /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
+  /verbose, /width, /charset, /all, /imsg, /quit ...), Ausgaben im TNN-Format,
+  Zeichensatz je Teilnehmer, Flutschutz (20 Zeilen in 10 s). Name ist das Rufzeichen
+  ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
+  Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
+  Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
 Fixes:
 - KISS-TCP/KISS seriell/AGWPE: Kamen zwei Frames in einem TCP-Paket an, wurden sie zu einem
   verschmolzen; ein auf zwei Pakete verteiltes Frame ging verloren. Der Datenstrom wird jetzt
@@ -23,6 +32,18 @@ Fixes:
   (KISS aus, TNC im Terminalmodus).
 - KISS: Klartext des TNC zwischen KISS-Frames (Eingabeaufforderung, Echo von ESC-Befehlen) wird
   nicht mehr als Datenframe gelesen.
+- Converse: Beim Verbindungsende sahen alle Teilnehmer eine zweite Abmeldung
+  "None:<Rufzeichen> is leaving the Converse" (dazu Fehlerzeilen im Log).
+- Converse: Zeilen, die über mehrere Frames verteilt ankommen, werden zusammengesetzt;
+  bisher stand das Absender-Präfix mitten in der Zeile. Leere Zeilen werden nicht verteilt.
+- Converse: Mehrere Zeilen in einem Frame werden einzeln behandelt (Text vor einem
+  /-Befehl ging verloren, von zwei Befehlen lief nur der erste).
+- Converse: Bei gleichzeitigem Betrieb über mehrere Ports konnte die Verteilung mit einem
+  Fehler abbrechen ("dictionary changed size during iteration").
+- Converse: /U brach ohne User-DB-Eintrag des Teilnehmers ab.
+- Converse: CONV in einer NET/ROM-L4-Sitzung antwortet jetzt mit einem Hinweis statt
+  gar nicht (dort gibt es den Converse noch nicht).
+- Converse: Texte der Teilnehmer stehen nicht mehr im Debug-Log (nur Absender und Länge).
 - MH-Liste/Port-Statistik: alle neuen MH-Einträge teilten sich eine Ziel- und eine
   Routenliste, "zuerst gehört" war die Startzeit des Programms; in gespeicherten
   MH-Dateien wird das beim Laden repariert.
