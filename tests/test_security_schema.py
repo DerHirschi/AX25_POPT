@@ -167,5 +167,19 @@ class TestLineStates(SchemaCase):
                 self.assertEqual(text.count('{}'), n, (key, text))
 
 
+
+class TestMcastNoticeLimit(SchemaCase):
+    def test_recorded_without_rule(self):
+        from core.security.rules import EVENT_KINDS
+        self.assertIn('mcast_notice_limit', EVENT_KINDS)
+        for _ in range(50):
+            self.eng.report('mcast', IP_A, 'mcast_notice_limit', 0, suppressed=7)
+        snap = self.snap()
+        self.assertEqual(snap['status']['per_service']['lines'][('mcast', 0)]['events_1h'], 50)
+        self.assertEqual(snap['alerts'], [])
+        self.assertEqual(snap['bans'], [])
+        self.assertEqual(model.detail_text(snap['events'][-1]['detail']), '7')
+
+
 if __name__ == '__main__':
     unittest.main()

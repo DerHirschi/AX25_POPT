@@ -96,7 +96,7 @@ def detail_text(detail) -> str:
     if not detail:
         return ''
     parts = []
-    for key in ('call', 'user', 'probe', 'action', 'reason', 'attempt', 'old_ip', 'size'):
+    for key in ('call', 'user', 'probe', 'action', 'reason', 'attempt', 'old_ip', 'size', 'suppressed'):
         val = detail.get(key)
         if val in (None, ''):
             continue
@@ -564,7 +564,7 @@ UNWATCHED_CLIENTS = ('kiss_tcp', 'agwpe', 'aprs_is', 'mqtt')
 # A service not listed here gets every rule for all services.
 SERVICE_EVENTS = {
     'axip': ('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe'),
-    'mcast': ('crc_error', 'decode_error', 'oversize', 'flood', 'mcast_new_member', 'ip_change'),
+    'mcast': ('crc_error', 'decode_error', 'oversize', 'flood', 'mcast_new_member', 'mcast_notice_limit', 'ip_change'),
     'sys_login': ('login_fail', 'login_fail_series'),
     'prp': ('login_fail',),
     'cli': ('cmd_unknown', 'cmd_denied'),
