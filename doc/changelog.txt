@@ -28,6 +28,9 @@ Fixes:
 - Autorouting: Ein als fester Link übernommener oder ausgeschalteter Auto-Link
   blieb intern ein Auto-Link (wurde nie selbst aufgebaut, behielt die
   Export-/Transit-Sperre des Autoroutings, Anzeige "auto").
+- Routing/Telnet: War ein Gast am Telnet-Port eingeloggt, galt die Gast-Freigabe
+  ("auch Gäste") für NET/ROM-Verbindungen und Routentests aller Telnet-Nutzer.
+  Die Port-Freigabe gilt jetzt je Nutzer.
 - Port-Einstellungen: ungültige Eingaben (z. B. Buchstaben im Port-Feld, PacLen außerhalb
   30-256) brachen das Speichern mit einem Fehler ab bzw. wurden still begrenzt. Jetzt wird
   der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.

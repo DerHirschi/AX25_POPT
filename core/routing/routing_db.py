@@ -13,6 +13,7 @@ All mutating methods are called from the routing worker thread only.
 `lock` protects the structures for snapshot readers (GUI, CLI).
 """
 from __future__ import annotations
+import inspect
 import time
 from dataclasses import dataclass, field
 from threading import RLock
@@ -182,10 +183,25 @@ class Peer:
 
 
 def user_port_filter(conn):
-    """Port filter of a user connection: link_port_allowed(port_id) -> bool of its port
-    (Telnet port: link_ports, never the Telnet port itself), None = every port.
-    The method is kept, not a port list: a changed port configuration applies at once."""
-    return getattr(getattr(conn, 'own_port', None), 'link_port_allowed', None)
+    """Port filter of a user connection: port_ok(port_id) -> bool from link_port_allowed() of its
+    port (Telnet port: link_ports, never the Telnet port itself), None = every port.
+    The method is kept, not a port list: a changed port configuration applies at once.
+    The user's connection is passed on (Telnet T6: guests and access mode 'call' only on
+    guest_link_ports); without it the Telnet port applies the guest rule to every user as soon
+    as one guest is online. Gates without the conn parameter are called with the port only."""
+    gate = getattr(getattr(conn, 'own_port', None), 'link_port_allowed', None)
+    if gate is None:
+        return None
+    try:
+        with_conn = 'conn' in inspect.signature(gate).parameters
+    except (TypeError, ValueError):
+        with_conn = False
+    if not with_conn:
+        return gate
+
+    def port_ok(port_id) -> bool:
+        return bool(gate(port_id, conn))
+    return port_ok
 
 
 def _smooth(old: int, new: int) -> int:
