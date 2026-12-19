@@ -1,3 +1,5 @@
+import tkinter as tk
+
 from gui.UserDB.guiUserDB import UserDB
 from gui.UserDB.guiUserDBoverview import UserDBtreeview
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
@@ -29,6 +31,30 @@ from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
 from gui.settings.guiSettingsMain import SettingsMain
 
+# Windows opened through open_settings_window(); each key has its own slot.
+SETTINGS_WINDOWS = {
+    'priv_win':     PrivilegWin,            # Priv Win              # TODO move to open_window
+    'keybinds':     KeyBindsHelp,           # Keybinds Help WIN     # TODO move to open_window
+    'about':        About,                  # About WIN             # TODO move to open_window
+    'aprs_sett':    APRSSettingsMain,       # APRS Settings
+    'ft_manager':   FileTransferManager,    # FT Manager            # TODO move to open_window
+    'pipe_sett':    PipeToolSettings,       # Pipe Tool
+    # 'user_db': UserDB,  # UserDB
+    'l_holder':     LinkHolderSettings,     # Linkholder
+    'pms_all_sett': BBSSettingsMain,        # New PMS Settings
+    'all_sett':     SettingsMain,           # New All Settings
+}
+# Configuration editors stay mutually exclusive (only one open at a time):
+# several of them save overlapping parts of the configuration (e.g. port config).
+SETTINGS_EXCLUSIVE = ('aprs_sett', 'pipe_sett', 'l_holder', 'pms_all_sett', 'all_sett')
+
+
+def _win_alive(win):
+    try:
+        return bool(win.winfo_exists())
+    except (tk.TclError, AttributeError):
+        return False
+
 
 class ToplevelManager:
     def __init__(self, gui_root_cl):
@@ -37,7 +63,8 @@ class ToplevelManager:
         self._popt_handler = gui_root_cl.get_PH_mainGUI()
         # ================================
         self.new_conn_win           = None
-        self.settings_win           = None
+        self._settings_wins         = {}    # win_key: window, in order of opening
+        self._settings_opening      = ''    # key of the settings window under construction
         self.mh_window              = None
         self.wx_window              = None
         self.port_stat_win          = None
@@ -65,6 +92,47 @@ class ToplevelManager:
     @property
     def popt_handler(self):
         return self._popt_handler
+
+    # ================================
+    # Settings windows
+    # The windows (de)register themselves through the single attribute ``settings_win``
+    # (``= self`` / ``= None``); the property maps that onto one slot per key.
+    @property
+    def settings_win(self):
+        """ Most recently opened settings window that is still open, or None. """
+        wins = self.get_settings_windows()
+        if not wins:
+            return None
+        return wins[-1]
+
+    @settings_win.setter
+    def settings_win(self, win):
+        if win is None:
+            # The closing window may not be destroyed yet; it is dropped on the next read.
+            self._prune_settings_wins()
+            return
+        key = self._settings_opening or self._settings_key_of(win)
+        if not key:
+            return
+        self._settings_wins.pop(key, None)
+        self._settings_wins[key] = win
+
+    def get_settings_windows(self):
+        """ Open settings windows, oldest first. """
+        self._prune_settings_wins()
+        return list(self._settings_wins.values())
+
+    def _prune_settings_wins(self):
+        for key, win in list(self._settings_wins.items()):
+            if not _win_alive(win):
+                del self._settings_wins[key]
+
+    @staticmethod
+    def _settings_key_of(win):
+        for key, cls in SETTINGS_WINDOWS.items():
+            if type(win) is cls:
+                return key
+        return ''
 
     # ================================
     def tasker_prio(self):
@@ -110,8 +178,9 @@ class ToplevelManager:
 
     def tasker_1_sec(self):
         # TODO: Own Tasker Q
-        if hasattr(self.settings_win, 'tasker'):
-            self.settings_win.tasker()
+        for settings_win in self.get_settings_windows():
+            if hasattr(settings_win, 'tasker'):
+                settings_win.tasker()
         if hasattr(self.BBS_fwd_q_list, 'tasker'):
             # TODO 2 Sec Tasker
             self.BBS_fwd_q_list.tasker()
@@ -190,24 +259,27 @@ class ToplevelManager:
     def open_settings_window(self, win_key: str):
         if not win_key:
             return
-        if self.settings_win:
-            self.settings_win.lift()
+        settings_win = SETTINGS_WINDOWS.get(win_key)
+        if not callable(settings_win):
             return
-        settings_win = {
-            'priv_win': PrivilegWin,            # Priv Win              # TODO move to open_window
-            'keybinds': KeyBindsHelp,           # Keybinds Help WIN     # TODO move to open_window
-            'about': About,                     # About WIN             # TODO move to open_window
-            'aprs_sett': APRSSettingsMain,       # APRS Settings
-            'ft_manager': FileTransferManager,  # FT Manager            # TODO move to open_window
-            'pipe_sett': PipeToolSettings,      # Pipe Tool
-            # 'user_db': UserDB,  # UserDB
-            'l_holder': LinkHolderSettings,     # Linkholder
-            'pms_all_sett': BBSSettingsMain,    # New PMS Settings
-            'all_sett': SettingsMain,           # New All Settings
-        }.get(win_key, '')
-        if callable(settings_win):
-            #self.main_win.update_idletasks()
-            self.settings_win = settings_win(self._gui_root)
+        self._prune_settings_wins()
+        open_win = self._settings_wins.get(win_key)
+        if open_win is None and win_key in SETTINGS_EXCLUSIVE:
+            for key in SETTINGS_EXCLUSIVE:
+                if key in self._settings_wins:
+                    open_win = self._settings_wins[key]
+                    break
+        if open_win is not None:
+            open_win.lift()
+            return
+        self._settings_opening = win_key
+        try:
+            win = settings_win(self._gui_root)
+        finally:
+            self._settings_opening = ''
+        if _win_alive(win):
+            self._settings_wins.pop(win_key, None)
+            self._settings_wins[win_key] = win
 
     def open_window(self, win_key: str):
         # self._open_window('new_conn')
@@ -297,7 +369,7 @@ class ToplevelManager:
     def destroy_win(self):
         for wn in [
             self.new_conn_win,
-            self.settings_win,
+            *self.get_settings_windows(),
             self.mh_window,
             self.wx_window,
             self.port_stat_win,
