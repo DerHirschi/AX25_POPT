@@ -761,10 +761,10 @@ class SQL_Database:
                  "BID,"
                  "typ "
                  "FROM pms_in_msg "
-                 f"WHERE NOT flag='DL' "
-                 f"and NOT flag='H' "
-                 "and to_call=%s or typ='B' "
-                 f"ORDER BY MSGID DESC ;")
+                 "WHERE NOT flag='DL' "
+                 "and NOT flag='H' "
+                 "and (to_call=%s or typ='B') "
+                 "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (call,))
         # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res

@@ -179,6 +179,13 @@ class TestRowShapes(unittest.TestCase):
         self.assertEqual({len(r) for r in self.db.aprsWX_get_data_f_CLItree()}, {11})
         self.assertEqual(len(self.db.aprsWX_get_data_f_call('MD1WX')), 1)
 
+    def test_ll_hides_deleted_and_held(self):
+        """ B7 fixed (BBS>DB-1, B0.4): LL lists own mails and bulletins, never deleted (DL) or held (H) ones. """
+        db = self.db
+        db.db.conn.execute("UPDATE pms_in_msg SET flag='H' WHERE MSGID=5")
+        self.assertEqual([r[0] for r in db.bbs_get_ll(OWN)], [2, 1])
+        self.assertEqual([r[0] for r in db.bbs_get_ll(OTHER)], [8, 4, 3, 1])
+
     def test_empty_db(self):
         db = make_memory_db(with_data=False)
         self.assertEqual(db.bbs_get_MID(), 0)
@@ -322,10 +329,6 @@ class TestKnownBugs(unittest.TestCase):
         db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
         self.assertEqual(db.db.conn.execute("SELECT luminosity FROM APRSwx").fetchone()[0], '')
 
-    def test_b7_ll_lists_deleted_bulletins(self):
-        """ B7 (BBS>DB-1): OR without brackets in bbs_get_ll lists deleted (DL) bulletins. """
-        db = make_memory_db(all_states=True)
-        self.assertIn(6, [r[0] for r in db.bbs_get_ll(OWN)])
 
     def test_b8_db_off_type_errors(self):
         """ B8 (D2): with db=None the access methods return None and callers index it. """
