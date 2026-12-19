@@ -43,8 +43,9 @@ class _CliLink:
 class CliCmdGame(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('GAME',  2, 'cmd_game',  short='Games: Poker, Chess, Checkers, Mill ...', area='game', subs=('RULES', 'JOIN')),
-        CliCmd('POKER', 3, 'cmd_poker', short="Poker (Texas Hold'em)", area='game'),
+        CliCmd('GAME',  2, 'cmd_game',  short='Games: Poker, Chess, Checkers, Mill ...', area='game',
+               subs=('RULES', 'JOIN'), deny=('MCAST',)),
+        CliCmd('POKER', 3, 'cmd_poker', short="Poker (Texas Hold'em)", area='game', deny=('MCAST',)),
     )
 
     STATE_ID = 20

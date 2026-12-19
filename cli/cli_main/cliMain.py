@@ -13,7 +13,7 @@ from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
-from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP
+from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX
 from cli.cli_commands.cli_cmd_infos import CliCmdInfos
 from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
@@ -21,6 +21,8 @@ from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
 from cli import cli_cmd_log as cmd_log
+from cli import cli_alias
+from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
@@ -47,22 +49,51 @@ class DefaultCLI(object):
     CMDS_SESSION = (
         CliCmd('QUIT',    1, '_cmd_q',                 short='Quit', area='general', str_vars=True),
         CliCmd('BYE',     1, '_cmd_q',                 short='Bye', area='general', str_vars=True),
-        CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general', log_args='none'),
-        CliCmd('CONNECT', 1, '_cmd_connect',           short='Connect', area='node', subs=('VIA',)),
-        CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node'),
-        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node'),
+        CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general', log_args='none',
+               deny=('BOX', 'MCAST')),
+        CliCmd('CONNECT', 1, '_cmd_connect',           short='Connect', area='node', subs=('VIA',),
+               deny=('BOX', 'MCAST')),
+        CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
+               deny=('BOX', 'MCAST')),
+        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',)),
     )
     CMDS_CHANNEL = (
         CliCmd('CH',  2, '_cmd_ch',  short_key='cmd_help_ch', area='node', log_args='none'),
-        CliCmd('RTT', 2, '_cmd_rtt', short_key='cmd_help_rtt', area='stat'),
+        CliCmd('RTT', 2, '_cmd_rtt', short_key='cmd_help_rtt', area='stat', deny=('MCAST',)),
     )
     CMDS_BELL = (
         CliCmd('BELL', 2, '_cmd_bell', short_key='cmd_help_bell', area='general', log_args='none'),
     )
     # Sysop login (handlers in BaycomLoginServer, see self._BaycomAuth_srv)
     CMDS_AUTH = (
-        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop', log_args='none'),
-        CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop'),
+        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop', log_args='none',
+               deny=('MCAST',)),
+        CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop', deny=('MCAST',)),
+    )
+    # Command modules of every CLI type: (attribute, class, name of the CliCmd tuple).
+    # The module object is stored as self.<attribute> ('' = DefaultCLI itself, no object); its
+    # commands come from <module>.<tuple> or, if the module has none, from self.<tuple>
+    # (CMDS_AUTH: declared here, handled by BaycomLoginServer).
+    # Order = order of the command table = candidate order of ambiguous input: append new modules.
+    # A frontend adds its own commands in init() (e.g. NodeCLI: routing, IP, telnet).
+    CLI_MODULES = (
+        ('',                 None,               'CMDS_SESSION'),   # QUIT BYE ECHO CONNECT C! CONV
+        ('_statistics_cmds', CliCmdStatistics,   'CLI_CMDS'),
+        ('_my_heard_cmds',   CliCmdMyHeard,      'CLI_CMDS'),
+        ('_path_cmds',       CliCmdPath,         'CLI_CMDS'),
+        ('_status_cmds',     CliCmdStatus,       'CLI_CMDS'),
+        ('',                 None,               'CMDS_CHANNEL'),   # CH RTT
+        ('_aprs_chat_cmds',  CliCmdAprsChat,     'CLI_CMDS'),
+        ('',                 None,               'CMDS_BELL'),
+        ('_infos_cmds',      CliCmdInfos,        'CLI_CMDS'),
+        ('_user_db_cmds',    CliCmdUserDB,       'CLI_CMDS'),
+        ('_cli_cfg_cmds',    CliCmdCliCFG,       'CLI_CMDS'),
+        ('_help_cmds',       CliCmdHelp,         'CLI_CMDS'),
+        ('_game_cmds',       CliCmdGame,         'CLI_CMDS'),
+        ('_alias_cmds',      CliCmdAlias,        'CLI_CMDS'),
+        ('_BaycomAuth_srv',  BaycomLoginServer,  'CMDS_AUTH'),      # SYS LOGOUT
+        ('_security_cmds',   CliCmdSecurity,     'CLI_CMDS'),
+        ('_CliMonitor',      CliCmdMonitor,      'CLI_CMDS'),
     )
 
     def __init__(self, connection):
@@ -121,6 +152,7 @@ class DefaultCLI(object):
         self._parameter         = []
         self._env_var_cmd       = False
         self.skip_prompt        = False
+        self._alias_running     = False     # command alias is being run (no alias chains)
 
         self._sys_login         = None
         self.sysop_priv         = False     # Priv an Gegenstation
@@ -143,43 +175,13 @@ class DefaultCLI(object):
 
         # ============================================
         # Command sets Init
-        self._statistics_cmds = CliCmdStatistics(self)
-        self._my_heard_cmds   = CliCmdMyHeard(self)
-        self._infos_cmds      = CliCmdInfos(self)
-        self._status_cmds     = CliCmdStatus(self)
-        self._user_db_cmds    = CliCmdUserDB(self)
-        self._help_cmds       = CliCmdHelp(self)
-        self._aprs_chat_cmds  = CliCmdAprsChat(self)
-        self._path_cmds       = CliCmdPath(self)
-        self._cli_cfg_cmds    = CliCmdCliCFG(self)
-        self._game_cmds       = CliCmdGame(self)
-        self._BaycomAuth_srv  = BaycomLoginServer(self)
-        self._CliMonitor      = CliCmdMonitor(self)
-        self._security_cmds   = CliCmdSecurity(self)
-
         # Command registry (cli/cli_help/registry.py): name -> CliCmd, filled by _register()
         self._cmd_meta = {}
         # Standard Commands ( GLOBAL )
         # Built from the CliCmd declarations of the modules (cli/cli_help/registry.py).
         # Keep this order: it is the order of the old table (candidate list of ambiguous input).
         self._command_set = {}
-        self._register(self,                  self.CMDS_SESSION)       # QUIT BYE ECHO CONNECT C! CONV
-        self._register(self._statistics_cmds, self._statistics_cmds.CLI_CMDS)
-        self._register(self._my_heard_cmds,   self._my_heard_cmds.CLI_CMDS)
-        self._register(self._path_cmds,       self._path_cmds.CLI_CMDS)
-        self._register(self._status_cmds,     self._status_cmds.CLI_CMDS)
-        self._register(self,                  self.CMDS_CHANNEL)       # CH RTT
-        self._register(self._aprs_chat_cmds,  self._aprs_chat_cmds.CLI_CMDS)
-        self._register(self,                  self.CMDS_BELL)
-        self._register(self._infos_cmds,      self._infos_cmds.CLI_CMDS)
-        self._register(self._user_db_cmds,    self._user_db_cmds.CLI_CMDS)
-        self._register(self._cli_cfg_cmds,    self._cli_cfg_cmds.CLI_CMDS)
-        self._register(self._help_cmds,       self._help_cmds.CLI_CMDS)
-        self._register(self._game_cmds,       self._game_cmds.CLI_CMDS)
-        self._register(self._BaycomAuth_srv,  self.CMDS_AUTH)          # SYS LOGOUT
-        self._register(self._security_cmds,   self._security_cmds.CLI_CMDS)
-        # ==== Monitor
-        self._register(self._CliMonitor,      self._CliMonitor.CLI_CMDS)
+        self._add_modules(self.CLI_MODULES)
 
         # ============================================
         self._StrCommands  = CliStrCommands(self)
@@ -274,6 +276,15 @@ class DefaultCLI(object):
     def cmd_meta(self):
         """ name -> CliCmd of the registered commands (help system) """
         return self._cmd_meta
+
+    def _add_modules(self, modules):
+        """ Creates and registers command modules, see CLI_MODULES: (attribute, class, tuple name). """
+        for attr, cls, cmds in modules:
+            module = self
+            if attr:
+                module = cls(self)
+                setattr(self, attr, module)
+            self._register(module, getattr(module, cmds, None) or getattr(self, cmds))
 
     def _register(self, module, cmds):
         """ Register commands declared as CliCmd (cli/cli_help/registry.py). Fills the old
@@ -666,6 +677,10 @@ class DefaultCLI(object):
 
             # == Keine Treffer
             if not treffer:
+                # command alias of the sysop or own PoPT station (user decision N18)
+                ret = self._try_alias(inp_cmd)
+                if ret is not None:
+                    return ret
                 # command log: 'denied' = exists but not allowed (the user still sees 'unknown')
                 known = resolve_cmd(inp_cmd, list(self._command_set), lambda c: self._command_set[c][0])
                 if len(known) == 1:
@@ -757,6 +772,13 @@ class DefaultCLI(object):
     #########################################################
     # CMD
     def _cmd_connect(self, exclusive=False):
+        if self.cli_name in self.ALIAS_ONLY_LINK_TYPES:
+            # no C/C! here, even with a right level that allows it (user decision N18/7)
+            return '\r # Only local stations\r'
+        if not exclusive:
+            ret = self._connect_local()
+            if ret is not None:
+                return ret
         self._decode_param()
         if not self._parameter:
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
@@ -796,6 +818,112 @@ class DefaultCLI(object):
             self.change_cli_state(4)
             return conn[1]
         return f'\r*** Link Busy: {conn[1]}\r'
+
+    # ---- local stations and command aliases (user decision N18, KOORDINATION>CLI-22)
+    def _local_engine(self):
+        """ Routing engine with the host-internal links (DEV-NetRom engine.local_connect /
+            local_stations, also without active NET/ROM). None if it has none. """
+        getter = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = getter() if callable(getter) else None
+        if engine is None or not callable(getattr(engine, 'local_connect', None)):
+            return None
+        return engine
+
+    def _local_stations(self) -> list:
+        """ dict(call, alias, cli, hidden, enabled) of the own PoPT stations """
+        engine = self._local_engine()
+        fnc = getattr(engine, 'local_stations', None)
+        if not callable(fnc):
+            return []
+        try:
+            return list(fnc() or [])
+        except Exception as ex:
+            logger.error(self._logTag + f"local stations: {ex!r}")
+            return []
+
+    def _connect_local(self):
+        """ 'C <call|alias>' to an own PoPT station: link inside the host, nothing on the air.
+            None = no local target (the normal connect goes on), else the output ('' when linked).
+            Frontends (BOX) may override it to refuse the way out. """
+        if len(self._parameter) != 1:
+            return None
+        engine = self._local_engine()
+        if engine is None:
+            return None
+        dest = self._parameter[0]
+        if isinstance(dest, bytes):
+            dest = dest.decode(self._encoding[0], 'ignore')
+        dest = str(dest).replace('\r', '').strip().upper()
+        if not dest:
+            return None
+        try:
+            session, err = engine.local_connect(self._connection, dest)
+        except Exception as ex:
+            logger.error(self._logTag + f"local connect to {dest}: {ex!r}", exc_info=True)
+            return None
+        if session is None:
+            return f'\r{err}\r' if err else None
+        # like cli_l4_connect: '*** Connected to ALIAS:CALL' follows from the core
+        self.cli_conn_cleanup()
+        self.change_cli_state(4)
+        return ''
+
+    def _alias_cfg(self) -> dict:
+        getter = getattr(POPT_CFG, 'get_cli_alias_cfg', None)
+        if not callable(getter):
+            return {}
+        try:
+            return cli_alias.normalize_alias_cfg(getter())
+        except Exception as ex:
+            logger.error(self._logTag + f"alias config: {ex!r}")
+            return {}
+
+    # CLI types without C/C!: the only way to another own station is a sysop alias
+    # 'C <station>' (user decision N18/7, KOORDINATION>CLI-25). Factory default: no way out.
+    ALIAS_ONLY_LINK_TYPES = (CLI_TYP_BOX,)
+
+    def _try_alias(self, word: str):
+        """ No command matched the word: 1. command alias of the sysop for this CLI type,
+            2. own PoPT station by call or alias (= C <word>, not in ALIAS_ONLY_LINK_TYPES).
+            Exact word only. An alias 'C <station>' to an own station is released by the sysop
+            and needs no CONNECT right; any other alias line runs with the rights of the user.
+            An alias is never expanded again. None = no alias. """
+        if self._alias_running:
+            return None
+        alias_only = self.cli_name in self.ALIAS_ONLY_LINK_TYPES
+        expansion = cli_alias.expand(self._alias_cfg(), self.cli_name, word)
+        if expansion:
+            words = expansion.split(' ')
+            enc = self._encoding[0]
+            if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()):
+                params = self._parameter
+                self._parameter = [words[1].upper().encode(enc, 'ignore')]
+                ret = self._connect_local()
+                if ret is not None:
+                    self._log_cmd('CONNECT', cmd_log.RES_OK)
+                    return ret
+                self._parameter = params
+                if alias_only:
+                    return '\r # Only local stations\r'
+            elif alias_only and (words[0].upper() == 'C!' or 'CONNECT'.startswith(words[0].upper())):
+                # no AX.25 connect (C, C!, CONNECT) from these CLIs, not even through an alias
+                return '\r # Only local stations\r'
+            self._cmd = words[0].upper().encode(enc, 'ignore')
+            self._parameter = [w.encode(enc, 'ignore') for w in words[1:]] + list(self._parameter)
+            self._alias_running = True
+            try:
+                return self._find_cmd()
+            finally:
+                self._alias_running = False
+        if not alias_only and 'CONNECT' in self.get_allowed_cmds():
+            params = self._parameter
+            self._parameter = [str(word).upper().encode('ASCII', 'ignore')]
+            ret = self._connect_local()      # the core decides what a local station is
+            if ret is not None:
+                self._log_cmd('CONNECT', cmd_log.RES_OK)
+                return ret
+            self._parameter = params
+        return None
 
     def _cmd_connect_exclusive(self):
         return self._cmd_connect(exclusive=True)
