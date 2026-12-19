@@ -168,6 +168,9 @@ Fixes:
   Whitelist und Schutzliste. Sie werden jetzt wie die IPv4-Adresse behandelt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
+- NET/ROM: Ein abgeschalteter Link wird nicht mehr aktiv, wenn er kurz vor dem
+  Abschalten noch eine Verbindung angefordert hatte oder eine Verbindung von ihm
+  als Link gemeldet wird.
 - NET/ROM: Verbindet sich eine Forward-Partner-BBS über einen NET/ROM-Circuit (L4),
   bricht das nicht mehr mit einem Fehler im Routing ab: der BBS-Forward läuft jetzt
   auch über L4-Circuits. Die Meldung "PRP: CLI has no get_own_stat_identy" beim
@@ -336,6 +339,15 @@ Optimierung/Änderungen:
   eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
 
 Neue Implementierungen / Funktionen:
+- Lokaler Interlink: Ein Benutzer kann von der CLI einer PoPT-Station direkt zu einer anderen
+  Station desselben PoPT wechseln (z. B. vom Node zur BBS und aus der BBS weiter), ohne Funk und
+  ohne NET/ROM. Ziele sind alle eigenen Stationen; Alias, "versteckt" und "aus" kommen aus der
+  Liste der lokalen Stationen im Routing, die Node-Station hat den Node-Alias. Höchstens 3
+  lokale Sprünge, keine Station doppelt in der Kette. Endet die Zielstation, kommt
+  "*** Reconnected to ALIAS:CALL" mit dem Prompt der vorigen Station. (Grundlage; die
+  Befehle in den CLIs folgen.)
+- NODES zeigt am Ende die Zeile "Local:" mit den erreichbaren eigenen Stationen und ihrem
+  CLI-Typ, z. B. "BBS:MD2BOX(BOX)"; versteckte nur bei "NODES *".
 - Monitor-Filter (Seitenleiste > Monitor > "Filter …"): Rufzeichen (von/an/via, * und ?
   als Platzhalter, ohne SSID passt jede SSID), Frametyp (I, UI, S, U und einzeln RR, REJ,
   SABM, DISC ...) und PID (nur I- und UI-Frames), jeweils "nur zeigen" oder "ausblenden".
