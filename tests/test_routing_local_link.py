@@ -289,6 +289,14 @@ class TestLocalLink(unittest.TestCase):
         self.assertEqual(self.popt.port_manager.mock_calls, [])
 
 
+    def test_circuit_snapshot_names_the_linked_connection(self):
+        from ax25.ax25_netrom.l4 import Circuit
+        cir = Circuit(0)
+        self.assertEqual((cir.snapshot()['session'], cir.snapshot()['link']), ('', ''))
+        cir.session = SimpleNamespace(uid='NR-1', LINK_Connection=SimpleNamespace(uid='C7'))
+        self.assertEqual((cir.snapshot()['session'], cir.snapshot()['link']), ('NR-1', 'C7'))
+
+
 class TestEngineApi(unittest.TestCase):
     def test_engine_local_stations_without_routing(self):
         from core.routing.engine import RoutingEngine
