@@ -12,6 +12,8 @@ Fixes:
   dem Speichern sofort, nicht erst nach einem Neustart.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
+- APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur
+  vom APRS-Server) und in der IGate-Tabelle angezeigt. Sie werden nicht digipeatet/gegated.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

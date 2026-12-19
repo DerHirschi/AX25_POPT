@@ -296,6 +296,11 @@ class APRSmain(object):
         aprs_pack['port_id'] = str(port_id)
         aprs_pack['rx_time'] = datetime.now()
 
+        if aprs_pack.get('popt_fallback', False):
+            # only known to the PoPT fallback parser: receive/display only (no IGate, no digi)
+            self._aprs_process_rx(aprs_pack=aprs_pack)
+            return
+
         # === I-Gate RF → IS ===
         pack = self._i_gate.should_gate_to_is(dict(aprs_pack))
         if pack is not None:
