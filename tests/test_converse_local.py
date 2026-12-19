@@ -125,6 +125,50 @@ class TestFixes(_Base):
         self.a.cli_conn_cleanup()
         self.assertEqual(self.sent_b, [])
 
+    def _join_during_send(self, conn, sent):
+        """While conn receives data, another participant joins (like a second port thread)."""
+        def side_effect(d, use_prp=False):
+            sent.append(bytes(d))
+            if len(sent) == 1:
+                new_conn, _ = make_conn(99, 'MD9NEW')
+                self.lc.add_participant(new_conn)
+        conn.send_data.side_effect = side_effect
+
+    def test_f3_channel_message_while_member_joins(self):
+        self._join_during_send(self.conn_b, self.sent_b)
+        self.a.cli_exec(b'Hello\r')         # was: RuntimeError dictionary changed size during iteration
+        self.assertIn('0:MD1AAA> Hello\r', text(self.sent_b))
+        self.assertEqual(self.lc.get_participant_count(), 3)
+
+    def test_f3_system_message_while_member_joins(self):
+        self._join_during_send(self.conn_b, self.sent_b)
+        _, _, _ = make_conv_cli(self.lc, 3, 'MD3CCC')
+        self.assertEqual(self.lc.get_participant_count(), 4)
+
+    def test_f3_threads(self):
+        import threading
+        errors = []
+
+        def joiner():
+            for i in range(100, 1100):
+                c, _ = make_conn(i, 'MD3C%d' % i)
+                self.lc.add_participant(c)
+                self.lc.remove_participant(c)
+
+        def talker():
+            try:
+                for _ in range(1000):
+                    self.lc.broadcast_to_channel(b'x\r', self.conn_a)
+            except RuntimeError as ex:
+                errors.append(ex)
+
+        threads = [threading.Thread(target=joiner), threading.Thread(target=talker)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+
 
 if __name__ == '__main__':
     unittest.main()
