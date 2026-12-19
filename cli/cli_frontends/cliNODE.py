@@ -12,6 +12,8 @@ class NodeCLI(DefaultCLI):
     sw_id = 'PoPTNode'
     can_sidestop = True
     new_aprs_msg_noty = True
+    # TNN abbreviations: N = NODES, PA = PARMS (applied by DefaultCLI._register)
+    CMD_MIN_LEN = {'NAME': 2, 'PATH': 3}
 
     # Extra CMDs for this CLI
 
@@ -25,10 +27,6 @@ class NodeCLI(DefaultCLI):
         # Telnet access log (sysop only, not in the right levels: see get_allowed_cmds)
         self._telnet_cmds = CliCmdTelnet(self)
         self._register(self._telnet_cmds, CliCmdTelnet.CLI_CMDS)
-        # TNN abbreviations: N = NODES, PA = PARMS
-        for cmd, look_len in (('NAME', 2), ('PATH', 3)):
-            if cmd in self._command_set:
-                self._command_set[cmd] = (look_len,) + tuple(self._command_set[cmd][1:])
 
     def get_allowed_cmds(self):
         allowed = super().get_allowed_cmds()
