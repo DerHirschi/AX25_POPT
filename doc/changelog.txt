@@ -40,6 +40,11 @@ Fixes:
   thread-sicher) und läuft jetzt im GUI-Thread.
 - Beenden: Locator-Rechner, Datei-Senden-Fenster, APRS-PN-Nachrichten und PRP-Remote
   werden jetzt ordentlich geschlossen.
+- Monitor-Baum: Ein Frame, der nicht zum Filter passte, verwarf den Rest des Stapels
+  (bis zu 80 Frames). Beim Filterwechsel tauchten abgeschaltete Ports wieder auf.
+- Monitor/QSO: SYS-Meldungen landeten nach einem Klick in den Text mitten im Monitor bzw.
+  wurden im QSO-Fenster falsch eingefärbt; sie stehen jetzt immer am Ende.
+- Dual-Port-Monitor: Textfelder und Puffer wuchsen ohne Grenze (jetzt wie der Monitor).
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
@@ -63,6 +68,8 @@ Optimierung/Änderungen:
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
   APRS Bake/Digi/iGate/Tracer, APRS-Nachrichten) bieten keine virtuellen Ports (Telnet) mehr an.
+- GUI-Last: Das QSO-Fenster kopiert nicht mehr bei jedem empfangenen Paket den ganzen Text,
+  das MH-Fenster baut Liste und Karte nur noch neu auf, wenn sich etwas geändert hat.
 - Routing-Fenster, Reiter Debug: Dateigröße, Anzahl Dateien und Statusblock-Intervall des
   routing.log einstellbar (mit Bereich und Plattenbedarf); Feld "Markierung setzen" schreibt
   eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
