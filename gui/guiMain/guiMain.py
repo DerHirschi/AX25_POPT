@@ -16,6 +16,7 @@ from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.guiMain_ViewMode import ViewMode
+from gui.guiMain.mon_color_model import MonitorColors
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
@@ -150,6 +151,7 @@ class PoPT_GUI_Main:
             self.mon_port_on_vars[port_id] = tk.BooleanVar(self.main_win)
             self.mon_port_on_vars[port_id].set(True)
         self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
+        self.mon_colors             = MonitorColors()   # G6b: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_port_var.set('0')
         ################################################
         # Controlling
@@ -420,6 +422,7 @@ class PoPT_GUI_Main:
         self.mon_filter = MonitorFilter(guiCfg.get('gui_cfg_mon_filter', {}))
         if hasattr(self, 'view_mode'):
             self.view_mode.load(guiCfg)     # G6
+        self.load_mon_colors(guiCfg)        # G6b (written by the settings window, not by _save_GUIvars)
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
             if hasattr(side, 'update_mon_filter_info'):
                 side.update_mon_filter_info()
@@ -772,6 +775,15 @@ class PoPT_GUI_Main:
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
             if hasattr(side, 'update_mon_filter_info'):
                 side.update_mon_filter_info()
+
+    def load_mon_colors(self, gui_cfg=None):
+        """G6b: monitor colours by category from gui_main_parm; call again after the settings changed them."""
+        if gui_cfg is None:
+            gui_cfg = POPT_CFG.load_guiPARM_main()
+        self.mon_colors = MonitorColors(gui_cfg.get('gui_cfg_mon_cat_colors', {}),
+                                        pms_calls=(POPT_CFG.get_BBS_cfg().get('user', ''),))
+        if hasattr(self, 'monFrame'):
+            self.monFrame.set_category_tags()
 
     def get_remote_monitor_pack_buffer(self):
         return self._remote_mon_pack_buff.as_dict()

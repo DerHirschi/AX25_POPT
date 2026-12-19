@@ -9,6 +9,7 @@ from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, FONT, DEF_PORT_
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
+from gui.guiMain.mon_color_model import CATEGORIES, tag_name
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 
 
@@ -91,7 +92,17 @@ class MonitorFrame(ttk.Frame):
                                     )
         self.mon_txt.tag_config("sys-msg", foreground=MON_SYS_MSG_CLR_FG,
                                 background=MON_SYS_MSG_CLR_BG)
+        self.set_category_tags()
         self.mon_txt.configure(state="disabled")
+        self.mon_txt.tag_raise(tk.SEL)
+
+    def set_category_tags(self):
+        """G6b: foreground per category on top of the port colours; switched-off categories get no colour."""
+        colors = getattr(self._gui_root, 'mon_colors', None)
+        for cat in CATEGORIES:
+            ent = colors.cfg[cat] if colors is not None else {'on': False}
+            self.mon_txt.tag_config(tag_name(cat), foreground=ent['fg'] if ent['on'] else '')
+            self.mon_txt.tag_raise(tag_name(cat))
         self.mon_txt.tag_raise(tk.SEL)
     # ================================
     def monitor_start_msg(self):
@@ -161,6 +172,8 @@ class MonitorFrame(ttk.Frame):
         }
 
         was_at_end = self._scroller.at_end()     # G5: before the insert
+        colors = getattr(self._gui_root, 'mon_colors', None)       # G6b
+        colors = colors if colors is not None and colors.active else None
         end_idx = self.mon_txt.index('end-1c')  # Cache Index
         for axframe in mon_batch:
             port_conf    = axframe.get('port_conf', {})
@@ -176,6 +189,10 @@ class MonitorFrame(ttk.Frame):
             ind_start = f"{end_idx} + {len(full_text) - len(var)}c"
             tag = f"tx{port_id}" if tx else f"rx{port_id}"
             tags_to_add.append((tag, ind_start, f"{ind_start} + {len(var)}c"))
+            if colors is not None:
+                cat = colors.category(axframe_conf)
+                if cat:
+                    tags_to_add.append((tag_name(cat), ind_start, f"{ind_start} + {len(var)}c"))
 
         # Batch-Insert
         self.mon_txt.insert(tk.END, full_text)
