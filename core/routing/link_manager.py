@@ -248,6 +248,10 @@ class LinkManager:
         node_call = self.e.node_call
         if not node_call or peer.conn is not None:
             return
+        if not peer.enabled:
+            # switched off after tick() queued the request (worker -> core thread)
+            self.e.post('link_failed', peer, '')
+            return
         cm = self.e.popt.connection_manager
         axip = self.resolve_axip(peer) if self.is_axip_port(peer.port_id) else ('', 0)
         conn, msg = cm.new_outgoing_connection(

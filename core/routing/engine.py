@@ -825,6 +825,13 @@ class RoutingEngine:
         return peer
 
     def _link_up(self, conn):
+        off = self.db.find_peer(conn.to_call_str, conn.port_id)
+        if off is not None and not off.enabled and not off.internal:
+            # a switched-off link never becomes active (connect request queued before the
+            # switch-off, connection claimed meanwhile): drop the L2 link, keep the peer down
+            self.links.request('disconnect_conn', conn)
+            self.db.log_change('link', f'{off.call} port {off.port_id}: switched off, link not taken up')
+            return
         peer = self._attach(conn)
         if peer is None:
             return
