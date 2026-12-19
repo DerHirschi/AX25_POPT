@@ -200,6 +200,14 @@ class TestMcastSettingsTab(McastEnv):
         self.assertEqual(self.store.cfg['mcast_welcome_cooldown'], 30)
         self.assertEqual(self.srv._welcome._interval, 1800)
 
+    def test_cooldown_checked_in_model(self):
+        """ DEV-Config (CONFIG>MULTICAST-1): 0..1440 min, invalid input keeps the old value """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        for typed, stored in (('5000', 1440), ('-3', 0), ('abc', 10)):
+            win = self.tab_window()
+            win._notice_cd_var = SimpleNamespace(get=lambda v=typed: v)
+            self.assertEqual(self.gm.MulticastSettings._build_cfg(win)['mcast_welcome_cooldown'], stored)
+
     def test_missing_cooldown_is_default(self):
         old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
         new = dict(old, mcast_welcome_cooldown=10)

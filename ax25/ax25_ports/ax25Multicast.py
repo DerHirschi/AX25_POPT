@@ -30,7 +30,7 @@ from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
 from .mcast.limits import WelcomeLimiter, PartnerCache, partner_source, learned_to_drop, REPORT_INTERVAL, \
-    WELCOME_MAX_PER_MIN, WELCOME_COOLDOWN_MIN
+    WELCOME_MAX_PER_MIN, WELCOME_COOLDOWN_MIN, clamp_cooldown
 from .mcast.hosts import HostCache
 from .mcast.dupfilter import DupFilter, frame_key
 
@@ -794,10 +794,7 @@ class ax25Multicast:
     # Member Stuff
     def _apply_welcome_limits(self):
         """ mcast_welcome_cooldown (minutes, 0 = every frame) and mcast_welcome_max_per_min (0 = off) """
-        try:
-            cooldown = float(self._mcast_conf.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
-        except (TypeError, ValueError):
-            cooldown = WELCOME_COOLDOWN_MIN
+        cooldown = clamp_cooldown(self._mcast_conf.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
         self._welcome.set_interval(cooldown * 60)
         self._welcome.set_max_per_min(self._mcast_conf.get('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN))
 

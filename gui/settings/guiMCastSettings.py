@@ -5,7 +5,7 @@ from tkinter import ttk
 from cfg.constant import MAX_MCAST_CH
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.popt_config import POPT_CFG
-from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN
+from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN, WELCOME_COOLDOWN_MAX, clamp_cooldown
 from cfg.logger_config import logger
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.socket_fnc import get_ip_by_hostname
@@ -503,7 +503,7 @@ class MulticastSettings(ttk.Frame):
         ttk.Spinbox(notice_cd_frame,
                     textvariable=self._notice_cd_var,
                     from_=0,
-                    to=1440,
+                    to=WELCOME_COOLDOWN_MAX,
                     increment=5,
                     width=5
                     ).pack(side=tk.LEFT, anchor=tk.W, padx=5)
@@ -660,10 +660,8 @@ class MulticastSettings(ttk.Frame):
         except ValueError:
             conf['mcast_member_init_timeout'] = int(self._mcast_cfg.get('mcast_member_init_timeout', 5))
         notice_cd = getattr(self, '_notice_cd_var', None)
-        try:
-            conf['mcast_welcome_cooldown'] = max(0, int(notice_cd.get()))
-        except (AttributeError, ValueError):
-            conf['mcast_welcome_cooldown'] = int(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
+        old_cd = clamp_cooldown(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
+        conf['mcast_welcome_cooldown'] = clamp_cooldown(notice_cd.get() if notice_cd else old_cd, default=old_cd)
         conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
         return conf
 

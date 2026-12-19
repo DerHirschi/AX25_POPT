@@ -9,6 +9,17 @@ No locks inside: the server calls them under its own lock.
 import time
 
 WELCOME_COOLDOWN_MIN = 10   # minutes per call and IP, configurable (user decision N17)
+WELCOME_COOLDOWN_MAX = 1440  # minutes (one day)
+
+
+def clamp_cooldown(value, default=WELCOME_COOLDOWN_MIN) -> int:
+    """ mcast_welcome_cooldown as stored: int minutes 0..WELCOME_COOLDOWN_MAX, invalid -> default """
+    try:
+        return min(WELCOME_COOLDOWN_MAX, max(0, int(value)))
+    except (TypeError, ValueError):
+        return int(default)
+
+
 WELCOME_INTERVAL = WELCOME_COOLDOWN_MIN * 60
 WELCOME_MAX_PER_MIN = 20    # notices in total per minute, protection only (question 2), 0 = off
 WELCOME_MEMORY_MAX = 1024   # (call, IP) entries kept for the cooldown (question 1: memory only, bounded, aged)
