@@ -64,6 +64,7 @@ class MH(MHList):
 
     def mh_task(self):  # TASKER
         """ Called fm core tasker. Skips the round if save_mh_data() holds the lock. """
+        self.dx_alarm_timeout_task()
         if self._mh_inp_buffer.is_empty:
             return False
         if not self._lock.acquire(blocking=False):

@@ -4,6 +4,7 @@
   without a distance condition
 - distant station (parm_distance_alarm), once: only when its distance was unknown before the frame
 """
+import time
 import unittest
 from collections import deque
 from datetime import datetime, timedelta
@@ -40,6 +41,7 @@ class _AlarmCase(unittest.TestCase):
         mh.parm_lastseen_alarm = 0
         mh.parm_alarm_ports = [0]
         mh._set_dx_alarm = MagicMock()
+        mh._own_bases = (time.monotonic() + 10 ** 6, frozenset({'MD0ZZZ'}))    # fixed own calls
         self.mh = mh
 
     def rx(self, when, call='MD1AAA'):
@@ -268,25 +270,180 @@ class TestAlarmCfg(_AlarmCase):
 
     def test_get(self):
         self.assertEqual(self.mh.get_alarm_cfg(), {'parm_new_call_alarm': False, 'parm_distance_alarm': 0,
-                                                   'parm_lastseen_alarm': 0, 'parm_alarm_ports': [0]})
+                                                   'parm_lastseen_alarm': 0, 'parm_alarm_ports': [0],
+                                                   'parm_alarm_auto_reset_min': 10,
+                                                   'parm_distance_direct_only': True})
 
     def test_set_valid_applies_and_saves(self):
         old_ports = self.mh.parm_alarm_ports
         self.assertTrue(self.mh.set_alarm_cfg({'parm_distance_alarm': '80', 'parm_alarm_ports': [3, 1, 3],
                                                'parm_new_call_alarm': 1}))
         self.assertEqual(self.mh.get_alarm_cfg(), {'parm_new_call_alarm': True, 'parm_distance_alarm': 80,
-                                                   'parm_lastseen_alarm': 0, 'parm_alarm_ports': [1, 3]})
+                                                   'parm_lastseen_alarm': 0, 'parm_alarm_ports': [1, 3],
+                                                   'parm_alarm_auto_reset_min': 10,
+                                                   'parm_distance_direct_only': True})
         self.assertIsNot(self.mh.parm_alarm_ports, old_ports)
         saved = self.popt_cfg.set_CFG_MH.call_args[0][0]
         self.assertEqual((saved['parm_distance_alarm'], saved['parm_alarm_ports'], saved['dx_alarm_hist']),
                          (80, [1, 3], []))
 
     def test_set_invalid_changes_nothing(self):
-        for bad in ({'parm_distance_alarm': -1}, {'parm_lastseen_alarm': 'x'}, {'parm_alarm_ports': [10]},
+        for bad in ({'parm_distance_alarm': -1}, {'parm_alarm_auto_reset_min': -5}, {'parm_lastseen_alarm': 'x'}, {'parm_alarm_ports': [10]},
                     {'parm_alarm_ports': [0, -1]}, {'parm_alarm_ports': None}):
             self.assertFalse(self.mh.set_alarm_cfg(dict(bad, parm_new_call_alarm=True)), bad)
         self.assertFalse(self.mh.parm_new_call_alarm)
         self.popt_cfg.set_CFG_MH.assert_not_called()
+
+
+
+def _via_frame(call, via, when):
+    f = frame(from_call=call)
+    f['via_calls_str_c_bit'] = [(via, True)]
+    f['rx_time'] = when
+    return {'port_id': 0, 'primary_port_id': -1, 'ax_frame': f}
+
+
+class TestOwnCalls(_AlarmCase):
+    """A5 / user question 1: own stations (all SSIDs) never alarm, but stay in the MH list."""
+
+    def setUp(self):
+        super().setUp()
+        self.mh._own_bases = (time.monotonic(), frozenset({'MD9OWN'}))
+        self.mh.parm_new_call_alarm = True
+        self.mh.parm_lastseen_alarm = 1
+        self.mh.parm_distance_alarm = 50
+        self.user_db.get_entry.return_value = _db_entry(distance=500.0)
+
+    def test_own_call_any_ssid_no_alarm(self):
+        self.rx(T0, call='MD9OWN')
+        self.rx(T0, call='MD9OWN-7')
+        self.rx(T0 + timedelta(days=5), call='MD9OWN-7')
+        self.assertEqual(self.alarms, 0)
+        self.assertIn('MD9OWN-7', self.mh._MH_db[0])
+
+    def test_own_calls_from_station_config(self):
+        mh = MH.__new__(MH)
+        with patch.object(ax25MHList, 'POPT_CFG') as popt_cfg:
+            popt_cfg.get_stat_CFG_keys.return_value = ['MD9OWN-2', 'md8abc']
+            self.assertEqual(mh._own_base_calls(), frozenset({'MD9OWN', 'MD8ABC'}))
+
+
+class TestDowntime(_AlarmCase):
+    """A6 / user question 2: the time PoPT was off does not count as 'not heard'."""
+
+    def test_gap_minus_downtime(self):
+        self.mh.parm_lastseen_alarm = 2
+        self.rx(T0)                                                         # previous run
+        start = T0 + timedelta(days=5)
+        self.mh._session_start = start.timestamp()
+        self.mh._downtime_sec = timedelta(days=4).total_seconds()           # off for 4 of the 5 days
+        self.rx(start + timedelta(hours=1))
+        self.assertEqual(self.alarms, 0)                                    # 5 d gap - 4 d off = 1 d
+        self.rx(start + timedelta(days=2, hours=2))                         # now really 2 d gap in this run
+        self.assertEqual(self.reasons, [('lastseen', 2)])
+
+    def test_downtime_from_last_alive(self):
+        mh = MH.__new__(MH)
+        mh._session_start = T0.timestamp()
+        with patch.object(ax25MHList, 'POPT_CFG') as popt_cfg:
+            popt_cfg.get_CFG_MH.return_value = {'last_alive': T0.timestamp() - 3 * 3600}
+            mh._load_fm_cfg()
+        self.assertEqual(mh._downtime_sec, 3 * 3600)
+
+    def test_save_writes_last_alive(self):
+        mh = self.mh
+        mh._dx_alarm_hist = []
+        mh.dx_alarm_perma_hist = {}
+        with patch.object(ax25MHList, 'POPT_CFG') as popt_cfg, \
+                patch.object(ax25MHList.time, 'time', return_value=1234.0):
+            popt_cfg.get_CFG_MH.return_value = {}
+            mh._save_to_cfg()
+        self.assertEqual(popt_cfg.set_CFG_MH.call_args[0][0]['last_alive'], 1234.0)
+
+
+class TestSsidOneStation(_AlarmCase):
+    """A7 / user question 3: all SSIDs of a call are one station."""
+
+    def test_new_once_per_base_call(self):
+        self.mh.parm_new_call_alarm = True
+        self.rx(T0, call='MD1AAA-1')
+        self.rx(T0, call='MD1AAA-7')
+        self.rx(T0, call='MD1AAA')
+        self.assertEqual(self.reasons, [('new', 0)])
+        self.assertEqual(sorted(self.mh._MH_db[0]), ['MD1AAA', 'MD1AAA-1', 'MD1AAA-7'])
+
+    def test_lastseen_uses_latest_ssid(self):
+        self.mh.parm_lastseen_alarm = 7
+        self.rx(T0, call='MD1AAA-1')
+        self.rx(T0 + timedelta(days=9), call='MD1AAA-7')                    # new SSID, base heard 9 d ago
+        self.assertEqual(self.reasons, [('lastseen', 9)])
+        self.rx(T0 + timedelta(days=10), call='MD1AAA-1')                   # -1 itself 10 d, but -7 1 d ago
+        self.assertEqual(len(self.reasons), 1)
+
+    def test_distance_once_per_base_call(self):
+        self.mh.parm_distance_alarm = 50
+        self.user_db.get_entry.return_value = _db_entry(distance=300.0)
+        self.rx(T0, call='MD1AAA-1')
+        self.rx(T0, call='MD1AAA-2')
+        self.assertEqual(self.reasons, [('dist', 0)])
+
+
+class TestDirectOnly(_AlarmCase):
+    """A7 / user question 5: distance alarm only for directly heard stations (option, default on)."""
+
+    def setUp(self):
+        super().setUp()
+        self.mh.parm_distance_alarm = 50
+        self.user_db.get_entry.side_effect = lambda call, add_new=True: _db_entry(
+            distance=400.0 if call == 'MD1FAR' else 5.0)
+
+    def test_via_digi_no_alarm_digi_itself_checked(self):
+        self.mh.process_frame(_via_frame('MD1FAR', 'MD2DIG', T0))
+        self.assertEqual(self.alarms, 0)                                    # far station, heard via digi
+        self.assertIn('MD2DIG', self.mh._MH_db[0])                          # near digi, own entry, no alarm
+
+    def test_option_off(self):
+        self.mh.parm_distance_direct_only = False
+        self.mh.process_frame(_via_frame('MD1FAR', 'MD2DIG', T0))
+        self.assertEqual(self.reasons, [('dist', 0)])
+
+    def test_direct_heard(self):
+        self.rx(T0, call='MD1FAR')
+        self.assertEqual(self.reasons, [('dist', 0)])
+
+
+class TestAutoReset(unittest.TestCase):
+    """A7 / user question 4: the alarm (symbol, GPIO) goes off n minutes after the last alarm."""
+
+    def setUp(self):
+        self.mh = MH.__new__(MH)
+        self.mh._port_handler = MagicMock()
+        self.mh.dx_alarm_trigger = True
+        self.mh.last_dx_alarm = 1000.0
+        self.mh.parm_alarm_auto_reset_min = 10
+
+    def test_resets_after_timeout(self):
+        with patch.object(ax25MHList.time, 'time', return_value=1000.0 + 599):
+            self.assertFalse(self.mh.dx_alarm_timeout_task())
+        with patch.object(ax25MHList.time, 'time', return_value=1000.0 + 600):
+            self.assertTrue(self.mh.dx_alarm_timeout_task())
+        self.mh._port_handler.api.set_dxAlarm.assert_called_once_with(False)
+
+    def test_zero_keeps_until_reset(self):
+        self.mh.parm_alarm_auto_reset_min = 0
+        with patch.object(ax25MHList.time, 'time', return_value=10 ** 9):
+            self.assertFalse(self.mh.dx_alarm_timeout_task())
+
+    def test_acknowledge_without_api(self):
+        self.mh._port_handler = None
+        self.mh.acknowledge_dx_alarm()
+        self.assertFalse(self.mh.dx_alarm_trigger)
+
+    def test_mh_task_runs_timeout_check(self):
+        self.mh._mh_inp_buffer = MagicMock(is_empty=True)
+        with patch.object(ax25MHList.time, 'time', return_value=1000.0 + 3600):
+            self.mh.mh_task()
+        self.mh._port_handler.api.set_dxAlarm.assert_called_once_with(False)
 
 
 if __name__ == '__main__':
