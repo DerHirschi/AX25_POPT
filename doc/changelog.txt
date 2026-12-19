@@ -33,6 +33,8 @@ Fixes:
   der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.
 - APRS Baken-Tracer (MH-Fenster): der gespeicherte Port wurde über die Listenposition statt
   über die Port-Nummer gesucht.
+- CLI LOC: die Antwort zeigte die Entfernung vertauscht (bei bekannter Entfernung fehlte
+  die km-Angabe, sonst stand "> 0 km" da).
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
@@ -133,6 +135,17 @@ Neue Implementierungen / Funktionen:
   - Nur ASCII, Zeilen max. 79 Zeichen, wenig Daten je Zug; das Brett bekommt
     der Spieler am Zug nach dem Zug des Gegners (sonst mit "." oder AUTO)
   - Wer POKER darf, darf auch GAME. Dauerhafte Poker-Chips/Highscore entfallen.
+- CLI-Hilfe neu (wie TNN/FBB): "?" zeigt die Befehlsnamen, "? <Befehl>" eine Zeile,
+  HELP die erlaubten Befehle nach Bereichen gruppiert, HELP <Befehl> [<Unterthema>]
+  eine Detailseite mit Syntax, Beschreibung und Beispielen, HELP INDEX alle Seiten und
+  Themen. Befehle lassen sich wie am Prompt abkürzen (HELP C = HELP CONNECT).
+  - Die Hilfe zeigt nur Befehle, die der Benutzer darf; Sysop-Teile erst nach SYS.
+  - Hilfeseiten als Textdateien in data/help/<sprache>/ (Deutsch und Englisch, andere
+    Sprachen zeigen Englisch). Eigene Seiten des Sysops in data/userdata/help/<sprache>/
+    haben Vorrang, bleiben bei Updates erhalten und wirken ohne Neustart.
+  - SEC ?, GAME ? und //H im APRS-Chat zeigen die passende Hilfeseite.
+  - Hilfeseiten für alle Befehle der Node-, Terminal- und MCast-CLI, u. a. Routing (NODES,
+    ROUTES, LINKS, ROUTING ...), IP (IPR, ARP, PING ...), SYS, SEC und TNLOG.
 
 ###########################################################################################################
 ###########################################################################################################
