@@ -9,6 +9,10 @@ Fixes:
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
   In SafeTkinterMapView wirdView wird jetzt ein korrekter User-Agent gesetzt.
+- Sicherheit: Nach "IP sperren" im Fenster Sicherheit wurde die neue Sperre manchmal nicht
+  ausgewählt (Ergebnis kam vor der aktualisierten Liste).
+- Sicherheit: Adressen in der Form ::ffff:a.b.c.d (Dual-Stack-Sockets) umgingen IP-Sperren,
+  Whitelist und Schutzliste. Sie werden jetzt wie die IPv4-Adresse behandelt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
 - Monitor: von PoPT selbst gesendete NET/ROM Frames (L4-Daten, INP-RIF, NODES)
@@ -58,6 +62,21 @@ Optimierung/Änderungen:
   APRS Bake/Digi/iGate/Tracer, APRS-Nachrichten) bieten keine virtuellen Ports (Telnet) mehr an.
 
 Neue Implementierungen / Funktionen:
+- Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
+  Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
+  Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,
+  je Regel aus / nur melden / sperren (ab Werk nur melden, fremde Protokolle sperren sofort).
+  Sperrzeit steigt bei Wiederholung, Schutzliste (Routing-Partner, UserDB-AXIP, LAN automatisch),
+  Whitelist je TCP-Dienst, an gesperrte Adressen wird nichts gesendet, optional fail2ban-Log.
+  Fenster: Tools > Sicherheit (IP-Sperren) mit Übersicht, IP-Sperren, Rufzeichen, Ereignisse,
+  Statistik, Traffic, Regeln. Die Rufzeichen-Sperrliste (bisher Fenster "Block List") ist dort
+  aufgegangen. Konsole (Sysop): SEC. Daten in data/security/. Spezifikation:
+  doc/specs/security_api.txt
+- Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
+  Fehlversuche desselben Dienstes zurück. SYS-Login (Baycom): einzelne falsche Antworten bleiben
+  absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login
+  dazwischen) ergeben eine Log-Warnung und das Ereignis "SYS-Fehlserie" (neue Regel
+  "SYS-Fehlversuche am Stück", ab Werk nur melden). SEC BAN/UNBAN/CALL loggen auf INFO.
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).
