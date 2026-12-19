@@ -133,10 +133,10 @@ class CliCmdUserDB(CliModulBase):
             self._user_db.set_distance(self._user_db_ent.call_str)
             if self._user_db_ent.Distance:
                 return "\r" \
-                       f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC}" \
+                       f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC} > {round(self._user_db_ent.Distance)} km" \
                        "\r"
             return "\r" \
-                   f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC} > {round(self._user_db_ent.Distance)} km" \
+                   f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC}" \
                    "\r"
 
         logger.error("User-DB Error. cmd_set_loc NO ENTRY FOUND !")
