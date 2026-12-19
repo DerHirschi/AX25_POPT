@@ -1,4 +1,5 @@
 import tkinter as tk
+from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 
