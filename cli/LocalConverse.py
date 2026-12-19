@@ -3,6 +3,7 @@ from datetime import datetime
 
 from cfg.constant import LO_CONV_DEF_CH_NAME
 from cfg.logger_config import logger
+from cfg.log_helpers import safe_text
 
 
 class ConverseChannel:
@@ -99,14 +100,17 @@ class LocalConverse:
         if hasattr(ch, 'remove_member'):
             ch.remove_member(connection)
         else:
-            logger.error(f"Channel {ch_id}: not exists..")
+            logger.warning(f"Converse: {connection.to_call_str} left, but channel {ch_id} does not exist")
         logger.debug(f"Converse {ch_id}: Removed participant {conn_id}")
 
     def broadcast_to_channel(self, message: b'', connection):
         """Sendet eine Nachricht an alle Teilnehmer außer dem Sender"""
         ch_id, ch = self._get_members_channel(connection)
+        if ch is None:
+            return
         ch.channel_broadcast(message, connection)
-        logger.debug(f"Channel-MSG {ch_id}: {message}")
+        # No user text in the log (user data), only who and how much
+        logger.debug(f"Converse CH {ch_id}: message from {connection.to_call_str}, len={len(message)}")
 
     def broadcast_sysMsg_to_converse(self, message: b'', connection):
         conn_id = int(connection.ch_index)
@@ -117,7 +121,7 @@ class LocalConverse:
                 if conn_id == ch_conn_id:
                     continue
                 connection.send_data(message)
-        logger.debug(f"Converse-MSG: {message}")
+        logger.debug(f"Converse: system message: {safe_text(message.decode('UTF-8', 'replace'))}")
 
     ##########################################
     def _get_members_channel(self, connection):
@@ -126,7 +130,7 @@ class LocalConverse:
             ch_id = self._participants.get(conn_id)
         channel = self._channels.get(ch_id, None)
         if channel is None:
-            logger.error(f"Channel Name: {ch_id} not exists..")
+            logger.warning(f"Converse: {connection.to_call_str} is not in a channel (channel {ch_id})")
         return ch_id, channel
 
     ##########################################

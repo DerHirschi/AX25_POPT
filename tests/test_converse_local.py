@@ -242,6 +242,18 @@ class TestFixes(_Base):
         a.cli_exec(b'/U\r')                                              # was: AttributeError
         self.assertIn(' MD1AAA\r', text(sent_a))
 
+    def test_f7_no_user_text_in_log(self):
+        with self.assertLogs('PoPT', level='DEBUG') as cm:
+            self.a.cli_exec(b'secret words\r')
+        self.assertFalse(any('secret' in line for line in cm.output))
+        self.assertTrue(any('len=' in line for line in cm.output))
+
+    def test_f7_text_from_non_participant(self):
+        self.lc.remove_participant(self.conn_a)
+        with self.assertLogs('PoPT', level='DEBUG') as cm:
+            self.lc.broadcast_to_channel(b'x\r', self.conn_a)            # was: AttributeError on None
+        self.assertFalse(any(line.startswith('ERROR') for line in cm.output))
+
 
 if __name__ == '__main__':
     unittest.main()
