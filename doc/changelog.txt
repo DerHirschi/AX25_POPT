@@ -63,6 +63,9 @@ Optimierung/Änderungen:
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
   APRS Bake/Digi/iGate/Tracer, APRS-Nachrichten) bieten keine virtuellen Ports (Telnet) mehr an.
+- Routing-Fenster, Reiter Debug: Dateigröße, Anzahl Dateien und Statusblock-Intervall des
+  routing.log einstellbar (mit Bereich und Plattenbedarf); Feld "Markierung setzen" schreibt
+  eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
 
 Neue Implementierungen / Funktionen:
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
