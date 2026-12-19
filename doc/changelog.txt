@@ -25,6 +25,28 @@ Fixes:
   negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen
 - Fehlendes APRS Symbol "/~" & "\~"
+- APRS-Digi: Ein Pfad mit "TRACE" ohne SSID brach die Verarbeitung des Pakets mit einem
+  Fehler ab; ungültige SSIDs im Pfad erzeugten eine ERROR-Zeile. Sendeverhalten unverändert.
+- APRS-Einstellungen: Ausschalten von APRS-IS ohne bestehende Verbindung führte zu einem Fehler.
+  Digi-Einstellungen (und beim IGate Doppelpaket-Zeit/fehlendes Rufzeichen) gelten jetzt nach
+  dem Speichern sofort, nicht erst nach einem Neustart.
+- APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
+  jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
+- APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur
+  vom APRS-Server) und in der IGate-Tabelle angezeigt. Sie werden nicht digipeatet/gegated.
+- APRS-Nachrichten: Wiederholungen und Kopien (über andere Digis/APRS-Server) wurden jedes Mal
+  neu gespeichert, angezeigt und gemeldet (auch im CLI-Chat). Jetzt nur einmal; die Bestätigung
+  (ACK) wird wie bisher für jede Kopie gesendet.
+- APRS-WX: Die Korrektur fehlerhafter Wetterwerte (Feuchte "h100", Luftdruck mit 4 Stellen)
+  veränderte auch Kommentare, Rufzeichen und Pfad ("b9" → "b09"). Sie wirkt jetzt nur auf die Wetterfelder.
+- APRS-IGate-Monitor: IS→RF-Pakete erscheinen nur noch, wenn der Port das Frame wirklich
+  angenommen hat (bisher auch bei abgelehnten Frames als "gegated" angezeigt).
+- APRS-Monitor: IGate- und Digi-Tabelle werden nur noch aus dem GUI-Thread aktualisiert
+  (vorher direkt aus den Empfangs-Threads, mit Tk-Zugriff außerhalb des GUI-Threads).
+- APRS-IGate IS→RF ist vorerst gesperrt: Es wird nichts vom APRS-IS auf HF gesendet, auch wenn
+  die Option eingeschaltet ist (Warnung im Log). Die Funktion wird standardkonform neu gebaut.
+- APRS-Monitor: Warteschlange begrenzt (auch bei ausgeblendetem Fenster wuchs sie bisher ohne Ende);
+  bei Überlauf werden die ältesten Aktualisierungen verworfen (Warnung im Log, höchstens einmal pro Minute).
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
