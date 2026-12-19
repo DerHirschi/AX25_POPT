@@ -1,3 +1,4 @@
+import errno
 import socket
 import time
 
@@ -10,6 +11,15 @@ from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
 from fnc.os_fnc import is_linux, is_macos
 
+
+
+def _log_close_error(port_id, ex: Exception):
+    """ Closing a device that is already gone (EBADF, ENOTCONN, EPIPE) is normal at shutdown: DEBUG.
+    Anything else while closing: one WARNING line. """
+    if isinstance(ex, OSError) and ex.errno in (errno.EBADF, errno.ENOTCONN, errno.EPIPE):
+        logger.debug(f"Port {port_id}: closing device: {ex}")
+        return
+    logger.warning(f"Port {port_id}: error while closing device: {ex!r}")
 
 class KISSSerial(AX25Port):
     def __init__(self, port_id: int, popt_handler):
@@ -137,7 +147,7 @@ class KISSSerial(AX25Port):
                 self.device.close()
             # self.device_is_running = False
         except Exception as e:
-            logger.warning(self._logTag + f"Error while closing: {e}")
+            _log_close_error(self.port_id, e)
         self.device_is_running = False
         # self.ende = True
 
@@ -172,9 +182,9 @@ class KISSSerial(AX25Port):
                     return None
                 except Exception as e:
                     self.close_device()
-                    logger.error(f"Port {self.port_id}: Reinit Failed !! {self._port_param}")
-                    logger.error(f"Port {self.port_id}: Error: {e}")
-                    raise AX25DeviceERROR
+                    logger.error(f"Port {self.port_id}: serial device reinit failed: {e}")
+                    logger.debug(f"Port {self.port_id}: device parameter {self._port_param}")
+                    raise AX25DeviceERROR(e, self)
 
             if recv_buff:
                 de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
@@ -293,15 +303,13 @@ class KissTCP(AX25Port):
             self.device.shutdown(socket.SHUT_RDWR)
             self.device.close()
         except Exception as e:
-            logger.error(f"Port {self.port_id}: Error while closing Port !")
-            logger.error(f"Port {self.port_id}: {e}")
+            _log_close_error(self.port_id, e)
             self.device_is_running = False
             if self.device is not None:
                 try:
                     self.device.close()
                 except Exception as e:
-                    logger.error(f"Port {self.port_id}: Error while closing Port !")
-                    logger.error(f"Port {self.port_id}: {e}")
+                    _log_close_error(self.port_id, e)
 
         finally:
             self.device_is_running = False

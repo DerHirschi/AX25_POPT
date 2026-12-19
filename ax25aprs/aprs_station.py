@@ -46,6 +46,7 @@ class APRSmain(object):
         self._digi              = APRSDigiPeater(self)
         """ Loop Control """
         self.loop_is_running            = False
+        self._ais_closing               = False     # own close(): socket errors that follow are expected
         self._non_prio_task_timer       = time.time()
         self._parm_non_prio_task_timer  = 1
         """ Watchdog """
@@ -126,6 +127,10 @@ class APRSmain(object):
                                host=ais_host[0],
                                port=ais_host[1],
                                skip_login=False)
+        self._ais_closing = False
+        # aprslib logs socket errors itself (ERROR); after our own close() they are expected noise
+        if self._ais_log_filter not in self._ais.logger.filters:
+            self._ais.logger.addFilter(self._ais_log_filter)
         try:
             self._ais.connect()
         except aprslib.ConnectionError:
@@ -203,7 +208,7 @@ class APRSmain(object):
         if self._ais is not None:
             if self._ais_active:
                 # print("APRS-Consumer start")
-                logger.info("APRS-IS: Consumer start")
+                logger.info("APRS-IS: consumer started")
                 # while self.loop_is_running:
                 self.loop_is_running = True
                 try:
@@ -212,26 +217,22 @@ class APRSmain(object):
                                        immortal=False,
                                        raw=False)
 
-                except ValueError:
-                    # print("APRS-Consumer ValueError")
-                    logger.error("APRS-IS: Consumer ValueError")
-                except aprslib.LoginError:
-                    # print("APRS-Consumer LoginError")
-                    logger.error("APRS-IS: Consumer LoginError")
-                except aprslib.ConnectionError:
-                    # print("APRS-Consumer Connection Error")
-                    logger.error("APRS-IS: Consumer Connection Error")
-                except OSError:
-                    logger.error("APRS-IS: Consumer OS Error")
                 except Exception as ex:
-                    logger.error(f"APRS-IS: Error: {ex}")
+                    if self._ais_closing:
+                        logger.debug(f"APRS-IS: consumer ended while closing: {ex!r}")
+                    elif isinstance(ex, aprslib.LoginError):
+                        logger.error(f"APRS-IS: consumer stopped, login error: {ex}")
+                    elif isinstance(ex, (aprslib.ConnectionError, OSError, ValueError)):
+                        # server/network side: not our error, the watchdog reconnects
+                        logger.warning(f"APRS-IS: consumer stopped, connection lost: {ex!r}")
+                    else:
+                        logger.error(f"APRS-IS: consumer stopped: {ex!r}", exc_info=True)
 
                 self.loop_is_running = False
 
                 if self._ais is not None:
                     self._ais.close()
-                # print("APRS-Consumer ENDE")
-                logger.info("APRS-IS: Consumer ENDE")
+                logger.info("APRS-IS: consumer stopped")
 
     def ais_tx(self, ais_pack):
         if self._ais is not None:
@@ -243,9 +244,14 @@ class APRSmain(object):
                     del self._ais
                     self._ais = None
 
+    def _ais_log_filter(self, record):
+        """ Filter on the aprslib logger: drops its socket errors while we close the connection. """
+        return not self._ais_closing
+
     def ais_close(self):
         logger.info("APRS-IS: close")
         if self._ais is not None:
+            self._ais_closing = True
             self.loop_is_running = False
             try:
                 self._ais.sendall(" ")

@@ -1288,8 +1288,12 @@ class AX25Port(object):
                 if buf and buf.raw_data:
                     self._process_rx_buf(buf)
             except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
-                # the exceptions do not log themselves any more: one line here
-                logger.error(f"Port {self.port_id}: port loop stopped: {ex}")
+                # the exceptions do not log themselves any more: one line here; when the port is
+                # being closed (loop flag already off) the device error is expected -> DEBUG
+                if self._loop_is_running:
+                    logger.error(f"Port {self.port_id}: port loop stopped: {ex}")
+                else:
+                    logger.debug(f"Port {self.port_id}: port loop ended while closing: {ex}")
                 break
             # Port Tasker
             self._task_Port()
