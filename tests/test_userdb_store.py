@@ -256,6 +256,15 @@ class UserDBConcurrencyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIn('MD9NEW', db.db)
 
 
+class UserDBLogTest(TmpDataDirMixin, unittest.TestCase):
+    def test_new_entry_is_not_logged_on_info(self):
+        from cfg.logger_config import logger
+        db = _new_db()
+        with self.assertLogs(logger, level='DEBUG') as logs:
+            db.get_entry('MD7ABC', add_new=True)
+        self.assertEqual([r.levelname for r in logs.records], ['DEBUG'])
+
+
 class _NoCtx:
     def __enter__(self):
         return self

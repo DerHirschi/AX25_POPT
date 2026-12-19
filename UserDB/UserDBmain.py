@@ -330,7 +330,8 @@ class UserDB:
         call_tup = call_tuple_fm_call_str(call_str)
         # if call_tup[0] not in self.db.keys():
         # print('# User DB: New User added > ' + call_str)
-        logger.info('User DB: New User added > ' + call_str)
+        # U13: one line per heard station (thousands with APRS-IS) is DEBUG (LOG_LEITFADEN)
+        logger.debug(f"User-DB: new entry {call_str}")
         self.db[call_str] = Client()
         self.db[call_str].call_str = str(call_str)
         self.db[call_str].Call = str(call_tup[0])
