@@ -1,0 +1,12 @@
+# PoPT CLI-Hilfe (mh, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short MH-Liste: gehörte Stationen
+@syntax MH [anzahl]
+@syntax MH <port> [anzahl]
+@see LMH, PATH, AXIP
+Von diesem PoPT gehörte Stationen, die neuesten zuerst.
+Eine erste Zahl kleiner als die Anzahl der Ports gilt als Port, sonst als
+Anzahl (Standard 20). Eine Zahl nach dem Port ist die Anzahl.
+Ohne Parameter: alle Ports.
+Beispiele:
+  MH
+  MH 1 30

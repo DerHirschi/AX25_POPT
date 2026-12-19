@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (tnlog, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Telnet-Zugriffslog (Sysop)
+@syntax TNLOG [n] [call|ip-anfang]
+@syntax TNLOG F [n] [call|ip-anfang]
+@syntax TNLOG S
+Letzte n Einträge des Telnet-Zugriffslogs (Standard 20, max. 200),
+gefiltert nach Rufzeichen oder dem Anfang einer IP-Adresse. F = nur
+fehlgeschlagene Logins und abgewiesene Verbindungen, S = jetzt verbundene
+Telnet-Benutzer.
+Nur die Einträge des laufenden PoPT; der ganze Verlauf steht in der GUI.

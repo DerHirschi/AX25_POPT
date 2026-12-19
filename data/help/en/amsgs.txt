@@ -1,0 +1,5 @@
+# PoPT CLI help (amsgs, en) - lines <= 79 chars, see data/help/README.txt
+@short Your APRS messages
+@syntax AMSGS [count]
+@see ACHAT, ACLEAR
+APRS messages from and to your call, default 15.

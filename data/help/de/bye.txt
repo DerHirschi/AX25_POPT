@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (bye, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Tschüss: Verbindung trennen (wie QUIT)
+@syntax BYE
+@see QUIT
+Wie QUIT.

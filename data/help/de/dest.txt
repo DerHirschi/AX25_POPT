@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (dest, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short FlexNet-Ziele
+@syntax D [*]
+@syntax D [-]<qualität> [<<nachbar>] [maske]
+@syntax D <call>
+@see NODES, ROUTES
+Wie NODES, für FlexNet-Ziele mit ihren SSID-Bereichen.
+D <call> zeigt die Wege zu diesem Ziel und startet einen Routentest; die
+Antwort kommt, sobald sie zurück ist (bis 2 Minuten).
+Von einem Port mit Portfilter (z. B. Telnet) geht der Routentest nur über
+einen erlaubten ersten Nachbarn.

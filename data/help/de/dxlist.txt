@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (dxlist, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short DX-/Tracer-Alarmliste
+@syntax DXLIST [anzahl]
+@see MH, ATR
+Letzte DX- und Tracer-Alarme dieser Station, Standard 10 Einträge.

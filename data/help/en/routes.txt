@@ -1,0 +1,11 @@
+# PoPT CLI help (routes, en) - lines <= 79 chars, see data/help/README.txt
+@short Routing links (neighbours)
+@syntax R [*|+]
+@syntax R <call>
+@see LINKS, NODES, L4PARMS
+R lists the links to the neighbour nodes with quality and state.
+R * (or R +) also shows the software version of the neighbours.
+R <call> shows this link and all nodes routed over it.
+@sysop
+R <call> QUAL=<n> CONSTATUS=0|1 sets quality and connect status of an
+N- link (TheNetNode RoutesL4Para).

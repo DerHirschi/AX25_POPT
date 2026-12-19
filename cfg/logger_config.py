@@ -58,11 +58,15 @@ f_mode = 'a'
 # Size limits and retention (config key 'logging', see getNew_logging_cfg / apply_logging_cfg)
 LOG_LIMITS = dict(retention_days=(30, 1, 3650), max_mb=(20, 1, 1000), files=(5, 1, 50))
 # log files that prune_old_logs may delete (own writers like routing.log/security.log rotate themselves)
-LOG_PRUNE_PREFIXES = ('popt', 'log_book', 'bbs', 'admin', 'netrom_traffic')
+LOG_PRUNE_PREFIXES = ('popt', 'log_book', 'bbs', 'admin', 'netrom_traffic', 'cmd')
+# switches in 'log_cfg' (bool, default)
+LOG_SWITCHES = dict(cmd_log=True)      # CLI command log cmd<yymmdd>.log (written by cli/)
 
 
 def getNew_logging_cfg() -> dict:
-    return {key: limits[0] for key, limits in LOG_LIMITS.items()}
+    cfg = {key: limits[0] for key, limits in LOG_LIMITS.items()}
+    cfg.update(LOG_SWITCHES)
+    return cfg
 
 
 def normalize_logging_cfg(cfg) -> dict:
@@ -72,15 +76,18 @@ def normalize_logging_cfg(cfg) -> dict:
             out[key] = min(high, max(low, int((cfg or {}).get(key, default))))
         except (TypeError, ValueError):
             out[key] = default
+    for key, default in LOG_SWITCHES.items():
+        val = (cfg or {}).get(key, default)
+        out[key] = val if isinstance(val, bool) else default
     return out
 
 
 class _MainLogFilter(logging.Filter):
-    """ Main log: the log book has its own file; BBS and PRP admin only from WARNING on (their
-    complete logs have own files). A filter on the file handler, not propagate=False: the PRP
+    """ Main log: the log book and the CLI command log have own files; BBS and PRP admin only
+    from WARNING on (their complete logs have own files). A filter on the file handler, not propagate=False: the PRP
     log stream hangs at the root logger and needs these records. """
     def filter(self, record):
-        if record.name == 'Logbook':
+        if record.name in ('Logbook', 'CmdLog'):
             return False
         if record.name in ('BBS', 'PRP-Admin'):
             return record.levelno >= logging.WARNING
@@ -262,6 +269,17 @@ if CONSOLE_LOG:
     streamHandler = logging.StreamHandler()
     streamHandler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s"))
     PRP_ADMIN_LOG.addHandler(streamHandler)
+
+###########################################
+# CLI Command Log # one line per CLI command, written by cli/ (switch log_cfg['cmd_log'])
+# Not in the main log (_MainLogFilter) and not in the PRP log stream (unknown source name there).
+CMD_LOG = logging.getLogger('CmdLog')
+if not CMD_LOG.handlers:
+    fileHandler_cmd = logging.FileHandler(f'{CFG_logging_path}cmd{dt_str}.log', mode='a', encoding='utf-8')
+    fileHandler_cmd.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
+                                                   datefmt=LOG_DATEFMT))
+    CMD_LOG.setLevel(logging.INFO)
+    CMD_LOG.addHandler(fileHandler_cmd)
 
 ###########################################
 # NetRom Traffic Log #

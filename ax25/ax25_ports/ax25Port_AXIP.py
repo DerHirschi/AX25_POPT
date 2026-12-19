@@ -1,12 +1,14 @@
+import logging
 import socket
 
 from ax25 import crc_x25
-from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail
+from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from fnc.socket_fnc import get_ip_by_hostname
 from core.security import get_security
 
@@ -27,12 +29,12 @@ class AXIP(AX25Port):
 
         if self._loop_is_running:
             # print("AXIP Client INIT")
-            logger.info(f"Port {self.port_id}: AXIP Client INIT")
             if not self._port_param[0]:
                 hostname = socket.gethostname()
                 self._port_param = socket.gethostbyname(hostname), self._port_param[1]
             own_ipAddr = self._port_param[0]
-            logger.info(f"Port {self.port_id}: AXIP bind on IP: {own_ipAddr}")
+            logger.info(f"Port {self.port_id}: AXIP init, UDP port {self._port_param[1]}")
+            logger.debug(f"Port {self.port_id}: AXIP bind {fmt_addr((own_ipAddr, self._port_param[1]))}")
             # sock_timeout = 0.1
 
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_DGRAM)
@@ -44,7 +46,7 @@ class AXIP(AX25Port):
             try:
                 self.device.bind(self._port_param)
             except Exception as e:
-                logger.error(f"Port {self.port_id}: Error {e}")
+                logger.error(f"Port {self.port_id}: AXIP bind failed ({fmt_addr(self._port_param)}): {e}")
                 # self.device.shutdown(socket.SHUT_RDWR)
                 # self.device.close()
                 # self.device_is_running = False
@@ -55,14 +57,14 @@ class AXIP(AX25Port):
             get_security().register_service('axip', proto='udp', port_id=self.port_id, local=self._port_param)
             # MCast
             if self._port_cfg.get('parm_axip_Multicast', False):
-                logger.info(f"Port {self.port_id}: Set Multicast to Server !!")
+                logger.info(f"Port {self.port_id}: AXIP port serves multicast")
                 self._mcast_server = self._popt_handler.get_mcast_server()
                 if hasattr(self._mcast_server, 'set_mcast_port'):
                     try:
                         self._mcast_server.set_mcast_port(self)
                     except MCastInitError:
                         # self._mcast_server = None
-                        logger.error(f"Port {self.port_id}: Set Multicast Server failed !!")
+                        logger.error(f"Port {self.port_id}: multicast server not set (already set or no port)")
 
     def close_device(self):
         # self._mcast_server = None
@@ -72,17 +74,16 @@ class AXIP(AX25Port):
             return
         try:
             # print("Try Close AXIP")
-            logger.info(f"Port {self.port_id}: Try Close AXIP")
             self.device.close()
         except Exception as e:
-            logger.error(f"Port {self.port_id}: Close AXIP except: {e}")
+            log_close_error(self.port_id, e)
             # print(f"Try Close AXIP except: {e}")
         finally:
             self.device_is_running = False
             if self.device is not None:
                 self.device.close()
             # print("AXIP FINALLY")
-            logger.info(f"Port {self.port_id}: Close AXIP done")
+            logger.info(f"Port {self.port_id}: AXIP closed")
 
     def _rx(self):
         #self.port_w_dog = time.time()
@@ -116,7 +117,8 @@ class AXIP(AX25Port):
         except BlockingIOError:
             return RxBuf()  # Keine Daten verfügbar
         except Exception as e:
-            logger.error(f"Port {self.port_id}: Error in _rx: {e}")
+            log_throttled(logger, logging.ERROR, ('axip_rx', self.port_id),
+                          f"Port {self.port_id}: AXIP RX failed: {e!r}")
             return RxBuf()
 
     def _tx_device(self, frame, tnc_channel=0, multicast=True):
@@ -145,19 +147,18 @@ class AXIP(AX25Port):
             security.count('axip', axip_add, tx=len(frame.data_bytes) + 2, port_id=self.port_id)
             # self.device.settimeout(0.1)
         except (ConnectionRefusedError, ConnectionError, socket.timeout, socket.error) as e:
-            logger.warning(f"Port {self.port_id}: Error. Cant send Packet to AXIP Device. Try Reinit Device {frame.axip_add}")
-            logger.warning('{}'.format(e))
+            log_throttled(logger, logging.WARNING, ('axip_tx', self.port_id),
+                          f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} failed, reinit: {e}")
             try:
                 self.init()
             except AX25DeviceFAIL:
-                logger.error(f"Port {self.port_id}: Error. Reinit AXIP Failed !! {self._port_param}")
+                logger.error(f"Port {self.port_id}: AXIP reinit failed ({fmt_addr(self._port_param)})")
                 raise AX25DeviceFAIL
         except OSError:
             pass
         except TypeError as e:
-            logger.error(f"Port {self.port_id}: TypeError AXIP Dev !!! \n {e}")
-            logger.error(frame.axip_add)
-            logger.error(frame.data_bytes + calc_crc)
+            logger.error(f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} failed: {e!r}")
+            logger.debug(f"Port {self.port_id}: AXIP TX frame {frame.data_bytes + calc_crc!r}")
         """
         if all((
                 hasattr(self._mcast_server, 'mcast_tx'),

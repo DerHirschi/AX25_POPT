@@ -1,0 +1,10 @@
+# PoPT CLI help (l4parms, en) - lines <= 79 chars, see data/help/README.txt
+@short L4 parameters of N- links
+@syntax L4
+@see PARMS, ROUTES
+Shows the L4 parameters for N- links (TheNetNode L4PARMS)
+with number, name, value and limits.
+@sysop
+L4 <number|name> <value> changes one value (name may be abbreviated).
+Example:
+  L4 1 50

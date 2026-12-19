@@ -1,0 +1,5 @@
+# PoPT CLI help (info, en) - lines <= 79 chars, see data/help/README.txt
+@short Info text of this station
+@syntax INFO
+@see INFO, LINFO, NEWS
+Shows the short info text the sysop has written for this station.

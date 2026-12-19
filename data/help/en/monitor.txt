@@ -1,0 +1,11 @@
+# PoPT CLI help (monitor, en) - lines <= 79 chars, see data/help/README.txt
+@short Monitor: watch the traffic of a port
+@syntax MONITOR <port>
+@syntax MONITOR <port> +|- <call> [call ...]
+@see PORT
+Shows the frames heard on <port> in your session. + <calls> shows only
+frames of these calls, - <calls> hides them. Your own traffic is not shown.
+MONITOR without parameter stops the monitor.
+Examples:
+  MON 1
+  MON 1 + MD1ABC MD2XYZ

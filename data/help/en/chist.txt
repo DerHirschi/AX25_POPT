@@ -1,0 +1,5 @@
+# PoPT CLI help (chist, en) - lines <= 79 chars, see data/help/README.txt
+@short Connect history of the last 30 days
+@syntax CHIST
+@see CSTAT
+Finished connects to this station during the last 30 days.

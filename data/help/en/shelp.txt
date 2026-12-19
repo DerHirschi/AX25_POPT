@@ -1,0 +1,7 @@
+# PoPT CLI help (shelp, en) - lines <= 79 chars, see data/help/README.txt
+@short Short help: command names or one line
+@syntax ?
+@syntax ? <command>
+@see HELP
+? alone lists the names of the commands you may use.
+? <command> shows one line: name, short form and what it does.

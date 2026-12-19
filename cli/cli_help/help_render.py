@@ -1,0 +1,167 @@
+"""
+Output of the CLI help (pure functions, no CLI object needed): packet radio friendly,
+lines <= 79 chars, CR line ends, no tabs, no padding.
+
+    ?               short_list()     command names (unchanged format)
+    ? <cmd>         one_line()       one line: NAME (short form)  one-liner
+    HELP            help_list()      commands with one-liner, grouped by area, hint line
+    HELP <cmd> [s]  detail_page()    syntax, text, examples, sysop part, access, see also
+    HELP INDEX      index_page()     commands with a help file and topics
+"""
+from cli.cli_help.registry import AREAS, ACCESS_SYSOP
+from fnc.str_fnc import zeilenumbruch
+
+MAX_COLS = 79
+
+AREA_TITLES = {
+    'general': 'General', 'node': 'Node / connect', 'mh': 'MH / heard', 'stat': 'Statistics',
+    'info': 'Info', 'user': 'User data', 'aprs': 'APRS', 'cli': 'CLI settings', 'game': 'Games',
+    'routing': 'Routing (NET/ROM, FlexNet)', 'ip': 'IP', 'bbs': 'BBS / mail', 'mcast': 'Multicast',
+    'conv': 'Converse', 'sysop': 'Sysop',
+}
+
+# Umlauts etc. for user encodings that cannot show them (otherwise dropped by 'ignore')
+_TRANSLIT = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss',
+             'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c',
+             '–': '-', '—': '-', '„': '"', '“': '"', '”': '"', '‚': "'", '‘': "'", '’': "'", '…': '...'}
+
+
+def transliterate(text: str, encoding: str) -> str:
+    """ Replace characters the user encoding cannot show (help texts only). """
+    try:
+        text.encode(encoding)
+        return text
+    except (UnicodeEncodeError, LookupError):
+        pass
+    out = []
+    for ch in text:
+        try:
+            ch.encode(encoding)
+            out.append(ch)
+        except (UnicodeEncodeError, LookupError):
+            out.append(_TRANSLIT.get(ch, ch))
+    return ''.join(out)
+
+
+def short_form(name: str, min_len: int) -> str:
+    """ 'CONNECT', 1 -> 'C'; '' if there is no shorter priority form. """
+    if min_len and 0 < min_len < len(name):
+        return name[:min_len]
+    return ''
+
+
+def title(name: str, min_len: int) -> str:
+    sf = short_form(name, min_len)
+    return f'{name} ({sf})' if sf else name
+
+
+def fit_lines(lines) -> list:
+    """ Free text is wrapped at word boundaries, indented lines (syntax, examples) are cut. """
+    out = []
+    for line in lines:
+        line = line.rstrip().replace('\t', ' ')
+        if len(line) <= MAX_COLS:
+            out.append(line)
+        elif line.startswith(' '):
+            out.append(line[:MAX_COLS])
+        else:
+            out.extend(zeilenumbruch(line, MAX_COLS, '\n').split('\n'))
+    return out
+
+
+def short_list(names, prefix='') -> str:
+    """ '?' output: unchanged format of the old cmd_shelp (names only). """
+    ret = '\r # '
+    c = 0
+    for k in sorted(names):
+        ret += (k + ' ')
+        if len(ret) - c > 60:
+            ret += '\r # '
+            c += 60
+    ret += '\r\r'
+    return ret
+
+
+def one_line(name: str, min_len: int, short: str) -> str:
+    head = title(name, min_len)
+    line = f'{head:13} {short}' if short else head
+    return '\r' + fit_lines([line])[0] + '\r'
+
+
+def help_list(entries, prefix='', heading='Help', hint=True) -> str:
+    """ entries: [(name, area, short)], short '' = not listed (as before).
+        Grouped by area in AREAS order; inside a group alphabetical. """
+    groups = {}
+    for name, area, short in entries:
+        if not short:
+            continue
+        groups.setdefault(area if area in AREAS else 'general', []).append((name, short))
+    ret = f'\r=== {heading} ===\r'
+    for area in AREAS:
+        if area not in groups:
+            continue
+        if len(groups) > 1:
+            ret += f'-- {AREA_TITLES.get(area, area)} --\r'
+        for name, short in sorted(groups[area]):
+            ret += fit_lines([' {}{:10} = {}'.format(prefix, name, short)])[0] + '\r'
+    if hint:
+        ret += f' {prefix}? <cmd> = one line, {prefix}HELP <cmd> = details, {prefix}HELP INDEX = topics\r'
+    return ret + '\r'
+
+
+def access_line(access: str) -> str:
+    return 'Access: sysop (SYS login)' if access == ACCESS_SYSOP else 'Access: by user level'
+
+
+def detail_page(name: str, min_len: int, short: str, page=None, sub: str = '', is_sysop=False,
+                access='') -> str:
+    """ Detail page of a command; page = HelpPage or None (only the one-liner then). """
+    lines = [f'=== {title(name, min_len)}{(" " + sub) if sub else ""} ===']
+    if page is not None and sub:
+        section = page.subs.get(sub.upper())
+        lines += section.body
+        if is_sysop:
+            lines += section.sysop
+    else:
+        if page is not None and page.syntax:
+            lines.append('Syntax: ' + page.syntax[0])
+            lines += ['        ' + s for s in page.syntax[1:]]
+        text = page.main.body if page is not None else []
+        if text:
+            lines += text
+        elif short:
+            lines.append(short)
+        if page is not None and is_sysop:
+            lines += page.main.sysop
+        if page is not None and page.subs:
+            lines.append('More: ' + ', '.join(f'HELP {name} {s}' for s in sorted(page.subs)))
+        foot = access_line(access)
+        if page is not None and page.see:
+            foot = f'{foot:27}See also: ' + ', '.join(page.see)
+        lines.append(foot)
+    return '\r' + '\r'.join(fit_lines(lines)) + '\r'
+
+
+def topic_page(name: str, page, is_sysop=False) -> str:
+    lines = [f'=== {name.upper()} ===']
+    if page.short and not page.main.body:
+        lines.append(page.short)
+    lines += page.main.body
+    if is_sysop:
+        lines += page.main.sysop
+    return '\r' + '\r'.join(fit_lines(lines)) + '\r'
+
+
+def index_page(cmd_names, topics) -> str:
+    """ HELP INDEX: commands with a help page, then topics; 7 per line like TNN. """
+    def rows(names):
+        names = sorted(names)
+        return [' ' + ' '.join(f'{n:10}' for n in names[i:i + 7]).rstrip() for i in range(0, len(names), 7)]
+    lines = ['HELP - Index:'] + rows(cmd_names)
+    if topics:
+        lines += ['Topics:'] + rows(topics)
+    return '\r' + '\r'.join(lines) + '\r'
+
+
+def no_help(text: str) -> str:
+    return f"\rNo HELP available for '{text}'.\r"

@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (bell, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Sysop rufen
+@syntax BELL [text]
+Lässt es am Terminal des Sysops klingeln, mit optionalem kurzen Text.
+Nur einmal je Verbindung.

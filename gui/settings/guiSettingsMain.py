@@ -10,6 +10,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.one_wire_fnc import is_1wire_device
 from fnc.str_fnc import get_strTab, lob_gen
+from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
 from gui.settings.guiBeaconSettings import BeaconSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
@@ -64,6 +65,7 @@ class SettingsMain(tk.Toplevel):
             'F-Text'            : FTextSettings,
             'MCast'             : MulticastSettings,
             'RX-Echo'           : RxEchoSettings,
+            'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire
         if is_1wire_device():
@@ -108,6 +110,10 @@ class SettingsMain(tk.Toplevel):
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
 
     ################################################
+    def reinit_tabs(self):
+        """ Rebuild all tabs from POPT_CFG (after a config import, gui/settings/cfg_transfer). """
+        self._reinit_tabs()
+
     def _reinit_tabs(self):
         try:
             ind = self._tabControl.index(self._tabControl.select())

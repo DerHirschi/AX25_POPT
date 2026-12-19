@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (lang, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Sprache der CLI-Texte wechseln
+@syntax LANG <DE|EN|NL|FR|CZ|PL|PT|IT|RU|UA|ESP>
+@see ENCODER, HELP
+Setzt die Sprache für CLI-Texte und Hilfeseiten. Noch nicht übersetzte
+Hilfeseiten erscheinen auf Englisch.
+Beispiel:
+  LANG EN
