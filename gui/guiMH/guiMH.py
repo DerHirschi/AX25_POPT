@@ -716,6 +716,8 @@ class MHWin(tk.Toplevel):
             port = ent.get('port_id', -1)
             if self._port_filter_var.get() != str(port) and self._port_filter_var.get():
                 continue
+            if len(self._alarm_tree_data) >= MH_MAX_ROWS:     # G3: display limit, newest first
+                break
             call   = ent.get('call_str', '')
             mh_ent = mh.mh_get_data_fm_call(call, port)
             mh_ent: MyHeard

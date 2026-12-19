@@ -10,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, fetch_conn_hist, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
+from gui.gui_classes.table_models import traces_change_key
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
@@ -41,7 +42,7 @@ class SideTabbedFrame:
         self._mh_iid_map  = {}  # Map: unique_key (z.B. call-port) -> Treeview IID
         # Tracer Tab
         self._trace_tree_data       = []
-        self._trace_tree_data_old   = {}
+        self._trace_tree_data_old   = None     # change key (table_models.traces_change_key)
         # Connect Tab
         self._connects_iid_map  = {}  # Map: ch_id -> Treeview IID
         # Connect History (G3: display limit, reset detection – conn_hist_model)
@@ -1053,8 +1054,9 @@ class SideTabbedFrame:
     def _format_trace_tree_data(self):
         port_handler = self._root_class.get_PH_mainGUI()
         traces: dict = dict(port_handler.get_aprs_ais().tracer_traces_get())
-        if self._trace_tree_data_old != len(str(traces)):
-            self._trace_tree_data_old = len(str(traces))
+        change_key = traces_change_key(traces)
+        if self._trace_tree_data_old != change_key:
+            self._trace_tree_data_old = change_key
             self._trace_tree_data = []
             for k in traces.keys():
                 pack: dict = traces[k][-1]
