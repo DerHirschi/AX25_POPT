@@ -10,6 +10,9 @@ from cfg.popt_config import POPT_CFG
 from cfg.rx_echo_cfg import apply_links
 from fnc.str_fnc import get_strTab
 
+# Upper limit for one port to end its thread/device (close_port)
+PORT_CLOSE_TIMEOUT = 10.0
+
 class RxEchoVars(object):
     def __init__(self, port_id: int):
         self.port_id = port_id
@@ -24,7 +27,8 @@ class PortManager:
         """ PoPT Ports """
         self.ax25_ports         = {}
         self.rx_echo            = {}
-        self.rx_echo_on         = False
+        # saved switch (GUI: guiMain sets it again fm its var); needed without GUI too
+        self.rx_echo_on         = bool(POPT_CFG.load_guiPARM_main().get('gui_cfg_rx_echo', False))
         self._glb_port_blocking = 1
         """ Thread Garbage Collector """
         self._thread_manager    = popt_handler.thread_manager
@@ -129,7 +133,7 @@ class PortManager:
 
     # =================================
     # Close
-    def close_port(self, port_id: int):
+    def close_port(self, port_id: int, timeout=PORT_CLOSE_TIMEOUT):
         # self.sysmsg_to_gui(get_strTab('close_port', POPT_CFG.get_guiCFG_language()).format(port_id))
         # self.sysmsg_to_gui('Info: Versuche Port {} zu schließen.'.format(port_id))
         logger.debug(f'PortManager: closing port {port_id}')
@@ -144,7 +148,11 @@ class PortManager:
                 time.sleep(1)
             port.close()
 
+            deadline = time.monotonic() + timeout
             while not port.ende:
+                if time.monotonic() > deadline:
+                    logger.error(f"PortManager: port {port_id} did not close within {timeout} s, giving up")
+                    break
                 log_throttled(logger, logging.DEBUG, ('port_close_wait', port_id),
                               f"PortManager: waiting for port {port_id} to close")
                 time.sleep(0.5)

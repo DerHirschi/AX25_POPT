@@ -79,6 +79,16 @@ Fixes:
   Laden von Kartenkacheln behoben (Kachelbilder entstehen nur noch im GUI-Thread).
 
 Optimierung/Änderungen:
+- Start ohne GUI (Server-Betrieb): "python3 PoPT.py --nogui", Umgebungsvariable POPT_NOGUI=1
+  oder "python3 PoPT_core.py" (eigener Einstieg, braucht kein tkinter). Ctrl+C bzw. SIGTERM
+  beendet PoPT sauber (Daten speichern, Ports schließen), ein zweites Mal sofort; unter
+  Windows auch Ctrl+Break und Schließen des Konsolenfensters. Ersteinrichtung ohne GUI auf der
+  Konsole oder mit --call/--name/--locator/--qth/--lang; --start-blocked lässt eingehende
+  Verbindungen gesperrt. Ohne GUI werden Verbindungen jetzt aufgeräumt (QSO-Daten landen in
+  einem Ringspeicher je Verbindung), Monitorpuffer sind begrenzt, RX-Echo gilt wie gespeichert.
+  Beispiel für systemd: doc/Scripts/popt.service.
+- Beenden: Warten auf Port-Threads und übrige Threads ist begrenzt (Port 10 s, Threads 30 s),
+  PoPT hängt nicht mehr, wenn ein Gerät nicht schließt.
 - Handbuch DE/EN/NL: Gliederung mit Kapitel-/Abschnittsüberschriften, Titelseite,
   Inhaltsverzeichnis und Lesezeichen im PDF.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits

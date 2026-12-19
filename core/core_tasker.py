@@ -46,15 +46,32 @@ class PoPTCoreTasker:
     # ===================================
     # No GUI Loop/Thread
     def _init_PH_tasker(self):
-        self._tasker_th    = threading.Thread(target=self._tasker)
+        self._tasker_th    = threading.Thread(target=self._tasker, name='core_tasker')
         self._tasker_th.start()
 
     def _tasker(self):
         while self._is_running():
-            self.popt_core_task()
+            try:
+                self.popt_core_task()
+            except Exception as ex:
+                # without GUI this thread is the core's main loop: never let it die on one task
+                log_throttled(logger, logging.ERROR, 'core_tasker_exc',
+                              f"Core-Tasker: task failed: {ex!r}", exc_info=True)
             if not self._is_running():
                 return
             time.sleep(0.25)
+
+    def stop(self, timeout=5.0):
+        """ Joins the own tasker thread (no GUI). is_running must be False already """
+        th = self._tasker_th
+        if th is None or th is threading.current_thread():
+            return True
+        th.join(timeout=timeout)
+        if th.is_alive():
+            logger.error(f"Core-Tasker: thread did not end within {timeout} s")
+            return False
+        logger.info("Core-Tasker: thread ended")
+        return True
 
     # ===================================
     # Main Tasker
@@ -102,6 +119,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._popt_handler.pipe_manager.pipeTool_task)
             self._add_task_to_q(self._gpio_task)
             self._add_task_to_q(self._routing_task)
+            self._add_task_to_q(self._popt_handler.qso_drain_task)
             """"""
             self._task_timer_05sec = time.time() + 0.5
             return True

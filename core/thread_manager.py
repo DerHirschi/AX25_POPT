@@ -6,6 +6,9 @@ from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from classes.CLbuffers import LockedDict
 
+# Upper limit for the wait at shutdown (all threads together)
+THREAD_WAIT_TIMEOUT = 30.0
+
 
 class ThreadManager:
     """ Core Thread Manager for non-GUI Threads """
@@ -67,19 +70,32 @@ class ThreadManager:
 
     # =============================
     # Check Threads are alive
-    def wait_for_GC_threads(self):
+    def wait_for_GC_threads(self, timeout=THREAD_WAIT_TIMEOUT):
+        """
+        Waits for all registered threads, at most timeout seconds in total.
+        Returns the names of the threads still alive (empty list = all ended).
+        """
         n = 0
         n_threads = len(self._thread_gc)
-        t_start = time.monotonic()
+        t_start   = time.monotonic()
+        deadline  = t_start + timeout
+        still_alive = []
         for th_name, th in self._thread_gc.items():
             th: threading.Thread
             if hasattr(th, 'is_alive'):
                 n += 1
-                while th.is_alive():
+                while th.is_alive() and time.monotonic() < deadline:
                     log_throttled(logger, logging.WARNING, ('thread_wait', th.name),
                                   f"Thread-Manager: waiting for thread '{th.name}' to end")
-                    th.join(timeout=1)
+                    th.join(timeout=min(1.0, max(0.0, deadline - time.monotonic())))
+                if th.is_alive():
+                    still_alive.append(getattr(th, 'name', th_name))
+                    continue
             logger.debug(f"Thread-Manager: thread '{getattr(th, 'name', th_name)}' done")
             del self._thread_gc[th_name]
-        logger.info(f"Thread-Manager: {n_threads} threads ended ({round(time.monotonic() - t_start, 1)} s)")
+        if still_alive:
+            logger.error(f"Thread-Manager: threads still alive after {timeout} s: {', '.join(still_alive)}")
+        logger.info(f"Thread-Manager: {n_threads - len(still_alive)}/{n_threads} threads ended "
+                    f"({round(time.monotonic() - t_start, 1)} s)")
+        return still_alive
 
