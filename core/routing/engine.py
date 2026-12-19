@@ -382,24 +382,28 @@ class RoutingEngine:
                                  user=cir.user_call, st=st, win=int(cir.window), rx=len(cir.rx_os),
                                  tx=cir.numtx, rtt=cir.srtt / 100.0, time=int(now - cir.created),
                                  chain=(), hidden=bool(node is not None and node.hidden)))
-        cm = getattr(self.popt, 'connection_manager', None)
-        sessions = list(dict(getattr(cm, 'l4_sessions', None) or {}).values())
-        locals_ = [s for s in sessions if getattr(s, 'is_local_link', None) and s.cli_uplink
-                   and not s.is_disco()]
-        if not locals_:
-            return rows
-        stations = {st['call']: st for st in self.local_stations()}
-        for ses in locals_:
-            target = ses._wire
-            call = norm_call(ses.to_call_str)
-            st = stations.get(call)
-            started = getattr(ses, 'time_start', None)
-            rows.append(dict(session=ses, kind='local',
-                             node=local_link.station_str(st) if st is not None else call,
-                             user=norm_call(ses.my_call_str), st='CON', win=None, rx=None, tx=None, rtt=None,
-                             time=int((datetime.now() - started).total_seconds()) if started else None,
-                             chain=tuple(getattr(target, 'local_chain', ()) or ()),
-                             hidden=bool(st is not None and st['hidden'])))
+        try:
+            cm = getattr(self.popt, 'connection_manager', None)
+            sessions = list(dict(getattr(cm, 'l4_sessions', None) or {}).values())
+            locals_ = [s for s in sessions if getattr(s, 'is_local_link', None) and s.cli_uplink
+                       and not s.is_disco()]
+            if not locals_:
+                return rows
+            stations = {st['call']: st for st in self.local_stations()}
+            for ses in locals_:
+                target = ses._wire
+                call = norm_call(ses.to_call_str)
+                st = stations.get(call)
+                started = getattr(ses, 'time_start', None)
+                rows.append(dict(session=ses, kind='local',
+                                 node=local_link.station_str(st) if st is not None else call,
+                                 user=norm_call(ses.my_call_str), st='CON', win=None, rx=None, tx=None, rtt=None,
+                                 time=int((datetime.now() - started).total_seconds()) if started else None,
+                                 chain=tuple(getattr(target, 'local_chain', ()) or ()),
+                                 hidden=bool(st is not None and st['hidden'])))
+        except Exception as ex:
+            # a broken local link must not take the circuit list with it
+            logger.error(f'Routing: user_rows local links failed: {ex}', exc_info=True)
         return rows
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:

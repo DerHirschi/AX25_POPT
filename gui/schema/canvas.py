@@ -23,7 +23,15 @@ THEME_STATE = {m.OK: 'up', m.ACTIVE: 'static', m.WARN: 'wait', m.FAULT: 'down', 
 COL_WEIGHTS = (1.0, 0.3, 1.0, 1.0, 1.0, 0.3, 1.0)
 COL_INDEX = {0: 0, 1: 2, 2: 3, 3: 4, 4: 6}
 HEADER_H, LEGEND_H = 34, 30
-MIN_W, MIN_H = 900, 520     # below: compact boxes (title and state only)
+MIN_W, MIN_H = 900, 520     # requested size of the canvas
+COMPACT_W, COMPACT_H = 640, 400     # below: compact boxes (title and state only)
+TEXT_Y = 23                          # first text line below the box title
+
+
+def clip_lines(lines, max_chars: int) -> str:
+    """Box text: every line cut to the box width with '…' (a number never runs over the frame)."""
+    max_chars = max(4, max_chars)
+    return '\n'.join(ln if len(ln) <= max_chars else ln[:max_chars - 1] + '…' for ln in lines)
 
 
 def colors(widget, style: str) -> dict:
@@ -36,10 +44,20 @@ def colors(widget, style: str) -> dict:
     return out
 
 
+def demo_colors(c: dict) -> dict:
+    """Demo mode (GUI-45): no state colours at all - simulated values must never look like a real alarm."""
+    out = dict(c)
+    for key in (m.OK, m.ACTIVE, m.WARN, m.FAULT, m.OFF, m.NODATA):
+        out[key] = c['dim']
+    out['sel'] = c['fg']
+    return out
+
+
 class SchemaCanvas(tk.Canvas):
     def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
-                 on_pick: Optional[Callable[[str, str], None]] = None):
+                 on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False):
         super().__init__(master, highlightthickness=0, width=MIN_W, height=MIN_H)
+        self._demo = demo
         self._tr = tr
         self._style = style
         self._on_pick = on_pick
@@ -47,12 +65,17 @@ class SchemaCanvas(tk.Canvas):
         self._path: List[str] = []
         self._sig = None
         self._texts: Dict[str, int] = {}        # node id -> text item of its lines
+        self._chars: Dict[str, int] = {}        # node id -> characters that fit in one line of its box
+        self._rows: Dict[str, int] = {}         # node id -> text lines that fit in its box
+        self._line_h = 15
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
         base = tkfont.nametofont('TkFixedFont')
         self._f_text = base.copy()
         self._f_title = base.copy()
         self._f_title.configure(weight='bold')
+        self._f_mark = base.copy()
+        self._f_mark.configure(size=30, weight='bold')
         self.bind('<Configure>', lambda _e: self.redraw(force=True))
         self.tag_bind('pick', '<Button-1>', self._click)
 
@@ -79,14 +102,15 @@ class SchemaCanvas(tk.Canvas):
         self._draw(view, width, height)
 
     # ---------------------------------------------------------------- layout
-    def _layout(self, view: m.SchemaView, width: int, height: int) -> Dict[str, tuple]:
+    def _layout(self, view: m.SchemaView, width: int, height: int, line_h: int = 15) -> Dict[str, tuple]:
         rows = max([5] + [n.slot[1] + 1 for n in view.nodes.values()])
         unit = width / sum(COL_WEIGHTS)
         starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
         row_h = (height - HEADER_H - LEGEND_H) / rows
-        compact = width < MIN_W or height < MIN_H
-        box_w = min(220.0, unit - 16)
-        box_h = min(row_h - 12, 40.0 if compact else 84.0)
+        compact = width < COMPACT_W or height < COMPACT_H
+        box_w = min(220.0, unit - 10)
+        most = max([1] + [len(n.lines) for n in view.nodes.values()])
+        box_h = min(row_h - 12, 40.0 if compact else TEXT_Y + most * line_h + 6)   # room for every line
         boxes = {}
         for node in view.nodes.values():
             col, row = node.slot
@@ -120,12 +144,17 @@ class SchemaCanvas(tk.Canvas):
     def _draw(self, view: m.SchemaView, width: int, height: int):
         self.delete('all')
         self._texts.clear()
+        self._chars.clear()
+        self._rows.clear()
         c = colors(self, self._style)
+        if self._demo:
+            c = demo_colors(c)
         self.configure(background=c['bg'])
         if width < 100 or height < 100:
             return
-        boxes = self._boxes = self._layout(view, width, height)
-        compact = width < MIN_W or height < MIN_H
+        self._line_h = max(1, int(self._f_text.metrics('linespace')))
+        boxes = self._boxes = self._layout(view, width, height, self._line_h)
+        compact = width < COMPACT_W or height < COMPACT_H
         on_path = set(zip(self._path, self._path[1:])) | set(zip(self._path[1:], self._path))
         # spread the ends of several lines on one side of a box
         ends: Dict[tuple, list] = {}
@@ -150,6 +179,9 @@ class SchemaCanvas(tk.Canvas):
             self._draw_node(node, boxes[node.id], c, node.id in self._path, compact)
         self._draw_header(view, width, c)
         self._draw_legend(height, c)
+        if self._demo:          # across the whole schema, on top of the boxes
+            self.create_text(width / 2, height / 2, text=self._tr('sy_demo_mark'), angle=18, fill=c['dim'],
+                             font=self._f_mark)
 
     def _draw_edge(self, e: m.SchemaEdge, p1, p2, side: str, c: dict, selected: bool, lane: int = 0):
         (x1, y1), (x2, y2) = p1, p2
@@ -175,7 +207,7 @@ class SchemaCanvas(tk.Canvas):
         tag = ('pick', f'e:{e.a}|{e.b}')
         if selected:
             self.create_line(*pts, fill=c['sel'], width=width + 7, tags=tag)
-        arrow = None if e.state in (m.OFF, m.NODATA) else 'both'
+        arrow = None if e.state in (m.OFF, m.NODATA) or e.arrow == 'none' else e.arrow
         self.create_line(*pts, fill=col, width=width, dash=dash, arrow=arrow, arrowshape=(8, 10, 3), tags=tag)
         if e.proto and (not outer or lane == 0):     # one label per port side, not one per line
             if outer:       # beside the port box, above the stub
@@ -189,6 +221,7 @@ class SchemaCanvas(tk.Canvas):
 
     def _circle(self, x, y, e: m.SchemaEdge, col: str, c: dict, tag):
         r = 8
+        tag = tuple(tag) + ('sec',)          # a click on the circle: events of this service
         self.create_oval(x - r, y - r, x + r, y + r, outline=col, width=2, fill=c['bg'], tags=tag)
         if e.sec_level is None:
             self.create_text(x, y, text='?', fill=col, font=self._f_text, tags=tag)
@@ -196,7 +229,7 @@ class SchemaCanvas(tk.Canvas):
             self.create_oval(x - r, y - r, x + r, y + r, outline=col, width=2, fill=col, tags=tag)
         elif e.sec_level == 'half':
             self.create_arc(x - r, y - r, x + r, y + r, start=90, extent=180, fill=col, outline=col, tags=tag)
-        mark = {'alert': '!', 'busy': '…'}.get(e.sec_alarm, '')
+        mark = '' if self._demo else {'alert': '!', 'busy': '…'}.get(e.sec_alarm, '')
         if mark:
             self.create_text(x + r + 3, y - r, text=mark, anchor='w', fill=c[m.WARN], font=self._f_title, tags=tag)
 
@@ -208,19 +241,28 @@ class SchemaCanvas(tk.Canvas):
         self.create_rectangle(x, y, x + w, y + h, outline=col, width=2, dash=dash, fill=c['bg'], tags=tag)
         if selected:
             self.create_rectangle(x - 4, y - 4, x + w + 4, y + h + 4, outline=c['sel'], width=2, tags=tag)
-        mark = m.STATE_MARK.get(node.state, '')
-        title = node.title.upper() if node.state == m.FAULT else node.title
+        mark = '' if self._demo else m.STATE_MARK.get(node.state, '')
+        title = node.title.upper() if node.state == m.FAULT and not self._demo else node.title
         self.create_text(x + 7, y + 5, text=f'{title} {mark}'.strip(), anchor='nw', fill=col, font=self._f_title,
                          tags=tag)
         if not compact:
-            self._texts[node.id] = self.create_text(x + 7, y + 23, text='\n'.join(node.lines), anchor='nw',
+            self._chars[node.id] = int((w - 12) / max(1, self._f_text.measure('0')))
+            self._rows[node.id] = int((h - TEXT_Y - 2) / self._line_h)
+            self._texts[node.id] = self.create_text(x + 7, y + TEXT_Y, text=self._box_text(node),
+                                                    anchor='nw',
                                                     fill=c['fg'], font=self._f_text, tags=tag)
+
+    def _box_text(self, node: m.SchemaNode) -> str:
+        # only the lines that fit inside the frame (a small window drops the last ones, never overlaps)
+        return clip_lines(node.lines[:max(1, self._rows.get(node.id, 4))], self._chars.get(node.id, 40))
 
     def _header_text(self, view: m.SchemaView) -> str:
         h = view.header
         conns = '–' if h['conns'] is None else h['conns']
         clock = time.strftime('%H:%M:%S', time.localtime(view.ts)) if view.ts else ''
         dec = m.decimal_sep(self._tr)
+        if self._demo:
+            return f"{self._tr('sy_demo_mark')}   {clock}"
         return (f"{clock}   ▲ {m.fmt_rate(h['rate_tx'], dec)}  ▼ {m.fmt_rate(h['rate_rx'], dec)}   "
                 f"CONN {conns}   ⚠ {h['warnings']}")
 
@@ -245,7 +287,7 @@ class SchemaCanvas(tk.Canvas):
         for nid, item in self._texts.items():
             node = view.nodes.get(nid)
             if node is not None:
-                self.itemconfigure(item, text='\n'.join(node.lines))
+                self.itemconfigure(item, text=self._box_text(node))
         if self._header_item is not None:
             self.itemconfigure(self._header_item, text=self._header_text(view))
 
@@ -253,7 +295,11 @@ class SchemaCanvas(tk.Canvas):
     def _click(self, _event):
         if self._on_pick is None:
             return
-        for tag in self.gettags('current'):
+        tags = self.gettags('current')
+        for tag in tags:
+            if tag.startswith('e:') and 'sec' in tags:
+                self._on_pick('sec', tag[2:])
+                return
             if tag.startswith('n:'):
                 self._on_pick('node', tag[2:])
                 return

@@ -80,6 +80,20 @@ Fixes:
   Die Graphen zeigen Bytes je Stunde statt eines Mittels nur über Minuten mit Verkehr.
 - Statistik-Fenster (in Arbeit): Ansichtsmodell für Zeitraum, Auflösung, Bereich/Ansicht,
   Auswahl, Vergleich und Zoom-Verlauf (noch ohne Fenster).
+- Statistik-Fenster (in Arbeit): Rahmen mit Zeitraum-Leiste (1 h bis Alles, früher/später,
+  zurück, Auflösung, Vergleich), Navigation nach Bereichen und Ansichten aus dem Statistik-Hub
+  (nicht verfügbare Bereiche grau mit Grund) und Statuszeile; Daten laden im Hintergrund.
+  Noch nicht im Menü, die Graphen folgen.
+- Statistik-Fenster (in Arbeit): Graphen und Tabellen. Übersicht mit Kennzahl-Kacheln (mit
+  Veränderung zum Vergleichszeitraum) und Ereignisliste; Ports mit Verkehr (gestapelt nach
+  Frametyp, Torte, Tabelle), Belegung, Fehler/Qualität und Tagesprofil (Wochentag × Stunde).
+  Vergleichszeitraum gestrichelt; im Graph ziehen wählt den Zeitraum; Hell/Dunkel wie die
+  übrigen Fenster; Werte in den eingestellten Einheiten.
+- Statistik-Hub: Fragten zwei Stellen dasselbe gleichzeitig ab, bekam nur die erste eine Antwort.
+- Das neue Statistik-Fenster ersetzt die bisherige Port-Statistik (Menü Tools › Statistik).
+  "Daten › Alles löschen" bleibt erhalten.
+- Statistik-Fenster: Beim Wechsel der Ansicht werden die Graphen sofort freigegeben; minimiert
+  fragt das Fenster keine Daten ab und holt die Aktualisierung beim Wiederherstellen nach.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
@@ -160,6 +174,8 @@ Fixes:
   die Option eingeschaltet ist (Warnung im Log). Die Funktion wird standardkonform neu gebaut.
 - APRS-Monitor: Warteschlange begrenzt (auch bei ausgeblendetem Fenster wuchs sie bisher ohne Ende);
   bei Überlauf werden die ältesten Aktualisierungen verworfen (Warnung im Log, höchstens einmal pro Minute).
+- APRS: Zustandsabfrage aprs_state() für das Systemschema (APRS-IS-Verbindung, Pakete pro Minute,
+  Baken, Digi, I-Gate je Richtung mit Zählern der letzten 10 Minuten).
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
@@ -396,6 +412,8 @@ Neue Implementierungen / Funktionen:
 - Sicherheit: neue Regel "cmd_probe" – unbekannte oder nicht erlaubte Konsolen-Befehle (aus dem
   Befehlslog, ohne Argumente) zählen als Ereignis des Dienstes "cli"; 20 in 10 Minuten = Meldung
   (ab Werk nur melden).
+- Sicherheit: Reiter "Schema" im Sicherheitsfenster (nach "Übersicht"): Systemschema mit den
+  Schutzkreisen je Leitung; ein Klick auf einen Kreis öffnet die Ereignisse dieses Dienstes.
 - Sicherheit: Beispiel-Filter und -Jail für fail2ban in doc/Scripts/fail2ban/ (übernimmt die
   Sperren aus dem optionalen fail2ban-Log in die Firewall des Rechners).
 - Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
