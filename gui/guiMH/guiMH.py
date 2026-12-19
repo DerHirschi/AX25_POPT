@@ -63,6 +63,8 @@ class MHWin(PoPTToplevel):
         self._alarm_seenSince_var       = tk.StringVar(self)
         self._alarm_distance_var        = tk.StringVar(self)
         self._tracer_duration_var       = tk.StringVar(self)
+        self._alarm_autoReset_var       = tk.StringVar(self, value='0')   # GUI-27/STATISTIK-9 (A5)
+        self._alarm_directOnly_var      = tk.BooleanVar(self, value=True)  # (A6)
         ports = list(POPT_CFG.get_port_CFGs().keys())
         for _por_id in ports:
             self._alarm_ports[_por_id] = tk.BooleanVar(self)
@@ -226,6 +228,31 @@ class MHWin(PoPTToplevel):
         self._no_port_hint = ttk.Label(lower_frame_ports, text='', foreground='#c05000')
         self._no_port_hint.pack(side='left', padx=10)
         self._show_port_hint()
+        # STATISTIK-9 (A5/A6): auto acknowledge and "distance only for directly heard" - cores without these
+        # keys (before feature/statistik 42393f22) show the fields disabled
+        new_keys = self._has_alarm_keys()
+        a_f5 = ttk.Frame(lower_frame_ports)
+        a_f5.pack(side='right', padx=10)
+        ttk.Label(a_f5, text=self._getTabStr('dxa_direct_only') + ' ').pack(side='left')
+        ttk.Checkbutton(a_f5,
+                        variable=self._alarm_directOnly_var,
+                        command=self._set_alarm_direct_only,
+                        state='normal' if new_keys else 'disabled',
+                        ).pack(side='left')
+        a_f6 = ttk.Frame(lower_frame_ports)
+        a_f6.pack(side='right', padx=10)
+        ttk.Label(a_f6, text=self._getTabStr('dxa_auto_reset') + ' ').pack(side='left')
+        spin = ttk.Spinbox(a_f6,
+                           from_=0,
+                           to=1440,
+                           increment=5,
+                           width=5,
+                           textvariable=self._alarm_autoReset_var,
+                           command=self._set_alarm_auto_reset,
+                           state='normal' if new_keys else 'disabled',
+                           )
+        spin.pack(side='left')
+        self._bind_typed(spin, self._set_alarm_auto_reset)
         # ###################### Connection History ######################
         # co_frame
         co_lable_f = ttk.Frame(co_frame)
@@ -551,6 +578,14 @@ class MHWin(PoPTToplevel):
         self._tracer_duration_var.set(str(tracer_duration))
         for port_id, var in self._alarm_ports.items():
             var.set(port_id in mh.parm_alarm_ports)
+        if self._has_alarm_keys():
+            self._alarm_autoReset_var.set(str(mh.parm_alarm_auto_reset_min))
+            self._alarm_directOnly_var.set(bool(mh.parm_distance_direct_only))
+
+    def _has_alarm_keys(self) -> bool:
+        """STATISTIK-9: the core knows auto acknowledge / direct only (feature/statistik 42393f22)"""
+        mh = self.get_mh()
+        return hasattr(mh, 'parm_alarm_auto_reset_min') and hasattr(mh, 'parm_distance_direct_only')
 
     ##########################
     def tasker(self):
@@ -634,6 +669,17 @@ class MHWin(PoPTToplevel):
         if var is None or var == self.get_mh().parm_lastseen_alarm:
             return
         self._apply_alarm_cfg({'parm_lastseen_alarm': var})
+
+    def _set_alarm_auto_reset(self, event=None):
+        var = parse_int_field(self._alarm_autoReset_var.get(), 0, 1440)
+        if var is None or not self._has_alarm_keys() or var == self.get_mh().parm_alarm_auto_reset_min:
+            return
+        self._apply_alarm_cfg({'parm_alarm_auto_reset_min': var})
+
+    def _set_alarm_direct_only(self, event=None):
+        if not self._has_alarm_keys():
+            return
+        self._apply_alarm_cfg({'parm_distance_direct_only': bool(self._alarm_directOnly_var.get())})
 
     def _set_alarm_newCall(self, event=None):
         self._apply_alarm_cfg({'parm_new_call_alarm': bool(self._alarm_newCall_var.get())})

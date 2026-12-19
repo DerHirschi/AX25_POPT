@@ -95,6 +95,22 @@ class TestMHSettings(unittest.TestCase):
         self.assertEqual(mh.parm_alarm_ports, [])
         self.assertEqual(fake._no_port_hint.text, 'dxa_no_port')
 
+    def test_auto_reset_and_direct_only(self):
+        """STATISTIK-9 (A5/A6): through set_alarm_cfg; a core without the keys gets nothing."""
+        fake, mh = self.make()
+        fake._alarm_autoReset_var = _Var('30')
+        fake._alarm_directOnly_var = _Var(False)
+        fake._has_alarm_keys = lambda: MHWin._has_alarm_keys(fake)
+        MHWin._set_alarm_auto_reset(fake, None)          # old core: no keys, nothing written
+        MHWin._set_alarm_direct_only(fake, None)
+        self.assertFalse(hasattr(mh, 'parm_alarm_auto_reset_min'))
+        calls = []
+        mh.parm_alarm_auto_reset_min, mh.parm_distance_direct_only = 10, True
+        mh.set_alarm_cfg = lambda cfg: calls.append(cfg) or True
+        MHWin._set_alarm_auto_reset(fake, None)
+        MHWin._set_alarm_direct_only(fake, None)
+        self.assertEqual(calls, [{'parm_alarm_auto_reset_min': 30}, {'parm_distance_direct_only': False}])
+
     def test_typed_values(self):
         fake, mh = self.make()
         fake._alarm_distance_var.set('120')
