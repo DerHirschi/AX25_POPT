@@ -1,6 +1,7 @@
 import cli  # noqa: F401
 import logging
 import unittest
+from unittest.mock import patch
 
 from cli import cli_cmd_log as cmd_log
 from cli_fake import make_cli
@@ -73,22 +74,25 @@ class TestCmdLog(unittest.TestCase):
         """ Without DEV-Logs' file handler nothing is written (never into the main log). """
         cmd_log_logger = logging.getLogger(cmd_log.LOGGER_NAME)
         self.assertEqual(cmd_log_logger.handlers, [])
-        with self.assertNoLogs(cmd_log.LOGGER_NAME, level='INFO') if hasattr(self, 'assertNoLogs') else _nullctx():
+        with patch.object(cmd_log._logger, 'info') as info:
             run(self.cli(), 'PORT')
+        info.assert_not_called()
+
+    def test_line_with_handler(self):
+        """ With a handler attached (DEV-Logs) one line per command, free text only as length. """
+        with patch.object(cmd_log._logger, 'handlers', [logging.NullHandler()]), \
+                patch.object(cmd_log._logger, 'info') as info:
+            run(self.cli(), 'ECHO', 'secret text')
+        line = info.call_args[0][0]
+        self.assertIn('Port 1 CH 3', line)
+        self.assertIn('NODE cmd=ECHO args="<11 chars>" res=ok sysop=0', line)
+        self.assertNotIn('secret', line)
 
     def test_mask_modes(self):
         self.assertEqual(cmd_log.mask_args(['a', 'b'], cmd_log.LOG_NONE), '<3 chars>')
         self.assertEqual(cmd_log.mask_args([], cmd_log.LOG_NONE), '')
         masked = cmd_log.mask_args(['host.example.org', '8093'], cmd_log.LOG_MASK)
         self.assertNotIn('example', masked)
-
-
-class _nullctx:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
 
 
 if __name__ == '__main__':
