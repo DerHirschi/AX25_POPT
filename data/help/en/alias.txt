@@ -11,6 +11,6 @@ Commands always win over aliases (whole word, no abbreviation).
 @sysop
 ALIAS + <alias> <command line>   set an alias of this CLI type
 ALIAS - <alias>                  remove it
-Local stations marked * are hidden for users.
+Local stations: * = hidden for users, - = switched off.
 Example:
   ALIAS + BBS C MD2BOX

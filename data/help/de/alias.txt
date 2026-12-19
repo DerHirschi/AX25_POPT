@@ -12,6 +12,6 @@ Höchstens 3 lokale Sprünge. Befehle haben immer Vorrang vor Aliassen
 @sysop
 ALIAS + <alias> <befehlszeile>   Alias für diesen CLI-Typ setzen
 ALIAS - <alias>                  Alias löschen
-Mit * markierte lokale Stationen sind für Benutzer verborgen.
+Lokale Stationen: * = für Benutzer verborgen, - = abgeschaltet.
 Beispiel:
   ALIAS + BBS C MD2BOX

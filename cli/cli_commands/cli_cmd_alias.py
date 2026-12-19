@@ -52,18 +52,21 @@ class CliCmdAlias(CliModulBase):
             for alias in sorted(aliases):
                 out += f' {alias:<10} {aliases[alias]}\r'
         sysop = self._is_sysop()
-        stations = [st for st in self._cliMain._local_stations() if sysop or not st.get('hidden')]
+        stations = [st for st in self._cliMain._local_stations()
+                    if sysop or (st.get('enabled', True) and not st.get('hidden'))]
         if stations:
             out += '\r Local:\r'
             line = ''
             for st in stations:
                 call, alias = str(st.get('call', '')), str(st.get('alias', '') or '')
                 item = f'{alias}:{call}' if alias else call
-                typ_txt = str(st.get('cli_typ', '') or '')
+                typ_txt = str(st.get('cli', '') or '')
                 if typ_txt:
                     item += f'({typ_txt})'
                 if st.get('hidden'):
                     item += '*'
+                if not st.get('enabled', True):
+                    item += '-'
                 if line and len(line) + 1 + len(item) > 78:
                     out += f' {line}\r'
                     line = ''

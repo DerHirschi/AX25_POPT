@@ -811,39 +811,35 @@ class DefaultCLI(object):
         return f'\r*** Link Busy: {conn[1]}\r'
 
     # ---- local stations and command aliases (user decision N18, KOORDINATION>CLI-22)
-    @staticmethod
-    def _local_link():
-        """ Host-internal links to own PoPT stations (DEV-NetRom). None until it is there. """
-        try:
-            from core.routing import local_link
-        except ImportError:
+    def _local_engine(self):
+        """ Routing engine with the host-internal links (DEV-NetRom engine.local_connect /
+            local_stations, also without active NET/ROM). None if it has none. """
+        getter = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = getter() if callable(getter) else None
+        if engine is None or not callable(getattr(engine, 'local_connect', None)):
             return None
-        return local_link
+        return engine
 
     def _local_stations(self) -> list:
-        fnc = getattr(self._local_link(), 'local_stations', None)
+        """ dict(call, alias, cli, hidden, enabled) of the own PoPT stations """
+        engine = self._local_engine()
+        fnc = getattr(engine, 'local_stations', None)
         if not callable(fnc):
             return []
         try:
-            return list(fnc(self._port_handler) or [])
+            return list(fnc() or [])
         except Exception as ex:
             logger.error(self._logTag + f"local stations: {ex!r}")
             return []
 
-    def _is_local_target(self, word: str) -> bool:
-        word = str(word or '').upper()
-        if not word:
-            return False
-        return any(word in (str(st.get('call', '')).upper(), str(st.get('alias', '')).upper())
-                   for st in self._local_stations())
-
     def _connect_local(self):
         """ 'C <call|alias>' to an own PoPT station: link inside the host, nothing on the air.
-            None = no local target (the normal connect goes on), else the output ('' when linked). """
+            None = no local target (the normal connect goes on), else the output ('' when linked).
+            Frontends (BOX) may override it to refuse the way out. """
         if len(self._parameter) != 1:
             return None
-        fnc = getattr(self._local_link(), 'local_connect', None)
-        if not callable(fnc):
+        engine = self._local_engine()
+        if engine is None:
             return None
         dest = self._parameter[0]
         if isinstance(dest, bytes):
@@ -852,15 +848,15 @@ class DefaultCLI(object):
         if not dest:
             return None
         try:
-            session, err = fnc(self._port_handler, self._connection, dest)
+            session, err = engine.local_connect(self._connection, dest)
         except Exception as ex:
             logger.error(self._logTag + f"local connect to {dest}: {ex!r}", exc_info=True)
             return None
         if session is None:
-            return f'\r # {err}\r' if err else None
-        # linked at once: the session sends '*** Connected to ...'; no prompt of this CLI
+            return f'\r{err}\r' if err else None
+        # like cli_l4_connect: '*** Connected to ALIAS:CALL' follows from the core
         self.cli_conn_cleanup()
-        self.skip_prompt = True
+        self.change_cli_state(4)
         return ''
 
     def _alias_cfg(self) -> dict:
@@ -891,11 +887,14 @@ class DefaultCLI(object):
                 return self._find_cmd()
             finally:
                 self._alias_running = False
-        if 'CONNECT' in self.get_allowed_cmds() and self._is_local_target(word):
+        if 'CONNECT' in self.get_allowed_cmds():
+            params = self._parameter
             self._parameter = [str(word).upper().encode('ASCII', 'ignore')]
-            self._log_cmd('CONNECT', cmd_log.RES_OK)
-            ret = self._connect_local()
-            return '' if ret is None else ret
+            ret = self._connect_local()      # the core decides what a local station is
+            if ret is not None:
+                self._log_cmd('CONNECT', cmd_log.RES_OK)
+                return ret
+            self._parameter = params
         return None
 
     def _cmd_connect_exclusive(self):
