@@ -1145,11 +1145,14 @@ class PoPT_GUI_Main:
         if self.setting_noty_bell.get():
             if self.setting_sound.get():
                 SOUND.bell_sound()
-            th = threading.Thread(target=self._noty_bell, args=(ch_id, msg))
-            th.start()
-            self.add_thread_gc(th)
+            # Tk is not thread-safe: the dialog used to run in its own thread. As its own
+            # after() callback it does not block the GUI tasker either: the modal dialog
+            # runs a nested event loop in which the tasker keeps being scheduled.
+            self.main_win.after(0, self._noty_bell, ch_id, msg)
 
     def _noty_bell(self, ch_id, msg=''):
+        if self._quit:
+            return
         conn = self.get_conn(ch_id)
         if not conn:
             return
