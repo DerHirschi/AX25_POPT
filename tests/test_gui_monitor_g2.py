@@ -104,7 +104,8 @@ class TestMonitorSysMsg(TkCase):
         text.insert('end', 'line 1\nline 2\nline 3\n')
         text.mark_set(tk.INSERT, '1.2')                 # a click into the monitor
         text.configure(state='disabled')
-        fake = SimpleNamespace(mon_txt=text, _see_end_mon_win=lambda: None)
+        fake = SimpleNamespace(mon_txt=text, _see_end_mon_win=lambda: None,
+                               _scroller=mock.Mock(at_end=lambda: True))     # G5 autoscroll helper
         MonitorFrame.sysMsg_to_monitor_task(fake, 'port up')
         lines = text.get('1.0', 'end-1c').split('\n')
         self.assertEqual(lines[:3], ['line 1', 'line 2', 'line 3'])
@@ -124,7 +125,8 @@ class TestQsoFrame(TkCase):
         gui_root = SimpleNamespace(channel_index=1, get_ch_var=lambda ch_index=None: ch_var,
                                    ch_status_update=lambda: None)
         fake = SimpleNamespace(_qso_txt=qso, _gui_root=gui_root, _qso_line_limit=lambda: None,
-                               see_end_qso_win=lambda: None)
+                               see_end_qso_win=lambda: None,
+                               _scroller=mock.Mock(at_end=lambda: True))       # G5 autoscroll helper
         return fake, qso, ch_var
 
     def test_sys_msg_tag_covers_the_new_lines(self):

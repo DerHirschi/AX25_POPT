@@ -7,6 +7,8 @@ from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, FONT, DEF_STAT_QS
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_new_tags, set_all_tags, limit_ch_vars_output
+from gui.gui_classes.guiCL_autoscroll import AutoScroll
+from gui.gui_classes.autoscroll_model import count_lines
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
 
 
@@ -52,7 +54,15 @@ class QsoFrame(ttk.Frame):
         )
         self._qso_txt.pack( side='left', fill='both', expand=True)
         out_scrollbar.pack(side='left', fill='y', expand=False)
-        self._qso_txt.config(yscrollcommand=out_scrollbar.set)
+        # G5: follow while the end is visible; channel autoscroll (side bar) = always jump to the end
+        self._scroller = AutoScroll([self._qso_txt], always=lambda: self._gui_root.get_ch_var().autoscroll,
+                                    hint_text=lambda n: get_strTab('asc_new_lines',
+                                                                   POPT_CFG.get_guiCFG_language()).format(n))
+
+        def yscroll(first, last):
+            out_scrollbar.set(first, last)
+            self._scroller.on_yview(first, last)
+        self._qso_txt.config(yscrollcommand=yscroll)
 
     def set_tags(self):
         self._all_tag_calls = []
@@ -191,6 +201,7 @@ class QsoFrame(ttk.Frame):
             # Max wide
             eol = find_eol_in_str(inp, default='\n')
             inp = zeilenumbruch_lines(inp, PARAM_MAX_MON_WIDTH, eol)
+            was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
 
             ind = self._qso_txt.index('end-1c')
@@ -206,9 +217,7 @@ class QsoFrame(ttk.Frame):
                                    exportselection=True
                                    )
             # active channel: the text lives in the widget (sync_output_win on switch/save)
-            # TODO Autoscroll
-            if float(self._qso_txt.index(tk.END)) - float(self._qso_txt.index(tk.INSERT)) < 15 or Ch_var.autoscroll:
-                self.see_end_qso_win()
+            self._scroller.after_insert(was_at_end, count_lines(inp) or 1)     # G5
         else:
             Ch_var.output_win += inp
             if tag_name_tx:
@@ -249,6 +258,7 @@ class QsoFrame(ttk.Frame):
             eol = find_eol_in_str(out, default='\n')
             out = zeilenumbruch_lines(out, PARAM_MAX_MON_WIDTH, eol)
 
+            was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
 
             # configuring a tag called start
@@ -265,9 +275,7 @@ class QsoFrame(ttk.Frame):
                                    exportselection=True
                                    )
             # active channel: the text lives in the widget (sync_output_win on switch/save)
-            # TODO Autoscroll
-            if float(self._qso_txt.index(tk.END)) - float(self._qso_txt.index(tk.INSERT)) < 15 or Ch_var.autoscroll:
-                self.see_end_qso_win()
+            self._scroller.after_insert(was_at_end, count_lines(out) or 1)     # G5
         else:
             Ch_var.new_data_tr = True
             if Ch_var.t2speech:
@@ -312,7 +320,7 @@ class QsoFrame(ttk.Frame):
         ch_vars.output_win = self._qso_txt.get('1.0', 'end-1c')
 
         self._qso_txt.configure(state="disabled")
-        self._qso_txt.see(tk.END)
+        self._scroller.reset()                  # channel switch: at the end, no hint
         ch_vars.new_tags = []
 
     # ================================
@@ -328,9 +336,7 @@ class QsoFrame(ttk.Frame):
         # ch_vars.output_win += data
         if self._gui_root.channel_index == ch_index:
 
-            tr = False
-            if float(self._qso_txt.index(tk.END)) - float(self._qso_txt.index("@0,0")) < 22:
-                tr = True
+            was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
 
             ind = self._qso_txt.index('end-1c')       # not INSERT: that mark moves with a click
@@ -346,8 +352,7 @@ class QsoFrame(ttk.Frame):
                                    )
             # active channel: the text lives in the widget (sync_output_win on switch/save)
 
-            if tr or self._gui_root.get_ch_var().autoscroll:
-                self.see_end_qso_win()
+            self._scroller.after_insert(was_at_end, count_lines(data) or 1)    # G5
 
         else:
             ch_vars.output_win += data
@@ -371,9 +376,7 @@ class QsoFrame(ttk.Frame):
             eol = find_eol_in_str(data, default='\n')
             data = zeilenumbruch_lines(data, PARAM_MAX_MON_WIDTH, eol)
 
-            tr = False
-            if float(self._qso_txt.index(tk.END)) - float(self._qso_txt.index("@0,0")) < 22:
-                tr = True
+            was_at_end = self._scroller.at_end()
             self._qso_txt.configure(state="normal")
 
             ind = self._qso_txt.index('end-1c')       # not INSERT: that mark moves with a click
@@ -383,8 +386,7 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.configure(state="disabled",
                                    exportselection=True
                                    )
-            if tr or self._gui_root.get_ch_var().autoscroll:
-                self.see_end_qso_win()
+            self._scroller.after_insert(was_at_end, count_lines(data) or 1)    # G5
         else:
             ch_vars.output_win += data
             ch_vars.new_tags.append(
@@ -397,7 +399,7 @@ class QsoFrame(ttk.Frame):
 
     # ================================
     def see_end_qso_win(self):
-        self._qso_txt.see("end")
+        self._scroller.to_end()
 
     # ================================
     def get_qso_txt(self):
@@ -407,5 +409,5 @@ class QsoFrame(ttk.Frame):
     def _qso_line_limit(self):
         # ==== Line Limit
         lines = int(self._qso_txt.index('end-1c').split('.')[0])
-        if lines > PARAM_MAX_QSO_LEN:
-            self._qso_txt.delete('1.0', f'{lines - PARAM_MAX_QSO_LEN}.0')
+        if lines > PARAM_MAX_QSO_LEN + 1:
+            self._scroller.cut_top(lines - PARAM_MAX_QSO_LEN - 1)     # same lines as before, view kept
