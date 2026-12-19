@@ -69,5 +69,38 @@ class TestGroupB(_Case):
         self.check_slot('priv_win', PrivilegWin, '840x350', (0, 0))
 
 
+class TestGroupC(_Case):
+    def open_dp(self):
+        pm = SimpleNamespace(get_all_dualPorts_primary=lambda: {})
+        self.gui_root.get_PH_mainGUI = lambda: SimpleNamespace(port_manager=pm)
+        self.gui_root.text_size = 10
+        self.tm.open_window('dualPort_monitor')
+        return self.tm.dualPortMon_win
+
+    def test_slot_size_and_reopen(self):
+        from gui.guiDualPortMon import DualPort_Monitor
+        win = self.open_dp()
+        self.assertIsInstance(win, DualPort_Monitor)
+        self.assertIsInstance(win, PoPTToplevel)
+        size, x, y = self.geometry(win)
+        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('1250x700', 0, 0))
+        self.tm.open_window('dualPort_monitor')                   # second open: same window
+        self.assertIs(self.tm.dualPortMon_win, win)
+        win._close()                                              # old close name still works
+        self.assertIsNone(self.tm.dualPortMon_win)
+        self.assertFalse(win.winfo_exists())
+        self.assertIsNot(self.open_dp(), win)
+
+    def test_close_hands_buffers_back(self):
+        from gui.guiToplevelBase import close_toplevel
+        win = self.open_dp()
+        closed = []
+        win.tab_list = {0: SimpleNamespace(close_tab=lambda: closed.append(0)),
+                        1: SimpleNamespace(close_tab=lambda: closed.append(1))}
+        close_toplevel(win)                                       # shutdown path
+        self.assertEqual(closed, [0, 1])
+        self.assertIsNone(self.tm.dualPortMon_win)
+
+
 if __name__ == '__main__':
     unittest.main()
