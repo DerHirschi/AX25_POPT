@@ -20,6 +20,7 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
+from cli.cli_help.registry import resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
@@ -130,6 +131,8 @@ class DefaultCLI(object):
         self._CliMonitor      = CliCmdMonitor(self)
         self._security_cmds   = CliCmdSecurity(self)
 
+        # Command registry (cli/cli_help/registry.py): name -> CliCmd, filled by _register()
+        self._cmd_meta = {}
         # Standard Commands ( GLOBAL )
         self._command_set = {
 
@@ -299,6 +302,21 @@ class DefaultCLI(object):
     @property
     def command_set(self):
         return self._command_set
+
+    @property
+    def cmd_meta(self):
+        """ name -> CliCmd of the registered commands (help system) """
+        return self._cmd_meta
+
+    def _register(self, module, cmds):
+        """ Register commands declared as CliCmd (cli/cli_help/registry.py). Fills the old
+            command table (min_len, function, help_str, str_vars) in declaration order;
+            an existing name is replaced in place (keeps its position, like dict.update). """
+        for cmd in cmds:
+            fnc = getattr(module, cmd.handler)
+            short = self._getTabStr_CLI(cmd.short_key) if cmd.short_key else cmd.short
+            self._command_set[cmd.name] = (cmd.min_len, fnc, short, cmd.str_vars)
+            self._cmd_meta[cmd.name] = cmd
 
     #######################
     # Input Parameter
@@ -674,14 +692,7 @@ class DefaultCLI(object):
             inp_cmd = str(self._cmd.decode(self._encoding[0], 'ignore'))
             inp_cmd = inp_cmd.replace(' ', '')
             cmds    = self.get_allowed_cmds()
-            treffer = []
-            for cmd in cmds:
-                if self._command_set[cmd][0]:
-                    if inp_cmd == cmd[:self._command_set[cmd][0]]:
-                        treffer = [cmd]
-                        break
-                if inp_cmd == cmd[:len(inp_cmd)]:
-                    treffer.append(cmd)
+            treffer = resolve_cmd(inp_cmd, cmds, lambda c: self._command_set[c][0])
 
             self._cmd = b''
 
