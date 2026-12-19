@@ -299,7 +299,10 @@ class AX25Conn:
     ###################################################################
     # Converse Interconnect
     def enter_converse_cli(self):
-        self.cli = ConverseCLI(self)
+        cli = ConverseCLI(self)
+        # A refused login (call already in the converse) has switched back to the previous CLI
+        if not cli.has_left():
+            self.cli = cli
         #self.cli_type = str(self.cli.cli_name)
 
     # ========= TX

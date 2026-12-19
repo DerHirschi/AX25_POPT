@@ -1,0 +1,128 @@
+"""
+Common access layer of SQL_Database: one lock for the one shared connection, one entry point for every
+statement (_run), transactions spanning several statements (transaction).
+
+Rules for callers (the domain methods in db_main, later the mixins):
+* every statement goes through _run() (or the old names _send_query*/_commit_query*), values only as
+  bound parameters (%s), lists via _in_list();
+* a write that has to be on disk when the method returns uses commit=True (_commit_query*);
+* several writes that belong together run inside "with self.transaction():" - they are committed
+  together or rolled back together.
+
+Errors: a lost connection (SQLConnectionError) is logged once, the database is switched off
+(self.db = None, self.error = True) and the call returns None - as before. Every other error is
+logged once, the open transaction is rolled back and the exception (sql_Error classes) goes to the
+caller. The lock is released in every case.
+"""
+import threading
+from contextlib import contextmanager
+
+from cfg.logger_config import logger
+from sql_db.sql_Error import SQLConnectionError
+
+
+class DBBase:
+    # Fallbacks for instances built without __init__ (tests use SQL_Database.__new__); a real instance
+    # gets its own lock in _init_base().
+    _lock = threading.RLock()
+    _tx_depth = 0
+    _logTag = "Database: "
+    db = None
+    error = False
+
+    def _init_base(self):
+        self._lock = threading.RLock()    # serialises all access to the shared connection
+        self._tx_depth = 0                # > 0 while a transaction() block is open (owned by the lock holder)
+
+    @staticmethod
+    def _in_list(values) -> tuple:
+        """ Bound parameters for SQL "IN (...)": ('(%s,%s)', (a, b)). Empty list: '(NULL)' (matches nothing). """
+        values = tuple(values)
+        if not values:
+            return '(NULL)', ()
+        return '(' + ','.join(['%s'] * len(values)) + ')', values
+
+    ############################################
+    # Single entry point
+    def _run(self, query: str, data=None, commit=False):
+        """
+        Executes one statement under the lock. Returns the result rows ([] for statements without a
+        result), or None when the database is not available.
+        """
+        return self._call_backend(
+            lambda db: db.execute_query(query) if data is None else db.execute_query_bin(query, data),
+            commit=commit)
+
+    def _call_backend(self, func, commit=False, default=None):
+        """ Runs func(backend) under the lock with the common error handling (see module doc). """
+        with self._lock:
+            if self.db is None:
+                return default
+            try:
+                ret = func(self.db)
+                if commit and not self._tx_depth:
+                    self.db.commit_query()
+                return ret
+            except SQLConnectionError as e:
+                self._connection_lost(e)
+                return default
+            except Exception as e:
+                logger.error(self._logTag + f"query failed: {e}")
+                if not self._tx_depth:
+                    self._rollback()
+                raise
+
+    def _connection_lost(self, error):
+        logger.error(self._logTag + f"connection lost, database disabled: {error or 'no connection'}")
+        self.error = True
+        self.db = None
+
+    def _rollback(self):
+        """ Under the lock. A failing rollback must not hide the original error. """
+        if self.db is None:
+            return
+        try:
+            self.db.rollback()
+        except SQLConnectionError as e:
+            self._connection_lost(e)
+        except Exception as e:
+            logger.error(self._logTag + f"rollback failed: {e}")
+
+    @contextmanager
+    def transaction(self):
+        """
+        Groups several statements: inside the block _run() does not commit; at the end of the outermost
+        block everything is committed, on an exception rolled back (and the exception re-raised).
+        Holds the lock for the whole block - keep it short, no waiting on the network inside.
+        A nested block joins the outer one.
+        """
+        with self._lock:
+            self._tx_depth += 1
+            try:
+                yield
+            except BaseException:
+                self._tx_depth -= 1
+                if not self._tx_depth:
+                    self._rollback()
+                raise
+            else:
+                self._tx_depth -= 1
+                if not self._tx_depth:
+                    self._call_backend(lambda db: None, commit=True)
+
+    ############################################
+    # Old names (all callers in db_main use them)
+    def _send_query(self, query):
+        return self._run(query)
+
+    def _send_query_bin(self, query, data: tuple):
+        return self._run(query, data)
+
+    def _commit_query(self, query):
+        return self._run(query, commit=True)
+
+    def _commit_query_bin(self, query, data: tuple):
+        return self._run(query, data, commit=True)
+
+    def _db_commit(self):
+        self._call_backend(lambda db: None, commit=True)

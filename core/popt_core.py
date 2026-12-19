@@ -30,6 +30,7 @@ from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
+from core.statistics.hub import StatisticsHub
 from cfg.constant import CFG_data_path
 
 # Monitor buffers are only drained by a consumer (GUI, remote monitor):
@@ -60,6 +61,8 @@ class PoPTCore(object):
             logger.error("PH: Database Init Error !! Can't start PoPT !")
             # print("Database Init Error !! Can't start PoPT !")
             raise SQLConnectionError
+        # Statistics hub (core/statistics): providers load lazily, thread starts on first use
+        self._statistics = StatisticsHub(self)
         ###########################
         self._start_time    = datetime.now()
         self.is_running     = True
@@ -180,6 +183,7 @@ class PoPTCore(object):
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
         self._core_tasker.stop(timeout=5)
         self._routing_engine.stop()
+        self._statistics.stop(timeout=2.0)
         if self.close_sound_PH():
             logger.info("PH: Sound Modul closed")
         else:
@@ -525,6 +529,9 @@ class PoPTCore(object):
 
     def get_routing_engine(self):
         return self._routing_engine
+
+    def get_statistics(self):
+        return self._statistics
     ######################
     # GUI Handling
     def set_gui(self, gui=None):

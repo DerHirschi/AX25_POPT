@@ -122,6 +122,11 @@ class AXIP(AX25Port):
             return RxBuf()
 
     def _tx_device(self, frame, tnc_channel=0, multicast=True):
+        mcast_server = getattr(self, '_mcast_server', None)
+        if multicast and mcast_server is not None and hasattr(mcast_server, 'mcast_tx'):
+            # MCast channels with 'own station/RX echo' get a copy (DEV-Multicast, question 6); never raises,
+            # returns at once if no channel has the option. Forwarded member frames come with multicast=False.
+            mcast_server.mcast_tx(ax25frame=frame)
         if not hasattr(frame, 'axip_add'):
             return
         if not frame.axip_add:
@@ -159,13 +164,6 @@ class AXIP(AX25Port):
         except TypeError as e:
             logger.error(f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} failed: {e!r}")
             logger.debug(f"Port {self.port_id}: AXIP TX frame {frame.data_bytes + calc_crc!r}")
-        """
-        if all((
-                hasattr(self._mcast_server, 'mcast_tx'),
-                multicast
-               )):
-            self._mcast_server.mcast_tx(ax25frame=frame)
-        """
 
     def tx_multicast(self, frame):
         try:

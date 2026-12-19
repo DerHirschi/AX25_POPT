@@ -3,7 +3,7 @@ import os
 import sys
 
 from cfg.cfg_fnc import init_dir_struct
-from cfg.constant import VER, POPT_BANNER, CONSOLE_LOG
+from cfg.constant import VER, POPT_BANNER_LINES, CONSOLE_LOG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.os_fnc import is_windows, is_macos
@@ -32,9 +32,9 @@ def parse_args(argv=None, nogui_default=None):
 
 
 def _log_start():
-    # Banner on the console only; the log gets one start line (system info: cfg/logger_config.py)
+    # Banner: console here, the main log file gets it from cfg/logger_config.write_log_banner()
     if CONSOLE_LOG:
-        print('\n'.join(POPT_BANNER.split('\r')[1:-2]))
+        print('\n'.join(POPT_BANNER_LINES))
     if is_macos():
         os_name = 'MacOS'
     elif is_windows():

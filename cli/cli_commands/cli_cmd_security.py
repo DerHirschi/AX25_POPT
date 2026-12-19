@@ -31,7 +31,7 @@ class CliCmdSecurity(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
         CliCmd('SEC', 3, 'cmd_sec', short='Security: bans, calls, events (SEC ?)', area='sysop',
-               access=ACCESS_SYSOP, log_args='mask'),
+               access=ACCESS_SYSOP, log_args='mask', deny=('BOX', 'MCAST')),
     )
     SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
 

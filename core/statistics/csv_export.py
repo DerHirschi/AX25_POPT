@@ -5,12 +5,22 @@
     dialect 'excel_de': semicolon, CRLF, decimal comma, UTF-8 BOM (opens directly in a German
                         Excel/LibreOffice)
     Times are local 'YYYY-MM-DD HH:MM:SS'; values are raw (metric, unformatted), None -> empty.
+    Text cells (callsigns, comments from radio data) that start with = + - @ TAB or CR get a
+    leading ' so spreadsheets do not run them as formulas (CSV injection); numbers stay as they are.
     fileobj: text file opened with newline='' and encoding='utf-8'.
 """
 import csv
 from datetime import datetime
 
 DIALECTS = ('rfc4180', 'excel_de')
+_FORMULA_START = ('=', '+', '-', '@', '\t', '\r')
+
+
+def _safe_text(text) -> str:
+    text = str(text)
+    if text.startswith(_FORMULA_START):
+        return "'" + text
+    return text
 
 
 def _fmt_num(val, dialect):
@@ -23,7 +33,9 @@ def _fmt_num(val, dialect):
         if text.endswith('.0'):
             text = text[:-2]
         return text.replace('.', ',') if dialect == 'excel_de' else text
-    return str(val)
+    if isinstance(val, int):
+        return str(val)
+    return _safe_text(val)
 
 
 def _writer(fileobj, dialect):
@@ -43,7 +55,7 @@ def write(fileobj, data, dialect: str = 'rfc4180', labels: dict = None) -> int:
         heads = ['time']
         for ser in data.series:
             name = labels.get(ser.metric_id, ser.metric_id)
-            heads.append(f'{name} [{ser.entity_id}]' if ser.entity_id is not None else name)
+            heads.append(_safe_text(f'{name} [{ser.entity_id}]' if ser.entity_id is not None else name))
         out.writerow(heads)
         for idx, bucket in enumerate(data.buckets):
             row = [datetime.fromtimestamp(bucket).strftime('%Y-%m-%d %H:%M:%S')]
@@ -54,7 +66,7 @@ def write(fileobj, data, dialect: str = 'rfc4180', labels: dict = None) -> int:
     # Table
     rows = 0
     if labels.get('__columns__'):
-        out.writerow(labels['__columns__'])
+        out.writerow([_safe_text(c) for c in labels['__columns__']])
     for row in data.rows:
         out.writerow([_fmt_num(v, dialect) for v in row])
         rows += 1

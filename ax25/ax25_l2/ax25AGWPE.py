@@ -305,3 +305,39 @@ class AGWPEHandler:
     @staticmethod
     def device_end():
         return b''
+
+
+class AGWPEDeframer:
+    """
+    Stream framing for the AGWPE TCP interface (finding K1, AGWPE part): a recv() is no frame boundary.
+    Every AGWPE frame is a 36 byte header with the data length (little endian) at offset 28, then the data.
+    feed() returns the complete frames. A data length beyond MAX_DATA means the stream is out of step:
+    the buffer is dropped (an AGWPE stream has no resync mark).
+    """
+    HEADER   = 36
+    MAX_DATA = 65536
+
+    def __init__(self):
+        self._buf    = bytearray()
+        self.dropped = 0
+
+    def reset(self):
+        self._buf.clear()
+
+    def feed(self, data: bytes) -> list:
+        frames = []
+        buf = self._buf
+        buf += data
+        while len(buf) >= self.HEADER:
+            data_len = int.from_bytes(buf[28:32], 'little')
+            if data_len > self.MAX_DATA:
+                logger.warning(f"AGWPE RX: invalid data length {data_len}, stream out of step - buffer dropped")
+                self.dropped += 1
+                buf.clear()
+                break
+            total = self.HEADER + data_len
+            if len(buf) < total:
+                break
+            frames.append(bytes(buf[:total]))
+            del buf[:total]
+        return frames
