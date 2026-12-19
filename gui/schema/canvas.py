@@ -175,7 +175,7 @@ class SchemaCanvas(tk.Canvas):
         tag = ('pick', f'e:{e.a}|{e.b}')
         if selected:
             self.create_line(*pts, fill=c['sel'], width=width + 7, tags=tag)
-        arrow = None if e.state in (m.OFF, m.NODATA) else 'both'
+        arrow = None if e.state in (m.OFF, m.NODATA) or e.arrow == 'none' else e.arrow
         self.create_line(*pts, fill=col, width=width, dash=dash, arrow=arrow, arrowshape=(8, 10, 3), tags=tag)
         if e.proto and (not outer or lane == 0):     # one label per port side, not one per line
             if outer:       # beside the port box, above the stub

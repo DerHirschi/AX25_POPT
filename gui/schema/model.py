@@ -20,7 +20,8 @@ inputs = {
   'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)]},   # digi_snapshot() of DEV-AX25, summed
   'telnet': [{'call', 'since', 'rx', 'tx'}],
   'mcast': mcast_snapshot() dict (DEV-Multicast),
-  'aprs': {'igate': 'off'|'connecting'|'up', 'beacon': 'ok'|'off', 'digi': bool, 'rx_per_min': n},
+  'aprs': {'igate': 'off'|'connecting'|'up', 'rf_to_is': bool, 'is_to_rf': bool,   # I-Gate directions
+           'beacon': 'ok'|'off', 'digi': bool, 'rx_per_min': n},                    # (proposed to DEV-APRS)
   'bbs': {'active', 'queued', 'held', 'last_error'},
 }
 """
@@ -61,7 +62,7 @@ class SchemaNode:
 
 
 class SchemaEdge:
-    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text')
+    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'arrow')
 
     def __init__(self, a: str, b: str, proto: str = '', state: str = OK):
         self.a, self.b, self.proto, self.state = a, b, proto, state
@@ -69,6 +70,7 @@ class SchemaEdge:
         self.sec_level: Optional[str] = None  # empty|half|full; None = no security line here
         self.sec_alarm = ''                 # calm|busy|alert
         self.sec_text = ''
+        self.arrow = 'both'                 # both|first (towards a)|last (towards b)|none: direction of the data
 
     @property
     def key(self) -> Tuple[str, str]:
@@ -124,7 +126,8 @@ class SchemaView:
     def signature(self) -> tuple:
         """Changes only when the drawing must be rebuilt (boxes, lines, states) - not for numbers."""
         return (tuple(sorted((n.id, n.state, n.slot) for n in self.nodes.values())),
-                tuple(sorted((e.a, e.b, e.state, e.width, e.sec_level or '', e.sec_alarm) for e in self.edges)))
+                tuple(sorted((e.a, e.b, e.state, e.width, e.sec_level or '', e.sec_alarm, e.arrow)
+                             for e in self.edges)))
 
 
 # ------------------------------------------------------------------ formatting
@@ -235,7 +238,9 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         elif node.id == 'mcast':
             view.edges.append(SchemaEdge('mcast', 'security', 'UDP'))
         elif node.id == 'aprsis':
-            view.edges.append(SchemaEdge('aprsis', 'aprs', 'TCP'))
+            edge = SchemaEdge('aprsis', 'aprs', 'TCP')
+            edge.arrow = igate_arrow(inputs.get('aprs'))
+            view.edges.append(edge)
     for p in ports or []:
         if p.get('digi') and f"port:{p.get('id')}" in view.nodes:
             view.edges.append(SchemaEdge(f"port:{p.get('id')}", 'digi', 'AX.25'))
@@ -361,9 +366,27 @@ def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
         return
     igate = a.get('igate', 'off')
     node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
+    if igate == 'up':           # user (GUI-43): each direction on its own, readable without colour
+        node.lines.append('  '.join(f"{label} {_onoff(a.get(key), tr)}" for key, label in IGATE_DIRS))
     if a.get('rx_per_min') is not None:
         node.lines.append(f"RX {a.get('rx_per_min')}/min")
     node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)
+
+
+IGATE_DIRS = (('rf_to_is', 'RF→IS'), ('is_to_rf', 'IS→RF'))
+
+
+def _onoff(value, tr) -> str:
+    return '?' if value is None else (tr('sy_on') if value else tr('sy_off'))
+
+
+def igate_arrow(a: Optional[dict]) -> str:
+    """Arrow heads on the APRS-IS line (a = APRS-IS, b = APRS): RF->IS points to APRS-IS ('first'),
+    IS->RF to APRS ('last'). Unknown or closed direction: no head; I-Gate not up: none."""
+    if not a or a.get('igate') != 'up':
+        return 'none'
+    to_is, to_rf = a.get('rf_to_is') is True, a.get('is_to_rf') is True
+    return {(True, True): 'both', (True, False): 'first', (False, True): 'last'}.get((to_is, to_rf), 'none')
 
 
 def _edge_state(a: Optional[SchemaNode], b: Optional[SchemaNode]) -> str:

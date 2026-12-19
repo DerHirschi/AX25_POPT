@@ -50,6 +50,28 @@ class TestBoxesAndLines(unittest.TestCase):
         self.assertEqual(sum(1 for n in v.nodes.values() if n.kind == 'port' and n.side == 'radio'), 5)
 
 
+class TestIGate(unittest.TestCase):
+    def test_directions(self):
+        v = view_at(1)                                            # demo: RF->IS open, IS->RF closed
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'first')
+        self.assertIn('RF→IS sy_on  IS→RF sy_off', v.nodes['aprsis'].lines)
+        for rf, inet, arrow in ((True, True, 'both'), (False, True, 'last'), (False, False, 'none')):
+            a = {'igate': 'up', 'rf_to_is': rf, 'is_to_rf': inet}
+            self.assertEqual(m.igate_arrow(a), arrow)
+        self.assertEqual(m.igate_arrow({'igate': 'connecting', 'rf_to_is': True}), 'none')
+        self.assertEqual(m.igate_arrow(None), 'none')
+
+    def test_unknown_direction_is_question(self):
+        v = view_at(1, aprs={'igate': 'up'})
+        self.assertIn('RF→IS ?  IS→RF ?', v.nodes['aprsis'].lines)
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'none')
+
+    def test_arrow_change_redraws(self):
+        a = view_at(1)
+        b = view_at(1, aprs=dict(demo_inputs(0, 1)['aprs'], is_to_rf=True))
+        self.assertNotEqual(a.signature(), b.signature())
+
+
 class TestRates(unittest.TestCase):
     def test_rates_from_counters(self):
         v1 = view_at(1)
