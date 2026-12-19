@@ -6,6 +6,8 @@ from cfg.constant import FONT, PARAM_MAX_MON_LEN
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
+from gui.gui_classes.guiCL_autoscroll import AutoScroll
+from gui.gui_classes.autoscroll_model import count_lines
 
 DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monitor)
 DP_MAX_BUF = 2000                   # frame pairs kept for redrawing after the tab was closed
@@ -72,9 +74,14 @@ class DP_MonitorTab(ttk.Frame):
         self._secPort_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._scroll_r.pack(side=tk.LEFT, fill=tk.Y)
 
+        # G5: follow while the end is visible; "Autoscroll" = always jump to the end (both sides together)
+        self._scroller = AutoScroll([self._primPort_text, self._secPort_text], always=self._autoscroll_var.get,
+                                    hint_text=lambda n: get_strTab('asc_new_lines',
+                                                                   POPT_CFG.get_guiCFG_language()).format(n),
+                                    hint_parent=mon_frame)
         self._set_tags()
         self._init_text_fm_buf()
-        self._see_end()
+        self._scroller.to_end()
 
     def increase_textsize(self):
         self._text_size += 1
@@ -97,11 +104,15 @@ class DP_MonitorTab(ttk.Frame):
     def _scroll_sec(self, *args):
         self._scroll_r.set(*args)
         self._scroll_l.set(*args)
+        if hasattr(self, '_scroller'):
+            self._scroller.on_yview(*args)
         self._primPort_text.yview_moveto(self._secPort_text.yview()[0])
 
     def _scroll_prim(self, *args):
         self._scroll_r.set(*args)
         self._scroll_l.set(*args)
+        if hasattr(self, '_scroller'):
+            self._scroller.on_yview(*args)
         self._secPort_text.yview_moveto(self._primPort_text.yview()[0])
 
     def _get_mon_buf(self):
@@ -141,6 +152,8 @@ class DP_MonitorTab(ttk.Frame):
             "hex_out"  : False, # TODO
             "decoding" : 'Auto',# TODO
         }
+        was_at_end = self._scroller.at_end()        # G5: before the insert
+        new_lines = 0
         if mon_buf:
             self._primPort_text.configure(state='normal')
             self._secPort_text.configure(state='normal')
@@ -180,18 +193,21 @@ class DP_MonitorTab(ttk.Frame):
             sec_data = tk_filter_bad_chars(sec_data)
             self._primPort_text.insert(tk.END, prim_data)
             self._secPort_text.insert(tk.END, sec_data)
+            new_lines += count_lines(prim_data)
             prim_ind2 = self._primPort_text.index('end-1c')
             sec_ind2 = self._secPort_text.index('end-1c')
             if data[0].get('tx', False) or data[1].get('tx', False):
                 self._primPort_text.tag_add('TX', prim_ind1, prim_ind2)
                 self._secPort_text.tag_add('TX', sec_ind1, sec_ind2)
 
-            if scroll:
-                self._see_end()
         if mon_buf:
+            # both sides end with the newest frame and have the same line count: cut both by the same lines
+            self._scroller.cut_top(int(self._primPort_text.index('end-1c').split('.')[0]) - DP_MAX_LINES)
             for text in (self._primPort_text, self._secPort_text):
-                self._limit_lines(text)
+                self._limit_lines(text)             # safety net if the sides ever differ
                 text.configure(state='disabled')
+            if scroll:
+                self._scroller.after_insert(was_at_end, new_lines or 1)
 
     @staticmethod
     def _limit_lines(text):
@@ -213,11 +229,6 @@ class DP_MonitorTab(ttk.Frame):
                                       selectbackground='#90fca2',
                                       selectforeground='#000068',
                                       )
-
-    def _see_end(self):
-        if self._autoscroll_var.get():
-            self._primPort_text.see("end")
-            self._secPort_text.see("end")
 
     def close_tab(self):
         self._port.dualPort_monitor_buf = self._port_mon_buf + self._port.dualPort_monitor_buf
