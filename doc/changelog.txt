@@ -58,6 +58,8 @@ Fixes:
 - AXIP-MCast-Server: Ein Reinit (Speichern im MCast-Tab) vergisst nicht mehr, wann Mitglieder
   zuletzt gehört wurden. Ein Mitglied in mehreren Kanälen führte beim Verschieben zu einem Fehler;
   verschieben nimmt es jetzt aus allen Kanälen.
+- AXIP-MCast-Server: Mitglieder mit Domainnamen bekamen ihre eigenen Frames zurück. Verglichen
+  wird jetzt die aufgelöste IP; Namensauflösungen werden zwischengespeichert (5 min).
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur

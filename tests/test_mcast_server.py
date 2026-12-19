@@ -98,10 +98,41 @@ class TestDomainNameMember(McastEnv):
     def setUp(self):
         self.make_server(mcast_cfg(members={'MD1AAA': ('localhost', 10093), 'MD2BBB': (IP_B, 10094)}))
 
-    def test_dn_member_gets_own_frame_back(self):
-        """ Ist-Zustand, Frage 5 (B7): sender compared with the stored host name, not with its IP """
+    def test_dn_member_gets_no_echo(self):
+        """ Frage 5 (M3, B7): sender compared by the resolved IP of the stored host name """
         self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
-        self.assertIn(('localhost', 10093), self.port.tx_targets())
+        self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
+
+    def test_dn_member_still_gets_frames_of_others(self):
+        self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
+        self.port.tx.clear()
+        self.rx(make_frame('MD2BBB', IP_B, 10094))
+        self.assertEqual(self.port.tx_targets(), [('localhost', 10093)])
+
+    def test_same_ip_other_udp_port_is_not_the_sender(self):
+        hosts = self.srv._hosts
+        self.assertTrue(hosts.same_address(('localhost', 10093), ('127.0.0.1', 10093)))
+        self.assertFalse(hosts.same_address(('localhost', 10093), ('127.0.0.1', 10099)))
+        self.assertFalse(hosts.same_address((IP_A, 10093), (IP_B, 10093)))
+        self.assertFalse(hosts.same_address(('gone.example', 10093), ('', 10093)))
+
+    def test_dn_lookup_is_cached(self):
+        for _ in range(5):
+            self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
+        self.assertEqual(self.dns_lookups.count('localhost'), 1)
+
+    def test_reinit_clears_dn_cache(self):
+        self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
+        self.srv.reinit_mcast_cfgs()
+        self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
+        self.assertEqual(self.dns_lookups.count('localhost'), 2)
+
+    def test_unresolvable_dn_member_is_replaced_by_ip(self):
+        self.store.cfg['mcast_axip_list']['MD1AAA'] = ('gone.example', 10093)
+        self.srv.reinit_mcast_cfgs()
+        self.rx(make_frame('MD1AAA', IP_C, 10093))
+        self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_C, 10093))
+        self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
 
     def test_dn_is_kept(self):
         self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))

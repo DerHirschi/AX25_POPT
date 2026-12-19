@@ -28,6 +28,7 @@ from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
 from .mcast.limits import WelcomeLimiter, PartnerCache, partner_source, learned_to_drop
+from .mcast.hosts import HostCache
 
 
 def _fmt_add(axip_add) -> str:
@@ -107,6 +108,8 @@ class ax25Multicast:
         self._welcome = WelcomeLimiter()
         self._partners = PartnerCache(partner_source(POPT_CFG, port_handler.get_userDB()))
         self._next_prune = 0.0
+        # host name members: resolved IPs cached, no lookup per frame (question 5)
+        self._hosts = HostCache(lambda host: get_ip_by_hostname(host))
         self._getTabStr  = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ##########################
         # own deep copy: the RX thread never changes POPT_CFG behind its lock (B9)
@@ -175,6 +178,7 @@ class ax25Multicast:
 
     @_locked
     def reinit_mcast_cfgs(self):
+        self._hosts.clear()
         old_heard = dict(self._mcast_member_timeout)
         old_learned = {call: add for call, add in self._mcast_member_add_list.items()
                        if call not in self._member_set()}
@@ -392,7 +396,7 @@ class ax25Multicast:
             logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 3")
             return True
         # Check if DomainName returns an IP
-        if not get_ip_by_hostname(old_member_add[0]):
+        if not self._hosts.resolve(old_member_add[0]):
             # Replacing DomainName with IP
             self._mcast_member_add_list[member_call] = tuple(axip_add)
             logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 4")
@@ -424,6 +428,9 @@ class ax25Multicast:
             members = self._get_channel_members_fm_member_call(member_call=call)
             if members is not None:
                 targets = self._get_tx_targets(frame=ax25frame, member_list=members)
+        if members is not None:
+            # question 5: a host name member is not sent its own frame back (lookup outside of the lock)
+            targets = self._without_sender(targets, tuple(ax25frame.axip_add))
         if members is None:
             ip = ax25frame.axip_add[0] if ax25frame.axip_add else ''
             with self._lock:
@@ -477,6 +484,9 @@ class ax25Multicast:
             targets.append((member, tuple(member_ip)))
         return targets
 
+    def _without_sender(self, targets: list, heard_add: tuple) -> list:
+        return [(member, add) for member, add in targets if not self._hosts.same_address(add, heard_add)]
+
     def _mcast_tx_to_targets(self, frame, targets: list):
         """ Sends outside of the lock (DNS lookup and socket in the port's TX code) """
         port = self._mcast_port
@@ -495,6 +505,8 @@ class ax25Multicast:
     def _mcast_tx_to_members(self, frame, member_list: list):
         with self._lock:
             targets = self._get_tx_targets(frame, member_list)
+        if hasattr(frame, 'axip_add'):
+            targets = self._without_sender(targets, tuple(frame.axip_add))
         self._mcast_tx_to_targets(frame, targets)
 
     #########################################################

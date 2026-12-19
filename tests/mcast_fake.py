@@ -98,11 +98,18 @@ class McastEnv(unittest.TestCase):
     partner_calls = ()      # known AXIP partners (routing links, UserDB AXIP) - see mcast/limits.py
     partner_ips = ()
     own_calls = ('MD1OWN', SERVER_CALL)
+    dns = {'localhost': '127.0.0.1', 'mcast-a.example': IP_A}   # fake resolver, no real lookups
+
+    def _resolve(self, host):
+        self.dns_lookups.append(host)
+        return self.dns.get(host, '')
 
     def make_server(self, cfg: dict, user_db=None, port=True):
         self.store = McastCfgStore(cfg)
         self.reports = []
+        self.dns_lookups = []
         patches = [
+            mock.patch.object(mcast_mod, 'get_ip_by_hostname', side_effect=self._resolve),
             mock.patch.object(mcast_mod, 'partner_source', side_effect=lambda *a: (
                 lambda: (set(self.partner_calls), set(self.partner_ips), set(self.own_calls)))),
             mock.patch.object(POPT_CFG, 'get_MCast_CFG', side_effect=lambda: self.store.get()),
