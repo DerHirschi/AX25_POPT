@@ -71,6 +71,8 @@ Fixes:
 - Monitor/QSO: SYS-Meldungen landeten nach einem Klick in den Text mitten im Monitor bzw.
   wurden im QSO-Fenster falsch eingefärbt; sie stehen jetzt immer am Ende.
 - Dual-Port-Monitor: Textfelder und Puffer wuchsen ohne Grenze (jetzt wie der Monitor).
+- Karten (MH, APRS, Locator-Rechner, User-DB, Routing): seltenes Einfrieren der GUI beim
+  Laden von Kartenkacheln behoben (Kachelbilder entstehen nur noch im GUI-Thread).
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
