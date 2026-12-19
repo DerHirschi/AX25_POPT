@@ -68,6 +68,7 @@ RUNTIME_KEYS = frozenset((
     'first_setup', 'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab',
     'gui_channel_vars', 'gui_pacman', 'netplan', 'conn_history',
     'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
+    'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state
 ))
 # Runtime sub keys inside exported config keys.
 RUNTIME_SUBKEYS = {

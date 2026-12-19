@@ -141,6 +141,7 @@ class Main_CFG:
             # -- PRP/CLI Rechte Global
             'glb_rights': getNew_globalRights,
             'right_level_tab': getNew_RightLevelTab,    # Rechte Level
+            'cli_rights': 0,    # last applied version of cli.cli_const.CLI_RIGHTS_MIGRATION (state)
             ##########################
             # -- PRP Optionen
             'prp_cfg': getNew_PRP_cfg,
@@ -204,6 +205,35 @@ class Main_CFG:
             # ('extended' and 'admin' have 'all' there); it shows IPs of other users
             self.merge_into_right_level_tab('basic', 'with_login', SECURITY_CLI_CMDS)
             self._config['security']['cli_rights'] = 1
+        self._migrate_cli_rights()
+
+    def _migrate_cli_rights(self):
+        """ New CLI commands for the stored levels 'basic' and 'extended' (DEV-CLI CLI-29).
+        cli.cli_const.CLI_RIGHTS_MIGRATION = ((version, 'no_login'|'with_login', [CMD, ...]), ...),
+        append-only. Each version is applied once (key 'cli_rights'): only missing commands are
+        added, so a command the sysop removed later stays removed. The routing and security
+        migrations above stay as they are. """
+        from cli import cli_const
+        table = getattr(cli_const, 'CLI_RIGHTS_MIGRATION', ())
+        try:
+            done = int(self._config.get('cli_rights', 0) or 0)
+        except (TypeError, ValueError):
+            done = 0
+        for entry in sorted(table, key=lambda e: e[0]):
+            version, key, cmds = entry
+            if version <= done:
+                continue
+            if key not in ('no_login', 'with_login') or isinstance(cmds, str):
+                logger.warning(f"Main CFG: CLI rights v{version}: invalid entry {entry!r} - skipped")
+                done = version
+                continue
+            cmds = [str(cmd) for cmd in cmds]
+            for level in ('basic', 'extended'):
+                self.merge_into_right_level_tab(level, key, cmds)
+            logger.info(f"Main CFG: CLI rights v{version}: {', '.join(cmds)} added to the levels "
+                        f"basic and extended ({key})")
+            done = version
+        self._config['cli_rights'] = done
 
     def _normalize_routing_cfg(self):
         """ Routing config schema v2 (incl. migration of the old WIP 'netrom' block) """

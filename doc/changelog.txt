@@ -129,6 +129,9 @@ Fixes:
   angezeigten Zeilen.
 
 Optimierung/Änderungen:
+- CLI-Rechte: Neue CLI-Befehle kommen bei bestehenden Installationen automatisch in die
+  gespeicherten Rechtestufen 'basic' und 'extended' (einmal je Version, Hinweis im Log).
+  Befehle, die der Sysop dort entfernt hat, bleiben entfernt.
 - Speichern: Der Autosave schreibt die Hauptkonfiguration jetzt im Hintergrund (eigener
   Schreib-Thread). Die Oberfläche und der Funkverkehr warten nicht mehr auf die Festplatte.
   Beim Beenden wird alles Ausstehende geschrieben; klappt das nicht, wird einmal direkt
