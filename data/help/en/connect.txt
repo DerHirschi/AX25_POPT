@@ -1,7 +1,7 @@
 # PoPT CLI help (connect, en) - lines <= 79 chars, see data/help/README.txt
 @short Connect to another station
 @syntax C <call> [via1 [via2 ...]] [port]
-@see C!, CONV, PATH, NODES, PORT
+@see C!, ALIAS, CONV, PATH, NODES, PORT
 Connects you to <call>. A number as the last word is the port (see PORT),
 the words between call and port are digipeaters. Without via and port,
 PoPT uses the path from the MH list (C! does not).
@@ -9,6 +9,8 @@ In the node CLI a NET/ROM node or alias is connected through the network
 first (L4 circuit), everything else as a normal AX.25 connect. From a port
 with a port filter (e.g. Telnet) the best allowed way is used; without one:
 'No route to <CALL> over an allowed port'.
+An own station of this host (call or alias, see ALIAS) is linked inside
+the host, nothing goes on the air; C! always uses AX.25.
 Examples:
   C MD1ABC
   C MD1ABC 1

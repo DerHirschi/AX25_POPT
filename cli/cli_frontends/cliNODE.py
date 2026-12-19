@@ -36,8 +36,12 @@ class NodeCLI(DefaultCLI):
 
     def _cmd_connect(self, exclusive=False):
         """TNN ccpcon(): 'C <node|alias>' to a NET/ROM node opens an L4 circuit;
+        an own PoPT station is linked inside the host (user decision N18);
         everything else is the normal PoPT (AX.25) connect."""
         if not exclusive:
+            ret = self._connect_local()
+            if ret is not None:
+                return ret
             ret = self._routing_cmds.connect_routed(self._parameter)
             if ret:
                 return ret

@@ -1,0 +1,190 @@
+"""CLI command aliases and local stations (user decision N18, KOORDINATION>CLI-22)."""
+import cli  # noqa: F401
+import sys
+import types
+import unittest
+from unittest.mock import MagicMock, patch
+
+from cli import cli_alias
+from cli_fake import make_cli
+
+STATIONS = [dict(call='MD2BOX', alias='BBS', cli_typ='BOX', hidden=False),
+            dict(call='MD2SAW', alias='SAW', cli_typ='MCAST', hidden=True)]
+
+
+class FakeLocalLink:
+    """ Stands in for DEV-NetRom core/routing/local_link.py. """
+    def __init__(self, result=(object(), '')):
+        self.calls = []
+        self.result = result
+
+    def local_stations(self, _popt):
+        return list(STATIONS)
+
+    def local_connect(self, _popt, conn, dest):
+        self.calls.append(dest)
+        known = any(dest in (st['call'], st['alias']) for st in STATIONS)
+        return self.result if known else (None, '')
+
+
+def run(c, line):
+    """ One input line through the real command finder (no prefix CLIs). """
+    words = line.split(' ')
+    c._cmd = words[0].upper().encode()
+    c.set_parameter([w.encode() for w in words[1:]])
+    return c._find_cmd()
+
+
+class TestAliasModule(unittest.TestCase):
+    def test_normalize(self):
+        cfg = cli_alias.normalize_alias_cfg({
+            'node': {'bbs': ' C   MD2BOX ', 'BAD WORD': 'MH', 'X': '', 'LOOP': 'loop 1', 'N': 'MH\rQUIT'},
+            'BOX': 'no dict', '1x': {'A': 'MH'}})
+        self.assertEqual(cfg, {'NODE': {'BBS': 'C MD2BOX'}})
+        self.assertEqual(cli_alias.normalize_alias_cfg(None), {})
+        self.assertEqual(cli_alias.norm_expansion('x' * 80), '')
+        self.assertEqual(cli_alias.norm_expansion('//SYS'), '')
+
+    def test_check_alias(self):
+        commands = {'MH': 0, 'MONITOR': 3, 'NODES': 1, 'CONNECT': 1}
+        self.assertEqual(cli_alias.check_alias('MH', commands), 'MH')
+        self.assertEqual(cli_alias.check_alias('NOD', commands), 'NODES')        # abbreviation hits
+        self.assertEqual(cli_alias.check_alias('MO', commands), '')              # too short for MONITOR
+        self.assertEqual(cli_alias.check_alias('BBS', commands), '')
+
+    def test_set_del(self):
+        cfg = cli_alias.set_alias({}, 'NODE', 'bbs', 'c md2box')
+        self.assertEqual(cfg, {'NODE': {'BBS': 'c md2box'}})
+        self.assertRaises(ValueError, cli_alias.set_alias, cfg, 'NODE', 'BBS', '')
+        self.assertRaises(ValueError, cli_alias.set_alias, cfg, 'NODE', 'BBS', 'BBS x')
+        self.assertEqual(cli_alias.del_alias(cfg, 'NODE', 'BBS'), {})
+        self.assertEqual(cli_alias.del_alias(cfg, 'BOX', 'BBS'), cfg)
+
+
+class TestAliasCli(unittest.TestCase):
+    def setUp(self):
+        self.cfg = {'NODE': {'BBS': 'C MD2BOX', 'M': 'MH', 'HI': 'ECHO hello'}}
+        self.link = FakeLocalLink()
+        mod = types.ModuleType('core.routing.local_link')
+        mod.local_stations = self.link.local_stations
+        mod.local_connect = self.link.local_connect
+        self.patches = [patch.dict(sys.modules, {'core.routing.local_link': mod}),
+                        patch('cfg.popt_config.POPT_CFG.get_cli_alias_cfg', create=True,
+                              side_effect=lambda: self.cfg),
+                        patch('cfg.popt_config.POPT_CFG.set_cli_alias_cfg', create=True,
+                              side_effect=self._set)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def _set(self, cfg):
+        self.cfg = cfg
+
+    def test_alias_runs_expansion_with_extra_words(self):
+        c, _ = make_cli('NODE')
+        out = run(c, 'HI there')
+        self.assertEqual(out, 'hello there\r')
+
+    def test_command_wins_over_alias(self):
+        c, _ = make_cli('NODE')
+        c._my_heard_cmds.cmd_mh = MagicMock(return_value='MHLIST')
+        c._command_set['MH'] = (c._command_set['MH'][0], c._my_heard_cmds.cmd_mh) + tuple(c._command_set['MH'][2:])
+        # 'M' already hits commands (MH, MONITOR): the command finder answers, not the alias
+        self.assertIn('MH MONITOR', run(c, 'M'))
+        self.assertEqual(run(c, 'MH'), 'MHLIST')
+
+    def test_alias_to_local_station(self):
+        c, _ = make_cli('NODE')
+        out = run(c, 'BBS')
+        self.assertEqual(out, '')
+        self.assertEqual(self.link.calls, ['MD2BOX'])
+        self.assertTrue(c.skip_prompt)
+
+    def test_local_station_by_alias_without_config(self):
+        self.cfg = {}
+        c, _ = make_cli('NODE')
+        self.assertEqual(run(c, 'SAW'), '')               # hidden: still reachable
+        self.assertEqual(run(c, 'md2box'), '')
+        self.assertEqual(self.link.calls, ['SAW', 'MD2BOX'])
+
+    def test_c_to_local_station_and_c_excl(self):
+        c, _ = make_cli('NODE')
+        self.assertEqual(run(c, 'C BBS'), '')
+        self.assertEqual(self.link.calls, ['BBS'])
+        c._cmd_connect_exclusive = MagicMock(return_value='AX25')
+        c._command_set['C!'] = (c._command_set['C!'][0], c._cmd_connect_exclusive) + tuple(c._command_set['C!'][2:])
+        self.assertEqual(run(c, 'C! MD2BOX'), 'AX25')
+        self.assertEqual(self.link.calls, ['BBS'])
+
+    def test_refused_local_connect(self):
+        self.link.result = (None, 'Max 3 local hops')
+        c, _ = make_cli('NODE')
+        self.assertIn('Max 3 local hops', run(c, 'BBS'))
+
+    def test_unknown_word_stays_unknown(self):
+        c, _ = make_cli('NODE')
+        self.assertIn('not know', run(c, 'XYZZY'))
+        self.assertEqual(self.link.calls, [])
+
+    def test_local_needs_connect_right(self):
+        c, _ = make_cli('NODE', allowed=['QUIT', 'BYE', 'HELP'])
+        self.assertIn('not know', run(c, 'SAW'))
+        self.assertEqual(self.link.calls, [])
+
+    def test_alias_has_users_rights(self):
+        c, _ = make_cli('NODE', allowed=['QUIT', 'BYE', 'HELP'])
+        self.assertIn('not know', run(c, 'HI'))           # ECHO not allowed
+
+    def test_no_alias_chain(self):
+        self.cfg = {'NODE': {'A1': 'A2', 'A2': 'ECHO x'}}
+        c, _ = make_cli('NODE')
+        self.assertIn('not know', run(c, 'A1'))
+
+    def test_sysop_prefix(self):
+        c, _ = make_cli('SYSOP')
+        c._input = b'//SAW\r'
+        c._last_line = b''
+        self.assertTrue(c._is_prefix())
+        self.assertEqual(c._find_cmd(), '')
+        self.assertEqual(self.link.calls, ['SAW'])
+
+    def test_alias_list(self):
+        c, _ = make_cli('NODE')
+        out = run(c, 'ALIAS')
+        self.assertIn('BBS        C MD2BOX', out)
+        self.assertIn('BBS:MD2BOX(BOX)', out)
+        self.assertNotIn('MD2SAW', out)                 # hidden for users
+        c, _ = make_cli('NODE', sysop=True)
+        self.assertIn('SAW:MD2SAW(MCAST)*', run(c, 'ALIAS'))
+        for line in out.split('\r'):
+            self.assertLessEqual(len(line), 79)
+
+    def test_alias_change_needs_sysop(self):
+        c, _ = make_cli('NODE')
+        self.assertIn('Sysop login', run(c, 'ALIAS + X1 MH'))
+        self.assertNotIn('X1', self.cfg['NODE'])
+
+    def test_alias_change_as_sysop(self):
+        c, _ = make_cli('NODE', sysop=True)
+        self.assertIn('X1 = MH 1', run(c, 'ALIAS + x1 MH 1'))
+        self.assertEqual(self.cfg['NODE']['X1'], 'MH 1')
+        self.assertIn('command MH wins', run(c, 'ALIAS + MH LMH'))
+        self.assertIn('X1 removed', run(c, 'ALIAS - X1'))
+        self.assertNotIn('X1', self.cfg['NODE'])
+        self.assertIn('no alias', run(c, 'ALIAS - X1'))
+
+
+class TestWithoutLocalLink(unittest.TestCase):
+    def test_nothing_changes(self):
+        """ Until DEV-NetRom's module exists: C and unknown words behave as before. """
+        with patch.dict(sys.modules, {'core.routing.local_link': None}):
+            c, _ = make_cli('NODE')
+            self.assertIsNone(c._connect_local())
+            self.assertIn('not know', run(c, 'BBS'))
+
+
+if __name__ == '__main__':
+    unittest.main()

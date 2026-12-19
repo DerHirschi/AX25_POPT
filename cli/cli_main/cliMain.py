@@ -21,6 +21,8 @@ from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
 from cli import cli_cmd_log as cmd_log
+from cli import cli_alias
+from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
@@ -121,6 +123,7 @@ class DefaultCLI(object):
         self._parameter         = []
         self._env_var_cmd       = False
         self.skip_prompt        = False
+        self._alias_running     = False     # command alias is being run (no alias chains)
 
         self._sys_login         = None
         self.sysop_priv         = False     # Priv an Gegenstation
@@ -153,6 +156,7 @@ class DefaultCLI(object):
         self._path_cmds       = CliCmdPath(self)
         self._cli_cfg_cmds    = CliCmdCliCFG(self)
         self._game_cmds       = CliCmdGame(self)
+        self._alias_cmds      = CliCmdAlias(self)
         self._BaycomAuth_srv  = BaycomLoginServer(self)
         self._CliMonitor      = CliCmdMonitor(self)
         self._security_cmds   = CliCmdSecurity(self)
@@ -176,6 +180,7 @@ class DefaultCLI(object):
         self._register(self._cli_cfg_cmds,    self._cli_cfg_cmds.CLI_CMDS)
         self._register(self._help_cmds,       self._help_cmds.CLI_CMDS)
         self._register(self._game_cmds,       self._game_cmds.CLI_CMDS)
+        self._register(self._alias_cmds,      self._alias_cmds.CLI_CMDS)
         self._register(self._BaycomAuth_srv,  self.CMDS_AUTH)          # SYS LOGOUT
         self._register(self._security_cmds,   self._security_cmds.CLI_CMDS)
         # ==== Monitor
@@ -666,6 +671,10 @@ class DefaultCLI(object):
 
             # == Keine Treffer
             if not treffer:
+                # command alias of the sysop or own PoPT station (user decision N18)
+                ret = self._try_alias(inp_cmd)
+                if ret is not None:
+                    return ret
                 # command log: 'denied' = exists but not allowed (the user still sees 'unknown')
                 known = resolve_cmd(inp_cmd, list(self._command_set), lambda c: self._command_set[c][0])
                 if len(known) == 1:
@@ -757,6 +766,10 @@ class DefaultCLI(object):
     #########################################################
     # CMD
     def _cmd_connect(self, exclusive=False):
+        if not exclusive:
+            ret = self._connect_local()
+            if ret is not None:
+                return ret
         self._decode_param()
         if not self._parameter:
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
@@ -796,6 +809,94 @@ class DefaultCLI(object):
             self.change_cli_state(4)
             return conn[1]
         return f'\r*** Link Busy: {conn[1]}\r'
+
+    # ---- local stations and command aliases (user decision N18, KOORDINATION>CLI-22)
+    @staticmethod
+    def _local_link():
+        """ Host-internal links to own PoPT stations (DEV-NetRom). None until it is there. """
+        try:
+            from core.routing import local_link
+        except ImportError:
+            return None
+        return local_link
+
+    def _local_stations(self) -> list:
+        fnc = getattr(self._local_link(), 'local_stations', None)
+        if not callable(fnc):
+            return []
+        try:
+            return list(fnc(self._port_handler) or [])
+        except Exception as ex:
+            logger.error(self._logTag + f"local stations: {ex!r}")
+            return []
+
+    def _is_local_target(self, word: str) -> bool:
+        word = str(word or '').upper()
+        if not word:
+            return False
+        return any(word in (str(st.get('call', '')).upper(), str(st.get('alias', '')).upper())
+                   for st in self._local_stations())
+
+    def _connect_local(self):
+        """ 'C <call|alias>' to an own PoPT station: link inside the host, nothing on the air.
+            None = no local target (the normal connect goes on), else the output ('' when linked). """
+        if len(self._parameter) != 1:
+            return None
+        fnc = getattr(self._local_link(), 'local_connect', None)
+        if not callable(fnc):
+            return None
+        dest = self._parameter[0]
+        if isinstance(dest, bytes):
+            dest = dest.decode(self._encoding[0], 'ignore')
+        dest = str(dest).replace('\r', '').strip().upper()
+        if not dest:
+            return None
+        try:
+            session, err = fnc(self._port_handler, self._connection, dest)
+        except Exception as ex:
+            logger.error(self._logTag + f"local connect to {dest}: {ex!r}", exc_info=True)
+            return None
+        if session is None:
+            return f'\r # {err}\r' if err else None
+        # linked at once: the session sends '*** Connected to ...'; no prompt of this CLI
+        self.cli_conn_cleanup()
+        self.skip_prompt = True
+        return ''
+
+    def _alias_cfg(self) -> dict:
+        getter = getattr(POPT_CFG, 'get_cli_alias_cfg', None)
+        if not callable(getter):
+            return {}
+        try:
+            return cli_alias.normalize_alias_cfg(getter())
+        except Exception as ex:
+            logger.error(self._logTag + f"alias config: {ex!r}")
+            return {}
+
+    def _try_alias(self, word: str):
+        """ No command matched the word: 1. command alias of the sysop for this CLI type,
+            2. own PoPT station by call or alias (= C <word>). Exact word only.
+            The alias line runs with the rights of the user and is never expanded again.
+            None = no alias. """
+        if self._alias_running:
+            return None
+        expansion = cli_alias.expand(self._alias_cfg(), self.cli_name, word)
+        if expansion:
+            words = expansion.split(' ')
+            enc = self._encoding[0]
+            self._cmd = words[0].upper().encode(enc, 'ignore')
+            self._parameter = [w.encode(enc, 'ignore') for w in words[1:]] + list(self._parameter)
+            self._alias_running = True
+            try:
+                return self._find_cmd()
+            finally:
+                self._alias_running = False
+        if 'CONNECT' in self.get_allowed_cmds() and self._is_local_target(word):
+            self._parameter = [str(word).upper().encode('ASCII', 'ignore')]
+            self._log_cmd('CONNECT', cmd_log.RES_OK)
+            ret = self._connect_local()
+            return '' if ret is None else ret
+        return None
 
     def _cmd_connect_exclusive(self):
         return self._cmd_connect(exclusive=True)

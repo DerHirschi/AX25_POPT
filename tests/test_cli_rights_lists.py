@@ -38,7 +38,7 @@ NOT_IN_LIST = {
     'BOX': {'ECHO', 'CONNECT', 'C!', 'MH', 'LMH', 'AXIP', 'DXLIST', 'ATR', 'PORT', 'SEC', 'MONITOR'},
     'MCAST': {'ECHO', 'CONNECT', 'C!', 'CONV', 'PSTAT', 'BWSTAT', 'CSTAT', 'WX', 'MH', 'LMH', 'AXIP',
               'DXLIST', 'CHIST', 'ATR', 'PATH', 'PORT', 'LCSTATUS', 'RTT', 'ACHAT', 'AMSGS', 'ACLEAR',
-              'GAME', 'POKER', 'SYS', 'LOGOUT', 'SEC', 'MONITOR'},
+              'GAME', 'POKER', 'SYS', 'LOGOUT', 'SEC', 'MONITOR', 'ALIAS'},
 }
 # Entries of a list that are not in the table of that CLI type but needed elsewhere:
 # L/U/H/Q reach CLI_DEF_CMD_ALL only through the SYSOP list (CONV commands); OP is removed
