@@ -21,6 +21,8 @@ Fixes:
   veränderte auch Kommentare, Rufzeichen und Pfad ("b9" → "b09"). Sie wirkt jetzt nur auf die Wetterfelder.
 - APRS-IGate-Monitor: IS→RF-Pakete erscheinen nur noch, wenn der Port das Frame wirklich
   angenommen hat (bisher auch bei abgelehnten Frames als "gegated" angezeigt).
+- APRS-Monitor: IGate- und Digi-Tabelle werden nur noch aus dem GUI-Thread aktualisiert
+  (vorher direkt aus den Empfangs-Threads, mit Tk-Zugriff außerhalb des GUI-Threads).
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

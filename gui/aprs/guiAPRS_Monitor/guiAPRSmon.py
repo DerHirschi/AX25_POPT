@@ -314,12 +314,14 @@ class AISmonitor(tk.Toplevel):
     #############################################################
     # IGate Tree
     def igate_tree_update(self, pack: dict):
-        self._igate_mon_cl.igate_tree_update(pack)
+        # called from the APRS-IS / port RX threads: no Tk access here (T2)
+        self._add_tasker_q("igate_tree_update", pack)
 
     #############################################################
     # DIGI Tree
     def digi_tree_update(self, pack: dict):
-        self._digi_mon_cl.digi_tree_update(pack)
+        # called from the port RX threads: no Tk access here (T2)
+        self._add_tasker_q("digi_tree_update", pack)
 
     #############################################################
     # Obj Tree
@@ -433,6 +435,10 @@ class AISmonitor(tk.Toplevel):
                 self._add_to_tree_task(tree_data, tree, add_to_end, auto_scroll, replace_ent)
             elif task == 'update_igate_tab':
                 self._update_igate_tab_task(arg)
+            elif task == 'igate_tree_update':
+                self._igate_mon_cl.igate_tree_update(arg)
+            elif task == 'digi_tree_update':
+                self._digi_mon_cl.digi_tree_update(arg)
             tasker_n -= 1
 
         return True
