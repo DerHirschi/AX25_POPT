@@ -17,6 +17,10 @@ Fixes:
   der Entfernung. Der Entfernungsalarm ist eine eigene Bedingung und meldet eine ferne
   Station einmal, sobald ihre Entfernung bekannt wird. ACHTUNG: dadurch gibt es jetzt
   Alarme (Ton/GPIO/Tracer), die vorher nie kamen; Schwellen in den MH-Einstellungen.
+- Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
+  nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
+  Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
+  primären Ports, siehe Handbuch "Dual Port".)
 - Poker: zweite Dealer-Karte war offen sichtbar, Setzrunden falsch, Chips konnten
   negativ werden, Kartensymbole waren Unicode (Poker ist jetzt Teil des Spielsystems).
 - Falsche Locator/Positions Berechnungen

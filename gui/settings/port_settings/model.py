@@ -266,6 +266,11 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         new['parm_kiss_multi_master'] = master_id
         master_cfg = port_cfg_of(master_id) if port_cfg_of else {}
         new['parm_PortTyp'] = (master_cfg or {}).get('parm_PortTyp', '')
+        master_parm = tuple((master_cfg or {}).get('parm_PortParm', ()) or ())
+        if len(master_parm) == 2 and master_parm[0]:
+            # A slave uses the master's device. The old GUI saved ('', 0): a KISSSER slave then failed in
+            # its own init() and closed the master's device on the next start (see DEV-Telnet T1, r3).
+            new['parm_PortParm'] = master_parm
     else:
         new['parm_kiss_multi_master'] = -1
     new['parm_kiss_is_on'] = new['parm_PortTyp'] in KISSDEVICES or new['parm_PortTyp'] in TNC_EMU_TYPES
