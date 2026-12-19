@@ -109,6 +109,8 @@ Optimierung/Änderungen:
   löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
 - CLI MH und LMH ohne Parameter zeigen jetzt alle Ports (bisher nur Port 0); LMH zeigt die
   Entfernung gerundet mit Einheit.
+- CLI: Entfernungen (LOC, LMH, DXLIST, CHIST, PATH) folgen der Einheiten-Einstellung
+  (km oder mi).
 
 Neue Implementierungen / Funktionen:
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
