@@ -1,5 +1,6 @@
 from collections import deque
 
+from ax25aprs import aprs_constant
 from ax25aprs.aprs_constant import APRS_IGATE_RATE_LIMIT, APRS_INET_PORT_ID
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
@@ -29,6 +30,7 @@ class APRSiGate:
         if not self._igate_call:
             logger.info("APRS-IGate: No APRS Station (Call) configured yet. APRS-IGate disabled!")
             self._igate_active = False
+        self._log_is_to_rf_lock()
         # ====================
         self._dupe_cache = {}
         self._dupe_purge_time = 0
@@ -58,6 +60,12 @@ class APRSiGate:
             # same rule as at start
             logger.info("APRS-IGate: No APRS Station (Call) configured yet. APRS-IGate disabled!")
             self._igate_active = False
+        self._log_is_to_rf_lock()
+
+    def _log_is_to_rf_lock(self):
+        if self._igate_active and self._igate_is_to_rf and not aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED:
+            logger.warning("APRS-IGate: IS→RF ist eingeschaltet, aber bis zur Überarbeitung gesperrt. "
+                           "Es wird nichts vom APRS-IS auf HF gesendet.")
 
     ##########################
     # I-Gate Helper
@@ -155,6 +163,9 @@ class APRSiGate:
         """Entscheidet, ob ein Paket vom APRS-IS auf RF gesendet werden soll.
            Sehr restriktiv! Standard ist nur Messages + Positions von lokalen Stationen."""
         if not (self._igate_active and self._igate_is_to_rf):
+            return None
+        if not aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED:
+            # locked until round A3 (user decision N8, question 5)
             return None
 
         packet_format = aprs_pack.get('format', '')

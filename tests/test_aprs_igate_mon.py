@@ -1,5 +1,6 @@
 """F12: the IGate monitor shows an IS -> RF packet only if the port really accepted the frame."""
 import unittest
+from unittest import mock
 
 import aprslib
 
@@ -12,6 +13,10 @@ IS_MSG = 'MD5ZZZ>APRS,TCPIP*,qAC,T2TEST::MD1AAA   :hallo{7'
 class TestIGateMonIsToRf(unittest.TestCase):
 
     def setUp(self):
+        # the gating logic behind the IS -> RF lock (A3) is what is tested here
+        self._lock = mock.patch('ax25aprs.aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED', True)
+        self._lock.start()
+        self.addCleanup(self._lock.stop)
         self.store = CfgStore(digi=digi_cfg(digi_ports=[]), igate=igate_cfg(igate_ports=[0]))
         self._p = aprs_cfg_patch(self.store)
         self._p.__enter__()

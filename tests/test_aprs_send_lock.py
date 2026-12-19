@@ -5,6 +5,7 @@ APRS specs (report DEV-APRS BERICHT_APRS_ANALYSE.md, R1-R6, F1). Round A1 must n
 them; rounds that change sending on purpose (A2 digi, A3 IGate, A8 messages) update these tests
 together with the user's decision.
 """
+import logging
 import unittest
 from unittest import mock
 
@@ -123,11 +124,28 @@ class TestIGateSendLock(_Base):
             self.rx('MD1AAA', 'APDR16', ['MD3CCC*'], f'>status {n}')
         self.assertEqual(len(self.ais.lines), 31)
 
-    def test_is_to_rf_sends_nothing(self):
-        # R5: the decision says "gate", but the packet has no raw_message_text -> nothing on air
+    def test_is_to_rf_locked(self):
+        # IS -> RF is locked until A3 (user decision N8 / question 5): no send attempt at all,
+        # even with a frame that the port would accept
         self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], POS)
         pack = aprslib.parse('MD5ZZZ>APRS,TCPIP*,qAC,T2TEST::MD1AAA   :hallo{7')
+        pack['raw_message_text'] = ':MD1AAA   :hallo{7'
         self.main.callback(pack)
+        self.assertEqual(self.port.sent + self.port.refused, [])
+
+    def test_is_to_rf_lock_logged(self):
+        from log_capture import LogCapture
+        with LogCapture() as logs:
+            self.main._i_gate.reinit()
+        self.assertEqual(len([m for m in logs.messages(logging.WARNING) if 'IS→RF' in m]), 1)
+
+    def test_is_to_rf_sends_nothing_unlocked(self):
+        # R5 (behaviour behind the lock): the decision says "gate", but the packet has no
+        # raw_message_text -> the port refuses the frame, nothing on air
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], POS)
+        pack = aprslib.parse('MD5ZZZ>APRS,TCPIP*,qAC,T2TEST::MD1AAA   :hallo{7')
+        with mock.patch('ax25aprs.aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED', True):
+            self.main.callback(pack)
         self.assertEqual(self.port.sent, [])
         self.assertEqual(len(self.port.refused), 1)
         self.assertEqual(self.port.refused[0]['own_call'], 'MD5ZZZ')
