@@ -94,7 +94,7 @@ Neue Implementierungen / Funktionen:
 - Einstellungsfenster: "OK" speichert jetzt und schließt (vorher: schließen ohne Speichern).
   Bei ungültigen Eingaben bleibt das Fenster offen und zeigt den betroffenen Bereich.
   "Abbrechen" (und das Schließen des Fensters) fragt nach, wenn es ungespeicherte Änderungen
-  gibt (erkannt in den Bereichen Allgemein, F-Text und RX-Echo).
+  gibt (erkannt in den Bereichen Allgemein, F-Text, RX-Echo, Digipeater und 1-Wire).
 - Einstellungen > F-Text: alle zwölf Tasten F1-F12 auf jedem Betriebssystem (vorher unter Windows
   nur F1-F10, obwohl das Menü F11/F12 anbietet). Zeichen, die die gewählte Kodierung nicht kennt,
   werden angezeigt und nicht mehr stillschweigend gelöscht; gespeichert wird erst, wenn sie
@@ -105,6 +105,17 @@ Neue Implementierungen / Funktionen:
   "Speichern"/"OK" (vorher sofort beim Anklicken). Rufzeichen werden geprüft und in Großbuchstaben
   übernommen (vorher griff ein klein geschriebenes Rufzeichen im RX-Feld nie). Wie bisher gelten
   die Weiterleitungen bis zum Neustart von PoPT.
+- Einstellungen > Digipeater neu geordnet (Betrieb, Sende-Port, VIA-Rufzeichen, Flusskontrolle).
+  Der Sende-Port ist jetzt eine Auswahl (SSID = Port, Port aus der MH-Liste, Empfangs-Port) statt
+  zwei Häkchen, die sich gegenseitig sperrten. Zahlen werden geprüft (vorher brach Speichern bei
+  einer Nicht-Zahl ab); gespeichert wird nur bei einer Änderung.
+- Einstellungen > 1-Wire: Sensoren, die beim Öffnen nicht antworten, werden nicht mehr beim
+  Speichern aus der Konfiguration gelöscht; sie sind markiert und lassen sich gezielt entfernen.
+  Der Bus wird im Hintergrund gelesen, ohne das Fenster aufzuhalten. Temperatur in der
+  eingestellten Einheit; Leseintervall wird geprüft.
+- Einstellungen > GPIO: Die GPIOs werden beim Speichern nur noch neu initialisiert, wenn im
+  Fenster "Pin einrichten" ein Pin geändert wurde (vorher bei jedem Speichern des
+  Einstellungsfensters).
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).

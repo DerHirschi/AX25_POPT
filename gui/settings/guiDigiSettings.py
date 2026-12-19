@@ -1,215 +1,155 @@
+"""
+Settings tab "Digipeater" (K7): digipeater per station callsign.
+
+Values and checks in the Tk-free model gui/settings/digi_model.py; writes only through
+POPT_CFG.set_digi_CFG and only when something changed. The digipeater reads its settings per
+frame, so a saved change applies at once. Class names and import path stay.
+"""
 import tkinter as tk
 from tkinter import ttk
+
 from cfg.popt_config import POPT_CFG
+from gui.settings import digi_model as model
+from gui.settings.port_settings.common import state_color
+from gui.settings.settings_base import SettingsTab
 
 
 class DIGI_cfg_Tab(ttk.Frame):
-    def __init__(self, root_win, digi_settings: dict):
-        ttk.Frame.__init__(self, root_win)
-        self.pack()
-        ##################
-        # Vars
-        self._digi_enabled = tk.BooleanVar(self, value=digi_settings.get('digi_enabled', False))
-        self._managed_digi = tk.BooleanVar(self, value=digi_settings.get('managed_digi', False))
-        # Managed-DIGI Parameter #######################################################
-        self._digi_ssid_port = tk.BooleanVar(self, value=digi_settings.get('digi_ssid_port', True))
-        # OR
-        self._digi_auto_port = tk.BooleanVar(self, value=digi_settings.get('digi_auto_port', True))
+    """ Settings of one station call. """
+    def __init__(self, root_win, digi_settings: dict, get_str=None):
+        ttk.Frame.__init__(self, root_win, padding=(10, 8))
+        self._get = get_str or (lambda key: key)
+        form = model.form_from_cfg(digi_settings)
+        self._vars = {}
+        for key in model.BOOL_KEYS:
+            self._vars[key] = tk.BooleanVar(self, value=form[key])
+        self._vars['tx_port'] = tk.StringVar(self, value=form['tx_port'])
+        for key in model.LIMITS:
+            self._vars[key] = tk.StringVar(self, value=form[key])
+        self._managed_widgets = []
+        self._all_widgets = []
+        self.columnconfigure(0, weight=1, uniform='col')
+        self.columnconfigure(1, weight=1, uniform='col')
+        self._build_mode(0, 0)
+        self._build_tx_port(0, 1)
+        self._build_via(1, 0)
+        self._build_limits(1, 1)
+        self._set_states()
 
-        self._short_via_calls = tk.BooleanVar(self, value=digi_settings.get('short_via_calls', True))
-        self._UI_short_via_calls = tk.BooleanVar(self, value=digi_settings.get('UI_short_via', False))
-        self._max_buff = tk.StringVar(self, value=str(digi_settings.get('max_buff', 10)))
-        self._max_n2 = tk.StringVar(self, value=str(digi_settings.get('max_n2', 4)))
-        self._last_rx_fail_sec = tk.StringVar(self, value=str(digi_settings.get('last_rx_fail_sec', 60)))
+    def _group(self, row, col, key):
+        frame = ttk.LabelFrame(self, text=self._get(key), padding=(10, 4))
+        frame.grid(row=row, column=col, sticky='nsew', padx=(0 if col == 0 else 6, 0 if col else 6), pady=(0, 8))
+        frame.columnconfigure(1, weight=1)
+        return frame
 
-        ##################
-        # DIGI enbaled
-        opt_frame_0 = ttk.Frame(self)
-        opt_frame_0.pack(fill=tk.X)
-        digi_chk = ttk.Checkbutton(opt_frame_0,
-                                          text='DIGI',
-                                          variable=self._digi_enabled,
-                                          command=self._set_l3_digi_entry_state)
-        digi_chk.pack(side=tk.LEFT, anchor=tk.W, padx=5)
-        ##################
-        # Managed DIGI
-        self._managed_digi_chk = ttk.Checkbutton(opt_frame_0,
-                                          text='L3-DIGI',
-                                          variable=self._managed_digi,
-                                          command=self._set_l3_digi_entry_state)
-        self._managed_digi_chk.pack(side=tk.LEFT, padx=5, pady=5)
-        sep = ttk.Separator(self, orient=tk.HORIZONTAL)
-        sep.pack(side=tk.TOP, fill=tk.X, padx=5, pady=5, expand=False)
-        ##################################################################
-        opt_frame_1 = ttk.Frame(self)
-        opt_frame_1.pack(fill=tk.X)
-        ##################
-        self._ssid_port_ent = ttk.Checkbutton(opt_frame_1,
-                                             text='SSID=PORT',
-                                             variable=self._digi_ssid_port,
-                                             command=self._set_port_entry_state)
-        self._ssid_port_ent.pack(side=tk.LEFT, anchor=tk.W, padx=5)
-        self._auto_port_ent = ttk.Checkbutton(opt_frame_1,
-                                             text='AutoPort fm MH',
-                                             variable=self._digi_auto_port,
-                                             command=self._set_port_entry_state)
-        self._auto_port_ent.pack(side=tk.LEFT, padx=20)
-        ##################################################################
-        opt_frame_2 = ttk.Frame(self)
-        opt_frame_2.pack(fill=tk.X)
-        ##################
-        self._short_via_ent = ttk.Checkbutton(opt_frame_2,
-                                             text='Short VIAs ',
-                                             variable=self._short_via_calls)
-        self._short_via_ent.pack(side=tk.LEFT, padx=5, pady=5, anchor=tk.W)
-        self._UI_short_via_ent = ttk.Checkbutton(opt_frame_2,
-                                                text='UI-Frames Short VIAs',
-                                                variable=self._UI_short_via_calls)
-        self._UI_short_via_ent.pack(side=tk.LEFT, padx=5, pady=5, anchor=tk.W)
-        ##################################################################
-        opt_frame_3 = ttk.Frame(self)
-        opt_frame_3.pack(fill=tk.X, padx=5, pady=5)
-        ##################
-        ttk.Label(opt_frame_3, text='MAX Buffer till RNR: ').pack(side=tk.LEFT, padx=5)
-        self._max_buff_ent = ttk.Spinbox(opt_frame_3,
-                                        textvariable=self._max_buff,
-                                        from_=0,
-                                        to=10000,
-                                        increment=100,
-                                        width=5)
-        self._max_buff_ent.pack(side=tk.LEFT, padx=10)
-        ttk.Label(opt_frame_3, text='Bytes').pack(side=tk.LEFT, padx=5)
-        ##################################################################
-        opt_frame_4 = ttk.Frame(self)
-        opt_frame_4.pack(fill=tk.X, padx=5, pady=5)
-        ##################
-        ttk.Label(opt_frame_4, text='MAX N2 till RNR: ').pack(side=tk.LEFT, padx=5)
-        self._max_n2_ent = ttk.Spinbox(opt_frame_4,
-                                      textvariable=self._max_n2,
-                                      from_=0,
-                                      to=15,
-                                      increment=1,
-                                      width=3)
-        self._max_n2_ent.pack(side=tk.LEFT, padx=10)
-        ##################################################################
-        opt_frame_5 = ttk.Frame(self)
-        opt_frame_5.pack(fill=tk.X, padx=5, pady=5)
-        ##################
-        ttk.Label(opt_frame_5, text='last SABM RX Fail').pack(side=tk.LEFT, padx=5)
-        self._max_SABM_ent = ttk.Spinbox(opt_frame_5,
-                                        textvariable=self._last_rx_fail_sec,
-                                        from_=10,
-                                        to=200,
-                                        increment=10,
-                                        width=4)
-        self._max_SABM_ent.pack(side=tk.LEFT, padx=10)
-        ttk.Label(opt_frame_5, text='Sec').pack(side=tk.LEFT, padx=5)
-        ###################################################################
-        ###################################################################
-        ###################################################################
-        self._init_entry_state()
+    def _hint(self, frame, row, key):
+        ttk.Label(frame, text=self._get(key), wraplength=440, justify='left',
+                  foreground=state_color(self, 'off')).grid(row=row, column=0, columnspan=3, sticky='w', pady=(2, 0))
 
-    def _init_entry_state(self):
-        self._set_l3_digi_entry_state()
+    def _check(self, frame, row, key, text_key, managed=True):
+        widget = ttk.Checkbutton(frame, text=self._get(text_key), variable=self._vars[key], command=self._set_states)
+        widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=1)
+        (self._managed_widgets if managed else self._all_widgets).append(widget)
+        return widget
 
-    def _set_l3_digi_entry_state(self, event=None):
-        if not self._digi_enabled.get():
-            self._managed_digi_chk.configure(state='disabled')
-            self._short_via_ent.configure(state='disabled')
-            self._UI_short_via_ent.configure(state='disabled')
-            self._max_buff_ent.configure(state='disabled')
-            self._max_n2_ent.configure(state='disabled')
-            self._max_SABM_ent.configure(state='disabled')
-            self._ssid_port_ent.configure(state='disabled')
-            self._auto_port_ent.configure(state='disabled')
-            return
-        self._managed_digi_chk.configure(state='normal')
-        if self._managed_digi.get():
-            self._short_via_ent.configure(state='normal')
-            self._UI_short_via_ent.configure(state='normal')
-            self._max_buff_ent.configure(state='normal')
-            self._max_n2_ent.configure(state='normal')
-            self._max_SABM_ent.configure(state='normal')
-        else:
-            self._short_via_ent.configure(state='disabled')
-            self._UI_short_via_ent.configure(state='disabled')
-            self._max_buff_ent.configure(state='disabled')
-            self._max_n2_ent.configure(state='disabled')
-            self._max_SABM_ent.configure(state='disabled')
-        self._set_port_entry_state()
+    def _build_mode(self, row, col):
+        frame = self._group(row, col, 'cfg_digi_mode')
+        ttk.Checkbutton(frame, text=self._get('cfg_digi_enabled'), variable=self._vars['digi_enabled'],
+                        command=self._set_states).grid(row=0, column=0, columnspan=3, sticky='w', pady=1)
+        self._check(frame, 1, 'managed_digi', 'cfg_digi_managed', managed=False)
+        self._hint(frame, 2, 'cfg_digi_mode_hint')
 
-    def _set_port_entry_state(self, event=None):
-        if not self._managed_digi.get():
-            self._ssid_port_ent.configure(state='disabled')
-            self._auto_port_ent.configure(state='disabled')
-            return
-        if self._digi_ssid_port.get():
-            self._digi_auto_port.set(False)
-            self._auto_port_ent.configure(state='disabled')
-        else:
-            self._auto_port_ent.configure(state='normal')
+    def _build_tx_port(self, row, col):
+        frame = self._group(row, col, 'cfg_digi_tx_port')
+        for i, (mode, key) in enumerate((('ssid', 'cfg_digi_tx_ssid'), ('mh', 'cfg_digi_tx_mh'),
+                                         ('rx', 'cfg_digi_tx_rx'))):
+            widget = ttk.Radiobutton(frame, text=self._get(key), value=mode, variable=self._vars['tx_port'])
+            widget.grid(row=i, column=0, columnspan=3, sticky='w', pady=1)
+            self._managed_widgets.append(widget)
 
-        if self._digi_auto_port.get():
-            self._digi_ssid_port.set(False)
-            self._ssid_port_ent.configure(state='disabled')
-        else:
-            self._ssid_port_ent.configure(state='normal')
+    def _build_via(self, row, col):
+        frame = self._group(row, col, 'cfg_digi_via')
+        self._check(frame, 0, 'short_via_calls', 'cfg_digi_short_via')
+        self._check(frame, 1, 'UI_short_via', 'cfg_digi_ui_short_via')
+        self._hint(frame, 2, 'cfg_digi_via_hint')
 
-    def get_cfg_fm_vars(self):
-        ret = POPT_CFG.get_digi_default_CFG()
-        ret['digi_enabled'] = bool(self._digi_enabled.get())
-        ret['managed_digi'] = bool(self._managed_digi.get())
-        # Managed-DIGI Parameter ###############################################################################
-        ret['short_via_calls'] = bool(self._short_via_calls.get())  # Short VIA Call in AX25 Address
-        ret['UI_short_via'] = bool(self._UI_short_via_calls.get())  # UI-Frames: Short VIA Call in AX25 Address
-        ret['max_buff'] = int(self._max_buff.get())  # bytes till RNR
-        ret['max_n2'] = int(self._max_n2.get())  # N2 till RNR
-        ret['last_rx_fail_sec'] = int(self._last_rx_fail_sec.get())  # sec fail when no SABM and Init state
-        ret['digi_ssid_port'] = bool(self._digi_ssid_port.get())  # DIGI SSID = TX-Port
-        ret['digi_auto_port'] = bool(self._digi_auto_port.get())  # Get TX-Port fm MH-List
-        return dict(ret)
+    def _build_limits(self, row, col):
+        frame = self._group(row, col, 'cfg_digi_limits')
+        frame.columnconfigure(1, weight=0)
+        frame.columnconfigure(2, weight=1)
+        for i, (key, unit) in enumerate((('max_buff', 'Bytes'), ('max_n2', ''), ('last_rx_fail_sec', 's'))):
+            low, high = model.LIMITS[key]
+            ttk.Label(frame, text=self._get(model.FIELD_LABELS[key])).grid(row=i, column=0, sticky='w', padx=(0, 10),
+                                                                           pady=2)
+            widget = ttk.Spinbox(frame, from_=low, to=high, width=8, textvariable=self._vars[key],
+                                 increment=10 if key != 'max_n2' else 1)
+            widget.grid(row=i, column=1, sticky='w', pady=2)
+            ttk.Label(frame, text=unit).grid(row=i, column=2, sticky='w', padx=(4, 0))
+            self._managed_widgets.append(widget)
+        self._hint(frame, 3, 'cfg_digi_limits_hint')
+
+    def _set_states(self):
+        enabled = self._vars['digi_enabled'].get()
+        managed = enabled and self._vars['managed_digi'].get()
+        for widget in self._all_widgets:
+            widget.configure(state='normal' if enabled else 'disabled')
+        for widget in self._managed_widgets:
+            widget.configure(state='normal' if managed else 'disabled')
+
+    def get_form(self) -> dict:
+        return {key: var.get() for key, var in self._vars.items()}
+
+    def get_cfg_fm_vars(self, old_cfg: dict = None):
+        """ -> (cfg, errors) """
+        return model.collect(self.get_form(), old_cfg)
 
 
-class DIGI_SettingsWin(ttk.Frame):
+class DIGI_SettingsWin(SettingsTab):
     def __init__(self, tabctl, root_win=None):
-        ttk.Frame.__init__(self, tabctl)
-        self._lang = POPT_CFG.get_guiCFG_language()
-        #####################################################################
-        # PORT_HANDLER.update_digi_setting()
-        #####################################################################
+        SettingsTab.__init__(self, tabctl, root_win, padding=(10, 8))
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        ttk.Label(self, text=self._get('cfg_digi_hint'), wraplength=1000, justify='left').grid(
+            row=0, column=0, sticky='w', pady=(0, 6))
+        self._tab_list = {}
+        all_digis = POPT_CFG.get_digi_CFG()
+        if not all_digis:
+            ttk.Label(self, text=self._get('cfg_digi_none')).grid(row=1, column=0, sticky='nw')
+        else:
+            self._notebook = ttk.Notebook(self)
+            self._notebook.grid(row=1, column=0, sticky='nsew')
+            for digi_call, digi_cfg in all_digis.items():
+                tab = DIGI_cfg_Tab(self._notebook, digi_cfg, self._get)
+                self._tab_list[digi_call] = tab
+                self._notebook.add(tab, text=str(digi_call))
+        error_label = ttk.Label(self, anchor='w', justify='left')
+        error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
+        self.set_error_label(error_label)
+        self._start_forms = self._forms()
 
-        tabControl = ttk.Notebook(self)
-        tabControl.pack(expand=True, fill=tk.BOTH, padx=10, pady=15)
-        # Tab Vars
-        self._tab_list: {int: DIGI_cfg_Tab} = {}
-        all_DIGIs = POPT_CFG.get_digi_CFG()
-        for digi_call, digi_cfg in all_DIGIs.items():
-            tab = DIGI_cfg_Tab(tabControl, digi_cfg, )
-            self._tab_list[digi_call] = tab
-            port_lable_text = f'{digi_call}'
-            tabControl.add(tab, text=port_lable_text)
+    def _forms(self) -> dict:
+        return {call: tab.get_form() for call, tab in self._tab_list.items()}
 
-    def _set_cfg_to_port(self):
-        all_DIGIs = POPT_CFG.get_digi_CFG()
-        new_cfg = {}
-        for digi_call, digi_cfg in all_DIGIs.items():
-            if digi_call in self._tab_list:
-                new_cfg[digi_call] = self._tab_list[digi_call].get_cfg_fm_vars()
-            else:
-                new_cfg[digi_call] = digi_cfg
-        POPT_CFG.set_digi_CFG(new_cfg)
+    def has_changes(self) -> bool:
+        return self._forms() != self._start_forms
 
-    def _save_cfg(self):
-        self._set_cfg_to_port()
-
-    @staticmethod
-    def _get_config():
-        return dict(POPT_CFG.get_digi_CFG())
-
-    def save_config(self):
-        old_cfg = self._get_config()
-        self._save_cfg()
-        if old_cfg == self._get_config():
+    def save_config(self) -> bool:
+        all_digis = POPT_CFG.get_digi_CFG()
+        new_cfg, self.errors, changed = dict(all_digis), [], False
+        for call, tab in self._tab_list.items():
+            cfg, errors = tab.get_cfg_fm_vars(all_digis.get(call))
+            if errors:
+                if not self.errors:
+                    self._notebook.select(tab)
+                self.errors += [(field, key, args) for field, key, args in errors]
+                continue
+            if model.is_changed(cfg, all_digis.get(call)):
+                new_cfg[call] = cfg
+                changed = True
+        self.show_errors()
+        if self.errors:
             return False
-        self._set_cfg_to_port()
-        return True
+        if changed:
+            POPT_CFG.set_digi_CFG(new_cfg)
+        self._start_forms = self._forms()
+        return changed
