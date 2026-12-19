@@ -17,6 +17,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
+from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
 
 
@@ -60,6 +61,11 @@ class Main_CFG:
         self._cfg_lock = threading.RLock()
         self._dump_gen = 0                      # number of the last snapshot taken
         self._saved_gen = 0                     # number of the snapshot in the file
+        # Background saving (K2): request_save() hands snapshots to self._writer
+        self._bg_lock = threading.Lock()        # snapshot number + submit in the same order
+        self._bg_gen = 0                        # number of the newest snapshot given to the writer
+        self._writer = None                     # BackgroundFileWriter, created by the first request_save()
+        self._writer_closed = False             # after close_saves() every save is synchronous
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
@@ -320,6 +326,72 @@ class Main_CFG:
         if not self._write_snapshot(*snapshot):
             return
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} ({round((time.monotonic() - t_start) * 1000)} ms)')
+
+    # ------------------------------------------------------------------
+    # Background saving (K2, DEV-Config; writer: cfg/cfg_writer.py, Cleanup AP-12a)
+    def request_save(self) -> bool:
+        """ Save the main config soon, without blocking: the snapshot is taken here (under the
+        config lock, fast), the file is written by the writer thread. Any thread may call it.
+        After close_saves() it saves synchronously. Returns False if no snapshot was possible. """
+        if self._writer_closed:
+            self.save_MAIN_CFG_to_file()
+            return True
+        try:
+            gen, raw = self._dump_snapshot()
+        except (EOFError, TypeError, pickle.PicklingError) as e:
+            logger.error(f"save_to_file Error: {CFG_MAIN_data_file}: {e!r} - old file kept")
+            return False
+        with self._bg_lock:
+            if self._writer_closed:
+                writer = None
+            elif gen < self._bg_gen:
+                return True                 # a newer snapshot is already with the writer
+            else:
+                self._bg_gen = gen
+                if self._writer is None:
+                    self._writer = BackgroundFileWriter('CFG-Writer', write_fn=self._write_from_writer)
+                self._writer.submit(CFG_data_path + CFG_MAIN_data_file, raw, priority=True)
+                return True
+        # closed between the checks: write it here
+        self._write_snapshot(gen, raw)
+        return True
+
+    def _write_from_writer(self, path: str, write):
+        """ write_fn of the writer thread. The writer keeps only the newest bytes, so they belong
+        to the newest submitted snapshot (or an older one that is replaced right after). An older
+        state never replaces a newer, synchronously saved one (_saved_gen). """
+        t_start = time.monotonic()
+        with self._save_lock:
+            gen = self._bg_gen
+            if gen < self._saved_gen:
+                logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
+                return
+            write_file_atomic(path, write)
+            self._saved_gen = gen
+        logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
+                    f'({round((time.monotonic() - t_start) * 1000)} ms)')
+
+    def flush_saves(self, timeout: float = 5.0) -> bool:
+        """ Wait until requested saves are written. True if nothing is left. """
+        writer = self._writer
+        return True if writer is None else writer.flush(timeout)
+
+    def close_saves(self, timeout: float = 10.0) -> bool:
+        """ At shutdown: write what is pending, end the writer thread. If the writer did not
+        finish in time or a write failed, the main config is saved once synchronously. Later
+        request_save() calls save synchronously. True if the file is up to date. """
+        with self._bg_lock:
+            self._writer_closed = True
+            writer = self._writer
+        if writer is None:
+            return True
+        done = writer.stop(timeout)
+        still = writer.write_failed_now() if done else ['timeout']
+        if not still:
+            return True
+        logger.warning(f'Main CFG: background save not finished ({", ".join(still)}) - saving now')
+        self.save_MAIN_CFG_to_file()
+        return False
 
     """
     # PIPE

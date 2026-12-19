@@ -176,6 +176,7 @@ class PoPTCore(object):
             self._bbs.close()
         # Save Date
         self.save_popt_data()
+        POPT_CFG.close_saves(timeout=10)    # K2: write pending saves, end the writer thread
         # Closing SQL-DB
         logger.info("PH: Closing SQL-DB")
         self.api.sysmsg_to_gui("Closing SQL-DB")
@@ -211,7 +212,7 @@ class PoPTCore(object):
 
         USER_DB.save_data()
         self._mcast_server.mcast_save_cfgs()
-        POPT_CFG.save_MAIN_CFG_to_file()
+        POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
 
     #######################################################################
     # BBS
