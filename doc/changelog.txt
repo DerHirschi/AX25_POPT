@@ -17,6 +17,11 @@ Fixes:
   Zeichensatz-Erkennung wie beim AX.25 Monitor), CR/LF werden als Zeilen dargestellt.
 - popt_cfg.popt: Speichern der Hauptkonfiguration leert nicht mehr kurzzeitig
   Stations- und Port-Konfiguration der laufenden Instanz.
+- PRP-Admin (Konfiguration ändern): Änderungen an Stationen und Ports gingen beim
+  nächsten Start verloren, weil nur die Hauptkonfiguration gespeichert wurde.
+  Sie werden jetzt in die Stations- bzw. Port-Dateien geschrieben. Felder einer
+  unbekannten Station und das Rufzeichen einer Station lassen sich nicht mehr
+  per Feld-Änderung setzen (Fehlermeldung statt stiller Leer-Station).
 - Routing-Prüfung: NRR-Antworten mit "no route" oder "loop" galten als Erfolg.
   Sie zählen jetzt als eindeutiger Fehler und sperren den Weg sofort
   (bei eingeschalteter Wirkung), auch bei manueller Abfrage.
