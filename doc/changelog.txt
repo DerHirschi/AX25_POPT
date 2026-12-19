@@ -35,6 +35,7 @@ Fixes:
   über die Port-Nummer gesucht.
 - CLI LOC: die Antwort zeigte die Entfernung vertauscht (bei bekannter Entfernung fehlte
   die km-Angabe, sonst stand "> 0 km" da).
+- Mailbox: Datenbankabfragen für L<, L>, L@ abgesichert.
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
