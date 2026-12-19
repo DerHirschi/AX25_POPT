@@ -3,6 +3,7 @@ import sqlite3
 import unittest
 
 from sql_db.db_main import SQL_Database
+from db_fixtures import lock_is_free
 from sql_db.sql_str import SQLITE_APRS_TABLES, SQLITE_BBS_TABLES
 from sql_db.sqlite import SQL_DB
 
@@ -46,7 +47,6 @@ def make_db():
     sql.conn.commit()
     db = SQL_Database.__new__(SQL_Database)
     db.db = sql
-    db._access = False
     db.error = False
     return db
 
@@ -57,7 +57,7 @@ class SqlCase(unittest.TestCase):
         self.conn = self.db.db.conn
 
     def tearDown(self):
-        self.assertFalse(self.db._access)
+        self.assertTrue(lock_is_free(self.db))
 
     def in_row(self, msgid):
         return self.conn.execute("SELECT new, flag FROM pms_in_msg WHERE MSGID=?", (msgid,)).fetchone()
@@ -223,7 +223,7 @@ class TestMySqlStyle(unittest.TestCase):
     def test_all_changed_queries(self):
         fake = FakeMySQL(self)
         db = SQL_Database.__new__(SQL_Database)
-        db.db, db._access, db.error = fake, False, False
+        db.db, db.error = fake, False
         db._aprsWX_get_ids_fm_last_ent = lambda days: [QUOTE]
         v, lst = QUOTE, [QUOTE, QUOTE_LIST]
         calls = [
