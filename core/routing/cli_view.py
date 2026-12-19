@@ -14,6 +14,7 @@ import fnmatch
 import time
 
 from ax25.ax25_netrom.codec import norm_call, split_call
+from cfg.units import distance_unit, fmt_distance, to_display_distance
 from core.routing.constants import (
     DG, VC, VC_FAR, DIRTY, INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES,
 )
@@ -489,6 +490,14 @@ def show_l3heard(engine, args: str = '') -> str:
 CHECK_STATE_TEXT = {'ok': 'ok', 'suspect': 'suspect', 'dead': 'dead'}
 
 
+def _fmt_gap(sec) -> str:
+    try:
+        sec = int(round(float(sec)))
+    except (TypeError, ValueError):
+        return '?'
+    return f'{sec // 60} min' if sec >= 60 and sec % 60 == 0 else (f'{sec / 60:.1f} min' if sec >= 60 else f'{sec} s')
+
+
 def show_check(snap: dict) -> str:
     """Route check status: switches, budget, suspect/dead ways, failed segments."""
     cfg = snap.get('cfg', {})
@@ -498,6 +507,9 @@ def show_check(snap: dict) -> str:
         f"effect {onoff('effect')}, verify {onoff('verify')}, backoff {onoff('backoff')}",
         f"Lock:        {cfg.get('max_block', 120)} min (backoff up to {cfg.get('backoff_max', 1440)} min), "
         f"probation x{cfg.get('probation_factor', 4)}, {cfg.get('probation_step', 10)} min per step",
+        f"Recheck:     every {_fmt_gap(snap.get('recheck_gap'))} while suspect "
+        f"({'set' if cfg.get('recheck_min') else 'automatic'}: "
+        f"{cfg.get('fail_count', 3)} checks in {cfg.get('fail_window', 30)} min, at least {cfg.get('min_gap', 60)} s)",
         f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h, sent auto {snap['sent']['auto']} "
         f"manual {snap['sent']['manual']}, waiting: {snap.get('pause') or '-'}",
     ]
@@ -539,7 +551,7 @@ def show_auto(snap: dict) -> str:
     cfg = snap.get('cfg', {})
     ports = cfg.get('ports', {})
     modes = ', '.join(f'P{p}={AUTO_MODE_TEXT.get(m, m)}' for p, m in sorted(ports.items())) or 'off'
-    km = f"max {cfg.get('max_km')} km" if cfg.get('max_km') else 'no distance limit'
+    km = f"max {fmt_distance(cfg.get('max_km'), decimals=0)}" if cfg.get('max_km') else 'no distance limit'
     lines = [
         f"Autorouting: {modes}",
         f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
@@ -549,9 +561,9 @@ def show_auto(snap: dict) -> str:
     ]
     links = snap.get('links', [])
     if links:
-        lines.append('Call       Port Type  km     Source  State       Routes')
+        lines.append(f"Call       Port Type  {distance_unit():<6} Source  State       Routes")
         for link in links:
-            dist = f"{link['km']:.0f}" if link.get('km') is not None else '?'
+            dist = f"{to_display_distance(link['km']):.0f}" if link.get('km') is not None else '?'
             lines.append(f"{link['call']:<10} {link['port_id']:>4} {link['typ']:<5} {dist:<6} "
                          f"{link['source']:<7} {link['link_state']:<11} {link['num_routes']}")
     else:
@@ -560,7 +572,20 @@ def show_auto(snap: dict) -> str:
     if refused:
         lines.append('Refused:')
         for entry in refused:
-            dist = f" {entry['km']:.0f} km" if entry.get('km') is not None else ''
+            dist = f" {fmt_distance(entry['km'], decimals=0)}" if entry.get('km') is not None else ''
             lines.append(f"  {entry['call']:<10} P{entry['port_id']} {entry['reason']}{dist} "
                          f"({entry['source']}, {entry['count']}x)")
+    return '\r'.join(lines) + '\r'
+
+
+def show_flaps(rows: list, hours: int, rest: int = 0) -> str:
+    """ROUTING FLAP: nodes lost and learned again within 10 min, rows = [(node, flaps, link)]."""
+    if not rows:
+        return f'No flapping nodes in the last {hours} h.\r'
+    lines = [f'Flapping nodes, last {hours} h (lost and back within 10 min):',
+             'Node       Flaps  Via']
+    for node, count, link in rows:
+        lines.append(f'{node:<10} {count:>5}  {link or "-"}')
+    if rest:
+        lines.append(f'+ {rest} flap(s) of other nodes')
     return '\r'.join(lines) + '\r'

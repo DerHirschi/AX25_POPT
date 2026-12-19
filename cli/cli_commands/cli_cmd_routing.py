@@ -45,7 +45,7 @@ class CliCmdRouting(CliModulBase):
         CliCmd('L4PARMS',  2, 'cmd_l4parms',  short='L4 / N- Parameters (Sysop: L4 <nr> <value>)', area='routing'),
         CliCmd('L3MHEARD', 2, 'cmd_l3heard',  short='L3 MHeard (heard NET/ROM nodes)', area='routing'),
         CliCmd('ROUTING',  5, 'cmd_routing',  short='Routing status / circuits / log (PoPT)', area='routing',
-               subs=('CHECK', 'AUTO', 'DEBUG')),
+               subs=('CHECK', 'AUTO', 'DEBUG', 'FLAP')),
     )
 
     def __init__(self, cli_main):
@@ -178,6 +178,7 @@ class CliCmdRouting(CliModulBase):
             port = self._popt_handler.port_manager.ax25_ports.get(int(port_id))
             name = str(getattr(port, 'portname', '') or '')
         except Exception:
+            logger.debug(f'Routing CLI: no name for port {port_id}', exc_info=True)
             name = ''
         return name or f'P{port_id}'
 
@@ -378,6 +379,8 @@ class CliCmdRouting(CliModulBase):
                 return '\r' + self._debug(engine, words[1:])
             except AdminError as ex:
                 return f'\r{ex}\r'
+        if sub == 'FLAP':
+            return '\r' + self._flap(engine, words[1:])
         if sub.startswith('CIR'):
             return '\r' + self._circuits(engine)
         if sub.startswith('LOG'):
@@ -387,7 +390,16 @@ class CliCmdRouting(CliModulBase):
             return '\r' + self._status(engine)
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT|VERIFY|BACKOFF ON|OFF] | '
-                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ...]\r')
+                'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ... | '
+                'FLAP [hours]]\r')
+
+    def _flap(self, engine, words: list) -> str:
+        """ROUTING FLAP [1..24]: nodes that flapped in the last hours (memory, no file I/O)."""
+        hours = int(words[0]) if words and words[0].isdigit() else 1
+        hours = max(1, min(24, hours))
+        with engine.db.lock:
+            rows, rest = engine.flap_report(hours, 20)
+        return cli_view.show_flaps(rows, hours, rest)
 
     DEBUG_SYNTAX = ('Syntax: ROUTING DEBUG [<category>|ALL ON|OFF | FRAMES ON|OFF [call ...] | '
                     'ANON ON|OFF | BUNDLE [note] | MARK <text> | STATUS <0..1440 min>|NOW | '
@@ -509,9 +521,11 @@ class CliCmdRouting(CliModulBase):
                 admin.check_set(on_demand=words[0] == 'ON', cyclic=words[0] == 'ON')
             elif words[0] in self.CHECK_SWITCH and len(words) == 2 and words[1] in ('ON', 'OFF'):
                 admin.check_set(**{self.CHECK_SWITCH[words[0]]: words[1] == 'ON'})
+            elif words[0] == 'RECHECK' and len(words) == 2 and words[1].isdigit() and int(words[1]) <= 240:
+                admin.check_set(recheck_min=int(words[1]))
             else:
                 return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
-                        'ON|OFF]\r')
+                        'ON|OFF | RECHECK <0..240 min, 0 = automatic>]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with engine.db.lock:
             snap = engine.check.snapshot()
