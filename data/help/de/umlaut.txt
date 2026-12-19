@@ -1,0 +1,9 @@
+# PoPT CLI-Hilfe (umlaut, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Textkodierung an einem Umlaut erkennen
+@syntax UMLAUT <ä>
+@see ENCODER
+Den Befehl mit einem ä als Parameter eingeben. PoPT erkennt daran die
+Kodierung deines Terminals und nutzt sie ab jetzt.
+Ohne Parameter: zeigt die aktuelle Kodierung.
+Beispiel:
+  UM ä

@@ -1,0 +1,47 @@
+# PoPT CLI help (routing, en) - lines <= 79 chars, see data/help/README.txt
+@short Routing status, circuits and change log (PoPT)
+@syntax ROUTING [STAT]
+@syntax ROUTING CIRCUITS
+@syntax ROUTING LOG [n]
+@syntax ROUTING CHECK | AUTO | DEBUG
+@see LINKS, ROUTES, NODES
+ROUTING shows the state of the NET/ROM routing: node, links up, nodes,
+circuits and counters. CIRCUITS lists the L4 circuits, LOG [n] the last
+changes of the routing table (default 20, max. 200).
+CHECK, AUTO and DEBUG show the route check, the autorouting and the debug
+log settings.
+@sysop
+ROUTING ON | OFF               switch the routing on or off
+ROUTING ENABLE <call> [port]   enable a link (DISABLE: disable)
+ROUTING ALIAS [<alias>]        show or set the node alias
+@sub CHECK
+ROUTING CHECK shows the route check: switches, budget, suspect and dead
+ways, failed segments.
+@sysop
+ROUTING CHECK ON | OFF                   both automatic triggers
+ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF
+ROUTING BLOCK <destination> <neighbour>  do not route there over it
+ROUTING UNBLOCK <destination> <neighbour>
+@sub AUTO
+ROUTING AUTO shows the autorouting (TheNetNode L4AUTO): port modes,
+filters, automatic links and the last refused stations.
+@sysop
+ROUTING AUTO PORT <n> <0..4>     mode of a port
+ROUTING AUTO KM <0..20000>       maximum distance
+ROUTING AUTO UNKNOWN ON|OFF      stations without locator
+ROUTING AUTO MAX <1..100>        maximum automatic links
+ROUTING AUTO IDLE <min>          remove idle automatic links
+ROUTING AUTO EXPORTLOCK|TRANSITLOCK ON|OFF
+@sub DEBUG
+ROUTING DEBUG shows the routing debug log (data/logs/routing.log): file,
+size, status interval, categories, frames, anonymize, last bundle.
+@sysop
+ROUTING DEBUG <category>|ALL ON|OFF
+  categories: link l3 l4 nrr check ip cfg worker
+ROUTING DEBUG FRAMES ON [call ...] | OFF
+ROUTING DEBUG ANON ON|OFF        hide host addresses in the debug bundle
+ROUTING DEBUG STATUS <0..1440>   status block every n min (0 = off)
+ROUTING DEBUG STATUS NOW         write the status block now and show it
+ROUTING DEBUG SIZE <1..100> <1..50>  MB per file, number of files
+ROUTING DEBUG MARK <text>        write a mark into the log
+ROUTING DEBUG BUNDLE [note]      write a debug bundle (zip) to data/logs/

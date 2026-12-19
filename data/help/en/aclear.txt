@@ -1,0 +1,5 @@
+# PoPT CLI help (aclear, en) - lines <= 79 chars, see data/help/README.txt
+@short Delete your APRS messages
+@syntax ACLEAR
+@see AMSGS
+Deletes all stored APRS messages from and to your call on this station.

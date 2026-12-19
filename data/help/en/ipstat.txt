@@ -1,0 +1,6 @@
+# PoPT CLI help (ipstat, en) - lines <= 79 chars, see data/help/README.txt
+@short IP statistics
+@syntax IPSTAT [*]
+@see IPROUTE, PING
+IP statistics of this node (TheNetNode STAT I). IPSTAT * adds the PoPT
+counters, announcements and dropped packets.

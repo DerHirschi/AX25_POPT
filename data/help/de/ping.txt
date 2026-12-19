@@ -1,0 +1,7 @@
+# PoPT CLI-Hilfe (ping, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short IP-Adresse über das Packet-Netz anpingen
+@syntax PING <a.b.c.d>
+@see IPROUTE, IPADDR
+Sendet eine ICMP-Echo-Anfrage über die IP-Route; die Antwort erscheint,
+wenn sie zurückkommt (bis 60 s). Braucht eine eigene IP-Adresse (IPA). Nur
+Zahlen, keine Hostnamen. Nicht von Ports mit Portfilter (z. B. Telnet).

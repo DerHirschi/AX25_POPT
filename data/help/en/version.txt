@@ -1,0 +1,5 @@
+# PoPT CLI help (version, en) - lines <= 79 chars, see data/help/README.txt
+@short PoPT version
+@syntax VERSION
+@see POPT
+Shows the PoPT version of this station.

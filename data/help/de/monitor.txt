@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (monitor, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Monitor: Verkehr eines Ports mitlesen
+@syntax MONITOR <port>
+@syntax MONITOR <port> +|- <call> [call ...]
+@see PORT
+Zeigt die auf <port> gehörten Frames in deiner Sitzung. + <calls> zeigt nur
+Frames dieser Rufzeichen, - <calls> blendet sie aus. Dein eigener Verkehr
+wird nicht gezeigt. MONITOR ohne Parameter beendet den Monitor.
+Beispiele:
+  MON 1
+  MON 1 + MD1ABC MD2XYZ

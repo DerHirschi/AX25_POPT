@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (axip, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short AXIP-MH-Liste
+@syntax AXIP [anzahl]
+@see MH
+Über AXIP (AX.25 über IP) gehörte Stationen, Standard 10 Einträge.

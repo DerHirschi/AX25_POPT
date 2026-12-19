@@ -1,0 +1,6 @@
+# PoPT CLI help (conv, en) - lines <= 79 chars, see data/help/README.txt
+@short Converse: enter the local converse (chat) of this station
+@syntax CONV
+@see CH
+Switches to the converse mode of this PoPT. Commands there start with '/':
+/L channels, /U users in the channel, /H help, /Q back to the CLI.

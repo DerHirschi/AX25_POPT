@@ -1,0 +1,8 @@
+# PoPT CLI help (mcast_ch, en) - lines <= 79 chars, see data/help/README.txt
+@short Change the MCast channel
+@syntax CH <channel>
+@see CHLIST, CHINFO
+Moves you to another channel of this AXIP multicast server (see CHLIST).
+Private channels (P) cannot be entered this way.
+Example:
+  CH 2

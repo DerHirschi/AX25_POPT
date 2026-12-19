@@ -1,0 +1,5 @@
+# PoPT CLI help (dxlist, en) - lines <= 79 chars, see data/help/README.txt
+@short DX / tracer alarm list
+@syntax DXLIST [count]
+@see MH, ATR
+Last DX and tracer alarms of this station, default 10 entries.

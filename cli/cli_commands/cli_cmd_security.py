@@ -13,6 +13,7 @@ snapshot (no lock); changes go through the security admin (saved in the backgrou
 """
 from cfg.logger_config import logger
 from cli.cli_const import CLI_RIGHT_SECURITY_SYSOP
+from cli.cli_help.registry import CliCmd, ACCESS_SYSOP
 from cli.cli_modulBase import CliModulBase
 from core.security import get_security
 from core.security import cli_view
@@ -27,6 +28,11 @@ SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'H
 
 
 class CliCmdSecurity(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('SEC', 3, 'cmd_sec', short='Security: bans, calls, events (SEC ?)', area='sysop',
+               access=ACCESS_SYSOP),
+    )
     SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
 
     # ---- helpers ---------------------------------------------------------
@@ -83,7 +89,7 @@ class CliCmdSecurity(CliModulBase):
             return cli_view.show_overview(snap)
         sub, args = self._sub(words[0]), words[1:]
         if sub in ('HELP', '?'):
-            return cli_view.HELP
+            return self._cliMain.help_page('SEC') or cli_view.HELP
         if sub == 'BANS':
             return cli_view.show_bans(snap, args[0] if args else '')
         if sub == 'CALLS':
