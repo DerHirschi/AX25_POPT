@@ -25,6 +25,7 @@ COL_INDEX = {0: 0, 1: 2, 2: 3, 3: 4, 4: 6}
 HEADER_H, LEGEND_H = 34, 30
 MIN_W, MIN_H = 900, 520     # requested size of the canvas
 COMPACT_W, COMPACT_H = 640, 400     # below: compact boxes (title and state only)
+TEXT_Y = 23                          # first text line below the box title
 
 
 def clip_lines(lines, max_chars: int) -> str:
@@ -65,6 +66,8 @@ class SchemaCanvas(tk.Canvas):
         self._sig = None
         self._texts: Dict[str, int] = {}        # node id -> text item of its lines
         self._chars: Dict[str, int] = {}        # node id -> characters that fit in one line of its box
+        self._rows: Dict[str, int] = {}         # node id -> text lines that fit in its box
+        self._line_h = 15
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
         base = tkfont.nametofont('TkFixedFont')
@@ -99,14 +102,15 @@ class SchemaCanvas(tk.Canvas):
         self._draw(view, width, height)
 
     # ---------------------------------------------------------------- layout
-    def _layout(self, view: m.SchemaView, width: int, height: int) -> Dict[str, tuple]:
+    def _layout(self, view: m.SchemaView, width: int, height: int, line_h: int = 15) -> Dict[str, tuple]:
         rows = max([5] + [n.slot[1] + 1 for n in view.nodes.values()])
         unit = width / sum(COL_WEIGHTS)
         starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
         row_h = (height - HEADER_H - LEGEND_H) / rows
         compact = width < COMPACT_W or height < COMPACT_H
         box_w = min(220.0, unit - 10)
-        box_h = min(row_h - 12, 40.0 if compact else 84.0)
+        most = max([1] + [len(n.lines) for n in view.nodes.values()])
+        box_h = min(row_h - 12, 40.0 if compact else TEXT_Y + most * line_h + 6)   # room for every line
         boxes = {}
         for node in view.nodes.values():
             col, row = node.slot
@@ -141,13 +145,15 @@ class SchemaCanvas(tk.Canvas):
         self.delete('all')
         self._texts.clear()
         self._chars.clear()
+        self._rows.clear()
         c = colors(self, self._style)
         if self._demo:
             c = demo_colors(c)
         self.configure(background=c['bg'])
         if width < 100 or height < 100:
             return
-        boxes = self._boxes = self._layout(view, width, height)
+        self._line_h = max(1, int(self._f_text.metrics('linespace')))
+        boxes = self._boxes = self._layout(view, width, height, self._line_h)
         compact = width < COMPACT_W or height < COMPACT_H
         on_path = set(zip(self._path, self._path[1:])) | set(zip(self._path[1:], self._path))
         # spread the ends of several lines on one side of a box
@@ -241,9 +247,14 @@ class SchemaCanvas(tk.Canvas):
                          tags=tag)
         if not compact:
             self._chars[node.id] = int((w - 12) / max(1, self._f_text.measure('0')))
-            self._texts[node.id] = self.create_text(x + 7, y + 23, text=clip_lines(node.lines, self._chars[node.id]),
+            self._rows[node.id] = int((h - TEXT_Y - 2) / self._line_h)
+            self._texts[node.id] = self.create_text(x + 7, y + TEXT_Y, text=self._box_text(node),
                                                     anchor='nw',
                                                     fill=c['fg'], font=self._f_text, tags=tag)
+
+    def _box_text(self, node: m.SchemaNode) -> str:
+        # only the lines that fit inside the frame (a small window drops the last ones, never overlaps)
+        return clip_lines(node.lines[:max(1, self._rows.get(node.id, 4))], self._chars.get(node.id, 40))
 
     def _header_text(self, view: m.SchemaView) -> str:
         h = view.header
@@ -276,7 +287,7 @@ class SchemaCanvas(tk.Canvas):
         for nid, item in self._texts.items():
             node = view.nodes.get(nid)
             if node is not None:
-                self.itemconfigure(item, text=clip_lines(node.lines, self._chars.get(nid, 40)))
+                self.itemconfigure(item, text=self._box_text(node))
         if self._header_item is not None:
             self.itemconfigure(self._header_item, text=self._header_text(view))
 

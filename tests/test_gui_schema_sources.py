@@ -128,7 +128,8 @@ class TestCollect(unittest.TestCase):
         edge = view.edge('port:1', 'security')
         self.assertEqual((edge.sec_level, edge.sec_service), ('full', 'axip'))
         self.assertEqual(view.nodes['security'].state, m.WARN)                  # alert beats 'ok'
-        self.assertEqual(view.nodes['security'].lines[0], 'schützt')
+        self.assertEqual(view.nodes['security'].lines, ['schützt', 'sy_sec_lines 1', 'sy_sec_full 1',
+                                                        'sy_sec_alerts 1'])
 
     def test_security_snapshot_given_by_window(self):
         with mock.patch('cli.cli_user_collect.collect', return_value=[]):

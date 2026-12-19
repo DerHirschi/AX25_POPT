@@ -453,7 +453,8 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=No
             if e.state in (OK, ACTIVE):
                 e.state = WARN
     full = sum(1 for x in lines if x.get('level') == 'full')
-    node.lines = [f"{tr('sy_sec_lines')} {len(lines)}  {tr('sy_sec_full')} {full}",
+    # one count per line: the box is narrow in the security window tab (GUI-46, no '…' cut)
+    node.lines = [f"{tr('sy_sec_lines')} {len(lines)}", f"{tr('sy_sec_full')} {full}",
                   f"{tr('sy_sec_alerts')} {alerts}"]
     node.state = WARN if alerts else OK
     if isinstance(state, (tuple, list)) and len(state) == 2:     # the same sentence as the overview tab
