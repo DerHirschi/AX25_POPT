@@ -128,20 +128,63 @@ class TestNonMember(McastEnv):
         self.assertIn(SERVER_CALL.encode(), text)
         self.assertIn('mcast_new_member', [a[2] for a, _kw in self.reports])
 
-    def test_welcome_on_every_frame(self):
-        """ Ist-Zustand, Frage 2 (B2): one welcome UI per received frame """
+    def test_welcome_once_per_call_and_ip(self):
+        """ question 2 (B2): one welcome per call and IP in 10 min; B18: one security report per welcome """
         for _ in range(5):
             self.rx(make_frame('MD7XYZ', IP_D, 10097))
-        self.assertEqual(len(self.port.ui), 5)
-        self.assertEqual([a[2] for a, _kw in self.reports].count('mcast_new_member'), 5)
+        self.assertEqual(len(self.port.ui), 1)
+        self.assertEqual([a[2] for a, _kw in self.reports].count('mcast_new_member'), 1)
+        self.rx(make_frame('MD7XYZ', IP_C, 10097))                       # other IP: welcomed again
+        self.assertEqual(len(self.port.ui), 2)
+        self.srv._welcome._sent = {k: t - 601 for k, t in self.srv._welcome._sent.items()}
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertEqual(len(self.port.ui), 3)
 
-    def test_non_member_address_is_learned_and_kept(self):
-        """ Ist-Zustand, Frage 1 (B1): every heard call lands in mcast_axip_list (saved on shutdown) """
+    def test_welcome_global_cap(self):
+        for n in range(30):
+            self.rx(make_frame(f'MD5X{n:02d}', IP_D, 10100 + n))
+        self.assertEqual(len(self.port.ui), 20)
+
+    def test_learned_addresses_stay_in_memory(self):
+        """ question 1 (B1): learned non-member addresses are usable (registration) but never saved """
         for n in range(20):
             self.rx(make_frame(f'MD5X{n:02d}', IP_D, 10100 + n))
-        self.assertEqual(len(self.srv.get_mcast_cfgs()['mcast_axip_list']), 4 + 20)
+        self.assertEqual(self.srv.get_member_ip('MD5X07'), (IP_D, 10107))
+        self.assertEqual(len(self.srv.get_mcast_cfgs()['mcast_axip_list']), 4)
         self.srv.mcast_save_cfgs()
-        self.assertEqual(len(self.store.cfg['mcast_axip_list']), 24)
+        self.assertEqual(sorted(self.store.cfg['mcast_axip_list']), ['MD1AAA', 'MD2BBB', 'MD3CCC', 'MD4DDD'])
+        self.srv.register_new_member('MD5X07')
+        self.assertIn('MD5X07', self.srv.get_mcast_cfgs()['mcast_axip_list'])
+
+    def test_learned_addresses_limited_and_aged(self):
+        """ question 1: at most 256 learned addresses, none older than 24 h """
+        for n in range(300):
+            self.srv._mcast_member_add_list[f'MD5Y{n:03d}'] = (IP_D, 10100)
+            self.srv._mcast_member_timeout[f'MD5Y{n:03d}'] = time.time() - 300 + n
+        self.srv._mcast_member_timeout['MD5Y299'] = time.time() - 25 * 3600
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        learned = [c for c in self.srv._mcast_member_add_list if c.startswith('MD5Y') or c == 'MD7XYZ']
+        self.assertEqual(len(learned), 256)
+        self.assertNotIn('MD5Y299', learned)                            # too old
+        self.assertNotIn('MD5Y000', learned)                            # oldest beyond the limit
+        self.assertIn('MD7XYZ', learned)
+        for call in ('MD1AAA', 'MD2BBB', 'MD3CCC', 'MD4DDD'):          # members are never dropped
+            self.assertIn(call, self.srv._mcast_member_add_list)
+
+    def test_partners_and_own_calls_are_no_candidates(self):
+        """ question 7: routing/UserDB AXIP partners and frames to own stations: no learning, no welcome """
+        self.partner_calls = ('MD6LNK',)
+        self.partner_ips = (IP_C,)
+        self.make_server(three_members())
+        self.rx(make_frame('MD6LNK', IP_D, 10097, ssid=2))               # partner call
+        self.rx(make_frame('MD6OTH', IP_C, 10098))                       # partner IP
+        self.rx(make_frame('MD7XYZ', IP_D, 10099, to_call='MD1OWN'))     # to an own station
+        self.assertEqual(self.port.ui, [])
+        self.assertEqual(self.srv.get_member_ip('MD6LNK-2'), ())
+        self.assertEqual(self.srv.get_member_ip('MD7XYZ'), ())
+        self.rx(make_frame('MD6LNK', IP_D, 10097, ssid=2, to_call=SERVER_CALL))   # to the server: registration
+        self.assertEqual(self.srv.get_member_ip('MD6LNK-2'), (IP_D, 10097))
+        self.assertEqual(len(self.port.ui), 1)
 
 
 class TestRegistration(McastEnv):
@@ -227,12 +270,20 @@ class TestChannels(McastEnv):
         self.assertEqual(self.srv.del_channel(0), 'default channel')
         self.assertEqual(self.srv.get_member_channel('MD1AAA'), 0)
 
-    def test_reinit_resets_last_heard(self):
-        """ Ist-Zustand (B17, TODO in reinit_mcast_cfgs): reinit forgets the last-heard times """
+    def test_reinit_keeps_last_heard_and_learned(self):
+        """ B17 (M2): reinit keeps the last-heard times and learned addresses """
         self.srv._mcast_member_timeout['MD3CCC'] = time.time() - 2 * 3600
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
         self.srv.reinit_mcast_cfgs()
         self.rx(make_frame('MD1AAA', IP_A, 10093))
-        self.assertIn((IP_C, 10095), self.port.tx_targets())
+        self.assertNotIn((IP_C, 10095), self.port.tx_targets())
+        self.assertEqual(self.srv.get_member_ip('MD7XYZ'), (IP_D, 10097))
+
+    def test_member_in_two_channels_is_moved_out_of_both(self):
+        """ B17 (M2): a move removes the member from every channel """
+        self.srv._mcast_channels[1].add_ch_member('MD1AAA')
+        self.srv.move_member_to_channel('MD1AAA', 1)
+        self.assertEqual([ch for ch in (0, 1) if self.srv._mcast_channels[ch].is_member('MD1AAA')], [1])
 
 
 class TestServerUi(McastEnv):

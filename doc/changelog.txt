@@ -45,6 +45,17 @@ Fixes:
   Kanals kommen in den Standardkanal (bisher wurden sie zu Nicht-Mitgliedern).
 - AXIP-MCast-Server: Registrierung ohne AXIP-Adresse (z. B. über Funk) bekommt den Hinweis
   "nur über AXIP" statt einer Fehlermeldung.
+- AXIP-MCast-Server: Adressen von Nicht-Mitgliedern werden nicht mehr dauerhaft in der
+  Konfiguration gespeichert (höchstens 256 im Speicher, nach 24 h vergessen); gespeichert werden
+  nur Kanalmitglieder.
+- AXIP-MCast-Server: Die Begrüßung an Nicht-Mitglieder kommt höchstens einmal je Rufzeichen und
+  IP in 10 Minuten und insgesamt höchstens 20-mal je Minute (bisher bei jedem Frame).
+- AXIP-MCast-Server: Routing-Partner, AXIP-Einträge der User-DB und Frames an eigene Stationen
+  werden auf dem MCast-Port nicht mehr als neue Teilnehmer behandelt (Frames an das
+  Server-Rufzeichen weiterhin, für die Registrierung).
+- AXIP-MCast-Server: Ein Reinit (Speichern im MCast-Tab) vergisst nicht mehr, wann Mitglieder
+  zuletzt gehört wurden. Ein Mitglied in mehreren Kanälen führte beim Verschieben zu einem Fehler;
+  verschieben nimmt es jetzt aus allen Kanälen.
   Digi-Einstellungen (und beim IGate Doppelpaket-Zeit/fehlendes Rufzeichen) gelten jetzt nach
   dem Speichern sofort, nicht erst nach einem Neustart.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit

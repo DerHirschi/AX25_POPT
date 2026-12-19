@@ -95,10 +95,16 @@ def mcast_cfg(members=None, channels=None, server_call=SERVER_CALL, **extra):
 class McastEnv(unittest.TestCase):
     """ Server on a FakeMcastPort, config in a McastCfgStore, security report() recorded. """
 
+    partner_calls = ()      # known AXIP partners (routing links, UserDB AXIP) - see mcast/limits.py
+    partner_ips = ()
+    own_calls = ('MD1OWN', SERVER_CALL)
+
     def make_server(self, cfg: dict, user_db=None, port=True):
         self.store = McastCfgStore(cfg)
         self.reports = []
         patches = [
+            mock.patch.object(mcast_mod, 'partner_source', side_effect=lambda *a: (
+                lambda: (set(self.partner_calls), set(self.partner_ips), set(self.own_calls)))),
             mock.patch.object(POPT_CFG, 'get_MCast_CFG', side_effect=lambda: self.store.get()),
             mock.patch.object(POPT_CFG, 'set_MCast_CFG', side_effect=lambda c: self.store.set(c)),
             # server call = station with CLI type MCAST; here: the 'mcast_server_call' of the test config

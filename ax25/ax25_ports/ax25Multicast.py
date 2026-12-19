@@ -27,6 +27,7 @@ from cfg.popt_config import POPT_CFG
 from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
+from .mcast.limits import WelcomeLimiter, PartnerCache, partner_source, learned_to_drop
 
 
 def _fmt_add(axip_add) -> str:
@@ -102,6 +103,10 @@ class ax25Multicast:
         self._mcast_port_handler = port_handler
         self._mcast_port = None
         self._lock = threading.RLock()
+        # growth/flood limits (user decisions 1, 2, 7)
+        self._welcome = WelcomeLimiter()
+        self._partners = PartnerCache(partner_source(POPT_CFG, port_handler.get_userDB()))
+        self._next_prune = 0.0
         self._getTabStr  = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ##########################
         # own deep copy: the RX thread never changes POPT_CFG behind its lock (B9)
@@ -170,6 +175,9 @@ class ax25Multicast:
 
     @_locked
     def reinit_mcast_cfgs(self):
+        old_heard = dict(self._mcast_member_timeout)
+        old_learned = {call: add for call, add in self._mcast_member_add_list.items()
+                       if call not in self._member_set()}
         ##########################
         self._mcast_conf: dict = copy.deepcopy(POPT_CFG.get_MCast_CFG())
         self._mcast_default_ch: int = self._mcast_conf.get('mcast_default_ch', 0)
@@ -178,9 +186,16 @@ class ax25Multicast:
         self._mcast_member_add_list: dict = self._mcast_conf.get('mcast_axip_list', {})
         ##########################
         # Channel Init
-        self._mcast_member_timeout = {} # TODO get old Timeouts and copy -- -
+        self._mcast_member_timeout = {}
         self._mcast_channels = {}
         self._init_mcast_channels()
+        # B17: keep what was heard before the reinit (last-heard times, learned non-member addresses)
+        for call, add in old_learned.items():
+            if call not in self._mcast_member_add_list and call not in self._member_set():
+                self._mcast_member_add_list[call] = add
+        for call, heard in old_heard.items():
+            if call in self._mcast_member_add_list:
+                self._mcast_member_timeout[call] = heard
         ##########################
         self._ui_frame_cfg = dict(
             own_call=str(self._mcast_server_call),
@@ -248,7 +263,9 @@ class ax25Multicast:
                 logger.error(f"MCast: Attribut Error Channel: {ch_id}")
 
         conf: dict = copy.deepcopy(self._mcast_conf)
-        conf['mcast_axip_list'] = dict(self._mcast_member_add_list)
+        # only addresses of channel members are kept; learned non-members live in memory (question 1)
+        members = self._member_set()
+        conf['mcast_axip_list'] = {call: add for call, add in self._mcast_member_add_list.items() if call in members}
         conf['mcast_ch_conf'] = ch_conf
         return conf
 
@@ -293,16 +310,56 @@ class ax25Multicast:
             return
         call = str(ax25frame.from_call.call)
         call_str = str(ax25frame.from_call.call_str)
+        if not self._is_member(call_str) and not self._is_candidate(ax25frame):
+            return
         self._report_ip_change(call if call in self._mcast_member_add_list else call_str, ax25frame.axip_add)
+        is_new = call not in self._mcast_member_add_list and call_str not in self._mcast_member_add_list
         if call in self._mcast_member_add_list:
             self._update_member_ip_list(call, tuple(ax25frame.axip_add))
-            # self._mcast_member_add_list[call] = tuple(ax25frame.axip_add)
             self._set_member_timeout(call)
-            return
-        self._update_member_ip_list(call_str, tuple(ax25frame.axip_add))
-        # self._mcast_member_add_list[call_str] = tuple(ax25frame.axip_add)
-        self._set_member_timeout(call_str)
-        return
+        else:
+            self._update_member_ip_list(call_str, tuple(ax25frame.axip_add))
+            self._set_member_timeout(call_str)
+        if is_new or time.time() > self._next_prune:
+            self._prune_learned()
+
+    def _member_set(self) -> set:
+        ret = set()
+        for channel in self._mcast_channels.values():
+            ret.update(channel.get_ch_members())
+        return ret
+
+    def _is_member(self, call_str: str) -> bool:
+        member_call = self._get_member_call(call_str)
+        return bool(member_call) and member_call in self._member_set()
+
+    def _is_candidate(self, frame) -> bool:
+        """ May a frame of a non-member be learned and answered? (question 7)
+            Always for frames to the server call (registration). Not for frames to other own station calls and
+            not from known AXIP partners (routing links, UserDB AXIP entries). """
+        to_call = getattr(getattr(frame, 'to_call', None), 'call_str', '')
+        to_base = getattr(getattr(frame, 'to_call', None), 'call', '')
+        if self._mcast_server_call and self._mcast_server_call in (to_call, to_base):
+            return True
+        own_calls = self._partners.own_calls()
+        if to_call in own_calls or to_base in own_calls:
+            return False
+        ip = frame.axip_add[0] if frame.axip_add else ''
+        return not self._partners.is_partner(str(frame.from_call.call_str), str(frame.from_call.call), ip)
+
+    def _prune_learned(self):
+        """ Forget learned non-member addresses: older than 24 h, more than 256 (question 1) """
+        now = time.time()
+        self._next_prune = now + 60
+        members = self._member_set()
+        learned = {call: self._mcast_member_timeout.get(call, 0) for call in self._mcast_member_add_list
+                   if call not in members}
+        drop = learned_to_drop(learned, now)
+        for call in drop:
+            self._mcast_member_add_list.pop(call, None)
+            self._mcast_member_timeout.pop(call, None)
+        if drop:
+            logger.debug(f'MCast: forgot {len(drop)} learned addresses, {len(learned) - len(drop)} left')
 
     def _report_ip_change(self, member_call: str, axip_add):
         """ Security: a member call heard from another IP than before (hint only, spoofing check) """
@@ -368,13 +425,16 @@ class ax25Multicast:
             if members is not None:
                 targets = self._get_tx_targets(frame=ax25frame, member_list=members)
         if members is None:
-            # Send UI MSG to Member
-            get_security().report('mcast', ax25frame.axip_add[0] if ax25frame.axip_add else '',
-                                  'mcast_new_member', call=call)
+            ip = ax25frame.axip_add[0] if ax25frame.axip_add else ''
             with self._lock:
+                # questions 2 and 7: only candidates, one welcome per call/IP in 10 min, max. 20 per minute
+                if not self._is_candidate(ax25frame) or not self._welcome.allow(call, ip):
+                    return
                 self._handle_new_member(str(call))
-            logger.info(f'MCast: new member {call} ({uid})')
-            logger.debug(f'MCast: new member {call} from {_fmt_add(ax25frame.axip_add)}')
+            # B18: reported once per welcome, not per frame
+            get_security().report('mcast', ip, 'mcast_new_member', call=call)
+            logger.info(f'MCast: new station {call} heard, registration offered')
+            logger.debug(f'MCast: new station {call} from {_fmt_add(ax25frame.axip_add)} ({uid})')
             return
         self._mcast_tx_to_targets(frame=ax25frame, targets=targets)
 
@@ -617,7 +677,7 @@ class ax25Multicast:
         member_channels = self._get_channels_fm_member(member_call)
         if len(member_channels) > 1:
             # TODO Del multiple channel members
-            logger.warning(f"MCast: !!! Member {member_call} in multiple Channels: {', '.join(member_channels)} !!!")
+            logger.warning(f"MCast: !!! Member {member_call} in multiple Channels: {', '.join(str(ch) for ch in member_channels)} !!!")
 
         if not self._del_member_fm_channel(member_call) and member_channels:
             logger.warning(f"MCast: CH-Move: Member {member_call} not found in Channel")
@@ -655,21 +715,20 @@ class ax25Multicast:
         member_call = self._get_member_call(member_call)
         if not member_call:
             return False
+        deleted = False
+        # from every channel: a member is in one channel only (B17, multiple membership)
         for ch_id, mcast_channel in self._mcast_channels.items():
-            if not hasattr(mcast_channel, 'del_ch_member'):
-                logger.error("MCast: Attribut Error _del_member_fm_channel()")
-                return False
-            ch_ids = list(self._get_channels_fm_member(member_call))
+            if not mcast_channel.is_member(member_call):
+                continue
             if mcast_channel.del_ch_member(member_call=member_call):
-                if ch_ids:
-                    logger.info(f"MCast: CH-DEL: {member_call} deleted fm Ch {ch_id}")
-                    # Send UI to all Channel Members
-                    text = self._getTabStr('mcast_user_left_channel_beacon')
-                    text = text.format(member_call)
-                    if text:
-                        self._send_UI_to_channel(channel_id=ch_ids[0], text=text)
-                return True
-        return False
+                deleted = True
+                logger.info(f"MCast: CH-DEL: {member_call} deleted fm Ch {ch_id}")
+                # Send UI to all Channel Members
+                text = self._getTabStr('mcast_user_left_channel_beacon')
+                text = text.format(member_call)
+                if text:
+                    self._send_UI_to_channel(channel_id=ch_id, text=text)
+        return deleted
 
     def _get_channels_fm_member(self, member_call: str):
         member_call = self._get_member_call(member_call)
