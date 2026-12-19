@@ -1,6 +1,5 @@
 import time
 import tkinter as tk
-from collections import deque
 from tkinter import ttk, messagebox
 import threading
 from core.popt_core import PoPTCore
@@ -14,6 +13,7 @@ from gui.guiMain.frames.guiMain_ChBtnFrame import ChBtnFrame
 from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
+from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
@@ -105,7 +105,7 @@ class PoPT_GUI_Main:
         #####################
         # Buffer
         self.connect_history        = POPT_CFG.load_guiPARM_main().get('gui_parm_connect_history', {})
-        self._remote_mon_pack_buff  = {}
+        self._remote_mon_pack_buff  = RemoteMonBuffers()   # G3: bounded per UID and in UIDs
         #####################
         # GUI VARS
         # GLb Setting Vars
@@ -703,8 +703,7 @@ class PoPT_GUI_Main:
         self._GuiTasker.add_tasker_q(self.init_popt_remote_task, uid, prio=False)
 
     def init_popt_remote_task(self, uid: str):
-        if uid not in self._remote_mon_pack_buff:
-            self._remote_mon_pack_buff[uid] = deque([] * 10000, maxlen=10000)
+        self._remote_mon_pack_buff.init_uid(uid)
         # Update Remote Mon GUI if open
         if hasattr(self.toplevel_manager.prp_remote_win, 'prp_connection_init'):
             self.toplevel_manager.prp_remote_win.prp_connection_init(uid)
@@ -740,16 +739,14 @@ class PoPT_GUI_Main:
             return
 
         # == Remote Monitor Buffer
-        if remote_uid not in self._remote_mon_pack_buff:
-            self._remote_mon_pack_buff[remote_uid] = deque([] * 10000, maxlen=10000)
-        self._remote_mon_pack_buff[remote_uid].append(rem_mon_ax25conf)
+        self._remote_mon_pack_buff.append(remote_uid, rem_mon_ax25conf)
 
         # == Update Remote Mon GUI if open
         self.toplevel_manager.prp_remote_update_mon(rem_mon_ax25conf, remote_uid)
 
     # === Getta
     def get_remote_monitor_pack_buffer(self):
-        return dict(self._remote_mon_pack_buff)
+        return self._remote_mon_pack_buff.as_dict()
 
     #######################################################################
     #######################################################################
