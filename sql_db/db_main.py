@@ -5,7 +5,7 @@ from bbs.bbs_constant import CR, LF
 from cfg.logger_config import logger, BBS_LOG
 from cfg.constant import MYSQL, SQL_TIME_FORMAT, MYSQL_USER, MYSQL_PASS, MYSQL_HOST, MYSQL_DB
 from fnc.sql_fnc import search_sql_injections
-from fnc.str_fnc import convert_str_to_datetime, find_eol
+from fnc.str_fnc import convert_str_to_datetime
 from sql_db.db_base import DBBase
 from sql_db.sql_Error import SQLConnectionError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
@@ -54,7 +54,6 @@ class SQL_Database(DBBase):
 
 
         # DEV
-        # print(self.bbs_get_new_pn_msg_for_Call('MD2SAW'))
         """
         if self.db:
             # self._drope_tabel()
@@ -106,7 +105,6 @@ class SQL_Database(DBBase):
                     }.get(tables, {})
                 for tab in tables.keys():
                     if tab not in ret:
-                        # print(f"Database: WARNING Table {tab} not exists !!")
                         logger.warning(self._logTag + f"Table {tab} not exists !! Creating new Table.")
                         self.create_db_tables(tables[tab])
                 if 'port_stat' in tables:
@@ -227,7 +225,6 @@ class SQL_Database(DBBase):
 
     def bbs_insert_msg_fm_fwd(self, msg_struc: dict):
         eol = CR + LF
-        # print("bbs_insert_msg_fm_fwd -------------")
         bid = msg_struc.get('bid_mid', '')
         from_call = msg_struc.get('sender', '')
         from_bbs = msg_struc.get('sender_bbs', '')
@@ -252,18 +249,14 @@ class SQL_Database(DBBase):
                 not to_call or \
                 not msg_size or \
                 typ not in ['B', 'P']:
-            # print(f"bbs_insert_msg_fm_fwd 1: {msg_struc}")
             return False
         for el in [from_call, from_bbs, to_call, to_bbs, subject]:
             if search_sql_injections(el):
-                # print(f"bbs_insert_msg_fm_fwd 2: {msg_struc}")
                 return False
         if search_sql_injections(msg.decode('UTF-8', 'ignore')):
-            # print(f"SQL-Injection erkannt in Nachricht {bid} von {from_call}@{from_bbs}")
             logger.warning(f"SQL-Injection erkannt in Nachricht {bid} von {from_call}@{from_bbs}")
             return False
         if search_sql_injections(subject):
-            # print(f"SQL-Injection erkannt in Betreff {bid} von {from_call}@{from_bbs}")
             logger.warning(f"SQL-Injection erkannt in Betreff {bid} von {from_call}@{from_bbs}")
             return False
         """
@@ -305,7 +298,6 @@ class SQL_Database(DBBase):
         return ret[0][0] if ret else 0
 
     def bbs_insert_new_msg(self, msg_struc: dict):
-        # print("bbs_new_msg -------------")
         # _bid = msg_struc.get('bid_mid', '')
         # R:231101/0101Z @:MD2BBS.#SAW.SAA.DEU.EU #:18445 [Salzwedel] $:18445-MD2BBS
         query = ("INSERT INTO `pms_out_msg` "
@@ -340,8 +332,6 @@ class SQL_Database(DBBase):
         return self.bbs_get_MID()
 
     def bbs_insert_incoming_msg_to_fwd(self, msg_struc: dict):
-        # print("bbs_insert_incoming_msg_to_fwd -------------")
-        # print(msg_struc)
         # _bid = msg_struc.get('bid_mid', '')
         # R:231101/0101Z @:MD2BBS.#SAW.SAA.DEU.EU #:18445 [Salzwedel] $:18445-MD2BBS
         query = ("INSERT INTO `pms_out_msg` "
@@ -426,7 +416,6 @@ class SQL_Database(DBBase):
         return True
 
     def bbs_insert_local_msg_to_fwd(self, msg_struc: dict):
-        # print("bbs_add_msg_to_fwd -------------")
         bid = msg_struc.get('bid_mid', '')
         mid = msg_struc.get('mid', 0)
         typ = msg_struc.get('message_type', '')
@@ -500,7 +489,6 @@ class SQL_Database(DBBase):
         return True
 
     def bbs_insert_msg_to_fwd(self, msg_struc: dict):
-        # print("bbs_add_msg_to_fwd -------------")
         bid = msg_struc.get('bid_mid', '')
         mid = msg_struc.get('mid', 0)
         typ = msg_struc.get('message_type', '')
@@ -604,7 +592,6 @@ class SQL_Database(DBBase):
     def bbs_get_fwd_out_Tab(self):
         query = "SELECT * FROM pms_out_msg WHERE flag='F';"
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
     """
 
@@ -627,14 +614,12 @@ class SQL_Database(DBBase):
                  # "FROM pms_fwd_q WHERE flag IN ('F', 'S=', '$');")
                  "FROM pms_fwd_q;")
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def pms_get_active_fwd_q(self):
         query = ("SELECT * FROM pms_fwd_q "
                  "WHERE flag='F' or flag='S=';")
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_set_fwd_q_fwdActive(self, fwd_id_list: list):
@@ -649,7 +634,6 @@ class SQL_Database(DBBase):
                  "WHERE flag='$';")
         # "WHERE flag='$' OR flag='S=';")
         res = self._commit_query_bin(query, ())
-        # print(f"res: {res}")
 
         query = ("UPDATE pms_in_msg SET flag='F' "
                  "WHERE flag='$';")
@@ -675,7 +659,6 @@ class SQL_Database(DBBase):
                  "and (to_call=%s or typ='B') "
                  "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (call,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # L< #######################
@@ -696,7 +679,6 @@ class SQL_Database(DBBase):
                  "and from_call=%s AND typ='B' "
                  "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (from_call,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # L> #######################
@@ -720,7 +702,6 @@ class SQL_Database(DBBase):
                  ") "
                  "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (to_call, own_call, to_call))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # L@ #######################
@@ -745,7 +726,6 @@ class SQL_Database(DBBase):
                  # f") "
                  "ORDER BY MSGID DESC ;")
         res = self._commit_query_bin(query, (to_bbs,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     # PN #######################
@@ -764,7 +744,6 @@ class SQL_Database(DBBase):
                  f"and NOT flag='H' "
                  "and to_call=%s and typ='P';")
         res = self._commit_query_bin(query, (call,))
-        # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
     def bbs_get_pn_msg_Tab_for_GUI(self):
@@ -781,7 +760,6 @@ class SQL_Database(DBBase):
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and typ='P';")
         res = self._commit_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_pn_msg_Tab_for_PMS(self, pms_user: list):
@@ -801,7 +779,6 @@ class SQL_Database(DBBase):
                  "AND NOT flag='DL' "
                  "AND typ='P' ;")
         res = self._commit_query_bin(query, user_data)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_in_msg_by_BID(self, bid: str):
@@ -890,7 +867,6 @@ class SQL_Database(DBBase):
                  "MSGID=%s and "
                  "to_call=%s;")
         res = self._commit_query_bin(query, (msg_id, call))
-        # print(f"PN res: {res}")
         return res
 
     # BL #############################
@@ -934,7 +910,6 @@ class SQL_Database(DBBase):
                  "and NOT flag='H' "
                  "and typ='B';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_bl_msg_for_GUI(self, bid: str):
@@ -958,7 +933,6 @@ class SQL_Database(DBBase):
                  "tx_time "
                  "FROM pms_fwd_q WHERE NOT flag='DL';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_out_Tab_for_GUI(self):
@@ -975,7 +949,6 @@ class SQL_Database(DBBase):
                  "tx_time "
                  "FROM pms_out_msg WHERE NOT flag='DL';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_fwd_q_Tab_for_PMS(self, pms_user: list):
@@ -995,7 +968,6 @@ class SQL_Database(DBBase):
                  f"WHERE from_call in {user_str} "
                  "AND NOT flag='DL';")
         res = self._send_query_bin(query, user_data)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_fwd_q_Tab_for_BBS_gui(self):
@@ -1015,7 +987,6 @@ class SQL_Database(DBBase):
                  # "FROM pms_fwd_q WHERE flag='F';")
                  "FROM pms_fwd_q WHERE flag!='DL';")
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_hold_Tab_for_BBS_gui(self):
@@ -1034,7 +1005,6 @@ class SQL_Database(DBBase):
                  "WHERE flag='H';")
 
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_get_trash_inTab_for_BBS_gui(self):
@@ -1071,7 +1041,6 @@ class SQL_Database(DBBase):
                  "WHERE flag='DL';")
 
         res = self._send_query(query)
-        # print(f"bbs_get_fwd_q_Tab res: {res}")
         return res
 
     def bbs_unhold_msg_by_BID(self, bid_list: list):
@@ -1087,7 +1056,6 @@ class SQL_Database(DBBase):
         query = "SELECT subject, header, msg FROM pms_out_msg WHERE BID=%s LIMIT 5;"
         query_data = (bid,)
         res = self._commit_query_bin(query, query_data)
-        # print(f"bbs_get_outMsg_by_BID res: {res}")
         return res
     """
 
@@ -1103,11 +1071,9 @@ class SQL_Database(DBBase):
 
         res = self._commit_query_bin(query, query_data)
 
-        # print(f"bbs_get_outMsg_by_BID res: {res}")
         return res
         """
         res = self._send_query_bin(query, id_data)
-        # print(res)
         return res
 
     def bbs_get_sv_msg_Tab_for_GUI(self):
@@ -1122,7 +1088,6 @@ class SQL_Database(DBBase):
                  "FROM pms_out_msg "
                  "WHERE flag='E';")
         res = self._send_query(query)
-        # print(f"bbs_get_sv_msg_Tab_for_GUI res: {res}")
         return res
 
     def bbs_get_sv_msg_for_GUI(self, mid: str):
@@ -1526,7 +1491,6 @@ class SQL_Database(DBBase):
     ############################################
     # APRS - WX
     def aprsWX_insert_data(self, data_struc: dict):
-        # print(f"db WX {data_struc}")
         """
         {'raw': 'CH79FL-13>APRS,TCPIP*,qAC,EIFEL-CB:@080807z4734.49N/00834.84E_258/000g000t034h99b10465P015L000www.wasnlos.ch - Wetterstation Flaach',
         'from': 'CH79FL-13',
@@ -1641,7 +1605,6 @@ class SQL_Database(DBBase):
 
     def aprsWX_get_data_f_wxTree(self, last_rx_days=0):
         ids = self._aprsWX_get_ids_fm_last_ent(last_rx_days)
-        # print(f"WX-ids {ids}")
         if not ids:
             return []
         id_str, id_data = self._in_list(ids)
@@ -1665,7 +1628,6 @@ class SQL_Database(DBBase):
                  "FROM APRSwx "
                  f"WHERE `ID` in {id_str};")
         res = self._send_query_bin(query, id_data)
-        # print(f"WX-RES {res}")
         if not res:
             return []
         return res
@@ -1869,7 +1831,6 @@ class SQL_Database(DBBase):
         _query = ("SELECT * "
                   f"FROM `MH` WHERE `call`='{call}';")
         res = self.commit_query(_query)
-        # print(f"MH res: {res}")
         return res
 
     def mh_set_entry(self, mh_struc):
@@ -1881,7 +1842,6 @@ class SQL_Database(DBBase):
         _query = ("SELECT * "
                   f"FROM `MH` WHERE `call`='{call}';")
         res = self.commit_query(_query)
-        # print(f"MH res: {res}")
         if not res:
             return self._mh_insert_new_entry(mh_struc)
 
