@@ -1,0 +1,208 @@
+"""Characterisation of what the APRS core TRANSMITS today (digi, IGate, messages, tracer).
+
+These tests pin the current send behaviour byte for byte, including known deviations from the
+APRS specs (report DEV-APRS BERICHT_APRS_ANALYSE.md, R1-R6, F1). Round A1 must not change any of
+them; rounds that change sending on purpose (A2 digi, A3 IGate, A8 messages) update these tests
+together with the user's decision.
+"""
+import unittest
+from unittest import mock
+
+import aprslib
+
+from aprs_fakes import (CfgStore, FakeHandler, FakeIS, aprs_cfg_patch, ax25_conf, digi_cfg, igate_cfg,
+                        make_aprs_main)
+
+POS = '!5130.00N/00730.00E-test'
+
+
+class _Base(unittest.TestCase):
+    digi = dict(digi_ports=[0])
+    igate = dict(igate_ports=[])
+
+    def setUp(self):
+        self.store = CfgStore(digi=digi_cfg(**self.digi), igate=igate_cfg(**self.igate))
+        self._p = aprs_cfg_patch(self.store)
+        self._p.__enter__()
+        self.handler = FakeHandler(stat_calls={0: ['MD9OWN']})
+        self.main, _ = make_aprs_main(self.handler)
+        self.port = self.handler.ports[0]
+
+    def tearDown(self):
+        self._p.__exit__(None, None, None)
+
+    def rx(self, from_call, to_call, path, info, port_id=0):
+        self.main.aprs_ax25frame_rx(port_id, ax25_conf(from_call, to_call, path, info))
+
+    def sent(self):
+        return [(s['own_call'], s['add_str'], s['text'], s['digi']) for s in self.port.sent]
+
+
+class TestDigiSendLock(_Base):
+
+    def test_wide2_2(self):
+        # R1: destination is replaced by APZPOP (A2)
+        self.rx('MD1AAA', 'APDR16', ['WIDE2-2'], POS)
+        self.assertEqual(self.sent(), [('MD1AAA', 'APZPOP MD9DIG* WIDE2-1', POS.encode(), True)])
+
+    def test_fillin_wide1_1_direct(self):
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1', 'WIDE2-1'], POS)
+        self.assertEqual(self.sent(), [('MD1AAA', 'APZPOP MD9DIG* WIDE2-1', POS.encode(), True)])
+
+    def test_after_used_digi(self):
+        self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], POS)
+        self.assertEqual(self.sent(), [('MD1AAA', 'APZPOP MD3CCC* MD9DIG*', POS.encode(), True)])
+
+    def test_wide7_7_no_hop_limit(self):
+        # R4: default fill-in + trace_all digipeats any WIDEn-N (A2)
+        self.rx('MD1AAA', 'APDR16', ['WIDE7-7'], POS)
+        self.assertEqual(self.sent()[0][1], 'APZPOP MD9DIG* WIDE7-6')
+
+    def test_skips_unused_explicit_digi(self):
+        # R3: unused explicit digi is jumped over (A2)
+        self.rx('MD1AAA', 'APDR16', ['MD2BBB', 'WIDE2-1'], POS)
+        self.assertEqual(self.sent()[0][1], 'APZPOP MD2BBB MD9DIG*')
+
+    def test_dupe_same_path_blocked_other_path_sent(self):
+        # R2: the dupe key contains the path (A2)
+        self.rx('MD1AAA', 'APRS', ['MD3CCC*', 'WIDE2-1'], '>dup')
+        self.rx('MD1AAA', 'APRS', ['MD3CCC*', 'WIDE2-1'], '>dup')
+        self.rx('MD1AAA', 'APRS', ['MD4DDD*', 'WIDE2-1'], '>dup')
+        self.assertEqual(len(self.port.sent), 2)
+
+    def test_own_station_not_digipeated(self):
+        self.rx('MD9OWN', 'APDR16', ['WIDE2-2'], POS)
+        self.assertEqual(self.port.sent, [])
+
+    def test_port_not_in_digi_ports(self):
+        self.handler.ports[1] = self.handler.ports[0]
+        self.rx('MD1AAA', 'APDR16', ['WIDE2-2'], POS, port_id=1)
+        self.assertEqual(self.port.sent, [])
+
+    def test_mycall_in_path_not_digipeated(self):
+        self.rx('MD1AAA', 'APDR16', ['MD9DIG', 'WIDE2-1'], POS)
+        self.assertEqual(self.port.sent, [])
+
+
+class TestDigiFillInOnly(_Base):
+    digi = dict(digi_ports=[0], digi_trace_all=False)
+
+    def test_wide2_not_digipeated(self):
+        self.rx('MD1AAA', 'APDR16', ['WIDE2-2'], POS)
+        self.assertEqual(self.port.sent, [])
+
+    def test_wide1_1_digipeated(self):
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], POS)
+        self.assertEqual(self.sent()[0][1], 'APZPOP MD9DIG*')
+
+
+class TestIGateSendLock(_Base):
+    digi = dict(digi_ports=[])
+    igate = dict(igate_ports=[0])
+
+    def setUp(self):
+        super().setUp()
+        self.ais = FakeIS()
+        self.main._ais = self.ais
+
+    def test_rf_to_is_digipeated_packet(self):
+        self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], POS)
+        self.assertEqual(self.ais.lines, [f'MD1AAA>APDR16,MD3CCC*,WIDE2-1,qAR,MD9DIG:{POS}'])
+
+    def test_rf_to_is_direct_heard_not_gated(self):
+        # F1 (A3)
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1', 'WIDE2-1'], POS)
+        self.assertEqual(self.ais.lines, [])
+
+    def test_rf_to_is_nogate(self):
+        self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'NOGATE'], POS)
+        self.assertEqual(self.ais.lines, [])
+
+    def test_rf_to_is_rate_limit(self):
+        for n in range(35):
+            self.rx('MD1AAA', 'APDR16', ['MD3CCC*'], f'>status {n}')
+        self.assertEqual(len(self.ais.lines), 31)
+
+    def test_is_to_rf_sends_nothing(self):
+        # R5: the decision says "gate", but the packet has no raw_message_text -> nothing on air
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], POS)
+        pack = aprslib.parse('MD5ZZZ>APRS,TCPIP*,qAC,T2TEST::MD1AAA   :hallo{7')
+        self.main.callback(pack)
+        self.assertEqual(self.port.sent, [])
+        self.assertEqual(len(self.port.refused), 1)
+        self.assertEqual(self.port.refused[0]['own_call'], 'MD5ZZZ')
+
+    def test_is_to_rf_off(self):
+        self.store.igate['igate_is_to_rf'] = False
+        self.main._i_gate.reinit()
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], POS)
+        self.main.callback(aprslib.parse('MD5ZZZ>APRS,TCPIP*,qAC,T2TEST::MD1AAA   :hallo{7'))
+        self.assertEqual(self.port.sent + self.port.refused, [])
+
+
+class TestMessageSendLock(_Base):
+    digi = dict(digi_ports=[])
+
+    def _answer_pack(self):
+        return {'addresse': 'MD1AAA', 'from': 'MD9OWN', 'path': ['WIDE1-1'], 'port_id': '0'}
+
+    def test_without_ack_sent_once(self):
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=False)
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP WIDE1-1', b':MD1AAA   :hallo', False)])
+
+    def test_with_ack_spooler_three_tries_60s(self):
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        self.assertEqual(self.port.sent, [])
+        sends = []
+        for t in (1000, 1030, 1061, 1100, 1122, 1200, 1300):
+            with mock.patch('ax25aprs.aprs_sms.time.time', return_value=t):
+                self.main.aprs_sms.aprs_sms_tasker()
+            sends.append(len(self.port.sent))
+        self.assertEqual(sends, [1, 1, 2, 2, 3, 3, 3])
+        self.assertEqual(self.sent()[0], ('MD9OWN', 'APZPOP WIDE1-1', b':MD1AAA   :hallo{0', False))
+
+    def test_ack_for_received_message(self):
+        self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], ':MD9OWN   :hi{12')
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP MD3CCC', b':MD1AAA   :ack12', False)])
+
+    def test_ack_for_each_copy(self):
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12')
+        self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], ':MD9OWN   :hi{12')
+        self.assertEqual([s[1:3] for s in self.sent()],
+                         [('APZPOP', b':MD1AAA   :ack12'), ('APZPOP MD3CCC', b':MD1AAA   :ack12')])
+
+    def test_incoming_ack_clears_spooler(self):
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        with mock.patch('ax25aprs.aprs_sms.time.time', return_value=1000):
+            self.main.aprs_sms.aprs_sms_tasker()
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :ack0')
+        with mock.patch('ax25aprs.aprs_sms.time.time', return_value=2000):
+            self.main.aprs_sms.aprs_sms_tasker()
+        self.assertEqual(len(self.port.sent), 1)
+        self.assertEqual(self.main.get_spooler_buffer(), {})
+
+
+class TestTracerSendLock(_Base):
+    digi = dict(digi_ports=[])
+
+    def test_tracer_beacon(self):
+        self.store.ais.update(be_tracer_station='MD9OWN', be_tracer_port=0, be_tracer_wide=1,
+                              ais_lat=51.5, ais_lon=7.5)
+        self.main._aprs_tracer.reinit()
+        with mock.patch('ax25aprs.aprs_tracer.time.time', return_value=1234.5):
+            self.main.tracer_sendit()
+        self.assertEqual(len(self.port.sent), 1)
+        own, add, text, digi = self.sent()[0]
+        self.assertEqual((own, add, digi), ('MD9OWN', 'APZPOP WIDE1-1', False))
+        self.assertTrue(text.startswith(b'='))
+        self.assertTrue(text.endswith(b'%PoPT-Tracer ##1234.5#'))
+
+    def test_tracer_station_not_on_port(self):
+        self.store.ais.update(be_tracer_station='MD9XXX', be_tracer_port=0)
+        self.main._aprs_tracer.reinit()
+        self.main.tracer_sendit()
+        self.assertEqual(self.port.sent, [])
+
+
+if __name__ == '__main__':
+    unittest.main()
