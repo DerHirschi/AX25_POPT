@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (conv, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Converse: in den lokalen Converse (Chat) dieser Station wechseln
+@syntax CONV
+@see CH
+Wechselt in den Converse-Modus dieses PoPT. Befehle dort beginnen mit '/':
+/L Kanäle, /U Teilnehmer im Kanal, /H Hilfe, /Q zurück in die CLI.

@@ -12,7 +12,7 @@ WIDTH = 78
 KIND_LABEL = {
     'crc_error': 'CRC error', 'decode_error': 'decode error', 'oversize': 'oversize',
     'flood': 'flood', 'tcp_connect': 'TCP connect', 'protocol_probe': 'protocol probe',
-    'login_fail': 'login failed', 'login_ok': 'login ok', 'mcast_new_member': 'MCast member',
+    'login_fail': 'login failed', 'login_ok': 'login ok', 'login_fail_series': 'SYS fail series', 'mcast_new_member': 'MCast member',
     'ip_change': 'IP change', 'not_whitelisted': 'not whitelisted', 'call_blocked': 'call blocked',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
 }

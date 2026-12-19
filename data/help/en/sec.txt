@@ -1,0 +1,27 @@
+# PoPT CLI help (sec, en) - lines <= 79 chars, see data/help/README.txt
+@short Security system: bans, call blocks, events
+@syntax SEC
+@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC
+@syntax SEC BAN <ip|net> [min|P] [reason]
+@syntax SEC UNBAN <ip|net>
+@syntax SEC CALL <call> I|R [port|*] [min]
+@see SYS
+View and control of the security system. Every SEC command needs the
+sysop login (SYS) or the user right security_sysop, because the output
+shows the IP addresses of other users.
+SEC              overview: state, services, latest bans, alerts
+SEC BANS [ip]    active IP bans, or details of one ban
+SEC CALLS        call block list
+SEC EV [n]       last n events (default 20)
+SEC TRAFFIC      traffic per service, top IPs
+SEC BAN <ip|net> [min|P] [reason]
+                 ban an address or network (P = permanent, without
+                 minutes: next step of the ban ladder)
+SEC BAN! ...     ban a protected address (partner, LAN)
+SEC UNBAN <ip|net>  lift a ban
+SEC CALL <call> I|R [port|*] [min]
+                 block a call (I = ignore, R = reject)
+SEC CALL <call> - [port|*]  unblock a call
+Short forms: SEC B, C, E, T (BAN, UNBAN and CALL must be written out).
+Example:
+  SEC BAN 192.0.2.0/24 60 scan

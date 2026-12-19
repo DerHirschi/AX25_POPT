@@ -1,0 +1,8 @@
+# PoPT CLI help (web, en) - lines <= 79 chars, see data/help/README.txt
+@short Set or show your web page
+@syntax WEB [value]
+@see USER
+Without value: shows the stored value. With value: stores it in the user
+database of this station. Only the first word is stored.
+Example:
+  WEB https://example.org

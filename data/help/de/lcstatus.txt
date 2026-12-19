@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (lcstatus, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Verbundene Terminalkanäle (ausführlich)
+@syntax LCSTATUS
+@see CH
+Wer auf welchem Terminalkanal dieses PoPT verbunden ist.

@@ -1,0 +1,5 @@
+# PoPT CLI help (popt, en) - lines <= 79 chars, see data/help/README.txt
+@short PoPT banner
+@syntax POPT
+@see VERSION
+Shows the PoPT banner.

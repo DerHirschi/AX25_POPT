@@ -1,0 +1,8 @@
+# PoPT CLI help (c_excl, en) - lines <= 79 chars, see data/help/README.txt
+@short Connect without MH path lookup
+@syntax C! <call> [via1 [via2 ...]] [port]
+@see CONNECT
+Like CONNECT, but PoPT does not look up a path in the MH list and does not
+use the network routing: the connect goes out exactly as given.
+Example:
+  C! MD1ABC 1

@@ -2,11 +2,22 @@ from datetime import timedelta, datetime
 
 from cfg.constant import BOOL_ON_OFF
 from cfg.popt_config import POPT_CFG
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import get_timedelta_CLIstr, get_timedelta_str_fm_sec
 
 
 class CliCmdMyHeard(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('MH',     0, 'cmd_mh',         short='MYHeard List', area='mh'),
+        CliCmd('LMH',    0, 'cmd_mhl',        short='Long MYHeard List', area='mh'),
+        CliCmd('AXIP',   2, 'cmd_axip',       short='AXIP-MH List', area='mh'),
+        CliCmd('DXLIST', 2, 'cmd_dxlist',     short='DX/Tracer Alarm List', area='mh'),
+        CliCmd('CHIST',  3, 'cmd_chist',      short_key='cmd_help_chist', area='stat'),
+        CliCmd('ATR',    2, 'cmd_aprs_trace', short='APRS-Tracer', area='aprs'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
         self._mh = self._popt_handler.get_MH

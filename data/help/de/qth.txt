@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (qth, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Deinen QTH (Ort) setzen oder anzeigen
+@syntax QTH [wert]
+@see USER
+Ohne Wert: zeigt den gespeicherten Wert. Mit Wert: speichert ihn in der
+Benutzerdatenbank dieser Station. Nur das erste Wort wird gespeichert.
+Beispiel:
+  QTH Musterstadt

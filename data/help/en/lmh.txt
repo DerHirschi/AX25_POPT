@@ -1,0 +1,12 @@
+# PoPT CLI help (lmh, en) - lines <= 79 chars, see data/help/README.txt
+@short Long MH list with details
+@syntax LMH [count]
+@syntax LMH <port> [count]
+@see MH, PATH
+Like MH, with more details per station.
+A first number smaller than the number of ports is taken as the port,
+otherwise as the count (default 10). A count after a port is the count.
+Note: without parameters only port 0 is shown.
+Examples:
+  LMH
+  LMH 1 30

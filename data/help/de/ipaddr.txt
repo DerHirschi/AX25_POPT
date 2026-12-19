@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (ipaddr, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short IP-Adresse dieses Knotens
+@syntax IPA
+@see IPROUTE, ARP, KERNELIF
+Zeigt die IP-Adresse dieses Knotens.
+@sysop
+IPA a.b.c.d[/bits] setzt die Adresse und meldet sie den INP-Nachbarn.
+IPA - entfernt sie (PoPT).

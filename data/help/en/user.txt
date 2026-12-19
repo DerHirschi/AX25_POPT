@@ -1,0 +1,8 @@
+# PoPT CLI help (user, en) - lines <= 79 chars, see data/help/README.txt
+@short User database: list or one entry
+@syntax USER [call]
+@see NAME, QTH, LOC
+Without call: all calls in the user database of this station.
+With call: the public data of this entry.
+Example:
+  USER MD1ABC

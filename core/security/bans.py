@@ -37,6 +37,15 @@ def norm_ip(ip):
     return str(mapped or addr)
 
 
+def hot_ip(ip):
+    """ Cheap normalisation for the hot path (review S8): IPv4 text is used as is, only text with ':' is
+        parsed - a dual-stack socket reports '::ffff:198.51.100.7', which must hit the ban of 198.51.100.7.
+        Also canonicalises IPv6 ('2001:DB8::0:1' -> '2001:db8::1'). Invalid text is returned unchanged. """
+    if isinstance(ip, str) and ':' in ip:
+        return norm_ip(ip) or ip
+    return ip
+
+
 def norm_target(target):
     """ '203.0.113.5' -> ('203.0.113.5', None); '203.0.113.0/24' -> ('203.0.113.0/24', network).
     A /32 (/128) network is a single address. ('', None) if invalid. """
@@ -84,6 +93,7 @@ class NetSet:
             self._nets = tuple(nets)
 
     def contains(self, ip) -> bool:
+        ip = hot_ip(ip)
         exact, nets = self._exact, self._nets
         if ip in exact:
             return True
@@ -96,6 +106,7 @@ class NetSet:
         return any(addr in net for net, _key, _note in nets)
 
     def note_of(self, ip) -> str:
+        ip = hot_ip(ip)
         exact, nets = self._exact, self._nets
         if ip in exact:
             return exact[ip]
@@ -162,6 +173,7 @@ class BanTable:
 
     # ------------------------------------------------------------------ reading (any thread, no lock)
     def is_banned(self, ip) -> bool:
+        ip = hot_ip(ip)
         exact, nets = self._view_exact, self._view_nets
         until = exact.get(ip)
         if until is not None and (until == PERMANENT or until > self._clock()):

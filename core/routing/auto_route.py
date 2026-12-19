@@ -82,7 +82,10 @@ class AutoRoute:
         return int(self.cfg['ports'].get(int(port_id), 0))
 
     def link_type(self, port_id: int, pid: int):
-        """Link type the port mode gives a frame with this PID, None = not allowed."""
+        """Link type the port mode gives a frame with this PID, None = not allowed.
+        Virtual ports (Telnet, no radio) never get autorouting, whatever their mode says."""
+        if int(port_id) in getattr(self.e, 'virtual_ports', ()):
+            return None
         mode = self.mode(port_id)
         if pid == PID_FLEXNET:
             return FLEXNET if mode in FLEX_MODES else None

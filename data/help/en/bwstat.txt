@@ -1,0 +1,5 @@
+# PoPT CLI help (bwstat, en) - lines <= 79 chars, see data/help/README.txt
+@short Band utilization of the last 10 minutes
+@syntax BWSTAT
+@see PSTAT
+Shows the channel load per port for the last 10 minutes.

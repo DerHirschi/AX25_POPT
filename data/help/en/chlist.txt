@@ -1,0 +1,6 @@
+# PoPT CLI help (chlist, en) - lines <= 79 chars, see data/help/README.txt
+@short MCast channel overview
+@syntax CHLIST
+@see CH, CHINFO
+All channels of this MCast server with number, name and number of members.
+P = private channel.

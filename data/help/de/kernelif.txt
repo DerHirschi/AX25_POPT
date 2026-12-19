@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (kernelif, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Kernel-IP-Schnittstelle (Linux TUN)
+@syntax KERNELIF STATUS
+@syntax KERNELIF HELP
+@see IPADDR, IPROUTE
+Verbindet die IP des Knotens über ein TUN-Gerät mit dem Linux-Kernel.
+STATUS zeigt die Schnittstelle, HELP die einmalige Einrichtung als root.
+@sysop
+KERNELIF INIT                 prüfen, ob das TUN-Gerät existiert
+KERNELIF SETKIP a.b.c.d[/bits]  Adresse der Kernel-Seite (Schnittst. DOWN)
+KERNELIF UP | DOWN            Schnittstelle ein- oder ausschalten
+KERNELIF CLEAR                Statistik zurücksetzen
+UP braucht SETKIP und eine eigene IP-Adresse (IPA).

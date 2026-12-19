@@ -23,6 +23,7 @@ import time
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
 from cli.cli_modulBase import CliModulBase
+from cli.cli_help.registry import CliCmd
 from core.routing import cli_view
 from core.routing.admin import AdminError, PARMS_TAB, L4PARMS_TAB, find_param
 from core.routing.config import LINK_TYPES
@@ -33,6 +34,20 @@ NRR_WAIT = 120          # s: answer of a route test is still delivered to the us
 
 
 class CliCmdRouting(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py), NODE CLI only
+    CLI_CMDS = (
+        CliCmd('NODES',    1, 'cmd_nodes',    short='NET/ROM Nodes  (N [*|qual|mask|<call>])', area='routing'),
+        CliCmd('DEST',     1, 'cmd_dest',     short='FlexNet Destinations', area='routing'),
+        CliCmd('ROUTES',   1, 'cmd_routes',   short='Routing Links  (R [*|<call>])', area='routing'),
+        CliCmd('LINKS',    1, 'cmd_links',    short='Links (Sysop: L +/- TYP PORT ALIAS:CALL [Digis])',
+               area='routing'),
+        CliCmd('PARMS',    2, 'cmd_parms',    short='Routing Parameters (Sysop: PA <nr> <value>)', area='routing'),
+        CliCmd('L4PARMS',  2, 'cmd_l4parms',  short='L4 / N- Parameters (Sysop: L4 <nr> <value>)', area='routing'),
+        CliCmd('L3MHEARD', 2, 'cmd_l3heard',  short='L3 MHeard (heard NET/ROM nodes)', area='routing'),
+        CliCmd('ROUTING',  5, 'cmd_routing',  short='Routing status / circuits / log (PoPT)', area='routing',
+               subs=('CHECK', 'AUTO', 'DEBUG')),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main)
         self._pending_traces = {}       # uid -> started

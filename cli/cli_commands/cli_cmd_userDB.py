@@ -1,9 +1,22 @@
 from cfg.logger_config import logger
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 
 
 class CliCmdUserDB(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('USER',   2, 'cmd_user_db_detail', short_key='cmd_help_user_db', area='user'),
+        CliCmd('NAME',   1, 'cmd_set_name',       short_key='cmd_help_set_name', area='user'),
+        CliCmd('QTH',    3, 'cmd_set_qth',        short_key='cmd_help_set_qth', area='user'),
+        CliCmd('LOC',    3, 'cmd_set_loc',        short_key='cmd_help_set_loc', area='user'),
+        CliCmd('ZIP',    3, 'cmd_set_zip',        short_key='cmd_help_set_zip', area='user'),
+        CliCmd('PRMAIL', 2, 'cmd_set_pr_mail',    short_key='cmd_help_set_prmail', area='user'),
+        CliCmd('EMAIL',  0, 'cmd_set_e_mail',     short_key='cmd_help_set_email', area='user'),
+        CliCmd('WEB',    3, 'cmd_set_http',       short_key='cmd_help_set_http', area='user'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
 
@@ -120,10 +133,10 @@ class CliCmdUserDB(CliModulBase):
             self._user_db.set_distance(self._user_db_ent.call_str)
             if self._user_db_ent.Distance:
                 return "\r" \
-                       f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC}" \
+                       f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC} > {round(self._user_db_ent.Distance)} km" \
                        "\r"
             return "\r" \
-                   f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC} > {round(self._user_db_ent.Distance)} km" \
+                   f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC}" \
                    "\r"
 
         logger.error("User-DB Error. cmd_set_loc NO ENTRY FOUND !")

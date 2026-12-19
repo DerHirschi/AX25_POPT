@@ -1,0 +1,14 @@
+# PoPT CLI help (links, en) - lines <= 79 chars, see data/help/README.txt
+@short Configured links of this node
+@syntax L
+@see ROUTES, ROUTING
+Lists the configured links (type, port, alias:call, digis).
+@sysop
+L + <type> <port> <alias>:<call> [digi1 [digi2]] [INFO=<text>]
+L - <type> <port> <call>
+Types: L, L+ (local), N-, N, N+ (NET/ROM), I (INP), F (FlexNet).
+L + for an automatic link (autorouting) makes it a fixed link.
+Proxy links (P) are not supported. The change is saved and the routing
+reloads it.
+Example:
+  L + N 1 NODE:MD1NOD

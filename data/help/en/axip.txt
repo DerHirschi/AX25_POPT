@@ -1,0 +1,5 @@
+# PoPT CLI help (axip, en) - lines <= 79 chars, see data/help/README.txt
+@short AXIP MH list
+@syntax AXIP [count]
+@see MH
+Stations heard over AXIP (AX.25 over IP), default 10 entries.

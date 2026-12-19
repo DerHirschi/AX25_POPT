@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (help, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Hilfe: Befehle und Detailseiten
+@syntax HELP
+@syntax HELP <befehl> [<unterthema>]
+@syntax HELP INDEX
+@see ?, LANG
+HELP allein listet die Befehle, die du benutzen darfst, mit Kurzzeile.
+HELP <befehl> zeigt die Detailseite: Syntax, Beschreibung, Beispiele.
+Befehle lassen sich wie am Prompt abkürzen (HELP C = HELP CONNECT).
+HELP INDEX listet alle Befehle mit Hilfeseite und weitere Themen.
+? listet die Befehlsnamen, ? <befehl> gibt eine Zeile aus.

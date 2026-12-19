@@ -1,0 +1,10 @@
+# PoPT CLI help (achat, en) - lines <= 79 chars, see data/help/README.txt
+@short APRS chat / messenger
+@syntax ACHAT [<call>|ALL|QST|CQ] [port]
+@see AMSGS, ACLEAR
+Opens the APRS chat with <call> (default ALL) on [port] (default 0) and
+shows recent messages. Lines you type are sent as APRS messages.
+Inside the chat:
+  //H            help            //EXIT or //Q  leave the chat
+  //WIDE <1..7>  max. hops       //AMSGS [n]    messages
+  //ACHAT <call> [port]          change the target
