@@ -29,6 +29,8 @@ import fnmatch
 import re
 from typing import Iterable, List, Optional
 
+from cfg.constant import MAX_PORTS
+
 VERSION = 1
 MODES = ('off', 'show', 'hide')
 CALL_FIELDS = ('from', 'to', 'via')
@@ -249,16 +251,20 @@ def describe(flt: MonitorFilter, tr) -> str:
 
 
 def normalize_ports_off(val, known_ports: Optional[Iterable[int]] = None) -> List[int]:
-    """Stored list of ports with monitor output off -> clean sorted int list (unknown ports kept unless
-    known_ports is given)."""
+    """Stored list of ports with monitor output off -> clean sorted int list, only 0..MAX_PORTS-1
+    (unknown ports kept unless known_ports is given)."""
     if not isinstance(val, (list, tuple, set)):
         return []
     out = set()
     for p in val:
+        if isinstance(p, bool) or isinstance(p, float) and not p.is_integer():
+            continue
         try:
-            out.add(int(p))
+            port_id = int(p)
         except (TypeError, ValueError):
             continue
+        if 0 <= port_id < MAX_PORTS:
+            out.add(port_id)
     if known_ports is not None:
         out &= {int(p) for p in known_ports}
     return sorted(out)

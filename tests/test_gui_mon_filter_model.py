@@ -51,6 +51,10 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(normalize_ports_off([2, '1', 'x', 2]), [1, 2])
         self.assertEqual(normalize_ports_off([1, 5], known_ports=[0, 1]), [1])
         self.assertEqual(normalize_ports_off(None), [])
+        # CONFIG>GUI-7: int port ids, only 0..MAX_PORTS-1
+        from cfg.constant import MAX_PORTS
+        self.assertEqual(normalize_ports_off([-1, 0, MAX_PORTS - 1, MAX_PORTS, 99, True, 2.5, 3.0, '4']),
+                         [0, 3, 4, MAX_PORTS - 1])
 
     def test_enabled_without_rules_is_inactive(self):
         self.assertFalse(flt().active)
