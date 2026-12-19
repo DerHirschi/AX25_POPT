@@ -114,6 +114,7 @@ class TestHistoryReason(_AlarmCase):
         mh._port_handler = MagicMock()
         mh._dx_alarm_hist = []
         mh.dx_alarm_perma_hist = {}
+        mh.dx_alarm_trigger = False
         mh.parm_lastseen_alarm = 7
         self.rx(T0)
         self.rx(T0 + timedelta(days=9))
@@ -150,6 +151,142 @@ class TestDistance(_AlarmCase):
         self.user_db.get_entry.return_value = _db_entry(distance=9000.0)
         self.rx(T0)
         self.assertEqual(self.alarms, 0)
+
+
+class TestDistanceZeroIsUnknown(_AlarmCase):
+    """UserDB creates entries with Distance 0 (-1 only without locator): 0 counts as unknown (X1)."""
+
+    def test_zero_then_known_alarms_once(self):
+        self.mh.parm_distance_alarm = 50
+        self.user_db.get_entry.return_value = _db_entry(distance=0.0)
+        self.rx(T0)
+        self.assertEqual(self.alarms, 0)
+        self.user_db.get_entry.return_value = _db_entry(distance=320.0)
+        self.rx(T0 + timedelta(minutes=5))
+        self.rx(T0 + timedelta(minutes=6))
+        self.assertEqual(self.reasons, [('dist', 0)])
+
+    def test_zero_never_alarms(self):
+        self.mh.parm_distance_alarm = 50
+        self.user_db.get_entry.return_value = _db_entry(distance=0.0)
+        self.rx(T0)
+        self.rx(T0 + timedelta(minutes=1))
+        self.assertEqual(self.alarms, 0)
+
+
+class _HistCase(_AlarmCase):
+    def setUp(self):
+        super().setUp()
+        del self.mh._set_dx_alarm                                          # real alarm path
+        self.mh._port_handler = MagicMock()
+        self.mh._dx_alarm_hist = []
+        self.mh.dx_alarm_perma_hist = {}
+        self.mh.dx_alarm_trigger = False
+        self.mh._dx_notified = 0.0
+        self.mh.parm_new_call_alarm = True
+        log = patch.object(ax25MHList, 'LOG_BOOK')
+        log.start()
+        self.addCleanup(log.stop)
+
+    @property
+    def notified(self):
+        return self.mh._port_handler.api.set_dxAlarm.call_count
+
+
+class TestHistoryBounds(_HistCase):
+
+    def test_marked_calls_unique_and_bounded(self):
+        with patch.object(ax25MHList, 'DX_HIST_MAX', 3):
+            for i in range(5):
+                self.rx(T0, call=f'MD{i}AAA')
+            self.mh.parm_new_call_alarm = False
+            self.mh.parm_lastseen_alarm = 1
+            self.rx(T0 + timedelta(days=2), call='MD3AAA')                  # again: moves to the end
+        self.assertEqual(self.mh._dx_alarm_hist, ['MD2AAA', 'MD4AAA', 'MD3AAA'])
+        self.assertTrue(self.mh.is_dx_alarm_f_call('MD4AAA'))
+        self.assertFalse(self.mh.is_dx_alarm_f_call('MD0AAA'))
+
+    def test_perma_history_bounded_oldest_dropped(self):
+        real_pack = ax25MHList.get_dx_tx_alarm_his_pack
+        seq = iter(range(100))
+
+        def pack(**kw):                                                     # ordered keys, same second
+            entry = real_pack(**kw)
+            entry['key'] = f'k{next(seq):03}'
+            return entry
+
+        with patch.object(ax25MHList, 'DX_HIST_MAX', 3), \
+                patch.object(ax25MHList, 'get_dx_tx_alarm_his_pack', side_effect=pack):
+            for i in range(5):
+                self.rx(T0, call=f'MD{i}AAA')
+        calls = [e['call_str'] for _, e in sorted(self.mh.dx_alarm_perma_hist.items())]
+        self.assertEqual(calls, ['MD2AAA', 'MD3AAA', 'MD4AAA'])
+
+    def test_load_dedupes_old_config(self):
+        cfg = {'dx_alarm_hist': ['MD1AAA', 'MD2BBB', 'MD1AAA', 'MD3CCC'],
+               'dx_alarm_perma_hist': {f'k{i:03}': {'call_str': f'MD{i}AAA'} for i in range(7)}}
+        with patch.object(ax25MHList, 'POPT_CFG') as popt_cfg, patch.object(ax25MHList, 'DX_HIST_MAX', 5):
+            popt_cfg.get_CFG_MH.return_value = cfg
+            self.mh._load_fm_cfg()
+        self.assertEqual(self.mh._dx_alarm_hist, ['MD2BBB', 'MD1AAA', 'MD3CCC'])
+        self.assertEqual(sorted(self.mh.dx_alarm_perma_hist), ['k002', 'k003', 'k004', 'k005', 'k006'])
+
+
+class TestFloodBrake(_HistCase):
+
+    def test_burst_notifies_once_history_complete(self):
+        with patch.object(ax25MHList.time, 'time', return_value=1000.0):
+            for i in range(20):
+                self.rx(T0, call=f'MD{i}XYZ')
+        self.assertEqual(self.notified, 1)
+        self.assertEqual(len(self.mh.dx_alarm_perma_hist), 20)
+
+    def test_again_after_interval_or_reset(self):
+        clock = [1000.0]
+        with patch.object(ax25MHList.time, 'time', side_effect=lambda: clock[0]):
+            self.rx(T0, call='MD1AAA')
+            clock[0] += 2
+            self.rx(T0, call='MD2AAA')                                      # within 5 s: no
+            self.assertEqual(self.notified, 1)
+            clock[0] += 4
+            self.rx(T0, call='MD3AAA')                                      # 6 s after the first: yes
+            self.assertEqual(self.notified, 2)
+            self.mh.dx_alarm_trigger = False                                # user reset the alarm
+            clock[0] += 1
+            self.rx(T0, call='MD4AAA')                                      # alarm was off: at once
+            self.assertEqual(self.notified, 3)
+
+
+class TestAlarmCfg(_AlarmCase):
+
+    def setUp(self):
+        super().setUp()
+        p = patch.object(ax25MHList, 'POPT_CFG')
+        self.popt_cfg = p.start()
+        self.addCleanup(p.stop)
+        self.popt_cfg.get_CFG_MH.return_value = {'dx_alarm_hist': []}
+
+    def test_get(self):
+        self.assertEqual(self.mh.get_alarm_cfg(), {'parm_new_call_alarm': False, 'parm_distance_alarm': 0,
+                                                   'parm_lastseen_alarm': 0, 'parm_alarm_ports': [0]})
+
+    def test_set_valid_applies_and_saves(self):
+        old_ports = self.mh.parm_alarm_ports
+        self.assertTrue(self.mh.set_alarm_cfg({'parm_distance_alarm': '80', 'parm_alarm_ports': [3, 1, 3],
+                                               'parm_new_call_alarm': 1}))
+        self.assertEqual(self.mh.get_alarm_cfg(), {'parm_new_call_alarm': True, 'parm_distance_alarm': 80,
+                                                   'parm_lastseen_alarm': 0, 'parm_alarm_ports': [1, 3]})
+        self.assertIsNot(self.mh.parm_alarm_ports, old_ports)
+        saved = self.popt_cfg.set_CFG_MH.call_args[0][0]
+        self.assertEqual((saved['parm_distance_alarm'], saved['parm_alarm_ports'], saved['dx_alarm_hist']),
+                         (80, [1, 3], []))
+
+    def test_set_invalid_changes_nothing(self):
+        for bad in ({'parm_distance_alarm': -1}, {'parm_lastseen_alarm': 'x'}, {'parm_alarm_ports': [10]},
+                    {'parm_alarm_ports': [0, -1]}, {'parm_alarm_ports': None}):
+            self.assertFalse(self.mh.set_alarm_cfg(dict(bad, parm_new_call_alarm=True)), bad)
+        self.assertFalse(self.mh.parm_new_call_alarm)
+        self.popt_cfg.set_CFG_MH.assert_not_called()
 
 
 if __name__ == '__main__':

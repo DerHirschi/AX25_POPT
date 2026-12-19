@@ -26,6 +26,9 @@ from fnc.socket_fnc import check_ip_add_format
 from fnc.str_fnc import conv_time_for_sorting, conv_time_for_key
 
 SHORT_MH_LEN = 40
+DX_HIST_MAX = 500           # DX alarm history entries kept (perma history and marked calls)
+DX_NOTIFY_MIN_SEC = 5.0     # flood brake: GUI/tracer are told at most every n s while the alarm is on
+MAX_PORT_ID = 9
 _MUTABLE_ATTS = ('to_calls', 'route', 'all_routes')
 
 
@@ -237,12 +240,53 @@ class MHList:
     # Main CFG/PARAM
     def _load_fm_cfg(self):
         mh_cfg = POPT_CFG.get_CFG_MH()
-        self._dx_alarm_hist = mh_cfg.get('dx_alarm_hist', [])
-        self.dx_alarm_perma_hist = mh_cfg.get('dx_alarm_perma_hist', {})
+        # older versions kept every alarm (duplicates, unbounded): unique, newest last, bounded
+        self._dx_alarm_hist = list(dict.fromkeys(reversed(mh_cfg.get('dx_alarm_hist', []) or [])))[::-1][-DX_HIST_MAX:]
+        perma = dict(mh_cfg.get('dx_alarm_perma_hist', {}) or {})
+        self.dx_alarm_perma_hist = {k: perma[k] for k in sorted(perma)[-DX_HIST_MAX:]}
         self.parm_new_call_alarm = mh_cfg.get('parm_new_call_alarm', False)
         self.parm_distance_alarm = mh_cfg.get('parm_distance_alarm', 50)
         self.parm_lastseen_alarm = mh_cfg.get('parm_lastseen_alarm', 1)
         self.parm_alarm_ports = mh_cfg.get('parm_alarm_ports', [])
+        self._dx_notified = 0.0
+
+    # Alarm settings for GUI/CLI (checked, effective at once, saved at once)
+    def get_alarm_cfg(self) -> dict:
+        return {
+            'parm_new_call_alarm': bool(self.parm_new_call_alarm),
+            'parm_distance_alarm': int(self.parm_distance_alarm),
+            'parm_lastseen_alarm': int(self.parm_lastseen_alarm),
+            'parm_alarm_ports': sorted(int(p) for p in self.parm_alarm_ports),
+        }
+
+    def set_alarm_cfg(self, cfg: dict) -> bool:
+        """ Sets the given keys of get_alarm_cfg(). Distances in km, days as whole numbers >= 0
+        (0 = off), ports 0..9. Invalid values -> False, nothing changed. """
+        new = self.get_alarm_cfg()
+        try:
+            for key in ('parm_distance_alarm', 'parm_lastseen_alarm'):
+                if key in cfg:
+                    val = int(cfg[key])
+                    if val < 0:
+                        return False
+                    new[key] = val
+            if 'parm_new_call_alarm' in cfg:
+                new['parm_new_call_alarm'] = bool(cfg['parm_new_call_alarm'])
+            if 'parm_alarm_ports' in cfg:
+                ports = sorted({int(p) for p in cfg['parm_alarm_ports']})
+                if any(p < 0 or p > MAX_PORT_ID for p in ports):
+                    return False
+                new['parm_alarm_ports'] = ports
+        except (TypeError, ValueError):
+            return False
+        self.parm_new_call_alarm = new['parm_new_call_alarm']
+        self.parm_distance_alarm = new['parm_distance_alarm']
+        self.parm_lastseen_alarm = new['parm_lastseen_alarm']
+        self.parm_alarm_ports = list(new['parm_alarm_ports'])        # new list: readers keep a consistent one
+        mh_cfg = POPT_CFG.get_CFG_MH()
+        mh_cfg.update(new)
+        POPT_CFG.set_CFG_MH(mh_cfg)
+        return True
 
     def _save_to_cfg(self):
         mh_cfg = POPT_CFG.get_CFG_MH()
@@ -260,11 +304,20 @@ class MHList:
         """ reason: 'new' | 'lastseen' | 'dist' (stored in the DX history, '' for old callers) """
         port_id = ent.port_id
         if port_id in self.parm_alarm_ports:
+            was_on = bool(self.dx_alarm_trigger)
+            now = time.time()
             self.dx_alarm_trigger   = True
-            self.last_dx_alarm      = time.time()
+            self.last_dx_alarm      = now
+            # marked calls: no duplicates, newest last, bounded
+            if ent.own_call in self._dx_alarm_hist:
+                self._dx_alarm_hist.remove(ent.own_call)
             self._dx_alarm_hist.append(ent.own_call)
+            del self._dx_alarm_hist[:-DX_HIST_MAX]
             self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days)
-            self._port_handler.api.set_dxAlarm()
+            # flood brake: always when the alarm was off, else at most every DX_NOTIFY_MIN_SEC
+            if not was_on or now - getattr(self, '_dx_notified', 0.0) >= DX_NOTIFY_MIN_SEC:
+                self._dx_notified = now
+                self._port_handler.api.set_dxAlarm()
 
     def _add_dx_alarm_hist(self, ent, reason='', unseen_days=0):
         via = ''
@@ -282,6 +335,10 @@ class MHList:
         hist_struc['reason'] = str(reason)
         hist_struc['unseen_days'] = int(unseen_days) if reason == 'lastseen' else 0
         self.dx_alarm_perma_hist[str(hist_struc['key'])] = dict(hist_struc)
+        if len(self.dx_alarm_perma_hist) > DX_HIST_MAX:
+            # keys start with the alarm time: the smallest are the oldest
+            for old in sorted(self.dx_alarm_perma_hist)[:len(self.dx_alarm_perma_hist) - DX_HIST_MAX]:
+                del self.dx_alarm_perma_hist[old]
         LOG_BOOK.info(f"DX-ALARM: {ent.own_call} - Port: {int(ent.port_id)} - LOC: {str(ent.locator)} "
                       f"- Dist:{int(round(ent.distance))}")
         if ent.route:
@@ -370,7 +427,8 @@ class MHList:
             if not ent.axip_add[0] or check_ip_add_format(axip_add[0]):
                 ent.axip_add = axip_add
         # Get Locator and Distance from User-DB
-        prev_distance = -1 if prev_seen is None else ent.distance
+        # distance <= 0 means unknown: the UserDB creates entries with 0, -1 = no locator
+        prev_known = prev_seen is not None and ent.distance > 0
         db_ent = USER_DB.get_entry(call_str, add_new=True)
         if db_ent:
             ent.locator = str(db_ent.LOC)
@@ -381,8 +439,8 @@ class MHList:
         if not dx_alarm and self.parm_lastseen_alarm and unseen_days >= self.parm_lastseen_alarm:
             dx_alarm = 'lastseen'
         #   distant station, once: only when its distance was not known before this frame
-        if (not dx_alarm and self.parm_distance_alarm and prev_distance == -1
-                and ent.distance != -1 and ent.distance >= self.parm_distance_alarm):
+        if (not dx_alarm and self.parm_distance_alarm and not prev_known
+                and ent.distance > 0 and ent.distance >= self.parm_distance_alarm):
             dx_alarm = 'dist'
 
         if dx_alarm:

@@ -17,6 +17,12 @@ Fixes:
   der Entfernung. Der Entfernungsalarm ist eine eigene Bedingung und meldet eine ferne
   Station einmal, sobald ihre Entfernung bekannt wird. ACHTUNG: dadurch gibt es jetzt
   Alarme (Ton/GPIO/Tracer), die vorher nie kamen; Schwellen in den MH-Einstellungen.
+- DX-Alarm: der Entfernungsalarm kam nicht, wenn der Locator einer schon gehörten Station
+  erst später bekannt wurde.
+- DX-Alarm: Verlauf und markierte Stationen wuchsen ohne Grenze (jetzt je 500, ohne
+  Doppelte); bei vielen Alarmen kurz hintereinander werden Anzeige und Auto-Tracer
+  höchstens alle 5 Sekunden angestoßen, der Verlauf bleibt vollständig. Ungültige
+  Alarm-Einstellungen werden abgewiesen und gültige sofort gespeichert.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
