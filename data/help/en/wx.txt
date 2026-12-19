@@ -1,0 +1,10 @@
+# PoPT CLI help (wx, en) - lines <= 79 chars, see data/help/README.txt
+@short Weather stations (APRS)
+@syntax WX [count]
+@syntax WX <call> [count]
+@see ATR
+Without a call: the last heard APRS weather stations (default 10).
+With a call: the last reports of this weather station.
+Examples:
+  WX
+  WX MD1WX 5

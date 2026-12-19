@@ -1,0 +1,5 @@
+# PoPT CLI help (atr, en) - lines <= 79 chars, see data/help/README.txt
+@short APRS tracer: last results
+@syntax ATR [count]
+@see DXLIST, WX
+Results of the APRS tracer of this station, default 10 entries.

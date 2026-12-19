@@ -24,7 +24,7 @@ import time
 from collections import OrderedDict, deque
 
 from cfg.logger_config import logger
-from core.security.bans import BanTable, NetSet, norm_ip, norm_target, PERMANENT
+from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, PRIVATE_NETS
 from core.security.detect import probe, describe
@@ -48,6 +48,7 @@ MAX_QUEUE_PER_PUMP = 5000
 
 # kinds that are 'failures' (fail2ban log)
 FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe', 'login_fail',
+                        'login_fail_series',
                         'not_whitelisted'))
 # kinds that never feed a rule window
 NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked'))
@@ -84,8 +85,8 @@ class SecurityEngine:
         self._events = deque(maxlen=LIVE_EVENTS)
         self._alerts = deque(maxlen=LIVE_ALERTS)
         self._actions = deque(maxlen=LIVE_ACTIONS)
-        self._windows = OrderedDict()       # (rule_id, ip) -> deque of timestamps
-        self._alerted = {}                  # (rule_id, ip) -> ts of the last alert
+        self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
+        self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
         self._flood_last = {}               # ip -> ts of the last flood event
         self._banned_hits = {}              # ip -> count (written by port threads)
         self._tx_blocked = {}               # ip -> suppressed sends (written by port threads)
@@ -152,6 +153,7 @@ class SecurityEngine:
     # ================================================================== hot path
     def allow(self, service: str, ip) -> bool:
         """ May this IP use the service (receive side)? Port/server threads, never blocks. """
+        ip = hot_ip(ip)
         if not ip or not self._cfg['enabled']:
             return True
         if self.bans.is_banned(ip):
@@ -164,6 +166,7 @@ class SecurityEngine:
 
     def allow_tx(self, service: str, ip) -> bool:
         """ May PoPT send to this IP (decision 5: never to banned IPs)? """
+        ip = hot_ip(ip)
         if not ip or not self._cfg['enabled'] or not self._cfg['tx_block']:
             return True
         if self.bans.is_banned(ip):
@@ -172,10 +175,12 @@ class SecurityEngine:
         return True
 
     def is_whitelisted(self, service: str, ip) -> bool:
+        ip = hot_ip(ip)
         whitelist = self._whitelists.get(service)
         return whitelist is None or whitelist.contains(ip)
 
     def report(self, service: str, ip, kind: str, port_id: int = -1, **detail):
+        ip = hot_ip(ip)
         if not self._cfg['enabled']:
             return
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
@@ -187,6 +192,7 @@ class SecurityEngine:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
             not on the service whitelist - the latter is reported as 'not_whitelisted').
             Every accepted or refused connection is reported as 'tcp_connect' (rule conn_flood). """
+        ip = hot_ip(ip)
         if not ip or not self._cfg['enabled']:
             return True
         if self.bans.is_banned(ip):
@@ -213,6 +219,7 @@ class SecurityEngine:
         return not (rule is not None and rule.mode == 'ban' and rule.matches(service, 'protocol_probe'))
 
     def count(self, service: str, ip, rx: int = 0, tx: int = 0, port_id: int = -1, packets: int = 1):
+        ip = hot_ip(ip)
         if self._cfg['enabled']:
             self.traffic.count(service, ip or '', rx, tx, port_id, packets)
 
@@ -300,14 +307,16 @@ class SecurityEngine:
         if kind == 'call_blocked':
             self.calls.hit(port_id, detail.get('call', ''), ip)
         if kind == 'login_ok' and ip:
-            for key in [key for key in self._windows if key[1] == ip and key[0] == 'login_fail']:
+            # only the service of the login: a valid telnet login must not reset a PRP brute force
+            for key in [key for key in self._windows
+                        if key[0] == 'login_fail' and key[1] == ip and key[2] in (service, '')]:
                 del self._windows[key]
         if not ip or kind in NO_RULE_KINDS:
             return
         for rule in rules_for(self.rules, service, kind):
             if rule.mode == 'off':
                 continue
-            key = (rule.rule_id, ip)
+            key = (rule.rule_id, ip, service if rule.per_service else '')
             window = self._windows.get(key)
             if window is None:
                 window = self._windows[key] = deque(maxlen=max(rule.count, 1))
@@ -367,10 +376,11 @@ class SecurityEngine:
                 span = 'permanent' if ban['until'] == PERMANENT else f"{int(ban['until'] - ts)} s"
                 logger.warning(f"Security: banned {ip} ({reason}), {span}, ban #{ban['count']}")
             return
-        last = self._alerted.get((rule.rule_id, ip), 0)
+        akey = (rule.rule_id, ip, service if rule.per_service else '')
+        last = self._alerted.get(akey, 0)
         if ts - last < rule.window:
             return
-        self._alerted[(rule.rule_id, ip)] = ts
+        self._alerted[akey] = ts
         if len(self._alerted) > MAX_WINDOWS:
             for key in sorted(self._alerted, key=self._alerted.get)[:len(self._alerted) - MAX_WINDOWS]:
                 del self._alerted[key]

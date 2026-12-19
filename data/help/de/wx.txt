@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (wx, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Wetterstationen (APRS)
+@syntax WX [anzahl]
+@syntax WX <call> [anzahl]
+@see ATR
+Ohne Rufzeichen: die zuletzt gehörten APRS-Wetterstationen (Standard 10).
+Mit Rufzeichen: die letzten Meldungen dieser Wetterstation.
+Beispiele:
+  WX
+  WX MD1WX 5

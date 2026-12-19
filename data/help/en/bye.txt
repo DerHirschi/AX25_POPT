@@ -1,0 +1,5 @@
+# PoPT CLI help (bye, en) - lines <= 79 chars, see data/help/README.txt
+@short Bye: disconnect from this station (same as QUIT)
+@syntax BYE
+@see QUIT
+Same as QUIT.

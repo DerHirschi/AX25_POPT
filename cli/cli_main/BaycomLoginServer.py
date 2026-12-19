@@ -1,9 +1,32 @@
 import random
+import threading
+from collections import OrderedDict
 
 from cfg.logger_config import logger
 from cli.cli_main.BaycomLogin import get_baycom_pw
 from cli.cli_modulBase import CliModulBase
 from core.security import report_conn
+from core.security.rules import SYS_FAIL_SERIES
+
+# Failed SYS answers in a row per remote call, over all connections (a reconnect must not reset the
+# series); only a successful login resets it. Bounded LRU.
+_FAIL_SERIES = OrderedDict()
+_FAIL_SERIES_LOCK = threading.Lock()
+_FAIL_SERIES_MAX_CALLS = 1000
+
+
+def _series_fail(call: str) -> int:
+    with _FAIL_SERIES_LOCK:
+        count = _FAIL_SERIES.pop(call, 0) + 1
+        _FAIL_SERIES[call] = count
+        while len(_FAIL_SERIES) > _FAIL_SERIES_MAX_CALLS:
+            _FAIL_SERIES.popitem(last=False)
+        return count
+
+
+def _series_reset(call: str):
+    with _FAIL_SERIES_LOCK:
+        _FAIL_SERIES.pop(call, None)
 
 
 class BaycomLoginServer(CliModulBase):
@@ -57,13 +80,21 @@ class BaycomLoginServer(CliModulBase):
         if not old_auth_state and self._is_auth:
             logger.info(f"Auth[{self._my_call_str}]: {self._to_call_str} has granted SYS Privileges on this Station.")
             report_conn(self._connection, 'sys_login', 'login_ok')
+            _series_reset(self._to_call_str)
         elif not old_auth_state and not self._is_auth:
             # Deliberately silent (user decision 2026-12-19): with the Baycom procedure sysops send fake
             # answers to hide the real login string. Like TNN, PoPT accepts them without notice: no
             # warning, no error text, no security report (login_fail / fail2ban). Do not "fix" this.
             # Never log the answer itself.
+            series = _series_fail(self._to_call_str)
             logger.debug(f"Auth[{self._my_call_str}]: {self._to_call_str} SYS answer without match "
-                         f"(attempt {self._attempt_count})")
+                         f"(attempt {self._attempt_count}, {series} in a row)")
+            if series == SYS_FAIL_SERIES + 1:
+                # Only a long series is noticed (user decision 2026-12-19): one line, once per series,
+                # never the answers. The station sees no difference.
+                logger.warning(f"Auth[{self._my_call_str}]: {self._to_call_str} more than {SYS_FAIL_SERIES} "
+                               f"failed SYS answers in a row")
+                report_conn(self._connection, 'sys_login', 'login_fail_series', count=series)
 
         self._text_input = ''
 

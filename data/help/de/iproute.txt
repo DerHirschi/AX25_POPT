@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (iproute, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short IP-Routen dieses Knotens
+@syntax IPR [a.b.c.d[/bits]]
+@see ARP, IPADDR, PING
+Listet die IP-Routen (TheNetNode IPROUTE) oder nur die Route für eine
+Adresse oder ein Netz.
+@sysop
+IPR a.b.c.d/bits + [D] [port|K|NETROM] [gateway] [metrik]
+IPR a.b.c.d/bits -
+D = dynamische Route, K = Kernel-Schnittstelle (siehe KERNELIF), Standard
+NETROM. Telnet-/virtuelle Ports werden als Port abgelehnt.

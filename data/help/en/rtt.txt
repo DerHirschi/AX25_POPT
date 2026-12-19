@@ -1,0 +1,6 @@
+# PoPT CLI help (rtt, en) - lines <= 79 chars, see data/help/README.txt
+@short Packet round trip time measurement
+@syntax RTT
+Sends a time stamp through the link and shows the round trip time when it
+comes back. Only works with a PoPT/terminal on the other side that echoes
+//E commands.

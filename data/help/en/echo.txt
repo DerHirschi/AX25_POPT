@@ -1,0 +1,6 @@
+# PoPT CLI help (echo, en) - lines <= 79 chars, see data/help/README.txt
+@short Echo: send the text back
+@syntax ECHO <text>
+Sends <text> back to you, without a prompt. Useful for tests and scripts.
+Example:
+  ECHO hello

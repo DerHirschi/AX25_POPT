@@ -21,6 +21,7 @@ from cfg.string_tab_telnet import STR_TABLE_TELNET
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
+from cfg.string_tab_config import STR_TABLE_CONFIG
 
 STR_TABLE = {
     #  GER
@@ -6854,6 +6855,8 @@ STR_TABLE.update(STR_TABLE_ROUTING)
 STR_TABLE.update(STR_TABLE_PRP)
 # Security window (DEV-Security S5): complete rows incl. ESP, see cfg/string_tab_security.py
 STR_TABLE.update(STR_TABLE_SECURITY)
+# DEV-Config (settings tab Export/Import, K6): complete rows incl. ESP, see cfg/string_tab_config.py
+STR_TABLE.update(STR_TABLE_CONFIG)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

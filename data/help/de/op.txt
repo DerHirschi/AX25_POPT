@@ -1,0 +1,9 @@
+# PoPT CLI-Hilfe (op, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Seitenstopp: Zeilen pro Seite
+@syntax OP [zeilen]
+@see LANG, ENCODER
+Mit Zahl: lange Ausgaben halten nach so vielen Zeilen an und warten:
+  Return = nächste Seite, O = Rest ohne Stopp, A = Abbruch.
+Ohne Zahl: Seitenstopp aus.
+Beispiel:
+  OP 20

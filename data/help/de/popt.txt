@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (popt, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short PoPT-Banner
+@syntax POPT
+@see VERSION
+Zeigt das PoPT-Banner.

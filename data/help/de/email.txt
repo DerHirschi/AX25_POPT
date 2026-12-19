@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (email, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Deine E-Mail-Adresse setzen oder anzeigen
+@syntax EMAIL [wert]
+@see USER
+Ohne Wert: zeigt den gespeicherten Wert. Mit Wert: speichert ihn in der
+Benutzerdatenbank dieser Station. Nur das erste Wort wird gespeichert.
+Beispiel:
+  EMAIL max@example.org

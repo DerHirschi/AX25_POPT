@@ -1,0 +1,12 @@
+# PoPT CLI help (arp, en) - lines <= 79 chars, see data/help/README.txt
+@short ARP table (IP address to call)
+@syntax ARP [a.b.c.d]
+@see IPROUTE, IPADDR
+Lists the ARP table, or the entry of one IP address.
+@sysop
+ARP a.b.c.d + [P] <port> [DG|VC] <call> [digi1 [digi2]]
+ARP a.b.c.d + [P] NETROM <call>
+ARP a.b.c.d - [port]
+P = publish (answer ARP requests for this address), DG/VC = datagram or
+virtual circuit mode (VC is sent like DG for now). Telnet/virtual ports
+are not accepted as port.

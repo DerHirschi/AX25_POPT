@@ -38,8 +38,15 @@ class LinkManager:
     def build_peers(self, routing_cfg: dict) -> list[Peer]:
         old = {peer.key: peer for peer in self.e.db.peers}
         peers = []
+        virtual = getattr(self.e, 'virtual_ports', frozenset())
         for link in routing_cfg.get('links', []):
             peer = Peer(dict(link, typ=link_type_id(link.get('typ', 'N'))))
+            if peer.port_id in virtual:
+                # a port that became a Telnet port (no radio): never a routing link there
+                logger.warning(f'Port {peer.port_id}: routing link {peer.call} ignored: '
+                               f'virtual port (Telnet), move the link to a radio port')
+                self.e.db.log_change('link', f'{peer.call} port {peer.port_id}: ignored, virtual port')
+                continue
             prev = old.get(peer.key)
             if prev is not None and prev.soll_typ == peer.soll_typ:
                 # keep runtime state of unchanged links

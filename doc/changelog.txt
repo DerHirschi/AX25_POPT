@@ -9,6 +9,10 @@ Fixes:
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
   In SafeTkinterMapView wirdView wird jetzt ein korrekter User-Agent gesetzt.
+- Sicherheit: Nach "IP sperren" im Fenster Sicherheit wurde die neue Sperre manchmal nicht
+  ausgewählt (Ergebnis kam vor der aktualisierten Liste).
+- Sicherheit: Adressen in der Form ::ffff:a.b.c.d (Dual-Stack-Sockets) umgingen IP-Sperren,
+  Whitelist und Schutzliste. Sie werden jetzt wie die IPv4-Adresse behandelt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
 - Monitor: von PoPT selbst gesendete NET/ROM Frames (L4-Daten, INP-RIF, NODES)
@@ -17,6 +21,16 @@ Fixes:
   Zeichensatz-Erkennung wie beim AX.25 Monitor), CR/LF werden als Zeilen dargestellt.
 - popt_cfg.popt: Speichern der Hauptkonfiguration leert nicht mehr kurzzeitig
   Stations- und Port-Konfiguration der laufenden Instanz.
+- PRP-Admin (Konfiguration ändern): Änderungen an Stationen und Ports gingen beim
+  nächsten Start verloren, weil nur die Hauptkonfiguration gespeichert wurde.
+  Sie werden jetzt in die Stations- bzw. Port-Dateien geschrieben. Felder einer
+  unbekannten Station und das Rufzeichen einer Station lassen sich nicht mehr
+  per Feld-Änderung setzen (Fehlermeldung statt stiller Leer-Station).
+- Konfiguration: Bereichsprüfungen für Port-Nummern (0-9) und F-Text-Tasten (1-12)
+  griffen nie; ungültige Nummern werden jetzt abgewiesen. Leere Standardwerte
+  (Listen/Tabellen) wurden zwischen Konfigurationen geteilt statt kopiert.
+- Konfiguration: alte BBS-Einstellungen ('pms_main', 'home_bbs_cfg') werden jetzt
+  wirklich übernommen (die Umstellung griff bisher nie).
 - Routing-Prüfung: NRR-Antworten mit "no route" oder "loop" galten als Erfolg.
   Sie zählen jetzt als eindeutiger Fehler und sperren den Weg sofort
   (bei eingeschalteter Wirkung), auch bei manueller Abfrage.
@@ -28,11 +42,27 @@ Fixes:
 - Autorouting: Ein als fester Link übernommener oder ausgeschalteter Auto-Link
   blieb intern ein Auto-Link (wurde nie selbst aufgebaut, behielt die
   Export-/Transit-Sperre des Autoroutings, Anzeige "auto").
+- Routing/Telnet: War ein Gast am Telnet-Port eingeloggt, galt die Gast-Freigabe
+  ("auch Gäste") für NET/ROM-Verbindungen und Routentests aller Telnet-Nutzer.
+  Die Port-Freigabe gilt jetzt je Nutzer.
+- Routing: Auf virtuellen Ports (Telnet, ohne Funk) gibt es kein Autorouting und keine
+  Routing-Links mehr, auch wenn ein Port nachträglich zum Telnet-Port wird (Link wird
+  mit Warnung im Log ignoriert, ROUTING AUTO PORT lehnt den Port ab). Die Konfig-Prüfung
+  meldet "virtueller Port" statt "Port gibt es nicht".
 - Port-Einstellungen: ungültige Eingaben (z. B. Buchstaben im Port-Feld, PacLen außerhalb
   30-256) brachen das Speichern mit einem Fehler ab bzw. wurden still begrenzt. Jetzt wird
   der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.
 - APRS Baken-Tracer (MH-Fenster): der gespeicherte Port wurde über die Listenposition statt
   über die Port-Nummer gesucht.
+- CLI LOC: die Antwort zeigte die Entfernung vertauscht (bei bekannter Entfernung fehlte
+  die km-Angabe, sonst stand "> 0 km" da).
+- Hauptfenster: Ein offenes Info-Fenster (Über PoPT, Tastenbelegung, Privileg, FT-Manager)
+  blockierte das Öffnen der Einstellungen. Jedes dieser Fenster hat jetzt einen eigenen Platz;
+  die Einstellungs-Editoren selbst sind weiterhin nur einzeln offen.
+- Glocke (Bell-Benachrichtigung): Der Dialog lief in einem eigenen Thread (Tk ist nicht
+  thread-sicher) und läuft jetzt im GUI-Thread.
+- Beenden: Locator-Rechner, Datei-Senden-Fenster, APRS-PN-Nachrichten und PRP-Remote
+  werden jetzt ordentlich geschlossen.
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
@@ -72,8 +102,40 @@ Optimierung/Änderungen:
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
   APRS Bake/Digi/iGate/Tracer, APRS-Nachrichten) bieten keine virtuellen Ports (Telnet) mehr an.
+- Konfiguration (popt_cfg.popt) hat eine Schema-Nummer ('cfg_schema'). Ändert sie sich
+  beim Start (Update oder Downgrade), werden vorher alle Konfigurationsdateien nach
+  data/backup/<Datum-Zeit>-schema<alt>-<neu>/ kopiert (einmalig, beim ersten Start nach
+  diesem Update). Einstellungen, die diese Version nicht kennt (z. B. aus einer neueren
+  PoPT-Version), bleiben jetzt erhalten statt gelöscht zu werden; fehlende Unter-
+  Einstellungen bekommen ihren Standardwert. Hinweis Downgrade: ältere PoPT-Versionen
+  löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
+- CLI MH und LMH ohne Parameter zeigen jetzt alle Ports (bisher nur Port 0); LMH zeigt die
+  Entfernung gerundet mit Einheit.
 
 Neue Implementierungen / Funktionen:
+- Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
+  Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
+  Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,
+  je Regel aus / nur melden / sperren (ab Werk nur melden, fremde Protokolle sperren sofort).
+  Sperrzeit steigt bei Wiederholung, Schutzliste (Routing-Partner, UserDB-AXIP, LAN automatisch),
+  Whitelist je TCP-Dienst, an gesperrte Adressen wird nichts gesendet, optional fail2ban-Log.
+  Fenster: Tools > Sicherheit (IP-Sperren) mit Übersicht, IP-Sperren, Rufzeichen, Ereignisse,
+  Statistik, Traffic, Regeln. Die Rufzeichen-Sperrliste (bisher Fenster "Block List") ist dort
+  aufgegangen. Konsole (Sysop): SEC. Daten in data/security/. Spezifikation:
+  doc/specs/security_api.txt
+- Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
+  Fehlversuche desselben Dienstes zurück. SYS-Login (Baycom): einzelne falsche Antworten bleiben
+  absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login
+  dazwischen) ergeben eine Log-Warnung und das Ereignis "SYS-Fehlserie" (neue Regel
+  "SYS-Fehlversuche am Stück", ab Werk nur melden). SEC BAN/UNBAN/CALL loggen auf INFO.
+- Konfiguration exportieren/importieren (Einstellungen > Export/Import): gewählte Bereiche
+  (Stationen mit Texten, Ports, Baken, Digi, Dual-Port, Pipes, MCast, BBS, APRS, Routing,
+  Sicherheit, Rechte/PRP, GPIO/1-Wire, Oberfläche, Allgemein) als lesbare JSON-Datei.
+  Laufzeitdaten (MH-Liste, Verlauf, APRS-Tabellen, Kanalinhalte) und die Benutzerdatenbank
+  werden nie exportiert. Geheimnisse (z. B. APRS-IS-Passcode) nur auf Wunsch, Adressen
+  (Hosts/IPs) wahlweise entfernbar. Beim Import: Prüfung der Datei, Vorschau der Änderungen
+  je Bereich, Art "zusammenführen" oder "ersetzen", automatische Sicherung nach data/backup/,
+  Hinweis auf nötigen Neustart. Stationen und Ports werden beim Import nie gelöscht.
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).
@@ -156,6 +218,17 @@ Neue Implementierungen / Funktionen:
   - Nur ASCII, Zeilen max. 79 Zeichen, wenig Daten je Zug; das Brett bekommt
     der Spieler am Zug nach dem Zug des Gegners (sonst mit "." oder AUTO)
   - Wer POKER darf, darf auch GAME. Dauerhafte Poker-Chips/Highscore entfallen.
+- CLI-Hilfe neu (wie TNN/FBB): "?" zeigt die Befehlsnamen, "? <Befehl>" eine Zeile,
+  HELP die erlaubten Befehle nach Bereichen gruppiert, HELP <Befehl> [<Unterthema>]
+  eine Detailseite mit Syntax, Beschreibung und Beispielen, HELP INDEX alle Seiten und
+  Themen. Befehle lassen sich wie am Prompt abkürzen (HELP C = HELP CONNECT).
+  - Die Hilfe zeigt nur Befehle, die der Benutzer darf; Sysop-Teile erst nach SYS.
+  - Hilfeseiten als Textdateien in data/help/<sprache>/ (Deutsch und Englisch, andere
+    Sprachen zeigen Englisch). Eigene Seiten des Sysops in data/userdata/help/<sprache>/
+    haben Vorrang, bleiben bei Updates erhalten und wirken ohne Neustart.
+  - SEC ?, GAME ? und //H im APRS-Chat zeigen die passende Hilfeseite.
+  - Hilfeseiten für alle Befehle der Node-, Terminal- und MCast-CLI, u. a. Routing (NODES,
+    ROUTES, LINKS, ROUTING ...), IP (IPR, ARP, PING ...), SYS, SEC und TNLOG.
 
 ###########################################################################################################
 ###########################################################################################################
