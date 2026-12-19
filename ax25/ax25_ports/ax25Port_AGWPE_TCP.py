@@ -1,6 +1,6 @@
 import socket
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
 from ax25.ax25_l2.ax25AGWPE import AGWPEHandler
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
@@ -15,7 +15,7 @@ class AGWPE_TCP(AX25Port):
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
