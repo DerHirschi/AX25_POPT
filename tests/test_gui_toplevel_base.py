@@ -54,6 +54,19 @@ class TestPoPTToplevel(unittest.TestCase):
     def tearDown(self):
         self.tk_root.destroy()
 
+    def test_overridden_lift_not_called_while_building(self):
+        # AP-9b: MHWin overrides lift() (refresh + deiconify) - it must not run before the window is built
+        calls = []
+
+        class Win(PoPTToplevel):
+            def lift(self, *_a):
+                calls.append('lift')
+        win = Win(self.root_win, title='T')
+        self.assertEqual(calls, [])
+        win.lift()
+        self.assertEqual(calls, ['lift'])
+        win.destroy_win()
+
     def test_register_and_deregister(self):
         win = PoPTToplevel(self.root_win, title='T', size=(200, 100), manager_attr='my_win')
         self.assertIs(self.manager.my_win, win)

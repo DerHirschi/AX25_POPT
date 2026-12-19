@@ -9,7 +9,7 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CL
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
-from fnc.str_fnc import conv_time_DE_str, get_strTab
+from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_conn_hist, mh_row, mh_filter, \
     image_key
@@ -19,29 +19,15 @@ from gui.guiMH.dx_alarm_model import alarm_row
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
+from gui.guiToplevelBase import PoPTToplevel
 
 
-class MHWin(tk.Toplevel):
+class MHWin(PoPTToplevel):
     def __init__(self, root_win):
-        tk.Toplevel.__init__(self, master=root_win.main_win)
-        self._root_win          = root_win
-        self._getTabStr         = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        # no manager_attr: registers itself once built (mh_window); closing only hides it
+        # (destroy_win -> _on_close), lift() shows it again
+        super().__init__(root_win, title="MyHeard", size=(1200, 650), offset=(0, 0))
         self._aprs_icon_tab_16  = root_win.guiIcon.get_aprs_icon_tab_16()
-        self.title("MyHeard")
-        self.style = root_win.style
-        self.geometry(f"1200x"
-                      f"650+"
-                      f"{root_win.main_win.winfo_x()}+"
-                      f"{root_win.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except (tk.TclError, FileNotFoundError) as ex:
-                logger.warning(ex)
-        super().lift()
         ###################################
         self._aprs_icon_tab_24      = root_win.guiIcon.get_aprs_icon_tab_24()
         self._conn_typ_icon_tab     = root_win.guiIcon.get_conn_typ_icon_16()
