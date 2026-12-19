@@ -10,6 +10,12 @@ Rahmen (Hub, Fenster, Graph-Bausteine); jeder Bereich hängt sich als
 GUI-Code: sie beschreiben Kennzahlen, Tabellen und Ansichten, die GUI und die
 CLI zeichnen daraus generische Panels bzw. Texte.
 
+Nutzer heute: CLI PSTAT (cli/cli_commands/cli_cmd_statistics.py) liest Tabelle
+„ports“ und Reihe „bytes“ (Stunde) des Anbieters „ports“ über den Hub, ohne Hub
+(Tests, früher Start) direkt über port_provider.make(). BWSTAT bleibt bei den
+Live-Werten (MH.get_bandwidth), CSTAT bei der Verbindungshistorie, bis es
+Anbieter dafür gibt.
+
 Paket: core/statistics/ (Kern, ohne Tk, Python >= 3.8)
   types.py        Datentypen (dataclasses, to_dict() -> JSON-fähig)
   provider.py     Basisklasse StatProvider

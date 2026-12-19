@@ -31,6 +31,10 @@ Fixes:
   Stationen; das ist einstellbar.
 - DX-Alarm (Nutzerwunsch): Der Alarm (Symbol, GPIO) geht n Minuten nach dem letzten Alarm von
   selbst aus (Standard 10, 0 = bis zum Quittieren), auch ohne GUI.
+- CLI PSTAT liest über den Statistik-Hub nur noch den gewählten Zeitraum statt der ganzen
+  Historie (spürbar schneller). Die Spalten heißen jetzt richtig "Payload" und "Header"
+  (bisher "Bytes RX/TX", obwohl beides Empfangenes war); neu ist die Auslastung im Zeitraum.
+  Die Graphen zeigen Bytes je Stunde statt eines Mittels nur über Minuten mit Verkehr.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
