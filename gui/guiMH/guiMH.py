@@ -151,11 +151,11 @@ class MHWin(PoPTToplevel):
 
         ###########################
         # alarm_f1
-        ttk.Label(alarm_f1, text='DX-Alarm Setting').pack()
+        ttk.Label(alarm_f1, text=self._getTabStr('dxa_settings')).pack()
         # alarm_f2
         a_f1 = ttk.Frame(alarm_f2)
         a_f1.pack(side='left')
-        ttk.Label(a_f1, text='Activate ').pack(side='left', )
+        ttk.Label(a_f1, text=self._getTabStr('dxa_activate') + ' ').pack(side='left', )
         ttk.Checkbutton(a_f1,
                         variable=self._root_win.setting_dx_alarm,
                         command=self._root_win.set_dx_alarm,   # GUI-27: like the side frame switch
@@ -164,7 +164,7 @@ class MHWin(PoPTToplevel):
         # New Call in List Checkbox
         a_f2 = ttk.Frame(alarm_f2)
         a_f2.pack(side='left')
-        ttk.Label(a_f2, text='new Call ').pack(side='left', )
+        ttk.Label(a_f2, text=self._getTabStr('dxa_new_call') + ' ').pack(side='left', )
         ttk.Checkbutton(a_f2,
                         variable=self._alarm_newCall_var,
                         command=self._set_alarm_newCall
@@ -174,7 +174,7 @@ class MHWin(PoPTToplevel):
         a_f3 = ttk.Frame(alarm_f2)
         a_f3.pack(side='left', padx=30)
 
-        ttk.Label(a_f3, text='seen since (Days) (0 = off)').pack(side='left', )
+        ttk.Label(a_f3, text=self._getTabStr('dxa_seen_since') + ' ').pack(side='left', )
         spin = ttk.Spinbox(a_f3,
                            from_=0,
                            to=365,
@@ -190,7 +190,7 @@ class MHWin(PoPTToplevel):
         a_f4 = ttk.Frame(alarm_f2)
         a_f4.pack(side='left', padx=30)
 
-        ttk.Label(a_f4, text='Distance (0 = off)').pack(side='left', )
+        ttk.Label(a_f4, text=self._getTabStr('dxa_distance').format('km') + ' ').pack(side='left', )
         spin = ttk.Spinbox(a_f4,
                            from_=0,
                            to=20000,
@@ -208,7 +208,7 @@ class MHWin(PoPTToplevel):
 
         frame_13_label = ttk.Frame(lower_frame_ports)
         frame_13_label.pack(side='left')
-        ttk.Label(frame_13_label, text='Ports: ').pack(side='left', )
+        ttk.Label(frame_13_label, text=self._getTabStr('dxa_ports') + ' ').pack(side='left', )
         for _port_id in ports:
             frame = ttk.Frame(lower_frame_ports)
             frame.pack(side='left', padx=7)
@@ -316,13 +316,13 @@ class MHWin(PoPTToplevel):
 
         frame_12_label = ttk.Frame(lower_frame_tracer)
         frame_12_label.pack(side='left')
-        ttk.Label(frame_12_label, text='Auto APRS-Tracer: ').pack(side='left', )
+        ttk.Label(frame_12_label, text=self._getTabStr('dxa_tracer') + ' ').pack(side='left', )
         ###
         # activ Checkbox
         frame_22_active = ttk.Frame(lower_frame_tracer)
         frame_22_active.pack(side='left')
 
-        ttk.Label(frame_22_active, text='Activate ').pack(side='left')
+        ttk.Label(frame_22_active, text=self._getTabStr('dxa_activate') + ' ').pack(side='left')
         ttk.Checkbutton(frame_22_active,
                         variable=self._root_win.setting_auto_tracer,
                         command=self._root_win.set_auto_tracer,
@@ -332,7 +332,7 @@ class MHWin(PoPTToplevel):
         frame_22_duration = ttk.Frame(lower_frame_tracer)
         frame_22_duration.pack(side='left', padx=30)
 
-        ttk.Label(frame_22_duration, text='Duration (min) ').pack(side='left')
+        ttk.Label(frame_22_duration, text=self._getTabStr('dxa_duration') + ' ').pack(side='left')
         spin = ttk.Spinbox(frame_22_duration,
                            from_=5,
                            to=1440,
@@ -373,10 +373,10 @@ class MHWin(PoPTToplevel):
         self._alarm_tree.heading('mh_port',       text='Port',          )
         self._alarm_tree.heading('mh_loc',        text='LOC',           )
         self._alarm_tree.heading('mh_dist',       text='km',            )
-        self._alarm_tree.heading('mh_nPackets',   text='Packets',       )
+        self._alarm_tree.heading('mh_nPackets',   text=self._getTabStr('dxa_col_packets'))
         self._alarm_tree.heading('mh_route',      text='Route',         )
-        self._alarm_tree.heading('mh_first_seen', text='Erste Paket',   )
-        self._alarm_tree.heading('mh_last_seen',  text='Letzte Paket',  )
+        self._alarm_tree.heading('mh_first_seen', text=self._getTabStr('dxa_col_first'))
+        self._alarm_tree.heading('mh_last_seen',  text=self._getTabStr('dxa_col_last'))
         #self._tree.heading('mh_ip_fail', text='Fail', command=lambda: self._sort_entry('axipfail'))
         self._alarm_tree.column("mh_call",        anchor='w', stretch=tk.NO,  width=90)
         self._alarm_tree.column("mh_alarm_ts",    anchor='w', stretch=tk.NO,  width=140)
@@ -427,13 +427,13 @@ class MHWin(PoPTToplevel):
         self._tree.heading('mh_port',       text='Port',            command=lambda: self._sort_entry('port'))
         self._tree.heading('mh_loc',        text='LOC',             command=lambda: self._sort_entry('loc'))
         self._tree.heading('mh_dist',       text='km',              command=lambda: self._sort_entry('dist'))
-        self._tree.heading('mh_nPackets',   text='Packets',         command=lambda: self._sort_entry('pack'))
+        self._tree.heading('mh_nPackets',   text=self._getTabStr('dxa_col_packets'), command=lambda: self._sort_entry('pack'))
         self._tree.heading('mh_REJ',        text='REJs',            command=lambda: self._sort_entry('rej'))
         self._tree.heading('mh_route',      text='Route',           command=lambda: self._sort_entry('route'))
         self._tree.heading('mh_last_ip',    text='AXIP',            command=lambda: self._sort_entry('axip'))
         self._tree.heading('mh_ip_fail',    text='Fail',            command=lambda: self._sort_entry('axipfail'))
-        self._tree.heading('mh_first_seen', text='Erste Paket',     command=lambda: self._sort_entry('first'))
-        self._tree.heading('mh_last_seen',  text='Letzte Paket',    command=lambda: self._sort_entry('last'))
+        self._tree.heading('mh_first_seen', text=self._getTabStr('dxa_col_first'), command=lambda: self._sort_entry('first'))
+        self._tree.heading('mh_last_seen',  text=self._getTabStr('dxa_col_last'), command=lambda: self._sort_entry('last'))
 
         self._tree.column("#0",             anchor='w', stretch=tk.NO,  width=45)
         self._tree.column("mh_call",        anchor='w', stretch=tk.NO,  width=90)
