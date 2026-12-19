@@ -1,8 +1,7 @@
 """Characterisation tests (DEV-Statistik S1): CLI PSTAT and CSTAT (cli/cli_commands/cli_cmd_statistics.py).
 
-Pins today's output and data access, including the known faults from
-berichte/BERICHT_STATISTIK_ANALYSE.md: PSTAT reads the whole history of every port (F4) and its
-column "Bytes TX" is the header share of received frames (F6).
+PSTAT reads through the statistics hub (S3b): only the window is read (F4 fixed), the columns are
+payload and header of received frames (F6 fixed), the graphs show bytes per hour (F7 fixed).
 """
 import unittest
 from datetime import datetime, timedelta
@@ -50,7 +49,12 @@ class _PstatCase(unittest.TestCase):
         self.rows = {0: [], 1: []}
         self.mh = MagicMock()
         self.mh.PortStat_get_data_by_port.side_effect = lambda port_id: list(self.rows.get(port_id, []))
+        self.mh.PortStat_get_data_by_port_range.side_effect = self._range
         self.mh.get_bandwidth.return_value = [0.0] * 60
+
+    def _range(self, port_id, since, to=None):
+        return [r for r in self.rows.get(port_id, [])
+                if since <= datetime.strptime(r[1], '%Y-%m-%d %H:%M:%S') <= (to or NOW)]
 
     def run_pstat(self, *params):
         cli_main = _cli_main(params)
@@ -62,15 +66,15 @@ class _PstatCase(unittest.TestCase):
     def port_line(out, port_id):
         for line in out.split('\r'):
             tokens = line.split()
-            if len(tokens) >= 9 and tokens[0] == str(port_id) and tokens[-1].endswith('%'):
+            if len(tokens) >= 10 and tokens[0] == str(port_id) and tokens[-1].endswith('%'):
                 return tokens
         return None
 
     @staticmethod
     def total_line(out):
         for line in out.split('\r'):
-            if line.rstrip().endswith('Total') and not line.startswith('Port'):
-                return line.split()
+            if line.startswith('Total'):
+                return line.split()[1:]
         return None
 
 
@@ -89,11 +93,24 @@ class TestPstat(_PstatCase):
         self.assertEqual(p1[1:8], ['AXIP', '7', '0', '7', '0k', '1k', '0'])
         self.assertEqual(self.total_line(out)[:6], ['22', '7', '14', '3k', '4k', '1'])
 
-    def test_F6_bytes_tx_is_header_of_received_frames(self):
+    def test_F6_columns_named_payload_and_header(self):
         t = (NOW - timedelta(hours=1)).strftime('%Y-%m-%d %H:%M:%S')
         self.rows[0] = [row(t, 0, N_pack=1, DATA_W_HEADER=10 * 1024, DATA=8 * 1024)]   # RX only
-        p0 = self.port_line(self.run_pstat(), 0)
-        self.assertEqual(p0[5:7], ['8k', '2k'])                         # "Bytes RX" = payload, "Bytes TX" = header
+        out = self.run_pstat()
+        self.assertEqual(self.port_line(out, 0)[5:7], ['8k', '2k'])
+        self.assertIn('Payload   Header', out)
+        self.assertNotIn('Bytes TX', out)
+        self.assertIn('(RX)', out.split('\r')[1])
+
+    def test_F7_graph_is_bytes_per_hour(self):
+        hour = (NOW - timedelta(hours=3)).replace(minute=0)
+        self.rows[0] = [row((hour + timedelta(minutes=m)).strftime('%Y-%m-%d %H:%M:%S'), 0, N_pack=1,
+                            DATA_W_HEADER=600, DATA=500) for m in (5, 6)]
+        with patch.object(cli_cmd_statistics, 'generate_ascii_graph', return_value='') as graph:
+            self.run_pstat('6')
+        data = graph.call_args_list[0][0][0]                            # all ports
+        self.assertEqual(max(d['total'] for d in data), 1200)           # hour sum, not mean of 2 minutes
+        self.assertIn('Bytes/h', graph.call_args_list[1][0][1])
 
     def test_rows_outside_window_are_ignored(self):
         old = (NOW - timedelta(hours=5)).strftime('%Y-%m-%d %H:%M:%S')
@@ -101,10 +118,38 @@ class TestPstat(_PstatCase):
         self.rows[0] = [row(old, 0, N_pack=100), row(new, 0, N_pack=2)]
         self.assertEqual(self.port_line(self.run_pstat('4'), 0)[2], '2')
 
-    def test_F4_reads_full_history_of_every_port(self):
-        self.run_pstat('1')
-        self.assertEqual(sorted(c.args[0] for c in self.mh.PortStat_get_data_by_port.call_args_list), [0, 1])
-        self.mh.PortStat_get_data_by_port_range.assert_not_called()
+    def test_F4_reads_only_the_window(self):
+        self.run_pstat('2')
+        self.mh.PortStat_get_data_by_port.assert_not_called()
+        calls = self.mh.PortStat_get_data_by_port_range.call_args_list
+        self.assertEqual(sorted({c.args[0] for c in calls}), [0, 1])
+        for c in calls:
+            self.assertEqual(c.args[1], NOW - timedelta(hours=2))
+
+    def test_reads_through_statistics_hub(self):
+        from core.statistics.hub import StatisticsHub
+        t = (NOW - timedelta(hours=1)).strftime('%Y-%m-%d %H:%M:%S')
+        self.rows[0] = [row(t, 0, N_pack=3, DATA_W_HEADER=2048, DATA=1024)]
+        cli_main = _cli_main()
+        popt = cli_main.popt_handler
+        popt.get_MH = self.mh
+        popt.port_manager.ax25_ports = {0: _port('DW'), 1: _port('AXIP')}
+        hub = StatisticsHub(popt)
+        popt.get_statistics.return_value = hub
+        with patch.object(hub, 'table', wraps=hub.table) as table, \
+                patch.object(hub, 'series', wraps=hub.series) as series:
+            out = CliCmdStatistics(cli_main).cmd_pstat()
+        self.assertEqual(self.port_line(out, 0)[2], '3')
+        self.assertEqual(table.call_count, 2)
+        self.assertEqual(series.call_count, 1)
+
+    def test_line_width(self):
+        t = (NOW - timedelta(hours=1)).strftime('%Y-%m-%d %H:%M:%S')
+        self.rows[0] = [row(t, 0, N_pack=9999999, n_I=9999999, n_UI=9999999, n_REJ=9999,
+                            DATA_W_HEADER=2 ** 33, DATA=2 ** 32)]
+        out = self.run_pstat()
+        table_part = out.split('═')[0]
+        self.assertLessEqual(max(len(line) for line in table_part.split('\r')), 79)
 
     def test_hours_parameter_is_clamped(self):
         self.assertIn('168', self.run_pstat('500').split('\r')[1])

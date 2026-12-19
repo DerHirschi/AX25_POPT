@@ -10,6 +10,9 @@ from cfg.popt_config import POPT_CFG
 from cfg.rx_echo_cfg import apply_links
 from fnc.str_fnc import get_strTab
 
+# Upper limit for one port to end its thread/device (close_port)
+PORT_CLOSE_TIMEOUT = 10.0
+
 class RxEchoVars(object):
     def __init__(self, port_id: int):
         self.port_id = port_id
@@ -24,7 +27,8 @@ class PortManager:
         """ PoPT Ports """
         self.ax25_ports         = {}
         self.rx_echo            = {}
-        self.rx_echo_on         = False
+        # saved switch (GUI: guiMain sets it again fm its var); needed without GUI too
+        self.rx_echo_on         = bool(POPT_CFG.load_guiPARM_main().get('gui_cfg_rx_echo', False))
         self._glb_port_blocking = 1
         """ Thread Garbage Collector """
         self._thread_manager    = popt_handler.thread_manager
@@ -113,6 +117,7 @@ class PortManager:
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_reinit', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Reinit Port {port_id}")
         #self.disco_conn_fm_port(port_id)
+        self._run_shutdown_steps(port_id)
         self.close_port(port_id)
         time.sleep(1)  # Cooldown for Device
         if not self.init_port(port_id=port_id):
@@ -127,9 +132,26 @@ class PortManager:
         ##########################
         # Pipe-Tool Init
 
+    def _run_shutdown_steps(self, port_id: int):
+        """
+        Services end their work on this port first (e.g. BBS forward), fixed 5 s.
+        Runs in the reinit thread, not in the port loop (the port must still send).
+        """
+        if port_id not in self.ax25_ports:
+            return
+        get_coord = getattr(self._popt_handler, 'get_shutdown_coordinator', None)
+        if not callable(get_coord):
+            return
+        try:
+            res = get_coord().run(port_id=port_id)
+            if res.get('done') or res.get('forced'):
+                logger.info(f"PortManager: port {port_id} teardown steps: {res}")
+        except Exception as ex:
+            logger.error(f"PortManager: teardown steps port {port_id} failed: {ex!r}", exc_info=True)
+
     # =================================
     # Close
-    def close_port(self, port_id: int):
+    def close_port(self, port_id: int, timeout=PORT_CLOSE_TIMEOUT):
         # self.sysmsg_to_gui(get_strTab('close_port', POPT_CFG.get_guiCFG_language()).format(port_id))
         # self.sysmsg_to_gui('Info: Versuche Port {} zu schließen.'.format(port_id))
         logger.debug(f'PortManager: closing port {port_id}')
@@ -144,7 +166,11 @@ class PortManager:
                 time.sleep(1)
             port.close()
 
+            deadline = time.monotonic() + timeout
             while not port.ende:
+                if time.monotonic() > deadline:
+                    logger.error(f"PortManager: port {port_id} did not close within {timeout} s, giving up")
+                    break
                 log_throttled(logger, logging.DEBUG, ('port_close_wait', port_id),
                               f"PortManager: waiting for port {port_id} to close")
                 time.sleep(0.5)

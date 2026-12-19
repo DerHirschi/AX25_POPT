@@ -1,0 +1,180 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""AP-9b (KOORDINATION>GUI-20): windows moved onto PoPTToplevel keep their slot, size, position
+and close/reopen behaviour."""
+import tkinter as tk
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from gui.guiMain import guiMain_ToplevelManager as tlm
+from gui.guiToplevelBase import PoPTToplevel
+
+
+def _tk_root():
+    try:
+        root = tk.Tk()
+    except tk.TclError as ex:   # no display
+        raise unittest.SkipTest(f'no display: {ex}')
+    root.withdraw()
+    return root
+
+
+class _Case(unittest.TestCase):
+    def setUp(self):
+        self.tk_root = _tk_root()
+        self.gui_root = SimpleNamespace(main_win=self.tk_root, style=None, get_PH_mainGUI=lambda: None)
+        self.tm = tlm.ToplevelManager(self.gui_root)
+        self.gui_root.toplevel_manager = self.tm
+
+    def tearDown(self):
+        self.tk_root.destroy()
+
+    def geometry(self, win):
+        win.update_idletasks()
+        size, x, y = win.geometry().split('+')[0], *win.geometry().split('+')[1:]
+        return size, int(x), int(y)
+
+    def check_slot(self, key, cls, size, offset):
+        self.tm.open_settings_window(key)
+        win = self.tm.settings_win
+        self.assertIsInstance(win, cls)
+        self.assertIsInstance(win, PoPTToplevel)
+        self.assertEqual(win.resizable(), (False, False))
+        got_size, x, y = self.geometry(win)
+        self.assertEqual(got_size, size)
+        self.assertEqual((x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), offset)
+        self.tm.open_settings_window(key)                       # second open: same window
+        self.assertIs(self.tm.settings_win, win)
+        win.destroy_win()
+        self.assertIsNone(self.tm.settings_win)
+        self.tm.open_settings_window(key)                       # reopen after close
+        self.assertIsNot(self.tm.settings_win, win)
+        self.tm.settings_win.destroy_win()
+
+
+class TestGroupA(_Case):
+    def test_about(self):
+        from gui.guiAbout import About
+        self.check_slot('about', About, '680x580', (50, 50))
+
+    def test_keybinds(self):
+        from gui.guiHelpKeybinds import KeyBindsHelp
+        self.check_slot('keybinds', KeyBindsHelp, '600x280', (0, 0))
+
+
+class TestGroupB(_Case):
+    def test_priv(self):
+        from gui.guiPriv import PrivilegWin
+        self.gui_root.style_name = 'default'
+        self.gui_root.get_conn = lambda: None
+        self.check_slot('priv_win', PrivilegWin, '840x350', (0, 0))
+
+
+class TestGroupC(_Case):
+    def open_dp(self):
+        pm = SimpleNamespace(get_all_dualPorts_primary=lambda: {})
+        self.gui_root.get_PH_mainGUI = lambda: SimpleNamespace(port_manager=pm)
+        self.gui_root.text_size = 10
+        self.tm.open_window('dualPort_monitor')
+        return self.tm.dualPortMon_win
+
+    def test_slot_size_and_reopen(self):
+        from gui.guiDualPortMon import DualPort_Monitor
+        win = self.open_dp()
+        self.assertIsInstance(win, DualPort_Monitor)
+        self.assertIsInstance(win, PoPTToplevel)
+        size, x, y = self.geometry(win)
+        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('1250x700', 0, 0))
+        self.tm.open_window('dualPort_monitor')                   # second open: same window
+        self.assertIs(self.tm.dualPortMon_win, win)
+        win._close()                                              # old close name still works
+        self.assertIsNone(self.tm.dualPortMon_win)
+        self.assertFalse(win.winfo_exists())
+        self.assertIsNot(self.open_dp(), win)
+
+    def test_close_hands_buffers_back(self):
+        from gui.guiToplevelBase import close_toplevel
+        win = self.open_dp()
+        closed = []
+        win.tab_list = {0: SimpleNamespace(close_tab=lambda: closed.append(0)),
+                        1: SimpleNamespace(close_tab=lambda: closed.append(1))}
+        close_toplevel(win)                                       # shutdown path
+        self.assertEqual(closed, [0, 1])
+        self.assertIsNone(self.tm.dualPortMon_win)
+
+
+class TestGroupE(_Case):
+    """Connect mask: only the window class changed - open, close (button/Escape/WM/shutdown) and reopen
+    behave as before, and none of it starts a connection."""
+    def setUp(self):
+        super().setUp()
+        self.ph = mock.MagicMock()
+        self.ph.get_all_ports.return_value = {}
+        self.ph.connection_manager.get_free_ssid_s_fm_call.return_value = []
+        self.gui_root.get_PH_mainGUI = lambda: self.ph
+        self.gui_root.connect_history = {}
+        self.gui_root.channel_index = 1
+        self.gui_root.guiChannels = SimpleNamespace(get_free_channel=lambda _i: 2,
+                                                    get_all_free_channels=lambda: [2, 3])
+
+    def open(self):
+        self.tm.open_new_conn_win()
+        return self.tm.new_conn_win
+
+    def test_open_close_reopen(self):
+        from gui.guiNewConnWin import NewConnWin
+        win = self.open()
+        self.assertIsInstance(win, NewConnWin)
+        self.assertIsInstance(win, PoPTToplevel)
+        size, x, y = self.geometry(win)
+        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('640x220', 0, 0))
+        self.assertEqual(win.resizable(), (True, True))
+        self.assertIs(self.open(), win)                            # second open: same window
+        for close in (lambda w: w._destroy_new_conn_win(),          # cancel button / Escape
+                      lambda w: w.tk.call(w.protocol('WM_DELETE_WINDOW'))):  # window close button
+            close(win)
+            self.assertIsNone(self.tm.new_conn_win)
+            self.assertFalse(win.winfo_exists())
+            new = self.open()
+            self.assertIsNot(new, win)
+            win = new
+        self.tm.destroy_win()                                       # shutdown path of the manager
+        self.assertFalse(win.winfo_exists())
+        self.ph.connection_manager.new_outgoing_connection.assert_not_called()
+
+
+
+class TestGroupF(_Case):
+    """Rights level editor (USERDB>GUI-2): only the window class changed - open, close (window close button,
+    shutdown) and reopen behave as before; closing by the window button stores nothing (as before)."""
+    def setUp(self):
+        super().setUp()
+        self.gui_root.style_name = 'default'
+
+    def open(self):
+        self.tm.open_window('right_level_editor')
+        return self.tm.right_level_win
+
+    def test_open_close_reopen(self):
+        from gui.guiRightLevelEditor import RightLevelEditor
+        from cfg.popt_config import POPT_CFG
+        with mock.patch.object(POPT_CFG, 'set_right_level_tab') as set_levels:
+            win = self.open()
+            self.assertIsInstance(win, RightLevelEditor)
+            self.assertIsInstance(win, PoPTToplevel)
+            size, x, y = self.geometry(win)
+            self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('1000x650', 0, 0))
+            self.assertEqual(win.resizable(), (True, True))
+            self.assertIs(self.open(), win)                             # second open: same window
+            win.tk.call(win.protocol('WM_DELETE_WINDOW'))               # window close button
+            self.assertIsNone(self.tm.right_level_win)
+            self.assertFalse(win.winfo_exists())
+            new = self.open()
+            self.assertIsNot(new, win)
+            self.tm.destroy_win()                                       # shutdown path of the manager
+            self.assertFalse(new.winfo_exists())
+            set_levels.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

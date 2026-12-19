@@ -1,8 +1,7 @@
 import sqlite3
-from sqlite3 import OperationalError
 from cfg.logger_config import logger
 from cfg.constant import CFG_data_path
-from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
+from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError, SQLIntegrityError, SQLDataError
 
 
 class SQL_DB:
@@ -29,36 +28,48 @@ class SQL_DB:
             self.conn.close()
             self.conn = None
 
+    def _execute(self, query_str: str, data: tuple):
+        """ All sqlite3 errors leave as sql_Error classes (the caller in db_base logs them). """
+        if not self.conn:
+            raise SQLConnectionError("SQLITE: no connection")
+        cursor = self.conn.cursor()
+        try:
+            return cursor.execute(query_str, data).fetchall()
+        except sqlite3.IntegrityError as e:
+            raise SQLIntegrityError(e) from e
+        except (sqlite3.DataError, sqlite3.InterfaceError) as e:
+            raise SQLDataError(e) from e
+        except sqlite3.Error as e:
+            raise SQLSyntaxError(e) from e
+        finally:
+            cursor.close()
+
     def execute_query(self, query_str: str):
-        if self.conn:
-            cursor = self.conn.cursor()
-            try:
-                res = cursor.execute(query_str)
-            except OperationalError as e:
-                logger.error(f'SQLite: query failed: {e}')
-                raise SQLSyntaxError(e)
-            rows = res.fetchall()
-            return rows
-        raise SQLConnectionError
+        return self._execute(query_str, ())
 
     def execute_query_bin(self, query_str: str, binary_data: tuple):
-        if self.conn:
-            query_str = query_str.replace('%s', '?').replace('%d', '?')
-            cursor = self.conn.cursor()
-            new_data = []
-            for el in tuple(binary_data):
-                if type(el) is bytes:
-                    new_data.append(sqlite3.Binary(el))
-                else:
-                    new_data.append(el)
-            res = cursor.execute(query_str, tuple(new_data))
-            rows = res.fetchall()
-            return rows
-        raise SQLConnectionError
+        query_str = query_str.replace('%s', '?').replace('%d', '?')
+        new_data = []
+        for el in tuple(binary_data):
+            if type(el) is bytes:
+                new_data.append(sqlite3.Binary(el))
+            else:
+                new_data.append(el)
+        return self._execute(query_str, tuple(new_data))
 
     def commit_query(self):
         if self.conn:
-            self.conn.commit()
+            try:
+                self.conn.commit()
+            except sqlite3.Error as e:
+                raise SQLSyntaxError(e) from e
+
+    def rollback(self):
+        if self.conn:
+            try:
+                self.conn.rollback()
+            except sqlite3.Error as e:
+                raise SQLSyntaxError(e) from e
 
     def get_all_tables(self):
         ret = self.execute_query(f"SELECT name FROM sqlite_master WHERE type='table';")

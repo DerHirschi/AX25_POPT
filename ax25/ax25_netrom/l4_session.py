@@ -72,6 +72,8 @@ class _DummyUser:
 class NetRomL4Session:
     """Minimal GUI/CLI-compatible NetRom L4 session adapter."""
 
+    net_label = 'NET/ROM'      # shown in the channel's system messages
+
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None):
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
@@ -432,7 +434,7 @@ class NetRomL4Session:
             self.on_netrom_disconnect('local')
 
     def on_netrom_connected(self):
-        self.send_sys_Msg_to_gui(f'\r*** Connected to {self.to_call_str} (NET/ROM)\r')
+        self.send_sys_Msg_to_gui(f'\r*** Connected to {self.to_call_str} ({self.net_label})\r')
         if self.cli_uplink and self.is_link and self.LINK_Connection is not None:
             user = self.LINK_Connection
             if getattr(user, 'cli', None) is not None:
@@ -484,7 +486,7 @@ class NetRomL4Session:
         self.circuit = None
         self._bbsFwd_disc()
         text = {'busy': 'Busy fm', 'failure': 'Failure with'}.get(reason, 'Disconnected fm')
-        self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} (NET/ROM)\r')
+        self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} ({self.net_label})\r')
         if self.cli_uplink and self.is_link:
             self._return_cli_user(reason)
         elif getattr(self, 'l2_uplink', False) and reason in ('busy', 'failure'):

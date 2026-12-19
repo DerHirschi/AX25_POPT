@@ -1,0 +1,69 @@
+""" Output formats of the converse, taken from TNN (cvs_cmds.c / cvs_cvsd.c).
+
+Lines end with CR. Formats marked 'approx.' are not yet compared character by character
+against a TNN capture (interop round V3).
+"""
+import time
+
+MAX_CHANNEL = 32767
+CONVTYPE    = 'conversd'
+
+
+def timestamp(now: float) -> str:
+    """ TNN ts2(): '*** (hh:mm) ' with a blank padded hour """
+    tm = time.localtime(now)
+    return f"*** ({tm.tm_hour:2d}:{tm.tm_min:02d}) "
+
+
+def ts(then: float, now: float) -> str:
+    """ TNN ts(): ' hh:mm' within the last 24 h, else 'Mon dd' """
+    tm = time.localtime(then)
+    if then + 86400 > now:
+        return f" {tm.tm_hour:2d}:{tm.tm_min:02d}"
+    return f"{time.strftime('%b', tm)[:3]:<3} {tm.tm_mday:2d}"
+
+
+def duration(seconds: float) -> str:
+    """ TNN ts4(): '1 day, 2 hours, 3 minutes' style (approx.) """
+    seconds = int(max(0, seconds))
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes = seconds // 60
+    parts = []
+    if days:
+        parts.append(f"{days} day{'s' if days != 1 else ''}")
+    if hours:
+        parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
+    parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+    return ', '.join(parts)
+
+
+def formline(prefix: str, text: str, width: int) -> str:
+    """ TNN appendformline(): 'prefix text' wrapped at word boundaries to width-1 columns,
+    continuation lines indented by the prefix length. Words longer than a line are split. """
+    linelen = max(int(width) - 1, len(prefix) + 10)
+    indent  = ' ' * len(prefix)
+    lines   = []
+    cur, has_word = prefix, False
+    for word in text.split():
+        while word:
+            if len(cur) + 1 + len(word) <= linelen:
+                cur += ' ' + word
+                has_word, word = True, ''
+            elif has_word:
+                lines.append(cur)
+                cur, has_word = indent, False
+            else:
+                take = linelen - len(cur) - 1
+                cur += ' ' + word[:take]
+                word = word[take:]
+                lines.append(cur)
+                cur, has_word = indent, False
+    if has_word or not lines:
+        lines.append(cur)
+    return '\r'.join(lines) + '\r'
+
+
+def flags_str(flags: set) -> str:
+    """ channel flags in TNN order, lower case """
+    return ''.join(f for f in 'sptiml' if f in flags)

@@ -1,6 +1,49 @@
 ###########################################################################################################
 # 2.127.x
+Neu:
+- Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
+  Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
+  /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
+  /verbose, /width, /charset, /all, /imsg, /quit ...), Ausgaben im TNN-Format,
+  Zeichensatz je Teilnehmer, Flutschutz (20 Zeilen in 10 s). Name ist das Rufzeichen
+  ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
+  Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
+  Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
 Fixes:
+- KISS-TCP/KISS seriell/AGWPE: Kamen zwei Frames in einem TCP-Paket an, wurden sie zu einem
+  verschmolzen; ein auf zwei Pakete verteiltes Frame ging verloren. Der Datenstrom wird jetzt
+  sauber in Frames zerlegt. KISS seriell liest nicht mehr Byte für Byte.
+- KISS: Zwei FEND-Bytes hintereinander (C0 C0, bei vielen TNCs üblich) schalteten den Port
+  dauerhaft in den SMACK-Modus; danach scheiterte jedes Senden (Port praktisch tot bis zum
+  Neustart). Nur ein SMACK-Frame mit gültiger Prüfsumme schaltet jetzt um.
+- SMACK: Prüfsumme nach SMACK-Spezifikation (CRC16, wie WAMPES/TNC-Firmware) statt CRC-CCITT;
+  Senden mit SMACK brach mit Fehler ab, empfangene SMACK-Frames wurden alle verworfen.
+- KISS mit FCS ("on"): Senden brach mit Fehler ab. Bei "auto" schaltet erst die dritte passende
+  Prüfsumme in Folge auf "on" (vorher reichte ein zufälliger Treffer).
+- Linux-Kernel-Port (AX25KERNEL): beim Empfang fehlte jedem Frame das erste Byte, Bytes C0/DB
+  wurden doppelt maskiert bzw. verfälscht. KISS-Parameter für den Kernel-Port ohne falsches C0.
+- KISS: TNC-Parameter (TXD, Persistence, ...) wurden mit doppeltem FEND (Leerframe davor)
+  gesendet.
+- KISS-Startbefehle: "JHOST1" schaltet einen TNC mit TheFirmware in den WA8DED-Hostmode statt in
+  KISS und wird beim Start jetzt übersprungen (Warnung im Log). Auswahlliste: Start bietet
+  "Hostmode verlassen" (Hostmode-Befehl JHOST0), Ende bietet "zurück in den Hostmode" (JHOST1).
+  ACHTUNG: JHOST1 als Ende-Befehl lässt den TNC nach dem Beenden von PoPT im WA8DED-Hostmode -
+  nur wählen, wenn danach ein Hostmode-Programm den TNC übernimmt. Standard bleibt "C0 FF C0"
+  (KISS aus, TNC im Terminalmodus).
+- KISS: Klartext des TNC zwischen KISS-Frames (Eingabeaufforderung, Echo von ESC-Befehlen) wird
+  nicht mehr als Datenframe gelesen.
+- Converse: Beim Verbindungsende sahen alle Teilnehmer eine zweite Abmeldung
+  "None:<Rufzeichen> is leaving the Converse" (dazu Fehlerzeilen im Log).
+- Converse: Zeilen, die über mehrere Frames verteilt ankommen, werden zusammengesetzt;
+  bisher stand das Absender-Präfix mitten in der Zeile. Leere Zeilen werden nicht verteilt.
+- Converse: Mehrere Zeilen in einem Frame werden einzeln behandelt (Text vor einem
+  /-Befehl ging verloren, von zwei Befehlen lief nur der erste).
+- Converse: Bei gleichzeitigem Betrieb über mehrere Ports konnte die Verteilung mit einem
+  Fehler abbrechen ("dictionary changed size during iteration").
+- Converse: /U brach ohne User-DB-Eintrag des Teilnehmers ab.
+- Converse: CONV in einer NET/ROM-L4-Sitzung antwortet jetzt mit einem Hinweis statt
+  gar nicht (dort gibt es den Converse noch nicht).
+- Converse: Texte der Teilnehmer stehen nicht mehr im Debug-Log (nur Absender und Länge).
 - MH-Liste/Port-Statistik: alle neuen MH-Einträge teilten sich eine Ziel- und eine
   Routenliste, "zuerst gehört" war die Startzeit des Programms; in gespeicherten
   MH-Dateien wird das beim Laden repariert.
@@ -17,6 +60,26 @@ Fixes:
   der Entfernung. Der Entfernungsalarm ist eine eigene Bedingung und meldet eine ferne
   Station einmal, sobald ihre Entfernung bekannt wird. ACHTUNG: dadurch gibt es jetzt
   Alarme (Ton/GPIO/Tracer), die vorher nie kamen; Schwellen in den MH-Einstellungen.
+- DX-Alarm: der Entfernungsalarm kam nicht, wenn der Locator einer schon gehörten Station
+  erst später bekannt wurde.
+- DX-Alarm: Verlauf und markierte Stationen wuchsen ohne Grenze (jetzt je 500, ohne
+  Doppelte); bei vielen Alarmen kurz hintereinander werden Anzeige und Auto-Tracer
+  höchstens alle 5 Sekunden angestoßen, der Verlauf bleibt vollständig. Ungültige
+  Alarm-Einstellungen werden abgewiesen und gültige sofort gespeichert.
+- DX-Alarm (Nutzerwunsch): Eigene Rufzeichen (alle SSIDs) lösen keinen Alarm mehr aus.
+  Die Zeit, in der PoPT aus war, zählt bei "n Tage nicht gehört" nicht mit (nach einem Absturz
+  gilt die Pause ab dem letzten automatischen Speichern).
+  Alle SSIDs eines Rufzeichens gelten als eine Station.
+- DX-Alarm (Nutzerwunsch): Der Entfernungsalarm gilt standardmäßig nur für direkt gehörte
+  Stationen; das ist einstellbar.
+- DX-Alarm (Nutzerwunsch): Der Alarm (Symbol, GPIO) geht n Minuten nach dem letzten Alarm von
+  selbst aus (Standard 10, 0 = bis zum Quittieren), auch ohne GUI.
+- CLI PSTAT liest über den Statistik-Hub nur noch den gewählten Zeitraum statt der ganzen
+  Historie (spürbar schneller). Die Spalten heißen jetzt richtig "Payload" und "Header"
+  (bisher "Bytes RX/TX", obwohl beides Empfangenes war); neu ist die Auslastung im Zeitraum.
+  Die Graphen zeigen Bytes je Stunde statt eines Mittels nur über Minuten mit Verkehr.
+- Statistik-Fenster (in Arbeit): Ansichtsmodell für Zeitraum, Auflösung, Bereich/Ansicht,
+  Auswahl, Vergleich und Zoom-Verlauf (noch ohne Fenster).
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
@@ -30,6 +93,54 @@ Fixes:
 - APRS-Einstellungen: Ausschalten von APRS-IS ohne bestehende Verbindung führte zu einem Fehler.
   Digi-Einstellungen (und beim IGate Doppelpaket-Zeit/fehlendes Rufzeichen) gelten jetzt nach
   dem Speichern sofort, nicht erst nach einem Neustart.
+- AXIP-MCast-Server: Änderungen im MCast-Einstellungs-Tab (Timeouts, Registrierung, Kanalname,
+  privat) wurden mit OK nicht übernommen und beim Beenden wieder überschrieben.
+- AXIP-MCast-Server: "Kanal löschen" traf ab Kanal 10 den falschen Kanal.
+- AXIP-MCast-Server: SETAXIP mit Adresse brach mit einem Fehler ab, wenn keine AXIP-Adresse
+  bekannt war (z. B. Connect über einen Funkport).
+- AXIP-MCast-Server: Server und Hauptkonfiguration teilten sich Daten; der Empfang veränderte
+  die Konfiguration während des Speicherns im Hintergrund. Zugriffe sind jetzt gesperrt (Lock).
+  Weiterleitung unverändert.
+- AXIP-MCast-Server: keine WARNING mehr je Frame für Mitglieder mit Domainnamen, bei Timeout
+  eines Mitglieds und bei jeder Registrierung.
+- AXIP-MCast-Server: Das Server-Rufzeichen kommt jetzt beim Start aus der Station mit CLI-Typ
+  MCAST (bisher erst nach einmaligem Speichern des MCast-Tabs, vorher ohne Server-Meldungen).
+  Ohne eine solche Station ist der Server aus (eine WARNING im Log).
+- AXIP-MCast-Server: Der Standardkanal kann nicht gelöscht werden; Mitglieder eines gelöschten
+  Kanals kommen in den Standardkanal (bisher wurden sie zu Nicht-Mitgliedern).
+- AXIP-MCast-Server: Registrierung nur über den MCast-Port; über Funk oder einen anderen Port
+  kommt der Hinweis "nur über AXIP" (bisher Fehlermeldung bzw. Registrierung, wenn zufällig eine
+  AXIP-Adresse des Rufzeichens bekannt war).
+- AXIP-MCast-Server: Adressen von Nicht-Mitgliedern werden nicht mehr dauerhaft in der
+  Konfiguration gespeichert (höchstens 256 im Speicher, nach 24 h vergessen); gespeichert werden
+  nur Kanalmitglieder.
+- AXIP-MCast-Server: Der Hinweis zur Anmeldung an nicht angemeldete Stationen kam bei jedem Frame.
+  Jetzt kommt er beim ersten Frame und danach erst wieder nach einer Wartezeit je Rufzeichen und
+  IP (MCast-Tab "Notice Cooldown", Standard 10 min, 0 = jeder Frame), insgesamt höchstens 20-mal
+  je Minute (mcast_welcome_max_per_min, 0 = aus; Erreichen wird dem Sicherheitssystem gemeldet).
+  Kurzer Standardtext deutsch/englisch; eigener Text mit StringVars möglich (mcast_welcome_text,
+  $serverCall, $destCall, ...).
+- AXIP-MCast-Server: Routing-Partner, AXIP-Einträge der User-DB und Frames an eigene Stationen
+  werden auf dem MCast-Port nicht mehr als neue Teilnehmer behandelt (Frames an das
+  Server-Rufzeichen weiterhin, für die Registrierung).
+- AXIP-MCast-Server: Ein Reinit (Speichern im MCast-Tab) vergisst nicht mehr, wann Mitglieder
+  zuletzt gehört wurden. Ein Mitglied in mehreren Kanälen führte beim Verschieben zu einem Fehler;
+  verschieben nimmt es jetzt aus allen Kanälen.
+- AXIP-MCast-Server: Mitglieder mit Domainnamen bekamen ihre eigenen Frames zurück. Verglichen
+  wird jetzt die aufgelöste IP; Namensauflösungen werden zwischengespeichert (5 min).
+- AXIP-MCast-Server: Schleifen- und Duplikatschutz: derselbe Frame innerhalb von 2 s (Schleife
+  über andere Server, Duplikat) wird nicht erneut weitergeleitet und verschiebt keine
+  Mitgliedsadresse (Port-Parameter parm_Multicast_anti_spam, bisher ungenutzt; 0 = aus).
+- AXIP-MCast-Server: Adressen, die der Sysop eingetragen oder das Mitglied mit SETAXIP gesetzt hat,
+  sind fest: Frames mit diesem Rufzeichen von einer anderen IP werden verworfen und dem
+  Sicherheitssystem gemeldet (bisher übernahm jeder solche Frame die Adresse). Verglichen wird nur
+  die IP (ein anderer UDP-Port hinter NAT ist erlaubt); ist ein fester Domainname nicht
+  auflösbar, wird nichts verworfen. Nur gelernte
+  Adressen folgen weiter dem letzten Frame. Der Sysop kann eine Domainnamen-Adresse jetzt auch
+  durch eine IP ersetzen.
+- AXIP-MCast-Server: neue Kanaloption "Own station/RX-Echo" (Standard aus): Frames, die die
+  eigene Station oder das RX-Echo auf dem MCast-Port sendet, gehen an die Mitglieder dieses
+  Kanals. Bisher kamen RX-Echo-Frames dort nie an (sie wurden im AXIP-Port verworfen).
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur
@@ -57,6 +168,9 @@ Fixes:
   Whitelist und Schutzliste. Sie werden jetzt wie die IPv4-Adresse behandelt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
+- NET/ROM: Ein abgeschalteter Link wird nicht mehr aktiv, wenn er kurz vor dem
+  Abschalten noch eine Verbindung angefordert hatte oder eine Verbindung von ihm
+  als Link gemeldet wird.
 - NET/ROM: Verbindet sich eine Forward-Partner-BBS über einen NET/ROM-Circuit (L4),
   bricht das nicht mehr mit einem Fehler im Routing ab: der BBS-Forward läuft jetzt
   auch über L4-Circuits. Die Meldung "PRP: CLI has no get_own_stat_identy" beim
@@ -127,8 +241,36 @@ Fixes:
   Verbindungen statt aller (die gespeicherte Historie bleibt vollständig); Löschen der Historie
   im MH-Fenster leert jetzt auch die Seitenleisten. Anzeige "Total" im MH-Fenster zählt die
   angezeigten Zeilen.
+- User-DB: War UserDB.json beschädigt, startete PoPT mit einer leeren User-DB und das nächste
+  automatische Speichern überschrieb die Datei endgültig. Jetzt bleibt die beschädigte Datei als
+  UserDB.json.corrupt-<Zeit> erhalten und PoPT lädt die Sicherung UserDB.json.bak (Stand des
+  letzten fehlerfreien Starts, wird bei jedem Start geschrieben). Ist die Datei nicht lesbar
+  (Rechte), wird sie bis zum nächsten Start nicht überschrieben. Eine leere UserDB.json lädt
+  ebenfalls die Sicherung; eine leere User-DB überschreibt nie eine gefüllte Sicherung. Eine
+  Neuinstallation meldet keinen Fehler mehr.
+- User-DB: Beim Speichern wurde für Stationen ohne jede Verbindung die Speicherzeit als
+  "letzte Verbindung" eingetragen; neue Einträge trugen als "zuletzt bearbeitet" die Startzeit
+  des Programms. Bereits gespeicherte falsche Werte bleiben vorerst stehen.
+- User-DB: Das Speichern konnte mit "dictionary changed size during iteration" abbrechen, wenn
+  gleichzeitig eine Station gehört oder angelegt wurde (Ports, APRS, BBS, PRP, GUI). Zugriffe auf
+  die User-DB sind jetzt gegeneinander gesperrt.
 
 Optimierung/Änderungen:
+- Start ohne GUI (Server-Betrieb): "python3 PoPT.py --nogui", Umgebungsvariable POPT_NOGUI=1
+  oder "python3 PoPT_core.py" (eigener Einstieg, braucht kein tkinter). Ctrl+C bzw. SIGTERM
+  beendet PoPT sauber (Daten speichern, Ports schließen), ein zweites Mal sofort; unter
+  Windows auch Ctrl+Break und Schließen des Konsolenfensters. Ersteinrichtung ohne GUI auf der
+  Konsole oder mit --call/--name/--locator/--qth/--lang; --start-blocked lässt eingehende
+  Verbindungen gesperrt. Ohne GUI werden Verbindungen jetzt aufgeräumt (QSO-Daten landen in
+  einem Ringspeicher je Verbindung), Monitorpuffer sind begrenzt (verworfene Frames: Warnung
+  im Log höchstens einmal je Minute), RX-Echo gilt wie gespeichert.
+  Beispiel für systemd: doc/Scripts/popt.service.
+- Beenden: Warten auf Port-Threads und übrige Threads ist begrenzt (Port 10 s, Threads 30 s),
+  PoPT hängt nicht mehr, wenn ein Gerät nicht schließt. Dienste (z. B. BBS-Forward) beenden
+  ihre Arbeit vor dem Beenden und vor dem Neustart eines Ports (höchstens 5 s).
+- CLI-Rechte: Neue CLI-Befehle kommen bei bestehenden Installationen automatisch in die
+  gespeicherten Rechtestufen 'basic' und 'extended' (einmal je Version, Hinweis im Log).
+  Befehle, die der Sysop dort entfernt hat, bleiben entfernt.
 - Speichern: Der Autosave schreibt die Hauptkonfiguration jetzt im Hintergrund (eigener
   Schreib-Thread). Die Oberfläche und der Funkverkehr warten nicht mehr auf die Festplatte.
   Beim Beenden wird alles Ausstehende geschrieben; klappt das nicht, wird einmal direkt
@@ -163,6 +305,9 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Logs: Der PoPT-Banner steht wieder oben in jeder Hauptlog-Datei (einmal je Start, mit
+  Version, ohne Zeitstempel-Spalte). POPT_BANNER ohne ungültige Escape-Folgen (keine
+  SyntaxWarning mehr ab Python 3.12), Inhalt und GUI-Monitor unverändert.
 - Logs (L9–L12): Logbuch schreibt je Verbindungsereignis eine Zeile (vorher bis zu vier).
   PRP-Meldungen englisch; die Warnung zu 'stat_identy' bei jedem Verbindungsaufbau ist weg
   (DEBUG). Über den PRP-Log-Stream gehen keine IP-Adressen mehr auf Funk (maskiert).
@@ -194,6 +339,15 @@ Optimierung/Änderungen:
   eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
 
 Neue Implementierungen / Funktionen:
+- Lokaler Interlink: Ein Benutzer kann von der CLI einer PoPT-Station direkt zu einer anderen
+  Station desselben PoPT wechseln (z. B. vom Node zur BBS und aus der BBS weiter), ohne Funk und
+  ohne NET/ROM. Ziele sind alle eigenen Stationen; Alias, "versteckt" und "aus" kommen aus der
+  Liste der lokalen Stationen im Routing, die Node-Station hat den Node-Alias. Höchstens 3
+  lokale Sprünge, keine Station doppelt in der Kette. Endet die Zielstation, kommt
+  "*** Reconnected to ALIAS:CALL" mit dem Prompt der vorigen Station. (Grundlage; die
+  Befehle in den CLIs folgen.)
+- NODES zeigt am Ende die Zeile "Local:" mit den erreichbaren eigenen Stationen und ihrem
+  CLI-Typ, z. B. "BBS:MD2BOX(BOX)"; versteckte nur bei "NODES *".
 - Monitor-Filter (Seitenleiste > Monitor > "Filter …"): Rufzeichen (von/an/via, * und ?
   als Platzhalter, ohne SSID passt jede SSID), Frametyp (I, UI, S, U und einzeln RR, REJ,
   SABM, DISC ...) und PID (nur I- und UI-Frames), jeweils "nur zeigen" oder "ausblenden".
@@ -222,6 +376,7 @@ Neue Implementierungen / Funktionen:
   Der Rechtsklick ändert die Auswahl nicht; gesendet, getrennt oder gelöscht wird darüber nie.
 - Rechtsklick-Menüs auch in der Seitenleiste (MH, Tracer, Verbindungen, Connect-History) und im
   Beacon-Tracer des MH-Fensters; bei Verbindungen zusätzlich "Zum Kanal wechseln".
+- Routing-Statistik: auch Flaps, Link-Verfügbarkeit (%) und Laufzeit Mittel/Max (ms) wählbar, je Link.
 - Rechtsklick-Menüs in den Routing-Tabellen: L3-MHeard hat dasselbe Menü wie Betrieb > Ziele
   (Route prüfen, Route-Trace, L4-Verbindung) und "Als Link anlegen ..."; Links, Circuits, Prüfung
   und IP: Rufzeichen, Ziel, IP oder Zeile(n) kopieren. Aktionen wählen die Zeile unter der Maus,
