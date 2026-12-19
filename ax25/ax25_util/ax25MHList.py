@@ -256,16 +256,17 @@ class MHList:
 
     #########################
     # DX Alarm
-    def _set_dx_alarm(self, ent):
+    def _set_dx_alarm(self, ent, reason='', unseen_days=0):
+        """ reason: 'new' | 'lastseen' | 'dist' (stored in the DX history, '' for old callers) """
         port_id = ent.port_id
         if port_id in self.parm_alarm_ports:
             self.dx_alarm_trigger   = True
             self.last_dx_alarm      = time.time()
             self._dx_alarm_hist.append(ent.own_call)
-            self._add_dx_alarm_hist(ent=ent)
+            self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days)
             self._port_handler.api.set_dxAlarm()
 
-    def _add_dx_alarm_hist(self, ent):
+    def _add_dx_alarm_hist(self, ent, reason='', unseen_days=0):
         via = ''
         if ent.route:
             via = ent.route[-1]
@@ -278,6 +279,8 @@ class MHList:
             distance=int(ent.distance),
             typ='MHEARD',
         )
+        hist_struc['reason'] = str(reason)
+        hist_struc['unseen_days'] = int(unseen_days) if reason == 'lastseen' else 0
         self.dx_alarm_perma_hist[str(hist_struc['key'])] = dict(hist_struc)
         LOG_BOOK.info(f"DX-ALARM: {ent.own_call} - Port: {int(ent.port_id)} - LOC: {str(ent.locator)} "
                       f"- Dist:{int(round(ent.distance))}")
@@ -308,7 +311,7 @@ class MHList:
 
         ax25_frame = data['ax_frame']
         rx_time = ax25_frame.get('rx_time') or datetime.now()
-        dx_alarm = False
+        dx_alarm = ''           # alarm reason: 'new' | 'lastseen' | 'dist'
         if port_id not in self._MH_db:
             self._MH_db[int(port_id)] = {}
         ########################
@@ -322,7 +325,7 @@ class MHList:
             ent = self._MH_db[port_id][call_str] = MyHeard()
             ent.first_seen = rx_time
             if self.parm_new_call_alarm:
-                dx_alarm = True
+                dx_alarm = 'new'
         else:
             prev_seen = ent.last_seen
         # gap since the previous frame of this station, measured before last_seen is overwritten
@@ -375,15 +378,15 @@ class MHList:
 
         # DX alarm, independent conditions:
         #   station not heard for n days (no distance condition)
-        if self.parm_lastseen_alarm and unseen_days >= self.parm_lastseen_alarm:
-            dx_alarm = True
+        if not dx_alarm and self.parm_lastseen_alarm and unseen_days >= self.parm_lastseen_alarm:
+            dx_alarm = 'lastseen'
         #   distant station, once: only when its distance was not known before this frame
-        if (self.parm_distance_alarm and prev_distance == -1
+        if (not dx_alarm and self.parm_distance_alarm and prev_distance == -1
                 and ent.distance != -1 and ent.distance >= self.parm_distance_alarm):
-            dx_alarm = True
+            dx_alarm = 'dist'
 
         if dx_alarm:
-            self._set_dx_alarm(ent=ent)
+            self._set_dx_alarm(ent=ent, reason=dx_alarm, unseen_days=unseen_days)
         if ent in self._short_MH:
             self._short_MH.remove(ent)
         self._short_MH.append(ent)

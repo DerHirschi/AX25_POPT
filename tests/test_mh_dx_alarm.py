@@ -51,6 +51,10 @@ class _AlarmCase(unittest.TestCase):
     def alarms(self):
         return self.mh._set_dx_alarm.call_count
 
+    @property
+    def reasons(self):
+        return [(c.kwargs.get('reason'), c.kwargs.get('unseen_days')) for c in self.mh._set_dx_alarm.call_args_list]
+
 
 class TestNewCall(_AlarmCase):
 
@@ -62,6 +66,7 @@ class TestNewCall(_AlarmCase):
         self.assertEqual(self.alarms, 1)
         self.rx(T0 + timedelta(minutes=1), call='MD2BBB')
         self.assertEqual(self.alarms, 1)
+        self.assertEqual(self.reasons[0][0], 'new')
 
 
 class TestLastSeen(_AlarmCase):
@@ -70,7 +75,7 @@ class TestLastSeen(_AlarmCase):
         self.mh.parm_lastseen_alarm = 7
         self.rx(T0)
         self.rx(T0 + timedelta(days=10))
-        self.assertEqual(self.alarms, 1)
+        self.assertEqual(self.reasons, [('lastseen', 10)])
         self.assertEqual(self.mh._MH_db[0]['MD1AAA'].last_seen, T0 + timedelta(days=10))
 
     def test_no_alarm_below_gap(self):
@@ -101,6 +106,21 @@ class TestLastSeen(_AlarmCase):
         self.assertEqual(self.alarms, 0)
 
 
+class TestHistoryReason(_AlarmCase):
+
+    def test_history_entry_has_reason(self):
+        mh = self.mh
+        del mh._set_dx_alarm                                               # real method, fake port handler
+        mh._port_handler = MagicMock()
+        mh._dx_alarm_hist = []
+        mh.dx_alarm_perma_hist = {}
+        mh.parm_lastseen_alarm = 7
+        self.rx(T0)
+        self.rx(T0 + timedelta(days=9))
+        (entry,) = mh.dx_alarm_perma_hist.values()
+        self.assertEqual((entry['typ'], entry['reason'], entry['unseen_days']), ('MHEARD', 'lastseen', 9))
+
+
 class TestDistance(_AlarmCase):
 
     def test_distant_new_station_once(self):
@@ -109,7 +129,7 @@ class TestDistance(_AlarmCase):
         self.rx(T0)
         self.rx(T0 + timedelta(minutes=1))
         self.rx(T0 + timedelta(minutes=2))
-        self.assertEqual(self.alarms, 1)
+        self.assertEqual(self.reasons, [('dist', 0)])
 
     def test_distance_becomes_known_later(self):
         self.mh.parm_distance_alarm = 50
