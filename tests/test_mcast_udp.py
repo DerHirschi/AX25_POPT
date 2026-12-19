@@ -7,10 +7,13 @@ collide. Nothing leaves 127.0.0.1.
 import socket
 import time
 import unittest
+from types import SimpleNamespace
 
 from ax25 import crc_x25
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25Error import MCastInitError
 from ax25.ax25_ports.ax25Port_AXIP import AXIP
+from log_capture import LogCapture
 from mcast_fake import McastEnv, mcast_cfg
 
 LOCAL = '127.0.0.1'
@@ -211,6 +214,37 @@ class TestMcastServerRing(McastEnv):
         self.assertLess(handled, 6)
         self.assertEqual(s0_add, a_add)
         self.assertIn('dropped', [kw.get('action') for _a, kw in self.reports])
+
+
+class TestSecondMulticastPort(unittest.TestCase):
+    """ Review nit (KOORDINATION>MULTICAST-6): a second AXIP port with the multicast flag gets no server """
+
+    def make_port(self, server):
+        port = AXIP.__new__(AXIP)
+        port.port_id = 4
+        port._loop_is_running = True
+        port._port_param = (LOCAL, 0)
+        port._port_cfg = {'parm_axip_Multicast': True}
+        port._popt_handler = SimpleNamespace(get_mcast_server=lambda: server)
+        port._mcast_server = None
+        port.device = None
+        self.addCleanup(lambda: port.device and port.device.close())
+        return port
+
+    def test_server_refuses_second_port(self):
+        def refuse(_port):
+            raise MCastInitError
+        server = SimpleNamespace(set_mcast_port=refuse, mcast_tx=lambda **kw: None)
+        port = self.make_port(server)
+        with LogCapture():
+            port.init()
+        self.assertIsNone(port._mcast_server)
+
+    def test_first_port_keeps_server(self):
+        server = SimpleNamespace(set_mcast_port=lambda _port: None, mcast_tx=lambda **kw: None)
+        port = self.make_port(server)
+        port.init()
+        self.assertIs(port._mcast_server, server)
 
 
 if __name__ == '__main__':

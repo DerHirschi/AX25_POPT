@@ -295,6 +295,16 @@ class TestWindow(unittest.TestCase):
             time.sleep(0.02)
         return False
 
+    def test_open_events_filters_service(self):
+        self.win.show('overview')
+        self.win.open_events('axip')
+        tab = self.win.tabs['events']
+        self.assertIs(self.win.visible_tab(), tab)
+        self.assertEqual(tab._service.get(), 'axip')
+        self.assertTrue(self.wait(lambda: len(tab._tree.tree.get_children()) >= 1))
+        self.win.open_events('')
+        self.assertEqual(tab._service.get(), '')
+
     def test_every_tab_fills(self):
         for key in ('overview', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules'):
             self.win.show(key)

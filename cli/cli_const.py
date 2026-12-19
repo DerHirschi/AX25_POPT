@@ -307,3 +307,12 @@ for el in CLI_DEF_CMD_BASIC + CLI_DEF_CMD_SYSOP + CLI_DEF_CMD_NODE + CLI_DEF_CMD
         CLI_DEF_CMD_ALL.append(el)
 
 CLI_DEF_CMD_ALL = sorted(CLI_DEF_CMD_ALL)
+
+# New commands for the STORED right levels 'basic' and 'extended' (cfg/popt_config.py
+# _migrate_cli_rights, DEV-Config): (version, 'no_login'|'with_login', [commands]).
+# Append only, never change or reuse a version: each version runs once per installation, so a
+# command the sysop removed later stays removed. tests/cli_gen.py appends new commands here.
+CLI_RIGHTS_MIGRATION = (
+    (1, 'no_login', ['ALIAS']),     # 5b22a59b, user decision N18
+    (2, 'no_login', ['UDB']),       # cb92a36f, user decision N20
+)
