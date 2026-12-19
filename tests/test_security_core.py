@@ -483,3 +483,49 @@ class TestNoTk(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestRound3LoginPerService(unittest.TestCase):
+    """ Round 3: login_fail is counted per service; login_ok resets only its own service. """
+    IP = '203.0.113.40'
+
+    def setUp(self):
+        from core.security.config import getNew_security_cfg
+        from core.security.engine import SecurityEngine
+        self.dir = tempfile.mkdtemp(prefix='popt_sec_r3_')
+        cfg = getNew_security_cfg()
+        cfg['rules']['login_fail'].update(mode='ban', count=3, window=600)
+        self.eng = SecurityEngine(cfg, self.dir)
+        self.eng.protect.replace([])
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def send(self, service, kind, n=1):
+        for _ in range(n):
+            self.eng.report(service, self.IP, kind)
+        self.eng.pump()
+
+    def test_services_counted_apart(self):
+        self.send('prp', 'login_fail', 2)
+        self.send('telnet', 'login_fail', 2)
+        self.assertFalse(self.eng.bans.is_banned(self.IP))       # 2 + 2, not 4
+        self.send('telnet', 'login_fail')
+        self.assertTrue(self.eng.bans.is_banned(self.IP))
+        self.assertIn('telnet', self.eng.bans.get(self.IP)['reason'])
+
+    def test_login_ok_resets_only_its_service(self):
+        self.send('prp', 'login_fail', 2)
+        self.send('telnet', 'login_fail', 2)
+        self.send('telnet', 'login_ok')                          # valid telnet login ...
+        self.send('telnet', 'login_fail', 2)
+        self.assertFalse(self.eng.bans.is_banned(self.IP))
+        self.send('prp', 'login_fail')                           # ... does not reset the PRP series
+        self.assertTrue(self.eng.bans.is_banned(self.IP))
+
+    def test_series_rule_defaults(self):
+        from core.security.rules import RULE_DEFS, SYS_FAIL_SERIES
+        rule = RULE_DEFS['login_fail_series']
+        self.assertEqual((rule['count'], rule['mode']), (1, 'warn'))
+        self.assertEqual(SYS_FAIL_SERIES, 20)
+        self.assertIn('login_fail_series', self.eng.rules)

@@ -48,6 +48,7 @@ MAX_QUEUE_PER_PUMP = 5000
 
 # kinds that are 'failures' (fail2ban log)
 FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe', 'login_fail',
+                        'login_fail_series',
                         'not_whitelisted'))
 # kinds that never feed a rule window
 NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked'))
@@ -84,8 +85,8 @@ class SecurityEngine:
         self._events = deque(maxlen=LIVE_EVENTS)
         self._alerts = deque(maxlen=LIVE_ALERTS)
         self._actions = deque(maxlen=LIVE_ACTIONS)
-        self._windows = OrderedDict()       # (rule_id, ip) -> deque of timestamps
-        self._alerted = {}                  # (rule_id, ip) -> ts of the last alert
+        self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
+        self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
         self._flood_last = {}               # ip -> ts of the last flood event
         self._banned_hits = {}              # ip -> count (written by port threads)
         self._tx_blocked = {}               # ip -> suppressed sends (written by port threads)
@@ -300,14 +301,16 @@ class SecurityEngine:
         if kind == 'call_blocked':
             self.calls.hit(port_id, detail.get('call', ''), ip)
         if kind == 'login_ok' and ip:
-            for key in [key for key in self._windows if key[1] == ip and key[0] == 'login_fail']:
+            # only the service of the login: a valid telnet login must not reset a PRP brute force
+            for key in [key for key in self._windows
+                        if key[0] == 'login_fail' and key[1] == ip and key[2] in (service, '')]:
                 del self._windows[key]
         if not ip or kind in NO_RULE_KINDS:
             return
         for rule in rules_for(self.rules, service, kind):
             if rule.mode == 'off':
                 continue
-            key = (rule.rule_id, ip)
+            key = (rule.rule_id, ip, service if rule.per_service else '')
             window = self._windows.get(key)
             if window is None:
                 window = self._windows[key] = deque(maxlen=max(rule.count, 1))
@@ -367,10 +370,11 @@ class SecurityEngine:
                 span = 'permanent' if ban['until'] == PERMANENT else f"{int(ban['until'] - ts)} s"
                 logger.warning(f"Security: banned {ip} ({reason}), {span}, ban #{ban['count']}")
             return
-        last = self._alerted.get((rule.rule_id, ip), 0)
+        akey = (rule.rule_id, ip, service if rule.per_service else '')
+        last = self._alerted.get(akey, 0)
         if ts - last < rule.window:
             return
-        self._alerted[(rule.rule_id, ip)] = ts
+        self._alerted[akey] = ts
         if len(self._alerted) > MAX_WINDOWS:
             for key in sorted(self._alerted, key=self._alerted.get)[:len(self._alerted) - MAX_WINDOWS]:
                 del self._alerted[key]
