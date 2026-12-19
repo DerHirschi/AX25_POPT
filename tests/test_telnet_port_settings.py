@@ -107,8 +107,37 @@ class TestCollectLikeOldGui(unittest.TestCase):
         cfg = port_cfg(6, 'KISSTCP', ('192.0.2.10', 10094), parm_kiss_multi_master=0)
         master = port_cfg(0, 'KISSSER', ('/dev/ttyUSB0', 9600))
         new, errors = roundtrip(cfg, port_cfg_of=lambda pid: master)
-        # the old GUI saved an empty PortParm for slaves; the type comes from the master
-        self.assertUnchanged(cfg, new, errors, parm_PortParm=('', 0), parm_PortTyp='KISSSER')
+        # type and device come from the master (the old GUI saved ('', 0), see test below)
+        self.assertUnchanged(cfg, new, errors, parm_PortParm=('/dev/ttyUSB0', 9600), parm_PortTyp='KISSSER')
+
+    def test_kiss_serial_slave_keeps_master_device_open(self):
+        """T1 (r3): a KISSSER multiport slave saved by the port settings must not close the master's serial
+        device on start. KISSSerial.__init__ runs init() also for slaves; with PortParm ('', 0) that failed
+        and close_device() closed the master's device (the slave's self.device)."""
+        from ax25.ax25_ports.ax25Port_KISS import KISSSerial
+        from cfg.popt_config import POPT_CFG
+        master_cfg = port_cfg(0, 'KISSSER', ('/dev/ttyFAKE0', 9600), parm_kiss_multi_ch=True)
+        existing = port_cfg(1, 'KISSSER', ('', 0), parm_kiss_multi_ch=True, parm_kiss_multi_master=0)
+        slave_cfg, errors = roundtrip(existing, port_cfg_of=lambda pid: master_cfg)    # save unchanged
+        self.assertEqual(errors, [])
+        master_dev = MagicMock(name='master_serial')
+        master = MagicMock(device_is_running=True, ende=False, device=master_dev)
+        handler = MagicMock(is_running=True)
+        handler.get_port_by_index.return_value = master
+
+        def fake_serial(port, baud, **kw):
+            if not port:
+                raise OSError('could not open port')
+            return MagicMock(name='own_serial')
+
+        with patch.dict(POPT_CFG._config, {'port_cfgs': {0: master_cfg, 1: slave_cfg}}), \
+                patch('ax25.ax25_ports.ax25Port_KISS.serial.Serial', side_effect=fake_serial), \
+                patch('ax25.ax25_ports.ax25Port_KISS.time.sleep'):
+            slave = KISSSerial(1, handler)
+        self.assertFalse(master_dev.close.called)
+        self.assertTrue(slave.device_is_running)
+        self.assertEqual(slave.multi_ch_tnc.multi_ch_master_port, master)
+        self.assertEqual(slave_cfg['parm_PortParm'], ('/dev/ttyFAKE0', 9600))
 
     def test_multiport_master_choice(self):
         cfg = port_cfg(8, 'KISSTCP', ('192.0.2.12', 10094))
@@ -166,6 +195,45 @@ class TestCollectLikeOldGui(unittest.TestCase):
         new, errors = roundtrip(cfg)
         self.assertEqual(errors, [])
         self.assertEqual(new['parm_PortParm'], ('', 0))
+
+
+class TestDualPortStations(unittest.TestCase):
+    """ T1 (r3): the Dual-Port secondary saves no station calls on purpose (manual, chapter "Dual Port":
+    the station settings of the primary port apply). Frames received on the secondary are evaluated by
+    the primary port (its rx_handler, its station calls); RX echoes and doubly received frames are
+    filtered. This test pins that evaluation, so the empty list stays harmless. """
+
+    def ports(self):
+        from ax25.ax25_ports.ax25Port import AX25Port
+        primary = MagicMock(dualPort_echoFilter=[], dualPort_lastRX=b'')
+        secondary = MagicMock(dualPort_cfg={'primary_port': 0, 'secondary_port': 1},
+                              dualPort_primaryPort=primary, dualPort_secondaryPort=MagicMock())
+        rx = lambda frame: AX25Port._rx_dualPort_handler(secondary, frame)
+        return primary, secondary, rx
+
+    @staticmethod
+    def frame(data: bytes):
+        return MagicMock(data_bytes=data, get_frame_conf=MagicMock(return_value={}))
+
+    def test_secondary_frames_go_to_primary(self):
+        primary, secondary, rx = self.ports()
+        frame = self.frame(b'to MD1ABC')
+        self.assertTrue(rx(frame))                              # handled, the secondary itself does nothing
+        primary.rx_handler.assert_called_once_with(frame)
+        secondary.rx_handler.assert_not_called()
+
+    def test_double_rx_and_echo_filtered(self):
+        primary, _secondary, rx = self.ports()
+        primary.dualPort_lastRX = b'heard on both'
+        self.assertTrue(rx(self.frame(b'heard on both')))       # already received by the primary
+        primary.dualPort_echoFilter.append(b'own tx')
+        self.assertTrue(rx(self.frame(b'own tx')))              # RX echo of our own TX
+        primary.rx_handler.assert_not_called()
+
+    def test_without_dual_config_the_port_works_alone(self):
+        from ax25.ax25_ports.ax25Port import AX25Port
+        port = MagicMock(dualPort_cfg={})
+        self.assertFalse(AX25Port._rx_dualPort_handler(port, self.frame(b'x')))
 
 
 class TestErrors(unittest.TestCase):
