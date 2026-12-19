@@ -57,8 +57,11 @@ class ConverseCLI(DefaultCLI):
             members = my_channel.get_channel_members()
             for gui_ch, connection in members.items():
                 db_ent = self._user_db.get_entry(connection.to_call_str ,add_new=False)
-                name = db_ent.Name
-                ret += f" {connection.to_call_str} ({name})\r"
+                name = getattr(db_ent, 'Name', '') if db_ent else ''
+                if name:
+                    ret += f" {connection.to_call_str} ({name})\r"
+                else:
+                    ret += f" {connection.to_call_str}\r"
             return ret
 
         return ' # Error. Channel not Found\r'

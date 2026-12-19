@@ -235,6 +235,13 @@ class TestFixes(_Base):
         node._connection.enter_converse_cli.assert_called_once_with()
         self.assertEqual(text(sent), '')
 
+    def test_f6_users_without_user_db_entry(self):
+        lc = LocalConverse(None)
+        a, _, sent_a = make_conv_cli(lc, 1, 'MD1AAA', user_name=None)     # get_entry() -> None
+        sent_a.clear()
+        a.cli_exec(b'/U\r')                                              # was: AttributeError
+        self.assertIn(' MD1AAA\r', text(sent_a))
+
 
 if __name__ == '__main__':
     unittest.main()
