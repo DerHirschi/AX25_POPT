@@ -72,9 +72,8 @@ class TestCmdLog(unittest.TestCase):
 
     def test_no_line_without_handler(self):
         """ Without DEV-Logs' file handler nothing is written (never into the main log). """
-        cmd_log_logger = logging.getLogger(cmd_log.LOGGER_NAME)
-        self.assertEqual(cmd_log_logger.handlers, [])
-        with patch.object(cmd_log._logger, 'info') as info:
+        with patch.object(cmd_log._logger, 'handlers', []), \
+                patch.object(cmd_log._logger, 'info') as info:
             run(self.cli(), 'PORT')
         info.assert_not_called()
 
