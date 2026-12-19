@@ -115,17 +115,20 @@ class ConverseCLI(DefaultCLI):
         """Hauptstatus für Eingabeverarbeitung"""
         #self._software_identifier()
         lines = self._get_lines(self._raw_input)
-        if not lines:
-            return ''
-        self._input = b'\r'.join(lines) + b'\r'
-        if self._is_prefix():
-            # Kommando erkannt
-            ret = self._find_cmd()
-            self.send_output(ret, self._env_var_cmd)
-        else:
-            # Kein Kommando, Nachricht an Kanal weiterleiten
-            message = b'\r'.join(lines) + b'\r'
-            self._converse.broadcast_to_channel(message, self._connection)
+        # Every line on its own, in order: text to the channel, commands executed
+        for i, line in enumerate(lines):
+            if self._connection.cli is not self:
+                # /Q switched back to the previous CLI: the rest of the frame belongs to it
+                self._connection.cli.cli_exec(b'\r'.join(lines[i:]) + b'\r')
+                break
+            self._input = line + b'\r'
+            if self._is_prefix():
+                # Kommando erkannt
+                ret = self._find_cmd()
+                self.send_output(ret, self._env_var_cmd)
+            else:
+                # Kein Kommando, Nachricht an Kanal weiterleiten
+                self._converse.broadcast_to_channel(line + b'\r', self._connection)
         return ''
 
     def _get_lines(self, data: bytes):

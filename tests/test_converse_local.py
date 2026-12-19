@@ -195,6 +195,27 @@ class TestFixes(_Base):
         self.a.cli_exec(b'\r')
         self.assertEqual(len(self.sent_b), 2)
 
+    def test_f4_text_and_command_in_one_frame(self):
+        self.a.cli_exec(b'Hello\r/U\r')                 # text was lost before
+        self.assertEqual(text(self.sent_b), '0:MD1AAA> Hello\r')
+        self.assertIn(' MD2BBB (Max)', text(self.sent_a))
+
+    def test_f4_two_commands_in_one_frame(self):
+        self.a.cli_exec(b'/L\r/U\r')                    # only /L ran before
+        out = text(self.sent_a)
+        self.assertIn('Channel 0 (Default)', out)
+        self.assertIn(' MD2BBB (Max)', out)
+
+    def test_f4_every_text_line_gets_the_prefix(self):
+        self.a.cli_exec(b'one\rtwo\r')
+        self.assertEqual(text(self.sent_b), '0:MD1AAA> one\r0:MD1AAA> two\r')
+
+    def test_f4_rest_after_quit_goes_to_previous_cli(self):
+        prev = self.a._prev_cli
+        self.a.cli_exec(b'/Q\rMH\r')
+        prev.cli_exec.assert_called_once_with(b'MH\r')
+        self.assertNotIn('MH', text(self.sent_b))
+
 
 if __name__ == '__main__':
     unittest.main()
