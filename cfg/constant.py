@@ -337,15 +337,19 @@ TNC_KISS_END_CMD = [
     ]
 
 #########################################
-POPT_BANNER = '\r$$$$$$$\   $$$$$$\     $$$$$$$\ $$$$$$$$|\r' \
-              '$$  __$$\ $$  __$$\    $$  __$$\|__$$ __|\r' \
-              '$$ |  $$ |$$ /  $$ |   $$ |  $$ |  $$ |\r' \
-              '$$$$$$$  |$$ |  $$ |   $$$$$$$  |  $$ |\r' \
-              '$$  ____/ $$ |  $$ |   $$  ____/   $$ |\r' \
-              '$$ |      $$ |  $$ |   $$ |        $$ |\r' \
-              '$$ |       $$$$$$  |   $$ |  :-)   $$ |\r' \
-              '\__|yton   \______/ther\__|acket   \__|erminal\r' \
-              'Version: {}\r'
+# raw strings: the backslashes are part of the picture (no escape sequences, Python 3.12+ warns)
+POPT_BANNER_LINES = (
+    r'$$$$$$$\   $$$$$$\     $$$$$$$\ $$$$$$$$|',
+    r'$$  __$$\ $$  __$$\    $$  __$$\|__$$ __|',
+    r'$$ |  $$ |$$ /  $$ |   $$ |  $$ |  $$ |',
+    r'$$$$$$$  |$$ |  $$ |   $$$$$$$  |  $$ |',
+    r'$$  ____/ $$ |  $$ |   $$  ____/   $$ |',
+    r'$$ |      $$ |  $$ |   $$ |        $$ |',
+    r'$$ |       $$$$$$  |   $$ |  :-)   $$ |',
+    r'\__|yton   \______/ther\__|acket   \__|erminal',
+)
+# GUI monitor: POPT_BANNER.format(VER), lines separated by '\r'
+POPT_BANNER = '\r' + '\r'.join(POPT_BANNER_LINES + ('Version: {}',)) + '\r'
 
 WELCOME_SPEECH = (
     'Willkommen du alte Pfeife.',

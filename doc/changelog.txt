@@ -163,6 +163,9 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Logs: Der PoPT-Banner steht wieder oben in jeder Hauptlog-Datei (einmal je Start, mit
+  Version, ohne Zeitstempel-Spalte). POPT_BANNER ohne ungültige Escape-Folgen (keine
+  SyntaxWarning mehr ab Python 3.12), Inhalt und GUI-Monitor unverändert.
 - Logs (L9–L12): Logbuch schreibt je Verbindungsereignis eine Zeile (vorher bis zu vier).
   PRP-Meldungen englisch; die Warnung zu 'stat_identy' bei jedem Verbindungsaufbau ist weg
   (DEBUG). Über den PRP-Log-Stream gehen keine IP-Adressen mehr auf Funk (maskiert).

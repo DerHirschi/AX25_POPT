@@ -49,6 +49,9 @@ class TestLogFormat(unittest.TestCase):
         for lg in (lc.BBS_LOG, lc.PRP_ADMIN_LOG, lc.LOG_BOOK):
             self.assertTrue(lg.propagate, lg.name)
         self.assertFalse(lc.NETROM_TRAFFIC_LOG.propagate)
+        # no empty netrom_traffic file per day: created on the first line only
+        self.assertTrue(all(h.delay for h in lc.NETROM_TRAFFIC_LOG.handlers
+                            if isinstance(h, logging.FileHandler)))
 
 
 class TestMainLogFilter(unittest.TestCase):
