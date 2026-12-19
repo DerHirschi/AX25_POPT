@@ -596,6 +596,11 @@ class PlotWindow(tk.Toplevel):
     def destroy_plot(self):
         #for p in self._panels:
         #    p.destroy()
+        for p in self._panels:
+            # plt.subplots() registers the figure in pyplot (TkAgg: own hidden window); free it (AP-13b)
+            fig = getattr(p, '_fig', None)
+            if fig is not None:
+                plt.close(fig)
         self._panels = []
         self._icon_img = None
         self._root_win.toplevel_manager.port_stat_win = None
