@@ -310,6 +310,8 @@ class UserDB:
         self.db[call_str].call_str = str(call_str)
         self.db[call_str].Call = str(call_tup[0])
         self.db[call_str].SSID = int(call_tup[1])
+        # U3: the class default was computed once at import (= program start for every entry)
+        self.db[call_str].last_edit = conv_time_DE_str()
         return self.db[call_str]
 
     def del_entry(self, call_str: str):
@@ -572,7 +574,8 @@ class UserDB:
             logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
             return
         for k, db_entry in self.db.items():
-            if type(db_entry.last_conn) != str:
+            # U2: None = never connected; conv_time_DE_str(None) would store "now"
+            if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
                 db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
         tmp = cleanup_obj_dict(self.db)
         try:

@@ -133,6 +133,9 @@ Fixes:
   letzten fehlerfreien Starts, wird bei jedem Start geschrieben). Ist die Datei nicht lesbar
   (Rechte), wird sie bis zum nächsten Start nicht überschrieben. Eine Neuinstallation meldet
   keinen Fehler mehr.
+- User-DB: Beim Speichern wurde für Stationen ohne jede Verbindung die Speicherzeit als
+  "letzte Verbindung" eingetragen; neue Einträge trugen als "zuletzt bearbeitet" die Startzeit
+  des Programms. Bereits gespeicherte falsche Werte bleiben vorerst stehen.
 
 Optimierung/Änderungen:
 - Speichern: Der Autosave schreibt die Hauptkonfiguration jetzt im Hintergrund (eigener

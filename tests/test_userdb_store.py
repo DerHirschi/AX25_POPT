@@ -160,6 +160,35 @@ class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
             _new_db()
 
 
+class UserDBTimeFieldsTest(TmpDataDirMixin, unittest.TestCase):
+    """ Report U2/U3: save_data wrote 'now' as last connection of never connected stations;
+    last_edit of every new entry was the program start. """
+
+    def test_never_connected_stays_empty_after_save_and_load(self):
+        db = _new_db()
+        db.get_entry('MD1ABC', add_new=True)
+        db.save_data()
+        with open('data/UserDB.json') as file:
+            self.assertIsNone(json.load(file)['MD1ABC']['last_conn'])
+        self.assertIsNone(_new_db().get_entry('MD1ABC', add_new=False).last_conn)
+
+    def test_datetime_last_conn_is_still_converted(self):
+        from datetime import datetime
+        db = _new_db()
+        db.get_entry('MD1ABC', add_new=True).last_conn = datetime(2026, 1, 2, 10, 11, 12)
+        db.save_data()
+        with open('data/UserDB.json') as file:
+            self.assertEqual(json.load(file)['MD1ABC']['last_conn'], '02.01.26 10:11:12')
+
+    def test_new_entry_gets_its_own_last_edit(self):
+        from unittest.mock import patch
+        db = _new_db()
+        with patch('UserDB.UserDBmain.conv_time_DE_str', return_value='19.12.26 18:00:00'):
+            ent = db.get_entry('MD2ABC', add_new=True)
+        self.assertEqual(ent.last_edit, '19.12.26 18:00:00')
+        self.assertIn('last_edit', vars(ent))
+
+
 class _NoCtx:
     def __enter__(self):
         return self
