@@ -11,6 +11,8 @@ from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, g
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, fetch_conn_hist, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes.table_models import traces_change_key
+from gui.guiMain.mon_filter_model import describe
+from gui.routing.common import Tooltip
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
@@ -522,6 +524,20 @@ class SideTabbedFrame:
                      values=dec_val,
                      ).place(x=80, y=140)
         build_prp_mon_option(mon_filter_f, self._root_class.mon_prp_dec_var, x=5, y=172)
+        # G4: monitor filter (calls / frame type / PID) – rules in gui/guiMain/mon_filter_model.py
+        self._mon_filter_on_var = tk.BooleanVar(mon_filter_f, value=False)
+        ttk.Checkbutton(mon_filter_f,
+                        variable=self._mon_filter_on_var,
+                        text=self._getTabStr('monf_enabled'),
+                        command=self._on_mon_filter_toggle).place(x=5, y=228)
+        ttk.Button(mon_filter_f,
+                   text=self._getTabStr('monf_edit'),
+                   command=lambda: self._root_class.toplevel_manager.open_window('mon_filter')
+                   ).place(x=5, y=252)
+        self._mon_filter_info_var = tk.StringVar(mon_filter_f, value='')
+        info = ttk.Label(mon_filter_f, textvariable=self._mon_filter_info_var)
+        info.place(x=95, y=256)
+        self._mon_filter_tip = Tooltip(info, '')          # full text; the label shows one short line
 
         ##########################################################################
 
@@ -792,6 +808,21 @@ class SideTabbedFrame:
         for port_id in all_ports:
             all_ports[port_id].monitor_out = self._root_class.mon_port_on_vars[port_id].get()
     """
+
+    def update_mon_filter_info(self):
+        """G4: show the monitor filter state (after load, dialog, toggle)."""
+        mon_filter = getattr(self._root_class, 'mon_filter', None)
+        if mon_filter is None or not hasattr(self, '_mon_filter_info_var'):
+            return
+        self._mon_filter_on_var.set(bool(mon_filter.cfg['enabled']))
+        text = describe(mon_filter, self._getTabStr)
+        self._mon_filter_info_var.set(text if len(text) <= 24 else text[:23] + '\u2026')
+        self._mon_filter_tip.set_text(text)
+
+    def _on_mon_filter_toggle(self):
+        cfg = self._root_class.mon_filter.to_config()
+        cfg['enabled'] = bool(self._mon_filter_on_var.get())
+        self._root_class.set_mon_filter(cfg)
 
     def update_mon_port_id(self):
         port_handler = self._root_class.get_PH_mainGUI()

@@ -273,6 +273,10 @@ class Tooltip:
         widget.bind('<Leave>', self._hide, add='+')
         widget.bind('<ButtonPress>', self._hide, add='+')
 
+    def set_text(self, text: str):
+        """New help text (shown from the next hover on)."""
+        self._text = text
+
     def _schedule(self, _event=None):
         self._cancel()
         self._after = self._widget.after(self.DELAY, self._show)

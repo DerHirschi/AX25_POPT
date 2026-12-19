@@ -14,6 +14,7 @@ from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
+from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
@@ -147,6 +148,7 @@ class PoPT_GUI_Main:
         for port_id in all_ports:
             self.mon_port_on_vars[port_id] = tk.BooleanVar(self.main_win)
             self.mon_port_on_vars[port_id].set(True)
+        self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_port_var.set('0')
         ################################################
         # Controlling
@@ -350,6 +352,8 @@ class PoPT_GUI_Main:
         guiCfg['gui_cfg_mon_dec_hex']       = bool(self.mon_dec_hex_var.get())
         guiCfg['gui_cfg_mon_prp_dec']       = str(self.mon_prp_dec_var.get())
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
+        guiCfg['gui_cfg_mon_ports_off']     = [p for p, var in self.mon_port_on_vars.items() if not var.get()]
+        guiCfg['gui_cfg_mon_filter']        = self.mon_filter.to_config()
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
         except (ValueError, tk.TclError):
@@ -404,6 +408,13 @@ class PoPT_GUI_Main:
         self.mon_dec_nr_var.set(guiCfg.get('gui_cfg_mon_dec_nr', True))
         self.mon_dec_dist_var.set(guiCfg.get('gui_cfg_mon_dec_distance', True))
         self.mon_dec_aprs_var.set(guiCfg.get('gui_cfg_mon_dec_aprs', True))
+        # G4: monitor port on/off and filter (stored since G4; before: all ports on after a restart)
+        for port_id in normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', []), self.mon_port_on_vars):
+            self.mon_port_on_vars[port_id].set(False)
+        self.mon_filter = MonitorFilter(guiCfg.get('gui_cfg_mon_filter', {}))
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if hasattr(side, 'update_mon_filter_info'):
+                side.update_mon_filter_info()
         # OWN Loc and QTH
         #self.own_loc = guiCfg.get('gui_cfg_locator', '')
         #self.own_qth = guiCfg.get('gui_cfg_qth', '')
@@ -745,6 +756,15 @@ class PoPT_GUI_Main:
         self.toplevel_manager.prp_remote_update_mon(rem_mon_ax25conf, remote_uid)
 
     # === Getta
+    def set_mon_filter(self, cfg: dict):
+        """G4: new monitor filter (from the filter dialog); redraws the monitor table."""
+        self.mon_filter = MonitorFilter(cfg)
+        if hasattr(self, 'mon_tree_frame'):
+            self.mon_tree_frame.rebuild()
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if hasattr(side, 'update_mon_filter_info'):
+                side.update_mon_filter_info()
+
     def get_remote_monitor_pack_buffer(self):
         return self._remote_mon_pack_buff.as_dict()
 

@@ -275,11 +275,17 @@ class MonitorTreeFrame(ttk.Frame):
         batch_len = MON_BATCH_TO_PROCESS * 2
         # the buffer holds frames of all ports: skip ports switched off in the monitor (as the live path does)
         port_on = getattr(self._gui_root, 'mon_port_on_vars', {})
+        mon_filter = getattr(self._gui_root, 'mon_filter', None)       # G4
         mon_buff = [conf for conf in self.mon_pack_buff
-                    if conf.get('port', -1) in port_on and port_on[conf.get('port', -1)].get()]
+                    if conf.get('port', -1) in port_on and port_on[conf.get('port', -1)].get()
+                    and (mon_filter is None or mon_filter.match(conf))]
         while mon_buff:
             self._gui_root.monitor_tree_update(mon_buff[:batch_len])
             mon_buff = mon_buff[batch_len:]
+
+    def rebuild(self):
+        """Redraw the table from the buffer (monitor filter or port on/off changed)."""
+        self._monitor_tree_on_filter_chg()
 
     def _monitor_tree_on_filter_reset(self):
         self._mon_tree_port_filter_var.set('')

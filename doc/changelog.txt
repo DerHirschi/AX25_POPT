@@ -127,6 +127,11 @@ Optimierung/Änderungen:
   eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
 
 Neue Implementierungen / Funktionen:
+- Monitor-Filter (Seitenleiste > Monitor > "Filter …"): Rufzeichen (von/an/via, * und ?
+  als Platzhalter, ohne SSID passt jede SSID), Frametyp (I, UI, S, U und einzeln RR, REJ,
+  SABM, DISC ...) und PID (nur I- und UI-Frames), jeweils "nur zeigen" oder "ausblenden".
+  Gilt für Monitor-Text und -Tabelle und wird gespeichert, ebenso die Port-Schalter des
+  Monitors (bisher nach jedem Neustart alle an).
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
   Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
   Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,
