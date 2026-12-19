@@ -150,15 +150,16 @@ class MCastCLI(DefaultCLI):
             except (IndexError, ValueError):
                 return inv_param_msg
             mcast_member_ip = mcast_server.get_member_ip(self._to_call_str)
+            if len(mcast_member_ip) < 2:
+                # e.g. connected via a radio port: no AXIP address known (B11)
+                logger.info(f"CLI: MCast SETAXIP: no address known for {self._to_call_str}")
+                return f"\r # MCast: No Address found for {self._to_call_str} !\r"
             chk_ret = get_ip_by_hostname(address)
             chk_ret_mcast = get_ip_by_hostname(mcast_member_ip[0])
             if not chk_ret:
                 ret = '\r # MCast: Invalid IP-Address or Domain Name\r'
                 ret += inv_param_msg
                 return ret
-            if len(mcast_member_ip) < 2:
-                logger.error(f"CLI: No Address found for {self._to_call_str} !")
-                return f"\r # MCast: No Address found for {self._to_call_str} !\r"
             if chk_ret_mcast != chk_ret:
                 return f"\r # MCast: The address you entered is not the same one you called from!\r"
             if mcast_member_ip[1] != port:

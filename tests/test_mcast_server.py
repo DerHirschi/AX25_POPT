@@ -2,7 +2,7 @@
 
 They pin the CURRENT behaviour. Tests marked 'Ist-Zustand, Frage <n>' describe forwarding/flood behaviour that
 may only change after a decision of the user (berichte/BERICHT_MULTICAST_ANALYSE.md, section 10) - if one of them
-fails, the forwarding behaviour was changed. Tests with @expectedFailure describe known bugs scheduled for M1.
+fails, the forwarding behaviour was changed. Tests named 'B<n> (M1)' were expectedFailure in M0 and are fixed.
 """
 import logging
 import time
@@ -42,8 +42,10 @@ class TestForwarding(McastEnv):
 
     def test_timed_out_member_gets_nothing(self):
         self.srv._mcast_member_timeout['MD3CCC'] = time.time() - 2 * 3600
-        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        with LogCapture() as cap:
+            self.rx(make_frame('MD1AAA', IP_A, 10093))
         self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
+        self.assertEqual(cap.messages(logging.WARNING), [])             # M1: timeout is normal, DEBUG only
 
     def test_same_address_only_once(self):
         self.store.cfg['mcast_axip_list']['MD3CCC'] = (IP_B, 10094)
@@ -105,7 +107,6 @@ class TestDomainNameMember(McastEnv):
         self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
         self.assertEqual(self.srv.get_member_ip('MD1AAA'), ('localhost', 10093))
 
-    @unittest.expectedFailure
     def test_no_warning_per_frame_for_dn_member(self):
         """ B8 (M1): keeping the DN is intended, not a failure """
         with LogCapture() as cap:
@@ -150,8 +151,10 @@ class TestRegistration(McastEnv):
     def test_register_heard_station(self):
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
         self.port.ui.clear()
-        ret = self.srv.register_new_member('MD7XYZ')
+        with LogCapture() as cap:
+            ret = self.srv.register_new_member('MD7XYZ')
         self.assertIn('registered', ret)
+        self.assertEqual(cap.messages(logging.WARNING), [])             # M1: no 'not in Member list' noise
         self.assertEqual(self.srv.get_member_channel('MD7XYZ'), 0)
         targets = [(to, add) for _o, to, add, _t in self.port.ui]
         self.assertTrue(targets)
@@ -245,13 +248,22 @@ class TestConfig(McastEnv):
         self.srv.mcast_save_cfgs()
         self.assertEqual(self.store.cfg['mcast_member_timeout'], 60)
 
-    @unittest.expectedFailure
     def test_server_does_not_share_dicts_with_config(self):
         """ B9 (M1): learned addresses must not change POPT_CFG behind its lock """
         cfg = three_members()
         self.make_server(cfg)
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
         self.assertNotIn('MD7XYZ', cfg['mcast_axip_list'])
+        saved = self.srv.get_mcast_cfgs()
+        self.srv.move_channel('MD1AAA', 9)                              # no channel 9: refused
+        saved['mcast_ch_conf'][0]['ch_members'].append('MD9ZZZ')
+        self.assertNotIn('MD9ZZZ', self.srv.get_mcast_cfgs()['mcast_ch_conf'][0]['ch_members'])
+
+    def test_lock_is_reentrant(self):
+        """ B9 (M1): public methods take the server lock; nested calls must not deadlock """
+        self.make_server(three_members())
+        with self.srv._lock:
+            self.assertIn('registered', self.srv.register_new_member('MD1AAA'))
 
 
 if __name__ == '__main__':

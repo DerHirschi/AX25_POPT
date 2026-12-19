@@ -15,6 +15,8 @@ TODO:
     ✓ save configs wenn MCast beendet
 """
 import copy
+import functools
+import threading
 import time
 
 from ax25.ax25Error import AX25DeviceERROR, MCastInitError
@@ -34,9 +36,18 @@ def _fmt_add(axip_add) -> str:
     return f'{mask_host(axip_add[0])}:{axip_add[1] if len(axip_add) > 1 else ""}'
 
 
+def _locked(method):
+    """ Serialises access to members/channels: port RX thread, CLI threads, Tk thread, shutdown (B9) """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class MCastChannel:
     def __init__(self, ch_conf: dict):
-        self._ch_conf = dict(ch_conf)
+        self._ch_conf = copy.deepcopy(dict(ch_conf))
         self._ch_id = ch_conf.get('ch_id', -1)
         # self._ch_member_list = ch_conf.get('ch_members', [])
 
@@ -48,8 +59,8 @@ class MCastChannel:
             return False
         member_list = self.get_ch_members()
         if member_call not in member_list:
-            logger.warning(f"MCast CH {self._ch_id}: Del member: {member_call} not in Member list")
-            logger.debug(f"MCast CH {self._ch_id}: Del member: {member_list}")
+            # normal when a member is moved: every channel is asked
+            logger.debug(f"MCast CH {self._ch_id}: del member {member_call}: not in this channel")
             return False
         member_list.remove(member_call)
         self._ch_conf['ch_members'] = list(member_list)
@@ -82,7 +93,7 @@ class MCastChannel:
         return str(self._ch_conf.get('ch_name', ''))
 
     def get_channel_conf(self):
-        return dict(self._ch_conf)
+        return copy.deepcopy(self._ch_conf)
 
 
 class ax25Multicast:
@@ -90,9 +101,11 @@ class ax25Multicast:
         ##########################
         self._mcast_port_handler = port_handler
         self._mcast_port = None
+        self._lock = threading.RLock()
         self._getTabStr  = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ##########################
-        self._mcast_conf: dict              = POPT_CFG.get_MCast_CFG()
+        # own deep copy: the RX thread never changes POPT_CFG behind its lock (B9)
+        self._mcast_conf: dict              = copy.deepcopy(POPT_CFG.get_MCast_CFG())
         self._mcast_default_ch: int         = self._mcast_conf.get('mcast_default_ch', 0)
         self._mcast_ch_conf: dict           = self._mcast_conf.get('mcast_ch_conf', {})
         self._mcast_server_call: str        = self._mcast_conf.get('mcast_server_call', 'MCAST0')
@@ -155,9 +168,10 @@ class ax25Multicast:
         logger.debug('MCast: member addresses: ' + ', '.join(
             f'{member_call}>{_fmt_add(member_add)}' for member_call, member_add in self._mcast_member_add_list.items()))
 
+    @_locked
     def reinit_mcast_cfgs(self):
         ##########################
-        self._mcast_conf: dict = POPT_CFG.get_MCast_CFG()
+        self._mcast_conf: dict = copy.deepcopy(POPT_CFG.get_MCast_CFG())
         self._mcast_default_ch: int = self._mcast_conf.get('mcast_default_ch', 0)
         self._mcast_ch_conf: dict = self._mcast_conf.get('mcast_ch_conf', {})
         self._mcast_server_call: str = self._mcast_conf.get('mcast_server_call', 'MCAST0')
@@ -207,11 +221,13 @@ class ax25Multicast:
     #################################################################
     # CFG Stuff
     def mcast_save_cfgs(self):
-        conf = dict(self.get_mcast_cfgs())
+        conf = self.get_mcast_cfgs()
         POPT_CFG.set_MCast_CFG(conf)
         logger.info('MCast: settings saved')
 
+    @_locked
     def get_mcast_cfgs(self):
+        """ deep copy of the current server state (channels, member addresses, settings) """
         ch_conf = {}
         for ch_id, channel in self._mcast_channels.items():
             if hasattr(channel, 'get_channel_conf'):
@@ -219,14 +235,16 @@ class ax25Multicast:
             else:
                 logger.error(f"MCast: Attribut Error Channel: {ch_id}")
 
-        conf: dict = dict(self._mcast_conf)
+        conf: dict = copy.deepcopy(self._mcast_conf)
         conf['mcast_axip_list'] = dict(self._mcast_member_add_list)
-        conf['mcast_ch_conf'] = dict(ch_conf)
+        conf['mcast_ch_conf'] = ch_conf
         return conf
 
+    @_locked
     def get_mcast_timeout_list(self):
         return dict(self._mcast_member_timeout)
 
+    @_locked
     def move_member_to_channel(self, member_call: str, channel_id: int):
         if not all((member_call, channel_id is not None)):
             return False
@@ -236,6 +254,7 @@ class ax25Multicast:
             return False
         return True
 
+    @_locked
     def del_member(self, member_call: str):
         if not member_call:
             return False
@@ -250,6 +269,7 @@ class ax25Multicast:
 
     #################################################################
     # RX/TX/Tasker Stuff
+    @_locked
     def mcast_update_member_ip(self, ax25frame):
         if not all((
                 hasattr(ax25frame, 'from_call'),
@@ -306,11 +326,12 @@ class ax25Multicast:
             self._mcast_member_add_list[member_call] = tuple(axip_add)
             logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 4")
             return True
-        logger.warning(f"MCast: setting AXIP address of {member_call} ({_fmt_add(axip_add)}) failed")
+        # 'prefer fixed domain names': the stored name still resolves, keep it (not an error, B8)
+        logger.debug(f"MCast: {member_call}: keeping host name, heard from {_fmt_add(axip_add)}")
         return False
 
     def mcast_rx(self, ax25frame):
-        """ Input from AXIP-RX """
+        """ Input from AXIP-RX (port thread). Decides under the lock, sends outside of it. """
         if not all((
                 hasattr(ax25frame, 'from_call'),
                 hasattr(ax25frame, 'axip_add'),
@@ -326,16 +347,20 @@ class ax25Multicast:
 
         if uid in self._mcast_port.connections.keys():
             return
-        members = self._get_channel_members_fm_member_call(member_call=call)
+        with self._lock:
+            members = self._get_channel_members_fm_member_call(member_call=call)
+            if members is not None:
+                targets = self._get_tx_targets(frame=ax25frame, member_list=members)
         if members is None:
             # Send UI MSG to Member
             get_security().report('mcast', ax25frame.axip_add[0] if ax25frame.axip_add else '',
                                   'mcast_new_member', call=call)
-            self._handle_new_member(str(call))
+            with self._lock:
+                self._handle_new_member(str(call))
             logger.info(f'MCast: new member {call} ({uid})')
             logger.debug(f'MCast: new member {call} from {_fmt_add(ax25frame.axip_add)}')
             return
-        self._mcast_tx_to_members(frame=ax25frame, member_list=members)
+        self._mcast_tx_to_targets(frame=ax25frame, targets=targets)
 
     """
     def mcast_tx(self, ax25frame):
@@ -357,37 +382,48 @@ class ax25Multicast:
         self._mcast_tx_to_members(frame=ax25frame, member_list=ch_members)
     """
 
-    def _mcast_tx_to_members(self, frame, member_list: list):
-        if not all((
-                hasattr(frame, 'axip_add'),
-                member_list,
-                hasattr(self._mcast_port, 'tx_multicast')
-        )):
-            return
-        #logger.debug(f'MCast: TX mem: {member_list}')
+    def _get_tx_targets(self, frame, member_list: list):
+        """ [(member, address)] for one received frame: every address once, never the sender's (call under lock) """
+        if not all((hasattr(frame, 'axip_add'), member_list)):
+            return []
         ip = tuple(frame.axip_add)
-        #logger.debug(f'MCast: TX sender IP: {ip}')
         ip_list = []
+        targets = []
         for member in member_list:
             member_ip = self._get_member_ip(member)
             if not member_ip:
-                logger.warning(f"MCast: Keine IP für {member}")
+                # not heard within the member timeout: normal, no warning per frame
+                logger.debug(f"MCast: no address for {member} (timeout)")
                 continue
             if member_ip in ip_list or member_ip == ip:
                 continue
-            frame_copy = copy.deepcopy(frame)
-            frame_copy.axip_add = tuple(member_ip)
             ip_list.append(member_ip)
+            targets.append((member, tuple(member_ip)))
+        return targets
+
+    def _mcast_tx_to_targets(self, frame, targets: list):
+        """ Sends outside of the lock (DNS lookup and socket in the port's TX code) """
+        port = self._mcast_port
+        if not targets or not hasattr(port, 'tx_multicast'):
+            return
+        for member, member_ip in targets:
+            frame_copy = copy.deepcopy(frame)
+            frame_copy.axip_add = member_ip
             try:
-                self._mcast_port.tx_multicast(frame_copy)
-                #logger.debug(f"MCast: Gesendet an {member} - {member_ip}")
+                port.tx_multicast(frame_copy)
             except AX25DeviceERROR as ex:
                 logger.error(f"MCast: TX to {member} ({_fmt_add(member_ip)}) failed, multicast stopped: {ex}")
                 self._mcast_port = None
                 return
 
+    def _mcast_tx_to_members(self, frame, member_list: list):
+        with self._lock:
+            targets = self._get_tx_targets(frame, member_list)
+        self._mcast_tx_to_targets(frame, targets)
+
     #########################################################
     # Remote Stuff
+    @_locked
     def register_new_member(self, member_call: str):
         """ Called from CLI """
         member_call = self._get_member_call(member_call)
@@ -423,6 +459,7 @@ class ax25Multicast:
 
         return f"MCast: New Member {member_call} registered!"
 
+    @_locked
     def move_channel(self, member_call: str, channel_id: int):
         if not all((member_call, channel_id is not None)):
             return "\r # MCast: Error ! no Member-Call or Channel selected.\r"
@@ -435,6 +472,7 @@ class ax25Multicast:
                     f" # MCast: Please contact Sysop!\r")
         return f"\r # MCast: You are now in Channel {channel_id} ({self._get_channel_name(channel_id)})\r"
 
+    @_locked
     def get_channel_info_fm_member(self, member_call: str):
         member_call = self._get_member_call(member_call)
         if not member_call:
@@ -460,6 +498,7 @@ class ax25Multicast:
         ret += '\r'
         return ret
 
+    @_locked
     def get_channels(self):
         ret = f'\r ### Total Channels: {len(list(self._mcast_channels.keys()))}\r'
         for ch_id, channel in self._mcast_channels.items():
@@ -472,14 +511,17 @@ class ax25Multicast:
         ret += '\r'
         return ret
 
+    @_locked
     def get_member_ip(self, member_call: str):
         return tuple(self._get_member_ip(member_call))
 
+    @_locked
     def set_member_ip(self, member_call: str, axip_add: tuple):
         if not all((member_call, axip_add)):
             return False
         return self._update_member_ip_list(member_call, axip_add)
 
+    @_locked
     def get_member_channel(self, member_call: str ):
         try:
             return self._get_channels_fm_member(member_call)[0]
@@ -542,7 +584,7 @@ class ax25Multicast:
             # TODO Del multiple channel members
             logger.warning(f"MCast: !!! Member {member_call} in multiple Channels: {', '.join(member_channels)} !!!")
 
-        if not self._del_member_fm_channel(member_call):
+        if not self._del_member_fm_channel(member_call) and member_channels:
             logger.warning(f"MCast: CH-Move: Member {member_call} not found in Channel")
 
         if not self._add_member_to_channel(member_call, ch_id):
@@ -717,6 +759,7 @@ class ax25Multicast:
                 self._send_UI_to_user(member_call, text, to_call='CH2ALL')
                 axip_list.append(axip_add)
 
+    @_locked
     def send_UI_to_all(self, ui_conf: dict):
         if not all((
                 ui_conf.get('own_call', ''),
