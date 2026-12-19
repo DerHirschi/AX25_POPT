@@ -22,6 +22,7 @@ from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
 from cfg.logger_config import logger, LOG_BOOK
+from ax25.ax25Error import fmt_addr
 
 SELECT_SEC = 0.05
 RECV_SIZE = 4096
@@ -229,7 +230,10 @@ class TelnetServer:
                                              daemon=True)
         self._thread.start()
         self._auth_thread.start()
-        logger.info(f'Port {self.port_id}: Telnet server listening on {self.local_addr}')
+        # bind address only at DEBUG (no addresses on INFO, log guide); the TCP port is not secret
+        tcp_port = self.local_addr[1] if self.local_addr else '-'
+        logger.info(f'Port {self.port_id}: Telnet server listening on TCP port {tcp_port}')
+        logger.debug(f'Port {self.port_id}: Telnet server bind {fmt_addr(self.local_addr)}')
 
     def stop(self, timeout: float = 3.0):
         self._stop.set()

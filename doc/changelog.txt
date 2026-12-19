@@ -9,6 +9,10 @@ Fixes:
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
   In SafeTkinterMapView wirdView wird jetzt ein korrekter User-Agent gesetzt.
+- Sicherheit: Nach "IP sperren" im Fenster Sicherheit wurde die neue Sperre manchmal nicht
+  ausgewählt (Ergebnis kam vor der aktualisierten Liste).
+- Sicherheit: Adressen in der Form ::ffff:a.b.c.d (Dual-Stack-Sockets) umgingen IP-Sperren,
+  Whitelist und Schutzliste. Sie werden jetzt wie die IPv4-Adresse behandelt.
 - PRP-Handshake von PoPT-BBS wurde nicht akzeptiert
 - PRP CLI-ESC Modus (Daten Komprimierung) für PoPT-BBS
 - Monitor: von PoPT selbst gesendete NET/ROM Frames (L4-Daten, INP-RIF, NODES)
@@ -38,11 +42,30 @@ Fixes:
 - Autorouting: Ein als fester Link übernommener oder ausgeschalteter Auto-Link
   blieb intern ein Auto-Link (wurde nie selbst aufgebaut, behielt die
   Export-/Transit-Sperre des Autoroutings, Anzeige "auto").
+- Routing/Telnet: War ein Gast am Telnet-Port eingeloggt, galt die Gast-Freigabe
+  ("auch Gäste") für NET/ROM-Verbindungen und Routentests aller Telnet-Nutzer.
+  Die Port-Freigabe gilt jetzt je Nutzer.
+- Routing: Auf virtuellen Ports (Telnet, ohne Funk) gibt es kein Autorouting und keine
+  Routing-Links mehr, auch wenn ein Port nachträglich zum Telnet-Port wird (Link wird
+  mit Warnung im Log ignoriert, ROUTING AUTO PORT lehnt den Port ab). Die Konfig-Prüfung
+  meldet "virtueller Port" statt "Port gibt es nicht".
 - Port-Einstellungen: ungültige Eingaben (z. B. Buchstaben im Port-Feld, PacLen außerhalb
   30-256) brachen das Speichern mit einem Fehler ab bzw. wurden still begrenzt. Jetzt wird
   der betroffene Port mit einer Meldung übersprungen, die anderen werden gespeichert.
 - APRS Baken-Tracer (MH-Fenster): der gespeicherte Port wurde über die Listenposition statt
   über die Port-Nummer gesucht.
+- CLI LOC: die Antwort zeigte die Entfernung vertauscht (bei bekannter Entfernung fehlte
+  die km-Angabe, sonst stand "> 0 km" da).
+- Hauptfenster: Ein offenes Info-Fenster (Über PoPT, Tastenbelegung, Privileg, FT-Manager)
+  blockierte das Öffnen der Einstellungen. Jedes dieser Fenster hat jetzt einen eigenen Platz;
+  die Einstellungs-Editoren selbst sind weiterhin nur einzeln offen.
+- Glocke (Bell-Benachrichtigung): Der Dialog lief in einem eigenen Thread (Tk ist nicht
+  thread-sicher) und läuft jetzt im GUI-Thread.
+- Beenden: Locator-Rechner, Datei-Senden-Fenster, APRS-PN-Nachrichten und PRP-Remote
+  werden jetzt ordentlich geschlossen.
+- Mailbox: Datenbankabfragen für L<, L>, L@ abgesichert.
+- BBS-/Mailbox-Datenbankabfragen gegen manipulierte Rufzeichen und BIDs abgesichert
+  (alle Werte werden als Parameter übergeben).
 - Digipeater: Gelöschte Stationen konnten in Einstellungen > Digipeater stehen bleiben, ohne
   dass man sie entfernen konnte. War dort der Digipeater eingeschaltet, digipeatete PoPT
   weiter für dieses Rufzeichen. Solche Einträge werden jetzt beim Start entfernt (Hinweis im
@@ -66,6 +89,17 @@ Optimierung/Änderungen:
   noch in seiner eigenen Datei. Fehlerklassen (AX.25, Datenbank, BBS) schreiben beim
   Erzeugen keine eigenen Log-Zeilen mehr; doppelte und kontextlose Fehlerzeilen
   entfallen, Gerätefehler nennen Port und Ursache. Leitfaden: doc/specs/logging.txt.
+- Logs (Runde B): Mehrzeilige Blöcke (Konfiguration, Port-/KISS-Steckbrief, MCast,
+  Tasker-Überlast, Port-Watchdog, kaputte AX.25-Frames) sind jetzt je eine Zeile;
+  Wiederholungen erscheinen höchstens einmal je Minute mit Zähler. Kaputte Frames nennen
+  die Ursache. Kein print() mehr im laufenden Programm. Beim normalen Beenden entstehen
+  keine Fehlerzeilen mehr (KISS, APRS-IS, Port-Schleife); fehlende Übersetzungen werden
+  nur einmal je Begriff gemeldet. MCast-Adressen erscheinen nur noch maskiert auf DEBUG.
+  Neues Command-Log der CLI: data/logs/cmd<yymmdd>.log (Schalter log_cfg 'cmd_log').
+- Logs (L7/L8): Wiederholte Gerätefehler (TNC-EMU, AXIP, Kartenkacheln)
+  erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
+  Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
+  und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
 - Port-Einstellungen neu in Feldgruppen aufgebaut (Verbindung, AX.25-Parameter, Stationen,
   Monitorfarben). Funktion und gespeicherte Konfiguration aller Port-Typen bleiben gleich.
 - Auswahllisten für Funk-Funktionen (Neue Verbindung, Baken, Pipe-Tool, Dual-Port, RX-Echo,
@@ -77,8 +111,25 @@ Optimierung/Änderungen:
   PoPT-Version), bleiben jetzt erhalten statt gelöscht zu werden; fehlende Unter-
   Einstellungen bekommen ihren Standardwert. Hinweis Downgrade: ältere PoPT-Versionen
   löschen unbekannte Einstellungen weiterhin - vorher die Sicherung behalten.
+- CLI MH und LMH ohne Parameter zeigen jetzt alle Ports (bisher nur Port 0); LMH zeigt die
+  Entfernung gerundet mit Einheit.
 
 Neue Implementierungen / Funktionen:
+- Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
+  Regeln für Datenmüll am AXIP-Port, Paketflut, fremde Protokolle (HTTP, SSH, TLS ...),
+  Verbindungsflut, Fehl-Logins, Zugriffe außerhalb der Whitelist und neue MCast-Mitglieder,
+  je Regel aus / nur melden / sperren (ab Werk nur melden, fremde Protokolle sperren sofort).
+  Sperrzeit steigt bei Wiederholung, Schutzliste (Routing-Partner, UserDB-AXIP, LAN automatisch),
+  Whitelist je TCP-Dienst, an gesperrte Adressen wird nichts gesendet, optional fail2ban-Log.
+  Fenster: Tools > Sicherheit (IP-Sperren) mit Übersicht, IP-Sperren, Rufzeichen, Ereignisse,
+  Statistik, Traffic, Regeln. Die Rufzeichen-Sperrliste (bisher Fenster "Block List") ist dort
+  aufgegangen. Konsole (Sysop): SEC. Daten in data/security/. Spezifikation:
+  doc/specs/security_api.txt
+- Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
+  Fehlversuche desselben Dienstes zurück. SYS-Login (Baycom): einzelne falsche Antworten bleiben
+  absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login
+  dazwischen) ergeben eine Log-Warnung und das Ereignis "SYS-Fehlserie" (neue Regel
+  "SYS-Fehlversuche am Stück", ab Werk nur melden). SEC BAN/UNBAN/CALL loggen auf INFO.
 - Konfiguration exportieren/importieren (Einstellungen > Export/Import): gewählte Bereiche
   (Stationen mit Texten, Ports, Baken, Digi, Dual-Port, Pipes, MCast, BBS, APRS, Routing,
   Sicherheit, Rechte/PRP, GPIO/1-Wire, Oberfläche, Allgemein) als lesbare JSON-Datei.
@@ -206,6 +257,23 @@ Neue Implementierungen / Funktionen:
   - Nur ASCII, Zeilen max. 79 Zeichen, wenig Daten je Zug; das Brett bekommt
     der Spieler am Zug nach dem Zug des Gegners (sonst mit "." oder AUTO)
   - Wer POKER darf, darf auch GAME. Dauerhafte Poker-Chips/Highscore entfallen.
+- CLI-Hilfe neu (wie TNN/FBB): "?" zeigt die Befehlsnamen, "? <Befehl>" eine Zeile,
+  HELP die erlaubten Befehle nach Bereichen gruppiert, HELP <Befehl> [<Unterthema>]
+  eine Detailseite mit Syntax, Beschreibung und Beispielen, HELP INDEX alle Seiten und
+  Themen. Befehle lassen sich wie am Prompt abkürzen (HELP C = HELP CONNECT).
+  - Die Hilfe zeigt nur Befehle, die der Benutzer darf; Sysop-Teile erst nach SYS.
+  - Hilfeseiten als Textdateien in data/help/<sprache>/ (Deutsch und Englisch, andere
+    Sprachen zeigen Englisch). Eigene Seiten des Sysops in data/userdata/help/<sprache>/
+    haben Vorrang, bleiben bei Updates erhalten und wirken ohne Neustart.
+  - SEC ?, GAME ? und //H im APRS-Chat zeigen die passende Hilfeseite.
+  - Hilfeseiten für alle Befehle der Node-, Terminal-, Mailbox- und MCast-CLI, u. a. Routing
+    (NODES, ROUTES, LINKS, ROUTING ...), IP (IPR, ARP, PING ...), Mailbox (LB, LM, R, SP,
+    SB, SR, K ...), SYS, SEC und TNLOG.
+- CLI Befehls-Log: jeder CLI-Befehl einer Gegenstation als eine Zeile in
+  data/logs/cmd<JJMMTT>.log (Port, Kanal, Rufzeichen, Befehl, Ergebnis ok/unbekannt/
+  mehrdeutig/nicht erlaubt). Schalter log_cfg 'cmd_log', Standard an; nicht im Hauptlog.
+  Freitext und SYS nur als Länge, IPs/Hosts maskiert, nie SYS-Antworten oder Nachrichtentexte.
+  Das Sicherheitssystem kann die Ereignisse auswerten.
 
 ###########################################################################################################
 ###########################################################################################################

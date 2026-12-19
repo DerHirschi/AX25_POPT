@@ -133,7 +133,8 @@ class RoutingAdmin:
         Raises AdminValidationError when the draft has errors."""
         from core.routing.config import normalize_routing_cfg
         from core.routing.config_check import validate, has_errors, diff_configs, merge_configs
-        problems = validate(draft, ports=ports, node_stations=node_stations)
+        problems = validate(draft, ports=ports, node_stations=node_stations,
+                            virtual_ports=getattr(self.e, 'virtual_ports', None))
         if has_errors(problems):
             raise AdminValidationError(problems)
         new = normalize_routing_cfg(draft)
@@ -357,6 +358,9 @@ class RoutingAdmin:
         """routing['auto']: ports {port_id: mode 0..4} (merged, 0 removes), max_km, unknown,
         max_links, idle_min, lock_export, lock_transit. Saved and applied at once (config reload: auto links are re-checked)."""
         from core.routing.config import normalize_auto_cfg, AUTO_LIMITS, AUTO_SWITCHES
+        for port_id, mode in (ports or {}).items():
+            if int(mode) and int(port_id) in getattr(self.e, 'virtual_ports', ()):
+                raise AdminError(f'Port {int(port_id)}: virtual port (Telnet), no autorouting')
 
         def fnc(routing):
             auto = normalize_auto_cfg(routing.get('auto', {}))

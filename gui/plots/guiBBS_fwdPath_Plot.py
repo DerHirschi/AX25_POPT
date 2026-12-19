@@ -191,13 +191,13 @@ class FwdGraph(tk.Toplevel):
                         self._call_color_map[k] = cfg[2]
                     else:
                         self._call_color_map[k] = 'black'
-                        print(f'!! Color not Found in CFG: {country_id} {k}!!')
+                        logger.debug(f'FWD path plot: no color for {country_id} {k}')
                 if k not in self._call_default_coordinates.keys():
                     if cfg:
                         self._call_default_coordinates[k] = (cfg[0], cfg[1])
                     else:
                         # self._call_default_coordinates[call] = ()
-                        print(f'!! Default Region Coordinates not Found in CFG: {country_id} {k}!!')
+                        logger.debug(f'FWD path plot: no default coordinates for {country_id} {k}')
                 if k not in self._call_info_vars.keys():
                     userDB_data = self._user_DB.get_location(k)
                     if userDB_data:
@@ -371,7 +371,7 @@ class FwdGraph(tk.Toplevel):
                     try:
                         self._pos = layout(self._g)
                     except nx.NetworkXException as e:
-                        print(e)
+                        logger.debug(f'FWD path plot: layout failed: {e}')
                         self._pos = None
                         return
 

@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (echo, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Echo: Text zurücksenden
+@syntax ECHO <text>
+Sendet <text> ohne Prompt an dich zurück. Für Tests und Skripte.
+Beispiel:
+  ECHO hallo

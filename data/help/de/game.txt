@@ -1,0 +1,15 @@
+# PoPT CLI-Hilfe (game, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Spiele: Poker, Schach, Dame, Mühle, Vier gewinnt ...
+@syntax GAME
+@syntax GAME <spiel> [AI [n]]
+@syntax GAME J <nr>   /   GAME W <nr>   /   GAME R
+@syntax GAME RULES <spiel>
+@see POKER
+GAME listet die Spiele und offenen Tische. GAME <spiel> eröffnet einen
+neuen Tisch, AI = mit n Computerspielern (Standard 1). J <nr> setzt dich
+an einen Tisch, W <nr> schaut zu, R führt zurück an den eigenen Tisch.
+Am Tisch: ? = Hilfe, . = Brett, EXIT = verlassen, //<cmd> = CLI-Befehl.
+@sub RULES
+GAME RULES <spiel> zeigt die Regeln eines Spiels.
+@sub JOIN
+GAME J <nr> nimmt einen freien Platz an Tisch <nr>, GAME W <nr> schaut nur zu.

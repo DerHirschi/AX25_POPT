@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (bwstat, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bandauslastung der letzten 10 Minuten
+@syntax BWSTAT
+@see PSTAT
+Zeigt die Kanalauslastung je Port für die letzten 10 Minuten.

@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (zip, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Deine Postleitzahl setzen oder anzeigen
+@syntax ZIP [wert]
+@see USER
+Ohne Wert: zeigt den gespeicherten Wert. Mit Wert: speichert ihn in der
+Benutzerdatenbank dieser Station. Nur das erste Wort wird gespeichert.
+Beispiel:
+  ZIP 12345

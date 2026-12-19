@@ -1,0 +1,9 @@
+# PoPT CLI-Hilfe (encoder, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Textkodierung einstellen
+@syntax ENCODER [nummer]
+@see UMLAUT, LANG
+Ohne Nummer: Liste der Kodierungen, die aktuelle ist mit '=>' markiert.
+Mit Nummer: diese Kodierung benutzen (0 CP437, 1 ASCII, 3 LATIN-1,
+4 UTF-8, 5 KOI8-R, 6 KOI8-U).
+Beispiel:
+  ENC 4

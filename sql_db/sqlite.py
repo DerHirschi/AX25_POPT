@@ -69,7 +69,7 @@ class SQL_DB:
     def set_bid(self, bid):
         if bid:
             bid -= 1
-        return self.execute_query(f"UPDATE sqlite_sequence SET  seq = {bid} WHERE name= 'pms_out_msg';")
+        return self.execute_query_bin("UPDATE sqlite_sequence SET  seq = ? WHERE name= 'pms_out_msg';", (int(bid),))
 
     def get_bid(self):
         return self.execute_query("SELECT SEQ from sqlite_sequence WHERE name='pms_out_msg'")

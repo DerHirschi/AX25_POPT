@@ -60,13 +60,16 @@ def _ip(text):
 
 
 def validate(draft: dict, ports=None, node_stations=None, platform: str | None = None,
-             node_ports=None, own_locator: str | None = None) -> list[Problem]:
+             node_ports=None, own_locator: str | None = None, virtual_ports=None) -> list[Problem]:
     """draft: routing config as the GUI holds it. ports: existing port ids (None = not checked).
+    virtual_ports: ids of ports without radio (Telnet, config.virtual_port_ids(); None = not
+    checked): a link there is an error, an autorouting mode there is ignored by the engine.
     node_stations: PoPT stations with CLI NODE (None = not checked).
     node_ports: ports of the node call, own_locator: locator of the station settings
     (autorouting warnings; None = not checked)."""
     problems = []
     add = problems.append
+    virtual_ports = set(virtual_ports or ())
     draft = draft if isinstance(draft, dict) else {}
     platform = platform or sys.platform
 
@@ -94,6 +97,8 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
             add(Problem(ERROR, where, 'rt_val_link_type', dict(typ=link.get('typ', ''))))
         if port is None or port < 0:
             add(Problem(ERROR, where, 'rt_val_port_invalid', dict(port=link.get('port_id'))))
+        elif port in virtual_ports:
+            add(Problem(ERROR, where, 'rt_val_port_virtual', dict(port=port)))
         elif ports is not None and port not in ports:
             add(Problem(ERROR, where, 'rt_val_port_missing', dict(port=port)))
         if (call, port) in seen:
@@ -167,6 +172,8 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         port_id, mode = _int(port_id), _int(mode)
         if port_id is not None and mode:
             auto_ports[port_id] = mode
+    for port_id in sorted(p for p in auto_ports if p in virtual_ports):
+        add(Problem(WARNING, 'auto', 'rt_val_auto_port_virtual', dict(port=port_id)))
     if node_ports is not None:
         for port_id in sorted(p for p in auto_ports if p not in set(node_ports)):
             add(Problem(WARNING, 'auto', 'rt_val_auto_port_not_node', dict(port=port_id)))

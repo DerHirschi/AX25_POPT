@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (port, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Ports dieser Station
+@syntax PORT
+@see PSTAT, CONNECT
+Liste der Ports mit Nummer und Name. Die Nummer ist der Port-Parameter von
+CONNECT, MH und MONITOR.

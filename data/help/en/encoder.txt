@@ -1,0 +1,9 @@
+# PoPT CLI help (encoder, en) - lines <= 79 chars, see data/help/README.txt
+@short Set the text encoding
+@syntax ENCODER [number]
+@see UMLAUT, LANG
+Without number: list of the encodings, the current one is marked '=>'.
+With number: use this encoding (0 CP437, 1 ASCII, 3 LATIN-1, 4 UTF-8,
+5 KOI8-R, 6 KOI8-U).
+Example:
+  ENC 4

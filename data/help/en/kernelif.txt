@@ -1,0 +1,13 @@
+# PoPT CLI help (kernelif, en) - lines <= 79 chars, see data/help/README.txt
+@short Kernel IP interface (Linux TUN)
+@syntax KERNELIF STATUS
+@syntax KERNELIF HELP
+@see IPADDR, IPROUTE
+Connects the node's IP to the Linux kernel through a TUN device.
+STATUS shows the interface, HELP the one-time setup as root.
+@sysop
+KERNELIF INIT                 check that the TUN device exists
+KERNELIF SETKIP a.b.c.d[/bits]  kernel side address (interface DOWN)
+KERNELIF UP | DOWN            switch the interface on or off
+KERNELIF CLEAR                reset the statistics
+UP needs SETKIP and an own IP address (IPA).

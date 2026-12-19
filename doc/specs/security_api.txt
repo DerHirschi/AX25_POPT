@@ -32,7 +32,10 @@ Grundregeln
   sys_login  SYS-Login (Baycom-Passwort)        eingebaut (S4), nur login_ok:
              Fehlversuche werden absichtlich NICHT gemeldet (Fake-Antworten
              verschleiern den echten Login-String, wie bei TNN; Entscheidung
-             des Nutzers 2026-12-19).
+             des Nutzers 2026-12-19). Ausnahme: mehr als 20 Fehlversuche
+             eines Rufzeichens am Stück (ohne Login dazwischen, auch über
+             mehrere Verbindungen) -> eine WARNING-Zeile ohne die Antworten
+             und einmal login_fail_series (Runde 3).
   prp        PRP-Login                          eingebaut (S4)
   telnet     Telnet-Server                      DEV-Telnet
 
@@ -109,8 +112,11 @@ Grundregeln
   flood              Engine (aus count)    flood          50 Pakete/s über 10 s (warn)
   tcp_connect        accept()              conn_flood     10 / 60 s (warn)
   protocol_probe     check_data()          protocol_probe 1 → sofort (ban)
-  login_fail         Logins                login_fail     5 / 600 s (warn)
-  login_ok           Logins                – setzt login_fail der IP zurück
+  login_fail         Logins                login_fail     5 / 600 s (warn), je Dienst
+  login_ok           Logins                – setzt login_fail der IP nur für
+                                             diesen Dienst zurück
+  login_fail_series  SYS (Baycom)          login_fail_series 1 / 3600 s (warn)
+                                             (> 20 Fehlversuche am Stück)
   not_whitelisted    accept()              not_whitelisted 10 / 60 s (warn)
   mcast_new_member   MCast                 mcast_new_member 5 / 600 s (aus)
   ip_change          MCast                 – nur Statistik/Hinweis

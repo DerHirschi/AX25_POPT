@@ -8,6 +8,7 @@ import random
 
 from cfg.constant import MH_BEACON_FILTER
 from cfg.popt_config import POPT_CFG
+from cfg.logger_config import logger
 
 from gui import plt
 
@@ -266,7 +267,7 @@ class ConnPathsPlot(ttk.Frame):
                     try:
                         self._pos = layout(self._g)
                     except nx.NetworkXException as e:
-                        print(e)
+                        logger.debug(f'Conn path plot: layout failed: {e}')
                         self._pos = None
                         return
             """

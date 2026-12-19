@@ -1,0 +1,5 @@
+# PoPT CLI help (bell, en) - lines <= 79 chars, see data/help/README.txt
+@short Call the sysop
+@syntax BELL [text]
+Rings the bell at the sysop's terminal, with an optional short text.
+Only once per connect.

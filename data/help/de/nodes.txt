@@ -1,0 +1,22 @@
+# PoPT CLI-Hilfe (nodes, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bekannte NET/ROM-Knoten
+@syntax N [*]
+@syntax N [-]<qualität> [<<nachbar>] [maske]
+@syntax N <knoten|alias> [*]
+@see DEST, ROUTES, L3MHEARD, CONNECT
+N listet die erreichbaren Knoten (TheNetNode-Syntax). N * zeigt auch
+versteckte Knoten und Qualität/Port. Filter: eine Zahl = Mindestqualität
+(-Zahl = Höchstqualität), <call = nur Knoten über diesen Nachbarn, eine
+Maske mit * oder ? auf Rufzeichen und Alias (ALIAS: = nur Alias,
+:CALL = nur Rufzeichen).
+N <knoten> zeigt die Wege zu diesem Knoten und startet einen Routentest;
+die Antwort kommt, sobald sie zurück ist (bis 2 Minuten). Von einem Port
+mit Portfilter (z. B. Telnet) geht er nur über einen erlaubten ersten
+Nachbarn.
+Beispiele:
+  N
+  N 100 <MD1NOD
+  N DB*
+  N MD1NOD
+@sysop
+N <knoten> VIA <nachbar>: Routentest über diesen ersten Hop (PoPT).

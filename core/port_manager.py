@@ -1,9 +1,11 @@
+import logging
 import threading
 import time
 
 from ax25.ax25Error import AX25DeviceFAIL
 from ax25.ax25_ports import AX25DeviceTAB
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from cfg.rx_echo_cfg import apply_links
 from fnc.str_fnc import get_strTab
@@ -130,7 +132,8 @@ class PortManager:
     def close_port(self, port_id: int):
         # self.sysmsg_to_gui(get_strTab('close_port', POPT_CFG.get_guiCFG_language()).format(port_id))
         # self.sysmsg_to_gui('Info: Versuche Port {} zu schließen.'.format(port_id))
-        logger.info('PortManager: Versuche Port {} zu schließen.'.format(port_id))
+        logger.debug(f'PortManager: closing port {port_id}')
+        t_start = time.monotonic()
         if port_id in list(self.rx_echo.keys()):
             del self.rx_echo[port_id]
         if port_id in list(self.ax25_ports.keys()):
@@ -142,7 +145,8 @@ class PortManager:
             port.close()
 
             while not port.ende:
-                logger.debug(f"PortManager: Warte auf Port {port_id}")
+                log_throttled(logger, logging.DEBUG, ('port_close_wait', port_id),
+                              f"PortManager: waiting for port {port_id} to close")
                 time.sleep(0.5)
                 port.close()
 
@@ -151,11 +155,10 @@ class PortManager:
             # del port
         # self.sysmsg_to_gui(get_strTab('port_closed', POPT_CFG.get_guiCFG_language()).format(port_id))
         #self.sysmsg_to_gui('Info: Port {} erfolgreich geschlossen.'.format(port_id))
-        logger.info('PortManager: Port {} erfolgreich geschlossen.'.format(port_id))
+        logger.info(f'PortManager: port {port_id} closed ({round(time.monotonic() - t_start, 1)} s)')
 
     def close_all_ports(self):
         for k in list(self.ax25_ports.keys()):
-            logger.info(f"PortManager: Closing Port {k}")
             self._popt_handler.api.sysmsg_to_gui(f"Closing Port {k}")
             self.close_port(k)
 

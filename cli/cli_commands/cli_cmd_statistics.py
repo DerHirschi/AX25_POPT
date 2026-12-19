@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from fnc.ascii_graph import generate_ascii_graph
 from fnc.ax25_fnc import validate_ax25Call
@@ -10,6 +11,14 @@ from fnc.str_fnc import get_timedelta_CLIstr, convert_str_to_datetime
 
 
 class CliCmdStatistics(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('PSTAT',  2, 'cmd_pstat',  short='Port Statistics', area='stat'),
+        CliCmd('BWSTAT', 2, 'cmd_bwstat', short_key='cmd_help_bwstat', area='stat'),
+        CliCmd('CSTAT',  2, 'cmd_cstats', short_key='cmd_help_cstat', area='stat'),
+        CliCmd('WX',     0, 'cmd_wx',     short_key='cmd_help_wx', area='aprs'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
 
@@ -92,7 +101,7 @@ class CliCmdStatistics(CliModulBase):
                 if parm > 168:  # max 7 Tage
                     parm = 168
             except ValueError:
-                pass
+                pass    # no number given by the user: keep the default
 
         ret = self._get_pstat_cli_out(hours=parm)
         return ret + '\r'
@@ -297,7 +306,7 @@ class CliCmdStatistics(CliModulBase):
                 try:
                     parm = int(self._parameter[0])
                 except ValueError:
-                    pass
+                    pass    # isdigit() but no int (e.g. superscript digit): keep the default
                 ret = self._get_wx_cli_out(max_ent=parm)
             else:
                 call = str(self._parameter[0]).upper()
@@ -307,7 +316,7 @@ class CliCmdStatistics(CliModulBase):
                         try:
                             le = int(self._parameter[1])
                         except ValueError:
-                            pass
+                            pass    # no number given by the user: keep the default
                     ret = self._get_wx_fm_call_cli_out(call=call, max_ent=le)
         else:
             ret = self._get_wx_cli_out(max_ent=parm)
@@ -335,21 +344,22 @@ class CliCmdStatistics(CliModulBase):
         time_range = 72
         init_time  = data[0][15].split(' ')[-1].split(':')[0]
         init_dict  = {}
+        skipped    = 0      # non-numeric WX values from the APRS data, left out of the graphs
         if data[0][5]:
             try:
                 init_dict['temp'] = float(data[0][5])
             except ValueError:
-                pass
+                skipped += 1
         if  data[0][0]:
             try:
                 init_dict['pres'] = float(data[0][0])
             except ValueError:
-                pass
+                skipped += 1
         if  data[0][1]:
             try:
                 init_dict['hum'] = float(data[0][1])
             except ValueError:
-                pass
+                skipped += 1
 
         temp_graph_data = [init_dict]
         for el in data:
@@ -379,21 +389,23 @@ class CliCmdStatistics(CliModulBase):
                     try:
                         temp_dict['temp'] = float(el[5])
                     except ValueError:
-                        pass
+                        skipped += 1
                 if 'pres' in init_dict:
                     try:
                         temp_dict['pres'] = float(el[0])
                     except ValueError:
-                        pass
+                        skipped += 1
                 if 'hum' in init_dict:
                     try:
                         temp_dict['hum'] = float(el[1])
                     except ValueError:
-                        pass
+                        skipped += 1
                 temp_graph_data.append(temp_dict)
                 init_time = time_st
             if len(temp_graph_data) >= time_range :
                 break
+        if skipped:
+            logger.debug(f"CLI WX {call}: {skipped} non-numeric values skipped")
 
         if 'temp' in init_dict:
             datasets = {'temp': '+'}

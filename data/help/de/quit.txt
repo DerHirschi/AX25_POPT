@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (quit, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Beenden: Verbindung zu dieser Station trennen
+@syntax QUIT
+@see BYE, CONV
+Beendet die Sitzung. PoPT zeigt die Verbindungsdauer und den Abschiedstext
+der Station und trennt, sobald alles gesendet ist.

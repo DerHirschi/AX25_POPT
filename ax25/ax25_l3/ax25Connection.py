@@ -971,10 +971,10 @@ class AX25Conn:
             self.my_call_str = digi_call
             # self.ax25_out_frame.digi_call = str(conn.my_call_str)
             self.digi_call = digi_call
-            print("LC 1")
+            logger.debug(f"Link connection {conn.uid}: remote link, digi call {digi_call}")
             self._popt_handler.connection_manager.link_connections[str(conn.uid)] = conn, ''
         else:
-            print("LC 2")
+            logger.debug(f"Link connection {conn.uid}: local link")
             self._popt_handler.connection_manager.link_connections[str(conn.uid)] = conn, conn.my_call_str
 
         self.LINK_Connection = conn

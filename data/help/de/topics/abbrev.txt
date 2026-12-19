@@ -1,0 +1,6 @@
+@short Befehle abkürzen
+Jeder Befehl lässt sich abkürzen, solange er unter den Befehlen, die du
+benutzen darfst, eindeutig bleibt. Manche Befehle haben ein festes Kürzel,
+das vor anderen gewinnt, in Klammern gezeigt: CONNECT (C) - 'C' ist immer
+CONNECT. Passt eine Abkürzung auf mehrere Befehle, listet PoPT sie auf.
+Die Hilfe zeigt das Kürzel: ? <befehl> oder HELP <befehl>.

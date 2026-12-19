@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (news, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Neuigkeiten dieser Station
+@syntax NEWS
+@see INFO, LINFO, NEWS
+Zeigt den Neuigkeiten-Text, den der Sysop für diese Station geschrieben hat.

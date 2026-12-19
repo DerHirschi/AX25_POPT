@@ -1,5 +1,6 @@
 import copy
 import threading
+import time
 
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
@@ -19,6 +20,22 @@ from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_
 
 def _valid_port_id(port_id) -> bool:
     return isinstance(port_id, int) and not isinstance(port_id, bool) and 0 <= port_id < MAX_PORTS
+
+
+def _cfg_sizes(cfg: dict) -> str:
+    """ 'key=len, ...' of the config sections for one DEBUG line """
+    parts = []
+    for conf_k, conf in cfg.items():
+        try:
+            parts.append(f'{conf_k}={len(conf)}')
+        except TypeError:
+            parts.append(f'{conf_k}=-')
+    return ', '.join(parts)
+
+
+def _key_list(cfg: dict) -> str:
+    """ ': A, B' for a log line, '' if empty """
+    return f": {', '.join(str(k) for k in cfg)}" if cfg else ''
 
 
 class Main_CFG:
@@ -130,14 +147,9 @@ class Main_CFG:
             print('------------------------')
         """
 
-        logger.info(f'--------Loaded CFGs --------')
-        for conf_k, conf in self._config.items():
-            try:
-                logger.info(f'Main CFG: load {conf_k} - Size: {len(conf)} - str_size: {len(str(conf))}')
-            except (TypeError, ValueError):
-                pass
-        logger.info(f'-------- Loaded CFGs ENDE --------')
-        logger.info('Main CFG: Init complete')
+        logger.debug(f"Main CFG: sections {_cfg_sizes(self._config)}")
+        logger.info(f"Main CFG: Init complete, {len(self._config)} sections, "
+                    f"{len(self._config.get('stat_cfgs', {}))} stations, {len(self._config.get('port_cfgs', {}))} ports")
 
         ### DEV ################################################
         # self._config['1wire_cfg'] = getNew_1wire_cfg()
@@ -244,7 +256,6 @@ class Main_CFG:
         """
 
     def save_MAIN_CFG_to_file(self):
-        logger.info(f'Main CFG: Config Saved to {CFG_MAIN_data_file}')
         """
         if DEBUG_LOG:
             logger.debug(self._config['stat_cfgs'])
@@ -263,15 +274,11 @@ class Main_CFG:
         data['stat_cfgs'] = {}
         data['port_cfgs'] = {}
 
-        logger.debug(f'-------- MAIN CFG Save --------')
-        for conf_k, conf in data.items():
-            try:
-                logger.debug(f'Main CFG: save {conf_k} - Size: {len(conf)}')
-            except (TypeError, ValueError):
-                pass
+        logger.debug(f"Main CFG: save sections {_cfg_sizes(data)}")
+        t_start = time.monotonic()
         with self._save_lock:
             save_to_pickle_file(CFG_MAIN_data_file, data)
-        logger.debug(f'-------- MAIN CFG Save ENDE --------')
+        logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} ({round((time.monotonic() - t_start) * 1000)} ms)')
 
     """
     # PIPE
@@ -289,10 +296,8 @@ class Main_CFG:
         self._config['stat_cfgs'] = get_all_stat_CFGs()
         # print('---------- Stat CFG--------------')
         # print(self._config['stat_cfgs'])
-        logger.info(f'-------- Stat CFG --------')
-        for conf_k, conf in self._config.get('stat_cfgs', {}).items():
-            logger.info(f'Station CFG: load {conf_k}')
-            # logger.debug(f'- {conf}')
+        stat_cfgs = self._config.get('stat_cfgs', {})
+        logger.info(f"Station CFG: loaded {len(stat_cfgs)}{_key_list(stat_cfgs)}")
         # return get_all_pipe_cfg()   # Get CFGs fm Station CFG
 
     def _update_old_STAT_CFGs(self):
@@ -307,10 +312,7 @@ class Main_CFG:
 
         # print('---------- Stat CFG Cleanup --------------')
         # print(self._config['stat_cfgs'])
-        logger.info(f'-------- Stat CFG Cleanup --------')
-        for conf_k, conf in self._config.get('stat_cfgs', {}).items():
-            logger.info(f'Station CFG: Cleanup {conf_k}')
-            # logger.debug(f'- {conf}')
+        logger.debug(f"Station CFG: updated to current defaults{_key_list(new_stat_cfgs)}")
 
 
     def _clean_orphan_digi_CFGs(self):
@@ -331,10 +333,8 @@ class Main_CFG:
     # PORTs
     def _load_PORT_CFG_fm_file(self):
         self._config['port_cfgs'] = load_all_port_cfg_fm_file()
-        logger.info(f'-------- Port CFG Load --------')
-        for conf_k, conf in self._config.get('port_cfgs', {}).items():
-            logger.info(f'Port CFG: load {conf_k}')
-            # logger.debug(f'- {conf}')
+        port_cfgs = self._config.get('port_cfgs', {})
+        logger.info(f"Port CFG: loaded {len(port_cfgs)}{_key_list(port_cfgs)}")
 
     def _update_old_PORT_CFGs(self):
         new_port_cfgs = {}
@@ -346,17 +346,12 @@ class Main_CFG:
             new_port_cfgs[port_id] = new_conf
         self._config['port_cfgs'] = new_port_cfgs
 
-        logger.info(f'-------- Port CFG Cleanup --------')
-        for conf_k, conf in self._config.get('port_cfgs', {}).items():
-            logger.info(f'Port CFG: Cleanup {conf_k}')
-            # logger.debug(f'- {conf}')
+        logger.debug(f"Port CFG: updated to current defaults{_key_list(new_port_cfgs)}")
 
     def save_PORT_CFG_to_file(self):
         save_all_port_cfg_to_file(self._config.get('port_cfgs', {}))
-        logger.info(f'-------- Port CFG Save --------')
-        for conf_k, conf in self._config.get('port_cfgs', {}).items():
-            logger.info(f'Port CFG: save {conf_k}')
-            # logger.debug(f'- {conf}')
+        port_cfgs = self._config.get('port_cfgs', {})
+        logger.info(f"Port CFG: saved {len(port_cfgs)}{_key_list(port_cfgs)}")
 
 
     ####################
@@ -738,7 +733,7 @@ class Main_CFG:
     ###########################################
     # MCAST
     def _update_old_MCast_ch_cfgs(self):
-        logger.info('Main CFG: Update MCast Channel Configs')
+        logger.debug('Main CFG: update MCast channel configs')
         new_ch_cfgs = {}
         old_ch_cfgs = self._config.get('mcast_cfg', {}).get('mcast_ch_conf', {})
         for ch_id, old_cfg in old_ch_cfgs.items():
@@ -747,7 +742,7 @@ class Main_CFG:
                 new_cfg[cfg_name] = old_cfg.get(cfg_name, cfg_val)
             new_ch_cfgs[ch_id] = new_cfg
         if not self._config.get('mcast_cfg', {}):
-            logger.error(f"Main CFG: Error _update_old_MCAST_ch_cfgs()")
+            logger.warning("Main CFG: MCast config missing, using defaults")
             self._config['mcast_cfg'] = getNew_mcast_cfg()
         self._config['mcast_cfg']['mcast_ch_conf'] = new_ch_cfgs
 
@@ -767,7 +762,7 @@ class Main_CFG:
 
     def set_MCast_CFG(self, mcast_cfg: dict):
         if not mcast_cfg:
-            logger.error('Main CFG: set_MCast_CFG no Config')
+            logger.error('Main CFG: set_MCast_CFG called without config, not changed')
             return False
         self._config['mcast_cfg'] = dict(mcast_cfg)
         return True
@@ -838,7 +833,7 @@ class Main_CFG:
         try:
             self._config['bbs_fwd_statistics'][bbs_call] = copy.deepcopy(stat_dict)
         except Exception as ex:
-            logger.error(ex)
+            logger.error(f"Main CFG: FWD statistics for {bbs_call} not stored: {ex!r}")
     ############################################
     # Conn History
     def set_conn_hist(self, conn_hist: list):

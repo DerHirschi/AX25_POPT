@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (parms, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Routing-Parameter
+@syntax PA
+@see L4PARMS, ROUTING
+Zeigt die Routing-Parameter (TheNetNode PARMS)
+mit Nummer, Name, Wert und Grenzen.
+@sysop
+PA <nummer|name> <wert> ändert einen Wert (Name abkürzbar).
+Beispiel:
+  PA Min-Quality 50

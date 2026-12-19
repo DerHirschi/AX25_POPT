@@ -315,15 +315,13 @@ class APRSbeaconSettings(ttk.Frame):
 
     def _set_symbol(self, cfg_k: str):
         symbol     = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg()).get('be_symbol', '')
-        print(f"-- {symbol}")
         if not symbol:
             return
         sym1, sym2 = symbol
         img = self._aprs_icon_tab.get((sym1, sym2), None)
         if img is None:
-            print('img none')
+            logger.debug(f'APRS beacon: no icon for symbol {symbol!r}')
             return
-        print(cfg_k)
         icon_label = self._tab_vars.get(cfg_k, {}).get('icon_label')
         icon_label: ttk.Label
         icon_label.configure(image=img)

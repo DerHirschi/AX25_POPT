@@ -1,9 +1,18 @@
 from cfg.constant import LANG_IND, STATION_ID_ENCODING
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import find_decoding
 
 
 class CliCmdCliCFG(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('OP',      2, 'cmd_op',     short_key='cmd_op', area='cli'),
+        CliCmd('LANG',    4, 'cmd_lang',   short_key='cli_change_language', area='cli'),
+        CliCmd('UMLAUT',  2, 'cmd_umlaut', short_key='auto_text_encoding', area='cli'),
+        CliCmd('ENCODER', 3, 'cmd_enc',    short_key='cli_text_encoding_cmd_help', area='cli'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
 

@@ -19,6 +19,7 @@ import time
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
 from cli.cli_commands.cli_cmd_routing import CliCmdRouting
+from cli.cli_help.registry import CliCmd
 from core.routing.admin import AdminError
 from core.routing.constants import INP
 from core.routing.ip import ip_view
@@ -54,6 +55,19 @@ def parse_ip_bits(text: str, default_bits: int = 32):
 
 
 class CliCmdIp(CliCmdRouting):
+    # Commands of this module (registry, cli/cli_help/registry.py), NODE CLI only
+    CLI_CMDS = (
+        CliCmd('IPROUTE',  3, 'cmd_iproute',  short='IP Routes (Sysop: IPR a.b.c.d/bits +/- ...)', area='ip',
+               log_args='mask'),
+        CliCmd('ARP',      3, 'cmd_arp',      short='ARP Table (Sysop: ARP a.b.c.d +/- ...)', area='ip',
+               log_args='mask'),
+        CliCmd('IPADDR',   3, 'cmd_ipaddr',   short='Own IP address (Sysop: IPA a.b.c.d/bits)', area='ip',
+               log_args='mask'),
+        CliCmd('PING',     2, 'cmd_ping',     short='PING <ipaddr>', area='ip', log_args='mask'),
+        CliCmd('KERNELIF', 4, 'cmd_kernelif', short='Kernel IP interface (Sysop, TUN)', area='ip'),
+        CliCmd('IPSTAT',   3, 'cmd_ipstat',   short='IP statistics (TNN STAT I) [*]', area='ip'),
+    )
+
     """Shares the helpers of the routing commands (_engine, _args, _is_sysop, _port_name)."""
 
     def __init__(self, cli_main):

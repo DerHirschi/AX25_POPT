@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (path, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bekannte Wege zu einer Station (aus den MH-Daten)
+@syntax PATH <call> [SHORT|anzahl]
+@see MH, CONNECT
+Zeigt die Wege, über die <call> gehört wurde, mit Zeitpunkt, Port und
+Entfernung. SHORT (oder BEST, KURZ) zeigt nur den besten Weg, eine Zahl
+begrenzt die Liste (Standard 10).
+Beispiele:
+  PATH MD1ABC
+  PATH MD1ABC SHORT
