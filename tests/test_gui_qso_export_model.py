@@ -55,6 +55,16 @@ class TestCodecs(unittest.TestCase):
     def test_ascii(self):
         self.assertEqual(qe.export_bytes('Grüße – é ░', 'ascii').rstrip(b'\r\n'), b'Gruesse - e ?')
 
+    def test_ascii_umlauts_at_the_column_limit(self):
+        for text in ('ä' * 80, 'x' * 78 + 'äö', 'wort ' * 15 + 'Grüße Grüße Grüße'):
+            data = qe.export_bytes(text, 'ascii').decode('ascii')
+            lines = data.split('\r\n')[:-1]
+            self.assertTrue(all(len(x) <= 80 for x in lines), [len(x) for x in lines])
+            self.assertEqual(''.join(lines).replace(' ', ''), qe.to_ascii(text).replace(' ', ''))
+        head = qe.export_bytes('a', 'ascii', title='Ü' * 90, page_word='Sëite').decode('ascii').split('\r\n')[0]
+        self.assertEqual(len(head), 80)
+        self.assertTrue(head.endswith('Seite 1/1'))
+
     def test_unknown_codec_falls_back(self):
         self.assertEqual(qe.export_bytes('ä', 'utf-8'), 'ä\r\n'.encode('cp437'))
 

@@ -104,6 +104,10 @@ def export_bytes(text: str, codec: str = 'cp437', page_lines: int = PAGE_LINES_D
                  title: Optional[str] = None, page_word: str = 'Page', width: int = WIDTH) -> bytes:
     """The file content: pages separated by a form feed, CRLF, final line break, encoded."""
     codec = codec if codec in CODECS else CODECS[0]
+    if codec == 'ascii':            # transliterate before wrapping: 'ä' -> 'ae' makes the line longer
+        text = to_ascii(text or '')
+        title = to_ascii(title) if title is not None else None
+        page_word = to_ascii(page_word)
     pages = paginate(text, page_lines, title, page_word, width)
     content = (EOL + FORM_FEED).join(EOL.join(page) for page in pages) + EOL
     if codec == 'ascii':
