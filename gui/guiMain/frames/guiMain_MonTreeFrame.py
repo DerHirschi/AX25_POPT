@@ -146,10 +146,20 @@ class MonitorTreeFrame(ttk.Frame):
         fm_call_filter = self._mon_tree_fm_call_filter_var.get().split(' ')
         to_call_filter = self._mon_tree_to_call_filter_var.get().split(' ')
 
-        fm_call_filter = [str(x.upper()).replace(' ', '') for x in list(fm_call_filter)]
-        to_call_filter = [str(x.upper()).replace(' ', '') for x in list(to_call_filter)]
+        fm_call_filter = [x.upper() for x in fm_call_filter if x]
+        to_call_filter = [x.upper() for x in to_call_filter if x]
 
         for ax25pack_conf in ax25pack_batch:
+            from_call = ax25pack_conf.get('from_call_str', '')
+            to_call = ax25pack_conf.get('to_call_str', '')
+            port = ax25pack_conf.get('port', -1)
+            # Filter first: a frame that does not match skips only itself, not the rest of the batch
+            if (
+                    (port_filter and port_filter != str(port)) or
+                    (fm_call_filter and from_call not in fm_call_filter) or
+                    (to_call_filter and to_call not in to_call_filter)
+            ):
+                continue
 
             via = [f"{call}{'*' if c_bit else ''}" for call, c_bit in ax25pack_conf.get('via_calls_str_c_bit', [])]
             ns_nr = f"{'' if ax25pack_conf.get('ctl_nr', -1) == -1 else ax25pack_conf.get('ctl_nr', -1)}"
@@ -162,25 +172,11 @@ class MonitorTreeFrame(ttk.Frame):
             payload = payload.replace('\n', ' ')
             from_dist = user_db.get_distance(ax25pack_conf.get('from_call_str', -1))
             to_dist = user_db.get_distance(ax25pack_conf.get('to_call_str', -1))
-            from_call = ax25pack_conf.get('from_call_str', '')
-            to_call = ax25pack_conf.get('to_call_str', '')
-            port = ax25pack_conf.get('port', -1)
             ctl = ax25pack_conf.get('ctl_flag', '')
             pid = ax25pack_conf.get('pid_flag', '')
-
-            while '' in fm_call_filter:
-                fm_call_filter.remove('')
-            while '' in to_call_filter:
-                to_call_filter.remove('')
             # ctl_pack_filter  = self._mon_tree_ctl_packet_filter_var.get()
             # pid_pack_filter  = self._mon_tree_pid_packet_filter_var.get()
 
-            if (
-                    (port_filter and port_filter != str(port)) or
-                    (fm_call_filter and from_call not in fm_call_filter) or
-                    (to_call_filter and to_call not in to_call_filter)
-
-            ): return
             raw_from_call = str(from_call)
             raw_to_call = str(to_call)
             if from_dist > 0:

@@ -1,0 +1,87 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""DEV-GUI G2 monitor fixes with Tk widgets under xvfb, the main GUI is not started:
+M1 tree filter skips only the non-matching frame, M2 tree rebuild skips ports switched off."""
+import tkinter as tk
+import unittest
+from datetime import datetime
+from types import SimpleNamespace
+from tkinter import ttk
+
+from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
+
+
+class _Var:
+    def __init__(self, value):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+
+class _AnyIcon(dict):
+    """rx_tx_icons stand-in: one image for every icon key."""
+    def __init__(self, image):
+        super().__init__()
+        self._image = image
+
+    def get(self, _key, _default=None):
+        return self._image
+
+
+def frame(port=0, fm='MD1TES', to='TEST01'):
+    return dict(port=port, from_call_str=fm, to_call_str=to, rx_time=datetime(2026, 12, 19, 12, 0, 0),
+                payload=b'hello', ctl_flag='I', pid_flag='F0', tx=False)
+
+
+class TkCase(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+
+    def tearDown(self):
+        self.root.destroy()
+
+
+class TestMonitorTree(TkCase):
+    def fake_tree_frame(self, port_filter='', fm_filter='', to_filter='', ports_on=None):
+        tree = ttk.Treeview(self.root, columns=tuple(range(11)))
+        queued = []
+        gui_root = SimpleNamespace(
+            guiIcon=SimpleNamespace(rx_tx_icons=_AnyIcon(tk.PhotoImage(master=self.root, width=2, height=2))),
+            mon_port_on_vars={p: _Var(on) for p, on in (ports_on or {0: True, 1: True}).items()},
+            monitor_tree_update=lambda batch: queued.append(list(batch)),
+        )
+        fake = SimpleNamespace(
+            _mon_tree=tree,
+            _popt_handler=SimpleNamespace(get_userDB=lambda: SimpleNamespace(get_distance=lambda _c: 0)),
+            _mh=SimpleNamespace(is_dx_alarm_f_call=lambda _c: False),
+            _mon_tree_port_filter_var=_Var(port_filter),
+            _mon_tree_fm_call_filter_var=_Var(fm_filter),
+            _mon_tree_to_call_filter_var=_Var(to_filter),
+            _gui_root=gui_root,
+            mon_pack_buff=[],
+        )
+        return fake, tree, queued
+
+    def calls_in_tree(self, tree):
+        return [tree.item(i, 'values')[2] for i in tree.get_children()]
+
+    def test_m1_non_matching_frame_skips_only_itself(self):
+        fake, tree, _q = self.fake_tree_frame(fm_filter='MD1TES MD2TES')
+        batch = [frame(fm='MD1TES'), frame(fm='MD9TES'), frame(fm='MD2TES')]
+        MonitorTreeFrame.monitor_tree_update_task(fake, batch)
+        # newest on top; before the fix the batch stopped at MD9TES and MD2TES was lost
+        self.assertEqual(self.calls_in_tree(tree), ['MD2TES', 'MD1TES'])
+
+    def test_m1_port_filter(self):
+        fake, tree, _q = self.fake_tree_frame(port_filter='1')
+        MonitorTreeFrame.monitor_tree_update_task(fake, [frame(port=0), frame(port=1, fm='MD2TES'),
+                                                         frame(port=0)])
+        self.assertEqual(self.calls_in_tree(tree), ['MD2TES'])
+
+
+if __name__ == '__main__':
+    unittest.main()
