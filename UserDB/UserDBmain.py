@@ -4,8 +4,10 @@ TODO: Cleanup/Again/Crap/Bullshit/Kurva
 # import datetime
 import os
 import pickle
+import functools
 import json
 import shutil
+import threading
 import time
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -97,9 +99,22 @@ class Client(object):
         for name in _CLIENT_MUTABLE_DEFAULTS:
             setattr(self, name, list(getattr(Client, name)))
 
+def _locked(method):
+    """ U5: runs the method under UserDB._lock. Port threads, the core tasker, PRP and the GUI
+    add, delete and iterate entries at the same time; without the lock save_data() could fail with
+    'dictionary changed size during iteration'. """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class UserDB:
     def __init__(self):
         # print("User-DB Init")
+        self._lock = threading.RLock()          # self.db: add/delete/iterate (U5)
+        self._save_lock = threading.Lock()      # one write at a time, newest snapshot last
         self._logTag = "User-DB: "
         logger.info("User-DB: Init")
         self.not_public_vars = [    # TODO public Vars or new CLI CMD / CLI-Tab
@@ -277,6 +292,7 @@ class UserDB:
             return {}
         return data
 
+    @_locked
     def get_entry(self, call_str: str, add_new=True, with_ssid=False):
         if not hasattr(call_str, 'upper'):
             call_str = str(call_str)
@@ -302,6 +318,7 @@ class UserDB:
         return None
 
 
+    @_locked
     def _new_entry(self, call_str):
         call_str = call_str.upper()
         if call_str in MH_BEACON_FILTER:
@@ -322,6 +339,7 @@ class UserDB:
         self.db[call_str].last_edit = conv_time_DE_str()
         return self.db[call_str]
 
+    @_locked
     def del_entry(self, call_str: str):
         if call_str in self.db.keys():
             del self.db[call_str]
@@ -362,6 +380,7 @@ class UserDB:
         for k in list(self.db.keys()):
             self.set_distance(k)
 
+    @_locked
     def get_keys_by_typ(self, typ='SYSOP'):
         ret = []
         for k in list(self.db.keys()):
@@ -369,6 +388,7 @@ class UserDB:
                 ret.append(k)
         return ret
 
+    @_locked
     def get_keys_by_sysop(self, sysop: str):
         ret = {
             'NODE': [],
@@ -382,6 +402,7 @@ class UserDB:
                     ret[self.db[k].TYP] = [k]
         return ret
 
+    @_locked
     def update_var_fm_dbentry(self, fm_key: str, to_key: str):
         if fm_key not in self.db.keys():
             return
@@ -423,6 +444,7 @@ class UserDB:
 
         # self.db[to_key] = new_obj
 
+    @_locked
     def get_sort_entr(self, flag_str: str, reverse: bool):
         # TODO Move to UserDBtreeview
         temp = {}
@@ -500,6 +522,7 @@ class UserDB:
         ent.Lat, ent.Lon = locator_to_coordinates(ent.LOC)
         return True
 
+    @_locked
     def get_AXIP(self, call_str):
         ret = self.db.get(call_str, None)
         if ret:
@@ -510,6 +533,7 @@ class UserDB:
             return ret.AXIP
         return '', 0
 
+    @_locked
     def set_AXIP(self, call_str: str, axip: tuple, new_user=False):
         if not all((call_str, axip)):
             return False
@@ -522,6 +546,7 @@ class UserDB:
         self.db[call_str].AXIP = tuple(axip)
         return True
 
+    @_locked
     def set_PRmail_BBS_address(self, address: str, ):
         call_str = address.split('.')[0]
         if not call_str:
@@ -533,6 +558,7 @@ class UserDB:
             ent.TYP = 'BBS'
         ent.PRmail = address
 
+    @_locked
     def set_PRmail_address(self, address: str, overwrite = False):
         if not address:
             return
@@ -550,6 +576,7 @@ class UserDB:
         if '@' in address:
             ent.PRmail = address
 
+    @_locked
     def get_all_PRmail(self):
         ret = []
         for k in list(self.db.keys()):
@@ -558,11 +585,13 @@ class UserDB:
                     ret.append(self.db[k].PRmail)
         return ret
 
+    @_locked
     def get_PRmail(self, call: str):
         return self.db.get(call, Client).PRmail
 
     ##########################################
     # Rechte
+    @_locked
     def rename_right_level(self, old_level_name: str, new_level_name: str):
         for call, db_entry in self.db.items():
             db_entry: Client
@@ -571,6 +600,7 @@ class UserDB:
                     db_entry.rights = new_level_name
 
     ##########################################
+    @_locked
     def get_database(self):
         return dict(self.db)
 
@@ -581,14 +611,17 @@ class UserDB:
         if self._save_blocked:
             logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
             return
-        for k, db_entry in self.db.items():
-            # U2: None = never connected; conv_time_DE_str(None) would store "now"
-            if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
-                db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
-        tmp = cleanup_obj_dict(self.db)
         try:
-            # atomic: a failing dump no longer truncates the user DB file
-            write_file_atomic(CFG_user_db_json, lambda savefile: json.dump(tmp, savefile), binary=False)
+            with self._save_lock:
+                # U5: snapshot (as JSON text) under the lock, the slow write outside of it
+                with self._lock:
+                    for k, db_entry in self.db.items():
+                        # U2: None = never connected; conv_time_DE_str(None) would store "now"
+                        if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
+                            db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
+                    data = json.dumps(cleanup_obj_dict(self.db))
+                # atomic: a failing dump no longer truncates the user DB file
+                write_file_atomic(CFG_user_db_json, lambda savefile: savefile.write(data), binary=False)
         except FileNotFoundError as e:
             # print("ERROR SAVE ClientDB: " + str(e))
             logger.error("User-DB: Save User-DB > " + str(e))

@@ -136,6 +136,9 @@ Fixes:
 - User-DB: Beim Speichern wurde für Stationen ohne jede Verbindung die Speicherzeit als
   "letzte Verbindung" eingetragen; neue Einträge trugen als "zuletzt bearbeitet" die Startzeit
   des Programms. Bereits gespeicherte falsche Werte bleiben vorerst stehen.
+- User-DB: Das Speichern konnte mit "dictionary changed size during iteration" abbrechen, wenn
+  gleichzeitig eine Station gehört oder angelegt wurde (Ports, APRS, BBS, PRP, GUI). Zugriffe auf
+  die User-DB sind jetzt gegeneinander gesperrt.
 
 Optimierung/Änderungen:
 - Speichern: Der Autosave schreibt die Hauptkonfiguration jetzt im Hintergrund (eigener

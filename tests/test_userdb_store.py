@@ -222,6 +222,40 @@ class ClientDefaultsTest(unittest.TestCase):
         self.assertEqual(sorted(convert_obj_to_dict(Client())), sorted(OLD_FIELDS))
 
 
+class UserDBConcurrencyTest(TmpDataDirMixin, unittest.TestCase):
+    """ Report U5: entries added by another thread while save_data() iterates. """
+
+    def test_add_from_other_thread_during_save(self):
+        import threading
+        from UserDB.UserDBmain import Client
+        db = _new_db()
+        started = []
+
+        class _Trigger(Client):
+            @property
+            def Name(self):
+                # read while save_data() snapshots the entries: a port thread adds a station now
+                if not started:
+                    worker = threading.Thread(target=db.get_entry, args=('MD9NEW',), kwargs={'add_new': True})
+                    started.append(worker)
+                    worker.start()
+                    worker.join(0.3)        # with the lock it waits until the snapshot is done
+                return 'x'
+
+        for n in range(5):
+            db.db[f'MD{n}ABC'] = Client()
+        db.db['MD1TRG'] = _Trigger()
+        from cfg.logger_config import logger
+        with self.assertLogs(logger, level='INFO') as logs:
+            db.save_data()
+        started[0].join(2)
+        self.assertFalse([r for r in logs.records if r.levelname == 'ERROR'], logs.output)
+        with open('data/UserDB.json') as file:
+            saved = json.load(file)
+        self.assertIn('MD1TRG', saved)
+        self.assertIn('MD9NEW', db.db)
+
+
 class _NoCtx:
     def __enter__(self):
         return self
