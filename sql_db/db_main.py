@@ -61,6 +61,14 @@ class SQL_Database:
             self.bbs_get_fwdPaths()
         """
 
+    @staticmethod
+    def _in_list(values) -> tuple:
+        """ Bound parameters for SQL "IN (...)": ('(%s,%s)', (a, b)). Empty list: '(NULL)' (matches nothing). """
+        values = tuple(values)
+        if not values:
+            return '(NULL)', ()
+        return '(' + ','.join(['%s'] * len(values)) + ')', values
+
     def __del__(self):
         if self.db:
             self.db.close()
@@ -301,8 +309,8 @@ class SQL_Database:
             logger.warning(f"BBS BID_MID SQL Injection Warning. !!")
             return False
         # query = f"SELECT EXISTS(SELECT pms_pn_msg.BID FROM pms_pn_msg WHERE BID = 'MD2SAW');"
-        query = f"SELECT EXISTS(SELECT pms_in_msg.BID FROM pms_in_msg WHERE BID = '{bid_mid}');"
-        return bool(self._send_query(query)[0][0])
+        query = "SELECT EXISTS(SELECT pms_in_msg.BID FROM pms_in_msg WHERE BID = %s);"
+        return bool(self._send_query_bin(query, (bid_mid,))[0][0])
 
     def bbs_check_fwdID_exists(self, fwd_id: str):
         query = f"SELECT EXISTS(SELECT FWDID FROM pms_fwd_q WHERE FWDID = '{fwd_id}');"
@@ -756,9 +764,9 @@ class SQL_Database:
                  "FROM pms_in_msg "
                  f"WHERE NOT flag='DL' "
                  f"and NOT flag='H' "
-                 f"and to_call='{call}' or typ='B' "
+                 "and to_call=%s or typ='B' "
                  f"ORDER BY MSGID DESC ;")
-        res = self._commit_query(query)
+        res = self._commit_query_bin(query, (call,))
         # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
@@ -846,8 +854,8 @@ class SQL_Database:
                  "FROM pms_in_msg "
                  f"WHERE NOT flag='DL' "
                  f"and NOT flag='H' "
-                 f"and to_call='{call}' and typ='P';")
-        res = self._commit_query(query)
+                 "and to_call=%s and typ='P';")
+        res = self._commit_query_bin(query, (call,))
         # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
@@ -950,15 +958,15 @@ class SQL_Database:
         self._commit_query(query)
 
     def bbs_set_all_pn_msg_notNew_for_call(self, call: str):
-        query = f"UPDATE pms_in_msg SET new=0 WHERE typ='P' and to_call='{call}';"
-        self._commit_query(query)
+        query = "UPDATE pms_in_msg SET new=0 WHERE typ='P' and to_call=%s;"
+        self._commit_query_bin(query, (call,))
 
     def bbs_get_new_pn_msgCount_for_Call(self, call: str):
         query = ("SELECT MSGID, "
                  "COUNT(*) "
                  "FROM pms_in_msg "
-                 f"WHERE NOT flag='DL' and to_call='{call}' and typ='P' and new=1;")
-        res = self._send_query(query)
+                 "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=1;")
+        res = self._send_query_bin(query, (call,))
         try:
             return int(res[0][1])
         except (IndexError, ValueError):
@@ -971,9 +979,9 @@ class SQL_Database:
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and "
                  "typ='P' and "
-                 f"MSGID='{msg_id}' and "
-                 f"to_call='{call}';")
-        res = self._commit_query(query)
+                 "MSGID=%s and "
+                 "to_call=%s;")
+        res = self._commit_query_bin(query, (msg_id, call))
         # print(f"PN res: {res}")
         return res
 
@@ -1338,17 +1346,17 @@ class SQL_Database:
     def bbs_del_old_pn_msg_by_call(self, call: str):
         query = ("SELECT MSGID "
                  "FROM pms_in_msg "
-                 f"WHERE NOT flag='DL' and to_call='{call}' and typ='P' and new=0;")
-        res = self._send_query(query)
+                 "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=0;")
+        res = self._send_query_bin(query, (call,))
         if not res:
             return []
 
         id_list = [str(x[0]) for x in res]
-        id_str = '(' + ','.join(id_list) + ')'
+        id_str, id_data = self._in_list([x[0] for x in res])
 
         query = ("UPDATE pms_in_msg SET flag='DL' "
                  f"WHERE MSGID in {id_str};")
-        self._commit_query(query)
+        self._commit_query_bin(query, id_data)
         return id_list
 
     def bbs_del_in_msg_by_BID(self, bid: str):
@@ -1400,23 +1408,22 @@ class SQL_Database:
 
     def bbs_del_pn_in_msg_by_IDs(self, msg_ids: list, call: str):
         # id_str = convert_list(msg_ids)
-        id_list = [str(x) for x in msg_ids]
-        id_str = '(' + ','.join(id_list) + ')'
+        id_str, id_data = self._in_list(msg_ids)
 
         query = ("SELECT MSGID FROM pms_in_msg "
                  f"WHERE MSGID in {id_str} "
                  f"and typ='P' "
                  f"and NOT flag='DL' "
-                 f"and to_call='{call}' "
-                 f";")
-        ret = self._send_query(query)
+                 "and to_call=%s "
+                 ";")
+        ret = self._send_query_bin(query, id_data + (call,))
         query = ("UPDATE pms_in_msg SET flag='DL' "
                  f"WHERE MSGID in {id_str} "
                  f"and typ='P' "
                  f"and NOT flag='DL' "
-                 f"and to_call='{call}' "
-                 f";")
-        self._commit_query(query)
+                 "and to_call=%s "
+                 ";")
+        self._commit_query_bin(query, id_data + (call,))
         return ret
 
     def bbs_del_out_msg_by_BID(self, bid: str):
