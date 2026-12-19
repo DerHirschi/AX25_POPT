@@ -123,6 +123,18 @@ class TestStatWindow(unittest.TestCase):
         self.assertNotEqual(m.span, span)
         self.assertIn('disabled', self.win._back_btn.state())
 
+    def test_menu_delete_all_resets_port_statistics(self):
+        from unittest.mock import MagicMock, patch
+        from gui.plots.statistic import window as wmod
+        mh = MagicMock()
+        self.root_win.get_PH_mainGUI = lambda: SimpleNamespace(get_statistics=lambda: self.hub, get_MH=mh)
+        with patch.object(wmod.messagebox, 'askokcancel', return_value=False):
+            self.win._reset_port_stat()
+        mh.PortStat_reset.assert_not_called()
+        with patch.object(wmod.messagebox, 'askokcancel', return_value=True):
+            self.win._reset_port_stat()
+        mh.PortStat_reset.assert_called_once_with()
+
     def test_close_cancels_timers_and_deregisters(self):
         self.assertTrue(self.win._after_ids)
         gen = self.win._gen

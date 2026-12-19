@@ -90,6 +90,8 @@ Fixes:
   Vergleichszeitraum gestrichelt; im Graph ziehen wählt den Zeitraum; Hell/Dunkel wie die
   übrigen Fenster; Werte in den eingestellten Einheiten.
 - Statistik-Hub: Fragten zwei Stellen dasselbe gleichzeitig ab, bekam nur die erste eine Antwort.
+- Das neue Statistik-Fenster ersetzt die bisherige Port-Statistik (Menü Tools › Statistik).
+  "Daten › Alles löschen" bleibt erhalten.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des

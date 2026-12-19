@@ -11,7 +11,7 @@ import gc
 import queue
 import tkinter as tk
 from datetime import datetime
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
 from gui.guiToplevelBase import PoPTToplevel
@@ -62,6 +62,11 @@ class StatWindow(PoPTToplevel):
     # ================================================================ layout
     def _build(self):
         s = self._getTabStr
+        menubar = tk.Menu(self, tearoff=False)
+        data_menu = tk.Menu(menubar, tearoff=False)
+        data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
+        menubar.add_cascade(label=s('data'), menu=data_menu, underline=0)
+        self.config(menu=menubar)
         bar = ttk.Frame(self)
         bar.pack(fill=tk.X, padx=4, pady=(4, 0))
         self._period_btn = {}
@@ -109,6 +114,17 @@ class StatWindow(PoPTToplevel):
 
         self._status = ttk.Label(self, text='', anchor=tk.W)
         self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
+
+    def _reset_port_stat(self):
+        """ menu Data > delete all: the port statistics (as in the former port statistics window) """
+        getter = getattr(self._root_win, 'get_PH_mainGUI', None)
+        mh = getattr(getter(), 'get_MH', None) if callable(getter) else None
+        if mh is None:
+            return
+        if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
+                                  message=self._getTabStr('msg_box_delete_data_msg'), parent=self):
+            mh.PortStat_reset()
+            self._reload()
 
     def _call(self, fnc, *args):
         if self.model is None:
