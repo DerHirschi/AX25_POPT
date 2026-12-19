@@ -1,9 +1,13 @@
-""" B0 bug fixes in bbs/ (F3, F4, O1, F15) – no port handler, no GUI, no DB file. """
+""" B0 bug fixes in bbs/ (F3, F4, O1, F15, B0.12, B5) – no port handler, no GUI, no DB file. """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import logging
 import unittest
 
-from bbs.bbs_fnc import build_fwd_proposal, parse_path_line
+import unittest.mock
+from unittest.mock import MagicMock
+
+from bbs.bbs_fnc import build_fwd_proposal, parse_path_line, parse_forward_header, fs_answer, parse_fs_line
+from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_main import BBS
 
 
@@ -103,6 +107,88 @@ class TestPathLineLogLevel(unittest.TestCase):
         with self.assertNoLogs(level=logging.WARNING) if hasattr(self, 'assertNoLogs') else _NoCheck():
             data = parse_path_line(line)
         self.assertEqual('328_MD5BBS', data.get('bid'))
+
+
+class TestFsAnswer(unittest.TestCase):
+    """ B5/O2: only + - = without B1, hold is received ('+') and held locally. """
+
+    def test_without_b1(self):
+        self.assertEqual('++--=-', fs_answer('+H-R=E', b1=False))
+
+    def test_with_b1(self):
+        self.assertEqual('+H-R=E', fs_answer('+H-R=E', b1=True))
+
+
+class TestProposals(unittest.TestCase):
+    """ B0.12: proposals are read lossless, a short line gives one '-' and no shift. """
+
+    def test_short_line_is_none(self):
+        self.assertIsNone(parse_forward_header('FB P MD7ABC MD8BBS'))
+
+    def test_double_blank(self):
+        msg = parse_forward_header('FB B MD7ABC  WW TEST 614_MD9BBS 100')
+        self.assertEqual(('WW', 'TEST'), (msg['recipient_bbs'], msg['receiver']))
+
+    def _conn(self):
+        c = object.__new__(BBSConnection)
+        c._logTag = 'T '
+        c._dest_bbs_call = 'MD7BOX'
+        c._bbs = MagicMock()
+        c._bbs.check_reject_tab.return_value = ''
+        c._bbs.is_bid_in_db.return_value = '+'
+        c._bbs.insert_incoming_fwd_bid.return_value = True
+        return c
+
+    def test_high_byte_bid_kept_and_answers_aligned(self):
+        c = self._conn()
+        lines = [b'FB P MD7ABC MD8BBS MD8XYZ 61\xd7MD7BOX00W 100',
+                 b'FB P MD7ABC',
+                 b'FB B MD7ABC WW TEST 614_MD9BBS 100',
+                 b'F> 52']
+        answers, trigger = c._parse_header(lines)
+        self.assertEqual('+R+', answers)
+        self.assertEqual('+-+', fs_answer(answers, b1=False))
+        self.assertIn('61\xd7MD7BOX00W', c._rx_msg_header)
+        self.assertIn('614_MD9BBS', c._rx_msg_header)
+        self.assertTrue(trigger)
+
+
+class TestFsOffset(unittest.TestCase):
+    """ B0.7/F5: '!offset' is one answer, an offset > 0 ends the session without sending. """
+
+    def test_tokens(self):
+        self.assertEqual([('+', 0), ('!', 1234), ('-', 0), ('!', 0), ('=', 0)], parse_fs_line('FS +!1234-A='))
+
+    def _conn(self, fs):
+        c = object.__new__(BBSConnection)
+        c._logTag = 'T '
+        c._dest_bbs_call = 'MD7BOX'
+        c._bbs = MagicMock()
+        c._db = MagicMock()
+        c._rx_buff = fs + b'\r'
+        c._tx_msg_BIDs = ['1_MD1BBS', '2_MD1BBS', '3_MD1BBS']
+        c._tx_msg_header = b'x'
+        c._send_next_time = []
+        c._get_fwd_id = lambda bid: bid + '-MD7BOX'
+        c._tx_out_msg_by_bid = MagicMock()
+        c.end_conn = MagicMock()
+        c._state = 5
+        return c
+
+    def test_offset_sends_nothing(self):
+        c = self._conn(b'FS +!1234-')
+        c._wait_f_accept_msg()
+        c._tx_out_msg_by_bid.assert_not_called()
+        self.assertEqual(3, c._bbs.ack_next_fwd_q.call_count)
+        self.assertEqual(21, c._state)
+        c.end_conn.assert_called_once()
+
+    def test_offset_zero_is_accept(self):
+        c = self._conn(b'FS !0-+')
+        c._wait_f_accept_msg()
+        self.assertEqual([unittest.mock.call('1_MD1BBS'), unittest.mock.call('3_MD1BBS')],
+                         c._tx_out_msg_by_bid.call_args_list)
+        self.assertEqual(3, c._state)
 
 
 class _NoCheck:

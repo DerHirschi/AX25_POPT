@@ -3,7 +3,8 @@ import time
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, EOM, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
-from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, split_fwd_message, prefer_head_value
+from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
+    split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
 from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import find_eol
 from cfg.logger_config import logger, BBS_LOG
@@ -82,6 +83,10 @@ class BBSConnection:
             self._state = 21
             self.end_conn()
 
+
+    def _is_b1_mode(self) -> bool:
+        """ B1 (FBB extended, FS with H/R/E/!offset) only if both sides announced it. """
+        return 'B' in self._feat_flag and '1' in self._feat_flag
 
     def _check_feature_flags(self):
         if not self._my_stat_id:
@@ -301,6 +306,7 @@ class BBSConnection:
     ###########################
     # States
     def _init_rev_fwd(self):
+        self._rx_buff = b''
         self._send_my_bbs_flag()
         self._handshake = True
         self._state = 20
@@ -348,7 +354,8 @@ class BBSConnection:
         if rx_lines:
             self._ack_out_msg()
             ret = self._parse_header(rx_lines)
-            self._connection_tx(b'FS ' + ret[0].encode('ASCII', 'ignore') + b'\r')
+            fs_line = fs_answer(ret[0], b1=self._is_b1_mode())
+            self._connection_tx(b'FS ' + fs_line.encode('ASCII', 'ignore') + b'\r')
             if ret[1]:
                 self._state = 4
             else:
@@ -435,11 +442,29 @@ class BBSConnection:
             if b'FS' in el:
                 fs_line = el.decode('ASCII', 'ignore')
                 break
-        self._tx_fs_list = fs_line.replace('FS', '').replace(' ', '')
+        tokens = parse_fs_line(fs_line)
+        self._tx_fs_list = ''.join(code for code, _ in tokens)
         bids = list(self._tx_msg_BIDs)
+        if len(tokens) != len(bids):
+            BBS_LOG.warning(self._logTag + f"FS answers ({len(tokens)}) != proposals ({len(bids)}): {fs_line}")
+        if any(code == '!' and offset for code, offset in tokens):
+            # B0.7/F5: resume was not negotiated (no B1). Sending any mail of this block would let
+            # the partner take it as the rest of the '!' mail: send nothing, retry all next time.
+            BBS_LOG.warning(self._logTag + f"FS with offset, resume not supported, ending session: {fs_line}")
+            for bid in bids:
+                fwd_id = self._get_fwd_id(bid)
+                self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
+                self._bbs.ack_next_fwd_q(fwd_id, 'SW')
+            self._tx_msg_header = b''
+            self._state = 21
+            self.end_conn()
+            return True
         i = 0
-        for flag in self._tx_fs_list:
+        for flag, offset in tokens[:len(bids)]:
             fwd_id = self._get_fwd_id(bids[i])
+            if flag == '!' and not offset:
+                # '!0' = accepted from the start
+                flag = '+'
             if flag in FWD_OK:
                 self._tx_out_msg_by_bid(bids[i])
             elif flag in FWD_N_OK:
@@ -460,12 +485,9 @@ class BBSConnection:
                 self._bbs.send_sysop_msg(topic='ERROR MAIL', msg=f'MSG: {bids[i]}\rFWD-ID: {fwd_id}\rError by {self._dest_bbs_call}')
                 # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'EE')
                 self._bbs.ack_next_fwd_q(fwd_id, 'EE')
-            elif flag in FWD_ERR_OFFSET:  # TODO Offset
-                # print("BBS FWD Prot Error! OFFSET Error not implemented yet")
-                BBS_LOG.error(self._logTag + "BBS FWD Prot Error! OFFSET Error not implemented yet")
-                # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'EO')
-                self._bbs.ack_next_fwd_q(fwd_id, 'EO')
-                # ABORT ?
+            else:
+                BBS_LOG.warning(self._logTag + f"Unknown FS answer '{flag}' for {bids[i]}")
+                self._bbs.ack_next_fwd_q(fwd_id, 'EE')
             i += 1
             # self._tx_msg_BIDs = self._tx_msg_BIDs[1:]
         self._tx_msg_header = b''
@@ -616,13 +638,8 @@ class BBSConnection:
         pn_check = ''
         trigger = False
         for el in header_lines:
-            try:
-                el = el.decode('ASCII')
-            except UnicodeDecodeError as e:
-                # Error
-                BBS_LOG.error(logTag + f"Decoding Error: {e} - Header-Line: {el}")
-                #pn_check += FWD_RESP_REJ
-                el = el.decode('ASCII', 'ignore')
+            # B0.12: lossless (latin-1); OpenBCM 2.0.0 sent BIDs with bytes > 127, 'ignore' changed the BID
+            el = el.decode('latin-1')
             if el[:2] in ['FB', 'FA']:
                 msg = parse_forward_header(el)
                 if not msg:

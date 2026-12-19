@@ -23,6 +23,35 @@ def generate_sid(features=("F", "M", "H")):
     return sid
 
 
+def parse_fs_line(fs_line: str) -> list:
+    """
+    B0.7/F5: split the answers of an FS line into tokens. '!offset'/'Aoffset' is one token
+    ('!', offset); a char by char loop gave every digit its own BID before.
+    Returns [(code, offset), ...], offset only for '!'.
+    """
+    body = fs_line.strip()
+    if body[:2].upper() == 'FS':
+        body = body[2:]
+    ret = []
+    for m in re.finditer(r'([!A])(\d*)|([^\s])', body):
+        if m.group(1):
+            ret.append(('!', int(m.group(2) or 0)))
+        else:
+            ret.append((m.group(3), 0))
+    return ret
+
+
+def fs_answer(answers: str, b1: bool) -> str:
+    """
+    B5/O2: without negotiated B1 the FS line may only hold '+', '-', '='.
+    'H' (hold) is answered '+': the mail is received and held locally, the partner sees nothing.
+    'R' (reject) and 'E' (error) become '-'.
+    """
+    if b1:
+        return answers
+    return ''.join({'H': '+', 'R': '-', 'E': '-'}.get(c, c) for c in answers)
+
+
 def build_fwd_proposal(typ: str, from_call: str, to_bbs: str, to_bbs_call: str, to_call: str, bid: str, size) -> str:
     """
     Proposal body without the FA/FB prefix: 'P FROM @BBS TO BID SIZE'.
@@ -133,8 +162,12 @@ def parse_forward_header(header):
     # FB B DBO527 SAW    STATUS 4CWDBO527004 109836
     # FB B MD2SAW SAW    TEST   11139-MD2BBS 5
     # FA B DX0SAW EU     MH     61157_DX0SAW 8082 365 < WB / WinBOX
-    hdr = header.split(' ')
+    hdr = header.split()
     bin_mode = False
+    if len(hdr) < 7:
+        # B0.12/F9: a short line must give None, not an IndexError for the whole block
+        logger.error(f"Header len < 7: {header}")
+        return None
     if len(hdr) > 8:
         logger.error(f"Header len > 8: {header}")
         return None
