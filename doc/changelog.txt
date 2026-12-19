@@ -73,6 +73,10 @@ Fixes:
 - Dual-Port-Monitor: Textfelder und Puffer wuchsen ohne Grenze (jetzt wie der Monitor).
 - Karten (MH, APRS, Locator-Rechner, User-DB, Routing): seltenes Einfrieren der GUI beim
   Laden von Kartenkacheln behoben (Kachelbilder entstehen nur noch im GUI-Thread).
+- Connect-History (Seitenleisten, MH-Fenster): Die Tabellen zeigen die neuesten 500 bzw. 2000
+  Verbindungen statt aller (die gespeicherte Historie bleibt vollständig); Löschen der Historie
+  im MH-Fenster leert jetzt auch die Seitenleisten. Anzeige "Total" im MH-Fenster zählt die
+  angezeigten Zeilen.
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits

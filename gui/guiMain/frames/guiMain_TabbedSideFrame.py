@@ -7,7 +7,9 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP, CLI_TYP_D
     CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab, conv_timestamp_delta
+from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab
+from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, fetch_conn_hist, side_row, image_key
+from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
@@ -42,8 +44,8 @@ class SideTabbedFrame:
         self._trace_tree_data_old   = {}
         # Connect Tab
         self._connects_iid_map  = {}  # Map: ch_id -> Treeview IID
-        # Connect History
-        self._old_conn_hist_len = 0
+        # Connect History (G3: display limit, reset detection – conn_hist_model)
+        self._conn_hist_feed = ConnHistFeed(SIDE_MAX_ROWS)
         ##########################################
         # GUI Vars
         self._max_frame_var  = tk.StringVar( frame, value='1')
@@ -684,6 +686,7 @@ class SideTabbedFrame:
         #self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         #self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
         self._conn_his_tab.pack(fill='both', expand=True)
+        self._conn_his_rows = BoundedTree(self._conn_his_tab, SIDE_MAX_ROWS)
         ######################################
         # Btn Frame
         btn_frame3 = ttk.Frame(main_f)
@@ -986,46 +989,13 @@ class SideTabbedFrame:
                 self._connects_iid_map[ch_id] = iid
 
     def _update_conn_his(self):
-        mh = self._get_mh()
-        if not hasattr(mh, 'get_conn_hist'):
+        rebuild, entries = self._conn_hist_feed.update(fetch_conn_hist(self._get_mh()))
+        rows = feed_rows(entries, side_row, self._conn_typ_icon_tab, image_key)
+        if rebuild:
+            self._conn_his_rows.fill(rows)
             return
-        conn_history = mh.get_conn_hist()
-        if len(conn_history) == self._old_conn_hist_len:
-            return
-        new_entries = conn_history[self._old_conn_hist_len:]
-        for ent in new_entries:  # Reversed, um neueste zuerst einzufügen
-            ent: dict
-            typ = ent.get('typ', '')
-            image_typ = str(ent.get('image_typ', ''))
-
-            image = self._conn_typ_icon_tab.get(image_typ, None)
-            tags = ()  # Optional: tags = ('disco',) if ent.disco else ()
-
-            # Formatiere Dauer (dauer: Time)
-            if ent.get('disco', False):
-                duration_str = conv_timestamp_delta(ent.get('duration'))
-            else:
-                duration_str = "--:--:--"
-
-            # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
-
-            ent_values = (
-                ent.get('ch_id', 0),           # channel
-                ent.get('from_call' ,''),       # call (To)
-                ent.get('own_call', ''),   # own_call (Station)
-                ent.get('port_id', -1),    # port
-                ent.get('distance', -1),    # Distance
-                typ,  # typ
-                duration_str,  # dauer (Time)
-                time_str,  # time (Duration)
-            )
-            if image:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
-            else:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
-
-        self._old_conn_hist_len = len(conn_history)
+        for values, image, tags in rows:
+            self._conn_his_rows.add(values, image, tags)
 
     ################################################
     # MH

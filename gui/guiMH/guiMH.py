@@ -10,8 +10,11 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CL
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
-from fnc.str_fnc import conv_time_DE_str, get_strTab, conv_timestamp_delta, format_number
+from fnc.str_fnc import conv_time_DE_str, get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
+from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_conn_hist, mh_row, mh_filter, \
+    image_key
+from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
@@ -46,7 +49,7 @@ class MHWin(tk.Toplevel):
         # Vars
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
-        self._old_conn_hist_len      = 0
+        self._conn_hist_feed         = ConnHistFeed(MH_MAX_ROWS)   # G3: display limit, reset detection
         self._old_alarm_his_len      = 0
         self._old_mh_data            = {}
         self._rev_ent                = False
@@ -304,6 +307,7 @@ class MHWin(tk.Toplevel):
 
         scrollbar_y = ttk.Scrollbar(co_tree_f, orient='vertical', command=self._conn_his_tab.yview)
         self._conn_his_tab.configure(yscrollcommand=scrollbar_y.set)
+        self._conn_his_rows = BoundedTree(self._conn_his_tab, MH_MAX_ROWS)
         scrollbar_y.pack(side='left', fill='y')
 
         # self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
@@ -613,67 +617,15 @@ class MHWin(tk.Toplevel):
     ##########################
     # Connection History
     def _update_conn_his(self):
-        mh = self.get_mh()
-        if not hasattr(mh, 'get_conn_hist'):
-            return
-        conn_history = mh.get_conn_hist()
-        if len(conn_history) == self._old_conn_hist_len:
-            return
-        new_entries = conn_history[self._old_conn_hist_len:]
-        port_filter_var = self._port_filter_var.get()
-        typ_filter_var  = self._typ_filter_var.get()
-        n = 0
-        for ent in new_entries:  # Reversed, um neueste zuerst einzufügen
-            ent: dict
-            port = ent.get('port_id', -1)
-            typ  = ent.get('typ', '')
-            if port_filter_var and port_filter_var != str(port):
-                continue
-
-            if typ_filter_var and typ != {
-                'FWD': CLI_TYP_TASK_FWD,
-            }.get(typ_filter_var, typ_filter_var):
-                continue
-
-            image_typ = str(ent.get('image_typ', ''))
-
-            image = self._conn_typ_icon_tab.get(image_typ, None)
-            tags = ()  # Optional: tags = ('disco',) if ent.disco else ()
-
-            # Formatiere Dauer (dauer: Time)
-            if ent.get('disco', False):
-                duration_str = conv_timestamp_delta(ent.get('duration'))
-            else:
-                duration_str = "--:--:--"
-
-            # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
-
-            ent_values = (
-                ent.get('ch_id', 0),        # channel
-                ent.get('from_call' ,''),   # call (To)
-                ent.get('own_call', ''),    # own_call (Station)
-                port,     # port
-                ent.get('distance', -1),    # Distance
-                ent.get('locator', ''),
-                typ,  # typ
-                '>'.join(ent.get('via', [])),
-                duration_str,  # dauer (Time)
-                format_number(ent.get('tx_bytes_n', 0)),  #
-                format_number(ent.get('rx_bytes_n', 0)),  #
-                format_number(ent.get('tx_pack_n', 0)),  #
-                format_number(ent.get('rx_pack_n', 0)),  #
-                time_str,  # time (Duration)
-            )
-            if image:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
-            else:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
-
-            n += 1
-
-        self._update_conn_hist_label(n)
-        self._old_conn_hist_len = len(conn_history)
+        rebuild, entries = self._conn_hist_feed.update(fetch_conn_hist(self.get_mh()))
+        rows = feed_rows(entries, mh_row, self._conn_typ_icon_tab, image_key)
+        if rebuild:
+            self._conn_his_rows.fill(rows)
+        else:
+            for values, image, tags in rows:
+                self._conn_his_rows.add(values, image, tags)
+        if rebuild or rows:
+            self._update_conn_hist_label(len(self._conn_his_rows))
 
     def _sort_conn_his(self, flag: str):
         # Thanks Grok-AI
@@ -719,9 +671,7 @@ class MHWin(tk.Toplevel):
             self._conn_his_tab.move(k, '', index)
 
     def _on_filter_select(self):
-        for i in self._conn_his_tab.get_children():
-            self._conn_his_tab.delete(i)
-        self._old_conn_hist_len = 0
+        self._conn_hist_feed.set_filter(mh_filter(self._port_filter_var.get(), self._typ_filter_var.get()))
         self._update_conn_his()
     ##########################
     # DX History
@@ -1072,8 +1022,7 @@ class MHWin(tk.Toplevel):
                                   message=self._getTabStr('msg_box_delete_data_msg'), parent=self):
             mh = self.get_mh()
             mh.reset_conn_hist()
-            self._old_conn_hist_len = 0
-            delete_tree(self._conn_his_tab)
+            self._conn_hist_feed.reset()
             self._update_conn_his()
 
     def _reset_tracer_history(self):
