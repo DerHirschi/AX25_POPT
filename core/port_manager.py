@@ -118,7 +118,7 @@ class PortManager:
             port = self.ax25_ports[port_id]
             port.set_block_incoming_conn(0)
         except Exception as ex:
-            logger.error(f"PortManager: Error Reinit port: {ex}")
+            logger.error(f'PortManager: port reinit failed: {ex!r}', exc_info=True)
         if hasattr(self._popt_handler, 'pipe_manager'):
             self._popt_handler.pipe_manager.pipeTool_init_by_port(port_id)
         ##########################
