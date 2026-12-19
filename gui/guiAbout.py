@@ -1,40 +1,18 @@
-import tkinter as tk
 from tkinter import ttk
 from cfg.constant import VER
-from cfg.logger_config import logger
 from PIL import Image, ImageTk  # Für bessere Bildbehandlung (optional aber empfohlen)
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiToplevelBase import PoPTToplevel
 
 
-class About(tk.Toplevel):
+class About(PoPTToplevel):
     def __init__(self, main_win):
-        tk.Toplevel.__init__(self, master=main_win.main_win)
+        # settings slot 'about' (open_settings_window): no manager_attr, see destroy_win
+        super().__init__(main_win, title=f"{get_strTab('about', POPT_CFG.get_guiCFG_language())} PoPT",
+                         size=(680, 580), resizable=(False, False))
         self.main_cl = main_win
-        self.style = main_win.style
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-
-        self.title(f"{self._getTabStr('about')} PoPT")
-        self.win_width = 680
-        self.win_height = 580
-        self.geometry(f"{self.win_width}x{self.win_height}+"
-                      f"{self.main_cl.main_win.winfo_x() + 50}+"
-                      f"{self.main_cl.main_win.winfo_y() + 50}")
-
-        self.resizable(False, False)
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-
-        # Icon
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-
-        self.lift()
         self.configure(background="#f0f0f0")
 
         self.create_widgets()
