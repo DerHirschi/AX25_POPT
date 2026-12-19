@@ -47,7 +47,6 @@ class TestMcastCli(McastEnv):
         out = self.call_cmd(self.cli('MD7XYZ'), '_cmd_mcast_set_member_axip')
         self.assertIn('No Address found', out)
 
-    @unittest.expectedFailure
     def test_setaxip_with_args_without_known_address(self):
         """ B11 (M1): IndexError, e.g. connected via a radio port (no AXIP address known) """
         out = self.call_cmd(self.cli('MD7XYZ'), '_cmd_mcast_set_member_axip', 'localhost 10093')
@@ -101,7 +100,6 @@ class TestMcastSettingsTab(McastEnv):
         self.assertNotIn(2, win._mcast_cfg['mcast_ch_conf'])
         self.assertEqual(sorted(win._tab_list), [0, 1])
 
-    @unittest.expectedFailure
     def test_del_channel_two_digits(self):
         """ B10 (M1): the channel id is read from the first character of 'CH 12' """
         win = self.stand_in(list(range(13)), 'CH 12')
@@ -109,22 +107,57 @@ class TestMcastSettingsTab(McastEnv):
         self.assertNotIn(12, win._mcast_cfg['mcast_ch_conf'])
         self.assertIn(1, win._mcast_cfg['mcast_ch_conf'])
 
-    @unittest.expectedFailure
+    def tab_window(self):
+        """ MulticastSettings stand-in with the real _build_cfg/_get_config/save_config and fake Tk variables """
+        gm = self.gm
+        var = lambda v: SimpleNamespace(get=lambda: v)
+        win = SimpleNamespace(_mcast=self.srv, _mcast_cfg=self.srv.get_mcast_cfgs(),
+                              _reg_new_user=var(True), _member_to_var=var('60'), _init_to_var=var('5'))
+        tabs = {}
+        for ch_id, ch_cfg in win._mcast_cfg['mcast_ch_conf'].items():
+            tab = SimpleNamespace(cfg=dict(ch_cfg, member_add_list={m: win._mcast_cfg['mcast_axip_list'].get(m, ())
+                                                                    for m in ch_cfg['ch_members']}))
+            tab.get_cfg_fm_vars = (lambda t: lambda: dict(t.cfg, ch_members=list(t.cfg['ch_members'])))(tab)
+            tabs[ch_id] = tab
+        win._tab_list = tabs
+        win._get_config = lambda: gm.MulticastSettings._get_config(win)
+        win._build_cfg = lambda: gm.MulticastSettings._build_cfg(win)
+        return win
+
     def test_ok_applies_changed_settings(self):
-        """ B5 (M1): OK writes POPT_CFG, but the server is not reloaded (and overwrites it on shutdown) """
+        """ B5 (M1): OK writes POPT_CFG and reloads the server, shutdown keeps the change """
         self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
-
-        def set_cfg():
-            new = dict(self.store.cfg)
-            new['mcast_member_timeout'] = 15
-            self.store.set(new)
-
-        win = SimpleNamespace(_mcast=self.srv, _set_cfg_to_mcast=set_cfg)
-        win._get_config = lambda: self.gm.MulticastSettings._get_config(win)
-        self.gm.MulticastSettings.save_config(win)
+        win = self.tab_window()
+        win._member_to_var = SimpleNamespace(get=lambda: '15')
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(self.srv.get_mcast_cfgs()['mcast_member_timeout'], 15)
         self.srv.mcast_save_cfgs()                                   # PoPT shutdown
         self.assertEqual(self.store.cfg['mcast_member_timeout'], 15)
 
+    def test_ok_without_change_does_nothing(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        calls = self.store.set_calls
+        self.assertFalse(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(self.store.set_calls, calls)
+
+    def test_ok_keeps_member_registered_after_opening(self):
+        """ members come from the server at save time, not from the snapshot of the open tab """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.srv.register_new_member('MD7XYZ')
+        win._tab_list[0].cfg['ch_name'] = 'Renamed'
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        cfg = self.srv.get_mcast_cfgs()
+        self.assertEqual(cfg['mcast_ch_conf'][0]['ch_name'], 'Renamed')
+        self.assertIn('MD7XYZ', cfg['mcast_ch_conf'][0]['ch_members'])
+        self.assertEqual(cfg['mcast_axip_list']['MD7XYZ'], (IP_D, 10097))
+
+    def test_tab_text_parser(self):
+        self.assertEqual(self.gm.ch_id_from_tab_text('CH 12'), 12)
+        self.assertEqual(self.gm.ch_id_from_tab_text('CH 0'), 0)
+        self.assertIsNone(self.gm.ch_id_from_tab_text('Lobby'))
 
 if __name__ == '__main__':
     unittest.main()

@@ -11,6 +11,29 @@ from fnc.socket_fnc import get_ip_by_hostname
 from fnc.str_fnc import get_timedelta_str_fm_sec, get_strTab
 from gui.guiError import PoPTModulError
 
+def ch_id_from_tab_text(text: str):
+    """ 'CH 12' -> 12 (B10: was the first character only); None if it is no channel tab """
+    try:
+        return int(str(text).replace('CH', '', 1).strip())
+    except ValueError:
+        return None
+
+
+def mcast_cfg_changed(old: dict, new: dict) -> bool:
+    """ Did the sysop change anything this tab edits? (timeouts, registration, channels and their members) """
+    for key in ('mcast_member_timeout', 'mcast_member_init_timeout', 'mcast_new_user_reg', 'mcast_default_ch'):
+        if old.get(key) != new.get(key):
+            return True
+    old_ch, new_ch = old.get('mcast_ch_conf', {}), new.get('mcast_ch_conf', {})
+    if set(old_ch) != set(new_ch):
+        return True
+    for ch_id, ch_cfg in new_ch.items():
+        for key in ('ch_name', 'ch_private', 'ch_members'):
+            if old_ch[ch_id].get(key) != ch_cfg.get(key):
+                return True
+    return False
+
+
 class MCastAddMember(tk.Toplevel):
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win)
@@ -537,11 +560,9 @@ class MulticastSettings(ttk.Frame):
         except tk.TclError as e:
             logger.error(f"guiMcast-Sett: {e}")
             return
-        ind = ind['text']
-        try:
-            ch_id = int(ind.replace('CH ', '')[0])
-        except ValueError as e:
-            logger.error(f"guiMcast-Sett: {e}")
+        ch_id = ch_id_from_tab_text(ind.get('text', ''))
+        if ch_id is None:
+            logger.warning(f"guiMcast-Sett: no channel tab: {ind.get('text', '')!r}")
             return
         if ch_id not in self._mcast_cfg.get('mcast_ch_conf', {}):
             self._tabControl.forget(tab_ind)
@@ -562,7 +583,16 @@ class MulticastSettings(ttk.Frame):
 
     ################################################
     def _set_cfg_to_mcast(self):
-        # TODO Check if CFG has changed.. (Members has moved to other Channel)
+        POPT_CFG.set_MCast_CFG(self._build_cfg())
+
+    def _build_cfg(self):
+        """ MCast config as edited in this tab (not yet written).
+            Channel name/private and the general settings come from the tab; channel members and their addresses
+            from the CURRENT server state: members are moved/removed directly on the server, and somebody may
+            have registered since the tab was filled. As before, only addresses of channel members are kept. """
+        current = self._get_config()
+        cur_channels = current.get('mcast_ch_conf', {})
+        cur_addresses = current.get('mcast_axip_list', {})
         ch_configs = {}
         member_add_list = {}
         for tab_id, tab in sorted(self._tab_list.items()):
@@ -572,11 +602,13 @@ class MulticastSettings(ttk.Frame):
             ch_id = ch_cfg.get('ch_id', -1)
             if any((ch_id < 0, ch_id in ch_configs)):
                 continue
-            tmp_add_list = ch_cfg.get('member_add_list', {})
-            for mem_call, axip in tmp_add_list.items():
-                if mem_call not in member_add_list:
+            tab_add_list = ch_cfg.pop('member_add_list', {})
+            if ch_id in cur_channels:
+                ch_cfg['ch_members'] = list(cur_channels[ch_id].get('ch_members', []))
+            for mem_call in ch_cfg['ch_members']:
+                axip = cur_addresses.get(mem_call, tab_add_list.get(mem_call))
+                if axip and mem_call not in member_add_list:
                     member_add_list[mem_call] = tuple(axip)
-            del ch_cfg['member_add_list']
             ch_configs[ch_id] = dict(ch_cfg)
 
         conf: dict = dict(self._mcast_cfg)
@@ -592,8 +624,7 @@ class MulticastSettings(ttk.Frame):
         except ValueError:
             conf['mcast_member_init_timeout'] = int(self._mcast_cfg.get('mcast_member_init_timeout', 5))
         conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
-        logger.debug(conf)
-        POPT_CFG.set_MCast_CFG(conf)
+        return conf
 
     def _save_cfg(self):
         self._set_cfg_to_mcast()
@@ -639,9 +670,11 @@ class MulticastSettings(ttk.Frame):
         return dict(self._mcast.get_mcast_cfgs())
 
     def save_config(self):
-        old_cfg = self._get_config()
-        self._set_cfg_to_mcast()
-        if old_cfg == self._get_config():
+        """ OK/Apply: write and reload the server only if something changed (B5: compared server with server
+            before, so changes were never applied and got overwritten on shutdown) """
+        new_cfg = self._build_cfg()
+        if not mcast_cfg_changed(self._get_config(), new_cfg):
             return False
+        POPT_CFG.set_MCast_CFG(new_cfg)
         self._mcast.reinit_mcast_cfgs()
         return True

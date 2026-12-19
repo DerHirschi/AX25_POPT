@@ -28,6 +28,16 @@ Fixes:
 - APRS-Digi: Ein Pfad mit "TRACE" ohne SSID brach die Verarbeitung des Pakets mit einem
   Fehler ab; ungültige SSIDs im Pfad erzeugten eine ERROR-Zeile. Sendeverhalten unverändert.
 - APRS-Einstellungen: Ausschalten von APRS-IS ohne bestehende Verbindung führte zu einem Fehler.
+- AXIP-MCast-Server: Änderungen im MCast-Einstellungs-Tab (Timeouts, Registrierung, Kanalname,
+  privat) wurden mit OK nicht übernommen und beim Beenden wieder überschrieben.
+- AXIP-MCast-Server: "Kanal löschen" traf ab Kanal 10 den falschen Kanal.
+- AXIP-MCast-Server: SETAXIP mit Adresse brach mit einem Fehler ab, wenn keine AXIP-Adresse
+  bekannt war (z. B. Connect über einen Funkport).
+- AXIP-MCast-Server: Server und Hauptkonfiguration teilten sich Daten; der Empfang veränderte
+  die Konfiguration während des Speicherns im Hintergrund. Zugriffe sind jetzt gesperrt (Lock).
+  Weiterleitung unverändert.
+- AXIP-MCast-Server: keine WARNING mehr je Frame für Mitglieder mit Domainnamen, bei Timeout
+  eines Mitglieds und bei jeder Registrierung.
   Digi-Einstellungen (und beim IGate Doppelpaket-Zeit/fehlendes Rufzeichen) gelten jetzt nach
   dem Speichern sofort, nicht erst nach einem Neustart.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
