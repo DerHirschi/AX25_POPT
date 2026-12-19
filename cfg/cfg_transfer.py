@@ -1,0 +1,638 @@
+"""
+Configuration export/import (K5) - Tk-free core.
+
+The stored format stays pickle (cfg/cfg_fnc.py). This module produces a readable,
+lossless JSON view of selected configuration sections and imports it again:
+
+    doc  = build_export(POPT_CFG, sections=['stations', 'ports'])
+    text = dumps_export(doc)                       # or save_export(path, doc)
+    doc  = loads_export(text)                      # or load_export(path); validates
+    prev = preview_import(POPT_CFG, doc)           # per section: changes, restart hint
+    res  = apply_import(POPT_CFG, doc, modes={'ports': MODE_MERGE})
+
+Rules:
+  - runtime data (MH, connect history, APRS tables, channel contents, ...) is never
+    exported (RUNTIME_KEYS), the UserDB neither
+  - secrets (keys like *_pass, token, api_key) are left out unless with_secrets=True
+  - strip_addresses=True leaves out hosts/IPs (network ports, links, MCast, ...)
+  - left-out values are listed in the header ('stripped'); an import keeps the
+    current local value for them
+  - no pickle is ever read from an export file (pickle runs code while loading)
+  - before an import changes anything, the config files are copied to
+    data/backup/<timestamp>/
+"""
+import base64
+import copy
+import datetime
+import json
+import os
+import re
+import shutil
+from collections import OrderedDict, deque
+
+from cfg.constant import CFG_data_path, CFG_MAIN_data_file, CFG_usertxt_path, MAX_PORTS
+from cfg.default_config import getNew_station_cfg, getNew_port_cfg
+from fnc.file_fnc import get_str_fm_file, save_str_to_file
+
+FORMAT_NAME = 'popt-config'
+FORMAT_VERSION = 1
+# Layout version of the exported sections; raised when a section changes incompatibly.
+SCHEMA_VERSION = 1
+MAX_IMPORT_SIZE = 32 * 1024 * 1024      # bytes; a real export is far smaller
+
+MODE_MERGE = 'merge'
+MODE_REPLACE = 'replace'
+MODES = (MODE_MERGE, MODE_REPLACE)
+
+BACKUP_DIR = 'backup/'
+
+# Section name -> config keys. Order is the order shown to the user.
+SECTIONS = OrderedDict([
+    ('stations', ('stat_cfgs',)),
+    ('ports',    ('port_cfgs', 'block_list')),
+    ('beacons',  ('beacon_tasks',)),
+    ('digi',     ('digi_cfg',)),
+    ('dualport', ('dualPort_cfg',)),
+    ('pipes',    ('pipe_cfgs',)),
+    ('mcast',    ('mcast_cfg',)),
+    ('bbs',      ('bbs_main',)),
+    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
+    ('routing',  ('routing',)),
+    ('security', ('security',)),
+    ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
+    ('gpio',     ('gpio_cfg', '1wire_cfg')),
+    ('gui',      ('gui_main_parm',)),
+    ('general',  ('mh_cfg', 'log_cfg')),
+])
+# Config keys that hold runtime data or state, never configuration.
+RUNTIME_KEYS = frozenset((
+    'first_setup', 'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab',
+    'gui_channel_vars', 'gui_pacman', 'netplan', 'conn_history',
+))
+# Runtime sub keys inside exported config keys.
+RUNTIME_SUBKEYS = {
+    'aprs_ais': ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
+    'gui_main_parm': ('gui_parm_connect_history',),
+}
+# Sections whose changes only take effect after a restart of PoPT.
+RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing'))
+# Station text files (data/userdata/<CALL>/<CALL><suffix>).
+STATION_TEXT_FILES = OrderedDict([
+    ('stat_parm_ctext',  '.ctx'),
+    ('stat_parm_btext',  '.btx'),
+    ('stat_parm_itext',  '.itx'),
+    ('stat_parm_litext', '.litx'),
+    ('stat_parm_atext',  '.atx'),
+])
+# Keys holding a secret; matched against every dict key of an exported section.
+SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
+# Keys holding a host, IP or address; dropped with strip_addresses=True.
+ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port)($|_)', re.I)
+ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes'))
+LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL'))    # parm_PortParm is a device, no address
+
+
+class TransferError(ValueError):
+    """ Export file is unusable (format, version, content). Message is for the user. """
+
+
+# ---------------------------------------------------------------------------
+# Lossless JSON codec
+# Plain JSON values stay as they are; everything else becomes {"__t": <type>, ...}.
+
+_TAG = '__t'
+
+
+def encode_value(obj):
+    if obj is None or isinstance(obj, (bool, str)):
+        return obj
+    if isinstance(obj, (int, float)):
+        return obj
+    if isinstance(obj, (bytes, bytearray)):
+        return {_TAG: 'bytes', 'b64': base64.b64encode(bytes(obj)).decode('ascii')}
+    if isinstance(obj, list):
+        return [encode_value(v) for v in obj]
+    if isinstance(obj, tuple):
+        return {_TAG: 'tuple', 'items': [encode_value(v) for v in obj]}
+    if isinstance(obj, deque):
+        return {_TAG: 'deque', 'items': [encode_value(v) for v in obj], 'maxlen': obj.maxlen}
+    if isinstance(obj, (set, frozenset)):
+        items = [encode_value(v) for v in obj]
+        items.sort(key=lambda v: json.dumps(v, sort_keys=True))
+        return {_TAG: 'frozenset' if isinstance(obj, frozenset) else 'set', 'items': items}
+    if isinstance(obj, OrderedDict):
+        return {_TAG: 'odict', 'items': [[encode_value(k), encode_value(v)] for k, v in obj.items()]}
+    if isinstance(obj, dict):
+        if all(isinstance(k, str) for k in obj) and _TAG not in obj:
+            return {k: encode_value(v) for k, v in obj.items()}
+        return {_TAG: 'dict', 'items': [[encode_value(k), encode_value(v)] for k, v in obj.items()]}
+    if isinstance(obj, datetime.datetime):
+        return {_TAG: 'datetime', 'iso': obj.isoformat()}
+    if isinstance(obj, datetime.date):
+        return {_TAG: 'date', 'iso': obj.isoformat()}
+    if isinstance(obj, datetime.timedelta):
+        return {_TAG: 'timedelta', 'days': obj.days, 'seconds': obj.seconds, 'us': obj.microseconds}
+    raise TransferError('Typ {} kann nicht exportiert werden'.format(type(obj).__name__))
+
+
+def _hashable(value):
+    if isinstance(value, list):
+        return tuple(_hashable(v) for v in value)
+    if isinstance(value, dict):
+        return tuple((k, _hashable(v)) for k, v in value.items())
+    return value
+
+
+def decode_value(obj):
+    if isinstance(obj, list):
+        return [decode_value(v) for v in obj]
+    if not isinstance(obj, dict):
+        return obj
+    tag = obj.get(_TAG)
+    if tag is None:
+        return {k: decode_value(v) for k, v in obj.items()}
+    try:
+        if tag == 'bytes':
+            return base64.b64decode(obj['b64'].encode('ascii'), validate=True)
+        if tag == 'tuple':
+            return tuple(decode_value(v) for v in obj['items'])
+        if tag == 'deque':
+            return deque((decode_value(v) for v in obj['items']), obj.get('maxlen'))
+        if tag in ('set', 'frozenset'):
+            items = (_hashable(decode_value(v)) for v in obj['items'])
+            return frozenset(items) if tag == 'frozenset' else set(items)
+        if tag in ('dict', 'odict'):
+            pairs = [(_hashable(decode_value(k)), decode_value(v)) for k, v in obj['items']]
+            return OrderedDict(pairs) if tag == 'odict' else dict(pairs)
+        if tag == 'datetime':
+            return datetime.datetime.fromisoformat(obj['iso'])
+        if tag == 'date':
+            return datetime.date.fromisoformat(obj['iso'])
+        if tag == 'timedelta':
+            return datetime.timedelta(days=obj['days'], seconds=obj['seconds'], microseconds=obj['us'])
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        raise TransferError('Fehlerhafter Wert vom Typ {}: {}'.format(tag, e))
+    raise TransferError('Unbekannter Typ {!r} in der Datei'.format(tag))
+
+
+# ---------------------------------------------------------------------------
+# Paths inside a section payload: tuples of keys/indexes
+
+def _get_path(data, path):
+    for key in path:
+        if isinstance(data, dict) and key in data:
+            data = data[key]
+        elif isinstance(data, list) and isinstance(key, int) and 0 <= key < len(data):
+            data = data[key]
+        else:
+            raise KeyError(path)
+    return data
+
+
+def _set_path(data, path, value):
+    parent = _get_path(data, path[:-1])
+    key = path[-1]
+    if isinstance(parent, dict):
+        parent[key] = value
+    elif isinstance(parent, list) and isinstance(key, int) and 0 <= key < len(parent):
+        parent[key] = value
+    else:
+        raise KeyError(path)
+
+
+def _strip(data, path, test, stripped):
+    """ Removes dict items for which test(key, value, parent) is true; records their paths. """
+    if isinstance(data, dict):
+        for key in list(data.keys()):
+            if test(key, data[key], data):
+                del data[key]
+                stripped.append(path + (key,))
+            else:
+                _strip(data[key], path + (key,), test, stripped)
+    elif isinstance(data, list):
+        for i, value in enumerate(data):
+            _strip(value, path + (i,), test, stripped)
+
+
+def _is_secret(key, _value, _parent):
+    return isinstance(key, str) and bool(SECRET_KEY.search(key))
+
+
+def _is_address(key, value, parent):
+    if not isinstance(key, str):
+        return False
+    if key == 'parm_PortParm':
+        return parent.get('parm_PortTyp', '') not in LOCAL_PORT_TYPES
+    if key in ADDRESS_LIST_KEYS:
+        return True
+    # by name only for plain values: routing has an 'ip' switch and an 'ip' sub config
+    return isinstance(value, (str, tuple)) and bool(ADDRESS_KEY.search(key))
+
+
+# ---------------------------------------------------------------------------
+# Export
+
+def _station_text_path(call: str, suffix: str) -> str:
+    return '{0}{1}{2}/{2}{3}'.format(CFG_data_path, CFG_usertxt_path, call, suffix)
+
+
+def _read_section(cfg, name: str) -> dict:
+    payload = {}
+    for key in SECTIONS[name]:
+        value = copy.deepcopy(cfg.get_CFG_by_key(key))
+        for sub in RUNTIME_SUBKEYS.get(key, ()):
+            if isinstance(value, dict):
+                value.pop(sub, None)
+        payload[key] = value
+    if name == 'stations':
+        texts = {}
+        for call in sorted(payload['stat_cfgs'].keys()):
+            call_texts = {}
+            for field, suffix in STATION_TEXT_FILES.items():
+                text = get_str_fm_file(_station_text_path(call, suffix))
+                if text:
+                    call_texts[field] = text
+            if call_texts:
+                texts[call] = call_texts
+        payload['texts'] = texts
+    return payload
+
+
+def build_export(cfg, sections=None, with_secrets=False, strip_addresses=False, popt_version='') -> dict:
+    """ Export document (plain Python values) of the given sections; all when None. """
+    names = list(SECTIONS.keys()) if sections is None else list(sections)
+    unknown = [n for n in names if n not in SECTIONS]
+    if unknown:
+        raise TransferError('Unbekannte Bereiche: {}'.format(', '.join(unknown)))
+    out_sections = OrderedDict()
+    stripped = {}
+    for name in SECTIONS:
+        if name not in names:
+            continue
+        payload = _read_section(cfg, name)
+        paths = []
+        if not with_secrets:
+            _strip(payload, (), _is_secret, paths)
+        if strip_addresses:
+            _strip(payload, (), _is_address, paths)
+        out_sections[name] = payload
+        if paths:
+            stripped[name] = paths
+    return OrderedDict([
+        ('format', FORMAT_NAME),
+        ('format_version', FORMAT_VERSION),
+        ('schema', SCHEMA_VERSION),
+        ('popt_ver', str(popt_version)),
+        ('created', datetime.datetime.now().replace(microsecond=0).isoformat()),
+        ('with_secrets', bool(with_secrets)),
+        ('strip_addresses', bool(strip_addresses)),
+        ('stripped', stripped),
+        ('sections', out_sections),
+    ])
+
+
+def dumps_export(doc: dict) -> str:
+    header = OrderedDict((k, v) for k, v in doc.items() if k not in ('stripped', 'sections'))
+    header['stripped'] = {name: [encode_value(tuple(p)) for p in paths]
+                          for name, paths in doc.get('stripped', {}).items()}
+    header['sections'] = OrderedDict((name, encode_value(payload))
+                                     for name, payload in doc.get('sections', {}).items())
+    return json.dumps(header, ensure_ascii=False, indent=1) + '\n'
+
+
+def save_export(filename: str, doc: dict):
+    """ Writes the export atomically (temp file + rename). """
+    text = dumps_export(doc)
+    directory = os.path.dirname(os.path.abspath(filename))
+    os.makedirs(directory, exist_ok=True)
+    tmp = filename + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, filename)
+
+
+# ---------------------------------------------------------------------------
+# Import: read + validate
+
+def loads_export(text) -> dict:
+    if isinstance(text, (bytes, bytearray)):
+        if len(text) > MAX_IMPORT_SIZE:
+            raise TransferError('Datei ist zu groß')
+        try:
+            text = bytes(text).decode('utf-8')
+        except UnicodeDecodeError:
+            raise TransferError('Datei ist kein UTF-8-Text (alte Pickle-Dateien werden nicht importiert)')
+    try:
+        raw = json.loads(text)
+    except ValueError as e:
+        raise TransferError('Datei ist kein gültiges JSON: {}'.format(e))
+    if not isinstance(raw, dict) or raw.get('format') != FORMAT_NAME:
+        raise TransferError('Datei ist kein PoPT-Konfigurationsexport')
+    version = raw.get('format_version')
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise TransferError('Formatversion fehlt oder ist ungültig')
+    if version > FORMAT_VERSION:
+        raise TransferError('Formatversion {} ist neuer als diese PoPT-Version ({})'.format(version, FORMAT_VERSION))
+    schema = raw.get('schema')
+    if not isinstance(schema, int) or isinstance(schema, bool) or schema < 1:
+        raise TransferError('Schema fehlt oder ist ungültig')
+    if schema > SCHEMA_VERSION:
+        raise TransferError('Schema {} ist neuer als diese PoPT-Version ({})'.format(schema, SCHEMA_VERSION))
+    sections = raw.get('sections')
+    if not isinstance(sections, dict):
+        raise TransferError('Bereiche fehlen')
+    doc = OrderedDict((k, raw[k]) for k in raw if k not in ('stripped', 'sections'))
+    doc['sections'] = OrderedDict()
+    doc['ignored'] = []
+    for name, payload in sections.items():
+        if name not in SECTIONS:
+            doc['ignored'].append(name)
+            continue
+        payload = decode_value(payload)
+        _check_section(name, payload)
+        doc['sections'][name] = payload
+    stripped = raw.get('stripped', {})
+    if not isinstance(stripped, dict):
+        raise TransferError('Liste der ausgelassenen Werte ist ungültig')
+    doc['stripped'] = {}
+    for name, paths in stripped.items():
+        if name not in doc['sections']:
+            continue
+        if not isinstance(paths, list):
+            raise TransferError('Liste der ausgelassenen Werte ist ungültig')
+        decoded = [decode_value(p) for p in paths]
+        if not all(isinstance(p, tuple) and p for p in decoded):
+            raise TransferError('Liste der ausgelassenen Werte ist ungültig')
+        doc['stripped'][name] = decoded
+    return doc
+
+
+def load_export(filename: str) -> dict:
+    if os.path.getsize(filename) > MAX_IMPORT_SIZE:
+        raise TransferError('Datei ist zu groß')
+    with open(filename, 'rb') as f:
+        return loads_export(f.read())
+
+
+def _check_section(name: str, payload):
+    if not isinstance(payload, dict):
+        raise TransferError('Bereich {}: ungültiger Inhalt'.format(name))
+    for key in payload:
+        if key not in SECTIONS[name] and not (name == 'stations' and key == 'texts'):
+            raise TransferError('Bereich {}: unbekannter Schlüssel {!r}'.format(name, key))
+    if name == 'stations':
+        stations = payload.get('stat_cfgs', {})
+        if not isinstance(stations, dict) or not isinstance(payload.get('texts', {}), dict):
+            raise TransferError('Bereich stations: ungültiger Inhalt')
+        for call, conf in stations.items():
+            if not _valid_call(call) or not isinstance(conf, dict):
+                raise TransferError('Station {!r}: ungültiger Eintrag'.format(call))
+        for call, texts in payload.get('texts', {}).items():
+            if not _valid_call(call) or not isinstance(texts, dict):
+                raise TransferError('Texte für {!r}: ungültiger Eintrag'.format(call))
+            for field, text in texts.items():
+                if field not in STATION_TEXT_FILES or not isinstance(text, str):
+                    raise TransferError('Texte für {}: ungültiges Feld {!r}'.format(call, field))
+    if name == 'ports':
+        ports = payload.get('port_cfgs', {})
+        if not isinstance(ports, dict):
+            raise TransferError('Bereich ports: ungültiger Inhalt')
+        for port_id, conf in ports.items():
+            if not isinstance(port_id, int) or isinstance(port_id, bool) or not 0 <= port_id < MAX_PORTS:
+                raise TransferError('Port {!r}: ungültige Portnummer'.format(port_id))
+            if not isinstance(conf, dict) or not conf.get('parm_PortTyp'):
+                raise TransferError('Port {}: Porttyp fehlt'.format(port_id))
+
+
+def _valid_call(call) -> bool:
+    # A call becomes a directory name: no path parts, nothing hidden.
+    return (isinstance(call, str) and 0 < len(call) <= 12
+            and re.match(r'^[A-Za-z0-9][A-Za-z0-9-]*$', call) is not None
+            and call.upper() != 'NOCALL')
+
+
+# ---------------------------------------------------------------------------
+# Import: compute the new values
+
+def _merge(old, new):
+    """ Deep merge: dicts are combined (new wins), everything else is taken from new. """
+    if isinstance(old, dict) and isinstance(new, dict):
+        result = copy.deepcopy(old)
+        for key, value in new.items():
+            result[key] = _merge(old.get(key), value) if key in old else copy.deepcopy(value)
+        return result
+    return copy.deepcopy(new)
+
+
+def _merge_list(old, new):
+    result = copy.deepcopy(old) if isinstance(old, list) else []
+    for item in new:
+        if item not in result:
+            result.append(copy.deepcopy(item))
+    return result
+
+
+def _with_defaults(default, value):
+    """ Flat fill with default sub keys, like Main_CFG._update_old_CFGs on load. """
+    if not isinstance(default, dict) or not isinstance(value, dict):
+        return value
+    result = dict(default)
+    result.update(value)
+    return result
+
+
+def _restore_stripped(old_payload, new_payload, paths):
+    """ Values left out of the export keep their local value. """
+    for path in paths:
+        try:
+            old_value = _get_path(old_payload, path)
+        except KeyError:
+            continue
+        try:
+            _set_path(new_payload, path, copy.deepcopy(old_value))
+        except KeyError:
+            continue
+
+
+def _new_section(cfg, name, payload, mode, stripped_paths):
+    old = _read_section(cfg, name)
+    new = {}
+    for key in SECTIONS[name]:
+        if key not in payload:
+            new[key] = copy.deepcopy(old[key])
+            continue
+        imported = payload[key]
+        if key in ('stat_cfgs', 'port_cfgs'):
+            factory = getNew_station_cfg if key == 'stat_cfgs' else getNew_port_cfg
+            entries = copy.deepcopy(old[key]) if isinstance(old[key], dict) else {}
+            for entry_id, conf in imported.items():
+                base = entries.get(entry_id, {}) if mode == MODE_MERGE else {}
+                entry = _with_defaults(factory(), _merge(base, conf))
+                if key == 'stat_cfgs':
+                    entry['stat_parm_Call'] = entry_id
+                else:
+                    entry['parm_PortNr'] = entry_id
+                entries[entry_id] = entry
+            new[key] = entries
+        elif isinstance(imported, list):
+            new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
+        elif isinstance(imported, dict):
+            value = _merge(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
+            new[key] = _with_defaults(cfg.get_default_CFG_by_key(key), value)
+            for sub in RUNTIME_SUBKEYS.get(key, ()):
+                new[key].pop(sub, None)         # restored from the running config on write
+        else:
+            new[key] = copy.deepcopy(imported)
+    if name == 'stations':
+        texts = copy.deepcopy(old.get('texts', {}))
+        for call, call_texts in payload.get('texts', {}).items():
+            if mode == MODE_REPLACE or call not in texts:
+                texts[call] = {}
+            texts[call].update(call_texts)
+        new['texts'] = texts
+    _restore_stripped(old, new, stripped_paths)
+    return old, new
+
+
+def _diff(old, new, path=(), out=None, limit=500):
+    if out is None:
+        out = []
+    if len(out) >= limit:
+        return out
+    if isinstance(old, dict) and isinstance(new, dict):
+        for key in old:
+            if key not in new:
+                out.append(('removed', path + (key,)))
+        for key in new:
+            if key not in old:
+                out.append(('added', path + (key,)))
+            else:
+                _diff(old[key], new[key], path + (key,), out, limit)
+    elif old != new or type(old) is not type(new):
+        out.append(('changed', path))
+    return out[:limit]
+
+
+def _check_modes(modes):
+    modes = dict(modes or {})
+    for name, mode in modes.items():
+        if mode not in MODES:
+            raise TransferError('Bereich {}: unbekannte Importart {!r}'.format(name, mode))
+    return modes
+
+
+def preview_import(cfg, doc, modes=None) -> OrderedDict:
+    """ Per section: mode, list of (kind, path) changes and whether a restart is needed. """
+    modes = _check_modes(modes)
+    result = OrderedDict()
+    for name, payload in doc['sections'].items():
+        mode = modes.get(name, MODE_MERGE)
+        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []))
+        changes = _diff(old, new)
+        result[name] = dict(
+            mode=mode,
+            changes=changes,
+            restart=bool(changes) and name in RESTART_SECTIONS,
+        )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Import: backup + write
+
+def make_backup(now=None) -> str:
+    """ Copies the config files to data/backup/<timestamp>/; returns that directory. """
+    now = now or datetime.datetime.now()
+    base = os.path.join(CFG_data_path, BACKUP_DIR, now.strftime('%Y%m%d-%H%M%S'))
+    target = base
+    n = 1
+    while os.path.exists(target):
+        target = '{}-{}'.format(base, n)
+        n += 1
+    os.makedirs(target)
+    main_file = os.path.join(CFG_data_path, CFG_MAIN_data_file)
+    if os.path.isfile(main_file):
+        shutil.copy2(main_file, os.path.join(target, CFG_MAIN_data_file))
+    for port_id in range(MAX_PORTS):
+        port_file = os.path.join(CFG_data_path, 'port{}.popt'.format(port_id))
+        if os.path.isfile(port_file):
+            shutil.copy2(port_file, os.path.join(target, os.path.basename(port_file)))
+    user_dir = os.path.join(CFG_data_path, CFG_usertxt_path)
+    if os.path.isdir(user_dir):
+        suffixes = tuple(STATION_TEXT_FILES.values())
+        for call in sorted(os.listdir(user_dir)):
+            src_dir = os.path.join(user_dir, call)
+            if not os.path.isdir(src_dir):
+                continue
+            files = [f for f in os.listdir(src_dir)
+                     if f == 'stat{}.popt'.format(call) or (f.startswith(call) and f.endswith(suffixes))]
+            if not files:
+                continue
+            dst_dir = os.path.join(target, CFG_usertxt_path, call)
+            os.makedirs(dst_dir, exist_ok=True)
+            for f in files:
+                shutil.copy2(os.path.join(src_dir, f), os.path.join(dst_dir, f))
+    return target
+
+
+def _write_section(cfg, name, new):
+    if name == 'stations':
+        for call, conf in new['stat_cfgs'].items():
+            cfg.set_stat_CFG_fm_conf(conf)
+            for field, suffix in STATION_TEXT_FILES.items():
+                text = new['texts'].get(call, {}).get(field)
+                path = _station_text_path(call, suffix)
+                if text is not None:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    save_str_to_file(path, text)
+        return
+    for key in SECTIONS[name]:
+        value = new[key]
+        # runtime sub keys are never part of an export: keep the local ones
+        current = cfg.get_CFG_by_key(key)
+        for sub in RUNTIME_SUBKEYS.get(key, ()):
+            if isinstance(value, dict) and isinstance(current, dict) and sub in current:
+                value[sub] = current[sub]
+        if key == 'port_cfgs':
+            for port_id, conf in value.items():
+                cfg.set_port_CFG_fm_id(port_id, conf)
+        elif key == 'routing':
+            cfg.set_routing_cfg(value)
+        elif key == 'security':
+            cfg.set_security_cfg(value)
+        elif key == 'log_cfg':
+            cfg.set_logging_cfg(value)
+        else:
+            cfg.set_CFG_by_key(key, value)
+
+
+def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
+    """
+    Writes the chosen sections (all of the document when None) into cfg and saves.
+    Stations and ports in the file are added or replaced; existing ones that are
+    not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool).
+    """
+    modes = _check_modes(modes)
+    names = list(doc['sections'].keys()) if sections is None else list(sections)
+    missing = [n for n in names if n not in doc['sections']]
+    if missing:
+        raise TransferError('Bereiche nicht in der Datei: {}'.format(', '.join(missing)))
+    planned = []
+    for name in names:
+        mode = modes.get(name, MODE_MERGE)
+        old, new = _new_section(cfg, name, doc['sections'][name], mode,
+                                doc.get('stripped', {}).get(name, []))
+        planned.append((name, old, new))
+    backup_dir = make_backup() if backup and planned else ''
+    restart = False
+    for name, old, new in planned:
+        if name in RESTART_SECTIONS and _diff(old, new, limit=1):
+            restart = True
+        _write_section(cfg, name, new)
+    if planned:
+        cfg.save_MAIN_CFG_to_file()
+        if any(name == 'ports' for name, _, _ in planned):
+            cfg.save_PORT_CFG_to_file()
+    return dict(backup=backup_dir, sections=[n for n, _, _ in planned], restart=restart)
