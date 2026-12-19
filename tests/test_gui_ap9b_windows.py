@@ -143,5 +143,38 @@ class TestGroupE(_Case):
         self.ph.connection_manager.new_outgoing_connection.assert_not_called()
 
 
+
+class TestGroupF(_Case):
+    """Rights level editor (USERDB>GUI-2): only the window class changed - open, close (window close button,
+    shutdown) and reopen behave as before; closing by the window button stores nothing (as before)."""
+    def setUp(self):
+        super().setUp()
+        self.gui_root.style_name = 'default'
+
+    def open(self):
+        self.tm.open_window('right_level_editor')
+        return self.tm.right_level_win
+
+    def test_open_close_reopen(self):
+        from gui.guiRightLevelEditor import RightLevelEditor
+        from cfg.popt_config import POPT_CFG
+        with mock.patch.object(POPT_CFG, 'set_right_level_tab') as set_levels:
+            win = self.open()
+            self.assertIsInstance(win, RightLevelEditor)
+            self.assertIsInstance(win, PoPTToplevel)
+            size, x, y = self.geometry(win)
+            self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('1000x650', 0, 0))
+            self.assertEqual(win.resizable(), (True, True))
+            self.assertIs(self.open(), win)                             # second open: same window
+            win.tk.call(win.protocol('WM_DELETE_WINDOW'))               # window close button
+            self.assertIsNone(self.tm.right_level_win)
+            self.assertFalse(win.winfo_exists())
+            new = self.open()
+            self.assertIsNot(new, win)
+            self.tm.destroy_win()                                       # shutdown path of the manager
+            self.assertFalse(new.winfo_exists())
+            set_levels.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()
