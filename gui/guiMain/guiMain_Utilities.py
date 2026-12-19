@@ -81,6 +81,8 @@ class GuiUtilities:
         MenuTools.add_command(label=self._getTabStr('statistic'),
                               command=lambda: self._toplevelMng.open_window('PortStat'),
                               underline=1)
+        MenuTools.add_command(label=self._getTabStr('sy_menu'),                       # SY2 system schema
+                              command=lambda: self._toplevelMng.open_window('system_schema'))
         MenuTools.add_separator()
         MenuTools.add_command(label="User-DB Tree",
                               command=lambda: self._toplevelMng.open_window('userDB_tree'),

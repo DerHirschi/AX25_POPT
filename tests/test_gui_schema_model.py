@@ -149,9 +149,25 @@ class TestHeaderAndSignature(unittest.TestCase):
         self.assertNotEqual(a.signature(), c.signature())
 
     def test_fmt_rate(self):
+        nb = m.NBSP
         self.assertEqual(m.fmt_rate(None), '–')
-        self.assertEqual(m.fmt_rate(120), '120 B/s')
-        self.assertEqual(m.fmt_rate(1234), '1,2 kB/s')
+        self.assertEqual(m.fmt_rate(120), f'120{nb}B/s')
+        self.assertEqual(m.fmt_rate(1234), f'1.2{nb}kB/s')              # EN default
+        self.assertEqual(m.fmt_rate(1234, ','), f'1,2{nb}kB/s')
+        self.assertEqual(m.fmt_bytes(18400, ','), f'18,4{nb}kB')
+        self.assertEqual(m.fmt_bytes(None), '–')
+        self.assertEqual(m.decimal_sep(lambda k: k), '.')               # no table entry: '.'
+        self.assertEqual(m.decimal_sep({'sy_decimal': ','}.get), ',')
+
+    def test_bad_source_values_do_not_raise(self):
+        v = view_at(1, router={'enabled': True, 'links_up': None, 'links': 'x', 'nodes': 1, 'circuits': 0},
+                    digi={'active': None, 'routes': []})
+        self.assertIn('0/0', v.nodes['router'].lines[0])
+        self.assertEqual(v.nodes['digi'].state, m.OK)
+        ports = [{'id': 'A', 'typ': 'AXIP', 'name': 'x', 'running': True}]
+        sec = [{'service': 'axip', 'port_id': 'A', 'level': 'full', 'alarm': 'calm', 'sentence': 's'}]
+        v = view_at(1, ports=ports, security=sec)                       # non-integer port id
+        self.assertEqual(v.edge('port:A', 'security').sec_level, 'full')
 
 
 if __name__ == '__main__':
