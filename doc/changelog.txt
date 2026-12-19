@@ -245,6 +245,9 @@ Neue Implementierungen / Funktionen:
   ROUTING AUTO zeigt Entfernungen in der eingestellten Einheit (km oder mi).
 - FlexNet-Routentest: Ist ein Ziel nur über NET/ROM erreichbar, schreibt PoPT in seine Antwort
   "<poptgate>" statt "<tnngate>" (reiner Anzeigetext, TNN und PoPT werten ihn nicht aus).
+- Routing-Prüfung: Der Abstand der Nachprüfungen eines verdächtigen Wegs ist direkt einstellbar
+  (Tab Prüfung bzw. ROUTING CHECK RECHECK <Minuten>); 0 = automatisch wie bisher
+  (Fehlerfenster / Fehlerzahl, mindestens Mindestabstand). ROUTING CHECK zeigt den Abstand an.
 - Routing-/IP-Befehle der Node-CLI: Alle Tabellen kann jeder Benutzer abrufen, sofern ihm der
   Befehl nach den Benutzerrechten erlaubt ist (auch ROUTING DEBUG, KERNELIF STATUS).
   Änderungen nur mit Sysop-Status; ein Änderungsversuch ohne ihn zeigt einen Hinweis und

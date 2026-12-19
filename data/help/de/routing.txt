@@ -21,6 +21,8 @@ tote Wege, fehlgeschlagene Abschnitte.
 @sysop
 ROUTING CHECK ON | OFF                   beide automatischen Auslöser
 ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF
+ROUTING CHECK RECHECK <0..240>          Abstand der Nachprüfung in Min.
+  (0 = automatisch: Fehlerfenster / Fehlerzahl, mind. Mindestabstand)
 ROUTING BLOCK <ziel> <nachbar>           dorthin nicht über ihn routen
 ROUTING UNBLOCK <ziel> <nachbar>
 @sub AUTO

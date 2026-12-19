@@ -490,6 +490,14 @@ def show_l3heard(engine, args: str = '') -> str:
 CHECK_STATE_TEXT = {'ok': 'ok', 'suspect': 'suspect', 'dead': 'dead'}
 
 
+def _fmt_gap(sec) -> str:
+    try:
+        sec = int(round(float(sec)))
+    except (TypeError, ValueError):
+        return '?'
+    return f'{sec // 60} min' if sec >= 60 and sec % 60 == 0 else (f'{sec / 60:.1f} min' if sec >= 60 else f'{sec} s')
+
+
 def show_check(snap: dict) -> str:
     """Route check status: switches, budget, suspect/dead ways, failed segments."""
     cfg = snap.get('cfg', {})
@@ -499,6 +507,9 @@ def show_check(snap: dict) -> str:
         f"effect {onoff('effect')}, verify {onoff('verify')}, backoff {onoff('backoff')}",
         f"Lock:        {cfg.get('max_block', 120)} min (backoff up to {cfg.get('backoff_max', 1440)} min), "
         f"probation x{cfg.get('probation_factor', 4)}, {cfg.get('probation_step', 10)} min per step",
+        f"Recheck:     every {_fmt_gap(snap.get('recheck_gap'))} while suspect "
+        f"({'set' if cfg.get('recheck_min') else 'automatic'}: "
+        f"{cfg.get('fail_count', 3)} checks in {cfg.get('fail_window', 30)} min, at least {cfg.get('min_gap', 60)} s)",
         f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h, sent auto {snap['sent']['auto']} "
         f"manual {snap['sent']['manual']}, waiting: {snap.get('pause') or '-'}",
     ]

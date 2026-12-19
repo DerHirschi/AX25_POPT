@@ -521,9 +521,11 @@ class CliCmdRouting(CliModulBase):
                 admin.check_set(on_demand=words[0] == 'ON', cyclic=words[0] == 'ON')
             elif words[0] in self.CHECK_SWITCH and len(words) == 2 and words[1] in ('ON', 'OFF'):
                 admin.check_set(**{self.CHECK_SWITCH[words[0]]: words[1] == 'ON'})
+            elif words[0] == 'RECHECK' and len(words) == 2 and words[1].isdigit() and int(words[1]) <= 240:
+                admin.check_set(recheck_min=int(words[1]))
             else:
                 return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
-                        'ON|OFF]\r')
+                        'ON|OFF | RECHECK <0..240 min, 0 = automatic>]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with engine.db.lock:
             snap = engine.check.snapshot()

@@ -20,6 +20,8 @@ ways, failed segments.
 @sysop
 ROUTING CHECK ON | OFF                   both automatic triggers
 ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF
+ROUTING CHECK RECHECK <0..240>          minutes between rechecks
+  (0 = automatic: fail window / fail count, at least the minimum gap)
 ROUTING BLOCK <destination> <neighbour>  do not route there over it
 ROUTING UNBLOCK <destination> <neighbour>
 @sub AUTO
