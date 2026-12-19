@@ -1,0 +1,128 @@
+"""
+    PoPT - statistics window: value formatting and chart data (Tk-free, no Tk/matplotlib/gui imports).
+
+    Units come from the providers as metric base units (core/statistics: count, bytes, percent, ms, s,
+    distance km, temperature °C, pressure hPa, wind km/h, rain mm, humidity %); conversion to the user's
+    unit system only here, through cfg/units.py.
+"""
+from datetime import datetime
+
+from cfg import units
+
+UNIT_FMT = {
+    'distance': units.fmt_distance,
+    'temperature': units.fmt_temperature,
+    'pressure': units.fmt_pressure,
+    'wind': units.fmt_wind,
+    'rain': units.fmt_rain,
+}
+
+
+def fmt_bytes(num) -> str:
+    num = float(num or 0)
+    for limit, div, unit in ((10000, 1, 'B'), (10_000_000, 1024, 'kB'), (10_000_000_000, 1048576, 'MB')):
+        if abs(num) < limit:
+            return f'{num / div:.0f} {unit}' if div == 1 else f'{num / div:.1f} {unit}'
+    return f'{num / 1073741824:.1f} GB'
+
+
+def fmt_count(num) -> str:
+    num = float(num)
+    if num == int(num):
+        return f'{int(num):,}'.replace(',', ' ')       # thin space: readable in every language
+    return f'{num:.1f}'
+
+
+def fmt_value(value, unit: str, unit_cfg=None) -> str:
+    """ value in base unit -> text in the user's units; None -> '–' """
+    if value is None:
+        return '–'
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if unit == 'bytes':
+        return fmt_bytes(value)
+    if unit == 'bytes_s':
+        return fmt_bytes(value) + '/s'
+    if unit in ('percent', 'humidity'):
+        return f'{value:.1f} %'
+    if unit == 'ms':
+        return f'{value:.0f} ms'
+    if unit == 's':
+        return f'{value:.0f} s' if value < 120 else f'{value / 60:.1f} min'
+    if unit in UNIT_FMT:
+        return UNIT_FMT[unit](value, unit_cfg)
+    return fmt_count(value)
+
+
+def axis_unit(unit: str, unit_cfg=None) -> str:
+    """ label suffix for a chart axis (values on the axis stay in display units, see to_display) """
+    return {
+        'bytes': 'B', 'bytes_s': 'B/s', 'percent': '%', 'humidity': '%', 'ms': 'ms', 's': 's',
+        'distance': units.distance_unit(unit_cfg), 'temperature': units.temperature_unit(unit_cfg),
+        'pressure': units.pressure_unit(unit_cfg), 'wind': units.speed_unit(unit_cfg),
+        'rain': units.rain_unit(unit_cfg),
+    }.get(unit, '')
+
+
+def to_display(value, unit: str, unit_cfg=None):
+    """ base unit -> display unit (number) for chart axes """
+    if value is None:
+        return None
+    conv = {
+        'distance': units.to_display_distance, 'temperature': units.to_display_temperature,
+        'pressure': units.to_display_pressure, 'wind': units.to_display_speed, 'rain': units.to_display_rain,
+    }.get(unit)
+    return conv(value, unit_cfg) if conv else value
+
+
+def delta_pct(value, compare):
+    """ change in % against the comparison value; None when not computable """
+    if value is None or compare in (None, 0):
+        return None
+    return (float(value) - float(compare)) / abs(float(compare)) * 100.0
+
+
+def fmt_delta(delta) -> str:
+    if delta is None:
+        return ''
+    arrow = '▲' if delta > 0.05 else ('▼' if delta < -0.05 else '=')
+    return f'{arrow} {delta:+.1f} %'
+
+
+def bucket_labels(buckets, resolution: str) -> list:
+    fmt = {'minute': '%H:%M', 'hour': '%d.%m. %H', 'day': '%d.%m.%y'}.get(resolution, '%d.%m. %H')
+    return [datetime.fromtimestamp(b).strftime(fmt) for b in buckets]
+
+
+def sum_by_metric(series_set, metric_ids) -> dict:
+    """ {metric id: [value per bucket]} summed over all entities (None = no data in any entity) """
+    out = {}
+    width = len(series_set.buckets) if series_set else 0
+    for metric_id in metric_ids:
+        acc = [None] * width
+        for ser in (series_set.series if series_set else []):
+            if ser.metric_id != metric_id:
+                continue
+            for idx, val in enumerate(ser.values[:width]):
+                if val is not None:
+                    acc[idx] = (acc[idx] or 0.0) + val
+        out[metric_id] = acc
+    return out
+
+
+def totals(values) -> float:
+    return sum(v for v in values if v is not None)
+
+
+def weekday_hour_matrix(buckets, values):
+    """ hour buckets -> 7 x 24 sums (row 0 = Monday); cells without data are None """
+    matrix = [[None] * 24 for _ in range(7)]
+    for ts, val in zip(buckets, values):
+        if val is None:
+            continue
+        dt = datetime.fromtimestamp(ts)
+        cell = matrix[dt.weekday()][dt.hour]
+        matrix[dt.weekday()][dt.hour] = (cell or 0.0) + val
+    return matrix

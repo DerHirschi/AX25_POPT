@@ -3,10 +3,11 @@
 
     Frame: period bar (presets, earlier/later, back, reload, resolution, comparison), navigation
     (areas and views from the statistics hub, unavailable areas greyed with reason), panel area and
-    status line. State lives in the Tk-free StatViewModel (model.py). Data only through the hub:
+    status line; panels in panels.py. State lives in the Tk-free StatViewModel (model.py). Data only through the hub:
     hub.cached() runs the requests in the hub thread; the callbacks only put the results into a queue
     that the window empties in the Tk thread (after() timer), so no Tk call ever leaves the Tk thread.
 """
+import gc
 import queue
 import tkinter as tk
 from datetime import datetime
@@ -15,6 +16,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.model import COMPARE_MODES, OVERVIEW, PERIOD_NAMES, RESOLUTIONS, StatViewModel
+from gui.plots.statistic.panels import ChartPanel, EventsPanel, KpiTiles, TablePanel
 from gui.routing.common import palette
 
 REFRESH_MS = 30000          # preset periods follow the clock
@@ -141,10 +143,8 @@ class StatWindow(PoPTToplevel):
             self._status.configure(text=self._getTabStr('stat_win_not_available').format(
                 self._getTabStr(self._reasons[area] or 'stat_not_available')))
             return
-        self.model.select(area, view_id)
-        current = self.model.area if self.model.area == OVERVIEW else f'{self.model.area}:{self.model.view_id}'
-        if sel[0] != current and self._nav.exists(current):
-            self._nav.selection_set(current)
+        if not self.model.select(area, view_id) or (area != OVERVIEW and not view_id):
+            self._sync_nav()                    # area row: show its first view as selected
 
     # ================================================================ period bar
     def _sync_bar(self):
@@ -157,9 +157,18 @@ class StatWindow(PoPTToplevel):
         self._res_var.set(m.resolution)
         self._cmp.current(COMPARE_MODES.index(m.compare))
 
-    def _model_changed(self, _what):
+    def _model_changed(self, what):
+        if what == 'view':
+            self._sync_nav()
         self._sync_bar()
         self._reload()
+
+    def _sync_nav(self):
+        """ tree selection follows the model (view chosen in code, zoom history) """
+        current = self.model.area if self.model.area == OVERVIEW else f'{self.model.area}:{self.model.view_id}'
+        if self._nav.exists(current) and self._nav.selection() != (current,):
+            self._nav.selection_set(current)
+            self._nav.see(current)
 
     def _schedule_refresh(self):
         def tick():
@@ -178,11 +187,17 @@ class StatWindow(PoPTToplevel):
         gen = self._gen
         self._results = {}
         requests = self.model.requests()
+        if not self.model.compare:
+            self._kpi_cmp = None
+            for widget in getattr(self, '_widgets', {}).values():
+                if isinstance(widget, ChartPanel):
+                    widget.compare = None
         self._pending = len(requests)
         self.show_requests(requests)
-        for req in requests:
+        inbox = self._inbox                 # the hub thread holds only the queue, never the window:
+        for req in requests:                # a window freed there would run Tk code outside the Tk thread
             def done(result, req=req):
-                self._inbox.put((gen, req, result))     # hub thread: no Tk calls here
+                inbox.put((gen, req, result))
             hit = self._hub.cached(req.kind, req.provider_id, callback=done, **req.args)
             if hit is not None:                 # buffered result now, a refresh may follow
                 self._on_result(gen, req, hit)
@@ -216,34 +231,85 @@ class StatWindow(PoPTToplevel):
         else:
             self._status.configure(text=s('stat_win_ready').format(len(self._results)))
 
-    # ================================================================ panel area (S4c draws graphs)
+    # ================================================================ panel area
     def show_requests(self, requests):
-        """ new view or range: rebuild the panel area """
+        """ new view: rebuild the panel area (a new range keeps the panels, results replace the data) """
+        layout = (self.model.area, self.model.view_id)
+        if layout == getattr(self, '_layout', None) and self.body.winfo_children():
+            return
+        self._layout = layout
         for child in self.body.winfo_children():
             child.destroy()
-        if self.model.area != OVERVIEW and not self.model.panels():
-            ttk.Label(self.body, text=self._getTabStr('stat_win_no_view')).pack(padx=8, pady=8)
+        self._widgets = {}
+        self._kpi_cur = self._kpi_cmp = None
+        tr = self._getTabStr
+        self._area_titles = {a['id']: tr(a['title_key']) for a in self.model.nav()}
+        if self.model.area == OVERVIEW:
+            ttk.Label(self.body, text=tr('stat_win_kpis')).pack(anchor=tk.W, padx=6, pady=(4, 0))
+            self._tiles = KpiTiles(self.body, tr)
+            self._tiles.pack(fill=tk.X, padx=4)
+            ttk.Label(self.body, text=tr('stat_win_events')).pack(anchor=tk.W, padx=6, pady=(8, 0))
+            self._events = EventsPanel(self.body, tr)
+            self._events.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
             return
-        self._panel_lbl = {}
-        for req in requests:
-            key = (req.panel, req.kind, req.compare)
-            lbl = ttk.Label(self.body, text=f'{req.kind} {req.panel} …', anchor=tk.W)
-            lbl.pack(fill=tk.X, padx=8)
-            self._panel_lbl[key] = lbl
+        panels = self.model.panels()
+        if not panels:
+            ttk.Label(self.body, text=tr('stat_win_no_view')).pack(padx=8, pady=8)
+            return
+        desc = self.model.describe(self.model.area)
+        metrics = {m['id']: m for m in desc.get('metrics', [])}
+        tables = {t['id']: t for t in desc.get('tables', [])}
+        grid = ttk.Frame(self.body)
+        grid.pack(fill=tk.BOTH, expand=True)
+        row = col = 0
+        for idx, panel in enumerate(panels):
+            refs = panel.get('refs') or []
+            if panel.get('type') == 'table' and refs and refs[0] in tables:
+                if col:
+                    row, col = row + 1, 0
+                widget = TablePanel(grid, tables[refs[0]], tr)
+                widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
+                row += 1
+            else:
+                widget = ChartPanel(grid, panel, metrics, tr, on_zoom=self._zoom, tables=tables)
+                widget.grid(row=row, column=col, sticky='nsew', padx=3, pady=3)
+                col += 1
+                if col == 2:
+                    row, col = row + 1, 0
+            self._widgets[idx] = widget
+        for r in range(row + 1):
+            grid.rowconfigure(r, weight=1)
+        grid.columnconfigure(0, weight=1)
+        grid.columnconfigure(1, weight=1)
+        ttk.Label(self.body, text=tr('stat_win_zoom_hint')).pack(anchor=tk.E, padx=6)
+
+    def _zoom(self, start, end):
+        self._call(self.model.zoom, start, end)
 
     def show_result(self, req, result):
-        lbl = self._panel_lbl.get((req.panel, req.kind, req.compare))
-        if lbl is None:
+        if self.model.area == OVERVIEW:
+            if req.kind == 'kpis':
+                if req.compare:
+                    self._kpi_cmp = result or []
+                else:
+                    self._kpi_cur = result or []
+                self._tiles.set_data(self._kpi_cur or [], self._kpi_cmp if self.model.compare else None,
+                                     self._area_titles)
+            elif req.kind == 'events':
+                self._events.set_data(result or [], self._area_titles)
             return
-        if result is None:
-            text = self._getTabStr('stat_win_no_data')
-        elif hasattr(result, 'series'):
-            text = f'{len(result.series)} series, {len(result.buckets)} buckets ({result.resolution})'
-        elif hasattr(result, 'rows'):
-            text = f'{len(result.rows)} rows'
+        widget = self._widgets.get(req.panel)
+        if widget is None:
+            return
+        if isinstance(widget, ChartPanel):
+            if req.compare:
+                widget.compare = result
+                widget.set_data(keep=True)
+            else:
+                widget.result = result
+                widget.set_data(keep=True)
         else:
-            text = f'{len(result)} entries'
-        lbl.configure(text=f'{req.kind} {req.panel}: {text}')
+            widget.set_data(result)
 
     # ================================================================ close
     def destroy_win(self):
@@ -261,4 +327,11 @@ class StatWindow(PoPTToplevel):
             self._poll_id = None
         self._gen += 1                      # late hub results are dropped
         self._pending = 0
+        for widget in getattr(self, '_widgets', {}).values():
+            if isinstance(widget, ChartPanel):
+                widget.dispose()
+        self._widgets = {}
         super().destroy_win()
+        # matplotlib canvases hold Tk images in reference cycles; collect them here in the Tk thread,
+        # a later collection in another thread would delete Tk images from there
+        gc.collect()

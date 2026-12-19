@@ -39,6 +39,12 @@ _DE_EN = {
     'stat_win_no_data': ('Keine Daten', 'No data'),
     'stat_win_not_available': ('Nicht verfügbar: {}', 'Not available: {}'),
     'stat_win_no_view': ('Für diesen Bereich gibt es noch keine Ansicht.', 'No view for this area yet.'),
+    'stat_win_events': ('Ereignisse', 'Events'),
+    'stat_win_kpis': ('Kennzahlen', 'Key figures'),
+    'stat_win_ev_time': ('Zeit', 'Time'),
+    'stat_win_ev_area': ('Bereich', 'Area'),
+    'stat_win_ev_text': ('Ereignis', 'Event'),
+    'stat_win_zoom_hint': ('Im Graph ziehen: Zeitraum wählen', 'Drag in a chart: choose the period'),
     # areas and reasons (hub/providers)
     'stat_area_overview': ('Übersicht', 'Overview'),
     'stat_area_ports': ('Ports', 'Ports'),

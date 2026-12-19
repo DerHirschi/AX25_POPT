@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from core.statistics.hub import StatisticsHub
 from core.statistics.provider import StatProvider
-from core.statistics.types import PanelDef, Series, SeriesSet, Table, TableDef, ColumnDef, ViewDef, Kpi
+from core.statistics.types import MetricDef, PanelDef, Series, SeriesSet, Table, TableDef, ColumnDef, ViewDef, Kpi
 from gui.plots.statistic.model import OVERVIEW
 
 
@@ -15,8 +15,12 @@ class _Prov(StatProvider):
     title_key = 'stat_area_ports'
     order = 10
 
+    def metrics(self):
+        return [MetricDef('frames', 'stat_m_frames', 'count', 'counter', 'port')]
+
     def tables(self):
-        return [TableDef('types', 'stat_t_types', [ColumnDef('type', 'stat_c_type', 'text')])]
+        return [TableDef('types', 'stat_t_types', [ColumnDef('type', 'stat_c_type', 'text'),
+                                                   ColumnDef('count', 'stat_c_count', 'count')])]
 
     def views(self):
         return [ViewDef('traffic', 'stat_v_port_traffic', [PanelDef('timeseries', ['frames']),
@@ -76,13 +80,10 @@ class TestStatWindow(unittest.TestCase):
             time.sleep(0.02)
         return False
 
-    def labels(self):
-        return [w.cget('text') for w in self.win.body.winfo_children()]
-
     def test_overview_loads_through_hub(self):
         self.assertIs(self.manager.stat_test, self.win)
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertTrue(any('1 entries' in t for t in self.labels()), self.labels())
+        self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3'})
 
     def test_reload_from_buffer_finishes(self):
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
@@ -103,8 +104,12 @@ class TestStatWindow(unittest.TestCase):
         self.root.update()
         self.assertEqual((self.win.model.area, self.win.model.view_id), ('ports', 'traffic'))
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        texts = self.labels()
-        self.assertTrue(any('1 series' in t for t in texts) and any('1 rows' in t for t in texts), texts)
+        chart, table = self.win._widgets[0], self.win._widgets[1]
+        self.assertEqual(chart.result.series[0].values, [3.0])
+        self.assertEqual(table.tree.tree.item('0', 'values'), ('I', '3'))
+        self.root.update()
+        self.win._period_btn['7d'].invoke()                         # new range: same panels, new data
+        self.assertIs(self.win._widgets[0], chart)
 
     def test_period_bar(self):
         m = self.win.model
@@ -129,6 +134,84 @@ class TestStatWindow(unittest.TestCase):
         del self.win
         self.hub.stop(timeout=2.0)
         self.root.destroy()
+
+
+
+class TestPortViewsRender(unittest.TestCase):
+    """All views of the real 'ports' provider draw with data (fake MH rows of the last hours)."""
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        from datetime import datetime, timedelta
+        from unittest.mock import MagicMock
+        from core.statistics.port_provider import PortStatProvider
+        from stat_fake import row
+        from test_statistics_port_provider import FakeMH, _port
+        mh = FakeMH()
+        now = datetime.now().replace(second=0, microsecond=0)
+        mh.rows[0] = [row((now - timedelta(hours=h, minutes=m)).strftime('%Y-%m-%d %H:%M:%S'), 0,
+                          N_pack=4, n_I=2, I=200, n_UI=1, UI=50, n_REJ=1, n_RR=1, RR=16,
+                          DATA_W_HEADER=300, DATA=200) for h in range(1, 6) for m in (5, 25)]
+        self.hub = StatisticsHub(None, factories=())
+        self.hub.register(PortStatProvider(lambda: mh, lambda: {0: _port('DW'), 1: _port('AXIP')},
+                                           get_port_cfgs=lambda: {0: {'parm_baud': 1200}}))
+        core = SimpleNamespace(get_statistics=lambda: self.hub)
+        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
+                                   get_PH_mainGUI=lambda: core)
+        from gui.plots.statistic.window import StatWindow
+        self.win = StatWindow(root_win)
+        self.MagicMock = MagicMock
+
+    def tearDown(self):
+        if hasattr(self, 'win'):
+            self.win.destroy_win()
+            self.hub.stop(timeout=2.0)
+            self.root.destroy()
+
+    def pump(self, until, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.root.update()
+            if until():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_every_view_draws(self):
+        from gui.plots.statistic.panels import ChartPanel, TablePanel
+        self.win.model.set_compare('prev')
+        views = [v['id'] for v in self.win.model.describe('ports')['views']]
+        self.assertEqual(views, ['traffic', 'load', 'quality', 'profile'])
+        for view in views:
+            self.win.model.select('ports', view)
+            self.assertTrue(self.pump(lambda: self.win._pending == 0), view)
+            self.root.update()
+            self.assertEqual((self.win.model.view_id, self.win._nav.selection()), (view, (f'ports:{view}',)))
+            self.assertTrue(self.win._widgets, view)
+            for idx, widget in self.win._widgets.items():
+                if isinstance(widget, ChartPanel):
+                    self.assertIsNotNone(widget.result, (view, idx))
+                    self.assertTrue(widget.fig.axes, (view, idx))
+                    texts = [t.get_text() for ax in widget.fig.axes for t in ax.texts]
+                    if widget.panel['type'] != 'timeseries' or view != 'quality':
+                        self.assertNotIn(self.win._getTabStr('stat_win_no_data'), texts, (view, idx))
+                else:
+                    self.assertIsInstance(widget, TablePanel)
+                    self.assertTrue(widget.tree.tree.get_children(''), (view, idx))
+
+    def test_drag_zoom_sets_range(self):
+        from gui.plots.statistic.panels import ChartPanel
+        self.win.model.select('ports', 'load')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        chart = next(w for w in self.win._widgets.values() if isinstance(w, ChartPanel))
+        buckets = chart._buckets
+        chart._zoomed(2.2, 5.8)
+        self.assertEqual((self.win.model.start, self.win.model.end), (buckets[2], buckets[7]))
+        self.assertEqual(self.win.model.period_name, '')
 
 
 if __name__ == '__main__':
