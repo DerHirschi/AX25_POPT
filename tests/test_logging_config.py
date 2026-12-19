@@ -1,0 +1,136 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import logging
+import os
+import re
+import shutil
+import tempfile
+import time
+import unittest
+
+from cfg import logger_config as lc
+from log_capture import LogCapture
+
+# the PRP admin log module (prpAdminMod_log) filters lines with this regex: keep the full names
+_PRP_ADMIN_LEVEL_RE = re.compile(r'\b(CRITICAL|ERROR|WARNING|INFO|DEBUG)\b')
+_LINE_RE = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (INFO|WARNING|ERROR|DEBUG|CRITICAL) +'
+                      r'\[[^\]]+\] PoPT test_logging_config:\d+: hello Port 1$')
+
+
+def _record(name='PoPT', level=logging.INFO, msg='x'):
+    return logging.LogRecord(name, level, __file__, 1, msg, None, None)
+
+
+class TestLogFormat(unittest.TestCase):
+    def test_one_line_with_ms_module_and_line(self):
+        with LogCapture('PoPT') as cap:
+            lc.logger.info('hello %s', 'Port 1')
+        line = cap.lines(lc.LOG_FORMAT)[-1]
+        self.assertRegex(line, _LINE_RE)
+        self.assertEqual(_PRP_ADMIN_LEVEL_RE.search(line).group(1), 'INFO')
+
+    def test_debug_format_adds_function(self):
+        with LogCapture('PoPT') as cap:
+            lc.logger.debug('d')
+        line = cap.lines(lc.LOG_FORMAT_DEBUG)[-1]
+        self.assertIn(' test_logging_config.test_debug_format_adds_function:', line)
+
+    def test_logger_names_unchanged(self):
+        # the PRP log stream maps exactly these names (prp/prp_log_stream.LOG_SOURCES)
+        from prp.prp_log_stream import LOG_SOURCES
+        names = {name for _key, name in LOG_SOURCES}
+        self.assertEqual(names, {'PoPT', 'BBS', 'PRP-Admin', 'NetRomTraffic', 'Logbook'})
+        self.assertEqual(lc.logger.name, 'PoPT')
+        self.assertEqual(lc.BBS_LOG.name, 'BBS')
+        self.assertEqual(lc.PRP_ADMIN_LOG.name, 'PRP-Admin')
+        self.assertEqual(lc.LOG_BOOK.name, 'Logbook')
+
+    def test_secondary_logs_still_propagate(self):
+        # needed by the PRP log stream (root handler); the main log filters them instead
+        for lg in (lc.BBS_LOG, lc.PRP_ADMIN_LOG, lc.LOG_BOOK):
+            self.assertTrue(lg.propagate, lg.name)
+        self.assertFalse(lc.NETROM_TRAFFIC_LOG.propagate)
+
+
+class TestMainLogFilter(unittest.TestCase):
+    def setUp(self):
+        self.f = lc._MainLogFilter()
+
+    def test_logbook_not_in_main_log(self):
+        self.assertFalse(self.f.filter(_record('Logbook', logging.INFO)))
+        self.assertFalse(self.f.filter(_record('Logbook', logging.ERROR)))
+
+    def test_bbs_and_prp_admin_from_warning(self):
+        for name in ('BBS', 'PRP-Admin'):
+            self.assertFalse(self.f.filter(_record(name, logging.INFO)), name)
+            self.assertTrue(self.f.filter(_record(name, logging.WARNING)), name)
+
+    def test_main_and_others_pass(self):
+        for name in ('PoPT', 'Routing.link', 'aprslib'):
+            self.assertTrue(self.f.filter(_record(name, logging.DEBUG)), name)
+
+    def test_filter_sits_on_main_file_handler(self):
+        self.assertTrue(any(isinstance(f, lc._MainLogFilter) for f in lc.main_log_handler.filters))
+
+
+class TestLogCfg(unittest.TestCase):
+    def tearDown(self):
+        lc.apply_logging_cfg({})
+
+    def test_defaults(self):
+        self.assertEqual(lc.getNew_logging_cfg(), {'retention_days': 30, 'max_mb': 20, 'files': 5})
+
+    def test_normalize_clamps_and_repairs(self):
+        cfg = lc.normalize_logging_cfg({'retention_days': 0, 'max_mb': 'x', 'files': 999})
+        self.assertEqual(cfg, {'retention_days': 1, 'max_mb': 20, 'files': 50})
+        self.assertEqual(lc.normalize_logging_cfg(None), lc.getNew_logging_cfg())
+
+    def test_apply_sets_rotation(self):
+        lc.apply_logging_cfg({'max_mb': 3, 'files': 2})
+        self.assertEqual(lc.main_log_handler.maxBytes, 3 * 1024 * 1024)
+        self.assertEqual(lc.main_log_handler.backupCount, 1)
+
+    def test_popt_cfg_has_log_cfg(self):
+        from cfg.popt_config import POPT_CFG
+        self.assertEqual(set(POPT_CFG.get_logging_cfg()), {'retention_days', 'max_mb', 'files'})
+
+
+class TestPruneOldLogs(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_logtest_')
+        self.now = time.time()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _touch(self, name, age_days):
+        path = os.path.join(self.dir, name)
+        with open(path, 'w') as fh:
+            fh.write('x\n')
+        t = self.now - age_days * 86400
+        os.utime(path, (t, t))
+        return path
+
+    def test_only_old_popt_logs_are_removed(self):
+        old = ['popt261101-1200.log', 'popt261101-1200.log.1', 'bbs261101.log', 'log_book261101.log',
+               'admin261101.log', 'netrom_traffic261101.log']
+        keep_old = ['routing.log', 'security.log', 'popt_debug_X_1.zip', 'other261101.log', 'popt.log.bak']
+        new = ['popt261219-1200.log', 'bbs261219.log']
+        for name in old + keep_old:
+            self._touch(name, 40)
+        for name in new:
+            self._touch(name, 2)
+        deleted = lc.prune_old_logs(30, path=self.dir, now=self.now)
+        self.assertEqual(sorted(deleted), sorted(old))
+        self.assertEqual(sorted(os.listdir(self.dir)), sorted(keep_old + new))
+
+    def test_open_log_file_is_kept(self):
+        self._touch(os.path.basename(lc.f_name), 400)
+        deleted = lc.prune_old_logs(30, path=self.dir, now=self.now)
+        self.assertEqual(deleted, [])
+
+    def test_missing_directory(self):
+        self.assertEqual(lc.prune_old_logs(30, path=os.path.join(self.dir, 'nope'), now=self.now), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
