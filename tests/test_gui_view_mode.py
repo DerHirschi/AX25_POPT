@@ -126,8 +126,22 @@ class TestMenubarWayBack(unittest.TestCase):
 
     def test_hint_text(self):
         de, en = STR_TABLE['menubar_hidden_hint'][:2]
-        self.assertIn('Ctrl+F11', de)
-        self.assertIn('Ctrl+F11', en)
+        self.assertIn('Ctrl+Shift+M', de)
+        self.assertIn('Ctrl+Shift+M', en)
+
+    def test_second_key(self):
+        """GUI-32: Xfce takes Ctrl+F11 (workspace 11); Ctrl+Shift+M toggles the menu bar as well."""
+        from gui.guiMain.guiMain_ViewMode import KEY_MENUBAR_2
+        self.vm.bind_keys()
+        bound = self.root.bind()
+        for key in KEY_MENUBAR_2 + (KEY_MENUBAR,):
+            self.assertIn(key.replace('Key-', ''), [b.replace('Key-', '') for b in bound], key)
+        self.root.update()
+        self.root.focus_force()
+        self.root.event_generate('<Control-Key-M>', when='now')
+        self.assertFalse(self.vm.menubar_var.get())
+        self.root.event_generate('<Control-Key-M>', when='now')
+        self.assertTrue(self.vm.menubar_var.get())
 
 
 if __name__ == '__main__':
