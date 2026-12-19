@@ -8,6 +8,7 @@ import json
 import os
 import pickle
 import stat
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -161,10 +162,10 @@ class MHSaveErrorTest(TmpDataDirMixin, unittest.TestCase):
             f.write(pickle.dumps({0: {}}, pickle.HIGHEST_PROTOCOL))
         old = self.read_bytes('data/mh_data.popt')
         mh = MH.__new__(MH)
-        mh._lock = False
+        mh._lock = threading.Lock()
         mh._MH_db = {0: {}}
         with patch.object(mh, '_save_to_cfg', create=True), \
-                patch('ax25.ax25_util.ax25Statistics.cleanup_obj_dict', return_value={'X': _Exploding()}):
+                patch('ax25.ax25_util.ax25MHList.cleanup_obj_dict', return_value={'X': _Exploding()}):
             with self.assertRaises(RuntimeError):   # not handled there, as before
                 mh.save_mh_data()
         self.assertEqual(self.read_bytes('data/mh_data.popt'), old)
