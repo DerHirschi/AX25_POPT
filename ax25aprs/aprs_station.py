@@ -3,6 +3,7 @@ from collections import deque
 
 import aprslib
 from cfg.logger_config import logger
+from cfg.log_helpers import mask_host
 from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
@@ -104,8 +105,8 @@ class APRSmain(object):
         if not all((ais_call, ais_pass, ais_host[0])):
             logger.error("APRS-IS: Config Error.")
             return False
-        logger.info("APRS-IS: Try connect to APRS-Server:")
-        logger.info(f"APRS-IS: {ais_host[0]} Port: {ais_host[1]}")
+        logger.info("APRS-IS: connecting to server")
+        logger.debug(f"APRS-IS: server {mask_host(ais_host[0])} port {ais_host[1]}")
         self._watchdog_reset()
         if not self._ais_active:
             logger.error("APRS-IS: Connecting to APRS-Server failed!")
