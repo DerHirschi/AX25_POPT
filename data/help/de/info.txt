@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (info, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Info-Text dieser Station
+@syntax INFO
+@see INFO, LINFO, NEWS
+Zeigt den kurzen Info-Text, den der Sysop für diese Station geschrieben hat.

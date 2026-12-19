@@ -330,7 +330,6 @@ class NewConnWin(tk.Toplevel):
         if addrs_str:
             own_call  = self._own_call_var.get()
             if '-' in own_call:
-                print("TODO: SSID in Station Settings")
                 own_call = own_call.split('-')[0]
             hist_call = str(own_call)
             if ssid:

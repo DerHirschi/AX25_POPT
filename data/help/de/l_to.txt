@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (l_to, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Nachrichten an Rufzeichen oder Rubrik
+@syntax L> <call|rubrik>
+@see L<, L@, LB
+Listet Bulletins an <call> bzw. in die Rubrik <rubrik> sowie die
+persoenlichen Nachrichten, die du an <call> geschickt hast.
+Beispiel:
+  L> ALL

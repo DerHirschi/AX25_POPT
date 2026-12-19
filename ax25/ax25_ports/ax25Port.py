@@ -1,4 +1,5 @@
 import datetime
+import logging
 import time
 
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
@@ -7,12 +8,13 @@ from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection
 from ax25.ax25_l3.ax25Connection import AX25Conn
-from ax25.ax25_l2.ax25dec_enc import AX25Frame, bytearray2hexstr
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
+from cfg.log_helpers import log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
-from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL
+from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
 
 
@@ -82,27 +84,27 @@ class AX25Port(object):
         ##############
         # AXIP VARs
         # self.axip_anti_spam = {}
-        # ██████████████████████████████████████████████████████████████
-        # ███ LOGGING BEI INIT █████████████████████████████████████████
-        # ██████████████████████████████████████████████████████████████
-        logger.info("═" * 60)
-        logger.info(f"Port INITIALISIERT - Port {self.port_id}")
-        logger.info(f"  Typ         : {self.port_typ}")
-        logger.info(f"  Port-Name   : {self.portname}")
-        logger.info(f"  Parameter   : {self._port_cfg.get('parm_PortParm', None)}")
-        logger.info(f"  KISS Enabled: {self._port_cfg.get('parm_kiss_is_on', True)}")
-        logger.info(f"  TXD   : {self._port_cfg.get('parm_kiss_TXD', 35)}")
-        logger.info(f"  Pers  : {self._port_cfg.get('parm_kiss_Pers', 160)}")
-        logger.info(f"  Slot  : {self._port_cfg.get('parm_kiss_Slot', 30)}")
-        logger.info(f"  Tail  : {self._port_cfg.get('parm_kiss_Tail', 15)}")
-        logger.info(f"  Duplex: {self._port_cfg.get('parm_kiss_F_Duplex', 0)}")
+        # Port profile: one INFO line; the device parameter (may hold a host/IP) only at DEBUG
+        logger.info(f"{log_ctx(self.port_id, self.portname)} init, {self._port_profile()}")
+        logger.debug(f"{log_ctx(self.port_id, self.portname)} parameter {self._port_cfg.get('parm_PortParm', None)}")
+
+    def _port_profile(self) -> str:
+        """ 'type=KISSSER, kiss txd=35 pers=160 slot=30 tail=15 duplex=0, tnc_ch=1 master' """
+        cfg = self._port_cfg
+        text = f"type={self.port_typ}"
+        if cfg.get('parm_kiss_is_on', True):
+            text += (f", kiss txd={cfg.get('parm_kiss_TXD', 35)} pers={cfg.get('parm_kiss_Pers', 160)}"
+                     f" slot={cfg.get('parm_kiss_Slot', 30)} tail={cfg.get('parm_kiss_Tail', 15)}"
+                     f" duplex={cfg.get('parm_kiss_F_Duplex', 0)}")
+        else:
+            text += ", kiss off"
         if self.is_multi_ch_tnc():
-            logger.info(" == Multi Channel KISS / Multi Port TNC ==")
-            logger.info(f"  TNC-Channel   : {self.tnc_channel}")
-            logger.info(f"  Is Master Port: {self.is_multi_ch_master()}")
-            if self.is_multi_ch_slave():
-                logger.info(f"  Master Port   : {self._port_cfg.get('parm_kiss_multi_master', 0)}")
-        logger.info("═" * 60)
+            text += f", tnc_ch={self.tnc_channel}"
+            if self.is_multi_ch_master():
+                text += " master"
+            elif self.is_multi_ch_slave():
+                text += f" slave of port {cfg.get('parm_kiss_multi_master', 0)}"
+        return text
 
     # ====================================
     @property
@@ -162,8 +164,8 @@ class AX25Port(object):
             logger.debug(f'Port {self.port_id}: TX byte count: {ex}')
         try:
             self._tx_device(frame, tnc_channel)
-        except (AX25DeviceERROR, AX25DeviceFAIL):
-            logger.error(f"Error: tx_device() Port: {self.port_id}")
+        except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+            logger.error(f"Port {self.port_id}: TX device error, closing port: {ex}")
             self.close()
 
     def _tx_device(self, frame, tnc_channel=0):
@@ -677,7 +679,7 @@ class AX25Port(object):
         if self.multi_ch_tnc.init_multi_channel_tnc():
 
             return
-        AX25DeviceFAIL(self)
+        log_device_fail(self, 'multi channel TNC slave')
 
     def task_multi_ch_slave(self):
         """ Multi Channel Slave Port Task """
@@ -721,14 +723,13 @@ class AX25Port(object):
         ax25frame = AX25Frame()
         try:
             ax25frame.decode_ax25frame(buf.raw_data)
-        except AX25DecodingERROR:
-            logger.warning("-------------------------------------------------------------------")
-            logger.warning(f'Port {self.port_id}: decoding: ')
-            logger.warning(f'Port {self.port_id}: org {buf.raw_data}')
-            logger.warning(f'Port {self.port_id}: hex {bytearray2hexstr(buf.raw_data)}')
-            logger.warning(f'Port {self.port_id}: kiss-org {buf.kiss_frame}')
-            logger.warning(f'Port {self.port_id}: kiss-hex {bytearray2hexstr(buf.kiss_frame)}')
-            logger.warning("-------------------------------------------------------------------")
+        except AX25DecodingERROR as ex:
+            # received garbage is not our error: one throttled WARNING per port, full frame at DEBUG
+            raw = buf.raw_data or b''
+            log_throttled(logger, logging.WARNING, ('ax25_decode', self.port_id),
+                          f"{log_ctx(self.port_id, self.portname)} {ex}, len {len(raw)}, hex {fmt_hex(raw, 32)}")
+            logger.debug(f"{log_ctx(self.port_id, self.portname)} {ex}, hex {fmt_hex(raw, 400)}, "
+                         f"kiss {fmt_hex(buf.kiss_frame or b'', 400)}")
             if buf.axip_add and buf.axip_add[0]:
                 get_security().report('axip', buf.axip_add[0], 'decode_error', port_id=self.port_id)
             return
@@ -1286,7 +1287,13 @@ class AX25Port(object):
                 buf: RxBuf = self._rx()
                 if buf and buf.raw_data:
                     self._process_rx_buf(buf)
-            except (AX25DeviceERROR, AX25DeviceFAIL):
+            except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+                # the exceptions do not log themselves any more: one line here; when the port is
+                # being closed (loop flag already off) the device error is expected -> DEBUG
+                if self._loop_is_running:
+                    logger.error(f"Port {self.port_id}: port loop stopped: {ex}")
+                else:
+                    logger.debug(f"Port {self.port_id}: port loop ended while closing: {ex}")
                 break
             # Port Tasker
             self._task_Port()

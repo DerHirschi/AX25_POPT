@@ -1,10 +1,10 @@
-from cfg.logger_config import logger, BBS_LOG
+"""
+BBS exceptions. They do not log themselves (log guide): the place that handles them writes one
+line, str(exception) carries the reason.
+"""
 
 
 class bbsInitError(Exception):
 
     def __init__(self, er=''):
-        if er:
-            logger.error(f'BBS Init Error: {er}')
-            BBS_LOG.error(f'BBS Init Error: {er}')
-            print(f'PMS Init Error: {er}')
+        super().__init__(er)

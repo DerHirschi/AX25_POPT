@@ -1,0 +1,12 @@
+# PoPT CLI-Hilfe (lmh, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Lange MH-Liste mit Details
+@syntax LMH [anzahl]
+@syntax LMH <port> [anzahl]
+@see MH, PATH
+Wie MH, mit mehr Angaben je Station.
+Eine erste Zahl kleiner als die Anzahl der Ports gilt als Port, sonst als
+Anzahl (Standard 10). Eine Zahl nach dem Port ist die Anzahl.
+Ohne Parameter: alle Ports.
+Beispiele:
+  LMH
+  LMH 1 30

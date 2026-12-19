@@ -1,7 +1,13 @@
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from fnc.str_fnc import get_timedelta_CLIstr
 
 class CliCmdPath(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('PATH', 2, 'cmd_path', short='Routing / Path to station', area='mh'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
         self._mh = self._popt_handler.get_MH

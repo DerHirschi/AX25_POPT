@@ -2,6 +2,7 @@ from datetime import datetime
 
 from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from ax25aprs.aprs_sms import APRSsms
+from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import zeilenumbruch_lines
@@ -15,6 +16,13 @@ def _user_may_send(conn, port_id) -> bool:
 
 
 class CliCmdAprsChat(CliModulBase):
+    # Commands of this module (registry, cli/cli_help/registry.py)
+    CLI_CMDS = (
+        CliCmd('ACHAT',  2, 'cmd_aprs_chat',  short='APRS Chat / Messenger', area='aprs'),
+        CliCmd('AMSGS',  2, 'cmd_aprs_msgs',  short='APRS Messages', area='aprs'),
+        CliCmd('ACLEAR', 3, 'cmd_aprs_clear', short_key='cmd_help_aclear', area='aprs'),
+    )
+
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
 
@@ -184,7 +192,7 @@ class CliCmdAprsChat(CliModulBase):
 
         # Hilfe
         if text in ('//H', '//HELP', '//?'):
-            return self._aprs_chat_help()
+            return self._cliMain.help_page('ACHAT', fallback_en=False) or self._aprs_chat_help()
 
         # WIDE (set max Hops)
         if text in ('//WIDE', '//W', '//WI'):

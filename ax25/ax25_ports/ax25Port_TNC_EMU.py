@@ -1,11 +1,14 @@
 import socket
 import time
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR
+import logging
+
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from core.security import get_security
 
 SEC_SERVICE = 'tnc_emu'
@@ -21,16 +24,16 @@ class TNC_EMU_TCP_SRV(AX25Port):
         if self.is_multi_ch_slave():
             if self.multi_ch_tnc.init_multi_channel_tnc():
                 return
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
         try:
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
-            logger.info(f'Port {self.port_id}: TNC-EMU-TCP-SRV INIT')
+            logger.info(f'Port {self.port_id}: TNC-EMU server init')
             sock_timeout = 1
             self.tnc_protocol.is_enabled = True
             self.tnc_protocol.set_param = False
@@ -38,8 +41,7 @@ class TNC_EMU_TCP_SRV(AX25Port):
             try:
                 self.device = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             except PermissionError as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to KISS TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
+                logger.error(f'Port {self.port_id}: TNC-EMU socket not created ({fmt_addr(self._port_param)}): {e}')
                 self._loop_is_running = False
                 self.device = None
                 raise AX25DeviceFAIL
@@ -52,8 +54,7 @@ class TNC_EMU_TCP_SRV(AX25Port):
                                                 local=self._port_param)
 
             except (OSError, ConnectionRefusedError, ConnectionError) as e:
-                logger.error(f'Port {self.port_id}: Error. Cant open TNC-EMU Device {self._port_param}')
-                logger.error('{}'.format(e))
+                logger.error(f'Port {self.port_id}: TNC-EMU device cannot open {fmt_addr(self._port_param)}: {e}')
                 # self.device.shutdown(socket.SHUT_RDWR)
                 # self.device.close()
                 self.close_device()
@@ -80,15 +81,13 @@ class TNC_EMU_TCP_SRV(AX25Port):
                 self._tnc_emu_connection.close()
             self.device.close()
         except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-            logger.error(f"Port {self.port_id}: Error while closing Port !")
-            logger.error(f"Port {self.port_id}: {e}")
+            log_close_error(self.port_id, e)
             self.device_is_running = False
             if self.device is not None:
                 try:
                     self.device.close()
                 except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-                    logger.error(f"Port {self.port_id}: Error while closing Port !")
-                    logger.error(f"Port {self.port_id}: {e}")
+                    log_close_error(self.port_id, e)
                     return
         finally:
             self.device_is_running = False
@@ -103,8 +102,7 @@ class TNC_EMU_TCP_SRV(AX25Port):
             try:
                 self.device.sendall(self.tnc_protocol.set_all_parameter())
             except (OSError, ConnectionRefusedError, ConnectionError, socket.timeout) as e:
-                logger.error(f"Port {self.port_id}: SetKiss Failed !! {e}")
-                logger.error('{}'.format(e))
+                logger.error(f"Port {self.port_id}: setting KISS parameters failed: {e}")
                 raise AX25DeviceFAIL
 
     def _rx(self):
@@ -123,8 +121,8 @@ class TNC_EMU_TCP_SRV(AX25Port):
                 self._sec_close_client()
                 return None
             self._sec_head = bytearray()
-            logger.info(
-                f'Port {self.port_id}: TNC-EMU Device: Client connection accepted. {self._tnc_emu_client_address}')
+            logger.info(f'Port {self.port_id}: TNC-EMU client connected')
+            logger.debug(f'Port {self.port_id}: TNC-EMU client {fmt_addr(self._tnc_emu_client_address)}')
             self._tnc_emu_connection.settimeout(0.2)
             kiss_start_cmd = self.tnc_protocol.device_start()
             if all((self.tnc_protocol.is_enabled, kiss_start_cmd, self.tnc_protocol.set_param)):
@@ -135,7 +133,7 @@ class TNC_EMU_TCP_SRV(AX25Port):
                     # print(self.device.recv(999))
                 except BrokenPipeError as e:
                     # print('{}'.format(e))
-                    logger.error(f'Port {self.port_id}: {e}')
+                    logger.error(f'Port {self.port_id}: TNC-EMU sending KISS start failed: {e}')
                     # self.device.shutdown(socket.SHUT_RDWR)
                     # self.device.close()
                     self.close_device()
@@ -217,19 +215,18 @@ class TNC_EMU_TCP_SRV(AX25Port):
             self._tnc_emu_connection.sendall(data)
             security.count(SEC_SERVICE, client_ip, tx=len(data), port_id=self.port_id)
         except (ConnectionRefusedError, ConnectionError, BrokenPipeError) as e:
-            logger.warning(
-                f'Port {self.port_id}: Error. TNC-EMU Device. Try Reinit Device {self._port_param}')
-            logger.warning('{}'.format(e))
+            # peer gone (client closed): not our error, throttled per port
+            log_throttled(logger, logging.WARNING, ('tnc_emu_tx', self.port_id),
+                          f'Port {self.port_id}: TNC-EMU TX failed, peer gone, reconnecting: {e}')
             self._tnc_emu_connection, self._tnc_emu_client_address = None, None
 
         except (OSError, socket.timeout) as e:
-            logger.error(
-                f'Port {self.port_id}: Error. Cant send Packet to TNC-EMU Device. Try Reinit Device {self._port_param}')
-            logger.error('{}'.format(e))
+            log_throttled(logger, logging.ERROR, ('tnc_emu_tx_err', self.port_id),
+                          f'Port {self.port_id}: TNC-EMU TX failed, reinit device: {e}')
             try:
                 self.init()
             except AX25DeviceFAIL:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
+                logger.error(f'Port {self.port_id}: TNC-EMU reinit failed ({fmt_addr(self._port_param)})')
                 raise AX25DeviceFAIL
 
 
@@ -240,31 +237,29 @@ class TNC_EMU_TCP_CL(AX25Port):
         if self.is_multi_ch_slave():
             if self.multi_ch_tnc.init_multi_channel_tnc():
                 return
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
         try:
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
-            logger.info(f'Port {self.port_id}: TNC-EMU-TCP-CLIENT INIT')
+            logger.info(f'Port {self.port_id}: TNC-EMU client init')
             self.tnc_protocol.is_enabled = True
             self.tnc_protocol.set_param = False
 
             try:
                 self.device = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             except PermissionError as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to KISS TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
+                logger.error(f'Port {self.port_id}: TNC-EMU socket not created ({fmt_addr(self._port_param)}): {e}')
                 self._loop_is_running = False
                 self.device = None
                 raise AX25DeviceFAIL
 
             except (OSError, ConnectionError) as e:
-                logger.error(f'Port {self.port_id}: Error. Cant open TNC-EMU Device {self._port_param}')
-                logger.error('{}'.format(e))
+                logger.error(f'Port {self.port_id}: TNC-EMU device cannot open {fmt_addr(self._port_param)}: {e}')
                 self.close_device()
                 raise AX25DeviceFAIL
             else:
@@ -277,8 +272,7 @@ class TNC_EMU_TCP_CL(AX25Port):
             """
             """
             except ConnectionRefusedError as e:
-                logger.error(f'Port {self.port_id}: Error. Cant open TNC-EMU Device {self._port_param}')
-                logger.error('{}'.format(e))
+                logger.error(f'Port {self.port_id}: TNC-EMU device cannot open {fmt_addr(self._port_param)}: {e}')
                 raise AX25DeviceFAIL
             """
 
@@ -302,15 +296,13 @@ class TNC_EMU_TCP_CL(AX25Port):
             #     self._tnc_emu_connection.close()
             self.device.close()
         except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-            logger.error(f"Port {self.port_id}: Error while closing Port !")
-            logger.error(f"Port {self.port_id}: {e}")
+            log_close_error(self.port_id, e)
             self.device_is_running = False
             if self.device is not None:
                 try:
                     self.device.close()
                 except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-                    logger.error(f"Port {self.port_id}: Error while closing Port !")
-                    logger.error(f"Port {self.port_id}: {e}")
+                    log_close_error(self.port_id, e)
                     return
         finally:
             self.device_is_running = False
@@ -327,8 +319,7 @@ class TNC_EMU_TCP_CL(AX25Port):
             try:
                 self.device.sendall(self.tnc_protocol.set_all_parameter())
             except (OSError, ConnectionRefusedError, ConnectionError, socket.timeout) as e:
-                logger.error(f"Port {self.port_id}: SetKiss Failed !! {e}")
-                logger.error('{}'.format(e))
+                logger.error(f"Port {self.port_id}: setting KISS parameters failed: {e}")
                 raise AX25DeviceFAIL
 
     def _rx(self):
@@ -348,20 +339,20 @@ class TNC_EMU_TCP_CL(AX25Port):
                     self.init()
                 except AX25DeviceFAIL:
                     self.device_is_running = False
-                    logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
+                    logger.error(f'Port {self.port_id}: TNC-EMU reinit failed ({fmt_addr(self._port_param)})')
                     raise AX25DeviceFAIL
                 return None
 
             self._tnc_emu_connection, self._tnc_emu_client_address = self.device, tuple(self._port_param)
-            logger.info(
-                f'Port {self.port_id}: TNC-EMU Device: Server connection accepted. {self._tnc_emu_client_address}')
+            logger.info(f'Port {self.port_id}: TNC-EMU connected to server')
+            logger.debug(f'Port {self.port_id}: TNC-EMU server {fmt_addr(self._tnc_emu_client_address)}')
             self.device.settimeout(0.4)
             kiss_start_cmd = self.tnc_protocol.device_start()
             if all((self.tnc_protocol.is_enabled, kiss_start_cmd, self.tnc_protocol.set_param)):
                 try:
                     self.device.sendall(kiss_start_cmd)
                 except BrokenPipeError as e:
-                    logger.error(f'Port {self.port_id}: {e}')
+                    logger.error(f'Port {self.port_id}: TNC-EMU sending KISS start failed: {e}')
                     self.close_device()
                     raise AX25DeviceFAIL
                 else:
@@ -378,7 +369,8 @@ class TNC_EMU_TCP_CL(AX25Port):
                 # if not recv_buff:
                 return None
             except ConnectionError as e:
-                logger.error(f"TNC CL : ConnectionError: {e}")
+                log_throttled(logger, logging.WARNING, ('tnc_emu_rx', self.port_id),
+                              f"Port {self.port_id}: TNC-EMU server connection error: {e}")
                 return None
             except OSError:
                 try:
@@ -410,22 +402,21 @@ class TNC_EMU_TCP_CL(AX25Port):
         try:
             self.device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except (ConnectionRefusedError, ConnectionError, BrokenPipeError) as e:
-            logger.warning(
-                f'Port {self.port_id}: Error. TNC-EMU Device. Try Reinit Device {self._port_param}')
-            logger.warning('{}'.format(e))
+            # peer gone (client closed): not our error, throttled per port
+            log_throttled(logger, logging.WARNING, ('tnc_emu_tx', self.port_id),
+                          f'Port {self.port_id}: TNC-EMU TX failed, peer gone, reconnecting: {e}')
             try:
                 self.device.connect(self._port_param)
             except (ConnectionAbortedError, ConnectionRefusedError):
                 self.init()
             except AX25DeviceFAIL:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
+                logger.error(f'Port {self.port_id}: TNC-EMU reinit failed ({fmt_addr(self._port_param)})')
                 raise AX25DeviceFAIL
         except (OSError, socket.timeout) as e:
-            logger.error(
-                f'Port {self.port_id}: Error. Cant send Packet to TNC-EMU Device. Try Reinit Device {self._port_param}')
-            logger.error('{}'.format(e))
+            log_throttled(logger, logging.ERROR, ('tnc_emu_tx_err', self.port_id),
+                          f'Port {self.port_id}: TNC-EMU TX failed, reinit device: {e}')
             try:
                 self.init()
             except AX25DeviceFAIL:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
+                logger.error(f'Port {self.port_id}: TNC-EMU reinit failed ({fmt_addr(self._port_param)})')
                 raise AX25DeviceFAIL

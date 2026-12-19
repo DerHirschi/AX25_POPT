@@ -18,7 +18,7 @@ import queue
 import threading
 import time
 
-from ax25.ax25Error import AX25DeviceFAIL
+from ax25.ax25Error import AX25DeviceFAIL, log_device_fail, fmt_addr
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
@@ -66,13 +66,13 @@ class TelnetPort(AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     # ------------------------------------------------------------------ device
     def init(self):
         if not self._loop_is_running:
             return
-        logger.info(f'Port {self.port_id}: Telnet INIT {self._port_param}')
+        logger.info(f'Port {self.port_id}: Telnet init')
         station = self.node_station()
         if not station:
             logger.error(f"Port {self.port_id}: Telnet: no NODE station configured "
@@ -87,7 +87,7 @@ class TelnetPort(AX25Port):
             self._server_stopped = False
             self.server.start()
         except OSError as ex:
-            logger.error(f'Port {self.port_id}: Telnet: cannot listen on {self._port_param}: {ex}')
+            logger.error(f'Port {self.port_id}: Telnet: cannot listen on {fmt_addr(self._port_param)}: {ex}')
             self.server = None
             raise AX25DeviceFAIL
         self.device_is_running = True

@@ -39,7 +39,7 @@ def format_hexstr(inp):
 
 def decode_FRMR(ifield):
     if len(ifield) != 3:
-        logger.error("decode_FRMR: Invalid I-Field length")
+        logger.warning(f"FRMR received with invalid I-field length {len(ifield)}")
         return '\nInvalid I-Field length\n'.encode('ASCII', 'ignore')
 
     control_byte = ifield[0]
@@ -64,10 +64,7 @@ def decode_FRMR(ifield):
           f"PID: {pid}\n" + \
           f"Data: {''.join(data)}\n"
 
-    logger.warning("Decoded FRMR Frame:")
-    logger.warning("Control: NS={}, NR={}, PF={}".format(ns, nr, pf_bit))
-    logger.warning("PID: {}".format(pid))
-    logger.warning("Data: {}".format("".join(data)))
+    logger.warning(f"FRMR received: NS={ns} NR={nr} PF={pf_bit} PID={pid} data={''.join(data)!r}")
     return tmp.encode('ASCII', 'ignore')
 
 
@@ -111,9 +108,7 @@ class Call:
         elif self.call:
             self.call_str = get_call_str(self.call, self.ssid)
         else:
-            logger.error('AX25EncodingERROR: No Call set !')
-            logger.error('AX25EncodingERROR: Call: {}'.format(self.call) )
-            logger.error('AX25EncodingERROR: Call_str: {}'.format(self.call_str) )
+            logger.error(f'AX.25 encoding: no call set (call={self.call!r}, call_str={self.call_str!r})')
             raise AX25EncodingERROR()
         out = ''
         # Address
@@ -137,7 +132,7 @@ class Call:
         """
         if 2 > len(self.call) > 6:    # Calls like CQ or ID
             # print(f'Call validator: Call length - {self.call}')
-            logger.error(f'Call validator: Call length - {self.call}')
+            logger.debug(f'Call validator: call length - {self.call}')
             return False
         """
         if not self.call.isascii():
@@ -146,12 +141,12 @@ class Call:
         """
         if 0 > self.ssid > 15:
             # print(f'Call validator: SSID - {self.ssid}')
-            logger.error(f'Call validator: SSID - {self.ssid}')
+            logger.debug(f'Call validator: SSID - {self.ssid}')
             return False
         for c in self.call:
             if not any((c.isupper(), c.isdigit())):
                 # print(f'Call validator: CAll-Format - {self.call} -')
-                logger.error(f'Call validator: CAll-Format - {self.call} -')
+                logger.debug(f'Call validator: call format - {self.call!r}')
                 return False
         return True
 
@@ -301,12 +296,11 @@ class CByte:
                     self.mon_str = 'XID' + bl2str(pf)  # XID Frame
                     self.flag = 'XID'
                 else:
-                    logger.error('C-Byte Error Decoding U Frame ! Unknown C-Byte> ' + str(bi) + ' ' + hex(in_byte))
-                    raise AX25DecodingERROR
+                    raise AX25DecodingERROR(reason=f'unknown U frame control byte {hex(in_byte)}')
 
     def validate_c(self):
         if self.hex == 0xff:
-            logger.error('C_Byte validator')
+            logger.debug('C_Byte validator: 0xff')
             return False
         return True
 
@@ -456,7 +450,7 @@ class PIDByte:
 
     def validate_pid(self):
         if self.hex == 0x00:
-            logger.error('PID_Byte validator : {}'.format(self.hex))
+            logger.debug(f'PID_Byte validator: {self.hex}')
             return False
         return True
 
@@ -549,6 +543,7 @@ class AX25Frame:
         self.pid_byte       = PIDByte()
         self.is_digipeated  = True                           # Is running through all Digi's ?
         self.data_bytes     = bytearray()                                # AX25-Frame decoded Raw-Data
+        self._validate_err  = ''                                         # reason of the last failed _validate()
         self._netrom_cfg    = {}
 
     def get_frame_conf(self):
@@ -649,25 +644,21 @@ class AX25Frame:
 
     def decode_ax25frame(self, raw_data=b''):
         if not raw_data:
-            logger.warning('No Data to decode')
-            raise AX25DecodingERROR(self)
+            raise AX25DecodingERROR(self, 'no data')
         if len(raw_data) < 15:
-            logger.warning(f'raw_data < 15: len: {len(raw_data)}')
-            raise AX25DecodingERROR(self)
+            raise AX25DecodingERROR(self, 'too short')
         self.data_bytes = raw_data
 
         try:
             self.to_call.dec_call(self.data_bytes[:7])
             # print("ToCall > {}".format(self.hexstr[:7]))
         except IndexError:
-            logger.error("DEC: Index ERROR To Call !")
-            raise AX25DecodingERROR(self)
+            raise AX25DecodingERROR(self, 'to call truncated')
         try:
             self.from_call.dec_call(self.data_bytes[7:14])
             # print("FromCall > {}".format(self.hexstr[7:14]))
         except IndexError:
-            logger.error("DEC: Index ERROR From Call !")
-            raise AX25DecodingERROR(self)
+            raise AX25DecodingERROR(self, 'from call truncated')
         n = 2
         if not self.from_call.s_bit:
             while True:
@@ -676,9 +667,7 @@ class AX25Frame:
                     tmp.dec_call(self.data_bytes[7 * n: 7 + 7 * n])
                     # print("Via Call N:{} > {}".format(n, self.hexstr[7 * n: 14 * n]))
                 except IndexError:
-                    logger.error("DEC: Index ERROR Via Call !")
-                    # print("Index ERROR Via Call!!!!!!!!!!")
-                    raise AX25DecodingERROR(self)
+                    raise AX25DecodingERROR(self, 'via call truncated')
                 self.via_calls.append(tmp)
                 n += 1
                 if tmp.s_bit:
@@ -688,12 +677,11 @@ class AX25Frame:
         # Dec C-Byte
         try:
             self.ctl_byte.dec_cbyte(self.data_bytes[index])
-        except (AX25DecodingERROR, IndexError) as e:
-            logger.error('Decoding Error !! {}'.format(e))
-            logger.error('Decoding Error !! MSG: {}'.format(self.data_bytes))
-            logger.error('Decoding Error !! FM_CALL: {}'.format(self.from_call.call_str))
-            logger.error('Decoding Error !! TO_CALL: {}'.format(self.to_call.call_str))
-            raise AX25DecodingERROR(self)
+        except AX25DecodingERROR as e:
+            raise AX25DecodingERROR(self, f'{e.reason or "control field"} '
+                                          f'({self.from_call.call_str}>{self.to_call.call_str})')
+        except IndexError:
+            raise AX25DecodingERROR(self, f'control field missing ({self.from_call.call_str}>{self.to_call.call_str})')
 
         # Get Command Bits
         if self.to_call.c_bit and not self.from_call.c_bit:
@@ -706,7 +694,7 @@ class AX25Frame:
             try:
                 self.pid_byte.decode(self.data_bytes[index])
             except IndexError:
-                raise AX25DecodingERROR(self)
+                raise AX25DecodingERROR(self, 'PID missing')
         if self.ctl_byte.info:
             index += 1
             if self.ctl_byte.flag == 'FRMR':
@@ -719,7 +707,7 @@ class AX25Frame:
         # Build address UID
         self._build_uid(dec=True)
         if not self._validate():
-            raise AX25DecodingERROR(self)
+            raise AX25DecodingERROR(self, f'invalid {self._validate_err}')
 
         self._decode_netrom()
 
@@ -798,23 +786,10 @@ class AX25Frame:
             # !!!!!!! Käfer !!!! ????
             self.data_bytes = bytes.fromhex(self.data_bytes.decode())
         except ValueError:
-            logger.error("Encoding bytes.fromhex VALUE ERROR !!!!")
-            logger.error("V: {}".format(self.data_bytes))
-            logger.error("from_call")
-            for k in vars(self.from_call).keys():
-                logger.error("{} > {}".format(k, vars(self.from_call)[k]))
-            logger.error("")
-            logger.error("to_call")
-            for k in vars(self.to_call).keys():
-                logger.error("{} > {}".format(k, vars(self.to_call)[k]))
-            logger.error("")
-            logger.error("pid_byte")
-            for k in vars(self.pid_byte).keys():
-                logger.error("{} > {}".format(k, vars(self.pid_byte)[k]))
-            logger.error("")
-            logger.error("ctl_byte")
-            for k in vars(self.ctl_byte).keys():
-                logger.error("{} > {}".format(k, vars(self.ctl_byte)[k]))
+            logger.error(f"AX.25 encoding: address/control hex invalid "
+                         f"({self.from_call.call_str}>{self.to_call.call_str}, ctl={self.ctl_byte.hex!r}, "
+                         f"pid={self.pid_byte.hex!r})", exc_info=True)
+            logger.debug(f"AX.25 encoding: hex={self.data_bytes!r} from={vars(self.from_call)} to={vars(self.to_call)}")
             raise AX25EncodingERROR(self)
 
         # Data
@@ -822,8 +797,8 @@ class AX25Frame:
             self.data_len = len(self.payload)
             self.data_bytes += self.payload
         if not self._validate():
-            logger.error('Encoding Error Validator')
-            # print('Encoding Error Validator')
+            logger.error(f'AX.25 encoding: frame invalid: {self._validate_err} '
+                         f'({self.from_call.call_str}>{self.to_call.call_str})')
             raise AX25EncodingERROR
         # Build address UID
         self._build_uid(dec=False)
@@ -836,36 +811,27 @@ class AX25Frame:
         """
         :return: bool
         """
+        # the reason is kept in self._validate_err; decode/encode log or raise it once
+        self._validate_err = ''
         if 256 < len(self.data_bytes) < 15:
-            # print(f'Validate Error: Pac length {len(self.data_bytes)}')
-            logger.error(f'Validate Error: Pac length {len(self.data_bytes)}')
-            AX25EncodingERROR(self)
+            self._validate_err = f'length {len(self.data_bytes)}'
             return False
         if not self.from_call.validate():
-            # print('Validate Error: From Call')
-            logger.error('Validate Error: From Call')
-            AX25EncodingERROR(self)
+            self._validate_err = 'from call'
             return False
         if not self.to_call.validate():
-            # print('Validate Error: TO Call')
-            logger.error('Validate Error: TO Call')
-            AX25EncodingERROR(self)
+            self._validate_err = 'to call'
             return False
         for ca in self.via_calls:
             if not ca.validate():
-                # print('Validate Error: ca.validate')
-                AX25EncodingERROR(self)
+                self._validate_err = 'via call'
                 return False
         if not self.ctl_byte.validate_c():
-            # print('Validate Error: C_Byte')
-            logger.error('Validate Error: C_Byte')
-            AX25EncodingERROR(self)
+            self._validate_err = 'control byte'
             return False
         if self.ctl_byte.pid:
             if not self.pid_byte.validate_pid():
-                # print('Validate Error: PID_Byte')
-                logger.error('Validate Error: PID_Byte')
-                AX25EncodingERROR(self)
+                logger.debug('Validate: PID byte 0x00 (accepted)')
                 # return False
         return True
 

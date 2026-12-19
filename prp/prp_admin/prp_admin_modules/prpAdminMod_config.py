@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 from collections import OrderedDict, deque
@@ -197,27 +198,11 @@ class AdminConfigModule(PRPAdminModuleBase):
             elif op == 'set':
                 value = _cfg_decode(req.get('value'))
                 top_key = key.split('.')[0]
-                if top_key == 'stat_cfgs' and '.' in key:
-                    parts = key.split('.')
-                    call = parts[1]
-                    if len(parts) == 3:
-                        field = parts[2]
-                        suffix = self._TEXT_FILE_KEYS.get(field)
-                        if suffix:
-                            path = self._stat_text_path(call, suffix)
-                            os.makedirs(os.path.dirname(path), exist_ok=True)
-                            save_str_to_file(path, str(value))
-                            return json.dumps({"status": "ok"}).encode('utf-8')
-                        stat_dict = POPT_CFG._config.setdefault('stat_cfgs', {}).setdefault(call, {})
-                        _nested_set(stat_dict, '.'.join(parts[2:]), value)
-                        POPT_CFG.save_MAIN_CFG_to_file()
-                        return json.dumps({"status": "ok"}).encode('utf-8')
-                    if isinstance(value, dict):
-                        value = self._save_stat_texts(value)
-                        sub_key = '.'.join(parts[1:])
-                        _nested_set(POPT_CFG._config['stat_cfgs'], sub_key, value)
-                        POPT_CFG.save_MAIN_CFG_to_file()
-                        return json.dumps({"status": "ok"}).encode('utf-8')
+                if top_key == 'stat_cfgs':
+                    # Station configs live in their own files (data/userdata/<CALL>/stat<CALL>.popt);
+                    # save_MAIN_CFG_to_file() does not write them, so every change goes through
+                    # POPT_CFG.set_stat_CFG_fm_conf() (memory + station file).
+                    return self._set_stat_cfg(key, value)
                 if '.' in key:
                     parts = key.split('.')
                     full_section = POPT_CFG.get_CFG_by_key(top_key)
@@ -228,6 +213,9 @@ class AdminConfigModule(PRPAdminModuleBase):
                 else:
                     POPT_CFG.set_CFG_by_key(key, value)
                 POPT_CFG.save_MAIN_CFG_to_file()
+                if top_key == 'port_cfgs':
+                    # port configs live in data/port<N>.popt, not in the main config file
+                    POPT_CFG.save_PORT_CFG_to_file()
                 return json.dumps({"status": "ok"}).encode('utf-8')
 
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
@@ -243,6 +231,55 @@ class AdminConfigModule(PRPAdminModuleBase):
         'stat_parm_litext': '.litx',
         'stat_parm_atext': '.atx',
     }
+
+    @staticmethod
+    def _error(reason: str) -> bytes:
+        return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
+
+    def _store_station(self, call: str, cfg) -> bool:
+        if not call or not isinstance(cfg, dict):
+            return False
+        cfg = dict(cfg)
+        cfg['stat_parm_Call'] = call                # texts are filed under this call
+        cfg = self._save_stat_texts(cfg)
+        return bool(POPT_CFG.set_stat_CFG_fm_conf(cfg))
+
+    def _set_stat_cfg(self, key: str, value) -> bytes:
+        """ SET for 'stat_cfgs', 'stat_cfgs.<CALL>', 'stat_cfgs.<CALL>.<field>[.<sub>…]'.
+        Saves the station file; before, only the main config was saved and the change
+        was lost on the next start. """
+        parts = key.split('.')
+        if len(parts) == 1:
+            # all stations: {call: cfg}; stations that are not listed are kept
+            if not isinstance(value, dict):
+                return self._error("'stat_cfgs' erwartet {CALL: Konfiguration}")
+            for call, cfg in value.items():
+                if not self._store_station(str(call), cfg):
+                    return self._error(f"Station '{call}' nicht gespeichert")
+            return json.dumps({"status": "ok"}).encode('utf-8')
+        call = parts[1]
+        if len(parts) == 2:
+            if not isinstance(value, dict):
+                return self._error(f"'{key}' erwartet die ganze Stationskonfiguration")
+            if not self._store_station(call, value):
+                return self._error(f"Station '{call}' nicht gespeichert")
+            return json.dumps({"status": "ok"}).encode('utf-8')
+        if len(parts) == 3:
+            suffix = self._TEXT_FILE_KEYS.get(parts[2])
+            if suffix:
+                path = self._stat_text_path(call, suffix)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                save_str_to_file(path, str(value))
+                return json.dumps({"status": "ok"}).encode('utf-8')
+        if parts[2] == 'stat_parm_Call':
+            return self._error("'stat_parm_Call' kann nicht geändert werden")
+        stat_cfg = copy.deepcopy(POPT_CFG.get_stat_CFG_fm_call(call))
+        if not stat_cfg:
+            return self._error(f"Station '{call}' nicht gefunden")
+        _nested_set(stat_cfg, '.'.join(parts[2:]), value)
+        if not POPT_CFG.set_stat_CFG_fm_conf(stat_cfg):
+            return self._error(f"Station '{call}' nicht gespeichert")
+        return json.dumps({"status": "ok"}).encode('utf-8')
 
     @staticmethod
     def _stat_text_path(call, suffix):

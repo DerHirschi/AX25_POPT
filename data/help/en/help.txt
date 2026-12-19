@@ -1,0 +1,11 @@
+# PoPT CLI help (help, en) - lines <= 79 chars, see data/help/README.txt
+@short Help: commands and detail pages
+@syntax HELP
+@syntax HELP <command> [<sub topic>]
+@syntax HELP INDEX
+@see ?, LANG
+HELP alone lists the commands you may use with a one-liner.
+HELP <command> shows the detail page: syntax, description, examples.
+Commands may be abbreviated like at the prompt (HELP C = HELP CONNECT).
+HELP INDEX lists all commands with a help page and further topics.
+? lists the command names, ? <command> gives one line.

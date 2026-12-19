@@ -6,6 +6,7 @@ import serial
 
 from cfg.default_config import getNew_pipe_cfg
 from cfg.logger_config import logger
+from ax25.ax25Error import fmt_addr
 from core.security import get_security
 from classes.CLbuffers import ListBuffer
 from fnc.file_fnc import check_file
@@ -36,18 +37,16 @@ class AX25Pipe(object):
             pipe_cfg['pipe_parm_permanent']     = False
             pipe_cfg['pipe_parm_PacLen']        = 0
             pipe_cfg['pipe_parm_MaxFrame']      = 0
-        logger.info("═" * 60)
-        logger.info("New AX25Pipe initialized")
-        for key, val in pipe_cfg.items():
-            logger.info(f"  {key}: {val}")
-        logger.info(f"  Connection: {connection}")
-        logger.info("═" * 60)
+        logger.info(f"Pipe: new pipe {pipe_cfg.get('pipe_parm_own_call', '')}>{pipe_cfg.get('pipe_parm_address_str', '')} "
+                    f"port {pipe_cfg.get('pipe_parm_port', '')}" + (' (connection)' if connection else ''))
+        logger.debug("Pipe: config " + ', '.join(f"{key}={val}" for key, val in pipe_cfg.items()
+                                                  if key != 'pipe_be_address'))
         if not all((
                 pipe_cfg.get('pipe_parm_own_call', ''),
                 pipe_cfg.get('pipe_parm_address_str', ''),
         )):
-            logger.error(f"pipe_parm_own_call : {pipe_cfg.get('pipe_parm_own_call', '')}")
-            logger.error(f"pipe_parm_address_str : {pipe_cfg.get('pipe_parm_address_str', '')}")
+            logger.error(f"Pipe: own call or address missing (own_call={pipe_cfg.get('pipe_parm_own_call', '')!r}, "
+                         f"address={pipe_cfg.get('pipe_parm_address_str', '')!r})")
             raise AttributeError
 
         if not validate_ax25Call(pipe_cfg.get('pipe_parm_own_call', '')):
@@ -111,8 +110,7 @@ class AX25Pipe(object):
                     self._pipe_cfg.get('pipe_parm_pipe_tx', ''),
                     self._pipe_cfg.get('pipe_parm_pipe_rx', '')
             )):
-                logger.error(f"Pipe Tool Backend ({self._backend_typ}) Config Error !!")
-                logger.error( "- No TX or RX File configured...")
+                logger.error(f"Pipe ({self._backend_typ}): config error, no TX or RX file configured")
                 raise AttributeError
             self._is_running = True
             if self._pipe_cfg.get('pipe_parm_c_text', ''):
@@ -294,9 +292,8 @@ class AX25Pipe(object):
         # server_ip, server_port = ('0.0.0.0', 25522)
 
         if not all((check_ip_add_format(server_ip), server_port)):
-            logger.error(f"Pipe ({self._backend_typ}) no Server Address or Port configured!")
-            logger.error(f"  IP     : {server_ip}")
-            logger.error(f"  Port   : {server_port}")
+            logger.error(f"Pipe ({self._backend_typ}): no valid server address/port configured "
+                         f"({fmt_addr((server_ip, server_port))})")
             raise AttributeError
         try:
             self._device = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -304,8 +301,7 @@ class AX25Pipe(object):
             self._device.bind((server_ip, server_port))
             self._device.listen(1)
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't init Device !!")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): device init failed: {ex}")
             raise ex
         get_security().register_service('pipe', proto='tcp', port_id=self._sec_port_id(),
                                         local=(server_ip, server_port))
@@ -339,8 +335,7 @@ class AX25Pipe(object):
             # Timeout
             return
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): Connection Error !!")
-            logger.error(ex)
+            logger.error(f"Pipe ({self._backend_typ}): accept failed: {ex!r}")
             self.e_count += 1
             self._tx_data += ' # Pipe Error: Connection Error\r'.encode(self._parm_txt_encoder, 'ignore')
             self.close_pipe(disco_ax25=True)
@@ -352,7 +347,8 @@ class AX25Pipe(object):
             return
         self.e_count = 0
         self._sec_checked = False
-        logger.info(f"Pipe ({self._backend_typ}): {self._tcp_address} has connected to the Pipe-Server ...")
+        logger.info(f"Pipe ({self._backend_typ}): client connected")
+        logger.debug(f"Pipe ({self._backend_typ}): client {fmt_addr(self._tcp_address)}")
         send_at_init     = self._pipe_cfg.get('pipe_be_send_at_init', '')
         c_text           = self._pipe_cfg.get('pipe_parm_c_text', '')
         if send_at_init:
@@ -396,9 +392,7 @@ class AX25Pipe(object):
             if self._tcp_connection is not conn:
                 # client was closed by security meanwhile - the server keeps listening (review S5)
                 return
-            logger.error(f"Pipe ({self._backend_typ}): Server Error while receiving from Client !!")
-            logger.error(f"  Address: {self._tcp_address}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): receiving from client {fmt_addr(self._tcp_address)} failed: {ex}")
             self._is_running = False
             self.e_count = 10
             self._tx_data += ' # Pipe Error: Server Error !!\r'.encode(self._parm_txt_encoder, 'ignore')
@@ -431,9 +425,7 @@ class AX25Pipe(object):
         except Exception as ex:
             if self._tcp_connection is not conn:
                 return False
-            logger.error(f"Pipe ({self._backend_typ}): Server Error while sending to Client !!")
-            logger.error(f"  Address: {self._tcp_address}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): sending to client {fmt_addr(self._tcp_address)} failed: {ex}")
             self._is_running = False
             self.e_count = 10
             self._tx_data += ' # Pipe Error: Server Error\r'.encode(self._parm_txt_encoder, 'ignore')
@@ -468,16 +460,13 @@ class AX25Pipe(object):
         client_ip = get_ip_by_hostname(client_address)
 
         if not all((check_ip_add_format(client_ip), client_port)):
-            logger.error(f"Pipe ({self._backend_typ}) no Server Address or Port configured!")
-            logger.error(f"  Address: {client_address}")
-            logger.error(f"  IP     : {client_ip}")
-            logger.error(f"  Port   : {client_port}")
+            logger.error(f"Pipe ({self._backend_typ}): no valid server address/port configured "
+                         f"({fmt_addr((client_address, client_port))})")
             raise AttributeError
         try:
             self._device = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't init Device !!")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): device init failed: {ex}")
             raise ex
         try:
             self._device.connect((client_ip, client_port))
@@ -493,11 +482,7 @@ class AX25Pipe(object):
             #    self._device.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 5)  # alle 5s eine Probe
             self._device.settimeout(0.4)
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't Connect to Server !!")
-            logger.error(f"  Address: {client_address}")
-            logger.error(f"  IP     : {client_ip}")
-            logger.error(f"  Port   : {client_port}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): connect to {fmt_addr((client_address, client_port))} failed: {ex}")
             self.e_count = 10
             self.close_pipe()
             raise ex
@@ -505,10 +490,7 @@ class AX25Pipe(object):
         if flush_rx_at_init:
             try:
                 rx_data = self._device.recv(4096)
-                logger.info(f"Pipe ({self._backend_typ}): {client_address}")
-                logger.info( "  Flushing Connection Init Data:")
-                logger.info("")
-                logger.info(f"{rx_data}")
+                logger.debug(f"Pipe ({self._backend_typ}): flushed connection init data: {rx_data!r}")
             except socket.timeout:
                 pass
 
@@ -528,17 +510,14 @@ class AX25Pipe(object):
             if self._is_running or self._connection:
                 self.close_pipe(disco_ax25=True)
             return False
-        logger.info(f"Pipe ({self._backend_typ}): Reinit Connection to TCP-Sever !!")
-        logger.info(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
+        logger.info(f"Pipe ({self._backend_typ}): reconnecting to TCP server")
         self.close_pipe(wait=True)
         try:
             self._be_tcp_client_init()
             self.e_count = 0
             return True
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't Connect to Server !!")
-            logger.error(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): connect to {fmt_addr(self._pipe_cfg.get('pipe_be_address', ('', 0)))} failed: {ex}")
             self._tx_data += ' # Pipe Error: Connection Error\r'.encode(self._parm_txt_encoder, 'ignore')
             self.e_count = 10
             self.close_pipe(disco_ax25=True)
@@ -572,9 +551,7 @@ class AX25Pipe(object):
             return True
 
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't Connect to Server !!")
-            logger.error(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): connect to {fmt_addr(self._pipe_cfg.get('pipe_be_address', ('', 0)))} failed: {ex}")
             self.e_count = 10
             self._tx_data += ' # Pipe Error: Connection Error\r'.encode(self._parm_txt_encoder, 'ignore')
             self.close_pipe(disco_ax25=True)
@@ -596,9 +573,7 @@ class AX25Pipe(object):
         except socket.timeout:
             return
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't Connect to Server !!")
-            logger.error(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): connect to {fmt_addr(self._pipe_cfg.get('pipe_be_address', ('', 0)))} failed: {ex}")
             self._is_running = False
             self.e_count = 10
             self._tx_data += ' # Pipe Error: Connection Error to Server\r'.encode(self._parm_txt_encoder, 'ignore')
@@ -613,9 +588,8 @@ class AX25Pipe(object):
         flush_rx_at_init   = self._pipe_cfg.get('pipe_be_flush_rx_at_init', False)
 
         if not all((ser_port, ser_baud)):
-            logger.error(f"Pipe ({self._backend_typ}) no Serial-Port or Serial-Baud configured!")
-            logger.error(f"  Port   : {ser_port}")
-            logger.error(f"  Baud   : {ser_baud}")
+            logger.error(f"Pipe ({self._backend_typ}): no serial port or baud rate configured "
+                         f"(port={ser_port!r}, baud={ser_baud!r})")
             raise AttributeError
         try:
             self._device = serial.Serial(
@@ -624,10 +598,7 @@ class AX25Pipe(object):
                 timeout=0.4
             )
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}) Init-Error!")
-            logger.error(f"  Port   : {ser_port}")
-            logger.error(f"  Baud   : {ser_baud}")
-            logger.error(ex)
+            logger.error(f"Pipe ({self._backend_typ}): serial init failed (port={ser_port!r}, baud={ser_baud!r}): {ex}")
             raise ex
 
         if flush_rx_at_init:
@@ -644,17 +615,14 @@ class AX25Pipe(object):
             if self._is_running or self._connection:
                 self.close_pipe(disco_ax25=True)
             return False
-        logger.info(f"Pipe ({self._backend_typ}): Reinit Connection to Serial-Device !!")
-        logger.info(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
+        logger.info(f"Pipe ({self._backend_typ}): reconnecting to serial device")
         self.close_pipe(wait=True)
         try:
             self._be_serial_init()
             self.e_count = 0
             return True
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't Connect to Serial-Device !!")
-            logger.error(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): serial device connect failed ({self._pipe_cfg.get('pipe_be_address', ('', 0))}): {ex}")
             self._tx_data += ' # Pipe Error: Connection Error\r'.encode(self._parm_txt_encoder, 'ignore')
             self.e_count = 10
             self.close_pipe(disco_ax25=True)
@@ -690,9 +658,7 @@ class AX25Pipe(object):
             return True
 
         except Exception as ex:
-            logger.error(f"Pipe ({self._backend_typ}): can't Connect to Serial Device !!")
-            logger.error(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
-            logger.error(f"  {ex}")
+            logger.error(f"Pipe ({self._backend_typ}): serial device write failed: {ex}")
             self.e_count = 10
             self._tx_data += ' # Pipe Error: Connection Error\r'.encode(self._parm_txt_encoder, 'ignore')
             self.close_pipe(disco_ax25=True)
@@ -709,9 +675,7 @@ class AX25Pipe(object):
                     return
                 self._tx_data += data
             except Exception as ex:
-                logger.error(f"Pipe ({self._backend_typ}): can't read from Serial Device !!")
-                logger.error(f"  Address: {self._pipe_cfg.get('pipe_be_address', ('', 0))}")
-                logger.error(f"  {ex}")
+                logger.error(f"Pipe ({self._backend_typ}): serial device read failed: {ex}")
                 self._is_running = False
                 self.e_count = 10
                 self._tx_data += ' # Pipe Error: Connection Error to Server\r'.encode(self._parm_txt_encoder, 'ignore')
@@ -729,8 +693,7 @@ class AX25Pipe(object):
         except AttributeError:
             pass
         except Exception as ex:
-            logger.warning("Error while closing Pipe")
-            logger.warning(ex)
+            logger.warning(f"Pipe: error while closing: {ex!r}")
         self._is_running = False
         try:
             self._tcp_connection.shutdown(socket.SHUT_RDWR)
@@ -739,8 +702,7 @@ class AX25Pipe(object):
         except (OSError, AttributeError):
             pass
         except Exception as ex:
-            logger.warning("Pipe Tool Shutdown....")
-            logger.warning(ex)
+            logger.warning(f"Pipe: error at shutdown: {ex!r}")
         if disco_ax25:
             if hasattr(self._connection, 'conn_disco'):
                 self._connection.conn_disco()

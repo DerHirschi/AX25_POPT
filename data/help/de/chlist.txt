@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (chlist, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short MCast-Kanalübersicht
+@syntax CHLIST
+@see CH, CHINFO
+Alle Kanäle dieses MCast-Servers mit Nummer, Name und Teilnehmerzahl.
+P = privater Kanal.

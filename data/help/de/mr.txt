@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (mr, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Eigene Nachrichten als gelesen markieren
+@syntax MR
+@see LN, KM
+Markiert alle deine persoenlichen Nachrichten als gelesen und zeigt,
+wie viele neu waren.

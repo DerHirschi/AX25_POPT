@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (chist, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Connect-Verlauf der letzten 30 Tage
+@syntax CHIST
+@see CSTAT
+Abgeschlossene Connects zu dieser Station in den letzten 30 Tagen.

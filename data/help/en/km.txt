@@ -1,0 +1,6 @@
+# PoPT CLI help (km, en) - lines <= 79 chars, see data/help/README.txt
+@short Delete your read personal messages
+@syntax KM
+@see K, LM, MR
+Deletes all personal messages to you that you have already read.
+New messages stay. Shows how many were deleted.

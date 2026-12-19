@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (lm, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Eigene Nachrichten auflisten
+@syntax LM
+@see LN, R, K, KM
+Listet alle persoenlichen Nachrichten an dich. Status P = gelesen,
+PN = neu.

@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (version, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short PoPT-Version
+@syntax VERSION
+@see POPT
+Zeigt die PoPT-Version dieser Station.

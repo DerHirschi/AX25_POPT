@@ -1,0 +1,96 @@
+══════════════════════════════════════════════════════════════════════════
+                  PoPT LOGGING – Spezifikation
+══════════════════════════════════════════════════════════════════════════
+                  (Stand: 19. Dezember 2026)
+══════════════════════════════════════════════════════════════════════════
+
+Leitbild: Die Logs sind zugleich Werkzeug zum Debuggen und ein ordentliches
+Ereignis-Log für den Sysop. Eine Zeile = ein Ereignis, verständlich ohne
+Quellcode; jede Zeile sagt, wo (Modul:Zeile) und in welchem Kontext
+(Port, Kanal, Verbindung, Dienst) es geschah.
+
+
+1. Dateien (data/logs/)
+══════════════════════════════════════════════════════════════════════════
+
+  popt<yymmdd-HHMM>.log   Hauptlog, eine Datei je Start, Rotation bei
+                          20 MB, 5 Teile (.log, .log.1 … .log.4)
+  bbs<yymmdd>.log         BBS          (Logger 'BBS')
+  admin<yymmdd>.log       PRP-Admin    (Logger 'PRP-Admin')
+  log_book<yymmdd>.log    Logbuch      (Logger 'Logbook')
+  netrom_traffic<..>.log  NET/ROM      (Logger 'NetRomTraffic')
+  cmd<yymmdd>.log         CLI-Befehle  (Logger 'CmdLog', Schalter log_cfg['cmd_log'])
+  routing.log             Routing      (Logger 'Routing.*')
+  security.log            fail2ban-Schnittstelle (Logger 'PoPT.security.f2b')
+                          – Format ist fest, nicht ändern.
+
+  Im Hauptlog erscheinen BBS und PRP-Admin erst ab WARNING, Logbuch und
+  Command-Log gar nicht (Filter am Datei-Handler, nicht propagate=False: der
+  PRP-Log-Stream hängt am Root-Logger und braucht alle Records).
+
+  Aufbewahrung: beim Start werden popt*, log_book*, bbs*, admin*,
+  netrom_traffic*, cmd* älter als 30 Tage gelöscht; offene Dateien nie.
+  Einstellungen in der Hauptkonfiguration unter 'log_cfg':
+      retention_days  30   (1 … 3650)
+      max_mb          20   (1 … 1000)   Größe je Hauptlog-Teil
+      files            5   (1 … 50)     Teile je Hauptlog
+      cmd_log       True                Command-Log der CLI schreiben
+
+
+2. Zeilenformat (Hauptlog)
+══════════════════════════════════════════════════════════════════════════
+
+  2026-12-19 04:30:03.449 INFO     [MainThread] PoPT popt_config:205: Main CFG: Load …
+  │                       │        │            │    │                 └ Meldung
+  │                       │        │            │    └ Modul:Zeile (DEBUG: Modul.Funktion:Zeile)
+  │                       │        │            └ Logger-Name
+  │                       │        └ Thread
+  │                       └ voller Pegelname (PRP-Admin-Logansicht filtert darauf)
+  └ Zeit mit Millisekunden
+
+  Standard-Pegel INFO (cfg/constant.py: DEBUG_LOG = False).
+  Umschalten ohne Quelltext: Umgebungsvariable POPT_LOG_LEVEL=DEBUG|INFO|WARNING.
+
+
+3. Pegel
+══════════════════════════════════════════════════════════════════════════
+
+  DEBUG     Details für die Fehlersuche (Rohdaten als Hex, Zwischenschritte)
+  INFO      Zustandswechsel für den Sysop, je Ereignis eine Zeile
+  WARNING   unerwartet, aber abgefangen; der Sysop kann etwas tun
+  ERROR     eigene Funktion fehlgeschlagen, genau einmal
+  CRITICAL  Programm kann nicht weiterlaufen
+
+  Ursache von außen (Funk, Gegenstation, Netz) ist nie ERROR.
+  Normales Beenden erzeugt keine Fehlerzeilen.
+  WARNING und höher gehen über den PRP-Log-Stream per Funk an Abonnenten –
+  Pegel nie massenhaft anheben.
+
+
+4. Regeln
+══════════════════════════════════════════════════════════════════════════
+
+  - Meldungen englisch; Kontext vorn: 'Port 1 (DW) CH 3 A>B: …'
+  - Wiederholungen höchstens einmal je 60 s, danach Zusammenfassung
+    '… (+N suppressed in 60 s)'.
+  - Keine Passwörter, SYS-/Login-Antworten, Schlüssel, Tokens, Login-Strings.
+  - Keine IP-Adressen/Hostnamen auf INFO (Ausnahme: Sicherheitsereignisse);
+    sonst maskiert als 'host-<hash>'.
+  - Baycom-SYS-Fehlversuche bleiben still (höchstens DEBUG ohne Antwort);
+    mehr als 20 Fehlversuche am Stück: eine gedrosselte WARNING ohne Antworten.
+  - Ausnahmen loggen nicht im Konstruktor; geloggt wird, wo sie behandelt werden.
+  - Kein print() im Programmcode, keine Trennlinien oder Banner.
+
+
+5. Hilfen (cfg/log_helpers.py)
+══════════════════════════════════════════════════════════════════════════
+
+  log_throttled(logger, level, key, msg)   Drosselung (60 s) mit Zusammenfassung
+  Throttle(interval)                       Zähler dahinter
+  fmt_hex(data, limit=64)                  Rohdaten 'c0 00 …(+n)'
+  mask_host(host)                          'host-<hash>' wie das Debug-Paket
+  safe_text(value, max_len=80)             Text aus dem Netz bereinigen
+  log_ctx(port_id, port_name, ch, own, peer, service)   Kontext-Präfix
+
+  ax25/ax25Error.py: log_device_fail(port, reason) – eine ERROR-Zeile für
+  einen Gerätefehler ohne raise.

@@ -1,0 +1,8 @@
+# PoPT CLI help (ch, en) - lines <= 79 chars, see data/help/README.txt
+@short Send a short message to another channel
+@syntax CH <channel> <message>
+@see LCSTATUS, CONV
+Sends one line to the station connected on terminal channel <channel> of
+this PoPT (see LCSTATUS). Not to your own channel.
+Example:
+  CH 3 Hello, are you there?

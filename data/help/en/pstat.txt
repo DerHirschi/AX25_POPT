@@ -1,0 +1,8 @@
+# PoPT CLI help (pstat, en) - lines <= 79 chars, see data/help/README.txt
+@short Port statistics (packets, frames, bytes)
+@syntax PSTAT [hours]
+@see BWSTAT, PORT
+Packets, I- and UI-frames, bytes RX/TX and REJ per port for the last
+[hours] (1..168, default 168 = 7 days), plus the bandwidth.
+Example:
+  PSTAT 24

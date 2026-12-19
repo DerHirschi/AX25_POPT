@@ -1,0 +1,9 @@
+# PoPT CLI help (r, en) - lines <= 79 chars, see data/help/README.txt
+@short Read a message
+@syntax R <number>
+@see LM, LB, SR, K
+Shows the message with the number <number>: header (from, to,
+status, date, BID, title) and text. Your personal messages are looked
+up first, then bulletins. Reading a new personal message marks it read.
+Example:
+  R 42

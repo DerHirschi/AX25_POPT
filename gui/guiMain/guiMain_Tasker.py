@@ -1,9 +1,11 @@
+import logging
 import threading
 import time
 
 from cfg.constant import GUI_TASKER_NOT_BURN_DELAY, GUI_TASKER_Q_RUNTIME, GUI_TASKER_TIME_D_UNTIL_BURN, \
     GUI_TASKER_BURN_DELAY
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from classes.CLbuffers import ListBuffer
 from sound.popt_sound import SOUND
 
@@ -78,8 +80,8 @@ class GuiTasker:
 
         t_delta      = time.time() - timer_overall
         if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
-            logger.warning(self._logTag + "Tasker Overload: !!")
-            logger.warning(self._logTag + f"  - Loop needs {round(t_delta, 2)}s to process !!")
+            log_throttled(logger, logging.WARNING, 'gui_tasker_overload',
+                          self._logTag + f"overload, loop took {round(t_delta, 2)} s")
             self._gui_main_win.after(GUI_TASKER_BURN_DELAY,     self.tasker)
         else:
             self._gui_main_win.after(GUI_TASKER_NOT_BURN_DELAY, self.tasker)
@@ -96,16 +98,15 @@ class GuiTasker:
                 if gc_thread.is_alive():
                     th_name.append(gc_thread.name)
         if th_name:
-            logger.info(self._logTag + f'Waiting for {len(th_name)} Threads ! Please Wait ...')
-            for thname in th_name:
-                logger.debug(self._logTag + f"  - Waiting for Thread: {thname}")
+            log_throttled(logger, logging.INFO, 'gui_quit_wait',
+                          self._logTag + f"closing, waiting for {len(th_name)} threads: {', '.join(th_name)}")
             return False
         self._gui_main_win.quit()
         try:
             self._gui_main_win.destroy()
             logger.info(self._logTag + 'Closing GUI: Done')
         except Exception as ex:
-            logger.warning(ex)
+            logger.warning(self._logTag + f"closing GUI: destroy failed: {ex!r}")
         return True
 
 
@@ -145,7 +146,8 @@ class GuiTasker:
             self._popt_handler.popt_core_task()
             t_delta = time.time() - timer
             if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
-                logger.warning(f"PH-Tasker Overload: Loop needs {round(t_delta, 2)}s to process !!")
+                log_throttled(logger, logging.WARNING, 'ph_tasker_overload',
+                              f"PH-Tasker: overload, core task took {round(t_delta, 2)} s")
 
         """ Toplevel Win Tasker """
         task        = self._gui_root.toplevel_manager.tasker_prio()

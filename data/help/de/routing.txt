@@ -1,0 +1,48 @@
+# PoPT CLI-Hilfe (routing, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Routing-Status, Verbindungen und Änderungslog (PoPT)
+@syntax ROUTING [STAT]
+@syntax ROUTING CIRCUITS
+@syntax ROUTING LOG [n]
+@syntax ROUTING CHECK | AUTO | DEBUG
+@see LINKS, ROUTES, NODES
+ROUTING zeigt den Zustand des NET/ROM-Routings: Knoten, aktive Links,
+Knotenzahl, L4-Verbindungen und Zähler. CIRCUITS listet die
+L4-Verbindungen, LOG [n] die letzten Änderungen der Routing-Tabelle
+(Standard 20, max. 200).
+CHECK, AUTO und DEBUG zeigen Routenprüfung, Autorouting und die
+Einstellungen des Debug-Logs.
+@sysop
+ROUTING ON | OFF               Routing ein- oder ausschalten
+ROUTING ENABLE <call> [port]   Link einschalten (DISABLE: ausschalten)
+ROUTING ALIAS [<alias>]        Knoten-Alias zeigen oder setzen
+@sub CHECK
+ROUTING CHECK zeigt die Routenprüfung: Schalter, Budget, verdächtige und
+tote Wege, fehlgeschlagene Abschnitte.
+@sysop
+ROUTING CHECK ON | OFF                   beide automatischen Auslöser
+ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF
+ROUTING BLOCK <ziel> <nachbar>           dorthin nicht über ihn routen
+ROUTING UNBLOCK <ziel> <nachbar>
+@sub AUTO
+ROUTING AUTO zeigt das Autorouting (TheNetNode L4AUTO): Port-Modi,
+Filter, automatische Links und die zuletzt abgewiesenen Stationen.
+@sysop
+ROUTING AUTO PORT <n> <0..4>     Modus eines Ports
+ROUTING AUTO KM <0..20000>       maximale Entfernung
+ROUTING AUTO UNKNOWN ON|OFF      Stationen ohne Locator
+ROUTING AUTO MAX <1..100>        höchstens so viele automatische Links
+ROUTING AUTO IDLE <min>          ungenutzte automatische Links entfernen
+ROUTING AUTO EXPORTLOCK|TRANSITLOCK ON|OFF
+@sub DEBUG
+ROUTING DEBUG zeigt das Routing-Debug-Log (data/logs/routing.log): Datei,
+Größe, Statusintervall, Kategorien, Frames, Anonymisierung, letztes Paket.
+@sysop
+ROUTING DEBUG <kategorie>|ALL ON|OFF
+  Kategorien: link l3 l4 nrr check ip cfg worker
+ROUTING DEBUG FRAMES ON [call ...] | OFF
+ROUTING DEBUG ANON ON|OFF        Hostadressen im Debug-Paket unkenntlich
+ROUTING DEBUG STATUS <0..1440>   Statusblock alle n Min. (0 = aus)
+ROUTING DEBUG STATUS NOW         Statusblock sofort ins Log und zeigen
+ROUTING DEBUG SIZE <1..100> <1..50>  MB je Datei, Anzahl Dateien
+ROUTING DEBUG MARK <text>        Markierung ins Log schreiben
+ROUTING DEBUG BUNDLE [notiz]     Debug-Paket (zip) nach data/logs/ schreiben

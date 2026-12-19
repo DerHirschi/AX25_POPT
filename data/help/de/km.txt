@@ -1,0 +1,6 @@
+# PoPT CLI-Hilfe (km, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Gelesene eigene Nachrichten loeschen
+@syntax KM
+@see K, LM, MR
+Loescht alle persoenlichen Nachrichten an dich, die du schon gelesen
+hast. Neue bleiben. Zeigt an, wie viele geloescht wurden.

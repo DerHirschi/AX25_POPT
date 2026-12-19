@@ -1,0 +1,79 @@
+import cli  # noqa: F401
+import unittest
+
+from cli.cli_help.registry import CliCmd, resolve_cmd, default_help_key, ACCESS_SYSOP
+from cli_fake import make_cli, resolve
+
+
+class _Mod:
+    def cmd_a(self):
+        return 'A'
+
+    def cmd_b(self):
+        return 'B'
+
+
+class TestHelpKey(unittest.TestCase):
+    def test_special_names(self):
+        for name, key in (('C!', 'c_excl'), ('L<', 'l_from'), ('L>', 'l_to'), ('L@', 'l_at'), ('?', 'shelp'),
+                          ('CONNECT', 'connect'), ('L3MHEARD', 'l3mheard')):
+            self.assertEqual(default_help_key(name), key)
+
+    def test_explicit_key(self):
+        self.assertEqual(CliCmd('CH', 2, 'x', help_key='mcast_ch').key, 'mcast_ch')
+        self.assertEqual(CliCmd('C!', 2, 'x').key, 'c_excl')
+
+
+class TestResolve(unittest.TestCase):
+    TAB = {'CONNECT': 1, 'CONV': 3, 'CH': 2, 'CHIST': 3, 'MH': 0, 'MONITOR': 2}
+
+    def r(self, text):
+        return resolve_cmd(text, list(self.TAB), self.TAB.get)
+
+    def test_priority_short_form_wins(self):
+        self.assertEqual(self.r('C'), ['CONNECT'])
+        self.assertEqual(self.r('CH'), ['CH'])
+        self.assertEqual(self.r('CHI'), ['CHIST'])
+        self.assertEqual(self.r('CON'), ['CONV'])
+
+    def test_prefix_and_ambiguous(self):
+        self.assertEqual(self.r('CO'), ['CONNECT', 'CONV'])     # like today: ambiguous
+        self.assertEqual(self.r('M'), ['MH', 'MONITOR'])
+        self.assertEqual(self.r('MO'), ['MONITOR'])
+        self.assertEqual(self.r('X'), [])
+        self.assertEqual(self.r('CONNECTX'), [])
+
+    def test_find_cmd_uses_same_rules(self):
+        node, _ = make_cli('NODE', sysop=True)
+        for text, cmd in (('C', 'CONNECT'), ('N', 'NODES'), ('T', 'TNLOG'), ('PAT', 'PATH')):
+            self.assertEqual(resolve(node, text), cmd)
+        self.assertIn('CONNECT CONV', resolve(node, 'CO'))
+
+
+class TestRegister(unittest.TestCase):
+    def test_register_fills_table_and_meta(self):
+        c, _ = make_cli('SYSOP')
+        mod = _Mod()
+        a = CliCmd('ZZA', 2, 'cmd_a', short='A command', str_vars=True, access=ACCESS_SYSOP)
+        c._register(mod, (a,))
+        self.assertEqual(c.command_set['ZZA'][0], 2)
+        self.assertEqual(c.command_set['ZZA'][1](), 'A')
+        self.assertEqual(c.command_set['ZZA'][2], 'A command')
+        self.assertTrue(c.command_set['ZZA'][3])
+        self.assertIs(c.cmd_meta['ZZA'], a)
+
+    def test_register_replaces_in_place(self):
+        c, _ = make_cli('SYSOP')
+        order = list(c.command_set)
+        c._register(_Mod(), (CliCmd('QUIT', 1, 'cmd_b', short='Quit'),))
+        self.assertEqual(list(c.command_set), order)
+        self.assertEqual(c.command_set['QUIT'][1](), 'B')
+
+    def test_short_from_string_table(self):
+        c, _ = make_cli('SYSOP')                    # language EN
+        c._register(_Mod(), (CliCmd('ZZB', 0, 'cmd_b', short='fallback', short_key='help'),))
+        self.assertEqual(c.command_set['ZZB'][2], 'Help')
+
+
+if __name__ == '__main__':
+    unittest.main()

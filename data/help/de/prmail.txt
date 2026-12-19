@@ -1,0 +1,9 @@
+# PoPT CLI-Hilfe (prmail, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Deine Packet-Radio-Mailadresse setzen oder anzeigen
+@syntax PRMAIL [wert]
+@see USER
+Ohne Wert: zeigt den gespeicherten Wert. Mit Wert: speichert ihn in der
+Benutzerdatenbank dieser Station. Nur das erste Wort wird gespeichert.
+Wird in Großbuchstaben gespeichert.
+Beispiel:
+  PRMAIL MD1ABC@MD1BBS

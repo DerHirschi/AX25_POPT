@@ -58,8 +58,8 @@ class SetupWizardAPP:
         try:
             self.app_win.iconbitmap("favicon.ico")
         except Exception as ex:
-            logger.warning(f"Couldn't load favicon.ico: {ex}")
-            logger.info("Try to load popt.png.")
+            # .ico is not supported on every platform (Linux): expected, popt.png follows
+            logger.debug(f"favicon.ico not loaded ({ex}), using popt.png")
             try:
                 self.app_win.iconphoto(False, tk.PhotoImage(file='popt.png'))
             except Exception as ex:

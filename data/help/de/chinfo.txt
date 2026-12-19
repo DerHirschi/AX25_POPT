@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (chinfo, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Info zu deinem MCast-Kanal
+@syntax CHINFO
+@see CH, CHLIST
+Zeigt die Einstellungen des Kanals, in dem du bist.

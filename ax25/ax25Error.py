@@ -1,85 +1,91 @@
-# from cfg.constant import DEBUG_LOG
+"""
+AX.25 exceptions. Log guide: exceptions do not log themselves (that gave 2-3 lines per error,
+also for exceptions that were caught and handled); the place that handles them writes one
+line, str(exception) carries the context.
+"""
+import errno
+
 from cfg.logger_config import logger
+from cfg.log_helpers import mask_host
+
 
 class AX25EncodingERROR(Exception):
+    """ Frame could not be encoded. """
     def __init__(self, frame=None):
-        if frame is not None:
-            logger.error('AX25 Packet Encoding Error !')
-            # print('AX25 Packet Encoding Error !')
-            if hasattr(frame, 'payload'):
-                # logger.warning(frame.payload)
-                logger.error(f'Data: {frame.payload}')
-                # print(f'Data: {frame.payload}')
-            # if DEBUG_LOG:
-            """
-            if hasattr(frame, 'get_frame_conf'):
-                try:
-                    frame_cfg: dict = frame.get_frame_conf()
-                except TypeError:
-                    return
-                logger.error('----- AX25-Frame CFG ENC ------')
-                # print('----- AX25-Frame CFG ENC ------')
-                for k, data in frame_cfg.items():
-                    logger.error(f'{k}: {data}')
-                    # print(f'{k}: {data}')
+        super().__init__()
+        self.payload = getattr(frame, 'payload', None) if frame is not None else None
 
-                # logger.warning(f'Hex: {frame.data.hex()}')
-            """
+    def __str__(self):
+        return 'AX.25 encoding error' + (f', payload {self.payload!r:.80}' if self.payload else '')
+
 
 class AX25DecodingERROR(Exception):
-    def __init__(self, frame=None):
-        if frame is not None:
-            logger.warning('AX25 Packet Decoding Error !')
-            if hasattr(frame, 'payload'):
-                # logger.warning(frame.payload)
-                logger.warning(f'Data: {frame.payload}')
-            """
-            if DEBUG_LOG:
-                if hasattr(frame, 'get_frame_conf'):
-                    frame_cfg: dict = frame.get_frame_conf()
-                    logger.debug('----- AX25-Frame CFG DEC------')
-                    # print('----- AX25-Frame CFG DEC------')
-                    for k, data in frame_cfg.items():
-                        logger.debug(f'{k}: {data}')
-                        # print(f'{k}: {data}')
-            """
+    """ Received data is not a valid AX.25 frame. reason says why ('too short');
+    the port that received it logs one line with it. """
+    def __init__(self, frame=None, reason: str = ''):
+        super().__init__(reason)
+        self.payload = getattr(frame, 'payload', None) if frame is not None else None
+        self.reason = str(reason or '')
+
+    def __str__(self):
+        return 'AX.25 decoding error' + (f': {self.reason}' if self.reason else '')
+
 
 class AX25DeviceERROR(Exception):
+    """ Error of a running port device (socket/serial). """
     def __init__(self, e=None, port=None):
-        if e is not None:
-            logger.error('AX25DeviceERROR Error !')
-            logger.error(e)
-        # TODO Port CFG
+        super().__init__(e)
+        self.error = e
+        self.port_id = getattr(port, 'port_id', None)
+
+    def __str__(self):
+        prefix = f'Port {self.port_id}: ' if self.port_id is not None else ''
+        return f'{prefix}device error: {self.error}' if self.error is not None else f'{prefix}device error'
+
 
 class AX25DeviceFAIL(Exception):
+    """ Port device could not be initialised. """
     def __init__(self, port=None):
-        logger.error('AX25DeviceFAIL - Device Init failed!')
-        # print('AX25DeviceFAIL - Device Init failed!')
-        if hasattr(port, 'port_id'):
-            logger.error(f'AX25DeviceFAIL - Port: {port.port_id} Init failed!')
-            # print(f'AX25DeviceFAIL - Port: {port.port_id} Init failed!')
+        super().__init__()
+        self.port_id = getattr(port, 'port_id', None)
+
+    def __str__(self):
+        return (f'Port {self.port_id}: ' if self.port_id is not None else '') + 'device init failed'
+
+
+def log_device_fail(port=None, reason=''):
+    """ One ERROR line for a port whose device init failed (replaces the old pattern of creating
+    AX25DeviceFAIL(port) only for its log lines). """
+    text = str(AX25DeviceFAIL(port))
+    logger.error(f'{text}: {reason}' if reason else text, stacklevel=2)
+
+
+def log_close_error(port_id, ex: Exception):
+    """ Closing a device that is already gone (EBADF, ENOTCONN, EPIPE) is normal at shutdown: DEBUG.
+    Anything else while closing: one WARNING line. """
+    if isinstance(ex, OSError) and ex.errno in (errno.EBADF, errno.ENOTCONN, errno.EPIPE):
+        logger.debug(f"Port {port_id}: closing device: {ex}", stacklevel=2)
+        return
+    logger.warning(f"Port {port_id}: error while closing device: {ex!r}", stacklevel=2)
+
+
+def fmt_addr(addr) -> str:
+    """ (host, port) of a device or client -> 'host-<hash>:port' (no addresses in the logs) """
+    if not addr or not addr[0]:
+        return '-'
+    return f'{mask_host(addr[0])}:{addr[1] if len(addr) > 1 else ""}'
+
 
 class AX25ConnectionERROR(Exception):
+    """ AX25Conn could not be created. Never logs the station config (may hold passwords). """
     def __init__(self, conn=None):
-        logger.error('AX25ConnectionERROR - AX25Conn Init failed!')
-        # print('AX25ConnectionERROR - AX25Conn Init failed!')
-        if conn is not None:
-            if hasattr(conn, 'port_id'):
-                logger.error(f'AX25ConnectionERROR port_id: {conn.port_id}')
-                # print(f'AX25ConnectionERROR port_id: {conn.port_id}')
-            if hasattr(conn, 'uid'):
-                logger.error(f'AX25ConnectionERROR uid: {conn.uid}')
-                # print(f'AX25ConnectionERROR uid: {conn.uid}')
-            # if DEBUG_LOG:
-            if hasattr(conn, 'get_stat_cfg'):
-                stat_cfg: dict = conn.get_stat_cfg
-                logger.error('AX25ConnectionERROR --- stat_cfg ---')
-                logger.error(str(stat_cfg))
-                # print('AX25ConnectionERROR --- stat_cfg ---')
-                # print(str(stat_cfg))
-                for k, data in stat_cfg.items():
-                    logger.error(f'stat_cfg - {k}: {data}')
-                    # print(f'stat_cfg - {k}: {data}')
+        super().__init__()
+        self.port_id = getattr(conn, 'port_id', None)
+        self.uid = getattr(conn, 'uid', None)
+
+    def __str__(self):
+        return f'AX.25 connection init failed (port {self.port_id}, uid {self.uid})'
+
 
 #####################################################
 # MCast

@@ -3,12 +3,16 @@ import time
 
 import serial
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
 from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
 from fnc.os_fnc import is_linux, is_macos
+
+
+
+_log_close_error = log_close_error      # kept name (tests, local use)
 
 
 class KISSSerial(AX25Port):
@@ -22,7 +26,7 @@ class KISSSerial(AX25Port):
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
 
     def init(self):
@@ -137,7 +141,7 @@ class KISSSerial(AX25Port):
                 self.device.close()
             # self.device_is_running = False
         except Exception as e:
-            logger.warning(self._logTag + f"Error while closing: {e}")
+            _log_close_error(self.port_id, e)
         self.device_is_running = False
         # self.ende = True
 
@@ -172,9 +176,9 @@ class KISSSerial(AX25Port):
                     return None
                 except Exception as e:
                     self.close_device()
-                    logger.error(f"Port {self.port_id}: Reinit Failed !! {self._port_param}")
-                    logger.error(f"Port {self.port_id}: Error: {e}")
-                    raise AX25DeviceERROR
+                    logger.error(f"Port {self.port_id}: serial device reinit failed: {e}")
+                    logger.debug(f"Port {self.port_id}: device parameter {self._port_param}")
+                    raise AX25DeviceERROR(e, self)
 
             if recv_buff:
                 de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
@@ -231,13 +235,13 @@ class KissTCP(AX25Port):
             if self.multi_ch_tnc.init_multi_channel_tnc():
 
                 return
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
         try:
             self.init()
         except AX25DeviceFAIL:
             # raise AX25DeviceFAIL(self)  # TODO in PortINIT
-            AX25DeviceFAIL(self)
+            log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
@@ -293,15 +297,13 @@ class KissTCP(AX25Port):
             self.device.shutdown(socket.SHUT_RDWR)
             self.device.close()
         except Exception as e:
-            logger.error(f"Port {self.port_id}: Error while closing Port !")
-            logger.error(f"Port {self.port_id}: {e}")
+            _log_close_error(self.port_id, e)
             self.device_is_running = False
             if self.device is not None:
                 try:
                     self.device.close()
                 except Exception as e:
-                    logger.error(f"Port {self.port_id}: Error while closing Port !")
-                    logger.error(f"Port {self.port_id}: {e}")
+                    _log_close_error(self.port_id, e)
 
         finally:
             self.device_is_running = False

@@ -1,0 +1,9 @@
+# PoPT CLI help (op, en) - lines <= 79 chars, see data/help/README.txt
+@short Page stop: lines per page
+@syntax OP [lines]
+@see LANG, ENCODER
+With a number: long output stops after that many lines and waits:
+  Return = next page, O = rest without stop, A = abort.
+Without a number: page stop off.
+Example:
+  OP 20

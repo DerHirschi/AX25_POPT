@@ -20,19 +20,25 @@ import time
 from ax25.ax25Error import AX25DeviceERROR, MCastInitError
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.logger_config import logger
+from cfg.log_helpers import mask_host
 from cfg.popt_config import POPT_CFG
 from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
 
 
+def _fmt_add(axip_add) -> str:
+    """ (host, port) -> 'host-<hash>:port' for DEBUG lines (no addresses in the logs) """
+    if not axip_add or not axip_add[0]:
+        return '-'
+    return f'{mask_host(axip_add[0])}:{axip_add[1] if len(axip_add) > 1 else ""}'
+
+
 class MCastChannel:
     def __init__(self, ch_conf: dict):
-        logger.info(f"MCast: CH {ch_conf.get('ch_id', -1)}: Init")
         self._ch_conf = dict(ch_conf)
         self._ch_id = ch_conf.get('ch_id', -1)
         # self._ch_member_list = ch_conf.get('ch_members', [])
-        logger.info(f"MCast: CH {ch_conf.get('ch_id', -1)}: Init complete")
 
     def get_ch_members(self):
         return list(self._ch_conf.get('ch_members', []))
@@ -81,7 +87,6 @@ class MCastChannel:
 
 class ax25Multicast:
     def __init__(self, port_handler):
-        logger.info('MCast: Init')
         ##########################
         self._mcast_port_handler = port_handler
         self._mcast_port = None
@@ -106,12 +111,11 @@ class ax25Multicast:
             pid=0xF0,
             axip_add=()
         )
-        logger.info('MCast: Init Complete')
+        logger.info(f'MCast: Init complete, {self._mcast_summary()}')
 
     #################################################################
     # Init Stuff
     def _init_mcast_channels(self):
-        logger.info('MCast: Channel Init..')
         init_to = (time.time() -
                    (self._mcast_conf.get('mcast_member_timeout', 60) * 60) +
                    (self._mcast_conf.get('mcast_member_init_timeout', 5) * 60))
@@ -121,11 +125,11 @@ class ax25Multicast:
             self._mcast_ch_conf[0] = getNew_mcast_channel_cfg(0)
         user_db = self._mcast_port_handler.get_userDB()
         for ch_id, conf in self._mcast_ch_conf.items():
-            logger.info(f'MCast: Channel {ch_id} ({conf.get("ch_name", "")}) Init.')
             self._mcast_channels[ch_id] = MCastChannel(ch_conf=conf)
-            logger.info(f'MCast: Channel {ch_id} ({conf.get("ch_name", "")}) Members:')
-            for member_call in conf.get('ch_members', []):
-                logger.info(f"MCast: {member_call} > {self._mcast_member_add_list.get(member_call, ())}")
+            members = conf.get('ch_members', [])
+            logger.info(f'MCast: CH {ch_id} ({conf.get("ch_name", "")}): {len(members)} members'
+                        + (f": {', '.join(str(m) for m in members)}" if members else ''))
+            for member_call in members:
                 self._mcast_member_timeout[str(member_call)] = init_to
                 if member_call in self._mcast_member_add_list:
                     # Updating AXIP Address from UserDB
@@ -148,13 +152,10 @@ class ax25Multicast:
                                 check_ip_add_format(user_db_add[0]))):
                             self._update_member_ip_list(member_call, user_db_add)
 
-        logger.info('MCast: Updated Member Address List: ')
-        for member_call,  member_ip in self._mcast_member_add_list.items():
-            logger.info(f'MCast: {member_call} > {member_ip}')
-        logger.info('MCast: Channel Init Done!')
+        logger.debug('MCast: member addresses: ' + ', '.join(
+            f'{member_call}>{_fmt_add(member_add)}' for member_call, member_add in self._mcast_member_add_list.items()))
 
     def reinit_mcast_cfgs(self):
-        logger.info('MCast: Reinit')
         ##########################
         self._mcast_conf: dict = POPT_CFG.get_MCast_CFG()
         self._mcast_default_ch: int = self._mcast_conf.get('mcast_default_ch', 0)
@@ -175,7 +176,11 @@ class ax25Multicast:
             pid=0xF0,
             axip_add=(),
         )
-        logger.info('MCast: Reinit Complete')
+        logger.info(f'MCast: Reinit complete, {self._mcast_summary()}')
+
+    def _mcast_summary(self) -> str:
+        return (f'{len(self._mcast_channels)} channels, {len(self._mcast_member_add_list)} member addresses, '
+                f'server {self._mcast_server_call or "-"}')
 
     def set_mcast_port(self, port):
         if self._mcast_port is not None:
@@ -202,10 +207,9 @@ class ax25Multicast:
     #################################################################
     # CFG Stuff
     def mcast_save_cfgs(self):
-        logger.info('MCast: Save MCast settings')
         conf = dict(self.get_mcast_cfgs())
         POPT_CFG.set_MCast_CFG(conf)
-        logger.info('MCast: Save MCast settings, Done !')
+        logger.info('MCast: settings saved')
 
     def get_mcast_cfgs(self):
         ch_conf = {}
@@ -279,30 +283,30 @@ class ax25Multicast:
             logger.error(f"MCast: Attribut Error _update_member_ip_list ")
             return False
         if member_call == self._mcast_conf.get('mcast_server_call', ''):
-            logger.warning(f'MCast: Loop detected - _update_member_ip_list ! {member_call} - {axip_add}')
+            logger.warning(f'MCast: loop detected while updating address of {member_call} ({_fmt_add(axip_add)})')
             return False
         if not member_call in self._mcast_member_add_list:
             self._mcast_member_add_list[member_call] = tuple(axip_add)
-            logger.debug(f"MCast: setAXIP for {member_call} - {axip_add} - 1")
+            logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 1")
             return True
         old_member_add = self._mcast_member_add_list.get(member_call, ())
         if not old_member_add:
             self._mcast_member_add_list[member_call] = tuple(axip_add)
-            logger.debug(f"MCast: setAXIP for {member_call} - {axip_add} - 2")
+            logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 2")
             return True
         # Check Address Format DomainName | IP
         if check_ip_add_format(old_member_add[0]):
             # Keeping DomainName instead of IP
             self._mcast_member_add_list[member_call] = tuple(axip_add)
-            logger.debug(f"MCast: setAXIP for {member_call} - {axip_add} - 3")
+            logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 3")
             return True
         # Check if DomainName returns an IP
         if not get_ip_by_hostname(old_member_add[0]):
             # Replacing DomainName with IP
             self._mcast_member_add_list[member_call] = tuple(axip_add)
-            logger.debug(f"MCast: setAXIP for {member_call} - {axip_add} - 4")
+            logger.debug(f"MCast: setAXIP for {member_call} - {_fmt_add(axip_add)} - 4")
             return True
-        logger.warning(f"MCast: setAXIP for {member_call} - {axip_add} - Failed ")
+        logger.warning(f"MCast: setting AXIP address of {member_call} ({_fmt_add(axip_add)}) failed")
         return False
 
     def mcast_rx(self, ax25frame):
@@ -328,7 +332,8 @@ class ax25Multicast:
             get_security().report('mcast', ax25frame.axip_add[0] if ax25frame.axip_add else '',
                                   'mcast_new_member', call=call)
             self._handle_new_member(str(call))
-            logger.info(f'MCast: New Member - {call} - {uid} - {ax25frame.axip_add}')
+            logger.info(f'MCast: new member {call} ({uid})')
+            logger.debug(f'MCast: new member {call} from {_fmt_add(ax25frame.axip_add)}')
             return
         self._mcast_tx_to_members(frame=ax25frame, member_list=members)
 
@@ -376,8 +381,8 @@ class ax25Multicast:
             try:
                 self._mcast_port.tx_multicast(frame_copy)
                 #logger.debug(f"MCast: Gesendet an {member} - {member_ip}")
-            except AX25DeviceERROR:
-                logger.error(f"MCast: Fehler beim Senden an {member_ip}")
+            except AX25DeviceERROR as ex:
+                logger.error(f"MCast: TX to {member} ({_fmt_add(member_ip)}) failed, multicast stopped: {ex}")
                 self._mcast_port = None
                 return
 
@@ -679,7 +684,7 @@ class ax25Multicast:
             return False
         if not to_call:
             to_call = str(user_call)
-        logger.debug(f"MCast: Send UI to {to_call} - {axip_add}")
+        logger.debug(f"MCast: Send UI to {to_call} - {_fmt_add(axip_add)}")
         logger.debug(f"MCast: {data}")
         self._mcast_port.send_UI_frame(
             own_call=str(self._mcast_server_call),
@@ -741,6 +746,6 @@ class ax25Multicast:
                 )
                 mem_list.append(member)
                 axip_list.append(axip_add)
-                logger.debug(f"MCast: Send UI to {ui_conf.get('add_str', '')} - {axip_add}")
+                logger.debug(f"MCast: Send UI to {ui_conf.get('add_str', '')} - {_fmt_add(axip_add)}")
                 logger.debug(f"MCast: {ui_conf.get('text', b'')}")
 

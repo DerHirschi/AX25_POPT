@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (sp, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Persoenliche Nachricht senden
+@syntax SP <call>
+@syntax SP <call>@<bbs>
+@see SB, SR, R
+Sendet eine persoenliche Nachricht an <call>. Die Adresse ohne
+Leerzeichen schreiben (<call>@<bbs>). Kennt die User-DB eine Mail-Adresse
+fuer <call>, wird diese benutzt; sonst muss <bbs> eine hierarchische
+Adresse mit Punkt sein. Ohne @ bleibt die Nachricht in dieser Mailbox.
+Danach fragt PoPT nach dem Titel (leerer Titel bricht ab) und dem Text.
+Den Text mit /EX oder Strg-Z in einer eigenen Zeile beenden.
+Beispiel:
+  SP MD1ABC@MD1NOD.#EX.DEU.EU
