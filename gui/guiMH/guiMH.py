@@ -15,7 +15,7 @@ from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_con
     image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
-from gui.guiMH.dx_alarm_model import alarm_row
+from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
@@ -43,7 +43,7 @@ class MHWin(PoPTToplevel):
         self._rev_conn_his           = False
         self._tree_data              = []
         self._alarm_tree_data        = []
-        self._alarm_ports            = []
+        self._alarm_ports            = {}  # port_id: BooleanVar (GUI-27: keyed by port id)
         self._markers                = {}  # {call: {'marker': MarkerObj, 'lat': float, 'lon': float}}
         self._paths                  = []  # Liste von Path-Objekten für Verbindungslinien
         self._current_path           = None
@@ -64,7 +64,7 @@ class MHWin(PoPTToplevel):
         self._tracer_duration_var       = tk.StringVar(self)
         ports = list(POPT_CFG.get_port_CFGs().keys())
         for _por_id in ports:
-            self._alarm_ports.append(tk.BooleanVar(self))
+            self._alarm_ports[_por_id] = tk.BooleanVar(self)
         self._get_vars()
         #####################################################
         self._update_conn_hist_label = lambda n: self._conn_hist_label_var.set(f"Total: {n}")
@@ -158,7 +158,7 @@ class MHWin(PoPTToplevel):
         ttk.Label(a_f1, text='Activate ').pack(side='left', )
         ttk.Checkbutton(a_f1,
                         variable=self._root_win.setting_dx_alarm,
-                        # command=self._chk_alarm_active
+                        command=self._root_win.set_dx_alarm,   # GUI-27: like the side frame switch
                         ).pack(side='left', )
 
         # New Call in List Checkbox
@@ -175,28 +175,32 @@ class MHWin(PoPTToplevel):
         a_f3.pack(side='left', padx=30)
 
         ttk.Label(a_f3, text='seen since (Days) (0 = off)').pack(side='left', )
-        ttk.Spinbox(a_f3,
-                    from_=0,
-                    to=365,
-                    increment=1,
-                    width=4,
-                    textvariable=self._alarm_seenSince_var,
-                    command=self._set_alarm_last_seen
-                    ).pack(side='left', )
+        spin = ttk.Spinbox(a_f3,
+                           from_=0,
+                           to=365,
+                           increment=1,
+                           width=4,
+                           textvariable=self._alarm_seenSince_var,
+                           command=self._set_alarm_last_seen
+                           )
+        spin.pack(side='left', )
+        self._bind_typed(spin, self._set_alarm_last_seen)
 
         # Alarm Distance
         a_f4 = ttk.Frame(alarm_f2)
         a_f4.pack(side='left', padx=30)
 
         ttk.Label(a_f4, text='Distance (0 = off)').pack(side='left', )
-        ttk.Spinbox(a_f4,
-                    from_=0,
-                    to=20000,
-                    increment=1,
-                    width=6,
-                    textvariable=self._alarm_distance_var,
-                    command=self._set_alarm_distance
-                    ).pack(side='left', )
+        spin = ttk.Spinbox(a_f4,
+                           from_=0,
+                           to=20000,
+                           increment=1,
+                           width=6,
+                           textvariable=self._alarm_distance_var,
+                           command=self._set_alarm_distance
+                           )
+        spin.pack(side='left', )
+        self._bind_typed(spin, self._set_alarm_distance)
 
         # ###################### Ports ############################
         lower_frame_ports = ttk.Frame(alarm_f3)
@@ -205,17 +209,19 @@ class MHWin(PoPTToplevel):
         frame_13_label = ttk.Frame(lower_frame_ports)
         frame_13_label.pack(side='left')
         ttk.Label(frame_13_label, text='Ports: ').pack(side='left', )
-        i = 0
         for _port_id in ports:
             frame = ttk.Frame(lower_frame_ports)
             frame.pack(side='left', padx=7)
             text = f'{_port_id}'
             ttk.Label(frame, text=text, width=3).pack(side='left', padx=1)
             ttk.Checkbutton(frame,
-                            variable=self._alarm_ports[i],
+                            variable=self._alarm_ports[_port_id],
                             command=self._set_alarm_ports,
                             ).pack(side='left', padx=1)
-            i += 1
+        # GUI-27: without a checked port the core never raises a DX alarm - say so
+        self._no_port_hint = ttk.Label(lower_frame_ports, text='', foreground='#c05000')
+        self._no_port_hint.pack(side='left', padx=10)
+        self._show_port_hint()
         # ###################### Connection History ######################
         # co_frame
         co_lable_f = ttk.Frame(co_frame)
@@ -327,15 +333,17 @@ class MHWin(PoPTToplevel):
         frame_22_duration.pack(side='left', padx=30)
 
         ttk.Label(frame_22_duration, text='Duration (min) ').pack(side='left')
-        ttk.Spinbox(frame_22_duration,
-                    from_=5,
-                    to=1440,
-                    increment=5,
-                    width=5,
-                    textvariable=self._tracer_duration_var,
-                    state=auto_tracer_state,
-                    command=self._set_auto_tracer,
-                    ).pack(side='left')
+        spin = ttk.Spinbox(frame_22_duration,
+                           from_=5,
+                           to=1440,
+                           increment=5,
+                           width=5,
+                           textvariable=self._tracer_duration_var,
+                           state=auto_tracer_state,
+                           command=self._set_auto_tracer,
+                           )
+        spin.pack(side='left')
+        self._bind_typed(spin, self._set_auto_tracer)
 
         # #### DX Alarm TREE
         columns = (
@@ -537,13 +545,8 @@ class MHWin(PoPTToplevel):
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         tracer_duration = ais_cfg.get('be_auto_tracer_duration', 60)
         self._tracer_duration_var.set(str(tracer_duration))
-        i = 0
-        for var in self._alarm_ports:
-            if i in mh.parm_alarm_ports:
-                var.set(True)
-            else:
-                var.set(False)
-            i += 1
+        for port_id, var in self._alarm_ports.items():
+            var.set(port_id in mh.parm_alarm_ports)
 
     ##########################
     def tasker(self):
@@ -585,32 +588,33 @@ class MHWin(PoPTToplevel):
         self._on_filter_select()
 
     ##########################
+    @staticmethod
+    def _bind_typed(spin, setter):
+        """GUI-27: a Spinbox command only runs for the arrows - typed values count too."""
+        for seq in ('<KeyRelease>', '<FocusOut>', '<Return>', '<KP_Enter>'):
+            spin.bind(seq, setter, add='+')
+
     def _set_alarm_ports(self, event=None):
-        i = 0
         mh = self.get_mh()
-        for var in self._alarm_ports:
-            if var.get():
-                if i not in mh.parm_alarm_ports:
-                    mh.parm_alarm_ports.append(int(i))
-            else:
-                if i in mh.parm_alarm_ports:
-                    mh.parm_alarm_ports.remove(int(i))
-            i += 1
+        # real port ids (GUI-27: was the position of the check box); the core reads the attribute each time
+        mh.parm_alarm_ports = alarm_ports({p: v.get() for p, v in self._alarm_ports.items()})
+        self._show_port_hint()
+
+    def _show_port_hint(self):
+        mh = self.get_mh()
+        none = not getattr(mh, 'parm_alarm_ports', None)
+        self._no_port_hint.configure(text=self._getTabStr('dxa_no_port') if none else '')
 
     def _set_alarm_distance(self, event=None):
-        var = self._alarm_distance_var.get()
-        try:
-            var = int(var)
-        except ValueError:
+        var = parse_int_field(self._alarm_distance_var.get(), 0, 20000)
+        if var is None:
             return
         mh = self.get_mh()
         mh.parm_distance_alarm = var
 
     def _set_alarm_last_seen(self, event=None):
-        var = self._alarm_seenSince_var.get()
-        try:
-            var = int(var)
-        except ValueError:
+        var = parse_int_field(self._alarm_seenSince_var.get(), 0, 365)
+        if var is None:
             return
         mh = self.get_mh()
         mh.parm_lastseen_alarm = var
@@ -620,10 +624,8 @@ class MHWin(PoPTToplevel):
         mh.parm_new_call_alarm = bool(self._alarm_newCall_var.get())
 
     def _set_auto_tracer(self, event=None):
-        dur = self._tracer_duration_var.get()
-        try:
-            dur = int(dur)
-        except ValueError:
+        dur = parse_int_field(self._tracer_duration_var.get(), 5, 1440)
+        if dur is None:
             return
         self._root_win.set_auto_tracer_duration(dur)
 

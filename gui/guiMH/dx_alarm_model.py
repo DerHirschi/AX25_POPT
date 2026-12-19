@@ -55,3 +55,19 @@ def alarm_row(ent: dict, mh_ent, tr: Callable[[str], str], fmt_time: Callable[[O
         first_seen,
         last_seen,
     )
+
+
+# ---------------------------------------------------------------- settings (GUI-27)
+def parse_int_field(text, lo: int, hi: int) -> Optional[int]:
+    """Value of a typed/spun number field, clamped to lo..hi; None while it is not a number (being typed)."""
+    try:
+        value = int(str(text).strip())
+    except ValueError:
+        return None
+    return max(lo, min(hi, value))
+
+
+def alarm_ports(checked: dict) -> list:
+    """{port_id: bool} of the port check boxes -> sorted list of the real port ids (MH.parm_alarm_ports).
+    The check boxes are keyed by port id, not by their position: ports need not be 0..n-1."""
+    return sorted(int(port_id) for port_id, on in checked.items() if on)
