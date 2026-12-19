@@ -35,6 +35,8 @@ Fixes:
   über die Port-Nummer gesucht.
 
 Optimierung/Änderungen:
+- Handbuch DE/EN/NL: Gliederung mit Kapitel-/Abschnittsüberschriften, Titelseite,
+  Inhaltsverzeichnis und Lesezeichen im PDF.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
