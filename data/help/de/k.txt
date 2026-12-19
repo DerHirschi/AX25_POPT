@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (k, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Nachrichten loeschen
+@syntax K <nummer> [<nummer> ...]
+@see KM, LM
+Loescht deine persoenlichen Nachrichten mit den angegebenen Nummern
+(bis zu 5).
+Beispiel:
+  K 42 43

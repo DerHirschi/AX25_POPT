@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (r, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Nachricht lesen
+@syntax R <nummer>
+@see LM, LB, SR, K
+Zeigt die Nachricht mit der Nummer <nummer>: Kopf (von, an, Status,
+Datum, BID, Titel) und Text. Zuerst wird unter deinen persoenlichen
+Nachrichten gesucht, dann unter den Bulletins. Eine neue persoenliche
+Nachricht gilt danach als gelesen.
+Beispiel:
+  R 42
