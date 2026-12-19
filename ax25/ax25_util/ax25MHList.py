@@ -317,17 +317,19 @@ class MHList:
         if not call_str:
             return
         ent = self._MH_db[port_id].get(call_str)
+        prev_seen = None
         if ent is None:
             ent = self._MH_db[port_id][call_str] = MyHeard()
             ent.first_seen = rx_time
             if self.parm_new_call_alarm:
                 dx_alarm = True
+        else:
+            prev_seen = ent.last_seen
+        # gap since the previous frame of this station, measured before last_seen is overwritten
+        unseen_days = 0
+        if isinstance(prev_seen, datetime):
+            unseen_days = (rx_time - prev_seen).days
         ent.last_seen  = rx_time
-        # KNOWN ISSUE (documented in the refactoring report, deliberately NOT changed):
-        # the "not heard for n days" DX alarm compares *after* last_seen was updated,
-        # so it never fires. Fixing it would suddenly trigger alarms (sound/GPIO/tracer)
-        # users have never seen; to be decided by the project owner.
-        unseen_days = (datetime.now() - ent.last_seen).days
         ent.own_call   = call_str
         ent.pac_n += 1
         if primary_port_id != -1:
@@ -365,16 +367,20 @@ class MHList:
             if not ent.axip_add[0] or check_ip_add_format(axip_add[0]):
                 ent.axip_add = axip_add
         # Get Locator and Distance from User-DB
+        prev_distance = -1 if prev_seen is None else ent.distance
         db_ent = USER_DB.get_entry(call_str, add_new=True)
         if db_ent:
             ent.locator = str(db_ent.LOC)
             ent.distance = float(db_ent.Distance)
 
-        if not dx_alarm and self.parm_lastseen_alarm and unseen_days >= self.parm_lastseen_alarm:
-            if self.parm_distance_alarm and ent.distance != -1:
-                dx_alarm = ent.distance >= self.parm_distance_alarm
-            else:
-                dx_alarm = True
+        # DX alarm, independent conditions:
+        #   station not heard for n days (no distance condition)
+        if self.parm_lastseen_alarm and unseen_days >= self.parm_lastseen_alarm:
+            dx_alarm = True
+        #   distant station, once: only when its distance was not known before this frame
+        if (self.parm_distance_alarm and prev_distance == -1
+                and ent.distance != -1 and ent.distance >= self.parm_distance_alarm):
+            dx_alarm = True
 
         if dx_alarm:
             self._set_dx_alarm(ent=ent)
