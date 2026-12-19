@@ -206,6 +206,22 @@ class TestCsv(unittest.TestCase):
         self.assertEqual(buf.getvalue(), '﻿time;"Frames; alle [0]"\r\n2026-12-19 10:00:00;1,5\r\n'
                                          '2026-12-19 11:00:00;\r\n')
 
+    def test_formula_text_is_defused(self):
+        buf = io.StringIO(newline='')
+        rows = [['=cmd|x', 1], ['+MD1AAA', -5], ['-1', 2.5], ['@sum', None], ['\tx', 0], ['\rx', 0], ['MD1AAA', 3]]
+        StatisticsHub.export_csv(buf, Table('t', rows))
+        lines = buf.getvalue().split('\r\n')
+        self.assertEqual(lines[0], "'=cmd|x,1")
+        self.assertEqual(lines[1], "'+MD1AAA,-5")                         # negative numbers stay numbers
+        self.assertEqual(lines[2], "'-1,2.5")                             # text that looks negative is text
+        self.assertEqual(lines[3], "'@sum,")
+        self.assertEqual(lines[4], "'\tx,0")
+        self.assertTrue(lines[5].startswith('"\'\rx"'))
+        self.assertEqual(lines[6], 'MD1AAA,3')
+        buf = io.StringIO(newline='')
+        StatisticsHub.export_csv(buf, SeriesSet('hour', [T], [Series('=x', [-1.5], entity_id='0')]), dialect='excel_de')
+        self.assertEqual(buf.getvalue(), "\ufefftime;'=x [0]\r\n2026-12-19 10:00:00;-1,5\r\n")
+
     def test_table_and_unknown_dialect(self):
         buf = io.StringIO(newline='')
         StatisticsHub.export_csv(buf, Table('t', [['I', 3, 2.0]], total=['', 3, None]),

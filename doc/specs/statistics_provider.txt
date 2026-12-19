@@ -127,6 +127,8 @@ vorliegen (coverage()), sonst Tag.
   rfc4180    Komma, CRLF, Dezimalpunkt, Anführungszeichen nach Bedarf
   excel_de   Semikolon, CRLF, Dezimalkomma, UTF-8-BOM
 Zeit als 'JJJJ-MM-TT hh:mm:ss' (Ortszeit), Werte roh, None -> leer.
+Textzellen, die mit = + - @ Tab oder CR beginnen, bekommen ein führendes '
+(Schutz vor Formel-Ausführung in Tabellenprogrammen); Zahlen bleiben unverändert.
 Datei mit newline='' und encoding='utf-8' öffnen.
 
 
