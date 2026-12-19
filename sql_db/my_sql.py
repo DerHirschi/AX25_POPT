@@ -6,7 +6,7 @@ pip install mysql-connector-python
 ##################
 sudo mysql
 CREATE DATABASE IF NOT EXISTS popt_db;
-CREATE USER 'popt'@'localhost' IDENTIFIED BY '83g6u45908k91HG2jhj5jeGG';
+CREATE USER 'popt'@'localhost' IDENTIFIED BY '<password>';
 GRANT ALL PRIVILEGES ON popt_db.* TO 'popt'@'localhost';
 FLUSH PRIVILEGES;
 """
