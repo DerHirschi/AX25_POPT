@@ -65,14 +65,14 @@ class FakeHandler:
         return self._user_db
 
 
-def make_frame(call: str, ip: str, port: int = 10093, ssid: int = 0, to_call: str = 'MD9ALL'):
+def make_frame(call: str, ip: str, port: int = 10093, ssid: int = 0, to_call: str = 'MD9ALL', payload: str = ''):
     call_str = f'{call}-{ssid}' if ssid else call
     return SimpleNamespace(
         from_call=SimpleNamespace(call=call, call_str=call_str),
         to_call=SimpleNamespace(call=to_call, call_str=to_call),
         axip_add=(ip, port),
         addr_uid=f'{call_str}:{to_call}',
-        data_bytes=bytearray(f'{call_str}>{to_call}'.encode()),
+        data_bytes=bytearray(f'{call_str}>{to_call}:{payload}'.encode()),
     )
 
 
@@ -98,6 +98,7 @@ class McastEnv(unittest.TestCase):
     partner_calls = ()      # known AXIP partners (routing links, UserDB AXIP) - see mcast/limits.py
     partner_ips = ()
     own_calls = ('MD1OWN', SERVER_CALL)
+    anti_spam = 0           # parm_Multicast_anti_spam of the fake port (0: most tests repeat identical frames)
     dns = {'localhost': '127.0.0.1', 'mcast-a.example': IP_A}   # fake resolver, no real lookups
 
     def _resolve(self, host):
@@ -110,6 +111,8 @@ class McastEnv(unittest.TestCase):
         self.dns_lookups = []
         patches = [
             mock.patch.object(mcast_mod, 'get_ip_by_hostname', side_effect=self._resolve),
+            mock.patch.object(POPT_CFG, 'get_port_CFG_fm_id',
+                              side_effect=lambda port_id: {'parm_Multicast_anti_spam': self.anti_spam}),
             mock.patch.object(mcast_mod, 'partner_source', side_effect=lambda *a: (
                 lambda: (set(self.partner_calls), set(self.partner_ips), set(self.own_calls)))),
             mock.patch.object(POPT_CFG, 'get_MCast_CFG', side_effect=lambda: self.store.get()),

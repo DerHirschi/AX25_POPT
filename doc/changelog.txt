@@ -60,6 +60,9 @@ Fixes:
   verschieben nimmt es jetzt aus allen Kanälen.
 - AXIP-MCast-Server: Mitglieder mit Domainnamen bekamen ihre eigenen Frames zurück. Verglichen
   wird jetzt die aufgelöste IP; Namensauflösungen werden zwischengespeichert (5 min).
+- AXIP-MCast-Server: Der Port-Parameter "Anti-Spam" (Standard 2 s) wirkt jetzt: derselbe Frame
+  innerhalb dieser Zeit (Schleife über andere Server, Duplikat) wird nicht erneut weitergeleitet
+  und verschiebt keine Mitgliedsadresse. 0 schaltet den Filter ab.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur

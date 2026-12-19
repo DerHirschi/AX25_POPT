@@ -70,8 +70,8 @@ class TestForwarding(McastEnv):
         self.rx(make_frame('MD1AAA', IP_A, 10093))
         self.assertEqual(self.port.tx, [])
 
-    def test_identical_frames_are_forwarded_every_time(self):
-        """ Ist-Zustand, Frage 4: no duplicate/loop filter, parm_Multicast_anti_spam unused """
+    def test_identical_frames_without_filter_are_forwarded_every_time(self):
+        """ parm_Multicast_anti_spam = 0: filter off (old behaviour) """
         frame = make_frame('MD1AAA', IP_A, 10093)
         for _ in range(3):
             self.rx(frame)
@@ -92,6 +92,63 @@ class TestForwarding(McastEnv):
         self.port.tx_error = AX25DeviceERROR()
         self.rx(make_frame('MD1AAA', IP_A, 10093))
         self.assertIsNone(self.srv.get_mcast_port())
+
+
+class TestDuplicateFilter(McastEnv):
+    """ Frage 4 (M3): the same frame within parm_Multicast_anti_spam seconds is a loop/duplicate """
+    anti_spam = 2
+
+    def setUp(self):
+        self.make_server(three_members())
+
+    def test_duplicate_is_forwarded_once(self):
+        for _ in range(3):
+            self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(len(self.port.tx), 2)
+        self.assertEqual(self.srv.get_dup_stats()['dropped'], 2)
+
+    def test_looped_frame_from_other_address_moves_nothing(self):
+        """ the copy coming back over another server neither moves the address nor is forwarded """
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.rx(make_frame('MD1AAA', IP_D, 10099))
+        self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_A, 10093))
+        self.assertEqual(len(self.port.tx), 2)
+
+    def test_different_frames_pass(self):
+        for n in range(3):
+            self.rx(make_frame('MD1AAA', IP_A, 10093, payload=str(n)))
+        self.assertEqual(len(self.port.tx), 6)
+
+    def test_after_window_frame_passes_again(self):
+        frame = make_frame('MD1AAA', IP_A, 10093)
+        self.rx(frame)
+        self.srv._dup._clock = lambda: time.time() + 3
+        self.rx(frame)
+        self.assertEqual(len(self.port.tx), 4)
+
+    def test_window_from_port_parameter(self):
+        self.assertEqual(self.srv.get_dup_stats()['window'], 2.0)
+
+    def test_duplicate_of_non_member_is_not_welcomed_twice(self):
+        self.rx(make_frame('MD7XYZ', IP_D, 10097, to_call=SERVER_CALL))
+        self.rx(make_frame('MD7XYZ', IP_D, 10097, to_call=SERVER_CALL))
+        self.assertEqual(len(self.port.ui), 1)
+
+
+class TestDupFilterUnit(unittest.TestCase):
+    def test_off_and_bounded(self):
+        from ax25.ax25_ports.mcast.dupfilter import DupFilter
+        flt = DupFilter(window=0)
+        self.assertFalse(flt.is_dup(b'x'))
+        self.assertFalse(flt.is_dup(b'x'))
+        now = [1000.0]
+        flt = DupFilter(window=2, max_entries=10, clock=lambda: now[0])
+        for n in range(50):
+            flt.is_dup(str(n).encode())
+        self.assertLessEqual(len(flt._seen), 10)
+        self.assertTrue(flt.is_dup(b'49'))
+        flt.set_window('bad')
+        self.assertEqual(flt.window, 0.0)
 
 
 class TestDomainNameMember(McastEnv):

@@ -15,6 +15,7 @@ TODO:
     ✓ save configs wenn MCast beendet
 """
 import copy
+import logging
 import functools
 import threading
 import time
@@ -22,13 +23,14 @@ import time
 from ax25.ax25Error import AX25DeviceERROR, MCastInitError
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.logger_config import logger
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import mask_host, log_throttled
 from cfg.popt_config import POPT_CFG
 from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
 from .mcast.limits import WelcomeLimiter, PartnerCache, partner_source, learned_to_drop
 from .mcast.hosts import HostCache
+from .mcast.dupfilter import DupFilter, frame_key
 
 
 def _fmt_add(axip_add) -> str:
@@ -110,6 +112,9 @@ class ax25Multicast:
         self._next_prune = 0.0
         # host name members: resolved IPs cached, no lookup per frame (question 5)
         self._hosts = HostCache(lambda host: get_ip_by_hostname(host))
+        # duplicate/loop filter, window from the port (question 4)
+        self._dup = DupFilter(window=2.0)
+        self._dup_last = (None, False)
         self._getTabStr  = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ##########################
         # own deep copy: the RX thread never changes POPT_CFG behind its lock (B9)
@@ -236,6 +241,29 @@ class ax25Multicast:
             raise MCastInitError
         logger.info(f"MCast: Set Multicast to Port {port.port_id}")
         self._mcast_port = port
+        self._dup.set_window(self._get_anti_spam(port.port_id))
+
+    @staticmethod
+    def _get_anti_spam(port_id) -> float:
+        """ parm_Multicast_anti_spam of the MCast port in s (0 = duplicate filter off) """
+        try:
+            return float((POPT_CFG.get_port_CFG_fm_id(port_id) or {}).get('parm_Multicast_anti_spam', 2) or 0)
+        except (TypeError, ValueError, AttributeError):
+            return 2.0
+
+    def _check_dup(self, frame) -> bool:
+        """ Same frame within the anti spam window? Decided once per frame (address update and forwarding) """
+        if self._dup_last[0] is frame:
+            return self._dup_last[1]
+        dup = self._dup.is_dup(frame_key(frame))
+        self._dup_last = (frame, dup)
+        if dup:
+            log_throttled(logger, logging.DEBUG, ('mcast_dup',),
+                          f'MCast: duplicate frame dropped (loop/duplicate, {self._dup.dropped} total)')
+        return dup
+
+    def get_dup_stats(self) -> dict:
+        return dict(window=self._dup.window, dropped=self._dup.dropped, passed=self._dup.passed)
 
     def get_mcast_port(self):
         return self._mcast_port
@@ -311,6 +339,9 @@ class ax25Multicast:
                 hasattr(ax25frame, 'axip_add'),
         )):
             logger.error(f"MCast: Attribut Error mcast_update_member_ip ")
+            return
+        if self._check_dup(ax25frame):
+            # a looped/duplicated frame does not move a member address
             return
         call = str(ax25frame.from_call.call)
         call_str = str(ax25frame.from_call.call_str)
@@ -425,6 +456,8 @@ class ax25Multicast:
         if uid in self._mcast_port.connections.keys():
             return
         with self._lock:
+            if self._check_dup(ax25frame):
+                return
             members = self._get_channel_members_fm_member_call(member_call=call)
             if members is not None:
                 targets = self._get_tx_targets(frame=ax25frame, member_list=members)

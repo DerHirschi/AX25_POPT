@@ -129,13 +129,14 @@ class TestMcastUdp(McastEnv):
 
 
 class TestMcastServerRing(McastEnv):
-    """ Ist-Zustand, Fragen 3/4 (B3, B4): three servers that know the same member forward a frame in a circle. """
+    """ Fragen 3/4 (B3, B4): three servers that know the same member forward a frame in a circle. """
 
-    def test_three_servers_loop(self):
+    def _ring(self, rounds=6):
+        """ S0 <- MD1AAA; each server has the next one as a member 'MD8S<n>', all know MD1AAA.
+            Returns (handled frames, MD1AAA address at S0, MD1AAA's own address). """
         a = Member('MD1AAA')
         servers = []
         try:
-            # S0 <- MD1AAA; each server has the next one as a member 'MD8S<n>', all know MD1AAA
             socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(3)]
             for s in socks:
                 s.bind((LOCAL, 0))
@@ -154,16 +155,27 @@ class TestMcastServerRing(McastEnv):
                 servers.append(srv)
             a.send(addrs[0], b'loop')
             handled = 0
-            for _round in range(6):
+            for _round in range(rounds):
                 for srv in servers:
                     handled += srv.pump(wait=0.05)
-            self.assertGreaterEqual(handled, 6)                     # still circulating after 6 rounds
-            # and each server now believes MD1AAA sits behind its predecessor (address taken over, B3)
-            self.assertEqual(servers[0].srv.get_member_ip('MD1AAA'), addrs[2])
+            return handled, servers[0].srv.get_member_ip('MD1AAA'), a.addr, addrs
         finally:
             a.close()
             for srv in servers:
                 srv.close()
+
+    def test_three_servers_loop_without_filter(self):
+        """ parm_Multicast_anti_spam = 0: the frame keeps circulating, the address follows the loop """
+        handled, s0_add, _a_add, addrs = self._ring()
+        self.assertGreaterEqual(handled, 6)
+        self.assertEqual(s0_add, addrs[2])
+
+    def test_three_servers_loop_stopped_by_filter(self):
+        """ Frage 4 (M3): with the anti spam window the copy coming back to S0 is dropped """
+        self.anti_spam = 2
+        handled, s0_add, a_add, _addrs = self._ring()
+        self.assertLess(handled, 6)
+        self.assertEqual(s0_add, a_add)
 
 
 if __name__ == '__main__':
