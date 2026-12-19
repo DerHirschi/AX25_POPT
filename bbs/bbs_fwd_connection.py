@@ -768,7 +768,7 @@ class BBSConnection:
                 raw_stamps = raw_stamps[1:]
                 continue
             if not stamp_line.startswith(STAMP):
-                BBS_LOG.error(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
+                BBS_LOG.debug(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
                 tr = False
                 for msg_h in MSG_HEADER_ALL:
                     if stamp_line.startswith(msg_h):

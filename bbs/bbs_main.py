@@ -27,7 +27,7 @@ from datetime import datetime
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
-from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header
+from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_mail_import import get_mail_import
 from cfg.cfg_fnc import init_bbs_dir
@@ -628,11 +628,10 @@ class BBS:
         bid_list       = [x[1] for x in db_fwd_q]
         out_msg_list   = self._db.bbs_get_outMsg_by_BID(bid_list)
         if len(db_fwd_q) != len(out_msg_list):
-            BBS_LOG.warning(log_tag + "len(db_fwd_q) != len(out_msg_list)")
-            BBS_LOG.warning(log_tag + f"  db_fwd_q    : {len(db_fwd_q)}")
-            BBS_LOG.warning(log_tag + f"  out_msg_list: {len(out_msg_list)}")
-            BBS_LOG.warning(log_tag + f"  bid_list    : {', '.join(bid_list)}")
-            BBS_LOG.warning(log_tag + f"  out_msg_list: {', '.join([x[0] for x in out_msg_list])}")
+            # Expected while the same BID is queued for several partners (F15)
+            BBS_LOG.debug(log_tag + f"FWD-Q entries ({len(db_fwd_q)}) != out msgs ({len(out_msg_list)})")
+            BBS_LOG.debug(log_tag + f"  bid_list    : {', '.join(bid_list)}")
+            BBS_LOG.debug(log_tag + f"  out_msg_list: {', '.join([x[0] for x in out_msg_list])}")
 
         msg_tab = {}
         for x in out_msg_list:
@@ -722,7 +721,7 @@ class BBS:
             to_bbs      = fwd_task[7]
             to_bbs_call = fwd_task[8]
             typ         = fwd_task[12]
-            fwd_header  = f"{typ} {from_call} {to_bbs_call} {to_call} {bid} {msg_size}"
+            fwd_header  = build_fwd_proposal(typ, from_call, to_bbs, to_bbs_call, to_call, bid, msg_size)
             msg_to_fwd = dict(
                 fwd_id=         fwd_id,
                 bid=            bid,
@@ -1110,7 +1109,7 @@ class BBS:
                 if msg_flag in to_ack_flags:
                     if flag == prio_flag:
                         continue
-                    all_bid_s[bid] = flag
+                    all_bid_s[bid] = msg_flag
 
         for bid, bid_flag in all_bid_s.items():
             BBS_LOG.debug(f"ack_fwd_q> BID: {bid} - Flag: {bid_flag}")
@@ -1445,12 +1444,11 @@ class BBS:
             if recv_bbs_call in bbs_block:
                 BBS_LOG.warning(log_tag + f"Msg: {mid} - Rule - BBS-Rejected/Blocked: {recv_bbs_call} for {fwd_bbs}.")
                 continue
-            # Regio Block H-Route
-            for el in recv_bbs_regio:
-                # Regio Block
-                if any((el in h_block, '#' + el in h_block)):
-                    BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {el} ({recv_bbs_regio}) for {fwd_bbs}.")
-                    continue
+            # Regio Block H-Route (F4: a hit must skip this partner, not only the inner loop)
+            regio_blocked = [el for el in recv_bbs_regio if el in h_block or '#' + el in h_block]
+            if regio_blocked:
+                BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {regio_blocked[0]} ({recv_bbs_regio}) for {fwd_bbs}.")
+                continue
             if fwd_bbs == recv_bbs_call:
                 BBS_LOG.info(log_tag + f"Msg: {mid} - Direct FWD to {fwd_bbs}.")
                 return fwd_bbs

@@ -23,6 +23,15 @@ def generate_sid(features=("F", "M", "H")):
     return sid
 
 
+def build_fwd_proposal(typ: str, from_call: str, to_bbs: str, to_bbs_call: str, to_call: str, bid: str, size) -> str:
+    """
+    Proposal body without the FA/FB prefix: 'P FROM @BBS TO BID SIZE'.
+    O1: '@BBS' is always the full (hierarchical) address as stored, like fbb does
+    ('P MD1ABC MD2BBS.#SAW.SAA.DEU.EU MD2XYZ 123_MD1BBS 456'); the bare call is only the fallback.
+    """
+    return f"{typ} {from_call} {(to_bbs or '').strip() or to_bbs_call} {to_call} {bid} {size}"
+
+
 def parse_forward_header(header):
     # FB P MD2BBS MD2SAW MD2SAW 18243-MD2BBS 502
     # FB P MD2BBS MD2SAW MD2SAW 18245-MD2BBS 502
@@ -213,18 +222,17 @@ def parse_path_line(path_line: bytes):
         bid = flagged_bid
 
     if bid != flagged_bid:
-        logger.warning(f"parse_path_line found two BIDs in Stamp. {path_line}")
-        logger.warning(f"flagged_bid != bid. {flagged_bid} != {bid}")
-        logger.warning(f"Using $:flagged_bid as bid: {flagged_bid}")
+        logger.debug(f"parse_path_line found two BIDs in Stamp. {path_line}")
+        logger.debug(f"flagged_bid != bid. {flagged_bid} != {bid}")
+        logger.debug(f"Using $:flagged_bid as bid: {flagged_bid}")
         bid = flagged_bid
     if not bid:
-        logger.warning(f"parse_path_line no BID found !. {path_line}")
-        logger.info(f"Try to Build BID fm MSG-ID and BBS-CALL. {mid}_{bbs_call}")
+        logger.debug(f"parse_path_line no BID found !. {path_line}")
         if not mid or not bbs_call:
-            logger.error(f"parse_path_line can't build BID !. {path_line}")
+            logger.info(f"parse_path_line can't build BID !. {path_line}")
         else:
             bid = MSG_ID(mid, bbs_call)
-            logger.info(f"Build BID: {bid}")
+            logger.debug(f"parse_path_line built BID fm MSG-ID and BBS-CALL: {bid}")
 
     return dict(
         path_str        = path_str,
