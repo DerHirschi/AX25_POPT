@@ -213,7 +213,7 @@ class CliCmdMyHeard(CliModulBase):
             try:
                 parm = int(self._parameter[0])
             except ValueError:
-                pass
+                pass    # no number given by the user: keep the default
         ret = self._get_axip_out_cli(max_ent=parm)
 
         return ret + '\r'
@@ -250,7 +250,7 @@ class CliCmdMyHeard(CliModulBase):
             try:
                 parm = int(self._parameter[0])
             except ValueError:
-                pass
+                pass    # no number given by the user: keep the default
         ret = self._get_alarm_out_cli(max_ent=parm)
 
         return ret + '\r'
@@ -301,7 +301,7 @@ class CliCmdMyHeard(CliModulBase):
             try:
                 parm = int(self._parameter[0])
             except ValueError:
-                pass
+                pass    # no number given by the user: keep the default
         data = aprs_ais.tracer_traces_get()
         if not data:
             return f'\r # {self._getTabStr_CLI("cli_no_tracer_data")}\r\r'
