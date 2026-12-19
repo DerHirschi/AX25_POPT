@@ -1,10 +1,9 @@
-import errno
 import socket
 import time
 
 import serial
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
 from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
@@ -13,13 +12,8 @@ from fnc.os_fnc import is_linux, is_macos
 
 
 
-def _log_close_error(port_id, ex: Exception):
-    """ Closing a device that is already gone (EBADF, ENOTCONN, EPIPE) is normal at shutdown: DEBUG.
-    Anything else while closing: one WARNING line. """
-    if isinstance(ex, OSError) and ex.errno in (errno.EBADF, errno.ENOTCONN, errno.EPIPE):
-        logger.debug(f"Port {port_id}: closing device: {ex}")
-        return
-    logger.warning(f"Port {port_id}: error while closing device: {ex!r}")
+_log_close_error = log_close_error      # kept name (tests, local use)
+
 
 class KISSSerial(AX25Port):
     def __init__(self, port_id: int, popt_handler):
