@@ -817,6 +817,10 @@ class BBSConnection:
             # binary mails: the title comes from the LZHUF header, keep it with the text
             raw = subject + b'\r' + raw
         file = save_rx_error(raw, bid, self._dest_bbs_call, reason)
+        try:
+            self._bbs.note_fwd_error(self._dest_bbs_call, f'mail not stored ({reason})')
+        except Exception:
+            pass
         BBS_LOG.error(self._logTag + f"MSG-Parser> Mail {bid} not stored ({reason}), "
                                      f"raw text kept: {file or 'NOT SAVED'}")
         try:

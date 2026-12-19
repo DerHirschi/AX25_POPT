@@ -97,6 +97,8 @@ class BBS:
         self._fwd_connections       = []   # Connects using FWD Port
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
+        # GUI-35 system schema: last forward error kept in memory, (text, time.time())
+        self._last_fwd_error        = None
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
 
         self._fwd_BBS_q             = {}   # BBS FWD Q
@@ -1242,6 +1244,7 @@ class BBS:
                 self.set_bbs_timeout(to_bbs_call)
                 if not fwd_conn:
                     bbs_fwd_error_c += 1
+                    self.note_fwd_error(to_bbs_call, 'connect failed')
                     BBS_LOG.error(log_tag + f"fwd_conn Error: {to_bbs_call}")
                     continue
                 BBS_LOG.info(log_tag + f"Next Fwd to: {to_bbs_call}")
@@ -2037,7 +2040,30 @@ class BBS:
         return self._db.bbs_update_out_msg(msg_struc)
 
     ####################################################################################
+    def note_fwd_error(self, bbs_call: str, text: str):
+        """ Last forward error for fwd_state() (system schema), memory only """
+        self._last_fwd_error = (f"{bbs_call}: {text}"[:80], time.time())
+
+    def fwd_state(self) -> dict:
+        """ GUI-35 system schema: cheap state from memory, no DB access, safe from any thread.
+            queued may lag behind up to one BBS tasker run (<= 30 s); held is only in the DB (None). """
+        queued = 0
+        for q_vars in list(self._fwd_BBS_q.values()):
+            try:
+                queued += len(q_vars.get('bbs_fwd_q', {}))
+            except (AttributeError, TypeError):
+                pass
+        last = self._last_fwd_error
+        return dict(
+            active=len(self._fwd_connections),
+            queued=queued,
+            held=None,
+            last_error=last[0] if last else None,
+            last_error_ts=last[1] if last else None,
+        )
+
     def set_error(self, bbs_call: str):
+        self.note_fwd_error(bbs_call, 'session error')
         try:
             self._fwd_BBS_q[bbs_call]['bbs_fwd_error_c'] += 1
         except Exception as ex:
