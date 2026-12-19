@@ -1,11 +1,12 @@
 """
 TODO: Cleanup/Again/Crap/Bullshit/Kurva
 """
-import sys
 # import datetime
 import os
 import pickle
 import json
+import shutil
+import time
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 
@@ -14,6 +15,9 @@ from cfg.cfg_fnc import set_obj_att, cleanup_obj_dict, set_obj_att_fm_dict, writ
 from fnc.loc_fnc import locator_to_coordinates, locator_distance, coordinates_to_locator, clean_locator
 from fnc.str_fnc import conv_time_for_sorting, conv_time_DE_str, str_to_datetime
 from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json
+
+# Copy of UserDB.json as loaded at the last good start (report U1)
+CFG_user_db_json_bak = CFG_user_db_json + '.bak'
 
 
 class Client(object):
@@ -126,39 +130,8 @@ class UserDB:
 
         ]
         self.db = {}
-        db_load = {}
-        logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json} ")
-        try:
-            with open(CFG_user_db_json, 'rb') as inp:
-                db_load = json.load(inp)
-            """
-            for ke in self.db.keys():
-                print(ke)
-            """
-        except FileNotFoundError:
-            logger.warning(f"Error while loading USER-DB json format.")
-            logger.warning(f"Try to load USER-DB with old pickle format.")
-            try:
-                with open(CFG_user_db, 'rb') as inp:
-                    db_load = pickle.load(inp)
-            except ImportError:
-                logger.error(
-                    f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} löschen und PoPT neu starten!")
-                raise
-            except Exception as ex:
-                logger.error(f"User-DB: Error while loading: {ex}")
-            except FileNotFoundError:
-                logger.warning(f"User-DB: {CFG_user_db_json} not found. Creating new User-DB !")
-                if 'linux' in sys.platform:
-                    os.system('touch {}'.format(CFG_user_db_json))
-
-        except EOFError:
-            logger.warning(f"User-DB: Can't open {CFG_user_db_json} !!!")
-        except ImportError:
-            logger.error(f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db_json} löschen und PoPT neu starten!")
-            raise
-        except Exception as ex:
-            logger.error(f"User-DB: Error while loading: {ex}")
+        self._save_blocked = False      # True: the user DB file could not be read, never overwrite it
+        db_load = self._load_db_file()
 
         default_client = Client()
         # default_client.is_new = False
@@ -195,6 +168,106 @@ class UserDB:
             #if type(db_entry.last_conn) == str:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
         logger.info("User-DB: Init complete")
+
+    ##########################################
+    # Load (report U1/U13): a broken UserDB.json must never lead to an empty DB that the next
+    # autosave writes over the only copy of the data.
+    def _load_db_file(self) -> dict:
+        logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json}")
+        try:
+            with open(CFG_user_db_json, 'rb') as inp:
+                raw = inp.read()
+        except FileNotFoundError:
+            return self._load_old_pickle()
+        except OSError as ex:
+            # exists but cannot be read: start empty and do not save over it
+            self._save_blocked = True
+            logger.error(f"User-DB: Can't read {CFG_user_db_json} ({ex}). "
+                         f"Starting with an empty User-DB, saving is disabled until the next start.")
+            return {}
+        if not raw.strip():
+            logger.info(f"User-DB: {CFG_user_db_json} is empty, starting with an empty User-DB")
+            return {}
+        data = self._parse_json(raw)
+        if data is not None:
+            self._write_backup(raw)
+            return data
+        # broken file: keep a copy of it, then try the backup of the last good start
+        kept = self._keep_broken_file()
+        if not kept:
+            self._save_blocked = True
+        backup = self._read_backup()
+        if backup is not None:
+            logger.warning(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}). "
+                           f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+            return backup
+        logger.error(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}) and no usable backup "
+                     f"exists. Starting with an empty User-DB.")
+        return {}
+
+    @staticmethod
+    def _parse_json(raw: bytes):
+        """ dict, or None if the content is not a valid user DB """
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):     # JSONDecodeError is a ValueError
+            return None
+        if not isinstance(data, dict):
+            return None
+        return data
+
+    @staticmethod
+    def _write_backup(raw: bytes):
+        """ Copy of the file as loaded at this start (= last known good state). """
+        try:
+            write_file_atomic(CFG_user_db_json_bak, lambda file: file.write(raw), binary=True)
+        except Exception as ex:
+            logger.warning(f"User-DB: Can't write backup {CFG_user_db_json_bak}: {ex}")
+
+    @staticmethod
+    def _read_backup():
+        try:
+            with open(CFG_user_db_json_bak, 'rb') as inp:
+                return UserDB._parse_json(inp.read())
+        except OSError:
+            return None
+
+    @staticmethod
+    def _keep_broken_file() -> str:
+        """ Copies the broken file to <name>.corrupt-<time> (never overwrites). '' on failure. """
+        target = f"{CFG_user_db_json}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+        n = 1
+        while os.path.exists(target):
+            target = f"{CFG_user_db_json}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{n}"
+            n += 1
+        try:
+            shutil.copy2(CFG_user_db_json, target)
+        except OSError as ex:
+            logger.error(f"User-DB: Can't copy the broken {CFG_user_db_json} to {target}: {ex}")
+            return ''
+        return target
+
+    @staticmethod
+    def _load_old_pickle() -> dict:
+        """ Old format (UserDB.popt), only read if there is no UserDB.json. """
+        try:
+            with open(CFG_user_db, 'rb') as inp:
+                data = pickle.load(inp)
+        except FileNotFoundError:
+            logger.info(f"User-DB: {CFG_user_db_json} not found. Creating new User-DB")
+            return {}
+        except ImportError:
+            logger.error(
+                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} löschen und PoPT neu starten!")
+            raise
+        except Exception as ex:
+            logger.error(f"User-DB: Error while loading the old format {CFG_user_db}: {ex}")
+            return {}
+        logger.warning(f"User-DB: {CFG_user_db_json} not found, loaded the old format {CFG_user_db}")
+        if not isinstance(data, dict):
+            logger.error(f"User-DB: {CFG_user_db} has no usable content")
+            return {}
+        return data
 
     def get_entry(self, call_str: str, add_new=True, with_ssid=False):
         if not hasattr(call_str, 'upper'):
@@ -495,6 +568,9 @@ class UserDB:
     def save_data(self):
         # print('Save Client DB')
         logger.info('User-DB: Save User-DB')
+        if self._save_blocked:
+            logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
+            return
         for k, db_entry in self.db.items():
             if type(db_entry.last_conn) != str:
                 db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)

@@ -9,6 +9,7 @@ import pickle
 import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
+import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 
 def _write_json(data, path='data/UserDB.json'):
@@ -85,6 +86,86 @@ class UserDBSaveTest(TmpDataDirMixin, unittest.TestCase):
         fields = {a for a in dir(Client) if '__' not in a and not callable(getattr(Client, a))}
         self.assertTrue(fields <= set(data['MD6ABC']))
         self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
+
+
+class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
+    """ Report U1: a broken UserDB.json led to an empty DB that the next save wrote over the file. """
+    GOOD = {'MD1ABC': {'call_str': 'MD1ABC', 'Call': 'MD1ABC', 'SSID': 0, 'Name': 'Erika'}}
+
+    def _broken(self, content=b'{"MD1ABC": {"Name": "Eri'):
+        with open('data/UserDB.json', 'wb') as file:
+            file.write(content)
+
+    def test_good_load_writes_backup(self):
+        _write_json(self.GOOD)
+        _new_db()
+        with open('data/UserDB.json.bak') as file:
+            self.assertEqual(json.load(file), self.GOOD)
+
+    def test_broken_file_is_kept_and_not_overwritten_by_save(self):
+        self._broken()
+        db = _new_db()
+        corrupt = [n for n in os.listdir('data') if n.startswith('UserDB.json.corrupt-')]
+        self.assertEqual(len(corrupt), 1)
+        self.assertEqual(self.read_bytes('data/' + corrupt[0]), b'{"MD1ABC": {"Name": "Eri')
+        db.save_data()          # the broken original stays available as the copy
+        self.assertEqual(self.read_bytes('data/' + corrupt[0]), b'{"MD1ABC": {"Name": "Eri')
+
+    def test_broken_file_loads_backup_of_last_good_start(self):
+        _write_json(self.GOOD)
+        _new_db()                                   # good start -> backup
+        self._broken()
+        db = _new_db()
+        self.assertEqual(db.get_entry('MD1ABC', add_new=False).Name, 'Erika')
+
+    def test_two_broken_starts_keep_two_copies(self):
+        self._broken(b'garbage 1')
+        _new_db()
+        self._broken(b'garbage 2')
+        _new_db()
+        corrupt = sorted(n for n in os.listdir('data') if n.startswith('UserDB.json.corrupt-'))
+        self.assertEqual(len(corrupt), 2)
+
+    def test_not_a_dict_counts_as_broken(self):
+        self._broken(b'[1, 2, 3]')
+        db = _new_db()
+        self.assertEqual(list(db.db.keys()), ['ALL'])
+        self.assertTrue(any(n.startswith('UserDB.json.corrupt-') for n in os.listdir('data')))
+
+    def test_empty_file_is_a_new_db_without_copy(self):
+        self._broken(b'')
+        db = _new_db()
+        self.assertEqual(list(db.db.keys()), ['ALL'])
+        self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
+
+    def test_unreadable_file_blocks_saving(self):
+        from unittest.mock import patch
+        _write_json(self.GOOD)
+        real_open = open
+
+        def fake_open(path, *args, **kwargs):
+            if path == 'data/UserDB.json' and 'r' in (args[0] if args else kwargs.get('mode', 'r')):
+                raise PermissionError(13, 'Permission denied')
+            return real_open(path, *args, **kwargs)
+        with patch('builtins.open', fake_open):
+            db = _new_db()
+        db.get_entry('MD9XYZ', add_new=True)
+        db.save_data()
+        with open('data/UserDB.json') as file:
+            self.assertEqual(json.load(file), self.GOOD)
+
+    def test_new_install_logs_no_error(self):
+        from cfg.logger_config import logger
+        with self.assertNoLogs(logger, level='ERROR') if hasattr(self, 'assertNoLogs') else _NoCtx():
+            _new_db()
+
+
+class _NoCtx:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
 
 
 if __name__ == '__main__':
