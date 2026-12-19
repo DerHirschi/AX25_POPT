@@ -258,6 +258,36 @@ class TestLocalLink(unittest.TestCase):
         self.assertEqual(conn.local_chain, ('MD1NOD', 'MD3AAA', 'MD3BBB', 'MD3CCC'))
         self.assertEqual(self.connect('BBS', conn), (None, '*** Failure with BBS:MD2BOX'))
 
+    # ---------------------------------------------------------------- CLI 'USER' (engine.user_rows)
+    def test_user_rows(self):
+        from tests.test_routing_sim import make_engine
+        from ax25.ax25_netrom.l4 import CONNECTED, LINK_SETUP
+        eng = make_engine('MD1NOD', 'POPTNO', [])
+        eng.popt = self.popt
+        up1, _ = self.connect('BBS')
+        up2, _ = self.connect('AAA', self.target_of(up1))
+        cir = eng.l4.circuits[3]
+        cir.state, cir.l3node, cir.user_call, cir.window = CONNECTED, 'MD6FAR', 'MD9ABC', 4
+        cir.txq = [[b'x', False, 0, 0, 0]]
+        cir.srtt = 250
+        cir.session = 'S'
+        eng.l4.circuits[4].state = LINK_SETUP
+        rows = eng.user_rows()
+        l4 = [r for r in rows if r['kind'] == 'l4']
+        self.assertEqual([r['st'] for r in l4], ['CON', 'SET'])
+        r = l4[0]
+        self.assertEqual((r['node'], r['user'], r['win'], r['tx'], r['rx'], r['rtt'], r['session']),
+                         ('MD6FAR', 'MD9ABC', 4, 1, 0, 2.5, 'S'))
+        loc = {r['node']: r for r in rows if r['kind'] == 'local'}
+        self.assertEqual(set(loc), {'BBS:MD2BOX', 'AAA:MD3AAA'})          # user sides only
+        self.assertIs(loc['BBS:MD2BOX']['session'], up1)
+        self.assertEqual(loc['BBS:MD2BOX']['user'], USER)
+        self.assertEqual(loc['BBS:MD2BOX']['chain'], ('MD1NOD', 'MD2BOX'))
+        self.assertEqual(loc['AAA:MD3AAA']['chain'], ('MD1NOD', 'MD2BOX', 'MD3AAA'))
+        self.assertTrue(loc['AAA:MD3AAA']['hidden'])
+        self.assertIsNone(loc['BBS:MD2BOX']['win'])
+        self.assertEqual(self.popt.port_manager.mock_calls, [])
+
 
 class TestEngineApi(unittest.TestCase):
     def test_engine_local_stations_without_routing(self):
