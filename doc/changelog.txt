@@ -25,6 +25,8 @@ Fixes:
   (vorher direkt aus den Empfangs-Threads, mit Tk-Zugriff außerhalb des GUI-Threads).
 - APRS-IGate IS→RF ist vorerst gesperrt: Es wird nichts vom APRS-IS auf HF gesendet, auch wenn
   die Option eingeschaltet ist (Warnung im Log). Die Funktion wird standardkonform neu gebaut.
+- APRS-Monitor: Warteschlange begrenzt (auch bei ausgeblendetem Fenster wuchs sie bisher ohne Ende);
+  bei Überlauf werden die ältesten Aktualisierungen verworfen (Warnung im Log, höchstens einmal pro Minute).
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
