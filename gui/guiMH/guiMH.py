@@ -372,7 +372,7 @@ class MHWin(PoPTToplevel):
         #self._tree.heading('mh_ip_fail', text='Fail', command=lambda: self._sort_entry('axipfail'))
         self._alarm_tree.column("mh_call",        anchor='w', stretch=tk.NO,  width=90)
         self._alarm_tree.column("mh_alarm_ts",    anchor='w', stretch=tk.NO,  width=140)
-        self._alarm_tree.column("mh_alarm_reason", anchor='w', stretch=tk.NO, width=150)
+        self._alarm_tree.column("mh_alarm_reason", anchor='w', stretch=tk.NO, width=180)
         self._alarm_tree.column("mh_port",        anchor='w', stretch=tk.NO,  width=60)
         self._alarm_tree.column("mh_loc",         anchor='w', stretch=tk.NO,  width=80)
         self._alarm_tree.column("mh_dist",        anchor='w', stretch=tk.NO,  width=60)
