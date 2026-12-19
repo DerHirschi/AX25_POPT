@@ -17,6 +17,7 @@ from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
+from cfg.log_helpers import fmt_logbook
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
@@ -592,9 +593,8 @@ class AX25Conn:
         if not data:
             return
 
-        lb_msg = f"CH {int(self.ch_index)} - {str(self.my_call_str)}: - {str(self.uid)} - Port: {int(self.port_id)}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(f"CH {int(self.ch_index)} - {str(self.my_call_str)}: {data}")
+        # the one logbook line for connection status messages (connection_manager does not log them again)
+        LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, data, self.uid, int(self.port_id)))
 
         self._send_gui_QSO_sysMsg(data)
 
@@ -1518,10 +1518,7 @@ class AX25Conn:
             self._set_user_db_ent()
             #self._set_packet_param()
             self._reinit_cli()
-            lb_msg = f"CH {int(self.ch_index)} - {str(self.my_call_str)}: - {str(self.uid)} - Port: {int(self.port_id)}"
-            lb_msg_1 = f"CH {int(self.ch_index)} - {str(self.my_call_str)}: {str(tmp_line)}"
-            LOG_BOOK.info(lb_msg)
-            LOG_BOOK.info(lb_msg_1)
+            LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, tmp_line, self.uid, int(self.port_id)))
             gui = self._popt_handler.get_gui()
 
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
