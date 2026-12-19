@@ -116,6 +116,14 @@ Neue Implementierungen / Funktionen:
   absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login
   dazwischen) ergeben eine Log-Warnung und das Ereignis "SYS-Fehlserie" (neue Regel
   "SYS-Fehlversuche am Stück", ab Werk nur melden). SEC BAN/UNBAN/CALL loggen auf INFO.
+- Konfiguration exportieren/importieren (Einstellungen > Export/Import): gewählte Bereiche
+  (Stationen mit Texten, Ports, Baken, Digi, Dual-Port, Pipes, MCast, BBS, APRS, Routing,
+  Sicherheit, Rechte/PRP, GPIO/1-Wire, Oberfläche, Allgemein) als lesbare JSON-Datei.
+  Laufzeitdaten (MH-Liste, Verlauf, APRS-Tabellen, Kanalinhalte) und die Benutzerdatenbank
+  werden nie exportiert. Geheimnisse (z. B. APRS-IS-Passcode) nur auf Wunsch, Adressen
+  (Hosts/IPs) wahlweise entfernbar. Beim Import: Prüfung der Datei, Vorschau der Änderungen
+  je Bereich, Art "zusammenführen" oder "ersetzen", automatische Sicherung nach data/backup/,
+  Hinweis auf nötigen Neustart. Stationen und Ports werden beim Import nie gelöscht.
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).
