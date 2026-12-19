@@ -68,6 +68,8 @@ class BoxCLI(DefaultCLI):
         self._send_msg_state    = 0
         self._s9_state          = 0
         self._no_fwd_warned     = False
+        # N18/7, BBS-10: new PN count when the user left over a sysop alias (None = not away)
+        self._pn_count_at_exit = None
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -1167,6 +1169,56 @@ class BoxCLI(DefaultCLI):
 
     def get_ts_prompt(self):
         return f"\r({datetime.now().strftime('%H:%M:%S')}) {self._my_call_str}>\r"
+
+    ########################################################################
+    # Way out to another own station (N18/7, KOORDINATION>BBS-10)
+    # quit (2), writing a mail (8), registration (9): no way out in the middle of it
+    _NO_EXIT_STATES = (2, 8, 9)
+
+    def _local_exit_refused(self) -> str:
+        """ Extra lock on top of DEV-CLI's alias check: in the BOX the way out exists only as a
+            sysop alias 'C <station>'. '' = allowed, else a short answer (weak links, PacLen 80). """
+        if self.state_index in self._NO_EXIT_STATES:
+            return ' # Not possible now\r'
+        if getattr(self._connection, 'bbs_connection', None):
+            return ' # Not possible now\r'
+        bbs = self._port_handler.get_bbs()
+        try:
+            fwd_partners = bbs.get_pms_cfg().get('fwd_bbs_cfg', {}).keys()
+        except Exception:
+            fwd_partners = ()
+        if self._to_call in fwd_partners:
+            return ' # Not for BBS\r'
+        if getattr(self.stat_identifier, 'typ', '') in ('BBS', 'NODE'):
+            return ' # Not for BBS/NODE\r'
+        return ''
+
+    def _connect_local(self):
+        refused = self._local_exit_refused()
+        if refused:
+            logger.info(self._logTag + f"local exit refused for {self._to_call}: {refused.strip()}")
+            return '\r' + refused
+        pn_count = self._new_pn_count()
+        ret = super()._connect_local()
+        if ret == '':
+            self._pn_count_at_exit = pn_count
+        return ret
+
+    def _new_pn_count(self) -> int:
+        bbs = self._port_handler.get_bbs()
+        try:
+            return int(bbs.get_new_pn_count_by_call(self._to_call) or 0)
+        except Exception:
+            return 0
+
+    def send_prompt(self):
+        """ Back from a local station ('*** Reconnected to'): note PN that came in meanwhile """
+        if self._pn_count_at_exit is not None:
+            new_count = self._new_pn_count()
+            if new_count > self._pn_count_at_exit:
+                self.send_output(self._getTabStr_CLI('box_new_mail_ctext').format(new_count), env_vars=False)
+            self._pn_count_at_exit = None
+        super().send_prompt()
 
     ########################################################################
     # Overrides
