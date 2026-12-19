@@ -87,6 +87,33 @@ class TestCmdLog(unittest.TestCase):
         self.assertIn('NODE cmd=ECHO args="<11 chars>" res=ok sysop=0', line)
         self.assertNotIn('secret', line)
 
+    def test_switch_off_no_line(self):
+        """ log_cfg['cmd_log'] False: no file line, listeners still get the event. """
+        with patch.object(cmd_log._logger, 'handlers', [logging.NullHandler()]), \
+                patch.object(cmd_log, 'is_enabled', return_value=False), \
+                patch.object(cmd_log._logger, 'info') as info:
+            run(self.cli(), 'PORT')
+        info.assert_not_called()
+        self.assertEqual(self.events[-1]['cmd'], 'PORT')
+
+    def test_switch_reads_log_cfg(self):
+        with patch('cfg.popt_config.POPT_CFG.get_logging_cfg', return_value={'cmd_log': False}):
+            self.assertFalse(cmd_log.is_enabled())
+        with patch('cfg.popt_config.POPT_CFG.get_logging_cfg', return_value={}):
+            self.assertTrue(cmd_log.is_enabled())
+
+    def test_host_commands_masked(self):
+        """ Commands with IPs/hosts as arguments declare log_args='mask'. """
+        from cli.cli_commands.cli_cmd_ip import CliCmdIp
+        from cli.cli_commands.cli_cmd_security import CliCmdSecurity
+        from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
+        decl = {c.name: c.log_args for m in (CliCmdIp, CliCmdSecurity, CliCmdTelnet) for c in m.CLI_CMDS}
+        for name in ('IPROUTE', 'ARP', 'IPADDR', 'PING', 'SEC', 'TNLOG'):
+            self.assertEqual(decl[name], cmd_log.LOG_MASK, name)
+        masked = cmd_log.mask_args(['BAN', '192.0.2.7', '60'], cmd_log.LOG_MASK)
+        self.assertNotIn('192.0.2.7', masked)
+        self.assertTrue(masked.startswith('BAN '))
+
     def test_mask_modes(self):
         self.assertEqual(cmd_log.mask_args(['a', 'b'], cmd_log.LOG_NONE), '<3 chars>')
         self.assertEqual(cmd_log.mask_args([], cmd_log.LOG_NONE), '')

@@ -3,7 +3,8 @@ Command log of the CLI (DEV-CLI B5a, user decision 2026-12-19): one event per co
 through DefaultCLI._find_cmd(), for debugging and for the security system.
 
     add_listener(fn) / remove_listener(fn)   fn(event: dict), called synchronously in the CLI thread
-    set_enabled(bool)                        file log on/off (listeners always get the event)
+    file line: data/logs/cmd<yymmdd>.log (handler and retention: cfg/logger_config.py, DEV-Logs),
+               switch log_cfg['cmd_log'] (default on); listeners always get the event
 
 Event (dict): time, port (int, -1 unknown), ch, own, peer (call with SSID), cli_type, cmd,
 args (already masked, see CliCmd.log_args), res ('ok' | 'unknown' | 'ambiguous' | 'denied'),
@@ -35,7 +36,6 @@ _logger = logging.getLogger(LOGGER_NAME)
 _main_logger = logging.getLogger('PoPT')
 _lock = threading.Lock()
 _listeners = []
-_enabled = True
 _last_listener_error = 0.0
 
 
@@ -52,13 +52,13 @@ def remove_listener(fn):
             _listeners.remove(fn)
 
 
-def set_enabled(enabled: bool):
-    global _enabled
-    _enabled = bool(enabled)
-
-
 def is_enabled() -> bool:
-    return _enabled
+    """ Switch log_cfg['cmd_log'] (DEV-Logs), default on. """
+    try:
+        from cfg.popt_config import POPT_CFG
+        return bool(POPT_CFG.get_logging_cfg().get('cmd_log', True))
+    except Exception:
+        return True
 
 
 def _helpers():
@@ -132,7 +132,7 @@ def _file_line(event: dict) -> str:
 def emit(event: dict):
     """ File line (if enabled and DEV-Logs' handler is attached) and listeners. Never raises. """
     global _last_listener_error
-    if _enabled and _logger.handlers and _helpers() is not None:
+    if _logger.handlers and _helpers() is not None and is_enabled():
         try:
             _logger.info(_file_line(event))
         except Exception as ex:

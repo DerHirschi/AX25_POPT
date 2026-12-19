@@ -57,10 +57,13 @@ def parse_ip_bits(text: str, default_bits: int = 32):
 class CliCmdIp(CliCmdRouting):
     # Commands of this module (registry, cli/cli_help/registry.py), NODE CLI only
     CLI_CMDS = (
-        CliCmd('IPROUTE',  3, 'cmd_iproute',  short='IP Routes (Sysop: IPR a.b.c.d/bits +/- ...)', area='ip'),
-        CliCmd('ARP',      3, 'cmd_arp',      short='ARP Table (Sysop: ARP a.b.c.d +/- ...)', area='ip'),
-        CliCmd('IPADDR',   3, 'cmd_ipaddr',   short='Own IP address (Sysop: IPA a.b.c.d/bits)', area='ip'),
-        CliCmd('PING',     2, 'cmd_ping',     short='PING <ipaddr>', area='ip'),
+        CliCmd('IPROUTE',  3, 'cmd_iproute',  short='IP Routes (Sysop: IPR a.b.c.d/bits +/- ...)', area='ip',
+               log_args='mask'),
+        CliCmd('ARP',      3, 'cmd_arp',      short='ARP Table (Sysop: ARP a.b.c.d +/- ...)', area='ip',
+               log_args='mask'),
+        CliCmd('IPADDR',   3, 'cmd_ipaddr',   short='Own IP address (Sysop: IPA a.b.c.d/bits)', area='ip',
+               log_args='mask'),
+        CliCmd('PING',     2, 'cmd_ping',     short='PING <ipaddr>', area='ip', log_args='mask'),
         CliCmd('KERNELIF', 4, 'cmd_kernelif', short='Kernel IP interface (Sysop, TUN)', area='ip'),
         CliCmd('IPSTAT',   3, 'cmd_ipstat',   short='IP statistics (TNN STAT I) [*]', area='ip'),
     )

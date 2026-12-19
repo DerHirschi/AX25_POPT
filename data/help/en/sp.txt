@@ -1,0 +1,13 @@
+# PoPT CLI help (sp, en) - lines <= 79 chars, see data/help/README.txt
+@short Send a personal message
+@syntax SP <call>
+@syntax SP <call>@<bbs>
+@see SB, SR, R
+Sends a personal message to <call>. Write the address without spaces
+(<call>@<bbs>). If the User-DB knows a mail address for <call>, it is
+used; otherwise <bbs> must be a hierarchical address with a dot.
+Without @ the message stays in this mail box.
+Then PoPT asks for the title (an empty title cancels) and the text.
+End the text with /EX or Ctrl-Z on a line of its own.
+Example:
+  SP MD1ABC@MD1NOD.#EX.DEU.EU

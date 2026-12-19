@@ -1,0 +1,6 @@
+# PoPT CLI help (ln, en) - lines <= 79 chars, see data/help/README.txt
+@short List your new personal messages
+@syntax LN
+@see LM, R, MR
+Lists your personal messages that you have not read yet (status PN).
+Read one with R <number>; MR marks all as read.

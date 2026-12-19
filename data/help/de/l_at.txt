@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (l_at, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bulletins an einen Verteiler auflisten
+@syntax L@ <verteiler>
+@see L<, L>, SB
+Listet die Bulletins an den Verteiler <verteiler>. Der Name muss genau
+so lauten wie gespeichert (z. B. EU oder WW).
+Beispiel:
+  L@ WW

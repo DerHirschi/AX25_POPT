@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (sr, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Auf eine Nachricht antworten
+@syntax SR <nummer>
+@see SP, R
+Sendet eine persoenliche Antwort an den Absender des Bulletins <nummer>.
+Der Titel ist "Re: <titel>"; PoPT fragt nur nach dem Text (Ende mit /EX
+oder Strg-Z). Bei einer deiner persoenlichen Nachrichten zeigt SR die
+Nachricht an (wie R).
+Beispiel:
+  SR 42

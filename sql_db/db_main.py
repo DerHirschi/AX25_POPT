@@ -777,9 +777,9 @@ class SQL_Database:
                  "FROM pms_in_msg "
                  f"WHERE NOT flag='DL' "
                  f"and NOT flag='H' "
-                 f"and from_call='{from_call}' AND typ='B' "
-                 f"ORDER BY MSGID DESC ;")
-        res = self._commit_query(query)
+                 "and from_call=%s AND typ='B' "
+                 "ORDER BY MSGID DESC ;")
+        res = self._commit_query_bin(query, (from_call,))
         # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
@@ -799,11 +799,11 @@ class SQL_Database:
                  f"WHERE NOT flag='DL' "
                  f"and NOT flag='H' "
                  f"and ("
-                 f"(to_call='{to_call}' AND from_call='{own_call}' AND typ='P') or "
-                 f"(to_call='{to_call}' AND typ='B')"
-                 f") "
-                 f"ORDER BY MSGID DESC ;")
-        res = self._commit_query(query)
+                 "(to_call=%s AND from_call=%s AND typ='P') or "
+                 "(to_call=%s AND typ='B')"
+                 ") "
+                 "ORDER BY MSGID DESC ;")
+        res = self._commit_query_bin(query, (to_call, own_call, to_call))
         # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
@@ -825,10 +825,10 @@ class SQL_Database:
                  f"and "
                  # f"and ("
                  # f"(to_bbs LIKE '%{to_bbs}%' AND from_call='{own_call}' AND typ='P') or "
-                 f"to_bbs='{to_bbs}' AND typ='B' "
+                 "to_bbs=%s AND typ='B' "
                  # f") "
-                 f"ORDER BY MSGID DESC ;")
-        res = self._commit_query(query)
+                 "ORDER BY MSGID DESC ;")
+        res = self._commit_query_bin(query, (to_bbs,))
         # print(f"bbs_get_pn_msg_Tab_by_call res: {res}")
         return res
 
