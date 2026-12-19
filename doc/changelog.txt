@@ -79,6 +79,10 @@ Fixes:
   Laden von Kartenkacheln behoben (Kachelbilder entstehen nur noch im GUI-Thread).
 
 Optimierung/Änderungen:
+- Speichern: Der Autosave schreibt die Hauptkonfiguration jetzt im Hintergrund (eigener
+  Schreib-Thread). Die Oberfläche und der Funkverkehr warten nicht mehr auf die Festplatte.
+  Beim Beenden wird alles Ausstehende geschrieben; klappt das nicht, wird einmal direkt
+  gespeichert. Ein älterer Stand überschreibt dabei nie einen neueren.
 - Handbuch DE/EN/NL: Gliederung mit Kapitel-/Abschnittsüberschriften, Titelseite,
   Inhaltsverzeichnis und Lesezeichen im PDF.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits

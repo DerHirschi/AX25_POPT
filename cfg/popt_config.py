@@ -1,4 +1,6 @@
 import copy
+import functools
+import pickle
 import threading
 import time
 
@@ -9,12 +11,13 @@ from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
-from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
-from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
+from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
+from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
+from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
 
 
@@ -33,6 +36,16 @@ def _cfg_sizes(cfg: dict) -> str:
     return ', '.join(parts)
 
 
+def _locked(method):
+    """ Run a Main_CFG method under self._cfg_lock (RLock: locked methods may call each other).
+    For every public method that writes into self._config (tests/test_popt_config_lock.py). """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._cfg_lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 def _key_list(cfg: dict) -> str:
     """ ': A, B' for a log line, '' if empty """
     return f": {', '.join(str(k) for k in cfg)}" if cfg else ''
@@ -43,6 +56,16 @@ class Main_CFG:
         logger.info('Main CFG: Init')
         self._config = {}
         self._save_lock = threading.Lock()      # one writer of the main config file at a time
+        # Writers of self._config hold this lock (@_locked); dump_main_bytes() takes a consistent
+        # snapshot under it. __init__, loading and migration run before any other thread.
+        self._cfg_lock = threading.RLock()
+        self._dump_gen = 0                      # number of the last snapshot taken
+        self._saved_gen = 0                     # number of the snapshot in the file
+        # Background saving (K2): request_save() hands snapshots to self._writer
+        self._bg_lock = threading.Lock()        # snapshot number + submit in the same order
+        self._bg_gen = 0                        # number of the newest snapshot given to the writer
+        self._writer = None                     # BackgroundFileWriter, created by the first request_save()
+        self._writer_closed = False             # after close_saves() every save is synchronous
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
@@ -201,6 +224,7 @@ class Main_CFG:
     def get_routing_cfg(self) -> dict:
         return copy.deepcopy(self._config.get('routing', {}))
 
+    @_locked
     def set_routing_cfg(self, routing: dict):
         old_rights = int(self._config.get('routing', {}).get('cli_rights', 0) or 0)
         self._config['routing'] = normalize_routing_cfg(copy.deepcopy(routing))
@@ -209,6 +233,7 @@ class Main_CFG:
     def get_security_cfg(self) -> dict:
         return copy.deepcopy(self._config.get('security', {}))
 
+    @_locked
     def set_security_cfg(self, security: dict):
         old_rights = int(self._config.get('security', {}).get('cli_rights', 0) or 0)
         self._config['security'] = normalize_security_cfg(copy.deepcopy(security))
@@ -217,12 +242,14 @@ class Main_CFG:
     def get_logging_cfg(self) -> dict:
         return copy.deepcopy(self._config.get('log_cfg', {}))
 
+    @_locked
     def set_logging_cfg(self, log_cfg: dict):
         self._config['log_cfg'] = apply_logging_cfg(copy.deepcopy(log_cfg))
 
     def get_unit_cfg(self) -> dict:
         return normalize_unit_cfg(self._config.get('unit_cfg', {}))
 
+    @_locked
     def set_unit_cfg(self, unit_cfg: dict):
         self._config['unit_cfg'] = normalize_unit_cfg(unit_cfg)
 
@@ -230,9 +257,11 @@ class Main_CFG:
         """ [(src port, dst port, calls tuple)], normalized (cfg/rx_echo_cfg.py) """
         return links_from_cfg(self._config.get('rx_echo_cfg', {}))
 
+    @_locked
     def set_rx_echo_links(self, links: list):
         self._config['rx_echo_cfg'] = cfg_from_links(links)
 
+    @_locked
     def set_rx_echo_cfg(self, rx_echo_cfg: dict):
         self._config['rx_echo_cfg'] = normalize_rx_echo_cfg(rx_echo_cfg)
 
@@ -255,30 +284,114 @@ class Main_CFG:
         logger.debug('-----------------------------')
         """
 
+    def dump_main_bytes(self) -> bytes:
+        """ Main config as the bytes of its file (pickle protocol 2), taken under the lock, so it
+        is consistent while other threads change the config. Fast; the slow writing can be done
+        by any thread (cfg/cfg_writer.py). Stat/Port CFG are not part of it (own files). """
+        return self._dump_snapshot()[1]
+
+    def _dump_snapshot(self):
+        """ (number, bytes) of a new snapshot; a higher number is a newer state """
+        with self._cfg_lock:
+            # The copy keeps self._config unchanged, so other threads never see empty
+            # station/port configs.
+            data = dict(self._config)
+            data['stat_cfgs'] = {}
+            data['port_cfgs'] = {}
+            logger.debug(f"Main CFG: save sections {_cfg_sizes(data)}")
+            raw = pickle.dumps(data, 2)
+            self._dump_gen += 1
+            return self._dump_gen, raw
+
+    def _write_snapshot(self, gen: int, raw: bytes) -> bool:
+        """ Write a snapshot of _dump_snapshot() atomically. An older snapshot never replaces a
+        newer one in the file (two threads saving at once). Returns True if written. """
+        with self._save_lock:
+            if gen < self._saved_gen:
+                logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
+                return False
+            write_file_atomic(CFG_data_path + CFG_MAIN_data_file, lambda file: file.write(raw))
+            self._saved_gen = gen
+            return True
+
     def save_MAIN_CFG_to_file(self):
-        """
-        if DEBUG_LOG:
-            logger.debug(self._config['stat_cfgs'])
-            logger.debug(self._config['port_cfgs'])
-            logger.debug(self._config['pipe_cfgs'])
-            logger.debug(f'-------- Stat CFG --------')
-            for conf_k, conf in self._config.get('stat_cfgs', {}).items():
-                logger.debug(f'Station CFG: {conf_k}')
-                logger.debug(f'- {conf}')
-        """
+        # Routing changes are saved from a helper thread (core/routing/config_saver.py).
+        t_start = time.monotonic()
+        try:
+            snapshot = self._dump_snapshot()
+        except (EOFError, TypeError) as e:
+            # same handling and line as the former save_to_pickle_file(): old file kept
+            logger.error(f"save_to_file Error: {CFG_MAIN_data_file}: {e!r} - old file kept")
+            return
+        if not self._write_snapshot(*snapshot):
+            return
+        logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} ({round((time.monotonic() - t_start) * 1000)} ms)')
 
-        # Stat/Port CFG are not saved in MainCFG. The copy keeps self._config unchanged, so
-        # other threads never see empty station/port configs while the file is written
-        # (routing changes are saved from a helper thread, core/routing/config_saver.py).
-        data = dict(self._config)
-        data['stat_cfgs'] = {}
-        data['port_cfgs'] = {}
+    # ------------------------------------------------------------------
+    # Background saving (K2, DEV-Config; writer: cfg/cfg_writer.py, Cleanup AP-12a)
+    def request_save(self) -> bool:
+        """ Save the main config soon, without blocking: the snapshot is taken here (under the
+        config lock, fast), the file is written by the writer thread. Any thread may call it.
+        After close_saves() it saves synchronously. Returns False if no snapshot was possible. """
+        if self._writer_closed:
+            self.save_MAIN_CFG_to_file()
+            return True
+        try:
+            gen, raw = self._dump_snapshot()
+        except (EOFError, TypeError, pickle.PicklingError) as e:
+            logger.error(f"save_to_file Error: {CFG_MAIN_data_file}: {e!r} - old file kept")
+            return False
+        with self._bg_lock:
+            if self._writer_closed:
+                writer = None
+            elif gen < self._bg_gen:
+                return True                 # a newer snapshot is already with the writer
+            else:
+                self._bg_gen = gen
+                if self._writer is None:
+                    self._writer = BackgroundFileWriter('CFG-Writer', write_fn=self._write_from_writer)
+                self._writer.submit(CFG_data_path + CFG_MAIN_data_file, raw, priority=True)
+                return True
+        # closed between the checks: write it here
+        self._write_snapshot(gen, raw)
+        return True
 
-        logger.debug(f"Main CFG: save sections {_cfg_sizes(data)}")
+    def _write_from_writer(self, path: str, write):
+        """ write_fn of the writer thread. The writer keeps only the newest bytes, so they belong
+        to the newest submitted snapshot (or an older one that is replaced right after). An older
+        state never replaces a newer, synchronously saved one (_saved_gen). """
         t_start = time.monotonic()
         with self._save_lock:
-            save_to_pickle_file(CFG_MAIN_data_file, data)
-        logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} ({round((time.monotonic() - t_start) * 1000)} ms)')
+            gen = self._bg_gen
+            if gen < self._saved_gen:
+                logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
+                return
+            write_file_atomic(path, write)
+            self._saved_gen = gen
+        logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
+                    f'({round((time.monotonic() - t_start) * 1000)} ms)')
+
+    def flush_saves(self, timeout: float = 5.0) -> bool:
+        """ Wait until requested saves are written. True if nothing is left. """
+        writer = self._writer
+        return True if writer is None else writer.flush(timeout)
+
+    def close_saves(self, timeout: float = 10.0) -> bool:
+        """ At shutdown: write what is pending, end the writer thread. If the writer did not
+        finish in time or a write failed, the main config is saved once synchronously. Later
+        request_save() calls save synchronously. True if the file is up to date. """
+        with self._bg_lock:
+            self._writer_closed = True
+            writer = self._writer
+        if writer is None:
+            return True
+        done = writer.stop(timeout)
+        still = writer.write_failed_now() if done else ['timeout']
+        if not still:
+            return True
+        logger.warning(f'Main CFG: background save not finished ({", ".join(still)}) - saving now')
+        self.save_MAIN_CFG_to_file()
+        return False
 
     """
     # PIPE
@@ -363,6 +476,7 @@ class Main_CFG:
         # plain defaults ({}, [], False) are shared objects: hand out a copy
         return copy.deepcopy(def_cfg)
 
+    @_locked
     def get_CFG_by_key(self, cfg_key: str):
         if cfg_key not in self._config.keys():
             default = self.get_default_CFG_by_key(cfg_key)
@@ -371,6 +485,7 @@ class Main_CFG:
             self._config[cfg_key] = default
         return self._config[cfg_key]
 
+    @_locked
     def set_CFG_by_key(self, cfg_key: str, data):
         self._config[cfg_key] = data
 
@@ -379,6 +494,7 @@ class Main_CFG:
     def get_first_setup(self):
         return self._config.get('first_setup', False)
 
+    @_locked
     def set_first_setup(self, is_done: bool):
         self._config['first_setup'] = bool(is_done)
 
@@ -387,6 +503,7 @@ class Main_CFG:
     def get_CFG_MH(self):
         return self._config['mh_cfg']
 
+    @_locked
     def set_CFG_MH(self, data: dict):
         self._config['mh_cfg'] = data
 
@@ -395,18 +512,21 @@ class Main_CFG:
     def get_CFG_aprs_ais(self):
         return copy.deepcopy(self._config['aprs_ais'])
 
+    @_locked
     def set_CFG_aprs_ais(self, data: dict):
         self._config['aprs_ais'] = copy.deepcopy(data)
 
     def get_APRS_node_tab(self):
         return self._config['aprs_node_tab']
 
+    @_locked
     def set_APRS_node_tab(self, node_tab: dict):
         self._config['aprs_node_tab'] = node_tab
 
     def get_APRS_igate_tab(self):
         return self._config['aprs_IGate_tab']
 
+    @_locked
     def set_APRS_igate_tab(self, igate_tab: dict):
         self._config['aprs_IGate_tab'] = igate_tab
 
@@ -418,6 +538,7 @@ class Main_CFG:
     def get_CFG_aprs_igate(self):
         return copy.deepcopy(self._config['aprs_igate'])
 
+    @_locked
     def set_CFG_aprs_igate(self, data: dict):
         self._config['aprs_igate'] = copy.deepcopy(data)
 
@@ -426,16 +547,19 @@ class Main_CFG:
     def get_CFG_aprs_digi(self):
         return copy.deepcopy(self._config['aprs_digi'])
 
+    @_locked
     def set_CFG_aprs_digi(self, data: dict):
         self._config['aprs_digi'] = copy.deepcopy(data)
     ########################################################
     # GUI
+    @_locked
     def set_guiCFG_style_name(self, style_name: str):
         self._config['gui_main_parm']['gui_parm_style_name'] = str(style_name)
 
     def get_guiCFG_style_name(self):
         return self._config['gui_main_parm'].get('gui_parm_style_name', 'default')
 
+    @_locked
     def set_guiCFG_language(self, lang_index: int):
         self._config['gui_main_parm']['gui_lang'] = int(lang_index)
 
@@ -448,6 +572,7 @@ class Main_CFG:
     def get_guiCFG_textWin_pos(self):
         return tuple(self._config['gui_main_parm'].get('gui_cfg_txtWin_pos', (0, 1, 2)))
 
+    @_locked
     def set_guiCFG_locator(self, locator: str):
         if not locator:
             return False
@@ -461,6 +586,7 @@ class Main_CFG:
     def get_guiCFG_locator(self):
         return str(self._config['gui_main_parm'].get('gui_cfg_locator', ''))
 
+    @_locked
     def set_guiCFG_qth(self, qth: str):
         self._config['gui_main_parm']['gui_cfg_qth'] = str(qth)
 
@@ -471,9 +597,11 @@ class Main_CFG:
     def load_guiPARM_main(self):
         return dict(self._config['gui_main_parm'])
 
+    @_locked
     def save_guiPARM_main(self, data: dict):
         self._config['gui_main_parm'] = dict(data)
 
+    @_locked
     def set_guiPARM_main(self, data: dict):
         if not data:
             return False
@@ -492,6 +620,7 @@ class Main_CFG:
     def load_guiCH_VARS(self):
         return dict(self._config.get('gui_channel_vars', {}))
 
+    @_locked
     def save_guiCH_VARS(self, data: dict):
         self._config['gui_channel_vars'] = dict(data)
 
@@ -503,6 +632,7 @@ class Main_CFG:
             .get(f_id, (b'', 'UTF-8'))
         )
 
+    @_locked
     def set_f_text_f_id(self, f_id: int, text_and_enc: tuple):
         if not isinstance(f_id, int) or not 1 <= f_id <= 12:
             return False
@@ -517,6 +647,7 @@ class Main_CFG:
     def get_pacman_data(self):
         return dict(self._config.get('gui_pacman', {}))
 
+    @_locked
     def set_pacman_data(self, data: dict):
         if not data:
             return
@@ -526,6 +657,7 @@ class Main_CFG:
     def get_netplan_data(self):
         return dict(self._config.get('netplan', {}))
 
+    @_locked
     def set_netplan_data(self, data: dict):
         if not data:
             return
@@ -553,6 +685,7 @@ class Main_CFG:
     def get_Beacon_tasks(self):
         return list(self._config.get('beacon_tasks', []))
 
+    @_locked
     def set_Beacon_tasks(self, data: list):
         self._config['beacon_tasks'] = list(data)
 
@@ -561,6 +694,7 @@ class Main_CFG:
     def get_dualPort_CFG(self):
         return dict(self._config.get('dualPort_cfg', {}))
 
+    @_locked
     def set_dualPort_CFG(self, cfg: dict):
         self._config['dualPort_cfg'] = dict(cfg)
 
@@ -581,10 +715,12 @@ class Main_CFG:
     def get_digi_default_CFG():
         return getNew_digi_cfg()
 
+    @_locked
     def set_digi_CFG(self, cfg: dict):
         self._config['digi_cfg'] = dict(cfg)
         return True
 
+    @_locked
     def set_digi_CFG_f_call(self, call: str, cfg: dict):
         if not call:
             return False
@@ -593,6 +729,7 @@ class Main_CFG:
         self._config['digi_cfg'][call] = dict(cfg)
         return True
 
+    @_locked
     def del_digi_CFG_fm_call(self, call: str):
         if not call:
             return False
@@ -613,6 +750,7 @@ class Main_CFG:
             return dict(self._config.get('pipe_cfgs', {}).get(lookup_k, {}))
         return {}
 
+    @_locked
     def del_pipe_CFG_fm_CallPort(self, call, port_id=-1):
         cfg_keys = list(self._config.get('pipe_cfgs', {}).keys())
         lookup_k = f'{port_id}-{call}'
@@ -621,6 +759,7 @@ class Main_CFG:
             return True
         return False
 
+    @_locked
     def set_pipe_CFG(self, pipe_cfg):
         call = pipe_cfg.get('pipe_parm_own_call', '')
         port = pipe_cfg.get('pipe_parm_port', -1)
@@ -629,11 +768,13 @@ class Main_CFG:
         uid = f'{port}-{call}'
         self._config['pipe_cfgs'][uid] = pipe_cfg
 
+    @_locked
     def del_pipe_CFG(self, uid):
         # UID = f'{port}-{call}'
         if uid in self._config.get('pipe_cfgs', {}):
             del self._config['pipe_cfgs'][uid]
 
+    @_locked
     def del_pipe_CFG_fm_call(self, call: str):
         if not call:
             return
@@ -663,6 +804,7 @@ class Main_CFG:
     def get_stat_CFG_keys(self):
         return list(self._config.get('stat_cfgs', {}))
 
+    @_locked
     def set_stat_CFG_fm_conf(self, conf: dict):
         if not conf:
             return False
@@ -673,6 +815,7 @@ class Main_CFG:
         save_station_CFG_to_file(dict(conf))
         return True
 
+    @_locked
     def del_stat_CFG_fm_call(self, call):
         if not call:
             return False
@@ -712,6 +855,7 @@ class Main_CFG:
             ret += list(port_cfg.get('parm_StationCalls', []))
         return ret
 
+    @_locked
     def set_port_CFG_fm_id(self, port_id: int, port_cfg: dict):
         if not _valid_port_id(port_id):
             return False
@@ -722,6 +866,7 @@ class Main_CFG:
         self._config['port_cfgs'][port_id] = dict(port_cfg)
         return True
 
+    @_locked
     def del_port_CFG_fm_id(self, port_id: int):
         if not _valid_port_id(port_id):
             return False
@@ -760,6 +905,7 @@ class Main_CFG:
                 return str(call)
         return ''
 
+    @_locked
     def set_MCast_CFG(self, mcast_cfg: dict):
         if not mcast_cfg:
             logger.error('Main CFG: set_MCast_CFG called without config, not changed')
@@ -775,11 +921,13 @@ class Main_CFG:
     def get_1wire_loop_timer(self):
         return int(self._config.get('1wire_cfg', {}).get('loop_timer', 60))
 
+    @_locked
     def set_1wire_sensor_cfg(self, sensor_cfg: dict):
         cfg = dict(self._config.get('1wire_cfg', getNew_1wire_cfg()))
         cfg['sensor_cfg'] = dict(sensor_cfg)
         self._config['1wire_cfg'] = dict(cfg)
 
+    @_locked
     def set_1wire_loop_timer(self, loop_timer: int):
         loop_timer = max(30, loop_timer)
         cfg = dict(self._config.get('1wire_cfg', getNew_1wire_cfg()))
@@ -805,6 +953,7 @@ class Main_CFG:
         """
         return copy.deepcopy(self._config.get('gpio_cfg', getNew_gpio_cfg()))
 
+    @_locked
     def set_gpio_cfg(self, gpio_cfg: dict):
         self._config['gpio_cfg'] = copy.deepcopy(gpio_cfg)
 
@@ -820,6 +969,7 @@ class Main_CFG:
                              .get(bbs_call, {})
         )
 
+    @_locked
     def set_BBS_cfg(self, bbs_cfg: dict):
         self._config['bbs_main'] = dict(bbs_cfg)
 
@@ -829,6 +979,7 @@ class Main_CFG:
     def get_fwd_statistics(self, bbs_call: str):
         return self._config.get('bbs_fwd_statistics', {}).get(bbs_call, getNew_fwdStatistic_cfg())
 
+    @_locked
     def set_fwd_statistics(self, bbs_call: str, stat_dict: dict):
         try:
             self._config['bbs_fwd_statistics'][bbs_call] = copy.deepcopy(stat_dict)
@@ -836,6 +987,7 @@ class Main_CFG:
             logger.error(f"Main CFG: FWD statistics for {bbs_call} not stored: {ex!r}")
     ############################################
     # Conn History
+    @_locked
     def set_conn_hist(self, conn_hist: list):
         conn_hist = list(conn_hist)
         #conn_hist.reverse()
@@ -852,6 +1004,7 @@ class Main_CFG:
     def get_block_list_by_id(self, port_id: int):
         return self._config.get('block_list', {}).get(port_id, {})
 
+    @_locked
     def set_block_list(self, block_tab: dict):
         self._config['block_list'] = block_tab
 
@@ -863,6 +1016,7 @@ class Main_CFG:
         """ Globale PRP & CLI Rechte """
         return self._config.get('glb_rights', getNew_globalRights())
 
+    @_locked
     def set_global_rights(self, new_cfg: dict):
         self._config['glb_rights'] = dict(new_cfg)
 
@@ -871,11 +1025,13 @@ class Main_CFG:
     def prp_cfg(self):
         return self._config.get('prp_cfg', getNew_PRP_cfg())
 
+    @_locked
     def set_prp_cfg(self, new_cfg: dict):
         self._config['prp_cfg'] = dict(new_cfg)
 
     # == Rechte Level Tabelle
     @property
+    @_locked
     def right_level_tab(self):
         """ Globale PRP & CLI Rechte """
         ret = self._config.get('right_level_tab', {})
@@ -884,9 +1040,11 @@ class Main_CFG:
             self._config['right_level_tab'] = ret
         return ret
 
+    @_locked
     def set_right_level_tab(self, new_tab: dict):
         self._config['right_level_tab'] = copy.deepcopy(new_tab)
 
+    @_locked
     def merge_into_right_level_tab(self, level: str, key: str, items: list):
         """Fügt fehlende Items in ein bestehendes Level ein (ohne Default zu überschreiben)"""
         tab = self.right_level_tab
