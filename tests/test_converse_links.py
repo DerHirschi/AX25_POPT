@@ -1,0 +1,360 @@
+"""Tests of the converse host link transport (V2b): permlink table, dialing, accepting, link CLI,
+shutdown step. Two LocalConverse facades joined by fake AX.25 connections; no PoPT, no network.
+Host names, callsigns and ports are invented (MD<n>xxx)."""
+import unittest
+from collections import deque
+from types import SimpleNamespace
+from unittest.mock import patch, MagicMock
+
+from cli.LocalConverse import LocalConverse, ConverseShutdownStep
+from cli.cli_frontends.cliConvLink import ConverseLinkCLI, LineAssembler
+from converse import permlinks as pl
+
+
+class Clock:
+    def __init__(self, t=1_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def cfg(**kw):
+    base = {'rate_lines': 20, 'rate_window': 10, 'host_enabled': True, 'host_links': []}
+    base.update(kw)
+    return base
+
+
+def link_cfg(name, call, mode='l2', port_id=0, via=(), enabled=True):
+    return {'name': name, 'call': call, 'mode': mode, 'port_id': port_id, 'via': list(via), 'enabled': enabled}
+
+
+class Wire:
+    """ Frames between fake connections, delivered by pump() """
+
+    def __init__(self):
+        self.q = deque()
+
+    def pump(self, limit=5000):
+        n = 0
+        while self.q and n < limit:
+            fn = self.q.popleft()
+            fn()
+            n += 1
+        if self.q:
+            raise AssertionError('traffic does not settle')
+
+
+class FakeConn:
+    def __init__(self, wire, to_call, port_id=0):
+        self.wire = wire
+        self.to_call_str = to_call
+        self.port_id = port_id
+        self.l3_state_id = 2            # link setup
+        self.peer = None
+        self.cli = SimpleNamespace(cli_exec=lambda d: None, cli_conn_cleanup=lambda: None)
+        self.cli_type = ''
+        self.sent = []
+        self.cleaned = 0
+
+    def send_data(self, data, gui_echo=True, file_trans=False, use_prp=False):
+        assert use_prp is False         # host links never go through PRP
+        self.sent.append(bytes(data))
+        peer = self.peer
+        if peer is not None and self.l3_state_id == 5:
+            self.wire.q.append(lambda d=bytes(data): peer.cli.cli_exec(d))
+        return True
+
+    def conn_disco(self):
+        if self.l3_state_id == 0:
+            return
+        self.l3_state_id = 0
+        self.wire.q.append(self.cleanup)
+        if self.peer is not None and self.peer.l3_state_id:
+            self.peer.l3_state_id = 0
+            self.wire.q.append(self.peer.cleanup)
+
+    def cleanup(self):
+        self.cleaned += 1
+        self.cli.cli_conn_cleanup()
+
+
+class NodeCLI:
+    """ The node prompt of the called side: 'convers' enters the converse (like CONV) """
+
+    def __init__(self, conn, converse):
+        self.conn = conn
+        self.converse = converse
+        self.got = []
+
+    def cli_exec(self, data):
+        self.got.append(data)
+        if data.strip().lower() == b'convers':
+            self.converse.accept_host_link(self.conn)
+
+    def cli_conn_cleanup(self):
+        pass
+
+
+class Station:
+    """ LocalConverse with a fake port handler; dialing creates a connection pair """
+
+    def __init__(self, name, wire, clock, converse_cfg, peers):
+        self.incoming = []
+        self.name = name
+        self.wire = wire
+        self.peers = peers              # call -> Station (who answers a connect)
+        self.dialed = []
+        self.coord = MagicMock()
+        handler = MagicMock()
+        handler.get_routing_engine.return_value = SimpleNamespace(node_call=name.upper())
+        handler.connection_manager.new_outgoing_connection.side_effect = self._dial
+        handler.get_shutdown_coordinator.return_value = self.coord
+        with patch('cfg.popt_config.POPT_CFG.get_converse_cfg', return_value=converse_cfg):
+            self.lc = LocalConverse(handler, clock=clock)
+        self.lc.engine.limits['host_timeout'] = 60
+
+    def _dial(self, dest_call, own_call, via_calls=None, port_id=-1, exclusive=False, channel=1, **kw):
+        self.dialed.append((dest_call, own_call, list(via_calls or []), port_id, exclusive))
+        other = self.peers.get(dest_call.split('-')[0])
+        out = FakeConn(self.wire, dest_call, port_id)
+        if other is None:
+            return out, 'ok'            # nobody answers: stays in link setup
+        inc = FakeConn(self.wire, own_call, port_id)
+        out.peer, inc.peer = inc, out
+        inc.cli = NodeCLI(inc, other.lc)
+        out.l3_state_id = inc.l3_state_id = 5
+        other.incoming.append(inc)
+        return out, 'ok'
+
+
+def station(name, wire, clock, converse_cfg, peers):
+    s = Station(name, wire, clock, converse_cfg, peers)
+    peers[name.upper()] = s
+    return s
+
+
+class TestPermLinks(unittest.TestCase):
+
+    def setUp(self):
+        self.clock = Clock()
+        self.p = pl.PermLinks(self.clock)
+
+    def test_normalize(self):
+        self.assertIsNotNone(pl.normalize_link(link_cfg('md2nod', 'MD2NOD-3', via=['MD3DIG'])))
+        self.assertIsNone(pl.normalize_link(link_cfg('md2nod', 'not a call')))
+        self.assertIsNone(pl.normalize_link(link_cfg('md2nod', 'MD2NOD', mode='tcp')))
+        self.assertIsNone(pl.normalize_link(link_cfg('md2nod', 'MD2NOD', port_id=-1)))
+        self.assertIsNone(pl.normalize_link(link_cfg('md2nod', 'MD2NOD', via=['X'] * 8)))
+        self.assertIsNotNone(pl.normalize_link(link_cfg('md2nod', 'MD2NOD', mode='l4', port_id=-1)))
+        self.assertEqual(pl.normalize_link({'call': 'MD2NOD', 'port_id': 1})['name'], 'md2nod')
+
+    def test_invalid_entries_dropped_and_max_ten(self):
+        entries = [link_cfg(f'md{i}nod', f'MD{i}NOD') for i in range(1, 10)] + \
+                  [{'call': '??'}, link_cfg('md9xyz', 'MD9XYZ'), link_cfg('md9abc', 'MD9ABC')]
+        dropped = self.p.configure(entries)
+        self.assertEqual(len(self.p.items()), 9)
+        self.assertEqual(len(dropped), 3)
+
+    def test_retry_clock_like_tnn(self):
+        self.p.configure([link_cfg('md2nod', 'MD2NOD')])
+        first = self.p.due()
+        self.assertEqual([x.name for x in first], ['md2nod'])
+        p = first[0]
+        self.p.connecting(p, 'h')
+        self.p.failed(p)
+        self.clock.t += 149
+        self.assertEqual(self.p.due(), [])
+        self.clock.t += 2
+        self.assertEqual(len(self.p.due()), 1)      # 150 s, then 300 s ...
+        self.assertEqual(p.waittime, 300)
+
+    def test_after_link_loss_9s_after_loop_1h(self):
+        self.p.configure([link_cfg('md2nod', 'MD2NOD')])
+        p = self.p.due()[0]
+        self.p.up(p, 'h')
+        self.p.down(p, 'md1nod<>md2nod broken')
+        self.clock.t += 10
+        self.assertEqual(len(self.p.due()), 1)
+        self.p.up(p, 'h')
+        self.p.down(p, 'loop detect')
+        self.assertTrue(p.locked)
+        self.assertEqual(p.nlcks, 1)
+        self.clock.t += 3599
+        self.assertEqual(self.p.due(), [])
+        self.clock.t += 2
+        self.assertEqual(len(self.p.due()), 1)
+        self.assertFalse(p.locked)
+
+    def test_accept_only_is_never_dialed(self):
+        self.p.configure([link_cfg('md2nod', 'MD2NOD', mode='accept')])
+        self.assertEqual(self.p.due(), [])
+        self.assertIsNotNone(self.p.match_incoming('MD2NOD-7'))
+        self.assertIsNone(self.p.match_incoming('MD3XYZ'))
+
+    def test_configure_keeps_state(self):
+        self.p.configure([link_cfg('md2nod', 'MD2NOD')])
+        p = self.p.due()[0]
+        self.p.configure([link_cfg('md2nod', 'MD2NOD'), link_cfg('md3nod', 'MD3NOD')])
+        self.assertIs(self.p.get('md2nod'), p)
+
+
+class TestLineAssembler(unittest.TestCase):
+
+    def test_lines(self):
+        la = LineAssembler()
+        self.assertEqual(la.feed(b'/\xff\x80PI'), [])
+        self.assertEqual(la.feed(b'NG\r\n/\xff\x80PONG 3\rrest'), [b'/\xff\x80PING', b'/\xff\x80PONG 3'])
+        self.assertEqual(la.feed(b'\r'), [b'rest'])
+
+    def test_backspace_and_escape(self):
+        self.assertEqual(LineAssembler().feed(b'abx\x08c\x1bd\r'), [b'abcd'])
+
+    def test_overlong_line_is_cut(self):
+        la = LineAssembler(max_line=10)
+        self.assertEqual(la.feed(b'x' * 25), [b'x' * 10])
+
+
+class TestTransport(unittest.TestCase):
+
+    def setUp(self):
+        # the link CLI is a NoneCLI; the CLI framework needs a real connection
+        patcher = patch('cli.cli_main.cliMain.DefaultCLI.__init__', lambda self, conn: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.clock = Clock()
+        self.wire = Wire()
+        self.peers = {}
+        self.A = station('md1nod', self.wire, self.clock,
+                         cfg(host_links=[link_cfg('md2nod', 'MD2NOD', port_id=1, via=['MD5DIG'])]), self.peers)
+        self.B = station('md2nod', self.wire, self.clock,
+                         cfg(host_links=[link_cfg('md1nod', 'MD1NOD', mode='accept')]), self.peers)
+
+    def tick(self, seconds=1):
+        self.clock.t += seconds
+        self.A.lc.tick()
+        self.B.lc.tick()
+        self.wire.pump()
+
+    def connect(self):
+        """ dial, open (convers + HOST), mark up """
+        self.tick(), self.tick(), self.tick()
+
+    def test_off_by_default(self):
+        s = station('md3nod', self.wire, self.clock, {'rate_lines': 20, 'rate_window': 10,
+                                                      'host_links': [link_cfg('md1nod', 'MD1NOD')]}, {})
+        s.lc.tick()
+        self.assertEqual(s.dialed, [])
+        conn = FakeConn(self.wire, 'MD1NOD')
+        self.assertFalse(s.lc.accept_host_link(conn))
+
+    def test_dial_and_handshake(self):
+        self.tick()
+        self.assertEqual(self.A.dialed, [('MD2NOD', 'MD1NOD', ['MD5DIG'], 1, True)])
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.assertIsInstance(out.cli, ConverseLinkCLI)
+        self.tick()
+        self.assertEqual(out.sent[0], b'convers\r')
+        self.assertTrue(out.sent[1].startswith(b'/\xff\x80HOST md1nod '))
+        inc = self.B.incoming[0]
+        self.assertIsInstance(inc.cli, ConverseLinkCLI)
+        self.tick()
+        self.assertEqual([l['state'] for l in self.A.lc.engine.link_items()], ['host'])
+        self.assertEqual([r['state'] for r in self.A.lc.link_rows()], ['up'])
+        self.assertEqual([r['state'] for r in self.B.lc.link_rows()], ['up'])
+
+    def test_users_meet_over_the_link(self):
+        self.connect()
+        sent_a, sent_b = [], []
+        self.A.lc.engine.login('ua', 'MD1AAA', sent_a.append)
+        self.B.lc.engine.login('ub', 'MD2BBB', sent_b.append)
+        self.wire.pump()
+        sent_b.clear()
+        self.A.lc.engine.on_line('ua', b'hello')
+        self.wire.pump()
+        self.assertEqual(b''.join(sent_b), b'<md1aaa>: hello\r')
+
+    def test_link_loss_and_redial_after_9s(self):
+        self.connect()
+        out = self.A.lc._permlinks.get('md2nod').handle
+        out.conn_disco()
+        self.wire.pump()
+        p = self.A.lc._permlinks.get('md2nod')
+        self.assertEqual(p.state, 'idle')
+        self.assertEqual(self.A.lc.engine.link_items(), [])
+        self.assertEqual(self.B.lc.engine.link_items(), [])
+        self.tick(8)
+        self.assertEqual(len(self.A.dialed), 1)
+        self.tick(2)
+        self.assertEqual(len(self.A.dialed), 2)
+
+    def test_engine_drop_disconnects_with_reason(self):
+        self.connect()
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.A.lc.engine.link_input(out, b'/\xff\x80DEST md1nod 5')     # our own name: loop
+        self.wire.pump()
+        p = self.A.lc._permlinks.get('md2nod')
+        self.assertEqual((p.state, p.locked, p.reason), ('idle', True, 'loop detect'))
+        self.assertEqual(out.l3_state_id, 0)
+
+    def test_stranger_is_a_user(self):
+        conn = FakeConn(self.wire, 'MD7XYZ')
+        self.assertFalse(self.B.lc.accept_host_link(conn))
+
+    def test_partner_without_host_line_times_out(self):
+        conn = FakeConn(self.wire, 'MD1NOD-2')
+        conn.l3_state_id = 5
+        self.assertTrue(self.B.lc.accept_host_link(conn))
+        self.tick(61)
+        self.assertEqual(conn.l3_state_id, 0)
+        self.assertEqual(self.B.lc.engine.link_items(), [])
+
+    def test_l4_not_available_yet(self):
+        s = station('md3nod', self.wire, self.clock,
+                    cfg(host_links=[link_cfg('md4nod', 'MD4NOD', mode='l4', port_id=-1)]), {})
+        s.lc.tick()
+        self.assertEqual(s.dialed, [])
+        self.assertEqual(s.lc.link_rows()[0]['reason'], 'NET/ROM not available')
+
+    def test_nobody_answers(self):
+        s = station('md3nod', self.wire, self.clock, cfg(host_links=[link_cfg('md9zzz', 'MD9ZZZ')]), {})
+        s.lc.tick()
+        conn = s.lc._permlinks.get('md9zzz').handle
+        self.assertEqual(s.lc.link_rows()[0]['state'], 'connecting')
+        conn.l3_state_id = 0
+        conn.cleanup()                  # L2 gave up (N2)
+        self.assertEqual(s.lc.link_rows()[0]['state'], 'idle')
+        self.assertEqual(conn.sent, [])
+
+    def test_shutdown_step(self):
+        self.connect()
+        step = self.A.coord.register.call_args[0][0]
+        self.assertIsInstance(step, ConverseShutdownStep)
+        self.assertEqual(step.pending(1), ['Converse link md2nod'])
+        self.assertEqual(step.pending(2), [])
+        step.begin(2)
+        self.wire.pump()
+        self.assertEqual(self.A.lc.link_rows()[0]['state'], 'up')
+        step.begin(1)
+        self.wire.pump()
+        self.assertEqual(self.A.lc.link_rows()[0]['state'], 'idle')
+        self.assertEqual(step.pending(1), [])
+
+    def test_no_dialing_after_exit(self):
+        self.connect()
+        step = self.A.coord.register.call_args[0][0]
+        step.begin(None)
+        self.wire.pump()
+        self.assertEqual(step.pending(None), [])
+        self.tick(20)
+        self.assertEqual(len(self.A.dialed), 1)
+
+    def test_own_call_with_ssid(self):
+        s = station('md3nod', self.wire, self.clock,
+                    cfg(host_ssid=7, host_links=[link_cfg('md9zzz', 'MD9ZZZ')]), {})
+        s.lc.tick()
+        self.assertEqual(s.dialed[0][1], 'MD3NOD-7')
+
+
+if __name__ == '__main__':
+    unittest.main()

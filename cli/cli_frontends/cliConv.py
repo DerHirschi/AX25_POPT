@@ -22,6 +22,10 @@ class ConverseCLI(DefaultCLI):
         self._current_channel_id      = 0  # Standardkanal
         ##########
         self._prev_cli = connection.cli
+        # A configured host partner (Ping-Pong link) gets the link CLI instead: no C-text, no login
+        if self._converse.accept_host_link(connection):
+            self._left = True
+            return
         self._connection.cli_type = str(self.cli_name)
         self._port_handler.connection_manager.update_conn_history(connection, disco=False, inter_connect=True)
 

@@ -334,6 +334,7 @@ class ConverseHost:
         link.rev       = rev
         link.features  = features
         link.statetime = now
+        link.test_wait = now
         link.test_next = now + PING_FIRST
         if not link.outgoing:
             self._lsend(link, self._host_line_out())
