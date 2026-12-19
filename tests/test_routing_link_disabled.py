@@ -88,6 +88,26 @@ class TestDisabledLink(unittest.TestCase):
         drain(self.e)
         self.assertEqual(peer.link_state, 'down')
 
+    def test_user_connection_of_disabled_link_station_stays(self):
+        """The station of a switched-off link connects us as a user (node call or another own
+        call, text PID): it is no interlink, so the routing never sees it and never disconnects it.
+        (AX25Conn reports link up/down only when l3_link is set; claim_auto_link only for PID CF/CE.)"""
+        self.load(enabled=False, auto_ports={0: 2})
+        for my_call in ('MD1NOD', 'MD1USR'):
+            conn = self.incoming()
+            conn.my_call_str = my_call
+            conn.l3_link = None
+            self.assertIsNone(self.e.claim_incoming_link(conn))
+            self.assertIsNone(conn.l3_link)
+        if my_call != 'MD1NOD':
+            self.assertIsNone(self.e.claim_auto_link(conn, 0xCF))   # not the node call
+        self.e.links.tick()
+        drain(self.e)
+        self.assertEqual([r for r in self.e.links._requests if r[0] == 'disconnect_conn'], [])
+        peer = self.e.db.find_peer(NBR, 0)
+        self.assertFalse(peer.is_up)
+        self.assertIsNone(peer.conn)
+
     def test_switch_on_again(self):
         peer = self.load(enabled=True)
         self.assertTrue(self.e.links.needs_l2_link(peer))
