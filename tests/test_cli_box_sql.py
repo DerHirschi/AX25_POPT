@@ -3,6 +3,7 @@ import sqlite3
 import unittest
 
 from sql_db.db_main import SQL_Database
+from db_fixtures import lock_is_free
 from sql_db.sqlite import SQL_DB
 
 INJECT = "X' OR '1'='1"
@@ -23,7 +24,6 @@ def make_db():
     sql.conn.executemany("INSERT INTO pms_in_msg VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
     db = SQL_Database.__new__(SQL_Database)
     db.db = sql
-    db._access = False
     db.error = False
     return db
 
@@ -42,7 +42,7 @@ class TestBoxListQueries(unittest.TestCase):
         self.assertEqual(list(self.db.bbs_get_l_from(INJECT) or []), [])
         self.assertEqual(list(self.db.bbs_get_l_to(INJECT, 'MD1ABC') or []), [])
         self.assertEqual(list(self.db.bbs_get_l_at(INJECT, 'MD1ABC') or []), [])
-        self.assertFalse(self.db._access)
+        self.assertTrue(lock_is_free(self.db))
 
 
 if __name__ == '__main__':

@@ -48,6 +48,12 @@ Quellcode; jede Zeile sagt, wo (Modul:Zeile) und in welchem Kontext
   │                       └ voller Pegelname (PRP-Admin-Logansicht filtert darauf)
   └ Zeit mit Millisekunden
 
+  Ausnahme: Oben in jeder neuen Hauptlog-Datei steht einmal der PoPT-Banner
+  (8 Zeilen ASCII-Bild plus 'Version: <VER>', ohne Zeitstempel), geschrieben
+  von cfg/logger_config.write_log_banner() direkt in die Datei – kein Log-
+  Record, also nicht auf der Konsole (dort druckt PoPT.py ihn) und nicht im
+  PRP-Log-Stream. Nach einer Rotation (.log.1 …) nicht erneut.
+
   Standard-Pegel INFO (cfg/constant.py: DEBUG_LOG = False).
   Umschalten ohne Quelltext: Umgebungsvariable POPT_LOG_LEVEL=DEBUG|INFO|WARNING.
 
@@ -83,7 +89,8 @@ Quellcode; jede Zeile sagt, wo (Modul:Zeile) und in welchem Kontext
     Ursachen von außen (Gerät, Netz, Gegenstation) ohne Traceback, nie ERROR.
   - Logbuch: eine Zeile je Ereignis
     'CH 3 - MD1ABC: *** Connected fm DB0XYZ - <uid> - Port: 1'.
-  - Kein print() im Programmcode, keine Trennlinien oder Banner.
+  - Kein print() im Programmcode, keine Trennlinien oder Banner (einzige
+    Ausnahme: der Start-Banner oben im Hauptlog, siehe 2.).
 
 
 5. Hilfen (cfg/log_helpers.py)

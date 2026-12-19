@@ -2,7 +2,9 @@
 @short Port statistics (packets, frames, bytes)
 @syntax PSTAT [hours]
 @see BWSTAT, PORT
-Packets, I- and UI-frames, bytes RX/TX and REJ per port for the last
-[hours] (1..168, default 168 = 7 days), plus the bandwidth.
+Received frames, I- and UI-frames, payload, header and REJ per port for
+the last [hours] (1..168, default 168 = 7 days), plus the load in the
+period and in the last 10 minutes. Graphs: bytes per hour.
+Sent frames are not recorded yet.
 Example:
   PSTAT 24

@@ -5,7 +5,8 @@ from cli.cli_modulBase import CliModulBase
 class CliCmdMonitor(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('MONITOR', 2, 'cmd_monitor', short='Monitor [port] +/- [CALL] [CALL] ...', area='node'),
+        CliCmd('MONITOR', 2, 'cmd_monitor', short='Monitor [port] +/- [CALL] [CALL] ...', area='node',
+               deny=('BOX', 'MCAST')),
     )
 
     def __init__(self, cli_main):

@@ -142,6 +142,23 @@ class TestHubProviders(unittest.TestCase):
         self.assertEqual(self.fake.series_calls, 1)
         self.assertEqual(self.hub._thread.name, 'StatisticsHub')
 
+    def test_thread_registered_at_core_thread_manager(self):
+        started = []
+
+        class TM:
+            def add_thread(self, thread):
+                started.append(thread.name)
+                thread.start()
+                return True
+
+        class Core:
+            thread_manager = TM()
+
+        hub = StatisticsHub(Core(), factories=[])
+        hub.start()
+        self.assertEqual(started, ['StatisticsHub'])
+        self.assertTrue(hub.stop(1.0))
+
     def test_stop_returns_within_timeout(self):
         self.hub.start()
         started = time.monotonic()
@@ -188,6 +205,22 @@ class TestCsv(unittest.TestCase):
         StatisticsHub.export_csv(buf, self.data, dialect='excel_de', labels={'frames': 'Frames; alle'})
         self.assertEqual(buf.getvalue(), '﻿time;"Frames; alle [0]"\r\n2026-12-19 10:00:00;1,5\r\n'
                                          '2026-12-19 11:00:00;\r\n')
+
+    def test_formula_text_is_defused(self):
+        buf = io.StringIO(newline='')
+        rows = [['=cmd|x', 1], ['+MD1AAA', -5], ['-1', 2.5], ['@sum', None], ['\tx', 0], ['\rx', 0], ['MD1AAA', 3]]
+        StatisticsHub.export_csv(buf, Table('t', rows))
+        lines = buf.getvalue().split('\r\n')
+        self.assertEqual(lines[0], "'=cmd|x,1")
+        self.assertEqual(lines[1], "'+MD1AAA,-5")                         # negative numbers stay numbers
+        self.assertEqual(lines[2], "'-1,2.5")                             # text that looks negative is text
+        self.assertEqual(lines[3], "'@sum,")
+        self.assertEqual(lines[4], "'\tx,0")
+        self.assertTrue(lines[5].startswith('"\'\rx"'))
+        self.assertEqual(lines[6], 'MD1AAA,3')
+        buf = io.StringIO(newline='')
+        StatisticsHub.export_csv(buf, SeriesSet('hour', [T], [Series('=x', [-1.5], entity_id='0')]), dialect='excel_de')
+        self.assertEqual(buf.getvalue(), "\ufefftime;'=x [0]\r\n2026-12-19 10:00:00;-1,5\r\n")
 
     def test_table_and_unknown_dialect(self):
         buf = io.StringIO(newline='')

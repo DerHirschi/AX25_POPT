@@ -1,0 +1,32 @@
+# Example systemd unit: PoPT without GUI (server, 24/7)
+#
+# Install (adjust User and paths; PoPT keeps its data/ in WorkingDirectory):
+#   sudo cp popt.service /etc/systemd/system/popt.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now popt.service
+# First setup without GUI, once, before enabling (as the same user, in the same directory):
+#   python3 PoPT.py --nogui --setup        (asks on the console)
+# Log: journalctl -u popt (console output) and data/logs/ in WorkingDirectory
+#
+# Stop: systemctl stop popt sends SIGTERM -> PoPT saves its data and closes the ports.
+
+[Unit]
+Description=PoPT AX.25 packet radio node (no GUI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=popt
+WorkingDirectory=/opt/popt
+ExecStart=/usr/bin/python3 /opt/popt/PoPT_core.py
+# PoPT closes ports and saves data on SIGTERM; give it time before SIGKILL
+TimeoutStopSec=60
+KillMode=mixed
+Restart=on-failure
+RestartSec=10
+# serial ports (KISS TNC): the user needs the dialout group
+# SupplementaryGroups=dialout
+
+[Install]
+WantedBy=multi-user.target

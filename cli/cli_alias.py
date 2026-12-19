@@ -1,0 +1,114 @@
+"""CLI command aliases (user decision N18, KOORDINATION>CLI-22).
+
+The sysop defines own command aliases per CLI type, e.g. NODE: 'BBS' -> 'C MD2BOX'.
+Config layout (main config key 'cli_alias', getter/setter by DEV-Config):
+
+    {'NODE': {'BBS': 'C MD2BOX'}, 'SYSOP': {...}, ...}
+
+Rules:
+- An alias is one word: letters, digits, '-' and '_', 1..10 characters, upper case.
+- Existing commands always win: an alias is only tried when no command matches
+  (exact word, no abbreviation). check_alias() reports an alias that a command shadows.
+- The expansion is one command line (<= 79 characters). It runs with the rights of the
+  user, exactly as if he had typed it; it is never expanded again (no alias chains).
+
+No Tk, no PoPT imports: usable from the CLI, the config and the GUI.
+"""
+import re
+
+ALIAS_MAX_LEN = 10
+EXPANSION_MAX_LEN = 79
+_ALIAS_RE = re.compile(r'^[A-Z0-9][A-Z0-9_-]{0,%d}$' % (ALIAS_MAX_LEN - 1))
+_TYPE_RE = re.compile(r'^[A-Z]{1,10}$')
+
+
+def norm_alias(alias) -> str:
+    """'bbs ' -> 'BBS'; '' if it is no valid alias word."""
+    if isinstance(alias, bytes):
+        alias = alias.decode('ASCII', 'ignore')
+    alias = str(alias or '').strip().upper()
+    return alias if _ALIAS_RE.match(alias) else ''
+
+
+def norm_expansion(text) -> str:
+    """One command line: single spaces, no line breaks, <= 79 characters; '' if invalid."""
+    if isinstance(text, bytes):
+        text = text.decode('UTF-8', 'ignore')
+    text = str(text or '')
+    if '\r' in text or '\n' in text:
+        return ''
+    text = ' '.join(text.split())
+    if not text or len(text) > EXPANSION_MAX_LEN or text.startswith('/'):
+        return ''
+    return text
+
+
+def normalize_alias_cfg(raw) -> dict:
+    """Config value -> {CLI type: {ALIAS: expansion}}; invalid entries are dropped."""
+    result = {}
+    if not isinstance(raw, dict):
+        return result
+    for typ, aliases in raw.items():
+        typ = str(typ or '').strip().upper()
+        if not _TYPE_RE.match(typ) or not isinstance(aliases, dict):
+            continue
+        clean = {}
+        for alias, expansion in aliases.items():
+            alias, expansion = norm_alias(alias), norm_expansion(expansion)
+            if alias and expansion and expansion.split(' ', 1)[0].upper() != alias:
+                clean[alias] = expansion
+        if clean:
+            result[typ] = clean
+    return result
+
+
+def aliases_for(cfg: dict, cli_typ: str) -> dict:
+    """The aliases of one CLI type ({} if none)."""
+    return dict((cfg or {}).get(str(cli_typ or '').upper(), {}) or {})
+
+
+def check_alias(alias: str, commands: dict) -> str:
+    """Conflict check against the commands of a CLI: {name: min_len}.
+    Returns '' (ok) or the name of the command that wins over the alias."""
+    alias = norm_alias(alias)
+    if not alias:
+        return ''
+    if alias in commands:
+        return alias
+    for name, min_len in commands.items():
+        # the command finder matches a command by any prefix of at least min_len characters
+        if name.startswith(alias) and len(alias) >= max(1, int(min_len or 0)):
+            return name
+    return ''
+
+
+def expand(cfg: dict, cli_typ: str, word) -> str:
+    """Expansion for an exact alias word of this CLI type, '' if none."""
+    alias = norm_alias(word)
+    if not alias:
+        return ''
+    return aliases_for(cfg, cli_typ).get(alias, '')
+
+
+def set_alias(cfg: dict, cli_typ: str, alias, expansion) -> dict:
+    """Copy of cfg with alias added/changed; raises ValueError on an invalid alias/expansion."""
+    typ = str(cli_typ or '').upper()
+    alias, text = norm_alias(alias), norm_expansion(expansion)
+    if not _TYPE_RE.match(typ) or not alias:
+        raise ValueError('invalid alias')
+    if not text or text.split(' ', 1)[0].upper() == alias:
+        raise ValueError('invalid command line')
+    new = normalize_alias_cfg(cfg)
+    new.setdefault(typ, {})[alias] = text
+    return new
+
+
+def del_alias(cfg: dict, cli_typ: str, alias) -> dict:
+    """Copy of cfg without the alias (unchanged if it does not exist)."""
+    typ, alias = str(cli_typ or '').upper(), norm_alias(alias)
+    new = normalize_alias_cfg(cfg)
+    if typ in new:
+        new[typ].pop(alias, None)
+        if not new[typ]:
+            del new[typ]
+    return new

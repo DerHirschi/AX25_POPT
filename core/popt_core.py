@@ -1,5 +1,6 @@
 from datetime import datetime
 import threading
+import time
 
 from cli.LocalConverse import LocalConverse
 from cli.cliMonitorManager import CliMonitorManager
@@ -7,12 +8,14 @@ from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_old_logs
-from classes.CLbuffers import ListBuffer
 from core.connection_manager import ConnectionManager
 from core.core_api import CoreAPI
+from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
 from core.pipe_manager import PipeManager
 from core.port_manager import PortManager
+from core.qso_store import QsoStore
+from core.shutdown_steps import ShutdownCoordinator
 from core.thread_manager import ThreadManager
 from poptGPIO.poptGPIO_main import poptGPIO_main
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
@@ -27,12 +30,25 @@ from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
+from core.statistics.hub import StatisticsHub
 from cfg.constant import CFG_data_path
+
+# Monitor buffers are only drained by a consumer (GUI, remote monitor):
+# limit them, so the core runs without GUI for a long time (newest frames are kept)
+MON_BUFFER_MAX        = 2000
+REMOTE_MON_BUFFER_MAX = 1000
+MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped monitor frames
 
 
 class PoPTCore(object):
-    def __init__(self, gui_app=True):
+    def __init__(self, gui_app=True, start_blocked=False):
+        """
+        gui_app: True = the GUI drives the core tasker and unblocks the ports.
+                 False = own core tasker thread, ports are unblocked after the init
+                 (unless start_blocked), QSO data is kept in the QSO store.
+        """
         logger.info("PH: Init")
+        self._gui_app       = bool(gui_app)
         # log files older than the retention time (config key log_cfg) – once per start
         prune_old_logs(POPT_CFG.get_logging_cfg().get('retention_days'))
         ###########################
@@ -45,18 +61,25 @@ class PoPTCore(object):
             logger.error("PH: Database Init Error !! Can't start PoPT !")
             # print("Database Init Error !! Can't start PoPT !")
             raise SQLConnectionError
+        # Statistics hub (core/statistics): providers load lazily, thread starts on first use
+        self._statistics = StatisticsHub(self)
         ###########################
         self._start_time    = datetime.now()
         self.is_running     = True
         self._ph_end        = False
+        self._closing       = False
         ###########################
         self._gui           = None
         self._bbs           = None
         self._aprs_ais      = None
         self._gpio          = None
         #######################################################
-        self._monitor_buffer            = ListBuffer()
-        self._remote_monitor_buffer_tx  = ListBuffer()
+        self._monitor_buffer            = BoundedBuffer(MON_BUFFER_MAX)
+        self._remote_monitor_buffer_tx  = BoundedBuffer(REMOTE_MON_BUFFER_MAX)
+        self._qso_store                 = QsoStore()
+        self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
+        # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
+        self._shutdown                  = ShutdownCoordinator()
         #######################################################
         # Init UserDB
         self._userDB        = USER_DB
@@ -68,6 +91,8 @@ class PoPTCore(object):
         self._sound             = SOUND
         self._thread_manager    = ThreadManager(self)   # Thread GC
         self.port_manager       = PortManager(self)
+        # Central API: before the ports, they report through it (sysmsg_to_gui)
+        self.api                = CoreAPI(self)
         self.connection_manager = ConnectionManager(self)
         self.pipe_manager       = PipeManager(self)
         self._scheduled_tasker  = PoPTSchedule_Tasker(self)
@@ -104,10 +129,6 @@ class PoPTCore(object):
         self.init_aprs_ais()
 
         #######################################################
-        # Zentrale API
-        self.api = CoreAPI(self)
-
-        #######################################################
         # BBS
         logger.info("PH: BBS Init")
         self._init_bbs()
@@ -123,6 +144,15 @@ class PoPTCore(object):
         #######################################################
         # Core Tasker
         self._core_tasker = PoPTCoreTasker(self, gui_app)
+
+        #######################################################
+        # Without GUI nobody unblocks the ports (GUI: guiMain after set_gui)
+        if not gui_app:
+            if start_blocked:
+                logger.info("PH: no GUI, ports stay blocked (start_blocked)")
+            else:
+                logger.info("PH: no GUI, unblocking ports")
+                self.port_manager.unblock_all_ports()
 
         #######################################################
         logger.info("PH: Init Complete")
@@ -141,10 +171,19 @@ class PoPTCore(object):
     #######################################################################
     # Closing
     def close_popt(self):
+        if self._closing:
+            logger.warning("PH: close_popt already running/done")
+            return
+        self._closing   = True
         logger.info("PH: Closing PoPT")
+        # Services end their own work first (e.g. BBS forward), at most 5 s, while everything still runs
+        self._shutdown.run(port_id=None)
         # self.block_all_ports(1)
         self.is_running = False
+        # Own core tasker thread (no GUI): let it finish its loop before closing modules
+        self._core_tasker.stop(timeout=5)
         self._routing_engine.stop()
+        self._statistics.stop(timeout=2.0)
         if self.close_sound_PH():
             logger.info("PH: Sound Modul closed")
         else:
@@ -186,6 +225,7 @@ class PoPTCore(object):
         self._ph_end = True
 
     def get_ph_end(self):
+        """ True when close_popt() is done """
         return self._ph_end
 
     def close_sound_PH(self):
@@ -359,6 +399,55 @@ class PoPTCore(object):
         return data
 
     ######################################
+    # QSO data without GUI
+    def is_gui_app(self):
+        return self._gui_app
+
+    def qso_drain_task(self):
+        """
+        Core tasker (0.5 s): without an attached GUI nobody reads conn.rx_tx_buf_guiData.
+        AX25Conn.conn_cleanup() waits for that buffer to be empty, so move it to the QSO store.
+        Side-effect free iteration (not get_all_connections(), it renumbers ch_index).
+        """
+        if self._gui is not None:
+            return 0
+        n = 0
+        for port in list(self.port_manager.ax25_ports.values()):
+            conns = getattr(port, 'connections', None)
+            if not conns:
+                continue
+            for conn in list(conns.values()):
+                if conn is not None:
+                    n += self._qso_store.drain_conn(conn)
+        l4_sessions = getattr(self.connection_manager, 'l4_sessions', {})
+        for conn in list(l4_sessions.values()):
+            if conn is not None:
+                n += self._qso_store.drain_conn(conn)
+        return n
+
+    def get_qso_store(self):
+        return self._qso_store
+
+    def mon_drop_report_task(self):
+        """
+        Core tasker (30 s): monitor buffers are bounded (BoundedBuffer), frames are dropped
+        when nobody reads them. Report the count at most once a minute, only if > 0.
+        """
+        now = time.monotonic()
+        if now < self._mon_drop_report_t:
+            return
+        self._mon_drop_report_t = now + MON_DROP_REPORT_S
+        for name, buf in (('monitor', self._monitor_buffer),
+                          ('remote monitor', self._remote_monitor_buffer_tx)):
+            dropped = buf.get_dropped(reset=True)
+            if dropped:
+                logger.warning(f"PH: {name} buffer full (max {buf.maxlen}), {dropped} frames dropped")
+
+    def get_shutdown_coordinator(self):
+        """ register(ShutdownStep), add_listener(cb) - see core/shutdown_steps.py """
+        return self._shutdown
+
+    ######################################
     # Remote Monitor Stuff
     def update_remote_monitor_task(self):
         """ Remote Monitor over ax25 | 1 Sec Task"""
@@ -440,6 +529,9 @@ class PoPTCore(object):
 
     def get_routing_engine(self):
         return self._routing_engine
+
+    def get_statistics(self):
+        return self._statistics
     ######################
     # GUI Handling
     def set_gui(self, gui=None):
