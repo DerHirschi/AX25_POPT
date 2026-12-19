@@ -18,6 +18,11 @@ Fixes:
 - KISS-Startbefehle: "JHOST1" schaltet einen TNC mit TheFirmware in den WA8DED-Hostmode statt in
   KISS und wird beim Start jetzt übersprungen (Warnung im Log). Auswahlliste: Start bietet
   "Hostmode verlassen" (Hostmode-Befehl JHOST0), Ende bietet "zurück in den Hostmode" (JHOST1).
+  ACHTUNG: JHOST1 als Ende-Befehl lässt den TNC nach dem Beenden von PoPT im WA8DED-Hostmode -
+  nur wählen, wenn danach ein Hostmode-Programm den TNC übernimmt. Standard bleibt "C0 FF C0"
+  (KISS aus, TNC im Terminalmodus).
+- KISS: Klartext des TNC zwischen KISS-Frames (Eingabeaufforderung, Echo von ESC-Befehlen) wird
+  nicht mehr als Datenframe gelesen.
 - MH-Liste/Port-Statistik: alle neuen MH-Einträge teilten sich eine Ziel- und eine
   Routenliste, "zuerst gehört" war die Startzeit des Programms; in gespeicherten
   MH-Dateien wird das beim Laden repariert.

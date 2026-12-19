@@ -309,36 +309,55 @@ class TestKissDeframer(unittest.TestCase):
 
     def test_several_frames_any_split(self):
         k = kiss()
-        f1, f2 = k.encode_tnc(AX25), k.encode_tnc(b'\xc0\xdb' + AX25, 3)
+        f1, f2 = k.encode_tnc(AX25), k.encode_tnc(AX25 + b'\xc0\xdb', 3)
         stream = f1 + f2 + FEND + f1
         for cut in range(1, len(stream) + 1):
             d, frames = self._split(stream, cut)
             self.assertEqual(frames, [f1, f2, f1], cut)
         self.assertEqual([kiss().decode_tnc_multi_ch(f) for f in frames],
-                         [(AX25, 0), (b'\xc0\xdb' + AX25, 3), (AX25, 0)])
+                         [(AX25, 0), (AX25 + b'\xc0\xdb', 3), (AX25, 0)])
 
     def test_text_before_first_fend(self):
         d = KissDeframer()
-        self.assertEqual(d.feed(b'TNC2 banner\r\n' + FEND + b'\x00ab'), [])
+        self.assertEqual(d.feed(b'TNC2 banner\r\n' + FEND + b'\x00' + AX25[:5]), [])
         self.assertEqual(d.pop_text(), b'TNC2 banner\r\n')
-        self.assertEqual(d.feed(b'c' + FEND), [FEND + b'\x00abc' + FEND])
+        self.assertEqual(d.feed(AX25[5:] + FEND), [FEND + b'\x00' + AX25 + FEND])
         self.assertEqual(d.pop_text(), b'')
 
     def test_empty_frames_dropped(self):
         d = KissDeframer()
-        self.assertEqual(d.feed(FEND * 5 + b'\x00x' + FEND * 3), [FEND + b'\x00x' + FEND])
+        self.assertEqual(d.feed(FEND * 5 + b'\x00' + AX25 + FEND * 3), [FEND + b'\x00' + AX25 + FEND])
 
     def test_overlong_garbage_dropped(self):
         d = KissDeframer()
         self.assertEqual(d.feed(FEND + b'x' * (KissDeframer.MAX_FRAME + 1)), [])
         self.assertEqual(d.dropped, 1)
-        self.assertEqual(d.feed(b'yy' + FEND + b'\x00z' + FEND), [FEND + b'\x00z' + FEND])
+        self.assertEqual(d.feed(b'yy' + FEND + b'\x00' + AX25 + FEND), [FEND + b'\x00' + AX25 + FEND])
+
+    def test_review_text_after_first_frame_is_text(self):
+        """ Review X3 (nit 1): plain text between FENDs after the first frame is no frame any more -
+            "0..." / "P..." read as data on channel 3/5 before """
+        k = kiss()
+        f1 = k.encode_tnc(AX25)
+        d = KissDeframer()
+        self.assertEqual(d.feed(f1 + b'0K\r' + FEND + b'PoPT> \x1b@K\r' + FEND + f1), [f1, f1])
+        self.assertEqual(d.pop_text(), b'0K\rPoPT> \x1b@K\r')
+
+    def test_review_kiss_commands_stay_frames(self):
+        d = KissDeframer()
+        for raw in (b'\xc0\x01\x23\xc0', b'\xc0\xff\xc0', b'\xc0\x0e\xc0', b'\xc0\x5c\x01\x02\xc0'):
+            self.assertEqual(d.feed(raw), [raw], raw)
+        self.assertEqual(d.feed(b'\xc0\x01\x23\x24\xc0'), [])           # parameter with 2 values: text
+        crc = crc16_smack(b'\x80' + AX25).to_bytes(2, 'little')
+        smack = FEND + b'\x80' + AX25 + crc + FEND
+        self.assertEqual(d.feed(smack), [smack])
+        self.assertEqual(d.feed(FEND + b'\x00' + AX25[:10] + FEND), [])      # too short for AX.25
 
     def test_reset(self):
         d = KissDeframer()
         d.feed(FEND + b'\x00half')
         d.reset()
-        self.assertEqual(d.feed(b'rest' + FEND + b'\x00ok' + FEND), [FEND + b'\x00ok' + FEND])
+        self.assertEqual(d.feed(b'rest' + FEND + b'\x00' + AX25 + FEND), [FEND + b'\x00' + AX25 + FEND])
 
 
 if __name__ == '__main__':

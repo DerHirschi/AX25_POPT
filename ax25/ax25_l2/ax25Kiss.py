@@ -646,6 +646,10 @@ class KissDeframer:
     Like the Linux mkiss driver every FEND ends a frame and starts the next one; empty frames
     (FEND FEND) are dropped. Bytes before the first FEND (TNC banner, echo of start commands) are
     collected as text (pop_text()).
+    Review X3: since every FEND opens a frame, later plain text of the TNC (ESC commands, prompts)
+    would come out as pseudo frame - "0..." or "P..." reads as data on channel 3/5. A body is only a
+    frame if it is a KISS command of the right length or a data/SMACK frame that starts with an
+    AX.25 address field; everything else is text.
     """
     MAX_FRAME = 4096        # longer without FEND: garbage, drop and wait for the next FEND
     MAX_TEXT  = 256
@@ -687,10 +691,35 @@ class KissDeframer:
                     self._in_frame = False
                 break
             if j:
-                frames.append(FEND + bytes(buf[:j]) + FEND)
+                body = bytes(buf[:j])
+                if self.is_kiss_body(body):
+                    frames.append(FEND + body + FEND)
+                else:
+                    self._add_text(body)
             # the closing FEND opens the next frame
             del buf[:j + 1]
         return frames
+
+    @staticmethod
+    def is_kiss_body(body: bytes) -> bool:
+        """ body = bytes between two FENDs, still escaped """
+        head = body[:40].replace(FESC_TFEND, FEND).replace(FESC_TFESC, FESC)
+        cmd = head[0]
+        if cmd == 0xFF:
+            return len(body) == 1                       # return from KISS
+        low = cmd & 0x0F
+        if low in (1, 2, 3, 4, 5):
+            return len(head) == 2                       # parameter: command + one value byte
+        if low in (0x06, 0x0C, 0x0E):
+            return True                                 # set hardware, G8BPQ ack/poll (decoder ignores them)
+        if low:
+            return False
+        # data (KISS 0x00-0x70) or SMACK (0x80-0xF0): at least address field (14) + control byte,
+        # the address octets are shifted ASCII (bit 0 = 0) up to the last byte of the source address
+        addr = head[1:]
+        if len(addr) < 15:
+            return False
+        return not any(b & 0x01 for b in addr[:13])
 
     def _add_text(self, data):
         room = self.MAX_TEXT - len(self._text)
