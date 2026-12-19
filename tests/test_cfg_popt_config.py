@@ -12,7 +12,8 @@ import os
 import pickle
 import unittest
 
-from cfg.constant import CFG_MAIN_data_file
+from cfg.cfg_fnc import save_all_port_cfg_to_file
+from cfg.constant import CFG_MAIN_data_file, MAX_PORTS
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_maniGUI_parm
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
@@ -262,6 +263,49 @@ class DeepCopyGetterTest(TmpDataDirMixin, unittest.TestCase):
         ais = cfg.get_CFG_aprs_ais()
         ais['aprs_msg_pool']['__test__'] = 1
         self.assertNotIn('__test__', cfg.get_CFG_aprs_ais()['aprs_msg_pool'])
+
+
+class SmallFixesTest(TmpDataDirMixin, unittest.TestCase):
+    """ K4a: B9/B16 range checks, B10 default copies and dead getter """
+
+    def test_port_id_range(self):
+        cfg = Main_CFG()
+        for bad in (-1, MAX_PORTS, MAX_PORTS + 5, True, '0', None):
+            with self.subTest(port_id=bad):
+                self.assertFalse(cfg.set_port_CFG_fm_id(bad, port(0)))
+                self.assertEqual(cfg.get_port_CFG_fm_id(bad), {})
+                self.assertFalse(cfg.del_port_CFG_fm_id(bad))
+        self.assertEqual(cfg.get_port_CFGs(), {})
+        self.assertTrue(cfg.set_port_CFG_fm_id(MAX_PORTS - 1, port(MAX_PORTS - 1)))
+        self.assertTrue(cfg.del_port_CFG_fm_id(MAX_PORTS - 1))
+
+    def test_port_file_out_of_range_not_written(self):
+        save_all_port_cfg_to_file({MAX_PORTS: port(MAX_PORTS), 0: port(0)})
+        self.assertEqual(sorted(os.listdir('data')), ['port0.popt', 'userdata'])
+
+    def test_f_text_id_range(self):
+        cfg = Main_CFG()
+        for bad in (0, 13, -1):
+            with self.subTest(f_id=bad):
+                self.assertFalse(cfg.set_f_text_f_id(bad, (b'x', 'UTF-8')))
+        self.assertTrue(cfg.set_f_text_f_id(12, (b'x', 'UTF-8')))
+        self.assertNotIn(0, cfg.load_guiPARM_main()['gui_f_text_tab'])
+
+    def test_plain_defaults_are_copies(self):
+        cfg = Main_CFG()
+        cfg._config['aprs_node_tab']['X'] = 1
+        cfg._config['conn_history'].append(1)
+        self.assertEqual(cfg.get_default_CFG_by_key('aprs_node_tab'), {})
+        self.assertEqual(cfg.get_default_CFG_by_key('conn_history'), [])
+        self.assertIsNot(cfg.get_default_CFG_by_key('beacon_tasks'), cfg.get_default_CFG_by_key('beacon_tasks'))
+
+    def test_get_CFG_by_key_keeps_type_of_default(self):
+        cfg = Main_CFG()
+        del cfg._config['conn_history']
+        self.assertEqual(cfg.get_CFG_by_key('conn_history'), [])
+
+    def test_dead_style_getter_removed(self):
+        self.assertFalse(hasattr(Main_CFG, 'get_guiCFG_STYLE_NAME'))
 
 
 if __name__ == '__main__':

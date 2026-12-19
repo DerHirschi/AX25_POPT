@@ -252,7 +252,7 @@ def save_all_port_cfg_to_file(configs: dict):
         return False
 
     for port_id, cfg in configs.items():
-        if any((0 > port_id > MAX_PORTS - 1,
+        if any((not 0 <= port_id < MAX_PORTS,
                  cfg.get('parm_PortNr', -1) != port_id)):
             continue
         file = f'port{port_id}.popt'

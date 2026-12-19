@@ -14,6 +14,10 @@ from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_C
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 
 
+def _valid_port_id(port_id) -> bool:
+    return isinstance(port_id, int) and not isinstance(port_id, bool) and 0 <= port_id < MAX_PORTS
+
+
 class Main_CFG:
     def __init__(self):
         logger.info('Main CFG: Init')
@@ -324,17 +328,17 @@ class Main_CFG:
     # Global CFG by Key
     def get_default_CFG_by_key(self, cfg_key: str):
         def_cfg = self._default_cfg_tab.get(cfg_key, None)
-        if def_cfg is not None:
-            if callable(def_cfg):
-                return def_cfg()
-        return def_cfg
+        if callable(def_cfg):
+            return def_cfg()
+        # plain defaults ({}, [], False) are shared objects: hand out a copy
+        return copy.deepcopy(def_cfg)
 
     def get_CFG_by_key(self, cfg_key: str):
         if cfg_key not in self._config.keys():
             default = self.get_default_CFG_by_key(cfg_key)
             if default is None:
                 return None
-            self._config[cfg_key] = dict(default)
+            self._config[cfg_key] = default
         return self._config[cfg_key]
 
     def set_CFG_by_key(self, cfg_key: str, data):
@@ -414,9 +418,6 @@ class Main_CFG:
     def get_guiCFG_textWin_pos(self):
         return tuple(self._config['gui_main_parm'].get('gui_cfg_txtWin_pos', (0, 1, 2)))
 
-    def get_guiCFG_STYLE_NAME(self):
-        return int(self._config['gui_main_parm'].get('gui_parm_style_name', ('black', '#d9d9d9')))
-
     def set_guiCFG_locator(self, locator: str):
         if not locator:
             return False
@@ -473,7 +474,7 @@ class Main_CFG:
         )
 
     def set_f_text_f_id(self, f_id: int, text_and_enc: tuple):
-        if 1 > f_id > 12:
+        if not isinstance(f_id, int) or not 1 <= f_id <= 12:
             return False
         if len(text_and_enc) != 2:
             return False
@@ -659,7 +660,7 @@ class Main_CFG:
         return dict(self._config.get('port_cfgs', {}))
 
     def get_port_CFG_fm_id(self, port_id: int):
-        if 0 > port_id > MAX_PORTS - 1:
+        if not _valid_port_id(port_id):
             return {}
         return dict(self._config.get('port_cfgs', {}).get(port_id, {}))
 
@@ -679,7 +680,7 @@ class Main_CFG:
         return ret
 
     def set_port_CFG_fm_id(self, port_id: int, port_cfg: dict):
-        if 0 > port_id > MAX_PORTS - 1:
+        if not _valid_port_id(port_id):
             return False
         if not port_cfg:
             return False
@@ -689,7 +690,7 @@ class Main_CFG:
         return True
 
     def del_port_CFG_fm_id(self, port_id: int):
-        if 0 > port_id > MAX_PORTS - 1:
+        if not _valid_port_id(port_id):
             return False
         if port_id not in self._config.get('port_cfgs', {}):
             return False
