@@ -1,0 +1,111 @@
+"""Characterization tests of the local converse (cli/LocalConverse.py, cli/cli_frontends/cliConv.py).
+
+Run without a running PoPT: connections, port handler and rights manager are mocks,
+LocalConverse is the real class. Callsigns are invented (MD<n>xxx).
+"""
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from cli.LocalConverse import LocalConverse
+from cli.cli_frontends.cliConv import ConverseCLI
+from cli.cli_const import CLI_DEF_CMD_CONV
+
+
+def make_conn(ch_index, call):
+    """Connection mock; returns (conn, sent) - sent collects all bytes given to send_data."""
+    conn = MagicMock()
+    conn.ch_index = ch_index
+    conn.to_call_str = call
+    conn.my_call_str = 'MD1NOD'
+    conn.get_stat_cfg = {'stat_parm_Call': 'MD1NOD'}
+    conn.port_id = 0
+    conn.is_link = False
+    conn.bbs_connection = False
+    conn.cli_type = 'NODE'
+    conn.user_db_ent = SimpleNamespace(Encoding='UTF-8', software_str='', CText='', Language=1,
+                                       cli_sidestop=0, sys_pw='', sys_pw_parm=[], TYP='', Name='x',
+                                       bbs_newUser=False)
+    sent = []
+    conn.send_data.side_effect = lambda d, use_prp=False: sent.append(bytes(d))
+    return conn, sent
+
+
+def make_conv_cli(lc, ch_index, call, user_name='Max'):
+    """ConverseCLI on a real LocalConverse. Returns (cli, conn, sent)."""
+    conn, sent = make_conn(ch_index, call)
+    handler = conn.own_port.popt_handler
+    handler.get_loConverse.return_value = lc
+    handler.get_routing_engine.return_value = None
+    handler.userDB.get_entry.return_value = SimpleNamespace(Name=user_name) if user_name else None
+    with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
+        cli = ConverseCLI(conn)
+    cli._encoding = ('UTF-8', 'ignore')
+    cli.rights_manager = MagicMock()
+    cli.rights_manager.get_allowed_cli_commands.return_value = list(CLI_DEF_CMD_CONV)
+    conn.cli = cli
+    return cli, conn, sent
+
+
+def text(sent):
+    return b''.join(sent).decode('UTF-8', 'replace')
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        self.lc = LocalConverse(None)
+        self.a, self.conn_a, self.sent_a = make_conv_cli(self.lc, 1, 'MD1AAA')
+        self.b, self.conn_b, self.sent_b = make_conv_cli(self.lc, 2, 'MD2BBB')
+        self.sent_a.clear()
+        self.sent_b.clear()
+
+
+class TestCharacterization(_Base):
+    """Behaviour that V0 keeps unchanged."""
+
+    def test_enter_sends_header_and_announces_join(self):
+        lc = LocalConverse(None)
+        a, _, sent_a = make_conv_cli(lc, 1, 'MD1AAA')
+        self.assertIn('*** Looking up Converse-Mode', text(sent_a))
+        _, _, _ = make_conv_cli(lc, 2, 'MD2BBB')
+        out = text(sent_a)
+        self.assertRegex(out, r'\*\*\* \(\d\d:\d\d:\d\d\) - 0:MD2BBB has joined the Converse\r')
+        self.assertEqual(lc.get_participant_count(), 2)
+
+    def test_channel_message_format(self):
+        self.a.cli_exec(b'Hello\r')
+        self.assertEqual(text(self.sent_b), '0:MD1AAA> Hello\r')
+        self.assertEqual(self.sent_a, [])           # no echo to the sender
+
+    def test_cmd_list_channels(self):
+        self.a.cli_exec(b'/L\r')
+        self.assertIn('Channel 0 (Default): 2 Member(s)', text(self.sent_a))
+
+    def test_cmd_users(self):
+        self.a.cli_exec(b'/U\r')
+        out = text(self.sent_a)
+        self.assertIn(' MD1AAA (Max)\r', out)
+        self.assertIn(' MD2BBB (Max)\r', out)
+
+    def test_cmd_help(self):
+        self.a.cli_exec(b'/H\r')
+        out = text(self.sent_a)
+        for cmd in ('/L:', '/U:', '/H:', '/Q:'):
+            self.assertIn(cmd, out)
+
+    def test_cmd_quit_leaves_and_returns_to_prev_cli(self):
+        prev = self.a._prev_cli
+        self.a.cli_exec(b'/Q\r')
+        self.assertIn('*** Converse session terminated.', text(self.sent_a))
+        self.assertRegex(text(self.sent_b), r'0:MD1AAA is leaving the Converse\r')
+        self.assertIs(self.conn_a.cli, prev)
+        self.assertEqual(self.lc.get_participant_count(), 1)
+
+    def test_unknown_command(self):
+        self.a.cli_exec(b'/XYZ\r')
+        self.assertEqual(self.sent_b, [])
+        self.assertTrue(self.sent_a)
+
+
+if __name__ == '__main__':
+    unittest.main()
