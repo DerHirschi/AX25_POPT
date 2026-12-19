@@ -1,7 +1,7 @@
 """
-DEV-GUI texts for the monitor filter (G4) and autoscroll (G5), merged into cfg/string_tab.STR_TABLE.
+DEV-GUI texts for the monitor filter (G4), autoscroll (G5) and view (G6), merged into cfg/string_tab.STR_TABLE.
 
-Prefix: monf_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -29,6 +29,8 @@ _DE_EN = {
     'monf_info_on': ('Filter: {}', 'Filter: {}'),
     'monf_info_empty': ('Filter aktiv, keine Regel', 'Filter active, no rule'),
     'asc_new_lines': ('{} neue Zeilen \u2013 ans Ende', '{} new lines \u2013 to the end'),
+    'view_fullscreen': ('Vollbild', 'Full screen'),
+    'view_menubar': ('Menüleiste', 'Menu bar'),
 }
 
 _TR_MON = {
@@ -80,6 +82,10 @@ _TR_MON = {
                       '{} novas linhas \u2013 ir para o fim', '{} nuove righe \u2013 vai alla fine',
                       '{} новых строк \u2013 в конец', '{} нових рядків \u2013 у кінець',
                       '{} líneas nuevas \u2013 ir al final'),
+    'view_fullscreen': ('Volledig scherm', 'Plein écran', 'Celá obrazovka', 'Pełny ekran', 'Ecrã inteiro',
+                        'Schermo intero', 'Полный экран', 'Повний екран', 'Pantalla completa'),
+    'view_menubar': ('Menubalk', 'Barre de menus', 'Panel nabídek', 'Pasek menu', 'Barra de menus',
+                     'Barra dei menu', 'Строка меню', 'Рядок меню', 'Barra de menús'),
 }
 
 

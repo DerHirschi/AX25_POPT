@@ -8,6 +8,7 @@ from fnc.os_fnc import is_linux
 from fnc.str_fnc import get_strTab, zeilenumbruch_lines, zeilenumbruch
 from gui.guiMsgBoxes import save_file_dialog, open_file_dialog
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 
 
 class GuiUtilities:
@@ -31,6 +32,7 @@ class GuiUtilities:
     def init_menubar(self):
         menubar = tk.Menu(self._main_win, tearoff=False)
         self._main_win.config(menu=menubar)
+        self.menubar = menubar              # G6: the view mode hides/shows it
         #########################################################################
         # Menü 1 "Verbindungen"
         MenuVerb = tk.Menu(menubar, tearoff=False)
@@ -152,6 +154,14 @@ class GuiUtilities:
         MenuSettings.add_command(label='Dual-Port',
                                  command=lambda: self._toplevelMng.open_window('dualPort_settings'),
                                  underline=0)
+        view_mode = getattr(self._root_cl, 'view_mode', None)
+        if view_mode is not None:
+            # G6: full screen / menu bar (see gui/guiMain/guiMain_ViewMode.py)
+            MenuSettings.add_separator()
+            MenuSettings.add_checkbutton(label=self._getTabStr('view_fullscreen'), accelerator=ACCEL_FULLSCREEN,
+                                         variable=view_mode.fullscreen_var, command=view_mode.apply_menu_vars)
+            MenuSettings.add_checkbutton(label=self._getTabStr('view_menubar'), accelerator=ACCEL_MENUBAR,
+                                         variable=view_mode.menubar_var, command=view_mode.apply_menu_vars)
 
         menubar.add_cascade(label=self._getTabStr('settings'), menu=MenuSettings, underline=0)
         ########################################################################

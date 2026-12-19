@@ -15,6 +15,7 @@ from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
+from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
@@ -262,11 +263,14 @@ class PoPT_GUI_Main:
 
         ######################################################################
         # GUI Utility Stuff
+        # G6: full screen / menu bar on-off (F11, Ctrl+F11, menu "Settings")
+        self.view_mode = ViewMode(self.main_win, lambda: getattr(getattr(self, '_guiUtils', None), 'menubar', None))
         self._guiUtils = GuiUtilities(self)
         self._guiUtils.init_menubar()       # MenuBär
         self._guiUtils.init_r_click_men()   # R-Click Menu
         self._guiUtils.set_binds()          # Global Key-Bindings
         self._guiUtils.set_keybinds()       # Key-Bindings
+        self.view_mode.bind_keys()          # G6: F11, Ctrl+F11
 
         # ===============================
         # GUI Tasker
@@ -354,6 +358,8 @@ class PoPT_GUI_Main:
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
         guiCfg['gui_cfg_mon_ports_off']     = [p for p, var in self.mon_port_on_vars.items() if not var.get()]
         guiCfg['gui_cfg_mon_filter']        = self.mon_filter.to_config()
+        if hasattr(self, 'view_mode'):
+            self.view_mode.save(guiCfg)     # G6: gui_cfg_fullscreen, gui_cfg_menubar
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
         except (ValueError, tk.TclError):
@@ -412,6 +418,8 @@ class PoPT_GUI_Main:
         for port_id in normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', []), self.mon_port_on_vars):
             self.mon_port_on_vars[port_id].set(False)
         self.mon_filter = MonitorFilter(guiCfg.get('gui_cfg_mon_filter', {}))
+        if hasattr(self, 'view_mode'):
+            self.view_mode.load(guiCfg)     # G6
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
             if hasattr(side, 'update_mon_filter_info'):
                 side.update_mon_filter_info()
