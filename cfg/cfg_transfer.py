@@ -27,10 +27,10 @@ import datetime
 import json
 import os
 import re
-import shutil
 from collections import OrderedDict, deque
 
-from cfg.constant import CFG_data_path, CFG_MAIN_data_file, CFG_usertxt_path, MAX_PORTS
+from cfg.cfg_backup import make_backup
+from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
@@ -43,8 +43,6 @@ MAX_IMPORT_SIZE = 32 * 1024 * 1024      # bytes; a real export is far smaller
 MODE_MERGE = 'merge'
 MODE_REPLACE = 'replace'
 MODES = (MODE_MERGE, MODE_REPLACE)
-
-BACKUP_DIR = 'backup/'
 
 # Section name -> config keys. Order is the order shown to the user.
 SECTIONS = OrderedDict([
@@ -68,6 +66,7 @@ SECTIONS = OrderedDict([
 RUNTIME_KEYS = frozenset((
     'first_setup', 'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab',
     'gui_channel_vars', 'gui_pacman', 'netplan', 'conn_history',
+    'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
 ))
 # Runtime sub keys inside exported config keys.
 RUNTIME_SUBKEYS = {
@@ -541,41 +540,6 @@ def preview_import(cfg, doc, modes=None) -> OrderedDict:
 
 # ---------------------------------------------------------------------------
 # Import: backup + write
-
-def make_backup(now=None) -> str:
-    """ Copies the config files to data/backup/<timestamp>/; returns that directory. """
-    now = now or datetime.datetime.now()
-    base = os.path.join(CFG_data_path, BACKUP_DIR, now.strftime('%Y%m%d-%H%M%S'))
-    target = base
-    n = 1
-    while os.path.exists(target):
-        target = '{}-{}'.format(base, n)
-        n += 1
-    os.makedirs(target)
-    main_file = os.path.join(CFG_data_path, CFG_MAIN_data_file)
-    if os.path.isfile(main_file):
-        shutil.copy2(main_file, os.path.join(target, CFG_MAIN_data_file))
-    for port_id in range(MAX_PORTS):
-        port_file = os.path.join(CFG_data_path, 'port{}.popt'.format(port_id))
-        if os.path.isfile(port_file):
-            shutil.copy2(port_file, os.path.join(target, os.path.basename(port_file)))
-    user_dir = os.path.join(CFG_data_path, CFG_usertxt_path)
-    if os.path.isdir(user_dir):
-        suffixes = tuple(STATION_TEXT_FILES.values())
-        for call in sorted(os.listdir(user_dir)):
-            src_dir = os.path.join(user_dir, call)
-            if not os.path.isdir(src_dir):
-                continue
-            files = [f for f in os.listdir(src_dir)
-                     if f == 'stat{}.popt'.format(call) or (f.startswith(call) and f.endswith(suffixes))]
-            if not files:
-                continue
-            dst_dir = os.path.join(target, CFG_usertxt_path, call)
-            os.makedirs(dst_dir, exist_ok=True)
-            for f in files:
-                shutil.copy2(os.path.join(src_dir, f), os.path.join(dst_dir, f))
-    return target
-
 
 def _write_section(cfg, name, new):
     if name == 'stations':

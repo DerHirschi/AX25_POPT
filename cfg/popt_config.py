@@ -12,6 +12,7 @@ from cfg.constant import CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SY
 from cfg.cfg_fnc import load_fm_pickle_file, save_to_pickle_file, get_all_stat_CFGs, del_user_data, \
     save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
+from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
 
 
 def _valid_port_id(port_id) -> bool:
@@ -26,6 +27,7 @@ class Main_CFG:
         # TODO RX-Echo CFG
         self._default_cfg_tab = {
             ##########################
+            SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
             'first_setup': False,
             ##########################
             # Logging
@@ -98,6 +100,7 @@ class Main_CFG:
         }
         """ Main CFGs """
         self._load_CFG_fm_file()        # Other Configs
+        migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
         self._set_all_default_CFGs()
         self._clean_old_CFGs()
         self._update_old_CFGs()
@@ -111,8 +114,6 @@ class Main_CFG:
         self._update_old_PORT_CFGs()
         """ MCast CFGs"""
         self._update_old_MCast_ch_cfgs()
-        """ BBS CFGs"""
-        self._update_BBS_cfg()
         """
         print('---------- PIPE CFG -------------')
         for call, cfg in self._config['pipe_cfgs'].items():
@@ -143,19 +144,15 @@ class Main_CFG:
                 self._config[cfg_key] = self.get_default_CFG_by_key(cfg_key)
 
     def _clean_old_CFGs(self):
-        for cfg_key in list(self._config.keys()):
-            if cfg_key not in self._default_cfg_tab.keys():
-                del self._config[cfg_key]
+        # only keys of old versions; unknown keys (e.g. of a newer PoPT) are kept
+        for cfg_key in OBSOLETE_KEYS:
+            self._config.pop(cfg_key, None)
 
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
         for cfg_key, cfg in self._config.items():
             if cfg_key not in ['gui_channel_vars', 'routing', 'security']:
-                new_cfg = self.get_default_CFG_by_key(cfg_key)
-                if new_cfg:
-                    for k in new_cfg.keys():
-                        new_cfg[k] = cfg.get(k, new_cfg[k])
-                    self._config[cfg_key] = new_cfg
+                self._config[cfg_key] = merge_defaults(self.get_default_CFG_by_key(cfg_key), cfg)
         self._normalize_routing_cfg()
         self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
         self._config['log_cfg'] = apply_logging_cfg(self._config.get('log_cfg', {}))
@@ -777,15 +774,6 @@ class Main_CFG:
 
     ###########################################
     # BBS
-    def _update_BBS_cfg(self):
-        if 'pms_main' in  self._config:
-            self._config['bbs_main'] = dict(self._config['pms_main'])
-            del self._config['pms_main']
-
-        if 'home_bbs_cfg' in self._config['bbs_main']:
-            self._config['bbs_main']['fwd_bbs_cfg'] = dict(self._config['bbs_main']['home_bbs_cfg'])
-            del self._config['bbs_main']['home_bbs_cfg']
-
     def get_BBS_cfg(self):
         return copy.deepcopy(self._config.get('bbs_main', getNew_BBS_cfg()))
 

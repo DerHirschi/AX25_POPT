@@ -4,8 +4,8 @@ DEV-Config K1: characterization tests of cfg/popt_config.py (Main_CFG) before th
 
 Pinned: fresh start, file layout (stations/ports not in the main file), save/load round trip,
 migration on load, station/port persistence and the getters that already return deep copies.
-Tests marked "current behaviour" document what K4 is going to change (user decisions
-2026-12-19, BERICHT_CONFIG_ANALYSE.md B8/B15); they get adapted in the same commit then.
+K4a (schema, migration, unknown keys kept, recursive default merge, B8/B15) changed the
+migration tests accordingly; MigrationTest/SchemaTest pin the new behaviour.
 Every test builds its own Main_CFG in a temporary working directory (paths are relative).
 """
 import os
@@ -13,6 +13,7 @@ import pickle
 import unittest
 
 from cfg.cfg_fnc import save_all_port_cfg_to_file
+from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, file_schema, migrate_main_cfg
 from cfg.constant import CFG_MAIN_data_file, MAX_PORTS
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_maniGUI_parm
 from cfg.popt_config import Main_CFG
@@ -129,7 +130,7 @@ class MigrationTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(cfg.get_dualPort_CFG(), {})
         self.assertIn('gpio_cfg', cfg._config)
 
-    def test_flat_merge_adds_missing_and_drops_unknown_sub_keys(self):
+    def test_merge_adds_missing_and_keeps_unknown_sub_keys(self):
         data = self._base()
         gui = dict(data['gui_main_parm'])
         del gui['gui_parm_text_size']
@@ -141,51 +142,81 @@ class MigrationTest(TmpDataDirMixin, unittest.TestCase):
         parm = cfg.load_guiPARM_main()
         self.assertEqual(parm['gui_parm_text_size'], getNew_maniGUI_parm()['gui_parm_text_size'])
         self.assertEqual(parm['gui_cfg_qth'], 'Testort')
-        self.assertNotIn('unknown_sub_key', parm)
+        self.assertEqual(parm['unknown_sub_key'], 1)        # K4a: kept (B8)
 
-    def test_merge_is_flat_only(self):
-        """ current behaviour: nested dicts are taken over as they are (K4: recursive merge) """
+    def test_nested_records_merged_recursively(self):
         data = self._base()
+        ais = dict(data['aprs_ais'])
+        ais['aprs_msg_pool'] = {'message': [('m', 1)], 'newer_pool': [1]}
+        data['aprs_ais'] = ais
+        write_main_file(data)
+        pool = Main_CFG().get_CFG_aprs_ais()['aprs_msg_pool']
+        self.assertEqual(pool, {'message': [('m', 1)], 'newer_pool': [1], 'bulletin': []})
+
+    def test_maps_are_not_filled_with_default_entries(self):
+        """ dicts with int keys (F-texts, MCast channels) and empty defaults stay as stored """
+        data = self._base()
+        gui = dict(data['gui_main_parm'])
+        gui['gui_f_text_tab'] = {1: (b'x', 'UTF-8')}
+        data['gui_main_parm'] = gui
         bbs = dict(data['bbs_main'])
-        nested_key = next((k for k, v in bbs.items() if isinstance(v, dict)), None)
-        if nested_key is None:
-            self.skipTest('no nested dict in bbs_main defaults')
-        bbs[nested_key] = {'only_this': 1}
+        bbs['fwd_bbs_cfg'] = {'TEST2': {'only_this': 1}}
         data['bbs_main'] = bbs
         write_main_file(data)
         cfg = Main_CFG()
-        self.assertEqual(cfg.get_BBS_cfg()[nested_key], {'only_this': 1})
+        self.assertEqual(cfg.load_guiPARM_main()['gui_f_text_tab'], {1: (b'x', 'UTF-8')})
+        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST2'), {'only_this': 1})
 
-    def test_unknown_top_key_is_deleted(self):
-        """ current behaviour (B8): K4 keeps unknown keys (user decision, question 7) """
+    def test_wrong_type_gets_default(self):
+        data = self._base()
+        data['gui_main_parm'] = 'broken'
+        write_main_file(data)
+        self.assertEqual(Main_CFG().load_guiPARM_main(), getNew_maniGUI_parm())
+
+    def test_unknown_top_key_is_kept_and_saved(self):
+        """ K4a (B8, question 7): keys of a newer version survive load and save """
         data = self._base()
         data['key_of_a_newer_version'] = {'x': 1}
         write_main_file(data)
-        cfg = Main_CFG()
-        self.assertNotIn('key_of_a_newer_version', cfg._config)
+        Main_CFG().save_MAIN_CFG_to_file()
+        self.assertEqual(read_main_file()['key_of_a_newer_version'], {'x': 1})
 
-    def test_legacy_pms_main_is_dropped(self):
-        """ current behaviour (B15): _clean_old_CFGs runs before _update_BBS_cfg, so the
-        old 'pms_main' -> 'bbs_main' migration never takes effect """
+    def test_obsolete_top_keys_dropped(self):
         data = self._base()
-        data['pms_main'] = {'marker': 1}
+        data['pms_home_bbs'] = {'x': 1}
+        data['pipe_cfg'] = {'x': 1}
+        write_main_file(data)
+        cfg = Main_CFG()
+        self.assertNotIn('pms_home_bbs', cfg._config)
+        self.assertNotIn('pipe_cfg', cfg._config)
+
+    def test_legacy_pms_main_migrated(self):
+        """ K4a (B15): old 'pms_main' becomes 'bbs_main' (file without cfg_schema) """
+        data = self._base()
+        del data['bbs_main']
+        del data[SCHEMA_KEY]
+        data['pms_main'] = {'user': 'TEST1', 'marker': 1}
         write_main_file(data)
         cfg = Main_CFG()
         self.assertNotIn('pms_main', cfg._config)
-        self.assertNotIn('marker', cfg.get_BBS_cfg())
+        self.assertEqual(cfg.get_BBS_cfg()['user'], 'TEST1')
+        self.assertEqual(cfg.get_BBS_cfg()['marker'], 1)
+        self.assertIn('fwd_bbs_cfg', cfg.get_BBS_cfg())
 
-    def test_legacy_home_bbs_cfg_is_dropped(self):
-        """ current behaviour (B15): the flat merge drops 'home_bbs_cfg' before
-        _update_BBS_cfg could rename it to 'fwd_bbs_cfg' """
+    def test_legacy_home_bbs_cfg_migrated(self):
+        """ K4a (B15): old 'home_bbs_cfg' becomes 'fwd_bbs_cfg'; entries of the new key win """
         data = self._base()
+        del data[SCHEMA_KEY]
         bbs = dict(data['bbs_main'])
-        bbs.pop('fwd_bbs_cfg', None)
-        bbs['home_bbs_cfg'] = {'TEST2': {'x': 1}}
+        bbs['fwd_bbs_cfg'] = {'TEST3': {'y': 2}, 'TEST2': {'new': 1}}
+        bbs['home_bbs_cfg'] = {'TEST2': {'x': 1}, 'TEST4': {'z': 3}}
         data['bbs_main'] = bbs
         write_main_file(data)
         cfg = Main_CFG()
         self.assertNotIn('home_bbs_cfg', cfg.get_BBS_cfg())
-        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST2'), {})
+        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST2'), {'new': 1})
+        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST4'), {'z': 3})
+        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST3'), {'y': 2})
 
     def test_routing_and_security_normalized(self):
         data = self._base()
@@ -195,6 +226,78 @@ class MigrationTest(TmpDataDirMixin, unittest.TestCase):
         cfg = Main_CFG()
         self.assertEqual(cfg.get_routing_cfg().get('cli_rights'), 2)
         self.assertTrue(cfg.get_security_cfg())
+
+
+class SchemaTest(TmpDataDirMixin, unittest.TestCase):
+    """ K4a: cfg_schema, backup before migration """
+
+    def _old_file(self, schema=None):
+        data = dict(Main_CFG()._config)
+        data['stat_cfgs'] = {}
+        data['port_cfgs'] = {}
+        if schema is None:
+            del data[SCHEMA_KEY]
+        else:
+            data[SCHEMA_KEY] = schema
+        write_main_file(data)
+        return self.read_bytes(MAIN_FILE)
+
+    def _backups(self):
+        path = os.path.join('data', 'backup')
+        return sorted(os.listdir(path)) if os.path.isdir(path) else []
+
+    def test_fresh_start_has_schema_and_no_backup(self):
+        cfg = Main_CFG()
+        self.assertEqual(cfg._config[SCHEMA_KEY], CFG_SCHEMA)
+        cfg.save_MAIN_CFG_to_file()
+        self.assertEqual(read_main_file()[SCHEMA_KEY], CFG_SCHEMA)
+        self.assertEqual(self._backups(), [])
+
+    def test_file_without_schema_backed_up_once(self):
+        old_bytes = self._old_file()
+        cfg = Main_CFG()
+        self.assertEqual(cfg._config[SCHEMA_KEY], CFG_SCHEMA)
+        backups = self._backups()
+        self.assertEqual(len(backups), 1)
+        self.assertTrue(backups[0].endswith('-schema0-{}'.format(CFG_SCHEMA)))
+        self.assertEqual(self.read_bytes(os.path.join('data', 'backup', backups[0], CFG_MAIN_data_file)), old_bytes)
+        cfg.save_MAIN_CFG_to_file()
+        Main_CFG()
+        self.assertEqual(len(self._backups()), 1)
+
+    def test_current_schema_no_backup(self):
+        self._old_file(CFG_SCHEMA)
+        Main_CFG()
+        self.assertEqual(self._backups(), [])
+
+    def test_newer_schema_kept_readable(self):
+        data = dict(Main_CFG()._config)
+        data[SCHEMA_KEY] = CFG_SCHEMA + 5
+        data['key_of_a_newer_version'] = [1, 2]
+        gui = dict(data['gui_main_parm'])
+        gui['newer_gui_key'] = 'x'
+        data['gui_main_parm'] = gui
+        write_main_file(data)
+        cfg = Main_CFG()
+        self.assertEqual(len(self._backups()), 1)
+        self.assertEqual(cfg._config[SCHEMA_KEY], CFG_SCHEMA)
+        self.assertEqual(cfg._config['key_of_a_newer_version'], [1, 2])
+        self.assertEqual(cfg.load_guiPARM_main()['newer_gui_key'], 'x')
+
+    def test_invalid_schema_value_counts_as_old(self):
+        for bad in ('1', True, -3, None):
+            with self.subTest(schema=bad):
+                self.assertEqual(file_schema({SCHEMA_KEY: bad}), 0)
+        self.assertEqual(file_schema({}), 0)
+
+    def test_migration_steps_idempotent(self):
+        config = {'pms_main': {'user': 'A'}, 'bbs_main': {'user': 'B', 'home_bbs_cfg': {'X': {}}}}
+        migrate_main_cfg(config, backup=False)
+        once = dict(config)
+        config[SCHEMA_KEY] = 0
+        migrate_main_cfg(config, backup=False)
+        self.assertEqual(config, once)
+        self.assertEqual(config['bbs_main'], {'user': 'B', 'fwd_bbs_cfg': {'X': {}}})
 
 
 class StationPortTest(TmpDataDirMixin, unittest.TestCase):
