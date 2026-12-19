@@ -56,7 +56,9 @@ class StringTableTest(unittest.TestCase):
         used = set()
         for rel in ('gui/settings/cfg_transfer/tab.py', 'gui/settings/cfg_transfer/model.py',
                     'gui/settings/guiGeneralSettings.py', 'gui/settings/general_model.py',
-                    'gui/settings/guiSettingsMain.py'):
+                    'gui/settings/guiSettingsMain.py', 'gui/settings/guiFTextSettings.py',
+                    'gui/settings/ftext_model.py', 'gui/settings/guiRxEchoSettings.py',
+                    'gui/settings/rx_echo_model.py'):
             with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
                 used |= set(re.findall(r"'(cfg_[a-z_]+)'", f.read()))
         used -= {'cfg_sec_', 'cfg_gen_log_', 'cfg_gen_log_retention_days', 'cfg_gen_log_max_mb', 'cfg_gen_log_files'}

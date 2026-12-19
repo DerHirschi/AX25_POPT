@@ -94,7 +94,17 @@ Neue Implementierungen / Funktionen:
 - Einstellungsfenster: "OK" speichert jetzt und schließt (vorher: schließen ohne Speichern).
   Bei ungültigen Eingaben bleibt das Fenster offen und zeigt den betroffenen Bereich.
   "Abbrechen" (und das Schließen des Fensters) fragt nach, wenn es ungespeicherte Änderungen
-  gibt (bisher nur im Bereich Allgemein erkannt).
+  gibt (erkannt in den Bereichen Allgemein, F-Text und RX-Echo).
+- Einstellungen > F-Text: alle zwölf Tasten F1-F12 auf jedem Betriebssystem (vorher unter Windows
+  nur F1-F10, obwohl das Menü F11/F12 anbietet). Zeichen, die die gewählte Kodierung nicht kennt,
+  werden angezeigt und nicht mehr stillschweigend gelöscht; gespeichert wird erst, wenn sie
+  ersetzt sind oder eine passende Kodierung gewählt ist. Die Größenangabe zählt jetzt Bytes in der
+  gewählten Kodierung (vorher Zeichen).
+- Einstellungen > RX-Echo: Liste der Weiterleitungen ("Empfangen auf" -> "Senden auf", optional
+  nur von bestimmten Rufzeichen) statt zwei Häkchen je Port-Paar. Änderungen wirken nach
+  "Speichern"/"OK" (vorher sofort beim Anklicken). Rufzeichen werden geprüft und in Großbuchstaben
+  übernommen (vorher griff ein klein geschriebenes Rufzeichen im RX-Feld nie). Wie bisher gelten
+  die Weiterleitungen bis zum Neustart von PoPT.
 - Telnet-Port (Port-Typ TELNET): Zugang zur Node-Konsole über TCP/Telnet, auch mit nc,
   Skripten oder KI-Agenten (keine Telnet-Aushandlung nötig). Jeder Telnet-Nutzer ist im
   Node eine normale AX.25-Verbindung (Rechte, Weiterconnect, Kanäle, Statistik wie über Funk).

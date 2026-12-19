@@ -1,201 +1,154 @@
+"""
+Settings tab "RX-Echo" (K7): which radio port sends again what another radio port received.
+
+The rules are runtime state of the port manager (PortManager.rx_echo, not saved in the
+config file, as before). New: changes apply on "Save"/"OK" (before: at once on every
+click); the list shows one line per direction instead of two checkboxes per pair.
+Values and checks in the Tk-free model gui/settings/rx_echo_model.py.
+Class name and import path stay (gui/settings/guiSettingsMain.py).
+"""
 import tkinter as tk
 from tkinter import ttk
-import math
-from cfg.constant import COLOR_MAP
+
 from cfg.popt_config import POPT_CFG
+from gui.settings import rx_echo_model as model
+from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.port_settings.radio_ports import radio_ports
-from fnc.str_fnc import get_strTab
+from gui.settings.settings_base import SettingsTab
 
 
-class RxEchoSettings(ttk.Frame):
+class RxEchoSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
-        ttk.Frame.__init__(self, tabctl)
-        # VARS
-        self._popt_handler = root_win.get_popt_handler()
-        self._ports = radio_ports(self._popt_handler.get_all_ports())
-        n_ports = len(self._ports)
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
+        self._popt_handler = root_win.get_popt_handler() if root_win is not None else None
+        port_manager = getattr(self._popt_handler, 'port_manager', None)
+        self._rx_echo = getattr(port_manager, 'rx_echo', {}) or {}
+        ports = radio_ports(self._popt_handler.get_all_ports()) if self._popt_handler is not None else {}
+        self._port_ids = [port_id for port_id in ports if port_id in self._rx_echo]
+        self._port_texts = {port_id: self._port_text(port_id) for port_id in self._port_ids}
+        self._links = model.links_from_runtime(self._rx_echo)
+        self._links = [link for link in self._links if link[0] in self._port_ids and link[1] in self._port_ids]
+        self._start_links = list(self._links)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(3, weight=1)
 
-        self.win_height = 650
-        self.win_width = 280 * max(math.ceil(n_ports / 2), 2)
-        self._get_colorMap = lambda: COLOR_MAP.get(root_win.style_name, ('black', '#d9d9d9'))
-        self.off_color = ''
-        # Ports
-        self.check_vars: {int: {int: [tk.BooleanVar, tk.BooleanVar, ttk.Checkbutton, ttk.Checkbutton, ttk.Label, ttk.Label, tk.StringVar, tk.StringVar]}} = {}
-        label = ttk.Label(self, text=self._getTabStr('echo_warning'))
-        label.place(x=30, y=10)
-        x = 30
-        fg, bg = self._get_colorMap()
+        warn = ttk.Label(self, anchor='w')
+        warn.grid(row=0, column=0, sticky='w')
+        show_state(warn, 'wait', self._get('echo_warning'))
+        ttk.Label(self, text=self._get('cfg_echo_hint'), wraplength=1000, justify='left',
+                  foreground=state_color(self, 'off')).grid(row=1, column=0, sticky='w', pady=(2, 8))
+        if len(self._port_ids) < 2:
+            ttk.Label(self, text=self._get('cfg_echo_no_ports')).grid(row=2, column=0, sticky='w')
+            self._tree = None
+            return
+        self._build_editor()
+        self._build_list()
+        error_label = ttk.Label(self, anchor='w', justify='left')
+        error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
+        self.set_error_label(error_label)
+        self._fill_list()
 
-        for i, (k, port) in enumerate(self._ports.items()):
-            var_dict = {}
-            port_cfg = POPT_CFG.get_port_CFG_fm_id(port.port_id)
-            text = 'Port {}: {}'.format(port.port_id, port_cfg.get('parm_PortName', ''))
-            # Left
-            y = 60 + (280 * int(i % 2))
-            if not i % 2 and i:
-                x += 250
-            label = ttk.Label(self, text=text)
-            label.place(x=x, y=y)
+    def _port_text(self, port_id) -> str:
+        name = POPT_CFG.get_port_CFG_fm_id(port_id).get('parm_PortName', '')
+        return 'Port {}: {}'.format(port_id, name) if name else 'Port {}'.format(port_id)
 
-            yy = y + 20
-            for kk in list(self._ports.keys()):
-                if kk != k:
-                    # RX
-                    rx_text = 'Port {} RX'.format(kk)
-                    rx_check_var = tk.BooleanVar(self)
-                    rx_check = ttk.Checkbutton(
-                        self,
-                        variable=rx_check_var,
-                        #style="TCheckbutton"
-                    )
-                    rx_label = ttk.Label(self, text=rx_text, foreground=fg, background=bg)
-                    rx_call_var = tk.StringVar(self)
-                    rx_call_ent = ttk.Entry(self, width=9, textvariable=rx_call_var)
-                    rx_check.place(x=x + 5, y=yy)
-                    rx_label.place(x=x + 25, y=yy)
-                    rx_call_ent.place(x=x + 125, y=yy)
+    # ------------------------------------------------------------------ widgets
+    def _build_editor(self):
+        frame = ttk.LabelFrame(self, text=self._get('cfg_echo_rule'), padding=(10, 4))
+        frame.grid(row=2, column=0, sticky='we')
+        texts = [self._port_texts[p] for p in self._port_ids]
+        width = max(len(t) for t in texts) + 1
+        ttk.Label(frame, text=self._get('cfg_echo_src')).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        self._src_var = tk.StringVar(self, texts[0])
+        ttk.Combobox(frame, textvariable=self._src_var, values=texts, state='readonly', width=width).grid(
+            row=0, column=1, sticky='w', padx=(0, 14))
+        ttk.Label(frame, text=self._get('cfg_echo_dst')).grid(row=0, column=2, sticky='w', padx=(0, 6))
+        self._dst_var = tk.StringVar(self, texts[1])
+        ttk.Combobox(frame, textvariable=self._dst_var, values=texts, state='readonly', width=width).grid(
+            row=0, column=3, sticky='w', padx=(0, 14))
+        ttk.Label(frame, text=self._get('cfg_echo_calls')).grid(row=1, column=0, sticky='w', padx=(0, 6), pady=(6, 0))
+        self._calls_var = tk.StringVar(self, '')
+        ttk.Entry(frame, textvariable=self._calls_var, width=44).grid(
+            row=1, column=1, columnspan=3, sticky='we', pady=(6, 0))
+        ttk.Label(frame, text=self._get('cfg_echo_calls_hint'), foreground=state_color(self, 'off')).grid(
+            row=2, column=1, columnspan=3, sticky='w')
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=3, column=0, columnspan=4, sticky='w', pady=(6, 0))
+        ttk.Button(buttons, text=self._get('cfg_echo_set'), command=self.set_from_editor).grid(row=0, column=0)
+        ttk.Button(buttons, text=self._get('cfg_echo_remove'), command=self.remove_selected).grid(
+            row=0, column=1, padx=(6, 0))
 
-                    # TX
-                    tx_text = 'Port {} TX'.format(kk)
-                    tx_check_var = tk.BooleanVar(self)
-                    tx_check = ttk.Checkbutton(
-                        self,
-                        variable=tx_check_var,
-                        #style="TCheckbutton"
-                    )
-                    tx_label = ttk.Label(self, text=tx_text, foreground=fg, background=bg)
-                    tx_call_var = tk.StringVar(self)
-                    tx_call_ent = ttk.Entry(self, width=9, textvariable=tx_call_var)
-                    tx_check.place(x=x + 5, y=yy + 20)
-                    tx_label.place(x=x + 25, y=yy + 20)
-                    tx_call_ent.place(x=x + 125, y=yy + 20)
+    def _build_list(self):
+        frame = ttk.Frame(self)
+        frame.grid(row=3, column=0, sticky='nsew', pady=(8, 0))
+        frame.rowconfigure(0, weight=1)
+        columns = ('src', 'dst', 'calls')
+        self._tree = ttk.Treeview(frame, columns=columns, show='headings', height=8, selectmode='browse')
+        for col, key, width in (('src', 'cfg_echo_src', 220), ('dst', 'cfg_echo_dst', 220),
+                                ('calls', 'cfg_echo_calls', 420)):
+            self._tree.heading(col, text=self._get(key))
+            self._tree.column(col, width=width, stretch=col == 'calls', anchor='w')
+        self._tree.grid(row=0, column=0, sticky='ns')
+        scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
+        scroll.grid(row=0, column=1, sticky='ns')
+        self._tree.configure(yscrollcommand=scroll.set)
+        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._load_selected())
+        self._empty = ttk.Label(frame, text=self._get('cfg_echo_empty'), foreground=state_color(self, 'off'))
 
-                    yy += 40
-                    var_dict[kk] = [
-                        rx_check_var,
-                        tx_check_var,
-                        rx_check,
-                        tx_check,
-                        rx_label,
-                        tx_label,
-                        rx_call_var,
-                        tx_call_var
-                    ]
-                    self.off_color = (rx_label.cget('background'), rx_label.cget('background'), fg)
-                    rx_check.configure(command=lambda: self._check_cmd(k, kk))
-                    tx_check.configure(command=lambda: self._check_cmd(k, kk))
+    def _fill_list(self):
+        self._tree.delete(*self._tree.get_children())
+        for src, dst, calls in self._links:
+            self._tree.insert('', 'end', iid='{}>{}'.format(src, dst), values=(
+                self._port_texts[src], self._port_texts[dst],
+                ' '.join(calls) if calls else self._get('cfg_echo_all')))
+        if self._links:
+            self._empty.grid_forget()
+        else:
+            self._empty.grid(row=1, column=0, sticky='w', pady=(4, 0))
 
-            self.check_vars[k] = var_dict
-        self._update_settings()
-
-    def _check_cmd(self, k, kk):
-        """Aktualisiert die Label-Farben für Paar-Zustände."""
-        for k in self._popt_handler.port_manager.rx_echo.keys():
-            if k in self.check_vars.keys():
-                for kk in list(self.check_vars[k].keys()):
-                    # RX
-                    if self.check_vars[k][kk][0].get() and self.check_vars[kk][k][1].get():
-                        self.check_vars[k][kk][4].configure(background='green1', foreground='black')
-                        self.check_vars[kk][k][5].configure(background='green1', foreground='black')
-                        var = self.check_vars[k][kk][6].get()
-                        calls = []
-                        if not var:
-                            var = self.check_vars[kk][k][7].get().upper()
-                            if var:
-                                calls = var.split(' ')
-                        else:
-                            calls = var.split(' ')
-                        self._popt_handler.port_manager.rx_echo[k].rx_ports[kk] = list(calls)
-                        self._popt_handler.port_manager.rx_echo[kk].tx_ports[k] = list(calls)
-                        self.check_vars[kk][k][7].set(var)
-                        self.check_vars[k][kk][6].set(var)
-                    else:
-                        self.check_vars[k][kk][4].configure(
-                            background=self.off_color[0], foreground=self.off_color[2]
-                        )
-                        self.check_vars[kk][k][5].configure(
-                            background=self.off_color[0], foreground=self.off_color[2]
-                        )
-                        if kk in list(self._popt_handler.port_manager.rx_echo[k].rx_ports.keys()):
-                            del self._popt_handler.port_manager.rx_echo[k].rx_ports[kk]
-                        if k in list(self._popt_handler.port_manager.rx_echo[kk].tx_ports.keys()):
-                            del self._popt_handler.port_manager.rx_echo[kk].tx_ports[k]
-
-                    # TX
-                    if self.check_vars[k][kk][1].get() and self.check_vars[kk][k][0].get():
-                        self.check_vars[k][kk][5].configure(background='green1', foreground='black')
-                        self.check_vars[kk][k][4].configure(background='green1', foreground='black')
-                        var = self.check_vars[k][kk][7].get().upper()
-                        calls = []
-                        if not var:
-                            var = self.check_vars[kk][k][6].get()
-                            if var:
-                                calls = var.split(' ')
-                        else:
-                            calls = var.split(' ')
-                        self._popt_handler.port_manager.rx_echo[k].tx_ports[kk] = calls
-                        self._popt_handler.port_manager.rx_echo[kk].rx_ports[k] = calls
-                        self.check_vars[kk][k][6].set(var)
-                        self.check_vars[k][kk][7].set(var)
-                    else:
-                        self.check_vars[k][kk][5].configure(
-                            background=self.off_color[0], foreground=self.off_color[2]
-                        )
-                        self.check_vars[kk][k][4].configure(
-                            background=self.off_color[0], foreground=self.off_color[2]
-                        )
-                        if kk in list(self._popt_handler.port_manager.rx_echo[k].tx_ports.keys()):
-                            del self._popt_handler.port_manager.rx_echo[k].tx_ports[kk]
-                        if k in list(self._popt_handler.port_manager.rx_echo[kk].rx_ports.keys()):
-                            del self._popt_handler.port_manager.rx_echo[kk].rx_ports[k]
-
-    def _update_settings(self):
-        for k in self._popt_handler.port_manager.rx_echo.keys():
-            if k in self.check_vars.keys():
-                for kk in list(self.check_vars[k].keys()):
-                    tr_k_kk = False
-                    tr_kk_k = False
-                    # RX
-                    try:
-                        if k in self._popt_handler.port_manager.rx_echo[kk].tx_ports.keys():
-                            call_list_kk_k = self._popt_handler.port_manager.rx_echo[kk].tx_ports[k]
-                            call_st = ' '.join(call_list_kk_k)
-                            self.check_vars[kk][k][7].set(call_st)
-                            self.check_vars[kk][k][1].set(True)
-                            tr_kk_k = True
-                        else:
-                            self.check_vars[kk][k][1].set(False)
-                            self.check_vars[kk][k][7].set('')
-                    except KeyError:
-                        self.check_vars[kk][k][1].set(False)
-                        self.check_vars[kk][k][7].set('')
-
-                    if kk in self._popt_handler.port_manager.rx_echo[k].rx_ports.keys():
-                        call_list_k_kk = self._popt_handler.port_manager.rx_echo[k].rx_ports[kk]
-                        call_st = ' '.join(call_list_k_kk)
-                        self.check_vars[k][kk][6].set(call_st)
-                        self.check_vars[k][kk][0].set(True)
-                        tr_k_kk = True
-                    else:
-                        self.check_vars[k][kk][0].set(False)
-                        self.check_vars[k][kk][6].set('')
-
-                    if tr_kk_k and tr_k_kk:
-                        self.check_vars[k][kk][4].configure(background='green1', foreground='black')
-                        self.check_vars[kk][k][5].configure(background='green1', foreground='black')
-                    else:
-                        self.check_vars[k][kk][4].configure(
-                            background=self.off_color[0], foreground=self.off_color[2]
-                        )
-                        self.check_vars[kk][k][5].configure(
-                            background=self.off_color[0], foreground=self.off_color[2]
-                        )
-
-    @staticmethod
-    def get_config():
+    # ------------------------------------------------------------------ actions
+    def _port_id(self, text: str):
+        for port_id, port_text in self._port_texts.items():
+            if port_text == text:
+                return port_id
         return None
 
-    @staticmethod
-    def save_config():
-        return False
+    def _load_selected(self):
+        sel = self._tree.selection()
+        if not sel:
+            return
+        src, dst = (int(x) for x in sel[0].split('>'))
+        calls = dict(((s, d), c) for s, d, c in self._links).get((src, dst), ())
+        self._src_var.set(self._port_texts[src])
+        self._dst_var.set(self._port_texts[dst])
+        self._calls_var.set(' '.join(calls))
+
+    def set_from_editor(self):
+        """ Add the rule or change the calls of an existing direction. """
+        src, dst = self._port_id(self._src_var.get()), self._port_id(self._dst_var.get())
+        self._links, self.errors = model.set_link(self._links, src, dst, self._calls_var.get(), self._port_ids)
+        self.show_errors()
+        if not self.errors:
+            self._fill_list()
+            self._tree.selection_set('{}>{}'.format(src, dst))
+
+    def remove_selected(self):
+        sel = self._tree.selection()
+        if not sel:
+            return
+        src, dst = (int(x) for x in sel[0].split('>'))
+        self._links = model.remove_link(self._links, src, dst)
+        self._fill_list()
+
+    # ------------------------------------------------------------------ settings window
+    def has_changes(self) -> bool:
+        return self._links != self._start_links
+
+    def save_config(self) -> bool:
+        self.errors = []
+        self.show_errors()
+        if self._tree is None or not self.has_changes():
+            return False
+        model.apply_links(self._rx_echo, self._links)
+        self._start_links = list(self._links)
+        return True

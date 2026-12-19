@@ -1,5 +1,5 @@
 """
-DEV-Config GUI texts (settings tabs Export/Import (K6) and General (K7)), merged into cfg/string_tab.STR_TABLE.
+DEV-Config GUI texts (settings tabs Export/Import (K6), General, F-Text and RX-Echo (K7)), merged into cfg/string_tab.STR_TABLE.
 
 Prefix: cfg_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_CONFIG were translated by an
@@ -475,10 +475,170 @@ _TR_GENERAL = {
                             'Hay cambios sin guardar. ¿Descartarlos y cerrar?'),
 }
 
+_DE_EN_K7B = {
+    # ------------------------------------------------------------ tab F-Text (K7)
+    'cfg_ft_hint': ('Texte für die Tasten F1 bis F12 (auch im Menü Aktionen). Zeilen werden nach 79 Zeichen '
+                    'umbrochen. Zeichen, die die gewählte Kodierung nicht kennt, werden nicht gespeichert.',
+                    'Texts for the keys F1 to F12 (also in the Actions menu). Lines wrap after 79 characters. '
+                    'Characters the chosen encoding does not know are not saved.'),
+    'cfg_ft_encoding': ('Kodierung', 'Encoding'),
+    'cfg_ft_bytes': ('{} Bytes', '{} bytes'),
+    'cfg_ft_bad_chars': ('Nicht in {} darstellbar: {}', 'Not possible in {}: {}'),
+    'cfg_ft_err_encoding': ('F{}: unbekannte Kodierung {}.', 'F{}: unknown encoding {}.'),
+    'cfg_ft_err_chars': ('F{}: diese Zeichen gibt es in {} nicht: {} – Zeichen ersetzen oder eine andere '
+                         'Kodierung wählen.',
+                         'F{}: {} has no such characters: {} – replace them or choose another encoding.'),
+    # ------------------------------------------------------------ tab RX-Echo (K7)
+    'cfg_echo_hint': ('Was ein Port empfängt, sendet ein anderer Port noch einmal aus. Gilt bis zum Neustart von PoPT '
+                      '(wird nicht in der Konfiguration gespeichert) und nur, wenn RX-Echo im Seitenbereich '
+                      'eingeschaltet ist. Änderungen wirken nach „Speichern“ oder „OK“.',
+                      'What one port receives, another port sends out again. Valid until PoPT restarts (not saved '
+                      'in the configuration) and only when RX-Echo is switched on in the side panel. Changes apply '
+                      'after "Save" or "OK".'),
+    'cfg_echo_no_ports': ('RX-Echo braucht mindestens zwei laufende Funk-Ports.',
+                          'RX-Echo needs at least two running radio ports.'),
+    'cfg_echo_rule': ('Weiterleitung', 'Forwarding'),
+    'cfg_echo_src': ('Empfangen auf', 'Received on'),
+    'cfg_echo_dst': ('Senden auf', 'Send on'),
+    'cfg_echo_calls': ('Nur von', 'Only from'),
+    'cfg_echo_calls_hint': ('Rufzeichen mit Leerzeichen getrennt; leer = alle Stationen.',
+                            'Callsigns separated by spaces; empty = all stations.'),
+    'cfg_echo_set': ('Übernehmen', 'Apply'),
+    'cfg_echo_remove': ('Entfernen', 'Remove'),
+    'cfg_echo_empty': ('Keine Weiterleitung eingerichtet.', 'No forwarding set up.'),
+    'cfg_echo_all': ('alle Stationen', 'all stations'),
+    'cfg_echo_err_call': ('Ungültige Rufzeichen: {}', 'Invalid callsigns: {}'),
+    'cfg_echo_err_port': ('Bitte zwei Ports wählen.', 'Please choose two ports.'),
+    'cfg_echo_err_same': ('Empfangs- und Sendeport müssen verschieden sein.',
+                          'Receive and send port must be different.'),
+}
+
+_TR_K7B = {
+    # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'cfg_ft_hint': ('Teksten voor de toetsen F1 tot F12 (ook in het menu Acties). Regels breken na 79 tekens. '
+                    'Tekens die de gekozen codering niet kent, worden niet opgeslagen.',
+                    'Textes pour les touches F1 à F12 (aussi dans le menu Actions). Les lignes sont coupées après '
+                    '79 caractères. Les caractères inconnus de l’encodage choisi ne sont pas enregistrés.',
+                    'Texty pro klávesy F1 až F12 (také v nabídce Akce). Řádky se zalamují po 79 znacích. Znaky, '
+                    'které zvolené kódování nezná, se neuloží.',
+                    'Teksty dla klawiszy F1 do F12 (także w menu Akcje). Wiersze są łamane po 79 znakach. Znaki '
+                    'nieznane wybranemu kodowaniu nie są zapisywane.',
+                    'Textos para as teclas F1 a F12 (também no menu Ações). As linhas quebram após 79 caracteres. '
+                    'Caracteres que a codificação escolhida não conhece não são guardados.',
+                    'Testi per i tasti da F1 a F12 (anche nel menu Azioni). Le righe vanno a capo dopo 79 '
+                    'caratteri. I caratteri sconosciuti alla codifica scelta non vengono salvati.',
+                    'Тексты для клавиш F1–F12 (также в меню «Действия»). Строки переносятся после 79 символов. '
+                    'Символы, которых нет в выбранной кодировке, не сохраняются.',
+                    'Тексти для клавіш F1–F12 (також у меню «Дії»). Рядки переносяться після 79 символів. '
+                    'Символи, яких немає у вибраному кодуванні, не зберігаються.',
+                    'Textos para las teclas F1 a F12 (también en el menú Acciones). Las líneas se cortan tras 79 '
+                    'caracteres. Los caracteres que la codificación elegida no conoce no se guardan.'),
+    'cfg_ft_encoding': ('Codering', 'Encodage', 'Kódování', 'Kodowanie', 'Codificação', 'Codifica', 'Кодировка',
+                        'Кодування', 'Codificación'),
+    'cfg_ft_bytes': ('{} bytes', '{} octets', '{} bajtů', '{} bajtów', '{} bytes', '{} byte', '{} байт', '{} байт',
+                     '{} bytes'),
+    'cfg_ft_bad_chars': ('Niet mogelijk in {}: {}', 'Impossible en {} : {}', 'V {} nelze: {}', 'Niemożliwe w {}: {}',
+                         'Não é possível em {}: {}', 'Non possibile in {}: {}', 'Невозможно в {}: {}',
+                         'Неможливо в {}: {}', 'No es posible en {}: {}'),
+    'cfg_ft_err_encoding': ('F{}: onbekende codering {}.', 'F{} : encodage inconnu {}.', 'F{}: neznámé kódování {}.',
+                            'F{}: nieznane kodowanie {}.', 'F{}: codificação desconhecida {}.',
+                            'F{}: codifica sconosciuta {}.', 'F{}: неизвестная кодировка {}.',
+                            'F{}: невідоме кодування {}.', 'F{}: codificación desconocida {}.'),
+    'cfg_ft_err_chars': ('F{}: {} kent deze tekens niet: {} – tekens vervangen of een andere codering kiezen.',
+                         'F{} : {} ne connaît pas ces caractères : {} – les remplacer ou choisir un autre encodage.',
+                         'F{}: {} tyto znaky nezná: {} – nahraďte je nebo zvolte jiné kódování.',
+                         'F{}: {} nie zna tych znaków: {} – zastąp je lub wybierz inne kodowanie.',
+                         'F{}: {} não tem estes caracteres: {} – substitua-os ou escolha outra codificação.',
+                         'F{}: {} non conosce questi caratteri: {} – sostituirli o scegliere un’altra codifica.',
+                         'F{}: в {} нет этих символов: {} – замените их или выберите другую кодировку.',
+                         'F{}: у {} немає цих символів: {} – замініть їх або виберіть інше кодування.',
+                         'F{}: {} no tiene estos caracteres: {} – sustitúyalos o elija otra codificación.'),
+    'cfg_echo_hint': ('Wat een poort ontvangt, zendt een andere poort nogmaals uit. Geldt tot een herstart van PoPT '
+                      '(niet opgeslagen in de configuratie) en alleen als RX-Echo in het zijpaneel aan staat. '
+                      'Wijzigingen werken na "Opslaan" of "OK".',
+                      'Ce qu’un port reçoit, un autre port le réémet. Valable jusqu’au redémarrage de PoPT (non '
+                      'enregistré dans la configuration) et seulement si RX-Echo est activé dans le panneau latéral. '
+                      'Les modifications s’appliquent après « Enregistrer » ou « OK ».',
+                      'Co jeden port přijme, jiný port znovu vyšle. Platí do restartu PoPT (neukládá se do '
+                      'konfigurace) a jen když je RX-Echo zapnuto v postranním panelu. Změny platí po „Uložit“ '
+                      'nebo „OK“.',
+                      'To, co odbierze jeden port, inny port nadaje ponownie. Obowiązuje do ponownego uruchomienia '
+                      'PoPT (nie jest zapisywane w konfiguracji) i tylko gdy RX-Echo jest włączone w panelu bocznym. '
+                      'Zmiany działają po „Zapisz” lub „OK”.',
+                      'O que uma porta recebe, outra porta volta a transmitir. Vale até reiniciar o PoPT (não é '
+                      'guardado na configuração) e só com o RX-Echo ligado no painel lateral. As alterações aplicam-se '
+                      'após "Guardar" ou "OK".',
+                      'Ciò che una porta riceve, un’altra porta lo ritrasmette. Vale fino al riavvio di PoPT (non '
+                      'salvato nella configurazione) e solo se RX-Echo è attivo nel pannello laterale. Le modifiche '
+                      'valgono dopo "Salva" o "OK".',
+                      'То, что принимает один порт, другой порт передаёт снова. Действует до перезапуска PoPT (не '
+                      'сохраняется в конфигурации) и только при включённом RX-Echo на боковой панели. Изменения '
+                      'применяются после «Сохранить» или «OK».',
+                      'Те, що приймає один порт, інший порт передає знову. Діє до перезапуску PoPT (не зберігається '
+                      'в конфігурації) і лише коли RX-Echo увімкнено на бічній панелі. Зміни діють після «Зберегти» '
+                      'або «OK».',
+                      'Lo que recibe un puerto, otro puerto lo vuelve a transmitir. Vale hasta reiniciar PoPT (no se '
+                      'guarda en la configuración) y solo con RX-Echo activado en el panel lateral. Los cambios se '
+                      'aplican tras "Guardar" u "OK".'),
+    'cfg_echo_no_ports': ('RX-Echo heeft minstens twee actieve radiopoorten nodig.',
+                          'RX-Echo nécessite au moins deux ports radio actifs.',
+                          'RX-Echo potřebuje alespoň dva běžící rádiové porty.',
+                          'RX-Echo wymaga co najmniej dwóch działających portów radiowych.',
+                          'O RX-Echo precisa de pelo menos duas portas de rádio ativas.',
+                          'RX-Echo richiede almeno due porte radio attive.',
+                          'Для RX-Echo нужны минимум два работающих радиопорта.',
+                          'Для RX-Echo потрібні щонайменше два робочі радіопорти.',
+                          'RX-Echo necesita al menos dos puertos de radio activos.'),
+    'cfg_echo_rule': ('Doorsturen', 'Retransmission', 'Přeposílání', 'Przekazywanie', 'Reencaminhamento',
+                      'Inoltro', 'Пересылка', 'Пересилання', 'Reenvío'),
+    'cfg_echo_src': ('Ontvangen op', 'Reçu sur', 'Přijato na', 'Odebrane na', 'Recebido em', 'Ricevuto su',
+                     'Принято на', 'Прийнято на', 'Recibido en'),
+    'cfg_echo_dst': ('Zenden op', 'Émettre sur', 'Vysílat na', 'Nadawaj na', 'Transmitir em', 'Trasmetti su',
+                     'Передавать на', 'Передавати на', 'Transmitir en'),
+    'cfg_echo_calls': ('Alleen van', 'Seulement de', 'Jen od', 'Tylko od', 'Só de', 'Solo da', 'Только от',
+                       'Лише від', 'Solo de'),
+    'cfg_echo_calls_hint': ('Roepnamen gescheiden door spaties; leeg = alle stations.',
+                            'Indicatifs séparés par des espaces ; vide = toutes les stations.',
+                            'Značky oddělené mezerami; prázdné = všechny stanice.',
+                            'Znaki wywoławcze oddzielone spacjami; puste = wszystkie stacje.',
+                            'Indicativos separados por espaços; vazio = todas as estações.',
+                            'Nominativi separati da spazi; vuoto = tutte le stazioni.',
+                            'Позывные через пробел; пусто = все станции.',
+                            'Позивні через пробіл; порожньо = усі станції.',
+                            'Indicativos separados por espacios; vacío = todas las estaciones.'),
+    'cfg_echo_set': ('Toepassen', 'Appliquer', 'Použít', 'Zastosuj', 'Aplicar', 'Applica', 'Применить',
+                     'Застосувати', 'Aplicar'),
+    'cfg_echo_remove': ('Verwijderen', 'Supprimer', 'Odebrat', 'Usuń', 'Remover', 'Rimuovi', 'Удалить', 'Видалити',
+                        'Quitar'),
+    'cfg_echo_empty': ('Geen doorsturing ingesteld.', 'Aucune retransmission configurée.',
+                       'Žádné přeposílání nenastaveno.', 'Brak skonfigurowanego przekazywania.',
+                       'Nenhum reencaminhamento configurado.', 'Nessun inoltro impostato.',
+                       'Пересылка не настроена.', 'Пересилання не налаштовано.', 'Ningún reenvío configurado.'),
+    'cfg_echo_all': ('alle stations', 'toutes les stations', 'všechny stanice', 'wszystkie stacje',
+                     'todas as estações', 'tutte le stazioni', 'все станции', 'усі станції',
+                     'todas las estaciones'),
+    'cfg_echo_err_call': ('Ongeldige roepnamen: {}', 'Indicatifs invalides : {}', 'Neplatné značky: {}',
+                          'Nieprawidłowe znaki wywoławcze: {}', 'Indicativos inválidos: {}',
+                          'Nominativi non validi: {}', 'Неверные позывные: {}', 'Неправильні позивні: {}',
+                          'Indicativos no válidos: {}'),
+    'cfg_echo_err_port': ('Kies twee poorten.', 'Choisir deux ports.', 'Zvolte dva porty.', 'Wybierz dwa porty.',
+                          'Escolha duas portas.', 'Scegliere due porte.', 'Выберите два порта.',
+                          'Виберіть два порти.', 'Elija dos puertos.'),
+    'cfg_echo_err_same': ('Ontvangst- en zendpoort moeten verschillend zijn.',
+                          'Les ports de réception et d’émission doivent être différents.',
+                          'Přijímací a vysílací port se musí lišit.',
+                          'Port odbioru i nadawania muszą być różne.',
+                          'As portas de receção e transmissão têm de ser diferentes.',
+                          'Le porte di ricezione e trasmissione devono essere diverse.',
+                          'Порт приёма и порт передачи должны различаться.',
+                          'Порт прийому та порт передавання мають бути різними.',
+                          'Los puertos de recepción y transmisión deben ser distintos.'),
+}
+
 def _build() -> dict:
     table = {}
-    translations = dict(_TR_CONFIG, **_TR_GENERAL)
-    for key, (de, en) in list(_DE_EN.items()) + list(_DE_EN_GENERAL.items()):
+    translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B)
+    for key, (de, en) in list(_DE_EN.items()) + list(_DE_EN_GENERAL.items()) + list(_DE_EN_K7B.items()):
         table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     return table
 
