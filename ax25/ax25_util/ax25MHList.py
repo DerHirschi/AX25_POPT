@@ -19,7 +19,7 @@ from datetime import datetime
 
 from UserDB.UserDBmain import USER_DB
 from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict, write_file_atomic
-from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI
+from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI, MAX_PORTS
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.socket_fnc import check_ip_add_format
@@ -28,7 +28,7 @@ from fnc.str_fnc import conv_time_for_sorting, conv_time_for_key
 SHORT_MH_LEN = 40
 DX_HIST_MAX = 500           # DX alarm history entries kept (perma history and marked calls)
 DX_NOTIFY_MIN_SEC = 5.0     # flood brake: GUI/tracer are told at most every n s while the alarm is on
-MAX_PORT_ID = 9
+MAX_PORT_ID = MAX_PORTS - 1
 _MUTABLE_ATTS = ('to_calls', 'route', 'all_routes')
 
 
