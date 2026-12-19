@@ -578,7 +578,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_l_to(self):
@@ -621,7 +621,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_l_at(self):
@@ -664,7 +664,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_lb(self):
@@ -701,7 +701,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_ln(self):
@@ -739,7 +739,7 @@ class BoxCLI(DefaultCLI):
                 try:
                     ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
                 except IndexError:
-                    pass
+                    BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         if not tr:
             return f"{self._getTabStr_CLI('hint_no_mail')}\r"
         return ret + '\r'
@@ -776,7 +776,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_ll(self):
@@ -815,7 +815,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
 

@@ -1406,7 +1406,7 @@ class BBS:
         if not recv_bbs_regio:
             BBS_LOG.error(log_tag + f"Msg: {mid} - Regio-Error: {recv_bbs} - {recv_bbs_regio} - Maybe Bulletin as PN ?")
             return ''
-        rej_bbs, rej_call =  self._pms_cfg.get('block_bbs', ''),  self._pms_cfg.get('block_call', '')
+        rej_bbs, rej_call = self._global_block_list('block_bbs'), self._global_block_list('block_call')
         if recv_bbs_call in rej_bbs:
             BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - BBS-Rejected/Blocked: {recv_bbs_call} global")
             return ''
@@ -1563,6 +1563,16 @@ class BBS:
         BBS_LOG.debug(f"_find_most_current_PN_route: Excluded ..: {bbs_address}")
         return None
 
+    def _global_block_list(self, *keys) -> list:
+        """ Global block entries as an upper case list (a str value gave substring matches). """
+        ret = []
+        for key in keys:
+            val = self._pms_cfg.get(key, [])
+            if isinstance(val, str):
+                val = val.split()
+            ret += [str(el).strip().upper() for el in val if str(el).strip()]
+        return ret
+
     # BL #######################################################
     def _get_fwd_bbs_bl(self, msg: dict):
         log_tag             = self._logTag + 'Forward Lookup BL> '
@@ -1571,7 +1581,9 @@ class BBS:
         path                = msg.get('path', [])
         topic               = msg.get('receiver', '')
         distributor         = msg.get('recipient_bbs', '')
-        rej_dist, rej_topic = self._pms_cfg.get('reject_bbs', ''), self._pms_cfg.get('reject_call', '')
+        # F10/B0.9: the GUI writes block_bbs/block_call (default_config), reject_* is only read as legacy
+        rej_dist            = self._global_block_list('block_bbs',  'reject_bbs')
+        rej_topic           = self._global_block_list('block_call', 'reject_call')
         no_route_msg        = True
         BBS_LOG.info(log_tag + f"Msg: {mid} - {topic}@{distributor}")
 

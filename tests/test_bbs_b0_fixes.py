@@ -1,4 +1,4 @@
-""" B0 bug fixes in bbs/ (F3, F4, O1, F15, B0.12, B5) – no port handler, no GUI, no DB file. """
+""" B0 bug fixes in bbs/ (F3, F4, F10, O1, F15, B0.7, B0.12, B5) – no port handler, no GUI, no DB file. """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import logging
 import unittest
@@ -80,6 +80,32 @@ class TestPnRegioBlock(unittest.TestCase):
     def test_not_blocked(self):
         cfg = {'MD1BBS': {'pn_fwd_h_out': ['DEU'], 'pn_fwd_not_h_out': ['NRW']}}
         self.assertEqual('MD1BBS', self._route(cfg))
+
+
+class TestGlobalBlBlock(unittest.TestCase):
+    """ F10/B0.9: the global bulletin block uses the keys the GUI writes. """
+
+    def _route(self, pms_cfg, topic='TEST', dist='EU'):
+        bbs = _bbs()
+        bbs._pms_cfg = pms_cfg
+        bbs._fwd_cfg = {'MD1BBS': {'bl_dist_out': ['EU'], 'bl_top_out': []}}
+        msg = dict(mid=1, subject='x', path=[], receiver=topic, recipient_bbs=dist)
+        return bbs._get_fwd_bbs_bl(msg)
+
+    def test_not_blocked(self):
+        self.assertEqual(['MD1BBS'], self._route({}))
+
+    def test_block_dist(self):
+        self.assertEqual([], self._route({'block_bbs': ['EU']}))
+
+    def test_block_topic(self):
+        self.assertEqual([], self._route({'block_call': ['TEST']}))
+
+    def test_no_substring_match(self):
+        self.assertEqual(['MD1BBS'], self._route({'block_call': 'TESTS', 'block_bbs': ''}))
+
+    def test_legacy_key(self):
+        self.assertEqual([], self._route({'reject_bbs': ['EU']}))
 
 
 class TestFwdProposal(unittest.TestCase):
