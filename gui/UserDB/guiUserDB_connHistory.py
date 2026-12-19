@@ -5,6 +5,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import format_number, conv_time_DE_str, conv_timestamp_delta, get_strTab
+from gui.gui_classes.guiCL_row_menu import RowMenu
 
 
 class GuiUserDbConnHistory(ttk.Frame):
@@ -68,6 +69,10 @@ class GuiUserDbConnHistory(ttk.Frame):
         self._conn_his_tab.column("rx_pack_n", anchor='w', stretch=tk.NO, width=50)
         self._conn_his_tab.column("time", anchor='w', stretch=tk.NO, width=130)
         self._conn_his_tab.pack(side='left', fill='both', expand=True)
+        # RM1 right-click menu (copy only; the entry is already open in this window)
+        self._row_menu = RowMenu(self._conn_his_tab, (
+            ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_via', 'via'), ('copy_rows', 'rm_copy_rows'),
+        ), self._getTabStr)
 
     #######################################
     def update_conn_his(self):

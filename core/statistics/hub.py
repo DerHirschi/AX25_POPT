@@ -1,0 +1,280 @@
+"""
+    PoPT - statistics hub: one entry point for all statistics, providers plug in.
+
+    The hub knows the providers by factory path ('core.statistics.port_provider:make') or as
+    objects, imports them on first use and asks them for metrics, series, tables, KPIs, events
+    and snapshots. It copies no data: providers keep their own storage. Errors of a provider are
+    caught and logged throttled; the caller gets None/[] ('not available').
+
+    Threads
+      * direct calls (series/table/kpis/events/snapshot) run in the caller's thread - fine for
+        background threads, the CLI worker or tests
+      * cached(...) returns at once (last result or None) and refreshes in the hub thread;
+        the GUI uses it so the Tk thread never waits for a database (callback runs in the hub
+        thread: hand over with after())
+      * start()/stop(timeout): hub thread, named 'StatisticsHub'; stop() returns within timeout
+
+    Spec: doc/specs/statistics_provider.txt
+"""
+import importlib
+import logging
+import queue
+import threading
+import time
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from core.statistics import csv_export
+from core.statistics.periods import auto_resolution, period
+from core.statistics.provider import StatProvider
+from core.statistics.types import Query
+
+# providers known to the core (factory paths); areas add theirs here or via register()
+DEFAULT_PROVIDERS = (
+    'core.statistics.port_provider:make',
+)
+CACHE_MAX_AGE = 30.0
+CACHE_MAX_KEYS = 200
+
+
+class StatisticsHub:
+    def __init__(self, popt_core=None, factories=DEFAULT_PROVIDERS):
+        self._popt = popt_core
+        self._lock = threading.RLock()
+        self._pending = list(factories or [])    # not yet imported/created
+        self._providers = {}                     # id -> StatProvider
+        self._failed = {}                        # factory -> error text
+        self._cache = {}                         # key -> (time, result)
+        self._snap = {}                          # provider id -> (time, Snapshot)
+        self._jobs = queue.Queue()
+        self._queued = set()
+        self._thread = None
+        self._running = False
+
+    # ================================================================ providers
+    def register(self, provider_or_factory):
+        """ provider object, or factory path 'module:function' (function(popt_core) -> provider) """
+        with self._lock:
+            if isinstance(provider_or_factory, StatProvider):
+                self._add(provider_or_factory)
+            else:
+                self._pending.append(str(provider_or_factory))
+
+    def _add(self, provider):
+        pid = str(provider.id)
+        if not pid:
+            raise ValueError('statistics provider without id')
+        self._providers[pid] = provider
+
+    def _load_pending(self):
+        with self._lock:
+            pending, self._pending = self._pending, []
+            for path in pending:
+                try:
+                    mod_name, func_name = path.split(':', 1)
+                    factory = getattr(importlib.import_module(mod_name), func_name)
+                    provider = factory(self._popt)
+                    if provider is not None:
+                        self._add(provider)
+                except Exception as ex:
+                    self._failed[path] = repr(ex)
+                    logger.exception(f'Statistics: provider {path} could not be loaded')
+
+    def get_provider(self, provider_id: str):
+        self._load_pending()
+        with self._lock:
+            return self._providers.get(provider_id)
+
+    def providers(self) -> list:
+        """ [{id, title_key, order, public, available, reason}] sorted by order """
+        self._load_pending()
+        with self._lock:
+            provs = list(self._providers.values())
+        out = []
+        for prov in provs:
+            res = self._call(prov, 'available')
+            ok, reason = res if isinstance(res, tuple) else (False, 'stat_not_available')
+            out.append({'id': prov.id, 'title_key': prov.title_key, 'order': prov.order,
+                        'public': bool(prov.public), 'available': bool(ok), 'reason': reason})
+        return sorted(out, key=lambda e: (e['order'], e['id']))
+
+    def describe(self, provider_id: str):
+        prov = self.get_provider(provider_id)
+        return self._call(prov, 'describe') if prov else None
+
+    # ================================================================ queries (caller's thread)
+    def _call(self, prov, method, *args, **kwargs):
+        try:
+            return getattr(prov, method)(*args, **kwargs)
+        except Exception:
+            log_throttled(logger, logging.WARNING, ('stat', getattr(prov, 'id', '?'), method),
+                          f'Statistics: provider {getattr(prov, "id", "?")}.{method}() failed', exc_info=True)
+            return None
+
+    def resolve_resolution(self, provider_id: str, query: Query) -> str:
+        if query.resolution != 'auto':
+            return query.resolution
+        prov = self.get_provider(provider_id)
+        oldest = (self._call(prov, 'coverage') if prov else None) or {}
+        return auto_resolution(query.start, query.end, oldest)
+
+    def series(self, provider_id: str, query: Query):
+        prov = self.get_provider(provider_id)
+        if prov is None:
+            return None
+        query.resolution = self.resolve_resolution(provider_id, query)
+        return self._call(prov, 'series', query)
+
+    def table(self, provider_id: str, table_id: str, start: float, end: float, entity_ids=None, limit: int = 200):
+        prov = self.get_provider(provider_id)
+        if prov is None:
+            return None
+        return self._call(prov, 'table', table_id, start, end, entity_ids=entity_ids, limit=limit)
+
+    def entities(self, provider_id: str, entity_type: str, start: float, end: float) -> list:
+        prov = self.get_provider(provider_id)
+        return (self._call(prov, 'entities', entity_type, start, end) if prov else None) or []
+
+    def kpis(self, start: float, end: float, provider_id: str = None, public_only: bool = False) -> list:
+        """ [(provider id, Kpi)] of one or all available providers """
+        out = []
+        for info in self.providers():
+            if provider_id and info['id'] != provider_id:
+                continue
+            if not info['available'] or (public_only and not info['public']):
+                continue
+            for kpi in self._call(self.get_provider(info['id']), 'kpis', start, end) or []:
+                if public_only and not kpi.public:
+                    continue
+                out.append((info['id'], kpi))
+        return out
+
+    def events(self, start: float, end: float, kinds=None, public_only: bool = False) -> list:
+        """ [(provider id, Event)] of all available providers, oldest first """
+        out = []
+        for info in self.providers():
+            if not info['available'] or (public_only and not info['public']):
+                continue
+            for ev in self._call(self.get_provider(info['id']), 'events', start, end, kinds) or []:
+                out.append((info['id'], ev))
+        return sorted(out, key=lambda e: e[1].ts)
+
+    def snapshot(self, provider_id: str, max_age: float = 5.0):
+        """ State NOW; asks the provider only if the buffered one is older than max_age seconds. """
+        now = time.monotonic()
+        with self._lock:
+            hit = self._snap.get(provider_id)
+        if hit is not None and now - hit[0] <= max_age:
+            return hit[1]
+        prov = self.get_provider(provider_id)
+        snap = self._call(prov, 'snapshot') if prov else None
+        with self._lock:
+            self._snap[provider_id] = (now, snap)
+        return snap
+
+    @staticmethod
+    def period(name: str, now: float = None):
+        """ '1h' '24h' '7d' '30d' '1y' -> (start, end) epoch seconds, local time """
+        return period(name, now)
+
+    # ================================================================ cached (hub thread)
+    def cached(self, kind: str, provider_id: str, callback=None, max_age: float = CACHE_MAX_AGE, **args):
+        """ Non-blocking: returns the last result (or None) at once; if it is missing or older
+        than max_age, a refresh runs in the hub thread and callback(result) is called there.
+        kind: 'series' (args: query) | 'table' (table_id, start, end, entity_ids, limit) |
+              'kpis' (start, end, public_only) | 'events' (start, end, kinds, public_only) |
+              'snapshot' """
+        key = self._cache_key(kind, provider_id, args)
+        now = time.monotonic()
+        with self._lock:
+            hit = self._cache.get(key)
+            fresh = hit is not None and now - hit[0] <= max_age
+            if not fresh and key not in self._queued:
+                self._queued.add(key)
+                self._jobs.put((key, kind, provider_id, args, callback))
+        if not fresh:
+            self._ensure_thread()
+        return hit[1] if hit is not None else None
+
+    @staticmethod
+    def _cache_key(kind, provider_id, args):
+        def norm(val):
+            if hasattr(val, 'to_dict'):
+                val = val.to_dict()
+            if isinstance(val, dict):
+                return tuple(sorted((k, norm(v)) for k, v in val.items()))
+            if isinstance(val, (list, tuple)):
+                return tuple(norm(v) for v in val)
+            return val
+        return kind, provider_id, norm(args)
+
+    def run_job(self, kind, provider_id, args):
+        if kind == 'series':
+            return self.series(provider_id, args['query'])
+        if kind == 'table':
+            return self.table(provider_id, args['table_id'], args['start'], args['end'],
+                              args.get('entity_ids'), args.get('limit', 200))
+        if kind == 'kpis':
+            return self.kpis(args['start'], args['end'], provider_id or None, args.get('public_only', False))
+        if kind == 'events':
+            return self.events(args['start'], args['end'], args.get('kinds'), args.get('public_only', False))
+        if kind == 'snapshot':
+            return self.snapshot(provider_id, max_age=0.0)
+        raise ValueError(f'unknown kind {kind!r}')
+
+    def _ensure_thread(self):
+        with self._lock:
+            if self._running and self._thread is not None and self._thread.is_alive():
+                return
+            self._running = True
+            self._thread = threading.Thread(target=self._worker, name='StatisticsHub', daemon=True)
+            self._thread.start()
+
+    def start(self):
+        self._ensure_thread()
+        logger.info('Statistics: hub started')
+
+    def stop(self, timeout: float = 2.0) -> bool:
+        """ Stops the hub thread; returns within timeout (True if the thread ended). """
+        with self._lock:
+            self._running = False
+            thread = self._thread
+        self._jobs.put(None)
+        if thread is not None:
+            thread.join(timeout=timeout)
+            if thread.is_alive():
+                logger.warning('Statistics: hub thread still busy at stop')
+                return False
+        logger.info('Statistics: hub stopped')
+        return True
+
+    def _worker(self):
+        while self._running:
+            job = self._jobs.get()
+            if job is None:
+                break
+            key, kind, provider_id, args, callback = job
+            try:
+                result = self.run_job(kind, provider_id, args)
+            except Exception:
+                log_throttled(logger, logging.WARNING, ('stat-job', kind, provider_id),
+                              f'Statistics: {kind} job for {provider_id} failed', exc_info=True)
+                result = None
+            with self._lock:
+                self._queued.discard(key)
+                self._cache[key] = (time.monotonic(), result)
+                if len(self._cache) > CACHE_MAX_KEYS:
+                    for old in sorted(self._cache, key=lambda k: self._cache[k][0])[:len(self._cache) - CACHE_MAX_KEYS]:
+                        del self._cache[old]
+            if callback is not None and self._running:
+                try:
+                    callback(result)
+                except Exception:
+                    log_throttled(logger, logging.WARNING, ('stat-cb', kind, provider_id),
+                                  f'Statistics: callback for {kind}/{provider_id} failed', exc_info=True)
+
+    # ================================================================ export
+    @staticmethod
+    def export_csv(fileobj, data, dialect: str = 'rfc4180', labels: dict = None):
+        """ SeriesSet or Table to CSV (dialect 'rfc4180' or 'excel_de'), see csv_export """
+        return csv_export.write(fileobj, data, dialect=dialect, labels=labels)

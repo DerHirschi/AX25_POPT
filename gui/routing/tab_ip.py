@@ -11,6 +11,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.ip.ip_codec import ip2int
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, LogText, fmt_clock, fmt_bytes
+from gui.gui_classes.row_menu_model import call_from_shown
 
 ROUTE_COLUMNS = [('dest', 'rt_col_dest', 130), ('iface', 'rt_col_iface', 80, tk.CENTER),
                  ('gw', 'Gateway', 110), ('metric', 'Metric', 55, tk.CENTER),
@@ -39,6 +40,8 @@ class RoutesPage(_IpPage):
         self._info = ttk.Label(self, text='')
         self._info.pack(anchor='w', padx=4, pady=4)
         self.table = SortableTree(self, ROUTE_COLUMNS, height=16)
+        self.table.row_menu([('copy', 'rt_copy_ip', 'dest'), ('copy', 'rt_copy_gw', 'gw'),
+                             ('copy_rows', 'rm_copy_rows')])
         self.table.pack(fill=tk.BOTH, expand=True, padx=4)
 
     def update_snapshot(self, snap):
@@ -60,7 +63,8 @@ class ArpPage(_IpPage):
         self.table = SortableTree(self, ARP_COLUMNS, height=16)
         self.table.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self.on_ping = None             # set by IpTabs: ping(ip text)
-        self.table.context_menu([(self._getTabStr('rt_btn_ping'), self._ping)])
+        self.table.row_menu([('action', 'rt_btn_ping', self._ping), ('sep',), ('copy', 'rt_copy_ip', 'ip'),
+                             ('copy', 'rm_copy_call', 'call'), ('copy_rows', 'rm_copy_rows')])
 
     def _ping(self, iid: str):
         if self.on_ping is not None:
@@ -80,6 +84,8 @@ class AnnouncementsPage(_IpPage):
         ttk.Label(self, text=self._getTabStr('rt_hint_announcements'), wraplength=900,
                   justify=tk.LEFT).pack(anchor='w', padx=4, pady=4)
         self.table = SortableTree(self, ANN_COLUMNS, height=14)
+        self.table.row_menu([('copy', 'rm_copy_call', 'call', call_from_shown), ('copy', 'rt_copy_ip', 'ip'),
+                             ('copy_rows', 'rm_copy_rows')])
         self.table.pack(fill=tk.BOTH, expand=True, padx=4)
 
     def update_snapshot(self, snap):

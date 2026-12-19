@@ -367,6 +367,14 @@ def getNew_maniGUI_parm():
         gui_cfg_mon_dec_distance    = True,
         gui_cfg_mon_encoding        = 'Auto',
         gui_cfg_mon_scroll          = True,
+        # Monitor filter (DEV-GUI G4, models in gui/guiMain/mon_filter_model.py)
+        gui_cfg_mon_ports_off       = [],       # port IDs (int) with monitor output off
+        gui_cfg_mon_filter          = {},       # {} = filter off; normalized by the model
+        # Monitor colors per category (DEV-GUI G6b, gui/guiMain/mon_color_model.py); {} = all off
+        gui_cfg_mon_cat_colors      = {},
+        # Main window (DEV-GUI G6a)
+        gui_cfg_fullscreen          = False,
+        gui_cfg_menubar             = True,
         gui_cfg_rtab_index          = (None, None),
         gui_cfg_txtWin_pos          = (0, 1, 2),
         #####################

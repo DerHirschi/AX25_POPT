@@ -42,6 +42,10 @@ BROADCAST_INTERVAL = 10         # s between two report rounds
 FRAME_MAX = 256
 ENTRY_LEN = 6 + 2 + 5
 QUERY_HOPS = 20                 # '6' frames
+# route test answer when the target is only reachable by NET/ROM (DG): TNN l3vc.c writes '<tnngate> ',
+# PoPT names itself. Text only: TNN and PoPT read just the source call of a '7' frame (flex_route_reply)
+# and show the rest to the user unchanged (checked 2026-12-19).
+GATE_TEXT = '<poptgate> '
 REPLY_HOPS = 40                 # '7' frames
 
 
@@ -341,7 +345,7 @@ class FlexNetL3:
                 mask_flag = pp.options
             else:
                 _node, dg, _q = self.db.iscall(dstcal, DG)
-                insert = '<tnngate> ' if dg is not None else '??? '
+                insert = GATE_TEXT if dg is not None else '??? '
         else:
             insert = '... '
         head = head[0] + hop + head[2:]

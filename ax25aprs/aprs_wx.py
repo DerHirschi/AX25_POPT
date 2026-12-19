@@ -1,5 +1,14 @@
+import re
+
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
 from cfg.logger_config import logger
+
+# Common station bugs: humidity 100 % sent as 'h100' (spec: 'h00'),
+# pressure below 1000 hPa sent with 4 digits ('b9876' instead of 'b09876').
+# Both only inside the WX field run (directly after the digits of the previous field),
+# never in the comment.
+_WX_FIX_HUM   = re.compile(r'(?<=\d)h100(?=b\d)')
+_WX_FIX_PRESS = re.compile(r'(?<=\d)b(9\d{3})(?!\d)')
 
 
 class APRSwx:
@@ -33,9 +42,12 @@ class APRSwx:
     @staticmethod
     def _correct_wrong_wx_data(aprs_pack):
         raw = aprs_pack.get('raw', '')
-        if raw:
-            if 'h100b' in raw or 'b9' in raw:
-                raw = raw.replace('h100b', 'h00b').replace('b9', 'b09')
+        if raw and ':' in raw:
+            head, info = raw.split(':', 1)
+            fixed = _WX_FIX_PRESS.sub(r'b0\1', _WX_FIX_HUM.sub('h00', info))
+            if fixed != info:
+                # only the WX fields are corrected (before: every 'b9' in the whole packet)
+                raw = f'{head}:{fixed}'
                 new_pack = parse_aprs_fm_aprsframe(raw)
                 new_pack['locator'] = str(aprs_pack.get('locator', ''))
                 new_pack['distance'] = float(aprs_pack.get('distance', -1))

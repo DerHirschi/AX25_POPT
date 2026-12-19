@@ -12,8 +12,17 @@ class APRSDigiPeater:
         self._aprs_main     = aprs_main
         self._dupe_cache    = {}
         self._dupe_time     = 30
+        # === Verlauf/Monitor
+        self._monitor_buffer = deque([], maxlen=10000)
         # ====================
         # CFG
+        self._load_cfg()
+
+    def reinit(self):
+        """ Re-read the settings (same as at start); dupe cache and monitor are kept. """
+        self._load_cfg()
+
+    def _load_cfg(self):
         ais_cfg             = POPT_CFG.get_CFG_aprs_ais()
         self._mycall        = ais_cfg.get('ais_call', '').upper()
 
@@ -25,9 +34,6 @@ class APRSDigiPeater:
         self._trace_all     = digi_cfg.get('digi_trace_all',    True)
         self._dupe_time     = digi_cfg.get('digi_dup_time',     30)
         self._digi_ports    = digi_cfg.get('digi_ports',        [])
-
-        # === Verlauf/Monitor
-        self._monitor_buffer = deque([], maxlen=10000)
 
         # === Config Check
         if not self._mycall:
@@ -143,7 +149,8 @@ class APRSDigiPeater:
             # TRACE
             # ==================================================
             if base.startswith("TRACE") and self._trace_enabled:
-                if n <= 0:
+                if n is None or n <= 0:
+                    # TRACE without SSID: not digipeated (before: TypeError in the port RX thread)
                     return None
 
                 new_path.append(f"{self._mycall}*")
@@ -159,13 +166,15 @@ class APRSDigiPeater:
 
     @staticmethod
     def _parse_path(call):
-        try:
-            if '-' in call:
-                base, ssid = call.split('-')
-                return base, int(ssid)
+        """ 'WIDE2-1' -> ('WIDE2', 1); no or invalid SSID -> (call, None) """
+        if '-' not in call:
             return call, None
-        except Exception as ex:
-            logger.error(ex)
+        base, ssid = call.split('-', 1)
+        try:
+            return base, int(ssid)
+        except ValueError:
+            # invalid path element from the air: external cause, no error
+            logger.debug(f"APRS-DIGI: invalid SSID in path element {call!r}")
             return call, None
 
     ############################################################
