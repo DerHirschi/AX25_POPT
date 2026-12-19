@@ -1,0 +1,258 @@
+"""Characterisation tests of the AXIP MCast server (DEV-Multicast M0).
+
+They pin the CURRENT behaviour. Tests marked 'Ist-Zustand, Frage <n>' describe forwarding/flood behaviour that
+may only change after a decision of the user (berichte/BERICHT_MULTICAST_ANALYSE.md, section 10) - if one of them
+fails, the forwarding behaviour was changed. Tests with @expectedFailure describe known bugs scheduled for M1.
+"""
+import logging
+import time
+import unittest
+
+from ax25.ax25Error import AX25DeviceERROR
+from log_capture import LogCapture
+from mcast_fake import McastEnv, make_frame, mcast_cfg, SERVER_CALL, IP_A, IP_B, IP_C, IP_D
+
+
+def three_members():
+    return mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094), 'MD3CCC': (IP_C, 10095),
+                              'MD4DDD': (IP_D, 10096)},
+                     channels={0: ['MD1AAA', 'MD2BBB', 'MD3CCC'], 1: ['MD4DDD']})
+
+
+class TestForwarding(McastEnv):
+    """ What reaches whom (must stay unchanged without a decision of the user). """
+
+    def setUp(self):
+        self.make_server(three_members())
+
+    def test_member_frame_goes_to_other_members_of_its_channel(self):
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(sorted(self.port.tx_targets()), [(IP_B, 10094), (IP_C, 10095)])
+        self.assertEqual({c for c, _a in self.port.tx}, {'MD1AAA'})      # original sender call kept
+
+    def test_other_channel_hears_nothing(self):
+        self.rx(make_frame('MD4DDD', IP_D, 10096))
+        self.assertEqual(self.port.tx, [])                                  # alone in channel 1
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertNotIn((IP_D, 10096), self.port.tx_targets())
+
+    def test_ssid_of_member_is_member(self):
+        self.rx(make_frame('MD1AAA', IP_A, 10093, ssid=7))
+        self.assertEqual(len(self.port.tx), 2)
+
+    def test_timed_out_member_gets_nothing(self):
+        self.srv._mcast_member_timeout['MD3CCC'] = time.time() - 2 * 3600
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
+
+    def test_same_address_only_once(self):
+        self.store.cfg['mcast_axip_list']['MD3CCC'] = (IP_B, 10094)
+        self.srv.reinit_mcast_cfgs()
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
+
+    def test_connection_frames_of_the_port_are_not_forwarded(self):
+        frame = make_frame('MD1AAA', IP_A, 10093, to_call=SERVER_CALL)
+        self.port.connections[frame.addr_uid] = object()
+        self.rx(frame)
+        self.assertEqual(self.port.tx, [])
+
+    def test_frame_with_server_call_is_dropped(self):
+        with LogCapture() as cap:
+            self.rx(make_frame(SERVER_CALL, IP_A, 10093))
+        self.assertEqual(self.port.tx, [])
+        self.assertTrue(any('Loop detected' in m for m in cap.messages(logging.WARNING)))
+
+    def test_no_port_no_forwarding(self):
+        self.srv.del_mcast_port()
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(self.port.tx, [])
+
+    def test_identical_frames_are_forwarded_every_time(self):
+        """ Ist-Zustand, Frage 4: no duplicate/loop filter, parm_Multicast_anti_spam unused """
+        frame = make_frame('MD1AAA', IP_A, 10093)
+        for _ in range(3):
+            self.rx(frame)
+        self.assertEqual(len(self.port.tx), 6)
+
+    def test_member_address_follows_any_frame(self):
+        """ Ist-Zustand, Frage 3 (B3): a frame with a member call from another IP takes over the address """
+        self.rx(make_frame('MD2BBB', IP_D, 10099))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), (IP_D, 10099))
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertIn((IP_D, 10099), self.port.tx_targets())
+        self.assertNotIn((IP_B, 10094), self.port.tx_targets())
+        kinds = [a[2] for a, _kw in self.reports]
+        self.assertIn('ip_change', kinds)
+
+    def test_tx_error_stops_multicast(self):
+        """ Ist-Zustand (B13): one TX error detaches the port until the next port reinit """
+        self.port.tx_error = AX25DeviceERROR()
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertIsNone(self.srv.get_mcast_port())
+
+
+class TestDomainNameMember(McastEnv):
+    def setUp(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': ('localhost', 10093), 'MD2BBB': (IP_B, 10094)}))
+
+    def test_dn_member_gets_own_frame_back(self):
+        """ Ist-Zustand, Frage 5 (B7): sender compared with the stored host name, not with its IP """
+        self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
+        self.assertIn(('localhost', 10093), self.port.tx_targets())
+
+    def test_dn_is_kept(self):
+        self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
+        self.assertEqual(self.srv.get_member_ip('MD1AAA'), ('localhost', 10093))
+
+    @unittest.expectedFailure
+    def test_no_warning_per_frame_for_dn_member(self):
+        """ B8 (M1): keeping the DN is intended, not a failure """
+        with LogCapture() as cap:
+            for _ in range(3):
+                self.rx(make_frame('MD1AAA', '127.0.0.1', 10093))
+        self.assertEqual(cap.messages(logging.WARNING), [])
+
+
+class TestNonMember(McastEnv):
+    def setUp(self):
+        self.make_server(three_members())
+
+    def test_non_member_is_not_forwarded_but_welcomed(self):
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertEqual(self.port.tx, [])
+        self.assertEqual(len(self.port.ui), 1)
+        own, to, add, text = self.port.ui[0]
+        self.assertEqual((own, to, add), (SERVER_CALL, 'MD7XYZ', (IP_D, 10097)))
+        self.assertIn(SERVER_CALL.encode(), text)
+        self.assertIn('mcast_new_member', [a[2] for a, _kw in self.reports])
+
+    def test_welcome_on_every_frame(self):
+        """ Ist-Zustand, Frage 2 (B2): one welcome UI per received frame """
+        for _ in range(5):
+            self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertEqual(len(self.port.ui), 5)
+        self.assertEqual([a[2] for a, _kw in self.reports].count('mcast_new_member'), 5)
+
+    def test_non_member_address_is_learned_and_kept(self):
+        """ Ist-Zustand, Frage 1 (B1): every heard call lands in mcast_axip_list (saved on shutdown) """
+        for n in range(20):
+            self.rx(make_frame(f'MD5X{n:02d}', IP_D, 10100 + n))
+        self.assertEqual(len(self.srv.get_mcast_cfgs()['mcast_axip_list']), 4 + 20)
+        self.srv.mcast_save_cfgs()
+        self.assertEqual(len(self.store.cfg['mcast_axip_list']), 24)
+
+
+class TestRegistration(McastEnv):
+    def setUp(self):
+        self.make_server(three_members())
+
+    def test_register_heard_station(self):
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.port.ui.clear()
+        ret = self.srv.register_new_member('MD7XYZ')
+        self.assertIn('registered', ret)
+        self.assertEqual(self.srv.get_member_channel('MD7XYZ'), 0)
+        targets = [(to, add) for _o, to, add, _t in self.port.ui]
+        self.assertTrue(targets)
+        self.assertIn(('MD7XYZ', (IP_D, 10097)), targets)               # registration UI
+        self.assertIn(('CH2ALL', (IP_A, 10093)), targets)                # "has entered" to the channel
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertEqual(len(self.port.tx), 3)
+
+    def test_register_unknown_station(self):
+        """ never heard: no address, the call is not found at all """
+        self.assertIn('No Call', self.srv.register_new_member('MD7XYZ'))
+
+    def test_register_twice(self):
+        self.assertIn('already registered', self.srv.register_new_member('MD1AAA'))
+
+    def test_register_only_by_sysop(self):
+        self.store.cfg['mcast_new_user_reg'] = False
+        self.srv.reinit_mcast_cfgs()
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertIn('contact Sysop', self.srv.register_new_member('MD7XYZ'))
+        self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
+
+
+class TestChannels(McastEnv):
+    def setUp(self):
+        cfg = three_members()
+        cfg['mcast_ch_conf'][2] = dict(ch_id=2, ch_name='Hidden', ch_private=True, ch_members=[])
+        self.make_server(cfg)
+
+    def test_move_channel(self):
+        ret = self.srv.move_channel('MD1AAA', 1)
+        self.assertIn('Channel 1', ret)
+        self.assertEqual(self.srv.get_member_channel('MD1AAA'), 1)
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(self.port.tx_targets(), [(IP_D, 10096)])
+
+    def test_private_and_missing_channel(self):
+        self.assertIn('Private', self.srv.move_channel('MD1AAA', 2))
+        self.assertIn('not exists', self.srv.move_channel('MD1AAA', 9))
+        self.assertEqual(self.srv.get_member_channel('MD1AAA'), 0)
+
+    def test_channel_list_and_info(self):
+        text = self.srv.get_channels()
+        self.assertIn('Total Channels: 3', text)
+        self.assertIn('Members: 3', text)
+        info = self.srv.get_channel_info_fm_member('MD2BBB')
+        self.assertIn('> MD1AAA', info)
+
+    def test_del_member(self):
+        self.srv.del_member('MD2BBB')
+        self.assertIsNone(self.srv.get_member_channel('MD2BBB'))
+        self.assertNotIn('MD2BBB', self.srv.get_mcast_cfgs()['mcast_axip_list'])
+
+    def test_reinit_resets_last_heard(self):
+        """ Ist-Zustand (B17, TODO in reinit_mcast_cfgs): reinit forgets the last-heard times """
+        self.srv._mcast_member_timeout['MD3CCC'] = time.time() - 2 * 3600
+        self.srv.reinit_mcast_cfgs()
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertIn((IP_C, 10095), self.port.tx_targets())
+
+
+class TestServerUi(McastEnv):
+    def test_beacon_to_all_once_per_address(self):
+        cfg = three_members()
+        cfg['mcast_axip_list']['MD3CCC'] = (IP_B, 10094)
+        self.make_server(cfg)
+        self.srv.send_UI_to_all(dict(own_call='MD1BEA', add_str='BEACON', text=b'hello'))
+        self.assertEqual(sorted(add for _o, _t, add, _x in self.port.ui), [(IP_A, 10093), (IP_B, 10094),
+                                                                         (IP_D, 10096)])
+
+    def test_empty_server_call_by_default(self):
+        """ Ist-Zustand, Frage 8 (B6): without a saved MCast tab the server call is empty """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, server_call=''))
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertEqual(self.port.ui[0][0], '')                        # the real port refuses this frame
+
+
+class TestConfig(McastEnv):
+    def test_save_writes_server_state(self):
+        self.make_server(three_members())
+        self.srv.move_channel('MD1AAA', 1)
+        self.srv.mcast_save_cfgs()
+        self.assertEqual(self.store.cfg['mcast_ch_conf'][1]['ch_members'], ['MD4DDD', 'MD1AAA'])
+
+    def test_config_changed_outside_is_overwritten_on_save(self):
+        """ B5 mechanism: the server keeps its own copy, mcast_save_cfgs() writes it back """
+        self.make_server(three_members())
+        new = dict(self.store.cfg)
+        new['mcast_member_timeout'] = 15
+        self.store.set(new)
+        self.srv.mcast_save_cfgs()
+        self.assertEqual(self.store.cfg['mcast_member_timeout'], 60)
+
+    @unittest.expectedFailure
+    def test_server_does_not_share_dicts_with_config(self):
+        """ B9 (M1): learned addresses must not change POPT_CFG behind its lock """
+        cfg = three_members()
+        self.make_server(cfg)
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.assertNotIn('MD7XYZ', cfg['mcast_axip_list'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,170 @@
+"""MCast server over real UDP on localhost (DEV-Multicast M0).
+
+The server side uses the real AXIP receive/send code (ax25Port_AXIP._rx/_tx_device, CRC) and the real AX.25
+codec; members are plain UDP sockets. Ports are taken from the OS (bind to port 0) so parallel test runs never
+collide. Nothing leaves 127.0.0.1.
+"""
+import socket
+import time
+import unittest
+
+from ax25 import crc_x25
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_ports.ax25Port_AXIP import AXIP
+from mcast_fake import McastEnv, mcast_cfg
+
+LOCAL = '127.0.0.1'
+
+
+def with_crc(data: bytes) -> bytes:
+    crc = crc_x25(data)
+    return bytes(data) + bytes.fromhex(hex(crc)[2:].zfill(4))[::-1]
+
+
+def ui_bytes(from_call: str, to_call: str, text: bytes) -> bytes:
+    frame = AX25Frame(dict(from_call_str=from_call, to_call_str=to_call, via_calls=[], axip_add=('', 0)))
+    frame.ctl_byte.UIcByte()
+    frame.pid_byte.text()
+    frame.ctl_byte.cmd, frame.ctl_byte.pf = False, False
+    frame.payload = text
+    frame.from_call.call_str = from_call
+    frame.to_call.call_str = to_call
+    frame.encode_ax25frame()
+    return bytes(frame.data_bytes)
+
+
+class UdpServer:
+    """ One MCast server: real AXIP socket code, McastEnv server object, pump() = port RX loop step """
+    def __init__(self, env: McastEnv, cfg: dict):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((LOCAL, 0))
+        self.sock.setblocking(False)
+        self.addr = self.sock.getsockname()
+        self.port = AXIP.__new__(AXIP)
+        self.port.device = self.sock
+        self.port.port_id = 3
+        self.port._port_param = self.addr
+        self.port.connections = {}
+        self.port.ui = []
+        self.port.send_UI_frame = lambda **kw: self.port.ui.append(kw)
+        self.srv = env.make_server(cfg, port=False)
+        self.srv.set_mcast_port(self.port)
+        self.forwarded = 0
+
+    def pump(self, wait=0.3):
+        """ handle all datagrams that arrive within `wait` s; returns number handled """
+        n = 0
+        end = time.time() + wait
+        while time.time() < end:
+            buf = self.port._rx()
+            if not buf.raw_data:
+                time.sleep(0.005)
+                continue
+            frame = AX25Frame()
+            frame.decode_ax25frame(buf.raw_data)
+            frame.axip_add = buf.axip_add
+            self.srv.mcast_update_member_ip(ax25frame=frame)
+            self.srv.mcast_rx(ax25frame=frame)
+            n += 1
+        return n
+
+    def close(self):
+        self.sock.close()
+
+
+class Member:
+    def __init__(self, call):
+        self.call = call
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((LOCAL, 0))
+        self.sock.settimeout(0.05)
+        self.addr = self.sock.getsockname()
+
+    def send(self, server_addr, text=b'hello'):
+        self.sock.sendto(with_crc(ui_bytes(self.call, 'MD9ALL', text)), server_addr)
+
+    def received(self):
+        got = []
+        while True:
+            try:
+                got.append(self.sock.recvfrom(800)[0])
+            except socket.timeout:
+                return got
+
+    def close(self):
+        self.sock.close()
+
+
+class TestMcastUdp(McastEnv):
+    def setUp(self):
+        self.m = {c: Member(c) for c in ('MD1AAA', 'MD2BBB', 'MD3CCC', 'MD4DDD')}
+        members = {c: m.addr for c, m in self.m.items()}
+        cfg = mcast_cfg(members=members, channels={0: ['MD1AAA', 'MD2BBB', 'MD3CCC'], 1: ['MD4DDD']})
+        self.server = UdpServer(self, cfg)
+
+    def tearDown(self):
+        self.server.close()
+        for m in self.m.values():
+            m.close()
+
+    def test_frame_reaches_channel_members_byte_exact(self):
+        self.m['MD1AAA'].send(self.server.addr, b'test 1')
+        self.assertEqual(self.server.pump(), 1)
+        expected = with_crc(ui_bytes('MD1AAA', 'MD9ALL', b'test 1'))
+        self.assertEqual(self.m['MD2BBB'].received(), [expected])
+        self.assertEqual(self.m['MD3CCC'].received(), [expected])
+        self.assertEqual(self.m['MD1AAA'].received(), [])            # no echo to the sender
+        self.assertEqual(self.m['MD4DDD'].received(), [])            # other channel
+
+    def test_non_member_is_not_forwarded(self):
+        stranger = Member('MD7XYZ')
+        try:
+            stranger.send(self.server.addr)
+            self.server.pump()
+            for m in self.m.values():
+                self.assertEqual(m.received(), [])
+            self.assertEqual(len(self.server.port.ui), 1)             # welcome UI (see test_mcast_server)
+        finally:
+            stranger.close()
+
+
+class TestMcastServerRing(McastEnv):
+    """ Ist-Zustand, Fragen 3/4 (B3, B4): three servers that know the same member forward a frame in a circle. """
+
+    def test_three_servers_loop(self):
+        a = Member('MD1AAA')
+        servers = []
+        try:
+            # S0 <- MD1AAA; each server has the next one as a member 'MD8S<n>', all know MD1AAA
+            socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(3)]
+            for s in socks:
+                s.bind((LOCAL, 0))
+            addrs = [s.getsockname() for s in socks]
+            for s in socks:
+                s.close()
+            for n in range(3):
+                nxt = addrs[(n + 1) % 3]
+                cfg = mcast_cfg(members={'MD1AAA': a.addr, f'MD8S{n}': nxt}, server_call=f'MD0SV{n}')
+                srv = UdpServer(self, cfg)
+                srv.sock.close()                                     # rebind to the reserved address
+                srv.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                srv.sock.bind(addrs[n])
+                srv.sock.setblocking(False)
+                srv.port.device = srv.sock
+                servers.append(srv)
+            a.send(addrs[0], b'loop')
+            handled = 0
+            for _round in range(6):
+                for srv in servers:
+                    handled += srv.pump(wait=0.05)
+            self.assertGreaterEqual(handled, 6)                     # still circulating after 6 rounds
+            # and each server now believes MD1AAA sits behind its predecessor (address taken over, B3)
+            self.assertEqual(servers[0].srv.get_member_ip('MD1AAA'), addrs[2])
+        finally:
+            a.close()
+            for srv in servers:
+                srv.close()
+
+
+if __name__ == '__main__':
+    unittest.main()
