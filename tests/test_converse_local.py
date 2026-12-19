@@ -107,5 +107,24 @@ class TestCharacterization(_Base):
         self.assertTrue(self.sent_a)
 
 
+class TestFixes(_Base):
+    """V0 fixes F1-F7 (report berichte/BERICHT_CONVERSE_ANALYSE.md, section 2.5)."""
+
+    def test_f1_leave_only_once(self):
+        # conn_cleanup() -> cli_conn_cleanup() runs on every cron tick in L3 state 0
+        for _ in range(3):
+            self.a.cli_conn_cleanup()
+        out = text(self.sent_b)
+        self.assertEqual(out.count('is leaving the Converse'), 1)
+        self.assertNotIn('None:', out)
+        self.assertEqual(self.lc.get_participant_count(), 1)
+
+    def test_f1_cleanup_after_quit_is_silent(self):
+        self.a.cli_exec(b'/Q\r')
+        self.sent_b.clear()
+        self.a.cli_conn_cleanup()
+        self.assertEqual(self.sent_b, [])
+
+
 if __name__ == '__main__':
     unittest.main()

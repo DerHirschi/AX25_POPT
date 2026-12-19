@@ -76,6 +76,9 @@ class LocalConverse:
     def remove_participant(self, connection):
         """Entfernt einen Teilnehmer aus dem Kanal"""
         conn_id = int(connection.ch_index)
+        if conn_id not in self._participants:
+            # Already left: conn_cleanup() runs on every cron tick in L3 state 0
+            return
         ch_id, ch = self._get_members_channel(connection)
         self.broadcast_sysMsg_to_converse(
             f"{ch_id}:{connection.to_call_str} is leaving the Converse".encode('UTF-8', 'ignore'),
