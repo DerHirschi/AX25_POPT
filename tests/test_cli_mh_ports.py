@@ -2,7 +2,7 @@ import cli  # noqa: F401
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from cli.cli_units import fmt_distance
 from cli_fake import make_cli
@@ -45,9 +45,15 @@ class TestMhAllPorts(unittest.TestCase):
 
 class TestUnits(unittest.TestCase):
     def test_fmt_distance(self):
-        self.assertEqual(fmt_distance(12.6), '13 km')
-        self.assertEqual(fmt_distance(0), '')
-        self.assertEqual(fmt_distance(None), '')
+        self.assertEqual(fmt_distance(12.6, 'metric'), '13 km')
+        self.assertEqual(fmt_distance(12.6, 'imperial'), '8 mi')
+        self.assertEqual(fmt_distance(0.85, 'metric'), '850 m')
+        for unknown in (0, -1, None, 'x'):
+            self.assertEqual(fmt_distance(unknown, 'metric'), '', unknown)
+
+    def test_default_follows_config(self):
+        with patch('cfg.popt_config.POPT_CFG.get_unit_cfg', return_value={'unit_system': 'imperial'}):
+            self.assertEqual(fmt_distance(16.1), '10 mi')
 
 
 if __name__ == '__main__':

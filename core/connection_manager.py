@@ -4,6 +4,7 @@ from UserDB.UserDBmain import USER_DB
 from cfg.constant import CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_TASK_FWD, CLI_TYP_BOX, SERVICE_CH_START
 from cfg.default_config import getNew_ConnHistory_struc
 from cfg.logger_config import logger, LOG_BOOK
+from cfg.log_helpers import fmt_logbook
 from cfg.popt_config import POPT_CFG
 
 
@@ -49,13 +50,9 @@ class ConnectionManager:
         path        = list(connection.via_calls)
         if connection.is_incoming_connection:
             msg = f'*** Connected fm {call_str}'
-            lb_msg_1 = f'CH {ch_id} - {str(connection.my_call_str)}: *** Connected fm {call_str}'
         else:
             msg = f'*** Connected to {call_str}'
-            lb_msg_1 = f'CH {ch_id} - {str(connection.my_call_str)}: *** Connected to {call_str}'
-        lb_msg = f"CH {ch_id} - {str(connection.my_call_str)}: - {str(connection.uid)} - Port: {int(connection.port_id)}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(lb_msg_1)
+        # logbook line: written by send_sys_Msg_to_gui below (one line per event)
         # GUI Stuff
         connection.send_sys_Msg_to_gui(msg)
         if self._gui():
@@ -87,10 +84,7 @@ class ConnectionManager:
         call_str = str(conn.to_call_str)
         ch_id = int(conn.ch_index)
         msg = f'*** Disconnected fm {call_str}'
-        lb_msg = f"CH {ch_id} - {str(conn.my_call_str)}: - {str(conn.uid)} - Port: {int(conn.port_id)}"
-        lb_msg_1 = f"CH {ch_id} - {str(conn.my_call_str)}: *** Disconnected fm {call_str}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(lb_msg_1)
+        LOG_BOOK.info(fmt_logbook(ch_id, conn.my_call_str, msg, conn.uid, int(conn.port_id)))
         #conn.send_sys_Msg_to_gui(msg)
         if ch_id:
             if self._gui():
@@ -266,7 +260,7 @@ class ConnectionManager:
             self.insert_new_connection_PH(new_conn=connection, ind=channel, is_service=is_service)
             # connection.link_connection(link_conn) # !!!!!!!!!!!!!!!!!
             user_db_ent = USER_DB.get_entry(dest_call, add_new=False)
-            lb_msg = f"CH {int(connection.ch_index)} - {str(connection.my_call_str)}: - {str(connection.uid)} - Port: {int(connection.port_id)}"
+            # logbook line: written by send_sys_Msg_to_gui (one line per event)
             if user_db_ent:
                 if user_db_ent.Name:
                     ret_msg = f'*** Link Setup to {dest_call} '
@@ -275,18 +269,13 @@ class ConnectionManager:
                     if user_db_ent.Distance:
                         ret_msg += f' - {round(user_db_ent.Distance)} km '
                     ret_msg += f'> Port {port_id}'
-                    LOG_BOOK.info(lb_msg)
-                    LOG_BOOK.info(f'CH {int(connection.ch_index)} - {str(connection.my_call_str)}: {ret_msg}')
                     connection.send_sys_Msg_to_gui('\r' + ret_msg + '\r')
                     return connection , '\r' + ret_msg + '\r'
-            LOG_BOOK.info(lb_msg)
-            LOG_BOOK.info(f'CH {int(connection.ch_index)} - {str(connection.my_call_str)}: *** Link Setup to {dest_call} > Port {port_id}')
             connection.send_sys_Msg_to_gui(f'\r*** Link Setup to {dest_call} > Port {port_id}\r')
             return connection, f'\r*** Link Setup to {dest_call} > Port {port_id}\r'
-        lb_msg = f"CH {int(channel)} - {str(own_call)}: - {str(dest_call) + ' ' + '>'.join(via_calls)} - Port: {int(port_id)}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(
-            f'CH {int(channel)} - {str(own_call)}: *** Busy. No free SSID available. > Port {int(port_id)}')
+        LOG_BOOK.info(fmt_logbook(int(channel), own_call, '*** Busy. No free SSID available.',
+                                  ' '.join([str(dest_call)] + (['>'.join(via_calls)] if via_calls else [])),
+                                  int(port_id)))
         return False, '\r*** Busy. No free SSID available.\r'
 
     def get_connections_by_uid(self, uid: str):

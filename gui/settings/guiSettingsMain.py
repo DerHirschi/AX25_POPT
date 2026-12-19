@@ -4,7 +4,7 @@ FIXME:
     - Keine sysMSG für änderung d Port-Settings.(Nur neue o gelöschte Ports werden returned)
 """
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -36,7 +36,7 @@ class SettingsMain(tk.Toplevel):
                       f"{win_height}+"
                       f"{root_win.main_win.winfo_x()}+"
                       f"{root_win.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
+        self.protocol("WM_DELETE_WINDOW", self._abort_btn)    # closing the window = cancel (asks on changes)
         # self.attributes("-topmost", True)
         self.resizable(True, True)
         try:
@@ -152,12 +152,17 @@ class SettingsMain(tk.Toplevel):
 
     ################################################
     def _save_cfg(self):
+        """ Saves every tab; returns the name of the first tab with input errors ('' = none). """
         reinit_tr       = False
         set_tag         = False
+        error_tab       = ''
         for strTab_name, tab in self._tab_list.items():
             if not (hasattr(tab, 'save_config')):
                 continue
-            if tab.save_config():
+            saved = tab.save_config()
+            if getattr(tab, 'errors', None) and not error_tab:
+                error_tab = strTab_name
+            if saved:
                 # FIXME: Keine sysMSG für änderung d. Station-Settings. (Nur neue o geänderte Calls werden returned)
                 self._root_win.sysMsg_to_monitor(
                     get_strTab('setting_saved', self._lang).format(get_strTab(strTab_name, self._lang))
@@ -173,23 +178,45 @@ class SettingsMain(tk.Toplevel):
             self._root_win.tabbed_sideFrame.update_mon_port_id()
         if set_tag:
             self._root_win.set_text_tags()
+        return error_tab
 
+    def _show_error_tab(self, error_tab: str):
+        """ Input errors: stay open, show the tab and say so in the monitor. """
+        tab = self._tab_list.get(error_tab)
+        if tab is not None:
+            self._tabControl.select(tab)
+        self._root_win.sysMsg_to_monitor(
+            get_strTab('cfg_settings_not_saved', self._lang).format(get_strTab(error_tab, self._lang).strip()))
+
+    def has_changes(self) -> bool:
+        """ True when a tab that can tell (has_changes) has unsaved changes. """
+        for tab in self._tab_list.values():
+            check = getattr(tab, 'has_changes', None)
+            if callable(check) and check():
+                return True
+        return False
 
     ################################################
     def _ok_btn(self):
-        # self._root_win.set_text_tags()
-        # self._root_win.tabbed_sideFrame.update_mon_port_id()
-        self._root_win.sysMsg_to_monitor(get_strTab('hin1', self._lang))
-        self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
-        self.destroy_win()
+        """ OK = save and close (user decision, DEV-Config K7). With input errors the window stays open. """
+        if self._save_btn():
+            self.destroy_win()
 
-    def _save_btn(self):
-        self._save_cfg()
+    def _save_btn(self) -> bool:
+        error_tab = self._save_cfg()
         POPT_CFG.save_PORT_CFG_to_file()
         POPT_CFG.save_MAIN_CFG_to_file()
+        if error_tab:
+            self._show_error_tab(error_tab)
+            return False
         self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+        return True
 
     def _abort_btn(self):
+        """ Cancel asks first when a tab reports unsaved changes. """
+        if self.has_changes() and not messagebox.askyesno(
+                get_strTab('cancel', self._lang).strip(), get_strTab('cfg_discard_changes', self._lang), parent=self):
+            return
         self._root_win.sysMsg_to_monitor(get_strTab('hin2', self._lang))
         self.destroy_win()
 

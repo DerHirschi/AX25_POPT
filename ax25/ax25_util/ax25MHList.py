@@ -18,7 +18,7 @@ from collections import deque
 from datetime import datetime
 
 from UserDB.UserDBmain import USER_DB
-from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict
+from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict, write_file_atomic
 from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
@@ -229,12 +229,8 @@ class MHList:
             tmp_mh = copy.deepcopy(self._MH_db)
         for k in list(tmp_mh.keys()):
             tmp_mh[k] = cleanup_obj_dict(tmp_mh[k])
-        try:
-            with open(CFG_mh_data_file, 'wb') as outp:
-                pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL)
-        except FileNotFoundError:
-            with open(CFG_mh_data_file, 'xb') as outp:
-                pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL)
+        # atomic: a failing dump no longer truncates the MH file
+        write_file_atomic(CFG_mh_data_file, lambda outp: pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL))
         logger.info('MH: Save MH complete')
 
     ###############################

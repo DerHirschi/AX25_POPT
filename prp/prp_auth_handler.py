@@ -43,7 +43,7 @@ class PRPAuthHandler:
 
     def is_authenticated(self, call_str: str):
         if call_str != self._call:
-            logger.warning(f"PRP Auth: Call stimmt mit Auth-Call überein: {self._prp_root.uid}")
+            logger.warning(f"PRP Auth: call equals auth call ({self._prp_root.uid})")
             logger.warning(f"PRP Auth: Auth-Call: {self._call} <> Request-Call: {call_str}")
             return False
         return self._state_manager.get_own('login_ok')
@@ -56,7 +56,7 @@ class PRPAuthHandler:
         pwd = password or self._server_password
         if not pwd:
             # Ohne Passwort kein Login (vorher: AttributeError im GUI-Thread)
-            logger.warning(f"PRP Auth: Kein Passwort für {self._call} hinterlegt – Login nicht möglich")
+            logger.warning(f"PRP Auth: no password stored for {self._call}, login not possible")
             return False
         # Password-Handling (später aus GUI/DB)
         self._password_hash = hashlib.sha256(str(pwd).encode()).digest()
@@ -117,7 +117,7 @@ class PRPAuthHandler:
     def _receive_challenge(self, nonce: bytes):
         """Client: Empfängt Nonce"""
         if len(nonce) != 16:
-            logger.warning("PRP Auth: Ungültige Nonce-Länge")
+            logger.warning(f"PRP Auth: invalid nonce length ({self._prp_root.uid})")
             return
 
         self._login_nonce = nonce
@@ -137,14 +137,14 @@ class PRPAuthHandler:
     def _verify_response(self, response: bytes):
         """Server: Prüft Client-Response"""
         if not self._login_nonce:
-            logger.error("PRP Auth: Keine Nonce vorhanden für Verifikation")
+            logger.warning(f"PRP Auth: no nonce for verification ({self._prp_root.uid})")
             return
 
         server_pw = self._server_password
         if not server_pw:
             # Kein (oder leeres) Passwort für diese Station: Login ablehnen. Vorher AttributeError,
             # der den Port-Thread beendet hat; ein leeres Passwort hätte jeden durchgelassen.
-            logger.warning(f"PRP Auth: Kein Passwort für {self._call} hinterlegt – Login abgelehnt "
+            logger.warning(f"PRP Auth: no password stored for {self._call}, login refused "
                            f"(UID: {self._prp_root.uid})")
             report_conn(self._sec_conn(), 'prp', 'login_fail', reason='no password')
             self.admin_sig.set_rx_key(None)
@@ -197,7 +197,7 @@ class PRPAuthHandler:
         self._state_manager.set_own('login_ok', False)
         self.admin_sig.set_rx_key(None)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)
-        logger.info(f"PRP Auth: Logout bestätigt – UID: {self._prp_root.uid}")
+        logger.info(f"PRP Auth: logout confirmed ({self._prp_root.uid})")
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""
