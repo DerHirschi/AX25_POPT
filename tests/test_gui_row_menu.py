@@ -35,6 +35,15 @@ class TestModel(unittest.TestCase):
         lines = rm.resolve((('action', 'u', mock.Mock(), 'call'),), {'call': '-'}, TR)
         self.assertFalse(lines[0][2])
 
+    def test_transform_and_condition(self):
+        self.assertEqual(rm.call_from_shown('ALIAS:MD1TES-7 *'), 'MD1TES-7')
+        self.assertEqual(rm.call_from_shown(''), '')
+        lines = rm.resolve((('copy', 'c', 'node', rm.call_from_shown),
+                            ('action', 'u', mock.Mock(), '#iid', lambda v: v['#iid'] == 'A')),
+                           {'node': 'X:MD1TES', '#iid': 'B'}, TR)
+        self.assertEqual(lines[0][3], 'MD1TES')
+        self.assertFalse(lines[1][2])
+
     def test_texts(self):
         self.assertEqual(rm.rows_text([['a', 1], ['b', None]]), 'a\t1\nb\t')
         self.assertEqual(rm.base_call('md1tes-12*'), 'MD1TES')

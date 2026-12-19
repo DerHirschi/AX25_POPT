@@ -9,6 +9,7 @@ from gui.routing.status_model import link_state
 from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, source_text, lock_text, \
     link_off_from_auto, is_auto_link
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag, STATE_SYMBOL
+from gui.gui_classes.row_menu_model import call_from_shown
 from gui.routing.link_dialog import LinkDialog, port_choices
 
 COLUMNS = [
@@ -61,7 +62,11 @@ class LinksTab(ttk.Frame):
         pane.add(self.table, weight=3)
         pane.add(detail, weight=2)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
-        self.table.context_menu([(s('rt_btn_take_auto'), lambda _iid: self._take_auto())])
+        # RM4: only what has a dialog / question (take auto link, quality); disconnect, on/off and measure stay
+        # buttons (no question there)
+        self.table.row_menu([('action', 'rt_btn_take_auto', lambda _iid: self._take_auto()),
+                             ('action', 'rt_btn_quality', lambda _iid: self._set_quality()), ('sep',),
+                             ('copy', 'rm_copy_call', 'call', call_from_shown), ('copy_rows', 'rm_copy_rows')])
         self._snap = {}
 
     def select_item(self, iid: str):

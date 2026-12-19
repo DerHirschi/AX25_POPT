@@ -41,6 +41,7 @@ class RowMenu:
     def lines(self, iid):
         """resolve() result for a row (also used by tests)."""
         values = dict(self._tree.set(iid))
+        values['#iid'] = iid
         selection = self._tree.selection()
         rows_iids = [i for i in selection] if iid in selection else [iid]
         rows_iids.sort(key=self._tree.index)

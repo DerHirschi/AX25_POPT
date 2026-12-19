@@ -15,6 +15,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.config import CHECK_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, Tooltip, fmt_age, fmt_clock, fmt_bytes
+from gui.gui_classes.row_menu_model import call_from_shown
 from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, recheck_text, \
     until_of, verify_due, fmt_until, collect_limits
 
@@ -82,6 +83,8 @@ class CheckTab(ttk.Frame):
         self._btn_check = ttk.Button(bar, text=s('rt_btn_check_via'), command=self._check)
         self._btn_check.pack(side=tk.RIGHT, padx=2)
         self.pairs = SortableTree(right, PAIR_COLUMNS, height=5)
+        self.pairs.row_menu([('copy', 'rt_copy_dest', 'dest', call_from_shown),
+                             ('copy', 'rt_copy_link', 'nbr', call_from_shown), ('copy_rows', 'rm_copy_rows')])
         self.pairs.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
         self.pairs.tree.bind('<<TreeviewSelect>>', lambda _e: self._selected_changed())
         bottom = ttk.Frame(pane)
