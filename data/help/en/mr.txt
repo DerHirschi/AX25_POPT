@@ -1,0 +1,5 @@
+# PoPT CLI help (mr, en) - lines <= 79 chars, see data/help/README.txt
+@short Mark your messages as read
+@syntax MR
+@see LN, KM
+Marks all your personal messages as read and shows how many were new.

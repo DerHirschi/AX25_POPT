@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (sb, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bulletin senden
+@syntax SB <rubrik>
+@syntax SB <rubrik>@<verteiler>
+@see SP, L@, LB
+Sendet ein Bulletin in die Rubrik <rubrik>. Ohne Leerzeichen schreiben
+(<rubrik>@<verteiler>). Ohne Verteiler oder mit einem lokalen Verteiler
+bzw. einer lokalen Rubrik dieser Mailbox bleibt es lokal, sonst wird es
+weitergeleitet.
+Danach fragt PoPT nach dem Titel (leerer Titel bricht ab) und dem Text.
+Den Text mit /EX oder Strg-Z in einer eigenen Zeile beenden.
+Beispiel:
+  SB ALL@WW

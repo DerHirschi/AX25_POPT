@@ -1,0 +1,39 @@
+"""
+Tk-free model of the settings tab "GPIO" (K7, gui/settings/guiGPIO_Settings.py).
+
+gpio_cfg = {'pin_<n>': {'pin', 'pin_dir_in', 'polarity_high', 'value', 'task_name', 'task_timer',
+                        'blink', 'hold_timer'}} – edited in the pin setup window
+(gui/settings/guiGPIO_PinSetup.py), which saves itself and tells the tab; the tab shows the
+table and, on "Save"/"OK", re-initialises the GPIO only if a pin was changed.
+"""
+
+
+def rows(gpio_cfg: dict, read_value=None) -> list:
+    """ One row per pin, sorted by pin number:
+    (pin, direction 'in'/'out', polarity 'high'/'low', init value, current value, blink, hold, function)
+    read_value(pin) -> value or None (None = not available). """
+    out = []
+    for _name, cfg in dict(gpio_cfg or {}).items():
+        cfg = cfg or {}
+        try:
+            pin = int(cfg.get('pin', 0))
+        except (TypeError, ValueError):
+            continue
+        value = None
+        if read_value is not None:
+            try:
+                value = read_value(pin)
+            except Exception:       # a broken sysfs/pinctrl read must not break the table
+                value = None
+        init = cfg.get('value', False)
+        out.append((
+            pin,
+            'in' if cfg.get('pin_dir_in', False) else 'out',
+            'high' if cfg.get('polarity_high', 1) else 'low',
+            '' if init is None else ('1' if init else '0'),
+            '' if value is None else str(value),
+            cfg.get('blink', 1),
+            cfg.get('hold_timer', 0),
+            str(cfg.get('task_name', '') or ''),
+        ))
+    return sorted(out)
