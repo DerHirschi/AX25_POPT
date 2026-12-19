@@ -13,7 +13,7 @@ from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
-from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP
+from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX
 from cli.cli_commands.cli_cmd_infos import CliCmdInfos
 from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
@@ -869,17 +869,36 @@ class DefaultCLI(object):
             logger.error(self._logTag + f"alias config: {ex!r}")
             return {}
 
+    # CLI types without C/C!: the only way to another own station is a sysop alias
+    # 'C <station>' (user decision N18/7, KOORDINATION>CLI-25). Factory default: no way out.
+    ALIAS_ONLY_LINK_TYPES = (CLI_TYP_BOX,)
+
     def _try_alias(self, word: str):
         """ No command matched the word: 1. command alias of the sysop for this CLI type,
-            2. own PoPT station by call or alias (= C <word>). Exact word only.
-            The alias line runs with the rights of the user and is never expanded again.
-            None = no alias. """
+            2. own PoPT station by call or alias (= C <word>, not in ALIAS_ONLY_LINK_TYPES).
+            Exact word only. An alias 'C <station>' to an own station is released by the sysop
+            and needs no CONNECT right; any other alias line runs with the rights of the user.
+            An alias is never expanded again. None = no alias. """
         if self._alias_running:
             return None
+        alias_only = self.cli_name in self.ALIAS_ONLY_LINK_TYPES
         expansion = cli_alias.expand(self._alias_cfg(), self.cli_name, word)
         if expansion:
             words = expansion.split(' ')
             enc = self._encoding[0]
+            if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()):
+                params = self._parameter
+                self._parameter = [words[1].upper().encode(enc, 'ignore')]
+                ret = self._connect_local()
+                if ret is not None:
+                    self._log_cmd('CONNECT', cmd_log.RES_OK)
+                    return ret
+                self._parameter = params
+                if alias_only:
+                    return '\r # Only local stations\r'
+            elif alias_only and (words[0].upper() == 'C!' or 'CONNECT'.startswith(words[0].upper())):
+                # no AX.25 connect (C, C!, CONNECT) from these CLIs, not even through an alias
+                return '\r # Only local stations\r'
             self._cmd = words[0].upper().encode(enc, 'ignore')
             self._parameter = [w.encode(enc, 'ignore') for w in words[1:]] + list(self._parameter)
             self._alias_running = True
@@ -887,7 +906,7 @@ class DefaultCLI(object):
                 return self._find_cmd()
             finally:
                 self._alias_running = False
-        if 'CONNECT' in self.get_allowed_cmds():
+        if not alias_only and 'CONNECT' in self.get_allowed_cmds():
             params = self._parameter
             self._parameter = [str(word).upper().encode('ASCII', 'ignore')]
             ret = self._connect_local()      # the core decides what a local station is

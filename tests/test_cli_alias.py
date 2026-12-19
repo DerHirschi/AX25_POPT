@@ -199,6 +199,68 @@ class TestAliasCli(unittest.TestCase):
         self.assertIn('no alias', run(c, 'ALIAS - X1'))
 
 
+class TestBoxAliasOnly(unittest.TestCase):
+    """ User decision N18/7 (KOORDINATION>CLI-25): no C/C! in the BBS; the only way to another
+        own station is an alias the sysop set up. Factory default: no way out. """
+    def setUp(self):
+        self.cfg = {}
+        self.link = FakeEngine()
+        self.patches = [patch('cfg.popt_config.POPT_CFG.get_cli_alias_cfg', create=True,
+                              side_effect=lambda: self.cfg)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def box(self, **kw):
+        c, _ = make_cli('BOX', **kw)
+        c._port_handler = MagicMock()
+        c._port_handler.get_routing_engine.return_value = self.link
+        c.change_cli_state = MagicMock()
+        return c
+
+    def test_factory_default_closed(self):
+        c = self.box()
+        self.assertNotIn('CONNECT', c.get_allowed_cmds())
+        self.assertNotIn('C!', c.get_allowed_cmds())
+        for word in ('BBS', 'MD2BOX', 'SAW'):
+            self.assertIn('not know', run(c, word))
+        self.assertEqual(self.link.calls, [])
+
+    def test_sysop_alias_is_the_way_out(self):
+        self.cfg = {'BOX': {'NODE': 'C MD2BOX', 'FAR': 'C MD1ABC', 'EX': 'C! MD2BOX', 'LS': 'CSTAT'}}
+        c = self.box()
+        self.assertEqual(run(c, 'NODE'), '')                       # no CONNECT right needed
+        self.assertEqual(self.link.calls, ['MD2BOX'])
+        c.change_cli_state.assert_called_once_with(4)
+        self.assertIn('Only local stations', run(c, 'FAR'))        # never AX.25 from the BBS
+        self.assertIn('Only local stations', run(c, 'EX'))
+        self.assertEqual(self.link.calls, ['MD2BOX', 'MD1ABC'])
+        c._statistics_cmds.cmd_cstat = MagicMock(return_value='CSTATOUT')
+        entry = c._command_set['CSTAT']
+        c._command_set['CSTAT'] = (entry[0], c._statistics_cmds.cmd_cstat) + tuple(entry[2:])
+        self.assertEqual(run(c, 'LS'), 'CSTATOUT')                 # other aliases: normal commands
+
+    def test_alias_list_in_bbs(self):
+        self.cfg = {'BOX': {'NODE': 'C MD2BOX'}}
+        out = run(self.box(), 'ALIAS')
+        self.assertIn('NODE       C MD2BOX', out)
+        self.assertNotIn('Local', out)                             # no station by name in the BBS
+        self.assertIn('Local', run(self.box(sysop=True), 'ALIAS'))
+
+    def test_node_alias_to_local_without_connect_right(self):
+        self.cfg = {'NODE': {'BBS': 'C MD2BOX'}}
+        c, _ = make_cli('NODE', allowed=['QUIT', 'BYE', 'HELP'])
+        c._port_handler = MagicMock()
+        c._port_handler.get_routing_engine.return_value = self.link
+        c.change_cli_state = MagicMock()
+        self.assertEqual(run(c, 'BBS'), '')                        # released by the sysop
+        self.assertIn('not know', run(c, 'SAW'))                   # no auto target without CONNECT
+        self.assertEqual(self.link.calls, ['MD2BOX'])
+
+
 class TestWithoutLocalLink(unittest.TestCase):
     def test_nothing_changes(self):
         """ Engine without local_connect (ai-dev before 53fbc874) or no engine: C and unknown

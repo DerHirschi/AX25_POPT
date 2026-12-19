@@ -53,6 +53,9 @@ class CliCmdAlias(CliModulBase):
             for alias in sorted(aliases):
                 out += f' {alias:<10} {aliases[alias]}\r'
         sysop = self._is_sysop()
+        if not sysop and typ in getattr(self._cliMain, 'ALIAS_ONLY_LINK_TYPES', ()):
+            # BBS: stations are no target by name, only the aliases above lead out
+            return out or f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
         # users see only reachable stations: switched on, not hidden, with a CLI
         stations = [st for st in self._cliMain._local_stations()
                     if sysop or (st.get('enabled', True) and not st.get('hidden')
