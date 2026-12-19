@@ -23,6 +23,8 @@ VIEWS = ('timeline', 'profile', 'heatmap')
 EVENT_COLUMNS = [('time', 'rt_col_time', 130, tk.CENTER), ('kind', 'rt_col_kind', 70, tk.CENTER),
                  ('link', 'rt_col_link', 90), ('text', 'rt_col_content', 600)]
 BYTE_METRICS = ('overhead_bytes', 'payload_bytes')
+# R2 metrics: history_stats gives rtt_* in ms and link_up_pct in % already - only the unit is added
+UNIT_METRICS = {'rtt_mean': 'ms', 'rtt_max': 'ms', 'link_up_pct': '%'}
 
 
 class StatsTab(ttk.Frame):
@@ -46,9 +48,9 @@ class StatsTab(ttk.Frame):
         self._range.pack(side=tk.LEFT, padx=(2, 8))
         self._range.bind('<<ComboboxSelected>>', lambda _e: self.load())
         ttk.Label(bar, text=s('rt_lbl_metric')).pack(side=tk.LEFT)
-        self._metric_names = [s(f'rt_metric_{m}') for m in hs.METRICS]
+        self._metric_names = [s(f'rt_metric_{m}') for m in hs.ALL_METRICS]
         self._metric = ttk.Combobox(bar, values=self._metric_names, width=24, state='readonly')
-        self._metric.current(hs.METRICS.index('route_changes'))
+        self._metric.current(hs.ALL_METRICS.index('route_changes'))
         self._metric.pack(side=tk.LEFT, padx=(2, 8))
         self._metric.bind('<<ComboboxSelected>>', lambda _e: self._metric_changed())
         ttk.Label(bar, text=s('rt_col_link')).pack(side=tk.LEFT)
@@ -119,12 +121,12 @@ class StatsTab(ttk.Frame):
         self._win.submit(load_history, engine.history.path, time.time() - days * 86400, on_done=done)
 
     def _metric_changed(self):
-        if self._selected_metric() not in hs.LINK_METRICS:
+        if self._selected_metric() not in hs.ALL_LINK_METRICS:
             self._link.current(0)
         self._draw()
 
     def _selected_metric(self) -> str:
-        return hs.METRICS[max(0, self._metric.current())]
+        return hs.ALL_METRICS[max(0, self._metric.current())]
 
     def _selected_link(self) -> str:
         return '' if self._link.current() <= 0 else self._link.get()
@@ -156,7 +158,7 @@ class StatsTab(ttk.Frame):
     def _draw(self):
         s = self._getTabStr
         metric = self._selected_metric()
-        link = self._selected_link() if metric in hs.LINK_METRICS else ''
+        link = self._selected_link() if metric in hs.ALL_LINK_METRICS else ''
         if self._colorbar is not None:
             self._colorbar.remove()
             self._colorbar = None
@@ -206,6 +208,9 @@ class StatsTab(ttk.Frame):
             self._colorbar.ax.tick_params(colors=self._fg, labelsize=8)
         if metric in BYTE_METRICS and view != 'heatmap':
             ax.yaxis.set_major_formatter(lambda v, _pos: fmt_bytes(int(v)))
+        elif metric in UNIT_METRICS and view != 'heatmap':
+            unit = UNIT_METRICS[metric]
+            ax.yaxis.set_major_formatter(lambda v, _pos: f'{v:g} {unit}')
         ax.set_title(title, fontsize=10)
         if view != 'heatmap':
             ax.grid(axis='y', color=self._grid, linewidth=0.5, alpha=0.6)

@@ -1,36 +1,18 @@
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiToplevelBase import PoPTToplevel
 
 
-class KeyBindsHelp(tk.Toplevel):
+class KeyBindsHelp(PoPTToplevel):
     def __init__(self, main_win):
         self._lang = POPT_CFG.get_guiCFG_language()
-        tk.Toplevel.__init__(self, master=main_win.main_win)
+        # settings slot 'keybinds' (open_settings_window): no manager_attr, see destroy_win
+        super().__init__(main_win, title=get_strTab('key_title', self._lang), size=(600, 280),
+                         offset=(0, 0), resizable=(False, False))
         self.main_cl    = main_win
-        self.style      = main_win.style
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        self.win_height = 280
-        self.win_width  = 600
-        self.title(self._getTabStr('key_title'))
-        # self.geometry("{}x{}".format(self.win_width, self.win_height))
-        self.geometry(f"{self.win_width}x"
-                      f"{self.win_height}+"
-                      f"{self.main_cl.main_win.winfo_x()}+"
-                      f"{self.main_cl.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-        self.resizable(False, False)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
         ##########################
         main_f = ttk.Frame(self)
         main_f.pack(fill=tk.BOTH, expand=True)

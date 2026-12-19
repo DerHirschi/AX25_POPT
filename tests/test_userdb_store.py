@@ -1,0 +1,304 @@
+"""DEV-UserDB R0: characterization tests of UserDB load/save (UserDB/UserDBmain.py).
+
+Pins the behaviour that stays: JSON round trip, fallback to the old pickle file, unknown fields,
+SSID lookup. All calls are invented (MD<n>xxx); everything runs in an empty temp data dir.
+"""
+import json
+import os
+import pickle
+import unittest
+
+from cfg_tmpdir import TmpDataDirMixin
+import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+
+
+OLD_FIELDS = (
+    'AXIP', 'Alias', 'BBS', 'CText', 'Call', 'Connects', 'Distance', 'Email', 'Encoding', 'HTTP', 'Info', 'LOC',
+    'Land', 'Language', 'Lat', 'Lon', 'NODE', 'Name', 'Other', 'PRmail', 'QRG1', 'QRG2', 'QRG3', 'QRG4', 'QRG5',
+    'QTH', 'SSID', 'Software', 'Sysop_Call', 'TYP', 'ZIP', 'auth_password', 'bbs_newUser', 'blocked', 'call_str',
+    'cli_sidestop', 'last_conn', 'last_edit', 'max_pac', 'pac_len', 'prp_auto_login', 'prp_cli_esc_always',
+    'prp_handshake_always', 'rights', 'routes', 'software_str', 'sys_pw', 'sys_pw_autologin', 'sys_pw_parm',
+    'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
+)
+
+
+def _write_json(data, path='data/UserDB.json'):
+    with open(path, 'w') as file:
+        json.dump(data, file)
+
+
+def _new_db():
+    from UserDB.UserDBmain import UserDB
+    return UserDB()
+
+
+class UserDBLoadTest(TmpDataDirMixin, unittest.TestCase):
+    def test_no_files_gives_only_all_entry(self):
+        db = _new_db()
+        self.assertEqual(list(db.db.keys()), ['ALL'])
+
+    def test_json_roundtrip(self):
+        _write_json({'MD1ABC': {'call_str': 'MD1ABC', 'Call': 'MD1ABC', 'SSID': 0, 'Name': 'Erika',
+                                'QTH': 'Musterstadt', 'LOC': 'JO50AB', 'Connects': 3}})
+        db = _new_db()
+        ent = db.get_entry('MD1ABC', add_new=False)
+        self.assertEqual((ent.Name, ent.QTH, ent.LOC, ent.Connects), ('Erika', 'Musterstadt', 'JO50AB', 3))
+        db.save_data()
+        db2 = _new_db()
+        self.assertEqual(db2.get_entry('MD1ABC', add_new=False).Name, 'Erika')
+
+    def test_unknown_fields_are_dropped_on_load(self):
+        # Behaviour of all versions so far (report U12); kept until the format round R2.
+        _write_json({'MD1ABC': {'call_str': 'MD1ABC', 'Call': 'MD1ABC', 'SSID': 0, 'no_such_field': 1}})
+        db = _new_db()
+        self.assertFalse(hasattr(db.get_entry('MD1ABC', add_new=False), 'no_such_field'))
+
+    def test_old_pickle_is_read_when_json_is_missing(self):
+        with open('data/UserDB.popt', 'wb') as file:
+            pickle.dump({'MD2ABC': {'call_str': 'MD2ABC', 'Call': 'MD2ABC', 'SSID': 0, 'Name': 'Otto'}}, file, 2)
+        db = _new_db()
+        self.assertEqual(db.get_entry('MD2ABC', add_new=False).Name, 'Otto')
+
+    def test_repair_of_call_and_ssid_from_key(self):
+        _write_json({'MD3ABC-2': {'call_str': 'MD3ABC-2', 'Name': 'X'}})
+        ent = _new_db().get_entry('MD3ABC-2', add_new=False)
+        self.assertEqual((ent.Call, ent.SSID), ('MD3ABC', 2))
+
+
+class UserDBLookupTest(TmpDataDirMixin, unittest.TestCase):
+    def test_ssid_lookup_falls_back_to_base_entry(self):
+        db = _new_db()
+        base = db.get_entry('MD4ABC', add_new=True)
+        self.assertIs(db.get_entry('MD4ABC-7', add_new=True), base)
+
+    def test_ssid_entry_is_preferred_when_it_exists(self):
+        db = _new_db()
+        ssid_ent = db.get_entry('MD5ABC-1', add_new=True)      # heard with SSID first
+        base = db._new_entry('MD5ABC')
+        self.assertIsNot(ssid_ent, base)
+        self.assertIs(db.get_entry('MD5ABC-1', add_new=False), ssid_ent)
+
+    def test_invalid_call_is_not_added(self):
+        db = _new_db()
+        self.assertFalse(db.get_entry('MD1ABCDEFG', add_new=True))
+        self.assertNotIn('MD1ABCDEFG', db.db)
+
+
+class UserDBSaveTest(TmpDataDirMixin, unittest.TestCase):
+    def test_save_writes_all_fields_of_each_entry(self):
+        from UserDB.UserDBmain import Client
+        db = _new_db()
+        db.get_entry('MD6ABC', add_new=True).Name = 'Anna'
+        db.save_data()
+        with open('data/UserDB.json') as file:
+            data = json.load(file)
+        self.assertEqual(data['MD6ABC']['Name'], 'Anna')
+        fields = {a for a in dir(Client) if '__' not in a and not callable(getattr(Client, a))}
+        self.assertTrue(fields <= set(data['MD6ABC']))
+        self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
+
+
+class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
+    """ Report U1: a broken UserDB.json led to an empty DB that the next save wrote over the file. """
+    GOOD = {'MD1ABC': {'call_str': 'MD1ABC', 'Call': 'MD1ABC', 'SSID': 0, 'Name': 'Erika'}}
+
+    def _broken(self, content=b'{"MD1ABC": {"Name": "Eri'):
+        with open('data/UserDB.json', 'wb') as file:
+            file.write(content)
+
+    def test_good_load_writes_backup(self):
+        _write_json(self.GOOD)
+        _new_db()
+        with open('data/UserDB.json.bak') as file:
+            self.assertEqual(json.load(file), self.GOOD)
+
+    def test_broken_file_is_kept_and_not_overwritten_by_save(self):
+        self._broken()
+        db = _new_db()
+        corrupt = [n for n in os.listdir('data') if n.startswith('UserDB.json.corrupt-')]
+        self.assertEqual(len(corrupt), 1)
+        self.assertEqual(self.read_bytes('data/' + corrupt[0]), b'{"MD1ABC": {"Name": "Eri')
+        db.save_data()          # the broken original stays available as the copy
+        self.assertEqual(self.read_bytes('data/' + corrupt[0]), b'{"MD1ABC": {"Name": "Eri')
+
+    def test_broken_file_loads_backup_of_last_good_start(self):
+        _write_json(self.GOOD)
+        _new_db()                                   # good start -> backup
+        self._broken()
+        db = _new_db()
+        self.assertEqual(db.get_entry('MD1ABC', add_new=False).Name, 'Erika')
+
+    def test_two_broken_starts_keep_two_copies(self):
+        self._broken(b'garbage 1')
+        _new_db()
+        self._broken(b'garbage 2')
+        _new_db()
+        corrupt = sorted(n for n in os.listdir('data') if n.startswith('UserDB.json.corrupt-'))
+        self.assertEqual(len(corrupt), 2)
+
+    def test_not_a_dict_counts_as_broken(self):
+        self._broken(b'[1, 2, 3]')
+        db = _new_db()
+        self.assertEqual(list(db.db.keys()), ['ALL'])
+        self.assertTrue(any(n.startswith('UserDB.json.corrupt-') for n in os.listdir('data')))
+
+    def test_empty_file_is_a_new_db_without_copy(self):
+        self._broken(b'')
+        db = _new_db()
+        self.assertEqual(list(db.db.keys()), ['ALL'])
+        self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
+
+    def test_empty_file_loads_backup_and_keeps_it(self):
+        _write_json(self.GOOD)
+        _new_db()                                   # good start -> backup
+        for content in (b'', b'  \n'):
+            self._broken(content)
+            db = _new_db()
+            self.assertEqual(db.get_entry('MD1ABC', add_new=False).Name, 'Erika')
+            with open('data/UserDB.json.bak') as file:
+                self.assertEqual(json.load(file), self.GOOD)
+
+    def test_empty_dict_does_not_replace_backup(self):
+        _write_json(self.GOOD)
+        _new_db()
+        _write_json({})
+        _new_db()
+        with open('data/UserDB.json.bak') as file:
+            self.assertEqual(json.load(file), self.GOOD)
+
+    def test_empty_file_after_empty_start_survives_two_starts(self):
+        _write_json(self.GOOD)
+        _new_db()
+        self._broken(b'')
+        db = _new_db()
+        db.save_data()                              # writes the restored entries again
+        db = _new_db()
+        self.assertEqual(db.get_entry('MD1ABC', add_new=False).Name, 'Erika')
+
+    def test_unreadable_file_blocks_saving(self):
+        from unittest.mock import patch
+        _write_json(self.GOOD)
+        real_open = open
+
+        def fake_open(path, *args, **kwargs):
+            if path == 'data/UserDB.json' and 'r' in (args[0] if args else kwargs.get('mode', 'r')):
+                raise PermissionError(13, 'Permission denied')
+            return real_open(path, *args, **kwargs)
+        with patch('builtins.open', fake_open):
+            db = _new_db()
+        db.get_entry('MD9XYZ', add_new=True)
+        db.save_data()
+        with open('data/UserDB.json') as file:
+            self.assertEqual(json.load(file), self.GOOD)
+
+    def test_new_install_logs_no_error(self):
+        from cfg.logger_config import logger
+        with self.assertNoLogs(logger, level='ERROR') if hasattr(self, 'assertNoLogs') else _NoCtx():
+            _new_db()
+
+
+class UserDBTimeFieldsTest(TmpDataDirMixin, unittest.TestCase):
+    """ Report U2/U3: save_data wrote 'now' as last connection of never connected stations;
+    last_edit of every new entry was the program start. """
+
+    def test_never_connected_stays_empty_after_save_and_load(self):
+        db = _new_db()
+        db.get_entry('MD1ABC', add_new=True)
+        db.save_data()
+        with open('data/UserDB.json') as file:
+            self.assertIsNone(json.load(file)['MD1ABC']['last_conn'])
+        self.assertIsNone(_new_db().get_entry('MD1ABC', add_new=False).last_conn)
+
+    def test_datetime_last_conn_is_still_converted(self):
+        from datetime import datetime
+        db = _new_db()
+        db.get_entry('MD1ABC', add_new=True).last_conn = datetime(2026, 1, 2, 10, 11, 12)
+        db.save_data()
+        with open('data/UserDB.json') as file:
+            self.assertEqual(json.load(file)['MD1ABC']['last_conn'], '02.01.26 10:11:12')
+
+    def test_new_entry_gets_its_own_last_edit(self):
+        from unittest.mock import patch
+        db = _new_db()
+        with patch('UserDB.UserDBmain.conv_time_DE_str', return_value='19.12.26 18:00:00'):
+            ent = db.get_entry('MD2ABC', add_new=True)
+        self.assertEqual(ent.last_edit, '19.12.26 18:00:00')
+        self.assertIn('last_edit', vars(ent))
+
+
+class ClientDefaultsTest(unittest.TestCase):
+    """ Report U4: mutable class defaults were shared between entries. """
+
+    def test_lists_are_not_shared(self):
+        from UserDB.UserDBmain import Client
+        a, b = Client(), Client()
+        for name in ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm'):
+            getattr(a, name).append('MD1ABC')
+            self.assertNotIn('MD1ABC', getattr(b, name), name)
+            self.assertNotIn('MD1ABC', getattr(Client, name), name)
+
+    def test_defaults_unchanged(self):
+        from UserDB.UserDBmain import Client
+        c = Client()
+        self.assertEqual((c.NODE, c.BBS, c.Other, c.routes, c.sys_pw_parm), ([], [], [], [], [5, 80, 'SYS']))
+
+    def test_saved_field_names_unchanged(self):
+        # field set of a saved entry as of ai-dev@cb98a6f8 (52 fields)
+        from cfg.cfg_fnc import convert_obj_to_dict
+        from UserDB.UserDBmain import Client
+        self.assertEqual(sorted(convert_obj_to_dict(Client())), sorted(OLD_FIELDS))
+
+
+class UserDBConcurrencyTest(TmpDataDirMixin, unittest.TestCase):
+    """ Report U5: entries added by another thread while save_data() iterates. """
+
+    def test_add_from_other_thread_during_save(self):
+        import threading
+        from UserDB.UserDBmain import Client
+        db = _new_db()
+        started = []
+
+        class _Trigger(Client):
+            @property
+            def Name(self):
+                # read while save_data() snapshots the entries: a port thread adds a station now
+                if not started:
+                    worker = threading.Thread(target=db.get_entry, args=('MD9NEW',), kwargs={'add_new': True})
+                    started.append(worker)
+                    worker.start()
+                    worker.join(0.3)        # with the lock it waits until the snapshot is done
+                return 'x'
+
+        for n in range(5):
+            db.db[f'MD{n}ABC'] = Client()
+        db.db['MD1TRG'] = _Trigger()
+        from cfg.logger_config import logger
+        with self.assertLogs(logger, level='INFO') as logs:
+            db.save_data()
+        started[0].join(2)
+        self.assertFalse([r for r in logs.records if r.levelname == 'ERROR'], logs.output)
+        with open('data/UserDB.json') as file:
+            saved = json.load(file)
+        self.assertIn('MD1TRG', saved)
+        self.assertIn('MD9NEW', db.db)
+
+
+class UserDBLogTest(TmpDataDirMixin, unittest.TestCase):
+    def test_new_entry_is_not_logged_on_info(self):
+        from cfg.logger_config import logger
+        db = _new_db()
+        with self.assertLogs(logger, level='DEBUG') as logs:
+            db.get_entry('MD7ABC', add_new=True)
+        self.assertEqual([r.levelname for r in logs.records], ['DEBUG'])
+
+
+class _NoCtx:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+if __name__ == '__main__':
+    unittest.main()

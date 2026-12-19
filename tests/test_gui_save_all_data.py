@@ -1,0 +1,27 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""K2 part C (CONFIG>GUI-8): save_all_data() hands the main config to the background writer
+after the GUI state was put into it."""
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from gui.guiMain import guiMain
+
+
+class TestSaveAllData(unittest.TestCase):
+    def test_request_save_after_gui_state(self):
+        order = []
+        fake = SimpleNamespace(
+            monFrame=SimpleNamespace(sysMsg_to_monitor_task=lambda _t: None),
+            _save_GUIvars=lambda: order.append('gui_vars'),
+            _save_pw_pos=lambda: order.append('pw_pos'),
+            guiChannels=SimpleNamespace(save_Channel_Vars=lambda: order.append('channels')),
+        )
+        with mock.patch.object(guiMain.POPT_CFG, 'request_save', side_effect=lambda: order.append('save')) as rs:
+            guiMain.PoPT_GUI_Main.save_all_data(fake)
+        rs.assert_called_once_with()
+        self.assertEqual(order, ['gui_vars', 'pw_pos', 'channels', 'save'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,8 +1,19 @@
 # PoPT CLI-Hilfe (user, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
-@short Benutzerdatenbank: Liste oder ein Eintrag
-@syntax USER [call]
-@see NAME, QTH, LOC
-Ohne Rufzeichen: alle Rufzeichen in der Benutzerdatenbank dieser Station.
-Mit Rufzeichen: die öffentlichen Angaben dieses Eintrags.
-Beispiel:
-  USER MD1ABC
+@short Benutzer: Verbindungen dieses Knotens (TNN), U + Tabellen
+@syntax USER [+|L|C|H] [port] [call|maske]
+@see UDB, LCSTATUS, NODES
+Eine Zeile je Benutzer: wer kam herein und wohin.
+  <-->  verbunden      <..>  im Aufbau      ==>  ausgehend
+  > am Zeilenanfang: deine eigene Verbindung
+Ziele: Node, BBS, Sysop, Conv, Circuit(ALIAS:NODE), Local(ALIAS:CALL),
+<port> <call> (Funk-Downlink).
+  U         Kurzliste (höchstens 20 Zeilen, dann U +)
+  U +       Tabellen: L2, L4, lokale Links, Host/Telnet
+  U L/C/H   eine Tabelle: L2 / L4-Circuits / Host, Telnet, lokal
+  U 1       nur Port 1
+  U MD1ABC  Verbindungen dieses Rufzeichens (jede SSID), mit User-DB-Zeile
+  U MD1*    Maske auf Rufzeichen und Aliase
+In der BBS nur die Kurzliste.
+@sysop
+Sysop: zusätzlich Tasks (Forward, Baken), verborgene lokale Aliase und die
+IP-/AXIP-Adressen (U + / U H). Benutzer sehen nie Adressen.

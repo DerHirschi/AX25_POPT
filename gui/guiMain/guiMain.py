@@ -267,7 +267,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ######################################################################
         # GUI Utility Stuff
         # G6: full screen / menu bar on-off (F11, Ctrl+F11, menu "Settings")
-        self.view_mode = ViewMode(self.main_win, lambda: getattr(getattr(self, '_guiUtils', None), 'menubar', None))
+        self.view_mode = ViewMode(self.main_win, lambda: getattr(getattr(self, '_guiUtils', None), 'menubar', None),
+                                  notify=lambda: self.sysMsg_to_monitor(self._getTabStr('menubar_hidden_hint')))
         self._guiUtils = GuiUtilities(self)
         self._guiUtils.init_menubar()       # MenuBär
         self._guiUtils.init_r_click_men()   # R-Click Menu
@@ -381,6 +382,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._save_pw_pos()
         self.guiChannels.save_Channel_Vars()
         #self._popt_handler.save_popt_data()
+        # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
+        # non-blocking, the writer keeps only the newest snapshot per file
+        POPT_CFG.request_save()
 
     def add_save_all_data_task(self):
         if self._quit:

@@ -1,5 +1,15 @@
 # PoPT CLI help (dxlist, en) - lines <= 79 chars, see data/help/README.txt
 @short DX / tracer alarm list
 @syntax DXLIST [count]
+@syntax DXLIST RESET
 @see MH, ATR
 Last DX and tracer alarms of this station, default 10 entries.
+Reason: new = first heard, seen <n>d = heard again after n days,
+dist = distance alarm, - = tracer or older entry.
+@sysop
+DXLIST RESET   reset the DX alarm (symbol, GPIO) now; otherwise it is
+               reset automatically after the configured time
+@sub RESET
+DXLIST RESET resets the DX alarm (symbol, GPIO). The list stays.
+@sysop
+Sysop only (SYS login). The automatic reset (default 10 min) runs anyway.

@@ -1,5 +1,16 @@
 # PoPT CLI-Hilfe (dxlist, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short DX-/Tracer-Alarmliste
 @syntax DXLIST [anzahl]
+@syntax DXLIST RESET
 @see MH, ATR
 Letzte DX- und Tracer-Alarme dieser Station, Standard 10 Einträge.
+Reason: new = zum ersten Mal gehört, seen <n>d = nach n Tagen wieder
+gehört, dist = Entfernungsalarm, - = Tracer oder älterer Eintrag.
+@sysop
+DXLIST RESET   DX-Alarm (Symbol, GPIO) sofort zurücksetzen; sonst setzt
+               er sich nach der eingestellten Zeit selbst zurück
+@sub RESET
+DXLIST RESET setzt den DX-Alarm (Symbol, GPIO) zurück. Die Liste bleibt.
+@sysop
+Nur für Sysops (SYS-Login). Der automatische Reset (Standard 10 Min.)
+läuft trotzdem.

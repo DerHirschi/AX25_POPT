@@ -3,7 +3,7 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.25'
+VER = '2.127.26'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -325,7 +325,7 @@ TNC_KISS_START_CMD = [
     b'KISSM\r',
     b'^M\r',
     b'KISS ON\r',
-    b'\x11\x18\x1bJHOST1\r',
+    b'\x00\x01\x05JHOST0',     # TNC in WA8DED host mode: leave host mode first (host mode command block), then ESC @K
 ]
 
 TNC_KISS_END_CMD = [
@@ -333,19 +333,23 @@ TNC_KISS_END_CMD = [
     b'\xc0\xff\xc0\r',
     b'KISS OFF\r',
     b'restart\r',
-    b'\x11\x18\x1bJHOST0\r',
+    b'\x11\x18\x1bJHOST1\r',   # after KISS end (C0 FF C0): TNC back into WA8DED host mode
     ]
 
 #########################################
-POPT_BANNER = '\r$$$$$$$\   $$$$$$\     $$$$$$$\ $$$$$$$$|\r' \
-              '$$  __$$\ $$  __$$\    $$  __$$\|__$$ __|\r' \
-              '$$ |  $$ |$$ /  $$ |   $$ |  $$ |  $$ |\r' \
-              '$$$$$$$  |$$ |  $$ |   $$$$$$$  |  $$ |\r' \
-              '$$  ____/ $$ |  $$ |   $$  ____/   $$ |\r' \
-              '$$ |      $$ |  $$ |   $$ |        $$ |\r' \
-              '$$ |       $$$$$$  |   $$ |  :-)   $$ |\r' \
-              '\__|yton   \______/ther\__|acket   \__|erminal\r' \
-              'Version: {}\r'
+# raw strings: the backslashes are part of the picture (no escape sequences, Python 3.12+ warns)
+POPT_BANNER_LINES = (
+    r'$$$$$$$\   $$$$$$\     $$$$$$$\ $$$$$$$$|',
+    r'$$  __$$\ $$  __$$\    $$  __$$\|__$$ __|',
+    r'$$ |  $$ |$$ /  $$ |   $$ |  $$ |  $$ |',
+    r'$$$$$$$  |$$ |  $$ |   $$$$$$$  |  $$ |',
+    r'$$  ____/ $$ |  $$ |   $$  ____/   $$ |',
+    r'$$ |      $$ |  $$ |   $$ |        $$ |',
+    r'$$ |       $$$$$$  |   $$ |  :-)   $$ |',
+    r'\__|yton   \______/ther\__|acket   \__|erminal',
+)
+# GUI monitor: POPT_BANNER.format(VER), lines separated by '\r'
+POPT_BANNER = '\r' + '\r'.join(POPT_BANNER_LINES + ('Version: {}',)) + '\r'
 
 WELCOME_SPEECH = (
     'Willkommen du alte Pfeife.',

@@ -1,8 +1,19 @@
 # PoPT CLI help (user, en) - lines <= 79 chars, see data/help/README.txt
-@short User database: list or one entry
-@syntax USER [call]
-@see NAME, QTH, LOC
-Without call: all calls in the user database of this station.
-With call: the public data of this entry.
-Example:
-  USER MD1ABC
+@short Users: connections of this node (TNN), U + tables
+@syntax USER [+|L|C|H] [port] [call|mask]
+@see UDB, LCSTATUS, NODES
+One line per user: who came in and where to.
+  <-->  connected      <..>  connecting      ==>  outgoing
+  > at the start: your own connection
+Targets: Node, BBS, Sysop, Conv, Circuit(ALIAS:NODE), Local(ALIAS:CALL),
+<port> <call> (radio downlink).
+  U         short list (at most 20 lines, then U +)
+  U +       tables: L2, L4, local links, host/telnet
+  U L/C/H   one table: L2 / L4 circuits / host, telnet, local
+  U 1       only port 1
+  U MD1ABC  connections of this call (any SSID), with its User-DB line
+  U MD1*    mask on calls and aliases
+In the BBS only the short list.
+@sysop
+Sysop: also tasks (forward, beacons), hidden local aliases and the
+IP/AXIP addresses (U + / U H). Users never see addresses.

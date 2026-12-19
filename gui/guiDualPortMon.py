@@ -3,11 +3,11 @@ from tkinter import ttk, TclError, Menu
 
 from ax25.ax25_util.ax25monitor import monitor_frame_inp
 from cfg.constant import FONT, PARAM_MAX_MON_LEN
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
+from gui.guiToplevelBase import PoPTToplevel
 
 DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monitor)
 DP_MAX_BUF = 2000                   # frame pairs kept for redrawing after the tab was closed
@@ -237,30 +237,12 @@ class DP_MonitorTab(ttk.Frame):
         self._init_text_fm_buf()
 
 
-class DualPort_Monitor(tk.Toplevel):
+class DualPort_Monitor(PoPTToplevel):
     def __init__(self, root_win):
-        tk.Toplevel.__init__(self, master=root_win.main_win)
-        self._root_win  = root_win
         self._popt_handler = root_win.get_PH_mainGUI()
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        super().__init__(root_win, title='Dual-Port Monitor', size=(1250, 700), offset=(0, 0),
+                         manager_attr='dualPortMon_win')
         self.text_size  = root_win.text_size
-        self.title('Dual-Port Monitor')
-        self.style = self._root_win.style
-        # self.geometry("1250x700")
-        self.geometry(f"1250x"
-                      f"700+"
-                      f"{self._root_win.main_win.winfo_x()}+"
-                      f"{self._root_win.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self._close)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
-        self._root_win.toplevel_manager.dualPortMon_win = self
         #################################################
         tab_frame = ttk.Frame(self)
         tab_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
@@ -319,8 +301,12 @@ class DualPort_Monitor(tk.Toplevel):
         return False
 
 
-    def _close(self):
-        self._root_win.toplevel_manager.dualPortMon_win = None
-        for k in self.tab_list.keys():
-            self.tab_list[k].close_tab()
-        self.destroy()
+    def destroy_win(self):
+        """Hand the shown frames back to the port buffers, then deregister and destroy."""
+        tabs = getattr(self, 'tab_list', {})      # not built yet if __init__ failed
+        for k in tabs.keys():
+            tabs[k].close_tab()
+        super().destroy_win()
+
+    def _close(self):           # old close name, kept as alias (CLOSE_METHODS)
+        self.destroy_win()
