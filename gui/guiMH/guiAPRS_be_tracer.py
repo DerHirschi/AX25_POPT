@@ -3,6 +3,7 @@ from tkinter import ttk
 
 from cfg.constant import CFG_TR_DX_ALARM_BG_CLR
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.str_fnc import get_strTab
 
@@ -42,9 +43,9 @@ class BeaconTracer(ttk.Frame):
 
         # Port
         self._be_port_var = tk.StringVar(self)
-        options = list(self._port_handler.get_all_ports().keys())
-        if len(options) > ais_cfg.get('be_tracer_port', 0):
-            self._be_port_var.set(options[ais_cfg.get('be_tracer_port', 0)])
+        options = radio_port_ids(self._port_handler.get_all_ports())
+        if ais_cfg.get('be_tracer_port', 0) in options:
+            self._be_port_var.set(ais_cfg.get('be_tracer_port', 0))
         if not options:
             options = [0]
         ttk.Label(frame_2_port, text='Port ').pack(side=tk.LEFT, padx=5)

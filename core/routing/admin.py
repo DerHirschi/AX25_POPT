@@ -261,7 +261,9 @@ class RoutingAdmin:
 
     def _port_exists(self, port_id: int) -> bool:
         try:
-            return int(port_id) in self.e.popt.port_manager.ax25_ports
+            port = self.e.popt.port_manager.ax25_ports.get(int(port_id))
+            # virtual ports (Telnet) have no radio: no routing links there
+            return port is not None and not getattr(port, 'is_virtual_port', False)
         except Exception:
             return True
 

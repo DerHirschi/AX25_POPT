@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
 
@@ -30,7 +31,7 @@ class APRSdigiSettings(ttk.Frame):
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         self._mycall = ais_cfg.get('ais_call', 'NOCALL').upper()
 
-        all_ports = list(POPT_CFG.get_port_CFGs().keys())
+        all_ports = radio_cfg_ids(POPT_CFG.get_port_CFGs())
         self._digi_ports = all_ports
 
         self._digi_port_vars = {}

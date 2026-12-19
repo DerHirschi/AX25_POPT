@@ -17,6 +17,7 @@ Thanks to CT1DRB(HAM) David for the Portuguese translations.
 from cfg.string_tab_SP import STR_TABLE_SP
 from cfg.logger_config import logger
 
+from cfg.string_tab_telnet import STR_TABLE_TELNET
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
@@ -6845,6 +6846,8 @@ for k, tpl_item in dict(STR_TABLE).items():
     # Override old item
     STR_TABLE[k] = tuple(new_item)
 
+# Telnet port / port settings: complete rows incl. ESP, see cfg/string_tab_telnet.py
+STR_TABLE.update(STR_TABLE_TELNET)
 # Routing GUI (phase 6): complete rows incl. ESP, see cfg/string_tab_routing.py
 STR_TABLE.update(STR_TABLE_ROUTING)
 # PRP-Admin: complete rows incl. ESP, see cfg/string_tab_prp.py

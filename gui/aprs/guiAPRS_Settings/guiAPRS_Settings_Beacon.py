@@ -6,6 +6,7 @@ from ax25aprs.aprs_constant import APRS_INET_PORT_ID, APRS_POS_BEACON_COMMENT_MA
 from cfg.default_config import getNew_APRS_beacon_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_strTab
 from gui.aprs.guiAPRS_symbol_tab import APRSymbolTab
@@ -82,7 +83,7 @@ class APRSbeaconSettings(ttk.Frame):
         be_wide_var           = tk.StringVar( self, value=str(cfg.get('be_wide',        0)))
         be_enabled_var        = tk.BooleanVar(self, value=cfg.get('be_enabled',         True))
 
-        port_opt  = list(POPT_CFG.get_port_CFGs().keys()) + [APRS_INET_PORT_ID]
+        port_opt  = radio_cfg_ids(POPT_CFG.get_port_CFGs()) + [APRS_INET_PORT_ID]
         port_cfg  = cfg.get('be_ports',  [])
         port_vars = {}
         for port_id in port_opt:

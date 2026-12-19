@@ -83,6 +83,8 @@ def getNew_port_cfg():
         parm_mon_clr_tx = DEF_PORT_MON_TX_COL,
         parm_mon_clr_rx = DEF_PORT_MON_RX_COL,
         parm_mon_clr_bg = DEF_PORT_MON_BG_COL,
+        # Telnet port (port type TELNET): ax25/ax25_ports/telnet/config.py
+        parm_telnet = {},
     )
 
 #######################################

@@ -1,0 +1,639 @@
+"""
+Port settings – one port tab (T5.2/T5.3).
+
+Layout with grid and field groups instead of place(x, y). Which groups a port type shows and
+what is saved comes from model.py; this module only builds widgets and moves values between
+the widgets and the form dict. On a type change the body is built again from the form.
+
+Public API (used by PortSettingsWin and GuiKissSettings, unchanged from the old PortSetTab):
+    tab, port_setting, kiss_toplevel, set_vars_to_cfg(), need_reinit(), set_need_reinit(),
+    disable_mcast(disable), is_multiport_master(), get_multiport_master()
+New: errors (after set_vars_to_cfg), destroy_win().
+"""
+import tkinter as tk
+from tkinter import ttk
+from tkinter.colorchooser import askcolor
+
+from ax25.ax25_ports import AX25DeviceTAB
+from ax25.ax25_ports.telnet.config import TELNET_LIMITS, FIXED_PORT_PARAMS
+from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL, MULTI_CH_TNC_DEV
+from cfg.popt_config import POPT_CFG
+from fnc.os_fnc import is_linux, is_macos
+from fnc.str_fnc import get_strTab
+from gui.settings.guiKISS_Settings import GuiKissSettings
+from gui.settings.port_settings import model
+from gui.settings.port_settings.common import show_state, text_colors
+
+FIELD_LABELS = dict(txd='pset_txd', baud='pset_baud_timer', t2='pset_t2', t3='pset_t3', n2='pset_n2',
+                    paclen='pset_paclen', maxframe='pset_maxframe', station='tn_station')
+FIELD_LABELS.update({key: f'tn_lim_{key}' for key in TELNET_LIMITS})
+
+
+def _platform() -> str:
+    if is_macos():
+        return 'macos'
+    if is_linux():
+        return 'linux'
+    return 'windows'
+
+
+class PortSetTab:
+    def __init__(self, main_stt_win, new_settings, tabclt: ttk.Notebook, port_id: int):
+        self._main_cl = main_stt_win
+        self._popt_handler = main_stt_win.get_popt_handler()
+        self._port_id = port_id
+        self.kiss_toplevel = None
+        self._get = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
+        self._need_reinit = False
+        self.errors = []
+        self.port_setting: dict = new_settings
+        self._is_new = port_id < 0
+        self._mcast_locked = False          # another tab took the multicast port
+        self._vars = {}
+        self._body = None
+        self._telnet_views = []
+
+        port_nr = self.port_setting.get('parm_PortNr', -1)
+        port_manager = self._popt_handler.port_manager
+        self._port_obj = port_manager.get_all_ports_f_cfg().get(port_nr)
+        # Multiport TNC: master ports to choose, slave of a master
+        self._master_ids = list(port_manager.get_multi_ch_master_ports().keys())
+        slave_of = self.port_setting.get('parm_kiss_multi_master', -1)
+        self._choices = model.type_choices(list(AX25DeviceTAB.keys()), self._master_ids, slave_of)
+        # Dual port: a secondary port shows no station list (and saves none, like before)
+        self._dual_primary = None
+        prim_port = port_manager.get_dualPort_primary_PH(port_nr)
+        if prim_port and prim_port.port_id != port_nr:
+            self._dual_primary = prim_port.port_id
+        self._all_stat_cfgs = POPT_CFG.get_stat_CFGs()
+        self._station_keys = list(self._all_stat_cfgs.keys())
+        self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
+                                         station_list=self._dual_primary is None)
+
+        self.tab = ttk.Frame(tabclt, padding=(10, 6))
+        self.tab.columnconfigure(0, weight=1)
+        self.tab.rowconfigure(1, weight=1)
+        self.tab.bind('<Destroy>', self._on_destroy, add='+')
+        self._build_header()
+        self._error_label = ttk.Label(self.tab, anchor='w', justify='left', wraplength=960)
+        self._error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
+        self._build_body()
+
+    # ================================================================== header
+    def _build_header(self):
+        head = ttk.Frame(self.tab)
+        head.grid(row=0, column=0, sticky='we', pady=(0, 6))
+        head.columnconfigure(4, weight=1)
+        ttk.Label(head, text=self._get('port_cfg_port_name')).grid(row=0, column=0, sticky='w')
+        self._name_var = tk.StringVar(self.tab, value=self._form['name'])
+        ttk.Entry(head, textvariable=self._name_var, width=6).grid(row=0, column=1, sticky='w', padx=(6, 18))
+        ttk.Label(head, text=self._get('pset_type')).grid(row=0, column=2, sticky='w')
+        self._type_var = tk.StringVar(self.tab, value=self._form['choice'])
+        type_box = ttk.Combobox(head, textvariable=self._type_var, values=self._choices, state='readonly', width=26)
+        type_box.grid(row=0, column=3, sticky='w', padx=(6, 18))
+        type_box.bind('<<ComboboxSelected>>', self._on_type_change)
+        self._state_label = ttk.Label(head, anchor='e')
+        self._state_label.grid(row=0, column=4, sticky='e')
+        tag, key = model.port_state(self._port_obj, self._is_new)
+        show_state(self._state_label, tag, self._get(key))
+
+    # ================================================================== body
+    def _kind(self) -> str:
+        return model.kind_of(self._form['choice'])
+
+    def _build_body(self):
+        if self._body is not None:
+            self._sync_form()
+            for view in self._telnet_views:
+                view.stop()
+            self._telnet_views = []
+            self._body.destroy()
+        self._vars = {}
+        self._body = ttk.Frame(self.tab)
+        self._body.grid(row=1, column=0, sticky='nsew')
+        groups = model.groups_of(self._form['choice'])
+        if 'telnet' in groups:
+            self._build_telnet_body(self._body, groups)
+            return
+        self._body.columnconfigure(0, weight=3, uniform='col')
+        self._body.columnconfigure(1, weight=2, uniform='col')
+        left = ttk.Frame(self._body)
+        left.grid(row=0, column=0, sticky='nsew', padx=(0, 8))
+        right = ttk.Frame(self._body)
+        right.grid(row=0, column=1, sticky='nsew')
+        left.columnconfigure(0, weight=1)
+        right.columnconfigure(0, weight=1)
+        row = 0
+        if 'conn' in groups:
+            self._build_conn(left, groups).grid(row=row, column=0, sticky='we', pady=(0, 6))
+            row += 1
+        if 'ax25' in groups:
+            self._build_ax25(left).grid(row=row, column=0, sticky='we')
+        if 'stations' in groups:
+            self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
+        if 'colors' in groups:
+            self._build_colors(right).grid(row=1, column=0, sticky='we')
+
+    def _var(self, name, cls, value):
+        var = cls(self.tab, value=value)
+        self._vars[name] = var
+        return var
+
+    # ------------------------------------------------------------------ connection
+    def _build_conn(self, parent, groups):
+        kind = self._kind()
+        frame = ttk.LabelFrame(parent, text=self._get('pset_grp_conn'), padding=(10, 4))
+        if kind in ('master', 'slave'):
+            ttk.Label(frame, text=self._get('pset_slave_of').format(model.parse_multiport(self._form['choice']))
+                      ).grid(row=0, column=0, sticky='w')
+        else:
+            p1_key, p2_key = model.PARAM_LABELS.get(kind, ('', ''))
+            ttk.Label(frame, text=self._label(p1_key)).grid(row=0, column=0, sticky='w', pady=3)
+            p1 = self._var('param1', tk.StringVar, self._form['param1'])
+            if kind == 'serial' and _platform() == 'windows':
+                widget = ttk.Combobox(frame, textvariable=p1, width=8, values=[f'COM{x}' for x in range(1, 100)])
+            else:
+                widget = ttk.Entry(frame, textvariable=p1, width=28 if kind in ('tcp', 'axip') else 18)
+            widget.grid(row=0, column=1, sticky='w', padx=(6, 18), pady=3)
+            widget.bind('<KeyRelease>', self.set_need_reinit)
+            if 'param2' in groups and p2_key:
+                ttk.Label(frame, text=self._label(p2_key)).grid(row=0, column=2, sticky='w', pady=3)
+                p2 = self._var('param2', tk.StringVar, self._form['param2'])
+                entry = ttk.Entry(frame, textvariable=p2, width=8)
+                entry.grid(row=0, column=3, sticky='w', padx=(6, 0), pady=3)
+                entry.bind('<KeyRelease>', self.set_need_reinit)
+            if kind == 'telnet':
+                self._bind_hint = ttk.Label(frame, wraplength=440, justify='left')
+                self._bind_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(4, 0))
+                p1.trace_add('write', lambda *_a: self._show_bind_hint())
+                self._show_bind_hint()
+        extra = ttk.Frame(frame)
+        extra.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        col = 0
+        if 'mcast' in groups:
+            enabled, checked = self._mcast_values()
+            var = self._var('mcast', tk.BooleanVar, checked)
+            box = ttk.Checkbutton(extra, text=self._get('pset_mcast'), variable=var, command=self._on_mcast)
+            box.configure(state='normal' if enabled and not self._mcast_locked else 'disabled')
+            box.grid(row=0, column=col, sticky='w', padx=(0, 18))
+            self._mcast_box = box
+            col += 1
+        if 'serial' in groups:
+            ttk.Label(extra, text=self._get('pset_serial_flow')).grid(row=0, column=col, sticky='w', padx=(0, 6))
+            col += 1
+            for name, text in (('dtr', 'DTR'), ('rts', 'RTS'), ('xonxoff', 'XON/XOFF')):
+                ttk.Checkbutton(extra, text=text, variable=self._var(name, tk.BooleanVar, self._form[name])
+                                ).grid(row=0, column=col, sticky='w', padx=(0, 10))
+                col += 1
+        if 'kiss' in groups:
+            ttk.Button(extra, text=self._get('pset_kiss_btn'), command=self._open_kiss_cfg_toplevel
+                       ).grid(row=0, column=col, sticky='w', padx=(8, 0))
+        return frame
+
+    def _label(self, key: str) -> str:
+        if not key:
+            return ''
+        text = self._get(key)
+        return text if text.endswith(':') else f'{text}:'
+
+    def _show_bind_hint(self):
+        var = self._vars.get('param1')
+        if var is None:
+            return
+        tag, key = model.bind_hint(var.get())
+        show_state(self._bind_hint, tag, self._get(key))
+
+    def _mcast_values(self):
+        mcast_port = self._popt_handler.get_mcast_server().get_mcast_port()
+        mcast_id = int(mcast_port.port_id) if hasattr(mcast_port, 'port_id') else None
+        return model.mcast_state(self.port_setting.get('parm_PortNr', -1), mcast_id,
+                                 self.port_setting.get('parm_axip_Multicast', False))
+
+    # ------------------------------------------------------------------ AX.25 parameters
+    def _build_ax25(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('pset_grp_ax25'), padding=(10, 4))
+        ttk.Label(frame, text=self._get('port_cfg_std_parm'), wraplength=540, justify='left'
+                  ).grid(row=0, column=0, columnspan=8, sticky='w', pady=(0, 4))
+
+        def label(key, row, col):
+            ttk.Label(frame, text=self._label(key)).grid(row=row, column=col, sticky='w')
+
+        def entry(name, row, col, width):
+            widget = ttk.Entry(frame, textvariable=self._var(name, tk.StringVar, self._form[name]), width=width)
+            widget.grid(row=row, column=col, sticky='w', padx=(6, 16), pady=2)
+            return widget
+
+        label('pset_txd', 1, 0)
+        entry('txd', 1, 1, 7)
+        label('pset_baud_timer', 1, 2)
+        baud_text, baud_editable = model.baud_value(self._kind(), self.port_setting)
+        if not baud_editable:
+            self._form['baud'] = baud_text
+        baud = entry('baud', 1, 3, 9)
+        if not baud_editable:
+            baud.configure(state='disabled')
+        ttk.Label(frame, text=self._get('port_cfg_psd_txd'), wraplength=540, justify='left'
+                  ).grid(row=2, column=0, columnspan=8, sticky='w', pady=(0, 4))
+        label('pset_t2', 3, 0)
+        self._t2_entry = entry('t2', 3, 1, 7)
+        ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
+                        variable=self._var('t2_auto', tk.BooleanVar, self._form['t2_auto']),
+                        command=self._t2_auto_check).grid(row=3, column=2, columnspan=2, sticky='w')
+        self._t2_auto_check()
+        label('pset_t3', 4, 0)
+        entry('t3', 4, 1, 7)
+        label('pset_n2', 4, 2)
+        entry('n2', 4, 3, 5)
+        label('pset_paclen', 5, 0)
+        entry('paclen', 5, 1, 7)
+        ttk.Label(frame, text=self._get('port_cfg_pac_len')).grid(row=5, column=2, columnspan=2, sticky='w')
+        label('pset_maxframe', 6, 0)
+        ttk.Combobox(frame, textvariable=self._var('maxframe', tk.StringVar, self._form['maxframe']),
+                     values=[str(x) for x in range(1, 8)], state='readonly', width=4
+                     ).grid(row=6, column=1, sticky='w', padx=(6, 16), pady=2)
+        ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
+                        variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
+                        ).grid(row=6, column=2, columnspan=2, sticky='w')
+        return frame
+
+    def _t2_auto_check(self):
+        var = self._vars.get('t2_auto')
+        if var is not None:
+            self._t2_entry.configure(state='disabled' if var.get() else 'normal')
+
+    # ------------------------------------------------------------------ stations
+    def _build_stations(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('pset_grp_stations'), padding=(10, 6))
+        self._station_vars = {}
+        if self._dual_primary is not None:
+            ttk.Label(frame, text=self._get('pset_dual_secondary').format(
+                self.port_setting.get('parm_PortNr', -1), self._dual_primary), wraplength=360, justify='left'
+            ).grid(row=0, column=0, sticky='w')
+            return frame
+        if not self._station_keys:
+            ttk.Label(frame, text=self._get('pset_no_stations'), wraplength=360, justify='left'
+                      ).grid(row=0, column=0, sticky='w')
+            return frame
+        for index, call in enumerate(self._station_keys):
+            var = tk.BooleanVar(self.tab, value=call in self._form['stations'])
+            self._station_vars[call] = var
+            ttk.Checkbutton(frame, text=call, variable=var).grid(row=index % 4, column=index // 4, sticky='w',
+                                                                padx=(0, 16), pady=2)
+        return frame
+
+    # ------------------------------------------------------------------ monitor colours
+    def _build_colors(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('mon_color'), padding=(10, 6))
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=0, column=0, sticky='nw', padx=(0, 10))
+        for text, which in (('TX', 'TX'), ('RX', 'RX'), (self._get('pset_bg'), 'BG')):
+            ttk.Button(buttons, text=text, width=12, command=lambda w=which: self._choose_color(w)
+                       ).pack(anchor='w', pady=1)
+        self._color_preview = tk.Text(frame, height=3, width=30, font='TkFixedFont', relief='flat',
+                                      highlightthickness=0, cursor='arrow')
+        self._color_preview.grid(row=0, column=1, sticky='nsew')
+        self._color_preview.insert('end', 'TX> Test TEXT. 1234. 73...\n', 'tx')
+        self._color_preview.insert('end', 'RX> Test TEXT. 1234. 73...', 'rx')
+        self._color_preview.configure(state='disabled')
+        self._show_colors()
+        return frame
+
+    def _show_colors(self):
+        cfg = self.port_setting
+        self._color_preview.configure(bg=cfg.get('parm_mon_clr_bg', DEF_PORT_MON_BG_COL))
+        self._color_preview.tag_configure('tx', foreground=cfg.get('parm_mon_clr_tx', DEF_PORT_MON_TX_COL))
+        self._color_preview.tag_configure('rx', foreground=cfg.get('parm_mon_clr_rx', DEF_PORT_MON_RX_COL))
+
+    def _choose_color(self, which: str):
+        key, default, title = dict(TX=('parm_mon_clr_tx', DEF_PORT_MON_TX_COL, 'TX'),
+                                   RX=('parm_mon_clr_rx', DEF_PORT_MON_RX_COL, 'RX'),
+                                   BG=('parm_mon_clr_bg', DEF_PORT_MON_BG_COL, self._get('bg_color')))[which]
+        col = askcolor(self.port_setting.get(key, default), parent=self._main_cl, title=title)
+        if col and col[1] is not None:
+            self.port_setting[key] = col[1]
+            self._show_colors()
+
+    # ------------------------------------------------------------------ telnet
+    def _build_telnet_body(self, body, groups):
+        from gui.settings.port_settings.telnet_views import TelnetSessionsView, TelnetLogView
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+        inner = ttk.Notebook(body)
+        inner.grid(row=0, column=0, sticky='nsew')
+        self._inner = inner
+        settings = self._two_columns(inner, 'tn_tab_settings')
+        limits = self._two_columns(inner, 'tn_tab_limits')
+        port_nr = self.port_setting.get('parm_PortNr', -1)
+        sessions = TelnetSessionsView(inner, self._get, self._live_port, self._set_sessions_title)
+        inner.add(sessions.frame, text=self._get('tn_tab_sessions').format(sessions.count))
+        log = TelnetLogView(inner, self._get, self._live_port, port_nr)
+        inner.add(log.frame, text=self._get('tn_tab_log'))
+        self._telnet_views = [sessions, log]
+        inner.bind('<<NotebookTabChanged>>', self._on_inner_tab, add='+')
+
+        left, right = settings
+        self._build_conn(left, groups).grid(row=0, column=0, sticky='we', pady=(0, 6))
+        self._build_telnet_access(left).grid(row=1, column=0, sticky='we')
+        self._build_telnet_banner(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
+        self._build_colors(right).grid(row=1, column=0, sticky='we')
+        left, right = limits
+        self._build_telnet_limits(left).grid(row=0, column=0, sticky='we')
+        self._build_telnet_links(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
+        fixed = ', '.join(f"{key.replace('parm_', '')} {FIXED_PORT_PARAMS[key]}"
+                          for key in ('parm_PacLen', 'parm_MaxFrame', 'parm_TXD'))
+        ttk.Label(right, text=self._get('tn_fixed_hint').format(fixed), wraplength=480, justify='left'
+                  ).grid(row=1, column=0, sticky='w')
+
+    def _two_columns(self, notebook, title_key):
+        page = ttk.Frame(notebook, padding=(8, 6))
+        notebook.add(page, text=self._get(title_key))
+        columns = []
+        for col in (0, 1):
+            page.columnconfigure(col, weight=1, uniform='tn')
+            frame = ttk.Frame(page)
+            frame.grid(row=0, column=col, sticky='nsew', padx=(0, 8) if col == 0 else 0)
+            frame.columnconfigure(0, weight=1)
+            columns.append(frame)
+        return columns
+
+    def _live_port(self):
+        port_nr = self.port_setting.get('parm_PortNr', -1)
+        try:
+            return self._popt_handler.port_manager.get_all_ports_f_cfg().get(port_nr)
+        except AttributeError:
+            return None
+
+    def _set_sessions_title(self, count: int):
+        try:
+            self._inner.tab(2, text=self._get('tn_tab_sessions').format(count))
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _on_inner_tab(self, _event=None):
+        try:
+            index = self._inner.index('current')
+        except tk.TclError:
+            return
+        for number, view in enumerate(self._telnet_views, start=2):
+            view.set_visible(number == index)
+
+    def _build_telnet_access(self, parent):
+        tn = self._form['telnet']
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_access'), padding=(10, 6))
+        frame.columnconfigure(1, weight=1)
+        nodes = model.node_stations(self._all_stat_cfgs)
+        station = tn['station']
+        ttk.Label(frame, text=self._label('tn_station')).grid(row=0, column=0, sticky='w', pady=3)
+        ttk.Combobox(frame, textvariable=self._var('tn_station', tk.StringVar, station), values=nodes,
+                     state='readonly', width=12).grid(row=0, column=1, sticky='w', padx=(6, 0), pady=3)
+        row = 1
+        if not nodes:
+            hint = ttk.Label(frame, wraplength=440, justify='left')
+            hint.grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 4))
+            show_state(hint, 'down', self._get('tn_no_node'))
+            row += 1
+        for key in model.TELNET_FLAGS:
+            ttk.Checkbutton(frame, text=self._get(f'tn_{key}'), variable=self._var(f'tn_{key}', tk.BooleanVar, tn[key])
+                            ).grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+            row += 1
+        return frame
+
+    def _build_telnet_banner(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_banner'), padding=(10, 6))
+        frame.columnconfigure(0, weight=1)
+        fg, bg, cursor = text_colors(frame)
+        self._banner_text = tk.Text(frame, height=4, width=40, wrap='word', relief='flat', highlightthickness=1,
+                                    fg=fg, bg=bg, insertbackground=cursor)
+        self._banner_text.grid(row=0, column=0, sticky='nsew')
+        self._banner_text.insert('1.0', self._form['telnet']['banner'])
+        return frame
+
+    def _build_telnet_limits(self, parent):
+        tn = self._form['telnet']
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_limits'), padding=(10, 6))
+        for row, key in enumerate(model.LIMIT_KEYS):
+            _default, low, high = TELNET_LIMITS[key]
+            ttk.Label(frame, text=self._label(f'tn_lim_{key}')).grid(row=row, column=0, sticky='w', pady=2)
+            ttk.Spinbox(frame, from_=low, to=high, width=7, textvariable=self._var(f'tn_{key}', tk.StringVar, tn[key])
+                        ).grid(row=row, column=1, sticky='w', padx=(6, 6), pady=2)
+            unit = model.LIMIT_UNITS.get(key)
+            if unit:
+                ttk.Label(frame, text=self._get(unit)).grid(row=row, column=2, sticky='w')
+        ttk.Label(frame, text=self._get('tn_lock_hint'), wraplength=420, justify='left'
+                  ).grid(row=len(model.LIMIT_KEYS), column=0, columnspan=3, sticky='w', pady=(6, 0))
+        return frame
+
+    def _build_telnet_links(self, parent):
+        tn = self._form['telnet']
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_link'), padding=(10, 6))
+        choices = model.link_port_choices(POPT_CFG.get_port_CFGs(), self.port_setting.get('parm_PortNr', -1))
+        mode = self._var('tn_link_all', tk.BooleanVar, tn['link_all'])
+        ttk.Radiobutton(frame, text=self._get('tn_link_all'), variable=mode, value=True,
+                        command=self._link_mode_changed).grid(row=0, column=0, sticky='w')
+        ttk.Radiobutton(frame, text=self._get('tn_link_some'), variable=mode, value=False,
+                        command=self._link_mode_changed).grid(row=1, column=0, sticky='w')
+        self._link_vars = {}
+        self._link_boxes = {}
+        self._guest_vars = {}
+        self._guest_boxes = {}
+        ports = self._port_list(frame, len(choices))
+        if choices:
+            ttk.Label(ports, text=self._get('tn_guest_col')).grid(row=0, column=1, sticky='w', padx=(0, 16))
+        guest_ports = [port_id for port_id, _label in choices] if tn.get('guest_all') else tn['guest_ports']
+        for index, (port_id, label) in enumerate(choices):
+            row, col = index + 1, 0
+            var = tk.BooleanVar(self.tab, value=port_id in tn['link_ports'])
+            self._link_vars[port_id] = var
+            box = ttk.Checkbutton(ports, text=label, variable=var, command=self._link_mode_changed)
+            box.grid(row=row, column=col, sticky='w', padx=(0, 8), pady=1)
+            self._link_boxes[port_id] = box
+            guest_var = tk.BooleanVar(self.tab, value=port_id in guest_ports)
+            self._guest_vars[port_id] = guest_var
+            guest_box = ttk.Checkbutton(ports, variable=guest_var, command=self._link_mode_changed)
+            guest_box.grid(row=row, column=col + 1, sticky='w', padx=(0, 16), pady=1)
+            self._guest_boxes[port_id] = guest_box
+        if not choices:
+            ttk.Label(ports, text=self._get('tn_link_no_ports'), wraplength=400, justify='left'
+                      ).grid(row=0, column=0, sticky='w')
+        self._guest_hint = ttk.Label(frame, wraplength=440, justify='left')
+        self._guest_hint.grid(row=3, column=0, sticky='w', pady=(6, 0))
+        self._link_mode_changed()
+        return frame
+
+    def _port_list(self, frame, count: int):
+        """ Port list (port | guests too) in row 2; scrolls when there are more ports than fit (fixed
+        notebook height). Returns the inner frame. """
+        rows_visible = 5
+        outer = ttk.Frame(frame)
+        outer.grid(row=2, column=0, sticky='w', padx=(22, 0))
+        if count <= rows_visible:
+            return outer
+        background = ttk.Style().lookup('TFrame', 'background') or None
+        canvas = tk.Canvas(outer, highlightthickness=0, borderwidth=0, background=background)
+        bar = ttk.Scrollbar(outer, orient='vertical', command=canvas.yview)
+        inner = ttk.Frame(canvas)
+        canvas.create_window((0, 0), window=inner, anchor='nw')
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.grid(row=0, column=0, sticky='nw')
+        bar.grid(row=0, column=1, sticky='ns')
+
+        def fit(_event=None):
+            inner.update_idletasks()
+            row_h = max(1, inner.winfo_reqheight() // (count + 1))
+            canvas.configure(width=inner.winfo_reqwidth(), height=row_h * (rows_visible + 1),
+                             scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
+
+        def wheel(event):
+            step = -1 if getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0 else 1
+            canvas.yview_scroll(step, 'units')
+
+        inner.bind('<Configure>', fit)
+        for widget in (canvas, inner):
+            widget.bind('<Enter>', lambda _e: (canvas.bind_all('<MouseWheel>', wheel),
+                                               canvas.bind_all('<Button-4>', wheel),
+                                               canvas.bind_all('<Button-5>', wheel)))
+            widget.bind('<Leave>', lambda _e: (canvas.unbind_all('<MouseWheel>'),
+                                               canvas.unbind_all('<Button-4>'),
+                                               canvas.unbind_all('<Button-5>')))
+        self._port_canvas = canvas
+        return inner
+
+    def _link_mode_changed(self):
+        link_all = self._vars['tn_link_all'].get()
+        for port_id, box in self._link_boxes.items():
+            box.configure(state='disabled' if link_all else 'normal')
+            allowed = link_all or self._link_vars[port_id].get()
+            self._guest_boxes[port_id].configure(state='normal' if allowed else 'disabled')
+        form = dict(link_all=link_all,
+                    link_ports=[port_id for port_id, var in self._link_vars.items() if var.get()],
+                    guest_ports=[port_id for port_id, var in self._guest_vars.items() if var.get()])
+        tag, key, args = model.guest_hint(form)
+        show_state(self._guest_hint, tag, self._get(key).format(*args))
+
+    # ================================================================== form <-> widgets
+    def _sync_form(self):
+        form = self._form
+        form['name'] = self._name_var.get()
+        form['choice'] = self._type_var.get()
+        for name in ('param1', 'param2', 'txd', 'baud', 't2', 't3', 'n2', 'paclen', 'maxframe'):
+            if name in self._vars:
+                form[name] = self._vars[name].get()
+        for name in ('t2_auto', 'maxframe_auto', 'dtr', 'rts', 'xonxoff', 'mcast'):
+            if name in self._vars:
+                form[name] = bool(self._vars[name].get())
+        if getattr(self, '_station_vars', None) and self._dual_primary is None:
+            form['stations'] = [call for call, var in self._station_vars.items() if var.get()]
+        tn = form['telnet']
+        for key in model.LIMIT_KEYS + model.TELNET_FLAGS + ('station', 'link_all'):
+            var = self._vars.get(f'tn_{key}')
+            if var is not None:
+                tn[key] = var.get()
+        if 'tn_link_all' in self._vars:
+            tn['link_ports'] = [port_id for port_id, var in self._link_vars.items() if var.get()]
+            tn['guest_ports'] = [port_id for port_id, var in self._guest_vars.items() if var.get()]
+            tn['guest_all'] = False
+        if 'tn_station' in self._vars:
+            tn['banner'] = self._banner_text.get('1.0', 'end-1c')
+
+    def _on_type_change(self, _event=None):
+        self._sync_form()
+        kind = self._kind()
+        param1, param2 = model.connection_values(kind, self.port_setting, _platform())
+        if param1 is not None:
+            self._form['param1'] = param1
+            self._form['param2'] = param2
+        if kind != 'axip':
+            self._form['mcast'] = False
+        baud_text, editable = model.baud_value(kind, self.port_setting)
+        self._form['baud'] = baud_text
+        if kind != 'telnet':
+            model.leave_telnet(self._form, self.port_setting)      # saved Telnet port: defaults again (T10)
+            if not editable:
+                self._form['baud'] = baud_text
+        self._build_body()
+        self.set_need_reinit()
+
+    # ================================================================== multicast (AXIP)
+    def _on_mcast(self):
+        self._main_cl.switch_mcast_chb(self._vars['mcast'].get(), self.port_setting.get('parm_PortNr', -1))
+
+    def disable_mcast(self, disable):
+        self._mcast_locked = bool(disable)
+        box = getattr(self, '_mcast_box', None)
+        if box is None or 'mcast' not in self._vars:
+            return
+        try:
+            box.configure(state='disabled' if disable else 'normal')
+        except tk.TclError:
+            pass
+
+    # ================================================================== save
+    def set_vars_to_cfg(self, event=None):
+        """ Widgets -> self.port_setting -> POPT_CFG. With errors nothing is changed (self.errors). """
+        self._sync_form()
+        old_cfg = dict(self.port_setting)
+        new_cfg, self.errors = model.collect(self.port_setting, self._form, POPT_CFG.get_port_CFG_fm_id,
+                                             self._station_keys)
+        self._show_errors()
+        if self.errors:
+            return False
+        self.port_setting.update(new_cfg)
+        self._save_cfg_to_poptCFG()
+        if model.needs_reinit(old_cfg, self.port_setting):
+            self._need_reinit = True
+        return True
+
+    def error_lines(self) -> list:
+        lines = []
+        for field, error, args in self.errors:
+            if field == 'param2':
+                label = model.PARAM_LABELS.get(self._kind(), ('', ''))[1]
+            else:
+                label = FIELD_LABELS.get(field, field)
+            lines.append(f"{self._get(label).rstrip(':')}: {self._get(error).format(*args)}")
+        return lines
+
+    def _show_errors(self):
+        lines = self.error_lines()
+        show_state(self._error_label, 'down' if lines else 'off', '  '.join(lines) if lines else '')
+        if not lines:
+            self._error_label.configure(text='')
+
+    def need_reinit(self):
+        return self._need_reinit
+
+    def set_need_reinit(self, event=None):
+        self._need_reinit = True
+
+    def _save_cfg_to_poptCFG(self):
+        if not self.port_setting.get('parm_PortTyp'):
+            return False
+        POPT_CFG.set_port_CFG_fm_id(self.port_setting.get('parm_PortNr', -1), self.port_setting)
+        return True
+
+    def _open_kiss_cfg_toplevel(self):
+        if hasattr(self.kiss_toplevel, 'lift'):
+            self.kiss_toplevel.lift()
+            return
+        self.kiss_toplevel = GuiKissSettings(self._main_cl, self)
+
+    # ================================================================== Multiport
+    def is_multiport_master(self):
+        return bool(self._type_var.get() in MULTI_CH_TNC_DEV)
+
+    def get_multiport_master(self):
+        port_id = model.parse_multiport(self._type_var.get())
+        if port_id is None or not self._type_var.get().startswith(model.MASTER_PREFIX):
+            return -1
+        return port_id
+
+    # ================================================================== lifetime
+    def _on_destroy(self, event=None):
+        if event is not None and event.widget is not self.tab:
+            return
+        self.destroy_win()
+
+    def destroy_win(self):
+        for view in self._telnet_views:
+            view.stop()
+        self._telnet_views = []

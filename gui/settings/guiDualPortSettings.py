@@ -4,6 +4,7 @@ from cfg.constant import DUALPORT_TX_MODE
 from cfg.default_config import getNew_dualPort_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.str_fnc import get_strTab
 
 
@@ -18,7 +19,7 @@ class DP_cfg_Tab(ttk.Frame):
         port_frame = ttk.Frame(self)
         port_frame.pack(fill=tk.X, padx=5, pady=5)
 
-        port_opt = list(self._popt_handler.port_manager.ax25_ports.keys())
+        port_opt = radio_port_ids(self._popt_handler.port_manager.ax25_ports)
         self._prim_port_var = tk.StringVar(self)
         self._sec_port_var  = tk.StringVar(self)
 

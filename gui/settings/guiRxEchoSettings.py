@@ -3,6 +3,7 @@ from tkinter import ttk
 import math
 from cfg.constant import COLOR_MAP
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_ports
 from fnc.str_fnc import get_strTab
 
 
@@ -11,7 +12,8 @@ class RxEchoSettings(ttk.Frame):
         ttk.Frame.__init__(self, tabctl)
         # VARS
         self._popt_handler = root_win.get_popt_handler()
-        n_ports = len(self._popt_handler.get_all_ports().keys())
+        self._ports = radio_ports(self._popt_handler.get_all_ports())
+        n_ports = len(self._ports)
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
 
         self.win_height = 650
@@ -25,9 +27,7 @@ class RxEchoSettings(ttk.Frame):
         x = 30
         fg, bg = self._get_colorMap()
 
-        for i in range(len(list(self._popt_handler.get_all_ports().keys()))):
-            k = list(self._popt_handler.get_all_ports().keys())[i]
-            port = self._popt_handler.get_all_ports()[k]
+        for i, (k, port) in enumerate(self._ports.items()):
             var_dict = {}
             port_cfg = POPT_CFG.get_port_CFG_fm_id(port.port_id)
             text = 'Port {}: {}'.format(port.port_id, port_cfg.get('parm_PortName', ''))
@@ -39,7 +39,7 @@ class RxEchoSettings(ttk.Frame):
             label.place(x=x, y=y)
 
             yy = y + 20
-            for kk in list(self._popt_handler.get_all_ports().keys()):
+            for kk in list(self._ports.keys()):
                 if kk != k:
                     # RX
                     rx_text = 'Port {} RX'.format(kk)

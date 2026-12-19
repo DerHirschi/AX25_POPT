@@ -1,6 +1,7 @@
 from cfg.constant import CLI_TYP_NODE
 from cli.cli_commands.cli_cmd_ip import CliCmdIp
 from cli.cli_commands.cli_cmd_routing import CliCmdRouting
+from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
 from cli.cli_main.cliMain import DefaultCLI
 
 
@@ -40,10 +41,20 @@ class NodeCLI(DefaultCLI):
             'KERNELIF': (4, ip.cmd_kernelif, 'Kernel IP interface (Sysop, TUN)',               False),
             'IPSTAT':   (3, ip.cmd_ipstat,   'IP statistics (TNN STAT I) [*]',                 False),
         })
+        # Telnet access log (sysop only, not in the right levels: see get_allowed_cmds)
+        self._telnet_cmds = CliCmdTelnet(self)
+        self._command_set['TNLOG'] = (5, self._telnet_cmds.cmd_tnlog, 'Telnet access log (Sysop) [n|S|F] [call]',
+                                      False)
         # TNN abbreviations: N = NODES, PA = PARMS
         for cmd, look_len in (('NAME', 2), ('PATH', 3)):
             if cmd in self._command_set:
                 self._command_set[cmd] = (look_len,) + tuple(self._command_set[cmd][1:])
+
+    def get_allowed_cmds(self):
+        allowed = super().get_allowed_cmds()
+        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_auth:
+            allowed.append('TNLOG')
+        return allowed
 
     def _cmd_connect(self, exclusive=False):
         """TNN ccpcon(): 'C <node|alias>' to a NET/ROM node opens an L4 circuit;

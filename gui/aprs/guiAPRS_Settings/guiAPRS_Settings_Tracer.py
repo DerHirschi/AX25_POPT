@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.str_fnc import get_strTab
 
@@ -37,7 +38,7 @@ class APRStracerSettings(ttk.Frame):
         # == Port
         port_f = ttk.Frame(l_frame)
         port_f.pack(padx=5, pady=5, anchor='w')
-        options = list(self._popt_handler.get_all_ports().keys())
+        options = radio_port_ids(self._popt_handler.get_all_ports())
         if not options:
             options = [0]
         ttk.Label(port_f, text='Port ').pack(side='left', padx=5)

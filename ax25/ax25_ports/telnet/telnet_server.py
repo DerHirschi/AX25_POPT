@@ -1,0 +1,582 @@
+"""
+TCP server of a PoPT Telnet port: thread 'telnet_srv-<port>' (sockets, telnet codec, login,
+limits, security, access log) and thread 'telnet_auth-<port>' (password hashes, user DB lookup).
+
+The port thread is never blocked: the server hands logged in sessions and input lines to the
+port through TelnetPort.submit_*(); the port sends output through TelnetSession.send() (lock +
+buffer) and ends sessions with TelnetSession.end().
+
+Session life:  accept -> (limits, ban, FailLock) -> login dialog -> auth worker -> reserve call
+               -> port.submit_session() -> virtual station connects the NODE station -> online
+               -> client closes / PoPT disconnects / idle timeout -> logout (access log)
+"""
+import queue
+import selectors
+import socket
+import threading
+import time
+
+from ax25.ax25_ports.telnet import telnet_auth
+from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CALL_LEN
+from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
+from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
+from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
+from cfg.logger_config import logger, LOG_BOOK
+
+SELECT_SEC = 0.05
+RECV_SIZE = 4096
+MAX_OUT_BUF = 512 * 1024       # output for one slow client; more -> the session is ended
+FLUSH_TIMEOUT = 5.0            # seconds to send the rest before closing
+COUNT_SEC = 1.0                # security traffic counter interval
+MAX_INPUT_QUEUED = 64 * 1024   # input handed to the port but not processed yet: above -> stop reading (T3)
+RESUME_INPUT = 16 * 1024       # ... read again below this
+LISTEN_BACKLOG = 16
+
+LOGIN = 'login'
+ONLINE = 'online'
+CLOSING = 'closing'
+
+# correct credentials, but no session possible: access log only, no FailLock / security report
+NOT_A_LOGIN_FAIL = ('busy', 'no_node')
+
+MSG_BUSY = 'Too many connections, try again later.'
+MSG_ALREADY = 'Already connected.'
+MSG_IDLE = '*** Idle timeout. Bye.'
+MSG_SHUTDOWN = '*** Telnet port closed. Bye.'
+
+
+class TelnetSession:
+    """ One TCP client. send()/end() may be called from the port thread, all else: server thread. """
+
+    def __init__(self, sock, addr, login: LoginMachine, decoder: TelnetDecoder, now: float):
+        self.sock = sock
+        self.ip = str(addr[0])
+        self.remote_port = int(addr[1]) if len(addr) > 1 else 0
+        self.login = login
+        self.decoder = decoder
+        self.editor = LineEditor()
+        self.state = LOGIN
+        self.call = ''
+        self.mode = ''
+        self.since = time.time()
+        self.last_activity = now
+        self.queued_lines = []
+        self.first_data = True
+        self.end_by = ''
+        self.close_at = 0.0
+        self.rx_count = 0          # bytes since the last security count
+        self.tx_count = 0
+        self._out = bytearray()
+        self._lock = threading.Lock()
+        self._end_requested = ''
+        self._input_queued = 0     # bytes in the port's command queue (T3)
+        self.read_paused = False
+
+    # ------------------------------------------------------------------ port thread
+    def send(self, data: bytes):
+        """ PoPT text -> client (CR -> CR LF, IAC doubled). """
+        self.send_raw(encode_output(data))
+
+    def send_raw(self, data: bytes):
+        if not data:
+            return
+        with self._lock:
+            if len(self._out) + len(data) > MAX_OUT_BUF:
+                self._end_requested = self._end_requested or 'overflow'
+                return
+            self._out += data
+
+    def end(self, by: str):
+        """ PoPT ended the session (disconnect, refused): send the rest, then close. """
+        with self._lock:
+            self._end_requested = self._end_requested or str(by or 'popt')
+
+    def input_done(self, size: int):
+        """ The port processed size bytes of input (port thread). """
+        with self._lock:
+            self._input_queued = max(0, self._input_queued - int(size))
+
+    # ------------------------------------------------------------------ server thread
+    def input_added(self, size: int):
+        with self._lock:
+            self._input_queued += int(size)
+
+    @property
+    def input_queued(self) -> int:
+        return self._input_queued
+
+    # ------------------------------------------------------------------ server thread
+    def take_out(self) -> bytes:
+        with self._lock:
+            data = bytes(self._out)
+            self._out = bytearray()
+            return data
+
+    def unsent(self, data: bytes):
+        with self._lock:
+            self._out = bytearray(data) + self._out
+
+    @property
+    def has_out(self) -> bool:
+        return bool(self._out)
+
+    def pop_end_request(self) -> str:
+        with self._lock:
+            by, self._end_requested = self._end_requested, ''
+            return by
+
+
+class TelnetAuthenticator:
+    """ User DB rules of the telnet login (auth worker thread; needs_password: server thread). """
+
+    def __init__(self, port, user_db, call_block_state=None):
+        self._port = port
+        self._user_db = user_db
+        self._call_block_state = call_block_state     # call -> 0 | 1 ignore | 2 reject (call block list)
+
+    def _entry(self, call: str):
+        if self._user_db is None:
+            return None
+        base = call.split('-')[0]
+        try:
+            return self._user_db.get_entry(base, add_new=False)
+        except Exception as ex:
+            logger.warning(f'Telnet auth: user DB: {ex}')
+            return None
+
+    def _cfg(self) -> dict:
+        return self._port.telnet_cfg
+
+    def mode_of(self, call: str) -> str:
+        """ password | call | guest | off | blocked | call_blocked | unknown """
+        if self._call_block_state is not None and self._call_block_state(call.split('-')[0]):
+            return 'call_blocked'
+        entry = self._entry(call)
+        if entry and getattr(entry, 'blocked', False):
+            return 'blocked'
+        if not entry or not telnet_auth.access_configured(entry):
+            # unknown or never configured by the sysop (e.g. created by an earlier guest login, T4)
+            return 'guest' if self._cfg().get('guest_login') else 'unknown'
+        mode = telnet_auth.normalize_access(getattr(entry, 'telnet_access', telnet_auth.TN_ACCESS_OFF))
+        if mode == telnet_auth.TN_ACCESS_PASSWORD and not getattr(entry, 'telnet_pw_hash', None):
+            return 'off'
+        return mode
+
+    def needs_password(self, call: str) -> bool:
+        return self.mode_of(call) not in ('call', 'guest')
+
+    def authenticate(self, call: str, password) -> tuple:
+        """ -> (ok, reason) ; ok reason = login mode. Costs one hash for every password check. """
+        mode = self.mode_of(call)
+        if mode in ('call', 'guest'):
+            return True, mode
+        if mode == 'password':
+            entry = self._entry(call)
+            if telnet_auth.verify_password(password, getattr(entry, 'telnet_pw_hash', None)):
+                return True, 'password'
+            return False, 'bad_pw'
+        telnet_auth.dummy_verify(password)
+        return False, mode
+
+
+class TelnetServer:
+    def __init__(self, port, user_db=None, access_log=None, security=None, clock=time.monotonic):
+        self._port = port
+        self.port_id = int(port.port_id)
+        self._addr = tuple(port.port_get_port_cfg().get('parm_PortParm', ('0.0.0.0', 0)))
+        self._clock = clock
+        handler = getattr(port, 'popt_handler', None)
+        if user_db is None:
+            user_db = getattr(handler, 'userDB', None)
+        cfg = port.telnet_cfg
+        if access_log is None:
+            from cfg.constant import CFG_data_path
+            access_log = get_access_log(CFG_data_path + 'telnet/', cfg.get('log_retention', 180))
+        self.access_log = access_log
+        self.security = security or TelnetSecurity(self.port_id, cfg)
+        self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state)
+        self._listen = None
+        self._sel = None
+        self._sessions = {}             # fileno -> TelnetSession
+        self._auth_q = queue.SimpleQueue()
+        self._result_q = queue.SimpleQueue()
+        self._stop = threading.Event()
+        self._thread = None
+        self._auth_thread = None
+        self._next_count = 0.0
+        self.local_addr = None
+
+    # ------------------------------------------------------------------ life
+    def start(self):
+        """ Bind and listen (raises OSError), then start the threads. """
+        sock = socket.socket(socket.AF_INET6 if ':' in str(self._addr[0]) else socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((str(self._addr[0]), int(self._addr[1])))
+            sock.listen(LISTEN_BACKLOG)
+            sock.setblocking(False)
+        except OSError:
+            sock.close()
+            raise
+        self._listen = sock
+        self.local_addr = sock.getsockname()[:2]
+        self._sel = selectors.DefaultSelector()
+        self._sel.register(sock, selectors.EVENT_READ, None)
+        self.security.register(self.local_addr)
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name=f'telnet_srv-{self.port_id}', daemon=True)
+        self._auth_thread = threading.Thread(target=self._auth_loop, name=f'telnet_auth-{self.port_id}',
+                                             daemon=True)
+        self._thread.start()
+        self._auth_thread.start()
+        logger.info(f'Port {self.port_id}: Telnet server listening on {self.local_addr}')
+
+    def stop(self, timeout: float = 3.0):
+        self._stop.set()
+        self._auth_q.put(None)
+        for thread in (self._thread, self._auth_thread):
+            if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+                thread.join(timeout)
+        self.security.unregister()
+
+    def session_ended(self, session, by: str, rx: int, tx: int):
+        """ Port thread: the virtual station of an online session is closed. """
+        self.access_log.log('logout', self.port_id, session.ip, session.call,
+                            dur=int(time.time() - session.since), rx=int(rx), tx=int(tx), by=str(by))
+        LOG_BOOK.info(f'Telnet port {self.port_id}: {session.call} logged out ({by})')
+
+    def sessions(self) -> list:
+        return list(self._sessions.values())
+
+    # ------------------------------------------------------------------ auth worker
+    def _auth_loop(self):
+        while not self._stop.is_set():
+            job = self._auth_q.get()
+            if job is None:
+                return
+            session, call, password = job
+            try:
+                ok, reason = self.auth.authenticate(call, password)
+            except Exception as ex:
+                logger.error(f'Port {self.port_id}: Telnet auth error: {ex}')
+                ok, reason = False, 'error'
+            self._result_q.put((session, ok, reason))
+
+    # ------------------------------------------------------------------ server loop
+    def _loop(self):
+        try:
+            while not self._stop.is_set():
+                for key, _mask in self._sel.select(SELECT_SEC):
+                    if key.data is None:
+                        self._accept()
+                    else:
+                        self._read(key.data)
+                now = self._clock()
+                self._auth_results(now)
+                for session in list(self._sessions.values()):
+                    self._service(session, now)
+                if now >= self._next_count:
+                    self._next_count = now + COUNT_SEC
+                    self._count_traffic()
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: Telnet server loop error: {ex}', exc_info=True)
+        finally:
+            self._shutdown()
+
+    def _shutdown(self):
+        for session in list(self._sessions.values()):
+            try:
+                session.sock.setblocking(True)
+                session.sock.settimeout(0.5)
+                session.sock.sendall(session.take_out() + encode_output(f'\r{MSG_SHUTDOWN}\r'.encode()))
+            except OSError:
+                pass
+            self._close(session, 'shutdown', notify_port=False)
+        try:
+            if self._sel is not None:
+                self._sel.close()
+            if self._listen is not None:
+                self._listen.close()
+        except OSError:
+            pass
+        logger.info(f'Port {self.port_id}: Telnet server stopped')
+
+    def _count_ip(self, ip: str) -> int:
+        return sum(1 for session in self._sessions.values() if session.ip == ip)
+
+    def _accept(self):
+        try:
+            sock, addr = self._listen.accept()
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError as ex:
+            logger.warning(f'Port {self.port_id}: Telnet accept: {ex}')
+            return
+        ip = str(addr[0])
+        cfg = self._port.telnet_cfg
+        reason = self.security.admit(ip)
+        if reason:
+            # banned/locked: close without a word (no information for scanners)
+            self.access_log.log('rejected', self.port_id, ip, reason=reason)
+            self._hard_close(sock)
+            return
+        if len(self._sessions) >= int(cfg['max_sessions']):
+            reason = 'limit'
+        elif self._count_ip(ip) >= int(cfg['max_per_ip']):
+            reason = 'limit_ip'
+        if reason:
+            self.access_log.log('rejected', self.port_id, ip, reason=reason)
+            try:
+                sock.setblocking(False)
+                sock.send(encode_output(f'{MSG_BUSY}\r'.encode()))
+            except OSError:
+                pass
+            self._hard_close(sock)
+            return
+        try:
+            sock.setblocking(False)
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        now = self._clock()
+        decoder = TelnetDecoder()
+        login = LoginMachine(dict(banner=cfg.get('banner', ''), max_attempts=cfg['max_attempts'],
+                                  login_timeout=cfg['login_timeout'], echo_off=cfg.get('echo_off', False)),
+                            needs_password=self.auth.needs_password, decoder=decoder)
+        session = TelnetSession(sock, addr, login, decoder, now)
+        self._sessions[sock.fileno()] = session
+        self._sel.register(sock, selectors.EVENT_READ, session)
+        self.access_log.log('connect', self.port_id, ip)
+        session.send_raw(login.start(now))
+
+    @staticmethod
+    def _hard_close(sock):
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+    def _read(self, session):
+        if session.state == ONLINE and session.input_queued > MAX_INPUT_QUEUED:
+            self._pause_reading(session)          # client too fast for the port: TCP pushes back (T3)
+            return
+        try:
+            data = session.sock.recv(RECV_SIZE)
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError:
+            data = b''
+        now = self._clock()
+        if not data:
+            self._client_gone(session)
+            return
+        session.last_activity = now
+        session.rx_count += len(data)
+        if session.state == CLOSING:
+            return
+        if not self.security.rx_allowed(session.ip):
+            self.access_log.log('rejected', self.port_id, session.ip, session.call, reason='banned')
+            if session.state == ONLINE:
+                self._port.submit_client_closed(session)
+            self._close(session, 'banned', notify_port=False)
+            return
+        if session.first_data and session.state == LOGIN:
+            session.first_data = False
+            proto = self.security.check_first(session.ip, data)
+            if proto:
+                self.access_log.log('rejected', self.port_id, session.ip, reason=f'probe:{proto}')
+                self._close(session, 'probe', notify_port=False)
+                return
+        clean, answer = session.decoder.feed(data)
+        session.send_raw(answer)
+        for line in session.editor.feed(clean):
+            if session.state == LOGIN:
+                session.send_raw(session.login.on_line(line, now))
+                self._after_login_step(session)
+            elif session.state == ONLINE:
+                session.input_added(len(line) + 1)
+                self._port.submit_input(session, line + b'\r')
+
+    def _after_login_step(self, session):
+        login = session.login
+        for kind, call, reason in login.pop_events():
+            if kind == 'login_fail':
+                self._login_failed(session, call, reason)
+        if login.state == AUTH_WAIT and login.auth_request is not None:
+            call, password = login.auth_request
+            login.auth_request = None
+            self._auth_q.put((session, call, password))
+        elif login.state == CLOSED:
+            self._begin_close(session, login.close_reason)
+
+    def _login_failed(self, session, call: str, reason: str):
+        call = safe_text(call, MAX_CALL_LEN)          # raw login input: no escape sequences in any log (T11)
+        self.access_log.log('login_fail', self.port_id, session.ip, call, reason=reason)
+        LOG_BOOK.warning(f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})')
+        if reason in NOT_A_LOGIN_FAIL:
+            return
+        if reason == 'call_blocked':
+            self.security.call_blocked(session.ip, call)
+        if self.security.login_fail(session.ip, call, reason, attempt=session.login.attempts):
+            self.access_log.log('rejected', self.port_id, session.ip, call, reason='locked')
+            session.send(b'\r*** Too many failed logins. Bye.\r')
+            self._begin_close(session, 'locked')
+
+    def _auth_results(self, now: float):
+        while True:
+            try:
+                session, ok, reason = self._result_q.get_nowait()
+            except queue.Empty:
+                return
+            if session.state != LOGIN or session.login.state != AUTH_WAIT:
+                continue
+            login = session.login
+            call = login.call
+            message = ''
+            if ok and not self._port.reserve_call(call):
+                ok, reason, message = False, 'busy', MSG_ALREADY
+            if ok and not self._port.node_station():
+                self._port.release_call(call)
+                ok, reason, message = False, 'no_node', 'Node not available.'
+            session.send_raw(login.auth_result(ok, reason, now, message=message))
+            if ok:
+                self._online(session, call, reason)
+            self._after_login_step(session)
+
+    def _online(self, session, call: str, mode: str):
+        login = session.login
+        session.state = ONLINE
+        session.call = call
+        session.mode = mode
+        session.queued_lines = list(login.queued_lines)
+        login.pop_events()
+        login.queued_lines = []
+        session.queued_lines += session.editor.feed(b'')
+        self.security.login_ok(session.ip, call)
+        self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
+        LOG_BOOK.info(f'Telnet port {self.port_id}: {call} logged in from {session.ip} ({mode})')
+        self._port.submit_session(session)
+
+    def _pause_reading(self, session):
+        if session.read_paused:
+            return
+        try:
+            self._sel.unregister(session.sock)
+            session.read_paused = True
+        except (KeyError, ValueError, OSError):
+            pass
+
+    def _resume_reading(self, session):
+        if not session.read_paused or session.input_queued > RESUME_INPUT:
+            return
+        try:
+            self._sel.register(session.sock, selectors.EVENT_READ, session)
+            session.read_paused = False
+        except (KeyError, ValueError, OSError):
+            pass
+
+    def _service(self, session, now: float):
+        if session.read_paused and session.state != CLOSED:
+            self._resume_reading(session)
+        # end requested by PoPT (or output overflow)
+        by = session.pop_end_request()
+        if by:
+            if session.state != CLOSING:
+                session.end_by = by
+                session.state = CLOSING
+                session.close_at = now + FLUSH_TIMEOUT
+            if by == 'overflow':
+                self._port.submit_client_closed(session)
+        if session.state == LOGIN:
+            session.send_raw(session.login.tick(now))
+            if session.login.state == CLOSED:
+                self._after_login_step(session)
+        elif session.state == ONLINE:
+            idle = int(self._port.telnet_cfg.get('idle_timeout', 0))
+            if idle and now - session.last_activity > idle:
+                session.last_activity = now
+                session.send(f'\r{MSG_IDLE}\r'.encode())
+                self._port.submit_client_closed(session)
+        self._flush(session, now)
+        if session.state == CLOSING and (not session.has_out or now >= session.close_at):
+            self._close(session, session.end_by or 'popt', notify_port=False)
+
+    def _flush(self, session, now: float):
+        if not session.has_out:
+            return
+        if not self.security.allow_tx(session.ip):
+            session.take_out()
+            self._begin_close(session, 'banned')
+            return
+        data = session.take_out()
+        try:
+            sent = session.sock.send(data)
+        except (BlockingIOError, InterruptedError):
+            sent = 0
+        except OSError:
+            self._client_gone(session)
+            return
+        session.tx_count += sent              # output does not count as activity: only input (T12)
+        if sent < len(data):
+            session.unsent(data[sent:])
+
+    def _begin_close(self, session, reason: str):
+        if session.state == ONLINE:
+            self._port.submit_client_closed(session)
+            return
+        if session.state != CLOSING:
+            session.state = CLOSING
+            session.end_by = reason
+            session.close_at = self._clock() + FLUSH_TIMEOUT
+
+    def _client_gone(self, session):
+        """ TCP connection closed by the client (or broken). """
+        if session.state == ONLINE:
+            self._port.submit_client_closed(session)
+            self._close(session, 'client', notify_port=False)
+            return
+        # a pending auth result is dropped later (session no longer in LOGIN)
+        self._close(session, session.end_by or 'client', notify_port=False)
+
+    def _close(self, session, reason: str, notify_port: bool = True):
+        was_online = session.state == ONLINE
+        session.state = CLOSED
+        fileno = None
+        for key, value in list(self._sessions.items()):
+            if value is session:
+                fileno = key
+        if fileno is not None:
+            del self._sessions[fileno]
+        try:
+            self._sel.unregister(session.sock)
+        except (KeyError, ValueError, OSError):
+            pass
+        self._hard_close(session.sock)
+        if notify_port and was_online:
+            self._port.submit_client_closed(session)
+        if not session.call:
+            # never logged in: no logout line, but keep the connect line meaningful
+            if reason not in ('probe', 'banned'):     # already logged as 'rejected'
+                self.access_log.log('rejected', self.port_id, session.ip, reason=f'closed:{reason}')
+
+    def _count_traffic(self):
+        for session in self._sessions.values():
+            if session.rx_count or session.tx_count:
+                self.security.count(session.ip, rx=session.rx_count, tx=session.tx_count)
+                session.rx_count = session.tx_count = 0
+
+
+_ACCESS_LOGS = {}
+_ACCESS_LOGS_LOCK = threading.Lock()
+
+
+def get_access_log(data_dir: str, retention_days: int = 180) -> TelnetAccessLog:
+    """ One access log for all Telnet ports (same directory). """
+    with _ACCESS_LOGS_LOCK:
+        log = _ACCESS_LOGS.get(data_dir)
+        if log is None:
+            log = TelnetAccessLog(data_dir, retention_days)
+            _ACCESS_LOGS[data_dir] = log
+        else:
+            log.set_retention(retention_days)
+        return log

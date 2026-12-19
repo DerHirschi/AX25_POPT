@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from cfg.popt_config import POPT_CFG
+from gui.settings.port_settings.radio_ports import radio_port_ids
 from ax25aprs.aprs_dec import is_cq_call
 
 
@@ -161,7 +162,7 @@ class APRSChatFrame(ttk.Frame):
         ).pack(side="left")
 
         # Port
-        ports = list(self._popt_handler.get_all_ports().keys())
+        ports = radio_port_ids(self._popt_handler.get_all_ports())
         self.port_var = tk.StringVar(value=str(ports[0] if ports else 0))
         ttk.Combobox(bottom, textvariable=self.port_var, values=ports, width=5).pack(side="left")
 
