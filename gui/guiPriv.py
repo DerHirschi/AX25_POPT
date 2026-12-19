@@ -2,39 +2,21 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.constant import COLOR_MAP
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiToplevelBase import PoPTToplevel
 
 
-class PrivilegWin(tk.Toplevel):
+class PrivilegWin(PoPTToplevel):
     def __init__(self, root):
-        tk.Toplevel.__init__(self, master=root.main_win)
+        # settings slot 'priv_win' (open_settings_window): registers through settings_win
+        super().__init__(root, title=get_strTab('priv', POPT_CFG.get_guiCFG_language()), size=(840, 350),
+                         offset=(0, 0), resizable=(False, False))
         self._root_cl = root
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         root.toplevel_manager.settings_win = self
-        self.win_height = 350
-        self.win_width  = 840
-        self.style      = root.style
         ###################################
         self._get_colorMap = lambda: COLOR_MAP.get(self._root_cl.style_name, ('black', '#d9d9d9'))
         ###################################
-        self.title(self._getTabStr('priv'))
-        # self.geometry("{}x{}".format(self.win_width, self.win_height))
-        self.geometry(f"{self.win_width}x"
-                      f"{self.win_height}+"
-                      f"{self._root_cl.main_win.winfo_x()}+"
-                      f"{self._root_cl.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-        self.resizable(False, False)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
         # self.attributes("-topmost", True)
         ##########################
         main_f = ttk.Frame(self)

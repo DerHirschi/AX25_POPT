@@ -6,36 +6,19 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import coordinates_to_locator, locator_to_coordinates, locator_distance
 from fnc.str_fnc import get_strTab
+from gui.guiToplevelBase import PoPTToplevel
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 
 
-class LocatorCalculator(tk.Toplevel):
+class LocatorCalculator(PoPTToplevel):
     def __init__(self, main_win):
-        tk.Toplevel.__init__(self, master=main_win.main_win)
-        self._root_win      = main_win
+        # no manager_attr: the window registers itself once built (end of __init__) and
+        # deregisters in _close_me (map threads stop first, destroy follows in tasker)
+        super().__init__(main_win, title=get_strTab('locator_calc', POPT_CFG.get_guiCFG_language()),
+                         size=(800, 650), offset=(0, 0), resizable=(False, False))
         # MapView Thread Ctrl.
         self._quit          = False
         self.is_destroyed   = False
-        self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        self.title(self._getTabStr('locator_calc'))
-
-        self.style = main_win.style
-        win_width  = 800
-        win_height = 650
-        self.geometry(f"{win_width}x"
-                      f"{win_height}+"
-                      f"{self._root_win.main_win.winfo_x()}+"
-                      f"{self._root_win.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-        self.resizable(False, False)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
         ###################################
         main_f = ttk.Frame(self)
         map_f  = ttk.Frame(self)
