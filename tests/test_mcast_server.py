@@ -164,8 +164,15 @@ class TestRegistration(McastEnv):
         self.assertEqual(len(self.port.tx), 3)
 
     def test_register_unknown_station(self):
-        """ never heard: no address, the call is not found at all """
-        self.assertIn('No Call', self.srv.register_new_member('MD7XYZ'))
+        """ never heard via AXIP (e.g. connected via radio): friendly answer, INFO (question 15) """
+        with LogCapture() as cap:
+            self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ'))
+        self.assertEqual([r for r in cap.records if r.levelno >= logging.WARNING], [])
+
+    def test_register_timed_out_station(self):
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.srv._mcast_member_timeout['MD7XYZ'] = time.time() - 2 * 3600
+        self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ'))
 
     def test_register_twice(self):
         self.assertIn('already registered', self.srv.register_new_member('MD1AAA'))
@@ -208,6 +215,18 @@ class TestChannels(McastEnv):
         self.assertIsNone(self.srv.get_member_channel('MD2BBB'))
         self.assertNotIn('MD2BBB', self.srv.get_mcast_cfgs()['mcast_axip_list'])
 
+    def test_del_channel_moves_members_to_default(self):
+        """ question 14 """
+        self.assertEqual(self.srv.del_channel(1), '')
+        self.assertEqual(self.srv.get_member_channel('MD4DDD'), 0)
+        self.assertTrue(any(b'MD4DDD' in t for *_x, t in self.port.ui))   # "has entered" to the channel
+        self.rx(make_frame('MD4DDD', IP_D, 10096))
+        self.assertEqual(len(self.port.tx), 3)
+
+    def test_default_channel_not_deletable(self):
+        self.assertEqual(self.srv.del_channel(0), 'default channel')
+        self.assertEqual(self.srv.get_member_channel('MD1AAA'), 0)
+
     def test_reinit_resets_last_heard(self):
         """ Ist-Zustand (B17, TODO in reinit_mcast_cfgs): reinit forgets the last-heard times """
         self.srv._mcast_member_timeout['MD3CCC'] = time.time() - 2 * 3600
@@ -225,11 +244,24 @@ class TestServerUi(McastEnv):
         self.assertEqual(sorted(add for _o, _t, add, _x in self.port.ui), [(IP_A, 10093), (IP_B, 10094),
                                                                          (IP_D, 10096)])
 
-    def test_empty_server_call_by_default(self):
-        """ Ist-Zustand, Frage 8 (B6): without a saved MCast tab the server call is empty """
-        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, server_call=''))
+    def test_server_call_from_mcast_station(self):
+        """ question 8: the call of the station with CLI type MCAST, not the saved tab value """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        self.assertTrue(self.srv.is_active())
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
-        self.assertEqual(self.port.ui[0][0], '')                        # the real port refuses this frame
+        self.assertEqual(self.port.ui[0][0], SERVER_CALL)
+
+    def test_no_mcast_station_server_inactive(self):
+        """ question 8: without such a station nothing is learned, forwarded or answered; one WARNING """
+        with LogCapture() as cap:
+            self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094)},
+                                       server_call=''))
+        self.assertFalse(self.srv.is_active())
+        self.assertEqual(len([m for m in cap.messages(logging.WARNING) if 'inactive' in m]), 1)
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual((self.port.ui, self.port.tx), ([], []))
+        self.assertNotIn('MD7XYZ', self.srv.get_mcast_cfgs()['mcast_axip_list'])
 
 
 class TestConfig(McastEnv):

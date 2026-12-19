@@ -38,6 +38,13 @@ Fixes:
   Weiterleitung unverändert.
 - AXIP-MCast-Server: keine WARNING mehr je Frame für Mitglieder mit Domainnamen, bei Timeout
   eines Mitglieds und bei jeder Registrierung.
+- AXIP-MCast-Server: Das Server-Rufzeichen kommt jetzt beim Start aus der Station mit CLI-Typ
+  MCAST (bisher erst nach einmaligem Speichern des MCast-Tabs, vorher ohne Server-Meldungen).
+  Ohne eine solche Station ist der Server aus (eine WARNING im Log).
+- AXIP-MCast-Server: Der Standardkanal kann nicht gelöscht werden; Mitglieder eines gelöschten
+  Kanals kommen in den Standardkanal (bisher wurden sie zu Nicht-Mitgliedern).
+- AXIP-MCast-Server: Registrierung ohne AXIP-Adresse (z. B. über Funk) bekommt den Hinweis
+  "nur über AXIP" statt einer Fehlermeldung.
   Digi-Einstellungen (und beim IGate Doppelpaket-Zeit/fehlendes Rufzeichen) gelten jetzt nach
   dem Speichern sofort, nicht erst nach einem Neustart.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit

@@ -568,6 +568,12 @@ class MulticastSettings(ttk.Frame):
             self._tabControl.forget(tab_ind)
             del self._tab_list[ch_id]
             return
+        if ch_id == self._mcast.get_default_channel():
+            # user decision, question 14: the default channel cannot be deleted
+            logger.info(f"guiMcast-Sett: CH {ch_id} is the default channel, not deleted")
+            return
+        # server first: members of the channel move to the default channel
+        self._mcast.del_channel(ch_id)
         ch_cfgs = self._mcast_cfg.get('mcast_ch_conf', {})
         del ch_cfgs[ch_id]
         self._mcast_cfg['mcast_ch_conf'] = dict(ch_cfgs)

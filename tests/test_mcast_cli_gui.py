@@ -154,6 +154,12 @@ class TestMcastSettingsTab(McastEnv):
         self.assertIn('MD7XYZ', cfg['mcast_ch_conf'][0]['ch_members'])
         self.assertEqual(cfg['mcast_axip_list']['MD7XYZ'], (IP_D, 10097))
 
+    def test_del_default_channel_refused(self):
+        win = self.stand_in([0, 1], 'CH 0')
+        self.gm.MulticastSettings._del_ch_btn(win)
+        self.assertIn(0, win._mcast_cfg['mcast_ch_conf'])
+        self.assertEqual(win._tabControl.forgotten, [])
+
     def test_tab_text_parser(self):
         self.assertEqual(self.gm.ch_id_from_tab_text('CH 12'), 12)
         self.assertEqual(self.gm.ch_id_from_tab_text('CH 0'), 0)

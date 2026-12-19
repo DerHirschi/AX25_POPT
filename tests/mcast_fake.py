@@ -101,6 +101,9 @@ class McastEnv(unittest.TestCase):
         patches = [
             mock.patch.object(POPT_CFG, 'get_MCast_CFG', side_effect=lambda: self.store.get()),
             mock.patch.object(POPT_CFG, 'set_MCast_CFG', side_effect=lambda c: self.store.set(c)),
+            # server call = station with CLI type MCAST; here: the 'mcast_server_call' of the test config
+            mock.patch.object(POPT_CFG, 'get_MCast_server_call',
+                              side_effect=lambda: self.store.cfg.get('mcast_server_call', '')),
             mock.patch.object(mcast_mod, 'get_security', return_value=SimpleNamespace(
                 report=lambda *a, **kw: self.reports.append((a, kw)))),
         ]

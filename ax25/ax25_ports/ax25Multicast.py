@@ -108,7 +108,7 @@ class ax25Multicast:
         self._mcast_conf: dict              = copy.deepcopy(POPT_CFG.get_MCast_CFG())
         self._mcast_default_ch: int         = self._mcast_conf.get('mcast_default_ch', 0)
         self._mcast_ch_conf: dict           = self._mcast_conf.get('mcast_ch_conf', {})
-        self._mcast_server_call: str        = self._mcast_conf.get('mcast_server_call', 'MCAST0')
+        self._mcast_server_call: str        = self._get_server_call()
         self._mcast_member_add_list: dict   = self._mcast_conf.get('mcast_axip_list', {})
         ##########################
         # Channel Init
@@ -174,7 +174,7 @@ class ax25Multicast:
         self._mcast_conf: dict = copy.deepcopy(POPT_CFG.get_MCast_CFG())
         self._mcast_default_ch: int = self._mcast_conf.get('mcast_default_ch', 0)
         self._mcast_ch_conf: dict = self._mcast_conf.get('mcast_ch_conf', {})
-        self._mcast_server_call: str = self._mcast_conf.get('mcast_server_call', 'MCAST0')
+        self._mcast_server_call: str = self._get_server_call()
         self._mcast_member_add_list: dict = self._mcast_conf.get('mcast_axip_list', {})
         ##########################
         # Channel Init
@@ -191,6 +191,18 @@ class ax25Multicast:
             axip_add=(),
         )
         logger.info(f'MCast: Reinit complete, {self._mcast_summary()}')
+
+    def _get_server_call(self) -> str:
+        """ Server call = the station with CLI type MCAST (user decision, question 8). Without one the server is
+            inactive: nothing is learned, forwarded or answered. """
+        call = str(POPT_CFG.get_MCast_server_call() or '')
+        self._mcast_conf['mcast_server_call'] = call
+        if not call:
+            logger.warning('MCast: no station with CLI type MCAST configured, multicast server inactive')
+        return call
+
+    def is_active(self) -> bool:
+        return bool(self._mcast_server_call)
 
     def _mcast_summary(self) -> str:
         return (f'{len(self._mcast_channels)} channels, {len(self._mcast_member_add_list)} member addresses, '
@@ -271,6 +283,8 @@ class ax25Multicast:
     # RX/TX/Tasker Stuff
     @_locked
     def mcast_update_member_ip(self, ax25frame):
+        if not self._mcast_server_call:
+            return
         if not all((
                 hasattr(ax25frame, 'from_call'),
                 hasattr(ax25frame, 'axip_add'),
@@ -332,6 +346,8 @@ class ax25Multicast:
 
     def mcast_rx(self, ax25frame):
         """ Input from AXIP-RX (port thread). Decides under the lock, sends outside of it. """
+        if not self._mcast_server_call:
+            return
         if not all((
                 hasattr(ax25frame, 'from_call'),
                 hasattr(ax25frame, 'axip_add'),
@@ -426,14 +442,12 @@ class ax25Multicast:
     @_locked
     def register_new_member(self, member_call: str):
         """ Called from CLI """
+        call_str = str(member_call)
         member_call = self._get_member_call(member_call)
-        if not member_call:
-            logger.error("MCast: Error, No Call")
-            return "MCast: Error, No Call"
-        member_ip = self._get_member_ip(member_call)
-        if not member_ip:
-            logger.error(f"MCast: new Member not in Add-List !")
-            return f"MCast: Error, new Member not in Add-List !"
+        if not member_call or not self._get_member_ip(member_call):
+            # e.g. connected via a radio port: no AXIP address heard (user decision, question 15)
+            logger.info(f"MCast: {call_str} tries to register, no AXIP address heard")
+            return "MCast: Registration only via AXIP. Please connect this server via AXIP."
         if self._get_channels_fm_member(member_call):
             return f"MCast: {member_call} already registered !"
         # True = YES, False = NO JUST by SYSOP via GUI(Config)
@@ -527,6 +541,27 @@ class ax25Multicast:
             return self._get_channels_fm_member(member_call)[0]
         except IndexError:
             return None
+
+    @_locked
+    def del_channel(self, channel_id: int):
+        """ Sysop (GUI): delete a channel. The default channel stays; members of the deleted channel move to the
+            default channel instead of becoming non-members (user decision, question 14). Returns '' or an error. """
+        default_ch = self._mcast_conf.get('mcast_default_ch', 0)
+        if channel_id == default_ch:
+            return 'default channel'
+        if channel_id not in self._mcast_channels:
+            return 'no channel'
+        members = self._mcast_channels[channel_id].get_ch_members()
+        del self._mcast_channels[channel_id]
+        self._mcast_ch_conf.pop(channel_id, None)
+        for member_call in members:
+            if not self._get_channels_fm_member(member_call):
+                self._add_member_to_channel(member_call, default_ch)
+        logger.info(f'MCast: CH {channel_id} deleted, {len(members)} members moved to CH {default_ch}')
+        return ''
+
+    def get_default_channel(self) -> int:
+        return self._mcast_conf.get('mcast_default_ch', 0)
 
     #########################################################
     # Member Stuff
