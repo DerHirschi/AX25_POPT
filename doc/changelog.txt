@@ -60,9 +60,9 @@ Fixes:
   verschieben nimmt es jetzt aus allen Kanälen.
 - AXIP-MCast-Server: Mitglieder mit Domainnamen bekamen ihre eigenen Frames zurück. Verglichen
   wird jetzt die aufgelöste IP; Namensauflösungen werden zwischengespeichert (5 min).
-- AXIP-MCast-Server: Der Port-Parameter "Anti-Spam" (Standard 2 s) wirkt jetzt: derselbe Frame
-  innerhalb dieser Zeit (Schleife über andere Server, Duplikat) wird nicht erneut weitergeleitet
-  und verschiebt keine Mitgliedsadresse. 0 schaltet den Filter ab.
+- AXIP-MCast-Server: Schleifen- und Duplikatschutz: derselbe Frame innerhalb von 2 s (Schleife
+  über andere Server, Duplikat) wird nicht erneut weitergeleitet und verschiebt keine
+  Mitgliedsadresse (Port-Parameter parm_Multicast_anti_spam, bisher ungenutzt; 0 = aus).
 - AXIP-MCast-Server: Adressen, die der Sysop eingetragen oder das Mitglied mit SETAXIP gesetzt hat,
   sind fest: Frames mit diesem Rufzeichen von einer anderen Adresse werden verworfen und dem
   Sicherheitssystem gemeldet (bisher übernahm jeder solche Frame die Adresse). Nur gelernte
