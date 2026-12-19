@@ -392,6 +392,12 @@ class NetRomL4Session:
             return
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
+        if self.bbs_connection is not None:
+            # BBS forward is running (like AX25Conn: before PRP and CLI): the bytes belong to the
+            # forward protocol, binary (LZHUF) included, and are passed on unchanged
+            self.rx_buf_last_data = bytearray(data)
+            self._bbs_rx.buffer_write(bytes(data))
+            return
         if self._has_prp:
             data = self._prp_remote.prp_rx(bytes(data))   # PRP-Frames heraus, Rest ist Text
             if not data:
@@ -399,10 +405,6 @@ class NetRomL4Session:
         self.rx_buf_last_data = bytearray(data)
         self.rx_buf_rawData += data
         self._send_gui_QSO_rx(bytes(data))
-        if self.bbs_connection is not None:
-            # BBS forward is running: the data belongs to the forward protocol, not to the CLI
-            self._bbs_rx.buffer_write(bytes(data))
-            return
         if self.is_link and self.LINK_Connection is not None:
             # like AX25Conn._process_recv_data(): the partner pulls it in its _link_crone()
             self.LINK_rx_buff.buffer_write(bytes(data))
@@ -572,8 +574,8 @@ class NetRomL4Session:
         if bbs_conn is None:
             return False
         data = self._bbs_rx.buffer_flush()
-        if data:
-            bbs_conn.connection_rx(bytes(data))
+        if data and not bbs_conn.connection_rx(bytes(data)):
+            self.exec_cli(bytes(data))       # like AX25Conn: not taken by the forward -> CLI
         if self.bbs_connection is not None:
             self.bbs_connection.connection_cron()
         return True

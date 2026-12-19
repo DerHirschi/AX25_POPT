@@ -121,6 +121,29 @@ class TestL4BbsInterface(unittest.TestCase):
         self.assertEqual(bbs.made[0].rx, b'FA P MD2BBS MD1NOD MD9XYZ 123_MD2BBS 99\r')
         self.assertEqual(bbs.made[0].crons, 1)
 
+    def test_binary_forward_data_bypasses_prp(self):
+        """ LZHUF data must not go through the PRP RX filter (AX25Conn: BBS before PRP) """
+        bbs = _FakeBbs()
+        _eng, s = _session(bbs)
+        s.bbsFwd_start()
+        prp = mock.Mock()
+        with mock.patch.object(type(s), '_has_prp', new_callable=mock.PropertyMock, return_value=True), \
+                mock.patch.object(s, '_prp_remote', prp):
+            s.receive_netrom_data(b'\x01\x0bMD9MSG\x000\x00\x02\xfa\xff')
+        prp.prp_rx.assert_not_called()
+        s.cron()
+        self.assertEqual(bbs.made[0].rx, b'\x01\x0bMD9MSG\x000\x00\x02\xfa\xff')
+
+    def test_data_refused_by_forward_goes_to_cli(self):
+        bbs = _FakeBbs()
+        _eng, s = _session(bbs)
+        s.bbsFwd_start()
+        bbs.made[0].connection_rx = lambda data: False
+        s.cli.cli_exec = mock.Mock()
+        s.receive_netrom_data(b'BYE\r')
+        s.cron()
+        s.cli.cli_exec.assert_called_once_with(b'BYE\r')
+
     def test_bbs_failure_is_refused_without_exception(self):
         _eng, s = _session(_FakeBbs(ok=False))
         self.assertFalse(s.bbsFwd_start())
