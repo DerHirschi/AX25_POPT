@@ -205,7 +205,7 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.configure(state="disabled",
                                    exportselection=True
                                    )
-            Ch_var.output_win = self._qso_txt.get('1.0', 'end-1c')
+            # active channel: the text lives in the widget (sync_output_win on switch/save)
             # TODO Autoscroll
             if float(self._qso_txt.index(tk.END)) - float(self._qso_txt.index(tk.INSERT)) < 15 or Ch_var.autoscroll:
                 self.see_end_qso_win()
@@ -264,7 +264,7 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.configure(state="disabled",
                                    exportselection=True
                                    )
-            Ch_var.output_win = self._qso_txt.get('1.0', 'end-1c')
+            # active channel: the text lives in the widget (sync_output_win on switch/save)
             # TODO Autoscroll
             if float(self._qso_txt.index(tk.END)) - float(self._qso_txt.index(tk.INSERT)) < 15 or Ch_var.autoscroll:
                 self.see_end_qso_win()
@@ -286,6 +286,13 @@ class QsoFrame(ttk.Frame):
                 )
             limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
         Ch_var.rx_beep_tr = True
+
+    # ================================
+    def sync_output_win(self, ch_vars):
+        """The QSO text of the active channel lives in the widget. It is copied into its ChVars
+        only when needed (channel switch, saving the channel vars), not after every RX/TX:
+        that copy was O(n) per packet (up to PARAM_MAX_QSO_LEN lines)."""
+        ch_vars.output_win = self._qso_txt.get('1.0', 'end-1c')
 
     # ================================
     def update_qso_Vars(self):
@@ -326,9 +333,9 @@ class QsoFrame(ttk.Frame):
                 tr = True
             self._qso_txt.configure(state="normal")
 
-            ind = self._qso_txt.index(tk.INSERT)
+            ind = self._qso_txt.index('end-1c')       # not INSERT: that mark moves with a click
             self._qso_txt.insert('end', data)
-            ind2 = self._qso_txt.index(tk.INSERT)
+            ind2 = self._qso_txt.index('end-1c')
             self._qso_txt.tag_add(tag_name, ind, ind2)
 
             # ==== Line Limit
@@ -337,7 +344,7 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.configure(state="disabled",
                                    exportselection=True
                                    )
-            ch_vars.output_win = self._qso_txt.get('1.0', 'end-1c')
+            # active channel: the text lives in the widget (sync_output_win on switch/save)
 
             if tr or self._gui_root.get_ch_var().autoscroll:
                 self.see_end_qso_win()
@@ -369,9 +376,9 @@ class QsoFrame(ttk.Frame):
                 tr = True
             self._qso_txt.configure(state="normal")
 
-            ind = self._qso_txt.index(tk.INSERT)
+            ind = self._qso_txt.index('end-1c')       # not INSERT: that mark moves with a click
             self._qso_txt.insert('end', data)
-            ind2 = self._qso_txt.index(tk.INSERT)
+            ind2 = self._qso_txt.index('end-1c')
             self._qso_txt.tag_add(tag_name, ind, ind2)
             self._qso_txt.configure(state="disabled",
                                    exportselection=True
@@ -379,12 +386,12 @@ class QsoFrame(ttk.Frame):
             if tr or self._gui_root.get_ch_var().autoscroll:
                 self.see_end_qso_win()
         else:
+            ch_vars.output_win += data
             ch_vars.new_tags.append(
                 (tag_name, len(data))
             )
+            limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN)
             ch_vars.new_data_tr = True
-        ch_vars.output_win += data
-        limit_ch_vars_output(ch_vars, PARAM_MAX_QSO_LEN)
         ch_vars.rx_beep_tr = True
         self._gui_root.ch_status_update()
 

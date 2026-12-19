@@ -879,6 +879,7 @@ class PoPT_GUI_Main:
         old_ch_vars = self.get_ch_var(ch_index=int(self.channel_index))
         old_ch_vars.input_win       = self.inp_txt.get('1.0', tk.END)
         old_ch_vars.input_win_tags  = get_all_tags(self.inp_txt)
+        self.qso_frame.sync_output_win(old_ch_vars)
         old_ch_vars.output_win_tags = get_all_tags(self.qso_txt)
         old_ch_vars.input_win_cursor_index = self.inp_txt.index(tk.INSERT)
         self.channel_index = int(ind)

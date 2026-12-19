@@ -70,6 +70,13 @@ Fixes:
   dass man sie entfernen konnte. War dort der Digipeater eingeschaltet, digipeatete PoPT
   weiter für dieses Rufzeichen. Solche Einträge werden jetzt beim Start entfernt (Hinweis im
   Log). Nach dem Löschen einer Station wird die Konfiguration sofort gespeichert.
+- Monitor-Baum: Ein Frame, der nicht zum Filter passte, verwarf den Rest des Stapels
+  (bis zu 80 Frames). Beim Filterwechsel tauchten abgeschaltete Ports wieder auf.
+- Monitor/QSO: SYS-Meldungen landeten nach einem Klick in den Text mitten im Monitor bzw.
+  wurden im QSO-Fenster falsch eingefärbt; sie stehen jetzt immer am Ende.
+- Dual-Port-Monitor: Textfelder und Puffer wuchsen ohne Grenze (jetzt wie der Monitor).
+- Karten (MH, APRS, Locator-Rechner, User-DB, Routing): seltenes Einfrieren der GUI beim
+  Laden von Kartenkacheln behoben (Kachelbilder entstehen nur noch im GUI-Thread).
 
 Optimierung/Änderungen:
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
@@ -124,6 +131,11 @@ Optimierung/Änderungen:
   (temporäre Datei + Ersetzen): Ein Absturz oder Fehler beim Speichern hinterlässt keine
   leere oder kaputte Datei mehr, die alte bleibt erhalten. Das Speichern der Haupt-
   konfiguration ist schneller (die alte Datei wird vorher nicht mehr gelesen).
+- GUI-Last: Das QSO-Fenster kopiert nicht mehr bei jedem empfangenen Paket den ganzen Text,
+  das MH-Fenster baut Liste und Karte nur noch neu auf, wenn sich etwas geändert hat.
+- Routing-Fenster, Reiter Debug: Dateigröße, Anzahl Dateien und Statusblock-Intervall des
+  routing.log einstellbar (mit Bereich und Plattenbedarf); Feld "Markierung setzen" schreibt
+  eine gut auffindbare Zeile ins routing.log (wie CLI ROUTING DEBUG MARK).
 
 Neue Implementierungen / Funktionen:
 - Sicherheitssystem für alle IP-Dienste (AXIP, MCast, TNC-EMU, Pipe, Telnet, SYS- und PRP-Login):
