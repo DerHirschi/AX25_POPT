@@ -13,10 +13,10 @@ from fnc.str_fnc import get_timedelta_CLIstr, convert_str_to_datetime
 class CliCmdStatistics(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('PSTAT',  2, 'cmd_pstat',  short='Port Statistics', area='stat'),
-        CliCmd('BWSTAT', 2, 'cmd_bwstat', short_key='cmd_help_bwstat', area='stat'),
-        CliCmd('CSTAT',  2, 'cmd_cstats', short_key='cmd_help_cstat', area='stat'),
-        CliCmd('WX',     0, 'cmd_wx',     short_key='cmd_help_wx', area='aprs'),
+        CliCmd('PSTAT',  2, 'cmd_pstat',  short='Port Statistics', area='stat', deny=('MCAST',)),
+        CliCmd('BWSTAT', 2, 'cmd_bwstat', short_key='cmd_help_bwstat', area='stat', deny=('MCAST',)),
+        CliCmd('CSTAT',  2, 'cmd_cstats', short_key='cmd_help_cstat', area='stat', deny=('MCAST',)),
+        CliCmd('WX',     0, 'cmd_wx',     short_key='cmd_help_wx', area='aprs', deny=('MCAST',)),
     )
 
     def __init__(self, cli_main):

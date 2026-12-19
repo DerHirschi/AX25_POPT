@@ -49,22 +49,26 @@ class DefaultCLI(object):
     CMDS_SESSION = (
         CliCmd('QUIT',    1, '_cmd_q',                 short='Quit', area='general', str_vars=True),
         CliCmd('BYE',     1, '_cmd_q',                 short='Bye', area='general', str_vars=True),
-        CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general', log_args='none'),
-        CliCmd('CONNECT', 1, '_cmd_connect',           short='Connect', area='node', subs=('VIA',)),
-        CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node'),
-        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node'),
+        CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general', log_args='none',
+               deny=('BOX', 'MCAST')),
+        CliCmd('CONNECT', 1, '_cmd_connect',           short='Connect', area='node', subs=('VIA',),
+               deny=('BOX', 'MCAST')),
+        CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
+               deny=('BOX', 'MCAST')),
+        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',)),
     )
     CMDS_CHANNEL = (
         CliCmd('CH',  2, '_cmd_ch',  short_key='cmd_help_ch', area='node', log_args='none'),
-        CliCmd('RTT', 2, '_cmd_rtt', short_key='cmd_help_rtt', area='stat'),
+        CliCmd('RTT', 2, '_cmd_rtt', short_key='cmd_help_rtt', area='stat', deny=('MCAST',)),
     )
     CMDS_BELL = (
         CliCmd('BELL', 2, '_cmd_bell', short_key='cmd_help_bell', area='general', log_args='none'),
     )
     # Sysop login (handlers in BaycomLoginServer, see self._BaycomAuth_srv)
     CMDS_AUTH = (
-        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop', log_args='none'),
-        CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop'),
+        CliCmd('SYS',    3, 'cmd_baycomSrv_login',  short='Sys Login (BaycomAuth)', area='sysop', log_args='none',
+               deny=('MCAST',)),
+        CliCmd('LOGOUT', 4, 'cmd_baycomSrv_logout', short='Sys Logout', area='sysop', deny=('MCAST',)),
     )
 
     def __init__(self, connection):

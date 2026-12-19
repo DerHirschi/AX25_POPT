@@ -11,7 +11,7 @@ thread); the full history is in data/telnet/access-YYYY-MM.jsonl and in the GUI.
 import time
 
 from cli.cli_modulBase import CliModulBase
-from cli.cli_help.registry import CliCmd, ACCESS_SYSOP
+from cli.cli_help.registry import CliCmd, ACCESS_SYSOP, DENY_ALL
 
 TNLOG_DEFAULT = 20
 TNLOG_MAX = 200
@@ -29,7 +29,7 @@ class CliCmdTelnet(CliModulBase):
     # right levels: NodeCLI.get_allowed_cmds() adds it after the SYS login.
     CLI_CMDS = (
         CliCmd('TNLOG', 5, 'cmd_tnlog', short='Telnet access log (Sysop) [n|S|F] [call]', area='sysop',
-               access=ACCESS_SYSOP, log_args='mask'),
+               access=ACCESS_SYSOP, log_args='mask', deny=(DENY_ALL,)),
     )
 
     def _args(self) -> list:

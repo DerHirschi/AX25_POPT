@@ -11,12 +11,13 @@ from fnc.str_fnc import get_timedelta_CLIstr, get_timedelta_str_fm_sec
 class CliCmdMyHeard(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('MH',     0, 'cmd_mh',         short='MYHeard List', area='mh'),
-        CliCmd('LMH',    0, 'cmd_mhl',        short='Long MYHeard List', area='mh'),
-        CliCmd('AXIP',   2, 'cmd_axip',       short='AXIP-MH List', area='mh'),
-        CliCmd('DXLIST', 2, 'cmd_dxlist',     short='DX/Tracer Alarm List', area='mh', subs=('RESET',)),
-        CliCmd('CHIST',  3, 'cmd_chist',      short_key='cmd_help_chist', area='stat'),
-        CliCmd('ATR',    2, 'cmd_aprs_trace', short='APRS-Tracer', area='aprs'),
+        CliCmd('MH',     0, 'cmd_mh',         short='MYHeard List', area='mh', deny=('BOX', 'MCAST')),
+        CliCmd('LMH',    0, 'cmd_mhl',        short='Long MYHeard List', area='mh', deny=('BOX', 'MCAST')),
+        CliCmd('AXIP',   2, 'cmd_axip',       short='AXIP-MH List', area='mh', deny=('BOX', 'MCAST')),
+        CliCmd('DXLIST', 2, 'cmd_dxlist',     short='DX/Tracer Alarm List', area='mh', subs=('RESET',),
+               deny=('BOX', 'MCAST')),
+        CliCmd('CHIST',  3, 'cmd_chist',      short_key='cmd_help_chist', area='stat', deny=('MCAST',)),
+        CliCmd('ATR',    2, 'cmd_aprs_trace', short='APRS-Tracer', area='aprs', deny=('BOX', 'MCAST')),
     )
 
     def __init__(self, cli_main):

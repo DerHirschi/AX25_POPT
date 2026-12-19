@@ -1,0 +1,104 @@
+"""
+Developer tool: keep the default right lists CLI_DEF_CMD_<type> (cli/cli_const.py) in step with the
+command declarations. Never runs inside PoPT; builds every CLI type with tests/cli_fake.py.
+
+A command belongs in the list of every CLI type that registers it, except the types named in its
+CliCmd(..., deny=...) (cli/cli_help/registry.py). The tool
+
+  * adds missing names at the end of the list (one line each, nothing else in the file changes),
+  * only reports list entries without a command (removing a right is a decision, not a fix),
+  * reports a name that is in a list although its declaration denies it.
+
+Usage (from the repository root, in a test copy):  python3 tests/cli_gen.py [--check]
+--check changes nothing and returns 1 if a list would change.
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONST = os.path.join(ROOT, 'cli', 'cli_const.py')
+
+# test name of the CLI type -> list name in cli/cli_const.py (CONV has its own table, kept by hand)
+LISTS = {'NODE': 'CLI_DEF_CMD_NODE', 'SYSOP': 'CLI_DEF_CMD_SYSOP', 'BOX': 'CLI_DEF_CMD_BOX',
+         'MCAST': 'CLI_DEF_CMD_MCAST'}
+
+
+def plan() -> dict:
+    """ {list name: {'add': [...], 'stale': [...], 'denied': [...]}} for the current declarations. """
+    sys.path[:0] = [ROOT, os.path.join(ROOT, 'tests')]
+    from cli_fake import make_cli
+    from cli import cli_const
+    from test_cli_rights_lists import EXTRA_IN_LIST     # known entries without a command
+    out = {}
+    for typ, list_name in LISTS.items():
+        cli_obj, _sent = make_cli(typ)
+        lst = getattr(cli_const, list_name)
+        meta = cli_obj.cmd_meta
+        table = list(cli_obj._command_set)
+        wanted = [c for c in table if c not in meta or meta[c].in_default_list(cli_obj.cli_name)]
+        out[list_name] = dict(
+            add=[c for c in wanted if c not in lst],
+            stale=[c for c in lst if c not in table and c not in EXTRA_IN_LIST.get(typ, set())],
+            denied=[c for c in lst if c in table and c not in wanted],
+        )
+    return out
+
+
+def add_to_list(src: str, list_name: str, names) -> str:
+    """ Inserts the names as new lines before the closing bracket of 'list_name = [...]'. """
+    m = re.search(r'^' + re.escape(list_name) + r'\s*=\s*\[', src, re.M)
+    if m is None:
+        raise ValueError(f'{list_name} not found')
+    depth, i = 1, m.end()
+    while depth:
+        ch = src[i]
+        if ch == '[':
+            depth += 1
+        elif ch == ']':
+            depth -= 1
+        elif ch == '#':                       # skip comments (may hold brackets)
+            i = src.index('\n', i)
+        i += 1
+    close = i - 1
+    line_start = src.rfind('\n', 0, close) + 1
+    indent = ' ' * (len(src[line_start:close]) - len(src[line_start:close].lstrip()))
+    if not src[line_start:close].strip():       # ']' on its own line
+        head = src[:line_start]
+        tail = src[line_start:]
+    else:
+        head = src[:close].rstrip()
+        if not head.endswith(','):
+            head += ','
+        head += '\n'
+        tail = indent + src[close:]
+    new = ''.join(f"{indent}'{n}',\n" for n in names)
+    return head + new + tail
+
+
+def main(argv) -> int:
+    check = '--check' in argv
+    result = plan()
+    changed = False
+    with open(CONST, encoding='utf-8') as f:
+        src = f.read()
+    for list_name, r in result.items():
+        if r['add']:
+            changed = True
+            print(f"{list_name}: add {' '.join(r['add'])}")
+            src = add_to_list(src, list_name, r['add'])
+        if r['stale']:
+            print(f"{list_name}: entries without a command (not removed): {' '.join(r['stale'])}")
+        if r['denied']:
+            print(f"{list_name}: in the list despite deny= (not removed): {' '.join(r['denied'])}")
+    if changed and not check:
+        with open(CONST, 'w', encoding='utf-8') as f:
+            f.write(src)
+        print('written:', CONST)
+    if not changed:
+        print('right lists up to date')
+    return 1 if (check and changed) else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
