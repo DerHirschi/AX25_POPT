@@ -74,7 +74,8 @@ class StatsTab(ttk.Frame):
         self._canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self._toolbar = CompactToolbar(self._canvas, chart, buttons=('home', 'back', 'pan', 'zoom', 'save'),
                                        save_name='routing')     # PRIO 24: small ttk toolbar
-        self._toolbar.pack(side=tk.BOTTOM, anchor=tk.E)
+        # packed before the expanding canvas: a small window shrinks the plot, not the toolbar (NETROM>STATISTIK-10)
+        self._toolbar.pack(side=tk.BOTTOM, anchor=tk.E, before=self._canvas.get_tk_widget())
         self._colorbar = None
         events = ttk.Frame(pane)
         filt = ttk.Frame(events)

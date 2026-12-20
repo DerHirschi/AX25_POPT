@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (list, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Kanäle mit Flags, Thema und Nutzern (auch /who, /users)
+@syntax /list
+Versteckte Kanäle (+s, +i) zeigen nur ihre Mitglieder.

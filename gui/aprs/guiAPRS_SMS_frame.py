@@ -10,6 +10,9 @@ from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from ax25aprs.aprs_dec import is_cq_call
+from ax25aprs.aprs_sms import clean_tx_path
+
+TX_PATH_PRESETS = ('WIDE1-1>WIDE2-1', 'WIDE1-1', 'WIDE2-1', 'WIDE2-2')
 
 
 
@@ -167,7 +170,7 @@ class APRSChatFrame(ttk.Frame):
         ttk.Combobox(bottom, textvariable=self.port_var, values=ports, width=5).pack(side="left")
 
         # Path
-        self.path_var = tk.StringVar()
+        self.path_var = tk.StringVar(value=TX_PATH_PRESETS[0])
         self.path_combo = ttk.Combobox(bottom, textvariable=self.path_var, width=18)
         self.path_combo.pack(side="left", padx=5)
 
@@ -265,23 +268,16 @@ class APRSChatFrame(ttk.Frame):
 
     # =====================================================
     def _update_paths(self):
-        paths = set()
-
-        msgs = self._aprs_main.get_pn_msg_for_call(self._current_call)
-
-        for m in msgs:
-            p = tuple(m.get("path", []))
-            if p:
-                paths.add(">".join(p))
-
-        # WIDE presets
-        for i in range(1, 8):
-            paths.add(f"WIDE{i}-{i}")
-
-        self.path_combo["values"] = list(paths)
-
-        if paths:
-            self.path_var.set(list(paths)[0])
+        # PRIO 32 S1: fixed, ordered choice - the usual paths first (no WIDE3-3 ... WIDE7-7, no random
+        # preselection); paths of earlier messages follow without '*' and APRS-IS parts (S3)
+        paths = list(TX_PATH_PRESETS)
+        for m in self._aprs_main.get_pn_msg_for_call(self._current_call):
+            p = ">".join(clean_tx_path(m.get("path", [])))
+            if p and p not in paths:
+                paths.append(p)
+        self.path_combo["values"] = paths
+        if self.path_var.get() not in paths:
+            self.path_var.set(paths[0])
 
     def _update_call_list(self):
         msgs = self._aprs_main.get_aprs_msg_pool()["message"]

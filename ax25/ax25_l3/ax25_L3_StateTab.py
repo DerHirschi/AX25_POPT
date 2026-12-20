@@ -43,6 +43,8 @@ class DefaultStat(object):
             return
         self._pf    = ax25_frame.ctl_byte.pf
         self._cmd   = ax25_frame.ctl_byte.cmd
+        if getattr(self._ax25conn, 'app_bind', None) is not None:
+            self._app_event(ax25_frame)
         self._ctl_tab[ax25_frame.ctl_byte.flag]()
 
     def _rx_XID(self):
@@ -62,6 +64,17 @@ class DefaultStat(object):
             self._ax25conn.resend_SREJ(self._pf)        # modulo 128 only, n2 reset there (R22a)
         else:
             logger.debug(f"SREJ in state {self.stat_index} ignored")
+
+    def _app_event(self, ax25_frame):
+        """ Remote link reset (SABM while connected) and FRMR for an app binding (TNC2 emulator) """
+        emit = getattr(self._ax25conn, '_emit_event', None)
+        if emit is None:
+            return
+        flag = ax25_frame.ctl_byte.flag
+        if flag == 'SABM' and self.stat_index >= 5:
+            emit('reset', {'dir': 'fm'})
+        elif flag == 'FRMR' and self.stat_index >= 2:
+            emit('frmr', {'dir': 'fm', 'frmr': bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]})
 
     def _eax_accepted(self) -> bool:
         """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """

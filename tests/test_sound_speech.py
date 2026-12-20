@@ -92,6 +92,43 @@ class TestLocalSpeech(unittest.TestCase):
             self.assertIsNotNone(sp.speak('a', 'en'))
         self.assertEqual(self.procs[0].argv[0], '/bin/espeak')
 
+    def test_stdin_error_reaps_process(self):
+        """ F4: started, but writing the text fails -> the process is ended and reaped, next voice used """
+        started = []
+
+        class _BadStdin(_Stdin):
+            def write(self, b):
+                raise BrokenPipeError('gone')
+
+        class _DyingProc(_Proc):
+            def __init__(self, argv, **kwargs):
+                super().__init__(argv, **kwargs)
+                self.stdin, self.returncode, self.calls = _BadStdin(), None, []
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.calls.append('terminate')
+                self.returncode = -15
+
+            def wait(self, timeout=None):
+                self.calls.append('wait')
+                return self.returncode
+
+        def popen(argv, **kwargs):
+            if 'espeak-ng' in argv[0]:
+                p = _DyingProc(argv, **kwargs)
+                started.append(p)
+                return p
+            return self._popen(argv, **kwargs)
+        sp = LocalSpeech(platform='linux')
+        with mock.patch.object(speech_mod.shutil, 'which', self._which('espeak-ng', 'espeak')), \
+                mock.patch.object(speech_mod.subprocess, 'Popen', popen):
+            self.assertIsNotNone(sp.speak('a', 'en'))
+        self.assertEqual(started[0].calls, ['terminate', 'wait'])
+        self.assertEqual(self.procs[0].argv[0], '/bin/espeak')
+
     def test_empty_text(self):
         self.assertIsNone(self._speak('linux', ('espeak-ng',), text='  \r\n '))
         self.assertEqual(self.procs, [])

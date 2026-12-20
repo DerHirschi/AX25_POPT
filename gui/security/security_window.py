@@ -24,7 +24,7 @@ from gui.routing.common import theme_background
 from gui.security.model import tr
 from gui.security.widgets import sec_palette
 from gui.security.tab_overview import OverviewTab
-from gui.security.tab_lists import BansTab, CallsTab, EventsTab
+from gui.security.tab_lists import AuditTab, BansTab, CallsTab, EventsTab, NoticesTab
 from gui.security.tab_analysis import StatsTab, TrafficTab
 from gui.security.tab_rules import RulesTab
 
@@ -43,7 +43,7 @@ def _schema_tab(book, win):
         return None
 
 
-TAB_ORDER = ('overview', 'schema', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules')
+TAB_ORDER = ('overview', 'schema', 'notices', 'bans', 'calls', 'events', 'stats', 'traffic', 'audit', 'rules')
 
 
 class SecurityWindow:
@@ -78,9 +78,9 @@ class SecurityWindow:
         self._book = ttk.Notebook(self._window)
         self._book.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self.tabs = {}
-        for key, cls in (('overview', OverviewTab), ('schema', _schema_tab), ('bans', BansTab),
+        for key, cls in (('overview', OverviewTab), ('schema', _schema_tab), ('notices', NoticesTab), ('bans', BansTab),
                          ('calls', CallsTab), ('events', EventsTab), ('stats', StatsTab),
-                         ('traffic', TrafficTab), ('rules', RulesTab)):
+                         ('traffic', TrafficTab), ('audit', AuditTab), ('rules', RulesTab)):
             frame = cls(self._book, self)
             if frame is None:
                 continue
@@ -141,6 +141,13 @@ class SecurityWindow:
         if select and hasattr(tab, 'select_item'):
             tab.pending_select = select
         self.refresh()
+
+    def set_tab_title(self, tab, text: str):
+        """ Tab title with a count (notices). """
+        try:
+            self._book.tab(tab, text=text)
+        except tk.TclError:
+            pass
 
     def open_events(self, service: str = ''):
         """ Events tab filtered to one service (click on a circle of the system schema). """

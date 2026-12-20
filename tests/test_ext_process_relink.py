@@ -40,6 +40,19 @@ class TestPortsOf(unittest.TestCase):
         self.assertEqual(ports_of(PORTS, ''), [])
         self.assertEqual(ports_of(None, 'dw1'), [])
 
+    def test_ports_of_skips_multi_ch_slaves(self):
+        # CORE>DIREWOLF-2 S1: the master reinit rebuilds its slaves
+        ports = {
+            1: dict(parm_ext_instance='dw1'),
+            4: dict(parm_ext_instance='dw1', parm_kiss_multi_ch=True, parm_kiss_multi_master=1),
+            5: dict(parm_ext_instance='dw1', parm_kiss_multi_ch=True, parm_kiss_multi_master=1),
+            6: dict(parm_ext_instance='dw1', parm_kiss_multi_ch=True, parm_kiss_multi_master=9),
+            7: dict(parm_ext_instance='dw1', parm_kiss_multi_ch=False, parm_kiss_multi_master=1),
+            8: dict(parm_ext_instance='dw2', parm_kiss_multi_ch=True, parm_kiss_multi_master=1),
+        }
+        self.assertEqual(ports_of(ports, 'dw1'), [1, 6, 7])    # 6: master not bound to dw1
+        self.assertEqual(ports_of(ports, 'dw2'), [8])
+
 
 class TestRelinker(unittest.TestCase):
     def setUp(self):
