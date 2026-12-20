@@ -113,5 +113,50 @@ class SysopNote(unittest.TestCase):
         self.assertIn(PARTNER, bbs.send_sysop_msg.call_args_list[0][1]['topic'])
 
 
+class L4StartHint(unittest.TestCase):
+    """ (a)+(b) of KOORDINATION>BBS-42: one PN per partner reachable over NET/ROM with fwd_in_l4 off """
+
+    def setUp(self):
+        self.cfg = {'fwd_bbs_cfg': {
+            'MD2BBS': {'dest_call': 'MD2BBS', 'fwd_in_l4': False},
+            'MD5BOX': {'dest_call': 'MD5BOX-1', 'fwd_in_l4': False},     # not reachable
+            'MD6BOX': {'dest_call': 'MD6BOX', 'fwd_in_l4': True},        # already allowed
+        }}
+        self.stored = []
+        for p in (patch('bbs.bbs_main.POPT_CFG.get_BBS_cfg', side_effect=lambda: __import__('copy').deepcopy(
+                            self.stored[-1] if self.stored else self.cfg)),
+                  patch('bbs.bbs_main.POPT_CFG.set_BBS_cfg', side_effect=self.stored.append)):
+            p.start()
+            self.addCleanup(p.stop)
+        logging.getLogger('PoPT').disabled = True
+        self.addCleanup(setattr, logging.getLogger('PoPT'), 'disabled', False)
+        self.bbs = BBS.__new__(BBS)
+        self.bbs._logTag = 'BBS-Test: '
+        self.bbs._fwd_cfg = {'MD2BBS': {'dest_call': 'MD2BBS'}}
+        self.bbs.send_sysop_msg = MagicMock()
+        engine = MagicMock(enabled=True)
+        engine.l4_target.side_effect = lambda call: {'MD2BBS': 'MD2BBS', 'MD6BOX': 'MD6BOX'}.get(call, '')
+        self.bbs._port_handler = MagicMock()
+        self.bbs._port_handler.get_routing_engine.return_value = engine
+
+    def test_once_per_partner(self):
+        self.assertEqual(self.bbs._l4_hint_check(), ['MD2BBS'])
+        msg = self.bbs.send_sysop_msg.call_args[1]['msg']
+        self.assertIn('fwd_in_l4', msg)
+        self.assertIn('Forward auch über NET/ROM-L4 annehmen', msg)
+        self.assertTrue(self.stored[-1]['fwd_bbs_cfg']['MD2BBS']['l4_hint_sent'])
+        self.assertTrue(self.bbs._fwd_cfg['MD2BBS']['l4_hint_sent'])
+        self.assertEqual(self.bbs._l4_hint_check(), [])                 # flag kept: no second PN
+        self.assertEqual(self.bbs.send_sysop_msg.call_count, 1)
+
+    def test_timer_and_no_engine(self):
+        self.bbs._l4_hint_task(now=1000)                                # first call only arms the timer
+        self.bbs.send_sysop_msg.assert_not_called()
+        self.bbs._l4_hint_task(now=1000 + BBS.L4_HINT_FIRST)
+        self.assertEqual(self.bbs.send_sysop_msg.call_count, 1)
+        self.bbs._port_handler.get_routing_engine.return_value = None
+        self.assertEqual(self.bbs._l4_hint_check(), [])
+
+
 if __name__ == '__main__':
     unittest.main()

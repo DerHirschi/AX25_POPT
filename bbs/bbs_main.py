@@ -305,6 +305,7 @@ class BBS:
         """ 2 Sec. called fm PortInit Loop """
         self._prune_dead_fwd_conns()
         self._web_pn_task()
+        self._l4_hint_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
@@ -432,6 +433,67 @@ class BBS:
         BBS_LOG.warning(self._logTag + f'Forward of {call} refused ({reason})')
         self.send_sysop_msg(topic=f'FORWARD REFUSED {base}', msg=msg)
         return True
+
+    # Once per partner (KOORDINATION>BBS-42, migration of rights review L7): a partner reachable over
+    # NET/ROM with 'fwd_in_l4' off may have forwarded over L4 before the update and is refused now.
+    L4_HINT_FIRST = 180     # s after start: the routing table fills from the NODES broadcasts
+    L4_HINT_EVERY = 600     # s: partners that become reachable later
+    L4_HINT_FIELD = 'l4_hint_sent'
+
+    def _l4_hint_task(self, now=None):
+        now = time.time() if now is None else now
+        due = getattr(self, '_l4_hint_next', None)
+        if due is None:
+            self._l4_hint_next = now + self.L4_HINT_FIRST
+            return
+        if now < due:
+            return
+        self._l4_hint_next = now + self.L4_HINT_EVERY
+        try:
+            self._l4_hint_check()
+        except Exception as ex:
+            logger.error(self._logTag + f'L4 hint: {ex!r}')
+
+    def _l4_hint_check(self) -> list:
+        """ Sysop PN for each partner reachable as NET/ROM node with fwd_in_l4 off, once (flag in the
+            partner config). Returns the base calls noted. """
+        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return []
+        bbs_cfg = POPT_CFG.get_BBS_cfg()
+        noted = []
+        for base, cfg in dict(bbs_cfg.get('fwd_bbs_cfg', {}) or {}).items():
+            if not isinstance(cfg, dict) or cfg.get('fwd_in_l4', False) or cfg.get(self.L4_HINT_FIELD, False):
+                continue
+            dest = str(cfg.get('dest_call', '') or base).upper()
+            node = ''
+            for call in dict.fromkeys((dest, str(base).upper())):
+                try:
+                    node = engine.l4_target(call)
+                except Exception:
+                    node = ''
+                if node:
+                    break
+            if not node:
+                continue
+            self.send_sysop_msg(
+                topic=f'FORWARD OVER L4? {base}',
+                msg=(f"Forward partner {dest} is reachable over NET/ROM ({node}).\r"
+                     f"Incoming forward over NET/ROM L4 is OFF for it (since the rights update), such a "
+                     f"forward is refused.\r"
+                     f"If {base} forwards to us over NET/ROM: Forward settings, partner {base}: tick "
+                     f"'Forward auch über NET/ROM-L4 annehmen' / 'Accept the forward over NET/ROM L4 too' "
+                     f"(fwd_in_l4).\rThis note comes only once.\r"))
+            BBS_LOG.warning(self._logTag + f'Partner {base} reachable over NET/ROM, fwd_in_l4 off: sysop noted')
+            cfg[self.L4_HINT_FIELD] = True
+            own = (getattr(self, '_fwd_cfg', None) or {}).get(base)
+            if isinstance(own, dict):
+                own[self.L4_HINT_FIELD] = True
+            noted.append(base)
+        if noted:
+            POPT_CFG.set_BBS_cfg(bbs_cfg)
+        return noted
 
     #############################################
     # System PN to a user (BBS-Web, DEV-Web B-0230)
