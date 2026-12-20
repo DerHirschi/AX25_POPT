@@ -63,6 +63,11 @@ class RuntimeFile:
         self._change_gen = 0
         self._produced_gen = 0
         self._saved_gen = 0
+        # G1 (review R17): one write of the file at a time; an older state never replaces a newer
+        # one (writer thread after a shutdown timeout vs. synchronous save)
+        self._file_lock = threading.Lock()
+        self._file_gen = 0              # change number of the state in the file
+        self._tls = threading.local()   # change number of the bytes this thread produced
         self.loaded = False             # True if the file existed and was read
 
     @property
@@ -137,12 +142,35 @@ class RuntimeFile:
                 return None
             raw = pickle.dumps(self._data, 2)
             self._produced_gen = self._change_gen
+            self._tls.gen = self._change_gen
             return raw
 
-    def written(self):
-        """ The bytes of the last _produce() are in the file. """
+    def take_thread_gen(self):
+        """ Change number of the bytes the calling thread produced last (None: unknown, e.g.
+        bytes from another thread). The writer thread calls it right before writing. """
+        gen = getattr(self._tls, 'gen', None)
+        self._tls.gen = None
+        return gen
+
+    def write_file(self, write, gen=None) -> bool:
+        """ Writes with write() (callable that writes the file) unless the file already holds a
+        newer state than gen (None: unknown, always written). Confirms the write (written()).
+        Returns False if skipped as older. """
+        with self._file_lock:
+            if gen is not None and gen < self._file_gen:
+                logger.debug(f'Runtime data {self.name}: older state #{gen} not written, '
+                             f'#{self._file_gen} is in the file')
+                return False
+            write()
+            if gen is not None:
+                self._file_gen = gen
+        self.written(gen)
+        return True
+
+    def written(self, gen=None):
+        """ The bytes of change number gen (default: of the last _produce()) are in the file. """
         with self._lock:
-            self._saved_gen = max(self._saved_gen, self._produced_gen)
+            self._saved_gen = max(self._saved_gen, self._produced_gen if gen is None else gen)
 
     def request_save(self, writer) -> bool:
         """ Hand a save to the background writer if the data changed. Never blocks long. """
@@ -164,8 +192,8 @@ class RuntimeFile:
         raw = self._produce()
         if raw is None:
             return False
-        write_file_atomic(self.path, lambda file: file.write(raw))
-        self.written()
+        gen = self.take_thread_gen()
+        self.write_file(lambda: write_file_atomic(self.path, lambda file: file.write(raw)), gen)
         return True
 
 

@@ -11,7 +11,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
-from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, fetch_conn_hist, mh_row, mh_filter, \
+from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, \
     image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
@@ -693,7 +693,7 @@ class MHWin(PoPTToplevel):
     ##########################
     # Connection History
     def _update_conn_his(self):
-        rebuild, entries = self._conn_hist_feed.update(fetch_conn_hist(self.get_mh()))
+        rebuild, entries = self._conn_hist_feed.poll(self.get_mh())
         rows = feed_rows(entries, mh_row, self._conn_typ_icon_tab, image_key)
         if rebuild:
             self._conn_his_rows.fill(rows)

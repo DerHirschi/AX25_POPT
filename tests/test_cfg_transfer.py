@@ -224,6 +224,23 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         doc = T.load_export('out/export.json')
         self.assertIn('ports', doc['sections'])
 
+    @unittest.skipIf(os.name != 'posix', 'file modes')
+    def test_export_owner_only_and_no_fixed_temp_name(self):
+        # R17 S1: an export may hold secrets -> 0600, also when the file existed with 0644;
+        # a symlink at the old fixed temp name <file>.tmp is not followed
+        os.makedirs('out')
+        with open('out/export.json', 'w') as file:
+            file.write('old')
+        os.chmod('out/export.json', 0o644)
+        with open('victim', 'w') as file:
+            file.write('keep')
+        os.symlink(os.path.abspath('victim'), 'out/export.json.tmp')
+        T.save_export('out/export.json', T.build_export(self.cfg, with_secrets=True))
+        self.assertEqual(os.stat('out/export.json').st_mode & 0o777, 0o600)
+        with open('victim') as file:
+            self.assertEqual(file.read(), 'keep')
+        self.assertIn('ports', T.load_export('out/export.json')['sections'])
+
 
 class ValidateTest(unittest.TestCase):
     def doc(self, **kw):

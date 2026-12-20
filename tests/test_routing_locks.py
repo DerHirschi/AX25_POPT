@@ -96,6 +96,23 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(locks['links']['MD1AAA']['codes'], 'T R1')
         self.assertGreater(locks['started'], time.time() - 60)
         self.assertIn('locks', snap['parts'])
+        self.assertFalse(hasattr(eng, 'locks'))                  # only via the snapshot (NETROM-60)
+
+    def test_failing_step_does_not_stop_the_minute_tick(self):
+        eng = RoutingEngine(popt_handler=None)
+        eng.history.enabled = False
+        minutes = []
+        eng.db.minute_tick = lambda *a: minutes.append(1)
+        eng.lock_seen = None
+        eng._locks = lambda: 1 / 0
+        eng._inventory_wanted = time.monotonic()
+        eng.inventory = SimpleNamespace(update=lambda e: [][1])
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            with eng.db.lock:
+                eng._second_tick(60)
+                eng._second_tick(120)                            # same errors: logged once
+        self.assertEqual(minutes, [1, 1])
+        self.assertEqual(len([r for r in logs.records if 'step failed' in r.getMessage()]), 2)
 
 
 if __name__ == '__main__':

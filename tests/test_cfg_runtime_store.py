@@ -154,6 +154,50 @@ class RuntimeFileTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(store.changed)
         self.assertEqual(pickle.loads(raw), {'x': 1})
 
+    def test_older_writer_bytes_never_replace_newer_sync_save(self):
+        # G1 (review R17): the writer made bytes of state 1, then a shutdown timeout and a
+        # synchronous save of state 2; the late writer must not put state 1 back
+        store = RuntimeFile('t', 't.popt')
+        store.replace({'x': 1})
+        result = {}
+
+        def writer_produces():
+            result['raw'] = store._produce()
+            result['gen'] = store.take_thread_gen()
+
+        t = threading.Thread(target=writer_produces)
+        t.start()
+        t.join(WAIT)
+        store.replace({'x': 2})
+        self.assertTrue(store.save_now())
+        raw = result['raw']
+        self.assertFalse(store.write_file(
+            lambda: runtime_store.write_file_atomic(store.path, lambda f: f.write(raw)), result['gen']))
+        self.assertEqual(read_pickle(store.path), {'x': 2})
+        self.assertFalse(store.changed)
+
+    def test_writer_waits_for_running_sync_write(self):
+        # writes of one file never overlap: the second waits for the first
+        store = RuntimeFile('t', 't.popt')
+        inside, release, order = threading.Event(), threading.Event(), []
+
+        def slow_write():
+            inside.set()
+            release.wait(WAIT)
+            order.append('first')
+
+        t = threading.Thread(target=store.write_file, args=(slow_write, 1))
+        t.start()
+        self.assertTrue(inside.wait(WAIT))
+        t2 = threading.Thread(target=store.write_file, args=(lambda: order.append('second'), 2))
+        t2.start()
+        t2.join(0.2)
+        self.assertEqual(order, [])
+        release.set()
+        t.join(WAIT)
+        t2.join(WAIT)
+        self.assertEqual(order, ['first', 'second'])
+
     def test_failed_save_counts_as_changed(self):
         store = RuntimeFile('t', 't.popt')
         store.replace({'x': 1})

@@ -30,6 +30,7 @@ import re
 from collections import OrderedDict, deque
 
 from cfg.cfg_backup import make_backup
+from cfg.cfg_fnc import write_file_atomic
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
@@ -51,7 +52,7 @@ SECTIONS = OrderedDict([
     ('ports',    ('port_cfgs', 'block_list')),
     ('beacons',  ('beacon_tasks',)),
     ('digi',     ('digi_cfg',)),
-    ('dualport', ('dualPort_cfg',)),
+    ('dualport', ('dualPort_cfg', 'portGroup_cfg')),
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
     ('bbs',      ('bbs_main',)),
@@ -62,7 +63,7 @@ SECTIONS = OrderedDict([
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
-    ('database', ('db_cfg',)),    # password only with secrets (SECRET_KEY)
+    ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Config keys that hold runtime data or state, never configuration.
 RUNTIME_KEYS = frozenset((
@@ -302,17 +303,17 @@ def dumps_export(doc: dict) -> str:
     return json.dumps(header, ensure_ascii=False, indent=1) + '\n'
 
 
+EXPORT_FILE_MODE = 0o600     # owner only: an export may hold secrets and station data (R17 S1)
+
+
 def save_export(filename: str, doc: dict):
-    """ Writes the export atomically (temp file + rename). """
+    """ Writes the export atomically: random temp file in the target directory (no
+    predictable name), mode 0600 also when the file existed, fsync, rename. """
     text = dumps_export(doc)
     directory = os.path.dirname(os.path.abspath(filename))
     os.makedirs(directory, exist_ok=True)
-    tmp = filename + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, filename)
+    write_file_atomic(os.path.abspath(filename), lambda file: file.write(text.encode('utf-8')),
+                      mode=EXPORT_FILE_MODE)
 
 
 # ---------------------------------------------------------------------------
@@ -462,6 +463,13 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
     old = _read_section(cfg, name)
     new = {}
     for key in SECTIONS[name]:
+        if key == 'portGroup_cfg' and key not in payload and payload.get('dualPort_cfg'):
+            # export of an older version: only Dual-Port -> port groups from it (DEV-AX25, N35)
+            from ax25.ax25_ports.port_group import portgroup_cfg_from_dualport
+            groups = copy.deepcopy(old[key]) if mode == MODE_MERGE and isinstance(old[key], dict) else {}
+            groups.update(portgroup_cfg_from_dualport(payload['dualPort_cfg']))
+            new[key] = groups
+            continue
         if key not in payload:
             new[key] = copy.deepcopy(old[key])
             continue
@@ -585,6 +593,8 @@ def _write_section(cfg, name, new):
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
         elif key == 'db_cfg':
             cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
+        elif key == 'db_maint_cfg':
+            cfg.set_db_maint_cfg(value)         # normalized (cfg/db_cfg.py)
         else:
             cfg.set_CFG_by_key(key, value)
 

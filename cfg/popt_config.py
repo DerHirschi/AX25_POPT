@@ -17,7 +17,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
-from cfg.db_cfg import getNew_db_cfg, normalize_db_cfg
+from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -99,6 +99,7 @@ class Main_CFG:
             'unit_cfg': getNew_unit_cfg,
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
+            'db_maint_cfg': getNew_db_maint_cfg,   # nightly DB backup/check (core/db_nightjob.py)
             'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
             ##########################
             # RX-Echo rules, applied when a port starts (cfg/rx_echo_cfg.py)
@@ -128,8 +129,9 @@ class Main_CFG:
             # -- Beacon
             'beacon_tasks': [],
             ##########################
-            # -- Dual Port
+            # -- Dual Port (old key, kept for older versions) / port group (DEV-AX25, N35)
             'dualPort_cfg': {},
+            'portGroup_cfg': {},
             ##########################
             # -- DIGI
             'digi_cfg': {},
@@ -331,6 +333,14 @@ class Main_CFG:
         """ Normalized and stored; takes effect after a restart of PoPT. """
         self._config['db_cfg'] = normalize_db_cfg(db_cfg)
 
+    def get_db_maint_cfg(self) -> dict:
+        """ Nightly DB job (core/db_nightjob.py), a normalized copy """
+        return normalize_db_maint_cfg(self._config.get('db_maint_cfg', {}))
+
+    @_locked
+    def set_db_maint_cfg(self, maint_cfg: dict):
+        self._config['db_maint_cfg'] = normalize_db_maint_cfg(maint_cfg)
+
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:
         """ {CLI type: {ALIAS: command line}}, a normalized copy """
@@ -501,10 +511,13 @@ class Main_CFG:
         to the newest submitted snapshot (or an older one that is replaced right after). An older
         state never replaces a newer, synchronously saved one (_saved_gen). """
         if path != CFG_data_path + CFG_MAIN_data_file:
-            write_file_atomic(path, write)          # runtime data file (Autosave V2)
+            # runtime data file (Autosave V2): bytes made by the producer in this thread just before
+            # (S0); an older state never replaces a newer synchronous save (G1, review R17)
             for store in list(self._runtime.values()):
                 if store.path == path:
-                    store.written()
+                    store.write_file(lambda: write_file_atomic(path, write), store.take_thread_gen())
+                    return
+            write_file_atomic(path, write)
             return
         t_start = time.monotonic()
         with self._save_lock:
@@ -832,6 +845,24 @@ class Main_CFG:
         self._config['dualPort_cfg'] = dict(cfg)
 
     #################################################
+    # Port group (before: Dual-Port)
+    def get_portGroup_CFG(self):
+        return copy.deepcopy(dict(self._config.get('portGroup_cfg', {})))
+
+    @_locked
+    def set_portGroup_CFG(self, cfg: dict):
+        """ Also writes the old 'dualPort_cfg' from it, so an older PoPT version runs the same groups """
+        from ax25.ax25_ports.port_group import dualport_cfg_from_portgroup, normalize_group_cfg
+        groups = {}
+        for prim, conf in dict(cfg).items():
+            try:
+                groups[int(prim)] = normalize_group_cfg(conf)
+            except (TypeError, ValueError) as ex:
+                logger.warning(f"Main CFG: port group {prim!r} skipped: {ex!r}")
+        self._config['portGroup_cfg'] = groups
+        self._config['dualPort_cfg'] = dualport_cfg_from_portgroup(groups)
+
+    #################################################
     # DIGI
     def get_digi_CFG(self):
         return dict(self._config.get('digi_cfg', {}))
@@ -1006,6 +1037,10 @@ class Main_CFG:
         if port_id not in self._config.get('port_cfgs', {}):
             return False
         del self._config['port_cfgs'][port_id]
+        if self._config.get('portGroup_cfg'):
+            # the port leaves its port group (review R16 M2)
+            from ax25.ax25_ports.port_group import remove_port_from_groups
+            self.set_portGroup_CFG(remove_port_from_groups(self._config['portGroup_cfg'], port_id))
         return True
 
     ###########################################

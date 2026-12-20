@@ -29,6 +29,28 @@ class DbCfgTest(unittest.TestCase):
             cfg = db_cfg.getNew_db_cfg()
         self.assertEqual((cfg['backend'], cfg['name'], cfg['host']), ('mysql', 'md_db', 'db.example'))
 
+    def test_password_only_with_mysql(self):
+        # G2: with SQLite the shipped password of constant.py does not go into the config
+        with mock.patch.multiple(constant, MYSQL=False, MYSQL_PASS=TEST_PASS):
+            self.assertEqual(db_cfg.getNew_db_cfg()['password'], '')
+        with mock.patch.multiple(constant, MYSQL=True, MYSQL_PASS=TEST_PASS):
+            self.assertEqual(db_cfg.getNew_db_cfg()['password'], TEST_PASS)
+
+    def test_normalize_maint(self):
+        # G3
+        good = db_cfg.getNew_db_maint_cfg()
+        self.assertEqual(db_cfg.normalize_db_maint_cfg(good), good)
+        bad = db_cfg.normalize_db_maint_cfg({
+            'backup_on': 'yes', 'time': '25:00', 'backup_dir': '../elsewhere', 'keep_daily': 0,
+            'keep_weekly': True, 'check_on': 1, 'check_weekday': 7, 'future': 1})
+        self.assertEqual({k: v for k, v in bad.items() if k != 'future'}, good)
+        self.assertEqual(bad['future'], 1)
+        ok = db_cfg.normalize_db_maint_cfg({'time': ' 04:15 ', 'backup_dir': '/media/usb/popt',
+                                            'keep_daily': 7, 'check_weekday': 0, 'backup_on': True})
+        self.assertEqual((ok['time'], ok['backup_dir'], ok['keep_daily'], ok['check_weekday'], ok['backup_on']),
+                         ('04:15', '/media/usb/popt', 7, 0, True))
+        self.assertEqual(db_cfg.normalize_db_maint_cfg(None), good)
+
     def test_normalize(self):
         cfg = db_cfg.normalize_db_cfg({'backend': ' MySQL ', 'port': '99999', 'name': ' md_db ',
                                        'user': 5, 'password': ' p ', 'future': 1})
@@ -89,6 +111,21 @@ class MainCfgDbTest(TmpDataDirMixin, unittest.TestCase):
         cfg.set_db_cfg({'password': TEST_PASS})
         doc = cfg_transfer.build_export(cfg, sections=['database'], with_secrets=True)
         self.assertIn(TEST_PASS, json.dumps(doc))
+
+    def test_db_maint_default_stored_and_exported(self):
+        cfg = Main_CFG()
+        self.assertEqual(cfg.get_CFG_by_key('db_maint_cfg'), db_cfg.getNew_db_maint_cfg())
+        maint = cfg.get_CFG_by_key('db_maint_cfg')
+        maint['backup_on'] = True
+        cfg.set_CFG_by_key('db_maint_cfg', maint)
+        cfg.save_MAIN_CFG_to_file()
+        self.assertTrue(Main_CFG().get_CFG_by_key('db_maint_cfg')['backup_on'])
+        doc = cfg_transfer.build_export(cfg, sections=['database'])
+        self.assertTrue(doc['sections']['database']['db_maint_cfg']['backup_on'])
+        doc['sections']['database']['db_maint_cfg']['keep_daily'] = 0     # import is normalized
+        cfg_transfer.apply_import(cfg, doc, backup=False)
+        self.assertEqual(cfg.get_db_maint_cfg()['keep_daily'], db_cfg.getNew_db_maint_cfg()['keep_daily'])
+        self.assertTrue(cfg.get_db_maint_cfg()['backup_on'])
 
     def test_password_not_logged(self):
         cfg = Main_CFG()

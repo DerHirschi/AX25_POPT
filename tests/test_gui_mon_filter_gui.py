@@ -170,5 +170,60 @@ class TestTexts(unittest.TestCase):
         self.assertEqual(describe(f, tr), 'F: +MD1* | −NET/ROM')
 
 
+
+class TestQuickBar(unittest.TestCase):
+    """GUI-71: the bar above the monitor edits the same filter as the dialog."""
+
+    def setUp(self):
+        try:
+            self.tk = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f'no display: {e}')
+        self.tk.withdraw()
+        self.root = _Root(self.tk)
+        self.opened = []
+        self.root.toplevel_manager.open_window = self.opened.append
+        from gui.guiMain.frames.guiMain_MonFilterBar import MonFilterBar
+
+        def set_and_update(cfg, _orig=self.root.set_mon_filter):
+            _orig(cfg)
+            self.bar.update_view()
+        self.root.set_mon_filter = set_and_update
+        self.bar = MonFilterBar(self.tk, self.root)
+        self.bar.pack()
+
+    def tearDown(self):
+        self.tk.destroy()
+
+    def test_shows_current_filter(self):
+        self.assertTrue(self.bar._on_var.get())
+        self.assertEqual(self.bar._calls_var.get(), '-MD1*')
+        self.assertIn('MD1*', self.bar._info_var.get())
+
+    def test_calls_entry_and_preset(self):
+        self.bar._calls_var.set('test0?, md2xyz')
+        self.bar._on_calls()
+        cfg = self.root.applied[-1]
+        self.assertEqual(cfg['calls']['mode'], 'show')
+        self.assertEqual(cfg['calls']['patterns'], ['TEST0?', 'MD2XYZ'])
+        self.assertEqual(self.bar._calls_var.get(), 'TEST0?, MD2XYZ')
+        n = len(self.root.applied)
+        self.bar._on_calls()                                    # unchanged text (focus out): nothing applied
+        self.assertEqual(len(self.root.applied), n)
+        self.bar._preset_var.set(self.bar._labels['ui'])
+        self.bar._on_preset()
+        self.assertEqual(self.root.applied[-1]['ctl'], {'mode': 'show', 'types': ['UI']})
+        self.assertFalse(self.root.mon_filter.match(frame('TEST01', ctl='I')))
+        self.assertTrue(self.root.mon_filter.match(frame('TEST01', ctl='UI')))
+
+    def test_toggle_and_dialog(self):
+        self.bar._on_var.set(False)
+        self.bar._on_toggle()
+        self.assertFalse(self.root.applied[-1]['enabled'])
+        self.assertEqual(self.bar._info_var.get(), describe(self.root.mon_filter, self.bar._getTabStr))
+        self.bar._open_dialog()
+        self.assertEqual(self.opened, ['mon_filter'])
+
+
 if __name__ == '__main__':
     unittest.main()
