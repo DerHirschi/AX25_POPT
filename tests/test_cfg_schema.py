@@ -4,6 +4,7 @@ validate, remote/secret flags, describe and coverage. Invented calls (MD<n>xxx),
 import cli  # noqa: F401  (import order of the PoPT modules, as in the other tests)
 
 import json
+import os
 import re
 import unittest
 from unittest import mock
@@ -126,6 +127,30 @@ class SchemaEntriesTest(unittest.TestCase):
         self.assertEqual(general.DISCONNECT_TIMEOUT_MAX, core_sd.DISCONNECT_TIMEOUT_MAX)
         self.assertEqual(getNew_shutdown_cfg(), {core_sd.DISCONNECT_TIMEOUT_KEY: core_sd.DISCONNECT_TIMEOUT_DEF})
 
+    def test_ft_entries_match_normalizer(self):
+        # cfg/ft_cfg.py keeps its limits inside normalize_ft_cfg: every schema range and choice
+        # is checked against it (highest value kept, one more falls back to the default)
+        from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
+        default = getNew_ft_cfg()
+        entries = [e for e in S.SCHEMA if e['path'].startswith('ft_cfg.')]
+        self.assertEqual({e['path'].split('.', 1)[1] for e in entries}, set(default))
+        for entry in entries:
+            key = entry['path'].split('.', 1)[1]
+            with self.subTest(key):
+                self.assertFalse(entry['remote'])
+                if entry['type'] == 'int':
+                    low, high = entry['range']
+                    self.assertEqual(normalize_ft_cfg({key: high})[key], high)
+                    self.assertEqual(normalize_ft_cfg({key: high + 1})[key], default[key])
+                    if low > 0:
+                        self.assertEqual(normalize_ft_cfg({key: low - 1})[key], default[key])
+                    elif key != 'share_max_file_kb':    # 0 means the highest value there
+                        self.assertEqual(normalize_ft_cfg({key: 0})[key], 0)
+                if entry['type'] == 'choice':
+                    for value, _ in entry['choices']:
+                        self.assertEqual(normalize_ft_cfg({key: value})[key], value)
+                    self.assertEqual(normalize_ft_cfg({key: 'x'})[key], default[key])
+
     def test_db_ranges_from_db_cfg(self):
         from cfg.db_cfg import MAINT_LIMITS
         for key, (low, high) in MAINT_LIMITS.items():
@@ -134,6 +159,19 @@ class SchemaEntriesTest(unittest.TestCase):
                 self.assertEqual([c for c, _l in entry['choices']], list(range(low, high + 1)), key)
             else:
                 self.assertEqual(entry['range'], (low, high), key)
+
+
+class AreasTest(unittest.TestCase):
+    def test_every_area_file_is_found(self):
+        # an area owner only adds cfg/schema/<area>.py, no shared line (SC2)
+        folder = os.path.join(os.path.dirname(S.__file__), 'schema')
+        files = {name[:-3] for name in os.listdir(folder) if name.endswith('.py') and not name.startswith('_')}
+        self.assertEqual(set(S.AREAS), files)
+        self.assertEqual(len(S.AREAS), len(set(S.AREAS)))
+        known = [name for name in S.ORDER if name in files]
+        self.assertEqual(list(S.AREAS[:len(known)]), known)
+        self.assertEqual(list(S.AREAS[len(known):]), sorted(files - set(S.ORDER)))
+        self.assertEqual({entry['area'] for entry in S.SCHEMA}, set(S.AREAS))     # none is empty
 
 
 class FindTest(unittest.TestCase):
@@ -207,6 +245,15 @@ class ValidateTest(unittest.TestCase):
         self.assertEqual(self.ok('db_cfg.host', 'db.example.org'), 'db.example.org')
         for value in ('db example', 'db/x', 'a' * 254):
             self.bad('db_cfg.host', value, 'cfg_sch_err_host')
+
+    def test_ip(self):
+        entry = P('x.ip', 'x', ('a', 'b'), (), 'ip')
+        self.assertEqual(S._check(entry, 'ip', ' 192.0.2.1 ', 'x')[:2], (True, '192.0.2.1'))
+        self.assertEqual(S._check(entry, 'ip', '', 'x')[:2], (True, ''))
+        for value in ('192.0.2.256', '192.0.2', '192.0.2.1/24', 'host', '2001:db8::1'):
+            ok, normalized, error = S._check(entry, 'ip', value, 'x')
+            self.assertFalse(ok, value)
+            self.assertEqual(error[0], 'cfg_sch_err_ip')
 
     def test_text_and_str(self):
         self.assertEqual(self.ok('mcast_cfg.mcast_welcome_text', 'Hallo\nWelt '), 'Hallo\nWelt ')

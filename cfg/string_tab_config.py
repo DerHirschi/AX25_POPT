@@ -936,6 +936,8 @@ _DE_EN_SCHEMA = {
     'cfg_sch_err_call': ('{}: das Rufzeichen ist ungültig (z. B. MD1ABC-7).', '{}: the call is not valid (e.g. MD1ABC-7).'),
     'cfg_sch_err_time': ('{}: bitte eine Uhrzeit als HH:MM eingeben.', '{}: please enter a time as HH:MM.'),
     'cfg_sch_err_host': ('{}: die Adresse ist ungültig.', '{}: the address is not valid.'),
+    'cfg_sch_err_ip': ('{}: bitte eine IPv4-Adresse eingeben (z. B. 192.0.2.1).',
+                       '{}: please enter an IPv4 address (e.g. 192.0.2.1).'),
     'cfg_sch_err_list': ('{}: eine Liste wird erwartet.', '{}: a list is expected.'),
     'cfg_sch_err_list_len': ('{}: höchstens {} Einträge.', '{}: at most {} entries.'),
 }

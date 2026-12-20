@@ -39,7 +39,7 @@ def remote_write_refused(path) -> str:
 
 
 TYPES = frozenset(('bool', 'int', 'float', 'str', 'text', 'choice', 'call', 'locator', 'port_id',
-                   'path', 'host', 'time', 'list'))     # time: 'HH:MM'
+                   'path', 'host', 'ip', 'time', 'list'))     # time: 'HH:MM'; ip: IPv4 or ''
 
 
 def P(path: str, group: str, label: tuple, help: tuple, type: str, range: tuple = None,

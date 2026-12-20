@@ -18,15 +18,19 @@ Defaults are not part of the schema; they stay in the getNew_* factories.
 SC2: the other areas add their file and their name to AREAS.
 """
 import importlib
+import importlib.util
+import ipaddress
 import math
+import pkgutil
 import re
 
 from cfg.constant import MAX_PORTS
 from cfg.schema import LOCAL_ONLY_SECTIONS, remote_write_refused, section_of
 from fnc.loc_fnc import clean_locator, is_valid_locator
 
-# cfg/schema/<area>.py, in the order of the settings tree
-AREAS = ('general', 'gui', 'mh', 'mcast', 'db', 'web')
+# Order of the areas (cfg/schema/<area>.py) in the settings tree. An area file not named here is
+# found anyway and comes after these (alphabetical): an area owner never has to edit this line.
+ORDER = ('general', 'gui', 'mh', 'mcast', 'db', 'web', 'ft', 'routing')
 
 # Same rule as the config export (cfg/cfg_transfer.SECRET_KEY): a key with such a name is a secret
 SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
@@ -40,6 +44,18 @@ _TRUE = frozenset(('1', 'true', 'yes', 'on', 'ja'))
 _FALSE = frozenset(('0', 'false', 'no', 'off', 'nein'))
 STR_MAX = 1024          # str/path/host without max_len
 TEXT_MAX = 65536        # text without max_len
+
+
+def _area_names() -> tuple:
+    """ ORDER (as far as the files exist), then every other module of cfg/schema """
+    package = importlib.import_module('cfg.schema')
+    found = {name for _finder, name, is_pkg in pkgutil.iter_modules(package.__path__)
+             if not is_pkg and not name.startswith('_')}
+    found.update(name for name in ORDER if importlib.util.find_spec('cfg.schema.' + name) is not None)
+    return tuple(name for name in ORDER if name in found) + tuple(sorted(found - set(ORDER)))
+
+
+AREAS = _area_names()
 
 
 def _collect():
@@ -188,6 +204,13 @@ def _check(entry: dict, typ: str, value, name: str):
         if not _TIME.match(value):
             return _err('cfg_sch_err_time', name)
         return True, value, None
+    if typ == 'ip':
+        if not value:
+            return True, '', None
+        try:
+            return True, str(ipaddress.IPv4Address(value)), None
+        except ValueError:
+            return _err('cfg_sch_err_ip', name)
     if typ == 'host':
         if not _HOST.match(value) or len(value) > (max_len or 253):
             return _err('cfg_sch_err_host', name)
