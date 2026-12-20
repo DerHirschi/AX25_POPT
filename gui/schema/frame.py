@@ -209,17 +209,33 @@ class SystemSchemaFrame(ttk.Frame):
     def _fill_conns(self):
         if self._tree is None or self._view is None:
             return
-        sig = tuple((c.uid, c.call, c.port, c.kind, int(c.since or 0) // 60) for c in self._view.conns)
+        tree = self._tree
+        sel = tree.selection()
+        if sel:                         # GUI-59: the user's last click wins, even if its event is still queued
+            self._selected = sel[0]
+        rows, seen = [], set()
+        for c in self._view.conns:
+            if c.uid in seen:           # one row per uid (a second insert with the same iid would fail)
+                continue
+            seen.add(c.uid)
+            rows.append((c.uid, (c.call, '' if c.port is None else c.port, c.kind, fmt_duration(c.since))))
+        sig = tuple(rows)
         if sig == self._conn_sig:
             return
         self._conn_sig = sig
-        self._tree.delete(*self._tree.get_children())
-        for c in self._view.conns:
-            self._tree.insert('', 'end', iid=c.uid, values=(c.call, '' if c.port is None else c.port, c.kind,
-                                                            fmt_duration(c.since)))
-        if self._selected and self._tree.exists(self._selected):
-            self._tree.selection_set(self._selected)
-        elif self._selected:                      # the chosen connection has ended
+        # rows updated in place, never all deleted: a rebuild between a click and its <<TreeviewSelect>>
+        # lost the click (the old row was selected again and its path stayed highlighted, GUI-59)
+        for iid in tree.get_children():
+            if iid not in seen:
+                tree.delete(iid)
+        for index, (iid, values) in enumerate(rows):
+            if tree.exists(iid):
+                tree.item(iid, values=values)
+                if tree.index(iid) != index:
+                    tree.move(iid, '', index)
+            else:
+                tree.insert('', index, iid=iid, values=values)
+        if self._selected and not tree.exists(self._selected):    # the chosen connection has ended
             self._selected = ''
             self._selection_cleared()
 

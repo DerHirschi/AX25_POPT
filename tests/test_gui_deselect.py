@@ -179,6 +179,84 @@ class TestSchemaFrame(unittest.TestCase):
         self.assertNotIn('hint', calls)
 
 
+class ListTree:
+    """Treeview stand-in for _fill_conns: rows in order, a selection, and a record of deletions."""
+    def __init__(self):
+        self.rows, self.values, self.sel, self.deleted = [], {}, (), []
+
+    def selection(self):
+        return self.sel
+
+    def get_children(self, _parent=''):
+        return tuple(self.rows)
+
+    def exists(self, iid):
+        return iid in self.rows
+
+    def item(self, iid, values=None):
+        self.values[iid] = values
+
+    def index(self, iid):
+        return self.rows.index(iid)
+
+    def move(self, iid, _parent, index):
+        self.rows.remove(iid)
+        self.rows.insert(index, iid)
+
+    def insert(self, _parent, index, iid=None, values=None):
+        if iid in self.rows:
+            raise RuntimeError('Item already exists')
+        self.rows.insert(index, iid)
+        self.values[iid] = values
+
+    def delete(self, *iids):
+        for iid in iids:
+            self.rows.remove(iid)
+            self.deleted.append(iid)
+            self.sel = tuple(x for x in self.sel if x != iid)
+
+
+class TestConnList(unittest.TestCase):
+    """GUI-59: alternate clicks on two stations - the newest click must win over a refresh of the list."""
+    def _frame(self, conns, selected=''):
+        cleared = []
+        fake = NS(_tree=ListTree(), _view=NS(conns=conns), _conn_sig=None, _selected=selected,
+                  _selection_cleared=lambda: cleared.append(1))
+        return fake, cleared
+
+    @staticmethod
+    def _conn(uid, call, since=60):
+        return NS(uid=uid, call=call, port=0, kind='l2', since=since)
+
+    def test_refresh_keeps_rows_and_the_users_click(self):
+        from gui.schema.frame import SystemSchemaFrame
+        conns = [self._conn('A', 'TEST01'), self._conn('B', 'MD2XYZ')]
+        fake, _ = self._frame(conns, selected='A')
+        SystemSchemaFrame._fill_conns(fake)
+        fake._tree.sel = ('B',)                   # user clicked B, <<TreeviewSelect>> not handled yet
+        fake._view = NS(conns=[self._conn('B', 'MD2XYZ', 200), self._conn('A', 'TEST01', 200)])
+        SystemSchemaFrame._fill_conns(fake)       # a tick refreshes the list first
+        self.assertEqual(fake._selected, 'B')     # before: 'A' was selected again, its path stayed
+        self.assertEqual(fake._tree.sel, ('B',))
+        self.assertEqual(fake._tree.deleted, [])  # in place, no rebuild
+        self.assertEqual(fake._tree.rows, ['B', 'A'])
+        self.assertEqual(fake._tree.values['A'][3], '00:03:20')
+
+    def test_ended_connection_clears(self):
+        from gui.schema.frame import SystemSchemaFrame
+        fake, cleared = self._frame([self._conn('A', 'TEST01')], selected='A')
+        SystemSchemaFrame._fill_conns(fake)
+        fake._view = NS(conns=[self._conn('B', 'MD2XYZ')])
+        SystemSchemaFrame._fill_conns(fake)
+        self.assertEqual((fake._selected, cleared, fake._tree.rows), ('', [1], ['B']))
+
+    def test_duplicate_uid_is_one_row(self):
+        from gui.schema.frame import SystemSchemaFrame
+        fake, _ = self._frame([self._conn('A', 'TEST01'), self._conn('A', 'TEST01')])
+        SystemSchemaFrame._fill_conns(fake)
+        self.assertEqual(fake._tree.rows, ['A'])
+
+
 class TestRoutingTabs(unittest.TestCase):
     def test_traffic_back_to_all(self):
         from gui.routing.tab_traffic import TrafficTab
