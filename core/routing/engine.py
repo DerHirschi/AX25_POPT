@@ -1339,7 +1339,10 @@ class RoutingEngine:
     def l4_shutdown_force(self, port_id=None) -> int:
         """Any thread, after the time limit: close the circuits still open here and now (one
         DISREQ each, no wait). Number closed; -1 if the routing lock stayed busy (nothing closed,
-        the circuits die with their links)."""
+        the circuits die with their links). port_id None also blocks new circuits, as
+        l4_shutdown_begin does (time limit 0: force comes without begin)."""
+        if port_id is None:
+            self._shutting_down = True
         try:
             with read_lock(self.db, 'l4_shutdown_force', CLI_WAIT):
                 circuits = self._shutdown_scope(port_id)
