@@ -152,6 +152,13 @@ Fixes:
 - Portgruppe (bisher Dual-Port): Frames, die nur ein anderer Port der Gruppe empfing, wurden im Thread dieses
   Ports verarbeitet, gleichzeitig mit dem Primärport an derselben Verbindung. Jetzt verarbeitet nur noch der
   Primärport (seltene Zählerfehler/REJ bei gleichzeitigem Empfang auf beiden Ports).
+  Achtung bei alten Konfigurationen: Ein Pin ohne Startwert ('value') startet jetzt AUS statt AN.
+- GPIO: Ohne pinctrl stimmten die Pin-Nummern über /sys/class/gpio ab Kernel 6.6 nicht (der GPIO-Chip beginnt
+  dort meist bei 512). Jetzt rechnet PoPT die Nummer selbst um: BCM-Nummer + Beginn des GPIO-Chips.
+- GPIO: Schalten und Lesen der Pins bremsten das Programm. Auf einem Pi 4 dauerte ein Schaltbefehl 33 ms, und er
+  lief in der Hauptschleife. Jetzt läuft der Zugriff auf die Pins in einem eigenen Thread. Die Hauptschleife und
+  die GPIO-Einstellungen lesen nur noch den zuletzt gelesenen Stand (alle 0,5 s, alle Pins mit einem Aufruf).
+  Beim Start steht im Log, welches Verfahren benutzt wird (pinctrl oder /sys/class/gpio) und warum.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
