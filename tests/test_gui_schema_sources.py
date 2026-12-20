@@ -111,7 +111,8 @@ class TestCollect(unittest.TestCase):
     def test_security_lines(self):
         fake = mock.Mock()
         fake.line_states.return_value = [
-            {'service': 'axip', 'port_id': 1, 'level': 'full', 'alarm': 'alert', 'sentence': 'AXIP: 1 Sperre.',
+            {'service': 'axip', 'port_id': 1, 'proto': 'udp', 'level': 'full', 'alarm': 'alert',
+             'sentence': 'AXIP: 1 Sperre.',
              'local': 'ADDRESS:PORT', 'rules': [], 'events_1h': 3}]
         fake.system_state.return_value = ('schützt', 'ok')
         core = Core()
@@ -120,7 +121,8 @@ class TestCollect(unittest.TestCase):
         with mock.patch.dict('sys.modules', {'gui.security.model': fake}), \
                 mock.patch.object(pkg, 'model', fake, create=True):
             inp = collect(core)
-        self.assertEqual(inp['security'], [{'service': 'axip', 'port_id': 1, 'level': 'full', 'alarm': 'alert',
+        self.assertEqual(inp['security'], [{'service': 'axip', 'port_id': 1, 'proto': 'udp', 'level': 'full',
+                                            'alarm': 'alert',
                                             'sentence': 'AXIP: 1 Sperre.'}])            # no 'local' address
         self.assertEqual(fake.line_states.call_args[0][0], {'seq': 1})
         self.assertEqual(inp['security_state'], ('schützt', 'ok'))

@@ -99,7 +99,7 @@ class SystemSchemaFrame(ttk.Frame):
         self._loop_id = None
         if win is not None:          # tab: no manager tasker, own loop
             self.bind('<Destroy>', self._on_destroy, add='+')
-            self.after(200, self._tab_loop)
+            self._loop_id = self.after(200, self._tab_loop)
         if compact:
             self.canvas.pack(fill='both', expand=True)
             self._tree = None
@@ -167,17 +167,30 @@ class SystemSchemaFrame(ttk.Frame):
         self._sec_snap = snap if isinstance(snap, dict) else None
 
     def _tab_loop(self):
+        self._loop_id = None
         if self._closed:
             return
         try:
             self.tasker()               # draws every TICK s, only while visible
-            self._loop_id = self.after(500, self._tab_loop)
         except tk.TclError:
             self._closed = True
+        finally:                        # any other error must not end the loop silently (GUI-47)
+            if not self._closed:
+                try:
+                    self._loop_id = self.after(500, self._tab_loop)
+                except tk.TclError:
+                    self._closed = True
 
     def _on_destroy(self, event):
-        if event.widget is self:
-            self._closed = True
+        if event.widget is not self:
+            return
+        self._closed = True
+        if self._loop_id is not None:
+            try:
+                self.after_cancel(self._loop_id)
+            except tk.TclError:
+                pass
+            self._loop_id = None
 
     @property
     def view(self) -> Optional[m.SchemaView]:

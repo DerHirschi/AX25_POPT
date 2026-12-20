@@ -34,7 +34,12 @@ STATE_MARK = {OK: '', ACTIVE: '', WARN: '⚠', FAULT: '✖', OFF: '', NODATA: '?
 
 RADIO_TYPES = ('KISSSER', 'KISSTCP', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
 IP_TYPES    = ('AXIP', 'TELNET')
-SECURITY_SERVICE = {'AXIP': 'axip', 'TELNET': 'telnet'}      # port type -> service of line_states
+# Security line of a port: taken from line_states (= register_service of the port, with its proto). Only when
+# DEV-Security gives no data, this table by port type draws the line with a '?' circle (GUI-48).
+SECURED_TYPES = {'AXIP': ('axip', 'UDP'), 'TELNET': ('telnet', 'TCP'), 'TNC-EMU-TCP-SRV': ('tnc_emu', 'TCP')}
+OUTGOING_TYPES = ('KISSTCP', 'TNC-EMU-TCP-CL', 'AGWPE-TCP')    # TCP clients: no security line, 'outgoing'
+RADIO_SERVICE = 'ax25'
+OWN_BOX_SERVICES = ('ax25', 'mcast')                             # lines that are not a port's transport line
 # fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
 STAGES = {
     'host':     (2, 2),
@@ -229,16 +234,25 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _aprsis(view, inputs.get('aprs'), (4, ip_row + 1), tr)
 
     # ---- lines
-    typ_of = {f"port:{p.get('id')}": str(p.get('typ', '')) for p in ports or []}
+    port_of = {f"port:{p.get('id')}": p for p in ports or []}
+    sec_lines = inputs.get('security')
     for node in list(view.nodes.values()):
         if node.kind == 'port':
+            p = port_of.get(node.id)
             if node.side == 'radio':
-                view.edges.append(SchemaEdge(node.id, 'host', 'AX.25'))
-            else:
-                proto = 'TCP' if typ_of.get(node.id) == 'TELNET' else 'UDP'
-                view.edges.append(SchemaEdge(node.id, 'security', proto))
+                edge = SchemaEdge(node.id, 'host', 'AX.25')
+                edge.sec_service = RADIO_SERVICE
+                view.edges.append(edge)
+            if p is not None:
+                sec = security_line_of(p, sec_lines)
+                if sec is not None:
+                    edge = SchemaEdge(node.id, 'security', sec[1])
+                    edge.sec_service = sec[0]
+                    view.edges.append(edge)
         elif node.id == 'mcast':
-            view.edges.append(SchemaEdge('mcast', 'security', 'UDP'))
+            edge = SchemaEdge('mcast', 'security', 'UDP')
+            edge.sec_service = 'mcast'
+            view.edges.append(edge)
         elif node.id == 'aprsis':
             edge = SchemaEdge('aprsis', 'aprs', 'TCP')
             edge.arrow = igate_arrow(inputs.get('aprs'))
@@ -287,7 +301,7 @@ def _router(node: SchemaNode, r: Optional[dict], tr):
         node.state, node.lines = OFF, [tr('sy_off')]
         return
     up, links = _as_int(r.get('links_up')), _as_int(r.get('links'))
-    node.lines = [f"{tr('sy_links')} {up}/{links}  {tr('sy_nodes')} {r.get('nodes', 0)}",
+    node.lines = [f"{tr('sy_links')} {up}/{links}", f"{tr('sy_nodes')} {r.get('nodes', 0)}",
                   f"{tr('sy_circuits')} {r.get('circuits', 0)}"]
     node.state = WARN if links and up < links else (ACTIVE if r.get('circuits') else OK)
 
@@ -329,6 +343,23 @@ def _aprs(node: SchemaNode, a: Optional[dict], tr):
     node.state = OK
 
 
+def security_line_of(p: dict, sec_lines: Optional[list]) -> Optional[Tuple[str, str]]:
+    """(service, PROTO) of the port's line to the security box, or None.
+    line_states known: the transport entry registered for this port id (proto from register_service);
+    an IP port without one still gets its line ('not watched'). No line_states: table by port type."""
+    typ = str(p.get('typ', ''))
+    fallback = SECURED_TYPES.get(typ)
+    if sec_lines is not None:
+        for x in sec_lines:
+            service = str(x.get('service', ''))
+            if service not in OWN_BOX_SERVICES and x.get('port_id') == p.get('id'):
+                proto = str(x.get('proto') or (fallback[1] if fallback else '')).upper()
+                return service, proto
+    if fallback is not None and (sec_lines is None or port_side(typ) == 'ip'):
+        return fallback
+    return None
+
+
 def _port(view: SchemaView, p: dict, slot, side: str, prev, tr):
     pid = p.get('id')
     node = SchemaNode(f'port:{pid}', 'port', f"P{pid} {p.get('typ', '')}", slot, side)
@@ -339,10 +370,13 @@ def _port(view: SchemaView, p: dict, slot, side: str, prev, tr):
     if rrx is not None:
         view.rates[node.id] = (rrx, rtx)
     dec = decimal_sep(tr)
-    node.lines = [str(p.get('name', ''))[:22], f'▲ {fmt_rate(rtx, dec)}  ▼ {fmt_rate(rrx, dec)}']
+    # one value per line: the boxes are narrow (GUI-49), a cut rate would be worse than a taller box
+    node.lines = [str(p.get('name', ''))[:22], f'▲ {fmt_rate(rtx, dec)}', f'▼ {fmt_rate(rrx, dec)}']
+    if str(p.get('typ', '')) in OUTGOING_TYPES:     # TCP client: no security line by design (GUI-48)
+        node.lines.append(tr('sy_outgoing'))
     if not p.get('running', True):
         node.state = OFF
-        node.lines[1] = tr('sy_off')
+        node.lines[1:] = [tr('sy_off')]
     else:
         node.state = ACTIVE if (rrx or rtx) else OK
     view.nodes[node.id] = node
@@ -369,7 +403,7 @@ def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
     igate = a.get('igate', 'off')
     node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
     if igate == 'up':           # user (GUI-43): each direction on its own, readable without colour
-        node.lines.append('  '.join(f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS))
+        node.lines += [f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS]   # one per line
     if a.get('rx_per_min') is not None:
         node.lines.append(f"RX {a.get('rx_per_min')}/min")
     node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)
@@ -429,18 +463,15 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=No
     by_service = {}
     for x in lines:
         by_service.setdefault(str(x.get('service', '')), x)
-    typ_of = {f"port:{p.get('id')}": str(p.get('typ', '')) for p in ports}
     pid_of = {f"port:{p.get('id')}": p.get('id') for p in ports}     # the id as the source gave it
     alerts = 0
     for e in view.edges:
-        if e.a.startswith('port:'):
-            typ = typ_of.get(e.a, '')
-            service = SECURITY_SERVICE.get(typ, 'ax25' if port_side(typ) == 'radio' else '')
-            entry = by_key.get((service, pid_of.get(e.a))) or by_service.get(service)
-        elif e.a == 'mcast':
-            entry = by_service.get('mcast')
-        else:
+        if not e.sec_service:
             continue
+        if e.sec_service in OWN_BOX_SERVICES:       # one line_states entry for all radio ports / MCast
+            entry = by_service.get(e.sec_service)
+        else:                                       # transport: exactly this port, never another one's
+            entry = by_key.get((e.sec_service, pid_of.get(e.a)))
         if entry is None:
             e.sec_level, e.sec_text = 'empty', tr('sy_not_watched')
             continue
