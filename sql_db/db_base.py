@@ -29,6 +29,7 @@ class DBBase:
     _logTag = "Database: "
     db = None
     error = False
+    MYSQL = False
 
     def _init_base(self):
         self._lock = threading.RLock()    # serialises all access to the shared connection
@@ -52,6 +53,17 @@ class DBBase:
         return self._call_backend(
             lambda db: db.execute_query(query) if data is None else db.execute_query_bin(query, data),
             commit=commit)
+
+    def _insert(self, query: str, data: tuple):
+        """
+        One INSERT with bound values, committed (or part of the open transaction). Returns the new row id,
+        0 if the row was not inserted (duplicate with INSERT OR IGNORE / INSERT IGNORE), None if the DB is off.
+        """
+        return self._call_backend(lambda db: db.execute_insert(query, data), commit=True)
+
+    def _insert_ignore(self) -> str:
+        """ Dialect: INSERT that skips rows violating a UNIQUE key. """
+        return "INSERT IGNORE INTO" if self.MYSQL else "INSERT OR IGNORE INTO"
 
     def _call_backend(self, func, commit=False, default=None):
         """ Runs func(backend) under the lock with the common error handling (see module doc). """

@@ -69,7 +69,7 @@ class DefaultCLI(object):
         CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
                deny=('BOX', 'MCAST')),
         CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',),
-               subs=('C', 'H', 'R', 'S')),
+               subs=('O', 'C', 'H', 'R', 'S')),
         # TNN sends 'convers' on a converse host link (DEV-Converse V2b): hidden, only from CONVE on
         CliCmd('CONVERS', 5, '_cmd_conv',              short='Converse (TNN host link)', area='conv',
                hidden=True, help_key='conv', deny=('MCAST',)),
@@ -573,6 +573,9 @@ class DefaultCLI(object):
                         sys_pw_parm=self._user_db_ent.sys_pw_parm,
                         sys_pw=self._user_db_ent.sys_pw,
                         login_cmd=login_cmd,
+                        pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
+                        expected_call=self._to_call_str,
+                        legacy_prompt=True,         # manual SYS login: old PoPT prompt without call ok
                     )
                     self.send_output(self._sys_login.start(), env_vars=False)
                     self.change_cli_state(3)
@@ -586,9 +589,15 @@ class DefaultCLI(object):
             return False
         if not self._user_db_ent.sys_pw_autologin:
             return False
+        # Only on our own outgoing connections (review R17b M3): a station with a faked call must
+        # never get an answer to a challenge it chose (relay login / MD5 oracle).
+        if not self._is_outgoing():
+            return False
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
             sys_pw=self._user_db_ent.sys_pw,
+            pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
+            expected_call=self._to_call_str,
         )
         self._sys_login.attempts = 1
         self.change_cli_state(6)
@@ -1033,10 +1042,16 @@ class DefaultCLI(object):
         sub = conv_cmds.sub_of(args)
         if sub:
             return conv_cmds.cmd_sub(sub, args)
+        if conv_cmds.is_online(args):
+            return conv_cmds.online()
+        channel = conv_cmds.channel_of(args)
         self.cli_conn_cleanup()
         self.skip_prompt = True
         rest, self._cmd_rest = self._cmd_rest, b''
-        if self._connection.enter_converse_cli() is False:
+        # channel None = default; LocalConverse checks 0..32767, else 0 like TNN (DEV-Converse 3f20d614)
+        entered = self._connection.enter_converse_cli() if channel is None else \
+            self._connection.enter_converse_cli(channel=channel)
+        if entered is False:
             # e.g. NET/ROM L4 sessions: no converse there (yet) - say so instead of silence
             self.skip_prompt = False
             return '\r # Converse is not available on this connection\r'
@@ -1200,8 +1215,18 @@ class DefaultCLI(object):
         """ Do nothing / No Remote"""
         return ""
 
+    def _is_outgoing(self) -> bool:
+        """ Read at run time: NET/ROM L4 sessions get their direction only after the CLI was built. """
+        return getattr(self._connection, 'is_incoming_conn', True) is False
+
     def _s6(self):
         """ Auto Sys Login """
+        if self._sys_login is not None and not self._is_outgoing():
+            # Incoming connection (review R18 M3b): never answer, no MD5 oracle / relay login.
+            # Normal start with C-text instead (state 0).
+            self._sys_login = None
+            self.change_cli_state(0)
+            return self._StateManager.state_exec()
         if self._sys_login is None:
             # print(1)
             self.change_cli_state(1)
@@ -1220,7 +1245,7 @@ class DefaultCLI(object):
         res = self._sys_login.step(inp)
         if not res:
 
-            if self._sys_login.fail_counter > 20:
+            if self._sys_login.fail_counter >= BaycomLogin.MAX_WAIT_BLOCKS:
                 del self._sys_login
                 self._sys_login = None
                 # print("Priv: Failed !")

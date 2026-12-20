@@ -4,7 +4,8 @@ PoPT security: traffic monitor of the IP services.
 count() is called by port and server threads for every datagram / TCP chunk. It takes one
 short lock (dict update, no I/O). The security worker rolls the counters once a second:
 
-    * per IP the packets of the last seconds (flood detection, rule 'flood')
+    * per IP and service the packets of the last seconds (flood detection, rule 'flood': a service with
+      its own limit is measured on its own - review R18 S1)
     * per service/port the bytes and packets of the current minute; the last 60 minutes are kept
       for the GUI chart (like core/routing/traffic.py)
     * per IP the totals since start (top talkers), limited to MAX_IPS (least recently seen dropped)
@@ -39,13 +40,13 @@ class TrafficMonitor:
     def __init__(self, clock=time.time):
         self._clock = clock
         self._lock = threading.Lock()
-        self._second = {}                       # ip -> rx packets in the running second
+        self._second = {}                       # (ip, service) -> rx packets in the running second
         self._minute = {}                       # (service, port_id) -> [rx_b, tx_b, rx_p, tx_p]
         self._minute_start = self._minute_floor(clock())
         self._minutes = deque(maxlen=MINUTES)   # [(minute_ts, {(service, port_id): [..]}), ...]
         self._ips = OrderedDict()               # ip -> _Totals (LRU order)
         self._services = {}                     # (service, port_id) -> [rx_b, tx_b, rx_p, tx_p] since start
-        self._rates = {}                        # ip -> deque of per-second rx packet counts (worker only)
+        self._rates = {}                        # (ip, service) -> deque of per-second rx packets (worker only)
         self.dropped_ips = 0                    # totals dropped by MAX_IPS
 
     @staticmethod
@@ -69,10 +70,11 @@ class TrafficMonitor:
                 total[0] += rx
                 total[2] += packets
                 if ip:
-                    if ip in self._second:
-                        self._second[ip] += packets
+                    skey = (ip, service)
+                    if skey in self._second:
+                        self._second[skey] += packets
                     elif len(self._second) < MAX_SECOND_IPS:
-                        self._second[ip] = packets
+                        self._second[skey] = packets
             if tx:
                 minute[1] += tx
                 minute[3] += packets
@@ -107,39 +109,58 @@ class TrafficMonitor:
             if minute_due:
                 minute, self._minute = self._minute, {}
                 start, self._minute_start = self._minute_start, self._minute_floor(now)
-        for ip in list(self._rates):
-            if ip not in second:
-                rates = self._rates[ip]
+        for key in list(self._rates):
+            if key not in second:
+                rates = self._rates[key]
                 rates.append(0)
                 if not any(rates):
-                    del self._rates[ip]
-        for ip, packets in second.items():
-            rates = self._rates.get(ip)
+                    del self._rates[key]
+        for key, packets in second.items():
+            rates = self._rates.get(key)
             if rates is None:
                 if len(self._rates) >= MAX_SECOND_IPS:
                     continue
-                rates = self._rates[ip] = deque(maxlen=FLOOD_SECONDS)
+                rates = self._rates[key] = deque(maxlen=FLOOD_SECONDS)
             rates.append(packets)
         if minute_due:
             self._minutes.append((start, minute))
 
     def rate(self, ip: str, seconds: int) -> float:
-        """ Average rx packets/s of ip over the last `seconds` seconds (worker thread). """
-        rates = self._rates.get(ip)
-        if not rates or seconds <= 0:
+        """ Average rx packets/s of ip (all services) over the last `seconds` seconds (worker thread). """
+        if seconds <= 0:
             return 0.0
-        last = list(rates)[-seconds:]
-        return sum(last) / float(seconds)
+        return sum(sum(list(rates)[-seconds:]) for (key_ip, _svc), rates in list(self._rates.items())
+                   if key_ip == ip) / float(seconds)
 
-    def flood_candidates(self, pps: float, seconds: int) -> list:
-        """ [(ip, rate)] whose average rate over `seconds` is above pps (worker thread). """
+    def flood_candidates(self, pps: float, seconds: int, services=None, exclude=()) -> list:
+        """ [(ip, rate, service)] whose average rate over `seconds` is above pps (worker thread).
+            services: only these services, each measured on its own; else the sum per IP over all services
+            not in `exclude` (service = the busiest of them). """
         seconds = max(1, min(int(seconds), FLOOD_SECONDS))
-        ret = []
-        for ip, rates in self._rates.items():
+        sums = {}           # ip or (ip, service) -> [packets, busiest service, its packets]
+        for (ip, service), rates in list(self._rates.items()):
+            if services is not None:
+                if service not in services:
+                    continue
+                key = (ip, service)
+            elif service in exclude:
+                continue
+            else:
+                key = ip
             # a young entry is judged against the whole window, too (no false alarm at start)
-            rate = sum(list(rates)[-seconds:]) / float(seconds)
+            num = sum(list(rates)[-seconds:])
+            ent = sums.get(key)
+            if ent is None:
+                sums[key] = [num, service, num]
+            else:
+                ent[0] += num
+                if num > ent[2]:
+                    ent[1], ent[2] = service, num
+        ret = []
+        for key, (num, service, _top) in sums.items():
+            rate = num / float(seconds)
             if rate > pps:
-                ret.append((ip, rate))
+                ret.append((key[0] if isinstance(key, tuple) else key, rate, service))
         return ret
 
     # ------------------------------------------------------------------ snapshot
@@ -151,7 +172,9 @@ class TrafficMonitor:
             ips = sorted(self._ips.items(), key=lambda item: item[1].rx_b + item[1].tx_b, reverse=True)[:top]
             top_ips = [ent.as_dict(ip) for ip, ent in ips]
             ip_count = len(self._ips)
-        rates = {ip: rates[-1] for ip, rates in self._rates.items() if rates}
+        rates = {}
+        for (ip, _svc), last in [(key, val[-1]) for key, val in list(self._rates.items()) if val]:
+            rates[ip] = rates.get(ip, 0) + last
         for ent in top_ips:
             ent['pps'] = rates.get(ent['ip'], 0)
         return {

@@ -5,6 +5,7 @@ PoPT security: persistence in data/security/ (outside the SQL database and the p
     events_YYYY-MM.jsonl      events, condensed per minute and (ip, service, kind, port)
     hours_YYYY-MM.jsonl       hour statistics (events per kind/service, bans) for the charts
     actions_YYYY-MM.jsonl     bans, unbans, alerts (who/why) – the ban history
+    audit_YYYY-MM.jsonl       audit channel (A5): what a user did in a service (web admin, logins ...)
 
 The jsonl files are written by one writer thread (append, flushed every few seconds) and removed
 after `retention_days` (user decision 10: 360 days). Reading (load_range) is blocking file I/O:
@@ -19,9 +20,15 @@ import time
 from cfg.logger_config import logger
 
 MAX_EVENT_LINES_DAY = 100000    # event records per day (~15 MB) - flood of spoofed source IPs (review S4)
+MAX_AUDIT_LINES_DAY = 20000     # audit records per day
 FLUSH_SEC = 5.0
 MAX_LOAD_LINES = 200000         # guard for one load_range() call
-NAMES = ('events', 'hours', 'actions')
+NAMES = ('events', 'hours', 'actions', 'audit')
+
+
+def _day_limit(name: str):
+    """ Records per day for `name` (None: no limit). Read at run time (tests change the constants). """
+    return {'events': MAX_EVENT_LINES_DAY, 'audit': MAX_AUDIT_LINES_DAY}.get(name)
 
 
 def month_key(ts: float) -> str:
@@ -102,7 +109,7 @@ class SecurityStore:
 
     def _writer(self):
         buffer, first, last_cleanup = {}, None, 0.0
-        day, day_lines, day_warned = '', 0, False
+        day, day_lines, day_warned = '', {}, set()
         while True:
             try:
                 item = self._q.get(timeout=FLUSH_SEC)
@@ -116,20 +123,21 @@ class SecurityStore:
                     name, obj = item
                     today = time.strftime('%Y-%m-%d')
                     if today != day:
-                        day, day_lines, day_warned = today, 0, False
-                    if name == 'events' and day_lines >= MAX_EVENT_LINES_DAY:
+                        day, day_lines, day_warned = today, {}, set()
+                    limit = _day_limit(name)
+                    if limit is not None and day_lines.get(name, 0) >= limit:
                         self.dropped += 1
-                        if not day_warned:
-                            day_warned = True
-                            logger.warning(f'Security: archive limit of {MAX_EVENT_LINES_DAY} event records '
+                        if name not in day_warned:
+                            day_warned.add(name)
+                            logger.warning(f'Security: archive limit of {limit} {name} records '
                                            f'per day reached, more are dropped today')
                     else:
                         line = json.dumps(obj, separators=(',', ':'), ensure_ascii=False, default=str)
                         fname = f'{name}_{month_key(float(obj.get("t") or time.time()))}.jsonl'
                         buffer.setdefault(fname, []).append(line)
                         first = first or time.monotonic()
-                        if name == 'events':
-                            day_lines += 1
+                        if limit is not None:
+                            day_lines[name] = day_lines.get(name, 0) + 1
                 if buffer and (stop or time.monotonic() - first >= FLUSH_SEC
                                or sum(map(len, buffer.values())) > 500):
                     self._flush(buffer)
@@ -179,6 +187,8 @@ class SecurityStore:
     # ------------------------------------------------------------------ reading (blocking)
     def load_range(self, name: str, since: float, until=None, match=None, limit: int = MAX_LOAD_LINES) -> list:
         """ Records of `name` with since <= t < until; match(obj) -> bool filters (e.g. one IP). """
+        if name not in NAMES:           # never a path from outside
+            return []
         until = time.time() if until is None else until
         ret = []
         for month in _months(since, until):
@@ -199,6 +209,27 @@ class SecurityStore:
             except OSError as ex:
                 logger.error(f'Security: reading {name}_{month} failed: {ex}')
         return ret
+
+    def iter_newest(self, name: str, since: float, until=None, match=None):
+        """ Records of `name` with since <= t < until, newest file and newest line first (files are written in
+            time order). A generator: the caller stops when its budget is spent, nothing is kept in memory. """
+        if name not in NAMES:
+            return
+        until = time.time() if until is None else until
+        for month in reversed(list(_months(since, until))):
+            try:
+                for raw in _lines_backwards(os.path.join(self.path, f'{name}_{month}.jsonl')):
+                    try:
+                        obj = json.loads(raw)
+                    except ValueError:
+                        continue
+                    ts = obj.get('t', 0) if isinstance(obj, dict) else 0
+                    if since <= ts < until and (match is None or match(obj)):
+                        yield obj
+            except FileNotFoundError:
+                continue
+            except OSError as ex:
+                logger.error(f'Security: reading {name}_{month} failed: {ex}')
 
     def oldest(self, name: str):
         """ Smallest time 't' in the oldest month file of `name` (written in time order, but robust against
@@ -224,6 +255,25 @@ class SecurityStore:
             if found is not None:
                 return found
         return None
+
+
+def _lines_backwards(path: str, chunk: int = 65536):
+    """ Lines of a text file from the last to the first, read in blocks from the end. """
+    with open(path, 'rb') as file:
+        file.seek(0, os.SEEK_END)
+        pos = file.tell()
+        rest = b''
+        while pos > 0:
+            step = min(chunk, pos)
+            pos -= step
+            file.seek(pos)
+            parts = (file.read(step) + rest).split(b'\n')
+            rest = parts[0]
+            for line in reversed(parts[1:]):
+                if line.strip():
+                    yield line.decode('utf-8', 'replace')
+        if rest.strip():
+            yield rest.decode('utf-8', 'replace')
 
 
 def _months(since: float, until: float) -> list:

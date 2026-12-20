@@ -2,6 +2,7 @@
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from fnc.ax25_fnc import call_tuple_fm_call_str
 from cli.cli_const import CLI_DEF_CMD_SYSOP, CLI_DEF_CMD_NODE, CLI_DEF_CMD_BOX, CLI_DEF_CMD_MCAST, CLI_DEF_CMD_CONV, \
     CLI_DEF_CMD_BASIC
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVERSE, CLI_TYP_MCAST
@@ -11,6 +12,80 @@ PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände änder
 PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
 CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
+# U17: levels the rights editor must not delete or rename (every fallback ends there)
+PROTECTED_LEVELS = ('guest',)
+
+
+def _explicit_rights(entry):
+    """ R17 M2: rights the sysop has set on this entry, else None (None, '' and {} = not set). """
+    rights = getattr(entry, 'rights', None) if entry is not None else None
+    if isinstance(rights, (str, dict)) and rights:
+        return rights
+    return None
+
+
+def inherited_rights(user_db, call_str: str):
+    """ What an entry gets without own rights: the base call's rights for an SSID entry, else the default
+    level. -> (level name or 'custom', custom dict or None). Shown and compared by the rights tab. """
+    base_call = _base_call_of(call_str)
+    if base_call != str(call_str or '').upper():
+        rights = _explicit_rights(user_db.get_entry(base_call, add_new=False))
+        if isinstance(rights, dict):
+            return 'custom', rights
+        if rights:
+            return rights, None
+    return POPT_CFG.global_rights.get('default_level', 'basic'), None
+
+
+def rights_to_store(user_db, call_str: str, chosen):
+    """ R17 M2: the rights tab stores 'not set' (None) when the chosen level is what the entry inherits
+    anyway, so a saved default level never overrides a later change of the base call or default. """
+    if isinstance(chosen, str):
+        level, custom = inherited_rights(user_db, call_str)
+        if custom is None and chosen == level:
+            return None
+    return chosen
+
+
+def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
+    """ Why a station is blocked: '' = not blocked, 'block_list' = global block list (the call or its base
+    call), 'user_db' = blocked flag on the base call's entry or the call's own entry.
+    No global PRP switch, no PRP answer - one check for PRP, telnet, BBS web and GUI login. """
+    call = str(call_str or '').upper()
+    if not call:
+        return ''
+    base_call = _base_call_of(call)
+    if global_rights is None:
+        global_rights = POPT_CFG.global_rights
+    block_list = [str(c).upper() for c in (global_rights.get('block_list') or [])]
+    if call in block_list or base_call in block_list:
+        return 'block_list'
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    for key in (base_call, call):
+        entry = user_db.get_entry(key, add_new=False)
+        if entry and bool(getattr(entry, 'blocked', False)):
+            return 'user_db'
+    return ''
+
+
+def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
+    """ True if the station must not get access (see blocked_reason). Defaults: USER_DB, POPT_CFG. """
+    return bool(blocked_reason(call_str, user_db, global_rights))
+
+
+def _base_call_of(call_str: str) -> str:
+    return call_tuple_fm_call_str(str(call_str or ''))[0]
+
+
+def level_edit_error(level: str, default_level: str, delete: bool) -> str:
+    """ Why a level must not be renamed/deleted in the rights editor: string-tab key, '' = allowed. """
+    if level in PROTECTED_LEVELS:
+        return 'error_level_guest_protected'
+    if delete and level == default_level:
+        return 'error_delete_standard_level'
+    return ''
 
 
 def merge_routing_cmds(rights: dict) -> bool:
@@ -80,18 +155,21 @@ class PRPRightsManager:
             #self._send_denied_response("Remote access globally disabled")
             return False
 
-        if call_str.upper() in [c.upper() for c in self._global_rights.get('block_list', [])]:
+        # U8 / F6: the block list and the base call's flag also block all SSIDs (one check: blocked_reason)
+        reason = blocked_reason(call_str, self._user_db, self._global_rights)
+        if reason == 'block_list':
             logger.info(f"PoPT Rights: Remote blockiert (globale Blockliste): {call_str}")
             self._send_denied_response("Blocked by global blocklist")
             return False
-
-        # User-spezifische Blockierung (gekapselt)
-        if self._get_user_prop(call_str, 'blocked', False):
+        if reason:
             logger.info(f"PoPT Rights: Remote blockiert (User-DB): {call_str}")
             self._send_denied_response("Blocked in user database")
             return False
 
         return True
+
+    def is_blocked(self, call_str: str) -> bool:
+        return bool(blocked_reason(call_str, self._user_db, self._global_rights))
 
     def is_function_allowed(self, call_str: str, function: str):
         """Prüft eine spezifische Funktion (z. B. 'remote_monitor')"""
@@ -104,7 +182,7 @@ class PRPRightsManager:
 
         # == User level und Custom CMDs von UserDB holen
         level, custom = self._get_user_level(call_str)
-        rights = custom or self._predefined_levels.get(level, self._predefined_levels['guest'])
+        rights = custom or self._level_rights(level)
 
         # == PRP Auth-Check
         is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str)  # Auth-Check
@@ -126,7 +204,7 @@ class PRPRightsManager:
         if not allowed and custom:
             # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
             # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
-            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            predefined = self._level_rights(level)
             allowed = _check_rights(predefined)
         if not allowed:
             # == Automatischer Admin-Zugriff für eingeloggte User
@@ -142,7 +220,7 @@ class PRPRightsManager:
         """Filtert CLI-Commands pro User/Level/CLI-Typ"""
         self._predefined_levels = POPT_CFG.right_level_tab
         level, custom = self._get_user_level(call_str)
-        rights = custom or self._predefined_levels.get(level, self._predefined_levels['guest'])
+        rights = custom or self._level_rights(level)
 
         # == Generell kein Remote Access
         if not self.is_remote_access_allowed(call_str):
@@ -155,7 +233,7 @@ class PRPRightsManager:
 
         # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung)
         if custom:
-            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            predefined = self._level_rights(level)
             for k in ('no_login', 'with_login'):
                 if k not in rights:
                     rights[k] = []
@@ -186,7 +264,7 @@ class PRPRightsManager:
             return False
         self._predefined_levels = POPT_CFG.right_level_tab
         level, custom = self._get_user_level(call_str)
-        rights = custom or self._predefined_levels.get(level, self._predefined_levels['guest'])
+        rights = custom or self._level_rights(level)
         allowed = list(rights.get('no_login', []))
         if is_auth:
             allowed += list(rights.get('with_login', []))
@@ -195,11 +273,18 @@ class PRPRightsManager:
     # == Passwort-Management
     def get_auth_password(self, call_str: str):
         """Holt das gespeicherte Passwort aus User-DB (gekapselt)"""
-        return self._get_user_prop(call_str, 'auth_password', None)
+        # U8 / F6: the login password belongs to the base call; an older one on the SSID entry still works
+        base, entry = self._rights_entries(call_str)
+        for src in (base, entry):
+            value = getattr(src, 'auth_password', None) if src is not None else None
+            if value:
+                return value
+        return None
 
     def set_auth_password(self, call_str: str, password: str):
         """Speichert das Passwort in User-DB (gekapselt)"""
-        entry = self._user_db.get_entry(call_str, add_new=True)
+        # R17: stored on the base call, where get_auth_password looks first (like set_telnet_access)
+        entry = self._user_db.get_entry(self._base_call(call_str), add_new=True)
         if entry:
             setattr(entry, 'auth_password', password)  # Neues Feld
             self._user_db.save_data()  # Speichern
@@ -269,15 +354,47 @@ class PRPRightsManager:
     # ===================================================================
     # Interne Helfer (gekapselt)
     # ===================================================================
-    def _get_user_level(self, call_str: str):
-        """Holt Level oder custom Dict aus User-DB (gekapselt)"""
+    def _level_rights(self, level: str) -> dict:
+        """ U17: rights of a level. A missing level falls back to 'guest'; if 'guest' is missing too
+        (deleted/renamed in the editor), to no rights at all - never a KeyError for every station. """
+        levels = self._predefined_levels if isinstance(self._predefined_levels, dict) else {}
+        rights = levels.get(level)
+        if isinstance(rights, dict):
+            return rights
+        guest = levels.get('guest')
+        if isinstance(guest, dict):
+            return guest
+        warned = getattr(self, '_missing_level_warned', None)
+        if warned is None:
+            warned = self._missing_level_warned = set()
+        if level not in warned:
+            warned.add(level)
+            logger.warning(f"PoPT Rights: rights level '{level}' and level 'guest' are missing - no rights")
+        return {}
+
+    @staticmethod
+    def _base_call(call_str: str) -> str:
+        return _base_call_of(call_str)
+
+    def _rights_entries(self, call_str: str):
+        """ U8 / F6: (entry of the base call, entry found for the call itself). Either may be None;
+        without an own SSID entry both are the same object. """
+        base = self._user_db.get_entry(self._base_call(call_str), add_new=False)
         entry = self._user_db.get_entry(call_str, add_new=False)
-        if entry:
-            rights = getattr(entry, 'rights', None)  # Neues Feld in DB
+        return base or None, entry or None
+
+    def _get_user_level(self, call_str: str):
+        """Holt Level oder custom Dict aus User-DB (gekapselt).
+        U8 / F6, R17 M2 variant (a): an entry with rights set by the sysop keeps them (an SSID may be
+        restricted below or raised above the base call). An SSID entry without own rights gets the base
+        call's - before it got the default level even when the sysop had restricted the base call."""
+        base, entry = self._rights_entries(call_str)
+        for src in (entry, base):
+            rights = _explicit_rights(src)
             if isinstance(rights, dict):
                 merge_routing_cmds(rights)
                 return 'custom', rights  # Benutzerdefiniert
-            if isinstance(rights, str):
+            if rights:
                 return rights, None  # Vordefiniertes Level
         return self._global_rights.get('default_level', 'basic'), None
 
