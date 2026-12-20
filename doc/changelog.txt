@@ -16,6 +16,8 @@ Neu:
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
+- APRS-Bake: Variablen wie $time wurden nur beim ersten Senden ersetzt. Danach ging immer derselbe Text raus
+  (bis zum nächsten Speichern der Baken-Einstellungen). Jetzt wird bei jedem Senden neu ersetzt.
 - GPIO: Die Aufgaben der GPIO-Funktionen stauten sich ohne GUI ab 3 Pins (mit GUI ab 6) in einer
   Warteschlange ohne Grenze. Folgen waren wachsende Verzögerung und wachsender Speicher. Jetzt wartet je Pin
   höchstens eine Aufgabe.
