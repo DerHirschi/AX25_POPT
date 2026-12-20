@@ -1,6 +1,7 @@
 """APRS monitor common table (PRIO 23 G3) under xvfb: keyed replace through the index, sort by number and
 time with arrow kept for new rows, filter on rows already shown, limit, clear."""
 import cli  # noqa: F401  (import order: avoids circular imports)
+import gc
 import time
 import tkinter as tk
 import unittest
@@ -42,6 +43,8 @@ class TestMonTable(unittest.TestCase):
     def tearDown(self):
         if hasattr(self, 'root'):
             self.root.destroy()
+            del self.table, self.root
+            gc.collect()    # free the Tk variables here, not later in another test's thread (Tcl_AsyncDelete)
 
     def add(self, call, dist, minutes, port='1'):
         return self.table.add([call, port, dist, T0 + timedelta(minutes=minutes)], pk(call, port), key=call)

@@ -50,6 +50,8 @@ _APRS = {
     'aprs_wx_src_is': ('nur APRS-IS', 'APRS-IS only', 'alleen APRS-IS'),
     'aprs_wx_count': ('{} von {} Stationen', '{} of {} stations', '{} van {} stations'),
     'aprs_wx_no_station': ('Station in der Liste wählen', 'Choose a station in the list', 'Kies een station in de lijst'),
+    'aprs_wx_hidden': ('{n} Graph(en) ausgeblendet – Fenster vergrößern', '{n} graph(s) hidden – enlarge the window',
+                       '{n} grafiek(en) verborgen – venster vergroten'),
     'aprs_wx_no_data': ('keine Daten im Zeitraum', 'no data in this period', 'geen gegevens in deze periode'),
     'aprs_wx_loading': ('lädt …', 'loading …', 'laden …'),
     'aprs_wx_last': ('zuletzt {} (vor {} min)', 'last {} ({} min ago)', 'laatst {} ({} min geleden)'),

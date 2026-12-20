@@ -158,6 +158,32 @@ class TestWXWindow(unittest.TestCase):
         self.assertTrue(self.pump(lambda: len(self.db.threads) > n))
         self.assertNotIn('MainThread', self.db.threads)
 
+    def test_small_window_keeps_controls_and_readable_graphs(self):
+        """ GUI>APRS-6 #3/#4 and the closed graph window leaves the list """
+        self.select('MD3WXA')
+        for name in ('lum', 'dewpoint'):
+            self.win.graph.graph_vars[name].set(True)
+            self.win.graph._graph_toggled(name)
+        self.win.geometry('480x320')
+        self.assertTrue(self.pump(lambda: self.win.winfo_width() >= 760 and self.win.winfo_height() >= 540))
+        self.root.update()
+        self.win.graph._resize_done()
+        self.assertGreaterEqual(self.win.paned.winfo_height() - self.win.paned.sashpos(0), 300)  # list gave way
+        heights = [ax.get_window_extent().height for ax in self.win.graph.fig.axes]
+        self.assertTrue(heights)
+        self.assertGreaterEqual(min(heights), 40, heights)
+        title = self.win.graph.fig.axes[0].title.get_window_extent()
+        self.assertLessEqual(title.y1, self.win.graph.fig.bbox.height)    # first title inside the figure
+        twin = [ax for ax in self.win.graph.fig.axes if ax.get_ylim() == (0.0, 360.0)]
+        self.assertTrue(twin)
+        for spine in twin[0].spines.values():
+            self.assertEqual(spine.get_edgecolor()[:3],
+                             tuple(int(self.win.graph.grid_color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+        self.win._open_new_window('MD1WXB')
+        graph_win = self.win._graph_wins[-1]
+        graph_win.destroy_win()
+        self.assertNotIn(graph_win, self.win._graph_wins)
+
     def test_theme_dark_and_light(self):
         import os
         from tkinter import ttk
@@ -182,6 +208,77 @@ class TestWXWindow(unittest.TestCase):
                 self.assertEqual(theme_mismatches(self.win), [])
                 self.assertEqual(self.win.graph.fig.get_facecolor()[:3],
                                  tuple(v / 65535 for v in self.root.winfo_rgb(bg)))
+
+
+class _HitHub:
+    """ hub that answers from its cache: a fresh hit never calls back (statistics_provider spec) """
+    def __init__(self, hit):
+        self.hit = hit
+        self.callbacks = []
+
+    def cached(self, kind, provider_id, callback=None, max_age=30.0, **args):
+        self.callbacks.append(callback)
+        return self.hit
+
+
+class TestHubClient(unittest.TestCase):
+    """ GUI>APRS-6 #1/#2 """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+
+    def pump(self, until, timeout=3.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.root.update()
+            if until():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_fresh_hit_does_not_poll_forever(self):
+        from gui.aprs import guiAPRS_wx_win as mod
+        client = mod.HubClient(self.root, _HitHub({'rows': []}))
+        got = []
+        with mock.patch.object(mod, 'HIT_WAIT_S', 0.1):
+            for _ in range(5):
+                client.request('table', got.append)
+        self.assertEqual(len(got), 5)                         # the hit is shown at once
+        self.assertTrue(self.pump(lambda: client.pending == 0 and client._poll_id is None))
+        self.assertEqual(client._handlers, {})
+
+    def test_late_refresh_of_stale_hit_still_shown(self):
+        from gui.aprs import guiAPRS_wx_win as mod
+        hub = _HitHub({'n': 1})
+        client = mod.HubClient(self.root, hub)
+        got = []
+        client.request('table', got.append)
+        threading.Thread(target=hub.callbacks[-1], args=({'n': 2},)).start()
+        self.assertTrue(self.pump(lambda: got == [{'n': 1}, {'n': 2}]))
+        self.assertTrue(self.pump(lambda: client._poll_id is None))
+
+    def test_error_in_handler_does_not_end_poll_chain(self):
+        from gui.aprs import guiAPRS_wx_win as mod
+        hub = _HitHub(None)
+        client = mod.HubClient(self.root, hub)
+        got = []
+
+        def bad(_result):
+            raise ValueError('broken result')
+        client.request('table', bad)
+        client.request('table', got.append)
+        hub.callbacks[0]({'n': 1})
+        self.root.update()
+        with self.assertLogs(level='ERROR'):
+            self.assertTrue(self.pump(lambda: client.pending == 1))
+        hub.callbacks[1]({'n': 2})
+        self.assertTrue(self.pump(lambda: got == [{'n': 2}]))
+        self.assertTrue(self.pump(lambda: client._poll_id is None))
 
 
 if __name__ == '__main__':

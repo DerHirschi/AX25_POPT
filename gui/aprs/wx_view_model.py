@@ -67,7 +67,7 @@ def getNew_wx_gui_cfg() -> dict:
         'plot_period': '24h',
         'source': 'all',
         'graphs': [g for g, on in GRAPHS if on],
-        'sash': 0.4,
+        'sash': 0.25,               # list share of the height (GUI>APRS-6 #3: graphs get the room)
     }
 
 

@@ -29,6 +29,13 @@ from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
 
 POLL_MS = 200
+# GUI>APRS-6 #1: hub.cached() never calls back on a fresh cache hit, so every request gets a deadline;
+# a request the hub has not answered by then is dropped and the poll stops when none is left
+HIT_WAIT_S = 5.0            # cache hit: a refresh may still come (stale entry), but not for long
+MISS_WAIT_S = 120.0         # no cache entry: the hub job runs (DB query)
+MIN_PANEL_PX = 60           # GUI>APRS-6 #3: below this height per graph, fewer graphs are drawn
+MIN_GRAPH_AREA_PX = 300     # the list never takes the graphs' room below this
+MARGIN_PX = {'left': 52, 'right': 44, 'top': 16, 'bottom': 34}    # date offset line fits below the axis
 REFRESH_MS = 60000          # list refresh without new packets (age column, stations dropping out)
 CFG_KEY = 'gui_aprs_wx'
 PROVIDER = 'aprs'
@@ -71,23 +78,27 @@ class HubClient:
         self._widget = widget
         self._hub = hub
         self._inbox = queue.SimpleQueue()
-        self._handlers = {}                 # token -> on_result (Tk side only)
+        self._handlers = {}                 # token -> (on_result, deadline) (Tk side only)
         self._token = 0
         self._poll_id = None
-        self.pending = 0
 
     def request(self, kind, on_result, max_age=30.0, **args):
         if self._hub is None:
             return
         self._token += 1
         token = self._token
-        self._handlers[token] = on_result
+        self._handlers[token] = (on_result, time.monotonic() + MISS_WAIT_S)
         done = _make_done(self._inbox, token)
         hit = self._hub.cached(kind, PROVIDER, callback=done, max_age=max_age, **args)
         if hit is not None:
+            # fresh hit: the hub will not call back; stale hit: the refresh may follow shortly
+            self._handlers[token] = (on_result, time.monotonic() + HIT_WAIT_S)
             on_result(hit)
-        self.pending += 1
         self._schedule()
+
+    @property
+    def pending(self) -> int:
+        return len(self._handlers)
 
     def _schedule(self):
         if self._poll_id is None:
@@ -100,15 +111,19 @@ class HubClient:
                 token, result = self._inbox.get_nowait()
             except queue.Empty:
                 break
-            self.pending = max(0, self.pending - 1)
-            on_result = self._handlers.pop(token, None)
-            if on_result is None:
-                continue
+            entry = self._handlers.pop(token, None)
+            if entry is None:
+                continue                    # dropped after its deadline, or window closing
             try:
-                on_result(result)
+                entry[0](result)
             except tk.TclError:
                 return                      # window closed meanwhile
-        if self.pending:
+            except Exception as ex:   # noqa: BLE001 - GUI>APRS-6 #2: one bad result must not end the poll chain
+                logger.error(f'APRS-WX: showing a statistics result failed: {ex}', exc_info=True)
+        now = time.monotonic()
+        for token in [t for t, (_cb, deadline) in self._handlers.items() if deadline < now]:
+            del self._handlers[token]
+        if self._handlers:
             self._schedule()
 
     def stop(self):
@@ -167,6 +182,9 @@ class WXGraphFrame(ttk.Frame):
         self.stats_var = tk.StringVar(self, value='')
         ttk.Label(self, textvariable=self.stats_var, anchor=tk.W).pack(side=tk.BOTTOM, fill=tk.X)
         self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        self._resize_id = None
+        self._disposed = False
+        self.canvas.get_tk_widget().bind('<Configure>', self._resized, add='+')
         self.draw()
 
     def _theme(self):
@@ -248,6 +266,9 @@ class WXGraphFrame(ttk.Frame):
 
     def draw(self):
         panels = [p for p in self.model.visible_panels() if self._panel_has_data(p)]
+        hidden = max(0, len(panels) - self._panels_that_fit())
+        if hidden:
+            panels = panels[:len(panels) - hidden]
         layout = (tuple(panels), self.model.station)
         views = self.toolbar.keep_view() if layout == self._layout else None
         self.fig.clear()
@@ -272,7 +293,9 @@ class WXGraphFrame(ttk.Frame):
         axes[-1].xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
         start, end = self.model.plot_span(time.time())
         axes[-1].set_xlim(mdates.date2num(_dt(start)), mdates.date2num(_dt(end)))
-        self.fig.subplots_adjust(left=0.07, right=0.93, top=0.95, bottom=0.08, hspace=0.35)
+        self._adjust_margins(len(panels))
+        if hidden:
+            stats.insert(0, _tr('aprs_wx_hidden').format(n=hidden))
         self.stats_var.set('   '.join(stats))
         if views is not None:
             self.toolbar.reset(views)
@@ -280,6 +303,45 @@ class WXGraphFrame(ttk.Frame):
             self.toolbar.update()
         self._layout = layout
         self.canvas.draw_idle()
+
+    def _canvas_size(self):
+        widget = self.canvas.get_tk_widget()
+        width, height = widget.winfo_width(), widget.winfo_height()
+        if width < 10 or height < 10:           # not mapped yet: the figure size
+            width, height = (int(v) for v in self.fig.get_size_inches() * self.fig.dpi)
+        return max(width, 1), max(height, 1)
+
+    def _panels_that_fit(self):
+        """ GUI>APRS-6 #3: a small window shows fewer (readable) graphs instead of squeezing all """
+        _width, height = self._canvas_size()
+        usable = height - MARGIN_PX['top'] - MARGIN_PX['bottom']
+        return max(1, usable // MIN_PANEL_PX)
+
+    def _adjust_margins(self, n_panels):
+        """ margins in pixels, so ticks, titles and the date offset stay visible at any window size """
+        width, height = self._canvas_size()
+        left = min(0.3, MARGIN_PX['left'] / width)
+        right = max(0.7, 1 - MARGIN_PX['right'] / width)
+        bottom = min(0.4, MARGIN_PX['bottom'] / height)
+        top = max(bottom + 0.1, 1 - MARGIN_PX['top'] / height)
+        per_panel = max(1.0, (top - bottom) * height / max(1, n_panels))
+        hspace = min(0.6, 22 / per_panel)       # room for the title of the next panel
+        self.fig.subplots_adjust(left=left, right=right, top=top, bottom=bottom, hspace=hspace)
+
+    def _resized(self, _event=None):
+        """ FigureCanvasTkAgg resizes the figure itself; the layout (panel count, margins) follows """
+        if self._disposed:
+            return
+        if self._resize_id is not None:
+            try:
+                self.after_cancel(self._resize_id)
+            except tk.TclError:
+                pass
+        self._resize_id = self.after(150, self._resize_done)
+
+    def _resize_done(self):
+        self._resize_id = None
+        self.draw()
 
     def _panel_has_data(self, panel):
         keys = {'temp': ('wx_temp',), 'pressure': ('wx_pressure',), 'wind': ('wx_wind', 'wx_gust', 'wx_wind_dir'),
@@ -331,6 +393,8 @@ class WXGraphFrame(ttk.Frame):
                 ax2.set_yticks([0, 90, 180, 270, 360])
                 ax2.set_yticklabels(['N', 'E', 'S', 'W', 'N'])
                 ax2.tick_params(colors=self.fg, labelsize=7)
+                for spine in ax2.spines.values():           # GUI>APRS-6 #4: dark theme frame
+                    spine.set_color(self.grid_color)
             ax.set_ylim(bottom=0)
             self._legend(ax)
             out += self._stat_text(_tr('aprs_wx_g_wind'), line, unit)
@@ -379,6 +443,13 @@ class WXGraphFrame(ttk.Frame):
                 text.set_color(self.fg)
 
     def dispose(self):
+        self._disposed = True
+        if self._resize_id is not None:
+            try:
+                self.after_cancel(self._resize_id)
+            except tk.TclError:
+                pass
+            self._resize_id = None
         idle = getattr(self.canvas, '_idle_draw_id', None)      # pending draw_idle of matplotlib's TkAgg
         if idle:
             try:
@@ -405,6 +476,8 @@ class WXGraphWin(tk.Toplevel):
         super().__init__(master)
         self.title(f'{_tr("aprs_wx_title")} – {call}')
         self.geometry('900x620')
+        self.minsize(560, 380)
+        self._on_close = None
         self.model = WXViewModel(cfg)
         self.model.station = call
         self.client = HubClient(self, hub)
@@ -417,6 +490,8 @@ class WXGraphWin(tk.Toplevel):
     def destroy_win(self):
         self.client.stop()
         self.graph.dispose()
+        if self._on_close:
+            self._on_close(self)
         self.destroy()
 
 
@@ -440,6 +515,8 @@ class WXWin(tk.Toplevel):
         except tk.TclError:
             self.geometry('1150x760')
         self.protocol('WM_DELETE_WINDOW', self._close)
+        self.minsize(760, 540)          # GUI>APRS-6 #3: controls and at least two graphs stay usable
+        self._wait_ids = set()
         try:
             self.iconphoto(False, tk.PhotoImage(file='popt.png'))
         except Exception as ex:   # noqa: BLE001 - icon is optional
@@ -478,7 +555,7 @@ class WXWin(tk.Toplevel):
             head = _tr(key)
             unit_text = self.model.header(unit)
             cols.append((cid, f'{head} {unit_text}'.strip(), width, anchor))
-        self.tree = SortableTree(self.paned, cols, height=8, translate=False)
+        self.tree = SortableTree(self.paned, cols, height=4, translate=False)
         self.tree.tree.bind('<<TreeviewSelect>>', self._selected)
         self.tree.row_menu([
             ('action', _tr('aprs_wx_m_new_win'), self._open_new_window),
@@ -489,9 +566,10 @@ class WXWin(tk.Toplevel):
             ('action', _tr('aprs_wx_m_delete'), self._delete_station),
         ])
         self.graph = WXGraphFrame(self.paned, self.model, self.client, on_cfg_changed=self._save_cfg)
-        self.paned.add(self.tree, weight=2)
-        self.paned.add(self.graph, weight=5)
+        self.paned.add(self.tree, weight=1)
+        self.paned.add(self.graph, weight=6)
         self.paned.bind('<Map>', self._restore_sash, add='+')
+        self.paned.bind('<Configure>', lambda _e: self._set_sash(self.model.sash), add='+')
         menubar = tk.Menu(self, tearoff=False)
         self.config(menu=menubar)
         data_menu = tk.Menu(menubar, tearoff=False)
@@ -508,7 +586,10 @@ class WXWin(tk.Toplevel):
         try:
             total = self.paned.winfo_height()
             if total > 50:
-                self.paned.sashpos(0, int(total * ratio))
+                # GUI>APRS-6 #3: in a small window the list gives up its room first
+                pos = min(int(total * ratio), max(60, total - MIN_GRAPH_AREA_PX))
+                if self.paned.sashpos(0) != pos:
+                    self.paned.sashpos(0, pos)
         except tk.TclError:
             pass
 
@@ -570,7 +651,13 @@ class WXWin(tk.Toplevel):
 
     # ---------------------------------------------------------------- row menu
     def _open_new_window(self, iid):
-        self._graph_wins.append(WXGraphWin(self, self._hub, iid, self.model.to_cfg()))
+        win = WXGraphWin(self, self._hub, iid, self.model.to_cfg())
+        win._on_close = self._graph_win_closed
+        self._graph_wins.append(win)
+
+    def _graph_win_closed(self, win):
+        if win in self._graph_wins:
+            self._graph_wins.remove(win)
 
     def _export_csv(self, iid):
         query = self.model.series_query(time.time(), iid)
@@ -605,14 +692,15 @@ class WXWin(tk.Toplevel):
             done.put(True)
 
         def wait():
+            self._wait_ids.clear()
             try:
                 done.get_nowait()
             except queue.Empty:
-                self.after(POLL_MS, wait)
+                self._wait_ids.add(self.after(POLL_MS, wait))
                 return
             self.refresh_list(force=True)
         threading.Thread(target=job, name=f'APRS-WX-{name}', daemon=True).start()
-        self.after(POLL_MS, wait)
+        self._wait_ids.add(self.after(POLL_MS, wait))
 
     def _ask_keep_days(self):
         """ F2: retention of the WX packets (aprs_ais 'aprs_wx_keep_days'); deleting runs in the nightly job """
@@ -647,8 +735,11 @@ class WXWin(tk.Toplevel):
     def _save_cfg(self):
         try:
             total = self.paned.winfo_height()
-            if total > 50:
-                self.model.sash = self.paned.sashpos(0) / total
+            cap = max(60, total - MIN_GRAPH_AREA_PX)
+            pos = self.paned.sashpos(0)
+            # a sash held at the small-window cap keeps the user's own share
+            if total > 50 and not (pos >= cap - 2 and cap < int(total * self.model.sash)):
+                self.model.sash = pos / total
         except tk.TclError:
             pass
         save_wx_gui_cfg(self.model.to_cfg())
@@ -664,7 +755,13 @@ class WXWin(tk.Toplevel):
             except tk.TclError:
                 pass
         self.client.stop()
-        for win in self._graph_wins:
+        for wait_id in list(self._wait_ids):        # pending _run_db wait timers
+            try:
+                self.after_cancel(wait_id)
+            except tk.TclError:
+                pass
+        self._wait_ids.clear()
+        for win in list(self._graph_wins):
             try:
                 win.destroy_win()
             except tk.TclError:
