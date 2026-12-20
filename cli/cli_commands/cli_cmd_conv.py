@@ -10,12 +10,14 @@ CONV sysop sub commands for the converse host links (TNN syntax, DEV-Converse V2
     CONV R                                  /restart: unlock the partners, dial again
     CONV S [ON | OFF]                       status / main switch
 
-Only parses and formats: checking, storing (POPT_CFG) and reloading are done by LocalConverse
-(DEV-Converse). Interface, every method from any thread, changes return (ok: bool, text: str):
-    links() -> list of dicts (name, call, mode, port_id, via, state, locked, tries, next_try, reason, enabled)
-    status() -> dict (enabled, hostname, ssid, links, up, locked)
-    set_link(entry) / remove_link(name) / link_up(name) / link_down(name)
-    set_hostname(name) / set_host_enabled(on) / restart_links()
+Only parses and formats: checking, storing (POPT_CFG, request_save), reloading and the INFO log
+are done by LocalConverse (DEV-Converse, feature/converse@38ccc50b, CONVERSE>CLI-4). Interface,
+every method from any thread, changes return (ok: bool, text: str):
+    link_rows() -> list of dicts (name, call, mode, port_id, via, state, locked, tries, next_try,
+                   loops, reason, enabled)
+    host_status() -> dict (enabled, hostname, ssid, links, up, locked, trace)
+    set_link(entry) / remove_link(name or call) / enable_link(name, on)
+    set_hostname(name) ('' or '-' = node call) / set_host_enabled(on) / restart_links()
 A missing method answers 'not available' (the CLI works before and after V2b).
 """
 from cfg.logger_config import logger
@@ -139,7 +141,7 @@ class CliCmdConv(CliModulBase):
     # CONV C
     def _sub_c(self, args) -> str:
         if not args:
-            rows = self._call('links')
+            rows = self._call('link_rows')
             if rows is None:
                 return NOT_AVAILABLE
             return '\r'.join(link_table(rows)) + '\r'
@@ -149,12 +151,12 @@ class CliCmdConv(CliModulBase):
             return self._change('remove_link', 'Partner {} removed', args[1].lower())
         name = args[0].lower()
         if len(args) == 2 and args[1].upper() in ('ON', 'OFF'):
-            fnc = 'link_up' if args[1].upper() == 'ON' else 'link_down'
-            return self._change(fnc, 'Partner {} ' + args[1].lower(), name)
+            on = args[1].upper() == 'ON'
+            return self._change('enable_link', 'Partner {} ' + args[1].lower(), name, on)
         if len(args) < 3:
             return ' # CONV C <name> <call> <port> [via ...] | L4 | ACCEPT\r'
         call, way = args[1].upper(), args[2].upper()
-        entry = dict(name=name, call=call, mode='l2', port_id=-1, via=[], enabled=True)
+        entry = dict(name=name, call=call, mode='l2', port_id=-1, via=[])     # 'enabled' kept by set_link
         if way in MODES:
             if len(args) > 3:
                 return ' # No digis with {}\r'.format(way)
@@ -170,39 +172,34 @@ class CliCmdConv(CliModulBase):
     # CONV H
     def _sub_h(self, args) -> str:
         if not args:
-            st = self._call('status')
+            st = self._call('host_status')
             if st is None:
                 return NOT_AVAILABLE
             return ' # Host name: {}\r'.format(st.get('hostname', '') or '-')
         name = '' if args[0] == '-' else args[0].lower()
-        return self._change('set_hostname', 'Host name {}', name, label=name or '= node call')
+        return self._change('set_hostname', 'Host name {}', name, label=name or '= node call', use_text=True)
 
     # CONV R
     def _sub_r(self, args) -> str:
-        fnc = getattr(self._conv(), 'restart_links', None)
-        if not callable(fnc):
-            return NOT_AVAILABLE
-        self._call('restart_links')
-        logger.info(self._logTag + 'CONV R: host links restarted by {}'.format(self._to_call_str))
-        return ' # Host links: locks cleared, dialing again\r'
+        return self._change('restart_links', 'Host links: locks cleared, dialing again', label='')
 
     # CONV S
     def _sub_s(self, args) -> str:
         if args and args[0].upper() in ('ON', 'OFF'):
             on = args[0].upper() == 'ON'
             return self._change('set_host_enabled', 'Host links {}', on, label='on' if on else 'off')
-        st = self._call('status')
+        st = self._call('host_status')
         if st is None:
             return NOT_AVAILABLE
         return '\r'.join(status_lines(st)) + '\r'
 
-    def _change(self, method: str, done: str, arg, label=None) -> str:
+    def _change(self, method: str, done: str, *args, label=None, use_text=False) -> str:
+        """ A change in LocalConverse (it checks, stores and logs on INFO) -> one answer line.
+            use_text: the answer shows the text LocalConverse returns (e.g. the host name now valid) """
         if not callable(getattr(self._conv(), method, None)):
             return NOT_AVAILABLE
-        ret = self._call(method, arg)
-        label = arg if label is None else label
-        answer = _ok_text(ret, done.format(label))
-        if answer.startswith(' # Error'):
-            return answer
-        logger.info(self._logTag + 'CONV {}({}) by {}'.format(method, label, self._to_call_str))
-        return answer
+        ret = self._call(method, *args)
+        label = (args[0] if args else '') if label is None else label
+        if use_text and isinstance(ret, tuple) and len(ret) == 2 and ret[0] and ret[1]:
+            label = ret[1]
+        return _ok_text(ret, done.format(label))

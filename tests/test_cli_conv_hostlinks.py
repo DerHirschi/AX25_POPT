@@ -1,5 +1,5 @@
 """CONV C/H/R/S: sysop commands of the converse host links (cli/cli_commands/cli_cmd_conv.py), against a mock
-of the LocalConverse interface agreed with DEV-Converse (see the module docstring)."""
+of the LocalConverse interface of DEV-Converse (feature/converse@38ccc50b, see the module docstring)."""
 import unittest
 
 from cli.cli_commands.cli_cmd_conv import CliCmdConv, link_table
@@ -16,12 +16,13 @@ class MockConverse:
                           locked=True, tries=3, next_try=150.0, reason='loop detect', enabled=True)]
         self.hostname, self.enabled, self.calls = 'md1nod', False, []
 
-    def links(self):
+    def link_rows(self):
         return [dict(r) for r in self.rows]
 
-    def status(self):
+    def host_status(self):
         return dict(enabled=self.enabled, hostname=self.hostname, ssid=0, links=len(self.rows),
-                    up=sum(r['state'] == 'up' for r in self.rows), locked=sum(r['locked'] for r in self.rows))
+                    up=sum(r['state'] == 'up' for r in self.rows), locked=sum(r['locked'] for r in self.rows),
+                    trace=False)
 
     def set_link(self, entry):
         self.calls.append(('set_link', entry))
@@ -33,17 +34,15 @@ class MockConverse:
         self.calls.append(('remove_link', name))
         return (True, '') if any(r['name'] == name for r in self.rows) else (False, 'unknown name')
 
-    def link_up(self, name):
-        self.calls.append(('link_up', name))
-        return True, ''
-
-    def link_down(self, name):
-        self.calls.append(('link_down', name))
-        return True, ''
+    def enable_link(self, name, on):
+        self.calls.append(('enable_link', name, on))
+        return (True, name) if any(r['name'] == name for r in self.rows) else (False, 'unknown name')
 
     def set_hostname(self, name):
         self.calls.append(('set_hostname', name))
-        return True, ''
+        if self.rows[0]['state'] == 'up':
+            return False, 'links open'
+        return True, name or 'md1nod'
 
     def set_host_enabled(self, on):
         self.calls.append(('set_host_enabled', on))
@@ -51,6 +50,7 @@ class MockConverse:
 
     def restart_links(self):
         self.calls.append(('restart_links',))
+        return True, 'restarted'
 
 
 class TestConvHostCommands(unittest.TestCase):
@@ -93,7 +93,7 @@ class TestConvHostCommands(unittest.TestCase):
         c = self._cli()
         self.assertIn('Partner md5new set', self.run_cmd(c, 'C', 'MD5NEW', 'MD5NEW', '2', 'via', 'md3abc'))
         self.assertEqual(self.conv.calls[-1], ('set_link', dict(name='md5new', call='MD5NEW', mode='l2',
-                                                                port_id=2, via=['MD3ABC'], enabled=True)))
+                                                                port_id=2, via=['MD3ABC'])))   # enabled kept
         self.run_cmd(c, 'C', 'nr', 'MD1ABC', 'l4')
         self.assertEqual(self.conv.calls[-1][1]['mode'], 'l4')
         self.run_cmd(c, 'C', 'fbb', 'MD5FBB', 'ACCEPT')
@@ -102,24 +102,27 @@ class TestConvHostCommands(unittest.TestCase):
         self.assertIn('removed', self.run_cmd(c, 'C', '-', 'md2xyz'))
         self.assertIn('Error: unknown name', self.run_cmd(c, 'C', '-', 'nope'))
         self.run_cmd(c, 'C', 'tnn01', 'off')
-        self.assertEqual(self.conv.calls[-1], ('link_down', 'tnn01'))
+        self.assertEqual(self.conv.calls[-1], ('enable_link', 'tnn01', False))
         self.run_cmd(c, 'C', 'tnn01', 'ON')
-        self.assertEqual(self.conv.calls[-1], ('link_up', 'tnn01'))
+        self.assertEqual(self.conv.calls[-1], ('enable_link', 'tnn01', True))
+        self.assertIn('Error: unknown name', self.run_cmd(c, 'C', 'nope', 'ON'))
         self.assertIn('CONV C <name>', self.run_cmd(c, 'C', 'x', 'MD1ABC', 'port'))
         self.assertIn('CONV C <name>', self.run_cmd(c, 'C', 'x'))
 
     def test_hostname_restart_status(self):
         c = self._cli()
         self.assertIn('Host name: md1nod', self.run_cmd(c, 'H'))
-        self.run_cmd(c, 'HOSTNAME', 'Popt99')
+        self.assertIn('Error: links open', self.run_cmd(c, 'HOSTNAME', 'Popt99'))     # link md2xyz is up
         self.assertEqual(self.conv.calls[-1], ('set_hostname', 'popt99'))
-        self.run_cmd(c, 'H', '-')
+        self.conv.rows[0]['state'] = 'idle'
+        self.assertIn('Host name popt99', self.run_cmd(c, 'H', 'Popt99'))
+        self.assertIn('Host name md1nod', self.run_cmd(c, 'H', '-'))              # node call, as returned
         self.assertEqual(self.conv.calls[-1], ('set_hostname', ''))
         self.assertIn('dialing again', self.run_cmd(c, 'R'))
         self.assertEqual(self.conv.calls[-1], ('restart_links',))
         out = self.run_cmd(c, 'S')
         self.assertIn('Host links : off', out)
-        self.assertIn('Links      : 1 up / 2', out)
+        self.assertIn('Links      : 0 up / 2', out)               # md2xyz set idle above
         self.run_cmd(c, 'S', 'on')
         self.assertEqual(self.conv.calls[-1], ('set_host_enabled', True))
 
