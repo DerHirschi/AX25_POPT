@@ -221,6 +221,7 @@ Neu:
   Einheiten nach der Einstellung, Farben nach dem Theme, kompakte Diagramm-Toolleiste. Liste mit Suche, Filter
   RF/APRS-IS, Sortierung als Zahl; Kontextmenü: Graphen in neuem Fenster, CSV-Export, Daten einer Station löschen.
   Menü Daten: Aufbewahrung der Wetterdaten in Tagen. Die Daten kommen im Hintergrund, das Fenster friert nicht ein.
+  Das alte Wetterfenster und das alte Plot-Fenster je Station sind entfernt.
 - APRS-Monitor: Neue Filterleiste für Tabellen und Monitor (Rufzeichen mit * und mehreren Einträgen, Pakettyp,
   Quelle RF/APRS-IS, Port, Digi/Pfad, Text oder Regex; wahlweise nur für die Tabellen oder nur den Monitor).
   Der Filter wirkt auch auf schon angezeigte Zeilen und den bisherigen Monitortext und bleibt gespeichert.
