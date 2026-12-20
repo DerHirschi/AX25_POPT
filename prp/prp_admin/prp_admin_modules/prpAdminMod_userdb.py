@@ -14,11 +14,32 @@ _CLIENT_ATTRS = [
     'Alias', 'TYP',
 ]
 
-# P-M1: fields a remote admin may write. Never: secrets (auth_password, sys_pw*, telnet_*,
-# prp password), rights, blocked and the identity of the entry. Those only locally/console.
-_WRITABLE_ATTRS = frozenset(_CLIENT_ATTRS) - frozenset({
-    'rights', 'blocked', 'call_str', 'Call', 'SSID',
-})
+# U11 (DEV-UserDB R1): 'set' only for these fields, with type check. Before, any attribute could be set
+# (auth_password, telnet_pw_hash, sys_pw, prp_* ...), call_str/Call/SSID included. Identity fields and
+# secrets are not settable; rights and blocked stay (sysop function of the admin client).
+_STR, _LIST, _BOOL, _INT = (str,), (list,), (bool,), (int,)
+_SET_FIELDS = {
+    'Name': _STR, 'Land': _STR, 'ZIP': _STR, 'QTH': _STR, 'LOC': _STR, 'PRmail': _STR, 'Email': _STR,
+    'HTTP': _STR, 'Info': _STR, 'Encoding': _STR, 'Software': _STR, 'Alias': _STR, 'TYP': _STR,
+    'QRG1': _STR, 'QRG2': _STR, 'QRG3': _STR, 'QRG4': _STR, 'QRG5': _STR,
+    'NODE': _LIST, 'BBS': _LIST, 'Other': _LIST,
+    # 'rights': (str, dict, type(None)),   R17 P-M1: not remotely until N43 f (decision DEV-Koordination)
+    'blocked': _BOOL, 'bbs_newUser': _BOOL,
+    'Connects': _INT, 'Language': _INT,
+}
+
+
+def _set_value_ok(key: str, val) -> bool:
+    types = _SET_FIELDS.get(key)
+    if types is None:
+        return False
+    if isinstance(val, bool) and bool not in types:
+        return False                                    # bool is an int, but not for Connects/Language
+    if not isinstance(val, types):
+        return False
+    if isinstance(val, list):
+        return all(isinstance(x, str) for x in val)
+    return True
 
 
 class AdminUserDBModule(PRPAdminModuleBase):
@@ -43,6 +64,7 @@ class AdminUserDBModule(PRPAdminModuleBase):
             if op == 'get':
                 return self._handle_get(req)
             elif op == 'set':
+                # R17 P-M1: write access only after PRP login (also for no_login levels)
                 return self.login_refusal() or self._handle_set(req)
             else:
                 return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
@@ -81,26 +103,26 @@ class AdminUserDBModule(PRPAdminModuleBase):
         call = req.get('call', '').upper()
         if not call:
             return json.dumps({"status": "error", "reason": "call fehlt"}).encode('utf-8')
+
         data = req.get('data', {})
+        merge = req.get('merge', False)
         if not isinstance(data, dict):
-            return json.dumps({"status": "error", "reason": "data must be an object"}).encode('utf-8')
-        refused = sorted(str(k) for k in data if k not in _WRITABLE_ATTRS)
-        if refused:
-            # all or nothing: a refused field stops the whole request
-            logger.warning(f"AdminUserDB: SET {call} refused, fields not writable remotely: {refused}")
-            return json.dumps({"status": "error", "reason": f"not writable remotely: {', '.join(refused)}",
-                               "call": call}).encode('utf-8')
+            return json.dumps({"status": "error", "reason": "data is no dict"}).encode('utf-8')
+        decoded = {key: _cfg_decode(val) for key, val in data.items()}
+        rejected = sorted(str(key) for key, val in decoded.items() if not _set_value_ok(key, val))
+        if rejected:
+            # all or nothing: nothing is changed when one field is not allowed
+            logger.warning(f"AdminUserDB: set {call} rejected, fields not allowed: {', '.join(rejected)}")
+            return json.dumps({"status": "error", "reason": "fields not allowed", "call": call,
+                               "rejected": rejected}).encode('utf-8')
 
         entry = USER_DB.get_entry(call, add_new=True)
         if not entry:
             return json.dumps({"status": "error", "reason": "user konnte nicht angelegt werden"}).encode('utf-8')
 
-        merge = req.get('merge', False)
-
-        for key, val in data.items():
+        for key, val in decoded.items():
             if not hasattr(entry, key):
                 continue
-            val = _cfg_decode(val)
             if merge:
                 existing = getattr(entry, key, None)
                 if isinstance(existing, dict) and isinstance(val, dict):

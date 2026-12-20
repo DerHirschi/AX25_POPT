@@ -4,7 +4,8 @@ Chain before: no_login level -> SET_USERDB auth_password -> login -> SET_CONFIG 
 -> signed RUN_COMMAND. Now:
  a) SET_CONFIG (set/reset) and SET_USERDB only after login
  b) SET_CONFIG never writes prp_cfg.admin_run_cmd*, right_level_tab, global_rights
- c) SET_USERDB writes only released fields: no secrets, rights, blocked, identity
+ c) SET_USERDB writes only released fields (DEV-UserDB U11, type checked): no secrets, no identity,
+    'rights' locked until N43 f; 'blocked' stays writable (decision DEV-Koordination PRP-19)
 plus the SOLL of the review (P-S1..S6) and NITs P-N2/P-N3.
 """
 import json
@@ -127,18 +128,22 @@ class TestLoggedInStillProtected(_Base):
         self.assertTrue(self.cfg.tab['prp_cfg']['handshake_always'])
 
     def test_secret_fields_refused_all_or_nothing(self):
-        for field in ('auth_password', 'sys_pw', 'telnet_pw_hash', 'telnet_access', 'rights', 'blocked', 'Call'):
+        for field in ('auth_password', 'sys_pw', 'telnet_pw_hash', 'telnet_access', 'rights', 'Call'):
             resp = self._req('SET_USERDB', {'call': 'MD1ATK', 'data': {'Name': 'Neu', field: 'x'}})
             self.assertEqual(resp['status'], 'error', field)
-            self.assertIn(field, resp['reason'])
+            self.assertEqual(resp['rejected'], [field])
+        resp = self._req('SET_USERDB', {'call': 'MD1ATK', 'data': {'rights': {'no_login': ['prp_admin']}}})
+        self.assertEqual(resp['rejected'], ['rights'])
         self.assertEqual(self.udb.entry.Name, 'Alt')                          # nothing written
         self.assertIsNone(self.udb.entry.auth_password)
         self.assertEqual(self.udb.saved, 0)
 
     def test_released_fields_writable(self):
-        resp = self._req('SET_USERDB', {'call': 'MD1ATK', 'data': {'Name': 'Neu', 'QTH': 'Ort'}, 'merge': True})
+        resp = self._req('SET_USERDB', {'call': 'MD1ATK', 'data': {'Name': 'Neu', 'QTH': 'Ort', 'blocked': True},
+                                        'merge': True})
         self.assertEqual(resp['status'], 'ok')
-        self.assertEqual((self.udb.entry.Name, self.udb.entry.QTH), ('Neu', 'Ort'))
+        self.assertEqual((self.udb.entry.Name, self.udb.entry.QTH, self.udb.entry.blocked), ('Neu', 'Ort', True))
+        self.assertEqual(self.udb.entry.rights, 'basic')
 
 
 class TestRunCommandRules(unittest.TestCase):
@@ -216,14 +221,17 @@ class TestRunCommandExecution(unittest.TestCase):
             self.assertIn('busy', _last_response(root)['json']['reason'])
         finally:
             module._run_lock.release()
-        # free again: runs and releases the lock afterwards
-        with mock.patch.object(AdminSystemModule, 'run_command_policy', staticmethod(lambda: (True, ['echo']))):
+        # free again: runs and releases the lock afterwards; the log names the resolved path (P-N1)
+        with mock.patch.object(AdminSystemModule, 'run_command_policy', staticmethod(lambda: (True, ['echo']))), \
+                self.assertLogs('PRP-Admin', level='WARNING') as log:
             admin.execute_sub_op('u', ADMIN_SUB_OP['RUN_COMMAND'], b'{"cmd":"echo hi"}', request_seq=4, signed=True)
             for t in threading.enumerate():
                 if t.name == 'PRP-Admin-RunCmd':
                     t.join(10)
         resp = _last_response(root)['json']
         self.assertEqual((resp['status'], resp['output'].strip(), resp['rc']), ('ok', 'hi', 0))
+        import shutil
+        self.assertTrue(any(f"-> {shutil.which('echo')}" in line for line in log.output), log.output)
         self.assertTrue(module._run_lock.acquire(blocking=False))
         module._run_lock.release()
 

@@ -388,7 +388,11 @@ class AdminSystemModule(PRPAdminModuleBase):
             logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND abgelehnt: busy ({cmd!r})")
             return json.dumps({"status": "error", "reason": "busy (a command is still running)"}).encode('utf-8')
 
-        logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND von {self._prp_admin_root.remote_key}: {args!r}")
+        # P-N1: kein fester PATH (Betreiber-Skripte), aber der aufgelöste Pfad steht im Log
+        import shutil
+        resolved = shutil.which(args[0]) or '?'
+        logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND von {self._prp_admin_root.remote_key}: {args!r} "
+                       f"-> {resolved}")
         # Antwort kommt asynchron aus dem Thread -> execute_sub_op darf nichts senden
         seq, sub_op_id = self._request_seq, self._sub_op_id
         self._response_sent = True

@@ -25,7 +25,8 @@ Neu:
   * RUN_COMMAND nur mit signierter Anfrage (Gegenstation ab PoPT 2.127.15).
   * Die Freigabe lässt sich nicht per Fernwartung ändern: SET_CONFIG lehnt admin_run_cmd und die
     Befehlsliste ab, ebenso die Rechtetabellen. Konfiguration und UserDB schreiben per Fernwartung nur nach
-    PRP-Anmeldung. In der UserDB sind Passwörter, Rechte, Sperre und Rufzeichen per Fernwartung nicht änderbar.
+    PRP-Anmeldung. In der UserDB sind Passwörter, Rechte und Rufzeichen per Fernwartung nicht änderbar
+    (Sperren/Entsperren geht weiter).
   * Ein Eintrag in Anführungszeichen wie "df -h" erlaubt nur genau diese Befehlszeile; sonst sind die
     Argumente frei. .bat/.cmd werden abgelehnt.
   * Höchstens ein Befehl gleichzeitig je Verbindung. Die Ausgabe wird schon beim Lesen begrenzt; beim
