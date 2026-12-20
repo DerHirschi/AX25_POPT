@@ -436,9 +436,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if hasattr(self, 'view_mode'):
             self.view_mode.load(guiCfg)     # G6
         self.load_mon_colors(guiCfg)        # G6b (written by the settings window, not by _save_GUIvars)
-        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
-            if hasattr(side, 'update_mon_filter_info'):
-                side.update_mon_filter_info()
+        self._update_mon_filter_views()
         # OWN Loc and QTH
         #self.own_loc = guiCfg.get('gui_cfg_locator', '')
         #self.own_qth = guiCfg.get('gui_cfg_qth', '')
@@ -784,9 +782,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_filter = MonitorFilter(cfg)
         if hasattr(self, 'mon_tree_frame'):
             self.mon_tree_frame.rebuild()
+        self._update_mon_filter_views()
+
+    def _update_mon_filter_views(self):
+        """ Side bars and the quick filter bar above the monitor show the current filter """
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
             if hasattr(side, 'update_mon_filter_info'):
                 side.update_mon_filter_info()
+        bar = getattr(getattr(self, 'monFrame', None), 'filter_bar', None)
+        if bar is not None:
+            bar.update_view()
 
     def load_mon_colors(self, gui_cfg=None):
         """G6b: monitor colours by category from gui_main_parm; call again after the settings changed them."""
