@@ -1,16 +1,19 @@
+# PoPT needs Python 3.10 or higher.
+# Python 3.8/3.9: no longer supported (may run, not tested).
 pyserial~=3.4
-crcmod~=1.7
 aprslib~=0.7.2
 matplotlib>=3.7.1
-gTTS>=2.3.1 # Optional
-# Optional, not installed by default:
-# mysql-connector-python~=8.1.0
-# paho-mqtt
 networkx~=3.1
-# Pillow 12 needs Python 3.10+ (the installer requires 3.10); older Pillow only for a manual install on 3.8/3.9
-pillow>=12.1.1; python_version >= "3.10"
-pillow>=10.4,<12; python_version < "3.10"
-numpy
+pillow>=12.1.1
 tkintermapview~=1.29
-playsound3>=3.2.8
 requests~=2.32.3
+
+# Optional, not installed by default (remove the '#' to install):
+# Google voice for speech output (online, sends the spoken text to Google; the local system voice is the default)
+# gTTS>=2.3.1
+# Fallback sound player; PoPT plays sounds without it (winsound / afplay / pw-play, paplay, aplay)
+# playsound3>=3.2.8
+# MySQL database backend
+# mysql-connector-python~=8.1.0
+# MQTT client (mqtt_client/): optional, not connected to PoPT yet
+# paho-mqtt

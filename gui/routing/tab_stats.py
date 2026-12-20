@@ -8,7 +8,6 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-import numpy
 from matplotlib.figure import Figure
 
 from cfg.popt_config import POPT_CFG
@@ -198,7 +197,8 @@ class StatsTab(ttk.Frame):
             ax.set_ylabel(s('rt_stats_mean_per_hour'))
         else:
             days, matrix = hs.heatmap(hours, metric, link)
-            data = numpy.array([[numpy.nan if v is None else v for v in row] for row in matrix], dtype=float)
+            # no numpy needed: imshow masks NaN in a plain list (PRIO 26 U5)
+            data = [[float('nan') if v is None else float(v) for v in row] for row in matrix]
             image = ax.imshow(data, aspect='auto', cmap='magma' if is_dark(self) else 'YlOrRd',
                               interpolation='nearest')
             ax.set_xticks(range(0, 24, 2))
