@@ -6,6 +6,9 @@ from unittest import mock
 import gui.guiToplevelBase as base
 
 
+DEFAULTS = {'background': '#d9d9d9', 'foreground': '#000000'}    # Tk's defaults for plain tk widgets
+
+
 class FakeWidget:
     def __init__(self, cls, opts, children=(), image=None):
         self._cls, self._opts, self._children, self.conf = cls, set(opts), list(children), {}
@@ -21,8 +24,15 @@ class FakeWidget:
     def winfo_children(self):
         return list(self._children)
 
-    def configure(self, **kw):
+    def configure(self, *args, **kw):
+        if args:                                    # configure('background') -> (..., default, current)
+            default = DEFAULTS.get(args[0], '')
+            return (args[0], args[0], args[0].title(), default, self.conf.get(args[0], default))
         self.conf.update(kw)
+
+    @staticmethod
+    def winfo_rgb(colour):
+        return str(colour).lower()
 
 
 class TestThemeMplToolbar(unittest.TestCase):

@@ -73,18 +73,31 @@ def apply_theme_background(root) -> str:
     return bg
 
 
+def _is_default(widget, option: str) -> bool:
+    """True if the option still has Tk's default value (nobody chose a colour for it)."""
+    try:
+        cfg = widget.configure(option)
+        return widget.winfo_rgb(str(cfg[4])) == widget.winfo_rgb(str(cfg[3]))
+    except (tk.TclError, TypeError, IndexError, ValueError):
+        return False
+
+
 def _theme_one(widget, bg: str, fg: str) -> None:
-    """Theme colours for one tk widget, only the options it has."""
+    """Theme colours for one tk widget, only the options it has. A colour the window chose itself (e.g. a red
+    status label) stays: only default colours are replaced (review R17)."""
     opts = widget.keys()
-    colours = {'background': bg}
-    if fg and 'foreground' in opts:
+    colours = {}
+    if _is_default(widget, 'background'):
+        colours['background'] = bg
+        for name in ('activebackground', 'highlightbackground', 'selectcolor'):
+            if name in opts:
+                colours[name] = bg
+    if fg and 'foreground' in opts and _is_default(widget, 'foreground'):
         colours['foreground'] = fg
-    if fg and 'activeforeground' in opts:
-        colours['activeforeground'] = fg
-    for name in ('activebackground', 'highlightbackground', 'selectcolor'):
-        if name in opts:
-            colours[name] = bg
-    widget.configure(**colours)
+        if 'activeforeground' in opts:
+            colours['activeforeground'] = fg
+    if colours:
+        widget.configure(**colours)
 
 
 def _theme_fg(widget) -> str:
