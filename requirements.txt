@@ -3,13 +3,17 @@
 pyserial~=3.4
 aprslib~=0.7.2
 matplotlib>=3.7.1
-gTTS>=2.3.1 # Optional
-# Optional, not installed by default:
-# mysql-connector-python~=8.1.0
-# paho-mqtt
 networkx~=3.1
 pillow>=12.1.1
-numpy
 tkintermapview~=1.29
-playsound3>=3.2.8
 requests~=2.32.3
+
+# Optional, not installed by default (remove the '#' to install):
+# Google voice for speech output (online, sends the spoken text to Google; the local system voice is the default)
+# gTTS>=2.3.1
+# Fallback sound player; PoPT plays sounds without it (winsound / afplay / pw-play, paplay, aplay)
+# playsound3>=3.2.8
+# MySQL database backend
+# mysql-connector-python~=8.1.0
+# MQTT client (mqtt_client/): optional, not connected to PoPT yet
+# paho-mqtt
