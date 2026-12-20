@@ -283,11 +283,17 @@ class FakeEntryDB(FakeUserDB):
         return self.entries.get(call)
 
 
+def proven(**kw):
+    """ Entry of a user who logs in over Telnet with his own telnet password (call proven, L18). """
+    return SimpleNamespace(**dict(dict(bbs_pw='', bbs_pw_type='OFF', telnet_access='password',
+                                       telnet_pw_hash='pbkdf2$x', blocked=False), **kw))
+
+
 class TestAlter(unittest.TestCase):
-    def box(self, call='MD3USR-2', entries=None, telnet=False):
+    def box(self, call='MD3USR-2', entries=None, telnet=True):
         c, sent = make_cli('BOX', call=call)
         c._to_call = call.split('-')[0]
-        self.db = FakeEntryDB(entries if entries is not None else {})
+        self.db = FakeEntryDB(entries if entries is not None else {'MD3USR': proven()})
         c._user_db = self.db
         c._connection.own_port.port_kind = 'TELNET' if telnet else 'AXIP'
         return c, sent
@@ -301,7 +307,6 @@ class TestAlter(unittest.TestCase):
         out = self.alter(c, 'PW k3x9q')
         self.assertIn('5 characters', out)
         self.assertIn('A LO BAYCOM', out)                  # hint: still off
-        self.assertIn('over radio', out)
         self.alter(c, 'PW Zt7')                            # OpenBCM: appends
         ent = self.db.entries['MD3USR']                    # always the base call entry
         self.assertEqual(ent.bbs_pw, 'k3x9qZt7')
@@ -324,15 +329,36 @@ class TestAlter(unittest.TestCase):
         c, _ = self.box(telnet=True)
         self.assertNotIn('over radio', self.alter(c, 'PW k3x9qZt7'))
 
+    def test_radio_note_when_changed_over_radio(self):
+        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='k3x9q', bbs_pw_type='MD5')}, telnet=False)
+        self.assertIn('over radio', self.alter(c, 'PW Zt7'))
+        self.assertEqual(self.db.entries['MD3USR'].bbs_pw, 'k3x9qZt7')      # change after login: ok
+
+    def test_first_password_only_with_proven_call(self):
+        """ Rights review L18: a faked call must not set the first password and lock out the owner. """
+        for telnet, entries in ((False, {}),                                       # radio, unknown call
+                                (False, {'MD3USR': proven()}),                     # radio
+                                (True, {}),                                        # Telnet guest
+                                (True, {'MD3USR': proven(telnet_access='call')}),  # Telnet by call only
+                                (True, {'MD3USR': proven(telnet_pw_hash=None)}),
+                                (True, {'MD3USR': proven(blocked=True)})):
+            with self.subTest(telnet=telnet, entries=entries):
+                c, _ = self.box(entries=entries, telnet=telnet)
+                self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+                self.assertEqual(getattr(self.db.entries.get('MD3USR'), 'bbs_pw', ''), '')
+        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='', bbs_pw_type='OFF')}, telnet=False)
+        c._connection.is_local_link = lambda: True                             # sysop on the local link
+        self.assertIn('stored', self.alter(c, 'PW k3x9qZt7'))
+
     def test_delete(self):
         for line in ('PW OFF', 'PW'):
-            c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='k3x9qZt7', bbs_pw_type='BAYCOM')})
+            c, _ = self.box(entries={'MD3USR': proven(bbs_pw='k3x9qZt7', bbs_pw_type='BAYCOM')})
             self.assertIn('deleted', self.alter(c, line))
             self.assertEqual((self.db.entries['MD3USR'].bbs_pw, self.db.entries['MD3USR'].bbs_pw_type),
                              ('', 'OFF'))
 
     def test_limits_and_errors(self):
-        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='x' * 35, bbs_pw_type='OFF')})
+        c, _ = self.box(entries={'MD3USR': proven(bbs_pw='x' * 35)})
         self.assertIn('too long', self.alter(c, 'PW abcde'))
         self.assertEqual(self.db.entries['MD3USR'].bbs_pw, 'x' * 35)          # unchanged
         c, _ = self.box()
