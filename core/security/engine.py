@@ -32,6 +32,7 @@ from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.login_guard import LoginGuard
 from core.security.notices import Notices
+from core.security import setup_check
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
 from core.security.traffic import TrafficMonitor
@@ -48,6 +49,8 @@ SNAPSHOT_EVENTS = 300
 SNAPSHOT_AUDIT = 100
 SNAPSHOT_NOTICES = 200
 NOTICE_PRUNE_SEC = 3600
+SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
+SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
 LIVE_AUDIT = 500
 AUDIT_MAX_DETAIL = 16           # detail keys per audit record
 AUDIT_MAX_VALUE = 200           # characters per detail value
@@ -102,6 +105,9 @@ class SecurityEngine:
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
         self.notices = Notices(clock)            # notices with acknowledgement (Security Center C2)
         self._notice_pruned = 0.0
+        self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
+        self._checked = None                     # time of the last setup check
+        self._first_tick = None
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
         self._flood_last = {}               # (ip, service) -> ts of the last flood event
@@ -265,6 +271,42 @@ class SecurityEngine:
             self.errors += 1
             logger.error(f'Security: notice failed: {ex!r}')
             return 0
+
+    # ------------------------------------------------------------------ setup check (C3)
+    def register_check(self, name: str, fnc):
+        """ Check of another area: fnc() -> [setup_check.hint(...)], quick, runs in the worker thread. """
+        self._checks[str(name)] = fnc
+
+    def run_checks(self) -> int:
+        """ Run all setup checks: hints become notices (area 'setup'), hints no longer found are done.
+            Returns the number of hints. Never raises. """
+        now = self._clock()
+        self._checked = now
+        hints = []
+        for fnc in setup_check.CHECKS:
+            try:
+                hints += fnc(self, now)
+            except Exception as ex:
+                self.errors += 1
+                logger.error(f'Security: setup check {fnc.__name__} failed: {ex!r}')
+        for name, fnc in list(self._checks.items()):
+            try:
+                hints += list(fnc() or [])
+            except Exception as ex:
+                self.errors += 1
+                logger.error(f'Security: setup check {name!r} failed: {ex!r}')
+        keys = []
+        for h in hints:
+            try:
+                key = f"setup|{h['check']}|{h.get('obj', '')}"
+                self.notices.add('setup', h['check'], h.get('text', ''), h.get('text_key', ''), h.get('args'),
+                                 h.get('severity', 'warn'), h.get('ref', ''), key)
+                keys.append(key[:200])
+            except (KeyError, TypeError) as ex:
+                self.errors += 1
+                logger.error(f'Security: bad setup hint {str(h)[:80]!r}: {ex!r}')
+        self.notices.close_missing('setup', keys, who='setup check')
+        return len(keys)
 
     def login_wait(self, service: str, call: str) -> float:
         """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins
@@ -582,6 +624,11 @@ class SecurityEngine:
             self._actions.append({'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
+        if self._first_tick is None:
+            self._first_tick = now
+        if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \
+                (self._checked is not None and now - self._checked >= SETUP_CHECK_SEC):
+            self.run_checks()
         if hour_floor(now) != self._hour['t']:
             self._close_hour()
         self._save()

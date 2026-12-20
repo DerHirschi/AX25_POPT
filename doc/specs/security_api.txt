@@ -191,6 +191,21 @@ Grundregeln
       admin.notice_state(ids, 'seen'|'done'|'open', who=…) (mit Audit),
       GUI-Reiter Meldungen, CLI SEC NOTICES / SEC ACK <id>|ALL.
 
+  sec.register_check(name, fnc)                          (Security Center C3)
+      Einrichtungsprüfung: einmal je Stunde im Worker (die erste eine Minute
+      nach dem Start) und auf Knopfdruck (admin.run_checks). Eigene Prüfungen:
+      fnc() -> [core.security.setup_check.hint(check, obj, text, text_key='',
+      severity='warn', ref='', **args)], schnell, im Worker-Thread; Fehler
+      werden gezählt. Ein Hinweis wird zur Meldung im Bereich 'setup' mit dem
+      Schlüssel 'setup|<check>|<obj>'; findet die Prüfung ihn nicht mehr, ist
+      die Meldung erledigt ('setup check'). text_key: Vorgabe sec_hint_<check>
+      (fehlt er in den Tabellen, gilt text). Eigene Prüfungen heute: System aus,
+      Regel warnt trotz Alarmen, TNC-EMU/Pipe auf allen Adressen ohne
+      Whitelist, weite Proxy-Netze, leere Schutzliste, dauerhafte Sperren
+      > 180 Tage, fail2ban-Ordner nicht beschreibbar, host_mask.key für andere
+      lesbar. Ein-Klick-Lösung nur nach Bestätigung (admin.fix_hint, Audit):
+      'off' (einschalten), 'host_key' (Rechte 0600).
+
   Hilfen für AX.25-Verbindungen:
       from core.security import report_conn, conn_ip
       report_conn(conn, service, kind, **detail)

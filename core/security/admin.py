@@ -206,6 +206,18 @@ class SecurityAdmin:
             self._audit('login_unlock', source, svc=service, target=str(call)[:12], source=source)
         return done
 
+    def fix_hint(self, kind: str, who: str = '') -> bool:
+        """ One-click fix of a setup hint (C3; the GUI asks first). Runs the check again after it. """
+        from core.security import setup_check
+        done = setup_check.fix(self._engine, self, kind, who)
+        if done:
+            self._engine.run_checks()
+        return done
+
+    def run_checks(self) -> int:
+        """ Setup check now (GUI button, tests). Returns the number of hints. """
+        return self._engine.run_checks()
+
     def notice_state(self, ids, state: str, who: str = '') -> list:
         """ Acknowledge notices (C2): 'seen', 'done' or 'open' again. Audited. Returns changed ids. """
         done = self._engine.notices.set_state(list(ids), state, who)

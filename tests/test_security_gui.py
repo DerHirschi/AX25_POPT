@@ -359,11 +359,18 @@ class TestWindow(unittest.TestCase):
         self.win.show('notices')
         tab = self.win.tabs['notices']
         self.assertTrue(self.wait(lambda: tab._tree.tree.exists(str(nid))))
-        self.assertIn('(1)', self.win._book.tab(tab, 'text'))
+
+        def title_count():
+            open_n = self.eng.notices.count('open')
+            return self.win._book.tab(tab, 'text').endswith(f' ({open_n})' if open_n else 'Notices')
+
+        self.assertTrue(self.wait(title_count))
+        before = self.eng.notices.count('open')
         tab._tree.tree.selection_set(str(nid))
         tab._set('seen')
         self.assertTrue(self.wait(lambda: self.eng.notices.get(nid)['state'] == 'seen'))
-        self.assertTrue(self.wait(lambda: '(' not in self.win._book.tab(tab, 'text')))
+        self.assertEqual(self.eng.notices.count('open'), before - 1)
+        self.assertTrue(self.wait(title_count))
         tab._tree.tree.selection_set(str(nid))
         tab._cause()
         self.assertIs(self.win.visible_tab(), self.win.tabs['calls'])

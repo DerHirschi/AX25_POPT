@@ -6,7 +6,7 @@ admin.reset_history/set_ban_note, sec.load_archive.
 """
 import time
 import tkinter as tk
-from tkinter import ttk, simpledialog
+from tkinter import messagebox, ttk, simpledialog
 
 from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
@@ -585,6 +585,9 @@ class NoticesTab(ttk.Frame):
         self._with_done = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(bar, text=tr('sec_ntc_with_done'), variable=self._with_done,
                         command=self._redraw).pack(side=tk.LEFT)
+        ttk.Button(bar, text=tr('sec_btn_ntc_check'), command=self._check).pack(side=tk.LEFT, padx=(12, 0))
+        self._fix_btn = ttk.Button(bar, text=tr('sec_btn_ntc_fix'), command=self._fix, state=tk.DISABLED)
+        self._fix_btn.pack(side=tk.LEFT, padx=(6, 0))
         ttk.Button(bar, text=tr('sec_btn_ntc_cause'), command=self._cause).pack(side=tk.RIGHT)
         ttk.Button(bar, text=tr('sec_btn_ntc_all_seen'), command=self._all_seen).pack(side=tk.RIGHT, padx=(0, 6))
         ttk.Button(bar, text=tr('sec_btn_ntc_done'), command=lambda: self._set('done')).pack(side=tk.RIGHT,
@@ -600,6 +603,7 @@ class NoticesTab(ttk.Frame):
         self._tree.pack(fill=tk.BOTH, expand=True)
         self._tree.tree.configure(selectmode='extended')
         self._tree.tree.bind('<Double-1>', lambda _e: self._cause())
+        self._tree.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_fix())
         self._snap = {}
 
     def update_snapshot(self, snap: dict):
@@ -628,6 +632,28 @@ class NoticesTab(ttk.Frame):
 
     def _selected_ids(self):
         return [iid for iid in self._tree.tree.selection() if iid in self._notices]
+
+    def _fix_kind(self):
+        ids = self._selected_ids()
+        ntc = self._notices.get(ids[0]) if len(ids) == 1 else None
+        if ntc and ntc.get('area') == 'setup' and ntc.get('kind') in model.FIXABLE_HINTS \
+                and ntc.get('state') != 'done':
+            return ntc.get('kind')
+        return ''
+
+    def _update_fix(self):
+        self._fix_btn.configure(state=tk.NORMAL if self._fix_kind() else tk.DISABLED)
+
+    def _check(self):
+        self._win.submit(self._win.admin.run_checks, done_text=tr('sec_done_ntc_check'))
+
+    def _fix(self):
+        kind = self._fix_kind()
+        if not kind:
+            return
+        if not messagebox.askyesno(tr('sec_confirm_title'), tr(f'sec_fix_confirm_{kind}'), parent=self):
+            return
+        self._win.submit(self._win.admin.fix_hint, kind, who='GUI', done_text=tr('sec_done_ntc_fix'))
 
     def _set(self, state: str):
         ids = self._selected_ids()

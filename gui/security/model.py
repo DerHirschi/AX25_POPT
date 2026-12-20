@@ -328,6 +328,7 @@ def call_detail(entry: dict, now=None, s=tr, bans=None) -> list:
 
 
 # ---------------------------------------------------------------------- events
+FIXABLE_HINTS = ('off', 'host_key')       # core/security/setup_check.FIXABLE (one-click fix, C3)
 NOTICE_STATE_SYMBOL = {'open': '●', 'seen': '◐', 'done': '○'}       # colour is never the only signal
 NOTICE_SEVERITY_TAG = {'info': 'calls', 'warn': 'flood', 'alarm': 'login'}
 

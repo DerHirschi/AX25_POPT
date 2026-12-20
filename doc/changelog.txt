@@ -79,6 +79,10 @@ Neu:
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
   Ab Werk: Fehllogins im System-Web und bei PRP über AXIP sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Sicherheit: Einrichtungsprüfung: Einmal je Stunde weist das Sicherheitssystem auf Schwächen der eigenen
+  Einrichtung hin (z. B. System aus, TNC-EMU oder Pipe offen ohne Whitelist, weite Proxy-Netze, lesbare
+  Schlüsseldatei). Die Hinweise erscheinen als Meldungen und verschwinden von selbst, wenn sie behoben sind.
+  „Jetzt prüfen“ und für einfache Fälle „Beheben …“ nach Rückfrage.
 - Sicherheit: Neuer Reiter „Meldungen“: Alarme und Hinweise bleiben stehen, bis jemand sie als gesehen oder
   erledigt markiert; gleiche Meldungen werden gezählt; „Zur Ursache“ springt zum passenden Reiter. Der Reiter
   zeigt die Zahl offener Meldungen. In der CLI: SEC NOTICES und SEC ACK.

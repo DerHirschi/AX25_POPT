@@ -17,6 +17,7 @@ Service side (port and server threads – all calls are non-blocking):
     sec.login_wait('prp', call) -> float   seconds before the next login attempt may be checked (L25)
     sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
                                           # notice for the sysop, stays until acknowledged (C2)
+    sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
 
 Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
@@ -74,6 +75,9 @@ class NullSecurity:
     def notice(self, *args, **kwargs) -> int:
         return 0
 
+    def register_check(self, *args, **kwargs):
+        return None
+
     def login_wait(self, service, call) -> float:
         return 0.0
 
@@ -115,6 +119,7 @@ class SecurityAPI:
         self.count = engine.count
         self.audit = engine.audit
         self.notice = engine.notice
+        self.register_check = engine.register_check
         self.login_wait = engine.login_wait
         self.is_whitelisted = engine.is_whitelisted
         self.accept = engine.accept

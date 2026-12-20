@@ -94,6 +94,21 @@ class Notices:
                 self.generation += 1
         return done
 
+    def close_missing(self, area: str, present, who: str = '') -> list:
+        """ Notices of `area` whose key is not in `present` are done (the setup check found no more). """
+        now = self._clock()
+        present = set(present)
+        done = []
+        with self._lock:
+            for ent in self._items.values():
+                if ent['area'] == area and ent['state'] != 'done' and ent['key'] not in present:
+                    ent.update(state='done', state_t=now, state_by=str(who)[:40])
+                    done.append(ent['id'])
+            if done:
+                self.dirty = True
+                self.generation += 1
+        return done
+
     def prune(self) -> int:
         """ Forget acknowledged notices older than keep_days. Returns how many went. """
         limit = self._clock() - self.keep_days * 86400
