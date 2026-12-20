@@ -120,6 +120,9 @@ Fixes:
 - Statistik-Fenster, Ports: Auswertung je Port. Ports zum Anhaken, neue Ansicht „Ports im Vergleich“
   (Frames und Belegung je Port, Port-Tabelle), Belegung und REJ-Anteil als eine Linie je Port. Die
   Belegung in % mehrerer Ports wird jetzt gemittelt statt addiert.
+- MH/Port-Statistik: Die zweite Kopie eines Frames, das eine Portgruppe (Dual-Port) auf beiden Ports
+  empfängt, zählt nur noch in der Kanallast ihres Ports, nicht mehr doppelt in der MH (Pakete/Bytes, letzter
+  Port). Der Aufruf kommt von DEV-AX25.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
