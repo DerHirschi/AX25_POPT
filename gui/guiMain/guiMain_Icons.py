@@ -112,9 +112,6 @@ class GuiIcons:
     def get_conn_typ_icon_16(self):
         return self.conn_typ_icons
 
-    def get_rx_tx_icons(self):
-        return self.rx_tx_icons
-
     def get_fwd_q_icon_16(self):
         return self.fwd_q_flag_icons
 

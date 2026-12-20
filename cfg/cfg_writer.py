@@ -8,13 +8,18 @@ GUI. Pattern: core/routing/config_saver.py.
 
 * submit(path, data): any thread, never blocks. Per path only the newest bytes are kept
   (several requests in a row are written once).
+* submit_producer(path, fn): like submit, but fn() makes the bytes in the writer thread
+  (Autosave V2, S0): the caller only marks the data as changed. fn() returns bytes, or None
+  for 'nothing changed' (then nothing is written). Per path only the newest request counts,
+  and fn() is called once per pass. An exception in fn() counts as a failed write.
 * priority paths (e.g. the main config) are written before the others of the same pass,
   and flush() waits for them first, so a slow UserDB/MH write does not push the main
   config past the shutdown timeout.
 * A failed write is not repeated by the writer: the next submit brings fresh data. The bytes
   of the last failed write stay available for write_failed_now() (synchronous rewrite at
   shutdown). Logging (LOG_LEITFADEN): first failure of a series ERROR with traceback, then
-  WARNING every WARN_EVERY failures, INFO when the file is written again.
+  WARNING every WARN_EVERY failures, INFO when the file is written again. A failing
+  producer is never called again by write_failed_now(): only bytes already made are rewritten.
 
 Core module: no tkinter, Python >= 3.8.
 """
@@ -35,7 +40,7 @@ class BackgroundFileWriter:
         self._wake = threading.Event()
         self._idle = threading.Event()
         self._idle.set()
-        self._pending = {}              # path -> bytes, insertion order
+        self._pending = {}              # path -> bytes or producer fn, insertion order
         self._priority = set()          # paths written first
         self._failed = {}               # path -> bytes of the last failed write
         self._fail_count = {}           # path -> failures in the current series
@@ -51,11 +56,14 @@ class BackgroundFileWriter:
         """ Write data to path soon. Never blocks. """
         if not isinstance(data, (bytes, bytearray)):
             raise TypeError(f'{self._name}: data for {path} must be bytes, not {type(data).__name__}')
+        self._queue(path, bytes(data), priority)
+
+    def _queue(self, path: str, item, priority: bool):
         with self._lock:
             if self._stop:
                 raise RuntimeError(f'{self._name}: stopped, {path} not accepted')
             self._pending.pop(path, None)       # newest request goes to the end of the order
-            self._pending[path] = bytes(data)
+            self._pending[path] = item
             if priority:
                 self._priority.add(path)
             self._idle.clear()
@@ -63,6 +71,13 @@ class BackgroundFileWriter:
                 self._thread = threading.Thread(target=self._run, name=self._name, daemon=True)
                 self._thread.start()
         self._wake.set()
+
+    def submit_producer(self, path: str, fn, priority: bool = False):
+        """ fn() makes the bytes for path in the writer thread (bytes, or None: nothing to
+        write). Never blocks; a newer request for the same path replaces this one. """
+        if not callable(fn):
+            raise TypeError(f'{self._name}: producer for {path} must be callable, not {type(fn).__name__}')
+        self._queue(path, fn, priority)
 
     def is_pending(self, path: str) -> bool:
         with self._lock:
@@ -105,7 +120,7 @@ class BackgroundFileWriter:
     # ------------------------------------------------------------------
     # thread
     def _next(self):
-        """ Under self._lock: (path, data) to write next, priority paths first. """
+        """ Under self._lock: (path, bytes or producer) to write next, priority paths first. """
         for path in self._pending:
             if path in self._priority:
                 break
@@ -123,27 +138,48 @@ class BackgroundFileWriter:
                         self._busy_path = None
                         self._idle.set()
                         break
-                    path, data = self._next()
+                    path, item = self._next()
                     self._busy_path = path
-                self._write(path, data)
+                if callable(item):
+                    item = self._produce(path, item)
+                if item is not None:
+                    self._write(path, item)
             with self._lock:
                 if self._stop and not self._pending:
                     return
+
+    def _produce(self, path: str, fn):
+        """ Writer thread: bytes of fn(), None if nothing is to be written or fn() failed. """
+        try:
+            data = fn()
+            if data is not None and not isinstance(data, (bytes, bytearray)):
+                raise TypeError(f'producer returned {type(data).__name__}, not bytes')
+        except Exception as ex:
+            self._failure(path, None, ex, 'not produced')
+            return None
+        return None if data is None else bytes(data)
+
+    def _failure(self, path: str, data, ex: Exception, what: str):
+        """ One failed write (or producer) of path; data: the bytes to keep for
+        write_failed_now(), None keeps the bytes of an earlier failure. """
+        name = os.path.basename(path)
+        with self._lock:
+            self.failed += 1
+            if data is not None:
+                self._failed[path] = data
+            count = self._fail_count.get(path, 0) + 1
+            self._fail_count[path] = count
+        if count == 1:
+            logger.error(f'{self._name}: {name} {what}: {ex!r} - old file kept', exc_info=True)
+        elif count % WARN_EVERY == 0:
+            logger.warning(f'{self._name}: {name} still not written ({count} failures in a row): {ex!r}')
 
     def _write(self, path: str, data: bytes) -> bool:
         name = os.path.basename(path)
         try:
             self._write_fn(path, lambda file: file.write(data))
         except Exception as ex:
-            with self._lock:
-                self.failed += 1
-                self._failed[path] = data
-                count = self._fail_count.get(path, 0) + 1
-                self._fail_count[path] = count
-            if count == 1:
-                logger.error(f'{self._name}: {name} not written: {ex!r} - old file kept', exc_info=True)
-            elif count % WARN_EVERY == 0:
-                logger.warning(f'{self._name}: {name} still not written ({count} failures in a row): {ex!r}')
+            self._failure(path, data, ex, 'not written')
             return False
         with self._lock:
             self.written += 1

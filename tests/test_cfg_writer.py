@@ -39,7 +39,7 @@ class _GatedWrite:
         write_file_atomic(path, write_fn)
 
 
-class WriterTest(TmpDataDirMixin, unittest.TestCase):
+class _WriterCase(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.writers = []
@@ -53,6 +53,9 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
         w = BackgroundFileWriter(name='TestWriter', write_fn=write_fn)
         self.writers.append(w)
         return w
+
+
+class WriterTest(_WriterCase):
 
     def test_writes_in_background_thread(self):
         names = []
@@ -149,6 +152,112 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_flush_without_work_returns_at_once(self):
         self.assertTrue(self._writer().flush(0.1))
+
+
+class ProducerTest(_WriterCase):
+    """ Autosave V2 S0: submit_producer(path, fn) - fn() makes the bytes in the writer thread. """
+
+    def test_bytes_made_in_writer_thread(self):
+        names = []
+
+        def make():
+            names.append(threading.current_thread().name)
+            return b'state'
+
+        w = self._writer()
+        w.submit_producer('data/r.popt', make)
+        self.assertTrue(w.flush(WAIT))
+        self.assertEqual(names, ['TestWriter'])
+        self.assertEqual(self.read_bytes('data/r.popt'), b'state')
+        self.assertEqual((w.written, w.failed), (1, 0))
+
+    def test_newest_request_wins_and_fn_called_once(self):
+        gate = _GatedWrite(hold_first=True)
+        calls = []
+        w = self._writer(gate)
+        w.submit('data/block.bin', b'0')
+        self.assertTrue(gate.started.wait(WAIT))           # writer busy
+        for n in range(3):
+            w.submit_producer('data/r.popt', lambda n=n: calls.append(n) or b'v%d' % n)
+        w.submit_producer('data/r.popt', lambda: calls.append('last') or b'last', priority=True)
+        gate.release.set()
+        self.assertTrue(w.flush(WAIT))
+        self.assertEqual(calls, ['last'])
+        self.assertEqual(self.read_bytes('data/r.popt'), b'last')
+
+    def test_bytes_and_producer_replace_each_other(self):
+        gate = _GatedWrite(hold_first=True)
+        w = self._writer(gate)
+        w.submit('data/block.bin', b'0')
+        self.assertTrue(gate.started.wait(WAIT))
+        w.submit_producer('data/r.popt', lambda: b'producer')
+        w.submit('data/r.popt', b'bytes')
+        gate.release.set()
+        self.assertTrue(w.flush(WAIT))
+        self.assertEqual(self.read_bytes('data/r.popt'), b'bytes')
+
+    def test_none_writes_nothing(self):
+        with open('data/r.popt', 'wb') as f:
+            f.write(b'old')
+        w = self._writer()
+        w.submit_producer('data/r.popt', lambda: None)
+        self.assertTrue(w.flush(WAIT))
+        self.assertEqual(self.read_bytes('data/r.popt'), b'old')
+        self.assertEqual((w.written, w.failed), (0, 0))
+        self.assertFalse(w.is_pending('data/r.popt'))
+
+    def test_exception_counts_as_failure_and_is_not_repeated(self):
+        with open('data/r.popt', 'wb') as f:
+            f.write(b'old')
+        calls = []
+
+        def broken():
+            calls.append(1)
+            raise ValueError('dict changed')
+
+        w = self._writer()
+        with patch.object(cfg_writer, 'logger') as log:
+            for _ in range(cfg_writer.WARN_EVERY):
+                w.submit_producer('data/r.popt', broken)
+                self.assertTrue(w.flush(WAIT))
+            self.assertEqual(log.error.call_count, 1)
+            self.assertTrue(log.error.call_args[1].get('exc_info'))
+            self.assertEqual(log.warning.call_count, 1)
+            self.assertEqual(w.failed, cfg_writer.WARN_EVERY)
+            self.assertEqual(w.write_failed_now(), [])          # no bytes made: nothing to rewrite
+            self.assertEqual(len(calls), cfg_writer.WARN_EVERY)  # fn not called again
+            w.submit_producer('data/r.popt', lambda: b'new')
+            self.assertTrue(w.flush(WAIT))
+            log.info.assert_called_once()                       # series ended
+        self.assertEqual(self.read_bytes('data/r.popt'), b'new')
+
+    def test_wrong_return_type_is_failure(self):
+        w = self._writer()
+        with patch.object(cfg_writer, 'logger') as log:
+            w.submit_producer('data/r.popt', lambda: 'text')
+            self.assertTrue(w.flush(WAIT))
+            log.error.assert_called_once()
+        self.assertFalse(os.path.exists('data/r.popt'))
+
+    def test_failed_write_keeps_produced_bytes_for_shutdown(self):
+        gate = _GatedWrite(fail_paths={'data/r.popt'})
+        calls = []
+        w = self._writer(gate)
+        with patch.object(cfg_writer, 'logger'):
+            w.submit_producer('data/r.popt', lambda: calls.append(1) or b'made once')
+            self.assertTrue(w.flush(WAIT))
+            gate.fail_paths.clear()
+            self.assertEqual(w.write_failed_now(), [])
+        self.assertEqual(calls, [1])                            # rewritten from the kept bytes
+        self.assertEqual(self.read_bytes('data/r.popt'), b'made once')
+
+    def test_only_callables_accepted(self):
+        w = self._writer()
+        with self.assertRaises(TypeError):
+            w.submit_producer('data/r.popt', b'bytes')
+        w.stop(WAIT)
+        with self.assertRaises(RuntimeError):
+            w.submit_producer('data/r.popt', lambda: b'x')
 
 
 class CoreWithoutGuiTest(unittest.TestCase):

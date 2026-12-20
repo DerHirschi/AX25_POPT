@@ -118,12 +118,14 @@ class StatViewModel:
         return []
 
     def entity_type(self):
-        """ entity type of the open view (first metric or table of its panels that has one), None: no
-        selection """
+        """ entity type of the open view (first metric or table of its non-kpi panels that has one),
+        None: no selection """
         desc = self.describe(self.area) if self.area != OVERVIEW else {}
         defs = {m['id']: m for m in desc.get('metrics', [])}
         defs.update({t['id']: t for t in desc.get('tables', [])})
         for panel in self.panels():
+            if panel.get('type') == 'kpi':
+                continue                        # tiles are totals, a selection would not change them
             for ref in panel.get('refs') or []:
                 etype = defs.get(ref, {}).get('entity_type')
                 if etype:
