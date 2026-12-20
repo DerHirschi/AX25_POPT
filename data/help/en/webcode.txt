@@ -1,0 +1,14 @@
+# PoPT CLI help (webcode, en) - lines <= 79 chars, see data/help/README.txt
+@short Confirm the web registration (WEBCODE <code>)
+@syntax WEBCODE <code>
+@see ALTER, WEB
+Confirms your registration in the BBS-Web of this station. When you register
+in the browser you get a code; send it here with WEBCODE <code>. This shows
+that the call is yours.
+It is always the call of this connection that counts (the SSID does not
+matter), never a typed one. Over Telnet WEBCODE only works when you logged in
+there with your own telnet password. If you have a BBS password (ALTER), you
+have to be logged in with it first.
+The code is valid for a short time and for one registration only; after
+several wrong codes you have to register again in the browser.
+Short form: WEBC. Without a running BBS-Web the box says so.
