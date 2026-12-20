@@ -136,6 +136,7 @@ Note: Ensure the extracted files are placed directly in the data/ directory to b
 - UserDB
   - Priv Tool for Baycom login procedure
 - Comprehensive statistics for data traffic and AX-25network/BBS-network structures
+- Security: IP bans, call block list, event log and system schema (Tools > Security)
 - NetRom decoder
 - Node/Digi Functions (No NetRom Routing)
 - MCast Server (Multicast Server for AXIP)
@@ -218,3 +219,9 @@ Note: Ensure the extracted files are placed directly in the data/ directory to b
 PoPT is under active development. 
 Feedback, bug reports, and contributions are welcome! 
 Check it out on [GitHub](https://github.com/DerHirschi/AX25_POPT).
+
+#### Console help pages
+Every console command needs a help page `data/help/<lang>/<key>.txt` (format: `data/help/README.txt`).
+For new commands, `python3 tests/cli_gen.py` (run in a test copy) creates the missing EN/DE page
+skeletons and keeps the default right lists in step; `--check` only reports. The skeletons contain
+TODO marks, so `tests/test_cli_help_files.py` fails until they are replaced by real text.
