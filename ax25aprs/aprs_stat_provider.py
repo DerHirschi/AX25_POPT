@@ -245,7 +245,7 @@ class APRSStatProvider(StatProvider):
             PanelDef('timeseries', ['wx_temp'], dict(by_station), 'stat_m_wx_temp'),
             PanelDef('timeseries', ['wx_pressure'], dict(by_station), 'stat_m_wx_pressure'),
             PanelDef('timeseries', ['wx_wind', 'wx_gust'], dict(by_station), 'stat_m_wx_wind'),
-            PanelDef('bar', ['wx_rain_1h'], dict(by_station), 'stat_m_wx_rain_1h'),
+            PanelDef('timeseries', ['wx_rain_1h'], dict(by_station), 'stat_m_wx_rain_1h'),
             PanelDef('timeseries', ['wx_humidity'], dict(by_station), 'stat_m_wx_humidity'),
             PanelDef('table', ['wx_stations']),
         ])]

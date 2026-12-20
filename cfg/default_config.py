@@ -328,6 +328,9 @@ def getNew_APRS_ais_cfg():
         # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
         # stations not heard for n days are dropped; 0 = never
         'aprs_node_keep_days': 30,
+        # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
+        # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
+        'aprs_wx_keep_days': 365,
 
     }
 
