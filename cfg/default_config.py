@@ -88,6 +88,8 @@ def getNew_port_cfg():
         # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
         # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
         parm_ext_instance = '',
+        # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py
+        parm_tnc2emu = {},
     )
 
 #######################################
