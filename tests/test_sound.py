@@ -28,7 +28,7 @@ class _Player:
     def __init__(self, duration=0.3, fail=None):
         self.duration, self.fail, self.played = duration, fail, []
 
-    def __call__(self, path, block=True):
+    def __call__(self, path):
         if self.fail:
             raise self.fail
         snd = _FakeSound(path, self.duration)
@@ -65,7 +65,7 @@ class _Base(unittest.TestCase):
         log_helpers._THROTTLE.reset()
         _FakeTTS.calls, _FakeTTS.hang, _FakeTTS.error = [], 0.0, None
         self.player = _Player()
-        self._patches = [mock.patch.object(popt_sound, 'playsound', self.player),
+        self._patches = [mock.patch.object(popt_sound.Player, 'play', lambda _self, path: self.player(path)),
                          mock.patch.object(popt_sound, 'gTTS', _FakeTTS),
                          mock.patch.object(popt_sound, 'GTTS_AVAILABLE', True)]
         for p in self._patches:
@@ -90,8 +90,8 @@ class TestNoException(_Base):
             self.snd.bell_sound()
         self.assertEqual(len(cap.messages(logging.WARNING)), 1)
 
-    def test_no_player_library(self):
-        with mock.patch.object(popt_sound, 'playsound', None):
+    def test_player_returns_none(self):
+        with mock.patch.object(popt_sound.Player, 'play', lambda _self, path: None):
             self.assertFalse(self.snd.sound_play('/x/bell.wav'))
 
     def test_sound_off(self):

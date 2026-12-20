@@ -11,8 +11,10 @@ Rules (PRIO 26 U1, DEV-Logs/berichte/ANALYSE_LIBS_SOUND.md):
     - every started sound is kept until it ends, close_sound() stops all of them (S8)
 """
 import collections
+import itertools
 import logging
 import os
+import shutil
 import threading
 import time
 
@@ -32,34 +34,26 @@ except ImportError:
     GTTS_AVAILABLE = False
     gTTS = None
 
-# Player: playsound3, else the old playsound; none -> sound off (no exception at import, S1)
-try:
-    from playsound3 import playsound
-except ImportError:
-    try:
-        from playsound import playsound
-        logger.info("Sound: playsound3 not found, using playsound")
-    except ImportError:
-        playsound = None
-        logger.warning("Sound: neither playsound3 nor playsound installed, sound output disabled")
+from sound.player import Player, speech_dir
 
 GTTS_TIMEOUT    = 10        # s, the Google request must never block closing PoPT (S2)
 SPEECH_Q_MAX    = 20        # texts waiting; older ones are dropped
 JOIN_TIMEOUT    = 2.0       # s, close_sound() waits at most this long for the speech worker
-_SPEECH_FILE    = os.path.join('data', 'speech.mp3')
 
 
 class POPT_Sound:
     def __init__(self):
         self._quit          = False
         self._root_dir      = get_root_dir()
+        self._player        = Player(self._root_dir)
+        self._speech_nr     = itertools.count(1)
 
         self._lock          = threading.Lock()
         self._speech_q      = collections.deque()      # texts, prio ones in front
         self._speech_event  = threading.Event()
         self._speech_th     = None                     # the one speech worker (daemon)
         self._speech_abort  = False                    # stop the running text (prio text or sound off)
-        self._sounds        = []                       # playing sound objects (playsound3: is_alive/stop)
+        self._sounds        = []                       # playing sound handles (is_alive/stop)
 
         self._lang_tab = {
             0: 'de',
@@ -97,12 +91,10 @@ class POPT_Sound:
 
     ##########################################
     # Playing
-    def _play(self, snd_file: str, block=False):
+    def _play(self, snd_file: str):
         """ Starts a sound; never raises. Returns the sound object or None. """
-        if playsound is None:
-            return None
         try:
-            sound = playsound(snd_file, block=block)
+            sound = self._player.play(snd_file)
         except Exception as ex:     # no audio backend/device, file missing, player error (S1)
             log_throttled(logger, logging.WARNING, 'sound_play', f"Sound: playing {os.path.basename(snd_file)} "
                                                                  f"failed: {type(ex).__name__}: {ex}")
@@ -138,7 +130,7 @@ class POPT_Sound:
             if self._sounds:
                 logger.debug("Sound: still playing, sound skipped")
                 return False
-        return self._play(snd_file, block=False) is not None
+        return self._play(snd_file) is not None
 
     ##########################################
     # Speech
@@ -217,22 +209,30 @@ class POPT_Sound:
             return None
         if not (self.master_sprech_on and self.master_sound_on and text):
             return None
-        path = os.path.join(self._root_dir, _SPEECH_FILE)
+        # own file per text (S6), removed after playing
+        path = os.path.join(speech_dir(), f'speech_{next(self._speech_nr)}.mp3')
         try:
-            gTTS(text=text, lang=self._get_speech_lang(), slow=False, timeout=GTTS_TIMEOUT).save(path)
-        except Exception as ex:
-            # external cause (network, Google): WARNING, speech stays on and tries again with the next text
-            log_throttled(logger, logging.WARNING, 'sound_gtts', f"Sound: gTTS failed: {type(ex).__name__}: {ex}")
-            return None
-        sound = self._play(path, block=False)
-        if sound is None:
-            return None
-        while self._alive(sound):
-            if self._quit or self._speech_abort or not (self.master_sound_on and self.master_sprech_on):
-                self._stop(sound)
-                break
-            time.sleep(0.1)
-        return True
+            try:
+                gTTS(text=text, lang=self._get_speech_lang(), slow=False, timeout=GTTS_TIMEOUT).save(path)
+            except Exception as ex:
+                # external cause (network, Google): WARNING, speech stays on and tries again with the next text
+                log_throttled(logger, logging.WARNING, 'sound_gtts',
+                              f"Sound: gTTS failed: {type(ex).__name__}: {ex}")
+                return None
+            sound = self._play(path)
+            if sound is None:
+                return None
+            while self._alive(sound):
+                if self._quit or self._speech_abort or not (self.master_sound_on and self.master_sprech_on):
+                    self._stop(sound)
+                    break
+                time.sleep(0.1)
+            return True
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
     ##########################################
     def new_conn_sound(self):
@@ -275,6 +275,7 @@ class POPT_Sound:
         th = self._speech_th
         if th is not None and th.is_alive() and th is not threading.current_thread():
             th.join(JOIN_TIMEOUT)
+        shutil.rmtree(speech_dir(create=False), ignore_errors=True)
 
     def is_quit(self):
         return self._quit
