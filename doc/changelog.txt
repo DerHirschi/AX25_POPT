@@ -29,6 +29,7 @@ Fixes:
 - GPIO: Beim Beenden gehen Ausgänge auf ihren Ruhewert („aus“ gemäß Polarität). Vorher
   blieb z. B. ein Alarm-Relais nach dem Programmende an. Die Pin-Option reset_on_close=False behält
   den letzten Zustand.
+  Achtung bei alten Konfigurationen: Ein Pin ohne Startwert ('value') startet jetzt AUS statt AN.
 - GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
   beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
