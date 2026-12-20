@@ -533,6 +533,15 @@ class FileTransport(object):
             self.pause = False
         return False
 
+    @property
+    def stepwise(self) -> bool:
+        """
+        TX #BIN#: hand the file to the link in pieces of PacLen x MaxFrame when its buffer is empty, not
+        all at once: with a send pause (param_wait), or on a transport without an own send buffer
+        (connection.ft_stepwise, NET/ROM L4: its circuit queue must stay small, S7)
+        """
+        return bool(self.param_wait) or bool(getattr(self.connection, 'ft_stepwise', False))
+
     def ft_set_wait_timer(self):
         if self.param_wait:
             self.last_tx = self.param_wait + time.time()
@@ -1107,7 +1116,7 @@ class TextMODE(DefaultMODE):
     def mode_wait_for_start(self):
         self.start = True
         if self.ft_root.ft_can_start():
-            if self.ft_root.param_wait:
+            if self.ft_root.stepwise:
                 self.state = 2
             else:
                 self.state = 1
@@ -1121,7 +1130,7 @@ class TextMODE(DefaultMODE):
 
     def mode_s2(self):
         """ :returns doesn't matter """
-        if not self.ft_root.param_wait:
+        if not self.ft_root.stepwise:
             self.state = 1
         if self.ft_root.ft_can_send():
             tmp_len = self.ft_root.param_PacLen * self.ft_root.param_MaxFrame
@@ -1266,7 +1275,7 @@ class AutoBinMODE(DefaultMODE):
                 if value and not self._tx_resume(value, crc):
                     self.exec_abort()
                     return
-                if self.ft_root.param_wait:
+                if self.ft_root.stepwise:
                     self.state = 4
                 else:
                     self.state = 3
@@ -1328,7 +1337,7 @@ class AutoBinMODE(DefaultMODE):
 
     def mode_pause(self):
         if self.ft_root.ft_can_start():
-            if self.ft_root.param_wait:
+            if self.ft_root.stepwise:
                 self.state = 4
             else:
                 self.state = 3
@@ -1386,7 +1395,7 @@ class BinMODE(DefaultMODE):
     def mode_init(self):
         self.send_data(self.header)
         # self.state = 2
-        if self.ft_root.param_wait:
+        if self.ft_root.stepwise:
             self.state = 4
         else:
             self.state = 3
@@ -1457,7 +1466,7 @@ class BinMODE(DefaultMODE):
 
     def mode_pause(self):
         if self.ft_root.ft_can_start():
-            if self.ft_root.param_wait:
+            if self.ft_root.stepwise:
                 self.state = 4
             else:
                 self.state = 3

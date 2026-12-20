@@ -443,6 +443,12 @@ Fixes:
     (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
   - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
     ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
+- Dateiübertragung über NET/ROM: AutoBIN, YAPP und DIDADIT gehen jetzt auch über eine NET/ROM-Verbindung
+  (L4-Circuit), etwa wenn eine Station über den Node verbunden ist. Auch der Dateibereich (FS) funktioniert
+  so. Gesendet wird in Stücken, sobald der Circuit das Vorige losgeworden ist; die ganze Datei landet nie auf
+  einmal in seiner Sendeschlange. Bricht die Verbindung ab, endet die Übertragung, und die halbe Datei bleibt
+  als Teildatei liegen. Die Anzeige „TX-Buffer“ einer NET/ROM-Verbindung zeigt jetzt auch, was im Circuit
+  noch auf das Senden wartet.
 - Protokoll-Log der Dateiübertragung (für die Fehlersuche mit anderen Programmen, z. B. OpenBCM): Ist es
   eingeschaltet (Einstellung log_cfg ft_log, ab Werk aus), schreibt PoPT jede Übertragung in
   data/logs/ft<jjmmtt>.log: Beginn (Port, Kanal, Rufzeichen, Protokoll, Datei, Größe), jedes gesendete und
