@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (extproc, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Externe Programme (Sysop)
+@syntax EXTPROC
+@syntax EXTPROC <name>
+@syntax EXTPROC START|STOP|RESTART <name>
+Ohne Argument: die externen Programme (z. B. Direwolf) mit Zustand,
+Laufzeit und Neustarts. Mit Name: nur dieses Programm.
+START, STOP und RESTART schalten ein Programm nach seinem Namen. Die Antwort
+kommt sofort, das Ergebnis zeigt der nächste Aufruf von EXTPROC.
+Pfade, Argumente und Autostart lassen sich hier nicht ändern.
+Nur nach dem Sysop-Login (SYS).

@@ -193,6 +193,12 @@ class StatisticsHub:
               'kpis' (start, end, public_only) | 'events' (start, end, kinds, public_only) |
               'entities' (entity_type, start, end) | 'snapshot'
         kpis/events: provider_id '' = all providers """
+        return self.lookup(kind, provider_id, callback, max_age, **args)[0]
+
+    def lookup(self, kind: str, provider_id: str, callback=None, max_age: float = CACHE_MAX_AGE, **args):
+        """ As cached(), returns (result or None, queued). queued True: a refresh is running and
+        callback(result) follows exactly once in the hub thread (None if the provider failed; nothing
+        after stop()). queued False: the result is fresh, callback is not called. """
         key = self._cache_key(kind, provider_id, args)
         now = time.monotonic()
         with self._lock:
@@ -207,7 +213,7 @@ class StatisticsHub:
                     waiting.append(callback)        # same request twice: every caller gets the result
         if not fresh:
             self._ensure_thread()
-        return hit[1] if hit is not None else None
+        return (hit[1] if hit is not None else None), not fresh
 
     @staticmethod
     def _cache_key(kind, provider_id, args):
