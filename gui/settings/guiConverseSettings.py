@@ -131,8 +131,8 @@ class ConverseSettings(SettingsTab):
         frame.grid(row=3, column=0, sticky='nsew', pady=(6, 0))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        columns = (('name', 'cv_name', 110), ('call', 'cv_call', 100), ('mode', 'cv_mode', 190),
-                   ('port', 'cv_port', 150), ('via', 'cv_via', 200), ('active', 'cv_active', 60),
+        columns = (('name', 'cv_name', 110), ('call', 'cv_call', 100), ('mode', 'cv_mode', 220),
+                   ('port', 'cv_port', 150), ('via', 'cv_via', 170), ('active', 'cv_active', 80),
                    ('state', 'cv_state', 160))
         self._tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings', height=5,
                                   selectmode='browse')

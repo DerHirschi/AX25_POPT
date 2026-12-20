@@ -109,6 +109,15 @@ class ModelTest(unittest.TestCase):
         used |= {'cv_mode_' + m for m in ('l2', 'l4', 'accept')}
         self.assertEqual(sorted(used - set(STR_TABLE_CONVERSE)), [])
 
+    def test_translations(self):
+        from cfg.string_tab_converse import _DE_EN, _TR_CONVERSE
+        neutral = {'converse_settings', 'cv_port_none'}          # same in every language
+        self.assertEqual(sorted(set(_DE_EN) - set(_TR_CONVERSE) - neutral), [])
+        for key, texts in _TR_CONVERSE.items():
+            self.assertEqual(len(texts), 9, key)
+            for text in texts:
+                self.assertEqual(text.count('{}'), _DE_EN[key][1].count('{}'), (key, text))
+
 
 class FakeConverse:
     def __init__(self):
