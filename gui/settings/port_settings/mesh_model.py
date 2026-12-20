@@ -4,11 +4,12 @@ in model.py). Both types share the view; kind 'meshcore' hides what MeshCore doe
 hop limit, Converse bridge).
 
 form['mesh'] is a plain dict of what the widgets hold (strings and bools):
-    conn ('tcp'|'serial'), ax25_portnum ('private'|'text'), every key of MESH_LIMITS (str),
+    conn ('tcp'|'serial'), driver ('library'|'builtin'), ax25_portnum ('private'|'text'), every key of
+    MESH_LIMITS (str),
     show_monitor, bridge_console, bridge_converse (bool), bridge_nodes (text, one '!0000abcd MD1ABC' per line)
 """
 from ax25.ax25_ports.mesh.config import (
-    is_node_id, MESH_LIMITS, DEFAULT_TCP_PORT, CONN_TCP, CONN_SERIAL, FIXED_PORT_PARAMS, PORT_TYPE,
+    is_node_id, DRIVER_DEFAULT, DRIVER_LIBRARY, MESH_LIMITS, DEFAULT_TCP_PORT, CONN_TCP, CONN_SERIAL, FIXED_PORT_PARAMS, PORT_TYPE,
     MESHCORE_PORT_TYPE, MESHCORE_CFG_KEY, MESHCORE_TCP_PORT, MESHCORE_FIXED_PORT_PARAMS,
     normalize_mesh_cfg, normalize_meshcore_cfg, validate_mesh_cfg, FLOAT_KEYS,
 )
@@ -24,7 +25,7 @@ DEFAULT_PORTS = {KIND: DEFAULT_TCP_PORT, KIND_MESHCORE: MESHCORE_TCP_PORT}
 NORMALIZE = {KIND: normalize_mesh_cfg, KIND_MESHCORE: normalize_meshcore_cfg}
 FIXED_BY_KIND = {KIND: FIXED_PORT_PARAMS, KIND_MESHCORE: MESHCORE_FIXED_PORT_PARAMS}
 # keys a MeshCore port does not use (hidden in the view)
-MESHCORE_HIDDEN = ('ax25_portnum', 'hop_limit', 'bridge_converse', 'converse_channel', 'bridge_idle_logout')
+MESHCORE_HIDDEN = ('driver', 'ax25_portnum', 'hop_limit', 'bridge_converse', 'converse_channel', 'bridge_idle_logout')
 GROUPS = {'conn', 'param2', 'mesh', 'stations', 'colors'}
 PARAM_LABELS = ('mesh_target', 'pset_tcp_port')
 FLAGS = ('show_monitor', 'bridge_console', 'bridge_converse')
@@ -72,7 +73,8 @@ def mesh_form(parm, kind: str = KIND) -> dict:
     cfg = NORMALIZE.get(kind, normalize_mesh_cfg)(parm)
     form = {key: _fmt(cfg[key]) for key in LIMIT_KEYS}
     form.update({key: bool(cfg[key]) for key in FLAGS})
-    form.update(conn=cfg['conn'], ax25_portnum=cfg['ax25_portnum'], bridge_nodes=nodes_text(cfg['bridge_nodes']))
+    form.update(conn=cfg['conn'], driver=cfg['driver'], ax25_portnum=cfg['ax25_portnum'],
+                bridge_nodes=nodes_text(cfg['bridge_nodes']))
     return form
 
 
@@ -96,7 +98,7 @@ def mesh_collect(form: dict, param1: str, param2: str, kind: str = KIND):
     errors = []
     raw = dict(form or {})
     conn = raw.get('conn') if raw.get('conn') in (CONN_TCP, CONN_SERIAL) else CONN_TCP
-    cfg = dict(conn=conn, ax25_portnum=raw.get('ax25_portnum', 'private'))
+    cfg = dict(conn=conn, driver=raw.get('driver', DRIVER_DEFAULT), ax25_portnum=raw.get('ax25_portnum', 'private'))
     for key in LIMIT_KEYS:
         default, low, high = MESH_LIMITS[key]
         text = str(raw.get(key, default)).strip().replace(',', '.')
@@ -157,3 +159,8 @@ def status_values(port) -> tuple:
         return None
     return (status.get('state', '?'), status.get('my_id') or '-', status.get('rx_ax25', 0) + status.get('rx_text', 0),
             status.get('tx', 0), status.get('rx_drop', 0), status.get('tx_drop', 0) + status.get('tx_dropped', 0))
+
+
+def library_hint_needed(kind: str, driver: str, library_ok: bool) -> bool:
+    """ The hint 'install the meshtastic package' only for a Meshtastic port that uses the library driver. """
+    return kind == KIND and driver == DRIVER_LIBRARY and not library_ok
