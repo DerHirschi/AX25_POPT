@@ -1,0 +1,199 @@
+"""
+Runtime data files (Autosave V2, DEV-Config S1; plan DEV-Config/berichte/BAUPLAN_V2_LAUFZEITDATEN.md).
+
+Large runtime data (APRS node tables, tracer, message pool, ...) leaves popt_cfg.popt and gets
+its own file. Its owner works on it under the file's own lock; the autosave only hands a save
+request to the background writer (cfg/cfg_writer.py). With BackgroundFileWriter.submit_producer()
+(Cleanup S0) the data is pickled in the writer thread under the owner's lock, so neither the core
+tasker nor the Tk thread waits for it. Without it the bytes are produced in the caller's thread.
+Only changed data is written.
+
+    store = POPT_CFG.runtime_file('aprs')
+    with store.locked() as data:        # dict
+        data['aprs_node_tab'][call] = node
+        store.mark_changed()
+
+Migration (move_keys): keys of an old popt_cfg.popt are copied into the runtime file. The new
+file is written first, the keys leave the main config afterwards (next save of the main config).
+A crash in between keeps them in the old file and the next start repeats the move (idempotent).
+If both exist, they are merged: values of the runtime file win, keys only in the old file are
+added.
+
+Core module: no tkinter, Python >= 3.8.
+"""
+import contextlib
+import pickle
+import threading
+from collections import namedtuple
+
+from cfg.cfg_fnc import write_file_atomic
+from cfg.constant import CFG_data_path
+from cfg.logger_config import logger
+
+# name -> RuntimeSpec. Filled by the steps that move data (S2: 'aprs'). Empty in S1: nothing moves.
+#   filename: in data/;  factory(): default content (dict);
+#   keys: paths in the main config, ('key',) or ('section', 'key'); stored under the last element
+RuntimeSpec = namedtuple('RuntimeSpec', 'filename factory keys')
+RUNTIME_FILES = {}
+
+
+class RuntimeFile:
+    def __init__(self, name: str, filename: str, factory=dict):
+        self.name = name
+        self.filename = filename
+        self._factory = factory
+        self._lock = threading.RLock()
+        self._data = factory()
+        self._changed = False
+        self.loaded = False             # True if the file existed and was read
+
+    @property
+    def path(self) -> str:
+        return CFG_data_path + self.filename
+
+    # ------------------------------------------------------------------
+    # owner API
+    @contextlib.contextmanager
+    def locked(self):
+        """ The data under the file's lock. Call mark_changed() after a change. """
+        with self._lock:
+            yield self._data
+
+    def mark_changed(self):
+        with self._lock:
+            self._changed = True
+
+    @property
+    def changed(self) -> bool:
+        with self._lock:
+            return self._changed
+
+    def replace(self, data):
+        with self._lock:
+            self._data = data
+            self._changed = True
+
+    # ------------------------------------------------------------------
+    # file
+    def load(self) -> bool:
+        """ Read the file. Missing: default content. Unreadable: default content, the file stays
+        untouched until the next save (ERROR). Returns True if the file was read. """
+        try:
+            with open(self.path, 'rb') as file:
+                data = pickle.load(file)
+        except FileNotFoundError:
+            data = None
+        except Exception as ex:
+            logger.error(f'Runtime data {self.name}: {self.filename} not readable: {ex!r} - starting empty')
+            data = None
+        with self._lock:
+            self.loaded = isinstance(data, dict)
+            if data is not None and not self.loaded:
+                logger.error(f'Runtime data {self.name}: {self.filename} has no dict '
+                             f'({type(data).__name__}) - starting empty')
+            base = self._factory()
+            if self.loaded and isinstance(base, dict):
+                base.update(data)       # keys of newer defaults are added
+            elif self.loaded:
+                base = data
+            self._data = base
+            self._changed = False
+        return self.loaded
+
+    def _produce(self):
+        """ Bytes of the current data if changed, else None. Runs in the writer thread
+        (submit_producer) or in the caller's thread. """
+        with self._lock:
+            if not self._changed:
+                return None
+            raw = pickle.dumps(self._data, 2)
+            self._changed = False
+            return raw
+
+    def request_save(self, writer) -> bool:
+        """ Hand a save to the background writer if the data changed. Never blocks long. """
+        if not self.changed:
+            return False
+        submit_producer = getattr(writer, 'submit_producer', None)
+        if submit_producer is not None:
+            submit_producer(self.path, self._produce)
+            return True
+        raw = self._produce()           # writer without S0: bytes from this thread
+        if raw is None:
+            return False
+        writer.submit(self.path, raw)
+        return True
+
+    def save_now(self) -> bool:
+        """ Synchronous save if changed (migration, shutdown). Raises if writing fails;
+        then the data counts as changed again. """
+        raw = self._produce()
+        if raw is None:
+            return False
+        try:
+            write_file_atomic(self.path, lambda file: file.write(raw))
+        except Exception:
+            self.mark_changed()
+            raise
+        return True
+
+
+# ----------------------------------------------------------------------
+# migration helpers
+def _get_path(config: dict, path):
+    """ (found, value) of a key path in the config """
+    node = config
+    for key in path[:-1]:
+        node = node.get(key) if isinstance(node, dict) else None
+    if isinstance(node, dict) and path[-1] in node:
+        return True, node[path[-1]]
+    return False, None
+
+
+def _pop_path(config: dict, path):
+    node = config
+    for key in path[:-1]:
+        node = node.get(key) if isinstance(node, dict) else None
+    if isinstance(node, dict):
+        node.pop(path[-1], None)
+
+
+def _merge_value(current, old):
+    """ Runtime file wins; keys only in the old value are added (dicts, one level). """
+    if isinstance(current, dict) and isinstance(old, dict):
+        merged = dict(old)
+        merged.update(current)
+        return merged
+    return current
+
+
+def move_keys(config: dict, store: RuntimeFile, keys, backup=None) -> int:
+    """
+    Moves the key paths from the main config into store (see module doc). The store is loaded
+    already. backup(): called once before the first change (copy of the config files).
+    Returns the number of moved keys; 0 if nothing was there. Raises if the store cannot be
+    written: then the keys stay in the main config.
+    """
+    found = []
+    for path in keys:
+        ok, value = _get_path(config, path)
+        if ok:
+            found.append((path, value))
+    if not found:
+        return 0
+    if backup is not None:
+        backup()
+    with store.locked() as data:
+        for path, value in found:
+            name = path[-1]
+            if store.loaded and name in data:
+                data[name] = _merge_value(data[name], value)
+            else:
+                data[name] = value
+        store.mark_changed()
+    store.save_now()                    # new file first ...
+    for path, value in found:           # ... then out of the main config
+        _pop_path(config, path)
+        size = len(value) if hasattr(value, '__len__') else 1
+        logger.info(f'Main CFG: {"/".join(path)} moved to {store.filename} ({size} entries)')
+    return len(found)
