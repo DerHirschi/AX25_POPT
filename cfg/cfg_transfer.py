@@ -60,6 +60,7 @@ SECTIONS = OrderedDict([
     ('routing',  ('routing',)),
     ('security', ('security',)),
     ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
+    ('notify',   ('notify',)),      # notifications (core/notify); a bot token only with secrets (SECRET_KEY)
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('extproc',  ('ext_process',)),

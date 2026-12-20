@@ -127,6 +127,42 @@ class TestConfig(unittest.TestCase):
             POPT_CFG.set_notify_cfg(old)
 
 
+class TestTransfer(unittest.TestCase):
+    """ Export/import section 'notify': the bot token only with secrets, a stripped import keeps it """
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(REPO, 'tests'))
+        from cfg_tmpdir import TmpDataDirMixin
+        self._tmp = TmpDataDirMixin()
+        self._tmp.setUp()
+        self.addCleanup(self._tmp.tearDown)
+
+    def test_roundtrip(self):
+        import cli  # noqa: F401  (import order: avoids circular imports)
+        from cfg import cfg_transfer
+        from cfg.popt_config import Main_CFG
+        token = '123456:' + 'A' * 35            # test value, format only
+        self.assertEqual(cfg_transfer.SECTIONS['notify'], ('notify',))
+        self.assertNotIn('notify', cfg_transfer.RESTART_SECTIONS)
+        cfg = Main_CFG()
+        ncfg = cfg.get_notify_cfg()
+        ncfg['enabled'] = True
+        ncfg['targets']['telegram'] = {'enabled': True, 'token': token, 'chat_ids': [1001]}
+        cfg.set_notify_cfg(ncfg)
+        doc = cfg_transfer.build_export(cfg, ['notify'])
+        self.assertNotIn(token, str(doc))
+        self.assertIn(token, str(cfg_transfer.build_export(cfg, ['notify'], with_secrets=True)))
+        cfg2 = Main_CFG()
+        own = cfg2.get_notify_cfg()
+        own['targets']['telegram'] = {'enabled': False, 'token': token.replace('A', 'B'), 'chat_ids': [5]}
+        cfg2.set_notify_cfg(own)
+        cfg_transfer.apply_import(cfg2, doc, sections=['notify'], backup=False)
+        got = cfg2.get_notify_cfg()
+        self.assertTrue(got['enabled'])
+        self.assertEqual(got['targets']['telegram']['chat_ids'], [1001])
+        self.assertEqual(got['targets']['telegram']['token'], token.replace('A', 'B'))   # local secret kept
+
+
 class TestHub(_HubCase):
 
     def test_off_and_category_filter(self):

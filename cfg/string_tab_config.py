@@ -81,6 +81,7 @@ _DE_EN = {
     'cfg_sec_general': ('Allgemein', 'General'),
     'cfg_sec_database': ('Datenbank', 'Database'),
     'cfg_sec_web': ('Web-Oberfläche', 'Web interface'),
+    'cfg_sec_notify': ('Benachrichtigungen', 'Notifications'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -279,6 +280,8 @@ _TR_CONFIG = {
                          'Database', 'База данных', 'База даних', 'Base de datos'),
     'cfg_sec_web': ('Webinterface', 'Interface web', 'Webové rozhraní', 'Interfejs WWW', 'Interface web',
                     'Interfaccia web', 'Веб-интерфейс', 'Веб-інтерфейс', 'Interfaz web'),
+    'cfg_sec_notify': ('Meldingen', 'Notifications', 'Oznámení', 'Powiadomienia', 'Notificações', 'Notifiche',
+                       'Уведомления', 'Сповіщення', 'Notificaciones'),
 }
 
 
