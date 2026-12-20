@@ -186,10 +186,32 @@ class TestPortStatistic(unittest.TestCase):
         stat.add_frame(0, _frame(raw_len=150, rx_time=t0))
         stat.add_frame(0, _frame(raw_len=150, rx_time=t0 + timedelta(seconds=10)))
         stat.add_frame(0, _frame(raw_len=150, rx_time=t0 + timedelta(days=2)))      # long pause
+        stat._clock = lambda: (t0 + timedelta(days=2)).timestamp()
         bw = stat.get_bandwidth(0, baud=1200)       # 1500 bytes per 10 s = 100 %
         self.assertEqual(len(bw), 60)
         self.assertEqual(bw[0], 10.0)
         self.assertEqual(sum(bw), 10.0)
+
+    def test_bandwidth_moves_on_without_traffic(self):
+        """ PRIO 30 B1: no frames for a while - the old load moves out to the left and is gone """
+        stat = PortStatistic()
+        t0 = datetime(2026, 1, 1, 12, 0, 5)
+        stat.add_frame(0, _frame(raw_len=150, rx_time=t0))
+        now = [t0.timestamp()]
+        stat._clock = lambda: now[0]
+        self.assertEqual(stat.get_bandwidth(0, baud=1200)[0], 10.0)                    # newest first
+        now[0] += 30                                                                    # 3 buckets later
+        bw = stat.get_bandwidth(0, baud=1200)
+        self.assertEqual((bw[0], bw[3]), (0.0, 10.0))
+        gen, data = stat.get_bandwidth_all({0: 1200, 7: 9600})
+        self.assertEqual((data[0][-1], data[0][-4]), (0.0, 10.0))                      # oldest first
+        self.assertEqual(data[7], [0.0] * 60)                                           # port without frames
+        self.assertEqual(stat.get_bandwidth_all({0: 1200})[0], gen)                     # nothing new: same gen
+        now[0] += 10 * 60                                                               # 10 min quiet
+        self.assertEqual(stat.get_bandwidth(0, baud=1200), [0.0] * 60)
+        self.assertGreater(stat.get_bandwidth_all({0: 1200})[0], gen)
+        stat.add_frame(0, _frame(raw_len=150, rx_time=datetime.fromtimestamp(now[0])))
+        self.assertEqual(stat.get_bandwidth(0, baud=1200)[0], 10.0)
 
     def test_byte_counters(self):
         stat = PortStatistic()

@@ -1,6 +1,7 @@
 import json
 import pickle
 import os
+import re
 import tempfile
 import time
 
@@ -8,6 +9,15 @@ from cfg.constant import CFG_data_path, CFG_usertxt_path, CFG_ft_downloads, MAX_
     CFG_bbs_data_path, CFG_bbs_import_path, STYLES_AWTHEMES_PATH
 from cfg.default_config import getNew_station_cfg
 from cfg.logger_config import logger, BBS_LOG
+
+
+_CALL_DIRNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9-]*$')
+
+
+def is_safe_call_dirname(call) -> bool:
+    """ A station call becomes a directory and file name (data/userdata/<CALL>/stat<CALL>.popt):
+    letters, digits and '-' only, no path parts, nothing hidden, at most 12 characters. """
+    return isinstance(call, str) and 0 < len(call) <= 12 and _CALL_DIRNAME.match(call) is not None
 
 
 def cleanup_obj(class_obj: object):
@@ -177,7 +187,7 @@ def get_all_stat_CFGs():
 def save_station_CFG_to_file(conf: dict):
     if not conf:
         return False
-    if not conf.get('stat_parm_Call', ''):
+    if not is_safe_call_dirname(conf.get('stat_parm_Call', '')):
         return False
     if conf.get('stat_parm_Call', '') == getNew_station_cfg().get('stat_parm_Call', ''):
         return False
