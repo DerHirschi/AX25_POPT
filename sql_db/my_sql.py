@@ -77,7 +77,7 @@ class SQL_DB:
             else:
                 cursor.execute(query, data)
             if insert:
-                return cursor.lastrowid if cursor.rowcount > 0 else None
+                return cursor.lastrowid if cursor.rowcount > 0 else 0
             # no result set after INSERT/UPDATE/DDL: fetchall() would raise
             return cursor.fetchall() if cursor.with_rows else []
         except AttributeError:
@@ -107,7 +107,7 @@ class SQL_DB:
         return self._execute(query_str, query_data)
 
     def execute_insert(self, query_str: str, query_data: tuple):
-        """ INSERT with bound values: new row id, or None if nothing was inserted (INSERT IGNORE duplicate). """
+        """ INSERT with bound values: new row id, or 0 if nothing was inserted (INSERT IGNORE duplicate). """
         return self._execute(query_str, query_data, insert=True)
 
     def commit_query(self):

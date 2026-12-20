@@ -33,15 +33,15 @@ class TestConnHistSchema(unittest.TestCase):
             db.check_tables_exists('conn_hist')
         conn = db.db.conn
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE tbl_name='ConnHistory'")}
-        self.assertTrue({'ConnHistory', 'idx_connhist_call', 'idx_connhist_port'} <= names)
+        self.assertTrue({'ConnHistory', 'idx_connhist_time', 'idx_connhist_call', 'idx_connhist_port'} <= names)
         db.check_tables_exists('conn_hist')          # second start: no warning, no error
         self.assertEqual(db.conn_hist_count(), 0)
 
     def test_mysql_ddl(self):
         ddl = sql_str.SQL_CREATE_CONN_HIST_TAB
         self.assertIn('AUTO_INCREMENT', ddl)
-        self.assertIn('UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call)', ddl)
-        self.assertIn('KEY idx_connhist_call (from_call, ID)', ddl)
+        self.assertIn('UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call, disco)', ddl)
+        self.assertIn('KEY idx_connhist_call (from_call, time, ID)', ddl)
         self.assertEqual({mysql for _, _, _, mysql in sql_str.GROUP_INDEXES['conn_hist']}, {None})   # in the table
         self.assertNotIn('AUTOINCREMENT', ddl)
         self.assertNotIn('REAL', ddl)
@@ -62,8 +62,26 @@ class TestConnHistData(unittest.TestCase):
         self.assertFalse(self.db.db.conn.in_transaction)
 
     def test_duplicate_is_skipped(self):
-        self.assertIsNotNone(self.db.conn_hist_insert(entry(1)))
-        self.assertIsNone(self.db.conn_hist_insert(entry(1)))
+        self.assertGreater(self.db.conn_hist_insert(entry(1)), 0)
+        self.assertEqual(self.db.conn_hist_insert(entry(1)), 0)
+        self.assertEqual(self.db.conn_hist_count(), 1)
+
+    def test_conn_and_disco_at_same_time(self):
+        """ Review S7: disco is part of the key, a DISCO with the time of its CONN is not dropped. """
+        self.assertGreater(self.db.conn_hist_insert(entry(1, disco=False)), 0)
+        self.assertGreater(self.db.conn_hist_insert(entry(1, disco=True)), 0)
+        self.assertEqual(self.db.conn_hist_import([entry(1, disco=False), entry(1, disco=True)]), 0)
+        self.assertEqual(self.db.conn_hist_count(), 2)
+
+    def test_unreadable_time_is_skipped(self):
+        """ Review S7: no stand-in time, else every import run would add the entry again. """
+        bad = dict(entry(1), time='yesterday')
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(self.db.conn_hist_insert(bad), 0)
+        for _ in range(2):
+            with self.assertLogs('PoPT', 'WARNING') as logs:
+                self.db.conn_hist_import([bad, dict(entry(2), time=None), entry(3)])
+            self.assertIn('2 entries without readable time', logs.output[0])
         self.assertEqual(self.db.conn_hist_count(), 1)
 
     def test_whole_seconds_and_text_time(self):
@@ -104,6 +122,37 @@ class TestConnHistData(unittest.TestCase):
                 self.db.conn_hist_import(bad)
         self.assertEqual(self.db.conn_hist_count(), 0)
         self.assertTrue(lock_is_free(self.db))
+
+    def test_pages_follow_time_not_id(self):
+        """ Review N5: older entries imported after newer ones still come in time order; keyset sees each once. """
+        self.db.conn_hist_import([entry(n) for n in range(100, 130)])
+        self.db.conn_hist_import([entry(n) for n in range(0, 30)])          # older, but higher IDs
+        seen, before = [], None
+        while True:
+            page = self.db.conn_hist_page(before_id=before, limit=7)
+            if not page:
+                break
+            seen += page
+            before = page[-1][0]
+        times = [e['time'] for _, e in seen]
+        self.assertEqual(len(seen), 60)
+        self.assertEqual(times, sorted(times, reverse=True))
+        self.assertEqual(len({rid for rid, _ in seen}), 60)
+        self.assertEqual(self.db.conn_hist_page(before_id=999999), [])
+
+    def test_more_filters(self):
+        """ For the MH/UserDB windows and the logbook plan (PLAN-DATEN>DB-1): call with all SSIDs, period, direction. """
+        calls = ['MD1ABC', 'MD1ABC-7', 'MD1ABCD', 'MD1AB_']
+        self.db.conn_hist_import([entry(n, call=calls[n % 4]) for n in range(40)])
+        self.assertEqual({e['from_call'] for _, e in self.db.conn_hist_page(call_base='MD1ABC-3')},
+                         {'MD1ABC', 'MD1ABC-7'})
+        self.assertEqual({e['from_call'] for _, e in self.db.conn_hist_page(call_base='MD1AB_')}, {'MD1AB_'})
+        period = self.db.conn_hist_page(since=T0 + timedelta(seconds=10), until=T0 + timedelta(seconds=20))
+        self.assertEqual(sorted(e['time'].second for _, e in period), list(range(10, 20)))
+        self.assertTrue(all(e['conn_incoming'] for _, e in self.db.conn_hist_page(incoming=True)))
+        self.assertEqual(len(self.db.conn_hist_page(incoming=False)), 20)
+        with self.assertRaises(ValueError):
+            self.db.conn_hist_page(since='not a time')
 
     def test_paging_and_filters(self):
         self.db.conn_hist_import([entry(n, call='MD1AAA' if n % 2 else 'MD2BBB', port_id=n % 3,

@@ -31,7 +31,7 @@ class SQL_DB:
     def _execute(self, query_str: str, data: tuple, insert=False):
         """
         All sqlite3 errors leave as sql_Error classes (the caller in db_base logs them).
-        insert=True: returns the new row id, or None if no row was inserted (duplicate ignored).
+        insert=True: returns the new row id, or 0 if no row was inserted (duplicate ignored).
         """
         if not self.conn:
             raise SQLConnectionError("SQLITE: no connection")
@@ -39,7 +39,7 @@ class SQL_DB:
         try:
             cursor.execute(query_str, data)
             if insert:
-                return cursor.lastrowid if cursor.rowcount > 0 else None
+                return cursor.lastrowid if cursor.rowcount > 0 else 0
             return cursor.fetchall()
         except sqlite3.IntegrityError as e:
             raise SQLIntegrityError(e) from e
@@ -68,7 +68,7 @@ class SQL_DB:
         return self._execute(*self._bind(query_str, binary_data))
 
     def execute_insert(self, query_str: str, binary_data: tuple):
-        """ INSERT with bound values: new row id, or None if nothing was inserted. """
+        """ INSERT with bound values: new row id, or 0 if nothing was inserted. """
         return self._execute(*self._bind(query_str, binary_data), insert=True)
 
     def commit_query(self):

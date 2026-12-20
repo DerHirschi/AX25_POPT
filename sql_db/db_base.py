@@ -57,7 +57,7 @@ class DBBase:
     def _insert(self, query: str, data: tuple):
         """
         One INSERT with bound values, committed (or part of the open transaction). Returns the new row id,
-        None if the row was not inserted (duplicate with INSERT OR IGNORE / INSERT IGNORE) or the DB is off.
+        0 if the row was not inserted (duplicate with INSERT OR IGNORE / INSERT IGNORE), None if the DB is off.
         """
         return self._call_backend(lambda db: db.execute_insert(query, data), commit=True)
 
