@@ -114,7 +114,7 @@ class RightsBaseCallTest(unittest.TestCase):
         rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry()})
         self.assertFalse(rm.is_cli_right('MD1ABC-7', 'NODES', False))
         rm = _manager({'MD1ABC': _entry(rights='admin'), 'MD1ABC-7': _entry(rights='')})
-        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', True))       # N54: 'all' after the login
         custom = {'no_login': ['XYZ'], 'with_login': [], 'cli_rights': 2}
         rm = _manager({'MD1ABC': _entry(rights=custom), 'MD1ABC-7': _entry()})
         self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
@@ -131,7 +131,7 @@ class RightsBaseCallTest(unittest.TestCase):
     def test_existing_ssid_rights_above_base_are_kept(self):
         # R17 M2: no silent change in the other direction either (sysop's own SSID with admin)
         rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry(rights='admin')})
-        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', True))       # N54: 'all' after the login
         self.assertFalse(rm.is_cli_right('MD1ABC', 'NODES', False))
 
     def test_block_of_base_call_wins_over_ssid_rights(self):
@@ -266,8 +266,14 @@ class PrpAdminGrantTest(unittest.TestCase):
         self.cfg.right_level_tab = levels
         rm = self._prp_manager({'MD1ABC': _entry(rights='basic')}, logged_in=True)
         rm._predefined_levels = levels
+        # N54 (stricter than L6): prp_admin only for the level 'admin', never through another level
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+        levels = dict(LEVELS, admin={'no_login': ['QUIT'], 'with_login': ['prp_admin']})
+        self.cfg.right_level_tab = levels
+        rm = self._prp_manager({'MD1ABC': _entry(rights='admin')}, logged_in=True)
+        rm._predefined_levels = levels
         self.assertTrue(rm.is_function_allowed('MD1ABC', 'prp_admin'))
-        rm = self._prp_manager({'MD1ABC': _entry(rights='basic')}, logged_in=False)
+        rm = self._prp_manager({'MD1ABC': _entry(rights='admin')}, logged_in=False)
         rm._predefined_levels = levels
         self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
 
@@ -278,10 +284,15 @@ class PrpAdminGrantTest(unittest.TestCase):
                   'friends': {'no_login': ['QUIT'], 'with_login': ['NODES']}}
         self.cfg.right_level_tab = levels
         self.cfg.global_rights = {'default_level': 'basic'}
-        PRPRightsManager(SimpleNamespace(userDB=_FakeDB({})))
-        self.assertEqual(levels['guest']['with_login'], [])
-        self.assertEqual(levels['basic']['with_login'], ['prp_admin'])       # the sysop's choice stays
+        rm = PRPRightsManager(SimpleNamespace(userDB=_FakeDB({'MD1ABC': _entry(rights='guest')})))
+        # N54: the start changes no level (cfg_migrate step 4 removed the old auto-grant once) ...
+        self.assertEqual(levels['guest']['with_login'], ['prp_admin'])
+        self.assertEqual(levels['basic']['with_login'], ['prp_admin'])
         self.assertEqual(levels['friends']['with_login'], ['NODES'])         # nothing added
+        # ... and a left-over prp_admin outside 'admin' grants nothing
+        rm._prp_root = SimpleNamespace(prp_auth=SimpleNamespace(is_authenticated=lambda call: True))
+        rm._send_denied_response = lambda msg: None
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
 
 
 

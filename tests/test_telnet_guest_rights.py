@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
-from UserDB.rights_manager import fixed_rights_level, PRPRightsManager, GUEST_LEVEL
+from UserDB.rights_manager import fixed_rights_level, PRPRightsManager, TELNET_GUEST_LEVEL
 from tests import test_routing_local_link as _ll
 from tests.test_converse_links import Clock, Wire, station, cfg, link_cfg, FakeConn
 
@@ -25,29 +25,29 @@ class TestFixedRightsLevel(unittest.TestCase):
 
     def test_port_check(self):
         port = SimpleNamespace(is_guest_user=lambda conn: True)
-        self.assertEqual(fixed_rights_level(SimpleNamespace(own_port=port)), GUEST_LEVEL)
+        self.assertEqual(fixed_rights_level(SimpleNamespace(own_port=port)), TELNET_GUEST_LEVEL)
         port = SimpleNamespace(is_guest_user=lambda conn: False)
         self.assertEqual(fixed_rights_level(SimpleNamespace(own_port=port)), '')
 
     def test_port_check_fails_safe(self):
         port = SimpleNamespace(is_guest_user=lambda conn: 1 / 0)
-        self.assertEqual(fixed_rights_level(SimpleNamespace(own_port=port)), GUEST_LEVEL)
+        self.assertEqual(fixed_rights_level(SimpleNamespace(own_port=port)), TELNET_GUEST_LEVEL)
 
 
 class TestGuestOverLocalLink(_ll.TestLocalLink):
     """ Reuses the local link fixture of DEV-NetRom/DEV-CLI (only the guest tests run here). """
 
     def test_guest_stays_guest_over_two_hops(self):
-        self.user.fixed_rights_level = 'guest'
+        self.user.fixed_rights_level = TELNET_GUEST_LEVEL
         uplink, err = self.connect('BBS')                 # node CLI 'BBS' or sysop alias 'C BBS'
         self.assertEqual(err, '')
         target = self.target_of(uplink)
         self.assertEqual(target.to_call_str, _ll.USER)
-        self.assertEqual(fixed_rights_level(target), 'guest')
+        self.assertEqual(fixed_rights_level(target), TELNET_GUEST_LEVEL)
         self.run_core()
         uplink2, err = local_link_connect(self, target, 'MD3BBB')    # BBS -> next station
         self.assertEqual(err, '')
-        self.assertEqual(fixed_rights_level(self.target_of(uplink2)), 'guest')
+        self.assertEqual(fixed_rights_level(self.target_of(uplink2)), TELNET_GUEST_LEVEL)
 
     def test_normal_user_keeps_call_rights(self):
         uplink, _err = self.connect('BBS')
@@ -85,7 +85,7 @@ class TestPRPFunctionRights(unittest.TestCase):
         return rm
 
     def test_guest_has_no_prp_functions(self):
-        rm = self.rights(SimpleNamespace(fixed_rights_level='guest'))
+        rm = self.rights(SimpleNamespace(fixed_rights_level=TELNET_GUEST_LEVEL))
         for fnc in ('remote_monitor', 'cli_esc', 'prp_admin', 'gui_rem_mon'):
             self.assertFalse(rm.is_function_allowed('MD1ADM', fnc), fnc)
 
@@ -106,7 +106,7 @@ class TestConverseHostLink(unittest.TestCase):
 
     def test_guest_with_partner_call_is_no_host_link(self):
         conn = FakeConn(self.wire, 'MD1NOD')
-        conn.fixed_rights_level = 'guest'
+        conn.fixed_rights_level = TELNET_GUEST_LEVEL
         self.assertFalse(self.st.lc.is_host_partner(conn))
         self.assertFalse(self.st.lc.accept_host_link(conn))
 
@@ -120,7 +120,7 @@ class TestTelnetGuestLocalLinkConnect(unittest.TestCase):
     """ End to end (KOORDINATION>TELNET-19): real TelnetPort guest login -> local link to another own
     station (its CLI runs on a _DummyPort, no port gate) -> C / C! there. The guest status travels
     with the link (fixed_rights_level) and the CLI rule (A) refuses the connect over a port, even when
-    the level 'guest' allows CONNECT (N54 radio guests). A password user gets through to the connect. """
+    the levels 'telnet_guest'/'guest' allow CONNECT. A password user gets through to the connect. """
 
     def setUp(self):
         import copy
@@ -132,7 +132,9 @@ class TestTelnetGuestLocalLinkConnect(unittest.TestCase):
         old = copy.deepcopy(POPT_CFG.right_level_tab)
         self.addCleanup(POPT_CFG.set_right_level_tab, old)
         tab = copy.deepcopy(old)
-        tab['guest'] = {'no_login': list(tab['guest'].get('no_login', [])) + ['CONNECT', 'C!'], 'with_login': []}
+        for level in ('guest', TELNET_GUEST_LEVEL):         # even a sysop who adds CONNECT gets no connect
+            tab[level] = {'no_login': list(tab.get(level, {}).get('no_login', [])) + ['CONNECT', 'C!'],
+                          'with_login': []}
         POPT_CFG.set_right_level_tab(tab)
         self.handler = make_handler()
         self.handler.connection_manager.new_outgoing_connection.return_value = (None, 'busy')

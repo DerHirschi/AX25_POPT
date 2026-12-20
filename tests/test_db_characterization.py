@@ -23,7 +23,8 @@ from db_fixtures import (DEST_BBS, OTHER, OWN, OWN_BBS, STAT_TIME, lock_is_free,
 
 PUBLIC_METHODS = [
     'PortStat_delete_data', 'PortStat_get_data_f_port', 'PortStat_get_data_f_port_range', 'PortStat_insert_data',
-    'aprsWX_delete_data', 'aprsWX_get_data_f_CLItree', 'aprsWX_get_data_f_call', 'aprsWX_get_data_f_wxTree',
+    'aprsWX_delete_call', 'aprsWX_delete_data', 'aprsWX_delete_older', 'aprsWX_get_data_f_CLItree',
+    'aprsWX_get_data_f_call', 'aprsWX_get_data_f_wxTree', 'aprsWX_get_series', 'aprsWX_get_stations',
     'aprsWX_insert_data', 'bbs_ack_fwdQ_by_FWD_ID', 'bbs_ack_outMsg_by_BID', 'bbs_check_fwdID_exists',
     'bbs_check_mid_exists', 'bbs_count_active', 'bbs_del_fwdQ_by_FWDID', 'bbs_del_in_msg_by_BID',
     'bbs_del_in_msg_by_BID_list', 'bbs_del_old_pn_msg_by_call', 'bbs_del_out_msg_by_BID',
@@ -295,14 +296,15 @@ class TestWrites(unittest.TestCase):
 class TestKnownBugs(unittest.TestCase):
     """ Today's behaviour of known bugs (ids from BERICHT_DB_ANALYSE.md). Each test flips in the round fixing it. """
 
-    def test_b5_wx_call_missing_comma(self):
-        """ B5 (D6, with gui/plots/guiAPRS_wx_plot.py): 'rx_time " "distance' -> 17 columns, rx_time alias
-        'rx_time distance' at index 15, the plot reads data[15] as time. """
+    def test_b5_wx_call_comma_fixed(self):
+        """ B5 fixed (APRS>DB-1 W4): 18 columns, rx_time at 15 (the plot reads it), distance at 16 (the CLI). """
         db = make_memory_db()
         db.aprsWX_insert_data(dict(WX, weather=dict(WX['weather'])))
         rows = db.aprsWX_get_data_f_call('MD1WX')
-        self.assertEqual(len(rows[0]), 17)
+        self.assertEqual(len(rows[0]), 18)
         datetime.strptime(rows[0][15], '%Y-%m-%d %H:%M:%S')
+        self.assertEqual(rows[0][16], db.db.conn.execute("SELECT distance FROM APRSwx").fetchone()[0])
+        self.assertEqual(rows[0][17], '1')
 
     def test_b6_luminosity_not_stored(self):
         """ B6 (D6): luminosity is read from data_struc['luminosity'] instead of data_struc['weather']. """

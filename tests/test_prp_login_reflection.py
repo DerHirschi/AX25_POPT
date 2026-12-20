@@ -111,15 +111,53 @@ class TestLoginReflection(unittest.TestCase):
         sa.handle_login_resp(True, c.sent(PRP_OPT_LOGIN_RESP, True)[-1])
         self.assertTrue(s.own.get('login_ok'))
 
-    def test_registry_is_bounded_and_expires(self):
+    def test_registry_is_never_evicted(self):
+        # R19 (KOORDINATION>PRP-28): a flood of LOGIN requests must not push our open challenge out
         reg = prp_auth_handler._NonceRegistry()
-        for i in range(prp_auth_handler.NONCE_MAX + 50):
-            reg.issue(i.to_bytes(16, 'big'))
-        self.assertFalse(reg.is_ours((0).to_bytes(16, 'big')))
-        self.assertTrue(reg.is_ours((prp_auth_handler.NONCE_MAX + 49).to_bytes(16, 'big')))
-        with mock.patch.object(prp_auth_handler.time, 'monotonic',
-                               return_value=prp_auth_handler.time.monotonic() + prp_auth_handler.NONCE_TTL_S + 1):
-            self.assertFalse(reg.is_ours((prp_auth_handler.NONCE_MAX + 49).to_bytes(16, 'big')))
+        first = (0).to_bytes(16, 'big')
+        self.assertEqual(reg.issue(first, 'MD2VIC'), '')
+        refused = 0
+        for i in range(1, prp_auth_handler.NONCE_MAX + 50):
+            refused += bool(reg.issue(i.to_bytes(16, 'big'), f'MD{i % 9}X{i:04d}'))
+        self.assertTrue(refused)                               # full: new ones refused ...
+        self.assertTrue(reg.is_ours(first))                    # ... the open one stays
+        later = prp_auth_handler.time.monotonic() + prp_auth_handler.NONCE_TTL_S + 1
+        with mock.patch.object(prp_auth_handler.time, 'monotonic', return_value=later):
+            self.assertFalse(reg.is_ours(first))               # expires
+
+    def test_registry_limits_per_call(self):
+        reg = prp_auth_handler._NonceRegistry()
+        for i in range(prp_auth_handler.NONCE_PER_CALL):
+            self.assertEqual(reg.issue(i.to_bytes(16, 'big'), f'MD2ATK-{i}'), '')
+        self.assertIn('this call', reg.issue(b'x' * 16, 'MD2ATK-9'))     # all SSIDs together
+        self.assertEqual(reg.issue(b'y' * 16, 'MD3OTH'), '')             # another call is not affected
+        reg.done((0).to_bytes(16, 'big'))
+        self.assertFalse(reg.is_open((0).to_bytes(16, 'big')))
+        self.assertTrue(reg.is_ours((0).to_bytes(16, 'big')))           # still refused as reflection
+        self.assertEqual(reg.issue(b'z' * 16, 'MD2ATK'), '')
+
+    def test_registry_rate_per_call(self):
+        reg = prp_auth_handler._NonceRegistry()
+        for i in range(prp_auth_handler.NONCE_RATE):
+            n = i.to_bytes(16, 'big')
+            self.assertEqual(reg.issue(n, 'MD2ATK'), '')
+            reg.done(n)
+        self.assertIn('too many login requests', reg.issue(b'x' * 16, 'MD2ATK'))
+        later = prp_auth_handler.time.monotonic() + prp_auth_handler.NONCE_RATE_S + 1
+        with mock.patch.object(prp_auth_handler.time, 'monotonic', return_value=later):
+            self.assertEqual(reg.issue(b'x' * 16, 'MD2ATK'), '')
+
+    def test_new_challenge_replaces_the_open_one(self):
+        ours = Root(Core())
+        auth = PRPAuthHandler(ours)
+        for _ in range(prp_auth_handler.NONCE_PER_CALL + 2):   # one connection asking again and again
+            auth.handle_login_req(True, b'')
+        sent = ours.sent(PRP_OPT_LOGIN_REQ, False)
+        self.assertEqual(len(sent), prp_auth_handler.NONCE_PER_CALL + 2)
+        self.assertFalse(auth._nonces.is_open(sent[0]))         # replaced, accepted nowhere
+        self.assertTrue(auth._nonces.is_open(sent[-1]))
+        auth.handle_login_resp(True, _answer(sent[0]))          # the old one is not accepted
+        self.assertFalse(ours.own.get('login_ok'))
 
 
 if __name__ == '__main__':

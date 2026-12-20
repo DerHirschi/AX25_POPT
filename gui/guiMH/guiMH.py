@@ -439,6 +439,7 @@ class MHWin(PoPTToplevel):
             'mh_dist',
             'mh_nPackets',
             'mh_REJ',
+            'mh_proto',
             'mh_route',
             'mh_last_ip',
             'mh_ip_fail',
@@ -460,6 +461,8 @@ class MHWin(PoPTToplevel):
         self._tree.heading('mh_dist',       text='km',              command=lambda: self._sort_entry('dist'))
         self._tree.heading('mh_nPackets',   text=self._getTabStr('dxa_col_packets'), command=lambda: self._sort_entry('pack'))
         self._tree.heading('mh_REJ',        text='REJs',            command=lambda: self._sort_entry('rej'))
+        # EAX.25 / DAMA seen on air (PLAN_PROTOKOLL P0): 'EAX', 'DAMA-M' master, 'DAMA-S?' likely slave
+        self._tree.heading('mh_proto',      text='EAX/DAMA',        command=lambda: self._sort_entry('proto'))
         self._tree.heading('mh_route',      text='Route',           command=lambda: self._sort_entry('route'))
         self._tree.heading('mh_last_ip',    text='AXIP',            command=lambda: self._sort_entry('axip'))
         self._tree.heading('mh_ip_fail',    text='Fail',            command=lambda: self._sort_entry('axipfail'))
@@ -473,6 +476,7 @@ class MHWin(PoPTToplevel):
         self._tree.column("mh_dist",        anchor='w', stretch=tk.NO,  width=60)
         self._tree.column("mh_nPackets",    anchor='w', stretch=tk.NO,  width=80)
         self._tree.column("mh_REJ",         anchor='w', stretch=tk.NO,  width=55)
+        self._tree.column("mh_proto",       anchor='w', stretch=tk.NO,  width=85)
         self._tree.column("mh_route",       anchor='w', stretch=tk.YES, width=180)
         self._tree.column("mh_last_ip",     anchor='w', stretch=tk.YES, width=130)
         self._tree.column("mh_ip_fail",     anchor='w', stretch=tk.NO,  width=50)
@@ -878,6 +882,7 @@ class MHWin(PoPTToplevel):
 
             locator  = user_db.get_locator(ent.own_call)
             distance = user_db.get_distance(ent.own_call)
+            proto    = mh.proto_label(ent) if hasattr(mh, 'proto_label') else ''
 
             self._tree_data.append(((
                                         f'{ent.own_call}',
@@ -886,6 +891,7 @@ class MHWin(PoPTToplevel):
                                         f'{distance}',
                                         f'{ent.pac_n}',
                                         f'{ent.rej_n}',
+                                        proto,
                                         ' '.join(ent.route),
                                         f'{axip_str}',
                                         f'{ent.axip_fail}',

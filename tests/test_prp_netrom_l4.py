@@ -33,7 +33,8 @@ class _Engine:
 
 def _pair():
     eng = _Engine()
-    entry = lambda c, add_new=True: mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False,
+    # N54: PRP admin only for the level 'admin' (no automatic grant with the PRP login any more)
+    entry = lambda c, add_new=True: mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False, rights='admin',
                                                                    auth_password='geheim', prp_auto_login=True)  # noqa: E731
     conn_manager = SimpleNamespace(l4_sessions={})
     user_db = SimpleNamespace(get_entry=entry)
