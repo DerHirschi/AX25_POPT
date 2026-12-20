@@ -2,7 +2,8 @@
     PoPT - statistics window: panels (DEV-Statistik S4c).
 
     ChartPanel   matplotlib Figure (no pyplot) for timeseries, stacked, bar, heatmap/profile, pie;
-                 comparison period dashed; drag on a time chart zooms (model.zoom)
+                 comparison period dashed; drag on a time chart zooms (model.zoom); compact toolbar
+                 (gui/plots/compact_toolbar.py: back, pan, zoom, save; zoom kept over refreshes)
     TablePanel   sortable table (gui/routing/common.SortableTree) with row menu (copy rows)
     KpiTiles     dashboard tiles: value, unit, change against the comparison period
     EventsPanel  events of all providers
@@ -16,6 +17,7 @@ from matplotlib.figure import Figure
 from matplotlib.widgets import SpanSelector
 
 from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
 
@@ -78,6 +80,11 @@ class ChartPanel(ttk.Frame, _Themed):
         self.canvas = FigureCanvasTkAgg(self.fig, master=self)
         # tk.Canvas: no light focus frame, theme colour behind the figure (awdark)
         self.canvas.get_tk_widget().configure(highlightthickness=0, borderwidth=0, background=self.bg)
+        # zoom/pan/back/save; while the toolbar zooms or pans, dragging does not choose the period
+        self.toolbar = CompactToolbar(self.canvas, self, on_mode=self._toolbar_mode, save_name=self._save_name(),
+                                      tr=tr)
+        self.toolbar.pack(side=tk.TOP, anchor=tk.E)
+        self._view_key = None               # chart layout of the last draw: zoom is kept while it is the same
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.result = None
         self.compare = None
@@ -101,6 +108,20 @@ class ChartPanel(ttk.Frame, _Themed):
             if ser.entity_id is not None:
                 return ser.entity_id
         return None
+
+    def _save_name(self) -> str:
+        refs = self.panel.get('refs') or []
+        return 'popt_stat_' + '_'.join([str(self.panel.get('type') or 'chart')] + [str(r) for r in refs[:2]])
+
+    def _toolbar_mode(self, name: str):
+        """ toolbar zoom/pan on: the period selection by dragging is off """
+        if self._selector is not None:
+            self._selector.set_active(not name)
+
+    def _layout_key(self) -> tuple:
+        buckets = self._buckets
+        step = buckets[1] - buckets[0] if len(buckets) > 1 else None
+        return self.panel.get('type'), len(buckets), step, self.result is None
 
     def dispose(self):
         """ free the figure and its Tk image (window close, Tk thread) """
@@ -142,6 +163,7 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.set_yticks([])
 
     def draw(self):
+        views = self.toolbar.keep_view()            # the user's zoom survives a refresh of the same period
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         self._style(ax)
@@ -165,6 +187,9 @@ class ChartPanel(ttk.Frame, _Themed):
             self.fig.tight_layout()
         except (ValueError, RuntimeError):
             pass                                    # too small: keep the default layout
+        key, self._view_key = self._view_key, self._layout_key()
+        self.toolbar.reset(views if key == self._view_key else None)
+        self._toolbar_mode(self.toolbar.mode_name())
         self.canvas.draw_idle()
 
     # ---------------------------------------------------------------- time charts
