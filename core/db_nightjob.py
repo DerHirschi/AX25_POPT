@@ -1,0 +1,268 @@
+"""
+Nightly database job (data plan S4, planung/DATEN/PLAN_DATEN.md).
+
+Once a day at a set time: online backup of the SQLite database with rotation; once a week:
+quick_check of the database. The work itself is done by DEV-DB (sql_db/db_maint.py); this module
+only decides WHEN, runs it in a worker thread (never in the tasker loop), logs one line per result
+and hands the result to listeners as an event (level info | warn | alarm).
+
+Settings: POPT_CFG key 'db_maint_cfg' (dict), missing keys from DB_MAINT_DEFAULTS.
+Factory default is safe: backup OFF (user question 5: on only after WX retention), weekly
+quick_check ON (read only). MySQL: nothing runs (no backup API, plan S7).
+
+Days already done are remembered in memory; the backup day also from the newest backup file, so a
+restart on the same day does not copy the database again. A failed run counts as done for that day
+(no retry every 30 s); its error is logged once as ERROR, repeats are throttled.
+
+No Tk, stdlib only (Python >= 3.8).
+"""
+import inspect
+import logging
+import threading
+import time
+from datetime import datetime
+
+from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
+from core.shutdown_steps import ShutdownStep
+
+DB_MAINT_CFG_KEY = 'db_maint_cfg'
+DB_MAINT_DEFAULTS = {
+    'backup_on':     False,     # daily online backup (factory: off, user question 5)
+    'time':          '03:30',   # HH:MM local time for backup and check
+    'backup_dir':    '',        # '' = data/backup/db/
+    'keep_daily':    3,         # rotation: newest backup of each of the last n days
+    'keep_weekly':   2,         # ... and of each of the last n ISO weeks
+    'check_on':      True,      # weekly quick_check (read only)
+    'check_weekday': 6,         # 0 = Monday ... 6 = Sunday
+}
+STARTUP_GRACE_S = 600           # no job in the first 10 min after start (start already loads the disk)
+
+LEVEL_INFO  = 'info'
+LEVEL_WARN  = 'warn'
+LEVEL_ALARM = 'alarm'
+_WARN_REASONS = ('not_found', 'no_space', 'not_needed', 'in_use', 'stopped')
+
+
+def parse_hhmm(text, default=(3, 30)):
+    """ 'HH:MM' -> (h, m); invalid -> default """
+    try:
+        h, m = str(text).strip().split(':')
+        h, m = int(h), int(m)
+        if 0 <= h < 24 and 0 <= m < 60:
+            return h, m
+    except (ValueError, AttributeError):
+        pass
+    return default
+
+
+def merged_cfg(cfg) -> dict:
+    out = dict(DB_MAINT_DEFAULTS)
+    if isinstance(cfg, dict):
+        out.update({k: v for k, v in cfg.items() if k in DB_MAINT_DEFAULTS})
+    return out
+
+
+def result_level(result) -> str:
+    if getattr(result, 'ok', False):
+        return LEVEL_INFO
+    if getattr(result, 'reason', '') in _WARN_REASONS:
+        return LEVEL_WARN
+    return LEVEL_ALARM      # check_failed, error, anything unknown
+
+
+class _DefaultJobs:
+    """ Adapter to DEV-DB's sql_db/db_maint (imported late: the module may be missing). """
+
+    def __init__(self):
+        from sql_db import db_maint     # ImportError -> job not available
+        from cfg.constant import CFG_data_path
+        self._m = db_maint
+        self._data_path = CFG_data_path
+
+    def db_path(self):
+        return self._m.default_db_path()
+
+    def backup_dir(self, cfg):
+        return cfg.get('backup_dir') or (self._data_path + 'backup/db/')
+
+    def last_backup_date(self, cfg):
+        backups = self._m.list_backups(self.backup_dir(cfg))
+        return backups[0][0].date() if backups else None
+
+    def backup(self, cfg, now, should_stop):
+        fnc = self._m.backup_online
+        kwargs = dict(keep_daily=int(cfg['keep_daily']), keep_weekly=int(cfg['keep_weekly']), now=now)
+        try:
+            if 'should_stop' in inspect.signature(fnc).parameters:
+                kwargs['should_stop'] = should_stop
+        except (TypeError, ValueError):
+            pass
+        return fnc(self.db_path(), self.backup_dir(cfg), **kwargs)
+
+    def check(self, cfg):
+        return self._m.check(self.db_path(), full=False)
+
+
+class _NightJobShutdownStep(ShutdownStep):
+    name = 'db_nightjob'
+
+    def __init__(self, job):
+        self._job = job
+
+    def begin(self, port_id=None):
+        if port_id is None:
+            self._job.request_stop()
+
+    def pending(self, port_id=None):
+        if port_id is None and self._job.is_running():
+            return ['DB-Backup']
+        return []
+
+
+class DbNightJob:
+    def __init__(self, get_cfg=None, jobs=None, is_mysql=False,
+                 now_fn=datetime.now, clock=time.monotonic, run_async=True):
+        """
+        get_cfg:  callable -> dict (default: POPT_CFG.get_CFG_by_key('db_maint_cfg'))
+        jobs:     object with db_path/backup_dir/last_backup_date/backup/check (default: db_maint adapter)
+        run_async False: run in the calling thread (tests)
+        """
+        self._get_cfg   = get_cfg or self._cfg_from_popt
+        self._jobs      = jobs
+        self._is_mysql  = bool(is_mysql)
+        self._now       = now_fn
+        self._clock     = clock
+        self._async     = run_async
+        self._start_t   = clock()
+        self._lock      = threading.Lock()
+        self._thread    = None
+        self._stop      = threading.Event()
+        self._disabled  = ''        # reason when the job can never run (MySQL, module missing)
+        self._backup_day = None     # date of the last backup (file or run)
+        self._backup_day_read = False
+        self._check_day  = None
+        self._listeners  = []
+        self._last       = {}       # action -> event dict
+        self.shutdown_step = _NightJobShutdownStep(self)
+
+    @staticmethod
+    def _cfg_from_popt():
+        from cfg.popt_config import POPT_CFG
+        return POPT_CFG.get_CFG_by_key(DB_MAINT_CFG_KEY)
+
+    # == Public
+    def add_listener(self, callback):
+        """ callback(event: dict) - action, ok, level, reason, line, time; called in the worker thread """
+        if callback not in self._listeners:
+            self._listeners.append(callback)
+
+    def get_status(self) -> dict:
+        """ For GUI/CLI/statistics: last event per action, running, disabled reason """
+        return {'running': self.is_running(), 'disabled': self._disabled,
+                'last': {k: dict(v) for k, v in self._last.items()}}
+
+    def is_running(self) -> bool:
+        th = self._thread
+        return bool(th is not None and th.is_alive())
+
+    def request_stop(self):
+        self._stop.set()
+
+    def task(self):
+        """ Tasker (30 s): cheap check whether a job is due, starts the worker """
+        try:
+            self._task()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('db_nightjob', 'task'), f"DB-Nightjob: task failed: {ex!r}")
+
+    # == Internal
+    def _task(self):
+        if self._disabled or self._stop.is_set() or self.is_running():
+            return
+        if self._clock() - self._start_t < STARTUP_GRACE_S:
+            return
+        if self._is_mysql:
+            self._disable('MySQL (no online backup, plan S7)')
+            return
+        cfg = merged_cfg(self._get_cfg())
+        if not (cfg['backup_on'] or cfg['check_on']):
+            return
+        now = self._now()
+        h, m = parse_hhmm(cfg['time'])
+        if (now.hour, now.minute) < (h, m):
+            return
+        if not self._load_jobs():
+            return
+        today = now.date()
+        do_backup = bool(cfg['backup_on']) and self._backup_due(cfg, today)
+        do_check = (bool(cfg['check_on']) and now.weekday() == int(cfg['check_weekday'])
+                    and self._check_day != today)
+        if not (do_backup or do_check):
+            return
+        # count as done for today before the run: a failure is not retried every 30 s
+        if do_backup:
+            self._backup_day = today
+        if do_check:
+            self._check_day = today
+        if self._async:
+            self._thread = threading.Thread(target=self._run, args=(cfg, now, do_backup, do_check),
+                                            name='DB-Nightjob', daemon=True)
+            self._thread.start()
+        else:
+            self._run(cfg, now, do_backup, do_check)
+
+    def _load_jobs(self) -> bool:
+        if self._jobs is not None:
+            return True
+        try:
+            self._jobs = _DefaultJobs()
+        except ImportError as ex:
+            self._disable(f"sql_db.db_maint not available ({ex})")
+            return False
+        return True
+
+    def _disable(self, reason: str):
+        self._disabled = reason
+        logger.info(f"DB-Nightjob: off - {reason}")
+
+    def _backup_due(self, cfg, today) -> bool:
+        if not self._backup_day_read:
+            self._backup_day_read = True
+            try:
+                self._backup_day = self._jobs.last_backup_date(cfg)
+            except Exception as ex:
+                logger.warning(f"DB-Nightjob: cannot read backup dir: {ex!r}")
+        return self._backup_day != today
+
+    def _run(self, cfg, now, do_backup, do_check):
+        if do_backup and not self._stop.is_set():
+            self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
+        if do_check and not self._stop.is_set():
+            self._call('quick_check', lambda: self._jobs.check(cfg))
+
+    def _call(self, action, fnc):
+        t0 = self._clock()
+        try:
+            result = fnc()
+            line = result.line() if hasattr(result, 'line') else str(result)
+            ok = bool(getattr(result, 'ok', False))
+            reason = getattr(result, 'reason', '')
+            level = result_level(result)
+        except Exception as ex:
+            ok, reason, level = False, 'error', LEVEL_ALARM
+            line = f"DB {action}: FAILED (error) in {self._clock() - t0:.1f} s: {ex!r}"
+        if ok:
+            logger.info(f"DB-Nightjob: {line}")
+        elif level == LEVEL_WARN:
+            log_throttled(logger, logging.WARNING, ('db_nightjob', action), f"DB-Nightjob: {line}")
+        else:
+            log_throttled(logger, logging.ERROR, ('db_nightjob', action), f"DB-Nightjob: {line}")
+        event = {'action': action, 'ok': ok, 'level': level, 'reason': reason,
+                 'line': line, 'time': self._now()}
+        self._last[action] = event
+        for cb in list(self._listeners):
+            try:
+                cb(dict(event))
+            except Exception as ex:
+                logger.error(f"DB-Nightjob: listener failed: {ex!r}")
