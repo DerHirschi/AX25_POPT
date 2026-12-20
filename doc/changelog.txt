@@ -105,6 +105,8 @@ Neu:
 - Direwolf-Port: Kommt Dire Wolf beim Start nicht rechtzeitig hoch, wartet nur der erste zugehörige Port
   (Logzeile "waiting for instance … (max n s)"); weitere Ports derselben Instanz warten nicht erneut und
   öffnen sich, sobald Dire Wolf läuft. Bei Multi-CH wird nach einem Neustart nur der Master neu initialisiert.
+- Konsole (nur nach SYS-Login): EXTPROC zeigt die verwalteten Programme (Zustand, PID, Laufzeit, Neustarts),
+  EXTPROC START|STOP|RESTART <Name> steuert sie. Pfade und Argumente werden nie angezeigt oder geändert.
 Fixes:
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
   aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.
