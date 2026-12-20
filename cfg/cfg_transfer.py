@@ -96,7 +96,8 @@ SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)
 # 'bind': listen address, e.g. tcp_bind of the TNC2-EMU port (DEV-TNC, B-0208)
 ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port|bind)($|_)', re.I)
 ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes', 'allowed_hosts'))
-LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL'))    # parm_PortParm is a device, no address
+# parm_PortParm is a device, no address ('6PACK': serial device + baud, DEV-Plan-Protokoll B-0222)
+LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL', '6PACK'))
 
 
 class TransferError(ValueError):

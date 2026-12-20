@@ -207,6 +207,13 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         for key in ('keybind', 'keybinds', 'binding'):
             self.assertFalse(T._is_address(key, 'x', {}), key)
 
+    def test_serial_port_device_is_no_address(self):
+        for typ in ('KISSSER', 'AX25KERNEL', '6PACK'):
+            parent = {'parm_PortTyp': typ, 'parm_PortParm': ('/dev/ttyUSB0', 9600)}
+            self.assertFalse(T._is_address('parm_PortParm', parent['parm_PortParm'], parent), typ)
+        parent = {'parm_PortTyp': 'KISSTCP', 'parm_PortParm': ('192.0.2.10', 10093)}
+        self.assertTrue(T._is_address('parm_PortParm', parent['parm_PortParm'], parent))
+
     def test_addresses_kept_by_default(self):
         text = T.dumps_export(T.build_export(self.cfg))
         self.assertIn('203.0.113.7', text)
