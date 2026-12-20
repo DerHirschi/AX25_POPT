@@ -147,6 +147,7 @@ class MH(MHList):
                 except Exception:
                     logger.exception(f"MH: frame processing failed: "
                                      f"{el['ax_frame'].get('uid', '')} port {el.get('port_id')}")
+            self.mh_trim_task()             # retention: MH_MAX_ENTRIES, at most every MH_TRIM_EVERY_SEC
         finally:
             self._lock.release()
         return True

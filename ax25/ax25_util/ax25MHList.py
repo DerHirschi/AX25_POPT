@@ -34,6 +34,11 @@ OWN_CALLS_REFRESH_SEC = 60.0
 DAMA_SLAVE_MIN_OBS = 5          # user decision P-13: 'DAMA slave' only as "likely" after >= 5 observations
 DAMA_MASTER_KEEP_S = 24 * 3600  # a station counts as DAMA master this long after its last master frame
 PROTO_KINDS = ('eax', 'dama_master', 'dama_slave')
+# Retention (ROADMAP_CLEANUP 13g, user decision 2026-12-18): the MH no longer grows without limit
+MH_MAX_ENTRIES = 500            # entries (call per port) over all ports; the longest unheard go first
+MH_MAX_ROUTES_PER_CALL = 20     # all_routes per entry, the oldest go first
+MH_MAX_TO_CALLS_PER_CALL = 50   # to_calls per entry, the destination seen longest ago goes first
+MH_TRIM_EVERY_SEC = 600         # mh_task checks the limit at most this often (and save_mh_data always)
 
 
 def base_call(call: str) -> str:
@@ -107,6 +112,19 @@ def get_dx_tx_alarm_his_pack(
     }
 
 
+def _time_key(value) -> datetime:
+    """ Sort key for last_seen; entries without a readable time are the oldest. """
+    return value if isinstance(value, datetime) else datetime.min
+
+
+def _trim_to_calls(ent):
+    """ to_calls ({destination: {route: time}}) to MH_MAX_TO_CALLS_PER_CALL: the newest stay. """
+    newest = sorted(ent.to_calls.items(),
+                    key=lambda kv: max((_time_key(t) for t in kv[1].values()), default=datetime.min)
+                    if isinstance(kv[1], dict) else datetime.min)
+    ent.to_calls = dict(newest[-MH_MAX_TO_CALLS_PER_CALL:])
+
+
 def _repair_shared_containers(mh_db: dict):
     """
     Entries saved by older versions may share to_calls/all_routes with other entries
@@ -144,6 +162,7 @@ class MHList:
     _downtime_sec = 0.0
     _ssid_index = None
     _own_bases = (0.0, frozenset())
+    _mh_trim_next = 0.0
 
     def __init__(self, popt_handler):
         self._port_handler                  = popt_handler
@@ -173,6 +192,9 @@ class MHList:
         self._ssid_index            = None          # {port_id: {base call: {calls}}}, built lazily
         self._own_bases             = (0.0, frozenset())
         self._load_fm_cfg()
+        self._mh_trim_next          = 0.0           # time.monotonic() of the next periodic trim
+        with self._lock:
+            self.trim_mh()                          # files of older versions may be larger
 
     # ===========================
     @property
@@ -257,6 +279,7 @@ class MHList:
         logger.info('MH: Save MH')
         self._save_to_cfg()
         with self._lock:
+            self.trim_mh()
             tmp_mh = copy.deepcopy(self._MH_db)
         for k in list(tmp_mh.keys()):
             tmp_mh[k] = cleanup_obj_dict(tmp_mh[k])
@@ -534,10 +557,14 @@ class MHList:
 
         if ent.route not in ent.all_routes:
             ent.all_routes.append(list(ent.route))
+            if len(ent.all_routes) > MH_MAX_ROUTES_PER_CALL:
+                del ent.all_routes[:len(ent.all_routes) - MH_MAX_ROUTES_PER_CALL]
         # TO Calls
         to_c_str = ax25_frame.get('to_call_str', '')
         route_key = ','.join(ent.route)
         ent.to_calls.setdefault(to_c_str, {})[route_key] = rx_time
+        if len(ent.to_calls) > MH_MAX_TO_CALLS_PER_CALL:
+            _trim_to_calls(ent)
         ent.last_dest = to_c_str
         # Update AXIP Address
         axip_add = ax25_frame.get('axip_add', ('', 0))
@@ -563,6 +590,67 @@ class MHList:
             USER_DB.set_typ(call_str=digi, add_new=False, typ=CLI_TYP_DIGI)
         elif last_digi:
             self.process_frame(data, last_digi)
+
+    #########################
+    # Retention (ROADMAP_CLEANUP 13g)
+    def mh_trim_task(self):
+        """ Periodic limit check; the caller holds self._lock (mh_task after the frames). """
+        now = time.monotonic()
+        if now < self._mh_trim_next:
+            return 0
+        self._mh_trim_next = now + MH_TRIM_EVERY_SEC
+        return self.trim_mh()
+
+    def _mh_trim_protected(self) -> set:
+        """ Calls that are never trimmed: own stations (all SSIDs) and calls of the DX alarm list. """
+        protected = set(getattr(self, '_dx_alarm_hist', None) or [])
+        own = self._own_base_calls()
+        if own:
+            for port_db in self._MH_db.values():
+                protected.update(c for c in port_db if base_call(c) in own)
+        return protected
+
+    def trim_mh(self, max_entries: int = None) -> int:
+        """
+        Limits the MH to max_entries entries over all ports: the entries heard longest ago go first.
+        Never removed: entries with an AXIP address (get_AXIP_fm_DB_MH reads them when the UserDB has
+        none), own stations and calls of the DX alarm list - so the MH can stay above the limit.
+        Also limits routes and destinations of every entry (files of older versions).
+        The caller holds self._lock. Returns the number of removed entries.
+        """
+        if max_entries is None:
+            max_entries = MH_MAX_ENTRIES
+        total = 0
+        for port_db in self._MH_db.values():
+            total += len(port_db)
+            for ent in port_db.values():
+                if len(getattr(ent, 'all_routes', None) or ()) > MH_MAX_ROUTES_PER_CALL:
+                    ent.all_routes = list(ent.all_routes[-MH_MAX_ROUTES_PER_CALL:])
+                if len(getattr(ent, 'to_calls', None) or ()) > MH_MAX_TO_CALLS_PER_CALL:
+                    _trim_to_calls(ent)
+        over = total - max_entries
+        if over <= 0:
+            return 0
+        protected = self._mh_trim_protected()
+        candidates = []
+        for port_id, port_db in self._MH_db.items():
+            for call, ent in port_db.items():
+                axip = getattr(ent, 'axip_add', None)
+                if call in protected or (axip and axip[0]):
+                    continue
+                candidates.append((_time_key(getattr(ent, 'last_seen', None)), port_id, call))
+        candidates.sort(key=lambda c: c[0])
+        removed = candidates[:over]
+        for _, port_id, call in removed:
+            ent = self._MH_db[port_id].pop(call)
+            short_mh = getattr(self, '_short_MH', None)
+            if short_mh is not None and ent in short_mh:
+                short_mh.remove(ent)
+        if removed:
+            self._ssid_index = None
+            logger.info(f"MH: {len(removed)} entries heard longest ago removed (limit {max_entries}, "
+                        f"{total - len(removed)} left)")
+        return len(removed)
 
     @staticmethod
     def _is_dama_master(ent, now: datetime) -> bool:
