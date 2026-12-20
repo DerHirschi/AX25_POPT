@@ -94,6 +94,12 @@ def _spec(**kw):
 
 
 class TestSpec(unittest.TestCase):
+    def test_ready_timeout_range(self):
+        for bad in (float('nan'), float('inf'), 0, 0.5, 121, 1e9, True, 'x', None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ExtProcessSpec(name='a', argv=['x'], ready_timeout=bad)
+        self.assertEqual(ExtProcessSpec(name='a', argv=['x'], ready_timeout='15').ready_timeout, 15.0)
+
     def test_argv_must_be_list_of_str(self):
         with self.assertRaises(ValueError):
             ExtProcessSpec(name='a', argv='direwolf -c x')
@@ -362,6 +368,38 @@ class TestStateMachine(unittest.TestCase):
         inst.stop(sleep=self.clock.sleep)
         self.assertEqual(inst.snapshot()['note'], '')
 
+    def test_wait_ready_nan_does_not_hang(self):
+        inst = self.mgr.add_instance(_spec(ready_port=10393))
+        inst.start()
+        self.assertFalse(inst.wait_ready(float('nan'), sleep=self.clock.sleep))
+        self.assertFalse(inst.wait_ready('x', sleep=self.clock.sleep))
+
+    def test_force_shutdown_kills_all_before_waiting(self):
+        order = []
+        for n in ('a', 'b', 'c'):
+            self.mgr.add_instance(_spec(name=n))
+            self.mgr.start(n)
+        for p in self.popen.procs:
+            p.term_ends = False
+            p.kill = (lambda p=p: (order.append(('kill', p.pid)), setattr(p, 'returncode', -9)))
+            p.wait = (lambda timeout=None, p=p: (order.append(('wait', p.pid)), p.returncode)[1])
+        self.mgr.shutdown(sleep=self.clock.sleep)
+        kinds = [k for k, _ in order]
+        self.assertEqual(kinds, ['kill'] * 3 + ['wait'] * 3)
+        self.assertTrue(all(s['state'] == m.STATE_STOPPED for s in self.mgr.snapshot()))
+
+    def test_no_restart_note(self):
+        inst = self.mgr.add_instance(_spec(restart=False))
+        inst.start()
+        self.popen.last.returncode = 1
+        inst.tick()
+        self.assertIn('no automatic restart', inst.snapshot()['note'])
+
+    def test_long_line_cut(self):
+        inst = self.mgr.add_instance(_spec())
+        inst._add_log('y' * 5000)
+        self.assertEqual(len(inst.get_log()[-1]), m.LOG_LINE_MAX + len(' [...]'))
+
     def test_autostart(self):
         self.mgr.add_instance(_spec(name='a', autostart=True))
         self.mgr.add_instance(_spec(name='b'))
@@ -494,6 +532,25 @@ class TestRealFakeProgram(unittest.TestCase):
             self.assertIsNone(inst.get_pid())
         finally:
             srv.close()
+
+    def test_long_output_line_bounded(self):
+        inst = self._add('long', '--long', '20000')
+        inst.start()
+        self.assertTrue(_wait(lambda: sum(1 for l in inst.get_log() if l.startswith('x')) >= 5))
+        xs = [l for l in inst.get_log() if l.startswith('x')]
+        self.assertTrue(all(len(l) <= m.LOG_LINE_MAX + 6 for l in xs))
+
+    def test_stop_ends_whole_process_group(self):
+        if os.name == 'nt':
+            self.skipTest('POSIX process groups')
+        port = _free_port(10593)
+        inst = self._add('wrap', '--child-port', str(port), ready_port=port, ready_timeout=10)
+        inst.start()
+        self.assertTrue(self.mgr.wait_ready('wrap', 10))
+        self.assertTrue(tcp_alive(port))
+        inst.stop(timeout=3)
+        # the grandchild (the real 'direwolf' behind a start script) must be gone too
+        self.assertTrue(_wait(lambda: not tcp_alive(port), timeout=5))
 
     def test_missing_program(self):
         inst = self.mgr.add_instance(ExtProcessSpec(

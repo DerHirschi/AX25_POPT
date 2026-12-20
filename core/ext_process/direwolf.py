@@ -13,7 +13,7 @@ Instance config (plain dict, later stored by DEV-Config under 'ext_process'):
     name         unique id, [A-Za-z0-9_-], max 32
     profile      'direwolf'
     exe          absolute path of the direwolf program
-    conf         absolute path of the direwolf.conf (in the PoPT data dir)
+    conf         absolute path of the user's direwolf.conf (stage 1: anywhere, e.g. ~/direwolf.conf)
     extra_args   list of str, appended verbatim (no shell)
     kiss_port    0 = from the conf, else the TCP port to probe
     autostart    start with PoPT
@@ -29,7 +29,7 @@ import os
 import re
 from typing import List, Optional, Tuple
 
-from core.ext_process.manager import ExtProcessSpec, READY_TIMEOUT
+from core.ext_process.manager import ExtProcessSpec, READY_TIMEOUT, check_ready_timeout
 
 PROFILE = 'direwolf'
 
@@ -49,7 +49,8 @@ DW_TX_KEYWORDS = {
     'IGSERVER':  'Dire Wolf is an IGate itself',
 }
 
-# Program names never accepted as 'exe' (would run anything / escalate)
+# Program names never accepted as 'exe' (would run anything / escalate). Only an extra guard against
+# mistakes: the security boundary is 'paths only from the local config', not this list.
 FORBIDDEN_EXE = {
     'sudo', 'su', 'doas', 'pkexec', 'runas', 'sh', 'bash', 'dash', 'zsh', 'ksh', 'csh', 'tcsh', 'fish',
     'env', 'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe',
@@ -183,7 +184,8 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
         errors.append("exe: path of the direwolf program missing")
     elif not os.path.isabs(exe):
         errors.append("exe: absolute path required")
-    elif os.path.basename(exe).lower() in FORBIDDEN_EXE:
+    elif os.path.basename(exe).lower() in FORBIDDEN_EXE or \
+            os.path.basename(os.path.realpath(exe)).lower() in FORBIDDEN_EXE:
         errors.append(f"exe: '{os.path.basename(exe)}' not allowed")
     elif check_files:
         if not os.path.isfile(exe):
@@ -199,16 +201,15 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
         errors.append("extra_args: list of strings required")
     elif any('\x00' in a or '\n' in a for a in extra):
         errors.append("extra_args: control characters not allowed")
-    elif any(a == '-c' for a in extra):
+    elif any(a.startswith('-c') for a in extra):
         errors.append("extra_args: '-c' is set by PoPT (conf)")
     kiss_port = cfg.get('kiss_port', 0)
     if not isinstance(kiss_port, int) or isinstance(kiss_port, bool) or not 0 <= kiss_port <= 65535:
         errors.append("kiss_port: 0 (from conf) or 1-65535")
     try:
-        if float(cfg.get('ready_timeout', READY_TIMEOUT)) <= 0:
-            errors.append("ready_timeout: must be > 0")
-    except (TypeError, ValueError):
-        errors.append("ready_timeout: number required")
+        check_ready_timeout(cfg.get('ready_timeout', READY_TIMEOUT))
+    except ValueError as ex:
+        errors.append(str(ex))
 
     info = None
     if check_files and isinstance(conf, str) and conf and os.path.isabs(conf):

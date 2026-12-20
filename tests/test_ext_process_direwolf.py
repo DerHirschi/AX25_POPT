@@ -112,6 +112,14 @@ class TestCheckCfg(_Files):
             if os.path.isabs(bad):
                 self.assertTrue(any('not allowed' in e for e in errors), bad)
 
+    def test_symlink_to_shell_rejected(self):
+        if os.name == 'nt' or not os.path.exists('/bin/sh'):
+            self.skipTest('POSIX shell')
+        link = os.path.join(self.tmp.name, 'dw-link')
+        os.symlink('/bin/sh', link)
+        errors, _, _ = dw.check_instance_cfg(self.cfg(exe=link))
+        self.assertTrue(any('not allowed' in e for e in errors))
+
     def test_missing_and_not_executable(self):
         errors, _, _ = dw.check_instance_cfg(self.cfg(exe=self.exe + '_x'))
         self.assertTrue(any('not found' in e for e in errors))
@@ -131,6 +139,8 @@ class TestCheckCfg(_Files):
             dict(extra_args='-q d'), dict(extra_args=['-c', '/etc/x']), dict(extra_args=['a\nb']),
             dict(kiss_port=70000), dict(kiss_port=True), dict(kiss_port='8001'),
             dict(ready_timeout=0), dict(ready_timeout='x'), dict(profile='soundmodem'),
+            dict(ready_timeout=float('nan')), dict(ready_timeout=float('inf')), dict(ready_timeout=500),
+            dict(extra_args=['-c/etc/other.conf']),
         ]
         for kw in cases:
             errors, _, _ = dw.check_instance_cfg(self.cfg(**kw))
@@ -209,7 +219,7 @@ class TestFakeDirewolfRun(_Files):
                     f'sys.argv = [{fake!r}, "--argv-dump"] + sys.argv[1:]\n'
                     f'runpy.run_path({fake!r}, run_name="__main__")\n')
         os.chmod(self.exe, 0o755)
-        from tests.test_ext_process_manager import _free_port
+        from test_ext_process_manager import _free_port
         port = _free_port(10493)
         with open(self.conf, 'w') as f:
             f.write(f'MYCALL MD1ABC\nKISSPORT {port}\n')

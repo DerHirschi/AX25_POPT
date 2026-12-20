@@ -23,6 +23,8 @@ def main():
     ap.add_argument('--rc', type=int, default=0)
     ap.add_argument('--ignore-term', action='store_true')
     ap.add_argument('--argv-dump', action='store_true')
+    ap.add_argument('--long', type=int, default=0)
+    ap.add_argument('--child-port', type=int, default=0)
     a, rest = ap.parse_known_args()
 
     if a.ignore_term and hasattr(signal, 'SIGTERM'):
@@ -30,6 +32,15 @@ def main():
     if a.argv_dump:
         print('ARGV ' + '|'.join(sys.argv[1:]), flush=True)
     print('Fake TNC version 0.1', flush=True)
+    if a.long:
+        print('x' * a.long, flush=True)
+    if a.child_port:
+        # wrapper mode: start a child that listens (like a start script running direwolf), then wait
+        import subprocess
+        child = subprocess.Popen([sys.executable, __file__, '--port', str(a.child_port)])
+        print(f'child {child.pid}', flush=True)
+        child.wait()
+        sys.exit(0)
     for i in range(a.lines):
         print(f'line {i}', flush=True)
     srv = None

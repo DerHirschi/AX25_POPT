@@ -41,7 +41,9 @@ started keeps running. At the next start it is found on its port and used as
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
+import math
 import os
+import signal
 import socket
 import subprocess
 import threading
@@ -74,6 +76,11 @@ STOP_TIMEOUT     = 5.0                        # s, terminate -> kill (DEV-Core d
 LOG_LINES        = 500                        # ring buffer per instance
 PROBE_TIMEOUT    = 0.5                        # s, one TCP connect
 SUPERVISOR_POLL  = 0.5                        # s
+READY_TIMEOUT_MIN = 1.0                       # s, allowed range of ready_timeout
+READY_TIMEOUT_MAX = 120.0
+LOG_LINE_READ    = 4096                       # bytes per readline (a line without newline cannot grow)
+LOG_LINE_MAX     = 1000                       # characters kept per log line
+KILL_WAIT        = 2.0                        # s, wait for the end after kill
 
 FOREIGN_NOTE = ('program not started by PoPT (maybe left over from an earlier PoPT run); '
                 'PoPT uses it but never ends it')
@@ -86,6 +93,35 @@ def tcp_probe(host: str, port: int, timeout: float = PROBE_TIMEOUT) -> bool:
             return True
     except (OSError, ValueError):
         return False
+
+
+def check_ready_timeout(value) -> float:
+    """ Finite number in READY_TIMEOUT_MIN..READY_TIMEOUT_MAX, else ValueError (review R17b D3: nan/inf) """
+    try:
+        val = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("ready_timeout: number required")
+    if isinstance(value, bool) or not math.isfinite(val) or not READY_TIMEOUT_MIN <= val <= READY_TIMEOUT_MAX:
+        raise ValueError(f"ready_timeout: {READY_TIMEOUT_MIN:.0f}-{READY_TIMEOUT_MAX:.0f} s")
+    return val
+
+
+def _signal_group(proc, kill: bool):
+    """ terminate/kill the whole process group of a real child (review R17b D1): a wrapper
+        script or helper processes of the program end too. POSIX + real Popen only; the
+        leader is not reaped yet (caller checked poll() is None), so its pid is still its pgid. """
+    if os.name != 'nt' and isinstance(proc, subprocess.Popen):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL if kill else signal.SIGTERM)
+            return
+        except ProcessLookupError:
+            return
+        except OSError:
+            pass    # fall back to the single process
+    if kill:
+        proc.kill()
+    else:
+        proc.terminate()
 
 
 class ExtProcessSpec:
@@ -112,7 +148,7 @@ class ExtProcessSpec:
         self.cwd           = cwd
         self.ready_host    = ready_host or '127.0.0.1'
         self.ready_port    = int(ready_port) if ready_port else None
-        self.ready_timeout = float(ready_timeout)
+        self.ready_timeout = check_ready_timeout(ready_timeout)
         self.autostart     = bool(autostart)
         self.restart       = bool(restart)
         self.env           = dict(env) if env else None
@@ -264,28 +300,39 @@ class ExtProcessInstance:
 
     def force_stop(self):
         """ kill() an own process that is still alive. Waits (max 2 s) without holding the lock. """
+        proc = self.send_kill()
+        if proc is not None:
+            self.reap_after_kill(proc, KILL_WAIT)
+
+    def send_kill(self):
+        """ Non blocking: SIGKILL to the process group of an own living process. Returns the proc or None. """
         with self._lock:
             proc = self._proc
             if proc is None or proc.poll() is not None:
                 if self._state == STATE_STOPPING:
                     self._handle_exit(proc.returncode if proc is not None else None)
-                return
+                return None
             if not self._own:
-                return
+                return None
             logger.warning(f"ExtProc {self.name}: no end after terminate, kill (PID {proc.pid})")
             try:
-                proc.kill()
+                _signal_group(proc, kill=True)
             except OSError as ex:
                 logger.error(f"ExtProc {self.name}: kill failed: {ex}")
-                return
+                return None
+            return proc
+
+    def reap_after_kill(self, proc, timeout: float) -> bool:
+        """ Wait (without the lock) for the end of a killed process and record it """
         try:
-            proc.wait(timeout=2.0)
+            proc.wait(timeout=max(0.0, timeout))
         except subprocess.TimeoutExpired:
             logger.error(f"ExtProc {self.name}: process does not end after kill (PID {proc.pid})")
-            return
+            return False
         with self._lock:
             if self._proc is proc and self._state in (STATE_STOPPING, STATE_STARTING, STATE_RUNNING):
                 self._handle_exit(proc.returncode)
+        return True
 
     def restart(self, timeout: float = STOP_TIMEOUT, sleep=time.sleep) -> str:
         self.stop(timeout=timeout, sleep=sleep)
@@ -325,7 +372,13 @@ class ExtProcessInstance:
 
     def wait_ready(self, timeout: float, sleep=time.sleep) -> bool:
         """ Block until the instance is ready (or foreign = port usable). For port_manager. """
-        deadline = self._clock() + float(timeout)
+        try:
+            timeout = float(timeout)
+        except (TypeError, ValueError):
+            timeout = 0.0
+        if not math.isfinite(timeout):
+            timeout = READY_TIMEOUT_MAX
+        deadline = self._clock() + max(0.0, min(timeout, READY_TIMEOUT_MAX))
         while True:
             self.tick()
             with self._lock:
@@ -350,6 +403,8 @@ class ExtProcessInstance:
                 logger.error(f"ExtProc {self.name}: state listener: {ex}")
 
     def _add_log(self, line: str):
+        if len(line) > LOG_LINE_MAX:
+            line = line[:LOG_LINE_MAX] + ' [...]'
         with self._lock:
             self._log.append(line)
         if self._on_log is not None:
@@ -362,7 +417,7 @@ class ExtProcessInstance:
         self._stop_deadline = self._clock() + STOP_TIMEOUT
         self._set_state(STATE_STOPPING)
         try:
-            self._proc.terminate()
+            _signal_group(self._proc, kill=False)
         except OSError as ex:
             logger.warning(f"ExtProc {self.name}: terminate failed: {ex}")
 
@@ -497,6 +552,7 @@ class ExtProcessInstance:
             return
         logger.warning(f"ExtProc {self.name}: ended with exit code {rc}")
         if not self.spec.restart:
+            self._note = 'no automatic restart configured'
             self._set_state(STATE_CRASHED)
             self._next_restart_at = None
             return
@@ -518,7 +574,7 @@ class ExtProcessInstance:
         if stream is None:
             return
         try:
-            for raw in iter(stream.readline, b''):
+            for raw in iter(lambda: stream.readline(LOG_LINE_READ), b''):
                 line = raw.decode('utf-8', errors='replace').rstrip('\r\n')
                 self._add_log(line)
         except (OSError, ValueError):
@@ -655,9 +711,12 @@ class ExtProcessManager:
     def pending_shutdown(self) -> List[str]:
         return [inst.name for inst in self._all() if inst.pending()]
 
-    def force_shutdown(self):
-        for inst in self._all():
-            inst.force_stop()
+    def force_shutdown(self, timeout: float = KILL_WAIT):
+        """ kill all remaining own processes first, then wait for them together (review R17b D4) """
+        killed = [(inst, proc) for inst in self._all() for proc in (inst.send_kill(),) if proc is not None]
+        deadline = self._clock() + float(timeout)
+        for inst, proc in killed:
+            inst.reap_after_kill(proc, deadline - self._clock())
 
     def shutdown(self, timeout: float = STOP_TIMEOUT, sleep=time.sleep):
         """ Blocking: all own instances parallel, terminate -> timeout -> kill """
