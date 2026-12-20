@@ -489,6 +489,50 @@ def _keep_local_allow_plain(old, new):
         area_cfg['allow_plain'] = old_area.get('allow_plain') is True if isinstance(old_area, dict) else False
 
 
+# Config key -> key names that an import never takes from the file, at any depth: the local value
+# stays (missing locally: the key is left out, the default applies). notify (Headless, R22b): a
+# foreign file must not point the local bot token at another server (api_url) or other chats.
+IMPORT_LOCAL_KEYS = {
+    'notify': frozenset(('api_url', 'chat_ids')),
+}
+
+
+def _keep_local_keys(old, new, names):
+    """ new with the keys in names (at any depth) set back to their value in old """
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    for key in list(new):
+        if key in names:
+            if key in old:
+                new[key] = copy.deepcopy(old[key])
+            else:
+                del new[key]
+        else:
+            _keep_local_keys(old.get(key), new[key], names)
+    for key in names:
+        if key in old and key not in new:
+            new[key] = copy.deepcopy(old[key])
+
+
+_LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
+
+
+def _converse_links_never_switched_on(old, new):
+    """ An import never switches conversd host links on (review R21c): the master switch host_enabled
+    and each link keep 'off' unless they were on locally already (a link: same name, call, mode, port
+    and path). The file may switch them off. """
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    new['host_enabled'] = old.get('host_enabled') is True and new.get('host_enabled') is True
+    local_on = {tuple(repr(link.get(k)) for k in _LINK_ID)
+                for link in old.get('host_links') or [] if isinstance(link, dict) and link.get('enabled') is True}
+    for link in new.get('host_links') or []:
+        if isinstance(link, dict):
+            link['enabled'] = link.get('enabled') is True and tuple(repr(link.get(k)) for k in _LINK_ID) in local_on
+
+
 def _ext_process_no_autostart(imported) -> list:
     """ Copy of imported program instances with autostart switched off """
     result = copy.deepcopy(imported) if isinstance(imported, list) else []
@@ -563,6 +607,11 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
             new[key] = copy.deepcopy(imported)
     if name == 'web':
         _keep_local_allow_plain(old['web'], new['web'])
+    for key, names in IMPORT_LOCAL_KEYS.items():
+        if key in new and key in payload:
+            _keep_local_keys(old.get(key), new[key], names)
+    if 'converse' in new and 'converse' in payload:
+        _converse_links_never_switched_on(old.get('converse'), new['converse'])
     if name == 'stations':
         texts = copy.deepcopy(old.get('texts', {}))
         for call, call_texts in payload.get('texts', {}).items():
