@@ -14,8 +14,8 @@ from ax25.ax25_ports.tnc_emu.config import (
     CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES,
 )
 from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind
+from cfg.constant import CLI_TYP_TNC
 
-CLI_TYP_TNC = 'TNC'             # cfg.constant.CLI_TYP_TNC (hook T4); literal until that is merged
 TCP_PORT_RANGE = (1, 65535)
 RESYNC_RANGE = (0, 3600)
 
