@@ -71,6 +71,9 @@ Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
       id = 'xyz'; title_key = 'stat_area_xyz'; order = 40; public = False
       available()            -> (True, '') | (False, reason_key)
       metrics() / tables() / views()
+                             views() = [] : verfügbar, aber ohne Eintrag in der
+                             Navigation (nur Kacheln in der Übersicht, Daten
+                             für andere Fenster über den Hub)
       entities(entity_type, start, end) -> [Entity]
       series(Query)          -> SeriesSet
       table(table_id, start, end, entity_ids=None, limit=200) -> Table

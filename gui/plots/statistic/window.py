@@ -216,6 +216,8 @@ class StatWindow(PoPTToplevel):
             nav.delete(iid)
         self._reasons = {}
         for area in self.model.nav():
+            if area['available'] and area['id'] != OVERVIEW and not area['views']:
+                continue        # a provider without views (e.g. only overview KPIs): no empty node (APRS>STATISTIK-5)
             tags = () if area['available'] else ('off',)
             nav.insert('', tk.END, iid=area['id'], text=s(area['title_key']), open=True, tags=tags)
             if not area['available']:
