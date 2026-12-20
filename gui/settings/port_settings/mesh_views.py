@@ -1,0 +1,155 @@
+"""
+Port settings – body of a MESHTASTIC port (DEV-Meshtastic M6). Widgets only; values, checks and saving are in
+mesh_model.py. Built by PortSetTab._build_body() for the field group 'mesh'; the connection, station and
+color groups are the tab's own builders.
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from ax25.ax25_ports.mesh.config import MESH_LIMITS, CONN_TCP, CONN_SERIAL
+from ax25.ax25_ports.mesh.link import library_available
+from gui.settings.port_settings import mesh_model
+from gui.settings.port_settings.common import show_state, text_colors
+
+STATUS_MS = 2000
+
+
+class MeshSettingsView:
+    def __init__(self, tab, body, groups):
+        self._tab = tab
+        self._get = tab._get
+        self._form = tab._form['mesh']
+        self._vars = {}
+        self._after = None
+        body.columnconfigure(0, weight=3, uniform='col')
+        body.columnconfigure(1, weight=2, uniform='col')
+        left = ttk.Frame(body)
+        left.grid(row=0, column=0, sticky='nsew', padx=(0, 8))
+        right = ttk.Frame(body)
+        right.grid(row=0, column=1, sticky='nsew')
+        left.columnconfigure(0, weight=1)
+        right.columnconfigure(0, weight=1)
+        tab._build_conn(left, groups).grid(row=0, column=0, sticky='we', pady=(0, 6))
+        self._build_device(left).grid(row=1, column=0, sticky='we', pady=(0, 6))
+        self._build_mesh(left).grid(row=2, column=0, sticky='we', pady=(0, 6))
+        self._build_info(left).grid(row=3, column=0, sticky='we')
+        if 'stations' in groups:
+            tab._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
+        self._build_bridge(right).grid(row=1, column=0, sticky='we', pady=(0, 8))
+        if 'colors' in groups:
+            tab._build_colors(right).grid(row=2, column=0, sticky='we')
+        self._update_status()
+
+    # ------------------------------------------------------------------ widgets
+    def _var(self, key, cls):
+        var = cls(self._tab.tab, value=self._form[key])
+        self._vars[key] = var
+        return var
+
+    def _limit_rows(self, frame, keys, start_row=0):
+        for row, key in enumerate(keys, start=start_row):
+            _default, low, high = MESH_LIMITS[key]
+            ttk.Label(frame, text=self._tab._label(f'mesh_{key}')).grid(row=row, column=0, sticky='w', pady=2)
+            increment = 0.5 if isinstance(low, float) else 1
+            box = ttk.Spinbox(frame, from_=low, to=high, increment=increment, width=8,
+                              textvariable=self._var(key, tk.StringVar))
+            box.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+            box.bind('<KeyRelease>', self._tab.set_need_reinit)
+        return start_row + len(keys)
+
+    def _build_device(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('mesh_grp_device'), padding=(10, 4))
+        ttk.Label(frame, text=self._get('mesh_conn')).grid(row=0, column=0, sticky='w', pady=2)
+        conn = self._var('conn', tk.StringVar)
+        radios = ttk.Frame(frame)
+        radios.grid(row=0, column=1, sticky='w', padx=(6, 0))
+        for col, (value, key) in enumerate(((CONN_TCP, 'mesh_conn_tcp'), (CONN_SERIAL, 'mesh_conn_serial'))):
+            ttk.Radiobutton(radios, text=self._get(key), value=value, variable=conn,
+                            command=self._tab.set_need_reinit).grid(row=0, column=col, sticky='w', padx=(0, 12))
+        self._limit_rows(frame, mesh_model.DEVICE_KEYS, start_row=1)
+        return frame
+
+    def _build_mesh(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('mesh_grp_mesh'), padding=(10, 4))
+        row = self._limit_rows(frame, mesh_model.MESH_KEYS)
+        ttk.Label(frame, text=self._get('mesh_ax25_portnum')).grid(row=row, column=0, sticky='w', pady=2)
+        portnum = self._var('ax25_portnum', tk.StringVar)
+        radios = ttk.Frame(frame)
+        radios.grid(row=row, column=1, sticky='w', padx=(6, 0))
+        for col, (value, key) in enumerate((('private', 'mesh_portnum_private'), ('text', 'mesh_portnum_text'))):
+            ttk.Radiobutton(radios, text=self._get(key), value=value, variable=portnum,
+                            command=self._tab.set_need_reinit).grid(row=0, column=col, sticky='w', padx=(0, 12))
+        ttk.Checkbutton(frame, text=self._get('mesh_show_monitor'), variable=self._var('show_monitor', tk.BooleanVar)
+                        ).grid(row=row + 1, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        return frame
+
+    def _build_bridge(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('mesh_grp_bridge'), padding=(10, 4))
+        frame.columnconfigure(1, weight=1)
+        for row, key in enumerate(('bridge_console', 'bridge_converse')):
+            ttk.Checkbutton(frame, text=self._get(f'mesh_{key}'), variable=self._var(key, tk.BooleanVar),
+                            command=self._tab.set_need_reinit).grid(row=row, column=0, columnspan=2, sticky='w')
+        row = self._limit_rows(frame, mesh_model.BRIDGE_KEYS, start_row=2)
+        ttk.Label(frame, text=self._get('mesh_bridge_nodes'), wraplength=380, justify='left'
+                  ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(6, 2))
+        fg, bg, cursor = text_colors(frame)
+        self._nodes_text = tk.Text(frame, height=4, width=30, wrap='none', relief='flat', highlightthickness=1,
+                                   fg=fg, bg=bg, insertbackground=cursor)
+        self._nodes_text.grid(row=row + 1, column=0, columnspan=2, sticky='we')
+        self._nodes_text.insert('1.0', self._form['bridge_nodes'])
+        self._nodes_text.bind('<KeyRelease>', self._tab.set_need_reinit)
+        ttk.Label(frame, text=self._get('mesh_bridge_hint'), wraplength=380, justify='left'
+                  ).grid(row=row + 2, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        return frame
+
+    def _build_info(self, parent):
+        frame = ttk.Frame(parent)
+        frame.columnconfigure(0, weight=1)
+        ttk.Label(frame, text=self._get('mesh_hint_legal'), wraplength=520, justify='left'
+                  ).grid(row=0, column=0, sticky='w')
+        ttk.Label(frame, text=self._get('mesh_fixed_hint').format(mesh_model.fixed_hint()), wraplength=520,
+                  justify='left').grid(row=1, column=0, sticky='w', pady=(2, 0))
+        row = 2
+        ok, _reason = library_available()
+        if not ok:
+            hint = ttk.Label(frame, wraplength=520, justify='left')
+            hint.grid(row=row, column=0, sticky='w', pady=(4, 0))
+            show_state(hint, 'down', self._get('mesh_no_library'))
+            row += 1
+        self._status = ttk.Label(frame, wraplength=520, justify='left')
+        self._status.grid(row=row, column=0, sticky='w', pady=(4, 0))
+        return frame
+
+    # ------------------------------------------------------------------ live status
+    def _update_status(self):
+        self._after = None
+        values = mesh_model.status_values(self._tab._live_port())
+        try:
+            if values is None:
+                show_state(self._status, 'off', self._get('mesh_status_off'))
+            else:
+                show_state(self._status, 'up' if values[0] == 'connected' else 'down',
+                           self._get('mesh_status').format(*values))
+            self._after = self._status.after(STATUS_MS, self._update_status)
+        except tk.TclError:
+            self._after = None
+
+    def stop(self):
+        if self._after is not None:
+            try:
+                self._status.after_cancel(self._after)
+            except tk.TclError:
+                pass
+            self._after = None
+
+    # ------------------------------------------------------------------ form
+    def sync(self, form_mesh: dict):
+        for key, var in self._vars.items():
+            try:
+                form_mesh[key] = var.get()
+            except tk.TclError:
+                continue
+        try:
+            form_mesh['bridge_nodes'] = self._nodes_text.get('1.0', 'end-1c')
+        except tk.TclError:
+            pass

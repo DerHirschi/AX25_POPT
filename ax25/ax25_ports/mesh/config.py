@@ -61,7 +61,8 @@ MESH_LIMITS = dict(
     bridge_idle_logout=(1800, 60, 86400),
     converse_channel=(0, 0, 32767),
 )
-_FLOAT_KEYS = ('tx_gap', 'reconnect_min', 'reconnect_max', 'connect_timeout')
+FLOAT_KEYS = ('tx_gap', 'reconnect_min', 'reconnect_max', 'connect_timeout')
+_FLOAT_KEYS = FLOAT_KEYS
 
 
 def getNew_mesh_cfg() -> dict:

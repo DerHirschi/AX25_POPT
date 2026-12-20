@@ -17,6 +17,7 @@ import time
 from ax25.ax25_ports.telnet.config import FIXED_PORT_PARAMS, TELNET_LIMITS, DEFAULT_BIND, DEFAULT_TCP_PORT, \
     PORT_TYPE as TELNET_TYPE, normalize_telnet_cfg, validate_telnet_cfg
 from cfg.constant import KISSDEVICES, MULTI_CH_TNC_DEV, CLI_TYP_NODE
+from gui.settings.port_settings import mesh_model
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -31,6 +32,7 @@ KIND_BY_TYPE = {
     'TNC-EMU-TCP-SRV': 'tnc_emu',
     'TNC-EMU-TCP-CL': 'tnc_emu',
     TELNET_TYPE: 'telnet',
+    mesh_model.PORT_TYPE: mesh_model.KIND,
 }
 
 # kind -> field groups / single fields shown in the tab
@@ -45,6 +47,7 @@ GROUPS = {
     'master':  {'conn', 'kiss', 'ax25', 'stations', 'colors'},
     'slave':   {'conn', 'kiss', 'ax25', 'stations', 'colors'},
     'telnet':  {'conn', 'param2', 'telnet', 'colors'},
+    mesh_model.KIND: mesh_model.GROUPS,
     'none':    {'ax25', 'stations', 'colors'},
 }
 
@@ -56,6 +59,7 @@ PARAM_LABELS = {
     'kernel':  ('pset_interface', ''),
     'tnc_emu': ('address', 'pset_tcp_port'),
     'telnet':  ('tn_bind', 'pset_tcp_port'),
+    mesh_model.KIND: mesh_model.PARAM_LABELS,
 }
 
 PACLEN_RANGE = (30, 256)
@@ -135,6 +139,8 @@ def connection_values(kind: str, cfg: dict, platform: str = 'linux'):
         return host or 'ax0', port_str
     if kind == 'telnet':
         return host or DEFAULT_BIND, str(port or DEFAULT_TCP_PORT)
+    if kind == mesh_model.KIND:
+        return mesh_model.connection_values(cfg)
     return None, None
 
 
@@ -170,6 +176,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         stations=[call for call in station_keys if call in cfg.get('parm_StationCalls', [])],
         station_list=bool(station_list),
         telnet=telnet_form(cfg.get('parm_telnet', {})),
+        mesh=mesh_model.mesh_form(cfg.get(mesh_model.CFG_KEY, {})),
     )
 
 
@@ -295,6 +302,8 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         new['parm_telnet'] = telnet_cfg
         new.update(FIXED_PORT_PARAMS)
         new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
+    if kind == mesh_model.KIND:
+        mesh_model.apply_to_cfg(new, form, errors)
     return new, errors
 
 
