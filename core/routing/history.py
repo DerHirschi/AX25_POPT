@@ -18,6 +18,13 @@ counts and maxima only, no stored means, so hours add up to days):
     link_min               {link: [minutes up, minutes seen]} availability per link (minute tick)
     rtt                    {link: [sum, count, max]} measured L3RTT / L+ round trip, unit 10 ms
 
+Hour record fields of R3 (2026-12-20, link round trip graph of DEV-Statistik):
+    rtt                    {link: [sum, count, max, min]} - 4th element new; R2 records have 3
+    rtt_h                  {link: [n0 .. n7]} round trips per class RTT_CLASSES (10 ms):
+                           <10, <20, <50, <100, <200, <500, <1000, >=1000 (0.1 s .. 10 s)
+    his_q                  {link: [min, max]} quality the neighbour reported in its L3RTT
+                           (TNN srtt: half round trip, 10 ms), not the broadcast qualities
+
 Thread model: HourStats and RoutingHistory.event()/hour() are called by the routing worker
 (db.lock held) and only put lines into a queue. The writer thread does all file I/O
 (buffered, at most FLUSH_SEC old). load_history() reads the files in a GUI helper thread.
@@ -26,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import bisect
 import threading
 import time
 from collections import deque
@@ -36,6 +44,7 @@ FLUSH_SEC = 60
 FLAP_WINDOW = 600           # s: node lost and learned again within this time = one flap
 FLAP_TOP = 20               # nodes per hour with their own flap count (the rest as one sum)
 RECENT_HOURS = 24           # closed hours kept in memory (CLI ROUTING FLAP, no file I/O in the worker)
+RTT_CLASSES = (10, 20, 50, 100, 200, 500, 1000)    # 10 ms: upper bounds of rtt_h classes 0..6
 COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
 LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text starts with the link call
 
@@ -58,6 +67,11 @@ def link_of(kind: str, text: str) -> str:
     return ''
 
 
+def rtt_class(rtt: int) -> int:
+    """Index of the rtt_h class of a round trip time (10 ms)."""
+    return bisect.bisect_right(RTT_CLASSES, int(rtt))
+
+
 class HourStats:
     """Counters of the running hour (worker)."""
 
@@ -69,7 +83,9 @@ class HourStats:
         self.nodes_max = None
         self.flaps = {}                # node -> n
         self.link_min = {}             # link -> [minutes up, minutes seen]
-        self.rtt = {}                  # link -> [sum, count, max] (10 ms)
+        self.rtt = {}                  # link -> [sum, count, max, min] (10 ms)
+        self.rtt_h = {}                # link -> [n0 .. n7] (RTT_CLASSES)
+        self.his_q = {}                # link -> [min, max] reported by the neighbour (10 ms)
 
     def count(self, kind: str, link: str = '', num: int = 1):
         self.counts[kind] = self.counts.get(kind, 0) + num
@@ -94,11 +110,22 @@ class HourStats:
         rtt = int(rtt)
         entry = self.rtt.get(link)
         if entry is None:
-            self.rtt[link] = [rtt, 1, rtt]
+            self.rtt[link] = [rtt, 1, rtt, rtt]
         else:
             entry[0] += rtt
             entry[1] += 1
             entry[2] = max(entry[2], rtt)
+            entry[3] = min(entry[3], rtt)
+        self.rtt_h.setdefault(link, [0] * (len(RTT_CLASSES) + 1))[rtt_class(rtt)] += 1
+
+    def add_his_q(self, link: str, quality: int):
+        quality = int(quality)
+        entry = self.his_q.get(link)
+        if entry is None:
+            self.his_q[link] = [quality, quality]
+        else:
+            entry[0] = min(entry[0], quality)
+            entry[1] = max(entry[1], quality)
 
     def top_flaps(self, num: int = FLAP_TOP) -> tuple:
         """({node: n} of the num nodes that flapped most, sum of the others)."""
@@ -124,7 +151,9 @@ class HourStats:
                     check=dict(check), traffic=traffic.get('traffic', {}), ports=traffic.get('ports', {}),
                     flaps=flaps, flaps_rest=rest, flaps_via=flaps_via,
                     link_min={k: list(v) for k, v in self.link_min.items()},
-                    rtt={k: list(v) for k, v in self.rtt.items()})
+                    rtt={k: list(v) for k, v in self.rtt.items()},
+                    rtt_h={k: list(v) for k, v in self.rtt_h.items()},
+                    his_q={k: list(v) for k, v in self.his_q.items()})
 
 
 class RoutingHistory:
@@ -155,6 +184,11 @@ class RoutingHistory:
     def rtt(self, link: str, value: int):
         """Worker: a measured round trip time of a link (10 ms)."""
         self.hour.add_rtt(link, value)
+
+    def his_quality(self, link: str, value: int):
+        """Worker: quality the neighbour reported in its L3RTT (10 ms, half round trip)."""
+        if value > 0:
+            self.hour.add_his_q(link, value)
 
     def _node_change(self, kind: str, node: str, now: float | None = None):
         """node- remembers the time; node+ within FLAP_WINDOW counts one flap."""
