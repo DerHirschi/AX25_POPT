@@ -15,10 +15,8 @@ from prp.prp_admin.prp_admin_modules import prpAdminMod_log, prpAdminMod_files
 from prp.prp_admin.prp_admin_modules.prpAdminMod_log import AdminLogModule
 from tests.test_prp_admin_client import _pair
 from prp.prp_admin import prpAdmin_handler
-import pytest
 
 
-@pytest.fixture(autouse=True)
 def _encode_inline(monkeypatch, request):
     # Die Teil-/Fortschrittstests laufen Schritt für Schritt: Kodierung synchron im Aufrufer
     if 'background' not in request.node.name:
@@ -340,3 +338,9 @@ def test_background_too_big_response_is_refused(monkeypatch):
     sv.prp_admin.send_response(({'status': 'ok'}, os.urandom(5000)), sub_op_id=3, seq=77)
     assert len(sent) == 1 and b'too big' in sent[0]
     assert not sv.prp_admin._encoding
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals(), fixtures={'_encode_inline': _encode_inline}, autouse=('_encode_inline',))

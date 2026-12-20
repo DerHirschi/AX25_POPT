@@ -23,6 +23,7 @@ TIME_SERIES = ('timeseries', 'stacked', 'bar')
 PIE_TOP = 6
 SEVERITY_TAG = {'warn': ('wait',), 'alarm': ('down',)}     # palette tags of SortableTree
 BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this many lines are shown
+MARKS_WITH_LINES = 12       # more event marks in one chart: triangles only
 SERIES_COLORS = ('static', 'up', 'wait', 'down', 'own', 'hidden', 'probation', 'off')
 
 
@@ -249,18 +250,24 @@ class ChartPanel(ttk.Frame, _Themed):
             pos = fmt.bucket_pos(self._buckets, ev.ts)
             if pos is None:
                 continue
-            color = sev_color.get(ev.severity, self.fg)
-            ax.axvline(pos, color=color, linewidth=1.4, alpha=0.9)
-            ax.plot([pos], [1.0], marker='v', markersize=7, color=color, transform=ax.get_xaxis_transform(),
-                    clip_on=False)
-            self.marks.append((pos, ev.kind, ev.entity_id))
+            self.marks.append((pos, ev.kind, ev.entity_id, sev_color.get(ev.severity, self.fg)))
+        many = len(self.marks) > MARKS_WITH_LINES
+        for pos, _kind, _entity, color in self.marks:
+            if not many:            # many marks: only the triangles on top, lines would hide the data
+                ax.axvline(pos, color=color, linewidth=1.4, alpha=0.9)
+            ax.plot([pos], [1.0], marker='v', markersize=5 if many else 7, color=color,
+                    transform=ax.get_xaxis_transform(), clip_on=False)
+        self.marks = [m[:3] for m in self.marks]
 
     def _finish_time(self, ax, result, unit, xs, legend=False):
         n = len(xs)
+        lim = ax.dataLim
+        if lim.y0 == 0 and lim.y1 == 0:
+            ax.set_ylim(0, 1)               # only zeros: no axis around 0 with negative values
         if self._opt('events'):
             self._draw_events(ax)
         labels = fmt.bucket_labels(self._buckets, result.resolution)
-        step = max(1, n // 6)
+        step = max(1, n // 6, -(-n // self._max_ticks(ax, labels)))
         ax.set_xticks(xs[::step])
         ax.set_xticklabels(labels[::step], fontsize=7)
         ax.set_xlim(-0.5, n - 0.5)
@@ -275,6 +282,12 @@ class ChartPanel(ttk.Frame, _Themed):
         if self._on_zoom and n > 2:
             self._selector = SpanSelector(ax, self._zoomed, 'horizontal', useblit=False, minspan=1.0,
                                           props={'alpha': 0.2, 'facecolor': self.colors[0]})
+
+    def _max_ticks(self, ax, labels) -> int:
+        """ how many x labels fit next to each other (font size 7, about 5 px per character) """
+        width = self.fig.get_figwidth() * self.fig.dpi * ax.get_position().width
+        longest = max((len(str(lb)) for lb in labels), default=1)
+        return max(2, int(width // (longest * 5 + 12)))
 
     def _zoomed(self, xmin, xmax):
         if not self._buckets:

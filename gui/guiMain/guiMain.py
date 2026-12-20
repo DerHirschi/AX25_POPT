@@ -741,9 +741,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def init_popt_remote_task(self, uid: str):
         self._remote_mon_pack_buff.init_uid(uid)
-        # Update Remote Mon GUI if open
-        if hasattr(self.toplevel_manager.prp_remote_win, 'prp_connection_init'):
-            self.toplevel_manager.prp_remote_win.prp_connection_init(uid)
 
     # === TX Cmds
     """

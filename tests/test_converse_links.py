@@ -530,7 +530,7 @@ class TestSysopInterface(TestTransport):
         lc.set_hostname('cb0xyz')
         self.store['hostname'] = ''
         lc.reload_cfg()
-        self.assertEqual(lc.host_status()['hostname'], 'md1nod')
+        self.assertEqual(lc.engine.hostname, 'md1nod')         # Review CONVERSE-10: never empty
         self.connect()
         self.store['hostname'] = 'other'
         lc.reload_cfg()

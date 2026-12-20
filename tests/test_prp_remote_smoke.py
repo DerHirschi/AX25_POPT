@@ -20,3 +20,9 @@ def test_prpremote_builds_without_l3_scheduler():
         raise AssertionError(f'PRPremote-Aufbau: {e!r}')
     assert p.prp_tx_scheduler is None
     assert p.prp_auth.admin_sig is not None
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())
