@@ -559,7 +559,7 @@ def load_stats(sec, range_key: str, snap_hours: list, now=None) -> dict:
 # logins/console as one node with a small circle each, and IP clients PoPT does not watch (roadmap S8).
 LOGIN_SERVICES = ('sys_login', 'prp', 'cli')
 RADIO_SERVICE = 'ax25'
-UNWATCHED_CLIENTS = ('kiss_tcp', 'agwpe', 'aprs_is', 'mqtt')
+UNWATCHED_CLIENTS = ('kiss_tcp', 'tnc_emu_cl', 'agwpe', 'aprs_is', 'mqtt')   # tnc_emu_cl: port type TNC-EMU-TCP-CL
 # Event kinds a service can produce: decides which rules for all services ('*') matter for its line.
 # A service not listed here gets every rule for all services.
 SERVICE_EVENTS = {

@@ -348,6 +348,7 @@ _DE_EN = {
     'sec_svc_prp': ('PRP-Login', 'PRP login'),
     'sec_svc_cli': ('Konsole', 'Console'),
     'sec_svc_kiss_tcp': ('KISS-TCP', 'KISS TCP'),
+    'sec_svc_tnc_emu_cl': ('TNC-EMU-Client', 'TNC-EMU client'),
     'sec_svc_agwpe': ('AGWPE', 'AGWPE'),
     'sec_svc_aprs_is': ('APRS-IS', 'APRS-IS'),
     'sec_svc_mqtt': ('MQTT', 'MQTT'),
@@ -355,6 +356,17 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP – filled by the translation step; missing keys use EN.
 _OTHER = {
+    'sec_svc_tnc_emu_cl': (
+        'TNC-EMU-client',
+        'Client TNC-EMU',
+        'Klient TNC-EMU',
+        'Klient TNC-EMU',
+        'Cliente TNC-EMU',
+        'Client TNC-EMU',
+        'Клиент TNC-EMU',
+        'Клієнт TNC-EMU',
+        'Cliente TNC-EMU',
+    ),
     'sec_win_title': (
         'Beveiliging – blokkades, gebeurtenissen, verkeer',
         'Sécurité – bannissements, événements, trafic',
