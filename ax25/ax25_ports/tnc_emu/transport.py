@@ -10,10 +10,13 @@ All transports have the same small interface, used from the port thread only:
     on_client               callback(connected: bool, peer: str) on every change of 'connected'
 """
 import os
+import queue
 import re
 import select
 import socket
+import threading
 import time
+from collections import deque
 
 from cfg.logger_config import logger
 from core.security import get_security
@@ -30,6 +33,9 @@ def norm_bind(text) -> str:
         return '127.0.0.1'
     return text
 SER_REOPEN = 5.0                # seconds between tries to reopen a lost serial device
+SER_BUSY = 60.0                 # serial: a client counts as present this long after its last byte (PRIO 35)
+LOCAL_IN_MAX = 64              # local terminal: input chunks waiting for the port thread
+LOCAL_OUT_MAX = 65536          # local terminal: output bytes kept for the window (oldest dropped)
 SER_POLL = 0.05                 # read timeout of the serial device (poll() waits at most this)
 TCP_DEFAULT_PORT = 10093
 
@@ -116,6 +122,12 @@ class BaseTransport:
         self.on_client = None
         self.rx_bytes = 0
         self.tx_bytes = 0
+        self.last_rx = 0.0          # time.monotonic() of the last received bytes
+        self.suspended = False      # the local terminal window has the port: no new external client
+
+    def occupant(self) -> str:
+        """ Who uses the port from outside, '' if nobody (local terminal window: PRIO 35). """
+        return f'{self.kind} {self.peer}' if self.connected else ''
 
     def _set_client(self, connected: bool, peer: str = ''):
         if connected == self.connected and (not connected or peer == self.peer):
@@ -216,9 +228,9 @@ class TcpTransport(BaseTransport):
             logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: accept failed: {ex}')
             return
         ip = addr[0]
-        if self.client is not None or not self.sec.accept(SEC_SERVICE, ip, port_id=self.port_id):
+        if self.client is not None or self.suspended or not self.sec.accept(SEC_SERVICE, ip, port_id=self.port_id):
             self.refused += 1
-            why = 'second client' if self.client is not None else 'security'
+            why = 'second client' if self.client is not None else 'local terminal' if self.suspended else 'security'
             logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: client {ip} refused ({why})')
             try:
                 conn.close()
@@ -265,6 +277,7 @@ class TcpTransport(BaseTransport):
             self._accept()
         if data:
             self.rx_bytes += len(data)
+            self.last_rx = time.monotonic()
             self.sec.count(SEC_SERVICE, self.peer, rx=len(data), port_id=self.port_id)
             data = self._check_http(data)
             if data and not self._check_head(data):
@@ -439,6 +452,7 @@ class PtyTransport(BaseTransport):
         if data:
             self._set_client(True, self.slave_name)
             self.rx_bytes += len(data)
+            self.last_rx = time.monotonic()
         return data
 
     def write(self, data: bytes) -> bool:
@@ -487,6 +501,12 @@ class SerialTransport(BaseTransport):
         self.serial = None
         self.clock = clock
         self._next_try = 0.0
+
+    def occupant(self) -> str:
+        """ An open serial line is always 'connected': a client counts only while it sent lately. """
+        if self.serial is None or not self.last_rx or self.clock() - self.last_rx > SER_BUSY:
+            return ''
+        return f'serial {self.device}'
 
     def _open_device(self):
         import serial
@@ -544,6 +564,8 @@ class SerialTransport(BaseTransport):
             self._lost(ex)
             return b''
         self.rx_bytes += len(data)
+        if data:
+            self.last_rx = self.clock()
         return data
 
     def write(self, data: bytes) -> bool:
@@ -554,6 +576,79 @@ class SerialTransport(BaseTransport):
         except Exception as ex:
             self._lost(ex)
             return False
+        self.tx_bytes += len(data)
+        return True
+
+
+# ------------------------------------------------------------------------------------- local window
+class LocalTransport(BaseTransport):
+    """ The TNC terminal window of PoPT as the client (PRIO 35): no socket, two buffers.
+    GUI thread: send(), take(), closed. Port thread: open(), poll(), write(), close(). """
+    kind = 'local'
+    PEER = 'PoPT terminal'
+
+    def __init__(self, port_id: int = -1):
+        super().__init__({}, port_id)
+        self._in = queue.Queue(maxsize=LOCAL_IN_MAX)
+        self._out = deque()
+        self._out_len = 0
+        self._lock = threading.Lock()
+        self.out_dropped = 0
+        self.closed = False
+
+    # GUI thread
+    def send(self, data: bytes) -> bool:
+        if self.closed or not data:
+            return False
+        try:
+            self._in.put_nowait(bytes(data))
+        except queue.Full:
+            return False
+        return True
+
+    def take(self) -> bytes:
+        with self._lock:
+            data = b''.join(self._out)
+            self._out.clear()
+            self._out_len = 0
+        return data
+
+    # port thread
+    def open(self):
+        self.closed = False
+        self._set_client(True, self.PEER)
+
+    def close(self):
+        self.closed = True
+        self._set_client(False)
+
+    def poll(self, timeout: float = 0.0) -> bytes:
+        try:
+            data = self._in.get(timeout=timeout) if timeout > 0 else self._in.get_nowait()
+        except queue.Empty:
+            return b''
+        chunks = [data]
+        while True:
+            try:
+                chunks.append(self._in.get_nowait())
+            except queue.Empty:
+                break
+        data = b''.join(chunks)
+        self.rx_bytes += len(data)
+        self.last_rx = time.monotonic()
+        return data
+
+    def write(self, data: bytes) -> bool:
+        if not self.connected or not data:
+            return False
+        data = bytes(data)
+        with self._lock:
+            self._out.append(data)
+            self._out_len += len(data)
+            while self._out_len > LOCAL_OUT_MAX and len(self._out) > 1:
+                old = self._out.popleft()
+                self._out_len -= len(old)
+                self.out_dropped += len(old)
         self.tx_bytes += len(data)
         return True
 
