@@ -225,3 +225,70 @@ class TestTracerSendLock(_Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestMessageTxPath(_Base):
+    """ PRIO 32 S3: no '*' (H-bit), no TCPIP/TCPXX, no q-construct + IGate call in a path we send """
+    digi = dict(digi_ports=[])
+
+    def test_clean_tx_path(self):
+        from ax25aprs.aprs_sms import clean_tx_path
+        self.assertEqual(clean_tx_path(['MD1DIG*', 'WIDE2-1*', 'WIDE2-1']), ['MD1DIG', 'WIDE2-1', 'WIDE2-1'])
+        self.assertEqual(clean_tx_path(['MD1DIG*', 'qAR', 'MD7IG', 'MD2DIG']), ['MD1DIG', 'MD2DIG'])
+        self.assertEqual(clean_tx_path(['TCPIP*', 'qAC', 'T2TEST']), [])
+        self.assertEqual(clean_tx_path(['TCPXX*']), [])
+        self.assertEqual(clean_tx_path([' ', '', None]), [])
+        self.assertEqual(clean_tx_path(None), [])
+        self.assertEqual(clean_tx_path(['WIDE1-1', 'NOGATE']), ['WIDE1-1', 'NOGATE'])
+
+    def test_send_pn_msg_path_without_hbit(self):
+        # as the monitor's chat tab sends: path of a received message, '*' included
+        pack = {'from': 'MD9OWN', 'addresse': 'MD1AAA', 'port_id': '0', 'path': ['MD3CCC*', 'WIDE2-1*']}
+        self.main.aprs_sms.send_pn_msg(pack, 'hallo', with_ack=False)
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP MD3CCC WIDE2-1', b':MD1AAA   :hallo', False)])
+
+    def test_ack_path_without_igate_parts(self):
+        self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'qAR', 'MD7IG'], ':MD9OWN   :hi{12')
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP MD3CCC', b':MD1AAA   :ack12', False)])
+
+
+class TestChatPathChoice(unittest.TestCase):
+    """ PRIO 32 S1: the chat tab offers a fixed, ordered list - no WIDE3-3..WIDE7-7, no random default """
+
+    def setUp(self):
+        import tkinter as tk
+        from types import SimpleNamespace
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:      # pragma: no cover
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        msgs = [{'from': 'MD1AAA', 'addresse': 'MD9OWN', 'path': ['MD3CCC*', 'qAR', 'MD7IG'], 'message_text': 'x'}]
+        self.ais = SimpleNamespace(get_aprs_msg_pool=lambda: {'message': msgs, 'bulletin': []},
+                                   get_pn_msg_for_call=lambda call: msgs, sent=[])
+        self.ais.send_pn_msg = lambda pack, msg, ack: self.ais.sent.append(dict(pack))
+        manager = SimpleNamespace(aprs_pn_msg_frame=[])
+        handler = SimpleNamespace(get_aprs_ais=lambda: self.ais, get_all_ports=lambda: {},
+                                  get_gui=lambda: SimpleNamespace(toplevel_manager=manager))
+        from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
+        self.frame = APRSChatFrame(self.root, handler)
+
+    def tearDown(self):
+        import gc
+        self.root.destroy()
+        self.root = self.frame = None
+        gc.collect()
+
+    def test_presets_and_default(self):
+        from gui.aprs.guiAPRS_SMS_frame import TX_PATH_PRESETS
+        self.assertEqual(self.frame.path_var.get(), 'WIDE1-1>WIDE2-1')
+        self.frame._current_call = 'MD1AAA'
+        for _ in range(5):                                      # same result every time
+            self.frame._update_paths()
+            values = list(self.frame.path_combo['values'])
+            self.assertEqual(values, list(TX_PATH_PRESETS) + ['MD3CCC'])
+            self.assertEqual(self.frame.path_var.get(), 'WIDE1-1>WIDE2-1')
+        self.assertFalse([v for v in values if v.startswith(('WIDE3', 'WIDE4', 'WIDE5', 'WIDE6', 'WIDE7'))])
+        self.frame.path_var.set('MD3CCC')                       # user choice is kept
+        self.frame._update_paths()
+        self.assertEqual(self.frame.path_var.get(), 'MD3CCC')

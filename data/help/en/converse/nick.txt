@@ -1,0 +1,4 @@
+# PoPT converse help (nick, en) - /help in the converse, lines <= 79 chars
+@short nickname next to the callsign
+@syntax /nickname [nick]
+Without a word: the current one. /nonickname removes it.

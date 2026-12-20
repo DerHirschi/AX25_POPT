@@ -42,6 +42,11 @@ _DE_EN = {
                            ' # Note: over radio everybody could read the password.\r'),
     'bbs_alter_pw_first': ('\r # Zuerst ein Passwort setzen: A PW <Passwort>\r',
                            '\r # Set a password first: A PW <password>\r'),
+    # BBS forward settings (GUI): S&F password (OpenBCM SFPWTYPE), forward over NET/ROM L4
+    'bbs_fwd_sf_pw': ('S&F-Passwort:', 'S&F password:'),
+    'bbs_fwd_sf_pw_hint': ('Passwort = BBS-Passwort des Partners in der UserDB',
+                           "Password = the partner's BBS password in the UserDB"),
+    'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
     'bbs_alter_pw_short': ('\r # Für BAYCOM mind. 5 Zeichen ohne Leerzeichen nötig.\r',
                            '\r # BAYCOM needs at least 5 characters without blanks.\r'),
 }

@@ -126,6 +126,9 @@ class AX25DigiConnection:
             self._state_0_error()
             return
         self._tx_conn = tx_conn[0]
+        # P3f: each side of the digi is its own link with its own modulus; a caller with SABME (EAX.25) makes
+        # the onward link try SABME too (fallback to SABM), unless the onward port has eax_mode 'off'
+        self._tx_conn.eax_request = ax25_frame.ctl_byte.flag == 'SABME'
         if not self._tx_conn.new_digi_connection(self._rx_conn):
             logger.error("Digi-Error: not self._tx_conn.new_digi_connection(self._rx_conn)")
             self._state_0_error()
@@ -216,7 +219,7 @@ class AX25DigiConnection:
         self._disco_rx_conn()
 
     def _state_1_rx(self, ax25_frame):
-        if ax25_frame.ctl_byte.flag == 'SABM':
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):      # SABME: EAX.25 caller (P3f)
             if not self._tx_conn_uid:
                 logger.debug("_state_1_rx: not self._tx_conn_uid")
                 self._init_digi_conn(ax25_frame)
@@ -240,7 +243,7 @@ class AX25DigiConnection:
             # self._state_0_error()
 
     def _state_2(self, ax25_frame=None):
-        if ax25_frame.ctl_byte.flag == 'SABM':
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
             logger.debug('DIGI INIT SABM RX - state 2')
             self._last_rx = time.time()
             if self._check_txConn_state():

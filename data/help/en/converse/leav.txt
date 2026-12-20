@@ -1,0 +1,4 @@
+# PoPT converse help (leav, en) - /help in the converse, lines <= 79 chars
+@short leave a channel
+@syntax /leave [channel]
+Without a number the current one. The last channel is left with /quit.

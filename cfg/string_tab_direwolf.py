@@ -59,6 +59,11 @@ _DE_EN = {
     'dw_note': ('Hinweis', 'Note'),
     'dw_import_review': ('Importierte externe Programme starten nicht automatisch, bitte prüfen und von Hand starten: {}',
                          'Imported external programs do not start by themselves, please check and start by hand: {}'),
+    'dw_btn_end_leftover': ('Alte Instanz beenden', 'End old instance'),
+    'dw_ask_end_leftover': ('Dire Wolf vom früheren PoPT-Lauf (PID {}) beenden?\n\n'
+                            'Der Port bleibt danach zu, bis Dire Wolf hier gestartet wird.',
+                            'End Dire Wolf from the earlier PoPT run (PID {})?\n\n'
+                            'The port stays closed until Dire Wolf is started here.'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -213,6 +218,27 @@ _TR_DIREWOLF = {
                          'Импортированные внешние программы не запускаются сами, проверьте и запустите вручную: {}',
                          'Імпортовані зовнішні програми не запускаються самі, перевірте й запустіть вручну: {}',
                          'Los programas externos importados no arrancan solos; revíselos e inícielos a mano: {}'),
+    'dw_btn_end_leftover': ('Oude instantie beëindigen', 'Arrêter l’ancienne instance', 'Ukončit starou instanci',
+                            'Zakończ starą instancję', 'Encerrar instância antiga', 'Termina vecchia istanza',
+                            'Завершить старый экземпляр', 'Завершити старий екземпляр', 'Terminar instancia antigua'),
+    'dw_ask_end_leftover': ('Dire Wolf van de vorige PoPT-sessie (PID {}) beëindigen?\n\n'
+                            'De poort blijft daarna dicht tot Dire Wolf hier gestart wordt.',
+                            'Arrêter le Dire Wolf de la session PoPT précédente (PID {}) ?\n\n'
+                            'Le port reste ensuite fermé jusqu’au démarrage de Dire Wolf ici.',
+                            'Ukončit Dire Wolf z předchozího běhu PoPT (PID {})?\n\n'
+                            'Port pak zůstane zavřený, dokud zde nespustíte Dire Wolf.',
+                            'Zakończyć Dire Wolf z poprzedniego uruchomienia PoPT (PID {})?\n\n'
+                            'Port pozostanie zamknięty, aż Dire Wolf zostanie tu uruchomiony.',
+                            'Encerrar o Dire Wolf da execução anterior do PoPT (PID {})?\n\n'
+                            'A porta fica fechada até o Dire Wolf ser iniciado aqui.',
+                            'Terminare il Dire Wolf della precedente esecuzione di PoPT (PID {})?\n\n'
+                            'La porta resta chiusa finché Dire Wolf non viene avviato qui.',
+                            'Завершить Dire Wolf от прошлого запуска PoPT (PID {})?\n\n'
+                            'Порт останется закрытым, пока Dire Wolf не запущен здесь.',
+                            'Завершити Dire Wolf від попереднього запуску PoPT (PID {})?\n\n'
+                            'Порт залишиться закритим, доки Dire Wolf не запущено тут.',
+                            'Terminar el Dire Wolf de la ejecución anterior de PoPT (PID {})?\n\n'
+                            'El puerto queda cerrado hasta iniciar Dire Wolf aquí.'),
 }
 
 

@@ -1,5 +1,6 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import logging
+import logging.handlers
 import os
 import re
 import shutil
@@ -69,6 +70,19 @@ class TestMainLogFilter(unittest.TestCase):
         self.assertIn('cmd', lc.LOG_PRUNE_PREFIXES)
         self.assertTrue(lc.CMD_LOG.propagate)       # filter, not propagate=False (see _MainLogFilter)
 
+    def test_ft_log_not_in_main_log_but_own_file(self):
+        # D14 (LOGS>FILETRANSFER-2): own rotating file, created on the first line only, off by default
+        self.assertFalse(self.f.filter(_record('FileTransfer', logging.INFO)))
+        self.assertFalse(self.f.filter(_record('FileTransfer', logging.WARNING)))
+        self.assertIn('ft', lc.LOG_PRUNE_PREFIXES)
+        self.assertTrue(lc.FT_LOG.propagate)
+        h = lc.FT_LOG.handlers[0]
+        self.assertIsInstance(h, logging.handlers.RotatingFileHandler)
+        self.assertTrue(h.delay)
+        self.assertEqual((h.maxBytes, h.backupCount), (5 * 1024 * 1024, 3))
+        self.assertRegex(os.path.basename(h.baseFilename), r'^ft\d{6}\.log$')
+        self.assertFalse(lc.getNew_logging_cfg()['ft_log'])
+
     def test_bbs_and_prp_admin_from_warning(self):
         for name in ('BBS', 'PRP-Admin'):
             self.assertFalse(self.f.filter(_record(name, logging.INFO)), name)
@@ -87,13 +101,16 @@ class TestLogCfg(unittest.TestCase):
         lc.apply_logging_cfg({})
 
     def test_defaults(self):
-        self.assertEqual(lc.getNew_logging_cfg(), {'retention_days': 30, 'max_mb': 20, 'files': 5, 'cmd_log': True})
+        self.assertEqual(lc.getNew_logging_cfg(), {'retention_days': 30, 'max_mb': 20, 'files': 5, 'cmd_log': True,
+                                                   'ft_log': False})
 
     def test_normalize_clamps_and_repairs(self):
         cfg = lc.normalize_logging_cfg({'retention_days': 0, 'max_mb': 'x', 'files': 999})
-        self.assertEqual(cfg, {'retention_days': 1, 'max_mb': 20, 'files': 50, 'cmd_log': True})
+        self.assertEqual(cfg, {'retention_days': 1, 'max_mb': 20, 'files': 50, 'cmd_log': True, 'ft_log': False})
         self.assertFalse(lc.normalize_logging_cfg({'cmd_log': False})['cmd_log'])
         self.assertTrue(lc.normalize_logging_cfg({'cmd_log': 'no'})['cmd_log'])
+        self.assertTrue(lc.normalize_logging_cfg({'ft_log': True})['ft_log'])
+        self.assertFalse(lc.normalize_logging_cfg({'ft_log': 1})['ft_log'])
         self.assertEqual(lc.normalize_logging_cfg(None), lc.getNew_logging_cfg())
 
     def test_apply_sets_rotation(self):
@@ -103,7 +120,7 @@ class TestLogCfg(unittest.TestCase):
 
     def test_popt_cfg_has_log_cfg(self):
         from cfg.popt_config import POPT_CFG
-        self.assertEqual(set(POPT_CFG.get_logging_cfg()), {'retention_days', 'max_mb', 'files', 'cmd_log'})
+        self.assertEqual(set(POPT_CFG.get_logging_cfg()), {'retention_days', 'max_mb', 'files', 'cmd_log', 'ft_log'})
 
 
 class TestPruneOldLogs(unittest.TestCase):
@@ -142,6 +159,35 @@ class TestPruneOldLogs(unittest.TestCase):
 
     def test_missing_directory(self):
         self.assertEqual(lc.prune_old_logs(30, path=os.path.join(self.dir, 'nope'), now=self.now), [])
+
+
+class TestLogFileEncoding(unittest.TestCase):
+    """ F1: every PoPT log file is written as UTF-8 (Windows/C locale lost lines with e.g. Cyrillic) """
+
+    def test_all_file_handlers_utf8(self):
+        names = ['', 'PoPT', 'Logbook', 'BBS', 'PRP-Admin', 'CmdLog', 'NetRomTraffic']
+        found = 0
+        for name in names:
+            for h in logging.getLogger(name).handlers:
+                if isinstance(h, logging.FileHandler) and getattr(h, 'baseFilename', ''):
+                    if os.path.basename(h.baseFilename).startswith(('log_book', 'bbs', 'admin', 'cmd',
+                                                                    'netrom_traffic', 'popt')):
+                        found += 1
+                        self.assertEqual((h.encoding or '').lower().replace('-', ''), 'utf8', h.baseFilename)
+        self.assertGreaterEqual(found, 3)
+
+    def test_non_codepage_text_round_trip(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            path = os.path.join(tmp, 'bbs_test.log')
+            h = logging.FileHandler(path, mode='a', encoding=lc.fileHandler_bbs.encoding)
+            h.setFormatter(logging.Formatter('%(message)s'))
+            h.emit(_record(msg='Тема: привет DL1ABC'))
+            h.close()
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(f.read().strip(), 'Тема: привет DL1ABC')
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == '__main__':
