@@ -169,6 +169,10 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: pin missing")
         elif kind == 'beacon' and not act.get('beacon_id'):
             errors.append(f"action {idx + 1}: beacon_id missing")
+        elif kind == 'aprs_beacon' and not act.get('from_call'):
+            errors.append(f"action {idx + 1}: from_call missing")
+        elif kind == 'automail' and not act.get('subject'):
+            errors.append(f"action {idx + 1}: subject missing")
         elif kind == 'var' and not _VAR_NAME.match(str(act.get('name', ''))):
             errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
         elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
