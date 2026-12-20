@@ -5,7 +5,7 @@ from gui.UserDB.guiUserDBoverview import UserDBtreeview
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
 from gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg import APRS_msg_SYS_PN
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
-from gui.aprs.guiAPRS_wx_tree import WXWin
+from gui.aprs.guiAPRS_wx_win import WXWin
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_center import MSG_Center
 from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
 from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q

@@ -393,6 +393,8 @@ def getNew_maniGUI_parm():
         gui_cfg_stat_bar_bottom     = True,     # GUI-79: channel status bar below the QSO (ConnStatusBar)
         # Monitor colors per category (DEV-GUI G6b, gui/guiMain/mon_color_model.py); {} = all off
         gui_cfg_mon_cat_colors      = {},
+        # APRS weather window (DEV-APRS G2, gui/aprs/wx_view_model.getNew_wx_gui_cfg); {} = defaults
+        gui_aprs_wx                 = {},
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,
