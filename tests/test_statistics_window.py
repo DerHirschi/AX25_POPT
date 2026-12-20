@@ -173,6 +173,20 @@ class TestStatWindow(unittest.TestCase):
         self.assertFalse(self.win._missed_refresh)
         self.win._inbox.get_nowait()
 
+    def test_no_unthemed_tk_background_shows(self):
+        # awdark: white stripes were the tk.Toplevel background between padded children
+        kids = [w for w in self.win.winfo_children() if w.winfo_class() != 'Menu']
+        self.assertEqual(kids, [self.win.content])
+        self.assertEqual(self.win.content.winfo_class(), 'TFrame')
+        info = self.win.content.pack_info()
+        self.assertEqual((str(info['padx']), str(info['pady'])), ('0', '0'))
+        self.win.model.select('ports', 'traffic')
+        self.root.update()
+        for widget in self.win._widgets.values():
+            canvas = getattr(widget, 'canvas', None)
+            if canvas is not None:
+                self.assertEqual(int(canvas.get_tk_widget().cget('highlightthickness')), 0)
+
     def test_close_cancels_timers_and_deregisters(self):
         self.assertTrue(self.win._after_ids)
         gen = self.win._gen

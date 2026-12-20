@@ -71,7 +71,11 @@ class StatWindow(PoPTToplevel):
         data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
         menubar.add_cascade(label=s('data'), menu=data_menu, underline=0)
         self.config(menu=menubar)
-        bar = ttk.Frame(self)
+        # one ttk frame over the whole window: the paddings below show the theme background, not the
+        # unthemed tk.Toplevel one (white stripes under awdark, KOORDINATION>STATISTIK-22)
+        root = self.content = ttk.Frame(self)
+        root.pack(fill=tk.BOTH, expand=True)
+        bar = ttk.Frame(root)
         bar.pack(fill=tk.X, padx=4, pady=(4, 0))
         self._period_btn = {}
         for name in PERIOD_NAMES:
@@ -88,7 +92,7 @@ class StatWindow(PoPTToplevel):
         self._back_btn.pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT, padx=(4, 0))
 
-        bar2 = ttk.Frame(self)
+        bar2 = ttk.Frame(root)
         bar2.pack(fill=tk.X, padx=4, pady=(2, 4))
         ttk.Label(bar2, text=s('stat_win_resolution')).pack(side=tk.LEFT)
         self._res_var = tk.StringVar(self, value='auto')
@@ -104,7 +108,7 @@ class StatWindow(PoPTToplevel):
         self._cmp.bind('<<ComboboxSelected>>',
                        lambda _e: self._call(self.model.set_compare, COMPARE_MODES[self._cmp.current()]))
 
-        pane = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
+        pane = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
         nav_frame = ttk.Frame(pane)
         self._nav = ttk.Treeview(nav_frame, show='tree', selectmode='browse')
@@ -116,7 +120,7 @@ class StatWindow(PoPTToplevel):
         self.body = ttk.Frame(pane)
         pane.add(self.body, weight=5)
 
-        self._status = ttk.Label(self, text='', anchor=tk.W)
+        self._status = ttk.Label(root, text='', anchor=tk.W)
         self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
 
     def _reset_port_stat(self):

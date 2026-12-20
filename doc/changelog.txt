@@ -111,6 +111,8 @@ Fixes:
   als Kacheln mit den Kennzahlen dieser Ansicht statt als leerer Graph.
 - Statistik-Fenster: Der Hinweis, warum ein Bereich nicht verfügbar ist, bleibt in der Statuszeile stehen
   und wird nicht mehr von später eintreffenden Daten überschrieben.
+- Statistik-Fenster: Keine weißen Ränder mehr unter dunklen Themes (awdark): Zwischen den Leisten schien
+  der helle Fensterhintergrund durch; die Graphen haben keinen hellen Fokusrahmen mehr.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des

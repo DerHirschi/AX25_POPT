@@ -73,6 +73,8 @@ class ChartPanel(ttk.Frame, _Themed):
         self.fig = Figure(figsize=(5, 2.6), dpi=90)
         self.fig.set_facecolor(self.bg)
         self.canvas = FigureCanvasTkAgg(self.fig, master=self)
+        # tk.Canvas: no light focus frame, theme colour behind the figure (awdark)
+        self.canvas.get_tk_widget().configure(highlightthickness=0, borderwidth=0, background=self.bg)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.result = None
         self.compare = None
