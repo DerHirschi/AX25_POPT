@@ -138,17 +138,13 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(ret['status'], 'error')
         self.assertEqual(self.cfg.get_CFG_MH(), before)
 
-    # -- security: checked before storing, applied through SecurityAdmin -------
-    def test_security_through_admin(self):
-        ret = self._set('security', self.cfg.get_security_cfg())
-        self.assertEqual(ret['apply'], 'live')
-        self.assertEqual(self.sec_admin.calls[0][0], 'set_cfg')
-
-    def test_invalid_security_changes_nothing(self):
+    # -- security: local only (SECURITY>PRP-2/-3) ----------------------------------
+    def test_security_not_writable_remotely(self):
         before = self.cfg.get_security_cfg()
-        with patch('core.security.config.validate_security_cfg', return_value=[('rules', 'bad')]):
-            ret = self._set('security', dict(before))
-        self.assertEqual(ret['status'], 'error')
+        for key, value in (('security', dict(before)), ('security.enabled', False)):
+            ret = self._set(key, value)
+            self.assertEqual(ret['status'], 'error', key)
+        self.assertEqual(self.cfg.get_security_cfg(), before)
         self.assertEqual(self.sec_admin.calls, [])
 
     # -- list sections ---------------------------------------------------------

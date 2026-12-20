@@ -396,6 +396,7 @@ class PRPAdminHandler:
         if needs_login(sub_op_id, op) and not self.remote_logged_in:
             logger.warning(f"PRP Admin [{uid}]: {SUB_OP_NAME.get(sub_op_id, sub_op_id)} '{op}' "
                            f"refused: login required")
+            self._report_denied(sub_op_id)
             self.send_response(json.dumps({"status": "error", "reason": "login required"},
                                           separators=(',', ':')).encode('utf-8'),
                                sub_op_id=sub_op_id, seq=request_seq)
@@ -413,6 +414,16 @@ class PRPAdminHandler:
         except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
             self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
+
+    def _report_denied(self, sub_op_id):
+        """ SECURITY>PRP-3 KANN 1: refused for missing login -> security event (rule cmd_probe counts it,
+        the sysop sees probing in the security window). Never blocks, never raises. """
+        try:
+            from core.security import report_conn
+            conn = getattr(self._prp_root, 'connection', None) or self._prp_root
+            report_conn(conn, 'prp', 'cmd_denied', cmd=SUB_OP_NAME.get(sub_op_id, str(sub_op_id)))
+        except Exception as ex:      # the security layer must never break the admin protocol
+            logger.debug(f"PRP Admin: security report failed: {ex!r}")
 
     def _normalize_request(self, uid, sub_op_id, payload, request_seq):
         """

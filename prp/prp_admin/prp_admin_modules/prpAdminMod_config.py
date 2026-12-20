@@ -36,9 +36,11 @@ _RESETTABLE_KEYS = frozenset({
 # and its whitelist, and the rights tables. A whole 'prp_cfg' keeps the local admin_run_cmd* values.
 # 'glb_rights' is the config key behind POPT_CFG.global_rights (remote_access_allowed, default_level, ...)
 # CONFIG>PRP-2: external programs (Direwolf ext_process: exe, args, autostart) and the database access
-# start programs or hold credentials - set locally only (until the central schema says 'remote')
+# start programs or hold credentials - set locally only (until the central schema says 'remote').
+# SECURITY>PRP-2/-3: 'security' too - whoever controls the protection layer (enabled, tx_block,
+# protect/trusted networks, rules) does it locally only, like the rights tables.
 _PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights',
-                                 'ext_process', 'db_cfg', 'db_maint_cfg'})
+                                 'ext_process', 'db_cfg', 'db_maint_cfg', 'security'})
 _PROTECTED_PRP_PREFIX = 'admin_run_cmd'
 
 

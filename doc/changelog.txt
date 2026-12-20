@@ -43,7 +43,9 @@ Neu:
   * Dateien und Netzadressen von Pipes (TX-/RX-Datei, Backend, Adresse) lassen sich nicht per Fernwartung
     ändern, sonst ließe sich jede Datei über Funk lesen oder schreiben. Die übrigen Pipe-Werte schon.
     Ebenso nur lokal: externe Programme (ext_process, Zuordnung eines Ports zu einem externen Programm),
-    die Datenbank-Zugangsdaten (db_cfg, db_maint_cfg) und der Empfangsordner des Dateitransfers.
+    die Datenbank-Zugangsdaten (db_cfg, db_maint_cfg), der Empfangsordner des Dateitransfers und die
+    Einstellungen des Schutzsystems (security). Abgelehnte Admin-Befehle ohne Anmeldung erscheinen als
+    Ereignis im Sicherheitsfenster.
   * Stationstexte (ctext, btext ...) per Fernwartung nur für gültige Rufzeichen. Vorher ließ sich mit
     '..' im Rufzeichen eine beliebige .ctx-/.btx-Datei lesen und schreiben.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
@@ -52,13 +54,13 @@ Fixes:
 - PRP-Admin Konfiguration per Fernwartung: Eine Änderung wurde bisher nur gespeichert und wirkte meist erst
   nach einem Neustart; bei MCast und MH-Alarmen ging sie sogar wieder verloren (das Programm schrieb beim
   nächsten Autosave seinen alten Stand zurück). Jetzt übernimmt die Gegenstation die Änderung wie die lokalen
-  Einstellungen sofort (Baken, APRS, BBS, Converse, Routing, Security, GPIO, MCast, MH, RX-Echo, Log) und
+  Einstellungen sofort (Baken, APRS, BBS, Converse, Routing, GPIO, MCast, MH, RX-Echo, Log) und
   meldet zurück, ob sie sofort wirkt, nur für neue Verbindungen gilt oder einen Neustart braucht. Das
   Admin-Fenster zeigt das an. Ports und Portgruppen: vorerst "erst nach Neustart".
   Außerdem: Ein Feld in einer Liste (z. B. einer Bake) ersetzte die ganze Bake; "Zurücksetzen" der Baken
   löschte alle Baken (geht nicht mehr); ganze Port-Abschnitte ließen sich nicht speichern; Programmzustand
   und Laufzeitdaten (Erst-Einrichtung, Schema-Version, Statistiken) sind nicht mehr schreibbar; ungültige
-  Security- und MH-Werte werden abgelehnt, statt gespeichert zu werden.
+  MH-Werte werden abgelehnt, statt gespeichert zu werden.
 - PRP-Admin Reboot/Herunterfahren: Die Gegenstelle bekam immer "ok", auch wenn der Befehl gar nicht
   ausgeführt werden durfte (sudo fragte nach einem Passwort und hing oder scheiterte still). Jetzt wird
   vorher geprüft, ob reboot bzw. poweroff ohne Passwort erlaubt ist (sudo -n -l). Wenn nicht, kommt eine

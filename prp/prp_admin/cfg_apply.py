@@ -110,8 +110,6 @@ def write_section(cfg, top_key: str, value):
             cfg.set_port_CFG_fm_id(int(port_id), conf)
     elif top_key == 'routing':
         cfg.set_routing_cfg(value)
-    elif top_key == 'security':
-        cfg.set_security_cfg(value)
     elif top_key == 'log_cfg':
         cfg.set_logging_cfg(value)           # applies file sizes too
     elif top_key == 'rx_echo_cfg':
@@ -152,11 +150,6 @@ def _call_hook(name, fnc, in_thread=False):
 def check_section(core, top_key: str, value):
     """ -> None or error text, before anything is stored. Sections whose service checks the values
     itself are checked here, so an invalid remote value changes nothing. """
-    if top_key == 'security':
-        from core.security.config import validate_security_cfg
-        errors = validate_security_cfg(value)
-        if errors:
-            return 'security: ' + '; '.join(f'{p}: {m}' for p, m in errors[:5])
     if top_key == 'mh_cfg':
         mh = _service(core, 'get_MH')
         if mh is not None and hasattr(mh, 'set_alarm_cfg'):
@@ -195,7 +188,6 @@ def apply_section(core, top_key: str, cfg):
         'mcast_cfg':    ('mcast', lambda: _service(core, 'get_mcast_server').reinit_mcast_cfgs(), False,
                          'get_mcast_server'),
         'mh_cfg':       ('mh', lambda: None, False, 'get_MH'),     # taken over in check_section
-        'security':     ('security', lambda: _apply_security(core, cfg), False, 'get_security'),
         'rx_echo_cfg':  ('rx_echo', lambda: _apply_rx_echo(core, cfg), False, 'port_manager'),
     }
     hook = hooks.get(top_key)
@@ -210,14 +202,6 @@ def apply_section(core, top_key: str, cfg):
     if top_key == 'bbs_main':
         return APPLY_LIVE, 'the BBS takes it over as soon as no forward connection is running'
     return APPLY_LIVE, ''
-
-
-def _apply_security(core, cfg):
-    sec = _service(core, 'get_security')
-    admin = getattr(sec, 'admin', None)
-    errors = admin.set_cfg(cfg.get_security_cfg())       # validates, applies to the engine, saves
-    if errors:
-        raise ValueError(f'security: {errors[:3]}')
 
 
 def _apply_rx_echo(core, cfg):

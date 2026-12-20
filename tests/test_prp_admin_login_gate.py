@@ -81,6 +81,20 @@ class TestLoginGate(unittest.TestCase):
                 resp = self._req(sub_op, payload, logged_in=False)
                 self.assertIn(LOGIN_REQUIRED, json.dumps(resp), sub_op)
 
+    def test_refusal_is_reported_to_security(self):
+        with mock.patch('core.security.report_conn') as rep:
+            self._req('CLEAR_LOGS', {'log': 'bbs'}, logged_in=False)
+            self._req('PING', {}, logged_in=False)
+        self.assertEqual(rep.call_count, 1)
+        args, kwargs = rep.call_args
+        self.assertEqual(args[1:], ('prp', 'cmd_denied'))
+        self.assertEqual(kwargs, {'cmd': 'CLEAR_LOGS'})
+
+    def test_failing_security_report_does_not_break_the_answer(self):
+        with mock.patch('core.security.report_conn', side_effect=RuntimeError('x')):
+            resp = self._req('CLEAR_STATS', {'call': 'MD1XXX'}, logged_in=False)
+        self.assertEqual(resp, {'status': 'error', 'reason': LOGIN_REQUIRED})
+
 
 class TestStationCallPath(unittest.TestCase):
     def setUp(self):
@@ -180,7 +194,7 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
     def test_program_and_database_sections_refused(self):
         for key, value in (('ext_process', {'exe': '/bin/sh'}), ('ext_process.0.exe', '/bin/sh'),
                            ('ext_process.0.autostart', True), ('db_cfg', {}), ('db_cfg.password', 'x'),
-                           ('db_maint_cfg', {})):
+                           ('db_maint_cfg', {}), ('security', {}), ('security.enabled', False)):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)
             self.assertIn('not writable remotely', ret['reason'], key)
