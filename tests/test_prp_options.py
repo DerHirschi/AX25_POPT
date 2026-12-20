@@ -2,7 +2,6 @@ import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import pytest
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 
 from UserDB.rights_manager import PRPRightsManager
@@ -76,7 +75,6 @@ class _FakePRPRoot:
         return True
 
 
-@pytest.fixture
 def restore_prp_cfg():
     old_cfg = dict(POPT_CFG.prp_cfg)
     yield
@@ -234,3 +232,9 @@ def test_cli_esc_requires_completed_handshake():
 
     assert prp.prp_tx_esc_cli(b'test') is False
     prp._cli_esc.send_cli_data.assert_not_called()
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals(), fixtures={'restore_prp_cfg': restore_prp_cfg})
