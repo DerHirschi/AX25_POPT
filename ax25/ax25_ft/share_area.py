@@ -15,6 +15,12 @@ Rules (DEV-Koordination KOORDINATION>FILETRANSFER-11):
     area.cd((), 'maps')                     -> ('maps',) or None
     area.find_file(('maps',), 'jo40.png')   -> Entry (entry.path: absolute path) or None
     area.new_files(days=7)                  -> [(rel_dir, Entry)] newest first
+    area.open_entry(('maps',), entry)       -> binary file object (no link followed, same inode as listed)
+    ShareOpener(area, rel, entry)           -> .size / .open() for FileTransport(opener=...)
+
+TOCTOU (review R19e FT-S6): a file or directory swapped for a symlink between listing and reading is never
+followed: the path is opened step by step relative to the opened root (dir_fd, O_NOFOLLOW) and the opened
+file must be the listed one (fstat: regular file, same st_dev/st_ino).
 """
 import os
 import stat
@@ -32,10 +38,11 @@ HIDDEN_SUFFIXES = ('.part', '.popt-part', '.tmp', '.json~')
 
 
 class Entry:
-    __slots__ = ('name', 'is_dir', 'size', 'mtime', 'path')
+    __slots__ = ('name', 'is_dir', 'size', 'mtime', 'path', 'dev', 'ino')
 
-    def __init__(self, name, is_dir, size, mtime, path):
+    def __init__(self, name, is_dir, size, mtime, path, dev=0, ino=0):
         self.name, self.is_dir, self.size, self.mtime, self.path = name, is_dir, size, mtime, path
+        self.dev, self.ino = dev, ino
 
     def __repr__(self):
         return f"Entry({self.name!r}, dir={self.is_dir}, {self.size})"
@@ -109,9 +116,9 @@ class ShareArea:
                     except OSError:
                         continue
                     if stat.S_ISDIR(st.st_mode):
-                        out.append(Entry(name, True, 0, st.st_mtime, de.path))
+                        out.append(Entry(name, True, 0, st.st_mtime, de.path, st.st_dev, st.st_ino))
                     elif stat.S_ISREG(st.st_mode):
-                        out.append(Entry(name, False, st.st_size, st.st_mtime, de.path))
+                        out.append(Entry(name, False, st.st_size, st.st_mtime, de.path, st.st_dev, st.st_ino))
                     # symlinks, sockets, devices, fifos: never offered
         except (OSError, ValueError):
             return []
@@ -161,6 +168,45 @@ class ShareArea:
             return None
         return entry
 
+    def open_entry(self, rel, entry):
+        """
+        The listed file `entry` in the position rel, opened for reading without following any link
+        (OSError otherwise). With dir_fd (POSIX): every component relative to the opened directory before
+        it, O_NOFOLLOW. Without (Windows): the listed path, then the same identity check.
+        """
+        root = self.root()
+        if not root or entry is None or entry.is_dir:
+            raise OSError('file area not available')
+        nofollow = getattr(os, 'O_NOFOLLOW', 0)
+        nonblock = getattr(os, 'O_NONBLOCK', 0)         # a fifo swapped in must not block the open
+        binary = getattr(os, 'O_BINARY', 0)
+        if nofollow and os.open in os.supports_dir_fd:
+            dflags = os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | nofollow
+            fd = os.open(root, dflags)
+            try:
+                for name in rel:
+                    if not visible_name(name):
+                        raise OSError('bad directory name')
+                    nfd = os.open(name, dflags, dir_fd=fd)
+                    os.close(fd)
+                    fd = nfd
+                ffd = os.open(entry.name, os.O_RDONLY | nofollow | nonblock | binary, dir_fd=fd)
+            finally:
+                os.close(fd)
+        else:
+            path = os.path.join(root, *rel, entry.name)
+            if not self._inside(root, path) or os.path.islink(path):
+                raise OSError('link in the file area')
+            ffd = os.open(path, os.O_RDONLY | nofollow | binary)
+        try:
+            st = os.fstat(ffd)
+            if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (entry.dev, entry.ino):
+                raise OSError('file changed since it was listed')
+            return os.fdopen(ffd, 'rb')
+        except BaseException:
+            os.close(ffd)
+            raise
+
     def new_files(self, days: float = 7, limit: int = 50):
         """ files changed in the last `days` days, newest first: [(rel, Entry)] """
         root = self.root()
@@ -188,3 +234,14 @@ class ShareArea:
 
 def rel_text(rel) -> str:
     return '/' + '/'.join(rel)
+
+
+class ShareOpener:
+    """ for FileTransport(opener=...): size of the listing, safe open() in the worker thread """
+
+    def __init__(self, area: ShareArea, rel, entry: Entry):
+        self._area, self._rel, self._entry = area, tuple(rel), entry
+        self.size = entry.size
+
+    def open(self):
+        return self._area.open_entry(self._rel, self._entry)

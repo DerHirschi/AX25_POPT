@@ -32,7 +32,7 @@ didadit_timeout_s   DIDADIT: no answer for this long -> the awaited block again 
 didadit_compress    DIDADIT: offer gzip (sender) / take it (receiver); stored is always the original file
 share_enabled       file area (CLI 'FS'): connected stations list and fetch files of data/ft_share/ (read only,
                     fixed folder, created by the sysop). Off by default
-share_max_file_kb   largest file the area sends, 0 = no limit
+share_max_file_kb   largest file the area sends, 1..SHARE_MAX_KB (8192); 0 = SHARE_MAX_KB, never unlimited
 share_gets_per_hour files one station may fetch from the area per hour
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
@@ -42,7 +42,8 @@ bin_tx_ok_line      #BIN# sender: 'BIN-TX OK #<crc>' line at the end ('on' / 'of
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not part of the config export/import (cfg_transfer RUNTIME_SUBKEYS)
 
-Allow everything (user decision N48), e.g. via PRP-Admin: set ft_cfg.rx_policy = 'always'
+Allow everything (user decision N48): set ft_cfg.rx_policy = 'always' locally (ft_cfg is a local-only
+section, not writable by PRP-Admin / web; until the settings tab: config export/import)
 (size limit, safe names and no overwriting still apply).
 
 Always active, not an option: file names reduced to a safe base name, files received
@@ -56,6 +57,7 @@ RX_POLICIES_HEADLESS = ('always', 'known', 'never')
 MAX_CALLS = 500
 MAX_SIZE_KB = 4 * 1024 * 1024       # 4 GiB
 MAX_FREE_MB = 1024 * 1024
+SHARE_MAX_KB = 8 * 1024             # file area: largest file ever sent (8 MiB, read into RAM)
 _CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
 
 
@@ -149,7 +151,8 @@ def normalize_ft_cfg(raw) -> dict:
         else default['didadit_compress']
     ret['share_enabled'] = raw.get('share_enabled') if isinstance(raw.get('share_enabled'), bool) \
         else default['share_enabled']
-    ret['share_max_file_kb'] = _int(raw.get('share_max_file_kb'), default['share_max_file_kb'], 0, MAX_SIZE_KB)
+    ret['share_max_file_kb'] = _int(raw.get('share_max_file_kb'), default['share_max_file_kb'], 0, SHARE_MAX_KB) \
+        or SHARE_MAX_KB             # 0 = the highest value, never 'no limit' (review R19e FT-S7)
     ret['share_gets_per_hour'] = _int(raw.get('share_gets_per_hour'), default['share_gets_per_hour'], 1, 1000)
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], 0, 3600)
     ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], 0, 3600)

@@ -287,14 +287,15 @@ class DidaditEngine:
     def _tag(self) -> str:
         return self.host.log_prefix()
 
-    def _send_block(self, typ, data=b'', awaited=False):
+    def _send_block(self, typ, data=b'', awaited=False, touch=True):
         """ blocks of MD5_TYPES always carry 16 MD5 bytes (OpenBCM drops them otherwise), zeros if unknown """
         blk = build_block(typ, data, (self.md5 or bytes(16)) if typ in MD5_TYPES else None)
         self.host.send(blk)
         if awaited:
             self._last_block = blk
             self._tries = 0
-        self._touch()
+        if touch:
+            self._touch()
 
     def _touch(self):
         self._idle = 0.0
@@ -427,7 +428,7 @@ class DidaditEngine:
             self.host.peer_text(data.decode('latin-1'))
             return
         if typ == ECHOREQ:
-            self._send_block(ECHOREP, data)
+            self._send_block(ECHOREP, data[:256], touch=False)   # an echo is no progress (review R19e)
             return
         if typ == ECHOREP:
             return

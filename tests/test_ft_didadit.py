@@ -664,6 +664,35 @@ class TestReviewR19(_Base):
                         self.pump_rx(lb, 2) if side is lb.rx else TestSender.pump(self, lb, 2)
 
 
+class TestReviewR19e(_Base):
+    def test_echo_does_not_reset_timer(self):
+        eng = dd.DidaditEngine(mock.Mock(log_prefix=lambda: 'T'))
+        eng.start_rx()
+        eng._idle = 50.0
+        eng.feed(dd.build_block(dd.ECHOREQ, b'ping'))
+        self.assertEqual(eng._idle, 50.0)
+
+    def test_rnr_pause_armed_on_data(self):
+        data = DATA[:3000]
+        md5 = hashlib.md5(data).digest()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            tags = dict(FILENAME='r.bin', SIZE=len(data), MD5=hashlib.md5(data).hexdigest())
+            lb.inject_rx(b'\r#DIDADIT#\r' + dd.build_block(dd.INFO, dd.text_block_data(tags.items())))
+            for _ in range(3):
+                lb.rx._ft_cron()
+            ft = lb.rx.ft_obj
+            self.assertFalse(ft.can_rnr)
+            lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(0, data[:1000]), md5))
+            lb.rx._ft_cron()
+            self.assertTrue(ft.can_rnr)
+            lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(1000, data[1000:]), md5))
+            lb.inject_rx(dd.build_block(dd.FIN, md5=md5))
+            for _ in range(3):
+                lb.rx._ft_cron()
+            self.assertFalse(ft.can_rnr)
+
+
 class TestYappEarlyEnd(_Base):
     """ R19 S5: YAPP EF before all announced bytes -> CN, no AF, the partial file stays """
 

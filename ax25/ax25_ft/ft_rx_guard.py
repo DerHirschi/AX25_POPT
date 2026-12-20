@@ -29,6 +29,7 @@ import unicodedata
 from cfg.constant import CFG_ft_downloads
 from cfg.ft_cfg import normalize_ft_cfg, base_call
 from cfg.logger_config import logger
+from ax25.ax25_ft.share_area import SHARE_ROOT
 
 MAX_NAME_BYTES = 200        # UTF-8 bytes of the stored name (NAME_MAX 255 incl. '_<n>' and PART_EXT)
 MAX_COLLISIONS = 999
@@ -154,6 +155,18 @@ def rx_root(cfg: dict) -> str:
         logger.warning(f"FT-RX: target directory {rx_dir!r} not usable: {e}")
         return ''
     if not os.path.isdir(root):
+        return ''
+    share = os.path.realpath(os.path.abspath(SHARE_ROOT))
+    try:
+        in_share = os.path.commonpath([share, root]) == share
+    except ValueError:
+        in_share = False
+    if in_share:
+        # received files would be offered by the file area at once (review R19e FT-S9)
+        if root not in _warned_roots:
+            _warned_roots.add(root)
+            logger.warning(f"FT-RX: target directory {root} lies in the file area {share} (ft_cfg rx_dir) - "
+                           f"reception refused, choose another directory")
         return ''
     home = os.path.realpath(os.getcwd())
     try:

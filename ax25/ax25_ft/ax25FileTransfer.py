@@ -18,6 +18,7 @@ from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH, \
     REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
+from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
 
@@ -123,11 +124,15 @@ class FileTransport(object):
                  connection=None,
                  tx_wait: int = 0,
                  direction: str = 'TX',
-                 load_async: bool = False
+                 load_async: bool = False,
+                 opener=None,
+                 read_limit: int = 0
                  ):
         """
         load_async (TX, GUI): read the file and its CRC in a worker thread instead of the caller's
         thread; raw_data_len is the file size at once, the transfer starts when the file is loaded.
+        opener (TX, file area): object with .size and .open() -> binary file object (share_area.ShareOpener:
+        no link followed); read_limit: more bytes than this -> not sent (0 = no limit). Implies load_async.
         Calls from other threads (GUI): request_abort / request_pause / request_wait only, they are
         carried out by ft_crone in the port thread.
         """
@@ -138,6 +143,9 @@ class FileTransport(object):
         self.param_PacLen = 128
         self.param_MaxFrame = 3
         self.connection = connection
+        self._opener = opener
+        self._read_limit = int(read_limit or 0)
+        self.file_mtime = None          # TX with opener: mtime of the opened file (fstat)
 
         """
         if self.connection is not None:
@@ -198,7 +206,9 @@ class FileTransport(object):
             self.class_protocol = self.prot_dict[self.param_protocol](self)
 
         if self.dir == 'TX':
-            if load_async:
+            if opener is not None:
+                self._start_load_opener()
+            elif load_async:
                 self._start_load()
             else:
                 self.process_file()
@@ -271,10 +281,62 @@ class FileTransport(object):
 
         threading.Thread(target=work, name='FT-TX-load', daemon=True).start()
 
+    @staticmethod
+    def _read_opened(opener, limit: int):
+        """ (data, crc, error, mtime) of opener.open() (file area); more than limit bytes: error """
+        buf = bytearray()
+        crc = 0
+        try:
+            with opener.open() as fh:
+                mtime = os.fstat(fh.fileno()).st_mtime
+                while True:
+                    block = fh.read(64 * 1024)
+                    if not block:
+                        break
+                    buf += block
+                    if limit and len(buf) > limit:
+                        return b'', 0, f"larger than {limit} bytes", None
+                    crc = get_crc(block, crc)
+        except (OSError, ValueError) as e:
+            return b'', 0, str(e), None
+        return bytes(buf), crc, '', mtime
+
+    def _start_load_opener(self):
+        """ TX from the file area: size of the listing now, safe open and bounded read in a worker """
+        opener, limit = self._opener, self._read_limit
+        self.raw_data_len = int(getattr(opener, 'size', 0) or 0)
+        if not self.raw_data_len:
+            self._set_loaded(b'', 0, 'empty file')
+            return
+        if limit and self.raw_data_len > limit:
+            self._set_loaded(b'', 0, f"larger than {limit} bytes")
+            return
+
+        def work():
+            data, crc, error, mtime = self._read_opened(opener, limit)
+            self.file_mtime = mtime
+            self._set_loaded(data, crc, error)
+
+        threading.Thread(target=work, name='FT-TX-load', daemon=True).start()
+
+    def file_mtime_now(self):
+        """ TX: modification time (opened file of the area, else the path), None if unknown """
+        if self.file_mtime is not None:
+            return self.file_mtime
+        if self._opener is not None:
+            return None             # never stat the path of an area file (it may be a link by now)
+        try:
+            return os.path.getmtime(self.param_filename)
+        except (OSError, ValueError):
+            return None
+
     def file_dos_date(self) -> int:
         """ TX: modification time of the file as DOS ftime (#BIN# '$' field), 0 if unknown """
+        mtime = self.file_mtime_now()
+        if mtime is None:
+            return 0
         try:
-            return dos_ftime_encode(os.path.getmtime(self.param_filename))
+            return dos_ftime_encode(mtime)
         except (OSError, ValueError, OverflowError):
             return 0
 
@@ -765,7 +827,7 @@ class DefaultMODE(object):
         what = 'transfer' if size is None and not self.filename else f"file {self._name()} ({size} bytes)"
         if reason == REASON_DENIED:
             logger.warning(f"{tag} {what} from {who} refused "
-                           f"(policy). To allow: rx_policy='always' (PRP-Admin key ft_cfg.rx_policy) "
+                           f"(policy). To allow: rx_policy='always' (local setting ft_cfg.rx_policy) "
                            f"or add the call to ft_cfg rx_allow_calls (only the L2 call of a direct "
                            f"connection counts; 'known' is a convenience filter, no authentication)")
         else:
@@ -1384,6 +1446,7 @@ class YappMODE(DefaultMODE):
             logger.warning(f"{self.ft_root.log_prefix()} YAPP: internal error, transfer aborted", exc_info=True)
             _engine_stop(self.yapp)
         if self.yapp.done:
+            self.ft_root.can_rnr = False
             if self.yapp.cancelled or (self.yapp.refused and not self.yapp.files_done):
                 self.abort = True
             self.close_file()
@@ -1460,6 +1523,7 @@ class YappMODE(DefaultMODE):
         return '', root.rx_count
 
     def rx_write(self, data: bytes) -> bool:
+        self.ft_root.can_rnr = True     # RNR pause (ft_rnr, user feature) as with #BIN#
         return self.write_file(data)
 
     def rx_reason(self) -> str:
@@ -1544,10 +1608,10 @@ class DidaditMODE(DefaultMODE):
             self.e = True
             return
         if self._info_thread is None:
-            raw, compress, path = bytes(self.ft_root.raw_data), self.engine.compress, self.ft_root.param_filename
+            raw, compress, root = bytes(self.ft_root.raw_data), self.engine.compress, self.ft_root
 
             def work():
-                self._info = self._make_info(raw, compress, path)
+                self._info = self._make_info(raw, compress, root)
             self._info_thread = threading.Thread(target=work, name='FT-DIDADIT-prep', daemon=True)
             self._info_thread.start()
         if self._info is None:
@@ -1572,6 +1636,7 @@ class DidaditMODE(DefaultMODE):
             logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: internal error, transfer aborted", exc_info=True)
             _engine_stop(self.engine)
         if self.engine.done:
+            self.ft_root.can_rnr = False
             if not self.engine.ok:
                 self.abort = True
             self.close_file()
@@ -1611,7 +1676,7 @@ class DidaditMODE(DefaultMODE):
     def peer_text(self, text: str):
         logger.info(f"{self.ft_root.log_prefix()} DIDADIT chat: {safe_text(text)!r}")
 
-    def _make_info(self, raw: bytes, compress: bool, path: str) -> dict:
+    def _make_info(self, raw: bytes, compress: bool, root) -> dict:
         """ worker thread: MD5 and gzip (level 9, mtime 0: the same file packs to the same bytes - resume) """
         gz = None
         if compress and len(raw) >= 128:
@@ -1619,8 +1684,8 @@ class DidaditMODE(DefaultMODE):
             if len(packed) < len(raw):
                 gz = packed
         try:
-            mtime = int(os.path.getmtime(path))
-        except (OSError, ValueError, OverflowError):
+            mtime = int(root.file_mtime_now() or 0)
+        except (ValueError, OverflowError):
             mtime = 0
         return dict(name=self.filename, size=len(raw), md5=hashlib.md5(raw).hexdigest(), time=mtime,
                     payload=raw, gz=gz)
@@ -1667,6 +1732,7 @@ class DidaditMODE(DefaultMODE):
     def rx_write_at(self, offset: int, data: bytes) -> bool:
         if self.file is None or not self.file.write_at(offset, data):
             return False
+        self.ft_root.can_rnr = True     # RNR pause (ft_rnr, user feature) as with #BIN#
         info = self.engine.info
         stream = info.get('stream') or 1
         # progress: compressed bytes scaled to the file size
@@ -1713,6 +1779,9 @@ class DidaditMODE(DefaultMODE):
         (problem, md5 hex): unpacks the received gzip stream into a temporary file (never more than size
         bytes: no zip bomb), then writes it back into the partial file. Pieces of _CHUNK bytes.
         """
+        free = rx_free_bytes(rx_file.root)
+        if free is None or free - 2 * size < rx_min_free(load_ft_cfg()):
+            return 'not enough space to unpack', ''     # temporary file + unpacked file
         unpack = zlib.decompressobj(16 + zlib.MAX_WBITS)
         md5 = hashlib.md5()
         total = 0

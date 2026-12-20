@@ -14,7 +14,11 @@ Commands (names as OpenBCM filesurf, PLAN_DATEI Anhang A6):
     HELP / ?           this help
     QUIT / EXIT / Q    leave the mode;  //<cmd> runs a normal CLI command
 
-Read only; uploads come later (S5b, login only). Rights: the CLI right 'FS' (guests read, N54).
+Read only; uploads come later (S5b, login only). Rights: the CLI right 'FS'. It is in the levels basic and
+extended, not in the guest list: unknown stations (N54 guest) cannot use FS unless the sysop grants it
+(decision DEV-Koordination, review R19e FT-S8).
+Files are opened without following links and must be the listed ones (share_area.ShareOpener), read up to
+share_max_file_kb (at most SHARE_MAX_KB).
 """
 import time
 from datetime import datetime
@@ -23,7 +27,8 @@ from cfg.logger_config import logger
 from cfg.log_helpers import safe_text
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
-from ax25.ax25_ft.share_area import ShareArea, rel_text
+from ax25.ax25_ft.share_area import ShareArea, ShareOpener, rel_text
+from cfg.ft_cfg import SHARE_MAX_KB
 
 PROTO_AUTOBIN, PROTO_YAPP, PROTO_DIDADIT = 'AutoBin', 'Yapp', 'DIDADIT'
 GET_CMDS = {
@@ -193,8 +198,8 @@ class CliCmdShare(CliModulBase):
         if e is None:
             return ' # No such file\r'
         cfg = _load_cfg()
-        max_kb = cfg.get('share_max_file_kb', 0)
-        if max_kb and e.size > max_kb * 1024:
+        max_kb = min(cfg.get('share_max_file_kb') or SHARE_MAX_KB, SHARE_MAX_KB)
+        if e.size > max_kb * 1024:
             return f" # File too large (limit {max_kb} KB)\r"
         if not e.size:
             return ' # File is empty\r'
@@ -205,6 +210,8 @@ class CliCmdShare(CliModulBase):
             return ' # A transfer is running, try again later\r'
         call = _base(self._to_call_str)
         now = time.time()
+        for other in [c for c, ts in _gets.items() if not ts or now - ts[-1] >= 3600]:
+            del _gets[other]            # older than an hour: forgotten (the dict does not grow)
         hist = [t for t in _gets.get(call, []) if now - t < 3600]
         if len(hist) >= cfg.get('share_gets_per_hour', 10):
             _gets[call] = hist
@@ -213,7 +220,7 @@ class CliCmdShare(CliModulBase):
             proto = PROTO_DIDADIT if getattr(self._stat_identifier, 'didadit', False) else PROTO_AUTOBIN
         from ax25.ax25_ft.ax25FileTransfer import FileTransport
         ft = FileTransport(filename=e.path, protocol=proto, connection=conn, tx_wait=0, direction='TX',
-                           load_async=True)
+                           opener=ShareOpener(self._area, self._rel, e), read_limit=max_kb * 1024)
         if ft.e:
             return ' # File cannot be read\r'
         ft.ft_init()
