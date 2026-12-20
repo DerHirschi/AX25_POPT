@@ -6,7 +6,7 @@ Rules (DEV-Koordination KOORDINATION>FILETRANSFER-11):
 - one fixed root below data/ (SHARE_ROOT); no configurable path, nothing outside it
 - no path from foreign data: a name of the peer is never joined to a path. It is only compared with the
   names of a directory listing; a directory position is the tuple of such listed names
-- no symlinks (neither files nor directories), no hidden names ('.x'), no partial files, no special files;
+- no symlinks (neither files nor directories), no hard links (nlink > 1), no hidden names ('.x'), no partial files, no special files;
   every resolved path is checked once more with realpath against the root
 - read only: nothing here writes, renames or deletes
 
@@ -117,9 +117,10 @@ class ShareArea:
                         continue
                     if stat.S_ISDIR(st.st_mode):
                         out.append(Entry(name, True, 0, st.st_mtime, de.path, st.st_dev, st.st_ino))
-                    elif stat.S_ISREG(st.st_mode):
+                    elif stat.S_ISREG(st.st_mode) and st.st_nlink <= 1:
                         out.append(Entry(name, False, st.st_size, st.st_mtime, de.path, st.st_dev, st.st_ino))
-                    # symlinks, sockets, devices, fifos: never offered
+                    # symlinks, hard links (nlink > 1: may be a file outside, review R19f), sockets, devices,
+                    # fifos: never offered
         except (OSError, ValueError):
             return []
         out.sort(key=lambda e: (not e.is_dir, _fold(e.name)))
@@ -200,7 +201,8 @@ class ShareArea:
             ffd = os.open(path, os.O_RDONLY | nofollow | binary)
         try:
             st = os.fstat(ffd)
-            if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (entry.dev, entry.ino):
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1 or \
+                    (st.st_dev, st.st_ino) != (entry.dev, entry.ino):
                 raise OSError('file changed since it was listed')
             return os.fdopen(ffd, 'rb')
         except BaseException:

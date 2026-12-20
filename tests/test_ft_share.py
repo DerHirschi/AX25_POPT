@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from ax25.ax25_ft import share_area as sa
 from ax25.ax25_ft.share_area import ShareArea, visible_name
@@ -369,6 +370,42 @@ class TestReviewR19e(_Tree):
             fh.write(b'G' * 5000)
         data, crc, err, mtime = FileTransport._read_opened(opener, 1000)
         self.assertEqual(data, b'')
+
+    @unittest.skipUnless(hasattr(os, 'link'), 'no hard links')
+    def test_hard_link_not_offered(self):
+        target = os.path.join(self.outside, 'readme.txt')
+        try:
+            os.link(target, os.path.join(self.root, 'hl.txt'))
+        except (OSError, NotImplementedError):
+            self.skipTest('hard links not allowed')
+        self.assertIsNone(self.area.find_file((), 'hl.txt'))
+        self.assertNotIn('hl.txt', [e.name for e in self.area.listdir(())])
+
+    def test_read_never_beyond_limit(self):
+        from ax25.ax25_ft.ax25FileTransfer import FileTransport
+        e = self.area.find_file(('maps',), 'jo40.png')
+        reads = []
+
+        class Fh:
+            def __init__(self, fh):
+                self.fh = fh
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.fh.close()
+
+            def fileno(self):
+                return self.fh.fileno()
+
+            def read(self, n):
+                reads.append(n)
+                return self.fh.read(n)
+
+        opener = mock.Mock(open=lambda: Fh(self.area.open_entry(('maps',), e)))
+        FileTransport._read_opened(opener, 100)
+        self.assertLessEqual(sum(reads), 101)
 
     def test_share_max_never_unlimited(self):
         from cfg.ft_cfg import normalize_ft_cfg, SHARE_MAX_KB
