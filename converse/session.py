@@ -1,4 +1,4 @@
-""" A local converse user. Remote users (via host links) follow in V2. """
+""" A local converse user. Remote users (via host links): converse/hostlink.py """
 from collections import deque
 
 

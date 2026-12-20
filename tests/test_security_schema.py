@@ -143,6 +143,17 @@ class TestLineStates(SchemaCase):
         self.eng.report('tnc_emu', IP_A, 'tcp_connect', 2)
         self.assertEqual(self.lines()[('tnc_emu', 2)]['events_1h'], 1)
 
+    def test_registered_mcast_line_without_events(self):
+        # AXIP port with multicast registers ('mcast', -1); its reports (port -1) land on the same line
+        self.eng.register_service('mcast', proto='udp', port_id=-1, local=('0.0.0.0', 10093))
+        line = self.lines()[('mcast', -1)]
+        self.assertEqual((line['group'], line['events_1h']), ('transport', 0))
+        self.assertNotEqual(line['level'], 'empty')
+        self.eng.report('mcast', IP_A, 'mcast_new_member', call='MD2XYZ')
+        lines = self.lines()
+        self.assertEqual([k for k in lines if k[0] == 'mcast'], [('mcast', -1)])
+        self.assertEqual(lines[('mcast', -1)]['events_1h'], 1)
+
     def test_fallback_without_per_service(self):
         for _ in range(20):
             self.eng.report('axip', IP_A, 'crc_error', 3)

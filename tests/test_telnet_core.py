@@ -3,6 +3,7 @@ import cli  # noqa: F401
 import os
 import shutil
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -258,6 +259,27 @@ class TestAccessLog(unittest.TestCase):
         self.log.stop()
         self.assertFalse(os.path.exists(old))
         self.assertTrue(os.path.exists(os.path.join(self.dir, 'access-2026-12.jsonl')))
+
+    def test_retention_when_writer_is_slow(self):
+        # Under load stop() can time out while the writer still holds the entries: the old file
+        # must be pruned anyway (flaky test_retention, KOORDINATION>TELNET-12).
+        old = os.path.join(self.dir, 'access-2026-10.jsonl')
+        with open(old, 'w') as file:
+            file.write('{}\n')
+        taken, release = threading.Event(), threading.Event()
+
+        def busy_writer():
+            self.log._q.get()       # the entry is taken, but not written yet
+            taken.set()
+            release.wait(5)
+        self.log._writer = busy_writer
+        try:
+            self.log.log('connect', 1, '192.0.2.1')
+            self.assertTrue(taken.wait(5))
+            self.log.stop(timeout=0.05)
+            self.assertFalse(os.path.exists(old))
+        finally:
+            release.set()
 
 
 if __name__ == '__main__':

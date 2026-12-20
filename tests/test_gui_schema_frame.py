@@ -5,7 +5,7 @@ import unittest
 from gui.schema import model as m
 from gui.schema.demo import demo_inputs
 from gui.schema.frame import conn_detail, fmt_duration, pick_detail
-from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas
+from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas, clip_lines, smaller_size
 
 
 def view():
@@ -36,6 +36,61 @@ class TestPanelTexts(unittest.TestCase):
         self.assertEqual(pick_detail('edge', 'a|b', v, lambda k: k), '')
 
 
+class TestSecurityClick(unittest.TestCase):
+    def _frame(self, win):
+        from types import SimpleNamespace as NS
+        from gui.schema.frame import SystemSchemaFrame
+        inputs = demo_inputs(1000.0, 1)
+        shown = []
+        frame = NS(_view=m.build_view(inputs), _win=win, _tr=lambda k: k, _detail_var=NS(set=shown.append))
+        return SystemSchemaFrame._on_pick.__get__(frame), shown
+
+    def test_circle_opens_events_of_its_service(self):
+        calls = []
+        pick, shown = self._frame(type('W', (), {'open_events': lambda self, s: calls.append(s)})())
+        pick('sec', 'port:4|security')
+        self.assertEqual(calls, ['telnet'])
+        self.assertEqual(shown, [])
+
+    def test_circle_without_host_window_shows_detail(self):
+        pick, shown = self._frame(None)
+        pick('sec', 'port:3|security')
+        self.assertIn('AXIP Port 3', shown[0])
+
+
+class TestTabLoop(unittest.TestCase):
+    """GUI-47: the tab loop is planned again after any error and cancelled with the frame."""
+    def _fake(self, tasker):
+        from types import SimpleNamespace as NS
+        calls = {'after': [], 'cancel': []}
+        fake = NS(_closed=False, _loop_id=None, tasker=tasker, _tab_loop=lambda: None,
+                  after=lambda ms, fnc: calls['after'].append(ms) or 'id-1',
+                  after_cancel=lambda i: calls['cancel'].append(i))
+        return fake, calls
+
+    def test_other_error_keeps_the_loop(self):
+        from gui.schema.frame import SystemSchemaFrame
+
+        def boom():
+            raise ValueError('source')
+        fake, calls = self._fake(boom)
+        with self.assertRaises(ValueError):                 # reported by Tk, not swallowed
+            SystemSchemaFrame._tab_loop(fake)
+        self.assertEqual(calls['after'], [500])
+        self.assertEqual(fake._loop_id, 'id-1')
+
+    def test_destroy_cancels(self):
+        from types import SimpleNamespace as NS
+        from gui.schema.frame import SystemSchemaFrame
+        fake, calls = self._fake(lambda: True)
+        SystemSchemaFrame._tab_loop(fake)
+        SystemSchemaFrame._on_destroy(fake, NS(widget=fake))
+        self.assertEqual(calls['cancel'], ['id-1'])
+        self.assertTrue(fake._closed)
+        SystemSchemaFrame._tab_loop(fake)                  # closed: not planned again
+        self.assertEqual(calls['after'], [500])
+
+
 class TestDigiBox(unittest.TestCase):
     def test_digi_from_snapshot(self):
         v = view()
@@ -52,6 +107,20 @@ class TestDigiBox(unittest.TestCase):
         inputs = demo_inputs(1000.0, 1)
         inputs['digi'] = {'active': 1, 'routes': [(1, None, 'TEST02', 'TEST03')]}
         self.assertIn('P1→?', m.build_view(inputs).nodes['digi'].lines)
+
+
+class TestBoxText(unittest.TestCase):
+    def test_clip_lines(self):
+        self.assertEqual(clip_lines(['Links 3/4  Knoten 57', 'kurz'], 10), 'Links 3/4…\nkurz')
+        self.assertEqual(clip_lines(['abc'], 1), 'abc')               # never below 4 characters
+
+    def test_smaller_font(self):
+        self.assertEqual((smaller_size(9), smaller_size(7), smaller_size(-12), smaller_size(-9), smaller_size(0)),
+                         (8, 7, -11, -9, 8))
+
+    def test_first_sentence(self):
+        self.assertEqual(m.first_sentence('Schutz aktiv. Ruhig: 0 Ereignisse in 1 h.'), 'Schutz aktiv.')
+        self.assertEqual(m.first_sentence('Sicherheitssystem läuft nicht'), 'Sicherheitssystem läuft nicht')
 
 
 class TestLayout(unittest.TestCase):

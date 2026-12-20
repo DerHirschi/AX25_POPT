@@ -18,6 +18,7 @@ A change attempt without it gets a note and the table, nothing is changed. Outpu
 built by core.routing.cli_view under the routing DB lock; changes go through
 core.routing.admin (config + engine reload / worker thread events).
 """
+import functools
 import time
 
 from ax25.ax25_netrom.codec import norm_call
@@ -28,11 +29,34 @@ from core.routing import cli_view
 from core.routing.admin import AdminError, PARMS_TAB, L4PARMS_TAB, find_param
 from core.routing.config import LINK_TYPES
 from core.routing.constants import PARAM_LIMITS, THENET
-from core.routing.routing_db import user_port_filter
+from core.routing.routing_db import CLI_WAIT, RoutingBusy, read_lock, user_port_filter
 
 NRR_WAIT = 120          # s: answer of a route test is still delivered to the user
 
 
+BUSY_TEXT = '\r # NET/ROM routing busy, try again\r'
+
+
+def busy_safe(cls):
+    """Class decorator (NETROM-50): the commands of this class wait at most CLI_WAIT s for the
+    routing lock; if it stays busy the user gets BUSY_TEXT instead of a hanging CLI."""
+    def wrap(fnc, fallback):
+        @functools.wraps(fnc)
+        def wrapper(*args, **kwargs):
+            try:
+                return fnc(*args, **kwargs)
+            except RoutingBusy:
+                return fallback
+        return wrapper
+    for name, fnc in list(vars(cls).items()):
+        if callable(fnc) and (name.startswith('cmd_') or name == 'connect_routed'):
+            setattr(cls, name, wrap(fnc, BUSY_TEXT))
+        elif name == 'cron' and callable(fnc):
+            setattr(cls, name, wrap(fnc, ''))       # answers wait for the next cron
+    return cls
+
+
+@busy_safe
 class CliCmdRouting(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py), NODE CLI only
     CLI_CMDS = (
@@ -155,7 +179,7 @@ class CliCmdRouting(CliModulBase):
             return f'\r{self._prefix(engine)}Interlink setup ({self._port_name(session.port_id)}) ...\r'
         if err:
             return f'\r # {err}\r'
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             target = engine.downlink_route(dest)
             if target is None:
                 return ''
@@ -197,7 +221,7 @@ class CliCmdRouting(CliModulBase):
         if len(words) > 1 and not self._is_sysop():
             return '\r' + self.SYSOP_REQUIRED + cli_view.show_routes_via(engine, call)
         if len(words) > 1:
-            with engine.db.lock:
+            with read_lock(engine.db, 'cli', CLI_WAIT):
                 peer = engine.db.find_peer(call)
                 is_thenet = peer is not None and peer.typ == THENET
                 port_id = peer.port_id if peer is not None else 0
@@ -223,7 +247,7 @@ class CliCmdRouting(CliModulBase):
                                      constatus=constatus if constatus in (0, 1) else None)
         except AdminError as ex:
             return f'{ex}\r'
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             peer = engine.db.find_peer(call)
             show_q = peer.quality if peer is not None else 0
             show_c = int(peer.constatus) if peer is not None else 1
@@ -340,11 +364,11 @@ class CliCmdRouting(CliModulBase):
             return '\r' + self.SYSOP_REQUIRED + cli_view.show_l3heard(engine, '')
         if self._is_sysop() and args.startswith('='):
             value = args[1:].strip()
-            with engine.db.lock:
+            with read_lock(engine.db, 'cli', CLI_WAIT):
                 num = engine.l3heard.set_max(int(value) if value.isdigit() else 0)
             return f'\r{self._prefix(engine)}Capacity set to {num} entries.\r'
         if self._is_sysop() and args.startswith('-'):
-            with engine.db.lock:
+            with read_lock(engine.db, 'cli', CLI_WAIT):
                 engine.l3heard.clear(norm_call(args[1:].strip()) if args[1:].strip() else '')
             args = ''
         return '\r' + cli_view.show_l3heard(engine, args)
@@ -397,7 +421,7 @@ class CliCmdRouting(CliModulBase):
         """ROUTING FLAP [1..24]: nodes that flapped in the last hours (memory, no file I/O)."""
         hours = int(words[0]) if words and words[0].isdigit() else 1
         hours = max(1, min(24, hours))
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             rows, rest = engine.flap_report(hours, 20)
         return cli_view.show_flaps(rows, hours, rest)
 
@@ -420,7 +444,7 @@ class CliCmdRouting(CliModulBase):
             line = LOG.mark(' '.join(words[1:]), by=self._to_call_str)
             return f'Written to routing.log: {line}\r'
         if upper and upper[0] == 'STATUS' and len(upper) == 2 and upper[1] == 'NOW':
-            with engine.db.lock:
+            with read_lock(engine.db, 'cli', CLI_WAIT):
                 text = engine.status_block()
             get_debug_log('status').info(text)
             return text.replace('\n', '\r') + '\r'
@@ -497,7 +521,7 @@ class CliCmdRouting(CliModulBase):
             else:
                 return self.AUTO_SYNTAX
             logger.info(f'{self._logTag}ROUTING AUTO {" ".join(words)} by {self._to_call_str}')
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             snap = engine.auto.snapshot()
         return note + cli_view.show_auto(snap)
 
@@ -527,7 +551,7 @@ class CliCmdRouting(CliModulBase):
                 return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
                         'ON|OFF | RECHECK <0..240 min, 0 = automatic>]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             snap = engine.check.snapshot()
         return note + cli_view.show_check(snap)
 
@@ -572,7 +596,7 @@ class CliCmdRouting(CliModulBase):
     @staticmethod
     def _circuits(engine) -> str:
         """L4 circuits (TNN USER/CIRCUIT view, diagnostics)."""
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             cirs = [cir.snapshot() for cir in engine.l4.active()]
         text = 'Ci-State------User------Node------Win-Vs-Vr-TxQ-SRTT\r'
         for cir in cirs:
@@ -582,7 +606,7 @@ class CliCmdRouting(CliModulBase):
 
     @staticmethod
     def _change_log(engine, num: int) -> str:
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             changes = list(engine.db.changes[-max(1, min(num, 200)):])
         return ''.join(f"{time.strftime('%H:%M:%S', time.localtime(ts))} {kind:<6s} {text}\r"
                        for ts, kind, text in changes) or 'No changes.\r'

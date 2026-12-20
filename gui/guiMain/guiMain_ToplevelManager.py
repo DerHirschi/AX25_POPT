@@ -23,7 +23,7 @@ from gui.guiRightLevelEditor import RightLevelEditor
 from gui.schema.window import SystemSchemaWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
-from gui.plots.guiPlotPort import PlotWindow
+from gui.plots.statistic.window import StatWindow
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.guiPRP_remote import PRP_remoteGUI
@@ -308,7 +308,7 @@ class ToplevelManager:
             'pms_new_msg': (self.newPMS_MSG_win, BBS_newMSG),
             'userDB_tree': (self.userDB_tree_win, UserDBtreeview),
             'ft_send': (self.FileSend_win, FileSend),
-            'PortStat': (self.port_stat_win, PlotWindow),
+            'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_settings': (self.dualPort_settings_win, DualPortSettingsWin),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),

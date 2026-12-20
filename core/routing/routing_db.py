@@ -15,8 +15,11 @@ All mutating methods are called from the routing worker thread only.
 from __future__ import annotations
 import inspect
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import RLock
+
+from cfg.logger_config import logger as _logger
 
 from core.routing.constants import (
     HORIZON, LEARN, RTT_MIN, RTT_MAX, RTT_ALPHA1, RTT_ALPHA2, RTT_BETA, ROUTE_TIMEOUT, DONT_CHANGE_QUAL,
@@ -221,6 +224,39 @@ def _range(new: int) -> int:
     return new if new <= RTT_MAX else 0
 
 
+READ_WAIT = 0.2            # s: GUI/CLI/port threads wait at most this long for db.lock
+CLI_WAIT = 1.0             # s: CLI commands (a user waits anyway, the lists are longer)
+BUSY_WARN_EVERY = 60.0     # s: at most one 'lock busy' warning per minute
+
+
+class RoutingBusy(Exception):
+    """db.lock was not free in time: the reader gives up instead of blocking its thread
+    (NETROM-50: the Tk thread waited for ever on a worker that held the lock)."""
+
+
+_busy = dict(count=0, warned=0.0)      # readers that gave up since the last warning
+
+
+@contextmanager
+def read_lock(db, who: str, timeout: float = READ_WAIT):
+    """Any thread but the worker: db.lock with a time limit. Raises RoutingBusy when the
+    lock is not free within `timeout` s; logs that at most once a minute (WARNING).
+    Needs only `db.lock` (also for test doubles of the DB)."""
+    if not db.lock.acquire(timeout=timeout):
+        _busy['count'] += 1
+        now = time.monotonic()
+        if now - _busy['warned'] >= BUSY_WARN_EVERY:
+            _busy['warned'] = now
+            count, _busy['count'] = _busy['count'], 0
+            _logger.warning(f'Routing: db lock busy, {who} gave up after {timeout:.1f} s '
+                            f'({count} reader(s) since the last warning)')
+        raise RoutingBusy(who)
+    try:
+        yield
+    finally:
+        db.lock.release()
+
+
 class RoutingDB:
     def __init__(self, max_nodes: int = 500):
         self.lock = RLock()
@@ -238,6 +274,7 @@ class RoutingDB:
         self.change_hook = None             # callable(kind, text): history of the route check
 
     # ---- change log ----------------------------------------------------
+
     def log_change(self, kind: str, text: str):
         self.changes.append((time.time(), kind, text))
         DEBUG_LOG.change(kind, text)

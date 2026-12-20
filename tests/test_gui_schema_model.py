@@ -50,6 +50,74 @@ class TestBoxesAndLines(unittest.TestCase):
         self.assertEqual(sum(1 for n in v.nodes.values() if n.kind == 'port' and n.side == 'radio'), 5)
 
 
+class TestIGate(unittest.TestCase):
+    def test_directions(self):
+        v = view_at(1)                                            # demo: RF->IS open, IS->RF closed
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'first')
+        self.assertEqual(v.nodes['aprsis'].lines[1:3], ['RF→IS sy_on', 'IS→RF sy_off'])
+        for rf, inet, arrow in ((True, True, 'both'), (False, True, 'last'), (False, False, 'none')):
+            a = {'igate': 'up', 'rf_to_is': rf, 'is_to_rf': inet}
+            self.assertEqual(m.igate_arrow(a), arrow)
+        self.assertEqual(m.igate_arrow({'igate': 'connecting', 'rf_to_is': True}), 'none')
+        self.assertEqual(m.igate_arrow(None), 'none')
+
+    def test_locked_direction(self):
+        v = view_at(1, aprs={'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'is_to_rf_locked': True})
+        self.assertEqual(v.nodes['aprsis'].lines[1:3], ['RF→IS sy_on', 'IS→RF sy_locked'])
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'first')
+
+    def test_unknown_direction_is_question(self):
+        v = view_at(1, aprs={'igate': 'up'})
+        self.assertEqual(v.nodes['aprsis'].lines[1:3], ['RF→IS ?', 'IS→RF ?'])
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'none')
+
+    def test_arrow_change_redraws(self):
+        a = view_at(1)
+        b = view_at(1, aprs=dict(demo_inputs(0, 1)['aprs'], is_to_rf=True))
+        self.assertNotEqual(a.signature(), b.signature())
+
+
+class TestSecurityLines(unittest.TestCase):
+    """GUI-48: which port gets a line over the security box comes from line_states (register_service)."""
+    PORTS = [{'id': 1, 'typ': 'TNC-EMU-TCP-SRV', 'name': 'emu', 'running': True},
+             {'id': 2, 'typ': 'KISSTCP', 'name': 'kiss', 'running': True},
+             {'id': 3, 'typ': 'AXIP', 'name': 'axip', 'running': True},
+             {'id': 4, 'typ': 'KISSSER', 'name': 'ser', 'running': True}]
+    SEC = [{'service': 'tnc_emu', 'port_id': 1, 'proto': 'tcp', 'level': 'full', 'alarm': 'calm', 'sentence': 'e'},
+           {'service': 'axip', 'port_id': 3, 'proto': 'tcp', 'level': 'half', 'alarm': 'calm', 'sentence': 'a'},
+           {'service': 'ax25', 'port_id': -1, 'level': 'half', 'alarm': 'calm', 'sentence': 'r'}]
+
+    def test_tnc_emu_server_goes_over_security(self):
+        v = view_at(1, ports=self.PORTS, security=self.SEC)
+        self.assertEqual(v.edge('port:1', 'host').proto, 'AX.25')            # the AX.25 line stays
+        e = v.edge('port:1', 'security')
+        self.assertEqual((e.proto, e.sec_service, e.sec_level), ('TCP', 'tnc_emu', 'full'))
+
+    def test_proto_from_register_service(self):
+        v = view_at(1, ports=self.PORTS, security=self.SEC)
+        self.assertEqual(v.edge('port:3', 'security').proto, 'TCP')         # not the 'UDP except telnet' guess
+
+    def test_outgoing_client_has_no_security_line(self):
+        v = view_at(1, ports=self.PORTS, security=self.SEC)
+        self.assertIsNone(v.edge('port:2', 'security'))
+        self.assertIn('sy_outgoing', v.nodes['port:2'].lines)
+        self.assertIsNone(v.edge('port:4', 'security'))                      # serial radio port
+        self.assertEqual(v.edge('port:4', 'host').sec_level, 'half')        # its circle: service ax25
+
+    def test_without_line_states_by_port_type(self):
+        v = view_at(1, ports=self.PORTS, security=None)
+        e = v.edge('port:1', 'security')
+        self.assertEqual((e.proto, e.sec_level), ('TCP', None))              # '?' circle, no guess
+        self.assertEqual(v.edge('port:3', 'security').proto, 'UDP')
+        self.assertIsNone(v.edge('port:2', 'security'))
+
+    def test_entry_of_another_port_is_not_taken(self):
+        sec = [dict(self.SEC[0], port_id=9)]
+        v = view_at(1, ports=self.PORTS, security=sec)
+        self.assertIsNone(v.edge('port:1', 'security'))                      # radio side, not registered
+        self.assertEqual(v.edge('port:3', 'security').sec_text, 'sy_not_watched')
+
+
 class TestRates(unittest.TestCase):
     def test_rates_from_counters(self):
         v1 = view_at(1)
@@ -79,6 +147,9 @@ class TestNoData(unittest.TestCase):
     def test_no_ports(self):
         v = view_at(1, ports=None)
         self.assertEqual(v.nodes['none:radio'].state, m.NODATA)
+        v = view_at(1, ports=[])                                  # known: none set up
+        self.assertEqual((v.nodes['none:radio'].state, v.nodes['none:radio'].lines), (m.OFF, ['sy_no_ports']))
+        self.assertNotIn('none:ip', v.nodes)
 
     def test_security_missing_means_question_not_guess(self):
         v = view_at(1, security=None)

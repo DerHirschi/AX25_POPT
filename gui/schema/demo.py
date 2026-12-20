@@ -20,6 +20,8 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
              'rx_bytes': 600 * 2 * step, 'tx_bytes': 900 * 2 * step},
             {'id': 4, 'typ': 'TELNET', 'name': 'Telnet', 'running': True, 'digi': False,
              'rx_bytes': 12 * 2 * step, 'tx_bytes': 80 * 2 * step},
+            {'id': 5, 'typ': 'TNC-EMU-TCP-SRV', 'name': 'TNC-Emu', 'running': True, 'digi': False,
+             'rx_bytes': 5 * 2 * step, 'tx_bytes': 5 * 2 * step},
         ],
         'conns': [
             {'kind': 'l2', 'uid': 'C1', 'dst': 'MD2XYZ-3', 'port': 0, 'time': 862, 'rx_bytes': 18400,
@@ -41,7 +43,9 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
         'security': [
             {'service': 'ax25', 'port_id': None, 'level': 'half', 'alarm': 'calm',
              'sentence': 'AX.25: meldet nur'},
-            {'service': 'axip', 'port_id': 3, 'level': 'full', 'alarm': 'busy',
+            {'service': 'tnc_emu', 'port_id': 5, 'proto': 'tcp', 'level': 'full', 'alarm': 'calm',
+             'sentence': 'TNC_EMU Port 5: schützt'},
+            {'service': 'axip', 'port_id': 3, 'proto': 'udp', 'level': 'full', 'alarm': 'busy',
              'sentence': 'AXIP Port 3: schützt, 41 Ereignisse in 1 h'},
             {'service': 'telnet', 'port_id': 4, 'level': 'full', 'alarm': 'alert',
              'sentence': 'Telnet Port 4: schützt, 1 Sperre'},
@@ -53,6 +57,7 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
         'telnet': [{'call': 'MD4DEF', 'since': 300, 'rx': 800, 'tx': 4000}],
         'mcast': {'active': True, 'members': 11, 'members_active': 7, 'channels': {0: 6, 1: 3, 2: 2},
                   'rx_pkts': 10 * step, 'tx_pkts': 30 * step},
-        'aprs': {'igate': 'up', 'beacon': 'ok', 'digi': False, 'rx_per_min': 3},
+        'aprs': {'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'beacon': 'ok', 'digi': False,
+                 'rx_per_min': 3},
         'bbs': {'active': 1, 'queued': 4, 'held': 0, 'last_error': None},
     }
