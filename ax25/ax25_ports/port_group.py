@@ -148,20 +148,20 @@ def validate_groups(groups: dict, port_types: dict):
     for key in sorted(dict(groups or {}), key=lambda k: _int(k, -1)):
         cfg = normalize_group_cfg(groups[key])
         prim, members = cfg['primary'], cfg['members']
-        tag = f"Portgruppe {prim}"
+        tag = f"Port group {prim}"
         if len(members) < 2:
-            errors.append(f"{tag}: weniger als 2 Ports")
+            errors.append(f"{tag}: less than 2 ports")
             continue
         if prim in cfg['rx_only']:
-            errors.append(f"{tag}: Primärport darf nicht nur empfangen")
+            errors.append(f"{tag}: primary port must not be rx only")
             continue
         bad = [p for p in members if str(port_types.get(p, '')).upper() not in PORTGROUP_RADIO_TYPES]
         if bad:
-            errors.append(f"{tag}: kein Funkport: {', '.join(str(p) for p in bad)}")
+            errors.append(f"{tag}: no radio port: {', '.join(str(p) for p in bad)}")
             continue
         twice = [p for p in members if p in used]
         if twice:
-            errors.append(f"{tag}: Port schon in einer anderen Gruppe: {', '.join(str(p) for p in twice)}")
+            errors.append(f"{tag}: port already in another group: {', '.join(str(p) for p in twice)}")
             continue
         if cfg['tx_mode'] == 'fixed' and (cfg['tx_fixed'] not in members or cfg['tx_fixed'] in cfg['rx_only']):
             cfg['tx_mode'] = 'primary'
@@ -206,7 +206,7 @@ class PortGroup:
         """ Member port_id received raw: RX_NEW (process it once), RX_COPY, RX_ECHO or RX_FOREIGN (drop) """
         raw = bytes(raw)
         if port_id not in self.members:
-            logger.warning(f"Portgruppe {self.primary}: Frame von Port {port_id}, der kein Mitglied ist - verworfen")
+            logger.warning(f"Port group {self.primary}: frame from port {port_id}, not a member - dropped")
             return RX_FOREIGN
         with self._lock:
             now = self._clock()

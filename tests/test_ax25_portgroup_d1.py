@@ -263,7 +263,7 @@ class TestTxThroughLock(GroupWiring):
         self.assertEqual(len(self.ports[2]._group_hold), 1)
         with self.assertLogs(port_mod.logger, level='INFO') as logs:
             self.ports[1].reset_dualPort()
-        self.assertIn('1 wartende Frames verworfen', ' '.join(logs.output))
+        self.assertIn('1 waiting frames dropped', ' '.join(logs.output))
         self.assertFalse(self.ports[2].is_dualPort())
         self.assertEqual(len(self.ports[2]._group_hold), 0)
 

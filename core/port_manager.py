@@ -299,14 +299,14 @@ class PortManager:
         port_types = {port_id: getattr(port, 'port_typ', '') for port_id, port in self.ax25_ports.items() if port}
         groups, errors = validate_groups(POPT_CFG.get_portGroup_CFG(), port_types)
         for error in errors:
-            logger.warning(f"PortManager: {error} - Gruppe nicht aktiv, Ports laufen einzeln")
+            logger.warning(f"PortManager: {error} - group not active, its ports work alone")
         for prim, cfg in groups.items():
             ports = {port_id: self.ax25_ports[port_id] for port_id in cfg['members']}
             primary = ports[prim]
             if not hasattr(primary, 'set_portGroup') or not primary.set_portGroup(PortGroup(cfg), ports):
-                logger.warning(f"PortManager: Portgruppe {prim} konnte nicht gesetzt werden")
+                logger.warning(f"PortManager: port group {prim} could not be set")
                 continue
-            logger.info(f"PortManager: Portgruppe {prim} aktiv, Ports {cfg['members']}, TX {cfg['tx_mode']}")
+            logger.info(f"PortManager: port group {prim} active, ports {cfg['members']}, TX {cfg['tx_mode']}")
         return groups
 
     def get_all_dualPorts_primary(self):

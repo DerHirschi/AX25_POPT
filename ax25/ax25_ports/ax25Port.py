@@ -1059,7 +1059,7 @@ class AX25Port(object):
         self._group_rx_drain()      # frames already accepted for this primary
         if self._group_hold:
             # group changed while frames waited for the TX lock: L2 repeats I frames after T1
-            logger.info(f"Port {self.port_id}: Portgruppe aufgelöst, {len(self._group_hold)} wartende Frames verworfen")
+            logger.info(f"Port {self.port_id}: port group dissolved, {len(self._group_hold)} waiting frames dropped")
             self._group_hold.clear()
 
     def set_portGroup(self, group: PortGroup, ports: dict) -> bool:
