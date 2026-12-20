@@ -162,3 +162,9 @@ def test_remote_monitor_skips_netrom_interlinks():
     b.remote_monitor_update_tx(conf('NODE2', 'MD2SAW-1', False))   # RR/I auf demselben Link
     b.remote_monitor_update_tx(conf('DL1ABC', 'DB0XYZ', False))    # normaler Verkehr
     assert seen == [('DL1ABC', 'DB0XYZ')]
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

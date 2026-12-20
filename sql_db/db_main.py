@@ -1114,14 +1114,14 @@ class SQL_Database(DBBase):
         return self._send_query_bin(query, (fwd_id,))
 
     def bbs_ack_outMsg_by_BID(self, bid: str, flag: str):
-        # pms_out_msg
-        query = "UPDATE pms_out_msg SET flag=%s WHERE BID=%s;"
-        query_data = (flag, bid)
-        self._commit_query_bin(query, query_data)
-        # pms_in_msg
-        query = "UPDATE pms_in_msg SET flag=%s WHERE BID=%s;"
-        query_data = (flag, bid)
-        self._commit_query_bin(query, query_data)
+        """
+        Forward answer of a partner BBS for one BID: the flag goes to pms_out_msg and to the incoming copy in
+        pms_in_msg - except 'H': the partner holds the mail, that is no local hold here (BBS>DB-7, review BBS-23).
+        """
+        with self.transaction():
+            self._commit_query_bin("UPDATE pms_out_msg SET flag=%s WHERE BID=%s;", (flag, bid))
+            if flag != 'H':
+                self._commit_query_bin("UPDATE pms_in_msg SET flag=%s WHERE BID=%s;", (flag, bid))
 
     def bbs_outMsg_wait_by_FWD_ID(self, fwd_id: str):
         query = "UPDATE pms_fwd_q SET flag='SW', try = try + 1 WHERE FWDID=%s;"

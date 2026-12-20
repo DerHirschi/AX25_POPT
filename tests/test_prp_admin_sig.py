@@ -239,3 +239,9 @@ def test_all_popt_identities_sign_and_stream():
         assert not remote_supports_sig(old) and not remote_supports_log_stream(old), sw
     assert not remote_supports_sig(get_station_id_obj('{TNN-2.127.15-4}'))
     assert not remote_supports_sig(None)
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

@@ -227,6 +227,19 @@ class TestWrites(unittest.TestCase):
         self.db.bbs_set_all_bl_msg_notNew()
         self.assertEqual(self.one("SELECT SUM(new) FROM pms_in_msg")[0], 0)
 
+    def test_ack_out_msg_partner_hold(self):
+        """ BBS>DB-7: a partner's 'H' only marks our out mail; the incoming copy with the same BID keeps its flag. """
+        self.conn.execute("UPDATE pms_in_msg SET BID='O1' WHERE MSGID=3")
+        self.conn.commit()
+        self.db.bbs_ack_outMsg_by_BID('O1', 'H')
+        self.assertEqual(self.one("SELECT flag FROM pms_out_msg WHERE BID='O1'")[0], 'H')
+        self.assertEqual(self.one("SELECT flag FROM pms_in_msg WHERE BID='O1'")[0], 'E')
+        self.assertEqual([r[0] for r in self.db.bbs_get_hold_Tab_for_BBS_gui()], [7])
+        self.db.bbs_ack_outMsg_by_BID('O1', 'S+')
+        self.assertEqual(self.one("SELECT flag FROM pms_out_msg WHERE BID='O1'")[0], 'S+')
+        self.assertEqual(self.one("SELECT flag FROM pms_in_msg WHERE BID='O1'")[0], 'S+')
+        self.assertFalse(self.conn.in_transaction)
+
     def test_fwd_check_resets_flag(self):
         self.assertEqual([r[0] for r in self.db.bbs_get_msg_fwd_check()], [8])
         self.assertEqual(self.one("SELECT flag FROM pms_in_msg WHERE MSGID=8")[0], 'F')

@@ -167,7 +167,8 @@ class LocalConverse:
                 # the name is the identity of the open host links: changed with the next start
                 logger.warning("Converse: new converse name not used while host links are open")
             else:
-                self._engine.hostname = hostname     # '' = node call (taken when needed)
+                # '' = node call; without a node call yet it is taken at the first login/link
+                self._engine.hostname = hostname or node_name
         # partners are kept with the master switch off too (shown as 'off', never dialed or accepted)
         entries = cfg.get('host_links', [])
         with self._plock:

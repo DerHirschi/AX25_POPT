@@ -378,3 +378,9 @@ def test_monitor_helpers():
     assert row[8] == 11 and row[9] == 'hallo welt '
     # Fehlende Felder brechen die Liste nicht
     assert tree_row({})[0] == 'RX'
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

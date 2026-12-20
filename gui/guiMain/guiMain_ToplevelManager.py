@@ -26,7 +26,6 @@ from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
-from gui.prp.guiPRP_remote import PRP_remoteGUI
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
 from gui.security.security_window import SecurityWindow as SecurityGUI
 from gui.settings.guiDualPortSettings import DualPortSettingsWin
@@ -89,7 +88,6 @@ class ToplevelManager:
         self.dualPortMon_win        = None
         self.routingTab_win         = None
         self.security_win           = None
-        self.prp_remote_win         = None
         self.prp_admin_win          = None
         self.right_level_win        = None
         self.schema_win             = None   # SY2 system schema
@@ -216,8 +214,6 @@ class ToplevelManager:
 
     def _prp_gui_tasker(self):
         ret = False
-        if hasattr(self.prp_remote_win, 'tasker'):
-            ret = self.prp_remote_win.tasker() or ret
         if hasattr(self.prp_admin_win, 'tasker'):
             ret = self.prp_admin_win.tasker() or ret
         return ret
@@ -245,17 +241,12 @@ class ToplevelManager:
 
     # PRP
     def prp_response_update_task(self, arg: tuple):
-        # Update Remote Mon GUI if open
-        if hasattr(self.prp_remote_win, 'gui_prp_response_handler'):
-            resp, remote_uid = arg
-            self.prp_remote_win.gui_prp_response_handler(resp, remote_uid)
+        # Update PRP-Admin window if open
         if hasattr(self.prp_admin_win, 'gui_prp_response_handler'):
             self.prp_admin_win.gui_prp_response_handler(*arg)
 
     def prp_remote_update_mon(self, rem_mon_ax25conf: dict, remote_uid: str):
-        # == Update Remote Mon GUI if open
-        if hasattr(self.prp_remote_win, 'rem_mon_update'):
-            self.prp_remote_win.rem_mon_update(rem_mon_ax25conf, remote_uid)
+        # == Update PRP-Admin window (tab Monitor) if open
         if hasattr(self.prp_admin_win, 'rem_mon_update'):
             self.prp_admin_win.rem_mon_update(rem_mon_ax25conf, remote_uid)
 
@@ -312,7 +303,6 @@ class ToplevelManager:
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_settings': (self.dualPort_settings_win, DualPortSettingsWin),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
-            'remote_monitor': (self.prp_remote_win, PRP_remoteGUI),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
             'system_schema': (self.schema_win, SystemSchemaWin),
@@ -400,7 +390,6 @@ class ToplevelManager:
             self.dualPortMon_win,
             self.routingTab_win,
             self.security_win,
-            self.prp_remote_win,
             self.prp_admin_win,
             self.right_level_win,
             self.mon_filter_win,

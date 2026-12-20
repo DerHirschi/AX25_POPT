@@ -291,3 +291,9 @@ def test_repeated_plain_text_is_always_shown():
     dec.feed(again)
     assert 'prp_mon' not in again
     assert 'Hallo, normaler Text' in monitor_frame_inp(again, MON)
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())
