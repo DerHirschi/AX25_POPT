@@ -36,7 +36,7 @@ class CliCmdUserDB(CliModulBase):
 
     def _sysop(self) -> bool:
         try:
-            return bool(self._cliMain.is_sysop_auth)
+            return bool(self._cliMain.is_sysop_login)                    # SYS only (L13)
         except Exception:
             return False
 

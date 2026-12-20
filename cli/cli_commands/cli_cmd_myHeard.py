@@ -267,7 +267,7 @@ class CliCmdMyHeard(CliModulBase):
     SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
 
     def _dx_alarm_reset(self):
-        if not getattr(self._cliMain, 'is_sysop_auth', False):
+        if not getattr(self._cliMain, 'is_sysop_login', False):          # SYS only (L13)
             return self.SYSOP_REQUIRED
         ack = getattr(self._mh, 'acknowledge_dx_alarm', None)
         if not callable(ack):

@@ -103,5 +103,33 @@ class TestL12BlockedStations(unittest.TestCase):
                     self.assertIn('No access', out)
 
 
+class TestL13RoutingSysopOnlyRouting(unittest.TestCase):
+    """ L13: the right 'routing_sysop' (or 'all') is the routing sysop (TNN issyso) for the routing
+        and IP commands only. Alias, converse host links, TNLOG, User-DB sysop view and DX alarm
+        need the SYS login. """
+
+    def _cli(self, sys_login, routing_right):
+        c, _ = make_cli('NODE', sysop=sys_login)
+        c.rights_manager.is_cli_right.return_value = routing_right
+        return c
+
+    def test_properties(self):
+        for sys_login, right, auth, login in ((False, False, False, False), (False, True, True, False),
+                                              (True, False, True, True), (True, True, True, True)):
+            c = self._cli(sys_login, right)
+            self.assertEqual((c.is_sysop_auth, c.is_sysop_login), (auth, login), (sys_login, right))
+
+    def test_foreign_sysop_functions_need_sys(self):
+        from cli.cli_commands.cli_cmd_conv import CliCmdConv
+        for sys_login, right, allowed in ((False, True, False), (True, False, True)):
+            c = self._cli(sys_login, right)
+            self.assertEqual(c._alias_cmds._is_sysop(), allowed)
+            self.assertEqual(CliCmdConv(c)._sysop(), allowed)
+            self.assertEqual(c._user_db_cmds._sysop(), allowed)
+            self.assertEqual('TNLOG' in c.get_allowed_cmds(), allowed)
+            refused = 'Sysop login (SYS) required' in c._telnet_cmds.cmd_tnlog()
+            self.assertEqual(refused, not allowed)
+            self.assertEqual('Sysop login (SYS) required' in c._my_heard_cmds._dx_alarm_reset(), not allowed)
+
 if __name__ == '__main__':
     unittest.main()

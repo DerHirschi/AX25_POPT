@@ -403,9 +403,17 @@ class DefaultCLI(object):
         self._user_db_ent.Language    = int(lang_id)
 
     @property
+    def is_sysop_login(self) -> bool:
+        """ The station sysop: logged in with SYS. Needed for every sysop function outside the
+            routing (alias, converse host links, TNLOG, User-DB sysop view, DX alarm): the right
+            'routing_sysop' does not give them (L13, DEV-Rechte). """
+        return bool(self._BaycomAuth_srv.is_auth)
+
+    @property
     def is_sysop_auth(self) -> bool:
-        """ Node sysop (TNN issyso()): logged in with SYS, or the user has the right
-        'routing_sysop' (User-DB custom rights / right level, 'all' included) """
+        """ Node sysop of the ROUTING (TNN issyso()): logged in with SYS, or the user has the right
+        'routing_sysop' (User-DB custom rights / right level, 'all' included). Only for the routing
+        and IP commands (DEV-NetRom); everything else uses is_sysop_login (L13). """
         if self._BaycomAuth_srv.is_auth:
             return True
         check = getattr(self.rights_manager, 'is_cli_right', None)
