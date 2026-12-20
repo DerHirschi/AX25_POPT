@@ -69,6 +69,20 @@ class TestL2AutoLoginOnlyOutgoing(unittest.TestCase):
         c._s6()
         self.assertIsNone(c._sys_login)
 
+    def test_s0_drops_login_prepared_before_direction(self):
+        # the CLI was built while the session still looked outgoing (direction set late, old L4
+        # engine): the C-text start (state 0) drops the prepared login, a manual SYS works again
+        c = self._cli('SYSOP', False)
+        self.assertTrue(c._baycom_auto_login())
+        c._connection.is_incoming_conn = True
+        c.change_cli_state(0)
+        c._s0()
+        self.assertIsNone(c._sys_login)
+        c = self._cli('SYSOP', False)
+        self.assertTrue(c._baycom_auto_login())
+        c._s0()                                  # still outgoing: the login stays
+        self.assertIsNotNone(c._sys_login)
+
     def test_overrides_stay_off(self):
         for typ in ('NODE', 'BOX', 'MCAST'):
             c = self._cli(typ, False)

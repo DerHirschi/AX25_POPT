@@ -1226,6 +1226,10 @@ class DefaultCLI(object):
     ########################################################
     # States
     def _s0(self):  # C-Text
+        # An auto login prepared while the connection still looked outgoing (direction set late)
+        # must not stay: it would block a manual SYS and could answer later (review R19).
+        if self._sys_login is not None and not self._auto_login_allowed():
+            self._sys_login = None
         ret = self._get_own_identy_str() + '\r'
         ret += self._c_text
 
