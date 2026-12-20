@@ -5,7 +5,7 @@ LocalConverse is the real class. Callsigns are invented (MD<n>xxx).
 """
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 from cli.LocalConverse import LocalConverse
 from cli.cli_frontends.cliConv import ConverseCLI
@@ -31,15 +31,18 @@ def make_conn(ch_index, call):
     return conn, sent
 
 
-def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None):
-    """ConverseCLI on a real LocalConverse. Returns (cli, conn, sent)."""
+def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None, sys_login=False):
+    """ConverseCLI on a real LocalConverse. Returns (cli, conn, sent).
+    sys_login: the station is logged in with SYS (BaycomLoginServer.is_auth)."""
     conn, sent = make_conn(ch_index, call)
     handler = conn.own_port.popt_handler
     handler.get_loConverse.return_value = lc
     handler.get_routing_engine.return_value = None
     handler.userDB.get_entry.return_value = SimpleNamespace(Name=user_name) if user_name else None
     with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
-            patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
+            patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
+                  new_callable=PropertyMock, return_value=sys_login):
+        # is_sysop_auth stays the real property (a callable mock hid the bug DEV-Rechte L29)
         cli = ConverseCLI(conn, channel=channel)
     cli._encoding = ('UTF-8', 'ignore')
     cli.rights_manager = MagicMock()
@@ -117,7 +120,8 @@ class TestFrontend(_Base):
         handler.get_routing_engine.return_value = None
         prev = conn.cli
         with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
-                patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
+                patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
+                      new_callable=PropertyMock, return_value=False):
             AX25Conn.enter_converse_cli(conn)
         self.assertIs(conn.cli, prev)
         self.assertIn('none login possible', text(sent))
@@ -132,7 +136,8 @@ class TestFrontend(_Base):
         handler = conn.own_port.popt_handler
         handler.get_loConverse.return_value = lc
         with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
-                patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
+                patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
+                      new_callable=PropertyMock, return_value=False):
             cli = ConverseCLI(conn)
         self.assertTrue(cli.has_left())
         self.assertIsInstance(conn.cli, ConverseLinkCLI)
@@ -161,6 +166,18 @@ class TestFrontend(_Base):
         for bad in ('x', -1, 32768, True, None):
             self.assertEqual(ConverseCLI._channel_arg(bad), 0)
         self.assertEqual(ConverseCLI._channel_arg('32767'), 32767)
+
+    def test_sysop_from_sys_login(self):
+        """ DEV-Rechte L29: is_sysop_auth was called as a function (TypeError -> never sysop).
+        Converse operator rights come from the SYS login only. """
+        from cli.cli_main.cliMain import DefaultCLI
+        c, _, _ = make_conv_cli(self.lc, 7, 'MD3CCC', sys_login=True)
+        d, _, _ = make_conv_cli(self.lc, 8, 'MD4DDD')
+        sysops = {u['call'].lower(): u['sysop'] for u in self.lc.engine.snapshot()['users']}
+        self.assertIs(sysops['md3ccc'], True)
+        self.assertIs(sysops['md4ddd'], False)
+        with patch.object(DefaultCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
+            self.assertFalse(d._sysop_login())     # the routing right alone is no converse operator
 
     def test_online_text_without_login(self):
         """V2c: CONV O shows who is in which channel; hidden channels only for a sysop"""
