@@ -62,6 +62,10 @@ Neu:
   /hosts # (alle Ziele mit Weg), /hosts <ziel> (Route), /links @host (Linkliste eines anderen
   Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. NET/ROM als Weg
   folgt später.
+- Statistikfenster: jedes Diagramm hat eine kleine Werkzeugleiste (Zurück, Verschieben, Ausschnitt
+  vergrößern, als Bild speichern; PNG/SVG/PDF). Ein vergrößerter Ausschnitt bleibt beim automatischen
+  Aktualisieren erhalten, solange der Zeitraum gleich bleibt. Solange Vergrößern oder Verschieben
+  eingeschaltet ist, wählt Ziehen im Diagramm keinen neuen Zeitraum.
 - AXIP-MCast-Server: Zustand für Systemschema und Statistik: Mitglieder (davon aktiv), gelernte
   Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
