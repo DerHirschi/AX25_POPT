@@ -68,8 +68,22 @@ def _socks5(data: bytes) -> bool:
 
 
 def _socks4(data: bytes) -> bool:
-    """ VN=4, CD=1|2, port, IPv4, user id terminated by NUL. """
-    return len(data) >= 9 and data[0] == 0x04 and data[1] in (1, 2) and data.find(b'\x00', 8) >= 0
+    """ VN=4, CD=1|2, port, IPv4, user id (printable) ended by NUL; SOCKS4a (IP 0.0.0.x, x > 0) adds a host
+        name ended by NUL. The request ends there - the client waits for the answer, nothing follows. So
+        several WA8DED host mode blocks in one write ('04 01 00 47 04 01 00 47 ...') are no SOCKS4
+        (TNC>SECURITY-2): their 'user id' is not printable and bytes follow the NUL. """
+    if len(data) < 9 or data[0] != 0x04 or data[1] not in (1, 2):
+        return False
+    end = data.find(b'\x00', 8)
+    if end < 0 or not all(32 <= b < 127 for b in data[8:end]):
+        return False
+    end += 1
+    if data[4:7] == b'\x00\x00\x00' and data[7] != 0:                  # SOCKS4a: host name follows
+        host_end = data.find(b'\x00', end)
+        if host_end <= end or not all(32 < b < 127 for b in data[end:host_end]):
+            return False
+        end = host_end + 1
+    return len(data) == end
 
 
 def _first_line(data: bytes) -> bytes:
