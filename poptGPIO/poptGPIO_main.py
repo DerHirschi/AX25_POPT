@@ -3,6 +3,7 @@ from poptGPIO.gpio_fnc import is_gpio_device, set_gpio_dir, setup_gpio, set_gpio
     get_sysfs_gpio_base
 from poptGPIO.pinctl_fnc import is_pinctrl_device, set_pinctrl_dir, set_pinctrl_val, get_pinctrl_val
 from cfg.logger_config import logger
+from poptGPIO.poptGPIO_fnc import PIN_VALUE_DEFAULT
 from poptGPIO.poptGPIO_fnc import GPIO_DXAlarmOUT, GPIO_ConnAlarmOUT, GPIO_PMSAlarmOUT, GPIO_APRS_PMAlarmOUT, \
     GPIO_SYSOP_AlarmOUT
 
@@ -153,7 +154,7 @@ class poptGPIO_main:
     def _setup_pinctrl_pin(self, pin_conf: dict):
         pin = pin_conf.get('pin', 0)
         pin_dir_in = pin_conf.get('pin_dir_in', False)
-        value = pin_conf.get('value', True)
+        value = pin_conf.get('value', PIN_VALUE_DEFAULT)
         res = set_pinctrl_dir(pin, pin_dir_in)
         # time.sleep(0.05)
         if not res:
@@ -168,7 +169,7 @@ class poptGPIO_main:
     def _setup_gpio_pin(self, pin_conf: dict):
         pin = pin_conf.get('pin', 0)
         pin_dir_in = pin_conf.get('pin_dir_in', False)
-        value = pin_conf.get('value', True)
+        value = pin_conf.get('value', PIN_VALUE_DEFAULT)
         res = setup_gpio(pin)
         if not res:
             logger.error(self._logTag + f"_setup_gpio_pin, setup_gpio(): {res}")
@@ -269,7 +270,7 @@ class poptGPIO_main:
                 continue
             if not pin_conf.get('reset_on_close', True):
                 continue
-            rest = pin_conf.get('value', False)
+            rest = pin_conf.get('value', PIN_VALUE_DEFAULT)
             if rest is None:
                 continue
             try:

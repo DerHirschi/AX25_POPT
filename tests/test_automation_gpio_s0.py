@@ -177,6 +177,26 @@ class ResetOnCloseTest(GpioTestBase):
         self.assertEqual(self.hw.level[16], hw_before[16])
         self.assertNotIn(20, self.hw.level)
 
+    def _pin_without_value(self, n, **kw):
+        cfg = pin(n, **kw)
+        del cfg['value']            # older configs: key missing
+        return cfg
+
+    def test_missing_value_same_default_at_init_and_close(self):
+        """ Review R17: without 'value' init and rest value must be the same (no switch on exit) """
+        conf = gpio_conf(self._pin_without_value(5),
+                         self._pin_without_value(6, polarity_high=0),
+                         self._pin_without_value(12, task_name='conn_alarm', task_timer=0))
+        gpio = self.make_gpio(conf)
+        after_init = {n: self.hw.level[n] for n in (5, 6, 12)}
+        self.assertEqual(after_init, {5: False, 6: True, 12: False})     # logical off, polarity applied
+        gpio.close_gpio_pins()
+        self.assertEqual({n: self.hw.level[n] for n in (5, 6, 12)}, after_init)
+
+    def test_default_matches_default_config(self):
+        from poptGPIO.poptGPIO_fnc import PIN_VALUE_DEFAULT
+        self.assertEqual(pin(5)['value'], PIN_VALUE_DEFAULT)
+
     def test_close_stops_tasks(self):
         conf = gpio_conf(pin(5, task_name='conn_alarm', task_timer=0))
         gpio = self.make_gpio(conf, PortHandlerStub(connections={1: object()}))
