@@ -93,14 +93,25 @@ def main(argv=None, nogui=None):
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
+    from core.instance_lock import InstanceLock
+    instance_lock = InstanceLock()
     if has_console_tool(args):
-        # console tools run instead of PoPT; with --setup the station is set up first (e.g. before --add-port)
-        if args.setup:
-            from core.console_setup import run_console_setup
-            if not run_console_setup(args):
-                logger.error("PoPT: setup not done, stopping")
-                return 2
-        return run_console_tools(args)
+        # console tools run instead of PoPT; never while a PoPT runs on the same data (it would write back)
+        if not instance_lock.acquire():
+            pid = instance_lock.holder_pid()
+            print(f"PoPT is running on this data directory{f' (PID {pid})' if pid else ''}: stop it first")
+            logger.error("PoPT: console tool refused, PoPT is running on this data directory")
+            return 2
+        try:
+            # with --setup the station is set up first (e.g. before --add-port)
+            if args.setup:
+                from core.console_setup import run_console_setup
+                if not run_console_setup(args):
+                    logger.error("PoPT: setup not done, stopping")
+                    return 2
+            return run_console_tools(args)
+        finally:
+            instance_lock.release()
     need_setup  = first_setup or not POPT_CFG.get_first_setup()
     if gui:
         if need_setup:
@@ -116,6 +127,10 @@ def main(argv=None, nogui=None):
 
     # ========================================
     # Popt Core
+    if not instance_lock.acquire():
+        # only a warning: the start itself is not refused (behaviour unchanged)
+        pid = instance_lock.holder_pid()
+        logger.warning(f"PoPT: another PoPT seems to run on this data directory{f' (PID {pid})' if pid else ''}")
     from core.popt_core import PoPTCore
     shutdown = None
     if not gui:
@@ -144,6 +159,7 @@ def main(argv=None, nogui=None):
     # Popt Ende
     logger.info(f"PoPT {VER}: stopped")
     LOG_BOOK.info(f"PoPT_{VER} beendet.")
+    instance_lock.release()
     return 0
 
 

@@ -13,9 +13,10 @@ and exits; stop PoPT first.
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
-from cfg.constant import MAX_PORTS, KISSDEVICES
+from cfg.constant import MAX_PORTS, KISSDEVICES, CFG_data_path
 from cfg.default_config import getNew_port_cfg
 from cfg.logger_config import logger
+from core.console_files import check_writable, FileWatch
 
 EXIT_OK    = 0
 EXIT_ERROR = 2
@@ -115,11 +116,22 @@ def add_port(cfg, spec: str, out=print) -> int:
         if other.get('parm_PortTyp') == typ and tuple(other.get('parm_PortParm', ())) == (param1, param2):
             out(f"Port not added: port {other_id} already uses {typ} {param1} {param2}")
             return EXIT_ERROR
+    error = check_writable()
+    if error:
+        out(f"Port not added: {error}")
+        return EXIT_ERROR
     new_cfg = build_port_cfg(port_id, typ, param1, param2, name, stations)
+    port_file = f'{CFG_data_path}port{port_id}.popt'
+    watch = FileWatch([port_file])
     if not cfg.set_port_CFG_fm_id(port_id, new_cfg):
         out("Port not added: configuration refused")
         return EXIT_ERROR
     cfg.save_PORT_CFG_to_file()
+    if watch.not_written():
+        cfg.del_port_CFG_fm_id(port_id)
+        out(f"Port not added: {port_file} not written (see log)")
+        logger.error(f"Console-Port: {port_file} not written")
+        return EXIT_ERROR
     out(f"Port {port_id} added: {typ} {param1} {param2} '{new_cfg['parm_PortName']}', "
         f"stations {', '.join(stations)}")
     logger.info(f"Console-Port: port {port_id} added ({typ})")

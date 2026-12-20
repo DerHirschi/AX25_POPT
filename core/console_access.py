@@ -17,10 +17,13 @@ Runs instead of the start and exits; stop PoPT first (a running PoPT writes its 
 UserDB back). No Tk dependency, stdlib only (Python >= 3.8).
 """
 import getpass
+import os
 import sys
 import types
 
+from cfg.constant import CFG_user_db_json
 from cfg.logger_config import logger
+from core.console_files import check_writable, FileWatch
 from fnc.ax25_fnc import validate_ax25Call
 
 EXIT_OK    = 0
@@ -84,9 +87,6 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
         return f"invalid call '{call}'"
     if target not in TARGETS:
         return f"unknown target '{target}' (prp or telnet)"
-    error = check_password(target, password)
-    if error:
-        return error
     if user_db is None:
         from UserDB.UserDBmain import USER_DB
         user_db = USER_DB
@@ -94,11 +94,27 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
         return 'the user DB could not be read at start, it is not overwritten (see log)'
     rights = _rights_manager(user_db)
     base_call = call.split('-')[0]
+    set_prp = getattr(rights, 'set_prp_password', None) if target == TARGET_PRP else None
+    if set_prp is None:
+        # DEV-PRP set_prp_password() has its own rules (min. 8, prp/prp_password.py); else ours
+        error = check_password(target, password)
+        if error:
+            return error
+    error = check_writable(os.path.dirname(CFG_user_db_json) or '.')
+    if error:
+        return error
+    watch = FileWatch([CFG_user_db_json])
+    error = _store(rights, target, base_call, password, set_prp)
+    if not error and watch.not_written():
+        error = f'{CFG_user_db_json} not written (see log)'
+    return error
+
+
+def _store(rights, target, base_call, password, set_prp) -> str:
     if target == TARGET_TELNET:
         from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_PASSWORD
         error = rights.set_telnet_access(base_call, TN_ACCESS_PASSWORD, password)
         return f'telnet: {error}' if error else ''
-    set_prp = getattr(rights, 'set_prp_password', None)
     if set_prp is not None:
         # DEV-PRP N43 f: hashed PRP password, own rules; returns '' or an error text
         error = set_prp(base_call, password)

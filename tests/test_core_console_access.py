@@ -180,6 +180,12 @@ class TestUnits(unittest.TestCase):
         import core.console_access as ca
         rights = mock.Mock()
         rights.set_prp_password.return_value = ''
+        _watch = mock.Mock()
+        _watch.return_value.not_written.return_value = []
+        self._p = [mock.patch.object(ca, 'FileWatch', _watch), mock.patch.object(ca, 'check_writable', return_value='')]
+        for p in self._p:
+            p.start()
+            self.addCleanup(p.stop)
         with mock.patch.object(ca, '_rights_manager', return_value=rights):
             self.assertEqual(ca.set_password('MD2XYZ-1', 'prp', 'lang-genug', user_db=mock.Mock(_save_blocked=False)), '')
         rights.set_prp_password.assert_called_once_with('MD2XYZ', 'lang-genug')

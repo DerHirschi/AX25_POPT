@@ -13,5 +13,6 @@ data/speech.mp3
 data/Network.png
 data/UserDB.json
 data/UserDB.popt
+data/popt.lock
 gui/prp/data/logs/
 .idea/
