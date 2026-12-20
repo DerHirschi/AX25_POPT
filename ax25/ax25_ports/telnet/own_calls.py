@@ -1,8 +1,10 @@
 """
-Calls a telnet user may not log in with (L4).
+Calls a telnet user may not log in with (L4, L3).
 
 own_call(call)        exact call of one of our stations (any port) or the given node call: a telnet
                       user would send frames with our own call (VirtualStation, link connections)
+guest_refused(call)   guest login only: base call of our stations, the BBS sysop and BBS forward
+                      partners, or a call whose rights reach routing_sysop/'all' (levels admin, extended)
 
 Read from POPT_CFG on every call (no cache: the sysop may change stations while the port runs).
 Errors count as "refused" (fail-safe).
@@ -33,3 +35,28 @@ def own_call(call: str, node: str = '') -> bool:
         logger.warning(f'Telnet login: own calls not readable: {ex}')
         return True
 
+
+def _bbs_calls() -> set:
+    from cfg.popt_config import POPT_CFG
+    bbs_cfg = POPT_CFG.get_BBS_cfg() or {}
+    calls = {bbs_cfg.get('sysop', '')}
+    calls.update((bbs_cfg.get('fwd_bbs_cfg', {}) or {}).keys())
+    return {_base(call) for call in calls if call}
+
+
+def guest_refused(call: str, rights_check=None) -> bool:
+    """ rights_check(call) -> True if the call has sysop rights (see TelnetServer). """
+    base = _base(call)
+    if not base:
+        return True
+    try:
+        if base in {_base(own) for own in own_station_calls()}:
+            return True
+        if base in _bbs_calls():
+            return True
+        if rights_check is not None and rights_check(call):
+            return True
+    except Exception as ex:
+        logger.warning(f'Telnet login: guest check failed: {ex}')
+        return True
+    return False

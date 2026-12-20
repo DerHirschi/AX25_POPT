@@ -187,17 +187,23 @@ class PRPRightsManager:
         return allowed
 
     # == CLI CMD's
-    def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool):
-        """Filtert CLI-Commands pro User/Level/CLI-Typ"""
+    def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool, level: str = ''):
+        """Filtert CLI-Commands pro User/Level/CLI-Typ.
+        level: fixed rights level instead of the call's (L3: telnet guest -> 'guest'); then a PRP
+        login of that call elsewhere does not count, only is_auth of this connection."""
         self._predefined_levels = POPT_CFG.right_level_tab
-        level, custom = self._get_user_level(call_str)
+        fixed = bool(level)
+        if fixed:
+            custom = None
+        else:
+            level, custom = self._get_user_level(call_str)
         rights = custom or self._level_rights(level)
 
         # == Generell kein Remote Access
         if not self.is_remote_access_allowed(call_str):
             return []
 
-        if self._prp_root is None:
+        if self._prp_root is None or fixed:
             is_logged_in = is_auth
         else:
             is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str) or is_auth
@@ -228,13 +234,16 @@ class PRPRightsManager:
 
         return [cmd for cmd in base_commands if cmd in allowed]
 
-    def is_cli_right(self, call_str: str, right: str, is_auth: bool) -> bool:
+    def is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
         """Funktions-Recht für CLI-Befehle (z. B. CLI_RIGHT_ROUTING_SYSOP), ohne PRP:
-        Level/Custom-Rechte des Users, 'all' gilt als erlaubt."""
+        Level/Custom-Rechte des Users, 'all' gilt als erlaubt. level: see get_allowed_cli_commands."""
         if not self.is_remote_access_allowed(call_str):
             return False
         self._predefined_levels = POPT_CFG.right_level_tab
-        level, custom = self._get_user_level(call_str)
+        if level:
+            custom = None
+        else:
+            level, custom = self._get_user_level(call_str)
         rights = custom or self._level_rights(level)
         allowed = list(rights.get('no_login', []))
         if is_auth:

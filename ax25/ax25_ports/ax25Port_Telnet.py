@@ -156,6 +156,12 @@ class TelnetPort(AX25Port):
         entry = self._stations.get(str(getattr(conn, 'to_call_str', '') or ''))
         return entry is None or self._limited_session(entry[1])
 
+    def is_guest_user(self, conn) -> bool:
+        """ L3: the CLI gives this connection guest rights, never the rights of the claimed call.
+        True for a guest login - and for any connection that is not a known session (fail-safe). """
+        entry = self._stations.get(str(getattr(conn, 'to_call_str', '') or ''))
+        return entry is None or getattr(entry[1], 'mode', '') == 'guest'
+
     # ------------------------------------------------------------------ server API (any thread)
     def reserve_call(self, call: str) -> bool:
         """ False if the call is already logged in on this port (decision 5). """
