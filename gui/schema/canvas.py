@@ -112,8 +112,9 @@ class SchemaCanvas(tk.Canvas):
         if sig == self._sig and not force:
             self._update_texts(view)
             return
-        self._sig = sig
+        self._sig = None                # set only after a complete drawing: an error is retried, not frozen
         self._draw(view, width, height)
+        self._sig = sig
 
     # ---------------------------------------------------------------- layout
     def _layout(self, view: m.SchemaView, width: int, height: int, line_h: int = 15) -> Dict[str, tuple]:
