@@ -23,6 +23,7 @@ INTERN_RADIO = -2                   # form/parm value 'internal (no radio)' unti
 INTERN_PREFIX = 'INTERN: '
 INTERN_TYPE = 'INTERN'
 INTERN_CALL = 'TNC2'                # default client call behind the internal pair
+INTERN_BAUD = 19200                 # L2 timers of the pair (memory link): 1200 delayed the first data ~10 s
 
 FORM_TEXT = ('transport', 'tcp_bind', 'tcp_port', 'pty_link', 'ser_dev', 'ser_baud', 'ser_format',
              'radio_port', 'channels', 'mycalls', 'start_mode', 'radio_params', 'kiss_mode', 'resync_timeout')
@@ -282,7 +283,7 @@ def intern_pair_cfgs(ids, emu_id: int, new_port_cfg, stat_cfgs: dict, names=('',
         cfg = dict(new_port_cfg())
         cfg.update(parm_PortNr=port_id, parm_PortTyp=INTERN_TYPE, parm_PortName=name or f'TNC {emu_id} intern',
                    parm_PortParm=('', 0), parm_intern_peer=peer, parm_StationCalls=list(calls),
-                   parm_kiss_is_on=False)
+                   parm_kiss_is_on=False, parm_baud=INTERN_BAUD)
         out[port_id] = cfg
     return out
 

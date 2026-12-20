@@ -220,6 +220,7 @@ class TestEmulatorChoice(unittest.TestCase):
         self.assertEqual((a['parm_PortTyp'], a['parm_intern_peer'], a['parm_StationCalls'], a['parm_PortName']),
                          ('INTERN', 2, ['MD1POP'], 'A'))
         self.assertEqual((b['parm_intern_peer'], b['parm_StationCalls']), (1, []))
+        self.assertEqual((a['parm_baud'], b['parm_baud']), (tm.INTERN_BAUD, tm.INTERN_BAUD))
         self.assertEqual(parm['radio_port'], 2)
         self.assertEqual(tm.apply_mycalls(store, parm, getNew_station_cfg), [])
         self.assertEqual(store.ports[2]['parm_StationCalls'], ['TNC2'])
