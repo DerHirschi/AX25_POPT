@@ -1302,6 +1302,12 @@ class RoutingEngine:
         source and time (core/routing/locks.py), plain data. Readers: snapshot part 'locks'."""
         return build_locks(self.db.peers, self.check, self.db, self.lock_seen)
 
+    def cli_locks(self) -> dict:
+        """CLI ROUTING LOCKS only: the caller holds db.lock (read_lock with CLI_WAIT, busy_safe).
+        Same data as the snapshot part 'locks', but changes nothing (first-seen times are only
+        read). The GUI never calls this (Tk thread, NETROM-60): it takes the snapshot part."""
+        return build_locks(self.db.peers, self.check, self.db, self.lock_seen, observe=False)
+
     def _guarded(self, name: str, fnc, *args):
         """Worker: an optional step of the second tick; its error must not stop the steps after
         it (minute tick, history, status). Each different error is logged once."""

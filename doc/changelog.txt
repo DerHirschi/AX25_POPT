@@ -227,7 +227,18 @@ Neu:
   Pause hält die Anzeige an, danach wird nachgeholt. Die Tabellen Stationen, Objekte, WX, Nachrichten,
   Bulletins und Pakete sortieren Entfernung als Zahl und Zeit als Zeitpunkt, Locator steht in eigener Spalte,
   Pakete zeigen den Typ. Kontextmenü: Zeilen kopieren, RAW kopieren, Filter auf diese Station.
+- Routing: ROUTING LOCKS [call] zeigt im Knoten-CLI alle Sperren des Routings: Export- und Transit-Sperren
+  der Links, gesperrte Wege und Wege in Bewährung, je mit Herkunft (Link-Konfig, Autorouting, manuell,
+  Routenprüfung) und seit wann sie bestehen. Je Link und Ziel stehen Kurzzeichen (E< bekommt nicht alle
+  Nodes, E> eigene Nodes werden zurückgehalten, T Transit-Sperre, Rn gesperrte Wege, Pn Bewährung), dieselben
+  wie in der GUI. Mit Rufzeichen nur die Sperren, die diesen Link oder dieses Ziel betreffen. Nur lesend,
+  ohne Sysop-Login.
 Fixes:
+- Routing: Gesperrte Stationen (globale Blockliste, Port-Blockliste, UserDB „gesperrt“) kamen über NET/ROM
+  trotzdem durch: Eine L4-Verbindung von ihnen wurde angenommen, Frames über den Routing-Digi und den
+  Übergang AX.25 -> L4 liefen weiter. Jetzt lehnt der Knoten die L4-Verbindung ab (Choke, eine INFO-Zeile je
+  Station höchstens alle 10 Minuten), der Übergang AX.25 -> L4 antwortet mit DM, der Routing-Digi ignoriert
+  die Frames. Kann die Sperrliste nicht gelesen werden, gilt die Station als gesperrt.
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
