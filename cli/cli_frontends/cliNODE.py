@@ -2,6 +2,8 @@ from cfg.constant import CLI_TYP_NODE
 from cli.cli_commands.cli_cmd_ip import CliCmdIp
 from cli.cli_commands.cli_cmd_routing import CliCmdRouting
 from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
+from cli.cli_commands.cli_cmd_mesh import CliCmdMesh
+from cli.cli_commands.cli_cmd_webuser import CliCmdWebUser
 from cli.cli_main.cliMain import DefaultCLI, GUEST_NO_RADIO_TEXT
 
 
@@ -21,6 +23,8 @@ class NodeCLI(DefaultCLI):
         ('_routing_cmds', CliCmdRouting, 'CLI_CMDS'),   # TheNetNode syntax (NODES, ROUTES, LINKS, ...)
         ('_ip_cmds',      CliCmdIp,      'CLI_CMDS'),   # IP over NET/ROM / AX.25 (IPROUTE, ARP, ... STAT I)
         ('_telnet_cmds',  CliCmdTelnet,  'CLI_CMDS'),   # telnet access log (sysop only, see get_allowed_cmds)
+        ('_mesh_cmds',    CliCmdMesh,    'CLI_CMDS'),   # mesh chat (SYS or right mesh_console)
+        ('_webuser_cmds', CliCmdWebUser, 'CLI_CMDS'),   # BBS web accounts (SYS only)
     )
 
     def init(self):
