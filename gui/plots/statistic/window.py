@@ -302,7 +302,14 @@ class StatWindow(PoPTToplevel):
         row = col = 0
         for idx, panel in enumerate(panels):
             refs = panel.get('refs') or []
-            if panel.get('type') == 'table' and refs and refs[0] in tables:
+            if panel.get('type') == 'kpi':
+                if col:
+                    row, col = row + 1, 0
+                widget = KpiTiles(grid, tr)
+                widget.refs = list(refs)            # the view shows only these KPIs of its provider
+                widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
+                row += 1
+            elif panel.get('type') == 'table' and refs and refs[0] in tables:
                 if col:
                     row, col = row + 1, 0
                 widget = TablePanel(grid, tables[refs[0]], tr)
@@ -345,6 +352,16 @@ class StatWindow(PoPTToplevel):
             return
         widget = self._widgets.get(req.panel)
         if widget is None:
+            return
+        if isinstance(widget, KpiTiles):
+            refs = getattr(widget, 'refs', None)
+            pick = [(pid, k) for pid, k in (result or []) if not refs or k.id in refs]
+            if req.compare:
+                widget.compare = pick
+            else:
+                widget.current = pick
+            widget.set_data(getattr(widget, 'current', []), widget.compare if self.model.compare else None,
+                            self._area_titles)
             return
         if isinstance(widget, ChartPanel):
             if req.compare:

@@ -287,6 +287,9 @@ class KpiTiles(ttk.Frame):
         self._tr = tr
         self._unit_cfg = unit_cfg
         self.tiles = {}
+        self.refs = None                    # view panel: KPI ids to show (None: all, overview)
+        self.current = []
+        self.compare = None
 
     def set_data(self, kpis, compare=None, area_titles=None):
         """ kpis/compare: [(provider id, Kpi)] """

@@ -24,7 +24,9 @@ class _Prov(StatProvider):
 
     def views(self):
         return [ViewDef('traffic', 'stat_v_port_traffic', [PanelDef('timeseries', ['frames']),
-                                                           PanelDef('table', ['types'])])]
+                                                           PanelDef('table', ['types'])]),
+                ViewDef('state', 'stat_v_port_load', [PanelDef('kpi', ['frames']),          # like 'mcast'
+                                                      PanelDef('table', ['types'])])]
 
     def series(self, query):
         return SeriesSet(resolution='hour', buckets=[query.start], series=[Series('frames', [3.0], '0')])
@@ -33,7 +35,7 @@ class _Prov(StatProvider):
         return Table('types', [['I', 3]])
 
     def kpis(self, start, end):
-        return [Kpi('frames', 'stat_k_frames', 3.0)]
+        return [Kpi('frames', 'stat_k_frames', 3.0), Kpi('ports', 'stat_k_ports', 2.0)]
 
 
 class _Off(StatProvider):
@@ -83,7 +85,7 @@ class TestStatWindow(unittest.TestCase):
     def test_overview_loads_through_hub(self):
         self.assertIs(self.manager.stat_test, self.win)
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3'})
+        self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3', ('ports', 'ports'): '2'})
 
     def test_reload_from_buffer_finishes(self):
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
@@ -110,6 +112,16 @@ class TestStatWindow(unittest.TestCase):
         self.root.update()
         self.win._period_btn['7d'].invoke()                         # new range: same panels, new data
         self.assertIs(self.win._widgets[0], chart)
+
+    def test_kpi_panel_in_a_view_shows_its_tiles(self):
+        from gui.plots.statistic.panels import KpiTiles
+        self.assertTrue(self.win.model.select('ports', 'state'))
+        self.win.model.set_compare('prev')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        tiles = self.win._widgets[0]
+        self.assertIsInstance(tiles, KpiTiles)
+        self.assertEqual(tiles.tiles, {('ports', 'frames'): '3'})           # only the panel's refs
+        self.assertEqual([k.id for _pid, k in tiles.compare], ['frames'])
 
     def test_period_bar(self):
         m = self.win.model
