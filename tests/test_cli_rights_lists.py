@@ -90,6 +90,26 @@ class TestRightLists(unittest.TestCase):
             cli_obj, _sent = make_cli(typ)
             self.assertLessEqual(expected, not_in_list(cli_obj), typ)
 
+    def test_rights_migration_append_only(self):
+        """ CLI_RIGHTS_MIGRATION (stored right levels, DEV-Config): versions 1..n without gaps, known
+            commands only, and entries once released never change (they run once per installation). """
+        from cli_fake import make_cli
+        released = (
+            (1, 'no_login', ['ALIAS']),
+            (2, 'no_login', ['UDB']),
+        )
+        table = tuple(K.CLI_RIGHTS_MIGRATION)
+        self.assertEqual(table[:len(released)], released)
+        self.assertEqual([e[0] for e in table], list(range(1, len(table) + 1)))
+        known = set()
+        for typ in ('NODE', 'SYSOP', 'BOX', 'MCAST'):
+            known |= set(make_cli(typ)[0]._command_set)
+        for _version, key, cmds in table:
+            self.assertIn(key, ('no_login', 'with_login'))
+            self.assertLessEqual(set(cmds), known)
+            if key == 'no_login':
+                self.assertLessEqual(set(cmds), set(K.CLI_DEF_CMD_ALL))
+
     def test_basic_order_kept(self):
         """ CLI_DEF_CMD_BASIC goes into new configs (getNew_RightLevelTab): keep its order. """
         with open(BASELINE, encoding='utf-8') as f:

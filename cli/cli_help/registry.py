@@ -63,7 +63,9 @@ class CliCmd:
     hidden: bool = False        # executable and documented, but not listed by ? / HELP
     log_args: str = ''          # command log (cli/cli_cmd_log.py): '' = full, 'mask' = hosts masked, 'none' = length only
     deny: tuple = ()            # CLI types (cli_name) without this command in the default right list; ('*',) = none
-    level: str = ''             # reserved: right level for stored configs (planned rights migration)
+    level: str = ''             # stored right levels (CLI_RIGHTS_MIGRATION via tests/cli_gen.py): '' = no_login,
+                                # 'login' = with_login (also needs the with_login default, see SEC),
+                                # 'sysop' = in no default list at all (like deny=('*',))
 
     @property
     def key(self) -> str:
@@ -71,7 +73,7 @@ class CliCmd:
 
     def in_default_list(self, cli_name: str) -> bool:
         """ True if the command belongs in the default right list CLI_DEF_CMD_<type> of this CLI type. """
-        return DENY_ALL not in self.deny and cli_name not in self.deny
+        return self.level != 'sysop' and DENY_ALL not in self.deny and cli_name not in self.deny
 
 
 def resolve_cmd(inp: str, cmds, min_len) -> list:

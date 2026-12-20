@@ -30,7 +30,20 @@ from gui.security.tab_rules import RulesTab
 
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 PENDING_SELECT_SEC = 5.0     # s: how long a row to select (after a ban) may take to appear
-TAB_ORDER = ('overview', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules')
+
+
+def _schema_tab(book, win):
+    """ System schema of DEV-GUI as a tab (SY4). Clicking a security circle calls win.open_events(service).
+        None (tab left out) if the frame is missing or too old for this signature. """
+    try:
+        from gui.schema.frame import SystemSchemaFrame
+        return SystemSchemaFrame(book, win._gui_root, theme='window', win=win)
+    except Exception as ex:
+        logger.warning(f'Security window: no schema tab ({ex})')
+        return None
+
+
+TAB_ORDER = ('overview', 'schema', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules')
 
 
 class SecurityWindow:
@@ -65,10 +78,12 @@ class SecurityWindow:
         self._book = ttk.Notebook(self._window)
         self._book.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self.tabs = {}
-        for key, cls in (('overview', OverviewTab), ('bans', BansTab), ('calls', CallsTab),
-                         ('events', EventsTab), ('stats', StatsTab), ('traffic', TrafficTab),
-                         ('rules', RulesTab)):
+        for key, cls in (('overview', OverviewTab), ('schema', _schema_tab), ('bans', BansTab),
+                         ('calls', CallsTab), ('events', EventsTab), ('stats', StatsTab),
+                         ('traffic', TrafficTab), ('rules', RulesTab)):
             frame = cls(self._book, self)
+            if frame is None:
+                continue
             self._book.add(frame, text=tr(f'sec_tab_{key}'))
             self.tabs[key] = frame
         self._book.bind('<<NotebookTabChanged>>', lambda _e: self.refresh())
@@ -126,6 +141,10 @@ class SecurityWindow:
         if select and hasattr(tab, 'select_item'):
             tab.pending_select = select
         self.refresh()
+
+    def open_events(self, service: str = ''):
+        """ Events tab filtered to one service (click on a circle of the system schema). """
+        self.show('events', service=service)
 
     def refresh(self):
         """ Update the visible tab at the next tasker() call. """

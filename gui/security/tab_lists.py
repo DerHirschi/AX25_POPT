@@ -403,8 +403,12 @@ class EventsTab(ttk.Frame):
             (tr('sec_menu_ban_ip'), lambda _iid: self._ban_ip()),
         ])
 
-    def prefill(self, search: str = '', **_kw):
+    def prefill(self, search: str = '', service=None, **_kw):
         self._search.set(search)
+        if service is not None:         # '' = all services
+            self._service.set(service)
+            self._service_box.set(service or tr('sec_all'))
+            self._redraw()
 
     def update_snapshot(self, snap: dict):
         self._snap = snap

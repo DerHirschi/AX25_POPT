@@ -50,6 +50,33 @@ class TestBoxesAndLines(unittest.TestCase):
         self.assertEqual(sum(1 for n in v.nodes.values() if n.kind == 'port' and n.side == 'radio'), 5)
 
 
+class TestIGate(unittest.TestCase):
+    def test_directions(self):
+        v = view_at(1)                                            # demo: RF->IS open, IS->RF closed
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'first')
+        self.assertIn('RF→IS sy_on  IS→RF sy_off', v.nodes['aprsis'].lines)
+        for rf, inet, arrow in ((True, True, 'both'), (False, True, 'last'), (False, False, 'none')):
+            a = {'igate': 'up', 'rf_to_is': rf, 'is_to_rf': inet}
+            self.assertEqual(m.igate_arrow(a), arrow)
+        self.assertEqual(m.igate_arrow({'igate': 'connecting', 'rf_to_is': True}), 'none')
+        self.assertEqual(m.igate_arrow(None), 'none')
+
+    def test_locked_direction(self):
+        v = view_at(1, aprs={'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'is_to_rf_locked': True})
+        self.assertIn('RF→IS sy_on  IS→RF sy_locked', v.nodes['aprsis'].lines)
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'first')
+
+    def test_unknown_direction_is_question(self):
+        v = view_at(1, aprs={'igate': 'up'})
+        self.assertIn('RF→IS ?  IS→RF ?', v.nodes['aprsis'].lines)
+        self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'none')
+
+    def test_arrow_change_redraws(self):
+        a = view_at(1)
+        b = view_at(1, aprs=dict(demo_inputs(0, 1)['aprs'], is_to_rf=True))
+        self.assertNotEqual(a.signature(), b.signature())
+
+
 class TestRates(unittest.TestCase):
     def test_rates_from_counters(self):
         v1 = view_at(1)
@@ -79,6 +106,9 @@ class TestNoData(unittest.TestCase):
     def test_no_ports(self):
         v = view_at(1, ports=None)
         self.assertEqual(v.nodes['none:radio'].state, m.NODATA)
+        v = view_at(1, ports=[])                                  # known: none set up
+        self.assertEqual((v.nodes['none:radio'].state, v.nodes['none:radio'].lines), (m.OFF, ['sy_no_ports']))
+        self.assertNotIn('none:ip', v.nodes)
 
     def test_security_missing_means_question_not_guess(self):
         v = view_at(1, security=None)
@@ -149,9 +179,25 @@ class TestHeaderAndSignature(unittest.TestCase):
         self.assertNotEqual(a.signature(), c.signature())
 
     def test_fmt_rate(self):
+        nb = m.NBSP
         self.assertEqual(m.fmt_rate(None), '–')
-        self.assertEqual(m.fmt_rate(120), '120 B/s')
-        self.assertEqual(m.fmt_rate(1234), '1,2 kB/s')
+        self.assertEqual(m.fmt_rate(120), f'120{nb}B/s')
+        self.assertEqual(m.fmt_rate(1234), f'1.2{nb}kB/s')              # EN default
+        self.assertEqual(m.fmt_rate(1234, ','), f'1,2{nb}kB/s')
+        self.assertEqual(m.fmt_bytes(18400, ','), f'18,4{nb}kB')
+        self.assertEqual(m.fmt_bytes(None), '–')
+        self.assertEqual(m.decimal_sep(lambda k: k), '.')               # no table entry: '.'
+        self.assertEqual(m.decimal_sep({'sy_decimal': ','}.get), ',')
+
+    def test_bad_source_values_do_not_raise(self):
+        v = view_at(1, router={'enabled': True, 'links_up': None, 'links': 'x', 'nodes': 1, 'circuits': 0},
+                    digi={'active': None, 'routes': []})
+        self.assertIn('0/0', v.nodes['router'].lines[0])
+        self.assertEqual(v.nodes['digi'].state, m.OK)
+        ports = [{'id': 'A', 'typ': 'AXIP', 'name': 'x', 'running': True}]
+        sec = [{'service': 'axip', 'port_id': 'A', 'level': 'full', 'alarm': 'calm', 'sentence': 's'}]
+        v = view_at(1, ports=ports, security=sec)                       # non-integer port id
+        self.assertEqual(v.edge('port:A', 'security').sec_level, 'full')
 
 
 if __name__ == '__main__':

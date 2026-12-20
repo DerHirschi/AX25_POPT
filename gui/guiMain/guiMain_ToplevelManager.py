@@ -20,9 +20,10 @@ from gui.guiMH.guiMH import MHWin
 from gui.guiNewConnWin import NewConnWin
 from gui.guiPriv import PrivilegWin
 from gui.guiRightLevelEditor import RightLevelEditor
+from gui.schema.window import SystemSchemaWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
-from gui.plots.guiPlotPort import PlotWindow
+from gui.plots.statistic.window import StatWindow
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.guiPRP_remote import PRP_remoteGUI
@@ -91,6 +92,7 @@ class ToplevelManager:
         self.prp_remote_win         = None
         self.prp_admin_win          = None
         self.right_level_win        = None
+        self.schema_win             = None   # SY2 system schema
         # ================================
 
     # ================================
@@ -172,6 +174,11 @@ class ToplevelManager:
         # Security window (snapshot polling, admin results)
         if hasattr(self.security_win, 'tasker'):
             task = self.security_win.tasker()
+            tasker_ret = task or tasker_ret
+
+        # SY2 system schema (every 2 s while visible)
+        if hasattr(self.schema_win, 'tasker'):
+            task = self.schema_win.tasker()
             tasker_ret = task or tasker_ret
 
         return tasker_ret
@@ -301,13 +308,14 @@ class ToplevelManager:
             'pms_new_msg': (self.newPMS_MSG_win, BBS_newMSG),
             'userDB_tree': (self.userDB_tree_win, UserDBtreeview),
             'ft_send': (self.FileSend_win, FileSend),
-            'PortStat': (self.port_stat_win, PlotWindow),
+            'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_settings': (self.dualPort_settings_win, DualPortSettingsWin),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'remote_monitor': (self.prp_remote_win, PRP_remoteGUI),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
+            'system_schema': (self.schema_win, SystemSchemaWin),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
 
@@ -397,6 +405,7 @@ class ToplevelManager:
             self.right_level_win,
             self.mon_filter_win,
             self.qso_export_win,
+            self.schema_win,
         ]:
             if hasattr(wn, 'destroy_win'):
                 wn.destroy_win()
