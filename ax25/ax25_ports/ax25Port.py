@@ -1266,12 +1266,13 @@ class AX25Port(object):
 
     def get_dualPort_txPort(self, call=''):
         """ Member that sends to call (next hop): PortGroup.choose_tx (§2.5, D2) """
-        if not self.check_dualPort():
+        # read once: a member closing in another thread sets these to None/{} (review R17b TOCTOU)
+        group, ports, primary = self.port_group, self.portGroup_ports, self.dualPort_primaryPort
+        if group is None or primary is None:
             return self
-        port_id, _reason = self.port_group.choose_tx(call, busy=self._group_link_busy(call))
-        port = self.portGroup_ports.get(port_id)
+        port_id, _reason = group.choose_tx(call, busy=self._group_link_busy(call))
+        port = ports.get(port_id)
         if port is None or not port._group_port_running():
-            primary = self.dualPort_primaryPort
             # a closing primary is no target either: its hold queue would never be sent (R17 nit)
             return primary if primary is not None and primary._group_port_running() else self
         return port
@@ -1639,7 +1640,11 @@ class AX25Port(object):
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()
         if self.port_group is not None:
-            self._group_hand_back()
+            try:
+                self._group_hand_back()
+            except Exception as ex:
+                # the port loop goes on, the group stays on the stand-in (review R17b)
+                logger.error(f"Port {self.port_id}: port group hand back failed: {ex!r}", exc_info=True)
         self._task_connections()
         self._digi_task()
         """ Multi Channel TNC """
