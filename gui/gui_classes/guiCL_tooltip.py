@@ -7,7 +7,8 @@ Shared tooltip and '?' help button (PRIO 40).
 * HelpButton(master, text, title=''): small '?' button; a click (or Space/Return) opens a non-modal help
   window with the longer text; Escape or the button closes it. Only one window per button.
 * attach_help(widget, reference, key, lang, help_parent=None): tooltip from a parameter reference
-  (tooltip_model.help_texts) and, with help_parent, a '?' button there for the long text.
+  (tooltip_model.help_texts) and, with help_parent, a '?' button there for the long text;
+  attach_texts(widget, short, long_text, help_parent) with ready texts.
 All Tk calls run in the Tk thread (events and after()).
 """
 import tkinter as tk
@@ -190,9 +191,15 @@ class HelpButton(ttk.Button):
 
 
 def attach_help(widget, reference: dict, key: str, lang: str, help_parent=None, title: str = '', **grid):
-    """ Tooltip (short text) on widget from a parameter reference; with help_parent also a '?' button
-    there (gridded with **grid, else packed left) when a longer text exists. -> (Tooltip|None, HelpButton|None) """
+    """ Tooltip (short text) on widget from a parameter reference dict (tooltip_model.help_texts); with
+    help_parent also a '?' button there (gridded with **grid, else packed left) when a longer text exists.
+    -> (Tooltip|None, HelpButton|None) """
     short, long_text = help_texts(reference, key, lang)
+    return attach_texts(widget, short, long_text, help_parent, title, **grid)
+
+
+def attach_texts(widget, short: str, long_text: str = '', help_parent=None, title: str = '', **grid):
+    """ Same with ready texts, e.g. from core/routing/param_doc.tooltip()/help() (DEV-NetRom, PRIO 40). """
     tip = Tooltip(widget, short) if short else None
     button = None
     if help_parent is not None and long_text and long_text != short:

@@ -129,6 +129,13 @@ class TestTooltipWidgets(unittest.TestCase):
         self.assertIsNone(btn)                               # nothing more than the tooltip
         self.assertEqual(self.gt.attach_help(self.entry, REF, 'missing', 'DE'), (None, None))
 
+    def test_attach_texts(self):
+        bar = ttk.Frame(self.win)
+        bar.pack()
+        tip, btn = self.gt.attach_texts(self.entry, 'kurz', 'lang und ausführlich', help_parent=bar)
+        self.assertEqual((tip.text, btn.help_text), ('kurz', 'lang und ausführlich'))
+        self.assertEqual(self.gt.attach_texts(self.entry, '', ''), (None, None))
+
     def test_routing_common_uses_the_shared_tooltip(self):
         from gui.routing import common
         self.assertIs(common.Tooltip, self.gt.Tooltip)
