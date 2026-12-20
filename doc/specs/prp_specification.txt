@@ -79,6 +79,19 @@ OPT-ID | Richtung TX (CMD)         | Richtung RX (RESP/ACK)      | Payload
  22    | Disconnect                | (kein ACK)                 | leer
  23    | Login Request             | Login Challenge            | leer / 16-Byte Nonce
  24    | Login Response            | Login ACK                  | SHA256(pw_hash + nonce) / b"OK" oder b"FAIL"
+  Login (L1): Server- und Client-Nonce getrennt je Rolle; eine Challenge gilt für genau
+  eine Antwort. Eine Station beantwortet nie eine Challenge, die sie selbst (auf irgendeiner
+  Verbindung, 600 s) ausgegeben hat (Schutz gegen Spiegeln der eigenen Challenge). Format
+  unverändert; Rolle/Richtung im Hash kommt mit dem Login v2 (N43 f).
+  Signatur (L16): Die Pflicht zur Signatur gilt je Anmeldung fest, sobald die Station
+  bei der Anmeldung signierfähig war oder einmal gültig signiert hat; eine später
+  gemeldete ältere Version hebt sie bis zur Abmeldung nicht auf.
+  Login (L25): Der Server sendet keine Challenge (sondern gleich Login-NACK) ohne
+  abgeschlossenen Handshake, für gesperrte Rufzeichen und während einer Login-Wartezeit.
+  Wartezeit: sec.login_wait('prp', Rufzeichen) des Sicherheitssystems (gespeist von den
+  login_fail/login_ok-Meldungen); ohne aktives Sicherheitssystem intern im selben Muster
+  (nach 5 Fehlversuchen 30 s, je weiterem doppelt, höchstens 900 s, nach 3600 s ohne
+  Fehlversuch vergessen). Absagen vor der Challenge sind keine login_fail-Meldung.
  25    | Logout                    | ACK Logout                 | leer
  26    | State Update              | ACK State Update           | Binäres State-Update (siehe 5.1) / b'OK' oder b'FAIL'
  27    | PRP-Admin                 | ACK/NACK                   | Admin-spezifisch
@@ -210,6 +223,73 @@ Signierte Anfragen (ab PoPT PRP_VER_ADM_SIG):
   Server unsignierte Anfragen ab (NACK); ältere Clients bleiben unsigniert.
   Inhalt bleibt Klartext: die Signatur belegt nur die Herkunft (Schutz gegen
   übernommene Verbindungen und gefälschte Rufzeichen).
+
+Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, unabhängig von der Rechtestufe):
+  9 RESTART_POPT, 10 REBOOT, 11 SHUTDOWN, 16 RUN_COMMAND nur nach Login auf dieser
+  Verbindung; 16 RUN_COMMAND zusätzlich nur als signierte Anfrage. Sonst Antwort
+  status error, reason "login required" bzw. "signed request required …".
+  RUN_COMMAND-Freigabe (lokal, prp_cfg): admin_run_cmd an UND erstes Wort des
+  Befehls steht exakt in admin_run_cmd_whitelist ("*" = alle; leere Liste = keiner,
+  reason "RUN_COMMAND disabled …"). Keine Shell; ein Name ohne Pfad passt nur auf
+  einen Aufruf ohne Pfad, ein Pfad nur auf genau diesen Pfad. Die Argumente sind
+  frei; ein Eintrag mit Leerzeichen ("df -h") passt nur auf genau diese Befehlszeile.
+  .bat/.cmd werden abgelehnt. Höchstens ein Befehl je Verbindung (sonst reason
+  "busy …"), Ausgabe höchstens 64 KB gelesen, Antwort gekürzt; beim Timeout wird
+  die ganze Prozessgruppe beendet.
+  Schreibende Sub-OPs (ab derselben Version): 1 SET_CONFIG (set, reset) und
+  3 SET_USERDB nur nach Login, sonst reason "login required". Per Fernwartung nie
+  schreibbar: prp_cfg.admin_run_cmd* (auch nicht als ganzes prp_cfg; dort bleiben die
+  lokalen Werte), right_level_tab, glb_rights; in der UserDB nur freigegebene
+  Felder mit passendem Typ (keine Passwörter/Geheimfelder, nicht Call/SSID, rights
+  vorerst nicht, TYP nicht (L15: steuert Rechte und BBS-Verhalten); blocked ja). Ein unzulässiges Feld lehnt die ganze Anfrage ab
+  (SET_CONFIG: reason "… not writable remotely", SET_USERDB: reason "fields not
+  allowed", rejected [Felder]).
+  Grundsatz (R17b): Ohne Login nur diese (Sub-OP, op): 0 get/list/info, 4 get/list,
+  14 sysinfo, 15 ping (nur lesend). GET_USERDB und GET_LOGS (Daten Dritter) nur nach
+  Login. Alles andere, auch künftige
+  Sub-OPs, verlangt Login auf dieser Verbindung, reason "login required"; die
+  Absage geht als Sicherheitsereignis prp/cmd_denied (cmd=<SUB_OP>) an die Security.
+  Per Fernwartung nie änderbar (auch nicht als ganzer Abschnitt, wenn der Wert vom
+  lokalen abweicht): pipe_cfgs.*.pipe_parm_pipe_tx/_rx, pipe_parm_backend,
+  pipe_be_c_address; ft_cfg.rx_dir; port_cfgs.*.parm_ext_instance und bis zum
+  Zugangsport-Schutz (PRIO 17 P3) die Gerätefelder der Ports: parm_PortNr, parm_PortTyp,
+  parm_PortParm, parm_baud, parm_serial_*, parm_kiss_*, parm_set_kiss_param,
+  parm_full_duplex, parm_StationCalls, parm_telnet, parm_axip_*. Unveränderte
+  Werte dieser Felder in einem ganzen Abschnitt behalten den lokalen Wert (die
+  Übertragung von Bytes, die kein UTF-8 sind, ist verlustbehaftet); fehlen sie im
+  neuen Wert, bleibt der lokale Wert. Ebenso nur lokal (R18): beacon_tasks[].text_filename
+  (Datei einer File-Bake; die Station liest sie nur aus data/beacon/, Name relativ
+  dazu, kein '..', keine Pfade/Symlinks nach außen), aprs_ais.ais_host, mcast_cfg.mcast_axip_list, bbs_main …axip_add.
+  In Listen gilt die Prüfung je Eintrag (Index zu Index); ein Wert, den ein anderer
+  Eintrag derselben Liste lokal schon hat, bleibt erlaubt (Einträge löschen/verschieben),
+  ein neuer Eintrag mit nicht leerem Feld wird abgelehnt. Ganz gesperrt:
+  ext_process, db_cfg, db_maint_cfg, security, web, routing, stat_cfgs (L17;
+  Stationstexte bleiben lesbar). block_list ist nach Login schreibbar, eigene Rufzeichen
+  (Stationen, Stations-Calls der Ports, Node-Call; ohne SSID) lassen sich darüber aber
+  nicht sperren. Lesen von web nur enabled/port je
+  Bereich (kein Host, keine TLS-Pfade, kein Proxy). stat_cfgs.<CALL>: CALL muss ein gültiges
+  AX.25-Rufzeichen sein (Pfad der Stationstexte).
+  12 FILE_DOWNLOAD und 13 FILE_CHUNK_REQ (info, list, chunk) nur nach Login. Nie
+  lesbar und nicht in der Liste (jeder Pfadteil, ohne Groß-/Kleinschreibung, auch
+  Ziel eines Symlinks): userdb*, popt_cfg*, *.popt, *.key, *.pem, *.lock, *.bak,
+  *backup*, *.tmp, security.
+  SET_CONFIG set (PRIO 17 P2): Antwort status ok mit "apply": "live" (wirkt sofort),
+  "new_connections" (gilt für neue Verbindungen), "restart" (wirkt nach Neustart der
+  Station), "gui_restart" (Teile erst nach Neustart der GUI), dazu optional "note"
+  (englischer Hinweis). Ältere Stationen senden kein "apply". Die Station ruft wie
+  die lokalen Einstellungen den Übernahme-Weg des Bereichs auf (Reinit/Reload), schreibt
+  über den Setter des Bereichs (Normalisierung) und ändert nie das laufende Objekt
+  direkt. Ein Pfad mit Zahl in einer Liste ändert nur dieses Element; ein Index
+  außerhalb ist ein Fehler. Ganze Abschnitte: Zahlenschlüssel (Ports, Kanäle, …) werden
+  wie lokal als Zahl gespeichert. Nie schreibbar: first_setup, cfg_schema, cli_rights
+  (Zustand) und Laufzeitdaten (conn_history, netplan, gui_pacman, gui_channel_vars,
+  aprs_node_tab, aprs_IGate_tab, bbs_fwd_statistics); Laufzeit-Unterschlüssel
+  (z. B. aprs_ais.aprs_msg_pool, mh_cfg.dx_alarm_hist) behalten den lokalen Wert.
+  Ungültige mh_cfg-Werte werden abgelehnt (nichts gespeichert).
+  reset nur für conn_history, bbs_fwd_statistics, aprs_node_tab, netplan.
+  GET_CONFIG maskiert Geheimnisse (Schlüssel wie *_pass, password, secret, token,
+  api_key, *_pw, *_pwd, *_hash, *_salt, tls_key, private_key; nicht leer) als "********". SET mit "********" an einer
+  solchen Stelle behält den gespeicherten Wert.
 
 v2-Antwort, Daten:
 ┌───────┬──────────────────────────┬────────────────────┐

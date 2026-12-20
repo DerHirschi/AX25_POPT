@@ -376,6 +376,27 @@ class PRPRightsManager:
             self._user_db.save_data()  # Speichern
             logger.info(f"PoPT Rights: Passwort für {call_str} gesetzt")
 
+    def set_prp_password(self, call_str: str, password: str) -> str:
+        """ PRP login password for GUI and console tools: '' = stored, else an error text.
+        Checks the rules (prp/prp_password.py, min. 8 characters). N43 f will store it hashed here. """
+        from prp.prp_password import check_prp_password
+        error = check_prp_password(password)
+        if error:
+            return error
+        call_str = str(call_str).split('-')[0]
+        if not self._user_db.get_entry(call_str, add_new=True):
+            return f"no user DB entry for '{call_str}'"
+        self.set_auth_password(call_str, password)
+        return ''
+
+    def clear_prp_password(self, call_str: str):
+        """ Removes the PRP login password of call_str (base call) """
+        entry = self._user_db.get_entry(str(call_str).split('-')[0], add_new=False)
+        if entry and getattr(entry, 'auth_password', None):
+            setattr(entry, 'auth_password', None)
+            self._user_db.save_data()
+            logger.info(f"PoPT Rights: PRP password of {call_str} removed")
+
     # == Telnet port access (passwords only as hash, see ax25/ax25_ports/telnet/telnet_auth.py)
     def get_telnet_state(self, call_str: str) -> dict:
         from ax25.ax25_ports.telnet.telnet_auth import access_state

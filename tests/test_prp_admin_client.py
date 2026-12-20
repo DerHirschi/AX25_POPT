@@ -245,13 +245,14 @@ def test_list_root_dirs_first_sorted(tmp_path, monkeypatch):
     (tmp_path / 'logs').mkdir()
     (tmp_path / 'Bbs').mkdir()
     (tmp_path / 'b.txt').write_bytes(b'12345')
-    (tmp_path / 'A.popt').write_bytes(b'x')
+    (tmp_path / 'a.txt').write_bytes(b'x')
+    (tmp_path / 'A.popt').write_bytes(b'x')          # protected (pickled config): not listed
     mod = _file_module(tmp_path, monkeypatch)
     for path in ('', '.', '/', 'data', 'data/'):
         res = _list(mod, path)
         assert res['status'] == 'ok' and res['path'] == ''
         names = [(e[0], e[1]) for e in res['entries']]
-        assert names == [('Bbs', 1), ('logs', 1), ('A.popt', 0), ('b.txt', 0)]
+        assert names == [('Bbs', 1), ('logs', 1), ('a.txt', 0), ('b.txt', 0)]
     sizes = {e[0]: e[2] for e in _list(mod, '')['entries']}
     assert sizes['b.txt'] == 5 and sizes['logs'] == 0
 
@@ -292,6 +293,7 @@ def test_list_truncates(tmp_path, monkeypatch):
 def test_list_allowed_through_handler_op_table(tmp_path, monkeypatch):
     """ B7-Normalisierung darf op=list für FILE_DOWNLOAD nicht abweisen """
     monkeypatch.setattr(prpAdminMod_files, 'CFG_data_path', str(tmp_path) + '/')
+    monkeypatch.setattr(PRPAdminHandler, 'remote_logged_in', property(lambda s: True))   # P2-M1: files need login
     (tmp_path / 'f').write_text('x')
     client, cl, sv = _pair()
     job = client.request('FILE_DOWNLOAD', {'op': 'list', 'path': ''})
