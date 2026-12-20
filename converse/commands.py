@@ -231,20 +231,44 @@ class ConverseCommands:
         self._emit(user, f"*** Charset in/out is {user.encoding}.\r")
 
     def _c_hosts(self, user, arg):
-        """ TNN /hosts: reachable destinations, three per line (/hosts <dest> and '#' in V2c) """
-        dests = [d for d in sorted(self._dests.values(), key=lambda x: x.name) if d.rtt]
-        if not dests:
+        """ TNN /hosts: reachable destinations three per line; '#': all with rtt and link;
+        <dest>: route to it (the hosts on the way answer with ROUT notices) """
+        dest = arg.split()[0].lower() if arg.split() else ''
+        dests = sorted(self._dests.values(), key=lambda x: x.name)
+        if dest == '#':
+            cells = []
+            for d in dests:
+                link = self._links.get(d.link_id)
+                if d.rtt and link is not None:
+                    cells.append(f"{d.name:<12.12} ({d.rev:<8.8}) {int(d.rtt):5d} ->{link.name:<6}")
+                else:
+                    cells.append(f"{d.name:<12.12}                0         ")
+            self._emit(user, self._cells(cells, 2) or "*** No destinations.\r")
+            return
+        if dest:
+            d = self._dests.get(dest)
+            link = self._links.get(d.link_id) if d is not None and d.rtt else None
+            if link is None:
+                self._emit(user, f"*** no route to {dest}\r")
+                return
+            self._emit(user, f"*** Host : {dest} ({d.rev:<8.8}) T={int(d.rtt)}s\r"
+                             f"*** route: {self.hostname} ({link.rtt()}) {link.name} -> {dest}\r")
+            if dest != link.host:
+                self._lsend(link, hp.fmt('rout', dest, user.name, 99))
+            return
+        reachable = [d for d in dests if d.rtt]
+        if not reachable:
             self._emit(user, f"*** Host: {self.hostname} (local)\r")
             return
-        out, line = '', ''
-        for i, d in enumerate(dests):
-            line += f"{d.name:<9.9} ({d.rev:<8.8}) {texts.duration_short(d.rtt):>3} "
-            if i % 3 == 2:
-                out += line.rstrip() + '\r'
-                line = ''
-        if line:
-            out += line.rstrip() + '\r'
-        self._emit(user, out)
+        self._emit(user, self._cells([f"{d.name:<9.9} ({d.rev:<8.8}) {texts.duration_short(d.rtt):>3}"
+                                      for d in reachable], 3))
+
+    @staticmethod
+    def _cells(cells: list, per_line: int) -> str:
+        out = ''
+        for i in range(0, len(cells), per_line):
+            out += '   '.join(cells[i:i + per_line]).rstrip() + '\r'
+        return out
 
     def _c_imsg(self, user, arg):
         to, _, text = arg.partition(' ')
@@ -304,13 +328,31 @@ class ConverseCommands:
         self._emit(user, f"{ts}Invitation sent to {target.display_name()}@{target.host}.\r")
 
     def _c_links(self, user, arg):
-        if arg and user.sysop:
-            self._emit(user, "*** Setting up host links is not available yet.\r")
+        arg = arg.strip()
+        if arg.startswith('@'):
+            # TNN remote query: the host answers with conversd notices
+            words = arg[1:].split()
+            host = words[0].lower() if words else ''
+            if not host or host == self.hostname:
+                arg = ''
+            else:
+                if not self._links:
+                    self._emit(user, "*** No host links.\r")
+                    return
+                self._lflood(hp.fmt('link', user.name, host))
+                self._emit(user, f"*** Request sent to {host}.\r")
+                return
+        if arg:
+            if user.sysop:
+                self._emit(user, "*** Host links are set up with CONV C at the node prompt.\r")
+            else:
+                self._emit(user, "You must be an operator to set up new links\r")
             return
-        if not self._links:
+        rows = self._links_rows(user.sysop)
+        if len(rows) < 2:
             self._emit(user, "*** No host links.\r")
             return
-        self._emit(user, '\r'.join(self._links_rows(user.sysop)) + '\r')
+        self._emit(user, '\r'.join(rows) + '\r')
 
     def _c_leave(self, user, arg):
         number = user.channel if not arg else self._parse_channel(arg.split()[0])

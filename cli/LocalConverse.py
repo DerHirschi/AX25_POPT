@@ -64,6 +64,7 @@ class LocalConverse:
         self._fixed_host   = hostname
         self._engine = ConverseEngine(hostname=hostname, limits=limits, version=VER, clock=clock)
         self._permlinks    = PermLinks(clock)
+        self._engine.partner_rows = self.link_rows
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()
@@ -375,7 +376,7 @@ class LocalConverse:
                          'locked': p.locked, 'tries': p.tries,
                          'next_try': max(0.0, p.retrytime - now) if on and p.state == 'idle' and p.dials
                          else None,
-                         'loops': p.nlcks, 'reason': p.reason})
+                         'loops': p.nlcks, 'reason': p.reason, 'since': p.statetime})
         return rows
 
     def open_links(self, port_id=None) -> list:

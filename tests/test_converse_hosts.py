@@ -359,6 +359,43 @@ class TestTree(unittest.TestCase):
         ru = self.A._remote_find('md3ccc', 'md3nod')
         self.assertEqual(ru.away, '')
 
+    def test_hosts_all_with_link(self):
+        """ V2c: /hosts # lists every destination with rtt and the link it is reached by """
+        self.a.say('/hosts #')
+        out = self.a.out()
+        self.assertRegex(out, r'md2nod +\(PoPT-cv2\) +\d+ ->md2nod')
+        self.assertRegex(out, r'md3nod +\(popt-cv2\) +\d+ ->md2nod')      # TNN: DEST rev lower case
+
+    def test_hosts_route_to_a_destination(self):
+        """ V2c: /hosts <dest> shows the first hop and asks the hosts on the way (ROUT) """
+        self.net.wire.clear()
+        self.a.say('/hosts md3nod')
+        self.net.pump()
+        out = self.a.out()
+        self.assertRegex(out, r'\*\*\* Host : md3nod \(popt-cv2\) T=\d+s\r'
+                              r'\*\*\* route: md1nod \(\d+\) md2nod -> md3nod\r')
+        self.assertIn('/\xff\x80ROUT md3nod md1aaa 99\r', self.net.wire_text())
+        self.assertIn('*** route: md2nod (', out)                  # answer of the middle host
+        self.net.wire.clear()
+        self.a.say('/hosts md2nod')
+        self.net.pump()
+        self.assertNotIn('ROUT', self.net.wire_text())            # direct neighbour: no request
+        self.a.out()
+        self.a.say('/hosts md9xyz')
+        self.assertEqual(self.a.out(), '*** no route to md9xyz\r')
+
+    def test_links_remote_query(self):
+        """ V2c: /links @host asks that host, its table comes back as conversd notices """
+        self.a.say('/links @md3nod')
+        self.net.pump()
+        out = self.a.out()
+        self.assertTrue(out.startswith('*** Request sent to md3nod.\r'))
+        self.assertIn('*** Links at md3nod', out)
+        self.a.say('/links @md1nod')
+        self.assertIn('md2nod', self.a.out())                     # own name: the local table
+        self.a.say('/links md5nod MD5NOD 0')
+        self.assertEqual(self.a.out(), 'You must be an operator to set up new links\r')
+
     def test_destinations_through_the_middle(self):
         self.assertEqual(sorted(d['name'] for d in self.A.dest_items()), ['md2nod', 'md3nod'])
         self.assertEqual(sorted(d['name'] for d in self.C.dest_items()), ['md1nod', 'md2nod'])

@@ -418,6 +418,27 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(conn.l3_state_id, 0)
         self.assertEqual(step.pending(None), [])
 
+    def _links_table(self, lc, sysop, call='MD1VVV'):
+        out = []
+        lc._ensure_hostname()           # as add_participant does before a login
+        lc.engine.login('viewer', call, out.append, sysop=sysop)
+        self.wire.pump()
+        out.clear()
+        lc.engine.on_line('viewer', b'/links')
+        return b''.join(out).decode('latin-1')
+
+    def test_links_table_with_partners(self):
+        """ V2c: /links like TNN disp_links, from the partner table; the way only for a sysop """
+        out = self._links_table(self.A.lc, sysop=True)
+        self.assertIn('Host      State        Quality Revision  Since NextTry Tries Queue    RX    TX\r', out)
+        self.assertRegex(out, r'md2nod +Disconnected   ---  ')
+        self.assertIn('(MD2NOD on port 1 via MD5DIG)\r', out)
+        self.connect()
+        out = self._links_table(self.A.lc, sysop=False)
+        self.assertRegex(out, r'md2nod +Connected .* +0 +0K +0K\r')
+        self.assertNotIn('MD5DIG', out)
+        self.assertIn('(MD1NOD, accept only)', self._links_table(self.B.lc, sysop=True, call='MD2WWW'))
+
     def test_own_call_with_ssid(self):
         s = station('md3nod', self.wire, self.clock,
                     cfg(host_ssid=7, host_links=[link_cfg('md9zzz', 'MD9ZZZ')]), {})
