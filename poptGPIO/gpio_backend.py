@@ -36,6 +36,7 @@ class GpioBackend:
 
     def __init__(self):
         self._out = set()           # pins set up as output
+        self._held = set()          # every pin set up and not released (in or out)
         self._lock = threading.Lock()
 
     @classmethod
@@ -57,7 +58,24 @@ class GpioBackend:
     def release(self, pin: int) -> bool:
         with self._lock:
             self._out.discard(pin)
+            self._held.discard(pin)
         return True
+
+    def held_pins(self) -> set:
+        """ every pin this backend has set up and not released yet """
+        with self._lock:
+            return set(self._held)
+
+    def close_all(self) -> bool:
+        """ End: release every held pin (line FDs, sysfs exports), review R19 S-A1 """
+        ok = True
+        for pin in sorted(self.held_pins()):
+            try:
+                ok = bool(self.release(pin)) and ok
+            except Exception as ex:
+                logger.error(f"poptGPIO: release pin {pin} failed: {ex}")
+                ok = False
+        return ok
 
     def is_output(self, pin: int) -> bool:
         with self._lock:
@@ -65,6 +83,7 @@ class GpioBackend:
 
     def _mark(self, pin: int, dir_in: bool):
         with self._lock:
+            self._held.add(pin)
             if dir_in:
                 self._out.discard(pin)
             else:

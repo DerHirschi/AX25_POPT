@@ -229,6 +229,20 @@ class IoctlBackend(GpioBackend):
             return False
         return True
 
+    def held_pins(self) -> set:
+        return GpioBackend.held_pins(self) | set(self._fds)
+
+    def close_all(self) -> bool:
+        """ all line FDs and the chip FD (review R19 S-A1 + NIT) """
+        ok = GpioBackend.close_all(self)
+        fd, self._chip_fd = self._chip_fd, None
+        if fd is not None:
+            try:
+                self._closer(fd)
+            except OSError:
+                ok = False
+        return ok
+
     def info(self) -> str:
         return f"gpiochip {os.path.basename(self.path)} ({self.label})"
 

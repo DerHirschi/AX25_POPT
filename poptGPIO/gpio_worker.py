@@ -35,6 +35,7 @@ class GpioWorker:
         self._snap = {}             # pin: (level or None, time of the reading)
         self._pending = {}          # pin: queued writes not done yet
         self._rest_done = {}        # pin: True/False, rest value written by the thread
+        self._rest_pending = {}     # pin: rest level of a reinit not done yet by the thread (S-A1)
         self._q = queue.Queue()
         self._th = None
         self._throttle = Throttle()     # a broken line must not flood the log every poll
@@ -67,12 +68,19 @@ class GpioWorker:
         return True
 
     def shutdown(self, rest: dict) -> bool:
-        """ End of GPIO: every output in `rest` ({pin: level}) gets its rest value, for sure
-        (G5, review R18 S3). Writes still queued are dropped (the rest value wins), the rest
-        values go in front of the stop. If the thread hangs (e.g. pinctrl), the rest values
-        that it did not confirm are written directly. True if all rest values are set. """
+        """ End of GPIO: every output gets its rest value, for sure (G5, review R18 S3), and
+        every pin is released (all line FDs closed), whatever is still queued (review R19 S-A1:
+        an 'apply' dropped right after a reinit left the old outputs on).
+        Rest values: `rest` ({pin: level}) of the current config plus those of a reinit that
+        did not run yet; only pins the backend really holds as output are written.
+        Writes still queued are dropped (the rest value wins), the rest values go in front of
+        the stop. If the thread hangs (e.g. pinctrl), the rest values that it did not confirm
+        are written directly. True if all rest values are set. """
         with self._lock:
             self._rest_done = {}
+            combined = dict(self._rest_pending)
+        combined.update(rest)
+        rest = {pin: level for pin, level in combined.items() if self.backend.is_output(pin)}
         if self.is_running():
             self._drop_queued()
             for pin, level in rest.items():
@@ -83,13 +91,19 @@ class GpioWorker:
             self._pending = {}
         ok = True
         for pin, level in rest.items():
-            if done.get(pin):
+            if done.get(pin) or not self.backend.is_output(pin):     # done, or released by a reinit
                 continue
             if not self.backend.write(pin, bool(level)):
                 logger.error(LOG_TAG + f"rest value pin {pin} = {int(bool(level))} not set ({self.backend.name})")
                 ok = False
                 continue
             self._store(pin, bool(level))
+        if not self.is_running():
+            if not self.backend.close_all():
+                logger.error(LOG_TAG + f"not all pins released ({self.backend.name})")
+                ok = False
+        else:
+            logger.error(LOG_TAG + "hardware thread still running: pins not released")
         return ok
 
     def _drop_queued(self):
@@ -138,6 +152,11 @@ class GpioWorker:
                 self._store(pin, self.backend.read(pin))
         elif kind == 'rest':
             _kind, pin, level = item
+            if not self.backend.is_output(pin):
+                # a reinit ran just before: it wrote the rest value and released the pin (S-A1)
+                with self._lock:
+                    self._rest_done[pin] = True
+                return
             ok = self.backend.write(pin, level)
             with self._lock:
                 self._rest_done[pin] = bool(ok)
@@ -228,6 +247,7 @@ class GpioWorker:
         A pin whose setup fails is logged and dropped from the snapshot. """
         with self._lock:
             old = set(self._pins) | set(rest)
+            self._rest_pending.update({pin: bool(level) for pin, level in rest.items()})
         if not self.is_running():
             self._do_apply(rest, pins, old)
             return
@@ -245,6 +265,10 @@ class GpioWorker:
         for pin, level in rest.items():
             if not self.backend.write(pin, bool(level)):
                 logger.error(LOG_TAG + f"reinit: rest value pin {pin} not set ({self.backend.name})")
+        with self._lock:
+            for pin, level in rest.items():
+                if self._rest_pending.get(pin) == bool(level):
+                    del self._rest_pending[pin]
         for pin in set(old) - set(pins):
             self.backend.release(pin)
         for pin, (dir_in, level) in pins.items():

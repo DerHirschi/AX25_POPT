@@ -201,6 +201,19 @@ class IoctlBackendTest(unittest.TestCase):
         self.assertEqual(self.be.read_many([17, 22]), {17: False, 22: None})
         self.assertEqual(self.be.info(), 'gpiochip gpiochip0 (pinctrl-bcm2711)')
 
+    def test_close_all_closes_every_fd(self):
+        """ review R19 S-A1 + NIT: all line FDs and the chip FD are closed at the end """
+        self.assertTrue(self.be.setup(17, False, True))
+        self.assertTrue(self.be.setup(23, True))
+        self.be.line_info(4)                                     # opens the chip FD
+        self.assertTrue(self.k.open_fds and self.k.lines)
+        self.assertEqual(self.be.held_pins(), {17, 23})
+        self.assertTrue(self.be.close_all())
+        self.assertEqual(self.k.open_fds, {})                    # chip FD closed
+        self.assertEqual(self.k.lines, {})                       # line FDs closed
+        self.assertEqual(self.be.held_pins(), set())
+        self.assertIsNone(self.be._chip_fd)
+
     def test_input_and_direction_change(self):
         self.assertTrue(self.be.setup(23, True))
         self.assertFalse(self.be.write(23, True))

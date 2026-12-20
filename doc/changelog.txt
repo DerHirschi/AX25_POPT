@@ -46,6 +46,9 @@ Fixes:
 - GPIO: Das Pin-Fenster fragt nach, bevor PoPT einen neuen Pin übernimmt, der zu einem Bus gehört (I²C 2/3,
   SPI 7–11, UART 14/15, HAT-EEPROM 0/1), gerade eine andere Funktion hat oder schon belegt ist (z. B. 1-Wire).
   Vorher schaltete PoPT so einen Pin ohne Rückfrage auf GPIO um und störte den Bus. Standard ist „Nein“.
+- GPIO: Wurde PoPT direkt nach dem Übernehmen geänderter GPIO-Einstellungen beendet, konnte ein alter
+  Ausgang (z. B. Relais) an bleiben. Jetzt bekommen beim Beenden immer alle Ausgänge ihren Ruhewert und
+  alle Pins werden freigegeben.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
