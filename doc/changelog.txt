@@ -919,6 +919,8 @@ Optimierung/Änderungen:
   Meshtastic/MeshCore, Direwolf-Port), „Dateiübertragung“ (Annahme-Richtlinie, AutoBIN/YAPP/DIDADIT, Dateibereich FS)
   und „APRS: Monitor und Wetterstationen“; Statistik: APRS, Sensoren, Diagramm-Werkzeugleiste, BW-Plot; MH-Spalte
   EAX/DAMA.
+- Handbuch (DE/EN/NL): neue Kapitel „Converse“ (Befehle, Host-Links mit CONV C/H/R/S) und „Logdateien“ (Dateien,
+  Aufbau einer Zeile, Stufen, Datenschutz, Einstellungen); Abschnitt „Telnet-Port“ mit drei Bildern.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
