@@ -199,6 +199,14 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIsInstance(sec['routing']['routing']['ip'], dict)     # sub config, no address
         self.assertNotIn('mcast_axip_list', sec['mcast']['mcast_cfg'])
 
+    def test_bind_address_is_an_address(self):
+        # TNC2-EMU port: parm_tnc2emu.tcp_bind (DEV-TNC, B-0208); the port number stays
+        parm = {'tcp_bind': '192.0.2.10', 'tcp_port': 10093, 'transport': 'tcp'}
+        self.assertTrue(T._is_address('tcp_bind', parm['tcp_bind'], parm))
+        self.assertFalse(T._is_address('tcp_port', parm['tcp_port'], parm))
+        for key in ('keybind', 'keybinds', 'binding'):
+            self.assertFalse(T._is_address(key, 'x', {}), key)
+
     def test_addresses_kept_by_default(self):
         text = T.dumps_export(T.build_export(self.cfg))
         self.assertIn('203.0.113.7', text)
