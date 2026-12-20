@@ -110,6 +110,34 @@ def portgroup_cfg_from_dualport(dual_cfg: dict) -> dict:
     return groups
 
 
+def dualport_cfg_from_portgroup(groups: dict) -> dict:
+    """
+    portGroup_cfg -> the old dualPort_cfg, as far as it can say it (primary + one secondary).
+    Written along with portGroup_cfg, so an older PoPT version runs the same groups (downgrade)
+    and a group deleted here does not come back from the old key after a downgrade + upgrade.
+    """
+    old = {}
+    for key, cfg in dict(groups or {}).items():
+        cfg = normalize_group_cfg(cfg)
+        prim = cfg['primary']
+        others = [p for p in cfg['members'] if p != prim]
+        if prim < 0 or not others:
+            continue
+        senders = [p for p in others if p not in cfg['rx_only']]
+        sec = senders[0] if senders else others[0]
+        mode = cfg['tx_mode']
+        if mode == 'fixed' and cfg['tx_fixed'] in others:
+            sec = cfg['tx_fixed']
+        old[prim] = dict(
+            primary_port_id=prim,
+            secondary_port_id=sec,
+            tx_primary=not (mode == 'fixed' and cfg['tx_fixed'] == sec),
+            auto_tx=mode in ('first_rx', 'last_rx', 'best'),
+            auto_tx_mode=0 if mode == 'first_rx' else 1 if mode in ('last_rx', 'best') else 0,
+        )
+    return old
+
+
 def validate_groups(groups: dict, port_types: dict):
     """
     Core check (§2.2). groups: {prim: cfg}; port_types: {port_id: 'KISSTCP', ...} of the configured ports.

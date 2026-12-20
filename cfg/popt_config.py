@@ -121,8 +121,9 @@ class Main_CFG:
             # -- Beacon
             'beacon_tasks': [],
             ##########################
-            # -- Dual Port
+            # -- Dual Port (old key, kept for older versions) / port group (DEV-AX25, N35)
             'dualPort_cfg': {},
+            'portGroup_cfg': {},
             ##########################
             # -- DIGI
             'digi_cfg': {},
@@ -762,6 +763,19 @@ class Main_CFG:
     @_locked
     def set_dualPort_CFG(self, cfg: dict):
         self._config['dualPort_cfg'] = dict(cfg)
+
+    #################################################
+    # Port group (before: Dual-Port)
+    def get_portGroup_CFG(self):
+        return copy.deepcopy(dict(self._config.get('portGroup_cfg', {})))
+
+    @_locked
+    def set_portGroup_CFG(self, cfg: dict):
+        """ Also writes the old 'dualPort_cfg' from it, so an older PoPT version runs the same groups """
+        from ax25.ax25_ports.port_group import dualport_cfg_from_portgroup, normalize_group_cfg
+        groups = {int(prim): normalize_group_cfg(conf) for prim, conf in dict(cfg).items()}
+        self._config['portGroup_cfg'] = groups
+        self._config['dualPort_cfg'] = dualport_cfg_from_portgroup(groups)
 
     #################################################
     # DIGI
