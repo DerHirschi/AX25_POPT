@@ -29,6 +29,9 @@ Neu:
     (Sperren/Entsperren geht weiter).
   * Ein Eintrag in Anführungszeichen wie "df -h" erlaubt nur genau diese Befehlszeile; sonst sind die
     Argumente frei. .bat/.cmd werden abgelehnt.
+  * Lesen der Konfiguration per Fernwartung schickt keine Geheimnisse mehr über Funk (z. B. APRS-IS-Passcode,
+    Zugangsdaten): Sie erscheinen als '********'. Wird der Wert unverändert zurückgeschickt, bleibt das
+    gespeicherte Geheimnis erhalten; ein neu eingegebener Wert wird gesetzt.
   * Höchstens ein Befehl gleichzeitig je Verbindung. Die Ausgabe wird schon beim Lesen begrenzt; beim
     Timeout werden auch gestartete Hintergrundprozesse beendet.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im

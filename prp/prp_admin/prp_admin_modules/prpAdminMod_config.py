@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import re
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
@@ -56,6 +57,43 @@ def keep_local_prp_values(value, current):
         if str(k).startswith(_PROTECTED_PRP_PREFIX):
             value[k] = copy.deepcopy(v)
     return value
+
+
+# R17 P-N8: secrets are never sent over the air when reading. Same key rule as the config export
+# (cfg/cfg_transfer.SECRET_KEY, DEV-Config) plus *_pw/*_pwd. A SET that carries the mask back
+# keeps the stored secret.
+SECRET_MASK = '********'
+_EXTRA_SECRET_KEY = re.compile(r'(^|_)(pw|pwd)($|_)', re.I)
+
+
+def is_secret_key(key) -> bool:
+    from cfg.cfg_transfer import SECRET_KEY
+    return isinstance(key, str) and bool(SECRET_KEY.search(key) or _EXTRA_SECRET_KEY.search(key))
+
+
+def mask_secrets(value, key=None):
+    """ copy of value with every non-empty secret replaced by SECRET_MASK (types kept) """
+    if is_secret_key(key) and value not in (None, '', b'') and not isinstance(value, (dict, list, tuple)):
+        return SECRET_MASK
+    if isinstance(value, dict):
+        items = [(k, mask_secrets(v, k)) for k, v in value.items()]
+        return OrderedDict(items) if isinstance(value, OrderedDict) else dict(items)
+    if isinstance(value, tuple):
+        return tuple(mask_secrets(v) for v in value)
+    if isinstance(value, (list, deque)):
+        return [mask_secrets(v) for v in value]
+    return value
+
+
+def unmask_secrets(new, current, key=None):
+    """ SET: where new still holds SECRET_MASK for a secret, keep the stored value """
+    if is_secret_key(key) and new == SECRET_MASK:
+        return copy.deepcopy(current)
+    if isinstance(new, dict) and isinstance(current, dict):
+        return type(new)((k, unmask_secrets(v, current.get(k), k)) for k, v in new.items())
+    if isinstance(new, list) and isinstance(current, (list, tuple)) and len(new) == len(current):
+        return [unmask_secrets(n, c) for n, c in zip(new, current)]
+    return new
 
 
 # Type-annotation keys used in JSON to preserve Python type info
@@ -186,7 +224,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                             continue
                         v = POPT_CFG.get_CFG_by_key(k)
                         if v is not None:
-                            all_cfg[k] = _cfg_encode(v)
+                            all_cfg[k] = _cfg_encode(mask_secrets(v, k))
                     return json.dumps({"status": "ok", "key": "*", "value": all_cfg}).encode('utf-8')
                 if key in _LARGE_NON_CFG_KEYS:
                     return json.dumps({"status": "error",
@@ -210,17 +248,20 @@ class AdminConfigModule(PRPAdminModuleBase):
                         return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
                     if len(parts) == 2:
                         cfg = self._augment_stat_cfg(call, dict(cfg) if isinstance(cfg, dict) else cfg)
-                        return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(cfg)}).encode('utf-8')
+                        return json.dumps({"status": "ok", "key": key,
+                                           "value": _cfg_encode(mask_secrets(cfg))}).encode('utf-8')
                     rest = '.'.join(parts[2:])
                     sub = _nested_get(cfg, rest)
                     if sub is None:
                         return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
-                    return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(sub)}).encode('utf-8')
+                    return json.dumps({"status": "ok", "key": key,
+                                       "value": _cfg_encode(mask_secrets(sub, parts[-1]))}).encode('utf-8')
                 if '.' in key:
                     value = _nested_get(value, '.'.join(key.split('.')[1:]))
                     if value is None:
                         return json.dumps({"status": "error", "reason": f"pfad '{key}' nicht gefunden"}).encode('utf-8')
-                return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(value)}).encode('utf-8')
+                return json.dumps({"status": "ok", "key": key,
+                                   "value": _cfg_encode(mask_secrets(value, key.split('.')[-1]))}).encode('utf-8')
 
             elif op == 'set':
                 refusal = self.login_refusal()
@@ -232,6 +273,10 @@ class AdminConfigModule(PRPAdminModuleBase):
                     return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
                 value = _cfg_decode(req.get('value'))
                 top_key = key.split('.')[0]
+                current = POPT_CFG.get_CFG_by_key(top_key)
+                if '.' in key and current is not None:
+                    current = _nested_get(current, '.'.join(key.split('.')[1:]))
+                value = unmask_secrets(value, current, key.split('.')[-1])
                 if key == 'prp_cfg':
                     if not isinstance(value, dict):
                         return json.dumps({"status": "error", "reason": "'prp_cfg' expects an object"}).encode('utf-8')

@@ -231,6 +231,9 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   vorerst nicht; blocked ja). Ein unzulässiges Feld lehnt die ganze Anfrage ab
   (SET_CONFIG: reason "… not writable remotely", SET_USERDB: reason "fields not
   allowed", rejected [Felder]).
+  GET_CONFIG maskiert Geheimnisse (Schlüssel wie *_pass, password, secret, token,
+  api_key, *_pw, *_pwd; nicht leer) als "********". SET mit "********" an einer
+  solchen Stelle behält den gespeicherten Wert.
 
 v2-Antwort, Daten:
 ┌───────┬──────────────────────────┬────────────────────┐
