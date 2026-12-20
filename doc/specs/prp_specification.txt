@@ -87,8 +87,11 @@ OPT-ID | Richtung TX (CMD)         | Richtung RX (RESP/ACK)      | Payload
   bei der Anmeldung signierfähig war oder einmal gültig signiert hat; eine später
   gemeldete ältere Version hebt sie bis zur Abmeldung nicht auf.
   Login (L25): Der Server sendet keine Challenge (sondern gleich Login-NACK) ohne
-  abgeschlossenen Handshake, für gesperrte Rufzeichen und während einer Sperre: 5 falsche
-  Antworten in 600 s je Basis-Rufzeichen (alle SSIDs, alle Verbindungen) sperren 1800 s.
+  abgeschlossenen Handshake, für gesperrte Rufzeichen und während einer Login-Wartezeit.
+  Wartezeit: sec.login_wait('prp', Rufzeichen) des Sicherheitssystems (gespeist von den
+  login_fail/login_ok-Meldungen); ohne aktives Sicherheitssystem intern im selben Muster
+  (nach 5 Fehlversuchen 30 s, je weiterem doppelt, höchstens 900 s, nach 3600 s ohne
+  Fehlversuch vergessen). Absagen vor der Challenge sind keine login_fail-Meldung.
  25    | Logout                    | ACK Logout                 | leer
  26    | State Update              | ACK State Update           | Binäres State-Update (siehe 5.1) / b'OK' oder b'FAIL'
  27    | PRP-Admin                 | ACK/NACK                   | Admin-spezifisch

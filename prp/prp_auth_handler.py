@@ -8,7 +8,7 @@ import weakref
 
 from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_sig
 from cfg.logger_config import logger
-from core.security import report_conn
+from core.security import get_security, report_conn
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
     PRP_OPT_LOGIN_RESP,
@@ -61,53 +61,77 @@ class _NonceRegistry:
                 self._issued[bytes(nonce)] = time.monotonic() + NONCE_TTL_S
 
 
-# L25: failed logins per base call (all SSIDs, all connections of this PoPT instance).
-# FAIL_MAX wrong answers within FAIL_WINDOW_S -> no login for LOCK_S (values of the N43 f design).
-FAIL_MAX      = 5
-FAIL_WINDOW_S = 600
-LOCK_S        = 1800
+# L25: failed PRP logins slow the next attempt down. One counter (KOORDINATION>PRP-26): the login wait of
+# the security system, sec.login_wait('prp', call), fed by our login_fail/login_ok reports, shown and lifted
+# by the sysop (SEC WAITS / SEC UNLOCK). Without an active security system the same pattern locally:
+# after FAIL_FREE failures WAIT_BASE s, doubled per failure up to WAIT_MAX s, forgotten after WAIT_FORGET s.
+# A wait, not a hard lock: calls are easy to fake on radio (N43 f).
+FAIL_FREE   = 5
+WAIT_BASE   = 30.0
+WAIT_MAX    = 900.0
+WAIT_FORGET = 3600.0
 
 
-class _LoginFails:
+def _sec_login_wait(call):
+    """ seconds from the security system, or None if it is not active (then the local fallback counts) """
+    sec = get_security()
+    fnc = getattr(sec, 'login_wait', None)
+    if not getattr(sec, 'active', False) or not callable(fnc) \
+            or not getattr(getattr(sec, 'engine', None), 'enabled', False):
+        return None
+    try:
+        return max(0.0, float(fnc('prp', call)))
+    except Exception as ex:
+        logger.error(f"PRP Auth: login_wait failed: {ex!r}")
+        return None
+
+
+class _LoginWait:
+    """ local fallback, same pattern as the security login wait (per call) """
     def __init__(self):
         self._lock  = threading.Lock()
-        self._fails = {}           # base call -> [fail times]
-        self._until = {}           # base call -> end of lockout (monotonic)
+        self._fails = {}           # call -> [count, time of the last failure]
 
     @staticmethod
-    def _base(call):
-        return str(call).upper().split('-')[0]
+    def _key(call):
+        return str(call or '').strip().upper()[:12]
 
-    def locked_for(self, call) -> float:
-        """ seconds left of a lockout, 0 = not locked """
+    @staticmethod
+    def _delay(count) -> float:
+        over = count - FAIL_FREE
+        return 0.0 if over < 0 else min(WAIT_MAX, WAIT_BASE * (2 ** min(over, 30)))
+
+    def _get(self, key, now):
+        rec = self._fails.get(key)
+        if rec is not None and now - rec[1] > max(WAIT_FORGET, self._delay(rec[0])):
+            del self._fails[key]
+            return None
+        return rec
+
+    def wait(self, call) -> float:
         now = time.monotonic()
         with self._lock:
-            left = self._until.get(self._base(call), 0) - now
-            if left <= 0:
-                self._until.pop(self._base(call), None)
-                return 0.0
-            return left
+            rec = self._get(self._key(call), now)
+            return 0.0 if rec is None else max(0.0, rec[1] + self._delay(rec[0]) - now)
 
-    def failed(self, call) -> bool:
-        """ -> True if this failure starts a lockout """
-        now, base = time.monotonic(), self._base(call)
+    def fail(self, call):
+        key, now = self._key(call), time.monotonic()
         with self._lock:
-            times = [t for t in self._fails.get(base, []) if now - t < FAIL_WINDOW_S] + [now]
-            if len(times) >= FAIL_MAX:
-                self._fails.pop(base, None)
-                self._until[base] = now + LOCK_S
-                return True
-            self._fails[base] = times
-            if len(self._fails) > NONCE_MAX:
-                del self._fails[next(iter(self._fails))]
-            return False
+            rec = self._get(key, now)
+            if rec is None:
+                rec = self._fails[key] = [0, now]
+                if len(self._fails) > NONCE_MAX:
+                    old = next(k for k in self._fails if k != key)
+                    del self._fails[old]
+            rec[0] += 1
+            rec[1] = now
 
-    def succeeded(self, call):
+    def ok(self, call):
         with self._lock:
-            self._fails.pop(self._base(call), None)
+            self._fails.pop(self._key(call), None)
 
 
-_INSTANCES = weakref.WeakKeyDictionary()      # PoPT core (port_handler) -> (_NonceRegistry, _LoginFails)
+_INSTANCES = weakref.WeakKeyDictionary()      # PoPT core (port_handler) -> (_NonceRegistry, _LoginWait)
 _REG_LOCK  = threading.Lock()
 
 
@@ -116,15 +140,15 @@ def _instance_state(prp_root):
     without a core (tests): one per handler """
     core = getattr(prp_root, 'port_handler', None)
     if core is None:
-        return _NonceRegistry(), _LoginFails()
+        return _NonceRegistry(), _LoginWait()
     with _REG_LOCK:
         try:
             state = _INSTANCES.get(core)
             if state is None:
-                state = _INSTANCES[core] = (_NonceRegistry(), _LoginFails())
+                state = _INSTANCES[core] = (_NonceRegistry(), _LoginWait())
             return state
         except TypeError:          # not weak-referenceable / not hashable
-            return _NonceRegistry(), _LoginFails()
+            return _NonceRegistry(), _LoginWait()
 
 
 class PRPAuthHandler:
@@ -226,9 +250,11 @@ class PRPAuthHandler:
         """ L25: server checks before a challenge -> None or reason """
         if not getattr(self._prp_root, 'is_handshake', True):
             return 'no handshake'
-        left = self._fails.locked_for(self._call)
-        if left:
-            return f'locked ({int(left)} s left)'
+        left = _sec_login_wait(self._call)
+        if left is None:
+            left = self._fails.wait(self._call)
+        if left > 0:
+            return f'login wait ({int(left) + 1} s left)'
         rights = getattr(self._prp_root, 'prp_rights', None)
         is_blocked = getattr(rights, 'is_blocked', None)
         if callable(is_blocked):
@@ -244,8 +270,8 @@ class PRPAuthHandler:
         """Server: Sendet Nonce als Challenge"""
         reason = self._login_refusal()
         if reason:
+            # SECURITY>PRP-6: no login_fail - nothing was checked (would only lengthen the wait)
             logger.warning(f"PRP Auth: login request refused: {reason} ({self._prp_root.uid})")
-            report_conn(self._sec_conn(), 'prp', 'login_fail', reason=reason)
             self._srv_nonce = None
             self._send_login_ack(False)
             return
@@ -305,7 +331,7 @@ class PRPAuthHandler:
         if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_ok')
-            self._fails.succeeded(self._call)
+            self._fails.ok(self._call)
             self.admin_sig.set_rx_key(derive_key(pw_hash, nonce))
             if self._remote_signs_at_login():
                 self.admin_sig.require_rx_sig()           # L16: fixed now, not by later version claims
@@ -314,10 +340,8 @@ class PRPAuthHandler:
         else:
             logger.warning(f"PRP Auth: Login fehlgeschlagen – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_fail')
-            if self._fails.failed(self._call):
-                logger.warning(f"PRP Auth: {FAIL_MAX} failed logins of {self._call}, no login for "
-                               f"{LOCK_S // 60} min")
-                report_conn(self._sec_conn(), 'prp', 'login_fail_series', count=FAIL_MAX)
+            if _sec_login_wait(self._call) is None:          # the security system counts the report itself
+                self._fails.fail(self._call)
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
