@@ -25,11 +25,15 @@ Condition (optional, one): window, gpio_level or sensor (same fields).
 Actions get 'on' when the rule becomes active, 'off' when it ends, and 'tick' every tick while
 there is a rule (only the types in TICK_ACTIONS, e.g. gpio_follow for blinking).
 
-Send brake (decided N51/F8, not switchable off): every radio action (RADIO_ACTIONS) needs per
-rule a minimum interval (600 s) and at most 6 per hour, globally at most 20 per hour. The GUI
-may set it lower, under 60 s only with a warning; a rule from remote never below 60 s.
+Send brake (decided N51/F8, not switchable off). Every radio action (RADIO_ACTIONS) counts as one
+send (review R20c): each radio action of a rule keeps a minimum interval (600 s), a rule sends at
+most 6 times per hour, all rules together at most 20 times per hour. The GUI may set it lower,
+under 60 s only with a warning, but never below the hard limits (10 s, 60 per hour per rule);
+a rule from remote never below 60 s. Values out of range or not finite are clamped, so no
+configuration can switch the brake off.
 """
 import logging
+import math
 import re
 import time
 from collections import deque
@@ -56,6 +60,8 @@ BRAKE_PER_HOUR = 6
 BRAKE_GLOBAL_PER_HOUR = 20
 BRAKE_WARN_BELOW = 60.0         # GUI: lower only after a warning
 BRAKE_REMOTE_MIN = 60.0         # from remote: hard lower limit
+BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (review R20c)
+BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
 
 _HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 
@@ -161,11 +167,14 @@ def validate_rule(rule: dict) -> tuple:
     brake = dict(brake_defaults(), **(rule.get('brake') or {}))
     try:
         interval = float(brake['min_interval_s'])
-        per_hour = int(brake['max_per_hour'])
+        per_hour = float(brake['max_per_hour'])
     except (TypeError, ValueError):
         return errors + ['brake values must be numbers'], warnings
-    if interval < 0 or per_hour < 1:
-        errors.append('brake cannot be switched off (interval >= 0, at least 1 per hour)')
+    if not (math.isfinite(interval) and math.isfinite(per_hour)):
+        return errors + ['brake values must be finite numbers'], warnings
+    if interval < BRAKE_HARD_MIN or not 1 <= per_hour <= BRAKE_HARD_MAX_PER_HOUR:
+        errors.append(f'brake cannot be switched off (interval at least {int(BRAKE_HARD_MIN)} s, '
+                      f'1 to {BRAKE_HARD_MAX_PER_HOUR} per hour)')
     if rule.get('source') == 'remote' and interval < BRAKE_REMOTE_MIN:
         errors.append(f'from remote the brake interval is at least {int(BRAKE_REMOTE_MIN)} s')
     elif interval < BRAKE_WARN_BELOW and is_radio_rule(rule):
@@ -174,14 +183,35 @@ def validate_rule(rule: dict) -> tuple:
 
 
 # ---------------------------------------------------------------------------- send brake
+def _num(value, default, low, high):
+    """ float in [low, high]; not a number or not finite -> default """
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(value):
+        return default
+    return min(max(value, low), high)
+
+
+def brake_limits(rule: dict) -> tuple:
+    """ (interval s, sends per hour) of a rule, clamped to the hard limits """
+    brake = rule.get('brake') or {}
+    floor = BRAKE_REMOTE_MIN if rule.get('source') == 'remote' else BRAKE_HARD_MIN
+    interval = _num(brake.get('min_interval_s', BRAKE_MIN_INTERVAL), BRAKE_MIN_INTERVAL, floor, 7 * 86400.0)
+    per_hour = int(_num(brake.get('max_per_hour', BRAKE_PER_HOUR), BRAKE_PER_HOUR, 1, BRAKE_HARD_MAX_PER_HOUR))
+    return interval, per_hour
+
+
 class SendBrake:
-    """ per rule: minimum interval + count per hour; global: count per hour (all rules) """
+    """ every radio action is one send. Per (rule, action): minimum interval; per rule: sends per
+    hour; global: sends per hour (all rules). """
 
     def __init__(self, global_per_hour=BRAKE_GLOBAL_PER_HOUR, clock=time.time):
-        self.global_per_hour = int(global_per_hour)
+        self.global_per_hour = int(_num(global_per_hour, BRAKE_GLOBAL_PER_HOUR, 1, BRAKE_GLOBAL_PER_HOUR))
         self._clock = clock
-        self._last = {}             # rule id: time of the last radio action
-        self._hist = {}             # rule id: deque of times (last hour)
+        self._last = {}             # (rule id, action index): time of the last send
+        self._hist = {}             # rule id: deque of send times (last hour)
         self._global = deque()
         self.denied = 0
 
@@ -190,19 +220,15 @@ class SendBrake:
         while dq and dq[0] <= now - 3600.0:
             dq.popleft()
 
-    def allow(self, rule: dict) -> tuple:
-        """ (True, '') and counts it, or (False, reason) """
+    def allow(self, rule: dict, action_idx: int = 0) -> tuple:
+        """ one send of action action_idx of the rule: (True, '') and counts it, or (False, reason) """
         now = self._clock()
         rid = rule.get('id')
-        brake = dict(brake_defaults(), **(rule.get('brake') or {}))
-        interval = max(0.0, float(brake['min_interval_s']))
-        if rule.get('source') == 'remote':
-            interval = max(interval, BRAKE_REMOTE_MIN)
-        per_hour = max(1, int(brake['max_per_hour']))
+        interval, per_hour = brake_limits(rule)
         hist = self._hist.setdefault(rid, deque())
         self._trim(hist, now)
         self._trim(self._global, now)
-        last = self._last.get(rid)
+        last = self._last.get((rid, action_idx))
         reason = ''
         if last is not None and now - last < interval:
             reason = f"interval {int(interval)} s"
@@ -213,7 +239,7 @@ class SendBrake:
         if reason:
             self.denied += 1
             return False, reason
-        self._last[rid] = now
+        self._last[(rid, action_idx)] = now
         hist.append(now)
         self._global.append(now)
         return True, ''
@@ -401,21 +427,18 @@ class RuleEngine:
 
     # ---------------------------------------------------------------- actions
     def _run(self, rule, event):
-        radio_ok = None
-        for act in rule.get('actions') or []:
+        for idx, act in enumerate(rule.get('actions') or []):
             kind = act.get('type')
             if event == 'tick' and kind not in TICK_ACTIONS:
                 continue
             if kind in RADIO_ACTIONS:
                 if event != 'on':
                     continue                        # radio actions only on 'on'
-                if radio_ok is None:                # one brake check per rule and 'on'
-                    radio_ok, reason = self.brake.allow(rule)
-                    if not radio_ok:
-                        log_throttled(logger, logging.WARNING, ('rule_brake', rule['id']),
-                                      LOG_TAG + f"rule {rule['id']!r}: send brake ({reason})",
-                                      throttle=self._throttle)
+                radio_ok, reason = self.brake.allow(rule, idx)     # every radio action is one send
                 if not radio_ok:
+                    log_throttled(logger, logging.WARNING, ('rule_brake', rule['id'], idx),
+                                  LOG_TAG + f"rule {rule['id']!r} action {idx + 1} ({kind}): send brake ({reason})",
+                                  throttle=self._throttle)
                     continue
             fnc = self.executors.get(kind)
             if fnc is None:
