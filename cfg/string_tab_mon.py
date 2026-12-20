@@ -28,10 +28,24 @@ _DE_EN = {
     'monf_info_off': ('Filter aus', 'Filter off'),
     'monf_info_on': ('Filter: {}', 'Filter: {}'),
     'monf_info_empty': ('Filter aktiv, keine Regel', 'Filter active, no rule'),
+    'monf_menu': ('Monitor-Filter …', 'Monitor filter …'),
+    'monf_q_filter': ('Filter', 'Filter'),
+    'monf_q_call': ('Call:', 'Call:'),
+    'monf_q_calls_tip': ('Nur diese Rufzeichen zeigen (Komma trennt, * und ? als Platzhalter). Mit „-“ davor '
+                         'werden sie ausgeblendet. Enter übernimmt, Esc verwirft, leer = alle Rufzeichen.',
+                         'Show only these calls (comma separated, * and ? as wildcards). With a leading “-” '
+                         'they are hidden. Enter applies, Esc discards, empty = all calls.'),
+    'monf_q_all': ('alle Frames', 'all frames'),
+    'monf_q_ui': ('nur UI', 'UI only'),
+    'monf_q_no_ui': ('ohne UI', 'without UI'),
+    'monf_q_no_su': ('ohne S/U', 'without S/U'),
+    'monf_q_i_ui': ('nur I + UI', 'I + UI only'),
+    'monf_q_custom': ('(eigene Auswahl)', '(custom)'),
     'asc_new_lines': ('{} neue Zeilen \u2013 ans Ende', '{} new lines \u2013 to the end'),
     'view_fullscreen': ('Vollbild', 'Full screen'),
     'view_menubar': ('Menüleiste', 'Menu bar'),
     'sy_title': ('PoPT · Gesamtsystem', 'PoPT · Overall system'),
+    'sy_side_tab': ('Schema', 'Schema'),
     'sy_host': ('HOST', 'HOST'),
     'sy_router': ('ROUTER', 'ROUTER'),
     'sy_digi': ('DIGI', 'DIGI'),
@@ -153,6 +167,42 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    'monf_menu': ('Monitorfilter …', 'Filtre du moniteur …', 'Filtr monitoru …', 'Filtr monitora …',
+                  'Filtro do monitor …', 'Filtro monitor …', 'Фильтр монитора …', 'Фільтр монітора …',
+                  'Filtro del monitor …'),
+    'monf_q_filter': ('Filter', 'Filtre', 'Filtr', 'Filtr', 'Filtro', 'Filtro', 'Фильтр', 'Фільтр', 'Filtro'),
+    'monf_q_call': ('Call:', 'Indicatif :', 'Značka:', 'Znak:', 'Indicativo:', 'Nominativo:', 'Позывной:',
+                    'Позивний:', 'Indicativo:'),
+    'monf_q_calls_tip': (
+        'Alleen deze roepnamen tonen (komma scheidt, * en ? als jokers). Met „-“ ervoor worden ze verborgen. '
+        'Enter past toe, Esc verwerpt, leeg = alle roepnamen.',
+        'Afficher seulement ces indicatifs (séparés par virgule, * et ? comme jokers). Précédés de « - », ils '
+        'sont masqués. Entrée applique, Échap annule, vide = tous les indicatifs.',
+        'Zobrazit jen tyto značky (oddělené čárkou, * a ? jako zástupné znaky). S „-“ na začátku se skryjí. '
+        'Enter použije, Esc zahodí, prázdné = všechny značky.',
+        'Pokaż tylko te znaki (oddzielone przecinkiem, * i ? jako symbole wieloznaczne). Z „-” na początku '
+        'są ukryte. Enter zatwierdza, Esc odrzuca, puste = wszystkie znaki.',
+        'Mostrar apenas estes indicativos (separados por vírgula, * e ? como curingas). Com “-” antes ficam '
+        'ocultos. Enter aplica, Esc descarta, vazio = todos.',
+        'Mostra solo questi nominativi (separati da virgola, * e ? come jolly). Con “-” davanti vengono '
+        'nascosti. Invio applica, Esc annulla, vuoto = tutti.',
+        'Показывать только эти позывные (через запятую, * и ? как шаблоны). С «-» в начале они скрываются. '
+        'Enter применяет, Esc отменяет, пусто = все позывные.',
+        'Показувати лише ці позивні (через кому, * і ? як шаблони). З «-» на початку вони приховуються. '
+        'Enter застосовує, Esc скасовує, порожньо = всі позивні.',
+        'Mostrar solo estos indicativos (separados por coma, * y ? como comodines). Con “-” delante se '
+        'ocultan. Intro aplica, Esc descarta, vacío = todos.'),
+    'monf_q_all': ('alle frames', 'toutes les trames', 'všechny rámce', 'wszystkie ramki', 'todas as tramas',
+                   'tutte le trame', 'все кадры', 'усі кадри', 'todas las tramas'),
+    'monf_q_ui': ('alleen UI', 'UI seulement', 'jen UI', 'tylko UI', 'só UI', 'solo UI', 'только UI', 'лише UI',
+                  'solo UI'),
+    'monf_q_no_ui': ('zonder UI', 'sans UI', 'bez UI', 'bez UI', 'sem UI', 'senza UI', 'без UI', 'без UI', 'sin UI'),
+    'monf_q_no_su': ('zonder S/U', 'sans S/U', 'bez S/U', 'bez S/U', 'sem S/U', 'senza S/U', 'без S/U', 'без S/U',
+                     'sin S/U'),
+    'monf_q_i_ui': ('alleen I + UI', 'I + UI seulement', 'jen I + UI', 'tylko I + UI', 'só I + UI', 'solo I + UI',
+                    'только I + UI', 'лише I + UI', 'solo I + UI'),
+    'monf_q_custom': ('(eigen keuze)', '(personnalisé)', '(vlastní)', '(własny)', '(personalizado)',
+                      '(personalizzato)', '(свой выбор)', '(власний вибір)', '(personalizado)'),
     'monf_title': ('Monitorfilter', 'Filtre du moniteur', 'Filtr monitoru', 'Filtr monitora', 'Filtro do monitor',
                    'Filtro monitor', 'Фильтр монитора', 'Фільтр монітора', 'Filtro del monitor'),
     'monf_edit': ('Filter …', 'Filtre …', 'Filtr …', 'Filtr …', 'Filtro …', 'Filtro …', 'Фильтр …', 'Фільтр …',
@@ -337,6 +387,7 @@ _TR_MON = {
 # NL for the system schema (KOORDINATION>GUI-56); the other eight languages fall back to English for now.
 _NL_SY = {
     'sy_title': 'PoPT · Totaalsysteem',
+    'sy_side_tab': 'Schema',
     'sy_host': 'HOST',
     'sy_router': 'ROUTER',
     'sy_digi': 'DIGI',

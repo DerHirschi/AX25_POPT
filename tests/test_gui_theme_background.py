@@ -81,6 +81,46 @@ class TestThemeBackground(unittest.TestCase):
         self.assertEqual(theme_mismatches(top), [])
         top.destroy()
 
+    def test_scrolled_text_gets_a_ttk_scroll_bar(self):
+        from tkinter.scrolledtext import ScrolledText
+        from gui.guiToplevelBase import theme_scrolled_text
+        ttk.Style(self.root).theme_use('clam')
+        ttk.Style(self.root).configure('TFrame', background='#33393b')
+        apply_theme_background(self.root)
+        top = tk.Toplevel(self.root)
+        text = ScrolledText(top)
+        text.pack()
+        theme_scrolled_text(text)
+        classes = sorted(c.winfo_class() for c in text.frame.winfo_children())
+        self.assertEqual(classes, ['TScrollbar', 'Text'])
+        self.assertEqual(theme_mismatches(top), [])
+        text.insert('end', 'x\n' * 200)
+        text.yview_moveto(1.0)                  # the new bar still scrolls the text
+        top.update()
+        self.assertGreater(text.vbar.get()[0], 0.5)
+        top.destroy()
+
+    def test_tk_bar_of_an_older_window(self):
+        from gui.guiToplevelBase import theme_tk_widgets
+        ttk.Style(self.root).theme_use('clam')
+        ttk.Style(self.root).configure('TFrame', background='#33393b')
+        apply_theme_background(self.root)
+        top = tk.Toplevel(self.root)
+        bar = tk.Frame(top)
+        bar.pack()
+        tk.Button(bar, text='Refresh').pack()
+        tk.Checkbutton(bar, text='Hops').pack()
+        tk.OptionMenu(bar, tk.StringVar(bar, 'a'), 'a', 'b').pack()
+        canvas = tk.Canvas(bar, background='white', highlightthickness=0)
+        canvas.pack()
+        theme_tk_widgets(bar)
+        self.assertEqual(theme_mismatches(top), [])
+        for child in bar.winfo_children():
+            if child is not canvas:
+                self.assertEqual(top.winfo_rgb(child.cget('background')), top.winfo_rgb('#33393b'))
+        self.assertEqual(canvas.cget('background'), 'white')       # drawing areas keep their colours
+        top.destroy()
+
 
 if __name__ == '__main__':
     unittest.main()

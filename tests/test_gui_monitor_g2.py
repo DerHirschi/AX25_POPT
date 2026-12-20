@@ -207,19 +207,62 @@ class TestDualPortLimits(TkCase):
         self.assertEqual(port.dualPort_monitor_buf, [])
         self.assertEqual(fake._port_mon_buf, list(range(20, 50)))
 
+    @staticmethod
+    def _tab(port, buf=None):
+        from gui import guiDualPortMon as dp
+        fake = SimpleNamespace(_port=port, _port_mon_buf=list(buf or []), _restore=[],
+                               _primPort_text=mock.MagicMock(), _secPort_text=mock.MagicMock())
+        fake._takes = lambda: dp.DP_MonitorTab._takes(fake)
+        return dp, fake
+
+    @staticmethod
+    def _port(calls, entries):
+        return SimpleNamespace(port_id=7, check_dualPort=lambda: True, dualPort_monitor_buf=['never touched'],
+                               dualPort_monitor_take=lambda: calls.append('take') or list(entries),
+                               dualPort_monitor_clear=lambda: calls.append('clear'))
+
     def test_m6_takes_from_a_locked_port_buffer(self):
         # port group D1-5 (DEV-AX25): take()/clear() instead of re-assigning the port's list
-        from gui import guiDualPortMon as dp
         calls = []
-        port = SimpleNamespace(check_dualPort=lambda: True, dualPort_monitor_buf=['never touched'],
-                               dualPort_monitor_take=lambda: calls.append('take') or [1, 2, 3],
-                               dualPort_monitor_clear=lambda: calls.append('clear'))
-        fake = SimpleNamespace(_port=port, _port_mon_buf=[0])
+        port = self._port(calls, [1, 2, 3])
+        dp, fake = self._tab(port, [0])
         self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [1, 2, 3])
         self.assertEqual(fake._port_mon_buf, [0, 1, 2, 3])
         dp.DP_MonitorTab.close_tab(fake)
         self.assertEqual(port.dualPort_monitor_buf, ['never touched'])
         self.assertEqual(calls, ['take'])
+        dp._HISTORY.clear()
+
+    def test_history_comes_back_after_reopening(self):
+        # KOORDINATION>GUI-67: closing and opening the monitor again keeps what was shown
+        calls = []
+        port = self._port(calls, ['b'])
+        dp, first = self._tab(port, ['a'])
+        dp.DP_MonitorTab.close_tab(first)
+        self.assertEqual(dp._HISTORY, {7: ['a']})
+        _dp, second = self._tab(port)
+        second._restore = dp._HISTORY.pop(7, [])
+        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['a', 'b'])
+        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['b'])        # the history only once
+        self.assertEqual(second._port_mon_buf, ['a', 'b', 'b'])
+        dp._HISTORY.clear()
+
+    def test_clear_empties_port_and_history(self):
+        calls = []
+        port = self._port(calls, [])
+        dp, fake = self._tab(port, ['x'])
+        dp._HISTORY[7] = ['old']
+        fake._restore = ['old']
+        dp.DP_MonitorTab.del_mon_buf(fake)
+        self.assertEqual(calls, ['clear'])
+        self.assertEqual((fake._port_mon_buf, fake._restore, dp._HISTORY), ([], [], {}))
+        self.assertEqual(port.dualPort_monitor_buf, ['never touched'])
+
+    def test_clear_on_an_old_port_resets_its_list(self):
+        port = SimpleNamespace(port_id=8, check_dualPort=lambda: True, dualPort_monitor_buf=[1, 2])
+        dp, fake = self._tab(port, ['x'])
+        dp.DP_MonitorTab.del_mon_buf(fake)
+        self.assertEqual((port.dualPort_monitor_buf, fake._port_mon_buf), ([], []))
 
 
 class TestMhCompare(unittest.TestCase):
