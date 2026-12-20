@@ -11,13 +11,16 @@ Identity check: a PID alone may be reused by another program. An entry only coun
 if /proc/<pid>/stat still shows the recorded start time and the program file name
 matches. Without /proc (Windows, macOS) nothing is claimed: no leftover is reported.
 
-The file is only a hint for the status. Nothing here ends a process.
+The file is a hint for the status. Ending a leftover is only possible by the sysop
+in the local GUI (KOORDINATION, exception to P-15): end_leftover() checks PID, start
+time and program name again right before it sends SIGTERM to exactly that PID.
 Written atomically (temp file + os.replace), mode 0600. Never raises to the caller.
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
 import json
 import os
+import signal
 import threading
 from typing import Dict, Optional
 
@@ -144,6 +147,28 @@ class PidRegistry:
             return False
         exe = proc_exe_name(pid, self._proc_root)
         return bool(exe) and exe == ent.get('exe')
+
+    def end_leftover(self, name: str, pid: int, kill=os.kill) -> str:
+        """ SIGTERM to the leftover <name> if it is still exactly the recorded process.
+            Returns 'ended', 'changed' (not the recorded process any more) or 'error'. """
+        if os.name != 'posix' or not hasattr(signal, 'SIGTERM'):
+            return 'error'
+        with self._lock:
+            ent = self.load().get(name)
+            if (not ent or ent.get('pid') != pid or not isinstance(pid, int) or pid <= 1
+                    or pid == os.getpid() or not self.is_alive_same(ent)):
+                logger.warning(f"ExtProc {name}: leftover PID {pid} not ended - no longer the recorded process")
+                return 'changed'
+            try:
+                kill(pid, signal.SIGTERM)
+            except OSError as ex:
+                logger.error(f"ExtProc {name}: leftover PID {pid}: SIGTERM failed: {ex.strerror or ex}")
+                return 'error'
+            logger.warning(f"ExtProc {name}: leftover PID {pid} of an earlier PoPT run ended by the sysop (SIGTERM)")
+            entries = self.load()
+            entries.pop(name, None)
+            self._save(entries)
+            return 'ended'
 
     def leftovers(self) -> Dict[str, int]:
         """ name -> PID of programs an earlier PoPT run started that still run.

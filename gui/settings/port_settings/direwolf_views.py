@@ -14,7 +14,7 @@ All decisions and texts come from direwolf_model.py (Tk-free).
 """
 import threading
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
 from gui.settings.port_settings import direwolf_model as dm
@@ -142,6 +142,9 @@ class DirewolfView:
             btn = ttk.Button(buttons, text=self._get(f'dw_btn_{key}'), command=lambda k=key: self._action(k))
             btn.grid(row=0, column=col, padx=(0, 6))
             self._buttons[key] = btn
+        # only for a Dire Wolf left over from an earlier PoPT run (PID file), local only (KOORDINATION)
+        self._leftover_btn = ttk.Button(buttons, text=self._get('dw_btn_end_leftover'), command=self._end_leftover)
+        self._leftover_shown = False
         ttk.Label(frame, text=self._get('dw_log') + ':').grid(row=3, column=0, sticky='w', pady=(6, 0))
         log_frame = ttk.Frame(frame)
         log_frame.grid(row=4, column=0, sticky='nsew')
@@ -210,6 +213,15 @@ class DirewolfView:
         for key, enabled in dm.buttons_enabled(snap).items():
             enabled = enabled and self._busy is None
             self._buttons[key].configure(state='normal' if enabled else 'disabled')
+        show = dm.leftover_pid(snap) is not None
+        if show != self._leftover_shown:
+            self._leftover_shown = show
+            if show:
+                self._leftover_btn.grid(row=0, column=3, padx=(0, 6))
+            else:
+                self._leftover_btn.grid_remove()
+        if show:
+            self._leftover_btn.configure(state='normal' if self._busy is None else 'disabled')
         if lines != self._last_log:
             self._last_log = lines
             at_end = self._log.yview()[1] >= 0.999
@@ -234,6 +246,27 @@ class DirewolfView:
         for btn in self._buttons.values():
             btn.configure(state='disabled')     # until the next refresh after the thread ended
         self._busy = threading.Thread(target=run, name=f'ExtProc-GUI-{key}', daemon=True)
+        self._busy.start()
+
+    def _end_leftover(self):
+        mgr, name = self._manager(), self._name()
+        if mgr is None or not name or self._busy is not None:
+            return
+        pid = dm.leftover_pid(self._snapshot()[0])
+        if pid is None:
+            return
+        if not messagebox.askyesno(self._get('dw_btn_end_leftover'), self._get('dw_ask_end_leftover').format(pid),
+                                   parent=self.prog_frame):
+            return
+
+        def run():
+            try:
+                mgr.end_leftover(name)          # checks PID, start time and program name again
+            except Exception as ex:
+                logger.error(f"Direwolf view: end leftover '{name}': {ex!r}", exc_info=True)
+        for btn in list(self._buttons.values()) + [self._leftover_btn]:
+            btn.configure(state='disabled')
+        self._busy = threading.Thread(target=run, name='ExtProc-GUI-end-leftover', daemon=True)
         self._busy.start()
 
     def stop(self):

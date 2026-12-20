@@ -581,6 +581,22 @@ class ExtProcessInstance:
         with self._lock:
             self._leftover_pid = pid
 
+    def leftover_pid(self) -> Optional[int]:
+        """ PID of the program of an earlier PoPT run now serving the port, else None """
+        with self._lock:
+            return self._leftover_pid if self._state == STATE_FOREIGN else None
+
+    def leftover_ended(self, pid: int):
+        """ The sysop ended the leftover: the port is free, nothing runs """
+        with self._lock:
+            if self._state != STATE_FOREIGN or self._leftover_pid != pid:
+                return
+            self._leftover_pid = None
+            self._ready = False
+            self._note = ''
+            self._add_log(f"[PoPT] old instance PID {pid} ended by the sysop (SIGTERM)")
+            self._set_state(STATE_STOPPED)
+
     def _probe_ready(self, gen):
         """ Readiness check of generation gen; the TCP probe runs without the lock (R1) """
         spec = self.spec
@@ -737,6 +753,25 @@ class ExtProcessManager:
         for name, inst in insts:
             inst.set_leftover_pid(found.get(name))
         return dict(found)
+
+    def end_leftover(self, name: str) -> str:
+        """ Local GUI only, never remote (KOORDINATION): SIGTERM to the leftover program of
+            instance <name> after checking PID, start time and program name again.
+            Returns 'ended', 'none' (no leftover), 'changed' or 'error'. """
+        inst = self.get_instance(name)
+        pid = inst.leftover_pid() if inst is not None else None
+        if pid is None or self._pids is None:
+            return 'none'
+        try:
+            res = self._pids.end_leftover(name, pid)
+        except Exception as ex:
+            logger.error(f"ExtProc {name}: ending leftover PID {pid} failed: {ex!r}")
+            return 'error'
+        if res == 'ended':
+            with self._lock:
+                self._leftovers.pop(name, None)
+            inst.leftover_ended(pid)
+        return res
 
     def _emit_spawn(self, name: str, pid: int, argv0: str):
         with self._lock:

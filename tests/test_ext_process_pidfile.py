@@ -112,6 +112,54 @@ class TestRegistry(_Base):
             reg.record('dw1', 4001, 'direwolf')
 
 
+class TestEndLeftover(_Base):
+    def setUp(self):
+        super().setUp()
+        _fake_proc(self.proc, 4001)
+        self.reg.record('dw1', 4001, '/usr/bin/direwolf')
+        self.kills = []
+
+    def kill(self, pid, sig):
+        self.kills.append((pid, sig))
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX only')
+    def test_ended_after_recheck(self):
+        import signal
+        with self.assertLogs(m.logger, 'WARNING') as cm:
+            self.assertEqual(self.reg.end_leftover('dw1', 4001, kill=self.kill), 'ended')
+        self.assertEqual(self.kills, [(4001, signal.SIGTERM)])
+        self.assertIn('ended by the sysop', cm.output[-1])
+        self.assertEqual(self.reg.load(), {})
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX only')
+    def test_changed_process_not_killed(self):
+        for change in (dict(start='999'), dict(argv0='/usr/bin/vim')):
+            _fake_proc(self.proc, 4001, **change)
+            with self.assertLogs(m.logger, 'WARNING'):
+                self.assertEqual(self.reg.end_leftover('dw1', 4001, kill=self.kill), 'changed')
+            _fake_proc(self.proc, 4001)
+        shutil.rmtree(os.path.join(self.proc, '4001'))
+        with self.assertLogs(m.logger, 'WARNING'):
+            self.assertEqual(self.reg.end_leftover('dw1', 4001, kill=self.kill), 'changed')
+        self.assertEqual(self.kills, [])
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX only')
+    def test_wrong_pid_or_name(self):
+        with self.assertLogs(m.logger, 'WARNING'):
+            self.assertEqual(self.reg.end_leftover('dw1', 4002, kill=self.kill), 'changed')
+        with self.assertLogs(m.logger, 'WARNING'):
+            self.assertEqual(self.reg.end_leftover('dw2', 4001, kill=self.kill), 'changed')
+        self.assertEqual(self.kills, [])
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX only')
+    def test_kill_error(self):
+        def bad(pid, sig):
+            raise PermissionError(1, 'Operation not permitted')
+        with self.assertLogs(m.logger, 'ERROR'):
+            self.assertEqual(self.reg.end_leftover('dw1', 4001, kill=bad), 'error')
+        self.assertIn('dw1', self.reg.load())
+
+
 class _MemRegistry:
     def __init__(self, left=None):
         self.left = dict(left or {})
@@ -180,6 +228,56 @@ class TestManagerUse(unittest.TestCase):
         self.assertEqual(mgr.start('dw1'), m.STATE_STARTING)    # port free: own start
         self.assertIsNone(mgr.snapshot()[0]['leftover_pid'])
         self.assertEqual(len(reg.recorded), 1)
+
+    def test_end_leftover(self):
+        class Reg(_MemRegistry):
+            def __init__(self):
+                super().__init__({'dw1': 4711})
+                self.ended = []
+
+            def end_leftover(self, name, pid):
+                self.ended.append((name, pid))
+                return 'ended'
+        reg = Reg()
+        mgr = self._mgr(reg)
+        mgr.add_instance(_spec(ready_port=10093))
+        self.assertEqual(mgr.end_leftover('dw1'), 'none')       # not foreign yet
+        mgr.load_leftovers()
+        self.probe.up = True
+        mgr.start('dw1')
+        self.assertEqual(mgr.end_leftover('dw1'), 'ended')
+        self.assertEqual(reg.ended, [('dw1', 4711)])
+        snap = mgr.snapshot()[0]
+        self.assertEqual(snap['state'], m.STATE_STOPPED)
+        self.assertIsNone(snap['leftover_pid'])
+        self.assertIn('ended by the sysop', mgr.get_log('dw1')[-1])
+        self.assertEqual(mgr.end_leftover('dw1'), 'none')
+        self.assertEqual(mgr.end_leftover('nope'), 'none')
+
+    def test_end_leftover_changed_keeps_state(self):
+        class Reg(_MemRegistry):
+            def end_leftover(self, name, pid):
+                return 'changed'
+        mgr = self._mgr(Reg({'dw1': 4711}))
+        mgr.add_instance(_spec(ready_port=10093))
+        mgr.load_leftovers()
+        self.probe.up = True
+        mgr.start('dw1')
+        self.assertEqual(mgr.end_leftover('dw1'), 'changed')
+        self.assertEqual(mgr.snapshot()[0]['state'], m.STATE_FOREIGN)
+
+    def test_plain_foreign_never_ended(self):
+        mgr = self._mgr(_MemRegistry())
+        mgr.add_instance(_spec(ready_port=10093))
+        self.probe.up = True
+        mgr.start('dw1')
+        self.assertEqual(mgr.end_leftover('dw1'), 'none')
+
+    def test_not_reachable_remotely(self):
+        from core.ext_process.remote import ACTIONS, ExtProcessRemote
+        self.assertNotIn('end_leftover', ACTIONS)
+        with self.assertRaises(ValueError):
+            ExtProcessRemote(self._mgr(None)).control('end_leftover', 'dw1')
 
     def test_shutdown_forgets_own(self):
         reg = _MemRegistry()
