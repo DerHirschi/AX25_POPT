@@ -79,6 +79,10 @@ OPT-ID | Richtung TX (CMD)         | Richtung RX (RESP/ACK)      | Payload
  22    | Disconnect                | (kein ACK)                 | leer
  23    | Login Request             | Login Challenge            | leer / 16-Byte Nonce
  24    | Login Response            | Login ACK                  | SHA256(pw_hash + nonce) / b"OK" oder b"FAIL"
+  Login (L1): Server- und Client-Nonce getrennt je Rolle; eine Challenge gilt für genau
+  eine Antwort. Eine Station beantwortet nie eine Challenge, die sie selbst (auf irgendeiner
+  Verbindung, 600 s) ausgegeben hat (Schutz gegen Spiegeln der eigenen Challenge). Format
+  unverändert; Rolle/Richtung im Hash kommt mit dem Login v2 (N43 f).
  25    | Logout                    | ACK Logout                 | leer
  26    | State Update              | ACK State Update           | Binäres State-Update (siehe 5.1) / b'OK' oder b'FAIL'
  27    | PRP-Admin                 | ACK/NACK                   | Admin-spezifisch

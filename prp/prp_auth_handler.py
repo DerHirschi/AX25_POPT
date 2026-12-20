@@ -2,6 +2,9 @@
 import hashlib
 import hmac
 import os
+import threading
+import time
+import weakref
 
 from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key
 from cfg.logger_config import logger
@@ -13,6 +16,68 @@ from prp.prp_const import (
     PRP_ACK,
     PRP_NACK,
 )
+
+
+# L1 (DEV-Rechte BESTAND_RECHTE.md): login reflection. Both directions use the same password and the
+# response is SHA256(SHA256(pw) + nonce). An impostor sent our own challenge back to us as its challenge
+# (while we logged in there, e.g. auto login), took our answer and returned it as its response -> login_ok
+# without the password; also across two connections. Without a format change: every challenge we issue
+# is registered for the whole PoPT instance, and our client never answers a challenge we issued.
+# (Binding the role into the hash input changes the login format: comes with the v2 login, N43 f.)
+NONCE_TTL_S  = 600
+NONCE_MAX    = 1024
+
+
+class _NonceRegistry:
+    """ challenges this PoPT instance issued as server (all PRP connections), until verified/expired """
+    def __init__(self):
+        self._lock   = threading.Lock()
+        self._issued = {}          # nonce -> expiry (monotonic)
+
+    def _purge(self, now):
+        for n in [n for n, exp in self._issued.items() if exp <= now]:
+            del self._issued[n]
+        while len(self._issued) > NONCE_MAX:
+            del self._issued[next(iter(self._issued))]
+
+    def issue(self, nonce: bytes):
+        now = time.monotonic()
+        with self._lock:
+            self._purge(now)
+            self._issued[bytes(nonce)] = now + NONCE_TTL_S
+
+    def is_ours(self, nonce: bytes) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            self._purge(now)
+            return bytes(nonce) in self._issued
+
+    def done(self, nonce):
+        # verified (or failed): stays a while as 'ours', so a late reflection is still refused
+        if nonce is None:
+            return
+        with self._lock:
+            if bytes(nonce) in self._issued:
+                self._issued[bytes(nonce)] = time.monotonic() + NONCE_TTL_S
+
+
+_REGISTRIES = weakref.WeakKeyDictionary()     # PoPT core (port_handler) -> _NonceRegistry
+_REG_LOCK   = threading.Lock()
+
+
+def _registry_for(prp_root):
+    """ one registry per PoPT instance (all its PRP connections); without a core: one per handler """
+    core = getattr(prp_root, 'port_handler', None)
+    if core is None:
+        return _NonceRegistry()
+    with _REG_LOCK:
+        try:
+            reg = _REGISTRIES.get(core)
+            if reg is None:
+                reg = _REGISTRIES[core] = _NonceRegistry()
+            return reg
+        except TypeError:          # not weak-referenceable / not hashable
+            return _NonceRegistry()
 
 
 class PRPAuthHandler:
@@ -31,8 +96,10 @@ class PRPAuthHandler:
         # Call speichern zum Abgleich
         self._call          = str(prp_root.to_call_str)
 
-        # Temporäre Auth-Daten
-        self._login_nonce   = None         # Server-seitig: gesendeter Nonce
+        # Temporäre Auth-Daten - L1: getrennt je Rolle (vorher ein gemeinsamer Nonce)
+        self._srv_nonce     = None         # Server: gesendete Challenge
+        self._cli_nonce     = None         # Client: empfangene Challenge
+        self._nonces        = _registry_for(prp_root)
         self._password_hash = None         # Client-seitig: hash(password)
         self._pending_key   = None         # Client: Signaturschlüssel bis zur Login-Bestätigung
         # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
@@ -110,8 +177,9 @@ class PRPAuthHandler:
     # ===================================================================
     def _send_challenge(self):
         """Server: Sendet Nonce als Challenge"""
-        self._login_nonce = os.urandom(16)
-        self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_REQ, tx_flag=False, data=self._login_nonce, prio=True)
+        self._srv_nonce = os.urandom(16)
+        self._nonces.issue(self._srv_nonce)
+        self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_REQ, tx_flag=False, data=self._srv_nonce, prio=True)
         logger.debug(f"PRP Auth: Challenge (Nonce) gesendet – UID: {self._prp_root.uid}")
 
     def _receive_challenge(self, nonce: bytes):
@@ -120,13 +188,20 @@ class PRPAuthHandler:
             logger.warning(f"PRP Auth: invalid nonce length ({self._prp_root.uid})")
             return
 
-        self._login_nonce = nonce
+        if self._nonces.is_ours(nonce):
+            # L1: our own challenge comes back as the other side's challenge - never answer it
+            logger.warning(f"PRP Auth: challenge is one we issued ourselves (reflection), not answered "
+                           f"({self._prp_root.uid})")
+            report_conn(self._sec_conn(), 'prp', 'login_fail', reason='reflected challenge')
+            self._cli_nonce = None
+            return
+        self._cli_nonce = bytes(nonce)
         logger.debug("PRP Auth: Challenge (Nonce) empfangen")
 
         # Sofort Response senden
         if self._password_hash:
-            response = hashlib.sha256(self._password_hash + self._login_nonce).digest()
-            self._pending_key = derive_key(self._password_hash, self._login_nonce)
+            response = hashlib.sha256(self._password_hash + self._cli_nonce).digest()
+            self._pending_key = derive_key(self._password_hash, self._cli_nonce)
             self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_RESP, tx_flag=True, data=response, prio=True)
             logger.debug("PRP Auth: Login-Response gesendet")
 
@@ -136,9 +211,11 @@ class PRPAuthHandler:
 
     def _verify_response(self, response: bytes):
         """Server: Prüft Client-Response"""
-        if not self._login_nonce:
+        nonce, self._srv_nonce = self._srv_nonce, None      # one response per challenge
+        if not nonce:
             logger.warning(f"PRP Auth: no nonce for verification ({self._prp_root.uid})")
             return
+        self._nonces.done(nonce)
 
         server_pw = self._server_password
         if not server_pw:
@@ -150,14 +227,13 @@ class PRPAuthHandler:
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
-            self._login_nonce = None
             return
         pw_hash  = hashlib.sha256(str(server_pw).encode()).digest()
-        expected = hashlib.sha256(pw_hash + self._login_nonce).digest()
+        expected = hashlib.sha256(pw_hash + nonce).digest()
         if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_ok')
-            self.admin_sig.set_rx_key(derive_key(pw_hash, self._login_nonce))
+            self.admin_sig.set_rx_key(derive_key(pw_hash, nonce))
             self._state_manager.set_own('login_ok', True)
             self._send_login_ack(True)
         else:
@@ -166,10 +242,6 @@ class PRPAuthHandler:
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
-
-        # Aufräumen
-        self._login_nonce   = None
-        self._password_hash = None
 
     def _send_login_ack(self, success: bool):
         """Server: Sendet ACK/NACK"""
@@ -189,7 +261,7 @@ class PRPAuthHandler:
             self._state_manager.set_remote('login_ok', False)
         # Aufräumen
         self._password_hash = None
-        self._login_nonce = None
+        self._cli_nonce = None
         self._pending_key = None
 
     def _confirm_logout(self):
