@@ -478,21 +478,28 @@ class TablePanel(ttk.Frame):
             unit = fmt.axis_unit(c.get('unit', ''))
             title = tr(c['title_key']) + (f' [{unit}]' if unit and c.get('unit') != 'percent' else
                                           (' %' if c.get('unit') == 'percent' else ''))
-            anchor = tk.W if c.get('unit') == 'text' else tk.E
+            anchor = tk.W if c.get('unit') in ('text', 'key') else tk.E
             columns.append((c['id'], title, 110, anchor))
+        self._tr = tr
         ttk.Label(self, text=tr(table_def.get('title_key', ''))).pack(anchor=tk.W)
         self.tree = SortableTree(self, columns, height=height, translate=False)
         self.tree.pack(fill=tk.BOTH, expand=True)
         self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
 
+    def _cell(self, value, idx):
+        unit = self._units[idx] if idx < len(self._units) else 'count'
+        if unit == 'key' and value:
+            return self._tr(str(value))     # string table key of the provider (e.g. a reason code)
+        return raw_cell(value, unit)
+
     def set_data(self, table):
         rows = []
         for idx, row in enumerate((table.rows if table else []) or []):
-            cells = [raw_cell(v, self._units[i] if i < len(self._units) else 'count') for i, v in enumerate(row)]
-            rows.append((idx, cells, ()))
+            rows.append((idx, [self._cell(v, i) for i, v in enumerate(row)], ()))
         if table is not None and table.total:
-            cells = [raw_cell(v, self._units[i] if i < len(self._units) else 'count')
-                     for i, v in enumerate(table.total)]
+            cells = [self._cell(v, i) for i, v in enumerate(table.total)]
+            if cells and str(cells[0]).startswith('Total'):           # providers write 'Total' / 'Total 12'
+                cells[0] = self._tr('stat_win_total') + str(cells[0])[len('Total'):]
             rows.append(('total', cells, ('static',)))
         self.tree.set_rows(rows)
 
