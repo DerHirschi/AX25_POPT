@@ -246,6 +246,12 @@ class ConverseCommands:
             self._emit(user, self._cells(cells, 2) or "*** No destinations.\r")
             return
         if dest:
+            dest = hp.cut_name(dest)
+            if not hp.host_ok(dest):
+                self._emit(user, "*** no such host\r")
+                return
+            if not self._rate(user):
+                return                  # a ROUT request travels the network: user flood limit
             d = self._dests.get(dest)
             link = self._links.get(d.link_id) if d is not None and d.rtt else None
             if link is None:
@@ -332,10 +338,15 @@ class ConverseCommands:
         if arg.startswith('@'):
             # TNN remote query: the host answers with conversd notices
             words = arg[1:].split()
-            host = words[0].lower() if words else ''
+            host = hp.cut_name(words[0].lower()) if words else ''
             if not host or host == self.hostname:
                 arg = ''
+            elif not hp.host_ok(host):
+                self._emit(user, "*** no such host\r")
+                return
             else:
+                if not self._rate(user):
+                    return              # the LINK request is flooded: user flood limit
                 if not self._links:
                     self._emit(user, "*** No host links.\r")
                     return

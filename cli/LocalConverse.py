@@ -262,8 +262,8 @@ class LocalConverse:
                 return False
             return True
         cut = line.find(_HOST_PREFIX_BYTES)
-        if cut > 0:
-            # a node prompt of the partner (no CR) in front of a host command
+        if cut > 0 and self._engine.link_state(connection) == 'unknown':
+            # before the handshake: a node prompt of the partner (no CR) in front of /..HOST
             line = line[cut:]
         return self._engine.link_input(connection, line)
 

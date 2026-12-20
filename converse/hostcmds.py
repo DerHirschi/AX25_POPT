@@ -102,6 +102,12 @@ class ConverseHost:
             self._link_gone(link, reason or f"{self.hostname}<>{link.name} broken")
         self._flush()
 
+    def link_state(self, link_id) -> str:
+        """ 'unknown' (before /..HOST), 'host', or '' if there is no such link """
+        with self._lock:
+            link = self._links.get(link_id)
+            return link.state if link is not None else ''
+
     def link_items(self) -> list:
         """ Copies for /links, GUI and statistics. No user texts. """
         with self._lock:

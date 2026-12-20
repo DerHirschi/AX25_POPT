@@ -47,7 +47,9 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self._links     = {}    # link_id -> HostLink
         self._remote    = {}    # (link_id, name, host) -> RemoteUser
         self._dests     = {}    # host name -> Destination
-        # callable -> configured partners (LocalConverse.link_rows), for the /links table; None: none
+        # callable -> configured partners (LocalConverse.link_rows), for the /links table; None: none.
+        # Called under the engine lock: lock order engine -> facade (_plock). The facade must
+        # never call the engine while holding its own lock, or the two can deadlock.
         self.partner_rows = None
         self._closed    = False
         self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0}

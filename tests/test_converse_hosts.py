@@ -396,6 +396,38 @@ class TestTree(unittest.TestCase):
         self.a.say('/links md5nod MD5NOD 0')
         self.assertEqual(self.a.out(), 'You must be an operator to set up new links\r')
 
+    def _flood_user(self):
+        """ A on a tight flood limit: 2 lines in 10 s """
+        self.A.limits['rate_lines'], self.A.limits['rate_window'] = 2, 10
+        self.net.pump()
+        self.net.wire.clear()
+
+    def test_remote_queries_are_rate_limited(self):
+        """ Review R17: /hosts <dest> and /links @host go through the user flood limit """
+        self._flood_user()
+        for _ in range(5):
+            self.a.say('/hosts md3nod')
+            self.net.pump()
+        self.assertEqual(self.net.wire_text().count('ROUT md3nod md1aaa'), 2)
+        self.assertIn('Too many lines', self.a.out())
+        self.clock.t += 11
+        self.net.wire.clear()
+        for _ in range(5):
+            self.a.say('/links @md3nod')
+            self.net.pump()
+        from_a = b''.join(d for h, d in self.net.wire if h == 'md1nod')
+        self.assertEqual(from_a.count(b'/\xff\x80LINK md1aaa md3nod'), 2)
+
+    def test_remote_queries_check_the_host_name(self):
+        """ Review R17: nothing is flooded for an invalid host name """
+        self.net.wire.clear()
+        self.a.say('/links @x!y')
+        self.a.say('/hosts 12')
+        self.net.pump()
+        self.assertEqual(self.net.wire_text(), '')
+        out = self.a.out()
+        self.assertEqual(out, '*** no such host\r*** no such host\r')
+
     def test_destinations_through_the_middle(self):
         self.assertEqual(sorted(d['name'] for d in self.A.dest_items()), ['md2nod', 'md3nod'])
         self.assertEqual(sorted(d['name'] for d in self.C.dest_items()), ['md1nod', 'md2nod'])
