@@ -64,8 +64,19 @@ def locator_distance(locator1, locator2):
     return round(distance, 1)
 
 def clean_locator(loc: str):
-    """Entfernt alles außer A–Z, 0–9 und macht alles uppercase"""
-    return re.sub(r'[^A-Z0-9]', '', loc.upper())[:10]
+    """Entfernt alles außer A–Z, 0–9 und macht alles uppercase (None -> '')"""
+    return re.sub(r'[^A-Z0-9]', '', str(loc or '').upper())[:10]
+
+
+# Maidenhead: field AA-RR, square 00-99, subsquare AA-XX, extended 00-99, then AA-XX again
+_LOCATOR_RE = re.compile(r'^[A-R]{2}(?:[0-9]{2}(?:[A-X]{2}(?:[0-9]{2}(?:[A-X]{2})?)?)?)?$')
+
+
+def is_valid_locator(loc, min_len: int = 4) -> bool:
+    """ Maidenhead locator with 4, 6, 8 or 10 characters (after clean_locator), e.g. JO62, JO62QM.
+    min_len=6: what popt_config.set_guiCFG_locator takes. """
+    loc = clean_locator(loc)
+    return len(loc) >= min_len and len(loc) % 2 == 0 and bool(_LOCATOR_RE.match(loc))
 
 """
 Source: https://github.com/4x1md/qth_locator_functions
