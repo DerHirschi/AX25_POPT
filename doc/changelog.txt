@@ -573,6 +573,9 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Sound: Ohne GUI (--nogui) lädt PoPT das Sound-Modul nicht mehr und bleibt stumm; Kern und AX.25 greifen nur
+  noch über den Core darauf zu. Lässt sich das Modul nicht laden, läuft PoPT ohne Ton weiter (eine Warnung).
+  Die Ansage beim Wechsel des Ziel-Rufzeichens unterbricht die laufende Ansage, statt dahinter zu warten.
 - Abhängigkeiten: requirements.txt enthält nur noch, was PoPT wirklich braucht. numpy, gTTS und
   playsound3 sind keine Pflicht mehr; gTTS (Google-Stimme), playsound3 (Rückfall-Abspieler), MySQL und
   MQTT stehen im Abschnitt „optional“ und lassen sich dort einzeln einschalten.
