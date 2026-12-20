@@ -96,12 +96,11 @@ def connect(engine, conn, dest: str):
     popt = engine.popt
     port_id = int(getattr(conn, 'port_id', -1))
     try:
-        target = LocalLinkSession(popt, dest_call=user, own_call=st['call'], port_id=port_id)
+        target = LocalLinkSession(popt, dest_call=user, own_call=st['call'], port_id=port_id, incoming=True)
         uplink = LocalLinkSession(popt, dest_call=st['call'], own_call=user, port_id=port_id)
     except Exception as ex:
         logger.error(f'Local link {user}>{st["call"]}: cannot create session: {ex}', exc_info=True)
         return None, fail
-    target._incoming_conn = True
     from UserDB.rights_manager import fixed_rights_level
     target.fixed_rights_level = fixed_rights_level(conn)     # L3: a guest stays a guest
     target.via_calls = [here] if here else []
