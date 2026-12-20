@@ -489,8 +489,10 @@ class WebListener:
                 return value.strip()
         return ''
 
-    def cookie_header(self, token: str) -> tuple:
+    def cookie_header(self, token: str, expire: bool = False) -> tuple:
         value = f'{self.cookie_name}={token}; Path=/; HttpOnly; SameSite=Strict'
+        if expire:
+            value += '; Max-Age=0'
         if self.secure:
             value += '; Secure'
         return 'Set-Cookie', value

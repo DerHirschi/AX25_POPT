@@ -1,0 +1,207 @@
+"""
+Login of the web areas (DEV-Web W1a; PLAN_WEB §3.4, §3.9; SECURITY_WEB_ANBINDUNG §4, §6).
+
+* Password hash: PBKDF2-SHA256 in the format of ax25/ax25_ports/telnet/telnet_auth.py
+  (pbkdf2_sha256$iter$salt$hash), 200 000 iterations for the web (Q8). DEV-UserDB moves the
+  building block to a neutral pw_hash.py later; only the import changes then.
+* Same work for every failed login: unknown call, no web password, account not active, locked
+  call - all run a dummy PBKDF2 with the web iteration count, so the answer time does not tell
+  which calls have an account. Every failure is reported to the security system as login_fail
+  (also the dummy ones, SECURITY_WEB_ANBINDUNG §6.6).
+* At most MAX_PARALLEL hash checks at a time (CPU of a Pi); more waiting logins get 'busy'.
+* Lock per call (5 failures in 15 min -> 15 min) here, not in the call block list of the
+  security system (that would block the call on the radio ports). Per IP the security rule
+  login_fail of the service works.
+* The client only learns ok / failed / busy, never the reason.
+
+Accounts come from an object with lookup(call) -> Account | None. UserDBAccounts reads the
+user DB (DEV-UserDB fields web_pw_hash, web_state, access_role; until they exist nobody can log in).
+"""
+import hashlib
+import re
+import threading
+import time
+
+from ax25.ax25_ports.telnet.security_hook import FailLock
+from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password, parse_hash, verify_password
+
+WEB_ITERATIONS = 200000
+MIN_PASSWORD_LEN = 10
+MAX_PARALLEL = 2
+WAIT_SLOT = 5.0                 # seconds a login waits for a free hash slot
+CALL_FAIL_COUNT = 5
+CALL_FAIL_WINDOW = 15 * 60
+CALL_LOCK_TIME = 15 * 60
+
+STATE_PENDING = 'pending'       # registered in the browser, radio confirmation missing
+STATE_LIMITED = 'limited'       # confirmed, waits for the sysop (read only)
+STATE_FULL = 'full'
+STATE_OFF = 'off'
+WEB_STATES = (STATE_PENDING, STATE_LIMITED, STATE_FULL, STATE_OFF)
+LOGIN_STATES = (STATE_LIMITED, STATE_FULL)
+
+_DUMMY_SALT = b'PoPT-web-dummy-salt'
+_BASE_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$')
+
+RESULT_OK = 'ok'
+RESULT_FAIL = 'fail'
+RESULT_BUSY = 'busy'
+
+
+def base_call(call) -> str:
+    """ 'md1abc-7' -> 'MD1ABC'; '' if it is no call (letters and a digit, 3..6 characters). """
+    if not isinstance(call, str):
+        return ''
+    call = call.strip().upper().split('-')[0]
+    return call if _BASE_CALL_RE.match(call) else ''
+
+
+def check_web_password(call: str, password: str) -> str:
+    """ '' if the password may be set, else an error key (the page translates it). """
+    err = check_password_rules(password)
+    if err:
+        return err.replace('tn_', 'web_')
+    if len(password) < MIN_PASSWORD_LEN:
+        return 'web_pw_short'
+    if base_call(call) and base_call(call) in password.upper():
+        return 'web_pw_call'
+    return ''
+
+
+def hash_web_password(password: str) -> str:
+    return hash_password(password, WEB_ITERATIONS)
+
+
+def dummy_verify(password='') -> bool:
+    hashlib.pbkdf2_hmac('sha256', str(password or '').encode('utf-8', 'replace'), _DUMMY_SALT, WEB_ITERATIONS)
+    return False
+
+
+def verify_web_password(password, stored) -> bool:
+    """ Like telnet_auth.verify_password, but an invalid/missing hash costs the web iterations. """
+    if not isinstance(password, str) or parse_hash(stored) is None:
+        return dummy_verify(password)
+    return verify_password(password, stored)
+
+
+class Account:
+    __slots__ = ('call', 'pw_hash', 'state', 'blocked', 'role')
+
+    def __init__(self, call: str, pw_hash: str = '', state: str = STATE_OFF, blocked: bool = False, role: str = ''):
+        self.call = call
+        self.pw_hash = pw_hash or ''
+        self.state = state if state in WEB_STATES else STATE_OFF
+        self.blocked = bool(blocked)
+        self.role = role or ''
+
+    @property
+    def can_login(self) -> bool:
+        return self.state in LOGIN_STATES and not self.blocked and parse_hash(self.pw_hash) is not None
+
+
+class UserDBAccounts:
+    """ Accounts from the user DB (read only here). Field names agreed with DEV-UserDB
+    (USERDB>WEB-1); is_blocked() moves to rights_manager.is_blocked(call) when it exists. """
+
+    def __init__(self, user_db=None, global_rights=None):
+        self._user_db = user_db
+        self._global_rights = global_rights
+
+    def _db(self):
+        if self._user_db is not None:
+            return self._user_db
+        from UserDB.UserDBmain import USER_DB
+        return USER_DB
+
+    def _block_list(self) -> list:
+        rights = self._global_rights
+        if rights is None:
+            from cfg.popt_config import POPT_CFG
+            rights = POPT_CFG.global_rights
+        rights = rights() if callable(rights) else rights
+        return [str(c).upper() for c in (rights or {}).get('block_list', []) or []]
+
+    def is_blocked(self, call: str, entry=None) -> bool:
+        base = base_call(call)
+        for blocked in self._block_list():
+            if blocked == base or blocked.split('-')[0] == base:
+                return True
+        return bool(getattr(entry, 'blocked', False))
+
+    def lookup(self, call: str):
+        call = base_call(call)
+        if not call:
+            return None
+        try:
+            entry = self._db().get_entry(call, add_new=False)
+        except Exception:
+            return None
+        if not entry:
+            return None
+        return Account(call,
+                       pw_hash=getattr(entry, 'web_pw_hash', '') or '',
+                       state=getattr(entry, 'web_state', STATE_OFF) or STATE_OFF,
+                       blocked=self.is_blocked(call, entry),
+                       role=getattr(entry, 'access_role', '') or '')
+
+
+class WebAuth:
+    """ Password check of one area. login() blocks for one PBKDF2 (call it from the request thread,
+    never from a port or the core thread). """
+
+    def __init__(self, accounts, security, clock=time.time, max_parallel: int = MAX_PARALLEL,
+                 wait_slot: float = WAIT_SLOT):
+        self.accounts = accounts
+        self.security = security
+        self.call_lock = FailLock(CALL_FAIL_COUNT, CALL_FAIL_WINDOW, CALL_LOCK_TIME, clock)
+        self._slots = threading.BoundedSemaphore(max_parallel)
+        self._wait_slot = float(wait_slot)
+        self._attempts = {}
+        self._lock = threading.Lock()
+
+    def login(self, call_raw, password, ip: str):
+        """ -> (RESULT_OK | RESULT_FAIL | RESULT_BUSY, Account | None) """
+        call = base_call(call_raw)
+        if not self._slots.acquire(timeout=self._wait_slot):
+            return RESULT_BUSY, None
+        try:
+            account = None
+            reason = ''
+            if not call:
+                reason = 'bad_call'
+            elif self.call_lock.is_locked(call):
+                reason = 'call_locked'
+            else:
+                account = self.accounts.lookup(call)
+                if account is None:
+                    reason = 'unknown'
+                elif not account.can_login:
+                    reason = 'no_access'
+            if reason:
+                dummy_verify(password)
+            elif not verify_web_password(password, account.pw_hash):
+                reason = 'password'
+        finally:
+            self._slots.release()
+        if reason:
+            attempt = self._count(call)
+            self.security.login_fail(ip, call, reason, attempt=attempt)
+            if call and reason != 'call_locked':
+                self.call_lock.fail(call)
+            return RESULT_FAIL, None
+        self._reset(call)
+        self.call_lock.ok(call)
+        self.security.login_ok(ip, call)
+        return RESULT_OK, account
+
+    def _count(self, call: str) -> int:
+        with self._lock:
+            n = self._attempts.pop(call, 0) + 1
+            self._attempts[call] = n
+            while len(self._attempts) > 1000:
+                self._attempts.pop(next(iter(self._attempts)))
+            return n
+
+    def _reset(self, call: str):
+        with self._lock:
+            self._attempts.pop(call, None)
