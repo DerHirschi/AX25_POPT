@@ -1542,6 +1542,16 @@ class AX25Port(object):
             self._unProto_buf.buffer_write(frame)
             return True
 
+    def send_app_frame(self, frame) -> bool:
+        """ Ready frame of an application for this port (TNC2-EMU KISS bridge, DEV-TNC PRIO 29):
+        goes out on the TX path of the UI frames (port loop: CSMA, DAMA, port group, monitor).
+        frame: decoded AX25Frame with data_bytes; the caller has checked the sender.
+        Thread: any (ListBuffer is locked). False: port not running. """
+        if not self._loop_is_running or not self.device_is_running or not getattr(frame, 'data_bytes', b''):
+            return False
+        self._unProto_buf.buffer_write(frame)
+        return True
+
     def send_DM_frame(self, ax25_frame_cfg: dict):
         vias = list(ax25_frame_cfg.get('via_calls_str', []))
         vias.reverse()
