@@ -9,6 +9,11 @@ from datetime import datetime, timedelta
 
 from cfg.constant import SQL_TIME_FORMAT
 
+WEB_DEFAULT_LIMIT = 50
+WEB_MAX_LIMIT = 100             # pages stay short: the DB lock is shared with the forward
+WEB_MAX_RUBRICS = 500
+_WEB_IN_COLS = "MSGID, BID, from_call, from_bbs, to_call, to_bbs, subject, size, time, rx_time, new"
+
 
 class BbsReadDBMixin:
     """ Mixed into SQL_Database (DBBase: _send_query_bin, _in_list). """
@@ -50,3 +55,92 @@ class BbsReadDBMixin:
         query = "SELECT COUNT(*) FROM pms_in_msg" + (f" WHERE {clause};" if clause else ";")
         ret = self._send_query_bin(query, data)
         return int(ret[0][0]) if ret else 0
+
+    # --- BBS-Web pages (WEB>DB-1/-2/-3, keyset over the ID, newest first) ----------------------------
+
+    def _web_limit(self, limit, maximum=WEB_MAX_LIMIT) -> int:
+        try:
+            return max(1, min(maximum, int(limit)))
+        except (TypeError, ValueError):
+            return WEB_DEFAULT_LIMIT
+
+    def _subject_text(self) -> str:
+        """ subject is stored as bytes (B0.11): compare it as text. """
+        return "CAST(subject AS CHAR)" if self.MYSQL else "CAST(subject AS TEXT)"
+
+    def _web_in_where(self, typ, to_call, subject_like, exclude_flags, new_only=False) -> tuple:
+        where, args = ["typ = %s"], [str(typ)]
+        if to_call is not None:
+            where.append("to_call = %s")
+            args.append(str(to_call))
+        if subject_like:
+            text = str(subject_like)
+            where.append(f"{self._subject_text()} LIKE %s ESCAPE '!'")
+            args.append('%' + text.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%')
+        clause, data = self._not_in('flag', exclude_flags)
+        if clause:
+            where.append(clause)
+            args += list(data)
+        if new_only:
+            where.append("new = 1")
+        return where, args
+
+    def bbs_web_in_page(self, typ, to_call=None, subject_like=None, exclude_flags=(), before_id=None,
+                        limit=WEB_DEFAULT_LIMIT) -> list:
+        """
+        Mails of pms_in_msg, newest first by MSGID: [(MSGID, BID, from_call, from_bbs, to_call, to_bbs, subject,
+        size, time, rx_time, new), ...]. to_call: exact (PN: the base call; BL: the rubric), None = all.
+        subject_like: part of the subject, plain text (wildcards are escaped). before_id: MSGID of the last row
+        of the previous page. limit 1..100. [] if the DB is off.
+        """
+        where, args = self._web_in_where(typ, to_call, subject_like, exclude_flags)
+        if before_id is not None:
+            where.append("MSGID < %s")
+            args.append(int(before_id))
+        args.append(self._web_limit(limit))
+        ret = self._send_query_bin(f"SELECT {_WEB_IN_COLS} FROM pms_in_msg WHERE {' AND '.join(where)} "
+                                   f"ORDER BY MSGID DESC LIMIT %s;", tuple(args))
+        return [tuple(row) for row in ret or []]
+
+    def bbs_web_in_count(self, typ, to_call=None, subject_like=None, exclude_flags=(), new_only=False) -> int:
+        """ Number of mails for the same filter as bbs_web_in_page (new_only: new = 1). 0 if the DB is off. """
+        where, args = self._web_in_where(typ, to_call, subject_like, exclude_flags, new_only)
+        ret = self._send_query_bin(f"SELECT COUNT(*) FROM pms_in_msg WHERE {' AND '.join(where)};", tuple(args))
+        return int(ret[0][0]) if ret else 0
+
+    def bbs_web_in_get(self, msg_id, typ, to_call=None, exclude_flags=()):
+        """ One mail: the columns of bbs_web_in_page plus header, msg; None if not there, filtered out or DB off. """
+        where, args = self._web_in_where(typ, to_call, None, exclude_flags)
+        where.insert(0, "MSGID = %s")
+        args.insert(0, int(msg_id))
+        ret = self._send_query_bin(f"SELECT {_WEB_IN_COLS}, header, msg FROM pms_in_msg "
+                                   f"WHERE {' AND '.join(where)};", tuple(args))
+        return tuple(ret[0]) if ret else None
+
+    def bbs_web_out_page(self, from_call, exclude_flags=(), before_id=None, limit=WEB_DEFAULT_LIMIT) -> list:
+        """
+        Outbox of a base call (from_call with every SSID), newest first by MID:
+        [(MID, BID, from_call, to_call, to_bbs, subject, time, flag), ...]. [] if the DB is off.
+        """
+        base = str(from_call).split('-')[0]
+        where = ["(from_call = %s OR (from_call >= %s AND from_call < %s))"]
+        args = [base, base + '-', base + '.']
+        clause, data = self._not_in('flag', exclude_flags)
+        if clause:
+            where.append(clause)
+            args += list(data)
+        if before_id is not None:
+            where.append("MID < %s")
+            args.append(int(before_id))
+        args.append(self._web_limit(limit))
+        ret = self._send_query_bin("SELECT MID, BID, from_call, to_call, to_bbs, subject, time, flag FROM pms_out_msg "
+                                   f"WHERE {' AND '.join(where)} ORDER BY MID DESC LIMIT %s;", tuple(args))
+        return [tuple(row) for row in ret or []]
+
+    def bbs_web_rubrics(self, typ='B', exclude_flags=(), limit=WEB_MAX_RUBRICS) -> list:
+        """ [(to_call, count), ...] sorted by to_call, at most limit (1..1000). [] if the DB is off. """
+        where, args = self._web_in_where(typ, None, None, exclude_flags)
+        args.append(self._web_limit(limit, 1000))
+        ret = self._send_query_bin(f"SELECT to_call, COUNT(*) FROM pms_in_msg WHERE {' AND '.join(where)} "
+                                   f"GROUP BY to_call ORDER BY to_call LIMIT %s;", tuple(args))
+        return [(row[0], int(row[1])) for row in ret or []]

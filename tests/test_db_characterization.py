@@ -42,6 +42,7 @@ PUBLIC_METHODS = [
     'bbs_outMsg_wait_by_FWD_ID', 'bbs_set_all_bl_msg_notNew', 'bbs_set_all_pn_msg_notNew',
     'bbs_set_all_pn_msg_notNew_for_call', 'bbs_set_fwd_q_fwdActive', 'bbs_set_in_msg_notNew',
     'bbs_trash_in_msg_by_MID', 'bbs_trash_out_msg_by_MID', 'bbs_unhold_msg_by_BID', 'bbs_update_out_msg',
+    'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_in_page', 'bbs_web_out_page', 'bbs_web_rubrics',
     'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_import',
     'conn_hist_insert', 'conn_hist_page', 'create_db_tables', 'db_commit', 'fwd_node_get', 'pms_copy_outMsg_by_MID',
     'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid', 'pms_save_outMsg_by_MID',
