@@ -837,8 +837,10 @@ class BBS:
             eol = find_eol(msg_header)
             msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
             mail_content = join_fwd_header_text(msg_header, msg_raw)
+            # ^Z on a line of its own (<CR>^Z<CR>, OpenBCM/MBL expect it; R22d N3)
+            eom_sep      = b'' if mail_content.endswith((CR, LF)) else CR
             text_msg     = (subject_to_bytes(msg_sub) + CR + LF +
-                            mail_content + CNTRL_Z + CR)
+                            mail_content + eom_sep + CNTRL_Z + CR)
 
             if self._pms_cfg.get('bin_mode', True):
                 # Bin Mode
