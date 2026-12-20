@@ -15,6 +15,7 @@ from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25Error import AX25DecodingERROR
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
@@ -39,7 +40,16 @@ def _norm_call(call) -> str:
     return call[:-2] if call.endswith('-0') else call
 
 
+# EAX.25 (PLAN_PROTOKOLL P3): window limits per modulus. Modulo 128 at most 63 (half the modulus, PE1CHL:
+# frames out of order can be told from old ones; resequencing needs it)
+K_MAX_MOD8   = 7
+K_MAX_MOD128 = 63
+_IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
+
+
 class AX25Conn:
+    modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
+
     def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
         """ AX25 L3 Connection
         stat_cfg_fallback: station whose config is used when the own call has none
@@ -113,6 +123,7 @@ class AX25Conn:
         self.is_digi            = False
         """ Port Variablen"""
         # TODO Private / Clean Up / OPT
+        self.modulo = 8    # sequence numbers modulo 8 or 128 (EAX.25); seq_inc()/seq_dist(), never a plain % 8
         self.vs  = 0   # Sendefolgenummer     / N(S) = V(R)  TX
         self.vr  = 0   # Empfangsfolgezählers / N(S) = V(R)  TX
         self._nr = -1  # Empfangsfolge Gegenstation / ACK
@@ -354,6 +365,40 @@ class AX25Conn:
                                                                       raw_buf=self.tx_buf_rawData)
 
     # ========= RX
+    # ====== sequence numbers (modulo 8 or 128)
+    def seq_inc(self, n: int) -> int:
+        return (int(n) + 1) % self.modulo
+
+    def seq_dist(self, a: int, b: int) -> int:
+        """ steps from a forward to b, 0 .. modulo-1 """
+        return (int(b) - int(a)) % self.modulo
+
+    def k_max(self) -> int:
+        """ frames in flight at most: the configured MaxFrame, clamped to the modulus (L5: a MaxFrame > 7
+            on a modulo-8 link would reuse N(S) values that are still unacknowledged) """
+        cap = K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8
+        return max(1, min(int(self.parm_MaxFrame), cap))
+
+    def _frame_for_modulo(self, ax25_frame):
+        """ The port decodes every frame modulo 8 (it does not know the connection yet). On a modulo-128
+            link the I and S frames have two control octets: decode them again with the modulus of the link
+            (PLAN_PROTOKOLL 3.1.4, two-stage decoder). None = the bytes do not fit modulo 128. """
+        if self.modulo != 128 or getattr(ax25_frame, 'modulo', 8) == 128:
+            return ax25_frame
+        if ax25_frame.ctl_byte.flag not in _IS_FLAGS:
+            return ax25_frame           # U frames have one control octet at modulo 128 too
+        frame = AX25Frame()
+        try:
+            frame.decode_ax25frame(bytes(ax25_frame.data_bytes), modulo=128)
+        except AX25DecodingERROR as ex:
+            logger.debug(f"Conn {self.uid}: modulo-128 decoding failed: {ex}")
+            return None
+        frame.axip_add = getattr(ax25_frame, 'axip_add', ('', 0))
+        for attr in ('group_rx', 'rx_time'):
+            if hasattr(ax25_frame, attr):
+                setattr(frame, attr, getattr(ax25_frame, attr))
+        return frame
+
     def handle_rx(self, ax25_frame):
         """
         self.zustand_exec.state_rx_handle >
@@ -361,6 +406,10 @@ class AX25Conn:
         self.prozess_I_frame              >
         self._recv_data
         """
+        if getattr(self, 'modulo', 8) == 128:
+            ax25_frame = self._frame_for_modulo(ax25_frame)
+            if ax25_frame is None:
+                return
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -376,7 +425,7 @@ class AX25Conn:
     def process_I_frame(self):
         self.set_T2()
         if self._ns == self.vr:
-            self.vr = (self.vr + 1) % 8     # Modulo 8
+            self.vr = self.seq_inc(self.vr)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
             self.delUNACK()  # ACKs verarbeiten
@@ -521,7 +570,7 @@ class AX25Conn:
     #############################
     # AX25 Frame Buffer Handling
     def delUNACK(self):
-        if ((self._nr - 1) % 8) in self.tx_buf_unACK.keys():
+        if ((self._nr - 1) % self.modulo) in self.tx_buf_unACK.keys():
             self._del_unACK_buf()
             if not self.tx_buf_unACK:
                 if not self._is_resented:
@@ -1355,13 +1404,13 @@ class AX25Conn:
     def build_I_fm_raw_buf(self):
         if self.tx_buf_unACK or not self._is_tx_buffer():
             return
-        while (len(self.tx_buf_unACK) < self.parm_MaxFrame and
+        while (len(self.tx_buf_unACK) < self.k_max() and
                self._is_tx_buffer()):
             self._send_I(False)
 
     # ====== AX25 Frames
     def _get_new_ax25frame(self):
-        return AX25Frame(dict(
+        frame = AX25Frame(dict(
             uid=str(self.uid),
             from_call_str=str(self.my_call_str_add),
             to_call_str=str(self.to_call_str_add),
@@ -1369,6 +1418,8 @@ class AX25Conn:
             axip_add=tuple(self.axip_add),
             digi_call=str(self.digi_call)
         ))
+        frame.modulo = self.modulo      # 128: I/S frames with two control octets, source SSID bit 0x40 cleared
+        return frame
 
     def _send_I(self, pf_bit=False):
         """
@@ -1403,7 +1454,7 @@ class AX25Conn:
         self.RTT_Timer.set_rtt_timer(int(self.vs), int(data_len))   #
         #####################################################################
         # !!! COUNT VS !!!                    # AX25 L3 Flow-CTRL
-        self.vs = (int(self.vs) + 1) % 8      # Increment VS Modulo 8
+        self.vs = self.seq_inc(self.vs)       # Increment V(S) modulo 8 / 128
         self.set_T1()                         # Re/Set T1
         #####################################################################
         # Statistics                          #
