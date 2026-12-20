@@ -8,7 +8,16 @@ Neu:
   Zeichensatz je Teilnehmer, Flutschutz (20 Zeilen in 10 s). Name ist das Rufzeichen
   ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
   Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
-  Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
+  IRC folgt später und ist ab Werk aus.
+- Converse: Host-Links zu anderen Converse-Hosts (Ping-Pong-Protokoll wie TNN-conversd) über
+  AX.25, auch mit Digipeatern. Teilnehmer, Kanäle, Themen, Modi, Away und private Nachrichten
+  gehen durch das ganze Hostnetz. Schleifen werden erkannt (Partner dann 1 h gesperrt); ein
+  verlorener Link wird nach 9 s, sonst mit wachsendem Abstand bis 3 h neu aufgebaut. Nur
+  eingetragene Partner werden Host; der Partnername muss dem Hostnamen des Partners entsprechen
+  (ab Werk Node-Rufzeichen ohne SSID). Ab Werk aus (Hauptschalter, nur Sysop). Neu im Converse:
+  /hosts # (alle Ziele mit Weg), /hosts <ziel> (Route), /links @host (Linkliste eines anderen
+  Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. NET/ROM als Weg
+  folgt später.
 - AXIP-MCast-Server: Zustand für Systemschema und Statistik: Mitglieder (davon aktiv), gelernte
   Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
