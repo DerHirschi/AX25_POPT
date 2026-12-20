@@ -254,5 +254,62 @@ class TestOffline(_Case):
             self.assertEqual(vacuum_offline(self.path, force=True).reason, 'no_space')
 
 
+
+class TestJob(_Case):
+    """ S4: the tasker job of DEV-Core asks due() and calls run() in a worker; times are invented. """
+    SUNDAY = datetime(2026, 12, 20, 3, 30)
+
+    def job(self, **kw):
+        return db_maint.DbMaintJob(self.path, self.bak, **kw)
+
+    def test_off_by_default_check_weekly(self):
+        job = self.job()
+        self.assertEqual(job.due(self.SUNDAY - timedelta(minutes=1)), (False, False))
+        self.assertEqual(job.due(self.SUNDAY), (False, True))
+        self.assertEqual(job.due(self.SUNDAY - timedelta(days=1)), (False, False))     # Saturday
+        results = job.run(self.SUNDAY + timedelta(minutes=5))
+        self.assertEqual([(r.action, r.ok, r.level) for r in results], [('quick_check', True, 'info')])
+        self.assertEqual(job.due(self.SUNDAY + timedelta(minutes=6)), (False, False))  # once a week
+        self.assertEqual(job.run(self.SUNDAY + timedelta(minutes=6)), [])
+        self.assertFalse(os.path.exists(self.bak))
+
+    def test_backup_once_a_day_in_window(self):
+        job = self.job(backup_enabled=True)
+        monday = self.SUNDAY + timedelta(days=1)
+        self.assertEqual(job.due(monday + timedelta(hours=4)), (False, False))         # window over
+        self.assertEqual(job.due(monday), (True, False))
+        results = job.run(monday)
+        self.assertEqual([(r.action, r.ok) for r in results], [('backup', True)])
+        self.assertEqual(job.due(monday + timedelta(minutes=1)), (False, False))
+        for day in range(1, 6):
+            for r in job.run(monday + timedelta(days=day)):
+                self.assertTrue(r.ok, r)
+        self.assertEqual([ts.day for ts, _ in list_backups(self.bak)], [26, 25, 24])  # 3 days, all in ISO week 52
+        restarted = self.job(backup_enabled=True)                    # newest file: today is done
+        self.assertEqual(restarted.due(monday + timedelta(days=5, minutes=30)), (False, False))
+
+    def test_failure_once_not_repeated(self):
+        job = self.job(backup_enabled=True)
+        with mock.patch.object(db_maint, 'backup_online', side_effect=OSError('disk gone')):
+            results = job.run(self.SUNDAY)
+        self.assertEqual([(r.action, r.reason, r.level) for r in results],
+                         [('backup', 'error', 'warn'), ('quick_check', '', 'info')])
+        self.assertIn('disk gone', results[0].line())
+        self.assertEqual(job.due(self.SUNDAY + timedelta(minutes=1)), (False, False))
+
+    def test_damage_is_alarm(self):
+        with mock.patch.object(db_maint, 'check', return_value=db_maint.MaintResult(False, 'quick_check',
+                                                                                    'check_failed')):
+            results = self.job().run(self.SUNDAY)
+        self.assertEqual(results[0].level, 'alarm')
+
+    def test_no_second_run_meanwhile(self):
+        job = self.job(backup_enabled=True)
+        with job._running:
+            self.assertEqual(job.due(self.SUNDAY), (False, False))
+            self.assertEqual(job.run(self.SUNDAY), [])
+        self.assertEqual(job.due(self.SUNDAY), (True, True))
+
+
 if __name__ == '__main__':
     unittest.main()
