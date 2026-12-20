@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Konfiguration ohne GUI übertragen: PoPT.py --export-cfg DATEI bzw. --import-cfg DATEI (mit
+  --sections stations,ports, --replace, --dry-run zur Vorschau; vor dem Import wird gesichert). So lässt sich
+  eine Station samt Ports am PC einrichten und auf einen Server ohne Bildschirm übernehmen. Läuft statt des
+  Starts und beendet sich; PoPT vorher stoppen.
 - Ohne GUI (--nogui): alle 15 Minuten eine Statuszeile im Log (Laufzeit, Ports laufend/eingerichtet,
   Verbindungen, Threads, Speicher). Abstand mit --heartbeat MIN, 0 = aus.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je

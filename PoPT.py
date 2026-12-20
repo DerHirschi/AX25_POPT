@@ -30,7 +30,25 @@ def parse_args(argv=None, nogui_default=None):
     setup.add_argument('--locator', help="locator")
     setup.add_argument('--qth', help="QTH")
     setup.add_argument('--lang', help="language, e.g. DE or EN")
+    tools = parser.add_argument_group('console tools (run instead of PoPT and exit; stop PoPT first)')
+    tools.add_argument('--export-cfg', metavar='FILE', help="export the configuration (JSON, without secrets)")
+    tools.add_argument('--import-cfg', metavar='FILE', help="import a configuration export (backup first)")
+    tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
+    tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
+    tools.add_argument('--dry-run', action='store_true', help="import: only show what would change")
+    tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
     return parser.parse_args(argv)
+
+
+def run_console_tools(args):
+    """ Console tools instead of the start. Returns the exit code or None (no tool chosen) """
+    if args.export_cfg or args.import_cfg:
+        from core.console_cfg import export_cfg, import_cfg
+        if args.import_cfg:
+            return import_cfg(POPT_CFG, args.import_cfg, sections=args.sections, replace=args.replace,
+                              dry_run=args.dry_run)
+        return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
+    return None
 
 
 def _log_start():
@@ -57,6 +75,9 @@ def main(argv=None, nogui=None):
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
+    tool_exit   = run_console_tools(args)
+    if tool_exit is not None:
+        return tool_exit
     need_setup  = first_setup or not POPT_CFG.get_first_setup()
     if gui:
         if need_setup:
