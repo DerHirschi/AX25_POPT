@@ -33,6 +33,7 @@ from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
+from core.notify import create_notify, install as install_notify, uninstall as uninstall_notify
 from core.statistics.hub import StatisticsHub
 from automation.manager import AutomationManager
 from automation.sensors import SensorManager, default_sources
@@ -138,6 +139,16 @@ class PoPTCore(object):
         install_security(self._security)
         self._security.start()
         #######################################################
+        # Notifications (core/notify, Headless S2): after security (alert callback), before the ports
+        # (port watch). Off by default; an error here must not stop the core start.
+        self._notify = None
+        try:
+            self._notify = create_notify(POPT_CFG, popt_core=self, security=self._security)
+            install_notify(self._notify)
+            self._notify.start()
+        except Exception as ex:
+            logger.error(f"PH: Notify Init: {ex}")
+        #######################################################
         # Managed programs (Direwolf ...) - before the ports: a KISSTCP port waits for its instance
         logger.info("PH: External programs Init")
         self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
@@ -228,6 +239,11 @@ class PoPTCore(object):
             return
         self._closing   = True
         logger.info("PH: Closing PoPT")
+        # Notifications first: the stop message goes out, closing ports are no 'port down'
+        notify_hub = getattr(self, '_notify', None)
+        if notify_hub is not None:
+            uninstall_notify()
+            notify_hub.stop(timeout=3.0)
         # Services end their own work first (e.g. BBS forward), at most 5 s, while everything still runs
         self._shutdown.run(port_id=None)
         # self.block_all_ports(1)
@@ -622,6 +638,10 @@ class PoPTCore(object):
 
     def get_security(self):
         return self._security
+
+    def get_notify(self):
+        """ Notification hub (core/notify) or None """
+        return getattr(self, '_notify', None)
 
     def get_ext_process(self):
         """ ExtProcessManager (core/ext_process): snapshot(), get_log(), start/stop/restart by name """

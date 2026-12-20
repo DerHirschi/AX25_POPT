@@ -16,6 +16,17 @@ Neu:
     · Sie kennt den Porttyp nicht; der Port startet dann nicht.
     · Beim ersten Start entfernt sie die Einstellungen des Ports (parm_tnc2emu).
     · Nach einem erneuten Update müssen sie neu eingegeben werden.
+- Benachrichtigungen (Grundlage für Telegram u. a.): Sysop-Glocke, neue PMS-/APRS-Mail, PMS-Forward, DX-/Tracer-
+  Alarm, Port ausgefallen/wieder da, Security-Alarm, PoPT gestartet/beendet laufen über eine gemeinsame
+  Schnittstelle. Gleiche Meldungen innerhalb von 60 s werden zu einer zusammengefasst. Standard: aus, und ohne
+  fremde Rufzeichen oder Texte (nur „Sysop-Glocke auf Kanal 3“); Details nur nach Einstellung. Erstes Ziel ist
+  das Log. Einstellung vorerst nur in der Konfiguration (Abschnitt notify) bzw. ohne GUI per Konsole.
+- Telegram (Stufe 1): Benachrichtigungen an erlaubte Chats und /status (Kurzbericht). Der Bot verbindet nur nach
+  außen (kein offener Port). Einrichten ohne GUI: PoPT.py --notify-telegram CHAT_ID (fragt den Bot-Token ohne
+  Echo; für Skripte --password-stdin), --notify on|off, --notify-test. Der Token steht nie im Log und wird nur
+  mit --with-secrets exportiert. Hinweis: Telegram sieht alle Bot-Nachrichten (keine Ende-zu-Ende-Verschlüsselung);
+  deshalb gehen standardmäßig keine fremden Rufzeichen oder Texte hinaus. Nachrichten unbekannter Chats werden
+  ignoriert.
 - ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
   Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
