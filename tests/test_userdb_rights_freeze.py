@@ -103,7 +103,7 @@ class FreezeTest(unittest.TestCase):
 class UserDBHookTest(unittest.TestCase):
     """ UserDB._apply_rights_task: runs the task once, saves, removes the task from the config. """
 
-    def _db(self, task, save_blocked=False):
+    def _db(self, task, save_blocked=False, user_db_json=None):
         import threading
         from UserDB import UserDBmain
         udb = UserDBmain.UserDB.__new__(UserDBmain.UserDB)
@@ -114,12 +114,33 @@ class UserDBHookTest(unittest.TestCase):
         udb._write_rights_report = mock.Mock()
         glb = {'default_level': 'guest', 'n54_userdb': task}
         cfg = mock.Mock(global_rights=glb)
-        patches = [mock.patch.object(UserDBmain, 'POPT_CFG', cfg),
-                   mock.patch.object(UserDBmain.os.path, 'isfile', return_value=False)]
+        patches = [mock.patch.object(UserDBmain, 'POPT_CFG', cfg)]
+        if user_db_json is None:
+            patches.append(mock.patch.object(UserDBmain.os.path, 'isfile', return_value=False))
+        else:
+            patches.append(mock.patch.object(UserDBmain, 'CFG_user_db_json', user_db_json))
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
         return udb, cfg
+
+    def test_pre_n54_copy_is_written_once(self):
+        """ R19B SOLL: a second run keeps the copy of the original user DB """
+        import os
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, tmp)
+        path = os.path.join(tmp, 'UserDB.json')
+        with open(path, 'w') as f:
+            f.write('original')
+        for run in (1, 2):
+            udb, cfg = self._db(dict(TASK), user_db_json=path)
+            udb._apply_rights_task()
+            udb.save_data.assert_called_once()
+            with open(path, 'w') as f:
+                f.write('after run {}'.format(run))
+        with open(path + '.pre_n54') as f:
+            self.assertEqual(f.read(), 'original')
 
     def test_task_runs_once(self):
         udb, cfg = self._db(TASK)
