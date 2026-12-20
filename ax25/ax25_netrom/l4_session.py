@@ -445,7 +445,15 @@ class NetRomL4Session:
         return True
 
     def enter_converse_cli(self, channel=None):
-        return False
+        """ CONV / CONVERS at the node prompt, like AX25Conn: a configured converse host partner
+        (TNN conversd over NET/ROM, its port 255) becomes a host link, everybody else a user.
+        channel: join this converse channel instead of 0 (CONV <channel>). Proposal DEV-Converse. """
+        from cli.cli_frontends.cliConv import ConverseCLI
+        cli = ConverseCLI(self, channel=channel)
+        # host link: accept_host_link has set ConverseLinkCLI; refused login: the old CLI is back
+        if not cli.has_left():
+            self.cli = cli
+        return True
 
     def conn_disco(self):
         """ User/CLI wants to disconnect: DISREQ is sent by the L4 after the TX queue is empty """
