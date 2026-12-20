@@ -24,9 +24,9 @@ def init_crctab():
 CRC_TAB = init_crctab()
 
 
-def get_crc(data: b''):
-    """ By: ChatGP """
-    crc = 0
+def get_crc(data: b'', crc: int = 0):
+    """ AutoBIN/YAPP CRC (DC4OX table). crc: value of the data before, for block-wise use:
+        get_crc(b + c) == get_crc(c, get_crc(b)) """
     for byte in data:
         crc = CRC_TAB[(crc >> 8) & 0xFF] ^ ((crc << 8) & 0xFFFF) ^ byte
     return crc

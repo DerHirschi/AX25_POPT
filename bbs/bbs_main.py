@@ -24,6 +24,7 @@ S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect
 import time
 from datetime import datetime
 
+from bbs.bbs_fwd_partner import partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
@@ -1355,6 +1356,12 @@ class BBS:
     def init_fwd_conn(self, ax25_conn):
         if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
             BBS_LOG.info(self._logTag + f"init_fwd_conn: forward is stopping (J3), no new session")
+            return None
+        # Incoming forward only from the partner with the exact call and way (rights review L7)
+        reason = why_not_partner(partner_cfg(self._fwd_cfg, getattr(ax25_conn, 'to_call_str', '')), ax25_conn)
+        if reason:
+            BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} "
+                                           f"is no forward partner ({reason})")
             return None
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)

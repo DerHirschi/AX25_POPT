@@ -14,6 +14,8 @@ _DE_EN = {
     # BBS login (PLAN_BBS_LOGIN), CLI texts: short, max. 73 characters
     'bbs_login_failed': ('\r # Login fehlgeschlagen.\r',
                          '\r # Login failed.\r'),
+    'bbs_login_wait': ('\r # Zu viele Fehlversuche, Login erst in {} s wieder.\r',
+                       '\r # Too many failed logins, try again in {} s.\r'),
     'bbs_login_locked': ('\r # Login gesperrt, bitte später wieder versuchen.\r',
                          '\r # Login locked, please try again later.\r'),
     # UserDB editor, tab passwords (GUI)
@@ -24,6 +26,8 @@ _DE_EN = {
     'userdb_bbs_pw_short': ('BAYCOM braucht ein Passwort mit mind. 5 Zeichen ohne Leerzeichen.',
                             'BAYCOM needs a password of at least 5 characters without blanks.'),
     'userdb_bbs_pw_cut': ('Passwort auf {} Zeichen gekürzt.', 'Password cut to {} characters.'),
+    'bbs_alter_pw_first_way': ('\r # Erstes Passwort nur über Telnet mit Passwort oder durch den Sysop.\r',
+                               '\r # First password only over Telnet with password or by the sysop.\r'),
     'bbs_alter_pw_set': ('gesetzt', 'set'),
     'bbs_alter_pw_none': ('keins', 'none'),
     'bbs_alter_pw_deleted': ('\r # Passwort gelöscht, Login ohne Passwort.\r',

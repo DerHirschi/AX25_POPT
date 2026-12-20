@@ -16,6 +16,7 @@ from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
+from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
@@ -35,6 +36,7 @@ from cfg.constant import VER, SERVICE_CH_START, COLOR_MAP, STYLES_AWTHEMES_PATH,
 from fnc.os_fnc import get_root_dir
 from fnc.gui_fnc import get_all_tags
 from sound.popt_sound import SOUND
+from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 
 
@@ -143,6 +145,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_auto_tracer    = tk.BooleanVar(self.main_win)
         self.setting_dx_alarm       = tk.BooleanVar(self.main_win)
         self.setting_noty_bell      = tk.BooleanVar(self.main_win)
+        self.setting_stat_bar_top   = tk.BooleanVar(self.main_win, value=True)     # GUI-79: AX25StatusFrame
+        self.setting_sprech_gtts    = tk.BooleanVar(self.main_win)     # B-0195: Google voice (online) instead of local
+        self.setting_stat_bar_bottom = tk.BooleanVar(self.main_win, value=True)    # GUI-79: ConnStatusBar
         self.setting_mon_encoding   = tk.StringVar( self.main_win)
         ###################
         # Stat INFO (Name,QTH usw)
@@ -297,6 +302,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._guiUtils.set_binds()          # Global Key-Bindings
         self._guiUtils.set_keybinds()       # Key-Bindings
         self.view_mode.bind_keys()          # G6: F11, Ctrl+F11
+        for key in MON_FBAR_KEYS:           # GUI-79: Ctrl+Shift+F opens/closes the monitor quick filter
+            self.main_win.bind(key, lambda _e: self.monFrame.filter_host.toggle())
 
         # ===============================
         # GUI-71: splash at exit and port reinit (listener on the core's shutdown coordinator)
@@ -384,7 +391,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_auto_tracer']       = bool(self.setting_auto_tracer.get())
         guiCfg['gui_cfg_dx_alarm']          = bool(self.setting_dx_alarm.get())
         guiCfg['gui_cfg_noty_bell']         = bool(self.setting_noty_bell.get())
+        guiCfg['gui_cfg_stat_bar_top']      = bool(self.setting_stat_bar_top.get())
+        guiCfg['gui_cfg_stat_bar_bottom']   = bool(self.setting_stat_bar_bottom.get())
         guiCfg['gui_cfg_sprech']            = bool(self.setting_sprech.get())
+        if SOUND.is_gTTS():         # B-0195; without gTTS the stored choice stays (the sound falls back itself)
+            guiCfg['gui_cfg_sprech_engine'] = SOUND.get_speech_engine()
         guiCfg['gui_cfg_mon_encoding']      = str(self.setting_mon_encoding.get())
         guiCfg['gui_cfg_mon_scroll']        = bool(self.mon_scroll_var.get())
         guiCfg['gui_cfg_mon_dec_aprs']      = bool(self.mon_dec_aprs_var.get())
@@ -394,6 +405,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
         guiCfg['gui_cfg_mon_ports_off']     = [p for p, var in self.mon_port_on_vars.items() if not var.get()]
         guiCfg['gui_cfg_mon_filter']        = self.mon_filter.to_config()
+        if hasattr(getattr(self, 'monFrame', None), 'filter_host'):
+            self.monFrame.filter_host.save(guiCfg)      # GUI-79: quick filter open/closed
         if hasattr(self, 'view_mode'):
             self.view_mode.save(guiCfg)     # G6: gui_cfg_fullscreen, gui_cfg_menubar
         try:
@@ -452,6 +465,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_auto_tracer.set(guiCfg.get('gui_cfg_auto_tracer', False))
         self.setting_dx_alarm.set(guiCfg.get('gui_cfg_dx_alarm', True))
         self.setting_noty_bell.set(guiCfg.get('gui_cfg_noty_bell', False))
+        self.setting_sprech_gtts.set(SOUND.get_speech_engine() == ENGINE_GTTS)     # B-0195
+        self.setting_stat_bar_top.set(bool(guiCfg.get('gui_cfg_stat_bar_top', True)))
+        self.setting_stat_bar_bottom.set(bool(guiCfg.get('gui_cfg_stat_bar_bottom', True)))
+        self.apply_status_bars()
         self.setting_mon_encoding.set(guiCfg.get('gui_cfg_mon_encoding', 'Auto'))
         self.mon_scroll_var.set(guiCfg.get('gui_cfg_mon_scroll', True))
         self.mon_dec_hex_var.set(guiCfg.get('gui_cfg_mon_dec_hex', False))
@@ -832,14 +849,45 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.mon_tree_frame.rebuild()
         self._update_mon_filter_views()
 
+    def set_google_voice(self):
+        """ B-0195: quick settings 'Google voice (online)'. Switching on asks once (privacy: every spoken text
+        goes to Google); the checkbox shows the engine the sound really uses. """
+        want = bool(self.setting_sprech_gtts.get())
+        if want and not messagebox.askyesno(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_hint'),
+                                            default='no', parent=self.main_win):
+            self.setting_sprech_gtts.set(False)
+            return
+        engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
+        self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
+
+    def apply_status_bars(self):
+        """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.
+        Shown again in their old place: top bar first, bottom bar at the bottom edge of the QSO frame. """
+        for bar, var, side in ((getattr(self, 'AX25StatusBar', None), self.setting_stat_bar_top, 'top'),
+                               (getattr(self, 'ConnStatusBar', None), self.setting_stat_bar_bottom, 'bottom')):
+            if bar is None:
+                continue
+            try:
+                shown = bool(bar.winfo_manager())
+                if var.get() and not shown:
+                    others = [w for w in bar.master.pack_slaves() if w is not bar]
+                    if others:
+                        bar.pack(side=side, expand=False, fill='x', before=others[0])
+                    else:
+                        bar.pack(side=side, expand=False, fill='x')
+                elif not var.get() and shown:
+                    bar.pack_forget()
+            except tk.TclError as ex:
+                logger.warning(f"GUI-Main: status bar on/off: {ex}")
+
     def _update_mon_filter_views(self):
         """ Side bars and the quick filter bar above the monitor show the current filter """
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
             if hasattr(side, 'update_mon_filter_info'):
                 side.update_mon_filter_info()
-        bar = getattr(getattr(self, 'monFrame', None), 'filter_bar', None)
-        if bar is not None:
-            bar.update_view()
+        host = getattr(getattr(self, 'monFrame', None), 'filter_host', None)
+        if host is not None:
+            host.update_view()      # bar fields and the coloured symbol (GUI-79)
 
     def load_mon_colors(self, gui_cfg=None):
         """G6b: monitor colours by category from gui_main_parm; call again after the settings changed them."""

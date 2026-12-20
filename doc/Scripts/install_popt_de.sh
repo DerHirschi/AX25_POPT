@@ -2,8 +2,7 @@
 # AX25_PoPT installer for Linux (desktop and Raspberry Pi).
 #
 # Tested target: Debian, Ubuntu, Raspberry Pi OS (apt). The dnf/pacman/zypper branches are untested.
-# Requires Python 3.10 or newer (requirements.txt). The PoPT code itself still runs on Python 3.8/3.9,
-# but only with a manual installation (see README.md).
+# Requires Python 3.10 or newer (requirements.txt). Python 3.8/3.9 are no longer supported.
 #
 # install_popt.sh and install_popt_de.sh are identical except for the line INST_LANG=... below.
 # Change both files in the same commit (or copy this file and set INST_LANG=de).
@@ -63,10 +62,10 @@ fi
 if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
     t "❌ Python 3.10 or newer is required (found: $(python3 -V 2>&1 || echo none))." \
       "❌ Python 3.10 oder neuer wird benötigt (gefunden: $(python3 -V 2>&1 || echo keins))."
-    t "   Older systems (e.g. Debian 11, Ubuntu 20.04): PoPT itself runs from Python 3.8 with a manual" \
-      "   Ältere Systeme (z. B. Debian 11, Ubuntu 20.04): PoPT selbst läuft ab Python 3.8 mit einer manuellen"
-    t "   installation and an older Pillow – see README.md." \
-      "   Installation und einem älteren Pillow – siehe README.md."
+    t "   Older systems (e.g. Debian 11, Ubuntu 20.04) are no longer supported." \
+      "   Ältere Systeme (z. B. Debian 11, Ubuntu 20.04) werden nicht mehr unterstützt."
+    t "   Please upgrade (e.g. Debian 12, Ubuntu 22.04, Raspberry Pi OS Bookworm)." \
+      "   Bitte aktualisieren (z. B. Debian 12, Ubuntu 22.04, Raspberry Pi OS Bookworm)."
     exit 1
 fi
 t "✅ $(python3 -V)" "✅ $(python3 -V)"

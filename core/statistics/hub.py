@@ -37,6 +37,7 @@ DEFAULT_PROVIDERS = (
     'core.routing.stat_provider:make',
     'core.security.stat_provider:make',
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
+    'automation.stat_provider:make',            # DEV-Automation S3b: sensors
 )
 CACHE_MAX_AGE = 30.0
 CACHE_MAX_KEYS = 200

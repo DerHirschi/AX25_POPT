@@ -30,6 +30,7 @@ from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
 from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
+from core.security.login_guard import LoginGuard
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
 from core.security.traffic import TrafficMonitor
@@ -95,6 +96,7 @@ class SecurityEngine:
         self._alerts = deque(maxlen=LIVE_ALERTS)
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
+        self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
         self._flood_last = {}               # (ip, service) -> ts of the last flood event
@@ -209,6 +211,12 @@ class SecurityEngine:
         ip = hot_ip(ip)
         if not self._cfg['enabled']:
             return
+        if kind in ('login_fail', 'login_ok') and detail.get('call'):
+            # at once (not in the worker): the next attempt may come before the worker ran
+            if kind == 'login_fail':
+                self.logins.fail(service, detail['call'])
+            else:
+                self.logins.ok(service, detail['call'])
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
             self.dropped_events += 1
             return
@@ -239,6 +247,18 @@ class SecurityEngine:
         except Exception as ex:          # never break the caller (web handler, CLI)
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
+
+    def login_wait(self, service: str, call: str) -> float:
+        """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins
+            reported with a call raise it (login_guard); 0.0 while the system is off. Never raises. """
+        if not self._cfg['enabled']:
+            return 0.0
+        try:
+            return self.logins.wait(service, call)
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: login_wait failed: {ex!r}')
+            return 0.0
 
     def accept(self, service: str, ip, port_id: int = -1) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
@@ -671,6 +691,7 @@ class SecurityEngine:
             'alerts': list(self._alerts)[-100:],
             'actions': list(self._actions)[-100:],
             'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
+            'login_waits': self.logins.waiting()[:100],
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],

@@ -368,6 +368,15 @@ class SideTabbedFrame:
                                      command=self._chk_sprech_on
                                      )
         sprech_btn.place(x=10, y=35)
+        # B-0195: Google voice (online); only with gTTS installed
+        gtts_btn = ttk.Checkbutton(tab4_settings,
+                                   text=self._getTabStr('sprech_gtts'),
+                                   variable=self._root_class.setting_sprech_gtts,
+                                   command=self._root_class.set_google_voice,
+                                   state='normal' if SOUND.is_gTTS() else 'disabled',
+                                   )
+        gtts_btn.place(x=150, y=35)
+        Tooltip(gtts_btn, self._getTabStr('sprech_gtts_hint' if SOUND.is_gTTS() else 'sprech_gtts_missing'))
         #if not is_linux():
         #sprech_btn.configure(state='disabled')
         # Global Bake
@@ -406,6 +415,17 @@ class SideTabbedFrame:
                         variable=self._root_class.setting_rx_echo,
                         command=self._set_rx_echo
                         ).place(x=10, y=160)
+        # GUI-79: channel status bars on/off (all channels, at once, saved)
+        ttk.Checkbutton(tab4_settings,
+                        text=self._getTabStr('sbar_top'),
+                        variable=self._root_class.setting_stat_bar_top,
+                        command=self._root_class.apply_status_bars,
+                        ).place(x=150, y=60)     # 2nd column: the tab is only ~210 px high
+        ttk.Checkbutton(tab4_settings,
+                        text=self._getTabStr('sbar_bottom'),
+                        variable=self._root_class.setting_stat_bar_bottom,
+                        command=self._root_class.apply_status_bars,
+                        ).place(x=150, y=85)
         ############
         # CH ECHO
         # self._chk_btn_default_clr = self._autotracer_chk_btn.cget('bg')
