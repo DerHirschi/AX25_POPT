@@ -155,6 +155,14 @@ ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil
 rx_bytes, tx_bytes, rx_frames, tx_frames (seit Start), busy_pct_10min,
 busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
 
+Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
+Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
+Eigentümer):
+  routing   core/routing/stat_provider.py        DEV-NetRom   order 30
+  mcast     ax25/ax25_ports/mcast/stat_provider.py DEV-Multicast order 60
+  security  core/security/stat_provider.py       DEV-Security order 70
+            (doc/specs/security_api.txt)
+
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
 ══════════════════════════════════════════════════════════════════════════
