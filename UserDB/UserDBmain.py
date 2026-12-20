@@ -6,6 +6,7 @@ import os
 import pickle
 import functools
 import json
+import re
 import shutil
 import threading
 import time
@@ -22,6 +23,43 @@ from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json
 CFG_user_db_json_bak = CFG_user_db_json + '.bak'
 # Client fields with a mutable default (module level: every class attribute is saved)
 _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
+
+# Never copied to other entries by update_var_fm_dbentry (U16): secrets, rights, access.
+# Meant for the later sync/export too (report §6.1) - not yet used there.
+LOCAL_ONLY_FIELDS = frozenset((
+    'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
+    'bbs_pw', 'bbs_pw_type',
+    'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
+    'gui_role', 'web_state', 'web_pw_hash', 'web_pw_set',
+    'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
+))
+
+# R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
+# Personal fields belong to the base call (F6); the technical ones come from the exact entry.
+PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 8), ('zip', 'ZIP', 10),
+                          ('land', 'Land', 30), ('home_bbs', 'PRmail', 40), ('http', 'HTTP', 40))
+PUBLIC_TECH_FIELDS = (('typ', 'TYP', 15), ('software', 'Software', 30))
+# Only for the sysop, never passwords, hashes or PRP secrets
+SYSOP_FIELDS = (('email', 'Email', 40), ('info', 'Info', 200), ('sysop_call', 'Sysop_Call', 9),
+                ('alias', 'Alias', 9), ('last_conn', 'last_conn', 25), ('last_edit', 'last_edit', 25),
+                ('telnet_access', 'telnet_access', 10))
+_LOCATOR_RE = re.compile(r'^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2}([A-X]{2})?)?)?$')
+
+
+def _clean_text(value, max_len: int) -> str:
+    """ Printable one-line text, '' for anything that is not plain text or number. """
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return ''
+    text = ''.join(ch if ch.isprintable() else ' ' for ch in str(value))
+    return ' '.join(text.split())[:max_len]
+
+
+def plausible_locator(loc) -> str:
+    """ Maidenhead locator (4, 6, 8 or 10 chars) in upper case, or '' if not plausible. """
+    if not isinstance(loc, str):
+        return ''
+    loc = loc.strip().upper()
+    return loc if _LOCATOR_RE.match(loc) else ''
 
 
 class Client(object):
@@ -82,6 +120,11 @@ class Client(object):
     sys_pw                              = ''                # PW für Remote Station
     sys_pw_autologin                    = False
     sys_pw_parm                         = [5, 80, 'SYS']
+    sys_pw_type                         = 'BAYCOM'          # login at the remote station: BAYCOM/MD5
+    # BBS login of this user at our BOX (cli/cli_main/login_pw.py). Plain text: the BayCom position
+    # and the MD5 challenge procedure need the password itself on both sides (OpenBCM, TNN, FBB).
+    bbs_pw                              = ''
+    bbs_pw_type                         = 'OFF'             # OFF/BAYCOM/MD5
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # PW für Auth auf PoPT
     blocked                             = False             # Allow remote Access
@@ -92,6 +135,11 @@ class Client(object):
     telnet_access                       = ''                # '' = never set by the sysop (guest possible)
     telnet_pw_hash: str or None         = None
     telnet_pw_set                       = ''                # date the sysop set the password
+    # GUI/web login (DEV-Core §7.8, DEV-Web W1): local only, never synchronised, exported or copied
+    gui_role                            = ''                # '' = none | admin | operator | viewer
+    web_state                           = ''                # '' = no web account | pending/limited/full/off
+    web_pw_hash: str or None            = None              # PBKDF2 hash, format like telnet_pw_hash
+    web_pw_set                          = ''                # date the password was set
 
     def __init__(self):
         # U4: mutable class defaults were shared by all entries without an own value
@@ -130,12 +178,19 @@ class UserDB:
             'sys_pw',
             'sys_pw_parm',
             'sys_pw_autologin',
+            'sys_pw_type',
+            'bbs_pw',
+            'bbs_pw_type',
             'rights',
             'auth_password',
             'blocked',
             'telnet_access',
             'telnet_pw_hash',
             'telnet_pw_set',
+            'gui_role',
+            'web_state',
+            'web_pw_hash',
+            'web_pw_set',
             # !!!!!!!!!!!!!!!!!!!!!!!
 
             'boxopt_sidestop',
@@ -420,7 +475,8 @@ class UserDB:
         # new_obj = Client(to_key)
         # print(self.db[to_key])
         for att in list(dir(self.db[to_key])):
-            if '__' not in att:
+            # U16: rights, block, passwords and access data of the sysop never go to his node/BBS entries
+            if '__' not in att and att not in LOCAL_ONLY_FIELDS:
                 if not getattr(self.db[to_key], att) and att not in [
                     'software_str',
                     'Software',
@@ -438,6 +494,9 @@ class UserDB:
                     'Encoding',
                     'sys_pw',
                     'sys_pw_parm',
+                    'sys_pw_type',
+                    'bbs_pw',
+                    'bbs_pw_type',
                     'Distance',
                 ]:
                     setattr(self.db[to_key], att, getattr(self.db[fm_key], att))
@@ -601,14 +660,138 @@ class UserDB:
     ##########################################
     # Rechte
     @_locked
-    def rename_right_level(self, old_level_name: str, new_level_name: str):
+    def rename_right_level(self, old_level_name: str, new_level_name: str) -> list:
+        """ Sets every entry with the old level to the new one; returns the changed calls (U18). """
+        changed = []
         for call, db_entry in self.db.items():
             db_entry: Client
             if isinstance(db_entry.rights, str):
                 if db_entry.rights == old_level_name:
                     db_entry.rights = new_level_name
+                    changed.append(call)
+        return sorted(changed)
+
+    @_locked
+    def clear_right_level(self, level_name: str) -> list:
+        """ A deleted rights level: its entries get 'not set' (base call's rights or the default level).
+        Before, they kept the name and a new level of the same name gave them its rights. -> changed calls """
+        changed = []
+        for call, ent in self.db.items():
+            if isinstance(getattr(ent, 'rights', None), str) and ent.rights == level_name:
+                ent.rights = None
+                changed.append(call)
+        if changed:
+            logger.info(f"UserDB: rights level '{level_name}' deleted, {len(changed)} entries set to default")
+        return sorted(changed)
+
+    @_locked
+    def get_calls_by_right_level(self, level_name: str) -> list:
+        """ Calls whose entry has this rights level (U18: shown before a level is deleted). """
+        return sorted(call for call, ent in self.db.items()
+                      if isinstance(getattr(ent, 'rights', None), str) and ent.rights == level_name)
 
     ##########################################
+    # ============================================
+    # R1 / N10 F7: views for the CLI (USER <call>, UDB), Tk-free
+    def _view_entries(self, call):
+        """ (exact or found entry, base entry or None, shown call) for a call; (None, None, '') if unknown. """
+        call = validate_aprs_call(str(call or '').strip().upper())
+        if not call or call == 'ALL':
+            return None, None, ''
+        base_call = call_tuple_fm_call_str(call)[0]
+        ent = self.db.get(call) or self.db.get(base_call)
+        if ent is None or getattr(ent, 'call_str', '') == 'ALL':
+            return None, None, ''
+        base = self.db.get(base_call)
+        return ent, base, call
+
+    @staticmethod
+    def _public_dict(call: str, ent, base) -> dict:
+        info = {'call': call}
+        for key, att, max_len in PUBLIC_PERSONAL_FIELDS:
+            value = ''
+            for src in (base, ent):         # F6: the base call first, then the entry itself
+                if src is not None:
+                    value = _clean_text(getattr(src, att, ''), max_len)
+                    if value:
+                        break
+            if key == 'loc':
+                value = plausible_locator(value)
+            elif key == 'home_bbs':
+                value = value.upper()
+            if value:
+                info[key] = value
+        for key, att, max_len in PUBLIC_TECH_FIELDS:
+            value = ''
+            for src in (ent, base):         # technical data: the exact entry first
+                if src is not None:
+                    value = _clean_text(getattr(src, att, ''), max_len)
+                    if value:
+                        break
+            if value:
+                info[key] = value
+        own_loc = plausible_locator(POPT_CFG.get_guiCFG_locator())
+        if own_loc and info.get('loc'):
+            try:
+                info['distance'] = round(float(locator_distance(own_loc, info['loc'])), 1)
+            except (ValueError, TypeError, IndexError):
+                pass
+        return info
+
+    @_locked
+    def public_info(self, call: str):
+        """ Public short info of a station for anyone (USER <call>, UDB <call>), or None if unknown.
+        Only the free list F7; empty fields are left out. Never AXIP, e-mail, info, coordinates, rights,
+        blocking, passwords or access data. 'distance' (km, 0.1) only with two plausible locators. """
+        ent, base, call = self._view_entries(call)
+        if ent is None:
+            return None
+        return self._public_dict(call, ent, base)
+
+    @_locked
+    def sysop_info(self, call: str):
+        """ public_info plus the data only the sysop may see, or None if unknown.
+        Never sys_pw, auth_password, telnet_pw_hash or other secrets. """
+        ent, base, call = self._view_entries(call)
+        if ent is None:
+            return None
+        info = self._public_dict(call, ent, base)
+        info['entry'] = str(getattr(ent, 'call_str', '') or '')
+        for key, att, max_len in SYSOP_FIELDS:
+            value = _clean_text(getattr(ent, att, ''), max_len)
+            if value:
+                info[key] = value
+        rights = getattr(ent, 'rights', None)
+        if isinstance(rights, str) and rights:
+            info['rights_level'] = _clean_text(rights, 20)
+        elif isinstance(rights, dict) and rights:
+            info['rights_level'] = 'custom'
+        if getattr(ent, 'blocked', False):
+            info['blocked'] = True
+        connects = getattr(ent, 'Connects', 0)
+        if isinstance(connects, int) and not isinstance(connects, bool) and connects > 0:
+            info['connects'] = connects
+        for key, att in (('lat', 'Lat'), ('lon', 'Lon')):
+            value = getattr(ent, att, 0)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value:
+                info[key] = value
+        for key, att in (('node', 'NODE'), ('bbs', 'BBS')):
+            value = getattr(ent, att, [])
+            if isinstance(value, list) and value:
+                info[key] = [_clean_text(v, 9) for v in value if _clean_text(v, 9)]
+        axip = getattr(ent, 'AXIP', None)
+        if isinstance(axip, (tuple, list)) and len(axip) == 2 and axip[0]:
+            info['axip'] = f"{_clean_text(axip[0], 40)}:{_clean_text(axip[1], 5)}"
+        return info
+
+    @_locked
+    def search(self, prefix: str, limit: int = 20):
+        """ (sorted calls starting with prefix, at most limit; number of all matches). A trailing '*' is ignored. """
+        prefix = str(prefix or '').strip().upper().rstrip('*')
+        calls = sorted(k for k, ent in self.db.items()
+                       if k != 'ALL' and getattr(ent, 'call_str', '') != 'ALL' and str(k).startswith(prefix))
+        return calls[:max(0, int(limit))], len(calls)
+
     @_locked
     def get_database(self):
         return dict(self.db)

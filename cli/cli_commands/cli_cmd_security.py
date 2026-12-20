@@ -3,7 +3,7 @@ CLI command SEC: view and control of the security system (core/security).
 
     SEC                  overview            SEC BANS [ip]     bans / ban details
     SEC CALLS            call block list     SEC EV [n]        last events
-    SEC TRAFFIC          traffic per service and top IPs
+    SEC TRAFFIC          traffic per service and top IPs     SEC RULES   rules (values per service)
     SEC BAN <ip|net> [min|P] [reason]   SEC BAN! ... (protected address)   SEC UNBAN <ip|net>
     SEC CALL <call> I|R [port|*] [min]  SEC CALL <call> - [port|*]
 
@@ -24,7 +24,7 @@ def _is_number(word: str) -> bool:
     """ Plain ASCII digits only ('²'.isdigit() is True, int('²') fails - review S11). """
     return bool(word) and word.isascii() and word.isdecimal() and len(word) <= 9
 
-SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
+SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
 
 
 class CliCmdSecurity(CliModulBase):
@@ -60,11 +60,11 @@ class CliCmdSecurity(CliModulBase):
 
     @staticmethod
     def _sub(word: str) -> str:
-        """ Abbreviations: B=BANS, C=CALLS, E=EV, T=TRAFFIC; BAN/CALL/UNBAN must be written out. """
+        """ Abbreviations: B=BANS, C=CALLS, E=EV, T=TRAFFIC, R=RULES; BAN/CALL/UNBAN must be written out. """
         word = word.upper()
         if word in SUB_CMDS:
             return word
-        for full in ('BANS', 'CALLS', 'EV', 'TRAFFIC'):
+        for full in ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES'):
             if full.startswith(word):
                 return full
         return ''
@@ -99,6 +99,9 @@ class CliCmdSecurity(CliModulBase):
             return cli_view.show_events(snap, count)
         if sub == 'TRAFFIC':
             return cli_view.show_traffic(snap)
+        if sub == 'RULES':
+            admin = getattr(sec, 'admin', None)
+            return cli_view.show_rules(admin.get_cfg() if admin is not None else {})
         if sub in ('BAN', 'BAN!'):
             return self._ban(sec, args, force=sub == 'BAN!')
         if sub == 'UNBAN':

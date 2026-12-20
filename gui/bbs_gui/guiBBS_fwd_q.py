@@ -49,7 +49,8 @@ class BBS_fwd_Q(tk.Toplevel):
         self._selected_bbs          = []
         self._selected_fwdid        = []
         self._tabctl_i              = self._getTabStr('fwd_list')
-        self._old_conn_hist_len     = 0
+        self._old_conn_hist_len     = 0     # sequence number of the next entry (mh.get_conn_hist_seq)
+        self._conn_hist_gen         = None  # generation of the MH history (changes at a reset)
         self._rev_conn_his          = False
         ##########################################################################################
         self._fwd_q_filter_var          = tk.StringVar(self, value='')
@@ -850,12 +851,22 @@ class BBS_fwd_Q(tk.Toplevel):
     # Connection History
     def _update_conn_his(self):
         mh = self._get_mh()
-        if not hasattr(mh, 'get_conn_hist'):
+        if hasattr(mh, 'get_conn_hist_seq'):
+            # Autosave V2: MH cuts its list, new entries are found by sequence number
+            gen, end, new_entries = mh.get_conn_hist_seq(self._old_conn_hist_len)
+            if gen != self._conn_hist_gen:
+                for i in self._conn_his_tab.get_children():
+                    self._conn_his_tab.delete(i)
+                self._conn_hist_gen = gen
+                gen, end, new_entries = mh.get_conn_hist_seq(0)
+        elif hasattr(mh, 'get_conn_hist'):
+            conn_history = mh.get_conn_hist()
+            end = len(conn_history)
+            new_entries = conn_history[self._old_conn_hist_len:]
+        else:
             return
-        conn_history = mh.get_conn_hist()
-        if len(conn_history) == self._old_conn_hist_len:
+        if end == self._old_conn_hist_len and not new_entries:
             return
-        new_entries = conn_history[self._old_conn_hist_len:]
         port_filter_var = self._port_filter_var.get()
         typ_filter_var  = self._typ_filter_var.get()
         n = 0
@@ -911,7 +922,7 @@ class BBS_fwd_Q(tk.Toplevel):
             n += 1
 
         self._update_conn_hist_label(n)
-        self._old_conn_hist_len = len(conn_history)
+        self._old_conn_hist_len = end
 
     def _sort_conn_his(self, flag: str):
         # Thanks Grok-AI

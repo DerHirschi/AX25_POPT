@@ -12,13 +12,17 @@ user decision N35). The port threads call it; all state is under one lock.
   not while another member waits: a refused member gets the channel next (nobody is locked out).
   Limit: a TNC with its own CSMA may key later than estimated; RX on any member also sets the
   group's TXD (D0-3), and the guard covers the usual delay. Software cannot see the PTT.
+- TX choice (§2.5, D2): station_tx[call] > TX port held per station while the link is busy or
+  was active within hold_idle_s > tx_mode ('primary', 'fixed', 'first_rx', 'last_rx' with
+  hysteresis, 'best' = member with most first copies in best_window_min). rx_only never sends.
+- Station table: who is heard on which member (first copies, copies, only here), 24 h.
 - Config: portgroup_cfg_from_dualport() takes over the old dualPort_cfg; validate_groups()
   checks the rules in the core (only radio ports, one group per port, >= 2 members).
 """
 import logging
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +35,20 @@ DEDUP_MS_MAX = 5000
 ECHO_MS_DEFAULT = 4000
 SEEN_MAX = 4096
 ECHO_MAX = 1024
-TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key
+TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key (default)
+TX_GUARD_MS_MAX = 2000  # cfg 'tx_guard_ms': the airtime is an estimate (TNC TXD/tail, no persistence/slottime)
+HELD_KEEP_S = 600       # choose_tx entries of stations without TX are dropped after this
+HAND_BACK_CHECK_S = 5.0 # stand-in primary: how often it checks whether it can hand back (no links left)
+
+# One group change at a time (port manager, closing ports, hand back). Never taken while holding a
+# member's TX lock waits for another member's TX lock: members do not take each other's locks (R17 S-A)
+GROUP_CHANGE_LOCK = threading.RLock()
 TX_WAIT_KEEP_S = 2.0    # a refused member keeps its turn this long (it asks again every TX round)
+
+STATION_KEEP_S = 24 * 3600    # station table entry without RX expires (B11)
+STATION_PRUNE_S = 60
+LAST_RX_SWITCH = 2            # last_rx: a member must be first this often in a row to take over
+BEST_MIN_FRAMES = 3           # best: fewer first copies in the window -> primary
 
 RX_NEW = 'new'
 RX_COPY = 'copy'
@@ -50,6 +66,7 @@ def default_group_cfg() -> dict:
         tx_fixed=-1,
         station_tx={},
         hold_idle_s=10,
+        tx_guard_ms=int(TX_GUARD_S * 1000),
         dedup_ms=DEDUP_MS_DEFAULT,
         echo_ms=ECHO_MS_DEFAULT,
         best_window_min=15,
@@ -82,6 +99,7 @@ def normalize_group_cfg(cfg: dict) -> dict:
     new['dedup_ms'] = min(max(_int(new['dedup_ms'], DEDUP_MS_DEFAULT), DEDUP_MS_MIN), DEDUP_MS_MAX)
     new['echo_ms'] = max(_int(new['echo_ms'], ECHO_MS_DEFAULT), new['dedup_ms'])
     new['hold_idle_s'] = max(_int(new['hold_idle_s'], 10), 0)
+    new['tx_guard_ms'] = min(max(_int(new['tx_guard_ms'], int(TX_GUARD_S * 1000)), 0), TX_GUARD_MS_MAX)
     new['best_window_min'] = max(_int(new['best_window_min'], 15), 1)
     return new
 
@@ -93,53 +111,168 @@ def portgroup_cfg_from_dualport(dual_cfg: dict) -> dict:
     """
     groups = {}
     for key, old in dict(dual_cfg or {}).items():
-        old = dict(old or {})
-        prim = _int(old.get('primary_port_id', key), -1)
-        sec = _int(old.get('secondary_port_id', -1), -1)
-        if prim < 0 or sec < 0 or prim == sec:
+        try:
+            group = _group_from_dualport(key, old)
+        except Exception as ex:
+            # a broken old entry: left out, its ports work alone (review R16 S5)
+            logger.warning(f"Dual-Port {key!r}: not taken over as port group: {ex!r}")
             continue
-        if old.get('auto_tx', False):
-            tx_mode = 'last_rx' if _int(old.get('auto_tx_mode', 0), 0) == 1 else 'first_rx'
-        elif old.get('tx_primary', True):
-            tx_mode = 'primary'
-        else:
-            tx_mode = 'fixed'
-        cfg = default_group_cfg()
-        cfg.update(primary=prim, members=[prim, sec], tx_mode=tx_mode, tx_fixed=sec if tx_mode == 'fixed' else -1)
-        groups[prim] = normalize_group_cfg(cfg)
+        if group:
+            groups[group['primary']] = group
     return groups
 
 
-def validate_groups(groups: dict, port_types: dict):
+def _group_from_dualport(key, old: dict):
+    old = dict(old or {})
+    prim = _int(old.get('primary_port_id', key), -1)
+    sec = _int(old.get('secondary_port_id', -1), -1)
+    if prim < 0 or sec < 0 or prim == sec:
+        return None
+    if old.get('auto_tx', False):
+        tx_mode = 'last_rx' if _int(old.get('auto_tx_mode', 0), 0) == 1 else 'first_rx'
+    elif old.get('tx_primary', True):
+        tx_mode = 'primary'
+    else:
+        tx_mode = 'fixed'
+    cfg = default_group_cfg()
+    cfg.update(primary=prim, members=[prim, sec], tx_mode=tx_mode, tx_fixed=sec if tx_mode == 'fixed' else -1)
+    return normalize_group_cfg(cfg)
+
+
+def dualport_cfg_from_portgroup(groups: dict) -> dict:
     """
-    Core check (§2.2). groups: {prim: cfg}; port_types: {port_id: 'KISSTCP', ...} of the configured ports.
-    Returns ({prim: normalized cfg} of the valid groups, [error texts]). Invalid groups are left out:
-    their ports work alone. Order of groups decides when a port is in two of them.
+    portGroup_cfg -> the old dualPort_cfg, as far as it can say it (primary + one secondary).
+    Written along with portGroup_cfg, so an older PoPT version runs the same groups (downgrade)
+    and a group deleted here does not come back from the old key after a downgrade + upgrade.
+    """
+    old = {}
+    for key, cfg in dict(groups or {}).items():
+        cfg = normalize_group_cfg(cfg)
+        prim = cfg['primary']
+        others = [p for p in cfg['members'] if p != prim]
+        if prim < 0 or not others:
+            continue
+        senders = [p for p in others if p not in cfg['rx_only']]
+        sec = senders[0] if senders else others[0]
+        mode = cfg['tx_mode']
+        if mode == 'fixed' and cfg['tx_fixed'] in others:
+            sec = cfg['tx_fixed']
+        old[prim] = dict(
+            primary_port_id=prim,
+            secondary_port_id=sec,
+            tx_primary=not (mode == 'fixed' and cfg['tx_fixed'] == sec),
+            auto_tx=mode in ('first_rx', 'last_rx', 'best'),
+            auto_tx_mode=0 if mode == 'first_rx' else 1 if mode in ('last_rx', 'best') else 0,
+        )
+    return old
+
+
+def validate_groups(groups: dict, port_types: dict, warnings: list = None):
+    """
+    Core check (§2.2). groups: {prim: cfg}; port_types: {port_id: 'KISSTCP', ...} of the ports there
+    are (the core: the RUNNING ports). Returns ({configured primary: normalized cfg} of the valid
+    groups, [error texts]). Invalid groups are left out: their ports work alone. Order of groups
+    decides when a port is in two of them.
+    A member that is not there is left out (warning) and the others stay one group with the TX lock
+    (review R16 M2); if that is the primary, the first remaining member able to send stands in for it
+    (cfg['primary'], cfg['cfg_primary'] keeps the configured one). warnings: list for those texts.
     """
     valid, errors, used = {}, [], set()
+    warnings = [] if warnings is None else warnings
     for key in sorted(dict(groups or {}), key=lambda k: _int(k, -1)):
         cfg = normalize_group_cfg(groups[key])
         prim, members = cfg['primary'], cfg['members']
-        tag = f"Portgruppe {prim}"
-        if len(members) < 2:
-            errors.append(f"{tag}: weniger als 2 Ports")
+        tag = f"Port group {prim}"
+        if prim < 0:
+            errors.append(f"Port group {key}: no primary port")
             continue
         if prim in cfg['rx_only']:
-            errors.append(f"{tag}: Primärport darf nicht nur empfangen")
+            errors.append(f"{tag}: primary port must not be rx only")
             continue
-        bad = [p for p in members if str(port_types.get(p, '')).upper() not in PORTGROUP_RADIO_TYPES]
+        bad = [p for p in members
+               if p in port_types and str(port_types.get(p, '')).upper() not in PORTGROUP_RADIO_TYPES]
         if bad:
-            errors.append(f"{tag}: kein Funkport: {', '.join(str(p) for p in bad)}")
+            errors.append(f"{tag}: no radio port: {', '.join(str(p) for p in bad)}")
             continue
+        missing = [p for p in members if p not in port_types]
+        if missing:
+            warnings.append(f"{tag}: port {', '.join(str(p) for p in missing)} not running, left out")
+            members = [p for p in members if p not in missing]
+        senders = [p for p in members if p not in cfg['rx_only']]
+        if len(members) < 2 or not senders:
+            errors.append(f"{tag}: less than 2 ports")
+            continue
+        cfg['cfg_primary'] = prim
+        if prim not in members:
+            warnings.append(f"{tag}: primary port not running, port {senders[0]} stands in")
+            prim = senders[0]
+        cfg['primary'], cfg['members'] = prim, [prim] + [p for p in members if p != prim]
+        cfg['rx_only'] = [p for p in cfg['rx_only'] if p in members]
         twice = [p for p in members if p in used]
         if twice:
-            errors.append(f"{tag}: Port schon in einer anderen Gruppe: {', '.join(str(p) for p in twice)}")
+            errors.append(f"{tag}: port already in another group: {', '.join(str(p) for p in twice)}")
             continue
         if cfg['tx_mode'] == 'fixed' and (cfg['tx_fixed'] not in members or cfg['tx_fixed'] in cfg['rx_only']):
             cfg['tx_mode'] = 'primary'
         used.update(members)
-        valid[prim] = cfg
+        valid[cfg['cfg_primary']] = cfg
     return valid, errors
+
+
+def merge_dualport_edit(groups: dict, dual_cfg: dict) -> dict:
+    """ The old Dual-Port window saved dual_cfg (2 ports each): portGroup_cfg from it WITHOUT losing what
+    that window can not show (review R16 S6). An entry it shows unchanged keeps its group as it is
+    (3+ members, rx_only, station_tx, name, 'best', times); a changed one keeps those extras and takes
+    the new secondary/TX mode; an entry no longer there is deleted. """
+    keys = ('primary_port_id', 'secondary_port_id', 'tx_primary', 'auto_tx', 'auto_tx_mode')
+    old_groups = {normalize_group_cfg(c)['primary']: normalize_group_cfg(c) for c in dict(groups or {}).values()}
+    shown = dualport_cfg_from_portgroup(old_groups)
+    new_groups = portgroup_cfg_from_dualport(dual_cfg)
+    result = {}
+    for prim, new in new_groups.items():
+        old = old_groups.get(prim)
+        edit = dict(dual_cfg.get(prim) or next((c for c in dual_cfg.values()
+                                                if _int(dict(c or {}).get('primary_port_id'), -1) == prim), {}))
+        if old is None:
+            result[prim] = new
+            continue
+        before = shown.get(prim, {})
+        if all(before.get(k) == edit.get(k) for k in keys):
+            result[prim] = old                          # not touched in the old window
+            continue
+        merged = dict(old)
+        sec_old, sec_new = before.get('secondary_port_id'), new['members'][1]
+        members = [p for p in old['members'] if p != sec_old or sec_old == sec_new]
+        if sec_new not in members:
+            members.append(sec_new)
+        if sec_old != sec_new and sec_old in old['members']:
+            logger.info(f"Port group {prim}: Dual-Port window replaced port {sec_old} by port {sec_new}")
+        mode_shown = new['tx_mode'] == 'last_rx' and old['tx_mode'] == 'best'
+        merged.update(members=members,
+                      tx_mode=old['tx_mode'] if mode_shown else new['tx_mode'],
+                      tx_fixed=new['tx_fixed'] if new['tx_mode'] == 'fixed' else old['tx_fixed'])
+        result[prim] = normalize_group_cfg(merged)
+    return result
+
+
+def remove_port_from_groups(groups: dict, port_id: int) -> dict:
+    """ Port port_id deleted from the config: out of every group; a group with < 2 ports left goes,
+    a group that loses its primary gets the next member able to send as primary (review R16 M2). """
+    new = {}
+    for key, cfg in dict(groups or {}).items():
+        cfg = normalize_group_cfg(cfg)
+        members = [p for p in cfg['members'] if p != port_id]
+        senders = [p for p in members if p not in cfg['rx_only']]
+        if len(members) < 2 or not senders:
+            continue
+        prim = cfg['primary'] if cfg['primary'] in members else senders[0]
+        cfg.update(primary=prim, members=[prim] + [p for p in members if p != prim],
+                   rx_only=[p for p in cfg['rx_only'] if p in members],
+                   station_tx={c: p for c, p in cfg['station_tx'].items() if p != port_id})
+        if cfg['tx_fixed'] == port_id:
+            cfg['tx_fixed'], cfg['tx_mode'] = -1, 'primary' if cfg['tx_mode'] == 'fixed' else cfg['tx_mode']
+        new[prim] = normalize_group_cfg(cfg)
+    return new
 
 
 def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float = 0.0) -> float:
@@ -163,26 +296,115 @@ class PortGroup:
         self._waiting = {}              # port_id -> time of its last refused claim
         self._air_port = None           # member that holds the channel
         self._air_until = 0.0
-        self.counters = {p: dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0) for p in self.members}
+        self.counters = {p: dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0, only_here=0)
+                         for p in self.members}
+        self._seen_call = {}            # raw -> heard station of a frame in _seen (only_here per station)
+        self._stations = {}             # call -> station entry (_new_station)
+        self._held = {}                 # call -> [port_id, t_last_tx, reason]
+        self._station_prune_t = 0.0
+        self.cfg_primary = self.cfg.get('cfg_primary', self.primary)   # key in portGroup_cfg
+
+    def update_cfg(self, cfg: dict):
+        """ New config / other running members for this SAME group object: the TX lock state (who is
+        on air until when, who waits), filters and station table stay (review R16 S1: saving the
+        settings during a TX must not let another member key at once). """
+        cfg = normalize_group_cfg(cfg)
+        with self._lock:
+            self.cfg = cfg
+            self.primary = cfg['primary']
+            self.members = list(cfg['members'])
+            self.rx_only = set(cfg['rx_only'])
+            for p in self.members:
+                self.counters.setdefault(p, dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0, only_here=0))
+            for p in [p for p in self._waiting if p not in self.members]:
+                del self._waiting[p]
+            self._held = {c: h for c, h in self._held.items() if h[0] in self.members}
+            self.cfg_primary = cfg.get('cfg_primary', self.primary)
 
     # ---------------------------------------------------------------- RX
     def _prune(self, now: float):
         dedup = self.cfg['dedup_ms'] / 1000
         while self._seen and now - next(iter(self._seen.values()))[0] > dedup:
-            self._seen.popitem(last=False)
+            raw, (_t, ports, _c) = self._seen.popitem(last=False)
+            self._seen_done(raw, ports)
         echo = self.cfg['echo_ms'] / 1000
         while self._echo and now - next(iter(self._echo.values())) > echo:
             self._echo.popitem(last=False)
 
-    def rx_in(self, raw: bytes, port_id: int) -> str:
-        """ Member port_id received raw: RX_NEW (process it once), RX_COPY, RX_ECHO or RX_FOREIGN (drop) """
+    def _seen_done(self, raw, ports):
+        """ a frame left the copy window: was it heard by one member only? """
+        call = self._seen_call.pop(raw, '')
+        if len(ports) != 1:
+            return
+        port_id = next(iter(ports))
+        cnt = self.counters.get(port_id)
+        if cnt is None:
+            # member left the group (or counters reset) while the frame was in the window (R17 nit)
+            return
+        cnt['only_here'] += 1
+        st = self._stations.get(call)
+        if st is not None:
+            st['only_here'][port_id] = st['only_here'].get(port_id, 0) + 1
+
+    @staticmethod
+    def _new_station(now):
+        return dict(ports={}, first={}, only_here={}, first_port=None, last_port=None, cand=None, cand_n=0,
+                    recent=deque(), last_rx=now)
+
+    def _station_rx(self, call: str, port_id: int, now: float, first: bool):
+        if not call:
+            return
+        st = self._stations.get(call)
+        if st is None:
+            st = self._stations[call] = self._new_station(now)
+        st['last_rx'] = now
+        st['ports'][port_id] = st['ports'].get(port_id, 0) + 1
+        if first:
+            st['first'][port_id] = st['first'].get(port_id, 0) + 1
+
+    def _station_tx_credit(self, call: str, port_id: int, now: float):
+        """ The first member able to SEND that heard a frame of call: base of first_rx/last_rx/best.
+        An rx_only member (SDR) that is faster does not take the credit, it can not answer. """
+        st = self._stations.get(call)
+        if st is None:
+            return
+        if st['first_port'] is None:
+            st['first_port'] = st['last_port'] = port_id
+        elif port_id == st['last_port']:
+            st['cand'], st['cand_n'] = None, 0
+        elif port_id == st['cand']:
+            st['cand_n'] += 1
+            if st['cand_n'] >= LAST_RX_SWITCH:
+                st['last_port'], st['cand'], st['cand_n'] = port_id, None, 0
+        else:
+            st['cand'], st['cand_n'] = port_id, 1
+            if LAST_RX_SWITCH <= 1:
+                st['last_port'], st['cand'], st['cand_n'] = port_id, None, 0
+        recent = st['recent']
+        recent.append((now, port_id))
+        window = self.cfg['best_window_min'] * 60
+        while recent and now - recent[0][0] > window:
+            recent.popleft()
+
+    def _prune_stations(self, now: float):
+        if now - self._station_prune_t < STATION_PRUNE_S:
+            return
+        self._station_prune_t = now
+        for call in [c for c, st in self._stations.items() if now - st['last_rx'] > STATION_KEEP_S]:
+            del self._stations[call]
+            self._held.pop(call, None)
+
+    def rx_in(self, raw: bytes, port_id: int, call: str = '') -> str:
+        """ Member port_id received raw: RX_NEW (process it once), RX_COPY, RX_ECHO or RX_FOREIGN (drop).
+        call: the station heard on air (last digi that repeated it, else the sender), for the table """
         raw = bytes(raw)
         if port_id not in self.members:
-            logger.warning(f"Portgruppe {self.primary}: Frame von Port {port_id}, der kein Mitglied ist - verworfen")
+            logger.warning(f"Port group {self.primary}: frame from port {port_id}, not a member - dropped")
             return RX_FOREIGN
         with self._lock:
             now = self._clock()
             self._prune(now)
+            self._prune_stations(now)
             cnt = self.counters[port_id]
             cnt['rx'] += 1
             if raw in self._echo:
@@ -192,13 +414,24 @@ class PortGroup:
             if ent is not None and port_id not in ent[1]:
                 ent[1].add(port_id)
                 cnt['dup'] += 1
+                self._station_rx(call, port_id, now, first=False)
+                if not ent[2] and self.can_tx(port_id):
+                    ent[2] = True
+                    self._station_tx_credit(call, port_id, now)
                 return RX_COPY
             # new frame, or a real repeat of the peer on a member that already had it
-            self._seen.pop(raw, None)
-            self._seen[raw] = [now, {port_id}]
+            old = self._seen.pop(raw, None)
+            if old is not None:
+                self._seen_done(raw, old[1])
+            self._seen[raw] = [now, {port_id}, self.can_tx(port_id)]   # [t_first, ports, TX member credited]
+            self._seen_call[raw] = call
             while len(self._seen) > SEEN_MAX:
-                self._seen.popitem(last=False)
+                old_raw, (_t, ports, _c) = self._seen.popitem(last=False)
+                self._seen_done(old_raw, ports)
             cnt['first'] += 1
+            self._station_rx(call, port_id, now, first=True)
+            if self.can_tx(port_id):
+                self._station_tx_credit(call, port_id, now)
             return RX_NEW
 
     # ---------------------------------------------------------------- TX lock (F9, fixed)
@@ -237,7 +470,7 @@ class PortGroup:
                 # same member goes on: queued behind its own frames, no second TXD
                 self._air_until += airtime_s
             else:
-                self._air_until = now + airtime_s + TX_GUARD_S
+                self._air_until = now + airtime_s + self.cfg['tx_guard_ms'] / 1000
                 self._air_port = port_id
             self._waiting.pop(port_id, None)
             self.counters[port_id]['tx'] += 1
@@ -247,6 +480,54 @@ class PortGroup:
             while len(self._echo) > ECHO_MAX:
                 self._echo.popitem(last=False)
             return True
+
+    def _mode_port(self, call: str):
+        cfg, st = self.cfg, self._stations.get(call)
+        mode = cfg['tx_mode']
+        if mode == 'fixed':
+            return cfg['tx_fixed'], 'fixed'
+        if mode in ('first_rx', 'last_rx', 'best') and st is not None:
+            if mode == 'first_rx':
+                return st['first_port'], 'first_rx'
+            if mode == 'last_rx':
+                return st['last_port'], 'last_rx'
+            counts = {}
+            for _t, p in st['recent']:
+                if self.can_tx(p):
+                    counts[p] = counts.get(p, 0) + 1
+            if sum(counts.values()) >= BEST_MIN_FRAMES:
+                # most first copies; on a tie the primary, then the lower port id
+                best = max(sorted(counts), key=lambda p: (counts[p], p == self.primary))
+                return best, 'best'
+        return self.primary, 'primary'
+
+    def choose_tx(self, call: str, busy: bool = False):
+        """
+        (port_id, reason) of the member that sends to call (§2.5). The choice is held per station
+        while busy (the link has unacked or queued frames) or until hold_idle_s after its last TX:
+        one link never jumps between members in the middle of a transfer (B6).
+        reason: 'station' | 'held' | 'fixed' | 'first_rx' | 'last_rx' | 'best' | 'primary'
+        """
+        call = str(call or '')
+        with self._lock:
+            now = self._clock()
+            fixed = self.cfg['station_tx'].get(call)
+            if fixed is not None and self.can_tx(fixed):
+                self._held[call] = [fixed, now, 'station']
+                return fixed, 'station'
+            held = self._held.get(call)
+            if held is not None and self.can_tx(held[0]) and (busy or now - held[1] < self.cfg['hold_idle_s']):
+                held[1] = now
+                return held[0], 'held'
+            port_id, reason = self._mode_port(call)
+            if not self.can_tx(port_id):
+                port_id, reason = self.primary, 'primary'
+            if call:
+                self._held[call] = [port_id, now, reason]
+                if len(self._held) > 64:
+                    keep = max(self.cfg['hold_idle_s'], HELD_KEEP_S)
+                    self._held = {c: h for c, h in self._held.items() if now - h[1] < keep}
+            return port_id, reason
 
     def air_state(self):
         """ (member on air or None, seconds left) """
@@ -258,11 +539,42 @@ class PortGroup:
 
     # ---------------------------------------------------------------- read
     def snapshot(self) -> dict:
+        """ Group state for GUI/CLI/system schema (§2.6), Tk-free and cheap """
         with self._lock:
+            now = self._clock()
+            air = self._air_port if now < self._air_until else None
             return dict(
                 primary=self.primary,
+                cfg_primary=self.cfg_primary,     # != primary: a member stands in for a primary not running
                 name=self.cfg['name'],
                 tx_mode=self.cfg['tx_mode'],
+                on_air=air,
+                stations=len(self._stations),
                 members=[dict(port=p, rx_only=p in self.rx_only, **dict(self.counters.get(p, {})))
                          for p in self.members],
             )
+
+    def reset_counters(self):
+        """ Status window: member counters and station table from zero; TX lock and filters stay """
+        with self._lock:
+            self.counters = {p: dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0, only_here=0)
+                             for p in self.members}
+            self._stations = {}
+            self._seen_call = {}
+
+    def station_rows(self) -> list:
+        """ One row per station heard by the group, newest first (§2.6): where it is heard, which
+        member sends to it and why """
+        with self._lock:
+            rows = []
+            for call, st in self._stations.items():
+                held = self._held.get(call)
+                tx_port, reason = (held[0], held[2]) if held else self._mode_port(call)
+                if not self.can_tx(tx_port):
+                    tx_port, reason = self.primary, 'primary'
+                rows.append(dict(call=call, ports=dict(st['ports']), first=dict(st['first']),
+                                 only_here=dict(st['only_here']), first_port=st['first_port'],
+                                 last_port=st['last_port'], tx_port=tx_port, tx_reason=reason,
+                                 age_s=max(self._clock() - st['last_rx'], 0.0)))
+            rows.sort(key=lambda r: r['age_s'])
+            return rows

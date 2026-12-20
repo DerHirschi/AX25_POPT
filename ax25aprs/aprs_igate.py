@@ -19,7 +19,7 @@ class APRSiGate:
         igate_cfg                = POPT_CFG.get_CFG_aprs_igate()
         self._igate_active       = igate_cfg.get('igate_active',       True)   # Globaler Schalter
         self._igate_rf_to_is     = igate_cfg.get('igate_rf_to_is',     True)   # RF → IS (meist immer an)
-        self._igate_is_to_rf     = igate_cfg.get('igate_is_to_rf',     True)   # IS → RF (vorsichtig!)
+        self._igate_is_to_rf     = igate_cfg.get('igate_is_to_rf',     False)  # IS → RF (vorsichtig!)
         self._igate_max_distance = igate_cfg.get('igate_max_distance', 80)     # km für IS→RF
         self._igate_local_time   = igate_cfg.get('igate_local_time',   45)     # Minuten, wie lange eine Station "lokal" gilt
         self._igate_ports        = igate_cfg.get('igate_ports',        [])     # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
@@ -43,7 +43,7 @@ class APRSiGate:
         self._rf_to_is_count = RateCounter()
         self._is_to_rf_count = RateCounter()
         # ====================
-        self._get_node_tab = lambda : self._aprs_ais.get_node_tab()
+        self._get_node = lambda call: self._aprs_ais.get_node(call)     # copy of one node entry
 
     def reinit(self):
         # ====================
@@ -52,7 +52,7 @@ class APRSiGate:
 
         self._igate_active       = ais_cfg.get('igate_active',       True)  # Globaler Schalter
         self._igate_rf_to_is     = ais_cfg.get('igate_rf_to_is',     True)   # RF → IS (meist immer an)
-        self._igate_is_to_rf     = ais_cfg.get('igate_is_to_rf',     True)  # IS → RF (vorsichtig!)
+        self._igate_is_to_rf     = ais_cfg.get('igate_is_to_rf',     False)  # IS → RF (vorsichtig!)
         self._igate_max_distance = ais_cfg.get('igate_max_distance', 80)     # km für IS→RF
         self._igate_local_time   = ais_cfg.get('igate_local_time',   45)     # Minuten, wie lange eine Station "lokal" gilt
         self._igate_ports        = ais_cfg.get('igate_ports',        [])     # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
@@ -196,8 +196,7 @@ class APRSiGate:
                 return None
 
             # Schau in node_tab, ob wir die Station kürzlich gehört haben
-            node_tab = self._get_node_tab()
-            node = node_tab.get(to_call.upper(), {})
+            node = self._get_node(to_call.upper())
             if not node:
                 return None
 
@@ -227,8 +226,7 @@ class APRSiGate:
 
         # 4. Bei Positions/Objects/WX: nur wenn Station kürzlich gehört wurde (oder eigene Config-Regel)
         # Hier kannst du später erweitern (z.B. nur innerhalb 50 km)
-        node_tab = self._get_node_tab()
-        node = node_tab.get(aprs_pack.get('from', '').upper(), {})
+        node = self._get_node(aprs_pack.get('from', '').upper())
         if node and node.get('port_id', '') and node.get('port_id', '') != APRS_INET_PORT_ID:
             age_minutes = (datetime.now() - node.get('rx_time', datetime.now())).total_seconds() / 60
             if age_minutes < self._igate_local_time * 2:   # etwas großzügiger für Positions

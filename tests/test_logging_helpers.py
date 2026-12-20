@@ -1,5 +1,6 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import logging
+import os
 import unittest
 
 from cfg.log_helpers import Throttle, log_throttled, fmt_hex, mask_host, safe_text, log_ctx
@@ -73,6 +74,37 @@ class TestFormatHelpers(unittest.TestCase):
         host = '192.0.2.10'
         self.assertEqual(mask_host(host), HostMask([host]).names[host])
         self.assertEqual(mask_host(''), '')
+
+    def test_mask_host_keyed_per_installation(self):
+        import hashlib
+        import stat
+        import tempfile
+        from cfg import log_helpers
+        host = '192.0.2.10'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'host_mask.key')
+            try:
+                log_helpers.set_host_key(path=path)               # created on first use
+                first = mask_host(host)
+                if os.name == 'posix':
+                    self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+                log_helpers.set_host_key(path=path)               # loaded again: same mask (restart)
+                self.assertEqual(mask_host(host), first)
+                self.assertRegex(first, r'^host-[0-9a-f]{6}$')
+                self.assertNotIn(hashlib.sha1(host.encode()).hexdigest()[:6], first)   # not the old unkeyed one
+                log_helpers.set_host_key(b'k' * 32)               # other installation, other mask
+                self.assertNotEqual(mask_host(host), first)
+                open(path, 'wb').close()                          # empty file: new key, kept for the next start
+                with self.assertLogs('PoPT', 'WARNING'):
+                    log_helpers.set_host_key(path=path)
+                renewed = mask_host(host)
+                self.assertEqual(os.path.getsize(path), 32)
+                log_helpers.set_host_key(path=path)
+                self.assertEqual(mask_host(host), renewed)
+                log_helpers.set_host_key(path=os.path.join(tmp, 'missing', 'x.key'))   # unusable: key for this run
+                self.assertRegex(mask_host(host), r'^host-[0-9a-f]{6}$')
+            finally:
+                log_helpers.set_host_key()                        # back to the lazy default
 
     def test_safe_text(self):
         self.assertEqual(safe_text('ab\x1b[31mc\r\n'), 'ab?[31mc??')

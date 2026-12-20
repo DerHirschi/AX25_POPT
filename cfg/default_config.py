@@ -283,7 +283,7 @@ def getNew_APRS_IGate_cfg():
     return dict(
         igate_active        = True,
         igate_rf_to_is      = True,
-        igate_is_to_rf      = True,
+        igate_is_to_rf      = False,    # WZ4b: new configs never send to RF; old files keep theirs (cfg_migrate step 3)
         igate_max_distance  = 80,       # km für IS→RF
         igate_local_time    = 60,       # Minuten, wie lange eine Station "lokal" gilt
         igate_ports         = [],       # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
@@ -320,18 +320,28 @@ def getNew_APRS_ais_cfg():
         'be_tracer_alarm_active': False,
         'be_tracer_alarm_range': 50,
         'be_auto_tracer_duration': 60,
-        'be_tracer_traced_packets': {},
-        'be_tracer_alarm_hist': {},
         'be_tracer_active': False,
         'be_auto_tracer_active': False,
-        'aprs_msg_pool': {
-            "message": [],
-            "bulletin": [],
-        },
-        'aprs_msg_ack_c': 0,
         # Beacon
         'aprs_beacons'      : {},
+        # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
+        # stations not heard for n days are dropped; 0 = never
+        'aprs_node_keep_days': 30,
 
+    }
+
+
+def getNew_aprs_runtime():
+    """ Content of data/aprs_runtime.popt (cfg/runtime_store.py, Autosave V2 S2).
+    Runtime data only, no settings; owner: ax25aprs (access via ax25aprs/aprs_runtime.py). """
+    return {
+        'aprs_node_tab':            {},     # call -> last heard entry
+        'aprs_IGate_tab':           {},     # call -> IGate status frames
+        'be_tracer_traced_packets': {},
+        'be_tracer_alarm_hist':     {},
+        'aprs_msg_pool':            {'message': [], 'bulletin': []},
+        'aprs_msg_ack_c':           0,
+        'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
     }
 
 def getNew_APRS_beacon_cfg():
@@ -343,7 +353,7 @@ def getNew_APRS_beacon_cfg():
         be_via              = '',
         be_wide             = 0,
         be_ports            = [],
-        be_enabled          = True,
+        be_enabled          = False,    # WZ4b: a new beacon is off until the user switches it on
     )
 
 #######################################

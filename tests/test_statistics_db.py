@@ -1,7 +1,7 @@
 """Characterisation tests (DEV-Statistik S1): PortStatistic in sql_db (SQLite, temporary data/ directory).
 
-Pins table layout (readers use row positions), insert/select/delete and the missing index (F3 in
-berichte/BERICHT_STATISTIK_ANALYSE.md, wanted behaviour as expectedFailure).
+Pins table layout (readers use row positions), insert/select/delete and the index (F3 in
+berichte/BERICHT_STATISTIK_ANALYSE.md, fixed by DEV-DB as B2).
 """
 import unittest
 from datetime import datetime
@@ -53,15 +53,11 @@ class TestTable(_DbCase):
         self.sql.check_tables_exists('port_stat')
         self.assertEqual(self.query("SELECT count(*) FROM PortStatistic")[0][0], 1)
 
-    # --- F3: the index is never created ---------------------------------------------------------
+    # --- F3 (= DEV-DB B2): the index is created on start since DEV-DB round S3a/B2 -------------
     def _indices(self):
         return [r[0] for r in self.query(
             "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='PortStatistic'")]
 
-    def test_F3_index_is_not_created(self):
-        self.assertEqual(self._indices(), [])
-
-    @unittest.expectedFailure
     def test_F3_wanted_index_port_time(self):
         self.assertIn('idx_portstat_port_time', self._indices())
 

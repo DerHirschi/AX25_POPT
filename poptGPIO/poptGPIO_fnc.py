@@ -1,6 +1,10 @@
 import time
 from cfg.logger_config import logger
 
+# Default of the pin option 'value' (init value = rest value on close) when a config lacks it.
+# Same as cfg/default_config.getNew_gpio_pin_cfg and the pin setup window: logical "off".
+PIN_VALUE_DEFAULT = False
+
 
 class GPIO_DefaultFNC_OUT:
     def __init__(self, gpio, pin_cfg: dict):
@@ -26,7 +30,7 @@ class GPIO_DefaultFNC_OUT:
         self._setup_gpio()
 
     def _setup_gpio(self):
-        self._set_gpio_val(self._pin_cfg.get('value', False))
+        self._set_gpio_val(self._pin_cfg.get('value', PIN_VALUE_DEFAULT))
 
     def gpioFNC_tasker(self):
         if self._e:
@@ -86,7 +90,7 @@ class GPIO_DefaultFNC_OUT:
         try:
             ret = self._gpio.get_pin_val(self._pin)
         except IOError as e:
-            logger.error(self._logTag + e)
+            logger.error(f"{self._logTag}{e}")
             self._e = True
             return None
         if ret is None:
@@ -106,7 +110,7 @@ class GPIO_DefaultFNC_OUT:
         try:
             ret = self._gpio.set_pin_val(self._pin, val)
         except IOError as e:
-            logger.error(self._logTag + e)
+            logger.error(f"{self._logTag}{e}")
             self._e = True
             return None
         if not ret:
@@ -260,7 +264,7 @@ class GPIO_DefaultFNC_IN:
         try:
             ret = self._gpio.get_pin_val(self._pin)
         except IOError as e:
-            logger.error(self._logTag + e)
+            logger.error(f"{self._logTag}{e}")
             self._e = True
             return None
         if ret is None:

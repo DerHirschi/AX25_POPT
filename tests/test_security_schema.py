@@ -154,6 +154,25 @@ class TestLineStates(SchemaCase):
         self.assertEqual([k for k in lines if k[0] == 'mcast'], [('mcast', -1)])
         self.assertEqual(lines[('mcast', -1)]['events_1h'], 1)
 
+    def test_a1_web_and_bbs_services(self):
+        # A1 (KOORDINATION>SECURITY-33): web listeners are transport lines with a name, bbs_login a login line
+        from core.security.rules import KNOWN_SERVICES, TCP_SERVICES
+        from cfg.string_tab_security import STR_TABLE_SECURITY
+        for svc in ('web_bbs', 'web_sys', 'bbs_login', 'meshtastic'):
+            self.assertIn(svc, KNOWN_SERVICES)
+            self.assertEqual(len(STR_TABLE_SECURITY[f'sec_svc_{svc}']), 11)
+        self.assertIn('web_bbs', TCP_SERVICES)
+        self.assertIn('web_sys', model.WHITELIST_SERVICES)
+        self.eng.register_service('web_bbs', proto='tcp', port_id=-1, local=('127.0.0.1', 10095))
+        self.eng.report('bbs_login', '', 'login_fail', 0, call='MD3ABC')
+        lines = self.lines()
+        web = lines[('web_bbs', -1)]
+        self.assertEqual((web['group'], web['events_1h']), ('transport', 0))
+        self.assertTrue(web['sentence'].startswith('sec_svc_web_bbs:'))        # named, not 'WEB_BBS'
+        self.assertNotEqual(web['level'], 'empty')
+        self.assertEqual((lines[('bbs_login', -1)]['group'], lines[('bbs_login', -1)]['events_1h']), ('login', 1))
+        self.assertTrue(lines[('axip', 3)]['sentence'].startswith('AXIP'))      # services without text unchanged
+
     def test_fallback_without_per_service(self):
         for _ in range(20):
             self.eng.report('axip', IP_A, 'crc_error', 3)

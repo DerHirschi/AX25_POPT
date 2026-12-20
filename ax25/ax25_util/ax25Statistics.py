@@ -9,18 +9,77 @@
       this module                    frame input queue + tasker, connection history,
                                      Pacman/Netplan path data
 
+    Connection history (Autosave V2, S3): kept in the SQL database (table ConnHistory, sql_db/db_conn_hist.py).
+    In memory: the newest CONN_HIST_LOAD..CONN_HIST_MEM_MAX entries; GUI tables follow new entries by
+    sequence number (get_conn_hist_seq). New entries are written by the tasker (conn_hist_task), never in
+    the thread of the connection; after errors with growing pauses. popt_cfg.popt keeps the newest
+    CONN_HIST_PICKLE_KEEP entries (for older PoPT versions) plus every entry not (yet) in the database.
+    Without a database everything stays as before: the whole history in memory and in popt_cfg.popt.
+
     MyHeard and get_dx_tx_alarm_his_pack are re-exported: older pickled MH files
     reference ``ax25.ax25_util.ax25Statistics.MyHeard``.
 """
 import copy
+import logging
 import random
+import threading
+import time
 from datetime import datetime
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from sql_db.db_conn_hist import conn_hist_to_row
 from classes.CLbuffers import ListBuffer, LockedDict
 from ax25.ax25_util.ax25MHList import MHList, MyHeard, get_dx_tx_alarm_his_pack  # noqa: F401 (re-export)
 from ax25.ax25_util.ax25PortStatistic import PortStatistic, get_port_stat_struct  # noqa: F401 (re-export)
+
+CONN_HIST_LOAD        = 2000    # entries loaded at start (MH window shows 2000, conn_hist_model.MH_MAX_ROWS)
+CONN_HIST_MEM_MAX     = 2 * CONN_HIST_LOAD  # with database: memory cut back to CONN_HIST_LOAD above this
+CONN_HIST_PICKLE_KEEP = 500     # entries kept in popt_cfg.popt while the database holds the history
+CONN_HIST_PENDING_MAX = 10000   # entries waiting for the database; above: back to popt_cfg.popt
+CONN_HIST_RETRY_MAX   = 60      # s, longest wait between two tries after write errors
+CONN_HIST_SINGLE_AFTER = 3      # failed block writes, then entry by entry
+CONN_HIST_SINGLE_GIVE_UP = 3    # entry by entry: failures in a row without success, then stop and wait
+CONN_HIST_PAGE        = 500     # rows per database page (load_conn_hist)
+CONN_HIST_ALL         = 10 ** 9  # "no limit" for conn_hist_page
+_TIME_FORMATS         = ('%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %H:%M:%S')
+
+
+def _time_of(ent: dict) -> datetime:
+    """ Time of an entry as datetime (older entries may hold text); datetime.min if unreadable. """
+    value = ent.get('time')
+    if isinstance(value, datetime):
+        return value
+    for fmt in _TIME_FORMATS:
+        try:
+            return datetime.strptime(str(value), fmt)
+        except ValueError:
+            pass
+    return datetime.min
+
+
+def _conn_key(ent: dict) -> tuple:
+    """ Identity of an entry, as the UNIQUE key of table ConnHistory (time, port_id, ch_id, from_call, disco):
+    connect and disconnect of one QSO may share the time. """
+    return (_time_of(ent), int(ent.get('port_id') or 0), int(ent.get('ch_id') or 0),
+            str(ent.get('from_call', ''))[:15], bool(ent.get('disco')))
+
+
+def _by_time(entries: list) -> list:
+    return sorted(entries, key=_time_of)
+
+
+def _split_storable(entries: list) -> tuple:
+    """ (entries the database can take, the others: no readable time / not convertible) """
+    storable, unstorable = [], []
+    for ent in entries:
+        try:
+            ok = isinstance(ent, dict) and conn_hist_to_row(ent) is not None
+        except Exception:
+            ok = False
+        (storable if ok else unstorable).append(ent)
+    return storable, unstorable
 
 
 class MH(MHList):
@@ -32,7 +91,7 @@ class MH(MHList):
         ##################
         # Connection History / Logbook
         logger.info("MH: loading Conn-History Data")
-        self._conn_hist = POPT_CFG.get_conn_hist()
+        self._init_conn_hist_state(POPT_CFG.get_conn_hist())
         ##################
         # Pacman/Netplan Data
         self._path_ch_data = LockedDict()
@@ -43,6 +102,7 @@ class MH(MHList):
     def set_DB(self, sql_db):
         """ called fm PoPTCore """
         self.port_statistic.set_DB(sql_db)
+        self._init_conn_hist_db(sql_db)
         logger.info("MH: SQL-DB set")
 
     #########################
@@ -68,6 +128,7 @@ class MH(MHList):
     def mh_task(self):  # TASKER
         """ Called fm core tasker. Skips the round if save_mh_data() holds the lock. """
         self.dx_alarm_timeout_task()
+        self.conn_hist_task()
         if self._mh_inp_buffer.is_empty:
             return False
         if not self._lock.acquire(blocking=False):
@@ -114,18 +175,287 @@ class MH(MHList):
         return self.port_statistic.get_bandwidth(port_id, baud)
 
     #########################
-    # Connection History
+    # Connection History (Autosave V2, S3b; table ConnHistory: sql_db/db_conn_hist.py, DEV-DB)
+    def _init_conn_hist_state(self, entries: list):
+        self._conn_hist_lock      = threading.Lock()
+        self._conn_hist_run_lock  = threading.Lock()   # one conn_hist_task at a time (tasker / autosave)
+        self._conn_hist           = list(entries)
+        self._conn_hist_start     = 0           # sequence number of _conn_hist[0] (GUI: get_conn_hist_seq)
+        self._conn_hist_gen       = 0           # +1 at every reset
+        self._conn_hist_db        = None        # SQL_Database once it holds the history
+        self._conn_hist_oldest_id = None        # ID of the oldest entry loaded at start (paging)
+        self._conn_hist_pending   = []          # new entries not yet in the database
+        self._conn_hist_flush     = []          # entries being written right now
+        self._conn_hist_unstorable = []         # entries the database cannot take: kept in popt_cfg.popt
+        self._conn_hist_reset     = False       # reset asked: delete the table in the tasker
+        self._conn_hist_fails     = 0           # failed writes in a row
+        self._conn_hist_retry_at  = 0.0         # monotonic time of the next try after a failure
+
+    def _init_conn_hist_db(self, sql_db):
+        """ At start, before the ports: table, import of the pickled history (repeatable, duplicates
+        skipped), newest entries into memory. Any database error: the history stays in memory and
+        popt_cfg.popt as before. """
+        if (not sql_db or getattr(sql_db, 'error', False) or getattr(sql_db, 'db', None) is None
+                or not hasattr(sql_db, 'conn_hist_import')):
+            logger.info("MH: Conn-History without database (kept in popt_cfg.popt)")
+            return
+        t_start = time.monotonic()
+        with self._conn_hist_lock:
+            pickled = list(self._conn_hist)
+        storable, unstorable = _split_storable(pickled)
+        try:
+            sql_db.check_tables_exists('conn_hist')
+            imported = sql_db.conn_hist_import(storable)
+            page = sql_db.conn_hist_page(limit=CONN_HIST_LOAD)
+            if sql_db.db is None:
+                raise ConnectionError('database not available')
+        except Exception as ex:
+            logger.error(f"MH: Conn-History database not usable, kept in popt_cfg.popt: {ex!r}", exc_info=True)
+            return
+        newest = [ent for _rid, ent in reversed(page)]
+        with self._conn_hist_lock:
+            # entries of connections made while the database was being set up
+            known = {_conn_key(e) for e in newest}
+            new = [e for e in self._conn_hist[len(pickled):] if _conn_key(e) not in known]
+            self._conn_hist = newest + new
+            self._conn_hist_start = 0
+            self._conn_hist_pending = list(new)
+            self._conn_hist_unstorable = unstorable
+            self._conn_hist_oldest_id = page[-1][0] if page else None
+            self._conn_hist_db = sql_db
+        ms = round((time.monotonic() - t_start) * 1000)
+        if imported:
+            logger.info(f"MH: Conn-History: {imported} entries moved from popt_cfg.popt into the database")
+        if unstorable:
+            logger.warning(f"MH: Conn-History: {len(unstorable)} entries not storable in the database "
+                           f"(no readable time), kept in popt_cfg.popt")
+        logger.info(f"MH: Conn-History in database, {len(newest)} newest entries loaded ({ms} ms)")
+
     def add_conn_hist(self, his_ent: dict):
-        self._conn_hist.append(his_ent)
+        """ Thread of the connection: memory only, the tasker writes it to the database. """
+        with self._conn_hist_lock:
+            self._conn_hist.append(his_ent)
+            if self._conn_hist_db is None:
+                return
+            self._conn_hist_pending.append(his_ent)
+            if len(self._conn_hist) > CONN_HIST_MEM_MAX:
+                # the database holds them; GUI tables follow by sequence number (get_conn_hist_seq)
+                drop = len(self._conn_hist) - CONN_HIST_LOAD
+                del self._conn_hist[:drop]
+                self._conn_hist_start += drop
+            if len(self._conn_hist_pending) > CONN_HIST_PENDING_MAX:
+                logger.error(f"MH: Conn-History: {len(self._conn_hist_pending)} entries could not be written "
+                             f"to the database, history kept in popt_cfg.popt again")
+                self._conn_hist_to_pickle_mode()
+
+    def _conn_hist_to_pickle_mode(self):
+        """ (lock held) No database any more: memory takes every entry not yet written, as before V2. """
+        known = {_conn_key(e) for e in self._conn_hist}
+        waiting = [e for e in self._conn_hist_flush + self._conn_hist_pending if _conn_key(e) not in known]
+        if waiting or self._conn_hist_unstorable:
+            self._conn_hist = _by_time(self._conn_hist_unstorable + self._conn_hist + waiting)
+            self._conn_hist_gen += 1                    # list rebuilt: GUI tables reload
+            self._conn_hist_start = 0
+        self._conn_hist_db = None
+        self._conn_hist_pending = []
+        self._conn_hist_unstorable = []
+        self._conn_hist_reset = False
 
     def get_conn_hist(self):
-        return list(self._conn_hist)
+        """ Entries in memory, oldest first: with database the newest CONN_HIST_LOAD..CONN_HIST_MEM_MAX,
+        without database all. """
+        with self._conn_hist_lock:
+            return list(self._conn_hist)
+
+    def get_conn_hist_seq(self, seq: int = 0) -> tuple:
+        """ For GUI tables: (gen, next_seq, entries with sequence number >= seq, oldest first).
+        Pass next_seq at the next call to get only new entries. gen changes at a reset (and when the list
+        is rebuilt): then read again with seq 0. Entries dropped from memory meanwhile are skipped. """
+        with self._conn_hist_lock:
+            start = max(0, int(seq) - self._conn_hist_start)
+            return (self._conn_hist_gen, self._conn_hist_start + len(self._conn_hist),
+                    self._conn_hist[start:])
 
     def reset_conn_hist(self):
-        self._conn_hist = []
+        """ Clears memory and (in the tasker) the database table; the GUI asks before. """
+        with self._conn_hist_lock:
+            self._conn_hist = []
+            self._conn_hist_start = 0
+            self._conn_hist_gen += 1
+            self._conn_hist_pending = []
+            self._conn_hist_unstorable = []
+            self._conn_hist_oldest_id = None
+            if self._conn_hist_db is not None:
+                self._conn_hist_reset = True
+                self._conn_hist_retry_at = 0.0
+
+    def conn_hist_task(self, force=False):
+        """ Tasker: write new entries (and a reset) to the database. After a failure the next try waits
+        1, 2, 4 ... CONN_HIST_RETRY_MAX s (force: autosave / shutdown try at once). """
+        if getattr(self, '_conn_hist_db', None) is None:
+            return
+        if not force and time.monotonic() < self._conn_hist_retry_at:
+            return
+        if not self._conn_hist_run_lock.acquire(blocking=force):
+            return
+        try:
+            self._conn_hist_write()
+        finally:
+            self._conn_hist_run_lock.release()
+
+    def _conn_hist_write(self):
+        sql_db = self._conn_hist_db
+        if sql_db is None:
+            return
+        with self._conn_hist_lock:
+            reset, self._conn_hist_reset = self._conn_hist_reset, False
+            todo, self._conn_hist_pending = self._conn_hist_pending, []
+            self._conn_hist_flush = todo
+            single = self._conn_hist_fails >= CONN_HIST_SINGLE_AFTER
+        if not reset and not todo:
+            return
+        todo, unstorable = _split_storable(todo)
+        if unstorable:
+            logger.warning(f"MH: Conn-History: {len(unstorable)} entries without readable time, "
+                           f"kept in popt_cfg.popt")
+        error, bad = None, []
+        try:
+            if single:
+                # a block failed several times: one by one, so one entry the database refuses does not block
+                # the others
+                if reset:
+                    sql_db.conn_hist_delete_all()
+                    reset = False
+                todo, bad, error = self._conn_hist_write_single(sql_db, todo)
+            else:
+                with sql_db.transaction():
+                    if reset:
+                        sql_db.conn_hist_delete_all()
+                    for ent in todo:
+                        sql_db.conn_hist_insert(ent)
+                if sql_db.db is not None:               # else: connection lost, nothing stored
+                    todo = []
+            ok = sql_db.db is not None and not todo
+        except Exception as ex:
+            ok, error, bad = False, ex, []              # all of todo is tried again
+        with self._conn_hist_lock:
+            self._conn_hist_flush = []
+            if self._conn_hist_db is not sql_db:        # switched to popt_cfg.popt meanwhile (took todo)
+                return
+            if not self._conn_hist_reset:                # a reset asked meanwhile drops all of them
+                self._conn_hist_unstorable = (self._conn_hist_unstorable + unstorable + bad)[-CONN_HIST_PENDING_MAX:]
+            if ok:
+                self._conn_hist_fails = 0
+                self._conn_hist_retry_at = 0.0
+            else:
+                # keep them (and the reset) for the next try, newer entries after them
+                if not self._conn_hist_reset:
+                    self._conn_hist_pending = todo + self._conn_hist_pending
+                self._conn_hist_reset = self._conn_hist_reset or reset
+                self._conn_hist_fails += 1
+                self._conn_hist_retry_at = time.monotonic() + min(
+                    CONN_HIST_RETRY_MAX, 2 ** min(self._conn_hist_fails - 1, 10))
+                if sql_db.db is None:
+                    logger.error("MH: Conn-History: database gone, history kept in popt_cfg.popt again")
+                    self._conn_hist_to_pickle_mode()
+                    return
+        if bad:
+            logger.error(f"MH: Conn-History: {len(bad)} entries refused by the database, kept in "
+                         f"popt_cfg.popt: {error!r}")
+        elif not ok:
+            log_throttled(logger, logging.ERROR, 'mh_conn_hist_db',
+                          f"MH: Conn-History: {len(todo)} entries not written to the database "
+                          f"(try {self._conn_hist_fails}): {error!r}")
+
+    @staticmethod
+    def _conn_hist_write_single(sql_db, todo: list) -> tuple:
+        """ Entry by entry: (entries to try again, entries the database refuses, last error).
+        Refused while others went in: that entry is the problem, not the database. CONN_HIST_SINGLE_GIVE_UP
+        failures in a row: stop (each failure is an ERROR line of the database layer), try again later. """
+        streak, bad, written, error = [], [], 0, None
+        for i, ent in enumerate(todo):
+            try:
+                sql_db.conn_hist_insert(ent)
+            except Exception as ex:
+                error = ex
+                streak.append(ent)
+                if len(streak) >= CONN_HIST_SINGLE_GIVE_UP:
+                    return streak + todo[i + 1:], bad, error
+                continue
+            if sql_db.db is None:                       # database gone: this one is not stored either
+                return streak + todo[i:], bad, error
+            written += 1
+            bad += streak
+            streak = []
+        if written:
+            return [], bad + streak, error
+        return streak, bad, error
+
+    def _conn_hist_query(self, query, keep) -> list:
+        """ Entries of query(sql_db) plus entries not yet in the database that pass keep(), oldest
+        first. Without database: memory entries that pass keep(). """
+        sql_db = self._conn_hist_db
+        with self._conn_hist_lock:
+            if sql_db is None:
+                return [e for e in self._conn_hist if keep(e)]
+            waiting = [e for e in self._conn_hist_flush + self._conn_hist_pending + self._conn_hist_unstorable
+                       if keep(e)]
+        try:
+            rows = [ent for _rid, ent in query(sql_db)]
+        except Exception as ex:
+            logger.error(f"MH: Conn-History query failed: {ex!r}")
+            with self._conn_hist_lock:
+                return [e for e in self._conn_hist if keep(e)]
+        known = {_conn_key(e) for e in rows}
+        return _by_time(rows + [e for e in waiting if _conn_key(e) not in known])
+
+    def get_conn_hist_since(self, since: datetime) -> list:
+        """ All entries from `since` on (CLI CHIST/CSTAT), oldest first. """
+        return self._conn_hist_query(
+            lambda sql_db: sql_db.conn_hist_page(since=since, limit=CONN_HIST_ALL),
+            lambda e: _time_of(e) >= since)
+
+    def get_conn_hist_by_call(self, call: str) -> list:
+        """ All entries of a call, every SSID (UserDB window), oldest first. """
+        base = str(call or '').split('-')[0].upper()
+        if not base:
+            return []
+        return self._conn_hist_query(
+            lambda sql_db: sql_db.conn_hist_page(call_base=base, limit=CONN_HIST_ALL),
+            lambda e: str(e.get('from_call', '')).split('-')[0].upper() == base)
+
+    def load_conn_hist(self, before_id=None, limit: int = CONN_HIST_PAGE) -> tuple:
+        """ Older entries for loading more while scrolling (from a worker, not the Tk thread):
+        (entries oldest first, ID for the next call or None when there is nothing older).
+        before_id None: older than the entries loaded at start. """
+        sql_db = self._conn_hist_db
+        if before_id is None:
+            before_id = self._conn_hist_oldest_id
+        if sql_db is None or before_id is None:
+            return [], None
+        try:
+            page = sql_db.conn_hist_page(before_id=before_id, limit=limit)
+        except Exception as ex:
+            logger.error(f"MH: Conn-History query failed: {ex!r}")
+            return [], None
+        if not page:
+            return [], None
+        return [ent for _rid, ent in reversed(page)], page[-1][0]
 
     def save_conn_hist(self):
-        POPT_CFG.set_conn_hist(self._conn_hist)
+        """ Autosave and shutdown: database first, then popt_cfg.popt: with database the newest
+        CONN_HIST_PICKLE_KEEP entries plus every entry not (yet) in the database, without the whole history. """
+        self.conn_hist_task(force=True)
+        with self._conn_hist_lock:
+            if self._conn_hist_db is None:
+                hist = list(self._conn_hist)
+            else:
+                hist = self._conn_hist[-CONN_HIST_PICKLE_KEEP:]
+                known = {_conn_key(e) for e in hist}
+                extra = [e for e in self._conn_hist_unstorable + self._conn_hist_flush + self._conn_hist_pending
+                         if _conn_key(e) not in known]
+                hist = _by_time(extra + hist) if extra else list(hist)
+        POPT_CFG.set_conn_hist(hist)
 
     #########################
     # Pacman/Netplan

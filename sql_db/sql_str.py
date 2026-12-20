@@ -209,8 +209,9 @@ SQL_CREATE_PORT_STATISTIK_TAB = ("CREATE TABLE `PortStatistic`(\n"
                                  "PRIMARY KEY (`ID`)\n"
                                  ");\n")
 
-PORT_STATISTIK_IDX = "CREATE INDEX IF NOT EXISTS idx_portstat_port_time ON PortStatistic(port_id, time);\n"
-SQLITE_PORT_STATISTIK_IDX = "CREATE INDEX IF NOT EXISTS idx_portstat_port_time ON PortStatistic(port_id, time);\n"
+# Index for the statistic queries by port and time range (B2). Created by check_tables_exists('port_stat')
+# only if it is missing (GROUP_INDEXES below); plain CREATE INDEX works on SQLite and MySQL.
+PORT_STATISTIK_IDX = "CREATE INDEX idx_portstat_port_time ON PortStatistic(port_id, time);"
 
 SQLITE_CREATE_PORT_STATISTIK_TAB = ("CREATE TABLE `PortStatistic`(\n"
                                     "`ID` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
@@ -386,6 +387,89 @@ SQL_CREATE_PMS_IN_MARK_TAB = ("CREATE TABLE IF NOT EXISTS pms_in_mark (\n"
                               "	`ts` varchar(30) NOT NULL,\n"
                               "	PRIMARY KEY (MSGID, mark)\n"
                               ");")
+# Connection history (Autosave V2 S3, sql_db/db_conn_hist.py). time as fixed text with microseconds
+# ('%Y-%m-%d %H:%M:%S.%f'); the UNIQUE key (with disco: CONN and DISCO may share a time) makes the
+# import from popt_cfg.popt repeatable. Pages go by (time, ID).
+# MySQL: indexes inside CREATE TABLE (MySQL has no CREATE INDEX IF NOT EXISTS).
+SQL_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
+                    "	`ID` int NOT NULL AUTO_INCREMENT,\n"
+                    "	`time` varchar(26) NOT NULL,\n"
+                    "	`ch_id` int NOT NULL,\n"
+                    "	`port_id` int NOT NULL,\n"
+                    "	`from_call` varchar(15) NOT NULL,\n"
+                    "	`own_call` varchar(15) NOT NULL,\n"
+                    "	`via` varchar(100) NOT NULL,\n"
+                    "	`locator` varchar(10) NOT NULL,\n"
+                    "	`distance` int NOT NULL,\n"
+                    "	`typ` varchar(30) NOT NULL,\n"
+                    "	`image_typ` varchar(40) NOT NULL,\n"
+                    "	`conn_incoming` int NOT NULL,\n"
+                    "	`disco` int NOT NULL,\n"
+                    "	`inter_connect` int NOT NULL,\n"
+                    "	`duration_s` double NOT NULL,\n"
+                    "	`tx_bytes_n` bigint NOT NULL,\n"
+                    "	`rx_bytes_n` bigint NOT NULL,\n"
+                    "	`tx_pack_n` int NOT NULL,\n"
+                    "	`rx_pack_n` int NOT NULL,\n"
+                    "	PRIMARY KEY (ID),\n"
+                    "	UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call, disco),\n"
+                    "	KEY idx_connhist_time (time, ID),\n"
+                    "	KEY idx_connhist_call (from_call, time, ID),\n"
+                    "	KEY idx_connhist_port (port_id, time, ID)\n"
+                    ");")
+SQLITE_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
+                    "	`ID` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
+                    "	`time` varchar(26) NOT NULL,\n"
+                    "	`ch_id` int NOT NULL,\n"
+                    "	`port_id` int NOT NULL,\n"
+                    "	`from_call` varchar(15) NOT NULL,\n"
+                    "	`own_call` varchar(15) NOT NULL,\n"
+                    "	`via` varchar(100) NOT NULL,\n"
+                    "	`locator` varchar(10) NOT NULL,\n"
+                    "	`distance` int NOT NULL,\n"
+                    "	`typ` varchar(30) NOT NULL,\n"
+                    "	`image_typ` varchar(40) NOT NULL,\n"
+                    "	`conn_incoming` int NOT NULL,\n"
+                    "	`disco` int NOT NULL,\n"
+                    "	`inter_connect` int NOT NULL,\n"
+                    "	`duration_s` REAL NOT NULL,\n"
+                    "	`tx_bytes_n` bigint NOT NULL,\n"
+                    "	`rx_bytes_n` bigint NOT NULL,\n"
+                    "	`tx_pack_n` int NOT NULL,\n"
+                    "	`rx_pack_n` int NOT NULL,\n"
+                    "	UNIQUE (time, port_id, ch_id, from_call, disco)\n"
+                    ");")
+CONN_HIST_TABLES = {
+    "ConnHistory": SQL_CREATE_CONN_HIST_TAB,
+}
+SQLITE_CONN_HIST_TABLES = {
+    "ConnHistory": SQLITE_CREATE_CONN_HIST_TAB,
+}
+# Indexes per table group: (table, index name, DDL for SQLite, DDL for MySQL or None = part of CREATE TABLE).
+# check_tables_exists creates an index only if it is missing, with a log line before and after (may take a
+# while on a big existing table).
+_PMSIN_TYP_TO_IDX = "CREATE INDEX idx_pmsin_typ_to ON pms_in_msg(typ, to_call, MSGID, flag);"
+_PMSIN_TYP_ID_IDX = "CREATE INDEX idx_pmsin_typ_id ON pms_in_msg(typ, MSGID, flag);"
+GROUP_INDEXES = {
+    'bbs': (
+        # BBS-Web pages newest first (WEB>DB-1), by type and rubric/recipient or by type only; flag inside, so the
+        # COUNT and the hidden-flag filter never read the rows (flag is stored after the mail text).
+        # Same DDL on both backends.
+        ('pms_in_msg', 'idx_pmsin_typ_to', _PMSIN_TYP_TO_IDX, _PMSIN_TYP_TO_IDX),
+        ('pms_in_msg', 'idx_pmsin_typ_id', _PMSIN_TYP_ID_IDX, _PMSIN_TYP_ID_IDX),
+    ),
+    'port_stat': (
+        ('PortStatistic', 'idx_portstat_port_time', PORT_STATISTIK_IDX, PORT_STATISTIK_IDX),
+    ),
+    'conn_hist': (
+        ('ConnHistory', 'idx_connhist_time', "CREATE INDEX idx_connhist_time ON ConnHistory(time, ID);", None),
+        ('ConnHistory', 'idx_connhist_call',
+         "CREATE INDEX idx_connhist_call ON ConnHistory(from_call, time, ID);", None),
+        ('ConnHistory', 'idx_connhist_port',
+         "CREATE INDEX idx_connhist_port ON ConnHistory(port_id, time, ID);", None),
+    ),
+}
+
 ########################################################################
 SQL_BBS_TABLES = {
     "pms_in_msg": SQL_CREATE_PMS_IN_MAIL_TAB,

@@ -42,6 +42,12 @@ class FakeSec:
     def load_archive(self, name, since, until=None, match=None, limit=200000):
         return self.engine.store.load_range(name, since, until, match, limit)
 
+    def iter_archive_newest(self, name, since, until=None, match=None):
+        return self.engine.store.iter_newest(name, since, until, match)
+
+    def is_banned(self, ip):
+        return ip in {b['key'] for b in self.snap.get('bans', [])} or ip in getattr(self, 'more_banned', ())
+
 
 def hour(t, events=None, **counts):
     rec = {'t': t, 'events': dict(events or {}), 'bans': 0, 'unbans': 0, 'alerts': 0, 'banned_hits': 0,
@@ -219,6 +225,52 @@ class TestTablesKpisEvents(StatCase):
         self.assertEqual(self.prov.coverage(), {'hour': H0 - 48 * 3600, 'day': H0 - 48 * 3600})
         os.remove(os.path.join(self.dir, f'hours_{month_key(H0 - 48 * 3600)}.jsonl'))
         self.assertEqual(self.prov.coverage()['hour'], H0 - 48 * 3600)                 # cached for an hour
+
+    def test_r16_empty_coverage_not_cached(self):
+        # SOLL 1: window opened before security had data -> looked up again, not 'no data' for an hour
+        for name in os.listdir(self.dir):
+            os.remove(os.path.join(self.dir, name))
+        hours = self.sec.snap['hours']
+        self.sec.snap['hours'] = []
+        self.assertEqual(self.prov.coverage(), {})
+        self.sec.snap['hours'] = hours
+        self.assertEqual(self.prov.coverage()['hour'], H0 - 3600)
+
+    def test_r16_ban_count_from_status_and_ban_state_from_api(self):
+        # SOLL 2: snapshot['bans'] is cut to 2000; the count comes from status, the state from is_banned()
+        self.sec.snap['status']['bans'] = 2500
+        self.sec.more_banned = {IP_B}                     # not in the cut list (or banned via a network)
+        kpis = {k.id: k for k in self.prov.kpis(H0 - 48 * 3600, NOW)}
+        self.assertEqual(kpis['bans_active'].value, 2500.0)
+        self.assertEqual(self.prov.snapshot().state['security']['bans_active'], 2500)
+        rows = self.prov.table('top_hosts', H0 - 48 * 3600, NOW).rows
+        self.assertEqual([r[3] for r in rows], ['yes', 'yes'])
+
+    def test_r16_top_hosts_newest_first_and_cut_shown(self):
+        # SOLL 3: read from the newest record, stop at the limit and say so in the total line
+        from core.security import stat_provider as mod
+        self.assertEqual(self.prov.table('top_hosts', H0 - 48 * 3600, NOW).total[0], 'Total')
+        old = mod.TOP_EVENTS_LIMIT
+        mod.TOP_EVENTS_LIMIT = 1
+        try:
+            table = self.prov.table('top_hosts', H0 - 48 * 3600, NOW)
+        finally:
+            mod.TOP_EVENTS_LIMIT = old
+        self.assertEqual([r[0] for r in table.rows], [mask_host(IP_B)])      # the newest one, not IP_A
+        self.assertEqual(table.total[0], 'Total (newest 1 events)')
+
+    def test_r16_iter_newest_reads_backwards_across_blocks(self):
+        from core.security.store import _lines_backwards
+        path = os.path.join(self.dir, 'lines.txt')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(''.join(f'line {i} äö\n' for i in range(500)) + 'last without newline')
+        got = list(_lines_backwards(path, chunk=7))
+        self.assertEqual(got[0], 'last without newline')
+        self.assertEqual(got[1:], [f'line {i} äö' for i in reversed(range(500))])
+        store = self.sec.engine.store
+        times = [r['t'] for r in store.iter_newest('events', 0, NOW)]
+        self.assertEqual(times, sorted(times, reverse=True))
+        self.assertEqual(len(times), 3)
 
     def test_oldest_is_smallest_time_of_the_oldest_file(self):
         store = self.sec.engine.store

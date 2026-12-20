@@ -280,3 +280,61 @@ def only_call_config(cfg, call: str) -> dict:
     cfg['enabled'] = True
     cfg['calls'] = {'mode': 'show', 'patterns': [pattern], 'fields': list(CALL_FIELDS)}
     return cfg
+
+
+# ---- Quick filter bar above the text monitor (GUI-71 / plan GUI-Ausbau §1) ----
+# Frame-type presets of the bar: name -> ctl part of the filter config. 'all' = frame type part off.
+QUICK_PRESETS = {
+    'all':   {'mode': 'off', 'types': []},
+    'ui':    {'mode': 'show', 'types': ['UI']},
+    'no_ui': {'mode': 'hide', 'types': ['UI']},
+    'no_su': {'mode': 'hide', 'types': ['S', 'U']},
+    'i_ui':  {'mode': 'show', 'types': ['I', 'UI']},
+}
+QUICK_ORDER = ('all', 'ui', 'no_ui', 'no_su', 'i_ui')
+QUICK_CUSTOM = 'custom'      # the dialog set something the presets cannot show
+HIDE_PREFIX = '-'            # '-MD1*, TEST01' in the call field = hide these calls
+
+
+def quick_calls_text(cfg) -> str:
+    """Call part of a filter config as text for the bar: 'MD1*, TEST01', '-MD1*' (hide) or ''."""
+    calls = normalize(cfg)['calls']
+    if calls['mode'] == 'off' or not calls['patterns']:
+        return ''
+    text = ', '.join(calls['patterns'])
+    return HIDE_PREFIX + text if calls['mode'] == 'hide' else text
+
+
+def quick_preset(cfg) -> str:
+    """Name of the preset that matches the frame type part, else QUICK_CUSTOM."""
+    ctl = normalize(cfg)['ctl']
+    if ctl['mode'] == 'off' or not ctl['types']:
+        return 'all'
+    for name in QUICK_ORDER:
+        want = QUICK_PRESETS[name]
+        if want['mode'] == ctl['mode'] and set(want['types']) == set(ctl['types']):
+            return name
+    return QUICK_CUSTOM
+
+
+def quick_config(cfg, calls_text=None, preset=None) -> dict:
+    """The filter config after an input in the bar. ``calls_text`` None = keep the call part, '' = call part off,
+    else 'show' these calls (prefix '-' = 'hide'), in all call fields unless the dialog chose fields.
+    ``preset`` None or QUICK_CUSTOM = keep the frame type part. PID part stays. A change switches the filter on;
+    nothing left to filter (no calls, preset 'all', no PID rule) switches it off."""
+    cfg = normalize(cfg)
+    if calls_text is not None:
+        text = str(calls_text).strip()
+        mode = 'show'
+        if text.startswith(HIDE_PREFIX):
+            mode, text = 'hide', text[len(HIDE_PREFIX):]
+        patterns = parse_patterns(text)
+        if patterns:
+            cfg['calls']['mode'], cfg['calls']['patterns'] = mode, patterns
+        else:
+            cfg['calls']['mode'], cfg['calls']['patterns'] = 'off', []
+    if preset in QUICK_PRESETS:
+        cfg['ctl'] = copy.deepcopy(QUICK_PRESETS[preset])
+    if calls_text is not None or preset in QUICK_PRESETS:
+        cfg['enabled'] = MonitorFilter(dict(cfg, enabled=True)).active
+    return cfg

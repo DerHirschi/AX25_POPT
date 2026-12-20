@@ -26,6 +26,8 @@ from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
+from cfg.string_tab_wizard import STR_TABLE_WIZARD
+from cfg.string_tab_userdb import STR_TABLE_USERDB
 
 STR_TABLE = {
     #  GER
@@ -830,6 +832,18 @@ STR_TABLE = {
         'Tutte le stazioni vengono disconnesse',
         'Все станции отключаются',
         'Всі станції відключаються'),
+
+    'port_disco2': (
+        'Die Stationen auf Port {} werden getrennt, der Port startet neu',
+        'The stations on port {} are disconnected, the port restarts',
+        'De stations op poort {} worden losgekoppeld, de poort start opnieuw',
+        'Les stations du port {} sont déconnectées, le port redémarre',
+        'Stanice na portu {} se odpojují, port se restartuje',
+        'Stacje na porcie {} są rozłączane, port uruchamia się ponownie',
+        'As estações na porta {} estão a ser desligadas, a porta reinicia',
+        'Le stazioni sulla porta {} vengono disconnesse, la porta si riavvia',
+        'Станции на порту {} отключаются, порт перезапускается',
+        'Станції на порту {} відключаються, порт перезапускається'),
 
     'OK': (
         'OK',
@@ -6869,6 +6883,10 @@ STR_TABLE.update(STR_TABLE_STAT)
 STR_TABLE.update(STR_TABLE_BBS)
 # DEV-Direwolf (Direwolf-Port in the port settings): complete rows incl. ESP, see cfg/string_tab_direwolf.py
 STR_TABLE.update(STR_TABLE_DIREWOLF)
+# DEV-Wizard (guided setup): complete rows incl. ESP, see cfg/string_tab_wizard.py
+STR_TABLE.update(STR_TABLE_WIZARD)
+# DEV-UserDB (R1 rights level editor): complete rows incl. ESP, see cfg/string_tab_userdb.py
+STR_TABLE.update(STR_TABLE_USERDB)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

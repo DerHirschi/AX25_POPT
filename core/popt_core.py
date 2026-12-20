@@ -22,6 +22,7 @@ from poptGPIO.poptGPIO_main import poptGPIO_main
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
 from sound.popt_sound import SOUND
 from sql_db.db_main import SQL_Database
+from core.db_nightjob import DbNightJob
 from UserDB.UserDBmain import USER_DB
 from ax25.ax25_util.ax25Statistics import MH
 from ax25aprs.aprs_station import APRSmain
@@ -81,6 +82,9 @@ class PoPTCore(object):
         self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
         # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
         self._shutdown                  = ShutdownCoordinator()
+        # Nightly DB backup/quick_check (data plan S4), worker thread, SQLite only
+        self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False))
+        self._shutdown.register(self._db_nightjob.shutdown_step)
         #######################################################
         # Init UserDB
         self._userDB        = USER_DB
@@ -399,8 +403,9 @@ class PoPTCore(object):
             MON_DECODER.feed(ax25frame_conf)
         except Exception as e:
             logger.warning(f"PRP-Mon decoder: {e}")
-        # GUI Monitor
-        self._monitor_buffer.buffer_write(dict(ax25frame_conf))
+        # GUI Monitor: without GUI nobody reads it (it would only fill up and report drops every minute)
+        if self._gui_app or self._gui is not None:
+            self._monitor_buffer.buffer_write(dict(ax25frame_conf))
         # PRP Monitor
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
@@ -454,6 +459,14 @@ class PoPTCore(object):
             dropped = buf.get_dropped(reset=True)
             if dropped:
                 logger.warning(f"PH: {name} buffer full (max {buf.maxlen}), {dropped} frames dropped")
+
+    def db_nightjob_task(self):
+        """ 30 Sec Task: starts the nightly DB backup/check when due (worker thread) """
+        self._db_nightjob.task()
+
+    def get_db_nightjob(self):
+        """ get_status(), add_listener(cb) - see core/db_nightjob.py """
+        return self._db_nightjob
 
     def get_shutdown_coordinator(self):
         """ register(ShutdownStep), add_listener(cb) - see core/shutdown_steps.py """

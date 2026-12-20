@@ -37,6 +37,44 @@ def format_hexstr(inp):
         return '{:02x}'.format(int(inp, 16))
     return ''
 
+def encode_frmr_info(rejected_ctl: bytes, vs: int, vr: int, cr: bool,
+                     w=False, x=False, y=False, z=False, modulo=8) -> bytes:
+    """
+    FRMR information field (AX.25 2.0 / 2.2 Spec-98 4.3.3.9; PE1CHL EXTENDED.txt p. 3):
+      modulo 8  : 3 octets  [rejected ctl] [V(R) C/R V(S) 0] [0000 ZYXW]
+      modulo 128: 5 octets  [rejected ctl 1] [rejected ctl 2] [V(S) 0] [V(R) C/R] [0000 ZYXW]
+    A rejected U frame (one control octet) goes into the first octet, the second one is 0 (modulo 128).
+    Codec only: PoPT does not send FRMR (2.2 Spec-J removed it), but must read it from 2.0 stations.
+    """
+    rejected_ctl = bytes(rejected_ctl)
+    flags = (0x01 if w else 0) | (0x02 if x else 0) | (0x04 if y else 0) | (0x08 if z else 0)
+    if modulo == 128:
+        ctl = (rejected_ctl + b'\x00\x00')[:2]
+        return ctl + bytes([(vs & 0x7F) << 1, ((vr & 0x7F) << 1) | (0x01 if cr else 0), flags])
+    if modulo != 8:
+        raise ValueError(f'modulo {modulo}')
+    ctl = (rejected_ctl + b'\x00')[:1]
+    return ctl + bytes([((vr & 0x07) << 5) | (0x10 if cr else 0) | ((vs & 0x07) << 1), flags])
+
+
+def decode_frmr_info(info: bytes, modulo=8):
+    """ Inverse of encode_frmr_info(): dict(rejected_ctl, vs, vr, cr, w, x, y, z) or None if the length
+    does not fit the modulus (3 / 5 octets). Never raises. """
+    try:
+        info = bytes(info)
+        if modulo == 128 and len(info) == 5:
+            ctl, vs, vr, cr, flags = info[:2], info[2] >> 1, info[3] >> 1, bool(info[3] & 0x01), info[4]
+        elif modulo == 8 and len(info) == 3:
+            ctl, vs, vr, cr, flags = info[:1], (info[1] >> 1) & 0x07, info[1] >> 5, bool(info[1] & 0x10), info[2]
+        else:
+            return None
+        return dict(rejected_ctl=ctl, vs=vs, vr=vr, cr=cr,
+                    w=bool(flags & 0x01), x=bool(flags & 0x02), y=bool(flags & 0x04), z=bool(flags & 0x08))
+    except Exception as ex:     # noqa: helper for monitor/L2, must never break the RX path
+        logger.debug(f'FRMR info: {ex}')
+    return None
+
+
 def decode_FRMR(ifield):
     if len(ifield) != 3:
         logger.warning(f"FRMR received with invalid I-field length {len(ifield)}")
@@ -175,6 +213,7 @@ class CByte:
         self.pid = False             # Next Byte PID Field Trigger
         self.info = False            # Info Field Trigger
         self.hex = 0xff              # Input as Hex
+        self.modulo = 8              # 8 or 128 (EAX.25): I and S frames get two control octets at 128
         self.pac_types = {
             0x3f: self.SABMcByte,
             0x53: self.DISCcByte,
@@ -186,6 +225,9 @@ class CByte:
 
     def enc_cbyte(self):    # Just if not standard Packets (pac_types)
         # if self.hex not in self.pac_types.keys():
+        if self.modulo == 128 and self.flag in ('I', 'RR', 'RNR', 'REJ', 'SREJ'):
+            self._enc_cbyte128()
+            return
         ret = ''.zfill(8)
         if self.pf:
             ret = ret[:3] + '1' + ret[4:]
@@ -206,10 +248,12 @@ class CByte:
             elif self.flag == 'SREJ':
                 ret = ret[:4] + '11' + ret[-2:]
         # U Block   should have static hex ( self.pac_types ) but for special reasons.
-        elif self.flag in ['SABM', 'DISC', 'DM', 'UA', 'FRMR', 'UI', 'TEST', 'XID']:
+        elif self.flag in ['SABM', 'SABME', 'DISC', 'DM', 'UA', 'FRMR', 'UI', 'TEST', 'XID']:
             ret = ret[:-2] + '11'
             if self.flag == 'SABM':
                 ret = '001' + ret[3] + '11' + ret[-2:]
+            elif self.flag == 'SABME':     # EAX.25 connect request (0x6F / 0x7F)
+                ret = '011' + ret[3] + '11' + ret[-2:]
             elif self.flag == 'DISC':
                 ret = '010' + ret[3] + '00' + ret[-2:]
             elif self.flag == 'DM':
@@ -298,6 +342,49 @@ class CByte:
                 else:
                     raise AX25DecodingERROR(reason=f'unknown U frame control byte {hex(in_byte)}')
 
+    def _enc_cbyte128(self):
+        """ modulo 128 (AX.25 2.2 fig. 4.2b/4.3b), first octet sent first:
+        I: [N(S) 0] [N(R) P]    S: [0000 SS 01] [N(R) P/F]    N(S)/N(R) 0..127.
+        self.hex holds both octets ('0x' + 4 hex digits), encode_ax25frame() writes them in that order. """
+        nr = max(min(int(self.nr), 127), 0)
+        b1 = (nr << 1) | (0x01 if self.pf else 0)
+        if self.flag == 'I':
+            ns = max(min(int(self.ns), 127), 0)
+            b0 = ns << 1
+        else:
+            b0 = (('RR', 'RNR', 'REJ', 'SREJ').index(self.flag) << 2) | 0x01
+        self.hex = f'0x{(b0 << 8) | b1:04x}'
+        self._set_mon_str128()
+
+    def dec_cbyte128(self, b0: int, b1: int):
+        """ Two control octets of an I or S frame of a modulo-128 connection. The caller decides that
+        the frame is I/S (b0 bit 0 = 0 or bits 1..0 = 01); U frames keep dec_cbyte(). The reserved bits
+        7..4 of an S frame's first octet are ignored (HDLC: set to 0, not checked by the receiver). """
+        b0, b1 = int(b0), int(b1)
+        self.modulo = 128
+        self.hex = f'0x{(b0 << 8) | b1:04x}'
+        self.pf = bool(b1 & 0x01)
+        self.nr = b1 >> 1
+        if not b0 & 0x01:
+            self.type, self.flag = 'I', 'I'
+            self.ns = b0 >> 1
+            self.pid, self.info = True, True
+        elif b0 & 0x03 == 0x01:
+            self.type = 'S'
+            self.flag = ('RR', 'RNR', 'REJ', 'SREJ')[(b0 >> 2) & 0x03]
+            self.ns = -1
+            self.pid, self.info = False, False
+        else:
+            raise AX25DecodingERROR(reason=f'U frame control byte {hex(b0)} given as modulo 128')
+        self._set_mon_str128()
+
+    def _set_mon_str128(self):
+        """ 'I<N(R)>,<N(S)>+' / 'RR<N(R)>-': with a comma, N(S) and N(R) can have three digits """
+        if self.flag == 'I':
+            self.mon_str = f'I{self.nr},{self.ns}' + bl2str(self.pf)
+        else:
+            self.mon_str = f'{self.flag}{self.nr}' + bl2str(self.pf)
+
     def validate_c(self):
         if self.hex == 0xff:
             logger.debug('C_Byte validator: 0xff')
@@ -353,6 +440,17 @@ class CByte:
         self.hex = hex(0x3f)
         self.type = 'U'
         self.flag = 'SABM'
+        self.pf = True
+        self.cmd = True
+        self.pid = False
+        self.info = False
+        self.mon_str = self.flag + bl2str(self.pf)
+
+    def SABMEcByte(self):
+        """ EAX.25 (modulo 128) connect request; not in pac_types: 0x7F decodes via dec_cbyte() """
+        self.hex = hex(0x7f)
+        self.type = 'U'
+        self.flag = 'SABME'
         self.pf = True
         self.cmd = True
         self.pid = False
@@ -516,6 +614,57 @@ class PIDByte:
         self.escape = True
 
 
+RBIT_EAX  = 0x40    # SSID octet of the SOURCE: cleared = frame of a modulo-128 connection (PE1CHL, EXTENDED.txt)
+RBIT_DAMA = 0x20    # SSID octet of the SOURCE: cleared = sent by a DAMA master (PE1CHL, TNN)
+_KNOWN_PIDS  = frozenset(PIDByte().pac_types.keys())
+
+
+def decode_eax_view(raw: bytes, ctl_index: int):
+    """
+    Passive modulo-128 reading of an I or S frame (AX.25 2.2 fig. 4.2b/4.3b): two control octets,
+    first octet sent first. Only for the monitor and the MH list: the L2 path keeps decoding modulo 8
+    (an own connection is always modulo 8). Returns a dict or None if the bytes do not fit
+    modulo 128 (U frame, too short, reserved bits of an S frame set, implausible PID). Never raises.
+    I frame PID check: read as modulo 128 only if the modulo-128 PID (3rd octet) is a known PID or
+    the modulo-8 PID (2nd octet) is not; a plain modulo-8 frame (e.g. PID 0xF0 + text) stays None.
+    """
+    try:
+        raw = bytes(raw)
+        if len(raw) < ctl_index + 2:
+            return None
+        b0, b1 = raw[ctl_index], raw[ctl_index + 1]
+        if b0 & 0x03 == 0x03:                   # U frame: one control octet at modulo 128 too
+            return None
+        ctl = CByte()
+        ctl.dec_cbyte128(b0, b1)
+        view = dict(modulo=128, type=ctl.type, flag=ctl.flag, pf=ctl.pf, nr=ctl.nr, ns=ctl.ns,
+                    ctl_hex=ctl.hex, mon_str=ctl.mon_str,
+                    pid_hex='0x0', pid_flag='', payload=b'', payload_len=0, netrom_cfg={})
+        if ctl.type == 'I':                     # I frame: N(S) 0 | N(R) P
+            if len(raw) < ctl_index + 3:
+                return None
+            if raw[ctl_index + 2] not in _KNOWN_PIDS and b1 in _KNOWN_PIDS:
+                return None
+            pid = PIDByte()
+            pid.decode(raw[ctl_index + 2])
+            payload = raw[ctl_index + 3:]
+            view.update(pid_hex=hex(pid.hex), pid_flag=str(pid.flag),
+                        payload=payload, payload_len=len(payload))
+            if pid.hex == 0xCF:
+                try:
+                    view['netrom_cfg'] = NetRom_decode_I(ax25_payload=bytearray(payload))
+                except Exception:   # noqa: shown as binary, like the modulo-8 path
+                    view['netrom_cfg'] = {}
+            return view
+        # S frame: 0000 SS01 | N(R) P/F; reserved bits set or trailing bytes -> not modulo 128
+        if b0 & 0xF0 or len(raw) != ctl_index + 2:
+            return None
+        return view
+    except Exception as ex:     # noqa: a monitor helper must never break the RX path
+        logger.debug(f'EAX view: {ex}')
+    return None
+
+
 class AX25Frame:
     def __init__(self, conf=None):
         if conf is None:
@@ -545,8 +694,40 @@ class AX25Frame:
         self.data_bytes     = bytearray()                                # AX25-Frame decoded Raw-Data
         self._validate_err  = ''                                         # reason of the last failed _validate()
         self._netrom_cfg    = {}
+        # 8, or 128 for a frame of an EAX.25 connection: set by the caller (the connection knows it,
+        # the frame does not; EXTENDED.txt, Dire Wolf lm_data_indication). Default 8 = as before.
+        self.modulo         = 8
+        self.frmr_info      = None                                       # decode_frmr_info() of a received FRMR
+        # reserved bits of the source SSID (passive, monitor/MH only): see _set_rbit_hints()
+        self.eax_hint       = False
+        self.dama_hint      = False
+        self.eax_view       = None
+
+    def _set_rbit_hints(self):
+        """ PE1CHL: source SSID bit 0x40 cleared = modulo-128 frame, bit 0x20 cleared = DAMA master.
+        Only information for stations that monitor; nothing in L2 depends on it.
+        Both bits cleared ('00') counts as unknown: old TNC firmware, trackers and some KISS software
+        send the reserved bits as 0 (SSID octet 0x60 masked to 0x00), so '00' gives no hint at all.
+        Linux EAX is '01', a DAMA master '10'. """
+        r_bits = str(self.from_call.r_bits or '11').zfill(2)
+        self.eax_hint  = r_bits == '01'
+        self.dama_hint = r_bits == '10'
+        self.eax_view  = None
+        if self.eax_hint and self.ctl_byte.type in ('I', 'S'):
+            self.eax_view = decode_eax_view(self.data_bytes, 14 + 7 * len(self.via_calls))
 
     def get_frame_conf(self):
+        conf = self._get_frame_conf()
+        # keys only when a reserved bit is cleared: frames with both bits set give the same dict as before
+        if self.eax_hint:
+            conf['eax'] = copy.deepcopy(self.eax_view)
+        if self.dama_hint:
+            conf['dama'] = True
+        if self.modulo == 128:
+            conf['modulo'] = 128
+        return conf
+
+    def _get_frame_conf(self):
 
         return copy.deepcopy(dict(
             uid=str(self.addr_uid),
@@ -642,7 +823,13 @@ class AX25Frame:
                 if ca.call_str == self.digi_call:
                     tr = False
 
-    def decode_ax25frame(self, raw_data=b''):
+    def decode_ax25frame(self, raw_data=b'', modulo=8):
+        """ modulo: 8 (default, everything up to now) or 128 for a frame of an own EAX.25 connection:
+        I and S frames then have two control octets, U frames one (AX.25 2.2 4.2). """
+        if modulo not in (8, 128):
+            raise AX25DecodingERROR(self, f'modulo {modulo}')
+        self.modulo = modulo
+        self.ctl_byte.modulo = modulo
         if not raw_data:
             raise AX25DecodingERROR(self, 'no data')
         if len(raw_data) < 15:
@@ -676,7 +863,11 @@ class AX25Frame:
         index = 7 * n
         # Dec C-Byte
         try:
-            self.ctl_byte.dec_cbyte(self.data_bytes[index])
+            if modulo == 128 and self.data_bytes[index] & 0x03 != 0x03:
+                self.ctl_byte.dec_cbyte128(self.data_bytes[index], self.data_bytes[index + 1])
+                index += 1
+            else:
+                self.ctl_byte.dec_cbyte(self.data_bytes[index])
         except AX25DecodingERROR as e:
             raise AX25DecodingERROR(self, f'{e.reason or "control field"} '
                                           f'({self.from_call.call_str}>{self.to_call.call_str})')
@@ -698,7 +889,11 @@ class AX25Frame:
         if self.ctl_byte.info:
             index += 1
             if self.ctl_byte.flag == 'FRMR':
-                self.payload = decode_FRMR(self.data_bytes[index:])
+                self.frmr_info = decode_frmr_info(self.data_bytes[index:], modulo)
+                if modulo == 128:
+                    self.payload = bytes(self.data_bytes[index:])
+                else:
+                    self.payload = decode_FRMR(self.data_bytes[index:])
             else:
                 self.payload = self.data_bytes[index:]
             self.data_len = len(self.payload)
@@ -710,6 +905,7 @@ class AX25Frame:
             raise AX25DecodingERROR(self, f'invalid {self._validate_err}')
 
         self._decode_netrom()
+        self._set_rbit_hints()
 
 
     def _decode_netrom(self):
@@ -751,6 +947,12 @@ class AX25Frame:
             self.from_call.c_bit = True
         # Set Stop Bit
         self._set_stop_bit()
+        # EAX.25: bit 0x40 of the source SSID cleared in every frame of a modulo-128 connection, only a
+        # hint for monitoring stations (PE1CHL EXTENDED.txt p. 3; Linux does the same, U frames included).
+        # Modulo 8 leaves the bits alone: digipeated foreign frames keep theirs.
+        if self.modulo == 128:
+            self.from_call.r_bits = '0' + str(self.from_call.r_bits or '11').zfill(2)[1]
+        self.ctl_byte.modulo = self.modulo
         # Encode Address Fields
         try:
             self.to_call.enc_call()
@@ -777,7 +979,11 @@ class AX25Frame:
         self._digi_set_h_bits()
         # C Byte
         self.ctl_byte.enc_cbyte()
-        self.data_bytes += format_hexstr(self.ctl_byte.hex).encode()
+        ctl_hex = self.ctl_byte.hex
+        if isinstance(ctl_hex, str) and len(ctl_hex) == 6:     # modulo 128: two octets, keep a leading 00
+            self.data_bytes += ctl_hex[2:].encode()
+        else:
+            self.data_bytes += format_hexstr(ctl_hex).encode()
         # PID
         if self.ctl_byte.pid:
             self.data_bytes += format_hexstr(self.pid_byte.hex).encode()
@@ -804,6 +1010,7 @@ class AX25Frame:
         self._build_uid(dec=False)
         # NET/ROM content of own frames for the monitor (TX was shown as <BIN> before)
         self._decode_netrom()
+        self._set_rbit_hints()     # digipeated foreign frames keep their reserved bits
         # Replace Kiss Flags with Kiss ESC ( C0 > DB DC )
         # self.hexstr = arschloch_kiss_frame(self.hexstr)
 

@@ -81,8 +81,8 @@ class SystemSchemaFrame(ttk.Frame):
         self._sec_snap: Optional[dict] = None
         if theme is not None:          # 'dark' | 'theme' | 'window' (ttk colours of the host window)
             style = 'dark' if theme == 'dark' else 'theme'
-        if source is None and win is not None:
-            source = SchemaSources(gui_root.get_PH_mainGUI(), POPT_CFG).collect
+        if source is None and (win is not None or (compact and hasattr(gui_root, 'get_PH_mainGUI'))):
+            source = SchemaSources(gui_root.get_PH_mainGUI(), POPT_CFG).collect      # SY7: side tab reads live too
         self._source = source
         self._demo = source is None
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
@@ -103,9 +103,12 @@ class SystemSchemaFrame(ttk.Frame):
         if win is not None:          # tab: no manager tasker, own loop
             self.bind('<Destroy>', self._on_destroy, add='+')
             self._loop_id = self.after(200, self._tab_loop)
-        if compact:
+        self._compact = compact
+        if compact:                 # SY7: only the boxes; a click opens the full window
             self.canvas.pack(fill='both', expand=True)
             self._tree = None
+            self._detail_var = tk.StringVar(self, value='')
+            self._hint_var = tk.StringVar(self, value='')
             return
         right = ttk.Frame(self)
         right.pack(side='right', fill='y', padx=4, pady=4)
@@ -270,6 +273,9 @@ class SystemSchemaFrame(ttk.Frame):
         self._hint_var.set(self._tr('sy_monitor_reset'))
 
     def _on_pick(self, kind: str, ident: str):
+        if getattr(self, '_compact', False):
+            self._open_full()
+            return
         if self._view is None:
             return
         if kind == 'sec':
@@ -280,6 +286,12 @@ class SystemSchemaFrame(ttk.Frame):
                 return
             kind = 'edge'
         self._detail_var.set(pick_detail(kind, ident, self._view, self._tr))
+
+    def _open_full(self):
+        """Compact view (side tab): open the system schema window or bring it to the front."""
+        manager = getattr(self._gui_root, 'toplevel_manager', None)
+        if manager is not None and hasattr(manager, 'open_window'):
+            manager.open_window('system_schema')
 
     def _on_style(self):
         self.canvas.set_style('theme' if self._style_var.get() else 'dark')
