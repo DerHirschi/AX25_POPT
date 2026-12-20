@@ -51,8 +51,13 @@ Neu:
   und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). In allen Frames dieser
   Verbindung ist Bit 0x40 der Absender-SSID gelöscht (PE1CHL, damit Mitleser und TNN sie erkennen). Ein SABM setzt
   die Verbindung wieder auf Modulo 8. Abschalten je Port mit parm_eax_mode = 'off' (dann DM wie bisher); in den
-  Port-Einstellungen folgt der Schalter. Selbst SABME senden kommt später. Gilt für SABME auch auf bestehenden
-  Verbindungen (Neuaufbau der Verbindung durch die Gegenstelle).
+  Port-Einstellungen folgt der Schalter. Gilt für SABME auch auf bestehenden Verbindungen (Neuaufbau der
+  Verbindung durch die Gegenstelle).
+  Mit parm_eax_mode = 'try' ruft PoPT selbst mit SABME. Antwortet die Gegenstelle mit DM oder FRMR, ruft PoPT sofort
+  mit SABM nach (DM-Rückfall abschaltbar mit parm_eax_dm_fallback); kommt nach parm_eax_fallback_tries (2)
+  Versuchen keine Antwort, ebenfalls SABM. PoPT merkt sich 24 Stunden lang (nur im Speicher), welche Station
+  kein EAX kann, und ruft sie dann gleich mit SABM. 'only' ruft nur mit SABME. Standard bleibt 'accept': PoPT
+  ruft selbst weiter mit SABM.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer

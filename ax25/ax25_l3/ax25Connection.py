@@ -16,7 +16,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25Error import AX25DecodingERROR
-from ax25.ax25_l3.eax_config import normalize_eax_cfg
+from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
@@ -50,6 +50,9 @@ _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
 class AX25Conn:
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
+    _eax_sent = False       # last connect request was SABME (P3c/P3d)
+    _eax_tries = 0          # SABME sent on this connection
+    _eax_fallen = False     # eax_mode 'try' fell back to SABM
 
     def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
         """ AX25 L3 Connection
@@ -408,7 +411,53 @@ class AX25Conn:
 
     def set_modulo_from_ua(self):
         """ S2: the UA answers what we sent last, SABME (modulo 128) or SABM (8) """
-        self.set_modulo(128 if getattr(self, '_eax_sent', False) else 8)
+        if self._eax_sent:
+            eax_peer_set(self.to_call_str, True, time.time())
+        elif self._eax_fallen:
+            eax_peer_set(self.to_call_str, False, time.time())     # SABME unanswered, SABM taken: 2.0
+        self.set_modulo(128 if self._eax_sent else 8)
+
+    def _eax_wanted(self) -> bool:
+        """ P3d: connect (or reset the link) with SABME? """
+        cfg = self.eax_cfg()
+        mode = cfg['parm_eax_mode']
+        if mode == 'off' or self._eax_fallen:
+            return False
+        if self.modulo == 128 or mode == 'only':
+            return True                         # link reset of an EAX link; or EAX only
+        if mode != 'try':
+            return False
+        if eax_peer(self.to_call_str, time.time()) is False:
+            return False                        # known 2.0 station: no detour
+        if self._eax_tries >= cfg['parm_eax_fallback_tries']:
+            self.eax_fall_back('timeout')
+            return False
+        return True
+
+    def send_connect(self):
+        """ Connect request / link reset: SABME or SABM by eax_mode (P3d) """
+        if self._eax_wanted():
+            self.send_SABME()
+        else:
+            self.send_SABM()
+
+    def eax_fall_back(self, reason: str) -> bool:
+        """ 'try' (N14): SABME refused (DM, FRMR) or not answered ('timeout') -> SABM from now on.
+            False if there is nothing to fall back from (we sent SABM, mode not 'try', link reset of an
+            EAX link, DM fallback switched off). """
+        if not self._eax_sent or self._eax_fallen:
+            return False
+        cfg = self.eax_cfg()
+        if cfg['parm_eax_mode'] != 'try' or self.modulo == 128:
+            return False
+        if reason == 'DM' and not cfg['parm_eax_dm_fallback']:
+            return False
+        self._eax_fallen = True
+        self._eax_sent = False
+        if reason != 'timeout':
+            eax_peer_set(self.to_call_str, False, time.time())     # silence may just be a closed link
+        logger.info(f"Conn {self.uid}: EAX.25 to {self.to_call_str}: {reason}, falling back to SABM")
+        return True
 
     def k_max(self) -> int:
         """ frames in flight at most: the configured MaxFrame, clamped to the modulus (L5: a MaxFrame > 7
@@ -1530,6 +1579,7 @@ class AX25Conn:
     def send_SABME(self):
         """ EAX.25 connect request (modulo 128); a UA to it sets the link to 128 (S2) """
         self._eax_sent = True
+        self._eax_tries += 1
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.SABMEcByte()
         self.tx_buf_2send.append(new_axFrame)

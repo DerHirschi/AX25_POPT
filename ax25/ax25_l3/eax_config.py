@@ -26,6 +26,37 @@ EAX_BOOLS = dict(
 )
 
 
+# Capability of the peer (PLAN 3.1.4 "Fähigkeit merken", PE1CHL/Dire Wolf call list), so that 'try' does not
+# take the SABME detour every time. Memory only for now; MH / user DB later with their owners.
+EAX_PEER_TTL_S = 24 * 3600
+EAX_PEERS_MAX = 2000
+_eax_peers = {}     # call (with SSID) -> (time, True = answers SABME with UA, False = 2.0 only)
+
+
+def eax_peer(call: str, now: float):
+    """ True / False as last seen within EAX_PEER_TTL_S, else None (unknown) """
+    entry = _eax_peers.get(call)
+    if entry is None:
+        return None
+    if now - entry[0] > EAX_PEER_TTL_S:
+        _eax_peers.pop(call, None)
+        return None
+    return entry[1]
+
+
+def eax_peer_set(call: str, capable: bool, now: float):
+    if not call:
+        return
+    _eax_peers.pop(call, None)
+    _eax_peers[call] = (now, bool(capable))
+    while len(_eax_peers) > EAX_PEERS_MAX:
+        _eax_peers.pop(next(iter(_eax_peers)))
+
+
+def eax_peers_clear():
+    _eax_peers.clear()
+
+
 def getNew_eax_cfg() -> dict:
     cfg = dict(parm_eax_mode=EAX_MODE_DEFAULT)
     cfg.update({key: spec[0] for key, spec in EAX_LIMITS.items()})

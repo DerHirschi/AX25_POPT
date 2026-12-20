@@ -2,13 +2,14 @@
 EAX.25 in layer 2 (PLAN_PROTOKOLL P3): sequence numbers per connection modulo 8 or 128.
 Two real AX25Conn objects over the simulated channel of test_ax25_l2_two_station_sim. P3a only builds the
 modulus into the link (seq helpers, unACK, RTT, two-stage decoding, encoding of own frames; links set to
-128 by hand); P3c sets it up with SABME/UA (TestEaxSetup).
+128 by hand); P3c sets it up with SABME/UA, P3d calls with SABME and falls back to SABM (TestEaxSetup).
 """
 import unittest
 import unittest.mock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3.ax25Connection import K_MAX_MOD8, K_MAX_MOD128
+from ax25.ax25_l3.eax_config import EAX_PEER_TTL_S, eax_peer, eax_peer_set, eax_peers_clear
 from tests.test_ax25_l2_two_station_sim import Sim, SimConn, _data
 
 
@@ -124,26 +125,51 @@ class TestMod128Link(unittest.TestCase):
         self.assertIsNone(c._frame_for_modulo(short))
 
 
+def _b_cfg(test, **cfg):
+    """ port keys for the station created on the first received frame (B) """
+    orig = SimConn.__init__
+
+    def init(conn, *a, **k):
+        orig(conn, *a, **k)
+        if k.get('incoming', a[2] if len(a) > 2 else False):
+            conn._port_cfg.update(cfg)
+    patch = unittest.mock.patch.object(SimConn, '__init__', init)
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
+class ReSim(Sim):
+    """ Like the real port: a connection of B that ended (DM) is gone, the next frame makes a new one """
+
+    def step(self):
+        if self.b is not None and self.b.closed:
+            self.b = None
+        super().step()
+
+
+def _addr(call, c=False, last=False):
+    return bytes(ord(ch) << 1 for ch in call.ljust(6)) + bytes([(0x80 if c else 0) | 0x60 | (1 if last else 0)])
+
+
 class TestEaxSetup(unittest.TestCase):
-    """ P3c: SABME is accepted (eax_mode 'accept', default), the UA sets the caller to modulo 128 """
+    """ P3c: SABME is accepted (eax_mode 'accept', default), the UA sets the caller to modulo 128.
+        P3d: eax_mode 'try' calls with SABME and falls back to SABM (DM, FRMR, no answer); 'only' does not. """
 
-    def _sim_eax(self, b_mode=None, **kw):
-        sim = Sim(**kw)
-        sim.a.send_SABM = sim.a.send_SABME          # the caller tries EAX (P3d decides that by eax_mode)
-        if b_mode is not None:
-            orig = SimConn.__init__
+    def setUp(self):
+        eax_peers_clear()
+        self.addCleanup(eax_peers_clear)
 
-            def init(conn, *a, **k):
-                orig(conn, *a, **k)
-                conn._port_cfg['parm_eax_mode'] = b_mode
-            sim._b_patch = unittest.mock.patch.object(SimConn, '__init__', init)
-            sim._b_patch.start()
-            self.addCleanup(sim._b_patch.stop)
+    def _sim(self, a_mode='try', a_cfg=None, b_cfg=None, **kw):
+        if b_cfg:
+            _b_cfg(self, **b_cfg)
+        sim = ReSim(**kw)
+        sim.a._port_cfg['parm_eax_mode'] = a_mode
+        sim.a._port_cfg.update(a_cfg or {})
         return sim
 
     def test_sabme_ua_and_transfer(self):
         data = _data(3000, 7)
-        with self._sim_eax(maxframe=3) as sim:
+        with self._sim(maxframe=3) as sim:
             _connect(self, sim)
             self.assertEqual(sim.chan.mon()[:2], ['SABME+', 'UA+'])
             self.assertEqual((sim.a.modulo, sim.b.modulo), (128, 128))
@@ -151,15 +177,82 @@ class TestEaxSetup(unittest.TestCase):
             sim.a.tx_raw += data
             self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK))
             self.assertEqual(bytes(sim.b.rx_data), data)
+            self.assertIs(eax_peer('MD2BBB', sim.clock.time()), True)
 
-    def test_eax_off_answers_dm(self):
-        with self._sim_eax(b_mode='off') as sim:
+    def test_accept_calls_with_sabm(self):
+        with self._sim(a_mode='accept') as sim:
+            _connect(self, sim)
+            self.assertEqual(sim.chan.mon()[:2], ['SABM+', 'UA+'])
+            self.assertEqual((sim.a.modulo, sim.b.modulo), (8, 8))
+
+    def test_dm_falls_back_to_sabm(self):
+        with self._sim(b_cfg=dict(parm_eax_mode='off')) as sim:
+            _connect(self, sim)
+            self.assertEqual(sim.chan.mon()[:4], ['SABME+', 'DM+', 'SABM+', 'UA+'])
+            self.assertEqual((sim.a.modulo, sim.b.modulo, sim.a.parm_MaxFrame), (8, 8, 3))
+            self.assertIs(eax_peer('MD2BBB', sim.clock.time()), False)
+        with self._sim() as sim:                                 # known 2.0 station: SABM at once
+            _connect(self, sim)
+            self.assertEqual(sim.chan.mon()[:2], ['SABM+', 'UA+'])
+
+    def test_dm_fallback_off(self):
+        with self._sim(a_cfg=dict(parm_eax_dm_fallback=False), b_cfg=dict(parm_eax_mode='off')) as sim:
             self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=2000))
-            self.assertEqual(sim.chan.mon('B'), ['DM+'])
-            self.assertEqual(sim.a.l2_end_reason, 'busy')       # P3d: fallback to SABM instead
+            self.assertEqual(sim.chan.mon(), ['SABME+', 'DM+'])
+            self.assertEqual(sim.a.l2_end_reason, 'busy')
+
+    def test_only_does_not_fall_back(self):
+        with self._sim(a_mode='only', b_cfg=dict(parm_eax_mode='off')) as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=2000))
+            self.assertEqual(sim.chan.mon(), ['SABME+', 'DM+'])
+            self.assertEqual(sim.a.l2_end_reason, 'busy')
+
+    def test_silence_falls_back_after_tries(self):
+        """ a 2.0 station that ignores SABME (PoPT before P1 did): SABM after parm_eax_fallback_tries """
+        def ignore_sabme(src, conf, n):
+            return conf['ctl_mon_str'].startswith('SABME')
+        with self._sim(a_cfg=dict(parm_eax_fallback_tries=2), drop=ignore_sabme) as sim:
+            _connect(self, sim)
+            self.assertEqual(sim.chan.mon()[:4], ['SABME+', 'SABME+', 'SABM+', 'UA+'])
+            self.assertEqual((sim.a.modulo, sim.b.modulo), (8, 8))
+            self.assertIs(eax_peer('MD2BBB', sim.clock.time()), False)    # learned from the UA to SABM
+
+    def test_frmr_falls_back(self):
+        with Sim(with_b=False) as sim:
+            conn = SimConn('MD1AAA', 'MD2BBB', incoming=False)
+            conn._port_cfg['parm_eax_mode'] = 'try'
+            conn.send_connect()
+            self.assertTrue(conn._eax_sent)
+            conn.tx_buf_2send = []
+            frmr = AX25Frame()
+            frmr.decode_ax25frame(_addr('MD1AAA') + _addr('MD2BBB', c=True, last=True) + b'\x97\x6f\x00\x01')
+            conn.handle_rx(frmr)
+            out = []
+            for f in conn.tx_buf_2send:
+                f.encode_ax25frame()
+                out.append(bytes(f.data_bytes)[14])
+            self.assertEqual(out, [0x3F])                       # SABM, P=1
+            self.assertEqual((conn.l3_state_id, conn._eax_fallen), (2, True))
+            self.assertIs(eax_peer('MD2BBB', sim.clock.time()), False)
+
+    def test_link_reset_of_eax_link_uses_sabme(self):
+        with Sim(with_b=False):
+            conn = SimConn('MD1AAA', 'MD2BBB', incoming=False)
+            conn.set_modulo(128)                                # 'accept': the peer set the link up with SABME
+            conn.send_connect()
+            self.assertTrue(conn._eax_sent)
+            conn._port_cfg['parm_eax_mode'] = 'off'
+            conn.tx_buf_2send = []
+            conn.send_connect()
+            self.assertFalse(conn._eax_sent)
+
+    def test_peer_memory_expires(self):
+        eax_peer_set('MD2BBB', False, 1000.0)
+        self.assertIs(eax_peer('MD2BBB', 1000.0 + EAX_PEER_TTL_S), False)
+        self.assertIsNone(eax_peer('MD2BBB', 1001.0 + EAX_PEER_TTL_S))
 
     def test_sabm_after_eax_resets_to_mod8(self):
-        with self._sim_eax() as sim:
+        with self._sim() as sim:
             _connect(self, sim)
             sim.b.vr = 99
             sim.a._eax_sent = False

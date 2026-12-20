@@ -179,6 +179,12 @@ class TestStateTabGolden(unittest.TestCase):
         self.assertIn('send_UA ->5', snap['S01 a rx SABME pf=1 cmd=1'])
         # P3c: UA in S2 sets the modulus from what we sent (SABME 128, SABM 8)
         self.assertTrue(snap['S02 a rx UA pf=1 cmd=0'].startswith('set_modulo_from_ua'), snap['S02 a rx UA pf=1 cmd=0'])
+        # P3d: connect requests and link resets go through send_connect (SABME or SABM by eax_mode); DM and FRMR in
+        # S2 ask eax_fall_back first (here it declines: DM still ends the attempt as 'busy', FRMR does nothing)
+        self.assertEqual(snap['S02 a cron t1'], 'send_connect set_T1 n2=1')
+        self.assertTrue(snap['S02 a rx DM pf=1 cmd=0'].startswith("eax_fall_back('DM') send_sys_Msg_to_gui"))
+        self.assertIn("l2_end_reason='busy'", snap['S02 a rx DM pf=1 cmd=0'])
+        self.assertEqual(snap['S02 a rx FRMR pf=1 cmd=0'], "eax_fall_back('FRMR')")
         # S1 answers SABM with UA and goes to S5
         self.assertIn('send_UA ->5', snap['S01 a rx SABM pf=1 cmd=1'])
         # S5: DISC command is answered with UA, the link ends (state 1)

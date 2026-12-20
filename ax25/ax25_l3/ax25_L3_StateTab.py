@@ -71,7 +71,7 @@ class DefaultStat(object):
 
     def _rx_UA(self):
         if self.stat_index:
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
             self._ax25conn.set_T1()
             self._change_state(2)
 
@@ -80,7 +80,7 @@ class DefaultStat(object):
         if self.stat_index:
             """
             self._ax25conn.reset_conn() ####
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
             self._ax25conn.set_T1()
             self._change_state(2)
             """
@@ -289,13 +289,23 @@ class S2Aufbau(DefaultStat):  # INIT TX
         self._accept()
 
     def _rx_DM(self):
+        if self._eax_fall_back('DM'):
+            return
         self._reject()
 
     def _rx_FRMR(self):
-        pass
+        self._eax_fall_back('FRMR')
 
     def _rx_I(self):
         pass
+
+    def _eax_fall_back(self, reason: str) -> bool:
+        """ P3d: our SABME was refused - call again at once with SABM (eax_mode 'try') """
+        if not self._ax25conn.eax_fall_back(reason):
+            return False
+        self._ax25conn.send_connect()
+        self._ax25conn.set_T1()
+        return True
 
     def _accept(self):
         # print("S2 - ACCEPT")
@@ -316,7 +326,7 @@ class S2Aufbau(DefaultStat):  # INIT TX
 
     def _t1_fail(self):
         if self._ax25conn.n2 < self._ax25conn.parm_N2:
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
 
@@ -605,7 +615,7 @@ class S6sendREJ(DefaultStat):
         self._change_state(7)  # S7 Warten auf Final
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S7WaitForFinal(DefaultStat):
@@ -671,7 +681,7 @@ class S7WaitForFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S8SelfNotReady(DefaultStat):
@@ -914,7 +924,7 @@ class S11SelfNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S12DestNotReadyFinal(DefaultStat):
@@ -967,7 +977,7 @@ class S12DestNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S13BothNotReadyFinal(DefaultStat):
@@ -1018,7 +1028,7 @@ class S13BothNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S14sendREJselfNotReady(DefaultStat):  # TODO  /  / Testing
