@@ -14,7 +14,8 @@ user decision N35). The port threads call it; all state is under one lock.
   group's TXD (D0-3), and the guard covers the usual delay. Software cannot see the PTT.
 - TX choice (§2.5, D2): station_tx[call] > TX port held per station while the link is busy or
   was active within hold_idle_s > tx_mode ('primary', 'fixed', 'first_rx', 'last_rx' with
-  hysteresis, 'best' = member with most first copies in best_window_min). rx_only never sends.
+  hysteresis, 'best' = member with most first copies in best_window_min, 'distance' = member whose
+  distance band dist_km holds the station, else distance_fallback). rx_only never sends.
 - Station table: who is heard on which member (first copies, copies, only here), 24 h.
 - Config: portgroup_cfg_from_dualport() takes over the old dualPort_cfg; validate_groups()
   checks the rules in the core (only radio ports, one group per port, >= 2 members).
@@ -27,7 +28,10 @@ from collections import OrderedDict, deque
 logger = logging.getLogger(__name__)
 
 PORTGROUP_RADIO_TYPES = ('KISSSER', 'KISSTCP', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
-PORTGROUP_TX_MODES = ('primary', 'fixed', 'first_rx', 'last_rx', 'best')
+PORTGROUP_TX_MODES = ('primary', 'fixed', 'first_rx', 'last_rx', 'best', 'distance')
+DISTANCE_FALLBACK_MODES = ('last_rx', 'first_rx', 'best', 'primary')
+DIST_CACHE_S = 600            # distance per station: locators change seldom, no DB access per frame
+DIST_CACHE_MAX = 512
 
 DEDUP_MS_DEFAULT = 1500
 DEDUP_MS_MIN = 200
@@ -70,7 +74,50 @@ def default_group_cfg() -> dict:
         dedup_ms=DEDUP_MS_DEFAULT,
         echo_ms=ECHO_MS_DEFAULT,
         best_window_min=15,
+        # tx_mode 'distance' (PLAN_PROTOKOLL P5): {port_id: [min_km, max_km]}, max_km <= 0 = no limit.
+        # A station min_km <= d < max_km away goes to that member (first in member order).
+        dist_km={},
+        distance_fallback='last_rx',    # unknown locator / no band fits (user decision P-10)
     )
+
+
+def _dist_bands(val) -> dict:
+    """ {port_id: (min_km, max_km)} from the config; max_km <= 0 or None = no upper limit """
+    out = {}
+    for port_id, band in dict(val or {}).items():
+        port_id = _int(port_id, -1)
+        try:
+            lo, hi = band
+            lo = max(float(lo or 0), 0.0)
+            hi = float(hi) if hi not in (None, '') else 0.0
+        except (TypeError, ValueError):
+            continue
+        if port_id >= 0:
+            out[port_id] = (lo, hi if hi > 0 else 0.0)
+    return out
+
+
+def station_distance_km(call: str):
+    """
+    Distance own locator -> station locator (user DB) in km, None if one of them is unknown or invalid.
+    Default resolver of PortGroup for tx_mode 'distance'; PortGroup caches it per station. The
+    locators are self-reported, a 4-character locator is +-50 km.
+    """
+    try:
+        from cfg.popt_config import POPT_CFG
+        from UserDB.UserDBmain import USER_DB
+        from fnc.loc_fnc import locator_distance, locator_to_coordinates, clean_locator
+        own = clean_locator(POPT_CFG.get_guiCFG_locator() or '')
+        loc = clean_locator(USER_DB.get_locator(call) or '')
+        if not own or not loc:
+            return None
+        # center of a cell is never exactly 0/0: (0, 0) means invalid
+        if locator_to_coordinates(own) == (0, 0) or locator_to_coordinates(loc) == (0, 0):
+            return None
+        return float(locator_distance(own, loc))
+    except Exception as ex:     # noqa: the TX choice must never fail on a DB/locator problem
+        logger.debug(f"Port group: distance of {call}: {ex}")
+    return None
 
 
 def _int(val, default):
@@ -101,6 +148,9 @@ def normalize_group_cfg(cfg: dict) -> dict:
     new['hold_idle_s'] = max(_int(new['hold_idle_s'], 10), 0)
     new['tx_guard_ms'] = min(max(_int(new['tx_guard_ms'], int(TX_GUARD_S * 1000)), 0), TX_GUARD_MS_MAX)
     new['best_window_min'] = max(_int(new['best_window_min'], 15), 1)
+    new['dist_km'] = {p: [lo, hi] for p, (lo, hi) in _dist_bands(new.get('dist_km')).items() if p in members}
+    if new['distance_fallback'] not in DISTANCE_FALLBACK_MODES:
+        new['distance_fallback'] = 'last_rx'
     return new
 
 
@@ -161,8 +211,8 @@ def dualport_cfg_from_portgroup(groups: dict) -> dict:
             primary_port_id=prim,
             secondary_port_id=sec,
             tx_primary=not (mode == 'fixed' and cfg['tx_fixed'] == sec),
-            auto_tx=mode in ('first_rx', 'last_rx', 'best'),
-            auto_tx_mode=0 if mode == 'first_rx' else 1 if mode in ('last_rx', 'best') else 0,
+            auto_tx=mode in ('first_rx', 'last_rx', 'best', 'distance'),
+            auto_tx_mode=0 if mode == 'first_rx' else 1 if mode in ('last_rx', 'best', 'distance') else 0,
         )
     return old
 
@@ -222,7 +272,7 @@ def validate_groups(groups: dict, port_types: dict, warnings: list = None):
 def merge_dualport_edit(groups: dict, dual_cfg: dict) -> dict:
     """ The old Dual-Port window saved dual_cfg (2 ports each): portGroup_cfg from it WITHOUT losing what
     that window can not show (review R16 S6). An entry it shows unchanged keeps its group as it is
-    (3+ members, rx_only, station_tx, name, 'best', times); a changed one keeps those extras and takes
+    (3+ members, rx_only, station_tx, name, 'best'/'distance', times); a changed one keeps those extras and takes
     the new secondary/TX mode; an entry no longer there is deleted. """
     keys = ('primary_port_id', 'secondary_port_id', 'tx_primary', 'auto_tx', 'auto_tx_mode')
     old_groups = {normalize_group_cfg(c)['primary']: normalize_group_cfg(c) for c in dict(groups or {}).values()}
@@ -247,7 +297,7 @@ def merge_dualport_edit(groups: dict, dual_cfg: dict) -> dict:
             members.append(sec_new)
         if sec_old != sec_new and sec_old in old['members']:
             logger.info(f"Port group {prim}: Dual-Port window replaced port {sec_old} by port {sec_new}")
-        mode_shown = new['tx_mode'] == 'last_rx' and old['tx_mode'] == 'best'
+        mode_shown = new['tx_mode'] == 'last_rx' and old['tx_mode'] in ('best', 'distance')
         merged.update(members=members,
                       tx_mode=old['tx_mode'] if mode_shown else new['tx_mode'],
                       tx_fixed=new['tx_fixed'] if new['tx_mode'] == 'fixed' else old['tx_fixed'])
@@ -282,7 +332,7 @@ def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float
 
 
 class PortGroup:
-    def __init__(self, cfg: dict, clock=time.monotonic):
+    def __init__(self, cfg: dict, clock=time.monotonic, distance_fn=None):
         # monotonic: a wall clock step back (NTP) would push _air_until far into the future
         # and lock the whole group (review AX25-18)
         self.cfg = normalize_group_cfg(cfg)
@@ -303,6 +353,9 @@ class PortGroup:
         self._held = {}                 # call -> [port_id, t_last_tx, reason]
         self._station_prune_t = 0.0
         self.cfg_primary = self.cfg.get('cfg_primary', self.primary)   # key in portGroup_cfg
+        # tx_mode 'distance': call -> km or None; called OUTSIDE the lock, cached DIST_CACHE_S
+        self._distance_fn = distance_fn if distance_fn is not None else station_distance_km
+        self._dist_cache = OrderedDict()    # call -> (km or None, time)
 
     def update_cfg(self, cfg: dict):
         """ New config / other running members for this SAME group object: the TX lock state (who is
@@ -481,9 +534,49 @@ class PortGroup:
                 self._echo.popitem(last=False)
             return True
 
+    # ---------------------------------------------------------------- TX choice
+    def _refresh_distance(self, call: str):
+        """ tx_mode 'distance': distance of call into the cache if missing or older than DIST_CACHE_S.
+        The resolver (user DB, config) runs OUTSIDE the group lock: other members' RX/TX do not wait. """
+        ent = self._dist_cache.get(call)
+        if ent is not None and self._clock() - ent[1] < DIST_CACHE_S:
+            return
+        try:
+            km = self._distance_fn(call)
+            km = None if km is None else max(float(km), 0.0)
+        except Exception as ex:     # noqa: a bad resolver must not stop TX, fallback mode takes over
+            logger.debug(f"Port group {self.primary}: distance of {call}: {ex}")
+            km = None
+        with self._lock:
+            self._dist_cache.pop(call, None)
+            self._dist_cache[call] = (km, self._clock())
+            while len(self._dist_cache) > DIST_CACHE_MAX:
+                self._dist_cache.popitem(last=False)
+
+    def _distance_port(self, call: str):
+        """ member whose band holds the cached distance of call, or None """
+        ent = self._dist_cache.get(call)
+        km = ent[0] if ent is not None else None
+        if km is None:
+            return None
+        bands = _dist_bands(self.cfg['dist_km'])
+        for port_id in self.members:
+            band = bands.get(port_id)
+            if band is None or not self.can_tx(port_id):
+                continue
+            lo, hi = band
+            if lo <= km and (not hi or km < hi):
+                return port_id
+        return None
+
     def _mode_port(self, call: str):
         cfg, st = self.cfg, self._stations.get(call)
         mode = cfg['tx_mode']
+        if mode == 'distance':
+            port_id = self._distance_port(call)
+            if port_id is not None:
+                return port_id, 'distance'
+            mode = cfg['distance_fallback']
         if mode == 'fixed':
             return cfg['tx_fixed'], 'fixed'
         if mode in ('first_rx', 'last_rx', 'best') and st is not None:
@@ -506,9 +599,14 @@ class PortGroup:
         (port_id, reason) of the member that sends to call (§2.5). The choice is held per station
         while busy (the link has unacked or queued frames) or until hold_idle_s after its last TX:
         one link never jumps between members in the middle of a transfer (B6).
-        reason: 'station' | 'held' | 'fixed' | 'first_rx' | 'last_rx' | 'best' | 'primary'
+        reason: 'station' | 'held' | 'fixed' | 'first_rx' | 'last_rx' | 'best' | 'distance' | 'primary'
+        tx_mode 'distance': band of the station's distance (cached, resolver outside the lock); unknown
+        locator or no band -> distance_fallback. call is the next hop (first digi not yet repeated, else
+        the destination, ax25Port), so with digis the distance to the DIGI counts.
         """
         call = str(call or '')
+        if call and self.cfg['tx_mode'] == 'distance':
+            self._refresh_distance(call)
         with self._lock:
             now = self._clock()
             fixed = self.cfg['station_tx'].get(call)
@@ -572,9 +670,11 @@ class PortGroup:
                 tx_port, reason = (held[0], held[2]) if held else self._mode_port(call)
                 if not self.can_tx(tx_port):
                     tx_port, reason = self.primary, 'primary'
+                dist = self._dist_cache.get(call)
                 rows.append(dict(call=call, ports=dict(st['ports']), first=dict(st['first']),
                                  only_here=dict(st['only_here']), first_port=st['first_port'],
                                  last_port=st['last_port'], tx_port=tx_port, tx_reason=reason,
+                                 dist_km=dist[0] if dist is not None else None,
                                  age_s=max(self._clock() - st['last_rx'], 0.0)))
             rows.sort(key=lambda r: r['age_s'])
             return rows
