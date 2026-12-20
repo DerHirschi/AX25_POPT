@@ -164,7 +164,7 @@ Dateien
   Sysop                              → port.mesh_send_text(text, dest)
 
   Konsole: get_chat_log() – begrenzter Verlauf (300) mit Listenern, Tk-frei.
-  Anzeige: Fenster Mesh-Chat (§7); CLI folgt.
+  Anzeige: Fenster Mesh-Chat und CLI-Befehl MESH (§7).
   Grenzen: Gleitfenster je Absender und gesamt, auch für Sendungen.
   Security: Dienst 'meshtastic', ohne IP; Ereignisse 'not_allowed' und
   'rate_limit' (Details: node, call, reason, je max. 12 Zeichen);
@@ -188,7 +188,10 @@ Dateien
   Ergebnis ok|empty|no_port|bridge_off|offline|unknown_dest|limit|failed.
   Ziel-Knoten nur aus bridge_nodes. Fenster gui/mesh/guiMeshChat.py
   ('mesh_chat', Menü Tools → Mesh-Chat) holt alle 250 ms im Tk-Thread ab.
-  Sysop-CLI-Befehl MESH (Recht mesh_console) folgt nach Abstimmung.
+  CLI: cli/cli_commands/cli_cmd_mesh.py, Befehl MESH [port [S text | D call
+  text]], nur nach SYS-Login oder mit Recht mesh_console (Prüfung
+  DefaultCLI._mesh_console_ok auf feature/cli, im Handler erneut, fehlt sie:
+  verweigert). In keiner Rechte-Stufe, log_args='none' (Texte nie im Log).
 
 
 8. Nicht in Phase 1
