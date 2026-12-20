@@ -43,14 +43,31 @@ class TestL2AutoLoginOnlyOutgoing(unittest.TestCase):
 
     def test_only_the_requested_call(self):
         # KOORDINATION>CLI-52 (d): a node on the way fakes '*** connected to MD9BAD' -> to_call_str
-        # changes, but the user asked for MD1USR: no auto login (conn.requested_call, DEV-AX25)
-        for requested, ok in (('MD1USR', True), ('md1usr', True), (' MD1USR ', True), ('MD1USR-1', False),
-                              ('MD9BAD', False), ('', False), (None, False), (b'MD1USR', False)):
+        # changes, but the user asked for MD1USR: no auto login (conn.requested_call, DEV-AX25).
+        # SSID 0 is the same station; an empty target never matches.
+        for requested, ok in (('MD1USR', True), ('md1usr', True), (' MD1USR ', True), ('MD1USR-0', True),
+                              ('MD1USR-1', False), ('MD9BAD', False), ('', False)):
             c = self._cli('SYSOP', False, requested)
             self.assertEqual(c._baycom_auto_login(), ok, requested)
+
+    def test_without_requested_call_r18_rule(self):
+        # review R19 MUSS 1: a connection without requested_call (NET/ROM L4 session until DEV-NetRom
+        # has it, None, other types) keeps the r18 rule: outgoing yes, incoming no
+        for requested in (None, b'MD1USR'):
+            self.assertTrue(self._cli('SYSOP', False, requested)._baycom_auto_login(), requested)
+            self.assertFalse(self._cli('SYSOP', True, requested)._baycom_auto_login(), requested)
         c = self._cli('SYSOP', False)
-        c._connection = SimpleNamespace(is_incoming_conn=False)      # older connection: no attribute
-        self.assertFalse(c._baycom_auto_login())
+        c._connection = SimpleNamespace(is_incoming_conn=False)      # no attribute at all
+        self.assertTrue(c._baycom_auto_login())
+
+    def test_s6_stops_when_target_changed(self):
+        # the auto login runs (state 6); then '*** connected to MD9BAD' switches the call: no answer
+        c = self._cli('SYSOP', False, 'MD1USR')
+        self.assertTrue(c._baycom_auto_login())
+        c._to_call_str = 'MD9BAD'
+        c._StateManager.state_exec = lambda: ''
+        c._s6()
+        self.assertIsNone(c._sys_login)
 
     def test_overrides_stay_off(self):
         for typ in ('NODE', 'BOX', 'MCAST'):
