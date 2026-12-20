@@ -353,6 +353,9 @@ Neu:
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 Fixes:
+- Mehrkanal-TNC, Funkverhalten geändert: Die Slave-Ports (weitere TNC-Kanäle) empfingen nichts. Der Master
+  liest das Gerät und soll Frames der anderen Kanäle an deren Slave-Port geben, verwarf sie aber alle
+  (Bedingung vertauscht). Slave-Kanäle empfangen jetzt, Verbindungen über sie kommen zustande.
 - TNC2-Emulator: Startet die Gegenstelle eine EAX.25-Verbindung (Modulo 128) neu (SABME), meldet der Emulator
   jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
 - Routing-Alias auf eine TNC2-EMU-Station: Ein Connect auf den Alias wird jetzt mit DM abgelehnt (Logbuch-

@@ -6,6 +6,7 @@ import unittest
 from types import SimpleNamespace
 
 import cli  # noqa: F401  (import order: avoids circular imports)
+from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 
 
@@ -63,6 +64,36 @@ class TestSlaveRestart(unittest.TestCase):
         with self.assertLogs(level='ERROR'):
             self.slave(port_id=5)
         self.assertIs(self.table()[2], first)
+
+
+
+class TestMasterHandsRxToSlaves(unittest.TestCase):
+    """ Only the master reads the device: frames of a slave channel go to that slave (DEV-TNC M1) """
+    def setUp(self):
+        self.master = port(1, 0)
+        self.master.multi_ch_tnc = MultiChannelTNC(self.master, None)
+        self.got = []
+        s = port(4, 2, master=1)
+        s.multi_ch_process_rx_buf = self.got.append
+        s.multi_ch_tnc = MultiChannelTNC(s, SimpleNamespace(get_port_by_index=lambda i: self.master))
+        self.assertTrue(s.multi_ch_tnc.init_multi_channel_tnc())
+        self.slave = s
+
+    def test_slave_channel_reaches_the_slave(self):
+        buf = RxBuf()
+        buf.tnc_channel, buf.raw_data = 2, b'x'
+        self.assertTrue(self.master.multi_ch_tnc.multi_ch_rx(buf))
+        self.assertEqual(self.got, [buf])
+
+    def test_slave_and_plain_port_do_not_dispatch(self):
+        buf = RxBuf()
+        buf.tnc_channel = 2
+        self.assertFalse(self.slave.multi_ch_tnc.multi_ch_rx(buf))
+        plain = port(2, 0)
+        plain.port_get_port_cfg = lambda: dict(parm_kiss_multi_ch=False, parm_kiss_multi_master=-1)
+        plain_tnc = MultiChannelTNC(plain, None)
+        self.assertFalse(plain_tnc.multi_ch_rx(buf))
+        self.assertEqual(self.got, [])
 
 
 if __name__ == '__main__':
