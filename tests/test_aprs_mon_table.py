@@ -2,6 +2,7 @@
 time with arrow kept for new rows, filter on rows already shown, limit, clear."""
 import cli  # noqa: F401  (import order: avoids circular imports)
 import gc
+import random
 import time
 import tkinter as tk
 import unittest
@@ -66,11 +67,7 @@ class TestMonTable(unittest.TestCase):
         self.table.sort_by('dist')
         self.assertEqual(self.table.column_values('node_id'), ['MD2BBB', 'MD1AAA', 'MD3CCC'])
         self.assertTrue(self.table.tree.heading('dist', 'text').endswith('▼'))
-        self.add('MD4DDD', 12.0, 3)                                            # sorted in after RESORT_MS
-        end = time.monotonic() + 3
-        while time.monotonic() < end and self.table.column_values('node_id')[0] != 'MD4DDD':
-            self.root.update()
-            time.sleep(0.02)
+        self.add('MD4DDD', 12.0, 3)                                            # goes straight to its place (bisect)
         self.assertEqual(self.table.column_values('node_id'), ['MD4DDD', 'MD2BBB', 'MD1AAA', 'MD3CCC'])
         self.table.sort_by('rx_time')                                          # time: newest first
         self.assertEqual(self.table.column_values('node_id')[0], 'MD4DDD')
@@ -117,6 +114,73 @@ class TestMonTable(unittest.TestCase):
         table.set_filter(None)
         self.assertEqual(table.count(), 3000)
         self.assertLess(time.monotonic() - start, 10.0)
+
+
+class TestMonTableSortedInsert(unittest.TestCase):
+    """ GUI>APRS-7 #1: rows go to their place while sorted, the order equals a full sort """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+
+    def tearDown(self):
+        if hasattr(self, 'root'):
+            self.root.destroy()
+            self.__dict__.pop('table', None)
+            del self.root
+            gc.collect()
+
+    def make(self, keyed, max_rows=20000):
+        self.table = MonTable(self.root, COLS, keyed=keyed, max_rows=max_rows)
+        return self.table
+
+    def add(self, call, dist, n, port='1'):
+        pack = {'from': call, 'port_id': port, 'format': 'uncompressed', 'raw': f'{call}>APRS:!x'}
+        when = datetime(2026, 12, 20, 12, 0) + timedelta(seconds=n)
+        return self.table.add([call, port, dist, when], pack, key=call)
+
+    def full_sort_order(self):
+        """ the order a fresh full sort gives """
+        table = self.table
+        table._apply_sort()
+        return table.column_values('node_id')
+
+    def test_random_inserts_updates_and_filter_match_full_sort(self):
+        rnd = random.Random(7)
+        for keyed in (True, False):
+            for col, rev in (('dist', False), ('dist', True), ('node_id', False), ('rx_time', True)):
+                with self.subTest(keyed=keyed, col=col, rev=rev):
+                    table = self.make(keyed, max_rows=150)
+                    table.sort_by(col, reverse=rev)
+                    for n in range(400):
+                        call = f'MD{rnd.randint(1, 9)}{rnd.choice("ABC")}{rnd.choice("XYZ")}'
+                        dist = rnd.choice([-1, 0.5, 3, 3, 12, 80])               # ties and empty values
+                        self.add(call, dist, n, port=rnd.choice(['1', 'I-NET']))
+                        if n == 200:
+                            table.set_filter(APRSMonFilter({'source': 'rf'}))
+                    shown = table.column_values('node_id')
+                    self.assertEqual(len(table._siids), len(shown))
+                    self.assertEqual(shown, self.full_sort_order())
+                    table.destroy()
+
+    def test_ten_thousand_rows_add_is_fast(self):
+        table = self.make(False)
+        for n in range(10000):
+            self.add(f'MD{n % 10}X{n % 97}', float(n % 500), n)
+        table.sort_by('dist')
+        start = time.perf_counter()
+        for n in range(200):
+            self.add(f'MD5NEW{n}', float(n % 500) + 0.5, 20000 + n)
+        per_row = (time.perf_counter() - start) / 200
+        self.assertLess(per_row, 0.01, per_row)                 # was: 1 s full resort every 500 ms
+        start = time.perf_counter()
+        table.set_filter(APRSMonFilter({'calls': 'MD5*'}))
+        table.set_filter(None)
+        self.assertLess(time.perf_counter() - start, 1.0)       # was: 2 s for a filter reset while sorted
+        self.assertEqual(table.shown_count(), 10200)
 
 
 if __name__ == '__main__':

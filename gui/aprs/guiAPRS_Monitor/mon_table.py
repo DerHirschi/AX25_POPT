@@ -11,6 +11,7 @@
     Tk thread only (the monitor's tasker feeds it).
 """
 import tkinter as tk
+from bisect import bisect_left
 from collections import OrderedDict
 from datetime import datetime
 from tkinter import ttk
@@ -20,7 +21,6 @@ from gui.gui_classes.guiCL_tables import bind_deselect
 from fnc.str_fnc import get_strTab, tk_filter_bad_chars
 
 ARROW = {False: ' ▲', True: ' ▼'}
-RESORT_MS = 500             # while sorted: new rows are sorted in at most this often
 
 
 def fmt_rx_time(value, now: datetime = None) -> str:
@@ -59,6 +59,20 @@ def sort_value(kind: str, value):
     return (0, text.upper()) if text else (1, '')
 
 
+class _Rev:
+    """ reverses the order of a sort value (descending sort with bisect, which has no key= before 3.10) """
+    __slots__ = ('v',)
+
+    def __init__(self, v):
+        self.v = v
+
+    def __lt__(self, other):
+        return other.v < self.v
+
+    def __eq__(self, other):
+        return self.v == other.v
+
+
 class Col:
     """ column: id, header (string key or text), width, kind 'text' | 'num' | 'time', stretch, anchor """
     __slots__ = ('id', 'title', 'width', 'kind', 'stretch', 'anchor')
@@ -69,14 +83,16 @@ class Col:
 
 
 class _Row:
-    __slots__ = ('iid', 'key', 'raw', 'pack', 'shown')
+    __slots__ = ('iid', 'key', 'raw', 'pack', 'shown', 'seq', 'skey')
 
-    def __init__(self, iid, key, raw, pack):
+    def __init__(self, iid, key, raw, pack, seq=0):
         self.iid, self.key, self.raw, self.pack, self.shown = iid, key, raw, pack, True
+        self.seq = seq          # age: higher = newer (also the tie breaker of equal sort values)
+        self.skey = None        # its key in _skeys while the table is sorted and the row shown
 
 
 class MonTable(ttk.Frame):
-    def __init__(self, master, columns, keyed=False, max_rows=10000, icons=None, show_icons=True):
+    def __init__(self, master, columns, keyed=False, max_rows=10000, icons=None, show_icons=True, check_type=True):
         """ columns: [Col]; keyed: rows are replaced by key (station tables), else appended (packets);
         icons: {(symbol_table, symbol): PhotoImage} """
         super().__init__(master)
@@ -84,6 +100,7 @@ class MonTable(ttk.Frame):
         self.columns = list(columns)
         self._kind = {c.id: c.kind for c in self.columns}
         self.keyed = keyed
+        self.check_type = check_type    # False: station/object tables ignore the packet type filter
         self.max_rows = max_rows
         self._icons = icons or {}
         self._rows = OrderedDict()      # iid -> _Row, newest first in iteration order (see _order)
@@ -91,7 +108,10 @@ class MonTable(ttk.Frame):
         self._next_iid = 0
         self._filter = None             # APRSMonFilter or None
         self._sort = (None, False)      # (column id, reverse)
-        self._resort_id = None
+        # GUI>APRS-7 #1: while sorted, the shown rows in display order as two parallel lists; a new row
+        # goes to its place by bisect (no full resort under load), full sort only on click / set_filter
+        self._skeys = []
+        self._siids = []
         self.tree = ttk.Treeview(self, columns=[c.id for c in self.columns],
                                  show='tree headings' if show_icons else 'headings')
         ysb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.tree.yview)
@@ -132,12 +152,43 @@ class MonTable(ttk.Frame):
     def clear_sort(self):
         self._sort = (None, False)
         self._set_headings()
+        self._drop_sorted()
         self._reorder_by_age()
 
     def _sort_key(self, row):
-        key, _rev = self._sort
+        """ display order key: values (ascending or descending), empty values last, newest first on ties """
+        key, rev = self._sort
         idx = self._col_index(key)
-        return sort_value(self._kind.get(key, 'text'), row.raw[idx] if idx is not None else None)
+        group, value = sort_value(self._kind.get(key, 'text'), row.raw[idx] if idx is not None else None)
+        return group, (_Rev(value) if rev else value), -row.seq
+
+    def _drop_sorted(self):
+        self._skeys, self._siids = [], []
+        for row in self._rows.values():
+            row.skey = None
+
+    def _sorted_remove(self, row):
+        if row.skey is None:
+            return
+        pos = bisect_left(self._skeys, row.skey)
+        if pos < len(self._siids) and self._siids[pos] == row.iid:
+            del self._skeys[pos]
+            del self._siids[pos]
+        else:                                   # not expected; stay consistent anyway
+            try:
+                pos = self._siids.index(row.iid)
+                del self._skeys[pos]
+                del self._siids[pos]
+            except ValueError:
+                pass
+        row.skey = None
+
+    def _sorted_insert(self, row) -> int:
+        row.skey = self._sort_key(row)
+        pos = bisect_left(self._skeys, row.skey)
+        self._skeys.insert(pos, row.skey)
+        self._siids.insert(pos, row.iid)
+        return pos
 
     def _col_index(self, col_id):
         for i, col in enumerate(self.columns):
@@ -146,29 +197,20 @@ class MonTable(ttk.Frame):
         return None
 
     def _apply_sort(self):
-        self._resort_id = None
-        key, rev = self._sort
-        if key is None:
+        """ full sort: header click and set_filter only """
+        if self._sort[0] is None:
             return
-        shown = [r for r in self._rows.values() if r.shown]
-        groups = {0: [], 1: []}
-        for row in shown:
-            group, value = self._sort_key(row)
-            groups[group].append((value, row.iid))
-        ordered = sorted(groups[0], reverse=rev) + groups[1]      # empty values last in both directions
-        for index, (_v, iid) in enumerate(ordered):
-            self.tree.move(iid, '', index)
+        self._drop_sorted()
+        ordered = sorted(((self._sort_key(r), r) for r in self._rows.values() if r.shown),
+                         key=lambda item: item[0])
+        for skey, row in ordered:
+            row.skey = skey
+        self.tree.set_children('', *[r.iid for _k, r in ordered])   # one Tk call; others are detached
+        self._skeys = [k for k, _r in ordered]
+        self._siids = [r.iid for _k, r in ordered]
 
     def _reorder_by_age(self):
-        index = 0
-        for row in self._rows.values():
-            if row.shown:
-                self.tree.move(row.iid, '', index)
-                index += 1
-
-    def _schedule_resort(self):
-        if self._sort[0] is not None and self._resort_id is None:
-            self._resort_id = self.after(RESORT_MS, self._apply_sort)
+        self.tree.set_children('', *[r.iid for r in self._rows.values() if r.shown])
 
     # ---------------------------------------------------------------- rows
     def _display(self, raw):
@@ -196,7 +238,9 @@ class MonTable(ttk.Frame):
             iid = self._by_key.get(key)
             row = self._rows.get(iid) if iid is not None else None
         if row is not None:
-            row.raw, row.pack = list(raw), pack
+            self._sorted_remove(row)
+            self._next_iid += 1
+            row.raw, row.pack, row.seq = list(raw), pack, self._next_iid
             self._rows.move_to_end(row.iid, last=False)
             kw = {'values': values}
             if image is not None:
@@ -205,7 +249,7 @@ class MonTable(ttk.Frame):
         else:
             self._next_iid += 1
             iid = f'r{self._next_iid}'
-            row = _Row(iid, key, list(raw), pack)
+            row = _Row(iid, key, list(raw), pack, self._next_iid)
             self._rows[iid] = row
             self._rows.move_to_end(iid, last=False)
             if key is not None:
@@ -216,24 +260,26 @@ class MonTable(ttk.Frame):
             self.tree.insert('', 0, **kw)
         self._show_or_hide(row)
         self._trim()
-        self._schedule_resort()
         return row.iid
 
     def _wanted(self, row) -> bool:
-        return self._filter is None or row.pack is None or self._filter.matches(row.pack)
+        return self._filter is None or row.pack is None or self._filter.matches(row.pack, self.check_type)
 
     def _show_or_hide(self, row):
-        """ new or updated row: on top (sorted in later) or detached when the filter hides it """
+        """ new or updated row: on top, or at its place while sorted, or detached when the filter hides it """
         if self._wanted(row):
-            self.tree.move(row.iid, '', 0)
+            index = self._sorted_insert(row) if self._sort[0] is not None else 0
+            self.tree.move(row.iid, '', index)
             row.shown = True
         else:
+            self._sorted_remove(row)
             self.tree.detach(row.iid)
             row.shown = False
 
     def _trim(self):
         while len(self._rows) > self.max_rows:
             iid, row = self._rows.popitem(last=True)          # oldest
+            self._sorted_remove(row)
             if row.key is not None and self._by_key.get(row.key) == iid:
                 del self._by_key[row.key]
             self.tree.delete(iid)
@@ -241,13 +287,16 @@ class MonTable(ttk.Frame):
     def remove_key(self, key):
         iid = self._by_key.pop(key, None)
         if iid is not None:
-            self._rows.pop(iid, None)
+            row = self._rows.pop(iid, None)
+            if row is not None:
+                self._sorted_remove(row)
             self.tree.delete(iid)
 
     def clear(self):
         iids = [iid for iid in self._rows if self.tree.exists(iid)]     # detached rows as well
         self._rows.clear()
         self._by_key.clear()
+        self._skeys, self._siids = [], []
         if iids:
             self.tree.delete(*iids)
 
@@ -255,12 +304,11 @@ class MonTable(ttk.Frame):
         """ apply the monitor filter to every row, also the ones already shown (M1) """
         self._filter = flt if flt is not None and flt.applies_to_tables() else None
         for row in self._rows.values():
-            want = self._wanted(row)
-            if not want and row.shown:
-                self.tree.detach(row.iid)
-            row.shown = want                    # shown rows are (re)attached in order below
-        self._reorder_by_age()
-        self._apply_sort()                      # no-op while unsorted
+            row.shown = self._wanted(row)       # set_children below attaches/detaches in one call
+        if self._sort[0] is None:
+            self._reorder_by_age()
+        else:
+            self._apply_sort()                  # sorted order directly (no age order first)
 
     # ---------------------------------------------------------------- access
     def count(self) -> int:

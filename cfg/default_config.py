@@ -395,6 +395,8 @@ def getNew_maniGUI_parm():
         gui_cfg_mon_cat_colors      = {},
         # APRS weather window (DEV-APRS G2, gui/aprs/wx_view_model.getNew_wx_gui_cfg); {} = defaults
         gui_aprs_wx                 = {},
+        # APRS monitor filter (DEV-APRS G3, ax25aprs/aprs_mon_filter.normalize_mon_filter_cfg); {} = off
+        gui_aprs_mon_filter         = {},
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,
