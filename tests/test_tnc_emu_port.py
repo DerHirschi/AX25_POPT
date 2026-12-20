@@ -132,6 +132,24 @@ class TestPort(unittest.TestCase):
                 pass
         self.assertTrue(data.startswith(b'PoPT TNC2-Emulator (TF 2.7 kompatibel) '))
 
+    def test_browser_post_runs_no_command(self):
+        """ review R19f 4.3 end to end: terminal mode, POST with a long path and ESC lines in the body """
+        self.port.close_device()
+        setup_port_cfg({'start_mode': 'terminal'})
+        self.port = self.cls(PORT_ID, make_handler())
+        calls = []
+        self.port.adapter.connect = lambda *a, **k: calls.append(('connect', a))
+        self.port.adapter.send = lambda *a, **k: calls.append(('send', a))
+        self.port.adapter.send_ui = lambda *a, **k: calls.append(('ui', a))
+        self.connect()
+        self.sock.sendall(b'POST /' + b'a' * 300 + b' HTTP/1.1\r\nHost: 127.0.0.1:10093\r\nOrigin: null\r\n'
+                          b'Content-Length: 40\r\n\r\n\r\x1bI MD1ABC\r\x1bS1\r\x1bC MD9XYZ\rhello\r')
+        self.loop(lambda: not self.port.transport.connected)
+        self.assertFalse(self.port.transport.connected)
+        self.assertEqual(self.port.transport.http_refused, 1)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.port.session.cmds.selected, 0)        # no S1 ran
+
     def test_close_tears_down(self):
         adapter = self.port.adapter
         self.port.close_device()
