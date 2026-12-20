@@ -159,7 +159,7 @@ class TestTransfer(unittest.TestCase):
         cfg_transfer.apply_import(cfg2, doc, sections=['notify'], backup=False)
         got = cfg2.get_notify_cfg()
         self.assertTrue(got['enabled'])
-        self.assertEqual(got['targets']['telegram']['chat_ids'], [1001])
+        self.assertEqual(got['targets']['telegram']['chat_ids'], [5])   # chat_ids stay local on import (config 02c2bd7a)
         self.assertEqual(got['targets']['telegram']['token'], token.replace('A', 'B'))   # local secret kept
 
 
