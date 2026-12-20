@@ -589,8 +589,8 @@ class Yapp(object):
             data_len -= 2  # TODO on 8 Bit CRC - 1
         if len(self.ft_class.ft_root.ft_tx_buf) < data_len:
             data_len = len(self.ft_class.ft_root.ft_tx_buf)
-        data = self.ft_class.ft_root.ft_tx_buf[:data_len]
-        self.ft_class.ft_root.ft_tx_buf = self.ft_class.ft_root.ft_tx_buf[data_len:]
+        data = bytes(self.ft_class.ft_root.ft_tx_buf[:data_len])
+        del self.ft_class.ft_root.ft_tx_buf[:data_len]
         # checksum = bytes([get_crc(data)])   # TODO Maybe Checksum is not right (8 bit like x-modem ?)
         checksum = get_crc(data)   # TODO Maybe Checksum is not right (8 bit like x-modem ?)
         # print(f"Yapp DT CRC: {checksum}")

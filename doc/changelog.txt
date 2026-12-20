@@ -32,6 +32,8 @@ Fixes:
 - Dateiempfang AutoBIN/#BIN#: Kamen Kopfzeile und erste Daten im selben Frame (z. B. beim Modus „Bin“ von PoPT),
   scheiterte der Empfang. Die Daten nach der Kopfzeile werden jetzt übernommen; eine Kopfzeile, die über zwei
   Frames geht, wird erst mit ihrem <CR> erkannt (vorher konnte „#BIN#12“ aus „#BIN#123“ eine falsche Länge ergeben).
+- Dateiübertragung: Empfangene Dateien werden nicht mehr zusätzlich komplett im Arbeitsspeicher gehalten (CRC
+  blockweise); beim Senden großer Dateien entfällt das wiederholte Umkopieren des Sendepuffers.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

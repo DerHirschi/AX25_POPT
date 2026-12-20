@@ -193,10 +193,12 @@ class FileTransport(object):
             self.param_MaxFrame = self.connection.parm_MaxFrame
         """
 
-        self.raw_data = b''
+        self.raw_data = b''         # TX: file content (RX keeps nothing in RAM, see rx_count/rx_crc)
         self.raw_data_len = 0
         self.raw_data_crc = 0
-        self.ft_tx_buf = b''
+        self.rx_count = 0           # RX: bytes written to the file
+        self.rx_crc = 0             # RX: CRC of the written bytes (get_crc, block-wise)
+        self.ft_tx_buf = bytearray()    # TX: not yet sent; consumed with del (no O(n^2) copies)
         self.ft_rx_buf = b''
         self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
         self.rx_start = b''         # RX: bytes of the header frame the protocol reads first
@@ -293,12 +295,12 @@ class FileTransport(object):
 
     def ft_flush_buff(self):
         self.ft_rx_buf = b''
-        self.ft_tx_buf = b''
+        self.ft_tx_buf = bytearray()
         if self.connection is not None:
             self.connection.clear_tx_buff()
 
     def ft_recover_buff(self):
-        self.ft_tx_buf = self.connection.get_tx_buff + self.ft_tx_buf
+        self.ft_tx_buf = bytearray(self.connection.get_tx_buff) + self.ft_tx_buf
         self.connection.clear_tx_buff()
 
     def ft_mode_wait_for_end(self):
@@ -489,8 +491,8 @@ class FileTransport(object):
 
         time_remaining, baud_rate, percentage_completion = calculate_time_remaining(time_spend,
                                                                                     self.raw_data_len,
-                                                                                    len(self.raw_data))
-        return percentage_completion, self.raw_data_len, len(self.raw_data), time_spend, time_remaining, baud_rate
+                                                                                    self.rx_count)
+        return percentage_completion, self.raw_data_len, self.rx_count, time_spend, time_remaining, baud_rate
 
     def get_ft_info_percentage(self):
         if self.dir == 'TX':
@@ -498,7 +500,7 @@ class FileTransport(object):
             data_sendet = self.raw_data_len - data_in_buf
             return round(calculate_percentage(self.raw_data_len, data_sendet), 1)
         else:
-            return round(calculate_percentage(self.raw_data_len, len(self.raw_data)), 1)
+            return round(calculate_percentage(self.raw_data_len, self.rx_count), 1)
 
     def get_ft_info_status(self):
         yapp_state = ''
@@ -538,7 +540,7 @@ class DefaultMODE(object):
     def __init__(self, ft_root):
         self.ft_root: FileTransport = ft_root
         self.connection = ft_root.connection
-        self.ft_root.ft_tx_buf = bytes(self.ft_root.raw_data)
+        self.ft_root.ft_tx_buf = bytearray(self.ft_root.raw_data)
         self.filename = self.ft_root.param_filename.split('/')[-1]
         self.state_tab = {}
         self.state = 0
@@ -592,7 +594,8 @@ class DefaultMODE(object):
     def write_file(self, data: bytes) -> bool:
         if self.file is None or not self.file.write(data):
             return False
-        self.ft_root.raw_data += data
+        self.ft_root.rx_count += len(data)
+        self.ft_root.rx_crc = get_crc(data, self.ft_root.rx_crc)
         return True
 
     def close_file(self):
@@ -677,7 +680,7 @@ class TextMODE(DefaultMODE):
 
     def mode_s1(self):
         self.send_data(bytes(self.ft_root.ft_tx_buf))
-        self.ft_root.ft_tx_buf = b''
+        self.ft_root.ft_tx_buf = bytearray()
         self.state = 3
         return True
 
@@ -688,14 +691,14 @@ class TextMODE(DefaultMODE):
         if self.ft_root.ft_can_send():
             tmp_len = self.ft_root.param_PacLen * self.ft_root.param_MaxFrame
             if len(self.ft_root.ft_tx_buf) < tmp_len:
-                tmp = self.ft_root.ft_tx_buf
+                tmp = bytes(self.ft_root.ft_tx_buf)
                 tmp_len = len(tmp)
                 # self.ft_root.done = True
                 self.state = 3
             else:
-                tmp = self.ft_root.ft_tx_buf[:tmp_len]
+                tmp = bytes(self.ft_root.ft_tx_buf[:tmp_len])
             self.send_data(tmp)
-            self.ft_root.ft_tx_buf = self.ft_root.ft_tx_buf[tmp_len:]
+            del self.ft_root.ft_tx_buf[:tmp_len]
             return True
         return True
 
@@ -777,16 +780,16 @@ class AutoBinMODE(DefaultMODE):
             if self.ft_root.ft_rx_buf:
                 self.ft_root.can_rnr = True
                 length = min(
-                    self.ft_root.raw_data_len - len(self.ft_root.raw_data),
+                    self.ft_root.raw_data_len - self.ft_root.rx_count,
                     len(self.ft_root.ft_rx_buf))
                 if not self.write_file(self.ft_root.ft_rx_buf[:length]):
                     self.exec_abort()
                     return
                 self.ft_root.ft_rx_buf = self.ft_root.ft_rx_buf[length:]
-                if len(self.ft_root.raw_data) == self.ft_root.raw_data_len:
+                if self.ft_root.rx_count == self.ft_root.raw_data_len:
                     """ END """
                     # self.state = 2
-                    crc = get_crc(self.ft_root.raw_data)
+                    crc = self.ft_root.rx_crc
                     # print(f"AutoBIN RX ENDE {crc}")
                     # print(f"AutoBIN RX ENDE rest: {self.ft_root.ft_rx_buf}")
                     self.finish_file()
@@ -817,7 +820,7 @@ class AutoBinMODE(DefaultMODE):
     def mode_tx_data(self):
         if not self.check_abort():
             self.send_data(bytes(self.ft_root.ft_tx_buf))
-            self.ft_root.ft_tx_buf = b''
+            self.ft_root.ft_tx_buf = bytearray()
             self.state = 5
             return True
 
@@ -826,14 +829,14 @@ class AutoBinMODE(DefaultMODE):
             if self.ft_root.ft_can_send():
                 tmp_len = self.ft_root.param_PacLen * self.ft_root.param_MaxFrame
                 if len(self.ft_root.ft_tx_buf) < tmp_len:
-                    tmp = self.ft_root.ft_tx_buf
+                    tmp = bytes(self.ft_root.ft_tx_buf)
                     tmp_len = len(tmp)
                     # self.ft_root.done = True
                     self.state = 5
                 else:
-                    tmp = self.ft_root.ft_tx_buf[:tmp_len]
+                    tmp = bytes(self.ft_root.ft_tx_buf[:tmp_len])
                 self.send_data(tmp)
-                self.ft_root.ft_tx_buf = self.ft_root.ft_tx_buf[tmp_len:]
+                del self.ft_root.ft_tx_buf[:tmp_len]
 
     def mode_tx_end_resp(self):
         """ END """
@@ -948,16 +951,16 @@ class BinMODE(DefaultMODE):
             if self.ft_root.ft_rx_buf:
                 self.ft_root.can_rnr = True
                 length = min(
-                    self.ft_root.raw_data_len - len(self.ft_root.raw_data),
+                    self.ft_root.raw_data_len - self.ft_root.rx_count,
                     len(self.ft_root.ft_rx_buf))
                 if not self.write_file(self.ft_root.ft_rx_buf[:length]):
                     self.exec_abort()
                     return
                 self.ft_root.ft_rx_buf = self.ft_root.ft_rx_buf[length:]
-                if len(self.ft_root.raw_data) == self.ft_root.raw_data_len:
+                if self.ft_root.rx_count == self.ft_root.raw_data_len:
                     """ END """
                     # self.state = 2
-                    crc = get_crc(self.ft_root.raw_data)
+                    crc = self.ft_root.rx_crc
                     print(f"AutoBIN RX ENDE {self.ft_root.raw_data_crc} <> {crc}")
                     if crc == self.ft_root.raw_data_crc:
                         print(f"CRC OK")
@@ -972,7 +975,7 @@ class BinMODE(DefaultMODE):
     def mode_tx_data(self):
         if not self.check_abort():
             self.send_data(bytes(self.ft_root.ft_tx_buf))
-            self.ft_root.ft_tx_buf = b''
+            self.ft_root.ft_tx_buf = bytearray()
             self.state = 5
             return True
 
@@ -981,14 +984,14 @@ class BinMODE(DefaultMODE):
             if self.ft_root.ft_can_send():
                 tmp_len = self.ft_root.param_PacLen * self.ft_root.param_MaxFrame
                 if len(self.ft_root.ft_tx_buf) < tmp_len:
-                    tmp = self.ft_root.ft_tx_buf
+                    tmp = bytes(self.ft_root.ft_tx_buf)
                     tmp_len = len(tmp)
                     # self.ft_root.done = True
                     self.state = 5
                 else:
-                    tmp = self.ft_root.ft_tx_buf[:tmp_len]
+                    tmp = bytes(self.ft_root.ft_tx_buf[:tmp_len])
                 self.send_data(tmp)
-                self.ft_root.ft_tx_buf = self.ft_root.ft_tx_buf[tmp_len:]
+                del self.ft_root.ft_tx_buf[:tmp_len]
 
     def mode_tx_end_resp(self):
         """ END """
