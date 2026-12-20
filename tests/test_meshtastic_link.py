@@ -138,9 +138,9 @@ class TestLibraryOptional(unittest.TestCase):
 
 
 class LinkCase(unittest.TestCase):
-    def make(self, driver=None, **cfg):
+    def make(self, driver=None, clock=time.monotonic, **cfg):
         self.driver = driver or FakeDriver()
-        self.link = MeshLink(3, TARGET, fast_cfg(**cfg), driver=self.driver)
+        self.link = MeshLink(3, TARGET, fast_cfg(**cfg), driver=self.driver, clock=clock)
         self.addCleanup(self.link.stop, 1.0)
         return self.link
 
@@ -216,6 +216,19 @@ class TestMeshLink(LinkCase):
         self.assertLess(time.monotonic() - t0, 0.1)
         self.assertGreater(results.count(False), 10)
         self.assertEqual(link.status()['tx_drop'], results.count(False))
+
+    def test_hourly_budget(self):
+        """ R18 S3: at most tx_budget_hour packets per hour, the rest is dropped and counted. """
+        clock = [1000.0]
+        link = self.start_connected(tx_gap=0.0, tx_budget_hour=3, clock=lambda: clock[0])
+        with self.assertLogs('PoPT', level='WARNING'):
+            for _ in range(5):
+                self.assertTrue(link.send(b'x', PORTNUM_PRIVATE))
+            self.assertTrue(wait_for(lambda: link.status()['tx'] + link.status()['tx_budget'] == 5))
+        self.assertEqual((link.status()['tx'], link.status()['tx_budget']), (3, 2))
+        clock[0] += 3601.0
+        self.assertTrue(link.send(b'y', PORTNUM_PRIVATE))
+        self.assertTrue(wait_for(lambda: link.status()['tx'] == 4))
 
     def test_tx_gap(self):
         link = self.start_connected(tx_gap=0.1)

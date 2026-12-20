@@ -56,7 +56,11 @@ Dateien
   ax25_portnum       private   private|text  PRIVATE_APP (256) oder TEXT_MESSAGE_APP (1)
   channel_index      0         0..7          Mesh-Kanal für AX.25 und Brücke
   hop_limit          3         1..7
-  tx_gap             2.0       0..60 s       Mindestabstand zweier Pakete
+  tx_gap             2.0       1..60 s       Mindestabstand zweier Pakete (Untergrenze
+                                           1 s fest; kleinere gespeicherte Werte werden
+                                           angehoben, mit einer Warnung)
+  tx_budget_hour     120       1..3600       höchstens so viele Pakete je Stunde (gleitend);
+                                           darüber verworfen und gezählt (tx_budget)
   tx_queue / rx_queue 16 / 64  1..64 / 4..1024  Puffer in Paketen
   reconnect_min/max  2 / 60 s                Backoff des Link-Threads
   connect_timeout    30 s      5..300

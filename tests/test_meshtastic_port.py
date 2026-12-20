@@ -56,6 +56,8 @@ class PortCase(unittest.TestCase):
         self.handler = make_handler()
         self.driver = driver if driver is not None else FakeDriver()
         self.port = MeshtasticPort(PORT_ID, self.handler, driver=self.driver)
+        if self.port.link is not None:
+            self.port.link._tx_gap = 0.0       # test speed; the 1 s floor is tested in test_tx_gap_floor
         self.addCleanup(self.port.close_device)
         return self.port
 
@@ -119,6 +121,18 @@ class TestMeshtasticPortSetup(PortCase):
             port = self.make_port(parm=('', 0))
         self.assertFalse(port.device_is_running)
         self.assertIn('no device configured', logs.output[0])
+
+    def test_tx_gap_floor(self):
+        """ R18 S3: tx_gap 0 is raised to the floor, with one warning; the budget is set. """
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            from ax25.ax25_ports.ax25Port_Meshtastic import MeshtasticPort
+            setup_port_cfg()
+            port = MeshtasticPort(PORT_ID, make_handler(), driver=FakeDriver())
+        self.addCleanup(port.close_device)
+        self.assertEqual(port.mesh_cfg['tx_gap'], 1.0)
+        self.assertEqual(port.link._tx_gap, 1.0)
+        self.assertEqual(port.link._budget, 120)
+        self.assertTrue(any('below the minimum' in line for line in logs.output))
 
     def test_close_device_stops_link(self):
         port = self.connected_port()

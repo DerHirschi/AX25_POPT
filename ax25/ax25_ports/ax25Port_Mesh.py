@@ -66,6 +66,7 @@ class MeshPortBase(AX25Port):
         self.enforce_fixed_params(port_id)
         super().__init__(port_id, port_handler)
         self.mesh_cfg = self._normalize_cfg(self._port_cfg.get(self.cfg_key, {}))
+        self._warn_clamped_gap()
         self._driver = driver
         self.link = None
         self.bridge = None
@@ -112,6 +113,17 @@ class MeshPortBase(AX25Port):
         raise NotImplementedError
 
     # ------------------------------------------------------------------ config
+    def _warn_clamped_gap(self):
+        """ A stored tx_gap below the floor (old config, hand edit) is raised: say so once (R18 S3). """
+        raw = (self._port_cfg.get(self.cfg_key) or {}).get('tx_gap')
+        try:
+            raw = float(raw)
+        except (TypeError, ValueError):
+            return
+        if raw < self.mesh_cfg['tx_gap']:
+            logger.warning(f'Port {self.port_id}: {self.backend_name}: tx_gap {raw:g} s is below the minimum, '
+                           f"using {self.mesh_cfg['tx_gap']:g} s (protects the shared mesh)")
+
     @classmethod
     def enforce_fixed_params(cls, port_id: int) -> dict:
         """ Fixed AX.25 parameters of a mesh port in POPT_CFG (AX25Conn and the GUI read them from there). """

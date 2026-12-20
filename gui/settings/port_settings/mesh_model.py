@@ -33,7 +33,7 @@ FIELD_LABELS.update(bridge_nodes='mesh_bridge_nodes', param1='mesh_target')
 
 # field groups of the view (which limit keys go where)
 DEVICE_KEYS = ('tx_queue', 'rx_queue', 'reconnect_min', 'reconnect_max', 'connect_timeout')
-MESH_KEYS = ('channel_index', 'hop_limit', 'tx_gap')
+MESH_KEYS = ('channel_index', 'hop_limit', 'tx_gap', 'tx_budget_hour')
 BRIDGE_KEYS = ('converse_channel', 'bridge_rate_lines', 'bridge_rate_window', 'bridge_total_lines',
                'bridge_idle_logout')
 

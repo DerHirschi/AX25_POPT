@@ -19,6 +19,7 @@ The library is imported lazily (LibDriver). Tests use a fake driver with the sam
 import importlib.util
 import inspect
 import logging
+import collections
 import queue
 import sys
 import threading
@@ -210,6 +211,9 @@ class MeshLink:
         self._clock = clock
         self._want = frozenset(want_portnums)
         self._tx_gap = float(cfg.get('tx_gap', 2.0))
+        # packets per hour (0 = no budget: only for tests; port configs always carry one, see config.MESH_LIMITS)
+        self._budget = max(0, int(cfg.get('tx_budget_hour', 0) or 0))
+        self._sent_times = collections.deque()     # link thread only
         self._backoff_min = float(cfg.get('reconnect_min', 2.0))
         self._backoff_max = max(self._backoff_min, float(cfg.get('reconnect_max', 60.0)))
         self._connect_timeout = float(cfg.get('connect_timeout', 30.0))
@@ -225,7 +229,8 @@ class MeshLink:
         self._last_error = ''
         self._last_tx = 0.0
         self._next_try = 0.0
-        self._stats = dict(rx=0, tx=0, rx_drop=0, tx_drop=0, rx_foreign=0, tx_error=0, connects=0, connect_fail=0)
+        self._stats = dict(rx=0, tx=0, rx_drop=0, tx_drop=0, rx_foreign=0, tx_error=0, connects=0, connect_fail=0,
+                           tx_budget=0)
 
     # ------------------------------------------------------------------ control (any thread)
     def start(self):
@@ -393,6 +398,13 @@ class MeshLink:
             if iface is None:
                 self._count('tx_drop')
                 return
+            if self._over_budget():
+                self._count('tx_budget')
+                self._count('tx_drop')
+                log_throttled(logger, logging.WARNING, ('mesh_tx_budget', self.port_id),
+                              f'Port {self.port_id}: {self._label}: hourly budget of {self._budget} packets used up, '
+                              f'packet dropped')
+                continue
             payload, portnum, dest, channel, hop_limit, want_ack = item
             try:
                 self._driver.send(iface, payload, portnum, dest, channel, hop_limit, want_ack)
@@ -402,7 +414,17 @@ class MeshLink:
                 logger.debug(f'Port {self.port_id}: {self._label}: send error {ex!r}')
                 return
             self._last_tx = self._clock()
+            if self._budget:
+                self._sent_times.append(self._last_tx)
             self._count('tx')
+
+    def _over_budget(self) -> bool:
+        if not self._budget:
+            return False
+        limit = self._clock() - 3600.0
+        while self._sent_times and self._sent_times[0] <= limit:
+            self._sent_times.popleft()
+        return len(self._sent_times) >= self._budget
 
     def _wait_gap(self, stop_evt: threading.Event) -> bool:
         """ Airtime gap before the next packet. True: stopped or connection lost meanwhile. """

@@ -24,6 +24,7 @@ _DE_EN = {
     'mesh_portnum_private': ('PRIVATE_APP (empfohlen)', 'PRIVATE_APP (recommended)'),
     'mesh_portnum_text': ('TEXT_MESSAGE_APP (mit Hülle)', 'TEXT_MESSAGE_APP (with envelope)'),
     'mesh_tx_gap': ('Abstand zwischen Paketen (s)', 'Gap between packets (s)'),
+    'mesh_tx_budget_hour': ('Höchstens Pakete je Stunde', 'At most packets per hour'),
     'mesh_show_monitor': ('AX.25-Frames im Monitor zeigen', 'Show AX.25 frames in the monitor'),
     'mesh_grp_link': ('Verbindung zum Gerät', 'Link to the device'),
     'mesh_tx_queue': ('Sendepuffer (Pakete)', 'TX buffer (packets)'),

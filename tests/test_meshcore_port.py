@@ -35,6 +35,8 @@ class MeshCorePortCase(unittest.TestCase):
         self.handler = make_handler()
         self.driver = MeshCoreDriver(transport_factory=factory, command_timeout=1.0, sync_poll=0.2)
         self.port = MeshCorePort(PORT_ID, self.handler, driver=self.driver)
+        if self.port.link is not None:
+            self.port.link._tx_gap = 0.0       # test speed; the 1 s floor is tested in test_tx_gap_floor
         self.addCleanup(self.port.close_device)
         return self.port
 

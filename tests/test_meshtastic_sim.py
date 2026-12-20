@@ -19,6 +19,7 @@ class SimCase(unittest.TestCase):
             setup_port_cfg(port_id=port_id)
             handler = make_handler()
             port = MeshtasticPort(port_id, handler, driver=node.driver)
+            port.link._tx_gap = 0.0    # virtual clock of the simulator; floor tested in test_meshtastic_port
             self.addCleanup(port.close_device)
             self.ports[node_id], self.handlers[node_id] = port, handler
         for port in self.ports.values():
