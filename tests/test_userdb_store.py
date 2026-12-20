@@ -15,9 +15,10 @@ import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in
 OLD_FIELDS = (
     'AXIP', 'Alias', 'BBS', 'CText', 'Call', 'Connects', 'Distance', 'Email', 'Encoding', 'HTTP', 'Info', 'LOC',
     'Land', 'Language', 'Lat', 'Lon', 'NODE', 'Name', 'Other', 'PRmail', 'QRG1', 'QRG2', 'QRG3', 'QRG4', 'QRG5',
-    'QTH', 'SSID', 'Software', 'Sysop_Call', 'TYP', 'ZIP', 'auth_password', 'bbs_newUser', 'blocked', 'call_str',
+    'QTH', 'SSID', 'Software', 'Sysop_Call', 'TYP', 'ZIP', 'auth_password', 'bbs_newUser', 'bbs_pw', 'bbs_pw_type',
+    'blocked', 'call_str',
     'cli_sidestop', 'last_conn', 'last_edit', 'max_pac', 'pac_len', 'prp_auto_login', 'prp_cli_esc_always',
-    'prp_handshake_always', 'rights', 'routes', 'software_str', 'sys_pw', 'sys_pw_autologin', 'sys_pw_parm',
+    'prp_handshake_always', 'rights', 'routes', 'software_str', 'sys_pw', 'sys_pw_autologin', 'sys_pw_parm', 'sys_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
 )
@@ -442,6 +443,8 @@ class UserDBCopySysopDataTest(TmpDataDirMixin, unittest.TestCase):
     def test_local_only_fields_are_client_fields(self):
         from UserDB.UserDBmain import LOCAL_ONLY_FIELDS, Client
         self.assertTrue(all(hasattr(Client, f) for f in LOCAL_ONLY_FIELDS))
+        for field in ('sys_pw_type', 'bbs_pw', 'bbs_pw_type'):          # BBS login (review R18 S-a)
+            self.assertIn(field, LOCAL_ONLY_FIELDS)
 
 
 class UserDBLoginFieldsTest(TmpDataDirMixin, unittest.TestCase):

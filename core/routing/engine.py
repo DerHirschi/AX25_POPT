@@ -66,6 +66,7 @@ STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning wit
 WLOG = get_debug_log('worker')
 STATUS_LOG = get_debug_log('status')
 SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
+L4_REFUSED_LOG_S = 600.0  # s: a refused (blocked) L4 caller is logged at most this often
 
 
 class _Heard:
@@ -126,6 +127,7 @@ class RoutingEngine:
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self._guard_errors = set()       # (step, error) already logged by _guarded()
+        self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
         self._inventory_wanted = None    # monotonic time of the last take_inventory()
         # data/routing history (Phase 7): written only with a PoPT core (not in tests)
         self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
@@ -380,6 +382,10 @@ class RoutingEngine:
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         if not self.enabled or not self.node_call:
             return None, 'NET/ROM routing is disabled'
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(conn):       # telnet guest: no circuit under the claimed call (CLI-55 (A))
+            logger.warning(f'L4 connect for unproven guest {getattr(conn, "to_call_str", "")} refused')
+            return None, 'Not allowed'
         port_ok = user_port_filter(conn)
         with read_lock(self.db, 'cli_l4_connect', PORT_WAIT):
             node = self.db.find_node(dest) or self.db.find_alias(dest)
@@ -469,7 +475,26 @@ class RoutingEngine:
         return rows
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
-        return self.enabled
+        """Worker: CONREQ of a NET/ROM circuit (refused with a choked CONACK on False). A blocked
+        station (global block list, user DB, base call too) gets no circuit: neither a session on
+        an own station nor a downlink (review L9)."""
+        if not self.enabled:
+            return False
+        try:
+            from UserDB.rights_manager import is_blocked
+            blocked = is_blocked(user_call)
+        except Exception as ex:
+            logger.error(f'Routing: L4 block check for {user_call} failed: {ex!r}', exc_info=True)
+            blocked = True          # fail closed
+        if blocked:
+            now = time.monotonic()
+            if now - self._l4_refused.get(user_call, -1e9) >= L4_REFUSED_LOG_S:
+                if len(self._l4_refused) >= 200:
+                    self._l4_refused.clear()
+                self._l4_refused[user_call] = now
+                logger.info(f'Routing: L4 connect {user_call} > {local_call} refused, station blocked')
+            return False
+        return True
 
     def stat(self, name: str):
         self.counters[name] = self.counters.get(name, 0) + 1
@@ -1121,8 +1146,7 @@ class RoutingEngine:
             return
         try:
             session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=self.node_call,
-                                      port_id=port_id, circuit=cir)
-            session._incoming_conn = True
+                                      port_id=port_id, circuit=cir, incoming=True)
             session.cli_remote = False
         except Exception as ex:
             logger.error(f'Routing: cannot create downlink session: {ex}', exc_info=True)
@@ -1138,8 +1162,7 @@ class RoutingEngine:
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         try:
             session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=cir.local_call,
-                                      port_id=self._peer_port(cir.l3node), circuit=cir)
-            session._incoming_conn = True
+                                      port_id=self._peer_port(cir.l3node), circuit=cir, incoming=True)
             session.via_calls = [cir.origin_node] if cir.origin_node != cir.user_call else []
         except Exception as ex:
             logger.error(f'Routing: cannot create L4 session: {ex}', exc_info=True)

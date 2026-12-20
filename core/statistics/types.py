@@ -14,7 +14,7 @@ from typing import List, Optional
 
 # units a metric/column may carry (reader converts/formats them)
 UNITS = ('count', 'bytes', 'bytes_s', 'percent', 'ms', 's', 'distance', 'temperature',
-         'pressure', 'wind', 'rain', 'humidity', 'text', 'time')
+         'pressure', 'wind', 'rain', 'humidity', 'text', 'time', 'number')   # number: plain decimal (load)
 # counter: sum per bucket | gauge: min/mean/max | peak: max per bucket | ratio: a / b (hub)
 KINDS = ('counter', 'gauge', 'peak', 'ratio')
 RESOLUTIONS = ('minute', 'hour', 'day')

@@ -4,6 +4,7 @@
   "ACHAT",
   "ACLEAR",
   "ALIAS",
+  "ALTER",
   "AMSGS",
   "ARP",
   "ATR",
@@ -25,6 +26,7 @@
   "ECHO",
   "EMAIL",
   "ENCODER",
+  "FS",
   "FWDINFO",
   "GAME",
   "H",
@@ -111,6 +113,7 @@
   "WX",
   "BELL",
   "FWDINFO",
+  "ALTER",
   "INFO",
   "LINFO",
   "NEWS",
@@ -265,7 +268,8 @@
   "IPSTAT",
   "SEC",
   "UDB",
-  "CONVERS"
+  "CONVERS",
+  "FS"
  ],
  "ROUTING": [
   "NODES",
@@ -331,6 +335,7 @@
   "LOGOUT",
   "MONITOR",
   "UDB",
-  "CONVERS"
+  "CONVERS",
+  "FS"
  ]
 }

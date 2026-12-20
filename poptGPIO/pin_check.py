@@ -1,0 +1,82 @@
+"""
+Check of a GPIO pin before PoPT takes it (Tk-free, DEV-Automation).
+
+A pin that belongs to a bus (I²C, SPI, UART, HAT ID-EEPROM), that is switched to another
+function (ALT) or that the kernel / another program holds, must not be taken over without
+asking: PoPT would switch it to a plain GPIO and break the bus or the device on it. The
+kernel reports I²C pins as free (only the pin mux is ALT0), so the bus table and the live
+ALT state are both needed.
+
+    pin_warnings(pin, state) -> [(kind, detail)]   kind: 'bus', 'alt', 'busy'
+    pinctrl_alt(pin) -> 'a0 SDA1' or None           read-only, needs the pinctrl tool
+    warning_text(pin, warnings, get) -> str          text for the question (get = string table)
+"""
+import re
+import shutil
+import subprocess
+
+# Raspberry Pi 40-pin header, BCM numbers (default use)
+BUS_PINS = {
+    0: 'HAT ID-EEPROM (ID_SD)',
+    1: 'HAT ID-EEPROM (ID_SC)',
+    2: 'I²C1 SDA',
+    3: 'I²C1 SCL',
+    7: 'SPI0 CE1',
+    8: 'SPI0 CE0',
+    9: 'SPI0 MISO',
+    10: 'SPI0 MOSI',
+    11: 'SPI0 SCLK',
+    14: 'UART TXD',
+    15: 'UART RXD',
+}
+
+OWN_CONSUMER = 'popt'
+# " 2: a0    pu | hi // GPIO2 = SDA1"
+_PINCTRL_FUNC = re.compile(r'^\s*(\d+):\s*(\S+).*?//\s*(.*?)\s*$')
+
+
+def pinctrl_alt(pin: int, run=subprocess.run):
+    """ 'a0 SDA1' if pinctrl shows an ALT function for the pin, else None. Read only. """
+    if not shutil.which('pinctrl'):
+        return None
+    try:
+        proc = run(['pinctrl', 'get', str(int(pin))], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                   universal_newlines=True, timeout=2.0)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    m = _PINCTRL_FUNC.match(proc.stdout or '')
+    if not m or int(m.group(1)) != int(pin):
+        return None
+    func = m.group(2)
+    if not re.match(r'^a\d$', func):
+        return None
+    name = m.group(3).split('=', 1)[-1].strip()
+    return f"{func} {name}".strip()
+
+
+def pin_warnings(pin: int, state=None) -> list:
+    """ [(kind, detail)] why taking `pin` may hurt; [] if nothing is known against it.
+    state: {'alt': str or None, 'used_by': str or None} from the backend (live) """
+    out = []
+    state = state or {}
+    if pin in BUS_PINS:
+        out.append(('bus', BUS_PINS[pin]))
+    if state.get('alt'):
+        out.append(('alt', state['alt']))
+    used_by = state.get('used_by')
+    if used_by and used_by != OWN_CONSUMER:
+        out.append(('busy', used_by))
+    return out
+
+
+def warning_text(pin: int, warnings: list, get) -> str:
+    """ question text for the pin setup window; get(key) -> translated text """
+    keys = dict(bus=('gpio_pinwarn_bus', 'name'), alt=('gpio_pinwarn_alt', 'func'),
+                busy=('gpio_pinwarn_busy', 'holder'))
+    lines = [get('gpio_pinwarn_head').format(pin=pin)]
+    for kind, detail in warnings:
+        key, field = keys[kind]
+        lines.append('  • ' + get(key).format(**{field: detail}))
+    lines.append('')
+    lines.append(get('gpio_pinwarn_ask'))
+    return '\n'.join(lines)

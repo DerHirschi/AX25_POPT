@@ -2,13 +2,14 @@ from cfg.constant import CLI_TYP_NODE
 from cli.cli_commands.cli_cmd_ip import CliCmdIp
 from cli.cli_commands.cli_cmd_routing import CliCmdRouting
 from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
-from cli.cli_main.cliMain import DefaultCLI
+from cli.cli_main.cliMain import DefaultCLI, GUEST_NO_RADIO_TEXT
 
 
 class NodeCLI(DefaultCLI):
     cli_name = CLI_TYP_NODE  # DON'T CHANGE !
     service_cli = True
     prefix = b''
+    split_frame_lines = True      # PRIO 25: several lines in one frame, line by line (TNN)
     sw_id = 'PoPTNode'
     can_sidestop = True
     new_aprs_msg_noty = True
@@ -27,7 +28,7 @@ class NodeCLI(DefaultCLI):
 
     def get_allowed_cmds(self):
         allowed = super().get_allowed_cmds()
-        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_auth:
+        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_login:
             allowed.append('TNLOG')
         return allowed
 
@@ -39,6 +40,8 @@ class NodeCLI(DefaultCLI):
             ret = self._connect_local()
             if ret is not None:
                 return ret
+            if self.is_unproven_guest():
+                return GUEST_NO_RADIO_TEXT      # no L4 circuit / routed connect either (CLI-55 (A))
             ret = self._routing_cmds.connect_routed(self._parameter)
             if ret:
                 return ret

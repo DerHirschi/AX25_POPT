@@ -17,7 +17,7 @@ added by a later step, keep it idempotent (a downgrade + upgrade runs it twice).
 from cfg.cfg_backup import make_backup
 from cfg.logger_config import logger
 
-CFG_SCHEMA = 2
+CFG_SCHEMA = 4
 SCHEMA_KEY = 'cfg_schema'
 # Top keys that older PoPT versions used and that are dropped on load.
 # Every other key that this version does not know is kept (downgrade safety, B8).
@@ -68,10 +68,87 @@ def _step_2_port_groups(config: dict):
     return True
 
 
+def _step_3_keep_igate_is_to_rf(config: dict):
+    """ WZ4b (DEV-APRS): the factory value of 'igate_is_to_rf' became False. A file of an older
+    version that has no value yet keeps the old factory value True, so merge_defaults does not
+    change an existing config. A new config has the defaults already (set before the migration).
+    Idempotent: a value that is there stays. """
+    igate = config.get('aprs_igate')
+    if igate is None:
+        config['aprs_igate'] = {'igate_is_to_rf': True}     # merge_defaults adds the other keys
+    elif isinstance(igate, dict) and 'igate_is_to_rf' not in igate:
+        igate['igate_is_to_rf'] = True
+
+
+# ---- Step 4: rights factory values N54 (DEV-Rechte) -------------------------------------------------
+# R2a-1 (user decision): stations with a PRP password had PRP admin after the PRP login whatever their level
+# (automatic grant, removed by N54). The UserDB pass keeps that for them once: level entries -> 'admin',
+# custom rights -> + 'prp_admin'; the calls are listed in the log and in data/rights_n54_report.txt.
+# key in glb_rights: work for the UserDB, done once when the UserDB is loaded (UserDB/rights_freeze.py)
+N54_USERDB_TASK = 'n54_userdb'
+_OLD_GUEST = ['QUIT', 'BYE', 'HELP', '?', 'Q']        # factory 'guest' before N54 (= CLI_DEF_CMD_BASIC)
+
+
+def _step_4_rights_n54(config: dict):
+    """ N54 (user decision): unknown stations are guests with the TNN-like read-only commands, admin rights
+    only after the login, PRP admin only for 'admin'. Known stations keep their rights (R2a-3).
+    Here only the config tables; the entries of the user DB are done by the UserDB on load (task key).
+    Idempotent: a second run finds 'guest' as default and the new tables and changes nothing. """
+    from cli.cli_const import CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS
+    glb = config.get('glb_rights')
+    if not isinstance(glb, dict):
+        # a file without rights settings: its stations had the old factory default 'basic'
+        glb = config['glb_rights'] = {'default_level': 'basic'}
+    levels = config.get('right_level_tab')
+    if not isinstance(levels, dict):
+        levels = None                       # filled with the new factory table by the defaults
+    freeze = ''
+    guest = levels.get('guest') if levels else None
+    guest_replaced = False
+    if isinstance(guest, dict) and guest.get('no_login') == _OLD_GUEST:
+        guest['no_login'] = list(CLI_GUEST_CMDS)
+        guest_replaced = True
+    elif isinstance(guest, dict):
+        logger.info('Main CFG: N54: rights level guest was changed by the sysop - kept as it is')
+    old_default = glb.get('default_level', 'basic')
+    if old_default == 'basic':
+        glb['default_level'] = 'guest'
+        freeze = 'basic'                    # known stations without own rights keep 'basic'
+    elif old_default == 'guest' and guest_replaced:
+        freeze = 'minimal'                  # they had the old guest commands, they keep them
+    # the old rights manager wrote 'prp_admin' into with_login of every level on each start: a table with it
+    # comes from the time of the automatic PRP admin grant (a new config never has it)
+    auto_grant_era = False
+    if levels is not None:
+        if not isinstance(levels.get('minimal'), dict):
+            levels['minimal'] = {'no_login': list(_OLD_GUEST), 'with_login': []}
+        if not isinstance(levels.get('telnet_guest'), dict):
+            # R-M2: the anonymous telnet guest had the fixed level 'guest' (L3), now a level of its own
+            levels['telnet_guest'] = {'no_login': list(CLI_TELNET_GUEST_CMDS), 'with_login': []}
+        for name, rights in levels.items():
+            if not isinstance(rights, dict):
+                continue
+            with_login = rights.get('with_login')
+            if isinstance(with_login, list) and 'prp_admin' in with_login:
+                auto_grant_era = True
+                if name != 'admin':
+                    with_login.remove('prp_admin')
+    else:
+        auto_grant_era = True               # an old file without a rights table: the grant was active too
+    keep_prp = auto_grant_era
+    if freeze or guest_replaced or keep_prp:
+        glb[N54_USERDB_TASK] = dict(freeze_level=freeze, guest_to_minimal=guest_replaced,
+                                    prp_users_keep_admin=keep_prp, old_default_level=old_default)
+    logger.info('Main CFG: N54 rights: default level {} -> {}, task for the user DB: {}'.format(
+        old_default, glb.get('default_level'), glb.get(N54_USERDB_TASK)))
+
+
 # schema reached after the step -> step
 _STEPS = (
     (1, _step_1_legacy_bbs),
     (2, _step_2_port_groups),
+    (3, _step_3_keep_igate_is_to_rf),
+    (4, _step_4_rights_n54),
 )
 
 

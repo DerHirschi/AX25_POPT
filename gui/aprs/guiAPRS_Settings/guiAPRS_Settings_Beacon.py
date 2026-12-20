@@ -81,7 +81,7 @@ class APRSbeaconSettings(ttk.Frame):
         be_from_var           = tk.StringVar( self, value=cfg.get('be_from',            'NOCALL'))
         be_via_var            = tk.StringVar( self, value=cfg.get('be_via',             ''))
         be_wide_var           = tk.StringVar( self, value=str(cfg.get('be_wide',        0)))
-        be_enabled_var        = tk.BooleanVar(self, value=cfg.get('be_enabled',         True))
+        be_enabled_var        = tk.BooleanVar(self, value=cfg.get('be_enabled',         False))
 
         port_opt  = radio_cfg_ids(POPT_CFG.get_port_CFGs()) + [APRS_INET_PORT_ID]
         port_cfg  = cfg.get('be_ports',  [])

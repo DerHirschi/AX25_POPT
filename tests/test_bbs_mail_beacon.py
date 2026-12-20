@@ -1,0 +1,142 @@
+"""PRIO 9: MAIL beacon in the format of FBB BEACONx.SYS (bbs/bbs_mail_beacon.py). Invented calls."""
+import time
+import unittest
+
+from bbs import bbs_mail_beacon as mb
+
+NOW = time.struct_time((2026, 12, 20, 18, 5, 0, 6, 354, 0))
+VALUES = {'O': 'MD1BBS', 'c': 'Musterstadt', 'N': 42}
+
+
+class TestParse(unittest.TestCase):
+    def test_fbb_manual_example(self):
+        res = mb.parse_beacon_file('%15\n! MAIL v MD9DIG\n$d $T <<< Mailbox $O $c >>> $N active messages.\n'
+                                   'Messages for$W$Q\n')
+        self.assertEqual(res['interval'], 15)
+        self.assertEqual(res['paths'], [('MAIL', ['MD9DIG'])])
+        self.assertEqual(res['body'], '$d $T <<< Mailbox $O $c >>> $N active messages.\rMessages for$W$Q\r')
+
+    def test_paths(self):
+        res = mb.parse_beacon_file('! MAIL VIA MD9DIG-3,MD8DIG\n! MAILS\nx')
+        self.assertEqual(res['paths'], [('MAIL', ['MD9DIG-3', 'MD8DIG']), ('MAILS', [])])
+        self.assertEqual(res['body'], 'x')
+        self.assertEqual(mb.parse_beacon_file('Text\n')['paths'], [('MAIL', [])])          # default MAIL
+        self.assertEqual(mb.parse_beacon_file('Text\n')['interval'], 15)
+        self.assertEqual(mb.parse_path(' mail v md9dig-16'), ('MAIL', ['MD9DIG']))         # SSID > 15 ignored
+
+    def test_crlf_file(self):
+        self.assertEqual(mb.parse_beacon_file('%30\r\nA\r\nB')['body'], 'A\rB')
+
+
+class TestRotation(unittest.TestCase):
+    def test_empty_is_none(self):
+        self.assertEqual(mb.CallRotation().take([]), ' None')
+
+    def test_sorted_unique_and_rotating(self):
+        rot = mb.CallRotation()
+        calls = ['MD3CCC', 'md1aaa', 'MD2BBB', 'MD1AAA', 'MD4DDD', 'MD5EEE']
+        self.assertEqual(rot.take(calls, 2), ' MD1AAA MD2BBB')
+        self.assertEqual(rot.take(calls, 2), ' MD3CCC MD4DDD')
+        self.assertEqual(rot.take(calls, 2), ' MD5EEE MD1AAA')            # goes round
+        self.assertEqual(rot.take(calls, 20), ' MD2BBB MD3CCC MD4DDD MD5EEE MD1AAA')   # each call once
+
+    def test_call_gone(self):
+        rot = mb.CallRotation()
+        rot.take(['MD1AAA', 'MD2BBB'], 1)
+        self.assertEqual(rot.take(['MD3CCC'], 1), ' MD3CCC')
+
+
+class TestRender(unittest.TestCase):
+    def test_variables(self):
+        out = mb.render('$d $T <<< Mailbox $O $c >>> $N active messages.\rMessages for$W$Q\r',
+                        dict(VALUES, Q=' MD2ABC MD3DEF'), now=NOW)
+        self.assertEqual(out, '20-Dec 18:05 <<< Mailbox MD1BBS Musterstadt >>> 42 active messages.\r'
+                              'Messages for\r MD2ABC MD3DEF\r')
+
+    def test_unknown_variable_stays(self):
+        self.assertEqual(mb.render('a $Z b $', {}, now=NOW), 'a $Z b $')
+
+
+class TestFrames(unittest.TestCase):
+    def test_hard_cut_at_paclen(self):
+        frames = mb.split_frames('x' * 300, 128)
+        self.assertEqual([len(f) for f in frames], [128, 128, 44])
+        self.assertEqual([len(f) for f in mb.split_frames('x' * 10, 5000)], [10])    # max 256
+        self.assertEqual(mb.split_frames('x' * 40, 10)[0], b'x' * 30)               # min 30
+
+    def test_ascii(self):
+        self.assertEqual(mb.split_frames('Müller', 128), [b'M?ller'])
+
+
+class TestBuild(unittest.TestCase):
+    def test_default_template(self):
+        rot = mb.CallRotation()
+        paths, frames = mb.build_beacon('', ['MD2ABC', 'MD3DEF'], VALUES, rot, now=NOW)
+        self.assertEqual(paths, [('MAIL', [])])
+        self.assertEqual(b''.join(frames), b'20-Dec 18:05 <<< Mailbox MD1BBS Musterstadt >>> 42 active messages.'
+                                           b'\rMessages for\r MD2ABC MD3DEF\r')
+
+    def test_empty_list(self):
+        rot = mb.CallRotation()
+        self.assertEqual(mb.build_beacon('', [], VALUES, rot, now=NOW)[1], [])          # nothing to send
+        frames = mb.build_beacon('', [], VALUES, rot, send_if_empty=True, now=NOW)[1]
+        self.assertTrue(b''.join(frames).endswith(b'Messages for\r None\r'))           # like FBB
+
+    def test_many_calls_several_frames(self):
+        calls = [f'MD{i % 10}X{chr(65 + i // 10)}{chr(65 + i % 26)}' for i in range(40)]
+        rot = mb.CallRotation()
+        _, frames = mb.build_beacon('Messages for$W$Q', calls, VALUES, rot, max_calls=20, paclen=64, now=NOW)
+        data = b''.join(frames)
+        self.assertEqual(data.count(b' MD'), 20)
+        self.assertTrue(all(len(f) <= 64 for f in frames))
+
+
+class TestReceive(unittest.TestCase):
+    def test_fbb_beacon(self):
+        text = '20-Dec 18:05 <<< Mailbox MD1BBS Musterstadt >>> 42 active messages.\rMessages for\r MD2ABC MD3DEF-5\r'
+        self.assertEqual(mb.beacon_calls(text), ['MD2ABC', 'MD3DEF'])
+
+    def test_other_forms(self):
+        self.assertEqual(mb.beacon_calls('Mail for: md4xyz, MD5UVW'), ['MD4XYZ', 'MD5UVW'])
+        self.assertEqual(mb.beacon_calls('Messages for\r None\r'), [])
+        self.assertEqual(mb.beacon_calls('Hallo Welt MD2ABC'), [])                        # no list head
+
+    def test_own_output_roundtrip(self):
+        rot = mb.CallRotation()
+        _, frames = mb.build_beacon('', ['MD2ABC', 'MD7QRS'], VALUES, rot, now=NOW)
+        self.assertEqual(mb.beacon_calls(b''.join(frames).decode()), ['MD2ABC', 'MD7QRS'])
+
+
+class TestFwdTrigger(unittest.TestCase):
+    def test_random_delay_in_range_and_gap(self):
+        import random
+        trig = mb.FwdTrigger(rng=random.Random(1))
+        self.assertTrue(trig.on_beacon('md7box', 1000.0, 60, 600))
+        at = trig.pending()['MD7BOX']
+        self.assertTrue(1060.0 <= at <= 1600.0)
+        self.assertFalse(trig.on_beacon('MD7BOX', 1010.0))                 # already planned
+        self.assertEqual(trig.due(at - 1), [])
+        self.assertEqual(trig.due(at), ['MD7BOX'])
+        self.assertEqual(trig.due(at + 1), [])                              # only once
+        self.assertFalse(trig.on_beacon('MD7BOX', at + 14 * 60))            # min. 15 min gap
+        self.assertTrue(trig.on_beacon('MD7BOX', at + 15 * 60))
+
+    def test_spread_over_stations(self):
+        import random
+        trig = mb.FwdTrigger(rng=random.Random(2))
+        for i in range(20):
+            trig.on_beacon(f'MD{i % 10}BX{i}', 0.0, 0, 900)
+        times = sorted(trig.pending().values())
+        self.assertGreater(times[-1] - times[0], 300)                       # not all at once
+
+    def test_swapped_and_negative_range(self):
+        trig = mb.FwdTrigger()
+        trig.on_beacon('MD7BOX', 0.0, 300, 60)
+        self.assertTrue(60 <= trig.pending()['MD7BOX'] <= 300)
+        trig2 = mb.FwdTrigger()
+        trig2.on_beacon('MD7BOX', 0.0, -5, -1)
+        self.assertEqual(trig2.pending()['MD7BOX'], 0.0)
+
+
+if __name__ == '__main__':
+    unittest.main()
