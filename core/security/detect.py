@@ -9,7 +9,14 @@ expect:
     'kiss'    KISS frames (TNC-EMU server): FEND 0xC0 or nothing yet
     'text'    line based text (Pipe server, Telnet before the login): printable text, Telnet IAC
     'any'     only the unambiguous signatures (TLS, SSH, HTTP, RDP, SMB …)
+    'http'    web server (A2): HTTP is expected and never a probe. A TLS ClientHello on a plain listener
+              is 'tls_on_plain' – a visitor who typed https:// – and NOT a probe (see SOFT). CONNECT
+              (open proxy test) is 'http_connect'; SSH, SIP, RDP, SMB … stay probes.
 """
+
+# Names that are no attack: the engine reports them as 'http_bad' (rule http_abuse, warn), never as
+# protocol_probe (which bans at once by default).
+SOFT = frozenset(('tls_on_plain',))
 
 # Text protocols. Only complete protocol lines count, case-sensitive: packet radio users type
 # "connect DB0XYZ", "get file" or "Options" as their first line, so a verb alone is never enough
@@ -58,11 +65,15 @@ def probe(data: bytes, expect: str = 'any') -> str:
     data = bytes(data[:256])
     name = _binary_signature(data)
     if name:
-        return name
+        return 'tls_on_plain' if expect == 'http' and name == 'tls' else name
     line = _first_line(data)
     for name, prefixes, marker in _TEXT_SIGNATURES:
         for prefix in prefixes:
             if data.startswith(prefix) and (not marker or marker in line):
+                if expect == 'http' and name == 'http':
+                    if prefix == b'CONNECT ':
+                        return 'http_connect'
+                    break                       # a request line: what the web server expects
                 return name
     if expect == 'kiss':
         # KISS streams start with FEND (0xC0). Printable text on a KISS port is a client of the
@@ -81,4 +92,5 @@ def describe(name: str) -> str:
         'redis': 'Redis command', 'tls': 'TLS handshake', 'rdp': 'RDP handshake',
         'smb': 'SMB request', 'mqtt': 'MQTT connect', 'socks5': 'SOCKS5 request', 'socks4': 'SOCKS4 request',
         'text_on_kiss': 'text on a KISS port',
+        'tls_on_plain': 'TLS handshake on a plain HTTP port', 'http_connect': 'HTTP CONNECT (proxy test)',
     }.get(name, name)

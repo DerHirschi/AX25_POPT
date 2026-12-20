@@ -58,7 +58,7 @@ class AX25Port(object):
         self.port_id         = self._port_cfg.get('parm_PortNr', -1)
         self.tnc_channel     = self._port_cfg.get('parm_kiss_channel', 0)
         # =============================================================
-        self._TXD = time.time()
+        self._TXD = time.monotonic()      # internal TXD on the monotonic clock: a wall clock step can not mute the port
         # CONFIG ENDE
         #############
         """ KISS / AGWPE - TNC Protocol """
@@ -66,7 +66,7 @@ class AX25Port(object):
         """ DIGI """
         # self.digi_calls = self._port_cfg.parm_Digi_calls
         self._parm_digi_TXD = self._port_cfg.get('parm_TXD', 400) * 4  # TODO add to Settings GUI
-        self._digi_TXD      = time.time()
+        self._digi_TXD      = time.monotonic()
         self._digi_buf      = ListBuffer()     # RX/TX
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0}      # digi_snapshot(): frames into / out of the digi buffer
         """ """
@@ -202,7 +202,7 @@ class AX25Port(object):
 
     def _set_TXD(self):
         """ Internal TXD. Not Kiss TXD """
-        self._TXD = time.time() + self._port_cfg.get('parm_TXD', 400) / 1000
+        self._TXD = time.monotonic() + self._port_cfg.get('parm_TXD', 400) / 1000
 
     def _set_rx_TXD(self):
         """ After RX: TX and digi TX wait. In a port group on ALL members, it is one channel (B7):
@@ -218,7 +218,7 @@ class AX25Port(object):
 
     def _set_digi_TXD(self):
         """ Internal TXD. Not Kiss TXD """
-        self._digi_TXD = time.time() + self._parm_digi_TXD / 1000
+        self._digi_TXD = time.monotonic() + self._parm_digi_TXD / 1000
 
     ###################################################
     # RX Stuff
@@ -784,7 +784,7 @@ class AX25Port(object):
         """ Multi Channel Slave Port Task """
         self._loop_watchdog = time.time()
         self._task_Port()
-        if time.time() > self._TXD:
+        if time.monotonic() > self._TXD:
             self._tx_handler()
 
     def multi_ch_process_rx_buf(self, rx_buffer: RxBuf):
@@ -1059,10 +1059,12 @@ class AX25Port(object):
                 self.tx(frame=fr)
             except AX25DeviceFAIL as e:
                 raise e
+            # MaxFrame per TX round, as in _tx_digi_buf (before: n stayed 0, all UI frames in one round)
+            n += 1
         return True
 
     def _tx_digi_buf(self):
-        if self._digi_buf.is_empty or time.time() < self._digi_TXD:
+        if self._digi_buf.is_empty or time.monotonic() < self._digi_TXD:
             return False
 
         n = 0
@@ -1552,7 +1554,7 @@ class AX25Port(object):
                 break
             # Port Tasker
             self._task_Port()
-            if time.time() > self._TXD:
+            if time.monotonic() > self._TXD:
                 try:
                     self._tx_handler()
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
