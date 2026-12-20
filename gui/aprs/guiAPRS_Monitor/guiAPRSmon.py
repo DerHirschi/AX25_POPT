@@ -303,6 +303,10 @@ class AISmonitor(tk.Toplevel):
     def _set_paused(self, paused: bool):
         """ pause: nothing new is shown, the packets wait in the (bounded) queue; resume catches up """
         self._paused = bool(paused)
+        if not self._paused and self._tasker_q_dropped:
+            logger.info(f"APRS-Monitor: während der Pause wurden {self._tasker_q_dropped} ältere "
+                        f"Aktualisierungen verworfen (Warteschlange voll)")
+            self._tasker_q_dropped = 0
 
     def _update_counts(self):
         table = self._tables.get('nodes')
@@ -340,9 +344,6 @@ class AISmonitor(tk.Toplevel):
 
     #############################################################
     # Obj Tree
-    def obj_tree_update(self, object_ent: dict):
-        self._table_add('objects', object_ent)
-
     #############################################################
     def init_ais_mon(self, init_tree=True):
         if not self._ais_obj:
@@ -431,6 +432,8 @@ class AISmonitor(tk.Toplevel):
 
     def _log_tasker_q_drop(self):
         self._tasker_q_dropped += 1
+        if getattr(self, '_paused', False):
+            return                  # the user paused: counted, reported once on resume (_set_paused)
         now = time.time()
         if now < self._tasker_q_drop_log_time:
             return

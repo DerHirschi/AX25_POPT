@@ -167,10 +167,14 @@ class MonFilterBar(ttk.Frame):
         self._on_pause = on_pause
         self.paused = False
         cfg = normalize_mon_filter_cfg(cfg)
+        # GUI>APRS-7 #2: three short rows (fits 800 px); buttons are packed first on the right so they
+        # stay visible when the window gets narrower still
         row1 = ttk.Frame(self)
         row1.pack(side=tk.TOP, fill=tk.X)
         row2 = ttk.Frame(self)
         row2.pack(side=tk.TOP, fill=tk.X)
+        row3 = ttk.Frame(self)
+        row3.pack(side=tk.TOP, fill=tk.X)
         self.calls_var = tk.StringVar(self, value=cfg['calls'])
         self.digi_var = tk.StringVar(self, value=cfg['digi'])
         self.text_var = tk.StringVar(self, value=cfg['text'])
@@ -180,39 +184,41 @@ class MonFilterBar(ttk.Frame):
         self.tables_var = tk.BooleanVar(self, value=cfg['tables'])
         self.monitor_var = tk.BooleanVar(self, value=cfg['monitor'])
         self.type_vars = {t: tk.BooleanVar(self, value=t in cfg['types']) for t in PACK_TYPES}
-        # row 1: calls, types, source
+        # row 1: buttons (right), calls, source, port
+        self.pause_btn = ttk.Button(row1, text=_tr('aprs_mon_pause'), command=self.toggle_pause)
+        self.pause_btn.pack(side=tk.RIGHT, padx=(4, 2))
+        ttk.Button(row1, text=_tr('aprs_mon_f_reset'), command=self.reset).pack(side=tk.RIGHT, padx=2)
+        ttk.Button(row1, text=_tr('aprs_mon_f_apply'), command=self.apply).pack(side=tk.RIGHT, padx=2)
         ttk.Label(row1, text=_tr('aprs_mon_f_calls')).pack(side=tk.LEFT, padx=(4, 2))
-        calls = ttk.Entry(row1, textvariable=self.calls_var, width=18)
+        calls = ttk.Entry(row1, textvariable=self.calls_var, width=16)
         calls.pack(side=tk.LEFT)
-        ttk.Label(row1, text=_tr('aprs_mon_f_type')).pack(side=tk.LEFT, padx=(10, 2))
-        for typ in PACK_TYPES:
-            ttk.Checkbutton(row1, text=_tr(f'aprs_mon_t_{typ}'), variable=self.type_vars[typ],
-                            command=self.apply).pack(side=tk.LEFT)
         ttk.Label(row1, text=_tr('aprs_mon_f_source')).pack(side=tk.LEFT, padx=(10, 2))
         for src in SOURCES:
-            ttk.Radiobutton(row1, text=_tr(f'aprs_wx_src_{src}'), value=src, variable=self.source_var,
+            ttk.Radiobutton(row1, text=_tr(f'aprs_mon_src_{src}'), value=src, variable=self.source_var,
                             command=self.apply).pack(side=tk.LEFT)
-        # row 2: port, digi, text, regex, where, buttons
-        ttk.Label(row2, text='Port').pack(side=tk.LEFT, padx=(4, 2))
-        port_box = ttk.Combobox(row2, textvariable=self.port_var, width=6, state='readonly',
+        ttk.Label(row1, text='Port').pack(side=tk.LEFT, padx=(10, 2))
+        port_box = ttk.Combobox(row1, textvariable=self.port_var, width=6, state='readonly',
                                 values=[''] + [APRS_INET_PORT_ID] + [str(p) for p in ports])
         port_box.pack(side=tk.LEFT)
         port_box.bind('<<ComboboxSelected>>', lambda _e: self.apply())
-        ttk.Label(row2, text=_tr('aprs_mon_f_digi')).pack(side=tk.LEFT, padx=(10, 2))
-        digi = ttk.Entry(row2, textvariable=self.digi_var, width=12)
+        # row 2: packet types
+        ttk.Label(row2, text=_tr('aprs_mon_f_type')).pack(side=tk.LEFT, padx=(4, 2))
+        for typ in PACK_TYPES:
+            ttk.Checkbutton(row2, text=_tr(f'aprs_mon_t_{typ}'), variable=self.type_vars[typ],
+                            command=self.apply).pack(side=tk.LEFT)
+        # row 3: where the filter applies (right), digi, text, regex
+        ttk.Checkbutton(row3, text=_tr('aprs_mon_f_monitor'), variable=self.monitor_var,
+                        command=self.apply).pack(side=tk.RIGHT, padx=(0, 2))
+        ttk.Checkbutton(row3, text=_tr('aprs_mon_f_tables'), variable=self.tables_var,
+                        command=self.apply).pack(side=tk.RIGHT)
+        ttk.Label(row3, text=_tr('aprs_mon_f_where')).pack(side=tk.RIGHT, padx=(8, 2))
+        ttk.Label(row3, text=_tr('aprs_mon_f_digi')).pack(side=tk.LEFT, padx=(4, 2))
+        digi = ttk.Entry(row3, textvariable=self.digi_var, width=10)
         digi.pack(side=tk.LEFT)
-        ttk.Label(row2, text=_tr('aprs_mon_f_text')).pack(side=tk.LEFT, padx=(10, 2))
-        text = ttk.Entry(row2, textvariable=self.text_var, width=16)
+        ttk.Label(row3, text=_tr('aprs_mon_f_text')).pack(side=tk.LEFT, padx=(10, 2))
+        text = ttk.Entry(row3, textvariable=self.text_var, width=14)
         text.pack(side=tk.LEFT)
-        ttk.Checkbutton(row2, text='Regex', variable=self.regex_var, command=self.apply).pack(side=tk.LEFT, padx=2)
-        ttk.Checkbutton(row2, text=_tr('aprs_mon_f_tables'), variable=self.tables_var,
-                        command=self.apply).pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Checkbutton(row2, text=_tr('aprs_mon_f_monitor'), variable=self.monitor_var,
-                        command=self.apply).pack(side=tk.LEFT)
-        ttk.Button(row2, text=_tr('aprs_mon_f_apply'), command=self.apply).pack(side=tk.LEFT, padx=(8, 2))
-        ttk.Button(row2, text=_tr('aprs_mon_f_reset'), command=self.reset).pack(side=tk.LEFT)
-        self.pause_btn = ttk.Button(row2, text=_tr('aprs_mon_pause'), command=self.toggle_pause)
-        self.pause_btn.pack(side=tk.LEFT, padx=8)
+        ttk.Checkbutton(row3, text='Regex', variable=self.regex_var, command=self.apply).pack(side=tk.LEFT, padx=2)
         self.status_var = tk.StringVar(self, value='')
         ttk.Label(row2, textvariable=self.status_var).pack(side=tk.RIGHT, padx=4)
         for entry in (calls, digi, text):

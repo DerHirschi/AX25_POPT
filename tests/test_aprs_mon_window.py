@@ -192,6 +192,20 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.drain()
         self.assertEqual(self.calls('packets')[0], 'MD6WAIT')
 
+    def test_pause_drop_reported_once_on_resume(self):
+        from cfg.constant import APRS_MAX_TREE_ITEMS
+        from log_capture import LogCapture
+        self.mon._filter_bar.toggle_pause()
+        with LogCapture() as logs:
+            for n in range(APRS_MAX_TREE_ITEMS + 20):
+                self.mon.pack_to_mon(pk(f'MD7P{n % 10}', 0))
+            during = [r for r in logs.records if 'Warteschlange voll' in r.getMessage()]
+            self.mon._filter_bar.toggle_pause()
+            after = [r for r in logs.records if 'Pause' in r.getMessage() and 'verworfen' in r.getMessage()]
+        self.assertEqual(during, [])
+        self.assertEqual(len(after), 1)
+        self.assertEqual(self.mon._tasker_q_dropped, 0)
+
     def test_row_menu_filter_and_copy_raw(self):
         table = self.mon._tables['packets']
         iid = next(i for i in table.shown_iids() if table.tree.set(i, 'from') == 'MD4POS')
@@ -208,6 +222,41 @@ class TestAprsMonitorWindow(unittest.TestCase):
         bar.apply()
         self.assertTrue(bar.status_var.get())
         self.assertEqual(len(self.calls('packets')), 4)
+
+
+class TestFilterBarWidth(unittest.TestCase):
+    """ GUI>APRS-7 #2: the whole filter bar fits 800 px in DE/EN/NL (the other languages use EN);
+    narrower still, the buttons stay visible """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+
+    def tearDown(self):
+        if hasattr(self, 'root'):
+            self.root.destroy()
+            del self.root
+            gc.collect()
+
+    def test_fits_800_px_and_buttons_visible(self):
+        from gui.aprs.guiAPRS_Monitor.mon_tabs import MonFilterBar
+        for lang in (0, 1, 2):
+            with self.subTest(lang=lang), \
+                    mock.patch('gui.aprs.guiAPRS_Monitor.mon_tabs.POPT_CFG.get_guiCFG_language',
+                               return_value=lang):
+                bar = MonFilterBar(self.root, {}, ['1', '2'], on_apply=lambda f: None)
+                bar.pack(fill='x')
+                self.root.update_idletasks()
+                self.assertLessEqual(bar.winfo_reqwidth(), 790, bar.winfo_reqwidth())
+                self.root.geometry('700x200')
+                self.root.update()
+                for btn in (bar.pause_btn,):
+                    self.assertTrue(btn.winfo_ismapped())
+                    self.assertLessEqual(btn.winfo_rootx() + btn.winfo_width(),
+                                         self.root.winfo_rootx() + self.root.winfo_width())
+                bar.destroy()
 
 
 if __name__ == '__main__':
