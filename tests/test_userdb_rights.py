@@ -282,5 +282,53 @@ class PrpAdminGrantTest(unittest.TestCase):
         self.assertEqual(levels['friends']['with_login'], ['NODES'])         # nothing added
 
 
+
+class StoredRightsUnchangedTest(unittest.TestCase):
+    """ L22: checks wrote into the stored custom rights (level commands, routing commands, marker), and the
+    default level table shared the list object of the CLI constant. """
+
+    def setUp(self):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        cfg = p.start()
+        self.addCleanup(p.stop)
+        cfg.right_level_tab = LEVELS
+
+    def test_checks_leave_custom_rights_unchanged(self):
+        import copy
+        custom = {'no_login': ['NODES'], 'with_login': []}            # old dict without marker
+        stored = copy.deepcopy(custom)
+        rm = _manager({'MD1ABC': _entry(rights=stored)})
+        rm._predefined_levels = LEVELS
+        self.assertIn('NODES', rm.get_allowed_cli_commands('MD1ABC', 'NODE', True))
+        rm.is_cli_right('MD1ABC', 'NODES', True)
+        self.assertEqual(stored, custom)
+
+    def test_custom_rights_still_merged_for_the_check(self):
+        rm = _manager({'MD1ABC': _entry(rights={'no_login': ['NODES'], 'with_login': [], 'cli_rights': 2})})
+        allowed = rm.get_allowed_cli_commands('MD1ABC', 'NODE', False)
+        self.assertIn('NODES', allowed)
+        self.assertIn('QUIT', allowed)                                   # from the fallback level guest
+
+    def test_default_level_table_has_own_lists(self):
+        from cfg.default_config import getNew_RightLevelTab
+        from cli import cli_const
+        tab = getNew_RightLevelTab()
+        self.assertIsNot(tab['guest']['no_login'], cli_const.CLI_DEF_CMD_BASIC)
+        before = list(cli_const.CLI_DEF_CMD_BASIC)
+        tab['guest']['no_login'].append('MDTEST')
+        self.assertEqual(cli_const.CLI_DEF_CMD_BASIC, before)
+
+    def test_set_global_rights_copies_lists(self):
+        from cfg.popt_config import POPT_CFG
+        old = POPT_CFG.global_rights
+        new = {'default_level': 'basic', 'block_list': ['MD1ABC']}
+        try:
+            POPT_CFG.set_global_rights(new)
+            new['block_list'].append('MD2ABC')
+            self.assertEqual(POPT_CFG.global_rights['block_list'], ['MD1ABC'])
+        finally:
+            POPT_CFG.set_global_rights(old)
+
+
 if __name__ == '__main__':
     unittest.main()

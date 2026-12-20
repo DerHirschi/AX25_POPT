@@ -583,7 +583,7 @@ def getNew_RightLevelTab():
     from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL
     return {
             'guest': {
-                'no_login': CLI_DEF_CMD_BASIC,  # Minimale Basis
+                'no_login': list(CLI_DEF_CMD_BASIC),  # Minimale Basis (L22: own list, not the constant)
                 'with_login': []  # Nichts zusätzlich
             },
             'basic': {

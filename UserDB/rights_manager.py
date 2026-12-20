@@ -1,4 +1,5 @@
 # UserDB/rights_manager.py
+import copy
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -232,13 +233,15 @@ class PRPRightsManager:
 
         # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung)
         if custom:
+            # L22: merged into new lists - before, the level was written into the stored custom dict
             predefined = self._level_rights(level)
+            merged = {}
             for k in ('no_login', 'with_login'):
-                if k not in rights:
-                    rights[k] = []
+                merged[k] = list(rights.get(k, []))
                 for cmd in predefined.get(k, []):
-                    if cmd not in rights[k]:
-                        rights[k].append(cmd)
+                    if cmd not in merged[k]:
+                        merged[k].append(cmd)
+            rights = merged
 
         allowed = list(rights.get('no_login', []))
         if is_logged_in:
@@ -391,6 +394,9 @@ class PRPRightsManager:
         for src in (entry, base):
             rights = _explicit_rights(src)
             if isinstance(rights, dict):
+                # L22: a copy - a check must not change the stored custom rights (the routing commands are
+                # merged in for the check; the rights tab stores them with the marker when the sysop saves)
+                rights = copy.deepcopy(rights)
                 merge_routing_cmds(rights)
                 return 'custom', rights  # Benutzerdefiniert
             if rights:
