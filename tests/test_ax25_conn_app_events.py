@@ -98,6 +98,21 @@ class TestAppEvents(unittest.TestCase):
             self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5, max_ticks=500))
         self.assertEqual([k for k, _i in self.rec.of('MD1AAA')], ['reset'])
 
+    def test_incoming_bound_after_the_constructor_no_connected(self):
+        """ review R20a, the reported case: the constructor handles the SABM (state 5) before ChannelBinder
+        binds; data to B with a lost RR (5 -> 7 -> 5) must not report 'connected' a second time """
+        SimConn.app_bind = None
+        with Sim() as sim:
+            self._connect(sim)
+            sim.b.app_bind = self.rec
+            sim.b.change_l3_state(7)
+            sim.b.change_l3_state(5)
+            sim.a.tx_raw += b'hello' * 20
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) >= 100, max_ticks=3000))
+            sim.a.conn_disco()
+            self.assertTrue(sim.run_until(lambda: sim.b.closed, max_ticks=3000))
+        self.assertEqual([k for k, _i in self.rec.of('MD2BBB')], ['disconnected'])
+
     def test_without_binding_nothing(self):
         SimConn.app_bind = None
         with Sim() as sim:
