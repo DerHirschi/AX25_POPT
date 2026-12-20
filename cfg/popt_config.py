@@ -773,7 +773,12 @@ class Main_CFG:
     def set_portGroup_CFG(self, cfg: dict):
         """ Also writes the old 'dualPort_cfg' from it, so an older PoPT version runs the same groups """
         from ax25.ax25_ports.port_group import dualport_cfg_from_portgroup, normalize_group_cfg
-        groups = {int(prim): normalize_group_cfg(conf) for prim, conf in dict(cfg).items()}
+        groups = {}
+        for prim, conf in dict(cfg).items():
+            try:
+                groups[int(prim)] = normalize_group_cfg(conf)
+            except (TypeError, ValueError) as ex:
+                logger.warning(f"Main CFG: port group {prim!r} skipped: {ex!r}")
         self._config['portGroup_cfg'] = groups
         self._config['dualPort_cfg'] = dualport_cfg_from_portgroup(groups)
 

@@ -88,6 +88,23 @@ class TestOldConfigRoundTrip(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(cfg.get_portGroup_CFG()[1]['members'], [1, 2])
 
 
+class TestBrokenEntries(TmpDataDirMixin, unittest.TestCase):
+    """ CONFIG>AX25-1: a broken entry never blocks the start or reaches the window as exception """
+    def test_takeover_failure_does_not_block_the_start(self):
+        config = {'dualPort_cfg': dict(OLD_DUAL), SCHEMA_KEY: 1}
+        with mock.patch('ax25.ax25_ports.port_group.portgroup_cfg_from_dualport', side_effect=RuntimeError('x')):
+            migrate_main_cfg(config, backup=False)
+        self.assertEqual(config['portGroup_cfg'], {})
+        config[SCHEMA_KEY] = 1
+        migrate_main_cfg(config, backup=False)                         # next start: taken over
+        self.assertEqual(sorted(config['portGroup_cfg']), [1, 3])
+
+    def test_bad_key_skipped(self):
+        cfg = Main_CFG()
+        cfg.set_portGroup_CFG({'x': dict(primary=1, members=[1, 2]), 5: dict(primary=5, members=[5, 6])})
+        self.assertEqual(sorted(cfg.get_portGroup_CFG()), [5])
+
+
 class TestTransfer(TmpDataDirMixin, unittest.TestCase):
     def test_export_of_old_version_gives_port_groups(self):
         cfg = Main_CFG()

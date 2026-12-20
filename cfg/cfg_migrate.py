@@ -55,8 +55,13 @@ def _step_2_port_groups(config: dict):
     dual = config.get('dualPort_cfg')
     if not isinstance(dual, dict) or not dual:
         return
-    from ax25.ax25_ports.port_group import portgroup_cfg_from_dualport
-    config['portGroup_cfg'] = portgroup_cfg_from_dualport(dual)
+    try:
+        from ax25.ax25_ports.port_group import portgroup_cfg_from_dualport
+        config['portGroup_cfg'] = portgroup_cfg_from_dualport(dual)
+    except Exception as ex:
+        # never block the start: no port groups now, the step runs again on the next start
+        logger.warning('Main CFG: Dual-Port -> port group takeover failed, ports work alone: {!r}'.format(ex))
+        config['portGroup_cfg'] = {}
 
 
 # schema reached after the step -> step
