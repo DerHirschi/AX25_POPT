@@ -8,8 +8,9 @@ Neu:
 - Ein zweiter PoPT-Start auf demselben Datenverzeichnis bricht mit klarer Meldung ab (mit PID; beim Start
   mit GUI auch als Fenster), noch vor Einrichtung und Core. Zwei Instanzen würden sich Ports und Dateien
   gegenseitig überschreiben. Ein Neustart (PRP-Admin) wartet bis zu 3 s auf die alte Instanz.
-- Ohne GUI: Zugangspasswort setzen mit PoPT.py --set-password RUFZEICHEN --for prp|telnet (fragt ohne Echo;
-  für Skripte --password-stdin; nie als Parameter). Ersten Port anlegen mit --add-port (fragt) bzw.
+- Ohne GUI: Zugangspasswort setzen mit PoPT.py --set-password RUFZEICHEN --for prp|sys|telnet (fragt ohne Echo;
+  für Skripte --password-stdin; nie als Parameter). --for sys (SYS-Login der Konsole) geht erst, wenn PRP- und
+  SYS-Passwort getrennt sind; bis dahin gilt das PRP-Passwort auch als SYS-Passwort. Ersten Port anlegen mit --add-port (fragt) bzw.
   --add-port AXIP,0.0.0.0,10093 / KISSTCP,HOST,PORT / KISSSER,GERÄT,BAUD[,NAME]; mit --setup --call …
   in einem Aufruf kombinierbar. Damit ist eine Station ohne GUI erreichbar und per PRP-Admin fernwartbar.
 - Konfiguration ohne GUI übertragen: PoPT.py --export-cfg DATEI bzw. --import-cfg DATEI (mit

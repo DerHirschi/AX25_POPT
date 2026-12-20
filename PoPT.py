@@ -38,8 +38,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--dry-run', action='store_true', help="import: only show what would change")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
-    tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet'), default='prp',
-                       help="--set-password: PRP-Admin login (default) or Telnet port login")
+    tools.add_argument('--for', dest='pw_for', choices=('prp', 'sys', 'telnet'), default='prp',
+                       help="--set-password: PRP-Admin login (default), SYS login of the CLI or Telnet port login")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password: read the password from the first line of stdin")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
