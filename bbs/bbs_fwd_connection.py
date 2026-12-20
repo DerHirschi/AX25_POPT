@@ -959,9 +959,9 @@ class BBSConnection:
             BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
 
         if not bid_found:
-            BBS_LOG.warning(logTag + "BID not found in Stamps !")
+            # BBS-22: R: lines without '$:' (OpenBCM, WinBox) are valid, the proposal carries the BID
             bid = list(self._rx_msg_header.keys())[0]
-            BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
+            BBS_LOG.debug(logTag + f"No BID in Stamps, using BID of the proposal: {bid}")
 
         if bid not in self._rx_msg_header.keys():
             BBS_LOG.warning(logTag + f"Header BID not Found: {bid}")

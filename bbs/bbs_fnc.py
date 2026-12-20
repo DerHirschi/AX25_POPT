@@ -367,7 +367,8 @@ def parse_path_line(path_line: bytes):
     if not bid:
         logger.debug(f"parse_path_line no BID found !. {path_line}")
         if not mid or not bbs_call:
-            logger.info(f"parse_path_line can't build BID !. {path_line}")
+            # BBS-22: valid without number and '$:' (OpenBCM, WinBox), the proposal carries the BID
+            logger.debug(f"parse_path_line can't build BID !. {path_line}")
         else:
             bid = MSG_ID(mid, bbs_call)
             logger.debug(f"parse_path_line built BID fm MSG-ID and BBS-CALL: {bid}")
