@@ -16,7 +16,9 @@ def eax_mon_view(ax25_frame_conf: dict):
     (conf, marker) for the monitor. A frame whose source SSID has bit 0x40 cleared belongs to a
     modulo-128 connection of other stations (PE1CHL): its control field has two octets. The codec
     keeps the modulo-8 reading for L2 and adds the modulo-128 reading as conf['eax']; the monitor
-    shows that one. Marker: ' [EAX]', ' [EAX?]' (bit cleared, bytes do not fit modulo 128), ' [DAMA]'.
+    shows that one. Marker: ' [EAX]', ' [EAX?]' (I/S frame with the bit cleared whose bytes do not
+    fit modulo 128), ' [DAMA]'. U frames keep one control octet at modulo 128 too: their modulo-8
+    reading is right, they get ' [EAX]' without a second reading.
     """
     marker = ''
     if 'eax' in ax25_frame_conf:
@@ -36,8 +38,10 @@ def eax_mon_view(ax25_frame_conf: dict):
                 netrom_cfg=view.get('netrom_cfg', {}),
             )
             marker += ' [EAX]'
-        else:
+        elif ax25_frame_conf.get('ctl_type') in ('I', 'S'):
             marker += ' [EAX?]'
+        else:
+            marker += ' [EAX]'
     if ax25_frame_conf.get('dama'):
         marker += ' [DAMA]'
     return ax25_frame_conf, marker

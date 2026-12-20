@@ -3,7 +3,9 @@ PLAN_PROTOKOLL P1: SABME (connect request for EAX.25, modulo 128) in a free stat
 
 PoPT does not do modulo 128 yet. AX.25 2.2 4.3.3.2: "If the TNC is not capable of accepting a SABME
 command, it responds with a DM frame." Before, PoPT did not answer at all, so a caller that tries
-v2.2 first (Dire Wolf, Linux, TNN with EAX) repeated SABME until its own fallback. Frames are real
+v2.2 first (Dire Wolf, Linux, TNN with EAX) repeated SABME until its own fallback. The strict 2.2
+SDL treats DM in "Awaiting v2.2 Connection" as a refusal; Dire Wolf and Linux fall back to SABM on
+DM with F=1 (PoPT always sends F=1), a spec-strict peer would give up. Frames are real
 bytes (address field AX.25 2.2 3.12; SABME 0x6F/0x7F, SABM 0x3F, DM 0x1F, UA 0x73).
 """
 import unittest

@@ -170,7 +170,12 @@ class S1Frei(DefaultStat):  # INIT RX
     def _rx_SABME(self):
         """ EAX.25 (modulo 128) is not built yet: AX.25 2.2 4.3.3.2 - a TNC that cannot accept
         SABME answers DM. Before: no answer, the caller (Dire Wolf, Linux, TNN) repeated SABME
-        until N2/its own fallback. With DM it falls back to SABM at once (PLAN_PROTOKOLL P1). """
+        until N2/its own fallback. With DM it falls back to SABM at once (PLAN_PROTOKOLL P1).
+        Caveat: the strict 2.2 SDL treats DM in "Awaiting v2.2 Connection" as a refusal; Dire Wolf
+        (ax25_link.c) and Linux (ax25_std_in.c) deliberately fall back to SABM on DM with F=1 instead.
+        A spec-strict peer would give up rather than fall back; FRMR would be the 2.0-typical answer.
+        DM always goes out with F=1 (DMcByte), also on SABME with P=0 (2.2: F=P); old behaviour of
+        every DM, harmless, and exactly what the fallback of both peers keys on. """
         self._reject()
 
     def _rx_SABM(self):

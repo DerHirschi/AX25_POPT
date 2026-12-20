@@ -29,7 +29,7 @@ CLI_MON = dict(port_name='P1', distance=False, decoding='Auto')
 RR_BOTH = 0b11      # reserved bits as sent by everybody (modulo 8, no DAMA)
 RR_EAX = 0b01       # bit 0x40 cleared: modulo-128 frame
 RR_DAMA = 0b10      # bit 0x20 cleared: DAMA master
-RR_EAX_DAMA = 0b00
+RR_ZERO = 0b00      # both cleared: old TNC firmware/trackers/KISS software send 0x60 as 0 - no hint
 
 
 def addr(call: str, ssid=0, c=False, last=False, rr=RR_BOTH) -> bytes:
@@ -122,7 +122,7 @@ class TestEaxView(unittest.TestCase):
         self.assertEqual(view['payload_len'], 20)
 
     def test_u_frame_with_bit_cleared_has_no_view(self):
-        """ U frames keep one control octet in modulo 128 too: no second reading, marked as '?' """
+        """ U frames keep one control octet in modulo 128 too: no second reading needed """
         conf = decode(head(cmd=False) + b'\x73')                # UA
         self.assertIn('eax', conf)
         self.assertIsNone(conf['eax'])
@@ -137,6 +137,19 @@ class TestEaxView(unittest.TestCase):
     def test_i_frame_without_pid_is_not_eax(self):
         self.assertIsNone(decode_eax_view(head() + i_ctl(1, 1, False), 14))
 
+    def test_i_frame_with_implausible_pid_is_not_eax(self):
+        """ R17 S-1: bit 0x40 cleared, but the bytes are a plain modulo-8 I frame (PID 0xF0 + text):
+        the modulo-128 PID would be 'H' (unknown), the modulo-8 PID 0xF0 is known -> no reading """
+        conf = decode(head() + b'\x00' + b'\xf0' + b'Hallo')
+        self.assertIn('eax', conf)
+        self.assertIsNone(conf['eax'])
+        self.assertEqual(conf['payload'], b'Hallo')
+
+    def test_i_frame_with_both_pids_unknown_is_eax(self):
+        """ the modulo-8 PID is unknown too (0x4B): modulo 128 is the better reading """
+        view = decode(head() + i_ctl(100, 37, True) + b'\x48' + b'allo')['eax']
+        self.assertEqual((view['ns'], view['nr'], view['payload_len']), (100, 37, 4))
+
     def test_normal_frame_has_no_new_keys(self):
         """ both reserved bits set (everybody, also PoPT itself): the dict is the same as before """
         conf = decode(head(rr=RR_BOTH) + b'\x00' + b'\xf0' + b'x')
@@ -147,9 +160,22 @@ class TestEaxView(unittest.TestCase):
         conf = decode(head(rr=RR_DAMA) + b'\x13' + b'\xf0' + b'beacon')   # UI with P
         self.assertTrue(conf['dama'])
         self.assertNotIn('eax', conf)
-        conf = decode(head(rr=RR_EAX_DAMA) + s_ctl(0, 12, True))
-        self.assertTrue(conf['dama'])
-        self.assertEqual(conf['eax']['nr'], 12)
+
+    def test_reserved_bits_00_are_unknown(self):
+        """ R17 S-1: a station that sends both reserved bits as 0 is neither EAX nor DAMA; its
+        modulo-8 I frame with PID 0xF0 keeps the modulo-8 reading and the old dict """
+        raw = head(rr=RR_ZERO) + b'\x00' + b'\xf0' + b'Hallo'
+        frame = AX25Frame()
+        frame.decode_ax25frame(raw)
+        conf = frame.get_frame_conf()
+        self.assertFalse(frame.eax_hint)
+        self.assertFalse(frame.dama_hint)
+        self.assertNotIn('eax', conf)
+        self.assertNotIn('dama', conf)
+        self.assertEqual((conf['pid_hex'], conf['payload']), ('0xf0', b'Hallo'))
+        conf = decode(head(rr=RR_ZERO) + b'\x13' + b'\xf0' + b'beacon')   # UI beacon
+        self.assertNotIn('eax', conf)
+        self.assertNotIn('dama', conf)
 
     def test_view_never_raises(self):
         for raw in (b'', b'\x00', head()):
@@ -182,10 +208,25 @@ class TestMonitor(unittest.TestCase):
         self.assertIn('REJ77+ [EAX]', out)
 
     def test_monitor_markers(self):
+        """ R17 S-2: U frames of an EAX connection are read right: '[EAX]', never '[EAX?]' """
         out = monitor_frame_inp(decode(head(cmd=False) + b'\x73'), MON)
-        self.assertIn('UA+ [EAX?]', out)
+        self.assertIn('UA+ [EAX]', out)
+        self.assertNotIn('[EAX?]', out)
         out = monitor_frame_inp(decode(head(rr=RR_DAMA, cmd=False) + b'\x73'), MON)
         self.assertIn('UA+ [DAMA]', out)
+        self.assertNotIn('[EAX', out)
+
+    def test_monitor_marks_i_frame_that_does_not_fit(self):
+        """ '?' only for I/S frames with the bit cleared whose bytes do not fit modulo 128 """
+        out = monitor_frame_inp(decode(head() + b'\x00' + b'\xf0' + b'Hallo'), MON)
+        self.assertIn('[EAX?]', out)
+        self.assertIn('Hallo', out)
+
+    def test_monitor_reserved_bits_00_no_marker(self):
+        out = monitor_frame_inp(decode(head(rr=RR_ZERO) + b'\x00' + b'\xf0' + b'Hallo'), MON)
+        self.assertNotIn('[EAX', out)
+        self.assertNotIn('[DAMA]', out)
+        self.assertIn('Hallo', out)
 
     def test_plain_frame_unchanged(self):
         conf = decode(head(rr=RR_BOTH) + b'\x00' + b'\xf0' + b'x')
@@ -226,6 +267,15 @@ class TestMHBytes(unittest.TestCase):
         ent = self.mh.mh_get_data_fm_call('MD2XYZ-5')
         self.assertEqual(ent.byte_n, 5)
         self.assertEqual(ent.h_byte_n, len(raw) - 5)
+
+    def test_reserved_bits_00_count_full_payload(self):
+        """ R17 S-1: before, the MH counted one byte too few for such stations """
+        raw = head(rr=RR_ZERO) + b'\x00' + b'\xf0' + b'12345'
+        conf = decode(raw)
+        conf['rx_time'] = datetime.now()
+        self.mh.mh_input(conf, 0, tx=False)
+        self.assertTrue(self.mh.mh_task())
+        self.assertEqual(self.mh.mh_get_data_fm_call('MD2XYZ-5').byte_n, 5)
 
 
 if __name__ == '__main__':
