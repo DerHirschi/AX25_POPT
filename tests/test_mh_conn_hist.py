@@ -115,13 +115,29 @@ class TestRuntime(_MHCase):
         self.assertEqual(self.rows(), 11)
         self.assertEqual(self.mh.get_conn_hist()[-1]['time'], T0 + timedelta(minutes=100))
 
-    def test_list_grows_during_session(self):
-        # GUI tables (ConnHistFeed, BBS window) find new entries by the growing list
-        n = len(self.mh.get_conn_hist())
-        for m in range(100, 105):
-            self.mh.add_conn_hist(ent(minutes=m))
-            self.mh.conn_hist_task()
-        self.assertEqual(len(self.mh.get_conn_hist()), n + 5)
+    def test_memory_is_cut_sequence_numbers_go_on(self):
+        gen, seq, _entries = self.mh.get_conn_hist_seq()
+        self.assertEqual(seq, 10)
+        for m in range(ax25Statistics.CONN_HIST_MEM_MAX):
+            self.mh.add_conn_hist(ent(minutes=100 + m))
+        hist = self.mh.get_conn_hist()
+        self.assertLessEqual(len(hist), ax25Statistics.CONN_HIST_MEM_MAX)
+        self.assertGreaterEqual(len(hist), ax25Statistics.CONN_HIST_LOAD)
+        self.mh.add_conn_hist(ent(minutes=99999, call='MD7NEW'))
+        gen2, seq2, new = self.mh.get_conn_hist_seq(seq + ax25Statistics.CONN_HIST_MEM_MAX)
+        self.assertEqual(gen2, gen)
+        self.assertEqual(seq2, 10 + ax25Statistics.CONN_HIST_MEM_MAX + 1)
+        self.assertEqual([e['from_call'] for e in new], ['MD7NEW'])
+        self.mh.conn_hist_task()
+        self.assertEqual(self.rows(), 10 + ax25Statistics.CONN_HIST_MEM_MAX + 1)    # nothing lost
+
+    def test_reset_changes_generation(self):
+        gen, _seq, _entries = self.mh.get_conn_hist_seq()
+        self.mh.reset_conn_hist()
+        self.mh.add_conn_hist(ent(minutes=700))
+        gen2, seq2, entries = self.mh.get_conn_hist_seq()
+        self.assertNotEqual(gen2, gen)
+        self.assertEqual((seq2, len(entries)), (1, 1))
 
     def test_queries_include_entries_not_yet_written(self):
         self.mh.add_conn_hist(ent(minutes=200, call='MD5NEW-2'))
@@ -179,6 +195,9 @@ class TestRuntime(_MHCase):
             self.mh.conn_hist_task()
             log.assert_called_once()
         self.assertEqual(self.rows(), 10)
+        self.mh.conn_hist_task()                                    # waits (backoff)
+        self.assertEqual(self.rows(), 10)
+        self.mh._conn_hist_retry_at = 0.0
         self.mh.conn_hist_task()
         self.assertEqual(self.rows(), 11)
 
@@ -192,7 +211,7 @@ class TestRuntime(_MHCase):
         with patch.object(self.sql, 'conn_hist_insert', side_effect=failing), \
                 patch.object(ax25Statistics, 'log_throttled'):
             self.mh.conn_hist_task()
-        self.mh.conn_hist_task()
+        self.mh.conn_hist_task(force=True)
         self.assertEqual(self.rows(), 0)
 
     def test_database_gone_falls_back_to_pickle(self):
@@ -223,6 +242,138 @@ class TestRuntime(_MHCase):
         self.mh.conn_hist_task()
         self.assertEqual(self.rows(), 10 + 800)
         self.assertEqual(len({_conn_key(e) for e in self.mh.get_conn_hist()}), 10 + 800)
+
+
+class TestWriteErrors(_MHCase):
+    """ R17 S2/S3: lasting SQL errors lose nothing, tries wait longer each time. """
+
+    def setUp(self):
+        super().setUp()
+        self.mh = self.make_mh([ent(minutes=m) for m in range(10)])
+
+    def test_lasting_error_keeps_every_unwritten_entry_in_pickle(self):
+        with patch.object(self.sql, 'conn_hist_insert', side_effect=RuntimeError('disk full')), \
+                patch.object(ax25Statistics, 'log_throttled'):
+            for m in range(800):
+                self.mh.add_conn_hist(ent(minutes=100 + m))
+            self.mh.conn_hist_task()
+            self.mh.save_conn_hist()
+        saved = self.saved()                                     # the 10 are in the database already
+        self.assertEqual([e['time'] for e in saved], [T0 + timedelta(minutes=100 + m) for m in range(800)])
+        self.mh._conn_hist_retry_at = 0.0
+        self.mh.conn_hist_task()
+        self.assertEqual(self.rows(), 810)
+        self.mh.save_conn_hist()
+        self.assertEqual(len(self.saved()), ax25Statistics.CONN_HIST_PICKLE_KEEP)
+
+    def test_backoff_grows_to_max(self):
+        now = [1000.0]
+        with patch.object(self.sql, 'conn_hist_insert', side_effect=RuntimeError('locked')) as ins, \
+                patch.object(ax25Statistics, 'log_throttled'), \
+                patch.object(ax25Statistics.time, 'monotonic', side_effect=lambda: now[0]):
+            self.mh.add_conn_hist(ent(minutes=100))
+            waits = []
+            for _ in range(10):
+                self.mh.conn_hist_task()
+                self.mh._conn_hist_run_lock.acquire()               # task not running
+                self.mh._conn_hist_run_lock.release()
+                waits.append(self.mh._conn_hist_retry_at - now[0])
+                calls = ins.call_count
+                now[0] += 0.5
+                self.mh.conn_hist_task()                            # too early: nothing
+                self.assertEqual(ins.call_count, calls)
+                now[0] = self.mh._conn_hist_retry_at
+        self.assertEqual(waits[:7], [1, 2, 4, 8, 16, 32, 60])
+        self.assertEqual(max(waits), ax25Statistics.CONN_HIST_RETRY_MAX)
+
+    def test_one_refused_entry_does_not_block_the_others(self):
+        bad_time = T0 + timedelta(minutes=101)
+        real = self.sql.conn_hist_insert
+
+        def insert(entry):
+            if entry['time'] == bad_time:
+                raise RuntimeError('refused')
+            return real(entry)
+
+        with patch.object(self.sql, 'conn_hist_insert', side_effect=insert), \
+                patch.object(ax25Statistics, 'log_throttled'):
+            for m in range(100, 103):
+                self.mh.add_conn_hist(ent(minutes=m))
+            for _ in range(ax25Statistics.CONN_HIST_SINGLE_AFTER + 1):
+                self.mh.conn_hist_task(force=True)
+        self.assertEqual(self.rows(), 12)
+        self.assertEqual(self.mh._conn_hist_pending, [])
+        self.mh.save_conn_hist()
+        self.assertIn(bad_time, [e['time'] for e in self.saved()])  # kept in popt_cfg.popt
+        self.assertEqual(self.mh._conn_hist_fails, 0)
+
+    def test_queue_full_goes_back_to_pickle_without_loss(self):
+        with patch.object(ax25Statistics, 'CONN_HIST_PENDING_MAX', 50), \
+                patch.object(ax25Statistics, 'CONN_HIST_MEM_MAX', 30), \
+                patch.object(ax25Statistics, 'CONN_HIST_LOAD', 20):
+            for m in range(51):
+                self.mh.add_conn_hist(ent(minutes=100 + m))
+        self.assertIsNone(self.mh._conn_hist_db)
+        self.mh.save_conn_hist()                                 # the first 10 are in the database
+        self.assertEqual([e['time'] for e in self.saved()], [T0 + timedelta(minutes=100 + m) for m in range(51)])
+        self.assertTrue(all(a['time'] <= b['time'] for a, b in zip(self.saved(), self.saved()[1:])))
+
+    def test_task_from_two_threads_runs_once_at_a_time(self):
+        self.mh.add_conn_hist(ent(minutes=100))
+        self.mh._conn_hist_run_lock.acquire()
+        try:
+            self.mh.conn_hist_task()                                 # tasker: busy, skip
+        finally:
+            self.mh._conn_hist_run_lock.release()
+        self.assertEqual(self.rows(), 10)
+        self.mh.conn_hist_task()
+        self.assertEqual(self.rows(), 11)
+
+
+class TestOddEntries(_MHCase):
+    def test_entry_without_readable_time_stays_in_pickle(self):
+        odd = dict(ent(minutes=5), time='not a time')
+        mh = self.make_mh([ent(minutes=m) for m in range(3)] + [odd])
+        self.assertEqual(self.rows(), 3)
+        mh.save_conn_hist()
+        self.assertIn(odd, self.saved())
+        mh.add_conn_hist(dict(ent(minutes=6, call='MD3ODD'), time=None))
+        mh.conn_hist_task()
+        mh.save_conn_hist()
+        self.assertEqual(len(self.saved()), 5)
+
+    def test_time_as_text_is_the_same_entry(self):
+        text = dict(ent(minutes=1), time=(T0 + timedelta(minutes=1)).strftime('%Y-%m-%d %H:%M:%S.%f'))
+        self.assertEqual(_conn_key(text), _conn_key(ent(minutes=1)))
+
+
+class TestFeed(_MHCase):
+    """ GUI tables follow MH by sequence number although MH cuts its list. """
+
+    def test_feed_sees_new_entries_after_cut_and_reset(self):
+        from gui.gui_classes.conn_hist_model import ConnHistFeed
+        mh = self.make_mh([ent(minutes=m) for m in range(10)])
+        feed = ConnHistFeed(500)
+        rebuild, rows = feed.poll(mh)
+        self.assertEqual((rebuild, len(rows)), (True, 10))
+        self.assertEqual(feed.poll(mh), (False, []))
+        for m in range(ax25Statistics.CONN_HIST_MEM_MAX - 10):
+            mh.add_conn_hist(ent(minutes=100 + m))
+        feed.poll(mh)
+        mh.add_conn_hist(ent(minutes=99999, call='MD7CUT'))          # this one cuts the list
+        rebuild, rows = feed.poll(mh)
+        self.assertEqual((rebuild, [e['from_call'] for e in rows]), (False, ['MD7CUT']))
+        mh.reset_conn_hist()
+        mh.add_conn_hist(ent(minutes=100000, call='MD7RST'))
+        rebuild, rows = feed.poll(mh)
+        self.assertEqual((rebuild, [e['from_call'] for e in rows]), (True, ['MD7RST']))
+
+    def test_feed_without_sequence_numbers_uses_the_list(self):
+        from gui.gui_classes.conn_hist_model import ConnHistFeed
+        mh = MagicMock(spec=['get_conn_hist'])
+        mh.get_conn_hist.return_value = [ent(minutes=m) for m in range(3)]
+        rebuild, rows = ConnHistFeed(500).poll(mh)
+        self.assertEqual((rebuild, len(rows)), (True, 3))
 
 
 if __name__ == '__main__':

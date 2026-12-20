@@ -3,9 +3,11 @@
 The data side (``mh.get_conn_hist()``: list of dicts, fields from ``getNew_ConnHistory_struc``) is unchanged.
 This module decides what a table has to show:
 
-* ``fetch_conn_hist(mh)`` – the one place where the GUI reads the history (later: core interface / "since n").
+* ``fetch_conn_hist(mh)`` – the GUI's read of the whole history list (MH without sequence numbers).
 * ``ConnHistFeed`` – remembers what a table already shows; returns only new entries, detects a reset
-  (``reset_conn_hist()`` replaces the list) and limits the table to the newest ``max_rows`` entries.
+  and limits the table to the newest ``max_rows`` entries. ``poll(mh)`` follows the history by sequence
+  number (``mh.get_conn_hist_seq``, Autosave V2: MH cuts its list, so the length says nothing);
+  ``update(history)`` works on a plain list (reset = list replaced or shorter).
 * ``side_row()`` / ``mh_row()`` – column values for the side bar and the MH window.
 
 No Tk here: testable without a display, usable for a remote GUI later (B-0049).
@@ -41,6 +43,8 @@ class ConnHistFeed:
         self._seen = 0                  # entries of the history already handled
         self._first = None              # first entry (object) – a new list means reset
         self._force = True
+        self._gen = None                # poll(): generation of the MH history (changes at a reset)
+        self._seq = 0                   # poll(): sequence number of the next entry
 
     def set_filter(self, row_filter: Optional[Callable[[dict], bool]]):
         """New filter: the next update rebuilds the table."""
@@ -50,6 +54,20 @@ class ConnHistFeed:
     def reset(self):
         """Table was cleared from outside: the next update rebuilds it."""
         self._force = True
+
+    def poll(self, mh) -> Tuple[bool, List[dict]]:
+        """Like update(), reading only the new entries from mh (sequence numbers)."""
+        if not hasattr(mh, 'get_conn_hist_seq'):
+            return self.update(fetch_conn_hist(mh))
+        gen, end, entries = mh.get_conn_hist_seq(0 if self._force else self._seq)
+        rebuild = self._force or gen != self._gen
+        if rebuild and self._seq and not self._force:
+            gen, end, entries = mh.get_conn_hist_seq(0)       # reset: everything again
+        self._force = False
+        self._gen, self._seq = gen, end
+        if not rebuild and not entries:
+            return False, []
+        return rebuild, self._newest(entries, 0)
 
     def update(self, history: list) -> Tuple[bool, List[dict]]:
         first = history[0] if history else None
