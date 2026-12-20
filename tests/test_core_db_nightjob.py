@@ -351,3 +351,102 @@ class TestCfgSource(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestWxRetention(unittest.TestCase):
+    """ APRS-WX retention (APRS>CORE-1, PRIO 23 F2): once per night, before the backup, also on MySQL """
+
+    def _job(self, cfg, jobs, now, purge, mysql=False):
+        clock = _Clock()
+        job = nj.DbNightJob(get_cfg=lambda: cfg, jobs=jobs, is_mysql=mysql, now_fn=now, clock=clock,
+                            run_async=False, wx_purge=purge)
+        clock.t = nj.STARTUP_GRACE_S + 1
+        return job
+
+    def test_once_per_night_before_backup(self):
+        order = []
+
+        class _OrderJobs(_Jobs):
+            def backup(self, cfg, now, should_stop):
+                order.append('backup')
+                return _Jobs.backup(self, cfg, now, should_stop)
+
+        def purge(should_stop):
+            order.append('purge')
+            self.assertFalse(should_stop())
+            return 7
+        job = self._job({'backup_on': True, 'check_on': False}, _OrderJobs(), _Now(SUNDAY_0331), purge)
+        with self.assertLogs(nj.logger, 'INFO') as cm:
+            job.task()
+        job.task()
+        self.assertEqual(order, ['purge', 'backup'])
+        self.assertIn('7 rows deleted', '\n'.join(cm.output))
+        last = job.get_status()['last']['wx_purge']
+        self.assertTrue(last['ok'])
+        self.assertEqual(last['level'], nj.LEVEL_INFO)
+
+    def test_outside_window_nothing(self):
+        calls = []
+        job = self._job({'check_on': False}, _Jobs(), _Now(datetime(2026, 12, 20, 12, 0)),
+                        lambda s: calls.append(1) or 0)
+        job.task()
+        self.assertEqual(calls, [])
+
+    def test_runs_on_mysql_without_backup(self):
+        jobs = _Jobs()
+        calls = []
+        job = self._job({'backup_on': True}, jobs, _Now(SUNDAY_0331),
+                        lambda s: calls.append(1) or 0, mysql=True)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(calls, [1])
+        self.assertEqual((jobs.backups, jobs.checks), ([], 0))
+
+    def test_runs_with_backup_and_check_off(self):
+        calls = []
+        job = self._job({'backup_on': False, 'check_on': False}, None, _Now(SUNDAY_0331),
+                        lambda s: calls.append(1) or 0)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(calls, [1])
+
+    def test_error_is_alarm_and_backup_still_runs(self):
+        jobs = _Jobs()
+
+        def purge(should_stop):
+            raise RuntimeError('db gone')
+        job = self._job({'backup_on': True, 'check_on': False}, jobs, _Now(SUNDAY_0331), purge)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(job.get_status()['last']['wx_purge']['level'], nj.LEVEL_ALARM)
+        self.assertEqual(len(jobs.backups), 1)
+
+    def test_no_db_getter_means_off(self):
+        job = nj.DbNightJob(get_cfg=lambda: {'backup_on': False, 'check_on': False}, jobs=_Jobs(),
+                            now_fn=_Now(SUNDAY_0331), clock=_Clock(), run_async=False)
+        self.assertFalse(job._load_wx())
+
+    def test_module_missing_means_off(self):
+        import sys
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {'ax25aprs.aprs_wx': None}):
+            job = nj.DbNightJob(get_cfg=lambda: {}, jobs=_Jobs(), now_fn=_Now(SUNDAY_0331),
+                                clock=_Clock(), run_async=False, get_db=lambda: object())
+            with self.assertLogs(nj.logger, 'INFO'):
+                self.assertFalse(job._load_wx())
+
+    def test_default_adapter_passes_db_and_stop(self):
+        import sys
+        import types
+        from unittest import mock
+        seen = []
+        mod = types.ModuleType('ax25aprs.aprs_wx')
+        mod.wx_purge_old = lambda db, should_stop=None: seen.append((db, should_stop())) or 3
+        db = object()
+        with mock.patch.dict(sys.modules, {'ax25aprs.aprs_wx': mod}):
+            job = nj.DbNightJob(get_cfg=lambda: {'check_on': False}, jobs=_Jobs(), now_fn=_Now(SUNDAY_0331),
+                                clock=_Clock(), run_async=False, get_db=lambda: db)
+            job._clock.t = nj.STARTUP_GRACE_S + 1
+            with self.assertLogs(nj.logger, 'INFO'):
+                job.task()
+        self.assertEqual(seen, [(db, False)])
