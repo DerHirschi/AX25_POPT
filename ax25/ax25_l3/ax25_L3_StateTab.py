@@ -167,6 +167,12 @@ class S1Frei(DefaultStat):  # INIT RX
     """
     stat_index = 1  # FREI
 
+    def _rx_SABME(self):
+        """ EAX.25 (modulo 128) is not built yet: AX.25 2.2 4.3.3.2 - a TNC that cannot accept
+        SABME answers DM. Before: no answer, the caller (Dire Wolf, Linux, TNN) repeated SABME
+        until N2/its own fallback. With DM it falls back to SABM at once (PLAN_PROTOKOLL P1). """
+        self._reject()
+
     def _rx_SABM(self):
         self._ax25conn.insert_new_connection()
         self._ax25conn.accept_connection()

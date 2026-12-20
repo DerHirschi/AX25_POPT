@@ -21,6 +21,10 @@ Fixes:
   (vorher wurde das zweite Steuer-Oktett als PID gelesen). Kennzeichnung [EAX]; [EAX?], wenn das Bit gelöscht ist,
   die Bytes aber nicht zu Modulo 128 passen. Frames eines DAMA-Masters (Bit 0x20 gelöscht) tragen [DAMA]. Die
   MH-Liste zählt bei EAX-Frames die richtige Nutzdatenlänge. Eigene Verbindungen bleiben Modulo 8.
+- AX.25: Ein Verbindungswunsch mit SABME (EAX.25, Modulo 128) wird jetzt mit DM beantwortet, solange PoPT
+  Modulo 128 nicht kann (AX.25 2.2, 4.3.3.2). Vorher kam keine Antwort; die Gegenstelle (z. B. Dire Wolf, Linux,
+  TNN mit EAX) wiederholte SABME bis zu ihrem eigenen Rückfall. Jetzt fällt sie sofort auf SABM zurück und die
+  Verbindung steht schneller. Geändertes Verhalten auf Funk: ein zusätzliches DM-Frame je SABME.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
