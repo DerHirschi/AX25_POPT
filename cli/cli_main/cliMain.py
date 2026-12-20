@@ -29,6 +29,7 @@ from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
+from cli import station_texts
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
@@ -155,9 +156,9 @@ class DefaultCLI(object):
         stat_cfg: dict              = connection.get_stat_cfg
         self._stat_cfg_index_call   = stat_cfg.get('stat_parm_Call', 'NOCALL')
 
-        self._c_text                = self.load_fm_file(self._stat_cfg_index_call + '.ctx')
         self._connection            = connection
         self._own_port              = connection.own_port
+        self._c_text                = self.load_station_text('ctx')
         self._port_handler          = connection.own_port.popt_handler
         # self.channel_index = self._connection.ch_index
         # self._gui                   = self._port_handler.get_gui()
@@ -599,6 +600,20 @@ class DefaultCLI(object):
         self._parameter = []
         self._cmd = b''
         return False
+
+    def load_station_text(self, kind: str) -> str:
+        """ C-/bye-/info-text of the own station ('ctx', 'btx', 'itx', 'litx', 'atx') with its
+            variants (cli/station_texts.py: state, schedule, port); without a variant configuration
+            exactly load_fm_file('<Call>.<kind>') as before. """
+        call = self._stat_cfg_index_call
+        try:
+            getter = getattr(POPT_CFG, 'get_station_text_cfg', None)
+            cfg = getter(call) if callable(getter) else {}
+            port_id = getattr(getattr(self, '_own_port', None), 'port_id', None)
+            return station_texts.pick_text(cfg, call, kind, self.load_fm_file, port_id=port_id)
+        except Exception as ex:      # never lose the text because of a variant configuration
+            logger.error(self._logTag + f"station text variant failed ({kind}): {ex!r}")
+            return self.load_fm_file(station_texts.file_name(call, kind))
 
     def load_fm_file(self, filename: str):
         file_n = CFG_data_path + \
@@ -1111,7 +1126,7 @@ class DefaultCLI(object):
         self.cli_conn_cleanup()
         conn_dauer = get_time_delta(self.time_start)
         ret = f"\r # {self._getTabStr_CLI('time_connected')}: {conn_dauer}\r\r"
-        ret += self.load_fm_file(self._stat_cfg_index_call + '.btx') + '\r'
+        ret += self.load_station_text('btx') + '\r'
         self.send_output(ret, env_vars=True)
         self._crone_state_index = 100  # Quit State
         return ''
