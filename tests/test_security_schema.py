@@ -166,6 +166,11 @@ class TestLineStates(SchemaCase):
         snap = self.snap()
         self.assertEqual(model.system_state(snap, NOW, s=lambda k: k), model.state_sentence(snap, NOW, s=lambda k: k))
 
+    def test_tnc_emu_client_is_unwatched(self):
+        line = self.lines()[('tnc_emu_cl', -1)]
+        self.assertEqual((line['group'], line['level'], line['rules']), ('unwatched', 'empty', []))
+        self.assertTrue(line['sentence'].startswith('sec_svc_tnc_emu_cl: sec_line_unwatched'))
+
     def test_strings_exist_in_all_languages(self):
         from cfg.string_tab_security import STR_TABLE_SECURITY
         keys = [k for k in STR_TABLE_SECURITY if k.startswith(('sec_line_', 'sec_svc_'))]
