@@ -164,7 +164,7 @@ Dateien
   Sysop                              → port.mesh_send_text(text, dest)
 
   Konsole: get_chat_log() – begrenzter Verlauf (300) mit Listenern, Tk-frei.
-  Anzeige: Fenster Mesh-Chat (§7); CLI folgt.
+  Anzeige: Fenster Mesh-Chat und CLI-Befehl MESH (§7).
   Grenzen: Gleitfenster je Absender und gesamt, auch für Sendungen.
   Security: Dienst 'meshtastic', ohne IP; Ereignisse 'not_allowed' und
   'rate_limit' (Details: node, call, reason, je max. 12 Zeichen);
@@ -188,7 +188,10 @@ Dateien
   Ergebnis ok|empty|no_port|bridge_off|offline|unknown_dest|limit|failed.
   Ziel-Knoten nur aus bridge_nodes. Fenster gui/mesh/guiMeshChat.py
   ('mesh_chat', Menü Tools → Mesh-Chat) holt alle 250 ms im Tk-Thread ab.
-  Sysop-CLI-Befehl MESH (Recht mesh_console) folgt nach Abstimmung.
+  CLI: cli/cli_commands/cli_cmd_mesh.py, Befehl MESH [port [S text | D call
+  text]], nur nach SYS-Login oder mit Recht mesh_console (Prüfung
+  DefaultCLI._mesh_console_ok auf feature/cli, im Handler erneut, fehlt sie:
+  verweigert). In keiner Rechte-Stufe, log_args='none' (Texte nie im Log).
 
 
 8. Nicht in Phase 1
@@ -235,3 +238,32 @@ Dateien
                verwaltung. Gerätefehler (Kanal fehlt, Puffer voll) werden
                gezählt und gedrosselt geloggt, sie trennen die Verbindung
                nicht.
+
+
+10. Eigener Meshtastic-Code ohne Lib (MS1/MS2, noch nicht wählbar)
+══════════════════════════════════════════════════════════════════════════
+
+  Quelle: nur Schnittstellenfakten (Feldnummern, Aufbau, Rahmen) aus
+  meshtastic/protobufs v2.8.3 und der Client-API-Doku; kein kopierter oder
+  generierter Code. Byte-Layouts: planung/MESHTASTIC/AUFWAND_EIGENCODE_
+  MESHTASTIC.md Anhang A.
+
+  protowire.py         Protobuf-Wire-Format, Decoder mit Grenzprüfung
+  meshtastic_proto.py  Rahmen 0x94 0xC3 + Länge (≤ 512), Deframer (Resync,
+                       Debug-Ausgabe begrenzt und verworfen), ToRadio
+                       packet/want_config/heartbeat/disconnect, FromRadio
+                       packet/my_info/node_info/config_complete/rebooted/
+                       queue_status; Pakete als Dicts wie die Lib
+  meshtastic_stream.py MeshtasticStreamDriver: gleiche Methoden wie
+                       LibDriver. TCP über socket, seriell über pyserial
+                       (115200 Baud). Start: want_config(Zufallsnonce) →
+                       Dump → config_complete (Timeout 30 s), nur my_info
+                       wird gelesen, Knoteninfos nur gezählt. Heartbeat,
+                       wenn 60 s nichts geschrieben wurde. rebooted oder
+                       Lesefehler = Verbindung verloren (MeshLink verbindet
+                       neu). Verschlüsselte Pakete für andere: gezählt.
+                       disconnect beim Schließen.
+
+  Am Gerät noch zu prüfen (Lesetest beim Nutzer, vor MS3): Paket ohne
+  'from', Heartbeat-Abstand seriell, Baudrate, Debug-Text beim Öffnen.
+  MS3: Auswahl builtin/library im Port, eigener Code als Standard.
