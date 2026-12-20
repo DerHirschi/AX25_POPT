@@ -155,8 +155,8 @@ class TestStatusBars(TkCase):
         label = tk.Label(frame, text='x', pady=3)
         check = tk.Checkbutton(tk.Frame(frame), text='y', pady=3)
         compact(frame)
-        self.assertEqual(int(label.cget('pady')), 0)
-        self.assertEqual(int(check.cget('pady')), 0)
+        self.assertEqual(int(str(label.cget('pady'))), 0)
+        self.assertEqual(int(str(check.cget('pady'))), 0)
         self.assertEqual(STAT_BAR_SIZE, TEXT_SIZE_STATUS - 1)
 
 
