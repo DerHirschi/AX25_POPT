@@ -3,6 +3,7 @@ of the LocalConverse interface agreed with DEV-Converse (see the module docstrin
 import unittest
 
 from cli.cli_commands.cli_cmd_conv import CliCmdConv, link_table
+from cli.cli_main.cliMain import split_cmd_line
 from cli_fake import make_cli
 
 
@@ -142,6 +143,67 @@ class TestConvHostCommands(unittest.TestCase):
         self.assertEqual(self.run_cmd(c), '')
         self.assertEqual(self.run_cmd(c, '5'), '')
         self.assertEqual(self.conv.calls, [])
+
+
+class FakeLinkCLI:
+    """ ConverseLinkCLI stand-in: records what it gets """
+    def __init__(self):
+        self.got = []
+
+    def cli_exec(self, inp=b''):
+        self.got.append(bytes(inp))
+
+
+HOST = b'/\xff\x80HOST md2xyz PoPT-2.127 pm\r'
+
+
+class TestConversRestOfFrame(unittest.TestCase):
+    """ TNN host link: 'convers' and the /..HOST line in one frame (KOORDINATION>CLI-40) """
+    def _cli(self, typ='NODE'):
+        cli_obj, sent = make_cli(typ)
+        self.link = FakeLinkCLI()
+        conn = cli_obj._connection
+
+        def enter():
+            conn.cli = self.link
+        conn.enter_converse_cli.side_effect = enter
+        conn.cli = cli_obj
+        cli_obj.change_cli_state(1)
+        sent.clear()
+        return cli_obj, sent
+
+    def test_split_cmd_line(self):
+        self.assertEqual(split_cmd_line(b'\rconvers\r' + HOST), (b'convers', HOST))
+        self.assertEqual(split_cmd_line(b'convers\r\n' + HOST), (b'convers', HOST))
+        self.assertEqual(split_cmd_line(b'convers\n' + HOST), (b'convers', HOST))
+        self.assertEqual(split_cmd_line(b'MH 1'), (b'MH 1', b''))
+        self.assertEqual(split_cmd_line(b'\r\n'), (b'', b''))
+
+    def test_convers_and_host_in_one_frame(self):
+        for frame in (b'convers\r' + HOST, b'CONVERS\r\n' + HOST, b'\rconvers\r' + HOST,
+                      b'convers\r' + HOST + b'/\xff\x80USER md1abc md2xyz 0 -1 0\r'):
+            with self.subTest(frame=frame):
+                c, sent = self._cli()
+                c.cli_exec(frame)
+                self.assertEqual(c._connection.enter_converse_cli.call_count, 1)
+                rest = frame.lstrip(b'\r').split(b'\r', 1)[1].lstrip(b'\n')
+                self.assertEqual(self.link.got, [rest])          # unchanged, 0xFF kept, one call
+                self.assertFalse(any(b'HOST' in s or b'not know' in s for s in sent))   # no echo
+
+    def test_convers_alone_and_partial_rest(self):
+        c, sent = self._cli()
+        c.cli_exec(b'convers\r')
+        self.assertEqual(self.link.got, [])
+        c, sent = self._cli()
+        c.cli_exec(b'convers\r/\xff\x80HO')                    # line cut by the frame: link CLI assembles
+        self.assertEqual(self.link.got, [b'/\xff\x80HO'])
+
+    def test_other_commands_use_first_line_only(self):
+        c, sent = self._cli()
+        c._command_set['MH'] = (0, lambda: 'MH-OUT\r', 'MH', False)
+        c.cli_exec(b'MH\rPORT\r')
+        self.assertTrue(any(b'MH-OUT' in s for s in sent))
+        self.assertEqual(self.link.got, [])
 
 
 if __name__ == '__main__':

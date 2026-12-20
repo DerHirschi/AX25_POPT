@@ -35,6 +35,18 @@ from cfg.logger_config import logger
 from prp.prp_const import PRP_OPT_ESC_CLI
 
 
+def split_cmd_line(data: bytes):
+    """ (first non-empty line, rest): the line ends at CR, LF or CRLF; the rest stays byte by byte """
+    data = bytes(data).lstrip(b'\r\n')
+    for i, ch in enumerate(data):
+        if ch in (13, 10):
+            end = i + 1
+            if ch == 13 and data[end:end + 1] == b'\n':
+                end += 1
+            return data[:i], data[end:]
+    return data, b''
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -151,6 +163,7 @@ class DefaultCLI(object):
 
         self._input             = b''
         self._raw_input         = b''
+        self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
         self._last_line         = b''
         self.new_last_line      = b''   # TODO ???????????????????????
@@ -488,13 +501,17 @@ class DefaultCLI(object):
         if not self.prefix:
             # Handle case where there is no prefix
             self._parameter = []
-            cmd_parts = self._input.split(b' ')
+            # the command is the first line only; the rest of the frame (e.g. the /..HOST line a TNN
+            # partner sends right after 'convers') is kept unchanged for a CLI the command switches to
+            line, self._cmd_rest = split_cmd_line(self._input)
+            cmd_parts = line.split(b' ')
             self._input = cmd_parts[1:] if len(cmd_parts) > 1 else b''
             self._parameter = [x.strip() for x in cmd_parts[1:]]
             self._cmd = cmd_parts[0].upper().replace(b'\r', b'').replace(b'//', b'')
             return False
 
-            # Remove newlines and split by '\r'
+        self._cmd_rest = b''
+        # Remove newlines and split by '\r'
         lines = self._input.replace(b'\n', b'\r').split(b'\r')
 
         # Find the first non-empty line
@@ -1002,10 +1019,16 @@ class DefaultCLI(object):
             return conv_cmds.cmd_sub(sub, args)
         self.cli_conn_cleanup()
         self.skip_prompt = True
+        rest, self._cmd_rest = self._cmd_rest, b''
         if self._connection.enter_converse_cli() is False:
             # e.g. NET/ROM L4 sessions: no converse there (yet) - say so instead of silence
             self.skip_prompt = False
             return '\r # Converse is not available on this connection\r'
+        # rest of the frame (TNN host link: '/\xff\x80HOST ...' right after 'convers'): unchanged to
+        # the new CLI (ConverseLinkCLI / ConverseCLI), nothing lost, no echo
+        new_cli = getattr(self._connection, 'cli', None)
+        if rest and new_cli is not None and new_cli is not self:
+            new_cli.cli_exec(rest)
         return ''
 
     # RTT CMD
