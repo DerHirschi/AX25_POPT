@@ -85,3 +85,55 @@ class RightsLevelFallbackTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RightsBaseCallTest(unittest.TestCase):
+    """ U8 / F6: rights, blocking and login password belong to the base call. Before, a station heard once
+    with an SSID kept the default level and no block on that SSID after the sysop restricted the base call. """
+
+    def setUp(self):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        cfg = p.start()
+        self.addCleanup(p.stop)
+        cfg.right_level_tab = LEVELS
+
+    def test_block_of_base_call_covers_existing_ssid_entry(self):
+        rm = _manager({'MD1ABC': _entry(blocked=True), 'MD1ABC-7': _entry()})
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-3'))
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC'))
+
+    def test_block_on_ssid_entry_still_blocks_that_ssid(self):
+        rm = _manager({'MD1ABC': _entry(), 'MD1ABC-7': _entry(blocked=True)})
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
+        self.assertTrue(rm.is_remote_access_allowed('MD1ABC'))
+
+    def test_global_block_list_covers_ssids(self):
+        rm = _manager({}, glb={'default_level': 'basic', 'block_list': ['md1abc']})
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
+        self.assertTrue(rm.is_remote_access_allowed('MD1ABD-7'))
+
+    def test_level_of_base_call_wins_over_ssid_entry(self):
+        rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry(rights='admin')})
+        self.assertFalse(rm.is_cli_right('MD1ABC-7', 'NODES', False))
+        rm = _manager({'MD1ABC': _entry(rights='admin'), 'MD1ABC-7': _entry()})
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'NODES', False))
+
+    def test_ssid_rights_used_while_base_has_none(self):
+        rm = _manager({'MD1ABC': _entry(), 'MD1ABC-7': _entry(rights='admin')})
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'NODES', False))
+
+    def test_unknown_call_gets_default_level(self):
+        rm = _manager({})
+        self.assertTrue(rm.is_cli_right('MD9NEW-2', 'NODES', False))      # 'basic'
+
+    def test_auth_password_from_base_call(self):
+        rm = _manager({'MD1ABC': _entry(auth_password='pw-base'), 'MD1ABC-7': _entry()})
+        self.assertEqual(rm.get_auth_password('MD1ABC-7'), 'pw-base')
+        rm = _manager({'MD1ABC': _entry(), 'MD1ABC-7': _entry(auth_password='pw-old')})
+        self.assertEqual(rm.get_auth_password('MD1ABC-7'), 'pw-old')
+        self.assertIsNone(_manager({}).get_auth_password('MD1ABC'))
+
+    def test_sys_password_stays_per_entry(self):
+        rm = _manager({'MD1ABC': _entry(sys_pw='base'), 'MD1ABC-7': _entry(sys_pw='node')})
+        self.assertEqual(rm.get_sys_password('MD1ABC-7'), 'node')

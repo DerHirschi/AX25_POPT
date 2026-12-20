@@ -80,13 +80,15 @@ class PRPRightsManager:
             #self._send_denied_response("Remote access globally disabled")
             return False
 
-        if call_str.upper() in [c.upper() for c in self._global_rights.get('block_list', [])]:
+        # U8 / F6: an entry of the block list also blocks all SSIDs of that call
+        block_list = [str(c).upper() for c in self._global_rights.get('block_list', [])]
+        if call_str.upper() in block_list or self._base_call(call_str) in block_list:
             logger.info(f"PoPT Rights: Remote blockiert (globale Blockliste): {call_str}")
             self._send_denied_response("Blocked by global blocklist")
             return False
 
-        # User-spezifische Blockierung (gekapselt)
-        if self._get_user_prop(call_str, 'blocked', False):
+        # User-spezifische Blockierung (gekapselt); U8: the base call's flag counts for every SSID
+        if self._is_blocked_in_db(call_str):
             logger.info(f"PoPT Rights: Remote blockiert (User-DB): {call_str}")
             self._send_denied_response("Blocked in user database")
             return False
@@ -195,7 +197,13 @@ class PRPRightsManager:
     # == Passwort-Management
     def get_auth_password(self, call_str: str):
         """Holt das gespeicherte Passwort aus User-DB (gekapselt)"""
-        return self._get_user_prop(call_str, 'auth_password', None)
+        # U8 / F6: the login password belongs to the base call; an older one on the SSID entry still works
+        base, entry = self._rights_entries(call_str)
+        for src in (base, entry):
+            value = getattr(src, 'auth_password', None) if src is not None else None
+            if value:
+                return value
+        return None
 
     def set_auth_password(self, call_str: str, password: str):
         """Speichert das Passwort in User-DB (gekapselt)"""
@@ -287,15 +295,35 @@ class PRPRightsManager:
             logger.warning(f"PoPT Rights: rights level '{level}' and level 'guest' are missing - no rights")
         return {}
 
-    def _get_user_level(self, call_str: str):
-        """Holt Level oder custom Dict aus User-DB (gekapselt)"""
+    @staticmethod
+    def _base_call(call_str: str) -> str:
+        return str(call_str or '').upper().split('-')[0]
+
+    def _rights_entries(self, call_str: str):
+        """ U8 / F6: (entry of the base call, entry found for the call itself). Either may be None;
+        without an own SSID entry both are the same object. """
+        base = self._user_db.get_entry(self._base_call(call_str), add_new=False)
         entry = self._user_db.get_entry(call_str, add_new=False)
-        if entry:
-            rights = getattr(entry, 'rights', None)  # Neues Feld in DB
-            if isinstance(rights, dict):
+        return base or None, entry or None
+
+    def _is_blocked_in_db(self, call_str: str) -> bool:
+        base, entry = self._rights_entries(call_str)
+        return any(bool(getattr(src, 'blocked', False)) for src in (base, entry) if src is not None)
+
+    def _get_user_level(self, call_str: str):
+        """Holt Level oder custom Dict aus User-DB (gekapselt).
+        U8 / F6: rights belong to the base call. Before, a station heard once with an SSID kept the default
+        level on that SSID after the sysop restricted the base call. An SSID entry's own rights are only
+        used while the base call has none (old data)."""
+        base, entry = self._rights_entries(call_str)
+        for src in (base, entry):
+            if src is None:
+                continue
+            rights = getattr(src, 'rights', None)  # Neues Feld in DB
+            if isinstance(rights, dict) and rights:
                 merge_routing_cmds(rights)
                 return 'custom', rights  # Benutzerdefiniert
-            if isinstance(rights, str):
+            if isinstance(rights, str) and rights:
                 return rights, None  # Vordefiniertes Level
         return self._global_rights.get('default_level', 'basic'), None
 
