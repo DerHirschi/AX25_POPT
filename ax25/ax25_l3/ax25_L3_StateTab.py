@@ -32,6 +32,7 @@ class DefaultStat(object):
         }
 
     def _change_state(self, zustand_id=1):
+        self._left = True       # this state object is no longer the active one (see S6._state_cron)
         self._ax25conn.change_l3_state(zustand_id)
 
     def state_rx_handle(self, ax25_frame):
@@ -481,6 +482,13 @@ class S5Ready(DefaultStat):
                     #    self._ax25conn.resend_unACK_buf()
                     self._ax25conn.resend_unACK_buf(1)
                     self._ax25conn.n2 += 1
+                else:
+                    # n2 left over from an earlier retry, nothing unacknowledged: new data may go
+                    # (before: nothing happened until the peer sent RR/poll; live test 2026-12-20)
+                    self._ax25conn.n2 = 0
+                    if not (self._ax25conn.t3 and time.time() > self._ax25conn.t3):
+                        # T3 also ran out: _t3_fail polls in this same cron; data goes after the final
+                        self._ax25conn.build_I_fm_raw_buf()
         else:
             if self._ax25conn.tx_buf_unACK:
                 self._ax25conn.resend_unACK_buf()
@@ -497,11 +505,17 @@ class S5Ready(DefaultStat):
         # self.rtt_timer.set_rtt_single_timer()
 
 class S6sendREJ(DefaultStat):
-    """"""
+    """
+    REJ sent: we wait for the rejected I frame of the peer. Our own I frames still go out
+    (TNN l2tx.c itxok()/sdoi() send in L2SRS; AX.25 2.2 "reject exception" only concerns receiving).
+    Before, new data waited for T1 + poll + final (live test 2026-12-20: L3RTT echo 9-13 s late).
+    """
     stat_index = 6  # REJ ausgesandt
 
     def tx(self):
-        pass
+        if time.time() < self._ax25conn.t2:
+            return
+        self._ax25conn.build_I_fm_raw_buf()
 
     def _rx_SABM(self):
         self._ax25conn.send_UA()
@@ -541,9 +555,20 @@ class S6sendREJ(DefaultStat):
         self._change_state(15)
 
     def _state_cron(self):
-        pass
+        # new data while waiting for the rejected frame (build_I_fm_raw_buf: only with nothing unacknowledged).
+        # Not after _t1_fail/_t3_fail of this cron sent a poll (S7): no I frames while a poll is open (TNN sdoi)
+        if not getattr(self, '_left', False):
+            self.tx()
 
     def _t1_fail(self):
+        # S6 now sends I frames. When the peer acks all of them, delUNACK stops T1 and T2 (t1 = t2 = 0);
+        # "T1 stopped" is no timeout here: restart it as the REJ recovery timer (as on entry via
+        # S5._rx_I) instead of polling at once into the peer's running transmission (half-duplex radio)
+        if not self._ax25conn.t1:
+            self._ax25conn.set_T1()
+            return
+        if time.time() < self._ax25conn.t2:
+            return
         self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()

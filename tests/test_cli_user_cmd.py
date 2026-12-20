@@ -37,6 +37,16 @@ def handler(conns, l4=(), digis=(), conv=(), engine=None):
                            get_routing_engine=lambda: engine, get_loConverse=lambda: loconv)
 
 
+def in_thread(fnc, *args, **kw):
+    """ Runs fnc in a worker thread (the CLI runs in the port thread, never in the Tk main thread) """
+    import threading
+    out = []
+    th = threading.Thread(target=lambda: out.append(fnc(*args, **kw)))
+    th.start()
+    th.join(5)
+    return out[0]
+
+
 class TestCollect(unittest.TestCase):
     def test_pairs_and_targets(self):
         user = Conn('MD1ABC')
@@ -124,11 +134,32 @@ class TestCollect(unittest.TestCase):
                    dict(session=out, kind='l4', node='DBX:MD9XYZ', user='MD1DEF', st='SET', win=4, rx=0,
                         tx=0, rtt=0.0, time=1, chain=(), hidden=False)]
         engine = SimpleNamespace(user_rows=lambda: rows_l4, local_stations=lambda: [])
-        rows = C.collect(handler([user], l4=[incoming, out], engine=engine), telnet_ips={})
+        rows = in_thread(C.collect, handler([user], l4=[incoming, out], engine=engine), telnet_ips={})
         got = {r['up']: r for r in rows}
         self.assertEqual([got['MD1ABC'][k] for k in ('st', 'win', 'rx', 'tx', 'rtt', 'via')],
                          ['CON', 4, 0, 2, 1.5, 'NOD:MD1NOD'])
         self.assertEqual(got['MD1DEF']['state'], 'setup')
+
+    def test_netrom_user_rows_not_in_main_thread(self):
+        # hotfix KOORDINATION>CLI-43: the GUI schema calls collect() in the Tk main thread; user_rows()
+        # may wait for the routing db.lock -> never called there; in a port/worker thread it is
+        import threading
+        calls = []
+        incoming = Conn('MD1ABC', uid='NR-1', incoming=True)
+        rows_l4 = [dict(session=incoming, kind='l4', node='NOD:MD1NOD', user='MD1ABC', st='CON', win=4, rx=0,
+                        tx=2, rtt=1.5, time=60, chain=(), hidden=False)]
+        engine = SimpleNamespace(user_rows=lambda: calls.append(1) or rows_l4, local_stations=lambda: [])
+        h = handler([], l4=[incoming], engine=engine)
+        self.assertIs(threading.current_thread(), threading.main_thread())
+        rows = C.collect(h, telnet_ips={})
+        self.assertEqual(calls, [])
+        self.assertEqual([(r['up'], r['win']) for r in rows], [('MD1ABC', None)])
+        out = []
+        th = threading.Thread(target=lambda: out.extend(C.collect(h, telnet_ips={})))
+        th.start()
+        th.join(5)
+        self.assertEqual(calls, [1])
+        self.assertEqual([(r['up'], r['win']) for r in out], [('MD1ABC', 4)])
 
     def test_netrom_user_rows_broken(self):
         def boom():

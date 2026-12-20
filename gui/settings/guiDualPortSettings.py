@@ -8,6 +8,17 @@ from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.str_fnc import get_strTab
 
 
+def dualPort_port_clash(accepted: dict, cfg: dict):
+    """ Port id of cfg that is already a member of one of the accepted groups, else None (G3) """
+    used = set()
+    for other in accepted.values():
+        used.update((other.get('primary_port_id', -1), other.get('secondary_port_id', -1)))
+    for port_id in (cfg.get('primary_port_id', -1), cfg.get('secondary_port_id', -1)):
+        if port_id in used:
+            return port_id
+    return None
+
+
 class DP_cfg_Tab(ttk.Frame):
     def __init__(self, root_win, dp_settings: dict):
         ttk.Frame.__init__(self, root_win.tabControl)
@@ -62,7 +73,9 @@ class DP_cfg_Tab(ttk.Frame):
         tx_auto_mode_label = ttk.Label(tx_auto_mode, text='Auto-TX Mode: ')
         tx_auto_mode_label.pack(side=tk.LEFT)
         self._tx_auto_mode_var.set(mode_opt[dp_settings.get('auto_tx_mode', 0)])
-        mode_opt = [self._tx_auto_var.get()] + mode_opt
+        # default of the menu = the stored mode (before: the bool of auto_tx, so 'True' was shown and
+        # saving turned Last-RX into First-RX; G1)
+        mode_opt = [self._tx_auto_mode_var.get()] + mode_opt
         tx_auto_mode = ttk.OptionMenu(tx_auto_mode, self._tx_auto_mode_var, *mode_opt)
         tx_auto_mode.pack(side=tk.LEFT)
 
@@ -185,8 +198,8 @@ class DualPortSettingsWin(tk.Toplevel):
             if ind_text == self._getTabStr('new'):
                 del self.tab_list[-1]
             else:
-                ind = int(ind_text.replace('Port ', '')[0])
-                del self.tab_list[ind]
+                ind = int(ind_text.replace('Port ', ''))     # whole port id (before: first digit only, G2)
+                self.tab_list.pop(ind, None)
             self.tabControl.forget(tab_ind)
             self._set_cfg_to_port()
             self._root_win.sysMsg_to_monitor('Info: Dual-Port gelöscht.')
@@ -204,8 +217,12 @@ class DualPortSettingsWin(tk.Toplevel):
                         bool(cfg.get('primary_port_id', -1) == cfg.get('secondary_port_id', -1))
                 )):
                     prim_port_id = cfg.get('primary_port_id', -1)
-                    if prim_port_id not in new_cfg.keys():
-                        new_cfg[prim_port_id] = cfg
+                    clash = dualPort_port_clash(new_cfg, cfg)
+                    if clash is not None:
+                        # G3: a port can be in one group only
+                        self._root_win.sysMsg_to_monitor(f'Dual-Port: Port {clash} ist schon in einer anderen Gruppe.')
+                        continue
+                    new_cfg[prim_port_id] = cfg
 
         POPT_CFG.set_dualPort_CFG(new_cfg)
         self._popt_handler.port_manager.set_dualPort_fm_cfg()

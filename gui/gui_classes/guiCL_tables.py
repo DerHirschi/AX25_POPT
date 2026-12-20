@@ -58,3 +58,81 @@ def feed_rows(entries: Iterable[dict], row_fn, image_tab: Optional[dict], image_
     """``(values, image, tags)`` for BoundedTree from history entries."""
     image_tab = image_tab or {}
     return [(row_fn(ent), image_tab.get(image_key_fn(ent), None), ()) for ent in entries]
+
+
+# ------------------------------------------------------------------ deselect (KOORDINATION>GUI-50)
+SHIFT_MASK, CONTROL_MASK = 0x0001, 0x0004
+
+
+def deselect_on_click(region: str, row: str, selection: Sequence[str], state: int = 0) -> bool:
+    """True when a plain left click should clear the selection (Tk-free): a click on the only
+    selected row, or on the empty area below the rows. Shift/Control clicks keep the Treeview's own
+    behaviour (extend / toggle), a click on a heading sorts and keeps the selection."""
+    if state & (SHIFT_MASK | CONTROL_MASK) or not selection:
+        return False
+    if region == 'nothing':
+        return True
+    return region in ('cell', 'tree') and bool(row) and tuple(selection) == (row,)
+
+
+def clear_selection(tree, on_clear=None):
+    """Clear the selection of a Treeview. Its <<TreeviewSelect>> handlers then see an empty
+    selection and reset what they show; on_clear() is for anything that is not driven by them."""
+    if tree.selection():
+        tree.selection_remove(*tree.selection())
+    if on_clear is not None:
+        on_clear()
+
+
+DESELECT_DELAY_MS = 550     # longer than Tk's double click time (500 ms): a double click wins
+
+
+def bind_deselect(tree, on_clear=None):
+    """Same way to deselect in every table: click on the selected row, click below the rows, or Esc.
+
+    GUI-56: the click only plans the deselect (DESELECT_DELAY_MS); a double click cancels it, so the
+    <Double-1> handlers of the tables (edit, add) still see their row selected. The bindings sit in a
+    bindtag of their own right after the widget's tag: a later tree.bind() of a table cannot replace
+    them, and the table's own <Double-1> runs first."""
+    state = {'after': None}
+    tag = f'PoPTDeselect{id(tree)}'
+
+    def cancel():
+        if state['after'] is not None:
+            try:
+                tree.after_cancel(state['after'])
+            except Exception:
+                pass
+            state['after'] = None
+
+    def fire():
+        state['after'] = None
+        clear_selection(tree, on_clear)
+
+    def press(event):
+        cancel()
+        sel = tree.selection()
+        if not deselect_on_click(tree.identify_region(event.x, event.y), tree.identify_row(event.y),
+                                 sel, int(getattr(event, 'state', 0) or 0)):
+            return None
+        tree.focus_set()                # Esc works afterwards as well
+        state['after'] = tree.after(DESELECT_DELAY_MS, fire)
+        return 'break'                  # the class binding would select the row again
+
+    def double(_event):
+        cancel()                        # it was a double click: keep the row selected
+        return None
+
+    def escape(_event):
+        cancel()
+        clear_selection(tree, on_clear)
+
+    tags = list(tree.bindtags())
+    if tag not in tags:
+        tags.insert(1, tag)
+        tree.bindtags(tuple(tags))
+    tree.bind_class(tag, '<Button-1>', press)
+    tree.bind_class(tag, '<Double-1>', double)
+    tree.bind_class(tag, '<Escape>', escape)
+    tree.bind('<Destroy>', lambda _e: cancel(), add='+')
+    return tag

@@ -24,7 +24,9 @@ class _Prov(StatProvider):
 
     def views(self):
         return [ViewDef('traffic', 'stat_v_port_traffic', [PanelDef('timeseries', ['frames']),
-                                                           PanelDef('table', ['types'])])]
+                                                           PanelDef('table', ['types'])]),
+                ViewDef('state', 'stat_v_port_load', [PanelDef('kpi', ['frames']),          # like 'mcast'
+                                                      PanelDef('table', ['types'])])]
 
     def series(self, query):
         return SeriesSet(resolution='hour', buckets=[query.start], series=[Series('frames', [3.0], '0')])
@@ -33,7 +35,7 @@ class _Prov(StatProvider):
         return Table('types', [['I', 3]])
 
     def kpis(self, start, end):
-        return [Kpi('frames', 'stat_k_frames', 3.0)]
+        return [Kpi('frames', 'stat_k_frames', 3.0), Kpi('ports', 'stat_k_ports', 2.0)]
 
 
 class _Off(StatProvider):
@@ -83,7 +85,7 @@ class TestStatWindow(unittest.TestCase):
     def test_overview_loads_through_hub(self):
         self.assertIs(self.manager.stat_test, self.win)
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3'})
+        self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3', ('ports', 'ports'): '2'})
 
     def test_reload_from_buffer_finishes(self):
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
@@ -100,6 +102,9 @@ class TestStatWindow(unittest.TestCase):
         self.assertEqual(self.win.model.area, OVERVIEW)
         status = self.win._status.cget('text')
         self.assertTrue('Datenbank' in status or 'database' in status, status)
+        self.win._update_status()                       # a late hub result keeps the hint (was flaky)
+        status = self.win._status.cget('text')
+        self.assertTrue('Datenbank' in status or 'database' in status, status)
         nav.selection_set('ports')
         self.root.update()
         self.assertEqual((self.win.model.area, self.win.model.view_id), ('ports', 'traffic'))
@@ -110,6 +115,16 @@ class TestStatWindow(unittest.TestCase):
         self.root.update()
         self.win._period_btn['7d'].invoke()                         # new range: same panels, new data
         self.assertIs(self.win._widgets[0], chart)
+
+    def test_kpi_panel_in_a_view_shows_its_tiles(self):
+        from gui.plots.statistic.panels import KpiTiles
+        self.assertTrue(self.win.model.select('ports', 'state'))
+        self.win.model.set_compare('prev')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        tiles = self.win._widgets[0]
+        self.assertIsInstance(tiles, KpiTiles)
+        self.assertEqual(tiles.tiles, {('ports', 'frames'): '3'})           # only the panel's refs
+        self.assertEqual([k.id for _pid, k in tiles.compare], ['frames'])
 
     def test_period_bar(self):
         m = self.win.model
@@ -157,6 +172,20 @@ class TestStatWindow(unittest.TestCase):
         refresh.assert_called_once_with()
         self.assertFalse(self.win._missed_refresh)
         self.win._inbox.get_nowait()
+
+    def test_no_unthemed_tk_background_shows(self):
+        # awdark: white stripes were the tk.Toplevel background between padded children
+        kids = [w for w in self.win.winfo_children() if w.winfo_class() != 'Menu']
+        self.assertEqual(kids, [self.win.content])
+        self.assertEqual(self.win.content.winfo_class(), 'TFrame')
+        info = self.win.content.pack_info()
+        self.assertEqual((str(info['padx']), str(info['pady'])), ('0', '0'))
+        self.win.model.select('ports', 'traffic')
+        self.root.update()
+        for widget in self.win._widgets.values():
+            canvas = getattr(widget, 'canvas', None)
+            if canvas is not None:
+                self.assertEqual(int(canvas.get_tk_widget().cget('highlightthickness')), 0)
 
     def test_close_cancels_timers_and_deregisters(self):
         self.assertTrue(self.win._after_ids)
@@ -220,7 +249,7 @@ class TestPortViewsRender(unittest.TestCase):
         from gui.plots.statistic.panels import ChartPanel, TablePanel
         self.win.model.set_compare('prev')
         views = [v['id'] for v in self.win.model.describe('ports')['views']]
-        self.assertEqual(views, ['traffic', 'load', 'quality', 'profile'])
+        self.assertEqual(views, ['traffic', 'ports', 'load', 'quality', 'profile'])
         for view in views:
             self.win.model.select('ports', view)
             self.assertTrue(self.pump(lambda: self.win._pending == 0), view)
@@ -237,6 +266,21 @@ class TestPortViewsRender(unittest.TestCase):
                 else:
                     self.assertIsInstance(widget, TablePanel)
                     self.assertTrue(widget.tree.tree.get_children(''), (view, idx))
+
+    def test_ports_compared_one_line_per_port_and_selection(self):
+        self.win.model.select('ports', 'ports')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
+        self.assertEqual(sorted(self.win._ent_vars), ['0', '1'])            # 2 ports: no preselection
+        self.assertIsNone(self.win.model.entities())
+        lines = [ln.get_label() for ln in self.win._widgets[0].fig.axes[0].get_lines()]
+        self.assertEqual(lines, ['0 DW', '1 AXIP'])
+        self.win._ent_vars['1'].set(False)
+        self.win._entities_toggled()
+        self.assertEqual(self.win.model.entities(), ['0'])
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        self.assertEqual([ln.get_label() for ln in self.win._widgets[0].fig.axes[0].get_lines()], ['0 DW'])
+        rows = [self.win._widgets[2].tree.tree.item(i, 'values')[0] for i in self.win._widgets[2].tree.tree.get_children('')]
+        self.assertTrue(all(not str(r).startswith('1') for r in rows), rows)
 
     def test_view_change_disposes_charts(self):
         from unittest.mock import patch

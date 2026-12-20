@@ -61,7 +61,7 @@ class TestHourFields(unittest.TestCase):
         self.assertEqual(rec['links']['TEST01']['flap'], 1)
         self.assertEqual(rec['counts']['flap'], 1)
         self.assertEqual(rec['link_min'], {'TEST01': [1, 2]})
-        self.assertEqual(rec['rtt'], {'TEST01': [40, 2, 30]})
+        self.assertEqual(rec['rtt'], {'TEST01': [40, 2, 30, 10]})     # R3: min as 4th element
         self.assertEqual(hist.hour.flaps, {})                           # new hour starts empty
 
     def test_recent_flaps_over_hours(self):

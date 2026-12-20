@@ -33,6 +33,11 @@ class RTT:
         self.rtt_dict[vs]['paclen'] = paclen
         # print('set {}'.format(self.rtt_dict))
 
+    def discard(self, vs: int):
+        """ Karn's rule: frame vs is repeated, its ack must not give an RTT sample """
+        if vs in self.rtt_dict:
+            self.rtt_dict[vs]['timer'] = 0.0
+
     def set_rtt_single_timer(self):
         self.rtt_single_timer = time.time()
 

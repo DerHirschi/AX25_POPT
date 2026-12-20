@@ -74,6 +74,13 @@ class TestParse(unittest.TestCase):
         probs = lint_help('@foo bar\n' + 'x' * 80 + '\n\tTab\n@short\n')
         self.assertEqual(len(probs), 4, probs)
 
+    def test_sysop_only_sub_hidden_for_users(self):
+        page = parse_help('@short x\n@syntax FOO\ntext\n@sub A\nfor all\n@sub B\n@sysop\nsysop only\n')
+        self.assertEqual(render.visible_subs(page, False), ['A'])
+        self.assertEqual(render.visible_subs(page, True), ['A', 'B'])
+        self.assertIn('More: HELP FOO A\r', render.detail_page('FOO', 0, 'x', page))
+        self.assertIn('HELP FOO A, HELP FOO B', render.detail_page('FOO', 0, 'x', page, is_sysop=True))
+
     def test_lang_dir(self):
         self.assertEqual((lang_dir(0), lang_dir(1), lang_dir(10), lang_dir(99), lang_dir(None)),
                          ('de', 'en', 'esp', 'en', 'en'))

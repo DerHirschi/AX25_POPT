@@ -150,6 +150,68 @@ class TestAprsState(unittest.TestCase):
         state = self.main.aprs_state()
         self.assertEqual((state['beacon'], state['beacons']), ('ok', 1))
 
+    def test_beacons_change_without_reinit(self):
+        # APRS-8 nit 2: the count must not go stale when beacons change without reinit
+        from ax25aprs.aprs_constant import APRS_STATE_BEACON_RECOUNT
+        with mock.patch('ax25aprs.aprs_station.time.time', return_value=5000.0):
+            self.assertEqual(self.main.aprs_state()['beacon'], 'off')
+            self.store.beacons = {'MD1AAA': {'be_from': 'MD1AAA', 'be_enabled': True}}
+            self.assertEqual(self.main.aprs_state()['beacon'], 'off')     # cached, cheap
+        with mock.patch('ax25aprs.aprs_station.time.time', return_value=5000.0 + APRS_STATE_BEACON_RECOUNT):
+            self.assertEqual(self.main.aprs_state()['beacons'], 1)
+
+    def test_ais_tx_connection_error_keeps_attribute(self):
+        # APRS-8 nit 1: no 'del self._ais'; a concurrent reader must find the attribute (None)
+        class BrokenIS(FakeIS):
+            def sendall(self, line):
+                raise aprslib.ConnectionError('gone')
+        self.main._ais = BrokenIS()
+        self.main.loop_is_running = True
+        self.assertFalse(self.main.ais_tx('MD1AAA>APRS:>x'))
+        self.assertIn('_ais', vars(self.main))
+        self.assertIsNone(self.main._ais)
+        self.assertFalse(self.main.loop_is_running)
+        self.assertFalse(self.main.ais_tx('MD1AAA>APRS:>x'))
+
+    def test_ais_tx_connection_dropped_by_other_thread(self):
+        # the other thread sets _ais to None while sendall() runs: no AttributeError
+        main = self.main
+
+        class DroppingIS(FakeIS):
+            def sendall(self, line):
+                main._ais = None
+                raise aprslib.ConnectionError('closed')
+        main._ais = DroppingIS()
+        main._ais_active = True
+        self.assertFalse(main.ais_tx('MD1AAA>APRS:>x'))
+        self.assertEqual(main.aprs_state()['igate'], 'connecting')
+
+    def test_state_while_ais_tx_runs_in_threads(self):
+        class BrokenIS(FakeIS):
+            def sendall(self, line):
+                raise aprslib.ConnectionError('gone')
+        errors = []
+        self.main._ais_active = True
+
+        def sender():
+            for _ in range(300):
+                self.main._ais = BrokenIS()
+                self.main.loop_is_running = True
+                self.main.ais_tx('MD1AAA>APRS:>x')
+
+        def reader():
+            try:
+                for _ in range(300):
+                    self.main.aprs_state()
+            except Exception as ex:     # pragma: no cover - the failure case
+                errors.append(ex)
+        threads = [threading.Thread(target=sender), threading.Thread(target=reader)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+
     def test_digi_flag(self):
         self.assertTrue(self.main.aprs_state()['digi'])
         self.store.digi['digi_active'] = False

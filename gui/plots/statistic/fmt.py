@@ -96,33 +96,84 @@ def bucket_labels(buckets, resolution: str) -> list:
     return [datetime.fromtimestamp(b).strftime(fmt) for b in buckets]
 
 
-def sum_by_metric(series_set, metric_ids) -> dict:
-    """ {metric id: [value per bucket]} summed over all entities (None = no data in any entity) """
+MEAN_KINDS = ('gauge', 'ratio')             # combined over entities/cells as mean; counter: sum; peak: max
+
+
+def combine_by_metric(series_set, metric_ids, kinds=None, entity_id=None) -> dict:
+    """ {metric id: [value per bucket]} over all entities (or only entity_id): counter summed,
+    peak as maximum, gauge/ratio as mean (kinds: {metric id: MetricDef.kind}); None = no data """
     out = {}
     width = len(series_set.buckets) if series_set else 0
     for metric_id in metric_ids:
+        kind = (kinds or {}).get(metric_id, 'counter')
         acc = [None] * width
+        num = [0] * width
         for ser in (series_set.series if series_set else []):
-            if ser.metric_id != metric_id:
+            if ser.metric_id != metric_id or (entity_id is not None and ser.entity_id != entity_id):
                 continue
             for idx, val in enumerate(ser.values[:width]):
-                if val is not None:
-                    acc[idx] = (acc[idx] or 0.0) + val
+                if val is None:
+                    continue
+                num[idx] += 1
+                if acc[idx] is None:
+                    acc[idx] = float(val)
+                elif kind == 'peak':
+                    acc[idx] = max(acc[idx], val)
+                else:
+                    acc[idx] += val
+        if kind in MEAN_KINDS:
+            acc = [None if v is None else v / num[i] for i, v in enumerate(acc)]
         out[metric_id] = acc
     return out
+
+
+def sum_by_metric(series_set, metric_ids) -> dict:
+    """ {metric id: [value per bucket]} summed over all entities (None = no data in any entity) """
+    return combine_by_metric(series_set, metric_ids)
+
+
+def by_entity(series_set, metric_id, entity_ids=None) -> list:
+    """ [(entity id, values, vmin, vmax)] of one metric, in the provider's order (or entity_ids') """
+    width = len(series_set.buckets) if series_set else 0
+    found = {}
+    for ser in (series_set.series if series_set else []):
+        if ser.metric_id == metric_id and ser.entity_id not in found:
+            found[ser.entity_id] = (ser.entity_id, list(ser.values[:width]),
+                                    list(ser.vmin[:width]) if ser.vmin else None,
+                                    list(ser.vmax[:width]) if ser.vmax else None)
+    order = [e for e in (entity_ids or []) if e in found] or list(found)
+    return [found[e] for e in order]
+
+
+def bucket_pos(buckets, ts):
+    """ x position (bucket index, fractional) of a time stamp on a time chart; None outside """
+    if not buckets:
+        return None
+    step = buckets[1] - buckets[0] if len(buckets) > 1 else 3600.0
+    if ts < buckets[0] or ts >= buckets[-1] + step:
+        return None
+    for idx in range(len(buckets) - 1, -1, -1):
+        if ts >= buckets[idx]:
+            nxt = buckets[idx + 1] if idx + 1 < len(buckets) else buckets[idx] + step
+            return idx - 0.5 + (ts - buckets[idx]) / (nxt - buckets[idx])
+    return None
 
 
 def totals(values) -> float:
     return sum(v for v in values if v is not None)
 
 
-def weekday_hour_matrix(buckets, values):
-    """ hour buckets -> 7 x 24 sums (row 0 = Monday); cells without data are None """
+def weekday_hour_matrix(buckets, values, mean: bool = False):
+    """ hour buckets -> 7 x 24 sums, or means (gauges) (row 0 = Monday); cells without data are None """
     matrix = [[None] * 24 for _ in range(7)]
+    count = [[0] * 24 for _ in range(7)]
     for ts, val in zip(buckets, values):
         if val is None:
             continue
         dt = datetime.fromtimestamp(ts)
         cell = matrix[dt.weekday()][dt.hour]
         matrix[dt.weekday()][dt.hour] = (cell or 0.0) + val
+        count[dt.weekday()][dt.hour] += 1
+    if mean:
+        matrix = [[None if v is None else v / count[d][h] for h, v in enumerate(row)] for d, row in enumerate(matrix)]
     return matrix
