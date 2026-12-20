@@ -443,6 +443,10 @@ Fixes:
     (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
   - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
     ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
+- YAPP-Server: Ein YAPP-Terminal kann eine Datei aus dem Dateibereich direkt anfordern (YAPP „Receive Init“
+  mit dem Pfad ab der Wurzel), ohne FS-Befehle. PoPT schickt die Datei per YAPP oder antwortet mit einer
+  Absage samt Grund. Es gelten dieselben Regeln wie bei FS YGET: CLI-Recht FS (Gäste nicht), Größe, Dateien je
+  Stunde, nur gelistete Dateien, kein „..“, keine Platzhalter. Schalter share_yapp_ri, Standard aus.
 - Dateiübertragung über NET/ROM: AutoBIN, YAPP und DIDADIT gehen jetzt auch über eine NET/ROM-Verbindung
   (L4-Circuit), etwa wenn eine Station über den Node verbunden ist. Auch der Dateibereich (FS) funktioniert
   so. Gesendet wird in Stücken, sobald der Circuit das Vorige losgeworden ist; die ganze Datei landet nie auf

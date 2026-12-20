@@ -20,3 +20,6 @@ Upload (only after the SYS login, if the sysop allows it):
  UDEL <file>    delete an own upload
 Uploads stay in a quarantine until the sysop releases them with
 RELEASE <call> <file> into the current directory.
+YAPP server (if the sysop allows it): a YAPP terminal can also request a
+file without FS ("Receive Init" with the path from the root, e.g.
+maps/jo40.png). The same limits as for YGET apply.

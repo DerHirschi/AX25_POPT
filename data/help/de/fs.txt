@@ -20,3 +20,6 @@ Hochladen (nur nach SYS-Login, wenn der Sysop es erlaubt):
  UDEL <datei>   eigenen Upload löschen
 Uploads liegen in einer Quarantäne, bis der Sysop sie mit
 RELEASE <call> <datei> in den aktuellen Ordner freigibt.
+YAPP-Server (wenn der Sysop es erlaubt): Ein YAPP-Terminal kann eine Datei
+auch ohne FS anfordern ("Receive Init" mit dem Pfad ab der Wurzel, z. B.
+karten/jo40.png). Es gelten dieselben Grenzen wie bei YGET.

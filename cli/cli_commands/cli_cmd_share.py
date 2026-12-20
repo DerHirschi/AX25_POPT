@@ -24,6 +24,8 @@ others needs the SYS login and the right 'file_sysop' (RIGHT_FILE_SYSOP; level a
 Rights: the CLI right 'FS'. It is in the levels basic and
 extended, not in the guest list: unknown stations (N54 guest) cannot use FS unless the sysop grants it
 (decision DEV-Koordination, review R19e FT-S8).
+YAPP RI (serve_yapp_ri, ft_cfg share_yapp_ri, off by default): a YAPP terminal asks for a file by its path from
+the root without FS; same checks as YGET (right 'FS', limits), answered with the YAPP TX or NR.
 Files are opened without following links and must be the listed ones (share_area.ShareOpener), read up to
 share_max_file_kb (at most SHARE_MAX_KB).
 """
@@ -80,6 +82,92 @@ def _fmt_date(ts: float) -> str:
 def _load_cfg() -> dict:
     from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
     return load_ft_cfg()
+
+
+def send_entry(area, rel, e, proto: str, conn, to_call: str):
+    """
+    queue the TX of the listed file `e` (FS GET and YAPP RI): size limit, rate limit per call, one transfer
+    at a time. (FileTransport, '') or (None, reason). The caller checked that a transfer may start now.
+    """
+    cfg = _load_cfg()
+    max_kb = min(cfg.get('share_max_file_kb') or SHARE_MAX_KB, SHARE_MAX_KB)
+    if e.size > max_kb * 1024:
+        return None, f"File too large (limit {max_kb} KB)"
+    if not e.size:
+        return None, 'File is empty'
+    if not hasattr(conn, 'ft_queue'):
+        return None, 'No file transfer on this connection'
+    if conn.ft_queue:
+        return None, 'A transfer is running, try again later'
+    call = _base(to_call)
+    now = time.time()
+    for other in [c for c, ts in _gets.items() if not ts or now - ts[-1] >= 3600]:
+        del _gets[other]            # older than an hour: forgotten (the dict does not grow)
+    hist = [t for t in _gets.get(call, []) if now - t < 3600]
+    if len(hist) >= cfg.get('share_gets_per_hour', 10):
+        _gets[call] = hist
+        return None, 'Limit reached, try again later'
+    from ax25.ax25_ft.ax25FileTransfer import FileTransport
+    ft = FileTransport(filename=e.path, protocol=proto, connection=conn, tx_wait=0, direction='TX',
+                       opener=ShareOpener(area, rel, e), read_limit=max_kb * 1024)
+    if ft.e:
+        return None, 'File cannot be read'
+    ft.ft_init()
+    hist.append(now)
+    _gets[call] = hist
+    conn.ft_queue.append(ft)
+    logger.info(f"FT-SHARE: {to_call} fetches {rel_text(tuple(rel) + (e.name,))!r} ({e.size} bytes, {proto})")
+    return ft, ''
+
+
+def _ri_entry(area, spec: str):
+    """ (rel, Entry) of a YAPP RI filespec 'dir/sub/file' (or '\\'), listed names only; (None, reason) """
+    if any(c in spec for c in '*?'):
+        return None, 'Wildcards not supported'
+    parts = [p.strip() for p in spec.replace('\\', '/').split('/') if p.strip()]
+    if parts and len(parts[0]) == 2 and parts[0][1] == ':':
+        parts = parts[1:]                       # 'C:' of a DOS path
+    if not parts:
+        return None, 'File name missing'
+    rel = ()
+    for part in parts[:-1]:
+        if part in ('.', '..'):
+            return None, 'No such file'
+        rel = area.cd(rel, part)
+        if rel is None:
+            return None, 'No such file'
+    e = area.find_file(rel, parts[-1])
+    if e is None:
+        return None, 'No such file'
+    return (rel, e), ''
+
+
+def serve_yapp_ri(conn, spec: str, area=None):
+    """
+    YAPP RI (receive init, 05 02 len filespec): the peer asks for a file of the area. Same rules as FS YGET:
+    ft_cfg share_enabled and share_yapp_ri, the CLI right 'FS' of the connection (guests: no), the GET
+    limits. The path counts from the root of the area. (FileTransport queued on conn, '') or (None, reason
+    for the NR packet).
+    """
+    cfg = _load_cfg()
+    if not cfg.get('share_enabled') or not cfg.get('share_yapp_ri'):
+        return None, 'No server'
+    cli = getattr(conn, 'cli', None)
+    allowed = getattr(cli, 'get_allowed_cmds', None)
+    try:
+        if not callable(allowed) or 'FS' not in allowed():
+            return None, 'Not allowed'
+    except Exception as ex:
+        logger.warning(f"FT-SHARE: rights check for YAPP RI failed: {ex!r}")
+        return None, 'Not allowed'
+    area = area or ShareArea()
+    if not area.available():
+        return None, 'No server'
+    found, problem = _ri_entry(area, safe_text(spec).strip())
+    if found is None:
+        return None, problem
+    rel, e = found
+    return send_entry(area, rel, e, PROTO_YAPP, conn, getattr(conn, 'to_call_str', ''))
 
 
 class CliCmdShare(CliModulBase):
@@ -240,38 +328,14 @@ class CliCmdShare(CliModulBase):
         e = self._area.find_file(self._rel, name)
         if e is None:
             return ' # No such file\r'
-        cfg = _load_cfg()
-        max_kb = min(cfg.get('share_max_file_kb') or SHARE_MAX_KB, SHARE_MAX_KB)
-        if e.size > max_kb * 1024:
-            return f" # File too large (limit {max_kb} KB)\r"
-        if not e.size:
-            return ' # File is empty\r'
         conn = self._connection
-        if not hasattr(conn, 'ft_queue'):
-            return ' # No file transfer on this connection\r'
-        if getattr(conn, 'ft_obj', None) is not None or conn.ft_queue:
+        if getattr(conn, 'ft_obj', None) is not None:
             return ' # A transfer is running, try again later\r'
-        call = _base(self._to_call_str)
-        now = time.time()
-        for other in [c for c, ts in _gets.items() if not ts or now - ts[-1] >= 3600]:
-            del _gets[other]            # older than an hour: forgotten (the dict does not grow)
-        hist = [t for t in _gets.get(call, []) if now - t < 3600]
-        if len(hist) >= cfg.get('share_gets_per_hour', 10):
-            _gets[call] = hist
-            return ' # Limit reached, try again later\r'
         if proto is None:
             proto = PROTO_DIDADIT if getattr(self._stat_identifier, 'didadit', False) else PROTO_AUTOBIN
-        from ax25.ax25_ft.ax25FileTransfer import FileTransport
-        ft = FileTransport(filename=e.path, protocol=proto, connection=conn, tx_wait=0, direction='TX',
-                           opener=ShareOpener(self._area, self._rel, e), read_limit=max_kb * 1024)
-        if ft.e:
-            return ' # File cannot be read\r'
-        ft.ft_init()
-        hist.append(now)
-        _gets[call] = hist
-        conn.ft_queue.append(ft)
-        logger.info(f"FT-SHARE: {self._to_call_str} fetches {rel_text(self._rel + (e.name,))!r} "
-                    f"({e.size} bytes, {proto})")
+        ft, problem = send_entry(self._area, self._rel, e, proto, conn, self._to_call_str)
+        if ft is None:
+            return f" # {problem}\r"
         return f" # Sending {e.name} ({e.size} bytes) with {proto}\r"
 
     # ---------------------------------------------------------------- uploads

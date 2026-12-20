@@ -11,7 +11,7 @@ from cfg.log_helpers import log_ctx, safe_text
 import datetime
 
 from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
-from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK
+from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr
 from ax25.ax25_ft.ft_didadit import DidaditEngine
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
@@ -43,6 +43,9 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
     """
     last_pack = bytes(last_pack or b'')
     data = bytes(data or b'')
+    ri = is_yapp_RI(data)
+    if ri:
+        return ri
     combined = last_pack + data
     pos = 0
     for line in combined.split(b'\r'):
@@ -105,6 +108,26 @@ def is_didadit(header):
 
 def check_autobin(header: bytes):
     return parse_bin_header(header) is not None
+
+
+def is_yapp_RI(frame: bytes):
+    """
+    YAPP RI (05 02 len filespec) as a frame of its own: a request for a file of the area (S5, PLAN_DATEI 3.3).
+    Only with ft_cfg share_enabled and share_yapp_ri, else the bytes stay what they were (QSO/CLI).
+    Returns an RX FileTransport that only answers the request (ri_spec, _serve_ri) or False.
+    """
+    if len(frame) < 4 or frame[:2] != b'\x05\x02' or len(frame) != 3 + frame[2]:
+        return False
+    spec = frame[3:]
+    if any(b < 0x20 for b in spec):
+        return False
+    cfg = load_ft_cfg()
+    if not cfg.get('share_enabled') or not cfg.get('share_yapp_ri'):
+        return False
+    ft = FileTransport(filename='', protocol=FT_MODES[3], tx_wait=0, direction='RX')
+    ft.ri_spec = spec.decode('latin-1')
+    ft.rx_header = bytes(frame)
+    return ft
 
 
 def is_yapp_SI(header):
@@ -175,6 +198,7 @@ class FileTransport(object):
         self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
         self.rx_start = b''         # RX: bytes of the header frame the protocol reads first
         self.rx_frame = None        # RX: the header frame (ft_rx replaces it by rx_start)
+        self.ri_spec = None         # YAPP RI: the requested filespec; the object only answers it (_serve_ri)
         self.e = False
         self.done = False
         self.abort = False
@@ -510,6 +534,22 @@ class FileTransport(object):
         reason = getattr(mode, 'reject_reason', '')
         return f"{res} ({reason})" if reason else res
 
+    def _serve_ri(self):
+        """ YAPP RI: queue the requested file as YAPP TX (it starts with SI), or answer NR; then this ends """
+        spec, self.ri_spec = self.ri_spec, None
+        conn = self.connection
+        try:
+            from cli.cli_commands.cli_cmd_share import serve_yapp_ri
+            ft, reason = serve_yapp_ri(conn, spec)
+        except Exception as ex:
+            logger.warning(f"{self.log_prefix()} YAPP RI {spec!r} failed: {ex!r}", exc_info=True)
+            ft, reason = None, 'Server error'
+        if ft is None:
+            logger.info(f"{self.log_prefix()} YAPP RI {safe_text(spec)!r} refused: {reason}")
+            if conn is not None:
+                conn.send_data(enc_nr(reason), file_trans=True)
+        self.ft_end()
+
     def ft_abort(self):
         """ To trigger from the outside (GUI) """
         if self.pause:
@@ -701,6 +741,9 @@ class FileTransport(object):
     def ft_rx(self, data: b''):
         """ a received frame; False: not for the transfer (QSO text, e.g. 'SP\\-' chat) """
         trace_frame(self, 'RX', data)
+        if self.ri_spec is not None:
+            self._serve_ri()
+            return True
         if self.rx_frame is not None:
             # first frame (the one with the header): only the bytes after the header line
             # (AutoBIN) or from SI on (YAPP); text before the header is not file data

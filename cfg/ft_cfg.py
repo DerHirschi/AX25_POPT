@@ -34,6 +34,8 @@ share_enabled       file area (CLI 'FS'): connected stations list and fetch file
                     fixed folder, created by the sysop). Off by default
 share_max_file_kb   largest file the area sends, 1..SHARE_MAX_KB (8192); 0 = SHARE_MAX_KB, never unlimited
 share_gets_per_hour files one station may fetch from the area per hour
+share_yapp_ri       YAPP RI (05 02 filespec, 'YAPP server'): a station that may use FS fetches a file of the
+                    area by its path from the root, same limits as FS YGET. Off by default
 share_upload_enabled uploads to the file area (FS PUT/YPUT/BPUT/DPUT): only after the SYS login, into the
                     quarantine data/ft_share_upload/<CALL>/; a sysop releases them (FS RELEASE). Off by default
 share_upload_max_file_kb largest uploaded file, 1..MAX_SIZE_KB
@@ -90,6 +92,7 @@ def getNew_ft_cfg() -> dict:
         share_enabled=False,
         share_max_file_kb=1024,
         share_gets_per_hour=10,
+        share_yapp_ri=False,
         share_upload_enabled=False,
         share_upload_max_file_kb=1024,
         share_upload_call_kb=4096,
@@ -163,6 +166,8 @@ def normalize_ft_cfg(raw) -> dict:
     ret['share_max_file_kb'] = _int(raw.get('share_max_file_kb'), default['share_max_file_kb'], 0, SHARE_MAX_KB) \
         or SHARE_MAX_KB             # 0 = the highest value, never 'no limit' (review R19e FT-S7)
     ret['share_gets_per_hour'] = _int(raw.get('share_gets_per_hour'), default['share_gets_per_hour'], 1, 1000)
+    ret['share_yapp_ri'] = raw.get('share_yapp_ri') if isinstance(raw.get('share_yapp_ri'), bool) \
+        else default['share_yapp_ri']
     ret['share_upload_enabled'] = raw.get('share_upload_enabled') \
         if isinstance(raw.get('share_upload_enabled'), bool) else default['share_upload_enabled']
     for key in ('share_upload_max_file_kb', 'share_upload_call_kb', 'share_upload_total_kb'):
