@@ -14,21 +14,15 @@ from cfg.popt_config import POPT_CFG
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import parse_net
 from core.security.rules import ANY, RULE_DEFS, TCP_SERVICES
+from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)
 from fnc.str_fnc import get_strTab
 
-# Event groups of the watch strip and the statistics: (group, kinds, symbol, stipple)
-GROUPS = (
-    ('garbage', ('crc_error', 'decode_error', 'oversize'), '░', 'gray50'),
-    ('probe', ('protocol_probe', 'not_whitelisted', 'cmd_unknown', 'cmd_denied'), '◇', 'gray75'),
-    ('login', ('login_fail', 'login_fail_series'), '✕', ''),
-    ('flood', ('flood',), '≋', 'gray25'),
-    ('calls', ('call_blocked',), '☎', 'gray50'),
-    ('knock', ('banned_hit', 'tx_blocked'), '○', 'gray12'),
-)
-KIND_GROUP = {kind: group for group, kinds, _sym, _st in GROUPS for kind in kinds}
+# Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
+_GROUP_LOOK = {'garbage': ('░', 'gray50'), 'probe': ('◇', 'gray75'), 'login': ('✕', ''), 'flood': ('≋', 'gray25'),
+               'calls': ('☎', 'gray50'), 'knock': ('○', 'gray12')}
+GROUPS = tuple((group, kinds) + _GROUP_LOOK[group] for group, kinds in EVENT_GROUPS)
 GROUP_SYMBOL = {group: sym for group, _k, sym, _st in GROUPS}
 GROUP_STIPPLE = {group: st for group, _k, _sym, st in GROUPS}
-GROUP_IDS = tuple(g[0] for g in GROUPS)
 
 # Colour pairs (light theme, dark theme); see DESIGN_SECURITY_GUI.md
 SEC_COLORS = {
@@ -85,10 +79,6 @@ def fmt_until(until, now, s=tr) -> str:
 
 def kind_label(kind: str, s=tr) -> str:
     return s(f'sec_kind_{kind}')
-
-
-def group_of(kind: str) -> str:
-    return KIND_GROUP.get(kind, 'other')
 
 
 def detail_text(detail) -> str:
