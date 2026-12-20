@@ -1,13 +1,21 @@
+import threading
 import time
 
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, EOM, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
-from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid
+from bbs.bbs_charset import subject_from_bytes
+from bbs.bbs_rx_error_store import save_rx_error
+from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
+    split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
 from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import find_eol
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
+
+
+# review BBS-23: force_end() runs in another thread than the port loop; only one may close
+_CLOSE_LOCK = threading.Lock()
 
 
 class BBSConnection:
@@ -41,6 +49,9 @@ class BBSConnection:
         self._tx_msg_BIDs    = []
         self._tx_fs_list     = ''    # '++-='
         self._send_next_time = []
+        # J3: clean stop at reinit/exit (no new proposals, finish the current block, FQ on our turn)
+        self._stop_req       = False
+        self._closed         = False
         BBS_LOG.info(self._logTag + f'New FWD Connection> {self._dest_bbs_call} - TX: {tx}')
         ################################
 
@@ -83,6 +94,10 @@ class BBSConnection:
             self.end_conn()
 
 
+    def _is_b1_mode(self) -> bool:
+        """ B1 (FBB extended, FS with H/R/E/!offset) only if both sides announced it. """
+        return 'B' in self._feat_flag and '1' in self._feat_flag
+
     def _check_feature_flags(self):
         if not self._my_stat_id:
             BBS_LOG.error(f"No own State-ID !!!!")
@@ -100,8 +115,71 @@ class BBSConnection:
         return True
 
     def connection_cron(self):
+        if self._closed:
+            return
+        if self._stop_req and self._state in (0, 1, 20):
+            # Handshake not done yet: nothing in flight, just leave
+            BBS_LOG.info(self._logTag + f'Stop requested during handshake (state {self._state})')
+            self._close(send_fq=False)
+            return
         self._exec_state()
         self._check_conn_timeout()
+
+    ###########################
+    # J3: clean stop
+    def request_stop(self):
+        """ Non blocking. The port loop ends the session on our next turn with FQ. """
+        if not self._stop_req:
+            BBS_LOG.info(self._logTag + f'Stop requested (state {self._state})')
+        self._stop_req = True
+
+    def is_stop_requested(self) -> bool:
+        return self._stop_req
+
+    def is_busy_with_msg(self) -> bool:
+        """ True while a mail block is in flight (receiving mails or waiting for FS / sending) """
+        return self._state in (4, 5) or bool(self._rx_msg_header)
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def force_end(self):
+        """ Deadline reached: end without error count. Unacked out mails stay in the FWD-Q
+        (acked only on the partner's next FS/FF), incoming mails not complete are not stored:
+        the next run starts clean. """
+        if self._closed:
+            return
+        BBS_LOG.warning(self._logTag + f'Forced end (state {self._state})')
+        self._close(send_fq=False)
+
+    def _send_ff_or_quit(self, next_state: int):
+        """ Our turn and nothing (more) to propose: FF, or FQ if a stop is requested """
+        if self._stop_req:
+            BBS_LOG.info(self._logTag + 'Stop requested: sending FQ')
+            self._close(send_fq=True)
+            return
+        self._connection_tx(b'FF\r')
+        self._state = next_state
+
+    def _claim_close(self) -> bool:
+        """ True for exactly one caller: sets _closed under a lock """
+        with _CLOSE_LOCK:
+            if self._closed:
+                return False
+            self._closed = True
+            return True
+
+    def _close(self, send_fq: bool):
+        """ Clean end: no '**', no error count """
+        if not self._claim_close():
+            return
+        if send_fq:
+            try:
+                self._connection_tx(b'FQ\r')
+            except Exception as ex:
+                BBS_LOG.warning(self._logTag + f'FQ not sent: {ex}')
+        self._state = 21
+        self._cleanup_and_disco()
 
     def _get_lines_fm_rx_buff(self, data, cut_rx_buff=False):
         if type(data) is str:
@@ -236,7 +314,8 @@ class BBSConnection:
 
     def end_conn(self):
         # State 21
-        logTag = self._logTag + 'End-Conn > '
+        if not self._claim_close():
+            return
 
         if self._state in [0, 1, 2, 3, 5, 20]:
             self._send_abort()
@@ -248,6 +327,10 @@ class BBSConnection:
             """ F*** OpenBCM 1.08-6-g5b69 """
             self._connection_tx(b'FQ\r')
 
+        self._cleanup_and_disco()
+
+    def _cleanup_and_disco(self):
+        logTag = self._logTag + 'End-Conn > '
         BBS_LOG.info(logTag + f'try to remove bbsConn > {self._dest_bbs_call} - State: {self._state}')
         if not self._bbs.end_fwd_conn(self):
             BBS_LOG.error(logTag + f'Error, end_fwd_conn() - {self._dest_bbs_call}')
@@ -301,6 +384,7 @@ class BBSConnection:
     ###########################
     # States
     def _init_rev_fwd(self):
+        self._rx_buff = b''
         self._send_my_bbs_flag()
         self._handshake = True
         self._state = 20
@@ -339,8 +423,7 @@ class BBSConnection:
             self._connection_tx(tx)
             self._state = 5
         else:
-            self._connection_tx(b'FF\r')
-            self._state = 3
+            self._send_ff_or_quit(3)
 
     def _wait_f_new_msg_header(self):
         # 3
@@ -348,7 +431,8 @@ class BBSConnection:
         if rx_lines:
             self._ack_out_msg()
             ret = self._parse_header(rx_lines)
-            self._connection_tx(b'FS ' + ret[0].encode('ASCII', 'ignore') + b'\r')
+            fs_line = fs_answer(ret[0], b1=self._is_b1_mode())
+            self._connection_tx(b'FS ' + fs_line.encode('ASCII', 'ignore') + b'\r')
             if ret[1]:
                 self._state = 4
             else:
@@ -365,8 +449,7 @@ class BBSConnection:
                 self._connection_tx(b'FQ\r')
                 self._state = 21
                 """
-                self._connection_tx(b'FF\r')
-                self._state = 11
+                self._send_ff_or_quit(11)
                 # self.end_conn()
         elif self._get_lines_fm_rx_buff('FQ', cut_rx_buff=False):
             self._state = 21
@@ -378,6 +461,9 @@ class BBSConnection:
             self.end_conn()
 
     def _is_fwd_q(self):
+        if self._stop_req:
+            # J3: no new proposals while stopping
+            return False
         self._check_msg_to_fwd()
         if self._tx_msg_header:
             return True
@@ -397,9 +483,9 @@ class BBSConnection:
                     self.end_conn()
                     return
                 self._rx_msg_header[bid]['subject'] = result.get('title', b'')
-                self._parse_msg(result.get('decompressed', b''))
+                self._parse_msg_safe(result.get('decompressed', b''))
             else:
-                self._parse_msg(next_mail)
+                self._parse_msg_safe(next_mail)
         if not self._rx_msg_header:
             #    self._connection_tx(b'FF\r')
             #    self._state = 11
@@ -408,8 +494,7 @@ class BBSConnection:
                 self._connection_tx(tx)
                 self._state = 5
             else:
-                self._connection_tx(b'FF\r')
-                self._state = 11
+                self._send_ff_or_quit(11)
             #if self._rx_buff:
             #    logger.debug(f"bin: {bin_mode}")
             #    logger.debug(f"rx_buff: {self._rx_buff}")
@@ -435,11 +520,31 @@ class BBSConnection:
             if b'FS' in el:
                 fs_line = el.decode('ASCII', 'ignore')
                 break
-        self._tx_fs_list = fs_line.replace('FS', '').replace(' ', '')
+        tokens = parse_fs_line(fs_line)
+        self._tx_fs_list = ''.join(code for code, _ in tokens)
         bids = list(self._tx_msg_BIDs)
+        if len(tokens) != len(bids):
+            BBS_LOG.warning(self._logTag + f"FS answers ({len(tokens)}) != proposals ({len(bids)}): {fs_line}")
+        if any(code == '!' and offset for code, offset in tokens):
+            # B0.7/F5: resume was not negotiated (no B1). Sending any mail of this block would let
+            # the partner take it as the rest of the '!' mail: send nothing, retry all next time.
+            BBS_LOG.warning(self._logTag + f"FS with offset, resume not supported, ending session: {fs_line}")
+            for bid in bids:
+                fwd_id = self._get_fwd_id(bid)
+                self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
+                # BBS-11: released to 'S=' again when the session ends (like FWD_LATER)
+                self._send_next_time.append(fwd_id)
+                self._bbs.ack_next_fwd_q(fwd_id, 'SW')
+            self._tx_msg_header = b''
+            self._state = 21
+            self.end_conn()
+            return True
         i = 0
-        for flag in self._tx_fs_list:
+        for flag, offset in tokens[:len(bids)]:
             fwd_id = self._get_fwd_id(bids[i])
+            if flag == '!' and not offset:
+                # '!0' = accepted from the start
+                flag = '+'
             if flag in FWD_OK:
                 self._tx_out_msg_by_bid(bids[i])
             elif flag in FWD_N_OK:
@@ -460,14 +565,17 @@ class BBSConnection:
                 self._bbs.send_sysop_msg(topic='ERROR MAIL', msg=f'MSG: {bids[i]}\rFWD-ID: {fwd_id}\rError by {self._dest_bbs_call}')
                 # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'EE')
                 self._bbs.ack_next_fwd_q(fwd_id, 'EE')
-            elif flag in FWD_ERR_OFFSET:  # TODO Offset
-                # print("BBS FWD Prot Error! OFFSET Error not implemented yet")
-                BBS_LOG.error(self._logTag + "BBS FWD Prot Error! OFFSET Error not implemented yet")
-                # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'EO')
-                self._bbs.ack_next_fwd_q(fwd_id, 'EO')
-                # ABORT ?
+            else:
+                BBS_LOG.warning(self._logTag + f"Unknown FS answer '{flag}' for {bids[i]}")
+                self._bbs.ack_next_fwd_q(fwd_id, 'EE')
             i += 1
             # self._tx_msg_BIDs = self._tx_msg_BIDs[1:]
+        for bid in bids[len(tokens):]:
+            # review BBS-23: no answer for this proposal, handle like '=' (retry next session)
+            fwd_id = self._get_fwd_id(bid)
+            self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
+            self._send_next_time.append(fwd_id)
+            self._bbs.ack_next_fwd_q(fwd_id, 'SW')
         self._tx_msg_header = b''
         self._state = 3
         return True
@@ -616,13 +724,8 @@ class BBSConnection:
         pn_check = ''
         trigger = False
         for el in header_lines:
-            try:
-                el = el.decode('ASCII')
-            except UnicodeDecodeError as e:
-                # Error
-                BBS_LOG.error(logTag + f"Decoding Error: {e} - Header-Line: {el}")
-                #pn_check += FWD_RESP_REJ
-                el = el.decode('ASCII', 'ignore')
+            # B0.12: lossless (latin-1); OpenBCM 2.0.0 sent BIDs with bytes > 127, 'ignore' changed the BID
+            el = el.decode('latin-1')
             if el[:2] in ['FB', 'FA']:
                 msg = parse_forward_header(el)
                 if not msg:
@@ -703,48 +806,71 @@ class BBSConnection:
         # print(f"_msg_header.keys: {self._rx_msg_header.keys()}")
         return pn_check, trigger
 
+    def _parse_msg_safe(self, msg: bytes):
+        """
+        B0.3 (F8/F9): an error in one mail must not spoil the session: its BID leaves the
+        queue of proposals, so the next mail keeps its own BID.
+        BBS-11: the partner already got '+' and will not send it again, so the raw text is
+        kept in data/bbs/rx_error/ and the sysop gets a PN. Never dropped silently.
+        """
+        if not self._rx_msg_header:
+            return
+        bid = list(self._rx_msg_header.keys())[0]
+        try:
+            self._parse_msg(msg)
+        except Exception as ex:
+            logger.exception(self._logTag + f"MSG-Parser> BID {bid}")
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
+            self._keep_rx_error(msg, bid, f"parser error: {type(ex).__name__}")
+        # _parse_msg removes the BID on success and on DB errors; make sure it is gone
+        self._rx_msg_header.pop(bid, None)
+
+    def _keep_rx_error(self, msg: bytes, bid: str, reason: str):
+        subject = self._rx_msg_header.get(bid, {}).get('subject', b'') or b''
+        if isinstance(subject, str):
+            subject = subject.encode('latin-1', 'replace')
+        raw = bytes(msg or b'')
+        if self._rx_msg_header.get(bid, {}).get('bin_mode', False) and subject and not raw.startswith(subject):
+            # binary mails: the title comes from the LZHUF header, keep it with the text
+            raw = subject + b'\r' + raw
+        file = save_rx_error(raw, bid, self._dest_bbs_call, reason)
+        try:
+            self._bbs.note_fwd_error(self._dest_bbs_call, f'mail not stored ({reason})')
+        except Exception:
+            pass
+        BBS_LOG.error(self._logTag + f"MSG-Parser> Mail {bid} not stored ({reason}), "
+                                     f"raw text kept: {file or 'NOT SAVED'}")
+        try:
+            self._bbs.send_sysop_msg(
+                topic='RX MAIL ERROR',
+                msg=(f"Mail from {self._dest_bbs_call} could not be stored.\r"
+                     f"BID: {bid}\rReason: {reason}\r"
+                     f"Raw text: {file or 'NOT SAVED, see BBS log'}\r"))
+        except Exception as ex:
+            logger.error(self._logTag + f"MSG-Parser> sysop msg failed: {ex!r}")
+
     def _parse_msg(self, msg: b''):
         # TODO: Again ..
         logTag  = self._logTag + f"MSG-Parser> "
         logger.debug(f"msg: {msg}")
         # Find EOL Syntax
         eol = find_eol(msg)
-        header_eol = eol + eol
-        BBS_LOG.debug(logTag + f"header_eol: {header_eol}")
         # BID und Binärmodus bestimmen
         bid = list(self._rx_msg_header.keys())[0]
         bin_mode = self._rx_msg_header.get(bid, {}).get('bin_mode', False)
         if bin_mode:
             subject = self._rx_msg_header.get(bid, {}).get('subject', b'')
             msg = subject + eol + msg
-        # msg_len     = len(msg)
-        lines       = msg.split(header_eol)
-        short       = len(lines) < 3
-
-        if not short:
-            logger.debug("Not Short <<<<<<<<<<<<<<<<<")
-            try:
-                h1_lines        = lines[0].split(eol)
-                h2_lines        = lines[1].split(eol)
-                header          = header_eol.join((lines[0], lines[1]))
-                msg             = header_eol.join(lines[2:])
-                subject         = h1_lines[0].decode("ASCII", 'ignore')
-                raw_stamps      = h1_lines[1:]
-            except IndexError:
-                BBS_LOG.error(logTag + f"IndexError: {lines}")
-                return
-        else:
-            logger.debug("Short <<<<<<<<<<<<<<<<<")
-            try:
-                h1_lines    = lines[0].split(eol)
-                h2_lines    = []
-                header      = lines[0]
-                msg         = header_eol.join(lines[1:])
-                subject     = h1_lines[0].decode("ASCII", 'ignore')
-                raw_stamps  = h1_lines[1:]
-            except IndexError:
-                BBS_LOG.error(logTag + f"IndexError: {lines}")
-                return
+        # F1: line based split like fbb, the raw text is kept (B2)
+        raw_msg     = msg
+        parts       = split_fwd_message(msg, eol)
+        lines       = [parts['subject']]
+        h1_lines    = [parts['subject']] + parts['stamps']
+        h2_lines    = parts['head_lines']
+        header      = parts['header']
+        msg         = parts['body']
+        subject     = subject_from_bytes(parts['subject'])     # B0.11: lossless
+        raw_stamps  = parts['stamps']
         logger.debug("#########################################")
         logger.debug(f"h1_lines : {h1_lines}")
         logger.debug(f"h2_lines : {h2_lines}")
@@ -768,7 +894,7 @@ class BBSConnection:
                 raw_stamps = raw_stamps[1:]
                 continue
             if not stamp_line.startswith(STAMP):
-                BBS_LOG.error(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
+                BBS_LOG.debug(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
                 tr = False
                 for msg_h in MSG_HEADER_ALL:
                     if stamp_line.startswith(msg_h):
@@ -797,9 +923,11 @@ class BBSConnection:
                 stamp_bid = str(tmp_bid)
             if stamp_bid != tmp_bid and tmp_bid:
                 BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
-            stamp_bid = str(tmp_bid)
+            # BBS-18: an R: line without number/'$:' (e.g. WinBox) is valid and carries no BID
+            if tmp_bid:
+                stamp_bid = str(tmp_bid)
 
-            if bid != stamp_bid and bid:
+            if bid != stamp_bid and bid and tmp_bid:
                 BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
                 if bid in self._rx_msg_header and stamp_bid in self._rx_msg_header:
                     BBS_LOG.error(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
@@ -848,9 +976,9 @@ class BBSConnection:
             BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
 
         if not bid_found:
-            BBS_LOG.warning(logTag + "BID not found in Stamps !")
+            # BBS-22: R: lines without '$:' (OpenBCM, WinBox) are valid, the proposal carries the BID
             bid = list(self._rx_msg_header.keys())[0]
-            BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
+            BBS_LOG.debug(logTag + f"No BID in Stamps, using BID of the proposal: {bid}")
 
         if bid not in self._rx_msg_header.keys():
             BBS_LOG.warning(logTag + f"Header BID not Found: {bid}")
@@ -877,16 +1005,21 @@ class BBSConnection:
             BBS_LOG.warning(logTag + f"ValueError: to_address split @: {to_address}")
             receiver_call, receiver_bbs = to_address, ''
 
-        if sender_call != self._rx_msg_header[bid]['sender']:
-            BBS_LOG.error(logTag + "Error: Sender Call != Header Sender Call")
-            BBS_LOG.error(logTag + f"{sender_call} != {self._rx_msg_header[bid]['sender']}")
-            sender_call = self._rx_msg_header[bid]['sender']
-        if receiver_call != self._rx_msg_header[bid]['receiver']:
-            BBS_LOG.error(logTag + "Error: Receiver Call != Header Receiver Call")
-            BBS_LOG.error(logTag + f"{receiver_call} != {self._rx_msg_header[bid]['receiver']}")
-            receiver_call = self._rx_msg_header[bid]['receiver']
+        # B0.13: From:/To: win over the (maybe cut) proposal fields
+        for key, head_val in (('sender', sender_call), ('receiver', receiver_call)):
+            prop_val = self._rx_msg_header[bid][key]
+            new_val  = prefer_head_value(head_val, prop_val)
+            if head_val and new_val != head_val.upper():
+                BBS_LOG.info(logTag + f"{key}: From:/To: {head_val} != proposal {prop_val}, using proposal")
+            if key == 'sender':
+                sender_call = new_val
+            else:
+                receiver_call = new_val
         if not '.' in sender_bbs and '.' in self._rx_msg_header[bid]['sender_bbs']:
             sender_bbs = self._rx_msg_header[bid]['sender_bbs']
+        if not '.' in sender_bbs and path_data:
+            # B0.13: origin BBS from the lowest R: line
+            sender_bbs = path_data[-1].get('bbs_address', '') or sender_bbs
         if not '.' in receiver_bbs and '.' in self._rx_msg_header[bid]['recipient_bbs']:
             receiver_bbs = self._rx_msg_header[bid]['recipient_bbs']
 
@@ -897,6 +1030,9 @@ class BBSConnection:
 
         self._rx_msg_header[bid]['msg']           = msg.replace(eol, LF)
         self._rx_msg_header[bid]['header']        = header.replace(eol, LF)
+        # B2/C1: raw text and text offset, stored once the DB has the columns (B1)
+        self._rx_msg_header[bid]['raw']           = raw_msg
+        self._rx_msg_header[bid]['body_offset']   = parts['body_offset']
         self._rx_msg_header[bid]['path']          = path
         self._rx_msg_header[bid]['fwd_path']      = parse_fwd_paths(path) # TODO: get Time from Header timecode
         # 'R:230513/2210z @:CB0ESN.#E.W.DLNET.DEU.EU [E|JO31MK] obcm1.07b5 LT:007'
@@ -956,6 +1092,8 @@ class BBSConnection:
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")
+            # BBS-11: '+' was sent, the partner will not send it again: keep the raw text
+            self._keep_rx_error(self._rx_msg_header[bid].get('raw', b''), bid, 'DB insert failed')
             del self._rx_msg_header[bid]
             return
 
