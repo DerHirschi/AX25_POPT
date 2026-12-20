@@ -195,7 +195,9 @@ class FileSend(tk.Toplevel):
         if self.FileOBJ is not None:
             if not self.FileOBJ.e:
                 # self.FileOBJ.reset_timer()
-                conn = self._root_win.get_conn()
+                # PRIO 28: the queue of the connection the file object sends on (made when the window opened);
+                # was the channel shown at OK - after a channel switch the file went to the wrong queue
+                conn = self.FileOBJ.connection or None
                 if conn is not None:
                     if self.FileOBJ not in conn.ft_queue:
                         conn.ft_queue.append(self.FileOBJ)
