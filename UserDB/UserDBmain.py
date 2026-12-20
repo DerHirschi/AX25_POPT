@@ -245,7 +245,36 @@ class UserDB:
                 db_entry.last_edit = conv_time_DE_str(db_entry.last_edit)
             #if type(db_entry.last_conn) == str:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
+        self._apply_rights_task()
         logger.info("User-DB: Init complete")
+
+    def _apply_rights_task(self):
+        """ N54 (DEV-Rechte R2a): once after the config migration step 4 - known stations keep their rights.
+        The file as it was before is kept as UserDB.json.pre_n54. """
+        from cfg.cfg_migrate import N54_USERDB_TASK
+        from UserDB.rights_freeze import apply_n54_task
+        glb = POPT_CFG.global_rights
+        task = glb.get(N54_USERDB_TASK) if isinstance(glb, dict) else None
+        if not task or self._save_blocked:
+            return
+        if os.path.isfile(CFG_user_db_json):
+            try:
+                shutil.copy2(CFG_user_db_json, CFG_user_db_json + '.pre_n54')
+            except OSError as ex:
+                logger.error(f"User-DB: N54 rights: no copy of the user DB, not changed: {ex}")
+                return
+        with self._lock:
+            report = apply_n54_task(self.db, task)
+        logger.warning(f"User-DB: N54 rights (task {task}): "
+                       + '; '.join(f"{kind} {len(calls)}" for kind, calls in report.items()))
+        for kind, calls in report.items():
+            if calls:
+                logger.info(f"User-DB: N54 rights {kind}: {', '.join(calls)}")
+        self.save_data()
+        new_glb = dict(glb)
+        new_glb.pop(N54_USERDB_TASK, None)
+        POPT_CFG.set_global_rights(new_glb)
+        POPT_CFG.save_MAIN_CFG_to_file()
 
     ##########################################
     # Load (report U1/U13): a broken UserDB.json must never lead to an empty DB that the next

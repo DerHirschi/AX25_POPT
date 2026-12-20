@@ -1,0 +1,114 @@
+"""DEV-Rechte R2a (user decision N54): one-time rights pass over the user DB (UserDB/rights_freeze.py).
+
+All calls are invented (MD<n>xxx); plain objects, no files.
+"""
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from UserDB.rights_freeze import apply_n54_task
+
+TASK = dict(freeze_level='basic', guest_to_minimal=True, prp_users_keep_admin=True)
+
+
+def entry(**kw):
+    base = dict(rights=None, blocked=False, auth_password=None)
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+class FreezeTest(unittest.TestCase):
+
+    def test_known_stations_keep_basic(self):
+        db = {'ALL': entry(), 'MD1ABC': entry(), 'MD2ABC': entry(rights=''), 'MD3ABC': entry(rights={}),
+              'MD4ABC': entry(rights='extended')}
+        report = apply_n54_task(db, TASK)
+        self.assertEqual([db[c].rights for c in ('MD1ABC', 'MD2ABC', 'MD3ABC')], ['basic'] * 3)
+        self.assertEqual(db['MD4ABC'].rights, 'extended')
+        self.assertIsNone(db['ALL'].rights)
+        self.assertEqual(report['frozen'], ['MD1ABC', 'MD2ABC', 'MD3ABC'])
+
+    def test_ssid_entry_inherits_from_its_base_entry(self):
+        db = {'MD1ABC': entry(), 'MD1ABC-7': entry(), 'MD2ABC-3': entry()}
+        apply_n54_task(db, TASK)
+        self.assertEqual(db['MD1ABC'].rights, 'basic')
+        self.assertIsNone(db['MD1ABC-7'].rights)            # inherits 'basic' from MD1ABC
+        self.assertEqual(db['MD2ABC-3'].rights, 'basic')    # no base entry: frozen itself
+
+    def test_restricted_guest_becomes_minimal(self):
+        db = {'MD1BOT': entry(rights='guest')}
+        report = apply_n54_task(db, TASK)
+        self.assertEqual(db['MD1BOT'].rights, 'minimal')
+        self.assertEqual(report['to_minimal'], ['MD1BOT'])
+        db = {'MD1BOT': entry(rights='guest')}
+        apply_n54_task(db, dict(TASK, guest_to_minimal=False))
+        self.assertEqual(db['MD1BOT'].rights, 'guest')
+
+    def test_default_chosen_by_sysop_freezes_nothing(self):
+        db = {'MD1ABC': entry()}
+        apply_n54_task(db, dict(TASK, freeze_level='', prp_users_keep_admin=False))
+        self.assertIsNone(db['MD1ABC'].rights)
+
+    def test_prp_password_keeps_prp_admin(self):
+        custom = {'no_login': ['MH'], 'with_login': []}
+        db = {'MD1PRP': entry(auth_password='x'), 'MD2PRP': entry(rights='extended', auth_password='x'),
+              'MD3PRP': entry(rights=custom, auth_password='x'), 'MD4PRP': entry(rights='admin', auth_password='x'),
+              'MD5PRP': entry(rights='guest', auth_password='x', blocked=True)}
+        report = apply_n54_task(db, TASK)
+        self.assertEqual(db['MD1PRP'].rights, 'admin')
+        self.assertEqual(db['MD2PRP'].rights, 'admin')
+        self.assertEqual(custom['with_login'], ['prp_admin'])
+        self.assertEqual(db['MD4PRP'].rights, 'admin')
+        self.assertEqual(db['MD5PRP'].rights, 'minimal')     # blocked: no PRP admin
+        self.assertEqual(report['prp_to_admin'], ['MD1PRP', 'MD2PRP'])
+        self.assertEqual(report['prp_custom'], ['MD3PRP'])
+
+    def test_switch_off(self):
+        db = {'MD1PRP': entry(rights='extended', auth_password='x')}
+        apply_n54_task(db, dict(TASK, prp_users_keep_admin=False))
+        self.assertEqual(db['MD1PRP'].rights, 'extended')
+
+    def test_idempotent(self):
+        db = {'MD1ABC': entry(), 'MD1BOT': entry(rights='guest'), 'MD1PRP': entry(auth_password='x')}
+        apply_n54_task(db, TASK)
+        second = apply_n54_task(db, TASK)
+        self.assertEqual(second, dict(frozen=[], to_minimal=[], prp_to_admin=[], prp_custom=[]))
+
+
+class UserDBHookTest(unittest.TestCase):
+    """ UserDB._apply_rights_task: runs the task once, saves, removes the task from the config. """
+
+    def _db(self, task, save_blocked=False):
+        import threading
+        from UserDB import UserDBmain
+        udb = UserDBmain.UserDB.__new__(UserDBmain.UserDB)
+        udb._lock = threading.RLock()
+        udb._save_blocked = save_blocked
+        udb.db = {'MD1ABC': entry()}
+        udb.save_data = mock.Mock()
+        glb = {'default_level': 'guest', 'n54_userdb': task}
+        cfg = mock.Mock(global_rights=glb)
+        patches = [mock.patch.object(UserDBmain, 'POPT_CFG', cfg),
+                   mock.patch.object(UserDBmain.os.path, 'isfile', return_value=False)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return udb, cfg
+
+    def test_task_runs_once(self):
+        udb, cfg = self._db(TASK)
+        udb._apply_rights_task()
+        self.assertEqual(udb.db['MD1ABC'].rights, 'basic')
+        udb.save_data.assert_called_once()
+        cfg.set_global_rights.assert_called_once_with({'default_level': 'guest'})
+        cfg.save_MAIN_CFG_to_file.assert_called_once()
+
+    def test_unreadable_user_db_is_not_touched(self):
+        udb, cfg = self._db(TASK, save_blocked=True)
+        udb._apply_rights_task()
+        self.assertIsNone(udb.db['MD1ABC'].rights)
+        cfg.set_global_rights.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
