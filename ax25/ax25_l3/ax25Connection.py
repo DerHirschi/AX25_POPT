@@ -122,6 +122,7 @@ class AX25Conn:
         self.t3  = 0   # Connection Hold
         self.n2  = 0   # Fail Counter / No Response Counter
         self._await_disco = False
+        self.cleanup_force = False   # hard disconnect (shutdown, PRIO 34): leave without waiting for the GUI
         """ S-Packet / CTL Vars"""
         self.REJ_is_set: bool = False
         self.is_RNR: bool     = False
@@ -1150,7 +1151,7 @@ class AX25Conn:
         if self.tx_buf_ctl:
             #logger.debug(f'NO CLeanup: {self.uid}: tx_buf_ctl')
             return
-        if not self.rx_tx_buf_guiData.is_empty:
+        if not self.rx_tx_buf_guiData.is_empty and not getattr(self, 'cleanup_force', False):
             #logger.debug(f'NO CLeanup: {self.uid}: rx_tx_buf_guiData')
             return
         self._link_cleanup()

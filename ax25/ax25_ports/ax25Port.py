@@ -96,6 +96,7 @@ class AX25Port(object):
         self._group_tx_lock         = threading.RLock()
         # Primary: new frames received by other members; L2 work only in the primary's thread (B4)
         self._group_rx_queue        = deque(maxlen=GROUP_RX_QUEUE_MAX)
+        self._disco_requests        = deque()   # (conn, hard) from other threads, done in the port loop
         self.dualPort_monitor_buf   = []   # Prim: [[prim entry, other entry], ...]; under dualPort_monitor_lock
         self.dualPort_monitor_lock  = threading.Lock()
         """ MCast Server """
@@ -1478,6 +1479,42 @@ class AX25Port(object):
                 del self.connections[conn_uid]
                 return
 
+    def request_disco(self, conn, hard=False):
+        """ Disconnect conn from another thread (shutdown/reinit step, PRIO 34): done in the port loop.
+        soft: conn_disco() once - send what is queued, then DISC (T1/N2), the link leaves port.connections
+        with UA/DM or after N2. hard: DISC once without waiting; the link leaves at once, also with lines
+        not yet shown in the QSO window. Without a running port loop it is done here. """
+        if not getattr(self, '_loop_is_running', False):
+            self._disco_now(conn, hard)
+            return
+        self._disco_requests.append((conn, bool(hard)))
+
+    def _disco_drain(self):
+        queue = self._disco_requests
+        while queue:
+            conn, hard = queue.popleft()
+            try:
+                self._disco_now(conn, hard)
+            except Exception as ex:
+                logger.error(f"Port {self.port_id}: disconnect of {getattr(conn, 'uid', '?')} failed: {ex!r}",
+                             exc_info=True)
+
+    def _disco_now(self, conn, hard):
+        if getattr(conn, 'uid', None) not in self.connections:
+            return
+        if not hard:
+            if not getattr(conn, '_await_disco', False) and conn.l3_state_id != 4:
+                conn.conn_disco()       # once only: a second call would be the hard one
+            return
+        conn.cleanup_force = True
+        if conn.l3_state_id not in (2, 4) and not getattr(conn, '_await_disco', False):
+            conn.conn_disco()
+        conn.conn_disco()               # DISC once, state 1 -> conn_cleanup
+        if not getattr(self, '_loop_is_running', False):
+            # nobody sends the DISC any more: do not keep the link for it
+            conn.tx_buf_ctl = []
+            conn.conn_cleanup()
+
     def disco_all_conns(self):
         for uid, conn in dict(self.connections).items():
             conn: AX25Conn
@@ -1637,6 +1674,8 @@ class AX25Port(object):
     # Port/Connection Tasker
     def _task_Port(self):
         """ Execute Port related Cronjob like Beacon sending"""
+        if getattr(self, '_disco_requests', None):
+            self._disco_drain()
         if self._group_rx_queue:
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()
