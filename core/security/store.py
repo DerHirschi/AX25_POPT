@@ -200,6 +200,25 @@ class SecurityStore:
                 logger.error(f'Security: reading {name}_{month} failed: {ex}')
         return ret
 
+    def iter_newest(self, name: str, since: float, until=None, match=None):
+        """ Records of `name` with since <= t < until, newest file and newest line first (files are written in
+            time order). A generator: the caller stops when its budget is spent, nothing is kept in memory. """
+        until = time.time() if until is None else until
+        for month in reversed(list(_months(since, until))):
+            try:
+                for raw in _lines_backwards(os.path.join(self.path, f'{name}_{month}.jsonl')):
+                    try:
+                        obj = json.loads(raw)
+                    except ValueError:
+                        continue
+                    ts = obj.get('t', 0) if isinstance(obj, dict) else 0
+                    if since <= ts < until and (match is None or match(obj)):
+                        yield obj
+            except FileNotFoundError:
+                continue
+            except OSError as ex:
+                logger.error(f'Security: reading {name}_{month} failed: {ex}')
+
     def oldest(self, name: str):
         """ Smallest time 't' in the oldest month file of `name` (written in time order, but robust against
             clock changes) or None. Meant for the small 'hours' archive. """
@@ -224,6 +243,25 @@ class SecurityStore:
             if found is not None:
                 return found
         return None
+
+
+def _lines_backwards(path: str, chunk: int = 65536):
+    """ Lines of a text file from the last to the first, read in blocks from the end. """
+    with open(path, 'rb') as file:
+        file.seek(0, os.SEEK_END)
+        pos = file.tell()
+        rest = b''
+        while pos > 0:
+            step = min(chunk, pos)
+            pos -= step
+            file.seek(pos)
+            parts = (file.read(step) + rest).split(b'\n')
+            rest = parts[0]
+            for line in reversed(parts[1:]):
+                if line.strip():
+                    yield line.decode('utf-8', 'replace')
+        if rest.strip():
+            yield rest.decode('utf-8', 'replace')
 
 
 def _months(since: float, until: float) -> list:

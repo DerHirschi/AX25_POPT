@@ -73,8 +73,9 @@ class TestG3PortInOneGroupOnly(unittest.TestCase):
         win._popt_handler = mock.MagicMock()
         with mock.patch.object(mod, 'POPT_CFG') as cfg:
             win._set_cfg_to_port()
-        saved = cfg.set_dualPort_CFG.call_args[0][0]
+        saved = cfg.set_portGroup_CFG.call_args[0][0]          # D1: port groups, dualPort_cfg follows
         self.assertEqual(sorted(saved), [1, 5])
+        self.assertEqual(saved[5]['members'], [5, 6])
         win._root_win.sysMsg_to_monitor.assert_called_once()
 
 

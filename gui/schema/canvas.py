@@ -256,6 +256,7 @@ class SchemaCanvas(tk.Canvas):
         self._line_h = 15
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
+        self._compact_now = False               # compact drawing: no protocol labels (SY7, side tab)
         base = tkfont.nametofont('TkFixedFont')
         small = smaller_size(int(base.actual('size')))       # GUI-49: one step smaller, more room for lines
         self._f_text = base.copy()
@@ -325,7 +326,7 @@ class SchemaCanvas(tk.Canvas):
             return
         self._line_h = max(1, int(self._f_text.metrics('linespace')))
         boxes = self._boxes = self._layout(view, width, height, self._line_h)
-        compact = width < COMPACT_W or height < COMPACT_H
+        compact = self._compact_now = width < COMPACT_W or height < COMPACT_H
         on_path = set(zip(self._path, self._path[1:])) | set(zip(self._path[1:], self._path))
         for e, pts, mid, side, k in edge_routes(view, boxes):
             self._draw_edge(e, pts, mid, side, c, (e.a, e.b) in on_path, k)
@@ -348,7 +349,7 @@ class SchemaCanvas(tk.Canvas):
             self.create_line(*pts, fill=c['sel'], width=width + 7, tags=tag)
         arrow = None if e.state in (m.OFF, m.NODATA) or e.arrow == 'none' else e.arrow
         self.create_line(*pts, fill=col, width=width, dash=dash, arrow=arrow, arrowshape=(8, 10, 3), tags=tag)
-        if e.proto and (not outer or e.proto not in self._labels.setdefault((e.a, side), [])):
+        if e.proto and not self._compact_now and (not outer or e.proto not in self._labels.setdefault((e.a, side), [])):
             if outer:       # each protocol once per port side: above the top stub, below any lower one
                 below = lane > 0
                 self._labels[(e.a, side)].append(e.proto)

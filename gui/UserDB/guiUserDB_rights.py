@@ -9,6 +9,7 @@ from cli.cli_const import CLI_DEF_CMD_ALL
 from fnc.str_fnc import get_strTab
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from prp.prp_const import PRP_FNC_TAB
+from UserDB.UserDBmain import USER_DB
 
 
 class GUI_PRP_Rights(ttk.Frame):
@@ -301,11 +302,20 @@ class GUI_PRP_Rights(ttk.Frame):
             # Custom-Rechte
             self._set_cmd_vars(prp_rights)
             self._level_var.set("Custom")
-        else:
+        elif prp_rights:
             # Predefined Level
-            level = str(prp_rights) if prp_rights else POPT_CFG.global_rights.get('default_level', 'basic')
-            self._level_var.set(level)
+            self._level_var.set(str(prp_rights))
             self._apply_level()
+        else:
+            # R17 M2: no own rights - show what applies (base call's rights for an SSID, else default level)
+            from UserDB.rights_manager import inherited_rights
+            level, custom = inherited_rights(USER_DB, self._current_entry.call_str)
+            if custom is not None:
+                self._set_cmd_vars(custom)
+                self._level_var.set("Custom")
+            else:
+                self._level_var.set(level)
+                self._apply_level()
 
         # Passwort
         auth_pw = getattr(self._current_entry, 'auth_password', None)
@@ -344,7 +354,11 @@ class GUI_PRP_Rights(ttk.Frame):
             }
             setattr(self._current_entry, 'rights', custom_rights)
         else:
-            setattr(self._current_entry, 'rights', level)
+            # R17 M2: the inherited level is stored as 'not set', so it never overrides an SSID or a later
+            # change of the base call / default level
+            from UserDB.rights_manager import rights_to_store
+            setattr(self._current_entry, 'rights',
+                    rights_to_store(USER_DB, self._current_entry.call_str, level))
 
         # Passwort
         pw = self._pw_var.get().strip()

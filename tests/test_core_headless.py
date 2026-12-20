@@ -128,10 +128,11 @@ class TestThreadWaitTimeout(unittest.TestCase):
         from core.thread_manager import ThreadManager
         tm = ThreadManager(None)
         stop = threading.Event()
-        tm.add_thread(threading.Thread(target=stop.wait, args=(10,), name='hang_test'))
+        # thread hangs far longer than the limit below, so the limit really tests the timeout
+        tm.add_thread(threading.Thread(target=stop.wait, args=(120,), name='hang_test'))
         t0 = time.monotonic()
         alive = tm.wait_for_GC_threads(timeout=0.3)
-        self.assertLess(time.monotonic() - t0, 10)
+        self.assertLess(time.monotonic() - t0, 5)
         self.assertEqual(alive, ['hang_test'])
         stop.set()
         self.assertEqual(tm.wait_for_GC_threads(timeout=30), [])

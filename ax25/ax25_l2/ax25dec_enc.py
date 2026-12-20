@@ -516,6 +516,58 @@ class PIDByte:
         self.escape = True
 
 
+RBIT_EAX  = 0x40    # SSID octet of the SOURCE: cleared = frame of a modulo-128 connection (PE1CHL, EXTENDED.txt)
+RBIT_DAMA = 0x20    # SSID octet of the SOURCE: cleared = sent by a DAMA master (PE1CHL, TNN)
+_EAX_S_FLAGS = ('RR', 'RNR', 'REJ', 'SREJ')
+_KNOWN_PIDS  = frozenset(PIDByte().pac_types.keys())
+
+
+def decode_eax_view(raw: bytes, ctl_index: int):
+    """
+    Passive modulo-128 reading of an I or S frame (AX.25 2.2 fig. 4.2b/4.3b): two control octets,
+    first octet sent first. Only for the monitor and the MH list: the L2 path keeps decoding modulo 8
+    (an own connection is always modulo 8). Returns a dict or None if the bytes do not fit
+    modulo 128 (U frame, too short, reserved bits of an S frame set, implausible PID). Never raises.
+    I frame PID check: read as modulo 128 only if the modulo-128 PID (3rd octet) is a known PID or
+    the modulo-8 PID (2nd octet) is not; a plain modulo-8 frame (e.g. PID 0xF0 + text) stays None.
+    """
+    try:
+        raw = bytes(raw)
+        if len(raw) < ctl_index + 2:
+            return None
+        b0, b1 = raw[ctl_index], raw[ctl_index + 1]
+        pf = bool(b1 & 0x01)
+        nr = b1 >> 1
+        view = dict(modulo=128, pf=pf, nr=nr, ns=-1, ctl_hex=f'0x{b0:02x}{b1:02x}',
+                    pid_hex='0x0', pid_flag='', payload=b'', payload_len=0, netrom_cfg={})
+        if not b0 & 0x01:                       # I frame: N(S) 0 | N(R) P
+            if len(raw) < ctl_index + 3:
+                return None
+            if raw[ctl_index + 2] not in _KNOWN_PIDS and b1 in _KNOWN_PIDS:
+                return None
+            pid = PIDByte()
+            pid.decode(raw[ctl_index + 2])
+            payload = raw[ctl_index + 3:]
+            view.update(type='I', flag='I', ns=b0 >> 1, pid_hex=hex(pid.hex), pid_flag=str(pid.flag),
+                        payload=payload, payload_len=len(payload),
+                        mon_str=f'I{nr},{b0 >> 1}' + bl2str(pf))
+            if pid.hex == 0xCF:
+                try:
+                    view['netrom_cfg'] = NetRom_decode_I(ax25_payload=bytearray(payload))
+                except Exception:   # noqa: shown as binary, like the modulo-8 path
+                    view['netrom_cfg'] = {}
+            return view
+        if b0 & 0x03 == 0x01:                   # S frame: 0000 SS01 | N(R) P/F
+            if b0 & 0xF0 or len(raw) != ctl_index + 2:
+                return None
+            flag = _EAX_S_FLAGS[(b0 >> 2) & 0x03]
+            view.update(type='S', flag=flag, mon_str=f'{flag}{nr}' + bl2str(pf))
+            return view
+    except Exception as ex:     # noqa: a monitor helper must never break the RX path
+        logger.debug(f'EAX view: {ex}')
+    return None
+
+
 class AX25Frame:
     def __init__(self, conf=None):
         if conf is None:
@@ -545,8 +597,34 @@ class AX25Frame:
         self.data_bytes     = bytearray()                                # AX25-Frame decoded Raw-Data
         self._validate_err  = ''                                         # reason of the last failed _validate()
         self._netrom_cfg    = {}
+        # reserved bits of the source SSID (passive, monitor/MH only): see _set_rbit_hints()
+        self.eax_hint       = False
+        self.dama_hint      = False
+        self.eax_view       = None
+
+    def _set_rbit_hints(self):
+        """ PE1CHL: source SSID bit 0x40 cleared = modulo-128 frame, bit 0x20 cleared = DAMA master.
+        Only information for stations that monitor; nothing in L2 depends on it.
+        Both bits cleared ('00') counts as unknown: old TNC firmware, trackers and some KISS software
+        send the reserved bits as 0 (SSID octet 0x60 masked to 0x00), so '00' gives no hint at all.
+        Linux EAX is '01', a DAMA master '10'. """
+        r_bits = str(self.from_call.r_bits or '11').zfill(2)
+        self.eax_hint  = r_bits == '01'
+        self.dama_hint = r_bits == '10'
+        self.eax_view  = None
+        if self.eax_hint and self.ctl_byte.type in ('I', 'S'):
+            self.eax_view = decode_eax_view(self.data_bytes, 14 + 7 * len(self.via_calls))
 
     def get_frame_conf(self):
+        conf = self._get_frame_conf()
+        # keys only when a reserved bit is cleared: frames with both bits set give the same dict as before
+        if self.eax_hint:
+            conf['eax'] = copy.deepcopy(self.eax_view)
+        if self.dama_hint:
+            conf['dama'] = True
+        return conf
+
+    def _get_frame_conf(self):
 
         return copy.deepcopy(dict(
             uid=str(self.addr_uid),
@@ -710,6 +788,7 @@ class AX25Frame:
             raise AX25DecodingERROR(self, f'invalid {self._validate_err}')
 
         self._decode_netrom()
+        self._set_rbit_hints()
 
 
     def _decode_netrom(self):
@@ -804,6 +883,7 @@ class AX25Frame:
         self._build_uid(dec=False)
         # NET/ROM content of own frames for the monitor (TX was shown as <BIN> before)
         self._decode_netrom()
+        self._set_rbit_hints()     # digipeated foreign frames keep their reserved bits
         # Replace Kiss Flags with Kiss ESC ( C0 > DB DC )
         # self.hexstr = arschloch_kiss_frame(self.hexstr)
 

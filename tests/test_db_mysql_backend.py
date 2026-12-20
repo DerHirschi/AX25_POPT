@@ -68,6 +68,10 @@ class FakeCursor:
             raise action
         self.with_rows = query.lstrip().upper().startswith(('SELECT', 'SHOW'))
         self.rows = action or []
+        # INSERT IGNORE of a duplicate: the script gives 'dup'; otherwise one row with the next id
+        self.rowcount = 0 if action == 'dup' else 1
+        self.conn.last_id += self.rowcount
+        self.lastrowid = self.conn.last_id if self.rowcount else 0
 
     def fetchall(self):
         if not self.with_rows:
@@ -85,6 +89,7 @@ class FakeConn:
         self.executed = []
         self.cursors = []
         self.commits = self.rollbacks = 0
+        self.last_id = 0
 
     def is_connected(self):
         return self.alive
@@ -155,6 +160,12 @@ class TestMySqlBackend(unittest.TestCase):
         with self.assertLogs('PoPT', 'WARNING'):
             with self.assertRaises(SQLConnectionError):
                 self.backend.execute_query("SELECT 7;")
+
+    def test_insert_returns_id(self):
+        self.conn.script = [None, 'dup']
+        query = "INSERT IGNORE INTO t (a) VALUES (%s);"
+        self.assertEqual(self.backend.execute_insert(query, ('MD1ABC',)), 1)
+        self.assertEqual(self.backend.execute_insert(query, ('MD1ABC',)), 0)
 
     def test_commit_and_rollback(self):
         self.backend.commit_query()

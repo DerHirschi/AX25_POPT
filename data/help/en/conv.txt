@@ -1,9 +1,11 @@
 # PoPT CLI help (conv, en) - lines <= 79 chars, see data/help/README.txt
 @short Converse: enter the local converse (chat) of this station
-@syntax CONV
+@syntax CONV [<channel> | O]
 @see CH
 Switches to the converse mode of this PoPT. Commands there start with '/':
 /L channels, /U users in the channel, /H help, /Q back to the CLI.
+CONV <channel> enters that channel (0..32767, anything else is 0, like
+TNN). CONV O shows who is in the converse, without entering it.
 CONVERS (from CONVE on) does the same: a TNN partner sends it to open a
 converse host link. An alias CONVE, CONVER or CONVERS is hidden by it.
 CONV C, H, R and S (also LINKS, HOST, RESTART, STATUS) are sysop commands:
@@ -12,6 +14,9 @@ without SYS login they answer 'Sysop login (SYS) required'.
 Host links to other converse hosts (TNN syntax):
 CONV C      partners            CONV H [name]   host name
 CONV R      restart             CONV S [ON|OFF] status / main switch
+@sub O
+CONV O shows the users of the converse and their channels (/who), without
+logging in. Hidden channels are shown to the sysop only.
 @sub C
 @sysop
 CONV C                                list the partners: way, state, tries,
