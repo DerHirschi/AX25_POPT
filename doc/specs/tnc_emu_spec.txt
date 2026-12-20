@@ -1,0 +1,587 @@
+══════════════════════════════════════════════════════════════════════════
+              PoPT TNC2-EMULATOR – Spezifikation (Entwurf T0)
+══════════════════════════════════════════════════════════════════════════
+     Port-Typ 'TNC2-EMU'  (Stand: 20. Dezember 2026, DEV-TNC, PRIO 29)
+══════════════════════════════════════════════════════════════════════════
+
+Zweck: Ein fremdes Terminal- oder Node-Programm, das einen TNC2 mit
+"The Firmware" 2.7 (TF, NORD><LINK) erwartet, kann PoPT wie einen solchen
+TNC benutzen. Es kann über eine serielle Leitung, ein Linux-PTY oder TCP
+angeschlossen werden. Unterstützt werden der TF-Terminalmodus, der
+WA8DED-Hostmode (mit dem erweiterten Poll XHOST) und KISS/SMACK nach
+"ESC @K". Der TAPR-Befehlsmodus ist eine spätere Ausbaustufe.
+
+PoPT bleibt Herr über den Funkkanal: L2, DAMA, Portgruppe, Monitor, MH,
+Security und Logbuch bleiben bei PoPT. Das Programm sieht nur seine
+Kanäle.
+
+Herkunft: Das Verhalten ist aus der TF-2.7-Dokumentation, dem
+WA8DED-Hostmode-Handbuch (KB5MU 1986, deutsche Fassung DL2HSG) und dem
+Erweiterten Handbuch TNC2/3 (SYMEK 2002) abgeleitet. Einzelheiten wurden
+am TF-2.7-Quelltext beobachtet.
+Der Code ist eine eigene Neuentwicklung. Aus TF wurde KEIN Code und
+KEINE Tabelle übernommen (TF: "Free for non-commercial usage", PoPT: MIT).
+Wörtlich übernommen sind nur die Meldungstexte, denn sie sind Teil der
+Schnittstelle: Programme werten sie aus.
+
+Schreibweise: Bytes in hex (0x1B). "Antwort" ist das, was der TNC
+(= PoPT) an das Programm schickt.
+Abschnitte, die mit [PoPT] markiert sind, beschreiben bewusste Abweichungen
+oder Ergänzungen gegenüber TF.
+
+
+1. Aufbau
+══════════════════════════════════════════════════════════════════════════
+
+  Programm ──Bytes──> Transport ──> Modus-Automat ──> Befehle/Kanäle ──> Kern-Adapter ──> PoPT
+                      tcp/pty/ser   TERMINAL|HOST|KISS   TF-Befehle        connection_manager,
+                      (eigener                            Kanalpuffer       AX25Conn, Monitor,
+                       Thread)                                              Funkport (KISS-Brücke)
+
+  Neue Dateien (Ort nach Absprache): ax25/ax25_ports/ax25Port_TNC2EMU.py
+  und ax25/ax25_ports/tnc_emu/:
+
+      session.py     Modus-Automat TERMINAL ⇄ HOST ⇄ KISS
+      terminal.py    Zeileneditor, ESC-Befehle, Meldungen im Terminalmodus
+      hostmode.py    Block-Parser, Antwortcodes, Resync
+      kissmode.py    KISS/SMACK (nutzt ax25/ax25_l2/ax25Kiss.py)
+      commands.py    TF-Befehle, Parameter je Kanal
+      tf_text.py     Statustexte, Monitorkopf im TF-Format
+      channels.py    Kanal n ↔ AX25Conn, Puffer, Zähler
+      core_adapter.py  einzige Stelle mit Zugriff auf PoPT-Objekte
+      transport_tcp.py / transport_pty.py / transport_serial.py
+
+  Die Module session, terminal, hostmode, commands, tf_text und channels
+  kennen PoPT nicht und sind ohne PoPT testbar (Fake-Adapter). Alle Module
+  sind Tk-frei und laufen unter Python ≥ 3.8.
+
+  Threads: ein Transport-Thread je Port liest und schreibt Bytes. Der
+  Port-Thread (AX25Port._port_loop) führt Automat und Kanäle und ist der
+  einzige Thread, der Kernobjekte anfasst. Die Übergabe läuft in beiden
+  Richtungen über eine Queue.
+
+
+2. Port-Konfiguration (parm_tnc2emu, CFG_SCHEMA 5)
+══════════════════════════════════════════════════════════════════════════
+
+  Schlüssel        Werte / Standard                 Bedeutung
+  ───────────────  ───────────────────────────────  ─────────────────────────────
+  transport        'tcp' | 'pty' | 'serial'; tcp     Anschlussart
+  tcp_bind         '127.0.0.1'                      andere Adresse nur mit aktiver
+                                                    Security-Whitelist 'tnc_emu'
+  tcp_port         z. B. 10093                      TCP-Port
+  pty_link         '' | Pfad, z. B. data/tnc/ttyPOPT0  Symlink auf den PTY-Slave
+  ser_dev          '/dev/ttyUSB0'                   serielles Gerät
+  ser_baud         9600                             Baudrate
+  ser_format       '8N1' | '7E1' | …                Wortlänge/Parität/Stopbits
+  ser_rtscts       False                            Hardware-Flusskontrolle
+  radio_port       Port-ID (Pflicht)                Funkport für Connect, Monitor
+                                                    und KISS-Brücke
+  channels         10 (1…27)                        Zahl der Verbindungskanäle
+  mycalls          Liste von Rufzeichen             erlaubte Rufzeichen für "I".
+                                                    Jedes wird als PoPT-Station mit
+                                                    CLI-Typ 'TNC' angelegt
+  start_mode       'terminal' | 'host' | 'kiss'     Modus nach Start oder QRES (TF: terminal)
+  radio_params     'virtual' | 'port'               virtual: T P W X @D @F R nur speichern
+  kiss_mode        'bridge' | 'virtual'             Bedeutung von KISS (Abschnitt 6)
+  resync_timeout   0 (aus) | Sekunden               [PoPT] verwirft einen halben
+                                                    Hostmode-Block nach dieser Zeit
+  tf_defaults      dict                             Startwerte der TF-Parameter (Tab. 5)
+
+  Ab Werk gibt es keinen TNC2-EMU-Port. Die Typen TNC-EMU-TCP-SRV und
+  TNC-EMU-TCP-CL (reines KISS) bleiben unverändert.
+  Jeder Port nimmt genau EINEN Client an. Weitere Clients werden abgewiesen
+  und im Logbuch vermerkt.
+
+
+3. Modi
+══════════════════════════════════════════════════════════════════════════
+
+  TERMINAL ──ESC JHOST1 CR──> HOST ──Befehl JHOST0 (wird quittiert)──> TERMINAL
+  TERMINAL ──ESC @K CR──────> KISS ──KISS-Befehl 0xFF (C0 FF C0)────> Start-Modus
+  HOST ──Befehl QRES (ohne Quittung)──> Start-Modus (Kaltstart, Standardwerte)
+  TERMINAL ──ESC QRES CR──> Start-Modus
+
+  Regeln für alle Modi:
+  - Nach einem Kaltstart sind die TF-Parameter wieder auf den Standardwerten
+    aus Tab. 5.
+  - Bestehende AX.25-Verbindungen werden beim Kaltstart getrennt.
+  - Trennt sich der Client (TCP geschlossen, PTY-Slave geschlossen), gilt das
+    wie das Ausschalten des Terminals: Der Modus bleibt bestehen, die
+    Verbindungen bleiben bestehen.
+  - [PoPT] Beim TCP-Transport wird ein angefangener Hostmode-Block verworfen.
+  - Die Hostmode-Parameter werden nie dauerhaft gespeichert. TF kann nicht
+    im Hostmode aufwachen. [PoPT] Ausnahme: start_mode='host'.
+
+
+4. Terminalmodus
+══════════════════════════════════════════════════════════════════════════
+
+4.1 Eingabe
+
+  - Zeilenweise, höchstens 256 Zeichen einschließlich CR. Ist das 256.
+    Zeichen kein CR, wird es verworfen und ein BEL (0x07) gesendet.
+  - Zeilenende ist CR (0x0D). Ein LF ist nur ein Zeichen.
+  - BS (0x08) und DEL (0x7F) löschen ein Zeichen. Das Echo dafür ist
+    "BS Leerzeichen BS".
+  - ^U (0x15) und ^X (0x18) löschen die ganze Zeile.
+  - ^R (0x12) gibt die angefangene Zeile neu aus. Bis zum nächsten ^R wird
+    alle Eingabe außer XON/XOFF ignoriert.
+  - XON/XOFF (^Q/^S) wirken je nach Z als Ausgabesteuerung und werden nicht
+    in die Zeile übernommen.
+  - Beginnt eine Zeile mit ESC (0x1B, Echo "*"), ist sie ein Befehl.
+    Leerzeichen nach dem Befehlsbuchstaben sind erlaubt.
+  - Jede andere Zeile (mit CR) sind Daten für den gewählten Kanal (S).
+    Auf Kanal 0 gehen sie als UI an den Pfad aus "C" (Kanal 0).
+  - Echo (E=1): Zeichen ab 0x20 gehen unverändert zurück, BEL und TAB
+    ebenfalls, alle anderen nicht druckbaren Zeichen als ".".
+
+4.2 Ausgabe
+
+  - Empfangene Daten des gewählten Kanals gehen 8-Bit-transparent hinaus.
+    Mit A=1 folgt jedem CR ein LF.
+  - Daten und Meldungen anderer Kanäle bleiben gespeichert, bis der Kanal
+    mit S gewählt wird. "L" zeigt, wo etwas wartet.
+  - Befehlsantwort mit Wert:   "* " Text " *" CR LF
+  - Fehler:                    "* " Text " *" BEL CR LF
+  - Statusmeldung:             CR LF "* " Text [" - " Stempel] " *" BEL CR LF
+  - Ein Befehl ohne Antworttext gibt im Terminalmodus nichts aus.
+  - Flusssteuerung Z (Bit 0 = Flow, Bit 1 = XON/XOFF):
+    · Flow bedeutet: Während eine Zeile eingegeben wird, gibt der TNC
+      nichts aus.
+    · XON/XOFF bedeutet: ^S hält die Ausgabe an, ^Q setzt sie fort.
+  - "L" ohne Parameter listet alle Kanäle, eine Zeile je Kanal plus
+    Zählerzeile:
+      "+(n) CALL via D1 D2" bzw. " (n) …"   ('+' = gewählter Kanal)
+      "      receive r   send s   unacked u   retries t"
+    "receive" erscheint, wenn etwas wartet oder der Kanal verbunden ist.
+    "retries" erscheint, solange unquittiert, im Aufbau oder T1 läuft.
+
+4.3 Start- und Einschaltmeldung
+
+  [PoPT] Eigener Text: "PoPT TNC2-Emulator (TF 2.7 kompatibel) <VER> –
+  <channels> Channel". Er erscheint im Terminalmodus nach dem Start und
+  nach QRES. Die TF-Prüfsummenzeile entfällt.
+  "V" liefert "PoPT TNC2-EMU <VER> (TF2.7 compatible)".
+
+
+5. Befehle (Terminal: ESC + Befehl + CR; Hostmode: Befehlsblock)
+══════════════════════════════════════════════════════════════════════════
+
+  Der Befehlsbuchstabe ist ein Großbuchstabe von A bis Z oder @; ein
+  Kleinbuchstabe wird umgewandelt. Ein leerer Befehl ist Erfolg ohne Text.
+  Ein unbekannter Buchstabe ergibt "INVALID COMMAND: x" (Steuerzeichen
+  als ^x).
+  Ohne Parameter liefert ein Befehl den aktuellen Wert (Code 1).
+  "Kanal" in der Tabelle heißt: Der Befehl wirkt auf den gewählten Kanal
+  (Terminal: S, Hostmode: Kanalbyte). Auf Kanal 0 wirkt er auf den
+  Startwert, der beim Reset und nach jedem Disconnect in die Kanäle 1…n
+  übernommen wird.
+
+  Tab. 5
+  Bef.  Bereich    Std.   Kanal  Wirkung in PoPT
+  ────  ─────────  ─────  ─────  ──────────────────────────────────────────
+  A     0|1        1      –      Auto-LF nach CR (nur Terminalmodus)
+  B     –          –      –      [PoPT] Schleifen pro Sekunde des Port-Threads
+  C     Ziel [Digis] –    ja     siehe 7.1; Kanal 0: UI-Ziel und -Pfad
+                                 (Standard "CQ")
+  D     –          –      ja     siehe 7.2; Kanal 0 → INVALID COMMAND: D
+  E     0|1        1      –      Echo (Terminalmodus)
+  F     1…65535    500    ja     IRTT/FRACK; Werte unter 16 = Sekunden.
+                                 Abbildung auf T1 der Verbindung (7.4)
+  G     [0|1]      –      ja     nur Hostmode (8.3); im Terminalmodus
+                                 INVALID COMMAND: G
+  H     –          –      –      INVALID COMMAND: H (wie TF 2.7, MHEARD entfallen)
+  I     [Call]     –      ja     MYCALL; nur Rufzeichen aus mycalls, sonst
+                                 INVALID CALLSIGN. Auf Kanal n nur im
+                                 getrennten Zustand (sonst NOT WHILE
+                                 CONNECTED); ist Kanal 0 noch leer, wird das
+                                 Call auch dort gesetzt. Nach Disconnect gilt
+                                 wieder das Call von Kanal 0
+  JHOST [0|1]      0      –      Moduswechsel (3); ohne Wert: aktueller Modus;
+                                 alles andere nach J: INVALID COMMAND: J
+  K     0|1|2, Datum, Zeit  0  – Stempel (0 aus, 1 Status, 2 Status+Monitor).
+                                 Datum "TT.MM.JJ" (europäisch) oder
+                                 "MM/TT/JJ" (US) wählt nur das Anzeigeformat.
+                                 [PoPT] Datum/Zeit stellen wird quittiert,
+                                 ändert aber nicht die Uhr; Stempel = Systemzeit.
+                                 Anzeige: "<K> <Stempel>"
+  L     [n]        –      ja     Linkstatus (Terminal 4.2, Hostmode 8.5)
+  M     N|I U S C [+|- Calls] N  – Monitorauswahl (9); Anzeige "IUSC" bzw. "N",
+                                 dahinter " + CALL …" bzw. " - CALL …";
+                                 Fehler: INVALID PARAMETER
+  N     0…127      10     ja     Retry N2 der Verbindung (0 = unendlich)
+  O     1…7        2      ja     MAXFRAME der Verbindung
+  P     0…255      32     –      Persistenz (radio_params)
+  QRES  –          –      –      Kaltstart (3); sonst INVALID COMMAND: Q
+  R     0|1        1      –      Digipeat. [PoPT] wird nur gespeichert,
+                                 schaltet den PoPT-Digi nie um
+  S     0…channels 0      –      Kanal wählen (nur Terminalmodus). Antwort wie
+                                 "C" ohne Parameter. Im Hostmode:
+                                 INVALID COMMAND: S
+  T     0…64       25     –      TXDELAY ×10 ms (radio_params)
+  U     0|1|2 [Text]  0   –      Ctext, höchstens 72 Zeichen (sonst
+                                 MESSAGE TOO LONG). U1/U2 ohne Text →
+                                 NO MESSAGE AVAILABLE. Anzeige "<U> <Text>".
+                                 U2 + "//Q" am Anfang eines empfangenen Frames
+                                 trennt, aber nur im Terminalmodus
+  V     –          –      –      Versionstext (4.3)
+  W     0…127      10     –      Slottime ms (radio_params)
+  X     0|1        1      –      PTT. [PoPT] 0 sperrt nur die Sendungen dieses
+                                 Emulators: kein Connect, kein UI, keine Daten,
+                                 KISS-Brücke ohne TX
+  Y     0…channels channels – Höchstzahl ankommender Verbindungen;
+                                 Anzeige "<Y> (<belegt>)"
+  Z     0…3        3      –      Flow/XON-XOFF zum Terminal (4.2)
+  @B    –          –      –      [PoPT] freie Puffer in 32-Byte-Einheiten
+                                 (aus der Pufferbegrenzung, 10)
+  @D    0|1        0      –      Vollduplex (radio_params)
+  @F    0|1        0      –      Flags in Pausen (radio_params)
+  @I    0…256      60     –      IPOLL-Länge (nur gespeichert)
+  @K    –          –      –      KISS einschalten (6); im Hostmode
+                                 INVALID EXTENDED COMMAND: K
+  @S    –          –      ja     Linkzustand des Kanals (8.5 f); Kanal 0:
+                                 INVALID EXTENDED COMMAND: S
+  @T2   Wert       150    –      T2 ×10 ms → Verbindungsparameter
+  @T3   Wert       18000  –      T3 ×10 ms → Verbindungsparameter
+  @U    0|1        0      –      UIPOLL (nur gespeichert)
+  @V    0|1        0      –      Rufzeichenprüfung bei C und I (1 = nur gültige
+                                 Amateurfunk-Rufzeichen)
+  @x    sonst      –      –      INVALID EXTENDED COMMAND: x
+
+  Bereichsfehler ergeben "INVALID VALUE: n".
+  radio_params='virtual': Der Wert wird gespeichert und angezeigt, der
+  Funkport bleibt unverändert. Bei 'port' übernimmt PoPT den Wert in die
+  Port-Konfiguration; das ist nur bei einem Port ohne Portgruppe zulässig.
+
+
+6. KISS/SMACK
+══════════════════════════════════════════════════════════════════════════
+
+  - Eintritt mit ESC @K im Terminalmodus. Danach werden KISS-Frames
+    erwartet.
+  - SMACK (KISS mit CRC16, DL5UE/DK5SG) wird automatisch erkannt, sobald
+    der Client SMACK-Frames sendet. Ab dann antwortet PoPT ebenfalls mit
+    SMACK.
+  - Der Codec ist ax25/ax25_l2/ax25Kiss.py.
+  - Die KISS-Parameterbefehle (TXDELAY, P, Slottime, Fullduplex) werden
+    wie die TF-Befehle nach radio_params behandelt.
+  - Befehl 0xFF (C0 FF C0) beendet KISS und wirkt wie ein Neustart: zurück
+    in den Start-Modus. Die TF-Parameter bleiben dabei erhalten (wie TF).
+  - kiss_mode='bridge' (Standard), ein echter TNC am Funkport:
+    · Frames des Clients gehen über PoPTs TX-Weg auf radio_port (CSMA,
+      DAMA, Portgruppe wie bei PoPT).
+    · Alle auf radio_port empfangenen Frames gehen an den Client.
+    · Schutz:
+      – Frames, deren Absender ein PoPT-Stationsrufzeichen ist, werden
+        verworfen und gezählt. Es gibt kein zweites L2 auf demselben Call.
+      – Nur radio_port wird bedient.
+      – X=0 sperrt TX.
+      – Beginn und Ende der Brücke stehen im Logbuch.
+  - kiss_mode='virtual': wie der Porttyp TNC-EMU-TCP-SRV. Der Client ist eine
+    Station an einem virtuellen Funkkanal zu PoPT und erreicht das Netz über
+    PoPTs Node und Digi.
+
+
+7. Verbindungen (Kanäle 1…channels)
+══════════════════════════════════════════════════════════════════════════
+
+  Jeder Kanal ist höchstens eine AX25Conn auf radio_port. Sie wird als
+  Service-Kanal eingetragen (ab SERVICE_CH_START): Sie ist in
+  Verbindungsliste, Monitor, MH und Logbuch sichtbar, hat aber keinen
+  QSO-Tab und keine Operator-Eingabe. Die RX-Daten gehen nur an den
+  Emulator, die PoPT-CLI ist für diese Verbindung aus.
+
+7.1 C – Connect
+
+  - Ohne Parameter: Antwort Code 1 mit "CALL via D1 D2" (Kanal 0: UI-Ziel)
+    bzw. "CHANNEL NOT CONNECTED".
+  - Syntax: "C Ziel D1 D2 …", höchstens 8 Digis, getrennt durch
+    Leerzeichen. Ein "via"/"v" ist nicht nötig. [PoPT] "via"/"v"/","
+    werden überlesen. Ungültiges Rufzeichen ergibt INVALID CALLSIGN.
+  - Ohne MYCALL: NO SOURCE CALLSIGN.
+  - Ist der Kanal mit einer anderen Station verbunden:
+    CHANNEL ALREADY CONNECTED.
+  - Ist dieselbe Station mit demselben MYCALL auf einem anderen Kanal
+    verbunden: STATION ALREADY CONNECTED.
+  - Dasselbe Ziel auf demselben Kanal baut über den neuen Weg neu auf.
+    Daten gehen dabei nicht verloren.
+  - Aufbau: new_outgoing_connection(exclusive=True). Es gibt keine
+    MH-Wegsuche, die Digis gelten genau wie angegeben. Erfolg ist Code 0.
+    Das Ergebnis kommt später als Statusmeldung.
+
+7.2 D – Disconnect
+
+  - Verbunden: Der Abbau beginnt, sobald alle Daten quittiert sind. Ein
+    zweites D trennt sofort. Im Aufbau trennt D sofort und sendet DISC.
+    Antwort Code 0.
+  - Getrennt: Die Kanalparameter werden auf die Werte von Kanal 0
+    zurückgesetzt. Antwort Code 1 "CHANNEL NOT CONNECTED".
+
+7.3 Daten
+
+  - Hostmode: Datenblock an Kanal n.
+  - Verbunden: Die Daten werden in den Sendepuffer der Verbindung gestellt.
+    Antwort Code 0.
+  - Nicht verbunden: Die Daten werden verworfen. Antwort trotzdem Code 0
+    (wie TF).
+  - Kanal 0: UI an das Ziel und den Pfad aus "C" auf Kanal 0, Antwort
+    Code 0. Ohne MYCALL: Code 2 NO SOURCE CALLSIGN.
+  - Ist der Sendepuffer des Kanals bzw. der Emulator-Puffer voll:
+    Code 2 "TNC BUSY - LINE IGNORED".
+  - [PoPT] Grenze: Die Daten eines Kanals, die zu senden und noch
+    unquittiert sind, dürfen 8 KiB nicht überschreiten.
+
+7.4 Parameter je Kanal
+
+  N → N2, O → MaxFrame, F → IRTT/Start-T1, @T2/@T3 → T2/T3 der Verbindung.
+  Die Werte gelten für die laufende Verbindung. Nach einem Disconnect
+  gelten wieder die Werte von Kanal 0.
+  [PoPT] PoPT bestimmt T1 selbst (RTT-Messung). F setzt nur den Startwert.
+
+7.5 Ankommende Verbindungen
+
+  - Ein SABM an ein Rufzeichen aus mycalls auf radio_port wird angenommen,
+    wenn ein Client verbunden ist, Host- oder Terminalmodus aktiv ist und
+    belegte Kanäle < Y. Der Connect landet auf dem ersten freien Kanal.
+    Meldung "(n) CONNECTED to CALL via …".
+    Mit U≥1 wird der Ctext als erstes Datenpaket gesendet.
+  - Sonst sendet PoPT DM (beim Anrufer "BUSY fm"). Kanal 0 bekommt die
+    Meldung "CONNECT REQUEST fm CALL via …".
+  - Im KISS-Modus und ohne Client: DM, ohne Meldung.
+
+7.6 Statusmeldungen (Code 3; Terminalmodus 4.2)
+
+    "(n) CONNECTED to CALL[ via D1 D2]"         Aufbau erfolgreich (beide Richtungen)
+    "(n) DISCONNECTED fm CALL[ via …]"          Abbau (beide Richtungen)
+    "(n) BUSY fm CALL[ via …]"                  DM auf SABM
+    "(n) LINK FAILURE with CALL[ via …]"        N2 überschritten
+    "(n) LINK RESET fm CALL[ via …]"            SABM bei bestehender Verbindung
+    "(n) LINK RESET to CALL[ via …]"            eigener Reset
+    "(n) FRAME REJECT fm CALL[ via …] (xxyyzz)" FRMR empfangen, 3 Infobytes hex
+    "(n) FRAME REJECT to CALL[ via …] (xxyyzz)" FRMR gesendet
+    "CONNECT REQUEST fm CALL[ via …]"           nur Kanal 0, siehe 7.5
+
+  Mit K≥1 folgt " - " und der Stempel.
+  Rufzeichen werden als CALL bzw. CALL-SSID geschrieben (SSID 0 ohne
+  Endung). Bytes unter 0x20 im Call erscheinen als ^x.
+
+
+8. WA8DED-Hostmode
+══════════════════════════════════════════════════════════════════════════
+
+8.1 Rechner → TNC
+
+  Ein Block besteht aus:
+    Byte 0  Kanal      0…channels; 255 nur für "G" (XHOST)
+    Byte 1  Art        0 = Daten, 1 = Befehl
+    Byte 2  Länge−1    0…255  (also 1…256 Datenbytes)
+    Byte 3… Daten      Befehlstext ohne ESC und ohne CR, bzw. Nutzdaten
+
+  - Es gibt keine Abschluss- oder Füllbytes. Der TNC nimmt immer genau
+    Länge Bytes, bevor er einen Block auswertet.
+  - Jeder Block wird genau EINMAL beantwortet.
+  - Ein Kanal über channels (außer 255+G) ergibt Code 2 "INVALID CHANNEL
+    NUMBER".
+  - Ein Art-Byte ungleich 1 gilt als Daten.
+
+8.2 TNC → Rechner
+
+  Code  Bedeutung                         Form
+  ────  ────────────────────────────────  ──────────────────────────────
+   0    Erfolg ohne Text / nichts da      Kanal 0x00
+   1    Erfolg mit Text                   Kanal 0x01 Text 0x00
+   2    Fehler mit Text                   Kanal 0x02 Text 0x00
+   3    Linkstatus (7.6)                  Kanal 0x03 Text 0x00
+   4    Monitorkopf, keine Info           0x00 0x04 Kopf 0x00
+   5    Monitorkopf, Info folgt           0x00 0x05 Kopf 0x00
+   6    Monitor-Info                      0x00 0x06 Länge−1 Daten
+   7    Verbindungs-Info                  Kanal 0x07 Länge−1 Daten
+
+  Die Texte enthalten kein 0x00. [PoPT] Ein 0x00 in einem Text wird zu ".".
+
+8.3 G – Poll
+
+  - "G" liefert alles, "G0" nur Info (Codes 6/7), "G1" nur Status (Code 3).
+    Jeder andere Wert ergibt INVALID VALUE.
+  - Auf Kanal 0 gilt diese Reihenfolge:
+    a) Steht noch Monitor-Info zu einem gemeldeten Kopf (Code 5) aus und ist
+       Info erlaubt, kommt Code 6. Mehr als 256 Byte werden durch
+       "[frame too long]" ersetzt.
+    b) Sonst, wenn Status erlaubt ist und eine Kanal-0-Statusmeldung wartet:
+       Code 3.
+    c) Sonst, wenn Info erlaubt ist, kommt der nächste Monitor-Frame, der
+       zum Filter M passt:
+       · Code 5 bei I- oder UI-Frames mit Daten (die Daten kommen beim
+         nächsten G als Code 6);
+       · sonst Code 4.
+    d) Sonst kommt Code 0.
+  - Auf Kanal n kommt der älteste passende Eintrag des Kanals, also Info
+    (Code 7) oder Status (Code 3). Gibt es keinen, kommt Code 0.
+  - Die Reihenfolge von Status und Daten eines Kanals bleibt zeitlich
+    erhalten.
+
+8.4 XHOST (G an Kanal 255, DG3DBI)
+
+  Antwort: 0xFF 0x01 Liste 0x00. Die Liste enthält:
+    0x01           wenn Monitor-, Monitor-Rest- oder Kanal-0-Status wartet;
+    n+1            für jeden Kanal n ≥ 1 mit wartenden Daten oder Status.
+  Sind keine Daten vorhanden, lautet die Antwort 0xFF 0x01 0x00.
+
+8.5 L – Kanalstatus (Code 1)
+
+  Kanal 0: "a b"           a = wartende Statusmeldungen, b = Monitor-Frames
+  Kanal n: "a b c d e f"
+     a  wartende Statusmeldungen
+     b  wartende Info-Pakete
+     c  noch nicht gesendete Frames
+     d  gesendete, unquittierte Frames
+     e  Versuche der aktuellen Aktion (0 im getrennten Zustand)
+     f  Linkzustand nach TF:
+          0 getrennt   1 Aufbau   2 FRMR   3 Abbau   4 Info-Transfer
+          5 REJ gesendet   6 warte auf Quittung   7 eigener RNR
+          8 Gegenseite RNR   9 beide RNR   10 = 6+7   11 = 6+8   12 = 6+9
+          13 = 5+7   14 = 5+8   15 = 5+9
+  [PoPT] Abbildung der PoPT-L2-Zustände (ax25_L3_StateTab) auf 0…15:
+  getrennt/DM → 0, SABM gesendet → 1, DISC gesendet → 3,
+  verbunden → 4, dazu die Zusätze REJ (5), T1 läuft (6), Own-RNR (7) und
+  Peer-RNR (8).
+  Die Tabelle wird in T4 gegen den Code geprüft.
+
+8.6 JHOST0, QRES und Fehlerbehandlung
+
+  - JHOST0 im Hostmode wird mit Code 0 quittiert; danach gilt der
+    Terminalmodus.
+  - QRES wird nicht quittiert.
+  - Resync nach WA8DED: Der Rechner sendet einzelne ^A (0x01), bis eine
+    Antwort kommt. Der TNC liest einfach blockweise weiter. Ein Block aus
+    lauter ^A ist ein Befehl "^A^A…" an Kanal 1 und ergibt
+    "INVALID COMMAND: ^A".
+  - [PoPT] resync_timeout > 0: Bleibt ein Block so lange unvollständig, wird
+    er verworfen. Ab Werk ist das aus.
+  - Hostmode kennt keine Flusssteuerung: XON/XOFF sind Daten.
+
+
+9. Monitor (Kanal 0)
+══════════════════════════════════════════════════════════════════════════
+
+  - Quelle: Frames von und zu radio_port, aus popt_core.update_monitor.
+    PoPT bietet sie dem Emulator wie dem CLI-Monitor an.
+  - Filter M:
+    · I = I-Frames;
+    · U = UI-Frames;
+    · S = alle übrigen (RR, RNR, REJ, SABM, DISC, UA, DM, FRMR, …);
+    · C = auch zeigen, wenn im Terminalmodus der gewählte Kanal verbunden ist.
+  - Rufzeichenliste:
+    · "+ C1 …" zeigt nur diese Stationen, "- C1 …" nie diese Stationen;
+    · höchstens 8 Calls, die SSID wird nicht verglichen;
+    · Absender, Ziel oder Digi zählen als Treffer;
+    · "+" oder "-" ohne Call löscht die Liste.
+
+  Kopf:  "fm QUELLE to ZIEL[ via D1 D2*] ctl TYP[NR[NS]]ZEICHEN[ pid PP][ [DAMA]][ - Stempel]"
+    TYP:  I, RR, RNR, REJ, UI, DM, SABM, DISC, UA, FRMR (+ Infobytes hex),
+          ?HH H für Unbekanntes
+    NR/NS: bei I (NR, NS) und S-Frames (NR) als Ziffer 0–7
+    ZEICHEN: Version 2, Poll gesetzt:  '+' Befehl, '-' Antwort
+             Version 2, Poll nicht gesetzt:  '^' Befehl, 'v' Antwort
+             Version 1: '!' bei P/F, sonst nichts
+    pid:  nur bei I und UI, zwei Hex-Ziffern (Großbuchstaben)
+    *:    hinter dem letzten Digi, der schon wiederholt hat
+    [DAMA]: wenn das DAMA-Bit gesetzt ist
+    Stempel: nur bei K=2
+  Beispiel: "fm MD1ABC to MD2XYZ via MD3DIG* ctl I21^ pid F0"
+
+  - Info:
+    · Die Daten von I- und UI-Frames gehen unverändert als Code 6 hinaus
+      (Hostmode).
+    · Im Terminalmodus folgen sie auf den Kopf, mit CR LF.
+  - Erweiterungen:
+    · [PoPT] Modulo-128-Frames: NR und NS bis 127 als Zahl.
+    · [PoPT] Frames aus PoPTs eigenen Verbindungen werden ebenfalls
+      gezeigt, wie bei TF: Der TNC hört alles auf dem Kanal.
+  - Schutz: Wartet mehr Monitor als der Puffer fasst (Standard 256 Frames),
+    werden die ältesten verworfen. Verbindungsdaten werden nie verworfen.
+
+
+10. Transporte
+══════════════════════════════════════════════════════════════════════════
+
+  tcp     - Ein Server mit genau einem Client.
+          - Bind ab Werk 127.0.0.1. Eine andere Adresse geht nur bei aktiver
+            Security-Whitelist 'tnc_emu' mit Netzen; sonst startet der Port
+            nicht und meldet das.
+          - Security: register_service('tnc_emu'), accept, allow,
+            allow_tx, count und die Erkennung fremder Protokolle in den
+            ersten Bytes. Die Erkennung ist im Terminalmodus weich: ESC,
+            ^Q, ^X und Text sind erwartet.
+          - Kein Login: Der Hostmode kennt keinen.
+  pty     - Linux/macOS: os.openpty(), Raw-Modus.
+          - Der Slave-Name kommt ins Logbuch; optional wird ein Symlink
+            pty_link angelegt (wird beim Beenden entfernt).
+          - Der Zugriff ist auf den PoPT-Benutzer beschränkt. Kein sudo.
+  serial  - pyserial: Gerät, Baud, Format, RTS/CTS.
+          - Die Gerätegruppe (z. B. dialout) richtet der Nutzer ein.
+  Windows: tcp und serial.
+
+
+11. Rechte, Sicherheit, Funkverkehr
+══════════════════════════════════════════════════════════════════════════
+
+  - Der Client hat die Rechte eines lokalen Operators am Funkport. Begrenzt
+    wird er durch radio_port, mycalls, channels, radio_params='virtual' und X.
+  - Ohne Client sendet der Emulator nichts. Ctext ist ab Werk aus (U0).
+    R ändert nie den PoPT-Digi.
+  - Ins Logbuch kommen:
+    · Client verbunden/getrennt (TCP mit IP);
+    · Moduswechsel (JHOST, @K, Ende KISS, QRES);
+    · Connect/Disconnect je Kanal;
+    · abgewiesene Clients;
+    · verworfene Brücken-Frames (zusammengefasst).
+  - Fernzugriff: SSH-Tunnel auf 127.0.0.1 empfohlen.
+
+
+12. Abweichungen von TF 2.7 (Übersicht)
+══════════════════════════════════════════════════════════════════════════
+
+  - Eigene Start- und Versionstexte, keine Prüfsumme (4.3).
+  - K stellt nicht die Uhr; die Stempel kommen aus der Systemzeit.
+  - T1 bestimmt PoPT; F ist nur der Startwert.
+  - Radioparameter sind virtuell (umschaltbar je Port).
+  - R schaltet nie den PoPT-Digi.
+  - I nimmt nur Rufzeichen aus mycalls an.
+  - Puffergrenzen und @B sind PoPT-eigene Werte; RNR-Flusskontrolle macht
+    PoPTs L2.
+  - KISS-Brücke mit Absenderfilter; Modulo-128 im Monitor.
+  - Optionaler resync_timeout.
+  - Es gibt keine MHEARD-Liste (wie TF 2.7: H → INVALID COMMAND).
+
+
+13. Tests
+══════════════════════════════════════════════════════════════════════════
+
+  tests/test_tnc_emu_*.py, ohne PoPT-Start (Fake-Adapter):
+  - Block-Parser:
+    · Länge 0 und 255;
+    · zerteilte Eingabe;
+    · Resync nach "00 00 FF" mit 256+5 × ^A;
+    · Kanal 255 mit G, Kanal > channels.
+  - Hostmode-Beispiele:
+    · 00 01 01 'U' '0' → 00 00;
+    · 00 01 00 'M' → 00 01 'N' 00;
+    · 00 01 00 '%' → 00 02 "INVALID COMMAND: %" 00;
+    · 02 00 05 "Hallo\r" (verbunden) → 02 00;
+    · G-Reihenfolge Kopf (5) → Info (6);
+    · L auf Kanal 0 und n;
+    · XHOST mit und ohne Daten.
+  - Terminalmodus:
+    · Zeileneditor;
+    · Echo-Punkte;
+    · ESC JHOST1 nach ^Q^X;
+    · Statusformat mit und ohne K;
+    · S-Wechsel gibt die gespeicherten Daten aus.
+  - KISS: ESC @K, Frames, SMACK-Umschaltung, C0 FF C0, Absenderfilter.
+  - Monitorkopf aus Frame-Konfigs aller Typen.
+  Integration headless:
+  - zwei PoPT-Kopien über AXIP (127.0.0.1:10094/10095);
+  - Emulator auf TCP 127.0.0.1:10093;
+  - Rufzeichen MD1TNC und MD2xxx.
