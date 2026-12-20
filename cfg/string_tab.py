@@ -29,6 +29,7 @@ from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
+from cfg.string_tab_aprs import STR_TABLE_APRS
 
 STR_TABLE = {
     #  GER
@@ -6889,6 +6890,8 @@ STR_TABLE.update(STR_TABLE_DIREWOLF)
 STR_TABLE.update(STR_TABLE_WIZARD)
 # DEV-UserDB (R1 rights level editor): complete rows incl. ESP, see cfg/string_tab_userdb.py
 STR_TABLE.update(STR_TABLE_USERDB)
+# DEV-APRS (PRIO 23: statistics provider 'aprs', WX window, monitor), see cfg/string_tab_aprs.py
+STR_TABLE.update(STR_TABLE_APRS)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

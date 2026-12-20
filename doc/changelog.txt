@@ -176,6 +176,9 @@ Neu:
 - Direwolf-Port: Läuft Dire Wolf nach einem Absturz oder einem Neustart von Hand wieder, werden die
   zugehörigen Ports neu initialisiert (vorher blieb die KISS-Verbindung tot). Importierte externe Programme
   starten nie von selbst (Autostart aus, Hinweis nach dem Import).
+- Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
+  Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
+  nach der Einheiten-Einstellung.
 Fixes:
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
