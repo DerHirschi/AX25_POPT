@@ -24,6 +24,11 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- Portgruppe: Das alte Dual-Port-Fenster überschreibt beim Speichern keine Gruppe mehr, die es nicht darstellen
+  kann (mehr als 2 Ports, nur Empfang, feste Sendeports je Station). RX-Echo leitet doppelt gehörte und eigene
+  Frames nicht mehr weiter, und eine RX-Echo-Regel zwischen Ports derselben Gruppe ist abgeschaltet (Warnung im
+  Log). Grenze der Sendesperre: Sie rechnet mit der geschätzten Sendezeit (Baudrate, TXD, Tail). Ein TNC, der
+  wegen Kanalbelegung später tastet, ist nur durch die Schutzzeit (Vorgabe 150 ms, bis 2 s) abgedeckt.
 - Portgruppe: Nach dem Neustart oder Schließen eines Mitgliedsports (z. B. beim Speichern der Port-Einstellungen)
   zerfiel die Gruppe, und die Ports konnten gleichzeitig senden. Jetzt bleiben die übrigen Ports eine Gruppe,
   der neu gestartete Port kommt wieder dazu, und die Sendesperre bleibt dabei erhalten. Läuft ein Mitglied

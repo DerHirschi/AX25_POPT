@@ -490,3 +490,35 @@ class TestPortLoopSurvivesTxError(unittest.TestCase):
         with self.assertLogs(port_mod.logger, 'ERROR'):
             p._port_loop()
         self.assertEqual(len(calls), 2)
+
+
+class TestRxEchoInGroup(GroupWiring):
+    """ Review R16 S8 / §2.7: copies and own echoes are not forwarded, no RX-Echo inside a group """
+    def rx_buf(self, port_id, fr):
+        port = self.ports[port_id]
+        port._set_rx_TXD = lambda: None
+        port._mcast_server = None
+        port.echoed = getattr(port, 'echoed', [])
+        port._rx_echo = lambda ax25_frame, port=port: port.echoed.append(bytes(ax25_frame.data_bytes))
+        port._process_rx_buf(SimpleNamespace(tnc_channel=0, raw_data=bytes(fr.data_bytes), axip_add=('', 0),
+                                             kiss_frame=b''))
+
+    def test_copy_not_echoed(self):
+        self.group()
+        f = frame('MD9DST', 3)
+        self.rx_buf(2, f)
+        self.rx_buf(3, f)
+        self.assertEqual(len(self.ports[2].echoed), 1)
+        self.assertEqual(getattr(self.ports[3], 'echoed', []), [])
+
+    def test_no_rx_echo_between_members(self):
+        self.group()
+        pm = object.__new__(PortManager)
+        pm.ax25_ports = self.ports
+        pm.rx_echo = {p: pm_mod.RxEchoVars(p) for p in (1, 2, 4)}
+        pm.rx_echo[1].rx_ports = {2: []}
+        pm.rx_echo[4].rx_ports = {2: []}
+        with self.assertLogs(pm_mod.logger, 'WARNING'):
+            pm.rx_echo_input(frame('MD9DST'), 2)
+        self.assertEqual(pm.rx_echo[1].tx_buff, [])
+        self.assertEqual(len(pm.rx_echo[4].tx_buff), 1)                # port 4 is no member

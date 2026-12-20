@@ -832,6 +832,7 @@ class AX25Port(object):
         ax25frame_conf              = ax25frame.get_frame_conf()
         ax25frame_conf['port_id']   = int(self.port_id)
         # self._update_routingTab(ax25frame_conf)
+        ax25frame.group_rx = RX_NEW
         if not self._rx_dualPort_handler(ax25_frame=ax25frame):
             self._update_monitor(ax25frame=ax25frame, tx=False)
             self._mh_input(ax25frame_conf, tx=False)
@@ -840,7 +841,9 @@ class AX25Port(object):
             self.rx_handler(ax25frame)
             if hasattr(self._mcast_server, 'mcast_rx'):
                 self._mcast_server.mcast_rx(ax25frame=ax25frame)
-        self._rx_echo(ax25_frame=ax25frame)
+        if getattr(ax25frame, 'group_rx', RX_NEW) == RX_NEW:
+            # port group: a copy or our own echo is no new frame for RX-Echo (§2.7, review R16 S8)
+            self._rx_echo(ax25_frame=ax25frame)
 
     def _rx_dualPort_handler(self, ax25_frame):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the
@@ -849,6 +852,7 @@ class AX25Port(object):
         if group is None or self.dualPort_primaryPort is None:
             return False
         result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame))
+        ax25_frame.group_rx = result
         if result not in (RX_NEW, RX_COPY):
             # own TX heard back (echo) or not a member
             return True
@@ -873,7 +877,12 @@ class AX25Port(object):
         else:
             # B4: connections, digi and pipes of the group live on the primary: no L2 work from
             # this member's thread, the primary takes the frame in its own loop (_task_Port)
-            primary._group_rx_queue.append(ax25_frame)
+            queue = primary._group_rx_queue
+            maxlen = getattr(queue, 'maxlen', None)
+            if isinstance(maxlen, int) and len(queue) >= maxlen:
+                log_throttled(logger, logging.WARNING, ('group_rx_full', primary.port_id),
+                              f"Port {primary.port_id}: port group RX queue full, oldest frame dropped")
+            queue.append(ax25_frame)
         return True
 
     def _group_rx_drain(self):

@@ -385,7 +385,16 @@ class PortManager:
     def rx_echo_input(self, ax_frame, receiving_port_id):
         """Opt by Grok3-AI"""
         from_call = ax_frame.from_call.call_str
+        group = getattr(getattr(self, 'ax25_ports', {}).get(receiving_port_id), 'port_group', None)
+        same_group = set(group.members) if group is not None else set()
         for target_port_id in self.rx_echo.keys():
+            if target_port_id in same_group:
+                # one channel: the group would send its own frames again (§2.7, review R16 S8)
+                if receiving_port_id in self.rx_echo[target_port_id].rx_ports:
+                    log_throttled(logger, logging.WARNING, ('rx_echo_group', receiving_port_id, target_port_id),
+                                  f"PortManager: RX-Echo {receiving_port_id} -> {target_port_id} is off: "
+                                  f"both ports are in one port group")
+                continue
             if target_port_id != receiving_port_id:
                 rx_echo_var = self.rx_echo[target_port_id]
                 if receiving_port_id in rx_echo_var.rx_ports:

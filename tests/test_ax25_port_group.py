@@ -443,3 +443,70 @@ class TestSimulatedChannelWithTxChoice(unittest.TestCase):
                 if s2 >= e:
                     break
                 self.assertEqual(m, m2)
+
+
+class TestResetCounters(TestStationTable):
+    """ D3 status window: counters back to zero, the TX lock is not touched """
+    def test_reset(self):
+        self.hear('MD1ABC', 1, 2)
+        self.assertTrue(self.g.tx_claim(1, b'a', 5.0))
+        self.g.reset_counters()
+        self.assertEqual(self.g.station_rows(), [])
+        self.assertEqual({m['port']: m['rx'] for m in self.g.snapshot()['members']}, {1: 0, 2: 0, 3: 0})
+        self.assertFalse(self.g.tx_claim(2, b'b', 1.0))                  # member 1 still on air
+        self.assertEqual(self.g.snapshot()['cfg_primary'], 1)
+
+
+class TestOldWindowKeepsWhatItCanNotShow(unittest.TestCase):
+    """ Review R16 S6: the old Dual-Port window saves 2-port entries; a bigger group survives it """
+    def setUp(self):
+        from ax25.ax25_ports.port_group import dualport_cfg_from_portgroup, merge_dualport_edit
+        self.merge, self.shown = merge_dualport_edit, dualport_cfg_from_portgroup
+        self.groups = {1: normalize_group_cfg(dict(primary=1, members=[1, 2, 3], rx_only=[3], tx_mode='best',
+                                                   station_tx={'MD1ABC': 2}, name='Nord', dedup_ms=800)),
+                       5: normalize_group_cfg(dict(primary=5, members=[5, 6]))}
+
+    def test_untouched_entries_stay_as_they_are(self):
+        self.assertEqual(self.merge(self.groups, self.shown(self.groups)), self.groups)
+
+    def test_changed_mode_keeps_the_extras(self):
+        edit = self.shown(self.groups)
+        edit[1] = dict(edit[1], tx_primary=False, auto_tx=False)          # "fixed on the secondary"
+        new = self.merge(self.groups, edit)[1]
+        self.assertEqual(new['members'], [1, 2, 3])
+        self.assertEqual((new['tx_mode'], new['tx_fixed']), ('fixed', 2))
+        self.assertEqual((new['rx_only'], new['name'], new['dedup_ms']), ([3], 'Nord', 800))
+        self.assertEqual(new['station_tx'], {'MD1ABC': 2})
+
+    def test_other_secondary_replaces_the_shown_one(self):
+        edit = self.shown(self.groups)
+        edit[1] = dict(edit[1], secondary_port_id=4)
+        self.assertEqual(self.merge(self.groups, edit)[1]['members'], [1, 3, 4])
+
+    def test_deleted_and_new_entries(self):
+        edit = self.shown(self.groups)
+        del edit[5]
+        edit[7] = dict(primary_port_id=7, secondary_port_id=8, tx_primary=True, auto_tx=False, auto_tx_mode=0)
+        self.assertEqual(sorted(self.merge(self.groups, edit)), [1, 7])
+
+
+class TestGuardTime(unittest.TestCase):
+    """ Review R16 S9: the guard after the estimated airtime can be set (0-2000 ms) """
+    def test_guard(self):
+        clock = Clock()
+        g = PortGroup(dict(primary=1, members=[1, 2], tx_guard_ms=600), clock=clock)
+        self.assertTrue(g.tx_claim(1, b'a', 1.0))
+        clock.now += 1.5
+        self.assertFalse(g.tx_claim(2, b'b', 1.0))
+        clock.now += 0.2
+        self.assertTrue(g.tx_claim(2, b'b', 1.0))
+        self.assertEqual(normalize_group_cfg(dict(tx_guard_ms=99999))['tx_guard_ms'], 2000)
+        self.assertEqual(normalize_group_cfg({})['tx_guard_ms'], 150)
+
+    def test_held_table_bounded(self):
+        clock = Clock()
+        g = PortGroup(dict(primary=1, members=[1, 2]), clock=clock)
+        for n in range(500):
+            g.choose_tx(f'MD{n}XX')
+            clock.now += 5
+        self.assertLess(len(g._held), 200)

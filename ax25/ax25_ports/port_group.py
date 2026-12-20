@@ -35,7 +35,9 @@ DEDUP_MS_MAX = 5000
 ECHO_MS_DEFAULT = 4000
 SEEN_MAX = 4096
 ECHO_MAX = 1024
-TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key
+TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key (default)
+TX_GUARD_MS_MAX = 2000  # cfg 'tx_guard_ms': the airtime is an estimate (TNC TXD/tail, no persistence/slottime)
+HELD_KEEP_S = 600       # choose_tx entries of stations without TX are dropped after this
 TX_WAIT_KEEP_S = 2.0    # a refused member keeps its turn this long (it asks again every TX round)
 
 STATION_KEEP_S = 24 * 3600    # station table entry without RX expires (B11)
@@ -59,6 +61,7 @@ def default_group_cfg() -> dict:
         tx_fixed=-1,
         station_tx={},
         hold_idle_s=10,
+        tx_guard_ms=int(TX_GUARD_S * 1000),
         dedup_ms=DEDUP_MS_DEFAULT,
         echo_ms=ECHO_MS_DEFAULT,
         best_window_min=15,
@@ -91,6 +94,7 @@ def normalize_group_cfg(cfg: dict) -> dict:
     new['dedup_ms'] = min(max(_int(new['dedup_ms'], DEDUP_MS_DEFAULT), DEDUP_MS_MIN), DEDUP_MS_MAX)
     new['echo_ms'] = max(_int(new['echo_ms'], ECHO_MS_DEFAULT), new['dedup_ms'])
     new['hold_idle_s'] = max(_int(new['hold_idle_s'], 10), 0)
+    new['tx_guard_ms'] = min(max(_int(new['tx_guard_ms'], int(TX_GUARD_S * 1000)), 0), TX_GUARD_MS_MAX)
     new['best_window_min'] = max(_int(new['best_window_min'], 15), 1)
     return new
 
@@ -208,6 +212,40 @@ def validate_groups(groups: dict, port_types: dict, warnings: list = None):
         used.update(members)
         valid[cfg['cfg_primary']] = cfg
     return valid, errors
+
+
+def merge_dualport_edit(groups: dict, dual_cfg: dict) -> dict:
+    """ The old Dual-Port window saved dual_cfg (2 ports each): portGroup_cfg from it WITHOUT losing what
+    that window can not show (review R16 S6). An entry it shows unchanged keeps its group as it is
+    (3+ members, rx_only, station_tx, name, 'best', times); a changed one keeps those extras and takes
+    the new secondary/TX mode; an entry no longer there is deleted. """
+    keys = ('primary_port_id', 'secondary_port_id', 'tx_primary', 'auto_tx', 'auto_tx_mode')
+    old_groups = {normalize_group_cfg(c)['primary']: normalize_group_cfg(c) for c in dict(groups or {}).values()}
+    shown = dualport_cfg_from_portgroup(old_groups)
+    new_groups = portgroup_cfg_from_dualport(dual_cfg)
+    result = {}
+    for prim, new in new_groups.items():
+        old = old_groups.get(prim)
+        edit = dict(dual_cfg.get(prim) or next((c for c in dual_cfg.values()
+                                                if _int(dict(c or {}).get('primary_port_id'), -1) == prim), {}))
+        if old is None:
+            result[prim] = new
+            continue
+        before = shown.get(prim, {})
+        if all(before.get(k) == edit.get(k) for k in keys):
+            result[prim] = old                          # not touched in the old window
+            continue
+        merged = dict(old)
+        sec_old, sec_new = before.get('secondary_port_id'), new['members'][1]
+        members = [p for p in old['members'] if p != sec_old or sec_old == sec_new]
+        if sec_new not in members:
+            members.append(sec_new)
+        mode_shown = new['tx_mode'] == 'last_rx' and old['tx_mode'] == 'best'
+        merged.update(members=members,
+                      tx_mode=old['tx_mode'] if mode_shown else new['tx_mode'],
+                      tx_fixed=new['tx_fixed'] if new['tx_mode'] == 'fixed' else old['tx_fixed'])
+        result[prim] = normalize_group_cfg(merged)
+    return result
 
 
 def remove_port_from_groups(groups: dict, port_id: int) -> dict:
@@ -421,7 +459,7 @@ class PortGroup:
                 # same member goes on: queued behind its own frames, no second TXD
                 self._air_until += airtime_s
             else:
-                self._air_until = now + airtime_s + TX_GUARD_S
+                self._air_until = now + airtime_s + self.cfg['tx_guard_ms'] / 1000
                 self._air_port = port_id
             self._waiting.pop(port_id, None)
             self.counters[port_id]['tx'] += 1
@@ -475,6 +513,9 @@ class PortGroup:
                 port_id, reason = self.primary, 'primary'
             if call:
                 self._held[call] = [port_id, now, reason]
+                if len(self._held) > 64:
+                    keep = max(self.cfg['hold_idle_s'], HELD_KEEP_S)
+                    self._held = {c: h for c, h in self._held.items() if now - h[1] < keep}
             return port_id, reason
 
     def air_state(self):
@@ -493,6 +534,7 @@ class PortGroup:
             air = self._air_port if now < self._air_until else None
             return dict(
                 primary=self.primary,
+                cfg_primary=self.cfg_primary,     # != primary: a member stands in for a primary not running
                 name=self.cfg['name'],
                 tx_mode=self.cfg['tx_mode'],
                 on_air=air,
@@ -500,6 +542,14 @@ class PortGroup:
                 members=[dict(port=p, rx_only=p in self.rx_only, **dict(self.counters.get(p, {})))
                          for p in self.members],
             )
+
+    def reset_counters(self):
+        """ Status window: member counters and station table from zero; TX lock and filters stay """
+        with self._lock:
+            self.counters = {p: dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0, only_here=0)
+                             for p in self.members}
+            self._stations = {}
+            self._seen_call = {}
 
     def station_rows(self) -> list:
         """ One row per station heard by the group, newest first (§2.6): where it is heard, which
