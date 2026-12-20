@@ -210,6 +210,22 @@ Anbieter 'meshtastic' (core/statistics/mesh_provider.py, order 45)
   rx_text (aus dem Ring, sonst „seit Start“). Ansichten: Nachrichten, Knoten.
   public = False (Knotentabelle mit Rufzeichen und Knoten-IDs).
 
+Anbieter 'extproc' (core/statistics/extproc_provider.py, order 85)
+  Externe Programme (DEV-Direwolf: Dire Wolf u. a.) über
+  popt_core.get_ext_process() (core/ext_process/manager.ExtProcessManager):
+    snapshot()           Zustand, Profil, uptime, restarts (automatisch, seit
+                         PoPT-Start), last_rc; last_error wird nie gezeigt
+                         (kann Pfade enthalten, wie bei EXTPROC)
+    get_instance(n).generation  gestartete Prozesse seit PoPT-Start
+    .stat_hourly         optional HourlyCounters (Zählpatch DEV-Direwolf): aus
+                         den Zustandswechseln start:/restart:/crash:/fail:<Name>,
+                         aus tick() up_s:<Name> (Sekunden, nur eigene Prozesse
+                         in starting/running; Lücken über 60 s zählen nicht)
+  Metriken (Stunde/Tag, Entität instance): starts, restarts, crashes,
+  failures, uptime (s). Tabelle instances (Zustand als 'key', läuft seit,
+  Zähler, Laufzeit, letzter Exit-Code). Ohne Ring nur jetzt: Starts =
+  generation - restarts, KPI Neustarts seit Start. public = False.
+
 Anbieter 'automation' (core/statistics/automation_provider.py, order 82)
   Regeln der Automation (DEV-Plan-Automation) über popt_core.get_automation()
   (automation/manager.AutomationManager), nur Attribute:

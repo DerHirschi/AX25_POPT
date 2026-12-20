@@ -42,6 +42,7 @@ DEFAULT_PROVIDERS = (
     'core.statistics.tnc_provider:make',        # TNC2 emulator ports: clients, channels, frames
     'core.statistics.bbs_provider:make',        # BBS forward per partner: mails, NO/REJ, aborts
     'core.statistics.automation_provider:make',  # automation rules: fired, actions, send brake
+    'core.statistics.extproc_provider:make',    # external programs (Dire Wolf ...): starts, crashes, runtime
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
 )

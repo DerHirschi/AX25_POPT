@@ -172,6 +172,9 @@ Neu:
 - Statistikfenster: neuer Bereich „Dateiübertragung“: Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP,
   DIDADIT …) und Richtung, fertig/abgebrochen/Fehler, Bytes, je Stunde und seit Start, dazu die Gründe für
   Abbrüche und Ablehnungen. Keine Dateinamen. Zählt, sobald die Dateiübertragung ihr Ende meldet.
+- Statistikfenster: neuer Bereich „Externe Programme“ (z. B. Dire Wolf): Zustand, wie lange das Programm schon
+  läuft, Starts, automatische Neustarts, Abstürze, fehlgeschlagene Starts, Laufzeit und letzter Exit-Code je
+  Programm, je Stunde für die letzten 48 h. Bis PoPT das zählt, nur Zustand, Starts und Neustarts seit Start.
 - Statistikfenster: neuer Bereich „Automation“: Regeln mit Auslöser und Zustand (aktiv, bereit, abgeschaltet),
   wie oft jede Regel ausgelöst hat und wie oft die Sendebremse eingegriffen hat, sowie die ausgeführten Aktionen
   und Aktionsfehler nach Art, je Stunde für die letzten 48 h. Bis die Automation zählt, nur die Regeln und die
