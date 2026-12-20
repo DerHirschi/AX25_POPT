@@ -21,7 +21,8 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, \
+    CLI_RIGHT_MESH_CONSOLE
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
@@ -489,6 +490,9 @@ class DefaultCLI(object):
             # GAME came after POKER: stored right tables only know POKER
             if 'POKER' in allowed and 'GAME' not in allowed:
                 allowed = list(allowed) + ['GAME']
+            allowed = [cmd for cmd in allowed if cmd != 'MESH']     # never from a right level
+            if 'MESH' in self._command_set and self._mesh_console_ok():
+                allowed = list(allowed) + ['MESH']
             return [cmd for cmd in self._command_set if cmd in allowed]
 
         logger.error("CLI: PRP-Rechte Manager nicht gefunden. AttributeError")
@@ -1066,6 +1070,22 @@ class DefaultCLI(object):
                 return ret
             self._parameter = params
         return None
+
+    def _mesh_console_ok(self) -> bool:
+        """ MESH (sysop mesh chat): SYS login, or the right 'mesh_console' of the call - never for a
+            telnet guest (the call is only claimed). Errors: no access. """
+        if self.is_sysop_login:
+            return True
+        if self.is_unproven_guest():
+            return False
+        check = getattr(self.rights_manager, 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            return check(self._connection.to_call_str, CLI_RIGHT_MESH_CONSOLE, False) is True
+        except Exception as ex:
+            logger.error(f'{self._logTag}mesh right check failed: {ex}')
+            return False
 
     def is_unproven_guest(self) -> bool:
         """ Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never a connect over a port, it

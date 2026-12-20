@@ -246,5 +246,37 @@ class TestL13RoutingSysopOnlyRouting(unittest.TestCase):
             self.assertEqual(refused, not allowed)
             self.assertEqual('Sysop login (SYS) required' in c._my_heard_cmds._dx_alarm_reset(), not allowed)
 
+
+
+class TestMeshConsoleRight(unittest.TestCase):
+    """ MESH (DEV-Meshtastic, KOORDINATION): only after the SYS login or with the right
+        'mesh_console'; never through a right level, never for a telnet guest. """
+
+    def _cli(self, sys_login, rights, guest=False, typ='SYSOP'):
+        c, _ = make_cli(typ, sysop=sys_login)
+        c._command_set['MESH'] = c._command_set['MH']           # stands in for the mesh module
+        c.rights_manager.get_allowed_cli_commands.return_value = ['MH', 'MESH']   # a level listing it
+        c.rights_manager.is_cli_right.side_effect = lambda call, right, auth, **kw: right in rights
+        c._connection.fixed_rights_level = 'guest' if guest else ''
+        c._connection.own_port.is_guest_user = lambda cn: False
+        return c
+
+    def test_who_gets_mesh(self):
+        for sys_login, rights, guest, allowed in (
+                (False, (), False, False),                      # a right level alone: no
+                (False, ('routing_sysop',), False, False),      # routing sysop: no (L13)
+                (False, ('mesh_console',), False, True),
+                (True, (), False, True),
+                (False, ('mesh_console',), True, False),        # telnet guest, claimed call: no
+                (True, (), True, True)):                        # guest with the real SYS password
+            c = self._cli(sys_login, rights, guest)
+            self.assertEqual('MESH' in c.get_allowed_cmds(), allowed, (sys_login, rights, guest))
+
+    def test_right_check_error_means_no(self):
+        c = self._cli(False, ())
+        c.rights_manager.is_cli_right.side_effect = RuntimeError('x')
+        self.assertNotIn('MESH', c.get_allowed_cmds())
+
+
 if __name__ == '__main__':
     unittest.main()
