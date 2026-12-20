@@ -1,11 +1,13 @@
 """ DEV-Web W1a: login (PBKDF2 200 k, same work for unknown calls, call lock, security reports). """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
+import hashlib
 import http.client
 import json
 import threading
 import time
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from web.api_bbs import install_bbs_api
@@ -110,16 +112,23 @@ class TestWebAuth(unittest.TestCase):
         self.assertEqual(self.auth.login('MD1ABC', PW, '198.51.100.7')[0], RESULT_OK)
 
     def test_same_work_for_unknown_call(self):
-        def duration(call, pw):
-            start = time.perf_counter()
-            self.auth.login(call, pw, '192.0.2.1')
-            return time.perf_counter() - start
-        known = min(duration('MD1ABC', 'falsch-falsch') for _ in range(3))
-        unknown = min(duration('MD9UNK', 'falsch-falsch') for _ in range(3))
-        no_hash = min(duration('MD6NOP', 'falsch-falsch') for _ in range(3))
-        for other in (unknown, no_hash):
-            self.assertGreater(other / known, 0.6)
-            self.assertLess(other / known, 1.6)
+        # Count PBKDF2 iterations instead of measuring wall time (stable under load):
+        # a known call, an unknown call and a call without hash must cost exactly the same work.
+        real = hashlib.pbkdf2_hmac
+
+        def work(call):
+            rounds = []
+
+            def counting(name, pw, salt, iterations, *args):
+                rounds.append(int(iterations))
+                return real(name, pw, salt, iterations, *args)
+            with mock.patch('hashlib.pbkdf2_hmac', counting):
+                self.auth.login(call, 'falsch-falsch', '192.0.2.1')
+            return rounds
+        known = work('MD1ABC')
+        self.assertEqual(known, [WEB_ITERATIONS])
+        self.assertEqual(work('MD9UNK'), known)
+        self.assertEqual(work('MD6NOP'), known)
 
     def test_parallel_limit(self):
         gate = threading.Event()

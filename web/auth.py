@@ -85,10 +85,12 @@ def verify_web_password(password, stored) -> bool:
 
 
 class Account:
-    __slots__ = ('call', 'pw_hash', 'state', 'blocked', 'role')
+    __slots__ = ('call', 'pw_hash', 'state', 'blocked', 'role', 'encoding')
 
-    def __init__(self, call: str, pw_hash: str = '', state: str = STATE_OFF, blocked: bool = False, role: str = ''):
+    def __init__(self, call: str, pw_hash: str = '', state: str = STATE_OFF, blocked: bool = False, role: str = '',
+                 encoding: str = ''):
         self.call = call
+        self.encoding = str(encoding or '')
         self.pw_hash = pw_hash or ''
         self.state = state if state in WEB_STATES else STATE_OFF
         self.blocked = bool(blocked)
@@ -142,7 +144,8 @@ class UserDBAccounts:
                        pw_hash=getattr(entry, 'web_pw_hash', '') or '',
                        state=getattr(entry, 'web_state', STATE_OFF) or STATE_OFF,
                        blocked=self.is_blocked(call, entry),
-                       role=getattr(entry, 'access_role', '') or '')
+                       role=getattr(entry, 'access_role', '') or '',
+                       encoding=getattr(entry, 'Encoding', '') or '')
 
 
 class WebAuth:
