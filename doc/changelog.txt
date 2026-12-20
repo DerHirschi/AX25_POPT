@@ -54,6 +54,9 @@ Fixes:
   $sens.bme280.temp / .press / .hum, GPIO-Eingänge als $gpio<Pin>, 1-Wire wie bisher als $1wire-<n>.
   Werte erscheinen ohne Einheitenzeichen in der eingestellten Einheit (°C/hPa oder °F/inHg), ohne Wert „n/a“.
   Behoben: $1wire-1 ersetzte den Anfang von $1wire-10.
+- Text-Variablen: Eine Variable ersetzte den Anfang einer längeren, Baken sendeten dadurch falsche Werte
+  (z. B. wurde $gpio17 zu „17“, $1wire-10 bekam den Wert von Fühler 1, $loadavg wurde zu „0.50avg“). Jetzt zählt
+  immer der ganze Name; unbekannte Namen bleiben stehen.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

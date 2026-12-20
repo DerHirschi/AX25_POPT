@@ -97,25 +97,74 @@ class ReplaceTest(unittest.TestCase):
         self.assertEqual(se.replace_sensor_vars('T=$cpuTemp', self.st), 'T=n/a')
         self.assertEqual(se.replace_sensor_vars('no vars', self.st), 'no vars')
 
-    def test_string_vars_order(self):
-        """ cli/StringVARS: '$uptimeSys' must not be cut by the system variable '$uptime' """
+    def test_string_vars_uptime_sys(self):
+        """ cli/StringVARS: '$uptimeSys' is its own variable, not '$uptime' + 'Sys' """
         from cli import StringVARS as sv
         store = se.SensorStore()
         store.set('uptimeSys', 3700, se.DURATION, 'system')
-        with patch.object(sv, 'replace_sensor_vars', lambda t: se.replace_sensor_vars(t, store, 'metric')), \
+        with patch.object(sv, 'sensor_lookup', lambda: se.sensor_lookup(store, 'metric')), \
                 patch.object(sv.POPT_CFG, 'get_1wire_sensor_cfg', return_value={}):
             out = sv.replace_StringVARS('$uptimeSys / $uptime', port_handler=MagicMock(
                 get_stat_timer=MagicMock(return_value=__import__('datetime').datetime.now())))
         self.assertTrue(out.startswith('1h,1m / '), out)
+        self.assertNotIn('$', out)
 
-    def test_old_1wire_fallback_longest_first(self):
+    def test_old_1wire_values_before_first_reading(self):
         from cli import StringVARS as sv
         cfg = {'$1wire-1': {}, '$1wire-10': {}}
         vals = {'$1wire-1': '10.0', '$1wire-10': '20.0'}
-        with patch.object(sv, 'replace_sensor_vars', lambda t: t), \
+        with patch.object(sv, 'sensor_lookup', lambda: se.sensor_lookup(se.SensorStore())), \
                 patch.object(sv.POPT_CFG, 'get_1wire_sensor_cfg', return_value=cfg), \
                 patch.object(sv, 'get_1wire_value', vals.get):
             self.assertEqual(sv.replace_StringVARS('$1wire-1 $1wire-10'), '10.0 20.0')
+            self.assertEqual(sv.replace_StringVARS('$1wire-10 $1wire-1'), '20.0 10.0')
+
+
+class PrefixTest(unittest.TestCase):
+    """ review R19 S-A2: a variable must never replace the prefix of another one (wrong beacon values) """
+
+    def setUp(self):
+        self.st = se.SensorStore()
+        self.st.set('gpio1', 1, se.LEVEL, 'gpio')
+        self.st.set('1wire-1', 10.0, se.TEMPERATURE, '1wire')
+        self.st.set('load', 0.5, se.LOAD, 'system')
+        self.st.set('cpuTemp', 47.2, se.TEMPERATURE, 'cpu')
+        self.st.set('sens.bme280.temp', 8.0, se.TEMPERATURE, 'iio')
+
+    def rep(self, text):
+        return se.replace_sensor_vars(text, self.st, 'metric')
+
+    def test_reported_cases(self):
+        self.assertEqual(self.rep('$gpio17'), 'n/a')                 # not '17' (was: '$gpio1' + '7')
+        self.assertEqual(self.rep('$1wire-10'), '$1wire-10')         # not the value of sensor 1
+        self.assertEqual(self.rep('$loadavg'), '$loadavg')           # not '0.50avg'
+
+    def test_whole_names_still_work(self):
+        self.assertEqual(self.rep('$gpio1 $1wire-1 $load $cpuTemp'), '1 10.0 0.50 47.2')
+        self.assertEqual(self.rep('T=$sens.bme280.temp C'), 'T=8.0 C')
+
+    def test_boundaries(self):
+        self.assertEqual(self.rep('CPU $cpuTemp.'), 'CPU 47.2.')             # end of a sentence
+        self.assertEqual(self.rep('($load),$gpio1;'), '(0.50),1;')
+        self.assertEqual(self.rep('$load-avg'), '0.50-avg')                  # '-' is a boundary
+        self.assertEqual(self.rep('$sens.bme280.temp.'), '8.0.')
+        self.assertEqual(self.rep('$cpuTempX $cpuTemp_2'), '$cpuTempX $cpuTemp_2')
+        self.assertEqual(self.rep('$ $5 $$load'), '$ $5 $0.50')
+        self.assertEqual(self.rep('no vars'), 'no vars')
+
+    def test_one_pass_value_not_scanned_again(self):
+        st = se.SensorStore()
+        st.set('a', 1.0, 'x', 's')
+        self.assertEqual(se.replace_vars('$a $b', {'a': '$b', 'b': 'B'}.get), '$b B')
+
+    def test_string_vars_system_and_sensor_together(self):
+        from cli import StringVARS as sv
+        cfg = {'$1wire-1': {}}
+        with patch.object(sv, 'sensor_lookup', lambda: se.sensor_lookup(self.st, 'metric')), \
+                patch.object(sv.POPT_CFG, 'get_1wire_sensor_cfg', return_value=cfg), \
+                patch.dict(sv.STRING_VARS, {'$ver': lambda **kw: '2.1'}):
+            out = sv.replace_StringVARS('$ver $version $gpio17 $1wire-10 $1wire-1 $loadavg $load.')
+        self.assertEqual(out, '2.1 $version n/a $1wire-10 10.0 $loadavg 0.50.')
 
 
 class CpuSystemTest(TreeCase):

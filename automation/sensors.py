@@ -165,26 +165,54 @@ def display_unit(kind: str, cfg=None) -> str:
 
 FIXED_NAMES = ('cpuTemp', 'load', 'memFree', 'diskFree', 'uptimeSys')
 # a sensor variable without a sensor (not there, not read yet) -> 'n/a', not the bare name in a beacon
-_MISSING = re.compile(r'\$(?:sens\.[a-z0-9_-]+\.(?:temp|press|hum)|gpio\d+|' +
-                      '|'.join(FIXED_NAMES) + r')(?![A-Za-z0-9_-])')
+_MISSING_NAME = re.compile(r'^(?:sens\.[a-z0-9_-]+\.(?:temp|press|hum)|gpio\d+|' + '|'.join(FIXED_NAMES) + r')$')
+# a variable is the WHOLE name after '$' (review R19 S-A2): '$gpio1' must not eat '$gpio17'
+_VAR_TOKEN = re.compile(r'\$([A-Za-z0-9_][A-Za-z0-9_.\-]*)')
+
+
+def _cuts(token: str):
+    """ the whole token first, then shorter only at '.' or '-' ('$cpuTemp.' at the end of a sentence,
+    '$ver-1'); never inside a word ('$loadavg' is not '$load' + 'avg') """
+    yield len(token)
+    for idx in range(len(token) - 1, 0, -1):
+        if token[idx] in '.-':
+            yield idx
+
+
+def replace_vars(text: str, lookup) -> str:
+    """ ONE regex pass over the text: '$name' -> lookup(name) (str, None = not a variable, stays).
+    Replaced values are not scanned again (a value with '$' cannot pull in another variable). """
+    if '$' not in text:
+        return text
+
+    def _sub(match):
+        token = match.group(1)
+        for cut in _cuts(token):
+            val = lookup(token[:cut])
+            if val is not None:
+                return str(val) + token[cut:]
+        return match.group(0)
+    return _VAR_TOKEN.sub(_sub, text)
+
+
+def sensor_lookup(store: SensorStore = None, cfg=None):
+    """ lookup(name) for replace_vars: display value of a sensor, 'n/a' for a sensor variable without
+    a value, None for anything else """
+    store = store or STORE
+
+    def _look(name):
+        rd = store.get(name)
+        if rd is not None:
+            return display_value(store.value(name), rd.kind, cfg)
+        if _MISSING_NAME.match(name):
+            return 'n/a'
+        return None
+    return _look
 
 
 def replace_sensor_vars(text: str, store: SensorStore = None, cfg=None) -> str:
-    """ '$name' -> display value. Longest names first, so '$1wire-1' does not eat '$1wire-10'
-    and '$uptimeSys' is replaced before the system variable '$uptime' sees it. """
-    if '$' not in text:
-        return text
-    store = store or STORE
-    for name in sorted(store.names(), key=len, reverse=True):
-        key = '$' + name
-        if key not in text:
-            continue
-        rd = store.get(name)
-        kind = rd.kind if rd else ''
-        text = text.replace(key, display_value(store.value(name), kind, cfg))
-    if '$' in text:
-        text = _MISSING.sub('n/a', text)
-    return text
+    """ '$name' -> display value of the sensor (whole names only, see replace_vars) """
+    return replace_vars(text, sensor_lookup(store, cfg))
 
 
 # ---------------------------------------------------------------------------- file helpers
