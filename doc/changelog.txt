@@ -1,6 +1,19 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
+  Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
+  Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
+  Routing-Sysop. PRP-Admin gibt es nur noch für die Stufe „admin“ (bzw. eigene Rechte mit prp_admin), nicht
+  mehr automatisch für jede PRP-Anmeldung und nicht mehr über andere Stufen.
+- Unbekannte Stationen sind ab jetzt Gast (wie bei TNN): verbinden, alle lesenden Befehle (MH, N, R, L,
+  INFO, USER, Hilfe, Monitor, Converse, Mailbox lesen, Spiele, eigener Name/QTH/Locator). Nicht: C!,
+  AXIP, SETAXIP, SEC, PING, APRS-Chat senden, Mails senden/löschen und alles, was die Station ändert.
+  Bekannte Stationen behalten ihre bisherigen Rechte: Beim ersten Start wird ihr bisheriges Standard-Level
+  („basic“) fest eingetragen; vom Sysop auf „guest“ gesetzte Stationen kommen in die neue Stufe „minimal“
+  (nur Beenden/Hilfe). Stationen mit hinterlegtem PRP-Passwort bekommen die Stufe „admin“, damit sie
+  PRP-Admin behalten (der Sysop kann sie danach herabstufen). Vorher werden Konfiguration und UserDB gesichert (data/backup/,
+  data/UserDB.json.pre_n54), die geänderten Rufzeichen stehen im Log.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
