@@ -26,6 +26,13 @@ Neu:
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
+- PRP-Admin Reboot/Herunterfahren: Die Gegenstelle bekam immer "ok", auch wenn der Befehl gar nicht
+  ausgeführt werden durfte (sudo fragte nach einem Passwort und hing oder scheiterte still). Jetzt wird
+  vorher geprüft, ob reboot bzw. poweroff ohne Passwort erlaubt ist (sudo -n -l). Wenn nicht, kommt eine
+  Fehlermeldung mit Grund zurück und nichts wird geplant. Ausgeführt wird mit "sudo -n"; scheitert der
+  Befehl trotzdem, steht das als Fehler im PRP-Admin-Log. Wer Reboot aus der Ferne nutzen will, braucht
+  einen sudoers-Eintrag mit NOPASSWD für reboot/poweroff. Neustart von PoPT: Fehler werden ebenfalls
+  gemeldet und geloggt.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

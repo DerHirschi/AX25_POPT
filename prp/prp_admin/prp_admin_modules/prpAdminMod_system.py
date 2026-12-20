@@ -74,42 +74,131 @@ class AdminSystemModule(PRPAdminModuleBase):
                 logger.warning(f"AdminSystem: disconnect CH{ch_idx}: {e}")
         return json.dumps({"status": "ok", "disconnected": count}).encode('utf-8')
 
-    # == Restart/Reboot/Shutdown (B4)
-    # Die Antwort wird normal gesendet; die Aktion läuft erst, wenn die Antwort raus und von
-    # der Gegenstelle bestätigt ist (bzw. nach Timeout). Kein sleep im Port-Thread.
+    # == Restart/Reboot/Shutdown (B4, O17)
+    # Erst prüfen, dann antworten: Reboot/Shutdown prüfen vorab (eigener Thread, nicht im
+    # Port-Thread), ob der Befehl ohne Passwort ausführbar ist (sudo -n -l). Nur dann "ok";
+    # sonst Fehler mit Grund. Die Aktion selbst läuft erst, wenn die Antwort raus und von der
+    # Gegenstelle bestätigt ist (bzw. nach Timeout). Fehler beim Ausführen werden als ERROR geloggt
+    # (die "ok"-Antwort ist dann schon raus - eine Antwort nach dem Reboot gibt es nicht).
+    POWER_CHECK_TIMEOUT = 10    # s, für sudo -n -l
+    POWER_EXEC_TIMEOUT  = 15    # s, für reboot/poweroff selbst
+
     def _handle_restart(self, req):
+        exe = sys.executable
+        if not exe or not os.access(exe, os.X_OK):
+            reason = f"restart not possible: interpreter not executable ({exe!r})"
+            logger.error(f"AdminSystem [{self._uid}]: {reason}")
+            return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
         self._prp_admin_root.schedule_after_tx('RESTART_POPT', self._do_restart)
         return json.dumps({"status": "ok", "action": "restart"}).encode('utf-8')
 
     def _handle_reboot(self, req):
-        self._prp_admin_root.schedule_after_tx('REBOOT', self._do_reboot)
-        return json.dumps({"status": "ok", "action": "reboot"}).encode('utf-8')
+        return self._start_power_action('reboot', 'REBOOT', self._do_reboot)
 
     def _handle_shutdown(self, req):
-        self._prp_admin_root.schedule_after_tx('SHUTDOWN', self._do_shutdown)
-        return json.dumps({"status": "ok", "action": "shutdown"}).encode('utf-8')
+        return self._start_power_action('shutdown', 'SHUTDOWN', self._do_shutdown)
+
+    def _start_power_action(self, action, name, do_func):
+        # Antwort kommt asynchron aus dem Prüf-Thread -> execute_sub_op darf nichts senden
+        seq, sub_op_id = self._request_seq, self._sub_op_id
+        self._response_sent = True
+        import threading
+        threading.Thread(target=self._power_check_thread, args=(action, name, do_func, seq, sub_op_id),
+                         name='PRP-Admin-PowerCheck', daemon=True).start()
+        return b''
+
+    def _power_check_thread(self, action, name, do_func, seq, sub_op_id):
+        reason = self.check_power_command(self.power_command(action))
+        if reason:
+            logger.error(f"AdminSystem [{self._uid}]: {action} abgelehnt: {reason}")
+            resp = {"status": "error", "reason": reason}
+        else:
+            resp = {"status": "ok", "action": action}
+        try:
+            self._prp_admin_root.send_response(json.dumps(resp).encode('utf-8'), sub_op_id=sub_op_id, seq=seq)
+        except (AttributeError, TypeError, OSError) as e:
+            logger.error(f"AdminSystem [{self._uid}]: {action} Antwort fehlgeschlagen: {e}")
+            return
+        # Erst nach dem Einreihen der Antwort planen, sonst könnte task() vorher "TX fertig" sehen
+        if not reason:
+            self._prp_admin_root.schedule_after_tx(name, do_func)
+
+    @staticmethod
+    def _needs_sudo():
+        if sys.platform == 'win32':
+            return False
+        geteuid = getattr(os, 'geteuid', None)
+        return not (geteuid and geteuid() == 0)
+
+    @classmethod
+    def power_command(cls, action):
+        """ -> argv für reboot/shutdown dieser Plattform (mit 'sudo -n' wenn nötig) """
+        if sys.platform == 'win32':
+            return ['shutdown', '/r' if action == 'reboot' else '/s', '/t', '1']
+        if sys.platform == 'darwin':
+            argv = ['shutdown', '-r' if action == 'reboot' else '-h', 'now']
+        else:
+            argv = ['reboot'] if action == 'reboot' else ['poweroff']
+        if cls._needs_sudo():
+            return ['sudo', '-n'] + argv
+        return argv
+
+    @classmethod
+    def check_power_command(cls, argv):
+        """ -> None wenn ausführbar, sonst Grund (Klartext für die Antwort). Blockiert (Thread!) """
+        import shutil
+        if argv[:2] != ['sudo', '-n']:
+            if shutil.which(argv[0]) is None:
+                return f"command not found: {argv[0]}"
+            return None
+        if shutil.which('sudo') is None:
+            return "sudo not found"
+        try:
+            res = subprocess.run(['sudo', '-n', '-l'] + argv[2:], capture_output=True,
+                                 timeout=cls.POWER_CHECK_TIMEOUT, shell=False)
+        except subprocess.TimeoutExpired:
+            return f"sudo check timeout ({cls.POWER_CHECK_TIMEOUT}s)"
+        except (OSError, ValueError) as e:
+            return f"sudo check failed: {e}"
+        if res.returncode != 0:
+            err = res.stderr.decode('utf-8', errors='replace').strip().splitlines()
+            detail = f" ({err[0][:120]})" if err else ''
+            return f"'{' '.join(argv[2:])}' not permitted without password (sudoers NOPASSWD needed){detail}"
+        return None
+
+    @classmethod
+    def _run_power_command(cls, action):
+        argv = cls.power_command(action)
+        try:
+            res = subprocess.run(argv, capture_output=True, timeout=cls.POWER_EXEC_TIMEOUT, shell=False)
+        except subprocess.TimeoutExpired:
+            # reboot/poweroff kehren oft nicht zurück, weil das System schon herunterfährt
+            logger.warning(f"AdminSystem: {action}: {argv!r} nach {cls.POWER_EXEC_TIMEOUT}s ohne Rückkehr")
+            return False
+        except (OSError, ValueError) as e:
+            logger.error(f"AdminSystem: {action} fehlgeschlagen: {argv!r}: {e}")
+            return False
+        if res.returncode != 0:
+            err = res.stderr.decode('utf-8', errors='replace').strip()
+            logger.error(f"AdminSystem: {action} fehlgeschlagen: {argv!r} rc={res.returncode} {err[:300]}")
+            return False
+        logger.warning(f"AdminSystem: {action} ausgelöst: {argv!r}")
+        return True
 
     @staticmethod
     def _do_restart():
-        os.execl(sys.executable, sys.executable, *sys.argv)
+        try:
+            os.execl(sys.executable, sys.executable, *sys.argv)
+        except OSError as e:
+            logger.error(f"AdminSystem: Neustart (execl {sys.executable!r}) fehlgeschlagen: {e}")
 
-    @staticmethod
-    def _do_reboot():
-        if sys.platform == 'win32':
-            subprocess.run(['shutdown', '/r', '/t', '1'], check=False)
-        elif sys.platform == 'darwin':
-            subprocess.run(['sudo', 'shutdown', '-r', 'now'], check=False)
-        else:
-            subprocess.run(['sudo', 'reboot'], check=False)
+    @classmethod
+    def _do_reboot(cls):
+        cls._run_power_command('reboot')
 
-    @staticmethod
-    def _do_shutdown():
-        if sys.platform == 'win32':
-            subprocess.run(['shutdown', '/s', '/t', '1'], check=False)
-        elif sys.platform == 'darwin':
-            subprocess.run(['sudo', 'shutdown', '-h', 'now'], check=False)
-        else:
-            subprocess.run(['sudo', 'poweroff'], check=False)
+    @classmethod
+    def _do_shutdown(cls):
+        cls._run_power_command('shutdown')
 
     def _handle_sysinfo(self, req):
         info = {

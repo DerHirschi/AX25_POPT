@@ -151,6 +151,7 @@ class PRPAdminHandler:
 
         # Verzögerte Aktionen (Server-Seite), z.B. Restart nach gesendeter Antwort
         self._deferred_actions = []
+        self._deferred_lock    = threading.Lock()   # O17: Planen auch aus Hilfsthreads
 
         # v2 (Server): Requests, die v2 verstehen: seq -> {'h': Hash des Clients oder None}
         self._v2_req = {}
@@ -455,8 +456,9 @@ class PRPAdminHandler:
         Gegenstelle bestätigt ist (PRP-TX-Buffer leer, L2 ohne unbestätigte I-Frames),
         spätestens aber nach timeout Sekunden. Kein sleep im Port-Thread.
         """
-        self._deferred_actions.append({'name': name, 'action': action,
-                                       'deadline': datetime.now().timestamp() + timeout})
+        with self._deferred_lock:
+            self._deferred_actions.append({'name': name, 'action': action,
+                                           'deadline': datetime.now().timestamp() + timeout})
         logger.info(f"PRP Admin [{self.uid}]: {name} geplant (nach TX, max. {timeout}s)")
 
     def _is_tx_done(self):
@@ -481,10 +483,11 @@ class PRPAdminHandler:
             return
         now = datetime.now().timestamp()
         tx_done = self._is_tx_done()
-        due = [a for a in self._deferred_actions if tx_done or now >= a['deadline']]
-        if not due:
-            return
-        self._deferred_actions = [a for a in self._deferred_actions if a not in due]
+        with self._deferred_lock:
+            due = [a for a in self._deferred_actions if tx_done or now >= a['deadline']]
+            if not due:
+                return
+            self._deferred_actions = [a for a in self._deferred_actions if a not in due]
         for a in due:
             logger.warning(f"PRP Admin [{self.uid}]: Führe {a['name']} aus "
                            f"({'TX fertig' if tx_done else 'Timeout'})")
