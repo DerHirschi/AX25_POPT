@@ -64,8 +64,19 @@ def locator_distance(locator1, locator2):
     return round(distance, 1)
 
 def clean_locator(loc: str):
-    """Entfernt alles außer A–Z, 0–9 und macht alles uppercase"""
-    return re.sub(r'[^A-Z0-9]', '', loc.upper())[:10]
+    """Entfernt alles außer A–Z, 0–9 und macht alles uppercase (None -> '')"""
+    return re.sub(r'[^A-Z0-9]', '', str(loc or '').upper())[:10]
+
+
+# Maidenhead: field AA-RR, square 00-99, subsquare AA-XX, extended 00-99, then AA-XX again
+_LOCATOR_RE = re.compile(r'^[A-R]{2}(?:[0-9]{2}(?:[A-X]{2}(?:[0-9]{2}(?:[A-X]{2})?)?)?)?$')
+
+
+def is_valid_locator(loc, min_len: int = 4) -> bool:
+    """ Maidenhead locator with 4, 6, 8 or 10 characters (after clean_locator), e.g. JO62, JO62QM.
+    min_len=6: what popt_config.set_guiCFG_locator takes. """
+    loc = clean_locator(loc)
+    return len(loc) >= min_len and len(loc) % 2 == 0 and bool(_LOCATOR_RE.match(loc))
 
 """
 Source: https://github.com/4x1md/qth_locator_functions
@@ -160,75 +171,7 @@ def locator_to_coordinates(locator):
         logger.warning(f"locator_to_coordinates: {ex}")
         return 0, 0
 
-"""
-def locator_to_coordinates(locator):
-    '''
-        Source: https://github.com/4x1md/qth_locator_functions
-        License location: doc/qth_locator_functions-master/LICENSE
-        Created on Mar 3, 2017
 
-        @author: 4X5DM
-    '''
-    '''
-    Converts QTH locator to latitude and longitude in decimal format.
-    Gets QTH locator as string.
-    Returns Tuple containing latitude and longitude as floats.
-    '''
-
-    # Validate input
-    try:
-        assert isinstance(locator, str)
-        assert 4 <= len(locator) <= 8
-        assert len(locator) % 2 == 0
-    except AssertionError:
-        return 0, 0
-
-    qth_locator = locator.upper()
-
-    # Separate fields, squares and subsquares
-    # Fields
-    lon_field = ord(qth_locator[0]) - ASCII_A
-    lat_field = ord(qth_locator[1]) - ASCII_A
-
-    # Squares
-    lon_sq = ord(qth_locator[2]) - ASCII_0
-    lat_sq = ord(qth_locator[3]) - ASCII_0
-
-    # Subsquares
-    if len(qth_locator) >= 6:
-        lon_sub_sq = ord(qth_locator[4]) - ASCII_A
-        lat_sub_sq = ord(qth_locator[5]) - ASCII_A
-    else:
-        lon_sub_sq = 0
-        lat_sub_sq = 0
-
-    # Extended squares
-    if len(qth_locator) == 8:
-        lon_ext_sq = ord(qth_locator[6]) - ASCII_0
-        lat_ext_sq = ord(qth_locator[7]) - ASCII_0
-    else:
-        lon_ext_sq = 0
-        lat_ext_sq = 0
-
-    # Calculate latitude and longitude
-    lon = -180.0
-    lat = -90.0
-
-    lon += 20.0 * lon_field
-    lat += 10.0 * lat_field
-
-    lon += 2.0 * lon_sq
-    lat += 1.0 * lat_sq
-
-    lon += 5.0 / 60 * lon_sub_sq
-    lat += 2.5 / 60 * lat_sub_sq
-
-    lon += 0.5 / 60 * lon_ext_sq
-    lat += 0.25 / 60 * lat_ext_sq
-
-    return lat, lon
-
-"""
 def coordinates_to_locator(latitude, longitude):
     """
         Source: https://github.com/4x1md/qth_locator_functions

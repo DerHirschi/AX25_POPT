@@ -507,10 +507,23 @@ class EditorTab(TabBase):
         self._mark_tree()
         self._update_footer()
 
+    def _show_apply(self, job):
+        """ P2: does the change work now or only after a restart over there? (older stations: no answer) """
+        result = job.result if isinstance(job.result, dict) else {}
+        key = {'live': 'prpa_set_live', 'new_connections': 'prpa_set_new_conn',
+               'restart': 'prpa_set_restart', 'gui_restart': 'prpa_set_gui_restart'}.get(result.get('apply'))
+        if key is None:
+            return
+        text = tr(key).format(job.args.get('key', job.label))
+        if result.get('note') and result['apply'] != 'live':
+            text = f"{text} ({result['note']})"
+        self.win.set_status(text, 'ready' if result['apply'] == 'live' else 'air')
+
     def _on_set(self, job, top, values):
         if not job.ok:
             self.win.report_error(job)
             return
+        self._show_apply(job)
         # Stand der Gegenstation lokal nachziehen (kein erneuter Abruf nötig)
         current = self._values.get(top)
         entry = self.client.cached(self._item_key(top))

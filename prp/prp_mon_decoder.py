@@ -107,9 +107,12 @@ class PRPMonDecoder:
         Einen Monitor-Frame verarbeiten. Setzt conf['prp_mon'] (oder nichts, wenn kein PRP-Bezug)
         und gibt die Beschreibung zurück.
         """
-        if conf.get('ctl_flag') != 'I' or conf.get('pid_hex') != '0xf0':
+        from ax25.ax25_util.ax25monitor import eax_mon_view
+        src, _marker = eax_mon_view(conf)     # EAX frame of other stations: modulo-128 reading (P0)
+        modulo = 128 if src is not conf else 8
+        if src.get('ctl_flag') != 'I' or src.get('pid_hex') != '0xf0':
             return None
-        payload = bytes(conf.get('payload') or b'')
+        payload = bytes(src.get('payload') or b'')
         if not payload:
             return None
         # Richtung gehört zum Schlüssel: bei Loopback/eigenen Verbindungen erscheint derselbe Frame als
@@ -129,7 +132,7 @@ class PRPMonDecoder:
                     self._links.popitem(last=False)
             self._links.move_to_end(key)
             link.last = now
-            ns = conf.get('ctl_ns')
+            ns = src.get('ctl_ns')
             sig = (ns, zlib.crc32(payload))
             if sig in link.recent:
                 if sig not in link.recent_prp:
@@ -139,7 +142,7 @@ class PRPMonDecoder:
                 return res
             items = []
             if (ns is not None and link.last_ns is not None and link.need
-                    and ns != (link.last_ns + 1) % 8):
+                    and ns != (link.last_ns + 1) % modulo):
                 items.append({'k': 'gap', 'opt': link.opt, 'got': len(link.buf), 'total': link.need})
                 link.reset()
             link.recent.append(sig)
@@ -396,10 +399,11 @@ class PRPMonDecoder:
     def _d_remote_mon(info, opt, tx, data):
         from ax25.ax25_l2.ax25dec_enc import AX25Frame
         frame = AX25Frame()
+        from ax25.ax25_util.ax25monitor import eax_mon_view
         frame.decode_ax25frame(bytes(data[3:]))
-        conf = frame.get_frame_conf()
+        conf, marker = eax_mon_view(frame.get_frame_conf())   # EAX frames: modulo-128 reading (P0)
         info['detail'] = (f"{'TX' if tx else 'RX'} {conf['from_call_str']}>{conf['to_call_str']} "
-                          f"{conf['ctl_mon_str']} {conf['payload_len']} B")
+                          f"{conf['ctl_mon_str']}{marker} {conf['payload_len']} B")
 
     @staticmethod
     def _d_handshake(info, tx, data):

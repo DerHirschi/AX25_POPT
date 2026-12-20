@@ -4,8 +4,6 @@ import os
 import shutil
 import sqlite3
 import tempfile
-import threading
-import time
 import unittest
 from collections import namedtuple
 from datetime import datetime, timedelta
@@ -101,28 +99,23 @@ class TestBackup(_Case):
         """ Plan S2: copy == original at its start (no restart by the writer), copy passes integrity_check.
         The wait of the writer is not asserted: on a loaded machine it stalls for seconds without any backup. """
         popt = self.popt_connection()
-        writes, stop = [], threading.Event()
+        writes = []
 
-        def writer():
-            while not stop.is_set():
-                popt.execute("INSERT INTO PortStatistic (time, port_id, DATA) VALUES ('2026-12-20 11:00:00', 1, 'w')")
-                popt.commit()
-                writes.append(1)
-                time.sleep(0.002)
-        th = threading.Thread(target=writer)
-        th.start()
-        try:
-            time.sleep(0.05)
-            result = backup_online(self.path, self.bak, step_pages=8, pause=0.005, verify_rows=True)
-        finally:
-            stop.set()
-            th.join()
+        def write_between_steps():                  # PoPT writes after every copy step (deterministic)
+            popt.execute("INSERT INTO PortStatistic (time, port_id, DATA) VALUES ('2026-12-20 11:00:00', 1, 'w')")
+            popt.commit()
+            writes.append(1)
+            return len(writes) > 1000                   # a copy that restarts endlessly fails, not hangs
+        result = backup_online(self.path, self.bak, step_pages=8, pause=0, verify_rows=True,
+                               should_stop=write_between_steps)
         self.assertTrue(result.ok, result)
         self.assertTrue(result.file.endswith(db_maint.BACKUP_SUFFIX))
         self.assertTrue(check(result.file, full=True).ok)
-        self.assertGreaterEqual(rows(result.file), 2000)
-        self.assertGreater(rows(self.path), rows(result.file))      # writes after the start are not in the copy
-        self.assertGreater(len(writes), 3)                          # the writer really ran meanwhile
+        self.assertEqual(rows(result.file), 2000)                   # the state at the start of the copy
+        self.assertEqual(rows(self.path), 2000 + len(writes))
+        n_pages = sqlite3.connect(self.path).execute("PRAGMA page_count;").fetchone()[0]
+        self.assertGreater(len(writes), 10)
+        self.assertLess(len(writes), n_pages // 8 + 5)              # no restart: about one write per step
         self.assertEqual(os.listdir(self.bak), [os.path.basename(result.file)])
 
     def test_pause_after_every_step(self):

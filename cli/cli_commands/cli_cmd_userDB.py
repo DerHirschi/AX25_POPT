@@ -11,11 +11,6 @@ from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 
 
-# User-DB fields anyone may see (N10 F7 free list): (key of public_info, Client attribute)
-PUBLIC_FIELDS = (('name', 'Name'), ('qth', 'QTH'), ('loc', 'LOC'), ('zip', 'ZIP'), ('land', 'Land'),
-                 ('home_bbs', 'PRmail'), ('typ', 'TYP'), ('software', 'Software'), ('http', 'HTTP'))
-
-
 class CliCmdUserDB(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
@@ -41,7 +36,7 @@ class CliCmdUserDB(CliModulBase):
 
     def _sysop(self) -> bool:
         try:
-            return bool(self._cliMain.is_sysop_auth)
+            return bool(self._cliMain.is_sysop_login)                    # SYS only (L13)
         except Exception:
             return False
 
@@ -70,41 +65,22 @@ class CliCmdUserDB(CliModulBase):
 
     # ============================================
     # UDB: User-DB entry (free list F7, DEV-UserDB) or search
-    def _public_info(self, call: str):
-        fnc = getattr(self._user_db, 'public_info', None)
-        if callable(fnc):
-            return fnc(call)
-        ent = self._user_db.get_entry(call, add_new=False)
-        if not ent:
-            return None
-        # until DEV-UserDB public_info() is in: same free list, never AXIP/e-mail/rights
-        info = dict(call=str(getattr(ent, 'call_str', call) or call))
-        for key, att in PUBLIC_FIELDS:
-            value = getattr(ent, att, '')
-            if value and isinstance(value, (str, int, float)):
-                info[key] = str(value).replace('\r', ' ').replace('\n', ' ').strip()[:40]
-        dist = getattr(ent, 'Distance', 0)
-        if dist and isinstance(dist, (int, float)) and getattr(ent, 'LOC', ''):
-            info['_dist'] = dist
-        return info
-
     def _db_lines(self, call: str) -> list:
+        """ USER <call> / UDB <call>: USER_DB.public_info (free list, DEV-UserDB R1, N10 F6/F7);
+            a sysop gets sysop_info and one more line (never AXIP: over radio everybody reads it) """
+        sysop = self._sysop()
         try:
-            info = self._public_info(call)
+            info = self._user_db.sysop_info(call) if sysop else self._user_db.public_info(call)
         except Exception as ex:
             logger.debug(f'{self._logTag}UDB {call}: {ex}')
             return []
         if not info:
             return []
-        dist = info.get('_dist') or info.get('distance')
-        return cli_user_list.db_lines(info, fmt_distance(dist).replace(' ', '') if dist else '')
-
-    def _search(self, prefix: str, limit: int = 20):
-        fnc = getattr(self._user_db, 'search', None)
-        if callable(fnc):
-            return fnc(prefix, limit)
-        calls = sorted(c for c in list(self._user_db.db.keys()) if str(c).startswith(prefix))
-        return calls[:limit], len(calls)
+        dist = info.get('distance')
+        lines = cli_user_list.db_lines(info, fmt_distance(dist).replace(' ', '') if dist else '')
+        if sysop:
+            lines += cli_user_list.db_sysop_lines(info)
+        return lines
 
     def cmd_udb(self):
         args = self._args()
@@ -115,7 +91,7 @@ class CliCmdUserDB(CliModulBase):
             prefix = arg.rstrip('*')
             if not prefix:
                 return f"\r # User-DB: {len(self._user_db.db)} calls (UDB <call|prefix*>)\r"
-            calls, total = self._search(prefix, 20)
+            calls, total = self._user_db.search(prefix, 20)
             if not calls:
                 return f"\r # {prefix}*: no entry\r"
             lines = [f'{prefix}*: {total} calls' + (', first 20' if total > len(calls) else '')]

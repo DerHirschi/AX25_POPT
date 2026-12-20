@@ -1,23 +1,29 @@
 """
-One PoPT per data directory (Headless S0, review R17 S2).
+One PoPT per data directory (Headless S0, review R17 S2, N49).
 
 PoPT holds an OS lock on data/popt.lock while it runs (POSIX: fcntl.flock, Windows:
 msvcrt.locking). The console tools (--import-cfg, --set-password, --add-port ...)
 refuse to work while another process holds it: a running PoPT would write its own
-configuration/UserDB back and the change would be lost without a word.
+configuration/UserDB back and the change would be lost without a word. A second
+PoPT start on the same data directory stops with a message, too (N49): two cores
+would fight over the ports and overwrite each other's files.
 
 The OS drops the lock when the process ends (also after a crash or kill -9), so
 there is no stale lock to clean up. The file holds the PID for the message only.
 The descriptor is not inherited (PEP 446): a restart via os.execl() starts without it.
+On Windows os.execl() starts a new process before the old one ends, so the start
+waits up to START_WAIT_S for the lock.
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
 import os
+import time
 
 from cfg.constant import CFG_data_path
 
 LOCK_FILE = 'popt.lock'
 _WIN_LOCK_OFFSET = 1024        # Windows locks a byte range: lock one byte behind the PID text
+START_WAIT_S = 3.0             # PoPT start: a restart (os.execl) may overlap the old process shortly
 
 
 class InstanceLock:
@@ -29,12 +35,22 @@ class InstanceLock:
     def held(self):
         return self._fd is not None
 
-    def acquire(self) -> bool:
+    def acquire(self, wait=0.0, poll=0.2) -> bool:
         """
-        Non-blocking. False only if another process holds the lock. If the lock file
-        can't be opened (read-only data directory), True without a lock: the tools then
-        fail on their own write check with a clear message, not with "PoPT is running".
+        Non-blocking with wait=0, else retries up to `wait` seconds. False only if another
+        process holds the lock. If the lock file can't be opened (read-only data directory),
+        True without a lock: the tools then fail on their own write check with a clear
+        message, not with "PoPT is running".
         """
+        deadline = time.monotonic() + max(0.0, wait)
+        while True:
+            if self._try_acquire():
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(poll)
+
+    def _try_acquire(self) -> bool:
         if self._fd is not None:
             return True
         try:

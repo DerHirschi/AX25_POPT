@@ -149,6 +149,39 @@ class TestDetect(unittest.TestCase):
         self.assertEqual(probe(b'MD2SAW\rINFO\r', expect='text'), '')
         self.assertEqual(probe(b''), '')
 
+    def test_r19f_long_http_request_line(self):
+        long_post = b'POST /' + b'a' * 600 + b' HTTP/1.1\r\nHost: 127.0.0.1\r\n'
+        self.assertEqual(probe(long_post, 'any'), 'http')                 # marker after byte 256
+        self.assertEqual(probe(long_post, 'text'), 'http')
+        self.assertEqual(probe(long_post, 'http'), '')                    # web server: expected
+        cut = b'POST /' + b'a' * 400                                     # line not finished yet
+        self.assertEqual(probe(cut, 'any'), 'http')
+        self.assertEqual(probe(b'GET http://' + b'x' * 300, 'text'), 'http')
+        # packet radio text stays harmless: short lines, and long lines without a request target
+        self.assertEqual(probe(b'GET file.txt\r', 'text'), '')
+        self.assertEqual(probe(b'GET /help\r', 'text'), '')
+        self.assertEqual(probe(b'POST ' + b'hello ' * 60, 'text'), '')
+        self.assertEqual(probe(b'CONNECT ' + b'x' * 300, 'text'), '')
+
+    def test_r19f_socks(self):
+        self.assertEqual(probe(b'\x05\x01\x00'), 'socks5')
+        self.assertEqual(probe(b'\x05\x02\x00\x02'), 'socks5')              # 2 methods (was missed)
+        self.assertEqual(probe(b'\x05\x03\x00\x01\x02'), 'socks5')
+        self.assertEqual(probe(b'\x05\x01\x00\x05\x01\x00\x01\xc0\x00\x02\x01\x00\x50'), 'socks5')  # + request
+        self.assertEqual(probe(b'\x04\x01\x00\x50\xc0\x00\x02\x01\x00'), 'socks4')
+        # WA8DED host mode blocks (TNC>SECURITY-1): channel, info/cmd, length-1
+        self.assertEqual(probe(b'\x05\x01\x00G'), '')
+        self.assertEqual(probe(b'\x04\x01\x08C MD1ABC-1'), '')
+
+    def test_socks4_exact_request(self):
+        self.assertEqual(probe(b'\x04\x01\x00\x50\xc0\x00\x02\x01bot\x00'), 'socks4')
+        self.assertEqual(probe(b'\x04\x01\x01\xbb\x00\x00\x00\x01\x00example.net\x00'), 'socks4')   # SOCKS4a
+        # several WA8DED host mode blocks in one write (TNC>SECURITY-2)
+        self.assertEqual(probe(b'\x04\x01\x00G\x04\x01\x00G\x04\x01\x00G'), '')
+        self.assertEqual(probe(b'\x04\x01\x00G\x00\x01\x00G\x00\x01\x00G'), '')
+        self.assertEqual(probe(b'\x04\x01\x00\x50\xc0\x00\x02\x01\x00more'), '')          # bytes after the end
+        self.assertEqual(probe(b'\x04\x01\x01\xbb\x00\x00\x00\x01\x00\x00'), '')        # 4a without host
+
 
 class EngineBase(unittest.TestCase):
     def setUp(self):
@@ -367,6 +400,26 @@ class TestReview20261219(EngineBase):
             self.assertIn(ip, [e['ip'] for e in self.eng._events if e['kind'] == 'protocol_probe'], mode)
         self.assertEqual(make_engine(Clock(), self.dir).rules['protocol_probe'].mode, 'ban')   # default
 
+    def test_a2_http_mode(self):
+        # A2: the web server expects HTTP; https:// typed for the plain port must not ban the visitor
+        self.assertEqual(probe(b'GET / HTTP/1.1\r\nHost: x\r\n', 'http'), '')
+        self.assertEqual(probe(b'POST /api/login HTTP/1.1\r\n', 'http'), '')
+        self.assertEqual(probe(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n', 'http'), '')
+        self.assertEqual(probe(b'\x16\x03\x01\x02\x00\x01\x00', 'http'), 'tls_on_plain')
+        self.assertEqual(probe(b'CONNECT example.net:443 HTTP/1.1\r\n', 'http'), 'http_connect')
+        self.assertEqual(probe(b'SSH-2.0-OpenSSH_9.6\r\n', 'http'), 'ssh')
+        self.assertEqual(probe(b'GET / HTTP/1.1\r\n', 'any'), 'http')                 # other modes unchanged
+        tls = b'\x16\x03\x01\x02\x00\x01\x00'
+        self.assertFalse(self.eng.check_data('web_bbs', IP_A, tls, 'http', -1))       # closed, but no ban
+        self.assertTrue(self.eng.check_data('web_bbs', IP_A, b'GET / HTTP/1.1\r\n', 'http', -1))
+        self.assertFalse(self.eng.check_data('web_bbs', IP_B, b'CONNECT x:443 HTTP/1.1\r\n', 'http', -1))
+        self.eng.pump()
+        self.assertFalse(self.eng.bans.is_banned(IP_A))
+        self.assertTrue(self.eng.bans.is_banned(IP_B))                                 # protocol_probe: ban
+        bad = [e for e in self.eng._events if e['kind'] == 'http_bad']
+        self.assertEqual([(e['ip'], e['service']) for e in bad], [(IP_A, 'web_bbs')])
+        self.assertEqual(self.eng.rules['http_abuse'].mode, 'warn')                    # user N47 F1
+
     def test_s3_manual_ban_while_worker_appends(self):
         eng = self.eng
 
@@ -567,7 +620,7 @@ class TestReviewS8MappedIPv6(unittest.TestCase):
         self.eng.count('axip', self.MAPPED, rx=10)
         self.eng.pump()
         self.assertEqual(self.eng._events[-1]['ip'], self.V4)
-        self.assertIn(self.V4, self.eng.traffic._second)
+        self.assertIn((self.V4, 'axip'), self.eng.traffic._second)     # key (ip, service) since R18 S1
 
     def test_ipv6_canonical_and_invalid(self):
         from core.security.bans import hot_ip

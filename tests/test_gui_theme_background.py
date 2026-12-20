@@ -50,6 +50,29 @@ class TestThemeBackground(unittest.TestCase):
                 self.assertEqual(theme_mismatches(self.root), [])
                 top.destroy()
 
+    def test_tcl_obj_distances_old_tk(self):
+        """ GUI-80: Debian 12 / Pi OS Tk returns a Tcl_Obj for highlightthickness; int() of it is a TypeError """
+        from unittest import mock
+        from gui.guiToplevelBase import option_pixels
+
+        class TclObj:                                   # like _tkinter.Tcl_Obj: str() works, int() does not
+            def __init__(self, text):
+                self.text = text
+
+            def __str__(self):
+                return self.text
+
+        canvas = tk.Canvas(self.root)
+        for raw, want in (('2', 2), ('0', 0), ('', 0), ('1p', canvas.winfo_pixels('1p'))):
+            with mock.patch.object(canvas, 'cget', side_effect=lambda o, r=raw: TclObj(r)):
+                self.assertEqual(option_pixels(canvas, 'highlightthickness'), want, raw)
+        self.assertEqual(option_pixels(canvas, 'no_such_option'), 0)
+        top = tk.Toplevel(self.root)
+        tk.Canvas(top, highlightthickness=2).pack()
+        with mock.patch.object(tk.Misc, 'cget', lambda w, o: TclObj(str(w.tk.call(w._w, 'cget', '-' + o)))):
+            theme_mismatches(top)                       # must not raise TypeError
+        top.destroy()
+
     def test_a_plain_tk_frame_in_a_dark_theme_is_reported(self):
         ttk.Style(self.root).theme_use('clam')
         ttk.Style(self.root).configure('TFrame', background='#33393b')     # a dark theme without awthemes

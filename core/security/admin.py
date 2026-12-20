@@ -20,7 +20,7 @@ import time
 from cfg.logger_config import logger
 from core.security.bans import norm_ip, norm_target
 from core.security.config import normalize_security_cfg, validate_security_cfg, parse_net
-from core.security.rules import RULE_DEFS, MODES
+from core.security.rules import RULE_DEFS, MODES, rule_keys
 
 REFRESH_SEC = 600
 
@@ -65,20 +65,32 @@ class SecurityAdmin:
         return self.set_cfg(cfg, save=save)
 
     def set_rule(self, rule_id: str, mode=None, count=None, window=None, pps=None, pps_window=None,
-                 save: bool = True) -> list:
+                 save: bool = True, service: str = '') -> list:
+        """ Values of a rule; with `service` the own values of that service (A3, created if missing). """
         if rule_id not in RULE_DEFS:
             return [(f'rules.{rule_id}', 'unknown rule')]
         if mode is not None and mode not in MODES:
             return [(f'rules.{rule_id}.mode', f'one of {MODES}')]
         cfg = self.get_cfg()
         ent = cfg['rules'][rule_id]
+        if service:
+            ent = ent.setdefault('per_service', {}).setdefault(str(service), {})
         for key, value in (('mode', mode), ('count', count), ('window', window), ('pps', pps),
                            ('pps_window', pps_window)):
             if value is not None:
-                if key in ('pps', 'pps_window') and key not in ent:
+                if key in ('pps', 'pps_window') and key not in rule_keys(rule_id):
                     return [(f'rules.{rule_id}.{key}', 'not a parameter of this rule')]
                 ent[key] = value
         return self.set_cfg(cfg, save=save)
+
+    def drop_rule_service(self, rule_id: str, service: str, save: bool = True) -> bool:
+        """ The service uses the values of the rule again. False: it had no own values. """
+        cfg = self.get_cfg()
+        per = (cfg['rules'].get(rule_id) or {}).get('per_service') or {}
+        if service not in per:
+            return False
+        del per[service]
+        return not self.set_cfg(cfg, save=save)
 
     def protect_add(self, net: str, note: str = '', save: bool = True) -> list:
         if parse_net(net) is None:
@@ -138,6 +150,13 @@ class SecurityAdmin:
 
     def unban(self, target, source='manual') -> bool:
         return self._engine.unban(target, source=source)
+
+    def login_unlock(self, service: str, call: str, source: str = 'manual') -> bool:
+        """ Lift the login wait of a call (sysop). False: the call had no failed logins. """
+        done = self._engine.logins.unlock(service, call)
+        if done:
+            self._engine.audit(service, 'login_unlock', call=call, source=source)
+        return done
 
     def reset_history(self, target) -> bool:
         return self._engine.bans.reset_history(target)

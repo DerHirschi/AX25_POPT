@@ -208,6 +208,12 @@ class ConnectionManager:
                                 stat_cfg_fallback='',   # station config to borrow (routing digi)
                                 ):
         """ Handels New Outgoing Connections for CLI and LINKS """
+        # Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never on air under the claimed
+        # call. Second line below the CLI rule (is_unproven_guest), also behind a local link.
+        from UserDB.rights_manager import fixed_rights_level
+        if link_conn is not None and fixed_rights_level(link_conn):
+            logger.warning(f'Outgoing connection for unproven guest {own_call} refused')
+            return False, 'Error: Not allowed'
         # Incoming Parameter Check
         if axip_add is None:
             axip_add = USER_DB.get_AXIP(dest_call)
@@ -353,9 +359,9 @@ class ConnectionManager:
                     ch_index=connection.ch_index
                 )
                 if 0 < connection.ch_index < SERVICE_CH_START:
-                    SOUND.new_conn_sound()
+                    self._sound().new_conn_sound()
                     speech = ' '.join(connection.to_call_str.replace('-', ' '))
-                    SOUND.sprech(speech)
+                    self._sound().sprech(speech, wait=False)
 
             self._gui.ch_status_update()
             self._gui.conn_btn_update()

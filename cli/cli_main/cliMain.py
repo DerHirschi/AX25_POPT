@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from UserDB.rights_manager import PRPRightsManager
+from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
@@ -11,6 +11,7 @@ from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
 from cli.cli_commands.cli_cmd_path import CliCmdPath
 from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
+from cli.cli_commands.cli_cmd_share import CliCmdShare
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
@@ -20,7 +21,8 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, \
+    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
@@ -28,6 +30,7 @@ from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
+from cli import station_texts
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
@@ -47,10 +50,45 @@ def split_cmd_line(data: bytes):
     return data, b''
 
 
+def split_frame_lines(data: bytes) -> list:
+    """ Lines of one frame, in order, each with its end of line (CR, LF or CRLF); empty lines left out.
+        A last piece without end of line is a line too (as before). [(line, rest after it), ...] """
+    data = bytes(data)
+    out, start, i, n = [], 0, 0, len(data)
+    while i < n:
+        ch = data[i]
+        if ch in (13, 10):
+            end = i + 1
+            if ch == 13 and data[end:end + 1] == b'\n':
+                end += 1
+            if data[start:i].strip():
+                out.append((data[start:end], data[end:]))
+            start = i = end
+            continue
+        i += 1
+    if data[start:].strip():
+        out.append((data[start:], b''))
+    return out
+
+
+def _norm_call(call) -> str:
+    """ 'md2xyz-0 ' -> 'MD2XYZ' (SSID 0 is the same station in AX.25) """
+    call = str(call or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
+BLOCKED_TEXT = '\r # No access\r'
+GUEST_NO_RADIO_TEXT = '\r # Guest: only local stations\r'   # CLI-55 (A): telnet guest, no C over a port     # L12: blocked station, before the disconnect
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
     prefix        = b'//'
+    # PRIO 25: several command lines in one frame run line by line (TNN). Only CLI types that
+    # switch it on (NODE); BOX (forward SID/FB lines) and MCAST stay as before until their owners agree.
+    split_frame_lines = False
+    max_frame_lines   = CLI_MAX_FRAME_LINES
     sw_id         = ''
     can_sidestop  = True
     new_aprs_msg_noty = False
@@ -103,6 +141,7 @@ class DefaultCLI(object):
         ('_aprs_chat_cmds',  CliCmdAprsChat,     'CLI_CMDS'),
         ('',                 None,               'CMDS_BELL'),
         ('_infos_cmds',      CliCmdInfos,        'CLI_CMDS'),
+        ('_share_cmds',      CliCmdShare,        'CLI_CMDS'),       # FS (file area, DEV-FileTransfer)
         ('_user_db_cmds',    CliCmdUserDB,       'CLI_CMDS'),
         ('_cli_cfg_cmds',    CliCmdCliCFG,       'CLI_CMDS'),
         ('_help_cmds',       CliCmdHelp,         'CLI_CMDS'),
@@ -119,9 +158,9 @@ class DefaultCLI(object):
         stat_cfg: dict              = connection.get_stat_cfg
         self._stat_cfg_index_call   = stat_cfg.get('stat_parm_Call', 'NOCALL')
 
-        self._c_text                = self.load_fm_file(self._stat_cfg_index_call + '.ctx')
         self._connection            = connection
         self._own_port              = connection.own_port
+        self._c_text                = self.load_station_text('ctx')
         self._port_handler          = connection.own_port.popt_handler
         # self.channel_index = self._connection.ch_index
         # self._gui                   = self._port_handler.get_gui()
@@ -225,6 +264,10 @@ class DefaultCLI(object):
         # Add Game State 20
         self._StateManager.add_state(self._game_cmds.own_state_id,
                                      self._game_cmds.game_state)
+        # ============================================
+        # Add file area State 30 (FS)
+        self._StateManager.add_state(self._share_cmds.own_state_id,
+                                     self._share_cmds.share_state)
         # ============================================
         # Add BayCom Auth State 50
         self._StateManager.add_state(self._BaycomAuth_srv.own_state_id,
@@ -400,32 +443,58 @@ class DefaultCLI(object):
         self._user_db_ent.Language    = int(lang_id)
 
     @property
+    def is_sysop_login(self) -> bool:
+        """ The station sysop: logged in with SYS. Needed for every sysop function outside the
+            routing (alias, converse host links, TNLOG, User-DB sysop view, DX alarm): the right
+            'routing_sysop' does not give them (L13, DEV-Rechte). """
+        return bool(self._BaycomAuth_srv.is_auth)
+
+    @property
     def is_sysop_auth(self) -> bool:
-        """ Node sysop (TNN issyso()): logged in with SYS, or the user has the right
-        'routing_sysop' (User-DB custom rights / right level, 'all' included) """
+        """ Node sysop of the ROUTING (TNN issyso()): logged in with SYS, or the user has the right
+        'routing_sysop' (User-DB custom rights / right level, 'all' included). Only for the routing
+        and IP commands (DEV-NetRom); everything else uses is_sysop_login (L13). """
         if self._BaycomAuth_srv.is_auth:
             return True
         check = getattr(self.rights_manager, 'is_cli_right', None)
         if not callable(check):
             return False
         try:
+            level = self._fixed_rights_level
+            if level:
+                return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False, level=level))
             return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False))
         except Exception as ex:
             logger.error(f'{self._logTag}rights check failed: {ex}')
             return False
 
+    @property
+    def _fixed_rights_level(self) -> str:
+        """ L3: a telnet guest gets the fixed level 'telnet_guest' (R-M2: not the N54 'guest' with
+        CONNECT), never the rights of the call it claims - also behind a local link or a sysop alias
+        (the level is bound to the connection, UserDB.rights_manager.fixed_rights_level). """
+        return fixed_rights_level(self._connection)
+
     ##################################
     # Rechte / CMD Update
     def get_allowed_cmds(self):
         if hasattr(self.rights_manager, 'get_allowed_cli_commands'):
+            kwargs = dict(is_auth=self._BaycomAuth_srv.is_auth)
+            level = self._fixed_rights_level
+            if level:
+                kwargs['level'] = level
             allowed = self.rights_manager.get_allowed_cli_commands(
                 self._connection.to_call_str,
                 self.cli_name,
-                is_auth=self._BaycomAuth_srv.is_auth
+                **kwargs
             )
             # GAME came after POKER: stored right tables only know POKER
             if 'POKER' in allowed and 'GAME' not in allowed:
                 allowed = list(allowed) + ['GAME']
+            # sysop commands (MESH, EXTPROC): never from a right level, only SYS login / own right
+            allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
+            allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
+                        if cmd in self._command_set and self._sysop_cmd_ok(right)]
             return [cmd for cmd in self._command_set if cmd in allowed]
 
         logger.error("CLI: PRP-Rechte Manager nicht gefunden. AttributeError")
@@ -553,6 +622,20 @@ class DefaultCLI(object):
         self._cmd = b''
         return False
 
+    def load_station_text(self, kind: str) -> str:
+        """ C-/bye-/info-text of the own station ('ctx', 'btx', 'itx', 'litx', 'atx') with its
+            variants (cli/station_texts.py: state, schedule, port); without a variant configuration
+            exactly load_fm_file('<Call>.<kind>') as before. """
+        call = self._stat_cfg_index_call
+        try:
+            getter = getattr(POPT_CFG, 'get_station_text_cfg', None)
+            cfg = getter(call) if callable(getter) else {}
+            port_id = getattr(getattr(self, '_own_port', None), 'port_id', None)
+            return station_texts.pick_text(cfg, call, kind, self.load_fm_file, port_id=port_id)
+        except Exception as ex:      # never lose the text because of a variant configuration
+            logger.error(self._logTag + f"station text variant failed ({kind}): {ex!r}")
+            return self.load_fm_file(station_texts.file_name(call, kind))
+
     def load_fm_file(self, filename: str):
         file_n = CFG_data_path + \
                  CFG_usertxt_path + \
@@ -573,6 +656,9 @@ class DefaultCLI(object):
                         sys_pw_parm=self._user_db_ent.sys_pw_parm,
                         sys_pw=self._user_db_ent.sys_pw,
                         login_cmd=login_cmd,
+                        pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
+                        expected_call=self._to_call_str,
+                        legacy_prompt=True,         # manual SYS login: old PoPT prompt without call ok
                     )
                     self.send_output(self._sys_login.start(), env_vars=False)
                     self.change_cli_state(3)
@@ -586,13 +672,32 @@ class DefaultCLI(object):
             return False
         if not self._user_db_ent.sys_pw_autologin:
             return False
+        # Only on our own outgoing connections (review R17b M3): a station with a faked call must
+        # never get an answer to a challenge it chose (relay login / MD5 oracle).
+        if not self._auto_login_allowed():
+            return False
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
             sys_pw=self._user_db_ent.sys_pw,
+            pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
+            expected_call=self._to_call_str,
         )
         self._sys_login.attempts = 1
         self.change_cli_state(6)
         return True
+
+    def _auto_login_allowed(self) -> bool:
+        """ Auto login only on our own outgoing connection (r18 _is_outgoing) to the call the user
+            chose. A node on the way can fake '*** connected to <call>' and switch to_call_str:
+            conn.requested_call (DEV-AX25) must then be that call (SECURITY>CLI-5, KOORDINATION>CLI-52 d).
+            A connection without requested_call (e.g. NET/ROM L4 until DEV-NetRom has it) keeps the
+            r18 rule (review R19 MUSS 1). """
+        if not self._is_outgoing():
+            return False
+        wanted = getattr(self._connection, 'requested_call', None)
+        if not isinstance(wanted, str):
+            return True
+        return _norm_call(wanted) == _norm_call(self._to_call_str) != ''
 
     # Software ID
     def _get_own_identy_str(self):
@@ -601,7 +706,7 @@ class DefaultCLI(object):
             # Kein CLI TYP
             return ""
         unknown = '?'
-        didadit = ''  # True = 'D'
+        didadit = 'D' if self._didadit_rx_ok() else ''   # 'D': we receive DIDADIT (only in {..} IDs, not BBS SIDs)
         txt_enc = '4'  # UTF-8
         if self._user_db_ent:
             if self._user_db_ent.Name:
@@ -613,6 +718,16 @@ class DefaultCLI(object):
                     logger.error(f"KeyERROR STATION_ID_ENCODING_REV (constant.py): {self._user_db_ent.Encoding}")
         flag = txt_enc + didadit + unknown
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
+
+    @staticmethod
+    def _didadit_rx_ok() -> bool:
+        """ DIDADIT reception possible (ft_cfg rx_enabled); import here: the CLI must not need the FT core """
+        try:
+            from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+            return bool(load_ft_cfg().get('rx_enabled', True))
+        except Exception as e:      # never break the station ID for the FT configuration
+            logger.debug(f"station ID: DIDADIT flag not set ({e})")
+            return False
 
     def _set_user_db_software_id(self):
         if self._user_db_ent:
@@ -784,7 +899,7 @@ class DefaultCLI(object):
         # CMD Input for No User Terminals ( Node ... )
         ret = self._find_cmd()
         if self._crone_state_index not in [100] and \
-                self.state_index not in [2, 4, 8, 10, 20]:  # Not Quit| 8 = BBS send msg, 10 = APRS Chat, 20 = Game
+                self.state_index not in [2, 4, 8, 10, 20, 30]:  # Not Quit| 8 = BBS send msg, 10 = APRS Chat, 20 = Game, 30 = FS
             if self.skip_prompt:
                 self.skip_prompt = False
             else:
@@ -822,6 +937,8 @@ class DefaultCLI(object):
             ret = self._connect_local()
             if ret is not None:
                 return ret
+        if self.is_unproven_guest():
+            return GUEST_NO_RADIO_TEXT
         self._decode_param()
         if not self._parameter:
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
@@ -938,6 +1055,8 @@ class DefaultCLI(object):
         if expansion:
             words = expansion.split(' ')
             enc = self._encoding[0]
+            if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()) and self.is_blocked_incoming():
+                return '\r # No access\r'       # L12: never a way out for a blocked station
             if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()):
                 params = self._parameter
                 self._parameter = [words[1].upper().encode(enc, 'ignore')]
@@ -968,6 +1087,66 @@ class DefaultCLI(object):
             self._parameter = params
         return None
 
+    def _mesh_console_ok(self) -> bool:
+        """ MESH (sysop mesh chat): SYS login, or the right 'mesh_console' (checked by cli_cmd_mesh) """
+        return self._sysop_cmd_ok(CLI_RIGHT_MESH_CONSOLE)
+
+    def _sysop_cmd_ok(self, right: str = '') -> bool:
+        """ Sysop command (CLI_SYSOP_ONLY_CMDS): SYS login, or - if the command has one - its own right
+            of the call; never for a telnet guest (the call is only claimed). Errors: no access. """
+        if self.is_sysop_login:
+            return True
+        if not right or self.is_unproven_guest():
+            return False
+        check = getattr(self.rights_manager, 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            return check(self._connection.to_call_str, right, False) is True
+        except Exception as ex:
+            logger.error(f'{self._logTag}sysop right check failed ({right}): {ex}')
+            return False
+
+    def is_unproven_guest(self) -> bool:
+        """ Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never a connect over a port, it
+            would send on air under the claimed call. Local stations (local_link) stay allowed.
+            TelnetPort sets conn.fixed_rights_level; a port that knows guests (is_guest_user) but
+            cannot answer counts as guest. Radio guests (N54) are not affected. """
+        conn = self._connection
+        level = getattr(conn, 'fixed_rights_level', '')
+        if isinstance(level, str) and level:
+            return True
+        check = getattr(getattr(conn, 'own_port', None), 'is_guest_user', None)
+        if not callable(check):
+            return False
+        try:
+            return check(conn) is True
+        except Exception as ex:
+            logger.error(f'{self._logTag}guest check failed: {ex}')
+            return True
+
+    def is_blocked_incoming(self) -> bool:
+        """ L12 (DEV-Rechte): an incoming connection of a blocked station (global block list or
+            User-DB 'blocked', base call and SSID) gets no CLI. Own outgoing connections are never
+            checked. rights_manager.is_blocked (DEV-UserDB 48044140) if there, else the same two
+            sources directly. Errors count as not blocked (logged): access as before. """
+        conn = self._connection
+        if getattr(conn, 'is_incoming_conn', False) is not True:
+            return False
+        call = str(getattr(conn, 'to_call_str', '') or '')
+        rights = self.rights_manager
+        try:
+            fnc = getattr(rights, 'is_blocked', None)
+            if callable(fnc):
+                return bool(fnc(call))
+            block_list = [str(c).upper() for c in (rights._global_rights.get('block_list', []) or [])]
+            if call.upper() in block_list or call.upper().split('-')[0] in block_list:
+                return True
+            return bool(rights._get_user_prop(call, 'blocked', False))
+        except Exception as ex:
+            logger.error(self._logTag + f"block check of {call} failed: {ex!r}")
+            return False
+
     def _cmd_connect_exclusive(self):
         return self._cmd_connect(exclusive=True)
 
@@ -982,7 +1161,7 @@ class DefaultCLI(object):
         self.cli_conn_cleanup()
         conn_dauer = get_time_delta(self.time_start)
         ret = f"\r # {self._getTabStr_CLI('time_connected')}: {conn_dauer}\r\r"
-        ret += self.load_fm_file(self._stat_cfg_index_call + '.btx') + '\r'
+        ret += self.load_station_text('btx') + '\r'
         self.send_output(ret, env_vars=True)
         self._crone_state_index = 100  # Quit State
         return ''
@@ -1074,7 +1253,41 @@ class DefaultCLI(object):
     ##############################################
     def cli_exec(self, inp=b''):
         """ Exec on RX """
-        self._raw_input = bytes(inp)
+        data = bytes(inp)
+        if not self._splits_frame():
+            self._exec_input(data)
+            return
+        lines = split_frame_lines(data)
+        if not lines:
+            self._exec_input(data)
+            return
+        # PRIO 25 (TNN): several lines in one frame run line by line, in order, empty lines skipped
+        for nr, (line, rest) in enumerate(lines):
+            if nr >= self.max_frame_lines:
+                logger.debug(self._logTag + f"CLI: more than {self.max_frame_lines} lines in a frame, rest dropped")
+                self.send_output(f'\r # Max. {self.max_frame_lines} lines per frame\r', env_vars=False)
+                return
+            # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
+            self._exec_input(line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line)
+            new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self and new_cli is not None:
+                # e.g. CONV: the rest of the frame belongs to the new CLI, unchanged
+                if rest:
+                    new_cli.cli_exec(rest)
+                return
+            if self._crone_state_index == 100 or self.state_index != 1:
+                # quit, blocked, or a dialog started (SYS login, connect ...): the rest unchanged to
+                # the dialog in one piece, as before; never more commands
+                if rest and self._crone_state_index != 100 and self.state_index not in (4, 5):
+                    self._exec_input(rest)
+                return
+
+    def _splits_frame(self) -> bool:
+        """ Line by line only for a CLI without prefix that allows it, in the command state (1) """
+        return self.split_frame_lines and not self.prefix and self.state_index == 1
+
+    def _exec_input(self, data: bytes):
+        self._raw_input = bytes(data)
         ret = self._StateManager.state_exec()
         if ret:
             self.send_output(ret, env_vars=False)
@@ -1100,19 +1313,28 @@ class DefaultCLI(object):
         self._CliMonitor.cleanup()
         # ====== Games (seat is kept for a while, see GameManager.GRACE)
         self._game_cmds.cleanup()
+        # ====== File area (FS)
+        self._share_cmds.cleanup()
 
     ########################################################
     # States
     def _s0(self):  # C-Text
+        # An auto login prepared while the connection still looked outgoing (direction set late)
+        # must not stay: it would block a manual SYS and could answer later (review R19).
+        if self._sys_login is not None and not self._auto_login_allowed():
+            self._sys_login = None
         ret = self._get_own_identy_str() + '\r'
         ret += self._c_text
 
+        # ====== Blocked station (global block list or User-DB): no C-text, disconnect (L12).
+        # State 5 (nothing) first: until the send buffer is empty and the link is down, no input
+        # of the station runs (review R19 MUSS 2).
+        if self.is_blocked_incoming():
+            self.change_cli_state(5)
+            self.send_output(BLOCKED_TEXT, env_vars=False)
+            self._crone_state_index = 100  # Quit State
+            return ''
         self.change_cli_state(1)
-        # ====== No Remote Access = Disco ....
-        #if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
-        #    self.send_output(ret, env_vars=True)
-        #    self._crone_state_index = 100  # Quit State
-        #    return ''
 
         ret += self._aprs_chat_cmds.aprs_cText_noty()
         if self.cli_name != CLI_TYP_SYSOP:
@@ -1206,8 +1428,18 @@ class DefaultCLI(object):
         """ Do nothing / No Remote"""
         return ""
 
+    def _is_outgoing(self) -> bool:
+        """ Read at run time: NET/ROM L4 sessions get their direction only after the CLI was built. """
+        return getattr(self._connection, 'is_incoming_conn', True) is False
+
     def _s6(self):
         """ Auto Sys Login """
+        if self._sys_login is not None and not self._auto_login_allowed():
+            # Incoming connection (review R18 M3b): never answer, no MD5 oracle / relay login.
+            # Normal start with C-text instead (state 0).
+            self._sys_login = None
+            self.change_cli_state(0)
+            return self._StateManager.state_exec()
         if self._sys_login is None:
             # print(1)
             self.change_cli_state(1)
@@ -1226,7 +1458,7 @@ class DefaultCLI(object):
         res = self._sys_login.step(inp)
         if not res:
 
-            if self._sys_login.fail_counter > 20:
+            if self._sys_login.fail_counter >= BaycomLogin.MAX_WAIT_BLOCKS:
                 del self._sys_login
                 self._sys_login = None
                 # print("Priv: Failed !")

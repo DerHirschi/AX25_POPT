@@ -335,6 +335,9 @@ class ConfigTransferTab(ttk.Frame):
         text = self._get('cfg_import_done').format(result['backup'])
         if result['restart']:
             text += '\n' + self._get('cfg_restart_hint')
+        if result.get('review'):
+            # imported external programs come without autostart (DEV-Direwolf)
+            text += '\n' + self._get('dw_import_review').format(', '.join(result['review']))
         self._sys_msg(text)
         messagebox.showinfo(self._get('cfg_import_title'), text, parent=self)
         # the other tabs still hold the old values: rebuild them (this tab included)

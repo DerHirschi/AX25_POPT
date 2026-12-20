@@ -9,7 +9,8 @@
 #   sudo -u popt python3 -m venv /opt/popt/venv
 #   sudo -u popt /opt/popt/venv/bin/python -m pip install -r /opt/popt/requirements.txt
 #   sudo -u popt cp /opt/popt/doc/Scripts/update_popt.sh /opt/popt/update_popt.sh
-#   cd /opt/popt && sudo -u popt /opt/popt/venv/bin/python PoPT.py --nogui --setup     (asks on the console)
+#   sudo -u popt sh -c 'cd /opt/popt && ./venv/bin/python PoPT.py --nogui --setup'      (asks on the console)
+#   (/opt/popt is mode 750: an admin cannot cd into it, so every step inside runs as popt)
 #   sudo cp /opt/popt/doc/Scripts/popt.service /etc/systemd/system/popt.service
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now popt.service

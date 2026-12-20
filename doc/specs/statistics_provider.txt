@@ -35,10 +35,13 @@ Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
   MetricDef(id, title_key, unit, kind, entity_type, resolutions, ratio_of,
             cli_label, public)
       unit:  count bytes bytes_s percent ms s distance temperature pressure
-             wind rain humidity text time
+             wind rain humidity text time number
+             (number: Dezimalzahl ohne Einheit, z. B. Systemlast; count
+             zeigt Tabellen ganzzahlig)
       kind:  counter (Summe je Eimer) | gauge (min/mean/max) | peak (max)
              | ratio (ratio_of = [Zähler, Nenner])
-      entity_type: None | port | link | node | station | service | bbs
+      entity_type: None | port | link | node | station | service | bbs | sensor
+             | host_sensor  (das Fenster merkt die Auswahl je Anbieter und Typ)
       cli_label: höchstens 12 ASCII-Zeichen (CLI-Spaltenkopf)
   ColumnDef(id, title_key, unit, cli_label)
   TableDef(id, title_key, columns, default_sort, entity_type, public)
@@ -111,6 +114,11 @@ Regeln
       (GUI: mit after() übergeben). kind: series(query) | table(table_id,
       start, end, …) | kpis(start, end, public_only) | events(start, end,
       kinds, public_only) | snapshot
+  hub.lookup(kind, id, callback=None, max_age=30, **args) -> (result, queued)
+      Wie cached(), sagt zusätzlich, ob noch etwas kommt: queued True =
+      callback folgt genau einmal (None, wenn der Anbieter scheiterte; nach
+      stop() nicht mehr); False = Ergebnis frisch, kein callback. So braucht
+      ein Fenster keine Fristen für ausstehende Aufträge.
   hub.start() / hub.stop(timeout=2.0)   Thread „StatisticsHub“; stop kommt
                                         innerhalb der Zeitgrenze zurück
   hub.export_csv(fileobj, SeriesSet|Table, dialect, labels)
@@ -159,9 +167,13 @@ Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
 Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
 Eigentümer):
   routing   core/routing/stat_provider.py        DEV-NetRom   order 30
+  aprs      ax25aprs/aprs_stat_provider.py       DEV-APRS     order 50
+            (public: WX-Daten senden die Stationen offen aus)
   mcast     ax25/ax25_ports/mcast/stat_provider.py DEV-Multicast order 60
   security  core/security/stat_provider.py       DEV-Security order 70
             (doc/specs/security_api.txt)
+  sensors   automation/stat_provider.py          DEV-Plan-Automation order 80
+            (entity_type sensor, host_sensor)
 
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
@@ -180,7 +192,13 @@ Auswahl der Entitäten
 
 PanelDef.options
   by_entity: True     timeseries: eine Linie je (Metrik, Entität) statt der
-                      Summe; Legende = Entity.label
+                      Summe; Legende = Entity.label. Farbe = Platz der
+                      Entität in der Auswahlliste, also in allen Diagrammen
+                      der Ansicht gleich; bei mehreren Metriken unterscheidet
+                      die Strichart (durchgezogen, gepunktet, Strich-Punkt) die
+                      Metrik (gestrichelt bleibt dem Vergleich)
+                      bar: Balken je Entität gestapelt (nur refs[0]),
+                      gleiche Farben wie die Linien
   events: [kind, …]   senkrechte Marken der Ereignisse dieser Arten im
                       Zeitraum (hub.events des Anbieters, nur gewählte
                       Entitäten); severity alarm = rot, warn = gelb;
@@ -201,3 +219,20 @@ histogram
   refs[0] ist eine Tabellen-Id (wie pie). Spalte 0 = Text (Entität), die
   übrigen Spalten = Klassen mit Anzahlen; Achsenbeschriftung = cli_label der
   Spalte (sonst Text von title_key). Gruppierte Balken je Zeile.
+
+Anordnung (Fenster)
+  Kennzahlen und Tabellen über volle Breite, Diagramme zu zweit nebeneinander.
+  Passen die Panels nicht in die Höhe, rollt der Bereich (Mausrad, außer über
+  Tabellen); jedes Panel behält seine Mindesthöhe. Bei genug Platz wachsen
+  Diagramme doppelt so stark wie Tabellen. Achsen mit Einheit count zeigen nur
+  ganze Zahlen. heatmap: die Farbskala nennt Metrik, Einheit und ob je Stunde
+  summiert oder gemittelt wird.
+
+Werkzeugleiste der Diagramme (PRIO 24)
+  Jedes Diagramm-Panel hat oben rechts gui/plots/compact_toolbar.CompactToolbar
+  (Zurück, Verschieben, Vergrößern, Speichern). Anbieter müssen dafür nichts
+  liefern. Ein vom Nutzer vergrößerter Ausschnitt bleibt über das Aktualisieren
+  erhalten, solange Typ, Zahl und Abstand der Buckets gleich sind. Während
+  Vergrößern/Verschieben aktiv ist, ist die Zeitraumwahl durch Ziehen aus.
+  Der Baustein ist für andere Fenster gedacht (APRS-Wettergraphen): Nutzung
+  siehe Modultext.

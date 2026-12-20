@@ -40,6 +40,7 @@ CONN_HIST_PICKLE_KEEP = 500     # entries kept in popt_cfg.popt while the databa
 CONN_HIST_PENDING_MAX = 10000   # entries waiting for the database; above: back to popt_cfg.popt
 CONN_HIST_RETRY_MAX   = 60      # s, longest wait between two tries after write errors
 CONN_HIST_SINGLE_AFTER = 3      # failed block writes, then entry by entry
+CONN_HIST_SINGLE_GIVE_UP = 3    # entry by entry: failures in a row without success, then stop and wait
 CONN_HIST_PAGE        = 500     # rows per database page (load_conn_hist)
 CONN_HIST_ALL         = 10 ** 9  # "no limit" for conn_hist_page
 _TIME_FORMATS         = ('%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %H:%M:%S')
@@ -172,6 +173,10 @@ class MH(MHList):
 
     def get_bandwidth(self, port_id, baud=1200):
         return self.port_statistic.get_bandwidth(port_id, baud)
+
+    def get_bandwidth_all(self, bauds: dict) -> tuple:
+        """ (generation, {port_id: load % per 10 s, oldest first}), see PortStatistic.get_bandwidth_all """
+        return self.port_statistic.get_bandwidth_all(bauds)
 
     #########################
     # Connection History (Autosave V2, S3b; table ConnHistory: sql_db/db_conn_hist.py, DEV-DB)
@@ -321,33 +326,22 @@ class MH(MHList):
         try:
             if single:
                 # a block failed several times: one by one, so one entry the database refuses does not block
-                # the others. Refused while others went in: that entry is the problem, not the database.
+                # the others
                 if reset:
                     sql_db.conn_hist_delete_all()
                     reset = False
-                written = 0
-                for ent in todo:
-                    try:
-                        sql_db.conn_hist_insert(ent)
-                        written += sql_db.db is not None
-                    except Exception as ex:
-                        error = ex
-                        bad.append(ent)
-                if not written and bad:
-                    raise error
-                if sql_db.db is not None:
-                    todo = []
+                todo, bad, error = self._conn_hist_write_single(sql_db, todo)
             else:
                 with sql_db.transaction():
                     if reset:
                         sql_db.conn_hist_delete_all()
                     for ent in todo:
                         sql_db.conn_hist_insert(ent)
-            ok = sql_db.db is not None
+                if sql_db.db is not None:               # else: connection lost, nothing stored
+                    todo = []
+            ok = sql_db.db is not None and not todo
         except Exception as ex:
-            ok, error = False, ex
-        if not ok:
-            bad = []                                    # kept in todo, tried again
+            ok, error, bad = False, ex, []              # all of todo is tried again
         with self._conn_hist_lock:
             self._conn_hist_flush = []
             if self._conn_hist_db is not sql_db:        # switched to popt_cfg.popt meanwhile (took todo)
@@ -364,7 +358,7 @@ class MH(MHList):
                 self._conn_hist_reset = self._conn_hist_reset or reset
                 self._conn_hist_fails += 1
                 self._conn_hist_retry_at = time.monotonic() + min(
-                    CONN_HIST_RETRY_MAX, 2 ** (self._conn_hist_fails - 1))
+                    CONN_HIST_RETRY_MAX, 2 ** min(self._conn_hist_fails - 1, 10))
                 if sql_db.db is None:
                     logger.error("MH: Conn-History: database gone, history kept in popt_cfg.popt again")
                     self._conn_hist_to_pickle_mode()
@@ -376,6 +370,30 @@ class MH(MHList):
             log_throttled(logger, logging.ERROR, 'mh_conn_hist_db',
                           f"MH: Conn-History: {len(todo)} entries not written to the database "
                           f"(try {self._conn_hist_fails}): {error!r}")
+
+    @staticmethod
+    def _conn_hist_write_single(sql_db, todo: list) -> tuple:
+        """ Entry by entry: (entries to try again, entries the database refuses, last error).
+        Refused while others went in: that entry is the problem, not the database. CONN_HIST_SINGLE_GIVE_UP
+        failures in a row: stop (each failure is an ERROR line of the database layer), try again later. """
+        streak, bad, written, error = [], [], 0, None
+        for i, ent in enumerate(todo):
+            try:
+                sql_db.conn_hist_insert(ent)
+            except Exception as ex:
+                error = ex
+                streak.append(ent)
+                if len(streak) >= CONN_HIST_SINGLE_GIVE_UP:
+                    return streak + todo[i + 1:], bad, error
+                continue
+            if sql_db.db is None:                       # database gone: this one is not stored either
+                return streak + todo[i:], bad, error
+            written += 1
+            bad += streak
+            streak = []
+        if written:
+            return [], bad + streak, error
+        return streak, bad, error
 
     def _conn_hist_query(self, query, keep) -> list:
         """ Entries of query(sql_db) plus entries not yet in the database that pass keep(), oldest

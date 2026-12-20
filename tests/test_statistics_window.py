@@ -308,5 +308,22 @@ class TestPortViewsRender(unittest.TestCase):
         self.assertEqual(self.win.model.period_name, '')
 
 
+
+class TestRawCell(unittest.TestCase):
+    def test_number_keeps_decimals_count_does_not(self):
+        from gui.plots.statistic.panels import raw_cell
+        self.assertEqual(raw_cell(1.37, 'number'), '1.4')
+        self.assertEqual(raw_cell(1.37, 'count'), '1')
+        self.assertEqual(raw_cell(None, 'number'), '–')
+
+    def test_text_in_number_column_does_not_raise(self):
+        from gui.plots.statistic.panels import raw_cell
+        for unit in ('s', 'ms', 'percent', 'humidity', 'count', 'bytes', 'number'):
+            self.assertEqual(raw_cell('', unit), '')                  # e.g. total row of a table
+            self.assertEqual(raw_cell('Total', unit), 'Total')
+        self.assertEqual(raw_cell(float('inf'), 'count'), 'inf')
+        self.assertEqual(raw_cell(2.25, 's'), '2.2')
+
+
 if __name__ == '__main__':
     unittest.main()
