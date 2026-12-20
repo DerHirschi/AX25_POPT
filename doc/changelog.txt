@@ -18,6 +18,9 @@ Neu:
 Fixes:
 - APRS-Bake: Variablen wie $time wurden nur beim ersten Senden ersetzt. Danach ging immer derselbe Text raus
   (bis zum nächsten Speichern der Baken-Einstellungen). Jetzt wird bei jedem Senden neu ersetzt.
+- 1-Wire: Die Messwerte stehen nur noch im Speicher und nicht mehr in der Konfiguration. Sie wurden aus einem
+  Thread ohne Sperre hineingeschrieben und landeten im Autosave. Bis zur ersten Messung nach dem Start (ca. 10 s)
+  zeigt $1wire-<n> „n/a“ statt eines alten gespeicherten Werts.
 - GPIO: Die Aufgaben der GPIO-Funktionen stauten sich ohne GUI ab 3 Pins (mit GUI ab 6) in einer
   Warteschlange ohne Grenze. Folgen waren wachsende Verzögerung und wachsender Speicher. Jetzt wartet je Pin
   höchstens eine Aufgabe.
