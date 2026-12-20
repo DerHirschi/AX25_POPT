@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (mesh, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Mesh-Chat (Sysop)
+@syntax MESH
+@syntax MESH <port>
+@syntax MESH <port> S <text>
+@syntax MESH <port> D <call> <text>
+Ohne Port: die Mesh-Ports (Meshtastic, MeshCore) mit ihrem Zustand.
+Mit Port: die letzten 20 Zeilen des Mesh-Chats dieses Ports.
+S sendet einen Text in den Kanal, D eine Direktnachricht an ein Rufzeichen
+aus der Knotentabelle des Ports. Beides geht nur, wenn die Textbrücke in
+den Port-Einstellungen eingeschaltet ist.
+Nur nach dem Sysop-Login (SYS) oder mit dem Recht 'mesh_console'.
+Nachrichtentexte kommen nie ins CLI-Log.

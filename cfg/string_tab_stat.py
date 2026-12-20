@@ -45,6 +45,8 @@ _DE_EN = {
     'stat_win_ev_area': ('Bereich', 'Area'),
     'stat_win_ev_text': ('Ereignis', 'Event'),
     'stat_win_zoom_hint': ('Im Graph ziehen: Zeitraum wählen', 'Drag in a chart: choose the period'),
+    'stat_win_hour_sum': ('Summe je Stunde', 'sum per hour'),
+    'stat_win_hour_mean': ('Mittel je Stunde', 'mean per hour'),
     # BW plot in the main window side frame (gui/guiMain/frames/guiMain_BwPlotFrame.py)
     'stat_bw_now': ('jetzt', 'now'),
     'stat_bw_tab': ('Last', 'Load'),
