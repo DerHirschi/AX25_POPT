@@ -4,6 +4,7 @@ from cfg.constant import VER
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.one_wire_fnc import get_1wire_value
+from automation.sensors import replace_sensor_vars
 from fnc.str_fnc import get_timedelta_CLIstr, str_to_datetime
 
 """
@@ -250,6 +251,10 @@ def replace_StringVARS(input_string: str,
     if port_handler and not user_db:
         user_db = port_handler.get_userDB()
 
+    # Sensors (DEV-Automation S3): before the system variables ('$uptimeSys' vs '$uptime'), longest first
+    input_string = replace_sensor_vars(input_string)
+    if '$' not in input_string:
+        return input_string
     # PoPT System
     for key, fnc in STRING_VARS.items():
         if not key in input_string:
@@ -262,7 +267,7 @@ def replace_StringVARS(input_string: str,
                                                      user_db=user_db))
     # 1-Wire
     wire_cfg = POPT_CFG.get_1wire_sensor_cfg()
-    for key in wire_cfg.keys():
+    for key in sorted(wire_cfg.keys(), key=len, reverse=True):    # '$1wire-10' before '$1wire-1'
         if not key in input_string:
             continue
         val = get_1wire_value(key)          # runtime value (W1), not stored in the config

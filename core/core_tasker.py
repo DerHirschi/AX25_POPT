@@ -7,7 +7,6 @@ from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
-from fnc.one_wire_fnc import oneWire_task, is_1wire_device
 
 
 class PoPTCoreTasker:
@@ -27,7 +26,6 @@ class PoPTCoreTasker:
         """"""
         self._tasker_th: threading.Thread or None = None  # Non GUI Main Thread
         """"""
-        self._1wire_timer       = time.time() + 10  # + 10 Sec, give some time to Init the rest
         self._task_timer_05sec  = time.time() + 0.5
         self._task_timer_1sec   = time.time() + 1
         self._task_timer_2sec   = time.time() + 2
@@ -131,7 +129,6 @@ class PoPTCoreTasker:
             """"""
             self._add_task_to_q(self._port_watchdog_task)
             self._add_task_to_q(self._mh_task)
-            self._add_task_to_q(self._tasker_1wire)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
             self._add_task_to_q(self._converse_task)
@@ -251,21 +248,5 @@ class PoPTCoreTasker:
         if hasattr(cliMon_manager, 'tasker'):
             cliMon_manager.tasker()
 
-    ##############################################################
-    # 1Wire TextVars
-    def _tasker_1wire(self):
-        if time.time() < self._1wire_timer:
-            return
-        if not is_1wire_device():
-            self._1wire_timer = time.time() + 600
-            return
-        sensor_cfg = POPT_CFG.get_1wire_sensor_cfg()
-        if not sensor_cfg:
-            self._1wire_timer = time.time() + 30
-            return
-        th_name = "oneWire_task"
-        if not self._thread_manager().is_alive_thread(th_name):
-            update_1wire_th = threading.Thread(target=oneWire_task, name=th_name)
-            self._thread_manager().add_thread(update_1wire_th)
-            self._1wire_timer = time.time() + POPT_CFG.get_1wire_loop_timer()
+    # 1-Wire: read in the sensor thread 'popt_sensors' (automation/sensors.py, DEV-Automation S3)
 

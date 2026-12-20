@@ -1,0 +1,485 @@
+"""
+Sensor store and sensor sources (DEV-Automation S3). Tk-free, standard library only.
+
+All sensors write into ONE runtime store (value, kind, source, time, status); nothing goes
+into the config. Values are stored metric (°C, hPa, %, s), display and $Var convert with
+cfg/units.py. The sources are read in the thread 'popt_sensors', never in the GUI thread
+(1-Wire takes ~800 ms per DS18B20).
+
+Names (plan F6): fixed for system values, free for sensors, old 1-Wire names stay valid
+
+    $cpuTemp $load $memFree $diskFree $uptimeSys      system (CpuTempSource, SystemSource)
+    $sens.<device>.temp | .press | .hum                Kernel IIO, e.g. $sens.bme280.temp
+    $gpio<pin>                                         GPIO input, logical 0/1
+    $1wire-<n>                                         1-Wire DS18B20 (as before)
+
+A $Var gives the bare number in the display unit (°F/inHg if imperial), no unit sign:
+beacons stay plain ASCII, same as 1-Wire before. 'n/a' if there is no current value.
+
+    STORE                         the store (module wide, thread safe)
+    SensorManager(sources).start() / .stop()
+    replace_sensor_vars(text)     used by cli/StringVARS before the system variables
+"""
+import glob
+import logging
+import os
+import re
+import shutil
+import threading
+import time
+
+from cfg import units
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+# kinds and how they are shown
+TEMPERATURE = 'temperature'     # °C
+PRESSURE = 'pressure'           # hPa
+HUMIDITY = 'humidity'           # % rel.
+PERCENT = 'percent'             # %
+LOAD = 'load'                   # load average
+DURATION = 'duration'           # s
+LEVEL = 'level'                 # 0/1
+
+OK = 'ok'
+ERROR = 'error'
+STALE_FACTOR = 3                # a value older than 3 intervals is not shown any more
+
+SYS_PATH = '/sys'
+PROC_PATH = '/proc'
+
+
+class Reading:
+    __slots__ = ('name', 'value', 'kind', 'source', 'time', 'status', 'max_age')
+
+    def __init__(self, name, value, kind, source, ts, status=OK, max_age=None):
+        self.name = name
+        self.value = value
+        self.kind = kind
+        self.source = source
+        self.time = ts
+        self.status = status
+        self.max_age = max_age
+
+    def to_dict(self) -> dict:
+        return {k: getattr(self, k) for k in self.__slots__}
+
+
+class SensorStore:
+    """ {name: Reading}, thread safe """
+
+    def __init__(self, clock=time.time):
+        self._lock = threading.Lock()
+        self._data = {}
+        self._clock = clock
+
+    def set(self, name: str, value, kind: str, source: str, max_age=None):
+        with self._lock:
+            self._data[name] = Reading(name, value, kind, source, self._clock(), OK, max_age)
+
+    def mark_error(self, source: str):
+        """ the source failed: its values stay, status 'error' (they age out with max_age) """
+        with self._lock:
+            for rd in self._data.values():
+                if rd.source == source:
+                    rd.status = ERROR
+
+    def drop_source(self, source: str, keep=()):
+        """ remove the values of a source that are not in `keep` (sensor gone / renamed) """
+        with self._lock:
+            for name in [n for n, rd in self._data.items() if rd.source == source and n not in keep]:
+                del self._data[name]
+
+    def get(self, name: str):
+        with self._lock:
+            return self._data.get(name)
+
+    def value(self, name: str):
+        """ current value or None (missing or too old) """
+        rd = self.get(name)
+        if rd is None or rd.value is None:
+            return None
+        if rd.max_age is not None and self._clock() - rd.time > rd.max_age:
+            return None
+        return rd.value
+
+    def names(self) -> list:
+        with self._lock:
+            return sorted(self._data)
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {n: rd.to_dict() for n, rd in self._data.items()}
+
+    def clear(self):
+        with self._lock:
+            self._data.clear()
+
+
+STORE = SensorStore()
+
+
+# ---------------------------------------------------------------------------- display
+def _duration(sec) -> str:
+    sec = int(sec)
+    days, rest = divmod(sec, 86400)
+    hours, rest = divmod(rest, 3600)
+    if days:
+        return f"{days}d,{hours}h"
+    return f"{hours}h,{rest // 60}m"
+
+
+def display_value(value, kind: str, cfg=None) -> str:
+    """ bare number in the display unit (no unit sign); 'n/a' for None """
+    if value is None:
+        return 'n/a'
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return 'n/a'
+    if kind == TEMPERATURE:
+        return f"{units.to_display_temperature(value, cfg):.1f}"
+    if kind == PRESSURE:
+        if units.is_imperial(cfg):
+            return f"{units.to_display_pressure(value, cfg):.2f}"
+        return f"{value:.1f}"
+    if kind in (HUMIDITY, PERCENT):
+        return f"{value:.0f}"
+    if kind == LOAD:
+        return f"{value:.2f}"
+    if kind == DURATION:
+        return _duration(value)
+    if kind == LEVEL:
+        return '1' if value else '0'
+    return f"{value:g}"
+
+
+def display_unit(kind: str, cfg=None) -> str:
+    return {
+        TEMPERATURE: units.temperature_unit(cfg),
+        PRESSURE: units.pressure_unit(cfg),
+        HUMIDITY: '%',
+        PERCENT: '%',
+    }.get(kind, '')
+
+
+FIXED_NAMES = ('cpuTemp', 'load', 'memFree', 'diskFree', 'uptimeSys')
+# a sensor variable without a sensor (not there, not read yet) -> 'n/a', not the bare name in a beacon
+_MISSING = re.compile(r'\$(?:sens\.[a-z0-9_-]+\.(?:temp|press|hum)|gpio\d+|' +
+                      '|'.join(FIXED_NAMES) + r')(?![A-Za-z0-9_-])')
+
+
+def replace_sensor_vars(text: str, store: SensorStore = None, cfg=None) -> str:
+    """ '$name' -> display value. Longest names first, so '$1wire-1' does not eat '$1wire-10'
+    and '$uptimeSys' is replaced before the system variable '$uptime' sees it. """
+    if '$' not in text:
+        return text
+    store = store or STORE
+    for name in sorted(store.names(), key=len, reverse=True):
+        key = '$' + name
+        if key not in text:
+            continue
+        rd = store.get(name)
+        kind = rd.kind if rd else ''
+        text = text.replace(key, display_value(store.value(name), kind, cfg))
+    if '$' in text:
+        text = _MISSING.sub('n/a', text)
+    return text
+
+
+# ---------------------------------------------------------------------------- file helpers
+def _read(path: str) -> str:
+    with open(path, 'r') as f:
+        return f.read().strip()
+
+
+def _read_float(path: str):
+    """ IIO and thermal files are int OR decimal strings ('8010.000000000', BME280 on Pi 1) """
+    try:
+        return float(_read(path))
+    except (OSError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------------------- sources
+class SensorSource:
+    """ read() -> [(name, value, kind)]; raise on a hard error (store marks the values) """
+    id = ''
+    interval = 10.0
+
+    def available(self) -> bool:
+        return True
+
+    def read(self) -> list:
+        return []
+
+
+class CpuTempSource(SensorSource):
+    id = 'cpu'
+    interval = 10.0
+
+    def __init__(self, sys_path=SYS_PATH):
+        self._base = os.path.join(sys_path, 'class', 'thermal')
+        self._path = None
+
+    def _zone(self):
+        if self._path is None:
+            zones = sorted(glob.glob(os.path.join(self._base, 'thermal_zone*')))
+            pick = None
+            for zone in zones:
+                try:
+                    ztype = _read(os.path.join(zone, 'type')).lower()
+                except OSError:
+                    continue
+                if 'cpu' in ztype or 'soc' in ztype:
+                    pick = zone
+                    break
+            pick = pick or (zones[0] if zones else '')
+            self._path = os.path.join(pick, 'temp') if pick else ''
+        return self._path
+
+    def available(self) -> bool:
+        return bool(self._zone()) and os.path.isfile(self._zone())
+
+    def read(self) -> list:
+        val = _read_float(self._zone())
+        if val is None:
+            raise IOError(f"cannot read {self._zone()}")
+        return [('cpuTemp', round(val / 1000.0, 1), TEMPERATURE)]
+
+
+class SystemSource(SensorSource):
+    id = 'system'
+    interval = 10.0
+
+    def __init__(self, proc_path=PROC_PATH, disk_path='.', loadavg=None, disk_usage=None):
+        self._proc = proc_path
+        self._disk = disk_path
+        self._loadavg = loadavg or getattr(os, 'getloadavg', None)
+        self._disk_usage = disk_usage or shutil.disk_usage
+
+    def _meminfo(self):
+        vals = {}
+        for line in _read(os.path.join(self._proc, 'meminfo')).splitlines():
+            key, _, rest = line.partition(':')
+            parts = rest.split()
+            if parts:
+                vals[key.strip()] = float(parts[0])
+        if vals.get('MemTotal') and 'MemAvailable' in vals:
+            return round(vals['MemAvailable'] * 100.0 / vals['MemTotal'], 1)
+        return None
+
+    def read(self) -> list:
+        out = []
+        if self._loadavg:
+            try:
+                out.append(('load', round(self._loadavg()[0], 2), LOAD))
+            except OSError:
+                pass
+        try:
+            out.append(('uptimeSys', float(_read(os.path.join(self._proc, 'uptime')).split()[0]), DURATION))
+        except (OSError, ValueError, IndexError):
+            pass
+        try:
+            mem = self._meminfo()
+            if mem is not None:
+                out.append(('memFree', mem, PERCENT))
+        except (OSError, ValueError):
+            pass
+        try:
+            du = self._disk_usage(self._disk)
+            if du.total:
+                out.append(('diskFree', round(du.free * 100.0 / du.total, 1), PERCENT))
+        except OSError:
+            pass
+        return out
+
+
+# channel -> (short name, kind, factor from the IIO unit to the store unit)
+IIO_CHANNELS = (
+    ('temp', 'temp', TEMPERATURE, 0.001),                   # m°C -> °C
+    ('pressure', 'press', PRESSURE, 10.0),                  # kPa -> hPa
+    ('humidityrelative', 'hum', HUMIDITY, 0.001),           # m% -> %
+)
+
+
+class IioSource(SensorSource):
+    """ Kernel IIO drivers (BME280/BMP280 via dtoverlay=i2c-sensor, ...): the kernel compensates.
+    in_<chan>_input, else (in_<chan>_raw + _offset) * _scale (same unit, IIO ABI). """
+    id = 'iio'
+    interval = 30.0
+
+    def __init__(self, sys_path=SYS_PATH):
+        self._base = os.path.join(sys_path, 'bus', 'iio', 'devices')
+
+    def devices(self) -> list:
+        """ [(sensor name, path)]: 'bme280', a second one 'bme280_2' (order of iio:deviceN) """
+        out, seen = [], {}
+        paths = glob.glob(os.path.join(self._base, 'iio:device*'))
+        for path in sorted(paths, key=lambda p: int(p.rsplit('device', 1)[-1] or 0)):
+            try:
+                name = _read(os.path.join(path, 'name')) or 'iio'
+            except OSError:
+                name = 'iio'
+            name = ''.join(c for c in name.lower() if c.isalnum() or c in '_-') or 'iio'
+            seen[name] = seen.get(name, 0) + 1
+            out.append((name if seen[name] == 1 else f"{name}_{seen[name]}", path))
+        return out
+
+    def available(self) -> bool:
+        return bool(glob.glob(os.path.join(self._base, 'iio:device*')))
+
+    @staticmethod
+    def _channel(path: str, chan: str):
+        val = _read_float(os.path.join(path, f'in_{chan}_input'))
+        if val is not None:
+            return val
+        raw = _read_float(os.path.join(path, f'in_{chan}_raw'))
+        if raw is None:
+            return None
+        offset = _read_float(os.path.join(path, f'in_{chan}_offset')) or 0.0
+        scale = _read_float(os.path.join(path, f'in_{chan}_scale'))
+        return (raw + offset) * (scale if scale is not None else 1.0)
+
+    def read(self) -> list:
+        out = []
+        for name, path in self.devices():
+            for chan, short, kind, factor in IIO_CHANNELS:
+                val = self._channel(path, chan)
+                if val is not None:
+                    out.append((f"sens.{name}.{short}", round(val * factor, 2), kind))
+        return out
+
+
+class OneWireSource(SensorSource):
+    """ DS18B20 as configured in the 1-Wire settings ($1wire-<n>); also feeds the old runtime
+    values of fnc/one_wire_fnc (W1), so the 1-Wire settings tab keeps working. """
+    id = '1wire'
+
+    def __init__(self, get_cfg=None, get_interval=None, read_temp=None, is_device=None, set_old=None):
+        from cfg.popt_config import POPT_CFG
+        from fnc import one_wire_fnc
+        self._get_cfg = get_cfg or POPT_CFG.get_1wire_sensor_cfg
+        self._get_interval = get_interval or POPT_CFG.get_1wire_loop_timer
+        self._read_temp = read_temp or one_wire_fnc.get_1wire_temperature
+        self._is_device = is_device or one_wire_fnc.is_1wire_device
+        self._set_old = set_old or one_wire_fnc.set_1wire_value
+
+    @property
+    def interval(self):
+        try:
+            return max(5.0, float(self._get_interval()))
+        except (TypeError, ValueError):
+            return 60.0
+
+    def available(self) -> bool:
+        return bool(self._is_device()) and bool(self._get_cfg())
+
+    def read(self) -> list:
+        out = []
+        for text_var, sens_cfg in self._get_cfg().items():
+            dev = (sens_cfg or {}).get('device_path', '')
+            if not dev:
+                continue
+            temp = self._read_temp(dev)
+            val = temp[0] if temp else None
+            self._set_old(text_var, val)
+            out.append((text_var.lstrip('$'), val, TEMPERATURE))
+        return out
+
+
+class GpioInputSource(SensorSource):
+    """ logical level of the GPIO input pins (snapshot of the hardware thread, no hardware access) """
+    id = 'gpio'
+    interval = 1.0
+
+    def __init__(self, get_gpio):
+        self._get_gpio = get_gpio
+
+    def available(self) -> bool:
+        return hasattr(self._get_gpio(), 'get_snapshot')
+
+    def read(self) -> list:
+        gpio = self._get_gpio()
+        if not hasattr(gpio, 'get_snapshot'):
+            return []
+        out = []
+        for pin, state in sorted(gpio.get_snapshot().items()):
+            if not state.get('dir_in'):
+                continue
+            try:
+                val = gpio.get_pin_val(pin)
+            except IOError:
+                continue
+            out.append((f"gpio{pin}", None if val is None else int(bool(val)), LEVEL))
+        return out
+
+
+def default_sources(get_gpio=None, disk_path='.') -> list:
+    sources = [CpuTempSource(), SystemSource(disk_path=disk_path), IioSource(), OneWireSource()]
+    if get_gpio is not None:
+        sources.append(GpioInputSource(get_gpio))
+    return sources
+
+
+# ---------------------------------------------------------------------------- manager
+class SensorManager:
+    """ reads every source at its interval in the thread 'popt_sensors' """
+    TICK = 0.5
+
+    def __init__(self, sources, store: SensorStore = None, clock=time.monotonic):
+        self._sources = list(sources)
+        self.store = store or STORE
+        self._clock = clock
+        self._due = {}
+        self._stop = threading.Event()
+        self._thread = None
+
+    def poll(self, force=False):
+        """ one round: every due source (also callable without the thread, e.g. tests/CLI) """
+        now = self._clock()
+        for src in self._sources:
+            if not force and now < self._due.get(src.id, 0.0):
+                continue
+            interval = float(src.interval)
+            self._due[src.id] = now + interval
+            self._read_source(src, interval)
+
+    def _read_source(self, src, interval: float):
+        try:
+            if not src.available():
+                self.store.drop_source(src.id)
+                return
+            values = src.read()
+        except Exception as ex:
+            self.store.mark_error(src.id)
+            log_throttled(logger, logging.WARNING, ('sensors', src.id), f"Sensors: source {src.id}: {ex}")
+            return
+        max_age = interval * STALE_FACTOR
+        for name, value, kind in values:
+            self.store.set(name, value, kind, src.id, max_age)
+        self.store.drop_source(src.id, keep={v[0] for v in values})
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                self.poll()
+            except Exception:
+                log_throttled(logger, logging.ERROR, ('sensors', 'loop'), "Sensors: loop error", exc_info=True)
+            self._stop.wait(self.TICK)
+
+    def start(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name='popt_sensors', daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout=2.0):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
+            self._thread = None
+
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()

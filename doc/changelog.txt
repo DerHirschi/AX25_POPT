@@ -49,6 +49,11 @@ Fixes:
 - GPIO: Wurde PoPT direkt nach dem Übernehmen geänderter GPIO-Einstellungen beendet, konnte ein alter
   Ausgang (z. B. Relais) an bleiben. Jetzt bekommen beim Beenden immer alle Ausgänge ihren Ruhewert und
   alle Pins werden freigegeben.
+- Sensoren: PoPT liest Sensoren jetzt in einem eigenen Thread und stellt sie als Text-Variablen bereit:
+  $cpuTemp, $load, $memFree, $diskFree, $uptimeSys, Kernel-IIO-Sensoren wie der BME280 als
+  $sens.bme280.temp / .press / .hum, GPIO-Eingänge als $gpio<Pin>, 1-Wire wie bisher als $1wire-<n>.
+  Werte erscheinen ohne Einheitenzeichen in der eingestellten Einheit (°C/hPa oder °F/inHg), ohne Wert „n/a“.
+  Behoben: $1wire-1 ersetzte den Anfang von $1wire-10.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

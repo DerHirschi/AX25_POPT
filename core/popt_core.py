@@ -31,6 +31,7 @@ from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
 from core.statistics.hub import StatisticsHub
+from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path
 
 # Monitor buffers are only drained by a consumer (GUI, remote monitor):
@@ -142,6 +143,11 @@ class PoPTCore(object):
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
 
         #######################################################
+        # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire
+        self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path))
+        self._sensors.start()
+
+        #######################################################
         # Core Tasker
         self._core_tasker = PoPTCoreTasker(self, gui_app)
 
@@ -194,6 +200,8 @@ class PoPTCore(object):
         logger.info("PH: Closing APRS-Client")
         self.api.sysmsg_to_gui("Closing APRS-Client")
         self._close_aprs_ais()
+        # Sensors (reads the GPIO snapshot: stop before GPIO)
+        self._sensors.stop()
         # GPIO
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
@@ -515,6 +523,9 @@ class PoPTCore(object):
 
     def get_GPIO(self):
         return self._gpio
+
+    def get_sensors(self):
+        return self._sensors
 
     def get_loConverse(self):
         return self._local_conv_obj
