@@ -14,7 +14,9 @@ from ax25aprs.aprs_constant import APRS_INET_PORT_ID
 from ax25aprs.aprs_mon_filter import PACK_TYPES, SOURCES, APRSMonFilter, normalize_mon_filter_cfg, pack_type
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.aprs.guiAPRS_Monitor import detail_model
 from gui.aprs.guiAPRS_Monitor.mon_table import Col, MonTable
+from gui.routing.common import is_dark, palette, theme_background
 
 FILTER_CFG_KEY = 'gui_aprs_mon_filter'
 
@@ -264,3 +266,107 @@ class MonFilterBar(ttk.Frame):
         self.pause_btn.configure(text=_tr('aprs_mon_resume' if self.paused else 'aprs_mon_pause'))
         if self._on_pause:
             self._on_pause(self.paused)
+
+
+# ---------------------------------------------------------------------- details (G4)
+class MonDetailFrame(ttk.Frame):
+    """ one packet in detail (SKIZZE_APRS_GUI §3.4); the data comes from detail_model (Tk-free).
+    get_buffer() -> RX buffer (read), get_decisions(raw) -> {'igate': [...], 'digi': [...]},
+    on_filter_call(call) """
+
+    def __init__(self, master, get_buffer, get_decisions, on_filter_call=None):
+        super().__init__(master)
+        self._get_buffer = get_buffer
+        self._get_decisions = get_decisions
+        self._on_filter_call = on_filter_call
+        self.pack_data = None
+        self.show_fields = False
+        bar = ttk.Frame(self)
+        bar.pack(side=tk.BOTTOM, fill=tk.X, pady=2)
+        ttk.Button(bar, text=_tr('aprs_mon_m_copy_raw'), command=self.copy_raw).pack(side=tk.LEFT, padx=2)
+        self.fields_var = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(bar, text=_tr('aprs_det_all_fields'), variable=self.fields_var,
+                        command=self._fields_toggled).pack(side=tk.LEFT, padx=6)
+        ttk.Button(bar, text=_tr('aprs_det_station'), command=self._filter_station).pack(side=tk.LEFT, padx=2)
+        self.text = tk.Text(self, wrap='word', height=12, borderwidth=0, highlightthickness=0,
+                            tabs=('9c',))      # one tab stop: values in one column (proportional labels)
+        ysb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.text.yview)
+        self.text.configure(yscrollcommand=ysb.set)
+        ysb.pack(side=tk.RIGHT, fill=tk.Y)
+        self.text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._theme()
+        self.show(None)
+
+    def _theme(self):
+        dark = is_dark(self)
+        colors = palette(self)
+        bg = theme_background(self) or ('#333333' if dark else '#ffffff')
+        fg = '#d0d0d0' if dark else '#202020'
+        self.text.configure(background=bg, foreground=fg, insertbackground=fg)
+        self.text.tag_configure('label', font=('TkDefaultFont', 9, 'bold'))
+        self.text.tag_configure('head', foreground=colors['static'])
+        self.text.tag_configure('path', foreground=colors['wait'])
+        self.text.tag_configure('info', foreground=fg)
+        self.text.tag_configure('sent', foreground=colors['up'])
+        self.text.tag_configure('notsent', foreground=colors['off'])
+        self.text.tag_configure('dim', foreground=colors['off'])
+
+    def show(self, pack):
+        """ pack: a packet dict (or None) """
+        self.pack_data = pack if isinstance(pack, dict) else None
+        text = self.text
+        text.configure(state='normal')
+        text.delete('1.0', tk.END)
+        if not self.pack_data:
+            text.insert(tk.END, _tr('aprs_det_select'), 'dim')
+            text.configure(state='disabled')
+            return
+        pack = self.pack_data
+        raw = str(pack.get('raw', '') or '')
+        head, path, info = detail_model.split_raw(raw)
+        text.insert(tk.END, 'RAW\t', 'label')
+        if path or info:
+            text.insert(tk.END, head, 'head')
+            if path:
+                text.insert(tk.END, ',' + ','.join(path), 'path')
+            text.insert(tk.END, ':', 'dim')
+            text.insert(tk.END, info, 'info')
+        else:
+            text.insert(tk.END, raw, 'info')
+        text.insert(tk.END, '\n\n')
+        decisions = {}
+        try:
+            decisions = self._get_decisions(raw) if raw else {}
+        except Exception:   # noqa: BLE001 - display aid
+            decisions = {}
+        sent_lines = {t for _p, sent, t in detail_model.decision_lines(decisions, _tr) if sent}
+        for label, value in detail_model.detail_rows(pack, self._get_buffer(), decisions, _tr):
+            text.insert(tk.END, f'{label}\t', 'label')
+            tag = ()
+            if label in ('IGate', 'Digi'):
+                tag = 'sent' if value in sent_lines else 'notsent'
+            text.insert(tk.END, f'{value}\n', tag)
+        if self.fields_var.get():
+            text.insert(tk.END, '\n')
+            for key, value in detail_model.fields(pack):
+                text.insert(tk.END, f'{key:<18} ', 'dim')
+                text.insert(tk.END, f'{value}\n')
+        text.configure(state='disabled')
+
+    def _fields_toggled(self):
+        self.show(self.pack_data)
+
+    def copy_raw(self):
+        raw = (self.pack_data or {}).get('raw', '')
+        if raw:
+            self.clipboard_clear()
+            self.clipboard_append(raw)
+
+    def _filter_station(self):
+        call = (self.pack_data or {}).get('from', '')
+        if call and self._on_filter_call:
+            self._on_filter_call(call)
+
+    def content(self) -> str:
+        """ shown text (tests) """
+        return self.text.get('1.0', tk.END)

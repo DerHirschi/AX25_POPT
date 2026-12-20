@@ -110,7 +110,7 @@ class LocalListsTest(TmpDataDirMixin, unittest.TestCase):
         ais = copy.deepcopy(self.cfg.get_CFG_by_key('aprs_ais'))
         ais['ais_host'] = ('198.51.100.7', 14580)
         self._refused('aprs_ais', ais)
-        self._refused('mcast_cfg.mcast_axip_list.MD1XXX', ['198.51.100.7', 8093])
+        self._refused('mcast_cfg.mcast_axip_list.MD1XXX', ['198.51.100.7', 10093])
         mcast = copy.deepcopy(self.cfg.get_MCast_CFG())
         mcast['mcast_axip_list'] = {'MD1XXX': ('198.51.100.7', 10093)}
         self._refused('mcast_cfg', mcast)
