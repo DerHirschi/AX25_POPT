@@ -19,6 +19,15 @@ Neu:
   noch bei direkten ausgehenden AX.25-Verbindungen. Über NET/ROM-L4 und über mehrere Knoten („C Knoten“, dort
   „C Ziel“, dann „*** connected to Ziel“) gibt es keinen Auto-Login mehr; dort bei Bedarf von Hand anmelden.
   So erfährt keine fremde oder vorgetäuschte Station Zeichen des eigenen SYS-Passworts.
+- Neuer Port-Typ MESHTASTIC (Phase 1): AX.25-UI-Frames (Baken, Unproto-Chat) über ein
+  Meshtastic-LoRa-Mesh, Gerät per TCP (WLAN/LAN) oder seriell (USB). Verbindungen, Digipeater,
+  NODES und IP gehen nicht ins Mesh. Optional: Textbrücke für den Chat der Mesh-Apps in die
+  lokale Konsole und (Direktnachrichten) in einen Converse-Kanal, nur für Rufzeichen aus der
+  User-DB, mit Zeilenlimits. Braucht das optionale Python-Paket "meshtastic" (nicht
+  mitgeliefert). Ab Werk ist die Brücke aus. Spezifikation: doc/specs/meshtastic_port.txt.
+- Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
+  USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
+  Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
@@ -58,8 +67,10 @@ Neu:
   automatisch auf der Schutzliste. Proxy-Netze höchstens /16 (IPv4) bzw. /48 (IPv6); der Proxy muss die
   Client-Adresse anhängen (nginx: $proxy_add_x_forwarded_for), sonst steht eine Warnung im Log.
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
-  Ab Werk: Fehllogins im System-Web sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
+  Ab Werk: Fehllogins im System-Web und bei PRP über AXIP sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Sicherheit: Steigende Wartezeit nach Fehllogins je Dienst und Rufzeichen (alle SSIDs zusammen), auch über Funk ohne IP (nach 5
+  Fehlversuchen 30 s, bis 15 min). Der Sysop sieht wartende Rufzeichen und kann die Wartezeit aufheben.
 - Sicherheit: Audit-Kanal für Verwaltungsaktionen (z. B. aus dem Webinterface). Eigenes Archiv
   data/security/audit_JJJJ-MM.jsonl mit der Aufbewahrungszeit des Sicherheitsarchivs; Passwörter und ähnliche
   Felder werden nie gespeichert.
@@ -93,6 +104,61 @@ Neu:
   lesen ältere Einträge aus der Datenbank. Ohne Datenbank bleibt alles wie bisher.
   Achtung: Wer die Datenbank wechselt (MySQL <-> SQLite) oder die DB-Datei löscht, behält von der
   Historie nur die letzten 500 Einträge aus popt_cfg.popt.
+- PRP-Admin RUN_COMMAND abgesichert. ACHTUNG, Verhaltensänderung: Wer "Befehle ausführen erlauben"
+  eingeschaltet und die Liste der erlaubten Befehle LEER hat, kann ab jetzt KEINEN Befehl mehr ausführen.
+  Alle Befehle erlaubt nur noch '*' in der Liste (Einstellungen > PRP). Außerdem:
+  * nur exakte Treffer: 'uptime' erlaubt nicht mehr /beliebiger/pfad/uptime; ein Eintrag mit Pfad gilt
+    nur für genau diesen Pfad;
+  * Warnung in den Einstellungen bei '*', Shells und Interpretern (python3, sh, env, find, awk …), weil
+    die Argumente frei sind und diese Einträge damit jeden Befehl erlauben;
+  * RUN_COMMAND, Neustart, Reboot und Herunterfahren nur nach PRP-Anmeldung, auch wenn eine Rechtestufe
+    PRP-Admin ohne Anmeldung erlaubt;
+  * RUN_COMMAND nur mit signierter Anfrage (Gegenstation ab PoPT 2.127.15).
+  * Die Freigabe lässt sich nicht per Fernwartung ändern: SET_CONFIG lehnt admin_run_cmd und die
+    Befehlsliste ab, ebenso die Rechtetabellen. Konfiguration und UserDB schreiben per Fernwartung nur nach
+    PRP-Anmeldung. In der UserDB sind Passwörter, Rechte und Rufzeichen per Fernwartung nicht änderbar
+    (Sperren/Entsperren geht weiter).
+  * Ein Eintrag in Anführungszeichen wie "df -h" erlaubt nur genau diese Befehlszeile; sonst sind die
+    Argumente frei. .bat/.cmd werden abgelehnt.
+  * Dateien per Fernwartung (Dateimanager, Download) nur noch nach PRP-Anmeldung. Nie lesbar und nicht
+    mehr aufgelistet: die User-DB (Passwörter), Konfigurationsdateien (*.popt), Schlüssel (*.key, *.pem),
+    Sperrdateien, Sicherungen und der Ordner security. Logs und andere Dateien bleiben abrufbar.
+  * Lesen der Konfiguration per Fernwartung schickt keine Geheimnisse mehr über Funk (z. B. APRS-IS-Passcode,
+    Zugangsdaten): Sie erscheinen als '********'. Wird der Wert unverändert zurückgeschickt, bleibt das
+    gespeicherte Geheimnis erhalten; ein neu eingegebener Wert wird gesetzt.
+  * Höchstens ein Befehl gleichzeitig je Verbindung. Die Ausgabe wird schon beim Lesen begrenzt; beim
+    Timeout werden auch gestartete Hintergrundprozesse beendet.
+  * Ohne PRP-Anmeldung sind nur noch lesende Abfragen erlaubt (Konfiguration, Benutzer, Statistik und Logs
+    lesen, Systeminfo, Ping). Logs löschen, Statistik löschen und "Alle Verbindungen trennen" brauchen
+    jetzt ebenfalls die Anmeldung, auch wenn die Rechtestufe PRP-Admin ohne Anmeldung erlaubt.
+  * Dateien und Netzadressen von Pipes (TX-/RX-Datei, Backend, Adresse) lassen sich nicht per Fernwartung
+    ändern, sonst ließe sich jede Datei über Funk lesen oder schreiben. Die übrigen Pipe-Werte schon.
+    Ebenso nur lokal: externe Programme (ext_process, Zuordnung eines Ports zu einem externen Programm),
+    die Datenbank-Zugangsdaten (db_cfg, db_maint_cfg), der Empfangsordner des Dateitransfers und die
+    Einstellungen des Schutzsystems (security). Abgelehnte Admin-Befehle ohne Anmeldung erscheinen als
+    Ereignis im Sicherheitsfenster.
+  * Logs und Benutzerdatenbank lesen per Fernwartung nur noch nach PRP-Anmeldung (Daten Dritter).
+  * Die Einstellungen des Webinterfaces sind per Fernwartung nicht änderbar; lesbar ist nur, ob ein
+    Bereich an ist und sein Port.
+  * Ebenfalls nur noch lokal änderbar: Routing (Node, Links, Rechte) und die Stationseinstellungen
+    (eigene Rufzeichen, CLI-Typ, Texte). Lesen geht weiter.
+  * Sperrlisten der Ports bleiben per Fernwartung änderbar, eigene Rufzeichen lassen sich darüber aber
+    nicht sperren.
+  * Nur noch lokal: die Datei einer Bake vom Typ "File", der APRS-IS-Server, die AXIP-Adressen der
+    MCast-Teilnehmer und die AXIP-Adresse eines BBS-Forwards. Fehlen solche Felder in einer Änderung
+    per Fernwartung, bleibt der lokale Wert erhalten (statt verloren zu gehen).
+  * Den Stationstyp (TYP) eines Benutzers kann die Fernwartung nicht mehr ändern.
+- Baken vom Typ "File" lesen ihre Datei nur noch aus dem Ordner data/beacon/ (wird angelegt); der
+  Dateiname gilt relativ dazu. Pfade mit '..' oder nach außerhalb (auch über Symlinks) werden abgelehnt,
+  die Bake sendet dann nicht (Log). Ältere Einstellungen mit einer Datei woanders im Ordner data/ gehen
+  weiter, mit einem Hinweis im Log je Start: Datei bitte nach data/beacon/ verschieben. Benutzerdatenbank,
+  Konfiguration und Schlüssel werden nie als Bake gesendet.
+  * Ports per Fernwartung: Gerät/Adresse, Port-Typ, Baudrate, KISS- und serielle Parameter, eigene
+    Rufzeichen, Telnet- und AXIP-Einstellungen nur noch lokal, bis der Schutz des Zugangsports mit
+    automatischem Rückfall fertig ist. Name, Farben, T2/T3/N2, PacLen, MaxFrame und TXD gehen weiter.
+    Ein Port-Abschnitt aus der Ferne überschreibt die KISS-Befehle nicht mehr mit verfälschten Bytes.
+  * Stationstexte (ctext, btext ...) per Fernwartung nur für gültige Rufzeichen. Vorher ließ sich mit
+    '..' im Rufzeichen eine beliebige .ctx-/.btx-Datei lesen und schreiben.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 - Konfiguration: Grundlage, um große Laufzeitdaten (APRS-Knoten, Verbindungs-Historie) aus
@@ -105,6 +171,18 @@ Neu:
   startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
   für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
 Fixes:
+- Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
+  der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
+  ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
+- Ports: Wurde die Systemuhr zurückgestellt (z. B. durch NTP), konnte ein Port bis zu dieser Zeitspanne nichts
+  mehr senden, in einer Portgruppe die ganze Gruppe. Die Sendeverzögerung (TXD, Digi-TXD) nutzt jetzt eine Uhr,
+  die nicht springt.
+- Ports: Gepufferte UI-Frames (z. B. Baken, UI-Pipes) gingen alle in einem Sende-Durchgang raus; „MaxFrame“
+  wirkte darauf nicht. Jetzt gehen höchstens MaxFrame UI-Frames je Durchgang raus, wie beim Digi-Puffer.
+  Verbindungs-Frames können dazwischen gesendet werden.
+- APRS-Wettergraph: Fehlende Messwerte wurden entfernt und am Ende mit 0 aufgefüllt; dadurch rutschten die
+  übrigen Werte auf falsche Zeitpunkte, und es erschienen erfundene Nullen. Jetzt bleibt eine Lücke an ihrer Stelle,
+  die Werte stehen nach Zeit sortiert, und die Infozeile zeigt die neueste Messung.
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
   aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.
 - Datenschutz: Maskierte Adressen (host-…) in Logs, Statistik und Routing-Debug-Paket nutzen jetzt einen
@@ -177,6 +255,35 @@ Fixes:
   lief in der Hauptschleife. Jetzt läuft der Zugriff auf die Pins in einem eigenen Thread. Die Hauptschleife und
   die GPIO-Einstellungen lesen nur noch den zuletzt gelesenen Stand (alle 0,5 s, alle Pins mit einem Aufruf).
   Beim Start steht im Log, welches Verfahren benutzt wird (pinctrl oder /sys/class/gpio) und warum.
+- PRP-Anmeldung (Sicherheit): Eine Gegenstation konnte sich ohne Passwort anmelden, wenn sich PoPT
+  gleichzeitig bei ihr anmeldete (z. B. automatische Anmeldung): Sie schickte unsere eigene Challenge
+  zurück und gab unsere Antwort als ihre aus. Jetzt hat jede Rolle ihren eigenen Wert, und PoPT beantwortet
+  nie eine Challenge, die es selbst ausgegeben hat (auch nicht über eine andere Verbindung). Das
+  Login-Format bleibt gleich, alte Stationen funktionieren weiter.
+- PRP-Anmeldung: nur nach abgeschlossenem PRP-Handshake und nicht für gesperrte Rufzeichen. Falsche
+  Anmeldungen bremsen: nach 5 Fehlversuchen wartet das Rufzeichen 30 s, jeder weitere verdoppelt die
+  Wartezeit bis 15 min. Es zählt die Login-Wartezeit des Sicherheitssystems (anzeigen/aufheben dort);
+  ist es aus, gilt dieselbe Wartezeit intern. Eine erfolgreiche Anmeldung setzt sie zurück.
+- PRP-Admin-Signatur: Eine angemeldete Station, die signieren kann (Version bei der Anmeldung) oder schon
+  signiert hat, muss bis zur Abmeldung signieren. Eine später behauptete ältere Version schaltet die
+  Signaturpflicht nicht mehr ab.
+- PRP-Admin Konfiguration per Fernwartung: Eine Änderung wurde bisher nur gespeichert und wirkte meist erst
+  nach einem Neustart; bei MCast und MH-Alarmen ging sie sogar wieder verloren (das Programm schrieb beim
+  nächsten Autosave seinen alten Stand zurück). Jetzt übernimmt die Gegenstation die Änderung wie die lokalen
+  Einstellungen sofort (Baken, APRS, BBS, Converse, Routing, GPIO, MCast, MH, RX-Echo, Log) und
+  meldet zurück, ob sie sofort wirkt, nur für neue Verbindungen gilt oder einen Neustart braucht. Das
+  Admin-Fenster zeigt das an. Ports und Portgruppen: vorerst "erst nach Neustart".
+  Außerdem: Ein Feld in einer Liste (z. B. einer Bake) ersetzte die ganze Bake; "Zurücksetzen" der Baken
+  löschte alle Baken (geht nicht mehr); ganze Port-Abschnitte ließen sich nicht speichern; Programmzustand
+  und Laufzeitdaten (Erst-Einrichtung, Schema-Version, Statistiken) sind nicht mehr schreibbar; ungültige
+  MH-Werte werden abgelehnt, statt gespeichert zu werden.
+- PRP-Admin Reboot/Herunterfahren: Die Gegenstelle bekam immer "ok", auch wenn der Befehl gar nicht
+  ausgeführt werden durfte (sudo fragte nach einem Passwort und hing oder scheiterte still). Jetzt wird
+  vorher geprüft, ob reboot bzw. poweroff ohne Passwort erlaubt ist (sudo -n -l). Wenn nicht, kommt eine
+  Fehlermeldung mit Grund zurück und nichts wird geplant. Ausgeführt wird mit "sudo -n"; scheitert der
+  Befehl trotzdem, steht das als Fehler im PRP-Admin-Log. Wer Reboot aus der Ferne nutzen will, braucht
+  einen sudoers-Eintrag mit NOPASSWD für reboot/poweroff. Neustart von PoPT: Fehler werden ebenfalls
+  gemeldet und geloggt.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
@@ -872,6 +979,13 @@ Neue Implementierungen / Funktionen:
   Passwörter, Zugangsdaten und Rufzeichen-Felder sind nicht mehr fernschreibbar.
 - User-DB: "Sysop-Daten übernehmen" kopiert keine Rechte, Sperre, Passwörter und Zugangsdaten mehr
   auf Node-/BBS-Einträge.
+- PRP-Admin: Nach dem PRP-Login bekommt eine Station das Recht prp_admin nicht mehr automatisch,
+  ihre Stufe (oder ihre eigenen Rechte) muss es enthalten. Beim Start wird prp_admin nicht mehr in
+  alle Stufen geschrieben; aus 'guest' wird es einmalig entfernt. Ab Werk haben 'basic' (mit Login),
+  'extended' und 'admin' das Recht.
+- Rechte-Prüfungen verändern gespeicherte eigene Rechte eines Eintrags nicht mehr.
+- User-DB > Rechte: Eine Stufe, die man ausdrücklich wählt, wird gespeichert, auch wenn sie gleich der
+  geerbten ist. Nur unverändert gespeicherte geerbte Rechte bleiben "nicht gesetzt".
 
 ###########################################################################################################
 ###########################################################################################################

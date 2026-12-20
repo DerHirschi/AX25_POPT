@@ -1,4 +1,5 @@
 # UserDB/rights_manager.py
+import copy
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -37,13 +38,18 @@ def inherited_rights(user_db, call_str: str):
     return POPT_CFG.global_rights.get('default_level', 'basic'), None
 
 
-def rights_to_store(user_db, call_str: str, chosen):
-    """ R17 M2: the rights tab stores 'not set' (None) when the chosen level is what the entry inherits
-    anyway, so a saved default level never overrides a later change of the base call or default. """
-    if isinstance(chosen, str):
-        level, custom = inherited_rights(user_db, call_str)
-        if custom is None and chosen == level:
-            return None
+def rights_to_store(chosen, shown_inherited=None):
+    """ What the rights tab stores. shown_inherited: the inherited rights the tab showed for an entry without
+    own rights (level name or custom dict), else None. Saved unchanged -> None ('not set', follows the base
+    call / default level). R17b U-S1: any choice the sysop made is stored explicitly - also a level equal to
+    the inherited one, so a later raise of the base call does not raise the SSID silently. """
+    if shown_inherited is None:
+        return chosen
+    if isinstance(chosen, str) and isinstance(shown_inherited, str):
+        return None if chosen == shown_inherited else chosen
+    if isinstance(chosen, dict) and isinstance(shown_inherited, dict):
+        same = all(set(chosen.get(k, [])) == set(shown_inherited.get(k, [])) for k in ('no_login', 'with_login'))
+        return None if same else chosen
     return chosen
 
 
@@ -73,6 +79,76 @@ def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
 def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
     """ True if the station must not get access (see blocked_reason). Defaults: USER_DB, POPT_CFG. """
     return bool(blocked_reason(call_str, user_db, global_rights))
+
+
+# L20: sysop roles for the GUI / system web / later PRP-admin (DEV-Core §7.8, H6). A BBS web account
+# (web_state, web_pw_hash) never gives one of them.
+GUI_ROLES = ('admin', 'operator', 'viewer')
+GUI_PW_MIN_LEN = 10
+GUI_PW_ITERATIONS = 200000
+
+
+def gui_role_of(call_str: str, user_db=None, global_rights=None) -> str:
+    """ L20: the sysop role of a station, '' = none. Only gui_role of the base call's entry, only while it has
+    its own secret gui_pw_hash, never for a blocked station. Not taken from web_pw_hash/web_state or rights. """
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=False) if call_str else None
+    if not entry:
+        return ''
+    role = getattr(entry, 'gui_role', '')
+    if role not in GUI_ROLES or not getattr(entry, 'gui_pw_hash', None):
+        return ''
+    if blocked_reason(call_str, user_db, global_rights):
+        return ''
+    return role
+
+
+def check_gui_login(call_str: str, password: str, user_db=None, global_rights=None) -> str:
+    """ L20: login for a sysop role: the role if the password matches gui_pw_hash, else '' (same cost for an
+    unknown call or a call without role). Never checks web_pw_hash, telnet or PRP passwords. """
+    from ax25.ax25_ports.telnet.telnet_auth import verify_password, dummy_verify
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    role = gui_role_of(call_str, user_db, global_rights)
+    if not role:
+        dummy_verify(password)
+        return ''
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=False)
+    return role if verify_password(password, getattr(entry, 'gui_pw_hash', None)) else ''
+
+
+def set_gui_access(call_str: str, role: str, password: str = None, user_db=None) -> str:
+    """ L20, sysop only (local): sets gui_role and, if given, the own GUI password (hash) on the base call.
+    role '' removes the role and the password. '' = ok, else an error key. """
+    from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password
+    from fnc.str_fnc import conv_time_DE_str
+    if role and role not in GUI_ROLES:
+        return 'gui_err_role'
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=bool(role)) if call_str else None
+    if not entry:
+        return 'gui_err_call'
+    if not role:
+        entry.gui_role, entry.gui_pw_hash, entry.gui_pw_set = '', None, ''
+    else:
+        if password is not None:
+            error = check_password_rules(password)
+            if not error and len(password) < GUI_PW_MIN_LEN:
+                error = 'gui_pw_short'
+            if error:
+                return error
+            entry.gui_pw_hash = hash_password(password, GUI_PW_ITERATIONS)
+            entry.gui_pw_set = conv_time_DE_str()
+        entry.gui_role = role
+    user_db.save_data()
+    logger.info(f"PoPT Rights: GUI role of {_base_call_of(call_str)}: {role or '-'}"
+                f"{' (new password)' if role and password is not None else ''}")
+    return ''
 
 
 def _base_call_of(call_str: str) -> str:
@@ -240,17 +316,23 @@ class PRPRightsManager:
         return PRP_ADMIN_FNC in items or 'all' in items
 
     # == CLI CMD's
-    def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool):
-        """Filtert CLI-Commands pro User/Level/CLI-Typ"""
+    def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool, level: str = ''):
+        """Filtert CLI-Commands pro User/Level/CLI-Typ.
+        level: fixed rights level instead of the call's (L3: telnet guest -> 'guest'); then a PRP
+        login of that call elsewhere does not count, only is_auth of this connection."""
         self._predefined_levels = POPT_CFG.right_level_tab
-        level, custom = self._get_user_level(call_str)
+        fixed = bool(level)
+        if fixed:
+            custom = None
+        else:
+            level, custom = self._get_user_level(call_str)
         rights = custom or self._level_rights(level)
 
         # == Generell kein Remote Access
         if not self.is_remote_access_allowed(call_str):
             return []
 
-        if self._prp_root is None:
+        if self._prp_root is None or fixed:
             is_logged_in = is_auth
         else:
             is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str) or is_auth
@@ -258,12 +340,16 @@ class PRPRightsManager:
         # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung) - on a copy: the stored custom
         # rights of the entry stay as the sysop set them
         if custom:
+            # L22: merged into new lists - the stored custom dict stays as the sysop set it.
+            # N54: the base of custom rights is 'minimal', not the (now larger) guest list
             predefined = self._custom_base_rights()
-            rights = {k: _as_list(rights.get(k)) for k in ('no_login', 'with_login')}
+            merged = {}
             for k in ('no_login', 'with_login'):
+                merged[k] = _as_list(rights.get(k))
                 for cmd in predefined.get(k, []):
-                    if cmd not in rights[k]:
-                        rights[k].append(cmd)
+                    if cmd not in merged[k]:
+                        merged[k].append(cmd)
+            rights = merged
 
         allowed = granted(rights, is_logged_in, self._predefined_levels)
 
@@ -276,13 +362,17 @@ class PRPRightsManager:
 
         return [cmd for cmd in base_commands if cmd in allowed]
 
-    def is_cli_right(self, call_str: str, right: str, is_auth: bool) -> bool:
+    def is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
         """Funktions-Recht für CLI-Befehle (z. B. CLI_RIGHT_ROUTING_SYSOP), ohne PRP:
-        Level/Custom-Rechte des Users, 'all' gilt als erlaubt (N54: nur nach dem Login)."""
+        Level/Custom-Rechte des Users, 'all' gilt als erlaubt (N54: nur nach dem Login).
+        level: see get_allowed_cli_commands."""
         if not self.is_remote_access_allowed(call_str):
             return False
         self._predefined_levels = POPT_CFG.right_level_tab
-        level, custom = self._get_user_level(call_str)
+        if level:
+            custom = None
+        else:
+            level, custom = self._get_user_level(call_str)
         rights = custom or self._level_rights(level)
         allowed = granted(rights, is_auth, self._predefined_levels)
         return right in allowed or 'all' in allowed
@@ -306,6 +396,27 @@ class PRPRightsManager:
             setattr(entry, 'auth_password', password)  # Neues Feld
             self._user_db.save_data()  # Speichern
             logger.info(f"PoPT Rights: Passwort für {call_str} gesetzt")
+
+    def set_prp_password(self, call_str: str, password: str) -> str:
+        """ PRP login password for GUI and console tools: '' = stored, else an error text.
+        Checks the rules (prp/prp_password.py, min. 8 characters). N43 f will store it hashed here. """
+        from prp.prp_password import check_prp_password
+        error = check_prp_password(password)
+        if error:
+            return error
+        call_str = str(call_str).split('-')[0]
+        if not self._user_db.get_entry(call_str, add_new=True):
+            return f"no user DB entry for '{call_str}'"
+        self.set_auth_password(call_str, password)
+        return ''
+
+    def clear_prp_password(self, call_str: str):
+        """ Removes the PRP login password of call_str (base call) """
+        entry = self._user_db.get_entry(str(call_str).split('-')[0], add_new=False)
+        if entry and getattr(entry, 'auth_password', None):
+            setattr(entry, 'auth_password', None)
+            self._user_db.save_data()
+            logger.info(f"PoPT Rights: PRP password of {call_str} removed")
 
     # == Telnet port access (passwords only as hash, see ax25/ax25_ports/telnet/telnet_auth.py)
     def get_telnet_state(self, call_str: str) -> dict:
@@ -420,6 +531,9 @@ class PRPRightsManager:
         for src in (entry, base):
             rights = _explicit_rights(src)
             if isinstance(rights, dict):
+                # L22: a copy - a check must not change the stored custom rights (the routing commands are
+                # merged in for the check; the rights tab stores them with the marker when the sysop saves)
+                rights = copy.deepcopy(rights)
                 merge_routing_cmds(rights)
                 return 'custom', rights  # Benutzerdefiniert
             if rights:

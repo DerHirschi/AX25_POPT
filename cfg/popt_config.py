@@ -1187,7 +1187,7 @@ class Main_CFG:
 
     @_locked
     def set_global_rights(self, new_cfg: dict):
-        self._config['glb_rights'] = dict(new_cfg)
+        self._config['glb_rights'] = copy.deepcopy(new_cfg)     # L22: no list shared with the caller
 
     # == PRP Optionen
     @property

@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from bbs import bbs_user_login
+from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
 from bbs.bbs_charset import display_text
@@ -79,6 +80,7 @@ class BoxCLI(DefaultCLI):
         # BBS login with BayCom/MD5 password (PLAN_BBS_LOGIN S3)
         self._user_login        = None
         self._user_login_done   = False
+        self._no_partner_warned = False
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -115,7 +117,7 @@ class BoxCLI(DefaultCLI):
         if any((
                 self._user_db_ent.TYP in NO_REMOTE_STATION_TYPE,
                 self._connection.bbs_connection,
-                self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys()
+                self._is_fwd_partner(),
         )):
             logger.debug(self._logTag + "No CLI-CMD Mode. No C-Text")
 
@@ -216,13 +218,24 @@ class BoxCLI(DefaultCLI):
         return bbs_user_login.base_call(self._to_call) in own
 
     def _is_fwd_partner(self) -> bool:
-        """ Configured forward partner or running forward: they have no user login here. """
+        """ Configured forward partner or running forward: they have no user login here.
+            Partner only with the exact call (SSID) and over the configured way (rights review L7). """
         if getattr(self._connection, 'bbs_connection', None):
             return True
         try:
-            return self._to_call in self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {}).keys()
+            fwd_cfgs = self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {})
         except Exception:
             return False
+        if is_partner_conn(fwd_cfgs, self._connection):
+            return True
+        cfg = partner_cfg(fwd_cfgs, self._to_call)
+        if cfg and not self._no_partner_warned:
+            # base call of a partner, but another SSID or way: a normal BOX user (login, no forward)
+            self._no_partner_warned = True
+            reason = why_not_partner(cfg, self._connection)
+            logger.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
+            BBS_LOG.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
+        return False
 
     def _use_call_lock(self) -> bool:
         """ The per call lock is for radio, where the call is all we know. Over Telnet the security
@@ -323,14 +336,15 @@ class BoxCLI(DefaultCLI):
             return ''
         pms_cfg: dict = bbs.get_pms_cfg()
         fwd_start = getattr(self._connection, 'bbsFwd_start', None)
-        if self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys() and not callable(fwd_start):
+        is_partner = self._is_fwd_partner()
+        if is_partner and not callable(fwd_start):
             # KOORDINATION>BBS-5: e.g. a NET/ROM L4 circuit without BBS forward support yet.
             # _s1 runs for every input line: warn once per connection.
             if not self._no_fwd_warned:
                 self._no_fwd_warned = True
                 logger.warning(self._logTag + f"_s1: {self._to_call}: no BBS forward on "
                                               f"{type(self._connection).__name__}, serving as normal BOX user")
-        elif self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys():
+        elif is_partner:
             if fwd_start():
                 return ''
             else:

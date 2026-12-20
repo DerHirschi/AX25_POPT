@@ -188,16 +188,18 @@ class RightsTabStoreTest(unittest.TestCase):
         self.assertEqual(inherited_rights(db, 'MD9NEW-1'), ('basic', None))
 
     def test_rights_to_store(self):
+        # R17b U-S1: only inherited rights saved unchanged stay 'not set'; a choice is stored explicitly
         from UserDB.rights_manager import rights_to_store
-        db = _FakeDB({'MD1ABC': _entry(rights='admin'), 'MD2ABC': _entry(rights={'no_login': ['XYZ']})})
-        self.assertIsNone(rights_to_store(db, 'MD1ABC', 'basic'))           # default level -> not set
-        self.assertEqual(rights_to_store(db, 'MD1ABC', 'admin'), 'admin')
-        self.assertIsNone(rights_to_store(db, 'MD1ABC-7', 'admin'))         # same as the base call
-        self.assertEqual(rights_to_store(db, 'MD1ABC-7', 'basic'), 'basic')  # restriction stays explicit
-        self.assertEqual(rights_to_store(db, 'MD2ABC-1', 'basic'), 'basic')
-        custom = {'no_login': ['QUIT']}
-        self.assertIs(rights_to_store(db, 'MD1ABC', custom), custom)
-
+        self.assertIsNone(rights_to_store('basic', 'basic'))                 # shown default, unchanged
+        self.assertIsNone(rights_to_store('admin', 'admin'))                 # shown base level, unchanged
+        self.assertEqual(rights_to_store('guest', 'admin'), 'guest')         # restriction below the base
+        self.assertEqual(rights_to_store('basic', None), 'basic')            # entry had own rights: explicit
+        custom = {'no_login': ['QUIT', 'NODES'], 'with_login': []}
+        self.assertIsNone(rights_to_store({'no_login': ['NODES', 'QUIT'], 'with_login': []}, custom))
+        changed = {'no_login': ['QUIT'], 'with_login': []}
+        self.assertIs(rights_to_store(changed, custom), changed)
+        self.assertEqual(rights_to_store('basic', custom), 'basic')
+        self.assertIs(rights_to_store(changed, 'basic'), changed)
 
 
 class IsBlockedTest(unittest.TestCase):
@@ -231,6 +233,154 @@ class IsBlockedTest(unittest.TestCase):
         self.assertTrue(rm.is_blocked('MD1ABC-1'))
         self.assertTrue(rm.is_blocked('MD5ABC-2'))
         self.assertFalse(rm.is_blocked('MD6ABC'))
+
+
+
+class PrpAdminGrantTest(unittest.TestCase):
+    """ L6 (DEV-Rechte BESTAND_RECHTE §3): every PRP-logged-in station got prp_admin, whatever its level
+    (guest too), and every start wrote prp_admin into with_login of all levels. """
+
+    def setUp(self):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        self.cfg = p.start()
+        self.addCleanup(p.stop)
+        self.cfg.right_level_tab = LEVELS
+
+    def _prp_manager(self, entries, logged_in):
+        rm = _manager(entries)
+        rm._prp_root = SimpleNamespace(prp_auth=SimpleNamespace(is_authenticated=lambda call: logged_in))
+        rm._send_denied_response = lambda msg: None
+        return rm
+
+    def test_guest_gets_no_prp_admin_after_login(self):
+        rm = self._prp_manager({'MD1ABC': _entry(rights='guest')}, logged_in=True)
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+
+    def test_custom_rights_without_prp_admin(self):
+        rm = self._prp_manager({'MD1ABC': _entry(rights={'no_login': ['QUIT'], 'with_login': ['NODES'],
+                                                         'cli_rights': 2})}, logged_in=True)
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+
+    def test_level_with_prp_admin_needs_login(self):
+        levels = dict(LEVELS, basic={'no_login': ['QUIT'], 'with_login': ['prp_admin']})
+        self.cfg.right_level_tab = levels
+        rm = self._prp_manager({'MD1ABC': _entry(rights='basic')}, logged_in=True)
+        rm._predefined_levels = levels
+        self.assertTrue(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+        rm = self._prp_manager({'MD1ABC': _entry(rights='basic')}, logged_in=False)
+        rm._predefined_levels = levels
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+
+    def test_start_no_longer_grants_prp_admin_to_all_levels(self):
+        from UserDB.rights_manager import PRPRightsManager
+        levels = {'guest': {'no_login': ['QUIT'], 'with_login': ['prp_admin']},       # old auto-grant
+                  'basic': {'no_login': ['QUIT'], 'with_login': ['prp_admin']},
+                  'friends': {'no_login': ['QUIT'], 'with_login': ['NODES']}}
+        self.cfg.right_level_tab = levels
+        self.cfg.global_rights = {'default_level': 'basic'}
+        PRPRightsManager(SimpleNamespace(userDB=_FakeDB({})))
+        self.assertEqual(levels['guest']['with_login'], [])
+        self.assertEqual(levels['basic']['with_login'], ['prp_admin'])       # the sysop's choice stays
+        self.assertEqual(levels['friends']['with_login'], ['NODES'])         # nothing added
+
+
+
+class StoredRightsUnchangedTest(unittest.TestCase):
+    """ L22: checks wrote into the stored custom rights (level commands, routing commands, marker), and the
+    default level table shared the list object of the CLI constant. """
+
+    def setUp(self):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        cfg = p.start()
+        self.addCleanup(p.stop)
+        cfg.right_level_tab = LEVELS
+
+    def test_checks_leave_custom_rights_unchanged(self):
+        import copy
+        custom = {'no_login': ['NODES'], 'with_login': []}            # old dict without marker
+        stored = copy.deepcopy(custom)
+        rm = _manager({'MD1ABC': _entry(rights=stored)})
+        rm._predefined_levels = LEVELS
+        self.assertIn('NODES', rm.get_allowed_cli_commands('MD1ABC', 'NODE', True))
+        rm.is_cli_right('MD1ABC', 'NODES', True)
+        self.assertEqual(stored, custom)
+
+    def test_custom_rights_still_merged_for_the_check(self):
+        rm = _manager({'MD1ABC': _entry(rights={'no_login': ['NODES'], 'with_login': [], 'cli_rights': 2})})
+        allowed = rm.get_allowed_cli_commands('MD1ABC', 'NODE', False)
+        self.assertIn('NODES', allowed)
+        self.assertIn('QUIT', allowed)                                   # from the fallback level guest
+
+    def test_default_level_table_has_own_lists(self):
+        from cfg.default_config import getNew_RightLevelTab
+        from cli import cli_const
+        tab = getNew_RightLevelTab()
+        self.assertIsNot(tab['guest']['no_login'], cli_const.CLI_DEF_CMD_BASIC)
+        before = list(cli_const.CLI_DEF_CMD_BASIC)
+        tab['guest']['no_login'].append('MDTEST')
+        self.assertEqual(cli_const.CLI_DEF_CMD_BASIC, before)
+
+    def test_set_global_rights_copies_lists(self):
+        from cfg.popt_config import POPT_CFG
+        old = POPT_CFG.global_rights
+        new = {'default_level': 'basic', 'block_list': ['MD1ABC']}
+        try:
+            POPT_CFG.set_global_rights(new)
+            new['block_list'].append('MD2ABC')
+            self.assertEqual(POPT_CFG.global_rights['block_list'], ['MD1ABC'])
+        finally:
+            POPT_CFG.set_global_rights(old)
+
+
+
+class GuiRoleTest(unittest.TestCase):
+    """ L20: gui_role had no own secret; a system web login could have used web_pw_hash of the BBS account
+    and made a BBS user a sysop. A role now needs gui_pw_hash, is read from the base call, and blocked
+    stations have none. Passwords invented, few iterations would not matter: the real hash is used. """
+    GLB = {'block_list': []}
+
+    def _db(self, **kw):
+        db = _FakeDB({'MD1ABC': _entry(gui_role='', gui_pw_hash=None, gui_pw_set='', web_state='full',
+                                       web_pw_hash=None, **kw)})
+        db.save_data = lambda: None
+        return db
+
+    def test_role_needs_own_password(self):
+        from UserDB.rights_manager import gui_role_of, set_gui_access
+        db = self._db()
+        db.db['MD1ABC'].gui_role = 'admin'
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), '')            # role without own secret
+        self.assertEqual(set_gui_access('MD1ABC', 'operator', 'gui-secret-1', db), '')
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), 'operator')
+        self.assertEqual(gui_role_of('MD1ABC-7', db, self.GLB), 'operator')    # base call
+        db.db['MD1ABC'].blocked = True
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), '')
+        self.assertEqual(gui_role_of('MD1ABC', db, {'block_list': ['MD1ABC']}), '')
+
+    def test_login_only_with_gui_password(self):
+        from ax25.ax25_ports.telnet.telnet_auth import hash_password
+        from UserDB.rights_manager import check_gui_login, set_gui_access
+        db = self._db()
+        db.db['MD1ABC'].web_pw_hash = hash_password('bbs-secret-1', 1000)   # BBS web account
+        db.db['MD1ABC'].gui_role = 'admin'
+        self.assertEqual(check_gui_login('MD1ABC', 'bbs-secret-1', db, self.GLB), '')
+        set_gui_access('MD1ABC', 'admin', 'gui-secret-1', db)
+        self.assertEqual(check_gui_login('MD1ABC', 'gui-secret-1', db, self.GLB), 'admin')
+        self.assertEqual(check_gui_login('MD1ABC', 'bbs-secret-1', db, self.GLB), '')
+        self.assertEqual(check_gui_login('MD9NEW', 'gui-secret-1', db, self.GLB), '')
+        self.assertTrue(db.db['MD1ABC'].gui_pw_hash.startswith('pbkdf2_sha256$200000$'))
+
+    def test_set_gui_access_checks(self):
+        from UserDB.rights_manager import gui_role_of, set_gui_access
+        db = self._db()
+        self.assertEqual(set_gui_access('MD1ABC', 'root', 'gui-secret-1', db), 'gui_err_role')
+        self.assertEqual(set_gui_access('MD1ABC', 'admin', 'short-pw', db), 'gui_pw_short')
+        self.assertIsNone(db.db['MD1ABC'].gui_pw_hash)
+        set_gui_access('MD1ABC', 'viewer', 'gui-secret-1', db)
+        self.assertEqual(set_gui_access('MD1ABC', '', None, db), '')            # remove role and password
+        self.assertEqual((db.db['MD1ABC'].gui_role, db.db['MD1ABC'].gui_pw_hash), ('', None))
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), '')
+        self.assertEqual(set_gui_access('MD9NEW', '', None, db), 'gui_err_call')
 
 
 if __name__ == '__main__':

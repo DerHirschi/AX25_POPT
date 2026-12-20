@@ -151,6 +151,13 @@ class SecurityAdmin:
     def unban(self, target, source='manual') -> bool:
         return self._engine.unban(target, source=source)
 
+    def login_unlock(self, service: str, call: str, source: str = 'manual') -> bool:
+        """ Lift the login wait of a call (sysop). False: the call had no failed logins. """
+        done = self._engine.logins.unlock(service, call)
+        if done:
+            self._engine.audit(service, 'login_unlock', call=call, source=source)
+        return done
+
     def reset_history(self, target) -> bool:
         return self._engine.bans.reset_history(target)
 
