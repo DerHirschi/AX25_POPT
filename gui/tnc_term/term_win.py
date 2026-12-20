@@ -13,6 +13,7 @@ from gui.settings.port_settings.common import show_state, text_colors
 from gui.tnc_term.term_model import TermModel, MAX_LINES
 
 POLL_MS = 50
+POLL_IDLE_MS = 250          # not connected: only the port list may change (review GUI>TNC-2)
 WAIT_KEYS = ('t2e_term_full', 't2e_term_no_host', 't2e_term_no_kiss')     # hints: input refused
 MANAGER_ATTR = 'tnc_term_win'
 
@@ -43,6 +44,7 @@ class TncTermWin(PoPTToplevel):
         self._after_id = None
         self._closed = False
         self._port_ids = []
+        self._shown = None              # last state put on the widgets (review GUI>TNC-2: no 50 ms rebuild)
         self._build()
         self._refresh_ports()
         self._update_state()
@@ -89,7 +91,7 @@ class TncTermWin(PoPTToplevel):
         self._entry.bind('<Escape>', lambda _e: self._esc_var.set(not self._esc_var.get()))
         self._entry.bind('<Up>', lambda _e: self._history(self._model.history.prev()))
         self._entry.bind('<Down>', lambda _e: self._history(self._model.history.next()))
-        for name in ('r', 's', 'q'):
+        for name in ('r', 's', 'q', 'R', 'S', 'Q'):          # upper case too: Caps Lock
             self._entry.bind(f'<Control-{name}>', lambda _e, n=name.upper(): self._ctrl(n))
         ttk.Button(entry, text=tab('t2e_term_send'), command=self._on_send).pack(side='left', padx=(4, 0))
 
@@ -157,20 +159,26 @@ class TncTermWin(PoPTToplevel):
 
     # ------------------------------------------------------------------ display
     def _append(self, text):
+        at_bottom = self._text.yview()[1] >= 0.999
         self._text.configure(state='normal')
         self._text.insert('end', text)
         lines = int(self._text.index('end-1c').split('.')[0])
         if lines > MAX_LINES:
             self._text.delete('1.0', f'{lines - MAX_LINES + 1}.0')
         self._text.configure(state='disabled')
-        self._text.see('end')
+        if at_bottom:                   # the user scrolled up to read: leave the view there
+            self._text.see('end')
 
     def _update_state(self):
         model = self._model
         tab = self._getTabStr
+        count = model.channel_count() if model.connected else 0
+        shown = (model.connected, count, model.channel() if model.connected else 0, model.locked(), model.message)
+        if shown == self._shown:
+            return
+        self._shown = shown
         self._conn_btn.configure(text=tab('t2e_term_disconnect' if model.connected else 't2e_term_connect'))
         self._port_box.configure(state='disabled' if model.connected else 'readonly')
-        count = model.channel_count() if model.connected else 0
         self._ch_box.configure(values=[str(n) for n in range(count + 1)],
                                state='readonly' if count else 'disabled')
         if model.connected and self.focus_get() is not self._ch_box:
@@ -201,7 +209,7 @@ class TncTermWin(PoPTToplevel):
             return
         except Exception as ex:
             logger.error(f'TNC terminal window: {ex!r}', exc_info=True)
-        self._after_id = self.after(POLL_MS, self._poll)
+        self._after_id = self.after(POLL_MS if self._model.connected else POLL_IDLE_MS, self._poll)
 
     def destroy_win(self):
         self._closed = True
