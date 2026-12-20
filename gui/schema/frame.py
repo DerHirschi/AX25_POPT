@@ -17,6 +17,7 @@ from typing import Callable, Optional
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_tables import bind_deselect
 from gui.guiMain.mon_filter_model import only_call_config
 from gui.schema import model as m
 from gui.schema.canvas import SchemaCanvas
@@ -90,6 +91,7 @@ class SystemSchemaFrame(ttk.Frame):
         self._step = 0
         self._demo_t0 = time.time()
         self._selected = ''          # uid of the chosen connection
+        self._mon_prev = None        # monitor filter before 'monitor: only this station' (GUI-50)
         self._conn_sig = None
         self._style_var = tk.BooleanVar(self, value=(style != 'dark'))
         tr = self._tr
@@ -121,6 +123,7 @@ class SystemSchemaFrame(ttk.Frame):
         self._tree.pack(side='left', fill='both', expand=True)
         bar.pack(side='left', fill='y')
         self._tree.bind('<<TreeviewSelect>>', self._on_select)
+        bind_deselect(self._tree)   # click on the chosen row, below the rows or Esc (GUI-50)
 
         self._detail_var = tk.StringVar(self, value=tr('sy_select_hint'))
         ttk.Label(right, textvariable=self._detail_var, justify='left', wraplength=250,
@@ -217,18 +220,31 @@ class SystemSchemaFrame(ttk.Frame):
             self._tree.selection_set(self._selected)
         elif self._selected:                      # the chosen connection has ended
             self._selected = ''
-            self._mon_btn.configure(state='disabled')
-            self._detail_var.set(self._tr('sy_select_hint'))
+            self._selection_cleared()
 
     def _on_select(self, _event=None):
         sel = self._tree.selection()
         self._selected = sel[0] if sel else ''
         conn = self._conn()
         if conn is None or self._view is None:
+            if not sel:
+                self._selection_cleared()
             return
         self._detail_var.set(conn_detail(conn, self._view, self._tr))
         self._mon_btn.configure(state='disabled' if self._demo else 'normal')
         self.canvas.show(self._view, conn.path)
+
+    def _selection_cleared(self):
+        """Nothing chosen any more: hint, no highlighted path, monitor filter as it was before (GUI-50)."""
+        self._mon_btn.configure(state='disabled')
+        self._detail_var.set(self._tr('sy_select_hint'))
+        if self._view is not None:
+            self.canvas.show(self._view, None)
+        prev, self._mon_prev = self._mon_prev, None
+        root = self._gui_root
+        if prev is not None and hasattr(root, 'set_mon_filter'):
+            root.set_mon_filter(prev)
+            self._hint_var.set(self._tr('sy_monitor_reset'))
 
     def _on_pick(self, kind: str, ident: str):
         if self._view is None:
@@ -251,5 +267,7 @@ class SystemSchemaFrame(ttk.Frame):
         root = self._gui_root
         if conn is None or self._demo or not hasattr(root, 'set_mon_filter'):
             return
+        if self._mon_prev is None:                # the filter of the user, before the first station filter
+            self._mon_prev = root.mon_filter.to_config()
         root.set_mon_filter(only_call_config(root.mon_filter.to_config(), conn.call))
         self._hint_var.set(self._tr('sy_monitor_set'))

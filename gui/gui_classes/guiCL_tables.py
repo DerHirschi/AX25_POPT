@@ -58,3 +58,43 @@ def feed_rows(entries: Iterable[dict], row_fn, image_tab: Optional[dict], image_
     """``(values, image, tags)`` for BoundedTree from history entries."""
     image_tab = image_tab or {}
     return [(row_fn(ent), image_tab.get(image_key_fn(ent), None), ()) for ent in entries]
+
+
+# ------------------------------------------------------------------ deselect (KOORDINATION>GUI-50)
+SHIFT_MASK, CONTROL_MASK = 0x0001, 0x0004
+
+
+def deselect_on_click(region: str, row: str, selection: Sequence[str], state: int = 0) -> bool:
+    """True when a plain left click should clear the selection (Tk-free): a click on the only
+    selected row, or on the empty area below the rows. Shift/Control clicks keep the Treeview's own
+    behaviour (extend / toggle), a click on a heading sorts and keeps the selection."""
+    if state & (SHIFT_MASK | CONTROL_MASK) or not selection:
+        return False
+    if region == 'nothing':
+        return True
+    return region in ('cell', 'tree') and bool(row) and tuple(selection) == (row,)
+
+
+def clear_selection(tree, on_clear=None):
+    """Clear the selection of a Treeview. Its <<TreeviewSelect>> handlers then see an empty
+    selection and reset what they show; on_clear() is for anything that is not driven by them."""
+    if tree.selection():
+        tree.selection_remove(*tree.selection())
+    if on_clear is not None:
+        on_clear()
+
+
+def bind_deselect(tree, on_clear=None):
+    """Same way to deselect in every table: click on the selected row, click below the rows, or Esc.
+    A double click on a row still reaches its own <Double-1> binding (Tk takes the more specific one)."""
+    def press(event):
+        sel = tree.selection()
+        if not deselect_on_click(tree.identify_region(event.x, event.y), tree.identify_row(event.y),
+                                 sel, int(getattr(event, 'state', 0) or 0)):
+            return None
+        tree.focus_set()                # Esc works afterwards as well
+        clear_selection(tree, on_clear)
+        return 'break'                  # the class binding would select the row again
+
+    tree.bind('<Button-1>', press, add='+')
+    tree.bind('<Escape>', lambda _e: clear_selection(tree, on_clear), add='+')
