@@ -407,6 +407,11 @@ Fixes:
   - Grenzen: Dateigröße (share_max_file_kb, Standard 1024) und Abrufe je Station und Stunde
     (share_gets_per_hour, Standard 10). Jeder Abruf steht im Log.
   - Das Recht FS bekommen bestehende Installationen einmal in den Stufen basic und extended (ohne Login).
+    Unbekannte Stationen (Gast) dürfen FS ab Werk nicht; der Sysop kann es über die Rechte freigeben.
+  - Gesendet wird nur genau die gelistete Datei. Wird sie zwischen Anzeige und Senden ausgetauscht, etwa
+    durch eine Verknüpfung, bricht der Versand ab. Die Größengrenze gilt auch beim Lesen; höchstens 8 MiB.
+  - Liegt der Download-Ordner (rx_dir) im Dateibereich, nimmt PoPT keine Dateien an. Sonst würde jede
+    empfangene Datei sofort weitergegeben.
 - Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
   - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
     Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht
@@ -425,6 +430,8 @@ Fixes:
     sind begrenzt und werden zusammengefasst. Puffer haben feste Obergrenzen. Entpacken und MD5-Prüfung
     laufen stückweise. Dateien ab 4 GiB lehnt DIDADIT ab, weil das Protokoll nur 32 Bit kennt. Ein
     interner Fehler bricht nur die Übertragung ab, auch bei YAPP.
+- Dateiempfang mit DIDADIT und YAPP: Die Empfangspause per RNR (Sendepause der Übertragung) greift jetzt auch
+  hier, wie bei AutoBIN.
 - YAPP-Empfang: Meldet die Gegenstelle das Dateiende, bevor alle angekündigten Bytes da sind, bestätigt PoPT
   nicht mehr mit „OK“, sondern bricht ab. Die Teildatei bleibt für einen neuen Versuch liegen. Ein Abbruch
   wegen voller Platte oder Schreibfehler nennt jetzt den richtigen Grund statt „Datei zu groß“.

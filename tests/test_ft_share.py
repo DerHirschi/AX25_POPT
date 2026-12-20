@@ -296,5 +296,108 @@ class TestCli(_Tree):
         self.assertEqual(self.cli.state_index, 1)
 
 
+class TestReviewR19e(_Tree):
+    """ FT-S6 TOCTOU, FT-S7 read limit, FT-S9 rx_dir in the area, NITs """
+
+    def setUp(self):
+        super().setUp()
+        self.outside = os.path.join(self.base, 'outside')
+        write(os.path.join(self.outside, 'readme.txt'), b'OUTSIDE')
+        write(os.path.join(self.outside, 'jo40.png'), b'OUTSIDE')
+
+    def read_entry(self, rel, entry):
+        with self.area.open_entry(rel, entry) as fh:
+            return fh.read()
+
+    def test_open_listed_file(self):
+        e = self.area.find_file(('maps',), 'jo40.png')
+        self.assertEqual(self.read_entry(('maps',), e), b'P' * 300)
+
+    @unittest.skipUnless(hasattr(os, 'symlink'), 'no symlinks')
+    def test_file_swapped_for_symlink(self):
+        e = self.area.find_file((), 'readme.txt')
+        path = os.path.join(self.root, 'readme.txt')
+        os.remove(path)
+        try:
+            os.symlink(self.secret, path)
+        except (OSError, NotImplementedError):
+            self.skipTest('symlinks not allowed')
+        with self.assertRaises(OSError):
+            self.read_entry((), e)
+
+    @unittest.skipUnless(hasattr(os, 'symlink'), 'no symlinks')
+    def test_directory_swapped_for_symlink(self):
+        e = self.area.find_file(('maps',), 'jo40.png')
+        shutil.rmtree(os.path.join(self.root, 'maps'))
+        try:
+            os.symlink(self.outside, os.path.join(self.root, 'maps'))
+        except (OSError, NotImplementedError):
+            self.skipTest('symlinks not allowed')
+        with self.assertRaises(OSError):
+            self.read_entry(('maps',), e)
+
+    def test_file_replaced_by_another(self):
+        e = self.area.find_file((), 'readme.txt')
+        path = os.path.join(self.root, 'readme.txt')
+        new = os.path.join(self.root, 'new.tmp')
+        write(new, b'other content')            # created while the old one exists: another inode
+        os.replace(new, path)
+        with self.assertRaises(OSError):
+            self.read_entry((), e)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no fifos')
+    def test_fifo_swapped_does_not_block(self):
+        e = self.area.find_file((), 'readme.txt')
+        path = os.path.join(self.root, 'readme.txt')
+        os.remove(path)
+        os.mkfifo(path)
+        with self.assertRaises(OSError):
+            self.read_entry((), e)
+
+    def test_opener_in_file_transport_and_limit(self):
+        from ax25.ax25_ft.ax25FileTransfer import FileTransport
+        e = self.area.find_file(('maps',), 'jo40.png')
+        opener = sa.ShareOpener(self.area, ('maps',), e)
+        data, crc, err, mtime = FileTransport._read_opened(opener, 1000)
+        self.assertEqual((data, err), (b'P' * 300, ''))
+        self.assertIsNotNone(mtime)
+        data, crc, err, mtime = FileTransport._read_opened(opener, 100)
+        self.assertEqual(data, b'')
+        self.assertIn('larger', err)
+        # the file grew after the listing: the read stops at the limit
+        with open(e.path, 'ab') as fh:
+            fh.write(b'G' * 5000)
+        data, crc, err, mtime = FileTransport._read_opened(opener, 1000)
+        self.assertEqual(data, b'')
+
+    def test_share_max_never_unlimited(self):
+        from cfg.ft_cfg import normalize_ft_cfg, SHARE_MAX_KB
+        self.assertEqual(normalize_ft_cfg({'share_max_file_kb': 0})['share_max_file_kb'], SHARE_MAX_KB)
+        self.assertEqual(normalize_ft_cfg({'share_max_file_kb': SHARE_MAX_KB + 1})['share_max_file_kb'], 1024)
+        self.assertEqual(normalize_ft_cfg({'share_max_file_kb': 5})['share_max_file_kb'], 5)
+
+    def test_rx_dir_inside_area_refused(self):
+        from unittest import mock
+        from ax25.ax25_ft import ft_rx_guard as guard
+        with mock.patch.object(guard, 'SHARE_ROOT', self.root):
+            self.assertEqual(guard.rx_root({'rx_dir': os.path.join(self.root, 'in')}), '')
+            self.assertEqual(guard.rx_root({'rx_dir': self.root}), '')
+            ok = guard.rx_root({'rx_dir': os.path.join(self.base, 'dl2')})
+            self.assertEqual(ok, os.path.realpath(os.path.join(self.base, 'dl2')))
+
+    def test_gets_forgotten_after_an_hour(self):
+        cs._gets.clear()
+        cs._gets['MD5OLD'] = [time.time() - 4000]
+        dl = os.path.join(self.base, 'dl')
+        os.makedirs(dl)
+        with ft_env(dl, share_enabled=True):
+            lb = FtLoopback()
+            mod = cs.CliCmdShare(FakeCli(lb.rx), area=ShareArea(self.root))
+            mod._cliMain.parameter = [b'GET', b'readme.txt']
+            self.assertIn('Sending', mod.cmd_fs())
+            lb.rx.ft_queue[0].wait_loaded(10)
+        self.assertNotIn('MD5OLD', cs._gets)
+
+
 if __name__ == '__main__':
     unittest.main()
