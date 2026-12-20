@@ -24,6 +24,7 @@ from schedule.popt_sched_tasker import PoPTSchedule_Tasker
 from sound.null_sound import NullSound
 from sql_db.db_main import SQL_Database
 from core.db_nightjob import DbNightJob
+from core.shutdown_disconnect import DisconnectAllStep
 from UserDB.UserDBmain import USER_DB
 from ax25.ax25_util.ax25Statistics import MH
 from ax25aprs.aprs_station import APRSmain
@@ -103,8 +104,12 @@ class PoPTCore(object):
         self._remote_monitor_buffer_tx  = BoundedBuffer(REMOTE_MON_BUFFER_MAX)
         self._qso_store                 = QsoStore()
         self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
-        # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
+        # Teardown steps of services (BBS forward, ...) at reinit/exit, 5 s or the step's own limit
         self._shutdown                  = ShutdownCoordinator()
+        # PRIO 34: end all connections cleanly (L4 DISREQ first, then L2 DISC/UA), own limit (10 s)
+        self._shutdown.register(DisconnectAllStep(
+            get_ports=lambda: getattr(getattr(self, 'port_manager', None), 'ax25_ports', {}),
+            get_engine=lambda: getattr(self, '_routing_engine', None)))
         # Nightly APRS-WX retention, DB backup/quick_check (data plan S4, PRIO 23 F2), worker thread
         self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False),
                                                      get_db=self.get_database)
@@ -244,7 +249,7 @@ class PoPTCore(object):
         if notify_hub is not None:
             uninstall_notify()
             notify_hub.stop(timeout=3.0)
-        # Services end their own work first (e.g. BBS forward), at most 5 s, while everything still runs
+        # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
         self._shutdown.run(port_id=None)
         # self.block_all_ports(1)
         self.is_running = False
