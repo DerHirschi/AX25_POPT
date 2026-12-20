@@ -256,6 +256,12 @@ class ExtProcessInstance:
         with self._lock:
             return self._proc.pid if self._proc is not None else None
 
+    @property
+    def generation(self) -> int:
+        """ Counts the started processes (each spawn, manual or automatic, adds one) """
+        with self._lock:
+            return self._gen
+
     def get_log(self, last: Optional[int] = None) -> List[str]:
         with self._lock:
             lines = list(self._log)

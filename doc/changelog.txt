@@ -102,6 +102,9 @@ Neu:
 - Direwolf-Port: Läuft Dire Wolf nach einem Absturz oder einem Neustart von Hand wieder, werden die
   zugehörigen Ports neu initialisiert (vorher blieb die KISS-Verbindung tot). Importierte externe Programme
   starten nie von selbst (Autostart aus, Hinweis nach dem Import).
+- Direwolf-Port: Kommt Dire Wolf beim Start nicht rechtzeitig hoch, wartet nur der erste zugehörige Port
+  (Logzeile "waiting for instance … (max n s)"); weitere Ports derselben Instanz warten nicht erneut und
+  öffnen sich, sobald Dire Wolf läuft. Bei Multi-CH wird nach einem Neustart nur der Master neu initialisiert.
 Fixes:
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
   aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.

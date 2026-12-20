@@ -11,10 +11,15 @@ from core.ext_process.port_relink import PortRelinker, ports_of
 from core.ext_process.profiles import load_instances
 
 
-def create_ext_process(cfg_list) -> ExtProcessManager:
+def create_ext_process(cfg_list) -> Optional[ExtProcessManager]:
     """ Load the instances, start the supervisor and all autostart instances (not waiting:
-        the ports wait for their instance, so the waits run in parallel, not as a sum). """
-    manager = ExtProcessManager()
+        the ports wait for their instance, so the waits run in parallel, not as a sum).
+        None if the manager itself cannot be created (all users accept None). """
+    try:
+        manager = ExtProcessManager()
+    except Exception as ex:
+        logger.error(f"PH: External programs: no process manager: {ex!r}", exc_info=True)
+        return None
     try:
         report = load_instances(manager, cfg_list)
         if report:
