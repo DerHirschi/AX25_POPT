@@ -43,7 +43,7 @@ from core.routing.local_measure import LocalMeasure
 from core.routing import local_link
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
 from core.routing.debug_bundle import thread_dump
-from core.routing.routing_db import RoutingBusy, RoutingDB, read_lock, user_port_filter
+from core.routing.routing_db import CLI_WAIT, READ_WAIT, RoutingBusy, RoutingDB, read_lock, user_port_filter
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
@@ -56,6 +56,7 @@ SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'chang
               'traffic', 'check', 'auto')
 SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
+STOP_WAIT = 3.0           # s: stop() waits at most this long for db.lock
 PORT_WAIT = 1.0           # s: port threads wait at most this long for db.lock
 WATCHDOG_EVERY = 1.0      # s: watchdog thread interval
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
@@ -171,9 +172,14 @@ class RoutingEngine:
         self._q.put(('stop',))
         if self._thread is not None:
             self._thread.join(timeout=2)
-        with self.db.lock:
+        try:
+            with read_lock(self.db, 'stop', STOP_WAIT):
+                self.ip.stop()
+                self._close_hour(partial=True)
+        except RoutingBusy:
+            # worker hangs with the lock: release the kernel interface anyway, skip the hour record
+            logger.error(f'Routing: stop without db.lock (worker still holds it after {STOP_WAIT:.0f} s)')
             self.ip.stop()
-            self._close_hour(partial=True)
         self.history.stop()
         if not self.admin.saver.flush(5.0):
             logger.error('Routing: config save still pending at stop')
@@ -400,17 +406,18 @@ class RoutingEngine:
         (None, '') `dest` is no local station."""
         return local_link.connect(self, conn, dest)
 
-    @_busy(list)
-    def user_rows(self) -> list:
+    @_busy(lambda: None)
+    def user_rows(self, timeout: float = READ_WAIT):
         """Any thread, read only (CLI 'USER', TNN l7user circuit lines): one dict per L4
-        circuit in use and per local link (its user side). Keys: session, kind ('l4'|'local'),
+        circuit in use and per local link (its user side). timeout: s to wait for db.lock
+        (0 = do not wait, GUI); None if the lock stayed busy (not read; [] = no circuits). Keys: session, kind ('l4'|'local'),
         node ('ALIAS:CALL'), user, st ('SET'|'CON'|'DRQ'), win, rx (out of sequence frames),
         tx (unacknowledged frames), rtt (s, smoothed), time (s), chain (local chain), hidden."""
         from ax25.ax25_netrom.l4 import LINK_SETUP, CONNECTED, DISC_REQUEST
         states = {LINK_SETUP: 'SET', CONNECTED: 'CON', DISC_REQUEST: 'DRQ'}
         now = time.time()
         rows = []
-        with read_lock(self.db, 'user_rows'):
+        with read_lock(self.db, 'user_rows', timeout, quiet=True):
             for cir in self.l4.circuits:
                 st = states.get(cir.state)
                 if st is None:
@@ -475,6 +482,18 @@ class RoutingEngine:
 
     def post(self, *event):
         self._q.put(event)
+
+    def run_locked(self, fnc, who: str) -> bool:
+        """Any thread (admin changes after a config save): run fnc() under db.lock now; if the
+        lock stays busy for CLI_WAIT s, hand it to the worker (runs there as soon as it is
+        free) instead of blocking the caller. True = done now, False = queued."""
+        try:
+            with read_lock(self.db, who, CLI_WAIT):
+                fnc()
+            return True
+        except RoutingBusy:
+            self._q.put(('call', fnc))
+            return False
 
     def trace(self, direction: str, peer, frame: bytes, size: int | None = None, kind: str = ''):
         """Debug monitor ring buffer (short summary, decoded lazily by the GUI) and traffic
@@ -872,6 +891,8 @@ class RoutingEngine:
             self.l4.downlink_result(event[1], bool(event[2]))
         elif kind == 'gui':
             self._gui_action(*event[1:])
+        elif kind == 'call':
+            event[1]()
         elif kind == 'peer_quality':
             self._set_peer_quality(*event[1:])
         elif kind == 'l4_connect':
@@ -1104,7 +1125,7 @@ class RoutingEngine:
         (user_port_filter()): the request leaves on an allowed port only."""
         if not self.enabled or not self.node_call:
             return 0, 'NET/ROM routing is disabled'
-        with read_lock(self.db, 'route_trace'):
+        with read_lock(self.db, 'route_trace', CLI_WAIT):
             return self.nrr.request(norm_call(dest), requester, via=norm_call(via) if via else '',
                                     port_ok=port_ok)
 
@@ -1113,9 +1134,9 @@ class RoutingEngine:
         with read_lock(self.db, 'get_route_traces'):
             return self.nrr.get_results(after_seq)
 
-    @_busy(lambda: 0)
+    @_busy(lambda: None)
     def ip_ping(self, target: int, requester: str = '') -> int:
-        """Any thread: TNN PING. 0 = no route, else the request token."""
+        """Any thread: TNN PING. 0 = no route, None = routing busy, else the request token."""
         if not self.enabled or not self.node_call:
             return 0
         with read_lock(self.db, 'ip_ping'):
@@ -1132,7 +1153,7 @@ class RoutingEngine:
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         if not self.enabled:
             return None, '*** NET/ROM routing is disabled'
-        with read_lock(self.db, 'l4_connect'):
+        with read_lock(self.db, 'l4_connect', CLI_WAIT):
             node = self.db.find_node(dest) or self.db.find_alias(dest)
             if node is None:
                 return None, f'*** NET/ROM: {dest} unknown'
@@ -1171,8 +1192,9 @@ class RoutingEngine:
 
     # ================================================================ GUI snapshot
     def snapshot(self) -> dict:
-        """Complete snapshot (CLI, tests). Takes the DB lock: not for the Tk thread."""
-        with self.db.lock:
+        """Complete snapshot (CLI, tests). Takes the DB lock (at most CLI_WAIT s, else
+        RoutingBusy): not for the Tk thread."""
+        with read_lock(self.db, 'snapshot', CLI_WAIT):
             return self.build_snapshot(SNAP_PARTS)
 
     def build_snapshot(self, parts) -> dict:

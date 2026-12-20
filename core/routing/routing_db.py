@@ -238,18 +238,21 @@ _busy = dict(count=0, warned=0.0)      # readers that gave up since the last war
 
 
 @contextmanager
-def read_lock(db, who: str, timeout: float = READ_WAIT):
-    """Any thread but the worker: db.lock with a time limit. Raises RoutingBusy when the
-    lock is not free within `timeout` s; logs that at most once a minute (WARNING).
+def read_lock(db, who: str, timeout: float = READ_WAIT, quiet: bool = False):
+    """Any thread but the worker: db.lock with a time limit (0 = do not wait). Raises
+    RoutingBusy when the lock is not free within `timeout` s; logs that at most once a
+    minute (WARNING, quiet: DEBUG for callers that poll and expect it).
     Needs only `db.lock` (also for test doubles of the DB)."""
-    if not db.lock.acquire(timeout=timeout):
+    got = db.lock.acquire(blocking=False) if timeout <= 0 else db.lock.acquire(timeout=timeout)
+    if not got:
         _busy['count'] += 1
         now = time.monotonic()
         if now - _busy['warned'] >= BUSY_WARN_EVERY:
             _busy['warned'] = now
             count, _busy['count'] = _busy['count'], 0
-            _logger.warning(f'Routing: db lock busy, {who} gave up after {timeout:.1f} s '
-                            f'({count} reader(s) since the last warning)')
+            log = _logger.debug if quiet else _logger.warning
+            log(f'Routing: db lock busy, {who} gave up after {timeout:.1f} s '
+                f'({count} reader(s) since the last warning)')
         raise RoutingBusy(who)
     try:
         yield
