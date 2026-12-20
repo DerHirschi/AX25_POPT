@@ -121,6 +121,13 @@ Dateien
   • pubsub ist global: Pakete anderer Interfaces werden verworfen.
   • Verbindungsverlust (Ereignis der Bibliothek oder Sendefehler):
     Interface schließen, Sendepuffer verwerfen (veraltet), neu verbinden.
+  • Der Backoff fällt nur nach einer stabilen Verbindung (>= 60 s) auf den
+    Anfangswert zurück. Trennt das Gerät gleich nach dem Annehmen (z. B. ein
+    WLAN-Knoten mit nur einem TCP-Client, die Handy-App ist verbunden),
+    wächst der Abstand weiter bis reconnect_max; die Warnung nennt dann die
+    Dauer und fragt nach einem anderen Client. Verbunden/getrennt werden
+    gedrosselt geloggt. mesh_status()['last_backoff'] zeigt den letzten
+    Abstand.
   • Volle Puffer: Paket verworfen und gezählt, WARNING gedrosselt.
   • Einzelne abgewiesene Pakete lösen nie AX25DeviceFAIL aus.
   • Logs: Host und Gerät nur maskiert (mask_host).

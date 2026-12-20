@@ -182,6 +182,21 @@ class TestMeshLink(LinkCase):
         self.assertTrue(link.send(b'new', PORTNUM_PRIVATE))
         self.assertTrue(wait_for(lambda: self.driver.current.sent))
 
+    def test_short_connections_keep_growing_backoff(self):
+        """ R18 S2: accept-and-drop does not reset the backoff; a stable connection does. """
+        clock = [0.0]
+        link = self.start_connected(clock=lambda: clock[0], reconnect_min=0.05, reconnect_max=0.4)
+        for expected in (0.05, 0.1, 0.2, 0.4, 0.4):
+            connects = link.status()['connects']
+            self.driver.lose()
+            self.assertTrue(wait_for(lambda: link.status()['connects'] > connects and link.is_connected))
+            self.assertEqual(link.status()['last_backoff'], expected)
+        clock[0] += 61.0                         # stable for over a minute
+        connects = link.status()['connects']
+        self.driver.lose()
+        self.assertTrue(wait_for(lambda: link.status()['connects'] > connects and link.is_connected))
+        self.assertEqual(link.status()['last_backoff'], 0.05)
+
     def test_lost_event_of_other_interface_ignored(self):
         link = self.start_connected()
         self.driver.lose(iface=object())

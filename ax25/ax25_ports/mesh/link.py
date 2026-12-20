@@ -38,6 +38,7 @@ CONNECTED = 'connected'
 BACKOFF = 'backoff'
 
 TX_POLL_SEC = 0.2
+STABLE_SEC = 60.0               # a connection this long resets the reconnect backoff
 STOP_JOIN_SEC = 3.0
 
 
@@ -229,6 +230,7 @@ class MeshLink:
         self._last_error = ''
         self._last_tx = 0.0
         self._next_try = 0.0
+        self._last_backoff = 0.0
         self._stats = dict(rx=0, tx=0, rx_drop=0, tx_drop=0, rx_foreign=0, tx_error=0, connects=0, connect_fail=0,
                            tx_budget=0)
 
@@ -275,6 +277,7 @@ class MeshLink:
         with self._lock:
             result = dict(self._stats)
             result.update(state=self._state, my_id=self._my_id, last_error=self._last_error,
+                          last_backoff=self._last_backoff,
                           tx_queued=self._tx_q.qsize(), rx_queued=self._rx_q.qsize())
         return result
 
@@ -339,16 +342,27 @@ class MeshLink:
                 stop_evt.wait(backoff)
                 backoff = min(self._backoff_max, backoff * 2)
                 continue
-            backoff = self._backoff_min
+            connected_at = self._clock()
             self._serve(stop_evt)
             self._close_iface()
             if stop_evt.is_set():
                 break
-            logger.warning(f'Port {self.port_id}: {self._label}: connection lost, reconnect in {backoff:.0f} s')
+            lasted = self._clock() - connected_at
+            # R18 S2: only a stable connection resets the backoff. A device that accepts and drops at once
+            # (WiFi node with one TCP client: the phone app) must not be hammered every few seconds.
+            stable = lasted >= STABLE_SEC
+            if stable:
+                backoff = self._backoff_min
+            hint = '' if stable else f' (connection lasted {lasted:.0f} s - another client on the device?)'
+            log_throttled(logger, logging.WARNING, ('mesh_lost', self.port_id),
+                          f'Port {self.port_id}: {self._label}: connection lost, reconnect in {backoff:.0f} s{hint}')
             self._set_state(BACKOFF)
             self._drain_tx()
             self._next_try = self._clock() + backoff
+            self._last_backoff = backoff
             stop_evt.wait(backoff)
+            if not stable:
+                backoff = min(self._backoff_max, backoff * 2)
         self._set_state(STOPPED)
 
     def _connect(self, stop_evt: threading.Event):
@@ -382,7 +396,8 @@ class MeshLink:
             self._stats['connects'] += 1
             self._last_error = ''
         self._set_state(CONNECTED)
-        logger.info(f'Port {self.port_id}: {self._label}: connected to {self._target_text()}, node {my_id or "?"}')
+        log_throttled(logger, logging.INFO, ('mesh_connected', self.port_id),
+                      f'Port {self.port_id}: {self._label}: connected to {self._target_text()}, node {my_id or "?"}')
         return iface
 
     def _serve(self, stop_evt: threading.Event):
