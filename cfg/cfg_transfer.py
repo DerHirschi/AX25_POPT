@@ -30,6 +30,7 @@ import re
 from collections import OrderedDict, deque
 
 from cfg.cfg_backup import make_backup
+from cfg.cfg_fnc import write_file_atomic
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
@@ -302,17 +303,17 @@ def dumps_export(doc: dict) -> str:
     return json.dumps(header, ensure_ascii=False, indent=1) + '\n'
 
 
+EXPORT_FILE_MODE = 0o600     # owner only: an export may hold secrets and station data (R17 S1)
+
+
 def save_export(filename: str, doc: dict):
-    """ Writes the export atomically (temp file + rename). """
+    """ Writes the export atomically: random temp file in the target directory (no
+    predictable name), mode 0600 also when the file existed, fsync, rename. """
     text = dumps_export(doc)
     directory = os.path.dirname(os.path.abspath(filename))
     os.makedirs(directory, exist_ok=True)
-    tmp = filename + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, filename)
+    write_file_atomic(os.path.abspath(filename), lambda file: file.write(text.encode('utf-8')),
+                      mode=EXPORT_FILE_MODE)
 
 
 # ---------------------------------------------------------------------------
