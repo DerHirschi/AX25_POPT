@@ -42,6 +42,7 @@ WX_METRICS = {
     'wx_lum':      (9, 'gauge', 'count', 1.0),
 }
 SERIES_TIME_COL = 15
+MAX_ALL_STATIONS = 10        # series(entity_ids=None): newest stations only, one DB query each
 CLI_LABELS = {'wx_temp': 'Temp', 'wx_pressure': 'Press', 'wx_humidity': 'Hum', 'wx_wind': 'Wind',
               'wx_gust': 'Gust', 'wx_wind_dir': 'Dir', 'wx_rain_1h': 'Rain1h', 'wx_rain_24h': 'Rain24h',
               'wx_rain_day': 'RainDay', 'wx_lum': 'Lum'}
@@ -266,7 +267,10 @@ class APRSStatProvider(StatProvider):
         result = SeriesSet(resolution, bucket_starts(query.start, query.end, resolution), source='APRSwx')
         if not metric_ids:
             return result
-        for call in query.entity_ids or []:
+        calls = query.entity_ids
+        if calls is None:                       # None = all stations (the window preselects nothing up to 5)
+            calls = [str(row[1]) for row in self.station_rows(query.start, query.end)][:MAX_ALL_STATIONS]
+        for call in calls:
             rows = self.series_rows(call, query.start, query.end)
             buckets, data = aggregate(rows, metric_ids, query.start, query.end, resolution)
             result.buckets = buckets

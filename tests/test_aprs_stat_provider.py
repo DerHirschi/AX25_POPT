@@ -112,6 +112,11 @@ class TestProvider(unittest.TestCase):
         self.assertEqual(res.series[0].entity_id, 'MD3WXA')
         self.assertEqual(res.series[0].values, [4.0, 6.0, None])
 
+    def test_series_without_selection_means_all_stations(self):
+        res = provider(FakeDB(self.rows, self.tree)).series(Query(['wx_temp'], START, END, 'hour', None))
+        self.assertEqual([s.entity_id for s in res.series], ['MD3WXA', 'MD1WXB'])
+        self.assertEqual(res.series[1].values, [9.0, None, None])
+
     def test_series_uses_new_query_with_time_bounds(self):
         db = FakeDBNew(self.rows, self.tree)
         provider(db).series(Query(['wx_temp'], START, END, 'hour', ['MD3WXA']))
