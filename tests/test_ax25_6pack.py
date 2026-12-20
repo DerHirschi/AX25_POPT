@@ -9,7 +9,7 @@ import unittest
 from ax25.ax25_l2.ax25_6pack import (sixpack_pack, sixpack_unpack, sixpack_checksum, encode_sixpack_frame,
                                      SixPackDecoder, SixPackLink, EV_FRAME, EV_PRIO, EV_CMD, EV_ADDR, EV_CAL,
                                      EV_BAD, EV_UNKNOWN, RESYNC_IN_SYNC_S, RESYNC_UNSYNC_S, WATCHDOG_S,
-                                     TX_STUCK_S, SIXP_MAX_RAW)
+                                     TX_STUCK_S, SIXP_MAX_RAW, TX_QUEUE_MAX)
 from ax25.ax25_ports.ax25Port_6PACK import SixPackSerial
 
 AX25 = bytes(ord(c) << 1 for c in 'MD1ABC') + b'\xe0' + bytes(ord(c) << 1 for c in 'MD2XYZ') + b'\x61\x3f'
@@ -248,6 +248,21 @@ class TestLink(unittest.TestCase):
         self.link.rx_bytes(b'\x80')
         self.assertEqual(self.link.poll(), b'\x68')                  # LED state, CON = in sync
 
+    def test_tx_queue_bounded(self):
+        """ review R19f P6-S1: endless DCD must not let the queue grow without end """
+        self.sync()
+        self.link.rx_bytes(b'\x88')
+        dropped = sum(self.link.queue_tx(b'%d' % i + AX25) for i in range(TX_QUEUE_MAX + 10))
+        self.assertEqual((dropped, self.link.stats['tx_dropped']), (10, 10))
+        self.assertEqual(self.link.snapshot()['queued'], TX_QUEUE_MAX)
+        self.assertEqual(self.link.ch[0].queue[0], b'10' + AX25)      # the oldest went
+        self.link.queue_tx(AX25, 1)
+        self.assertEqual(self.link.snapshot(1)['queued'], 1)          # per channel
+        self.link.rx_bytes(b'\x80')
+        out = self.link.poll()
+        self.assertEqual(out.count(b'\xa0'), TX_QUEUE_MAX)
+        self.assertEqual(self.link.snapshot()['queued'], 0)
+
     def test_channels_are_separate(self):
         self.sync()
         self.link.rx_bytes(b'\x89')                                  # DCD on channel 1 only
@@ -341,6 +356,20 @@ class TestPort(unittest.TestCase):
         port._rx()
         self.assertTrue(bytes(dev.written).startswith(b'\xa0\x40'))
         self.assertTrue(port.channel_busy())                         # now our PTT
+
+    def test_tx_queue_full_is_logged(self):
+        dev = FakeSerial([b'\xe9\x88'])
+        port = _port(dev)
+        port._rx()
+        with self.assertLogs(level='WARNING') as cm:
+            logging.disable(logging.NOTSET)
+            try:
+                for i in range(TX_QUEUE_MAX + 3):
+                    port._tx_device(Frame(b'%d' % i + AX25), 0)
+            finally:
+                logging.disable(logging.WARNING)
+        self.assertTrue(any('TX queue full' in m for m in cm.output))
+        self.assertEqual(port.sixpack_snapshot()['stats']['tx_dropped'], 3)
 
     def test_open_fails(self):
         port = object.__new__(SixPackSerial)

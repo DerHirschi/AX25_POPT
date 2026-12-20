@@ -157,8 +157,12 @@ class SixPackSerial(AX25Port):
             self.close_device()
             raise AX25DeviceERROR
         with self._sixpack_lock:
-            self.sixpack.queue_tx(frame.data_bytes, tnc_channel)
+            dropped = self.sixpack.queue_tx(frame.data_bytes, tnc_channel)
             self._write(self.sixpack.poll())
+        if dropped:
+            log_throttled(logger, logging.WARNING, ('6pack_tx_full', self.port_id),
+                          f'Port {self.port_id}: 6PACK channel {tnc_channel} blocked (DCD), TX queue full: '
+                          f'oldest frame dropped ({self.sixpack.stats["tx_dropped"]} so far)')
 
     # ------------------------------------------------------------------ state (DAMA, GUI)
     def channel_busy(self, tnc_channel=None) -> bool:
