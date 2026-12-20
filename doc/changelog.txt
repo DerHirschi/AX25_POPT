@@ -13,6 +13,9 @@ Neu:
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
   Ab Werk: Fehllogins im System-Web sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Sicherheit: Audit-Kanal für Verwaltungsaktionen (z. B. aus dem Webinterface). Eigenes Archiv
+  data/security/audit_JJJJ-MM.jsonl mit der Aufbewahrungszeit des Sicherheitsarchivs; Passwörter und ähnliche
+  Felder werden nie gespeichert.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,

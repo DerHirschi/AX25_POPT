@@ -126,6 +126,20 @@ Grundregeln
       detail: nur kurze, JSON-fähige Werte (str, int, float, bool).
       Übliche Schlüssel: call, attempt, size, probe, reason.
 
+  sec.audit(service, action, call='', ip='', **detail)
+      Audit-Kanal (A5): was ein Benutzer in einem Dienst getan hat, z. B.
+      audit('web_sys', 'cfg_set', call=…, ip=…, path='security.rules').
+      Keine Regeln, keine Sperren; wird auch geschrieben, wenn das System
+      ausgeschaltet ist. Archiv data/security/audit_YYYY-MM.jsonl (Aufbewahrung
+      retention_days, Entscheidung 10), höchstens 20000 Sätze am Tag.
+      Logzeile INFO 'Security audit: <dienst> <aktion> by <CALL> from host-…'
+      (Host nur über mask_host). snapshot()['audit']: die letzten 100.
+      Gekürzt: service 32, action 40, call 12 Zeichen, detail höchstens 16
+      Schlüssel und 200 Zeichen je Wert. Schlüssel mit pass, pw, secret,
+      token, cookie, key, hash, salt oder otp werden verworfen – trotzdem nie
+      Geheimnisse übergeben. Löst nie eine Ausnahme beim Aufrufer aus.
+      Lesen: load_archive('audit', …) / iter_archive_newest('audit', …).
+
   Hilfen für AX.25-Verbindungen:
       from core.security import report_conn, conn_ip
       report_conn(conn, service, kind, **detail)

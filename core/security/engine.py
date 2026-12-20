@@ -23,6 +23,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 
+from cfg.log_helpers import mask_host
 from cfg.logger_config import logger
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
@@ -42,6 +43,11 @@ MAX_WINDOWS = 10000         # (rule, ip) sliding windows kept (LRU)
 HOURS_KEPT = 48             # hour statistics kept in memory (older ones: archive)
 SAVE_DELAY = 2.0            # debounce of bans.json / call_bans.json
 SNAPSHOT_EVENTS = 300
+SNAPSHOT_AUDIT = 100
+LIVE_AUDIT = 500
+AUDIT_MAX_DETAIL = 16           # detail keys per audit record
+AUDIT_MAX_VALUE = 200           # characters per detail value
+AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp')
 SNAPSHOT_BANS = 2000
 FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
 MAX_QUEUE_PER_PUMP = 5000
@@ -88,6 +94,7 @@ class SecurityEngine:
         self._events = deque(maxlen=LIVE_EVENTS)
         self._alerts = deque(maxlen=LIVE_ALERTS)
         self._actions = deque(maxlen=LIVE_ACTIONS)
+        self._audit = deque(maxlen=LIVE_AUDIT)
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
         self._flood_last = {}               # ip -> ts of the last flood event
@@ -201,6 +208,32 @@ class SecurityEngine:
             self.dropped_events += 1
             return
         self._q.put((self._clock(), str(service), ip or '', str(kind), int(port_id), detail))
+
+    def audit(self, service: str, action: str, call: str = '', ip='', **detail):
+        """ Audit channel (A5): what a user did (web admin, config change, login ...). No rules, no bans,
+            also while the security system is switched off. Own archive audit_YYYY-MM.jsonl (retention_days).
+            Never pass secrets: keys that look like one are dropped, values are cut. """
+        try:
+            ip = hot_ip(ip) or ''
+            ent = {'t': self._clock(), 'service': str(service)[:32], 'action': str(action)[:40],
+                   'call': str(call or '')[:12], 'ip': str(norm_ip(ip) or ip) if ip else ''}
+            clean = {}
+            for key, val in list(detail.items())[:AUDIT_MAX_DETAIL]:
+                key = str(key)[:32]
+                if any(word in key.lower() for word in AUDIT_SECRET_WORDS):
+                    continue
+                if not isinstance(val, (bool, int, float)) and val is not None:
+                    val = str(val)[:AUDIT_MAX_VALUE]
+                clean[key] = val
+            if clean:
+                ent['detail'] = clean
+            self._audit.append(ent)
+            self.store.put('audit', ent)
+            logger.info(f"Security audit: {ent['service']} {ent['action']}"
+                        f"{' by ' + ent['call'] if ent['call'] else ''}{' from ' + mask_host(ip) if ip else ''}")
+        except Exception as ex:          # never break the caller (web handler, CLI)
+            self.errors += 1
+            logger.error(f'Security: audit failed: {ex!r}')
 
     def accept(self, service: str, ip, port_id: int = -1) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
@@ -633,6 +666,7 @@ class SecurityEngine:
             'events': events[-SNAPSHOT_EVENTS:],
             'alerts': list(self._alerts)[-100:],
             'actions': list(self._actions)[-100:],
+            'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],
