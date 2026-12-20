@@ -125,7 +125,7 @@ class TestMod128Link(unittest.TestCase):
 
 
 class TestEaxSetup(unittest.TestCase):
-    """ P3c: SABME is accepted (eax_mode 1, default), the UA sets the caller to modulo 128 """
+    """ P3c: SABME is accepted (eax_mode 'accept', default), the UA sets the caller to modulo 128 """
 
     def _sim_eax(self, b_mode=None, **kw):
         sim = Sim(**kw)
@@ -153,7 +153,7 @@ class TestEaxSetup(unittest.TestCase):
             self.assertEqual(bytes(sim.b.rx_data), data)
 
     def test_eax_off_answers_dm(self):
-        with self._sim_eax(b_mode=0) as sim:
+        with self._sim_eax(b_mode='off') as sim:
             self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=2000))
             self.assertEqual(sim.chan.mon('B'), ['DM+'])
             self.assertEqual(sim.a.l2_end_reason, 'busy')       # P3d: fallback to SABM instead

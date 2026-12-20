@@ -173,7 +173,7 @@ class TestStateTabGolden(unittest.TestCase):
         for flag in ('SREJ', 'TEST', 'XID'):
             self.assertEqual(snap[f'S05 a rx {flag} pf=1 cmd=1'], '-')
         # L4 / PLAN_PROTOKOLL P1 -> P3c: SABME in a free state is taken like SABM, the link runs modulo 128
-        # (eax_mode != 0; eax_mode 0 answers DM, tests/test_ax25_sabme_dm.py); before P1: no answer at all
+        # (eax_mode not 'off'; 'off' answers DM, tests/test_ax25_sabme_dm.py); before P1: no answer at all
         self.assertTrue(snap['S01 a rx SABME pf=1 cmd=1'].startswith('eax_mode set_modulo(128) insert_new_connection'),
                         snap['S01 a rx SABME pf=1 cmd=1'])
         self.assertIn('send_UA ->5', snap['S01 a rx SABME pf=1 cmd=1'])

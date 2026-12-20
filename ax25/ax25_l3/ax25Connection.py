@@ -16,6 +16,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25Error import AX25DecodingERROR
+from ax25.ax25_l3.eax_config import normalize_eax_cfg
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
@@ -45,11 +46,6 @@ def _norm_call(call) -> str:
 K_MAX_MOD8   = 7
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
-# port key parm_eax_mode (N14, DEV-AX25 8.3): 0 off (SABME -> DM), 1 accept (default), 2 try ourselves with
-# fallback to SABM, 3 EAX only. Incoming SABM is accepted in every mode (2.0 stations stay reachable).
-EAX_OFF, EAX_ACCEPT, EAX_TRY, EAX_ONLY = 0, 1, 2, 3
-EAX_MODE_DEFAULT     = EAX_ACCEPT
-EAX_MAXFRAME_DEFAULT = 32
 
 
 class AX25Conn:
@@ -378,19 +374,16 @@ class AX25Conn:
         """ steps from a forward to b, 0 .. modulo-1 """
         return (int(b) - int(a)) % self.modulo
 
-    def eax_mode(self) -> int:
-        try:
-            mode = int(self._port_cfg.get('parm_eax_mode', EAX_MODE_DEFAULT))
-        except (TypeError, ValueError, AttributeError):
-            return EAX_MODE_DEFAULT
-        return mode if mode in (EAX_OFF, EAX_ACCEPT, EAX_TRY, EAX_ONLY) else EAX_MODE_DEFAULT
+    def eax_cfg(self) -> dict:
+        """ EAX.25 port keys, checked (ax25/ax25_l3/eax_config.py) """
+        return normalize_eax_cfg(getattr(self, '_port_cfg', None))
+
+    def eax_mode(self) -> str:
+        """ 'off' | 'accept' | 'try' | 'only' (port key parm_eax_mode, N14 default 'accept') """
+        return self.eax_cfg()['parm_eax_mode']
 
     def _eax_maxframe(self) -> int:
-        try:
-            k = int(self._port_cfg.get('parm_eax_maxframe', EAX_MAXFRAME_DEFAULT))
-        except (TypeError, ValueError, AttributeError):
-            k = EAX_MAXFRAME_DEFAULT
-        return max(1, min(k, K_MAX_MOD128))
+        return self.eax_cfg()['parm_eax_maxframe']
 
     def set_modulo(self, modulo: int):
         """ SABME/UA -> 128, SABM -> 8. A change of the modulus is a link (re)set: V(S), V(R) from 0, frames in

@@ -88,6 +88,12 @@ def getNew_port_cfg():
         # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
         # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
         parm_ext_instance = '',
+        # EAX.25 (modulo 128), ax25/ax25_l3/eax_config.py: 'off' | 'accept' | 'try' | 'only'
+        parm_eax_mode           = 'accept',
+        parm_eax_maxframe       = 32,       # window at modulo 128, 1..63
+        parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
+        parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
+        parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
     )
 
 #######################################

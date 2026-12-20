@@ -44,12 +44,12 @@ class DefaultStat(object):
         self._ctl_tab[ax25_frame.ctl_byte.flag]()
 
     def _eax_accepted(self) -> bool:
-        """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 0 """
+        """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """
         mode = getattr(self._ax25conn, 'eax_mode', None)
-        return mode is not None and mode() != 0
+        return mode is not None and mode() != 'off'
 
     def _rx_SABME(self):
-        """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 0: ignored as before """
+        """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 'off': ignored as before """
         if not self._eax_accepted():
             return
         self._ax25conn.set_modulo(128)
@@ -176,7 +176,7 @@ class S1Frei(DefaultStat):  # INIT RX
     stat_index = 1  # FREI
 
     def _rx_SABME(self):
-        """ EAX.25 (P3c): accepted (UA, link modulo 128) unless the port has eax_mode 0 (off).
+        """ EAX.25 (P3c): accepted (UA, link modulo 128) unless the port has eax_mode 'off'.
         Off: AX.25 2.2 4.3.3.2 - a TNC that cannot accept SABME answers DM. Before: no answer, the caller (Dire Wolf, Linux, TNN) repeated SABME
         until N2/its own fallback. With DM it falls back to SABM at once (PLAN_PROTOKOLL P1).
         Caveat: the strict 2.2 SDL treats DM in "Awaiting v2.2 Connection" as a refusal; Dire Wolf

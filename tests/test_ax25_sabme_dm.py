@@ -1,6 +1,6 @@
 """
 PLAN_PROTOKOLL P1: SABME (connect request for EAX.25, modulo 128) in a free state is answered with DM.
-Since P3c only with the port key parm_eax_mode = 0 (off); the default (1, accept) answers UA and runs the
+Since P3c only with the port key parm_eax_mode = 'off'; the default ('accept') answers UA and runs the
 link modulo 128 (tests at the end).
 
 PoPT does not do modulo 128 yet. AX.25 2.2 4.3.3.2: "If the TNC is not capable of accepting a SABME
@@ -24,7 +24,7 @@ def addr(call: str, ssid=0, c=False, last=False) -> bytes:
 
 class TestSabmeAnsweredWithDM(unittest.TestCase):
 
-    eax_mode = 0
+    eax_mode = 'off'
 
     def _answer(self, ctl: int):
         from tests.test_ax25_l2_two_station_sim import Sim, SimConn
@@ -67,8 +67,8 @@ class TestSabmeAnsweredWithDM(unittest.TestCase):
 
 
 class TestSabmeAccepted(TestSabmeAnsweredWithDM):
-    """ P3c: default eax_mode 1 (N14 'annehmen') """
-    eax_mode = 1
+    """ P3c: default eax_mode 'accept' (N14 'annehmen') """
+    eax_mode = 'accept'
 
     def test_sabme_poll_gets_dm_final(self):
         conn, out = self._answer(0x7F)          # SABME, P=1 -> UA, link modulo 128
