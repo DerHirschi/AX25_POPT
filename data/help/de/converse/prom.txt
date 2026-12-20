@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (prom, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short nicht unterstützt
+@syntax /prompt
+PoPT-Converse sendet keine Prompts.

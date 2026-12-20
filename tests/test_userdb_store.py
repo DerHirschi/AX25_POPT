@@ -302,10 +302,6 @@ class _NoCtx:
         return False
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class UserDBViewTest(TmpDataDirMixin, unittest.TestCase):
     """ R1 / N10 F6/F7: public_info, sysop_info and search for the CLI (USER <call>, UDB). """
 
@@ -482,3 +478,6 @@ class UserDBLoginFieldsTest(TmpDataDirMixin, unittest.TestCase):
         info = db.sysop_info('MD1ABC')
         self.assertFalse({'gui_role', 'web_state', 'web_pw_hash', 'web_pw_set'} & set(info))
 
+
+if __name__ == '__main__':
+    unittest.main()

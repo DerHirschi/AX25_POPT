@@ -1,0 +1,6 @@
+# PoPT converse help (join, en) - /help in the converse, lines <= 79 chars
+@short join or switch a channel (also /channel)
+@syntax /join [channel]
+Channel 0..32767. You stay in the other channels, you write to the
+last one joined. Without a number: current channel and topic.
+/leave leaves a channel.

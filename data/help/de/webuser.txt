@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (webuser, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Web-Konten des BBS-Web (Sysop)
+@syntax WEBUSER
+@syntax WEBUSER O
+@syntax WEBUSER <call> FULL|LIMITED|OFF
+@syntax WEBUSER <call> RESET
+Ohne Argument: alle Web-Konten mit Zustand, Datum des Passworts und Sperre.
+O zeigt die offenen Anmeldungen, bei denen die Bestätigung per Funk noch
+fehlt (Rufzeichen, Restminuten, IP-Adresse).
+FULL gibt ein Konto frei, LIMITED erlaubt nur Lesen, OFF schaltet es ab.
+RESET löscht das Passwort; der Inhaber meldet sich danach neu per Funk an.
+Passwörter und Bestätigungscodes zeigt der Befehl nie.
+Nur nach dem Sysop-Login (SYS) und nur, wenn das BBS-Web läuft.

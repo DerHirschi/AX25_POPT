@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (wall, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Sysop: Nachricht an alle Nutzer dieses Converse
+@syntax /wall <text>
+Erreicht alle lokalen Nutzer, egal in welchem Kanal.

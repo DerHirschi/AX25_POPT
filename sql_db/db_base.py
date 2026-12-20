@@ -75,14 +75,14 @@ class DBBase:
         Takes the lock. A write (outside an open transaction) first waits, without the lock, until no index is
         being built on a second connection: reads go on meanwhile, writes wait instead of failing with
         "database is locked" after the busy timeout. The builder closes the gate under the lock; after
-        _write_wait_max the write asks it to give way (_write_blocked).
+        _write_wait_max the write asks it to give way (_write_blocked), and asks again every _write_wait_max: a request
+        made just before the builder started its next try would otherwise be lost (GUI>DB-2).
         """
         while True:
-            if write and not self._writes_open.wait(self._write_wait_max):
+            while write and not self._writes_open.wait(self._write_wait_max):
                 hook = getattr(self, '_write_blocked', None)   # db_index_build: the build gives way
                 if hook:
                     hook()
-                self._writes_open.wait()
             self._lock.acquire()
             if not write or self._tx_depth or self._writes_open.is_set():
                 return

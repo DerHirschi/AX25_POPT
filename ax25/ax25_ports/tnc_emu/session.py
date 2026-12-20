@@ -349,9 +349,13 @@ class TncSession:
     def on_link_event(self, channel: int, event: str, call: str, digis=(), frmr: bytes = b''):
         """ Link status of channel n (spec §7.6). """
         ch = self.table.get(channel)
+        if event == EV_CONNECTED and ch.up:
+            # the same link reported twice (review R20a MUSS-1): no second message, no second Ctext on air
+            self._log(f'({channel}) connected {call} reported again, ignored')
+            return
         ch.queue.put_status(status_text(channel, event, call, digis, frmr), self.clock())
         if event == EV_CONNECTED:
-            ch.active = True
+            ch.active = ch.up = True
             ch.dest, ch.digis = call, list(digis)
             if channel in self._incoming and self.state.v['U'] and self.state.utext:
                 self.adapter.send(channel, self.state.utext + b'\r')

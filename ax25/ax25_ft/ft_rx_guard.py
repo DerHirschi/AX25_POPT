@@ -338,11 +338,15 @@ class RxFile:
         return ''
 
     # -- life cycle
+    def target_root(self) -> str:
+        """ the folder the file goes to ('' = none); share_upload.UploadRxFile: the quarantine """
+        return rx_root(self._cfg)
+
     def open(self) -> str:
         """ '' when open, else a reason for the peer """
         if self.size is not None and (self.size < 0 or (self.max_bytes and self.size > self.max_bytes)):
             return REASON_SIZE
-        self.root = rx_root(self._cfg)
+        self.root = self.target_root()
         if not self.root:
             return REASON_STORE
         cleanup_parts(self.root, self._cfg)
