@@ -115,9 +115,10 @@ class ConverseCLI(DefaultCLI):
         ret = "\r*** Looking up Converse-Mode\r"
 
         self.send_output(ret, env_vars=True)
-        # ====== No Remote Access = Disco ....
-        #if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
-        #    self._crone_state_index = 100  # Quit State
+        # ====== Blocked station: out of the converse and disconnect (L12)
+        if self.is_blocked_incoming():
+            self._remove_fm_converse()
+            self._crone_state_index = 100  # Quit State
         return ''
 
     def _s1(self):

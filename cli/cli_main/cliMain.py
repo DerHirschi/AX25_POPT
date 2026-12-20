@@ -47,6 +47,9 @@ def split_cmd_line(data: bytes):
     return data, b''
 
 
+BLOCKED_TEXT = '\r # No access\r'     # L12: blocked station, before the disconnect
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -942,6 +945,8 @@ class DefaultCLI(object):
         if expansion:
             words = expansion.split(' ')
             enc = self._encoding[0]
+            if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()) and self.is_blocked_incoming():
+                return '\r # No access\r'       # L12: never a way out for a blocked station
             if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()):
                 params = self._parameter
                 self._parameter = [words[1].upper().encode(enc, 'ignore')]
@@ -971,6 +976,28 @@ class DefaultCLI(object):
                 return ret
             self._parameter = params
         return None
+
+    def is_blocked_incoming(self) -> bool:
+        """ L12 (DEV-Rechte): an incoming connection of a blocked station (global block list or
+            User-DB 'blocked', base call and SSID) gets no CLI. Own outgoing connections are never
+            checked. rights_manager.is_blocked (DEV-UserDB 48044140) if there, else the same two
+            sources directly. Errors count as not blocked (logged): access as before. """
+        conn = self._connection
+        if getattr(conn, 'is_incoming_conn', False) is not True:
+            return False
+        call = str(getattr(conn, 'to_call_str', '') or '')
+        rights = self.rights_manager
+        try:
+            fnc = getattr(rights, 'is_blocked', None)
+            if callable(fnc):
+                return bool(fnc(call))
+            block_list = [str(c).upper() for c in (rights._global_rights.get('block_list', []) or [])]
+            if call.upper() in block_list or call.upper().split('-')[0] in block_list:
+                return True
+            return bool(rights._get_user_prop(call, 'blocked', False))
+        except Exception as ex:
+            logger.error(self._logTag + f"block check of {call} failed: {ex!r}")
+            return False
 
     def _cmd_connect_exclusive(self):
         return self._cmd_connect(exclusive=True)
@@ -1112,11 +1139,11 @@ class DefaultCLI(object):
         ret += self._c_text
 
         self.change_cli_state(1)
-        # ====== No Remote Access = Disco ....
-        #if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
-        #    self.send_output(ret, env_vars=True)
-        #    self._crone_state_index = 100  # Quit State
-        #    return ''
+        # ====== Blocked station (global block list or User-DB): no C-text, disconnect (L12)
+        if self.is_blocked_incoming():
+            self.send_output(BLOCKED_TEXT, env_vars=False)
+            self._crone_state_index = 100  # Quit State
+            return ''
 
         ret += self._aprs_chat_cmds.aprs_cText_noty()
         if self.cli_name != CLI_TYP_SYSOP:

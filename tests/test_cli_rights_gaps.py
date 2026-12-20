@@ -1,7 +1,10 @@
 """Rights gaps of the CLI found by DEV-Rechte (BESTAND_RECHTE.md §3, KOORDINATION>CLI-51)."""
 import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from cli_fake import make_cli
+from test_cli_alias import FakeEngine, run
 
 AUTO_TYPES = ('SYSOP', 'CONV')       # CLI types that use the DefaultCLI auto login (no override)
 
@@ -41,6 +44,63 @@ class TestL2AutoLoginOnlyOutgoing(unittest.TestCase):
         for typ in ('NODE', 'BOX', 'MCAST'):
             c = self._cli(typ, False)
             self.assertFalse(c._baycom_auto_login(), typ)
+
+
+class TestL12BlockedStations(unittest.TestCase):
+    """ L12: a blocked station (global block list or User-DB) gets no CLI in SYSOP/NODE/CONV
+        (BOX and MCAST had it already) and never the sysop alias 'C <station>'. """
+
+    def _cli(self, typ, blocked, incoming=True):
+        c, sent = make_cli(typ, call='MD1BAD')
+        c._connection.is_incoming_conn = incoming
+        c.rights_manager.is_blocked.return_value = blocked
+        return c, sent
+
+    def test_blocked_incoming_disconnected(self):
+        for typ in ('SYSOP', 'NODE', 'CONV'):
+            c, sent = self._cli(typ, True)
+            c._crone_state_index = 0
+            c._s0()
+            self.assertEqual(c._crone_state_index, 100, typ)
+            if typ != 'CONV':
+                self.assertEqual(b''.join(sent), b'\r # No access\r', typ)     # no C-text, no prompt
+            c.rights_manager.is_blocked.assert_called_with('MD1BAD')
+
+    def test_not_blocked_or_outgoing_unchanged(self):
+        for typ in ('SYSOP', 'NODE', 'CONV'):
+            for blocked, incoming in ((False, True), (True, False)):
+                c, sent = self._cli(typ, blocked, incoming)
+                c._crone_state_index = 0
+                c._s0()
+                self.assertNotEqual(c._crone_state_index, 100, (typ, blocked, incoming))
+
+    def test_fallback_without_is_blocked(self):
+        # until DEV-UserDB's rights_manager.is_blocked (48044140) is in: block list and User-DB flag
+        c, _ = self._cli('NODE', False)
+        users = {'MD1BAD': True}
+        c.rights_manager = SimpleNamespace(_global_rights={'block_list': ['MD2BLK']},
+                                           _get_user_prop=lambda call, key, default: users.get(call, default))
+        self.assertTrue(c.is_blocked_incoming())
+        c._connection.to_call_str = 'MD2BLK-7'
+        self.assertTrue(c.is_blocked_incoming())                 # SSID of a blocked base call
+        c._connection.to_call_str = 'MD1ABC'
+        self.assertFalse(c.is_blocked_incoming())
+        c.rights_manager = SimpleNamespace()                     # broken: logged, not blocked
+        self.assertFalse(c.is_blocked_incoming())
+
+    def test_alias_connect_never_for_blocked(self):
+        cfg = {'NODE': {'BBS': 'C MD2BOX'}}
+        with patch('cfg.popt_config.POPT_CFG.get_cli_alias_cfg', create=True, side_effect=lambda: cfg):
+            for blocked, calls in ((True, []), (False, ['MD2BOX'])):
+                c, _ = self._cli('NODE', blocked)
+                link = FakeEngine()
+                c._port_handler = MagicMock()
+                c._port_handler.get_routing_engine.return_value = link
+                c.change_cli_state = MagicMock()
+                out = run(c, 'BBS')
+                self.assertEqual(link.calls, calls, blocked)
+                if blocked:
+                    self.assertIn('No access', out)
 
 
 if __name__ == '__main__':
