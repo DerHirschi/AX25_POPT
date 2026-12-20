@@ -9,7 +9,8 @@ from datetime import datetime
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
-from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD
+from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
+    CLI_TYP_TNC
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
@@ -40,6 +41,8 @@ def _norm_call(call) -> str:
 
 
 class AX25Conn:
+    app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
+
     def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
         """ AX25 L3 Connection
         stat_cfg_fallback: station whose config is used when the own call has none
@@ -145,6 +148,8 @@ class AX25Conn:
         self.ft_obj   = None
         """ Pipe-Tool """
         self.pipe     = None
+        """ App binding (TNC2 emulator, DEV-TNC): on_rx(conn, data), on_event(conn, kind, info) """
+        self.app_bind = None
         """ BBS Control """
         self.bbs_connection = None
         """ Link Holder / Not related to Link Connection Stuff """
@@ -431,6 +436,11 @@ class AX25Conn:
         # Statistic
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
+        """ App binding (TNC2 emulator): data only to the app - before autorouting, no FT detection, no PRP,
+            no CLI (review R19f TNC-S1: PID 0xCF of a bound link must not hand it to the routing engine) """
+        if self.app_bind is not None:
+            self._app_bind_rx(data)
+            return
         """ Routing Interlink (NET/ROM, INP, FlexNet) """
         if self.l3_link is None and self.is_incoming_conn and int(self._rx_pid) in (0xCF, 0xCE):
             if self._claim_auto_link(int(self._rx_pid), bytes(data)) is False:
@@ -607,7 +617,7 @@ class AX25Conn:
     # GUI I/O
     def _send_gui_QSO_tx(self, data: bytes):
         """ to QSO (TX-Echo)"""
-        if self.ft_obj or self.pipe:
+        if self.ft_obj or self.pipe or self.app_bind is not None:
             return
         self.rx_tx_buf_guiData.buffer_write(
             ('TX', data)
@@ -616,7 +626,7 @@ class AX25Conn:
 
     def _send_gui_QSO_rx(self, data: bytes):
         """ to QSO (RX Date to QSO)"""
-        if self.ft_obj or self.pipe:
+        if self.ft_obj or self.pipe or self.app_bind is not None:
             return
         self.rx_tx_buf_guiData.buffer_write(
             ('RX', data)
@@ -731,6 +741,8 @@ class AX25Conn:
         #     return False
         if self.pipe:
             return False
+        if self.app_bind is not None:
+            return False
         if not self.cli_remote:
             return False
         self.cli.cli_exec(inp)
@@ -743,6 +755,8 @@ class AX25Conn:
         if self.is_link:
             return False
         if self.pipe is not None:
+            return False
+        if self.app_bind is not None:
             return False
         if self.l3_link is not None:
             return False
@@ -902,6 +916,37 @@ class AX25Conn:
         self.pipe       = pipe
         return True
 
+    ##########################################################
+    # App binding (TNC2 emulator, DEV-TNC, B-0188/B-0191/B-0198)
+    def set_app_bind(self, binder) -> bool:
+        """ Exactly one binding: not together with pipe, file transfer or a routing link. """
+        if binder is not None and (self.pipe is not None or self.ft_obj is not None
+                                   or self.ft_queue or self.l3_link is not None):
+            logger.warning(f'Conn {self.uid}: app binding refused (pipe/FT/link active)')
+            return False
+        self.app_bind = binder
+        return True
+
+    def _app_bind_rx(self, data):
+        try:
+            self.app_bind.on_rx(self, bytes(data))
+        except Exception as ex:     # never break the L2 thread
+            logger.error(f'Conn {self.uid}: app binding rx failed: {ex!r}')
+
+    def app_params(self, n2=None, maxframe=None, irtt_ms=None, t2_s=None, t3_s=None):
+        """ Link parameters set by an app (TNC2 emulator N/O/F/@T2/@T3). """
+        if n2 is not None:
+            self.parm_N2 = max(1, int(n2))
+        if maxframe is not None:
+            self.parm_MaxFrame = min(7, max(1, int(maxframe)))
+            self.parm_MaxFrameAuto = False
+        if irtt_ms is not None:
+            self.IRTT = max(50.0, float(irtt_ms))
+        if t2_s is not None:
+            self._parm_T2 = max(0.0, float(t2_s))
+        if t3_s is not None:
+            self._parm_T3 = max(1.0, float(t3_s))
+
     def _del_pipe(self):
         if self.pipe:
             self.own_port.del_pipe(self.pipe)
@@ -919,6 +964,8 @@ class AX25Conn:
     ########################################
     # File Transfer
     def _ft_check_incoming_ft(self, data):
+        if self.app_bind is not None:
+            return
         if self.ft_obj is None:
             ret = ft_rx_header_lookup(data=data, last_pack=self.rx_buf_last_data)
             if ret:
@@ -938,6 +985,8 @@ class AX25Conn:
         return False
 
     def _ft_queue_handling(self):
+        if self.app_bind is not None:
+            return False                # B-0198: no file transfer while an app owns the data stream
         if self.ft_obj is not None:
             self.ft_obj: FileTransport
             # if self.ft_obj.pause:
@@ -1600,6 +1649,8 @@ class AX25Conn:
     @property
     def _is_service_connection(self):
         if self.l3_link is not None:
+            return True
+        if self.app_bind is not None or self.cli_type == CLI_TYP_TNC:
             return True
         return self.cli.service_cli
 
