@@ -189,6 +189,28 @@ class TestTelnetGuestLocalLinkConnect(unittest.TestCase):
         self.assertEqual(text.count(b'only local stations'), 3, text)
         self.handler.connection_manager.new_outgoing_connection.assert_not_called()
 
+    def test_second_line_below_the_cli(self):
+        """ TELNET-20: with the CLI rule switched off, the connection manager still refuses the guest
+        behind the local link - nothing reaches the radio port. """
+        from core.connection_manager import ConnectionManager
+        from cli.cli_main.cliMain import DefaultCLI
+        built = []
+        radio = SimpleNamespace(dualPort_primaryPort=None, port_typ='KISSTCP',
+                                build_new_connection=lambda **kw: built.append(kw) or False)
+        mgr = SimpleNamespace(_popt_handler=SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={1: radio})),
+                              _mh=lambda: SimpleNamespace(mh_get_data_fm_call=lambda c, p: None,
+                                                          get_AXIP_fm_DB_MH=lambda c: ('', 0)))
+        self.handler.connection_manager.new_outgoing_connection.side_effect = \
+            lambda **kw: ConnectionManager.new_outgoing_connection(mgr, **kw)
+        target, out = self.linked_target('MD9XYZ', 'guest')
+        with patch.object(DefaultCLI, 'is_unproven_guest', return_value=False):
+            out.clear()
+            target.cli.cli_exec(b'C MD1ABC\r')         # no port: the manager looks it up (MH)
+            target.cli.cli_exec(b'C! MD1ABC\r')
+        self.assertEqual(self.handler.connection_manager.new_outgoing_connection.call_count, 2, b''.join(out))
+        self.assertEqual(built, [])
+        self.assertIn(b'Not allowed', b''.join(out))
+
     def test_password_user_connects_behind_local_link(self):
         from tests.test_telnet_port import USER
         target, out = self.linked_target(USER, 'password')
@@ -196,6 +218,34 @@ class TestTelnetGuestLocalLinkConnect(unittest.TestCase):
         target.cli.cli_exec(b'C MD1ABC\r')
         self.assertNotIn(b'only local stations', b''.join(out))
         self.handler.connection_manager.new_outgoing_connection.assert_called()
+
+
+class TestSecondLineUnits(unittest.TestCase):
+    """ TELNET-20: the gates below the CLI on their own (any non-empty fixed level = unproven guest,
+    like DefaultCLI.is_unproven_guest). """
+
+    def test_outgoing_connection(self):
+        from core.connection_manager import ConnectionManager
+        guest = SimpleNamespace(fixed_rights_level=TELNET_GUEST_LEVEL)
+        self.assertEqual(ConnectionManager.new_outgoing_connection(SimpleNamespace(), 'MD2ABC', 'MD9XYZ',
+                                                                   port_id=1, link_conn=guest),
+                         (False, 'Error: Not allowed'))
+        # a normal user passes the gate (fails later at the empty fake manager, not with 'Not allowed')
+        mgr = SimpleNamespace(_popt_handler=SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={})),
+                              _mh=lambda: SimpleNamespace(mh_get_data_fm_call=lambda c, p: None,
+                                                          get_AXIP_fm_DB_MH=lambda c: ('', 0)))
+        ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD2ABC', 'MD9XYZ', port_id=1,
+                                                            axip_add=('', 0), link_conn=SimpleNamespace())
+        self.assertNotEqual(msg, 'Error: Not allowed')
+
+    def test_l4_connect(self):
+        from core.routing.engine import RoutingEngine
+        engine = SimpleNamespace(enabled=True, node_call='MD1NOD')
+        guest = SimpleNamespace(fixed_rights_level=TELNET_GUEST_LEVEL, to_call_str='MD9XYZ')
+        self.assertEqual(RoutingEngine.cli_l4_connect(engine, guest, 'MD2NOD'), (None, 'Not allowed'))
+        port = SimpleNamespace(is_guest_user=lambda conn: 1 / 0)       # port cannot answer: guest
+        self.assertEqual(RoutingEngine.cli_l4_connect(engine, SimpleNamespace(own_port=port), 'MD2NOD'),
+                         (None, 'Not allowed'))
 
 
 if __name__ == '__main__':
