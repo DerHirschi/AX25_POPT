@@ -297,9 +297,11 @@ class TestLocalLink(unittest.TestCase):
         up1.is_disco = mock.Mock(side_effect=RuntimeError('broken'))
         cir = eng.l4.circuits[3]
         cir.state, cir.l3node, cir.user_call = CONNECTED, 'MD6FAR', 'MD9ABC'
-        with self.assertLogs(level='ERROR'):
+        with self.assertLogs(level='ERROR') as logs:
             rows = eng.user_rows()
+            eng.user_rows()                     # same cause: logged once only
         self.assertEqual([r['kind'] for r in rows], ['l4'])
+        self.assertEqual(len(logs.records), 1)
 
 
     def test_circuit_snapshot_names_the_linked_connection(self):

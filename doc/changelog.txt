@@ -9,6 +9,10 @@ Neu:
   ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
   Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
   Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
+- AXIP-MCast-Server: Zustand für Systemschema und Statistik: Mitglieder (davon aktiv), gelernte
+  Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
+  Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
+  Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
 - AX.25 L2: Nach einem REJ (z. B. weil die Gegenstelle ein Frame doppelt geschickt hat) hielt PoPT eigene neue
   Daten bis zum Ablauf von T1 zurück (Poll, Warten auf Final). Jetzt gehen sie wie bei TNN sofort raus.
@@ -103,6 +107,8 @@ Fixes:
   "Daten › Alles löschen" bleibt erhalten.
 - Statistik-Fenster: Beim Wechsel der Ansicht werden die Graphen sofort freigegeben; minimiert
   fragt das Fenster keine Daten ab und holt die Aktualisierung beim Wiederherstellen nach.
+- Statistik-Fenster: Kennzahl-Panels innerhalb einer Ansicht (z. B. Multicast › Übersicht) erscheinen
+  als Kacheln mit den Kennzahlen dieser Ansicht statt als leerer Graph.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
@@ -306,6 +312,8 @@ Optimierung/Änderungen:
   Inhaltsverzeichnis und Lesezeichen im PDF.
 - Handbuch DE/EN/NL: Kapitel Dual Port sprachlich überarbeitet, Port-Paare und
   Hinweis am Sekundärport ergänzt, neuer Abschnitt Dual-Port Monitor.
+- Handbuch DE/EN/NL: neue Kapitel Sicherheit (IP-Sperren), Gesamtsystem (Systemschema) und
+  Statistik; USER im Node-CLI. README: Sicherheit, Hilfeseiten und tests/cli_gen.py.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
@@ -423,6 +431,8 @@ Neue Implementierungen / Funktionen:
 - Sicherheit: neue Regel "cmd_probe" – unbekannte oder nicht erlaubte Konsolen-Befehle (aus dem
   Befehlslog, ohne Argumente) zählen als Ereignis des Dienstes "cli"; 20 in 10 Minuten = Meldung
   (ab Werk nur melden).
+- Sicherheit: Der MCast-Server meldet sich beim Sicherheitssystem an; das Systemschema zeigt seine
+  Schutzleitung auch ohne Ereignisse.
 - Sicherheit: Reiter "Schema" im Sicherheitsfenster (nach "Übersicht"): Systemschema mit den
   Schutzkreisen je Leitung; ein Klick auf einen Kreis öffnet die Ereignisse dieses Dienstes.
 - Sicherheit: Beispiel-Filter und -Jail für fail2ban in doc/Scripts/fail2ban/ (übernimmt die

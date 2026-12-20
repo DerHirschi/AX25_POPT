@@ -13,6 +13,7 @@ NET/ROM (N-, N, N+), INP (I) on the same code path, local links (L, L+),
 FlexNet (F, ax25_flexnet/flexnet_l3.py).
 """
 from __future__ import annotations
+import functools
 import os
 import queue
 import threading
@@ -41,7 +42,8 @@ from core.routing.link_manager import LinkManager
 from core.routing.local_measure import LocalMeasure
 from core.routing import local_link
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
-from core.routing.routing_db import RoutingDB, user_port_filter
+from core.routing.debug_bundle import thread_dump
+from core.routing.routing_db import RoutingBusy, RoutingDB, read_lock, user_port_filter
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
@@ -54,6 +56,8 @@ SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'chang
               'traffic', 'check', 'auto')
 SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
+PORT_WAIT = 1.0           # s: port threads wait at most this long for db.lock
+WATCHDOG_EVERY = 1.0      # s: watchdog thread interval
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
 WLOG = get_debug_log('worker')
 STATUS_LOG = get_debug_log('status')
@@ -67,6 +71,34 @@ class _Heard:
     def __init__(self, call, port_id):
         self.call = call
         self.port_id = port_id
+
+
+def lock_owner(lock) -> str:
+    """'free' or the name of the thread holding an RLock (CPython repr: owner=<ident> count=<n>)."""
+    text = repr(lock)
+    if 'unlocked' in text:
+        return 'free'
+    names = {t.ident: t.name for t in threading.enumerate()}
+    try:
+        ident = int(text.split('owner=')[1].split()[0])
+        count = text.split('count=')[1].split()[0]
+    except (IndexError, ValueError):
+        return text
+    return f'held by {names.get(ident, ident)} (count {count})'
+
+
+def _busy(fallback):
+    """Entry point for other threads: if db.lock stays busy (RoutingBusy), return
+    fallback() instead of blocking the caller (GUI, CLI, port thread)."""
+    def deco(fnc):
+        @functools.wraps(fnc)
+        def wrapper(*args, **kwargs):
+            try:
+                return fnc(*args, **kwargs)
+            except RoutingBusy:
+                return fallback()
+        return wrapper
+    return deco
 
 
 class RoutingEngine:
@@ -93,6 +125,7 @@ class RoutingEngine:
         self.status_text = 'stopped'
         self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
         self.counters = {}
+        self._user_rows_errors = set()     # causes already logged by user_rows()
         self.trace_buf = deque(maxlen=TRACE_MAX)
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
         self.l3heard = L3Heard()  # TNN L3MHEARD
@@ -126,6 +159,9 @@ class RoutingEngine:
         self._running = True
         self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
         self._thread.start()
+        # own thread: the core thread may be the one that waits for the worker (NETROM-50)
+        self._wd_thread = threading.Thread(target=self._watchdog_loop, name='RoutingWatchdog', daemon=True)
+        self._wd_thread.start()
         if self.history.enabled:
             self.history.start()
         logger.info(f'Routing: started (node={self.node_call or "-"}, enabled={self.enabled})')
@@ -275,13 +311,14 @@ class RoutingEngine:
             return None
         return dict(call=call, peer=best, digis=digis)
 
+    @_busy(lambda: None)
     def digi_route(self, next_call: str):
         """Port thread: L2 frame with our node call as next digi (TNN istomev() /
         conl2()): AX.25 target for `next_call` (FlexNet destination or L/L+ station).
         Returns dict(call, port_id, digis, axip) or None."""
         if not self.enabled or not self.node_call:
             return None
-        with self.db.lock:
+        with read_lock(self.db, 'digi_route', PORT_WAIT):
             target = self.downlink_route(next_call)
             if target is None:
                 return None
@@ -289,12 +326,13 @@ class RoutingEngine:
             axip = self.links.resolve_axip(peer) if self.links.is_axip_port(peer.port_id) else ('', 0)
             return dict(call=target['call'], port_id=peer.port_id, digis=list(target['digis']), axip=axip)
 
+    @_busy(lambda: '')
     def l4_target(self, call: str) -> str:
         """Port thread: NET/ROM node for an L2 connect via our node call (TNN conprm2() CP_L4CON),
         '' if `call` is no reachable NET/ROM node."""
         if not self.enabled or not self.node_call:
             return ''
-        with self.db.lock:
+        with read_lock(self.db, 'l4_target', PORT_WAIT):
             node = self.db.find_node(call)
             if node is None or node.call == self.node_call or self.is_own_call(node.call):
                 return ''
@@ -315,6 +353,7 @@ class RoutingEngine:
         self.db.log_change('l4', f'L2 uplink {user} via {self.node_call} -> L4 {dest}')
         self._q.put(('l4_connect', session, dest, user, list(uplink_via)))
 
+    @_busy(lambda: (None, 'NET/ROM routing busy, try again'))
     def cli_l4_connect(self, conn, dest: str):
         """CLI thread: node CLI 'C <node|alias>' (TNN ccpcon() -> L4 connect): link the user's
         AX.25 connection with a new NET/ROM circuit. On the circuit's end the user is
@@ -325,7 +364,7 @@ class RoutingEngine:
         if not self.enabled or not self.node_call:
             return None, 'NET/ROM routing is disabled'
         port_ok = user_port_filter(conn)
-        with self.db.lock:
+        with read_lock(self.db, 'cli_l4_connect', PORT_WAIT):
             node = self.db.find_node(dest) or self.db.find_alias(dest)
             if node is None or node.call == self.node_call or self.is_own_call(node.call):
                 return None, ''
@@ -361,6 +400,7 @@ class RoutingEngine:
         (None, '') `dest` is no local station."""
         return local_link.connect(self, conn, dest)
 
+    @_busy(list)
     def user_rows(self) -> list:
         """Any thread, read only (CLI 'USER', TNN l7user circuit lines): one dict per L4
         circuit in use and per local link (its user side). Keys: session, kind ('l4'|'local'),
@@ -370,7 +410,7 @@ class RoutingEngine:
         states = {LINK_SETUP: 'SET', CONNECTED: 'CON', DISC_REQUEST: 'DRQ'}
         now = time.time()
         rows = []
-        with self.db.lock:
+        with read_lock(self.db, 'user_rows'):
             for cir in self.l4.circuits:
                 st = states.get(cir.state)
                 if st is None:
@@ -402,8 +442,12 @@ class RoutingEngine:
                                  chain=tuple(getattr(target, 'local_chain', ()) or ()),
                                  hidden=bool(st is not None and st['hidden'])))
         except Exception as ex:
-            # a broken local link must not take the circuit list with it
-            logger.error(f'Routing: user_rows local links failed: {ex}', exc_info=True)
+            # a broken local link must not take the circuit list with it; the CLI/GUI may ask
+            # often, so log each cause once (NETROM-32)
+            cause = f'{type(ex).__name__}: {ex}'
+            if cause not in self._user_rows_errors:
+                self._user_rows_errors.add(cause)
+                logger.error(f'Routing: user_rows local links failed: {ex}', exc_info=True)
         return rows
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
@@ -561,7 +605,6 @@ class RoutingEngine:
 
     # ================================================================ core thread
     def core_task(self):
-        self._watchdog()
         self.links.core_task()
         cm = getattr(self.popt, 'connection_manager', None)
         for session in list(getattr(cm, 'l4_sessions', {}).values()):
@@ -579,9 +622,19 @@ class RoutingEngine:
             except Exception as ex:
                 logger.exception(f'Routing: L4 session CLI cron error: {ex}')
 
+    def _watchdog_loop(self):
+        """Watchdog thread: checks the worker once a second (never takes db.lock)."""
+        while self._running:
+            time.sleep(WATCHDOG_EVERY)
+            try:
+                self._watchdog()
+            except Exception as ex:
+                logger.error(f'Routing: watchdog failed: {ex}', exc_info=True)
+
     def _watchdog(self):
-        """PoPT core thread: the worker loop runs at least every 50 ms. If it was not seen for
-        STALL_WARN s (blocked, deadlock, endless loop), log once where it is (its stack)."""
+        """Watchdog thread: the worker loop runs at least every 50 ms. If it was not seen for
+        STALL_WARN s (blocked under or waiting for db.lock, deadlock, endless loop), log once
+        the stacks of ALL threads and the owner of db.lock (ERROR, PoPT log and routing.log)."""
         if not self._running or self._thread is None:
             return
         idle = time.monotonic() - self._beat
@@ -593,12 +646,10 @@ class RoutingEngine:
         if self._stall_reported:
             return
         self._stall_reported = True
-        import sys
-        import traceback
-        frame = sys._current_frames().get(self._thread.ident)
-        stack = ''.join(traceback.format_stack(frame)) if frame is not None else '(no frame)'
-        WLOG.warning(f'routing worker stalled for {idle:.0f} s, queue={self._q.qsize()}, '
-                     f'alive={self._thread.is_alive()}:\n{stack}')
+        text = (f'routing worker stalled for {idle:.0f} s, queue={self._q.qsize()}, '
+                f'alive={self._thread.is_alive()}, db.lock: {lock_owner(self.db.lock)}\n'
+                f'{thread_dump()}')
+        WLOG.error(text)            # also forwarded into the PoPT log (WARNING and above)
 
     def _handle_timed(self, event):
         t0 = time.monotonic()
@@ -1046,37 +1097,42 @@ class RoutingEngine:
         session.start_cli()
 
     # ================================================================ route trace (NRR)
+    @_busy(lambda: (0, 'NET/ROM routing busy, try again'))
     def route_trace(self, dest: str, requester: str = 'GUI', via: str = '', port_ok=None) -> tuple[int, str]:
         """Any thread: start a NET/ROM Record Route request (TNN 'NODES <call>').
         via: PoPT first hop test over this neighbour. port_ok: requester with a port filter
         (user_port_filter()): the request leaves on an allowed port only."""
         if not self.enabled or not self.node_call:
             return 0, 'NET/ROM routing is disabled'
-        with self.db.lock:
+        with read_lock(self.db, 'route_trace'):
             return self.nrr.request(norm_call(dest), requester, via=norm_call(via) if via else '',
                                     port_ok=port_ok)
 
+    @_busy(list)
     def get_route_traces(self, after_seq: int = 0) -> list:
-        with self.db.lock:
+        with read_lock(self.db, 'get_route_traces'):
             return self.nrr.get_results(after_seq)
 
+    @_busy(lambda: 0)
     def ip_ping(self, target: int, requester: str = '') -> int:
         """Any thread: TNN PING. 0 = no route, else the request token."""
         if not self.enabled or not self.node_call:
             return 0
-        with self.db.lock:
+        with read_lock(self.db, 'ip_ping'):
             return self.ip.ping.ping(target, requester)
 
+    @_busy(list)
     def get_ping_results(self, after_seq: int = 0) -> list:
-        with self.db.lock:
+        with read_lock(self.db, 'get_ping_results'):
             return self.ip.ping.results(after_seq)
 
+    @_busy(lambda: (None, '*** NET/ROM routing busy, try again'))
     def l4_connect(self, own_call: str, dest: str, channel: int = 1):
         """GUI/CLI thread: open a NET/ROM L4 circuit to `dest` (node call or alias)."""
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         if not self.enabled:
             return None, '*** NET/ROM routing is disabled'
-        with self.db.lock:
+        with read_lock(self.db, 'l4_connect'):
             node = self.db.find_node(dest) or self.db.find_alias(dest)
             if node is None:
                 return None, f'*** NET/ROM: {dest} unknown'

@@ -1,6 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """SY3 (GUI-37): real sources of the system schema. Each source may be missing or fail on its own ("no data"),
 collect() rows lose their addresses, the path tokens of DEV-CLI become schema boxes."""
+import time
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace as NS
@@ -9,6 +10,10 @@ from unittest import mock
 from gui.schema import model as m
 from gui.schema import sources as src
 
+
+
+def SYNC(run):                    # noqa: N802 - runs a Background source at once (no thread in tests)
+    run()
 
 class Port:
     def __init__(self, pid, typ, running=True, active=0, slave=False):
@@ -85,7 +90,7 @@ ROWS = [
 
 def collect(core):
     with mock.patch('cli.cli_user_collect.collect', return_value=ROWS):
-        return src.SchemaSources(core, clock=lambda: 900.0).collect()
+        return src.SchemaSources(core, clock=lambda: 900.0, start=SYNC).collect()
 
 
 class TestCollect(unittest.TestCase):
@@ -111,7 +116,8 @@ class TestCollect(unittest.TestCase):
     def test_security_lines(self):
         fake = mock.Mock()
         fake.line_states.return_value = [
-            {'service': 'axip', 'port_id': 1, 'level': 'full', 'alarm': 'alert', 'sentence': 'AXIP: 1 Sperre.',
+            {'service': 'axip', 'port_id': 1, 'proto': 'udp', 'level': 'full', 'alarm': 'alert',
+             'sentence': 'AXIP: 1 Sperre.',
              'local': 'ADDRESS:PORT', 'rules': [], 'events_1h': 3}]
         fake.system_state.return_value = ('schützt', 'ok')
         core = Core()
@@ -120,7 +126,8 @@ class TestCollect(unittest.TestCase):
         with mock.patch.dict('sys.modules', {'gui.security.model': fake}), \
                 mock.patch.object(pkg, 'model', fake, create=True):
             inp = collect(core)
-        self.assertEqual(inp['security'], [{'service': 'axip', 'port_id': 1, 'level': 'full', 'alarm': 'alert',
+        self.assertEqual(inp['security'], [{'service': 'axip', 'port_id': 1, 'proto': 'udp', 'level': 'full',
+                                            'alarm': 'alert',
                                             'sentence': 'AXIP: 1 Sperre.'}])            # no 'local' address
         self.assertEqual(fake.line_states.call_args[0][0], {'seq': 1})
         self.assertEqual(inp['security_state'], ('schützt', 'ok'))
@@ -133,7 +140,7 @@ class TestCollect(unittest.TestCase):
 
     def test_security_snapshot_given_by_window(self):
         with mock.patch('cli.cli_user_collect.collect', return_value=[]):
-            inp = src.SchemaSources(Core()).collect(sec_snap={})
+            inp = src.SchemaSources(Core(), start=SYNC).collect(sec_snap={})
         # empty snapshot: every line 'empty' (DEV-Security: "not running"), never 'no data'
         self.assertIsNotNone(inp['security'])
         self.assertTrue(all(set(x) == set(src.SEC_FIELDS) for x in inp['security']))
@@ -151,7 +158,7 @@ class TestCollect(unittest.TestCase):
 
     def test_collector_error_gives_no_data(self):
         with mock.patch('cli.cli_user_collect.collect', side_effect=RuntimeError):
-            inp = src.SchemaSources(Core()).collect()
+            inp = src.SchemaSources(Core(), start=SYNC).collect()
         self.assertIsNone(inp['conns'])
         self.assertEqual(m.build_view(inp).nodes['cli'].state, m.NODATA)
 
@@ -209,3 +216,62 @@ class TestSameSnapshot(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestNeverBlocks(unittest.TestCase):
+    """GUI-54: a source holding a core lock must never stop the Tk thread."""
+    def test_background_returns_without_waiting(self):
+        started, clock = [], [0.0]
+        bg = src.Background('conns', lambda: ['row'], mono=lambda: clock[0], start=started.append)
+        self.assertIsNone(bg.get())                 # run started, nothing finished yet
+        self.assertEqual(len(started), 1)
+        self.assertIsNone(bg.get())                 # still busy: no second run
+        self.assertEqual(len(started), 1)
+        started[0]()                                 # the thread finishes
+        self.assertEqual(bg.get(), ['row'])
+        self.assertEqual(len(started), 2)
+
+    def test_hanging_run_gives_no_data_after_a_while(self):
+        started, clock = [], [0.0]
+        bg = src.Background('conns', lambda: ['row'], mono=lambda: clock[0], start=started.append)
+        bg.get()
+        started[0]()
+        bg.get()                                     # second run hangs (never finishes)
+        clock[0] = src.STALE_S - 1
+        self.assertEqual(bg.get(), ['row'])
+        clock[0] = src.STALE_S + 1
+        with mock.patch.object(src, '_log_warning') as warn:
+            self.assertIsNone(bg.get())
+            bg.get()
+        self.assertEqual(warn.call_count, 1)         # warned once, not every tick
+
+    def test_real_thread_does_not_block(self):
+        import threading
+        gate = threading.Event()
+        bg = src.Background('conns', lambda: gate.wait(5) and ['row'])
+        t0 = time.perf_counter()
+        self.assertIsNone(bg.get())
+        self.assertLess(time.perf_counter() - t0, 0.5)
+        gate.set()
+        for _ in range(100):
+            if bg.get() == ['row'] or time.sleep(0.01):
+                break
+        self.assertEqual(bg.get(), ['row'])
+
+    def test_slow_source_is_skipped(self):
+        t = [0.0]
+        sources = src.SchemaSources(None, mono=lambda: t[0], start=SYNC)
+        calls = []
+
+        def slow():
+            calls.append(1)
+            t[0] += 0.2
+            return {'x': len(calls)}
+        with mock.patch.object(src, '_log_warning') as warn:
+            first = sources._timed('mcast', slow)
+            again = [sources._timed('mcast', slow) for _ in range(src.SKIP_TICKS)]
+        self.assertEqual(warn.call_count, 1)
+        self.assertEqual(len(calls), 1)              # skipped, last value shown
+        self.assertEqual(again, [first] * src.SKIP_TICKS)
+        sources._timed('mcast', slow)
+        self.assertEqual(len(calls), 2)              # tried again afterwards
