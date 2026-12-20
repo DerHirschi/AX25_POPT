@@ -53,6 +53,29 @@ Neu:
   DAMA-M = DAMA-Master (in den letzten 24 h), DAMA-S? = vermutlich DAMA-Nutzer (mindestens 5 Frames an einen
   bekannten Master). Grundlage sind die Kennbits in der Absender-SSID; Stationen, die beide Bits als 0 senden,
   bekommen keine Kennzeichnung. Sortierbar.
+- Neuer Porttyp „6PACK“ (serielle Leitung, z. B. TNC2 mit 6PACK-Firmware): Anders als bei KISS meldet der TNC
+  Träger (DCD) und das Ende jeder Aussendung; den Kanalzugriff (Persistenz/Slot) macht PoPT selbst mit
+  diesen Meldungen. Genutzt werden die KISS-Werte des Ports (TXD, Persistenz, Slot, Duplex, Kanal). Bei
+  Dauerbelegung warten höchstens 64 Frames je Kanal, ältere werden verworfen (Log). Noch nicht in den
+  Port-Einstellungen wählbar und nicht als Mitglied einer Portgruppe. Funkverhalten: Die Prüfsumme wird nach
+  der 6PACK-Spezifikation mit der Kanalnummer gebildet; Linux 6pack.c lässt sie weg. Auf Kanal 0 (ein TNC)
+  ist das gleich, bei einem TNC-Ring mit Kanal 1–7 gegen Linux-Gegenstellen weicht es ab. Empfangen werden
+  beide Formen.
+- ACHTUNG, geändertes Verhalten auf Funk: PoPT nimmt EAX.25-Verbindungen (AX.25 2.2, Modulo 128) an. Auf ein SABME
+  antwortet PoPT jetzt mit UA statt mit DM; die Verbindung läuft dann mit Folgenummern 0..127, zwei Steuer-Oktetten
+  und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). In allen Frames dieser
+  Verbindung ist Bit 0x40 der Absender-SSID gelöscht (PE1CHL, damit Mitleser und TNN sie erkennen). Ein SABM setzt
+  die Verbindung wieder auf Modulo 8. Abschalten je Port mit parm_eax_mode = 'off' (dann DM wie bisher); in den
+  Port-Einstellungen folgt der Schalter. Gilt für SABME auch auf bestehenden Verbindungen (Neuaufbau der
+  Verbindung durch die Gegenstelle).
+  Mit parm_eax_mode = 'try' ruft PoPT selbst mit SABME. Antwortet die Gegenstelle mit DM oder FRMR, ruft PoPT sofort
+  mit SABM nach (DM-Rückfall abschaltbar mit parm_eax_dm_fallback); kommt nach parm_eax_fallback_tries (2)
+  Versuchen keine Antwort, ebenfalls SABM. PoPT merkt sich 24 Stunden lang (nur im Speicher), welche Station
+  kein EAX kann, und ruft sie dann gleich mit SABM. 'only' ruft nur mit SABME. Standard bleibt 'accept': PoPT
+  ruft selbst weiter mit SABM.
+  Digipeater mit Verbindungsführung (verwalteter Digi, Routing-Digi): Ein SABME wird jetzt wie ein SABM
+  behandelt, statt ignoriert zu werden. Die Weiterverbindung ruft dann ebenfalls mit SABME (mit Rückfall auf SABM),
+  außer der Ausgangsport steht auf 'off'. Jede Seite hat ihren eigenen Modulus.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
@@ -344,6 +367,7 @@ Fixes:
   TNN mit EAX) wiederholte SABME bis zu ihrem eigenen Rückfall. Jetzt fällt sie sofort auf SABM zurück und die
   Verbindung steht schneller. Geändertes Verhalten auf Funk: ein zusätzliches DM-Frame je SABME. Eine Gegenstelle,
   die sich streng an die 2.2-Ablaufbeschreibung hält, wertet DM als Abweisung und bricht ab, statt zurückzufallen.
+  Inzwischen gilt das nur noch mit „EAX.25 aus“ (parm_eax_mode 'off'); sonst nimmt PoPT SABME an (siehe „Neu“).
 - Ohne GUI lief der Monitorpuffer der GUI voll (niemand liest ihn). Danach stand jede Minute eine
   WARNING „monitor buffer full“ im Log. Ohne GUI wird er jetzt nicht mehr gefüllt; PRP- und
   CLI-Monitor bekommen die Frames weiter.
