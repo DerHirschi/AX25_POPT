@@ -1,0 +1,93 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""PRIO 36: status icons for security, router and web server in the main window's icon bar - cheap reads, on
+only when the service runs, a click opens its window, no exception from a failing read."""
+import sys
+import tkinter as tk
+import unittest
+from types import ModuleType, SimpleNamespace as NS
+from unittest import mock
+
+from gui.guiMain import service_states as ss
+
+
+def core(sec=None, engine=None):
+    return NS(get_security=lambda: NS(snapshot=lambda: sec) if sec is not False else None,
+              get_routing_engine=lambda: engine, get_aprs_ais=lambda: None)
+
+
+class TestStates(unittest.TestCase):
+    def test_security(self):
+        self.assertTrue(ss.security_active(core({'status': {'running': True, 'enabled': True}})))
+        self.assertFalse(ss.security_active(core({'status': {'running': True, 'enabled': False}})))
+        self.assertFalse(ss.security_active(core({'status': {'running': False}})))
+        self.assertFalse(ss.security_active(core({})))                  # API without engine: empty snapshot
+        self.assertFalse(ss.security_active(core(False)))               # no security object
+
+    def test_router(self):
+        self.assertTrue(ss.router_active(core(engine=NS(enabled=True))))
+        self.assertFalse(ss.router_active(core(engine=NS(enabled=False))))
+        self.assertFalse(ss.router_active(core(engine=None)))
+
+    def test_web(self):
+        running = NS(status=lambda: {'bbs': {'running': False}, 'sys': {'running': True}})
+        self.assertTrue(ss.web_active(running))
+        self.assertFalse(ss.web_active(NS(status=lambda: {'bbs': {'running': False}})))
+        mod = ModuleType('web.service')
+        mod.get_web_service = lambda: running
+        with mock.patch.dict(sys.modules, {'web': ModuleType('web'), 'web.service': mod}):
+            self.assertTrue(ss.web_active())
+        with mock.patch.dict(sys.modules, {'web': None, 'web.service': None}):
+            self.assertFalse(ss.web_active())                           # no web package (before feature/web)
+
+    def test_a_failing_read_is_off(self):
+        def boom():
+            raise RuntimeError('core going down')
+        bad = NS(get_security=boom, get_routing_engine=boom)
+        self.assertEqual(ss.service_states(bad, NS(status=boom)), {'security': False, 'router': False, 'web': False})
+
+
+class TestIconFrame(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f'no display: {e}')
+        from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
+        self.opened = []
+        self.settings = NS(show_tab=lambda key: self.opened.append(('tab', key)))
+        tm = NS(open_security_win=lambda: self.opened.append('security'),
+                open_RoutingTab_win=lambda: self.opened.append('routing'),
+                open_settings_window=lambda key: self.opened.append(key),
+                get_settings_windows=lambda: [self.settings],
+                open_BlockList_win=lambda: None, open_MH_win=lambda: None, open_window=lambda k: None)
+        self.core = core({'status': {'running': True, 'enabled': True}}, NS(enabled=False))
+        gui = NS(get_PH_mainGUI=lambda: self.core, toplevel_manager=tm)
+        self.frame = AlarmIconFrame(self.root, gui)
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_states_set_on_change_only(self):
+        icons = self.frame._status_frame
+        with mock.patch.object(icons, 'set_icon_state', wraps=icons.set_icon_state) as setter:
+            self.frame.service_icons_tasker()
+            self.assertEqual(sorted(c.args for c in setter.call_args_list),
+                             [('router', False), ('security', True), ('web', False)])
+            setter.reset_mock()
+            self.frame.service_icons_tasker()                           # nothing changed: no Tk call
+            self.assertEqual(setter.call_count, 0)
+            self.core.get_routing_engine = lambda: NS(enabled=True)
+            self.frame.service_icons_tasker()
+            self.assertEqual([c.args for c in setter.call_args_list], [('router', True)])
+
+    def test_clicks_open_the_windows(self):
+        tab = self.frame._status_frame.icon_tab
+        for name in ('security', 'router', 'web'):
+            tab[name].icon.event_generate('<Button-1>', x=2, y=2)
+        self.root.update()
+        self.assertEqual(self.opened, ['security', 'routing', 'all_sett', ('tab', 'web_settings')])
+
+
+if __name__ == '__main__':
+    unittest.main()
