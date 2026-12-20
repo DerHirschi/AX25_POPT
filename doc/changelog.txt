@@ -211,9 +211,8 @@ Neu:
 - Direwolf-Port: Läuft Dire Wolf nach einem Absturz oder einem Neustart von Hand wieder, werden die
   zugehörigen Ports neu initialisiert (vorher blieb die KISS-Verbindung tot). Importierte externe Programme
   starten nie von selbst (Autostart aus, Hinweis nach dem Import).
-- Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
-  Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
-  nach der Einheiten-Einstellung.
+- Statistik: Die Übersicht zeigt die Kennzahl "APRS-Pakete (10 min)". APRS-Wetter steht nicht im
+  Statistikfenster, sondern im Wetterfenster.
 - APRS-Wetterdaten: Werden jetzt nach 365 Tagen gelöscht (einstellbar, 0 = nie); das Löschen läuft im Nachtjob.
 - APRS-Wetterstationen: Neues Fenster mit der Stationsliste oben und den Graphen der gewählten Station unten
   (Temperatur mit Taupunkt, Druck, Wind/Böen/Richtung, Regen, Feuchte, Helligkeit; je Graph ein- und ausblendbar,
