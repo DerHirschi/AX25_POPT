@@ -1,0 +1,159 @@
+"""
+File transfer settings (DEV-FileTransfer S1, safe reception; keys after
+DEV-FileTransfer/berichte/BERICHT_SETTINGS_TAB.md E.7, receive part only).
+Tk-free, no imports from ax25/.
+
+    POPT_CFG.get_ft_cfg() -> {'rx_enabled': True, 'rx_policy': 'ask', ...}
+
+rx_enabled          detect incoming transfers (#BIN#, YAPP SI) at all; off: the data stays QSO text
+rx_policy           'always' | 'ask' | 'known' | 'never'
+                    'ask' needs an accept handler (GUI, later step S6); without one
+                    rx_policy_headless applies
+rx_policy_headless  policy when 'ask' cannot be asked: 'always' | 'known' | 'never'
+rx_allow_calls      calls (without SSID) accepted by 'known' (and by 'ask' without a handler
+                    if rx_policy_headless is 'known'); at most MAX_CALLS. Checked against the L2
+                    call of the connection; via a node the peer is 'unknown'. A convenience filter,
+                    no authentication (AX.25 calls can be spoofed).
+rx_deny_calls       calls (without SSID) never accepted, before every policy (L2 call and the call
+                    named by '*** connected to')
+rx_max_size_kb      largest announced/received file in KiB, 0 = no limit (1..MAX_SIZE_KB)
+rx_min_free_mb      reject/stop when less than this would stay free on the target disk
+                    (at least 10 MB are always kept free, ft_rx_guard.MIN_FREE_FLOOR_MB)
+rx_batch_max_files  files per transfer session (YAPP sends several files after one SI), 1..1000
+rx_batch_max_kb     KiB per transfer session, 0 = no limit besides rx_max_size_kb per file
+rx_part_keep_days   '.part' files of aborted transfers older than this are removed, 0 = keep
+rx_part_max         at most this many '.part' files are kept (oldest removed first), 0 = no limit
+rx_resume           continue an aborted transfer where it stopped (#BIN# with '?' of the sender; same station,
+                    name, size, date and CRC; the partial file waits in <rx_dir>/.popt_ft/)
+                    YAPP: only with the extended header (date), RE 256 bytes before the end (fbb)
+yappc               YAPP receiver: answer RT (YappC, checksum per data packet) to an extended header
+yapp_timeout_s      YAPP Tc (crash timer): no answer for this long in a waiting state -> cancel, 0 = never
+didadit_timeout_s   DIDADIT: no answer for this long -> the awaited block again (5 times), then abort; 0 = never
+didadit_compress    DIDADIT: offer gzip (sender) / take it (receiver); stored is always the original file
+share_enabled       file area (CLI 'FS'): connected stations list and fetch files of data/ft_share/ (read only,
+                    fixed folder, created by the sysop). Off by default
+share_max_file_kb   largest file the area sends, 0 = no limit
+share_gets_per_hour files one station may fetch from the area per hour
+activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
+                    Progress: data received, data handed to the link, the link's send buffer shrinking.
+                    Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
+bin_tx_ok_line      #BIN# sender: 'BIN-TX OK #<crc>' line at the end ('on' / 'off' / 'auto': not to
+                    stations of type BBS/NODE/... in the user DB; Anhang A1.5)
+rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
+                    Machine-local: not part of the config export/import (cfg_transfer RUNTIME_SUBKEYS)
+
+Allow everything (user decision N48), e.g. via PRP-Admin: set ft_cfg.rx_policy = 'always'
+(size limit, safe names and no overwriting still apply).
+
+Always active, not an option: file names reduced to a safe base name, files received
+into '<name>.part' and renamed when complete, existing files never overwritten.
+Unknown keys are kept (settings of a newer PoPT); invalid values fall back to the default.
+"""
+import re
+
+RX_POLICIES = ('always', 'ask', 'known', 'never')
+RX_POLICIES_HEADLESS = ('always', 'known', 'never')
+MAX_CALLS = 500
+MAX_SIZE_KB = 4 * 1024 * 1024       # 4 GiB
+MAX_FREE_MB = 1024 * 1024
+_CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
+
+
+def getNew_ft_cfg() -> dict:
+    return dict(
+        rx_enabled=True,
+        rx_policy='ask',
+        rx_policy_headless='known',
+        rx_allow_calls=[],
+        rx_deny_calls=[],
+        rx_max_size_kb=1024,
+        rx_min_free_mb=50,
+        rx_batch_max_files=20,
+        rx_batch_max_kb=4096,
+        rx_part_keep_days=14,
+        rx_part_max=50,
+        rx_dir='',
+        activity_timeout_s=600,
+        bin_tx_ok_line='auto',
+        rx_resume=True,
+        yapp_timeout_s=120,
+        yappc=True,
+        didadit_timeout_s=120,
+        didadit_compress=True,
+        share_enabled=False,
+        share_max_file_kb=1024,
+        share_gets_per_hour=10,
+    )
+
+
+def base_call(call) -> str:
+    """ 'md1abc-7' -> 'MD1ABC'; '' if it is no call """
+    if not isinstance(call, str):
+        return ''
+    call = call.strip().upper().split('-')[0]
+    if _CALL_RE.match(call):
+        return call
+    return ''
+
+
+def _calls(raw) -> list:
+    if not isinstance(raw, (list, tuple, set)):
+        return []
+    ret = []
+    for call in raw:
+        call = base_call(call)
+        if call and call not in ret:
+            ret.append(call)
+        if len(ret) >= MAX_CALLS:
+            break
+    return ret
+
+
+def _int(raw, default: int, lo: int, hi: int) -> int:
+    if isinstance(raw, bool):
+        return default
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return default
+    if lo <= val <= hi:
+        return val
+    return default
+
+
+def normalize_ft_cfg(raw) -> dict:
+    """ a valid copy of raw; never raises """
+    default = getNew_ft_cfg()
+    if not isinstance(raw, dict):
+        return default
+    ret = dict(raw)       # keeps unknown keys
+    ret['rx_enabled'] = raw.get('rx_enabled') if isinstance(raw.get('rx_enabled'), bool) \
+        else default['rx_enabled']
+    pol = raw.get('rx_policy')
+    ret['rx_policy'] = pol if pol in RX_POLICIES else default['rx_policy']
+    pol = raw.get('rx_policy_headless')
+    ret['rx_policy_headless'] = pol if pol in RX_POLICIES_HEADLESS else default['rx_policy_headless']
+    ret['rx_allow_calls'] = _calls(raw.get('rx_allow_calls'))
+    ret['rx_deny_calls'] = _calls(raw.get('rx_deny_calls'))
+    ret['rx_max_size_kb'] = _int(raw.get('rx_max_size_kb'), default['rx_max_size_kb'], 0, MAX_SIZE_KB)
+    ret['rx_min_free_mb'] = _int(raw.get('rx_min_free_mb'), default['rx_min_free_mb'], 0, MAX_FREE_MB)
+    ret['rx_batch_max_files'] = _int(raw.get('rx_batch_max_files'), default['rx_batch_max_files'], 1, 1000)
+    ret['rx_batch_max_kb'] = _int(raw.get('rx_batch_max_kb'), default['rx_batch_max_kb'], 0, MAX_SIZE_KB)
+    ret['rx_part_keep_days'] = _int(raw.get('rx_part_keep_days'), default['rx_part_keep_days'], 0, 3650)
+    ret['rx_part_max'] = _int(raw.get('rx_part_max'), default['rx_part_max'], 0, 10000)
+    ret['bin_tx_ok_line'] = raw.get('bin_tx_ok_line') if raw.get('bin_tx_ok_line') in ('auto', 'on', 'off') \
+        else default['bin_tx_ok_line']
+    ret['rx_resume'] = raw.get('rx_resume') if isinstance(raw.get('rx_resume'), bool) else default['rx_resume']
+    ret['yappc'] = raw.get('yappc') if isinstance(raw.get('yappc'), bool) else default['yappc']
+    ret['didadit_compress'] = raw.get('didadit_compress') if isinstance(raw.get('didadit_compress'), bool) \
+        else default['didadit_compress']
+    ret['share_enabled'] = raw.get('share_enabled') if isinstance(raw.get('share_enabled'), bool) \
+        else default['share_enabled']
+    ret['share_max_file_kb'] = _int(raw.get('share_max_file_kb'), default['share_max_file_kb'], 0, MAX_SIZE_KB)
+    ret['share_gets_per_hour'] = _int(raw.get('share_gets_per_hour'), default['share_gets_per_hour'], 1, 1000)
+    ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], 0, 3600)
+    ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], 0, 3600)
+    ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)
+    rx_dir = raw.get('rx_dir')
+    ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']
+    return ret

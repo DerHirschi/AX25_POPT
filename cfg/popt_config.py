@@ -18,6 +18,7 @@ from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg
+from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import getNew_web_cfg, normalize_web_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
@@ -101,6 +102,7 @@ class Main_CFG:
             'unit_cfg': getNew_unit_cfg,
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
+            'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
             'db_maint_cfg': getNew_db_maint_cfg,   # nightly DB backup/check (core/db_nightjob.py)
             'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
@@ -337,6 +339,16 @@ class Main_CFG:
     def set_ext_process_cfg(self, ext_process_cfg: list):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['ext_process'] = normalize_ext_process_cfg(ext_process_cfg)
+
+    # File transfer (DEV-FileTransfer; cfg/ft_cfg.py)
+    def get_ft_cfg(self) -> dict:
+        """ {'rx_policy': 'ask', 'rx_max_size_kb': 1024, ...}, a normalized copy """
+        return normalize_ft_cfg(self._config.get('ft_cfg', {}))
+
+    @_locked
+    def set_ft_cfg(self, ft_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['ft_cfg'] = normalize_ft_cfg(ft_cfg)
 
     # Database (PLAN_DATEN S1, cfg/db_cfg.py)
     def get_db_cfg(self) -> dict:

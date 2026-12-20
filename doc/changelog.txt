@@ -322,6 +322,108 @@ Fixes:
   Befehl trotzdem, steht das als Fehler im PRP-Admin-Log. Wer Reboot aus der Ferne nutzen will, braucht
   einen sudoers-Eintrag mit NOPASSWD für reboot/poweroff. Neustart von PoPT: Fehler werden ebenfalls
   gemeldet und geloggt.
+- Dateiempfang (Sicherheit): Eine fremde Station konnte per YAPP (und unter Windows per AutoBIN) Dateien
+  außerhalb des Download-Ordners schreiben (Dateiname „../x“, „..\x“, „C:\x“). Empfangene Dateinamen werden
+  jetzt auf einen sicheren Basisnamen reduziert (keine Pfade, Steuerzeichen, reservierten Windows-Namen,
+  höchstens 200 Byte); das Ziel wird gegen den Download-Ordner geprüft, Verknüpfungen werden nicht verfolgt.
+  Empfang in „<name>.popt-part“, umbenannt erst bei vollständiger Datei; bestehende Dateien werden nie überschrieben
+  (sonst „<name>_1.ext“). Leerer YAPP-Dateiname brachte den Port-Thread zum Absturz (IndexError).
+  Reste abgebrochener Übertragungen („.popt-part“) werden nach 14 Tagen bzw. ab 50 Stück aufgeräumt; andere
+  Dateien im Download-Ordner (auch „.part“ anderer Programme) bleiben unberührt.
+- Dateiempfang: neue Annahme-Richtlinie und Größenlimit (Konfigurationsschlüssel ft_cfg, noch ohne
+  Einstellungsdialog). Ab Werk: höchstens 1024 KiB, mindestens 50 MB müssen frei bleiben, Annahme nur von
+  Rufzeichen in der Freigabeliste („Rückfrage“; bis der Rückfrage-Dialog kommt, gilt „nur bekannte Calls“).
+  Abgelehnt wird mit „#NO#<Grund>“ (AutoBIN/BIN) bzw. YAPP NR mit Grund; sendet die Gegenstelle per YAPP mehr
+  als angekündigt, bricht PoPT mit CN ab. Ein YAPP-Stapel ist auf 20 Dateien bzw. 4 MiB begrenzt. Ist die Platte
+  bis auf die Reserve voll, bricht der Empfang ab (mindestens 10 MB bleiben immer frei).
+  Die Freigabeliste prüft das Rufzeichen der AX.25-Verbindung, nicht den Text „*** connected to …“ im
+  Datenstrom; über einen Node gilt die Gegenstelle als unbekannt. Die Liste ist ein Komfortfilter, keine
+  Authentisierung (Rufzeichen lassen sich fälschen). Die Sperrliste gilt für beide Rufzeichen.
+  Jede Ablehnung steht im Log mit dem Weg zur Freigabe. Alles annehmen: ft_cfg.rx_policy = 'always' (z. B.
+  per PRP-Admin); Größenlimit, sichere Namen und kein Überschreiben gelten weiter.
+  Der Download-Ordner (ft_cfg rx_dir) wird beim Konfigurations-Export/-Import nicht übertragen.
+- Dateiversand: Lehnt die Gegenstelle ab (YAPP NR, AutoBIN „#NO#“), beendet PoPT die Übertragung jetzt sauber.
+  Vorher hing der AutoBIN-Versand, YAPP brach mit Dekodierfehler ab.
+- Dateiempfang AutoBIN/#BIN#: Kamen Kopfzeile und erste Daten im selben Frame (z. B. beim Modus „Bin“ von PoPT),
+  scheiterte der Empfang. Die Daten nach der Kopfzeile werden jetzt übernommen; eine Kopfzeile, die über zwei
+  Frames geht, wird erst mit ihrem <CR> erkannt (vorher konnte „#BIN#12“ aus „#BIN#123“ eine falsche Länge ergeben).
+- Dateiübertragung: Empfangene Dateien werden nicht mehr zusätzlich komplett im Arbeitsspeicher gehalten (CRC
+  blockweise); beim Senden großer Dateien entfällt das wiederholte Umkopieren des Sendepuffers.
+- Dateiversand: Die Datei wird im Hintergrund gelesen und ihre Prüfsumme dort berechnet. Die Oberfläche hängt
+  beim Auswählen großer Dateien nicht mehr. Abbruch, Pause und Wartezeit im FT-Manager führt der Port-Thread
+  aus (vorher griff die Oberfläche direkt in die laufende Übertragung ein). Eine nicht lesbare Datei beendet
+  den Versand mit Log-Eintrag statt mit einer Ausnahme.
+- Dateiübertragung: Eine Übertragung ohne Fortschritt wird nach 10 Minuten abgebrochen (ft_cfg
+  activity_timeout_s, 0 = nie). Als Fortschritt zählt auch, wenn der Sendepuffer auf einer langsamen Strecke
+  kleiner wird. Pausierte Übertragungen laufen nicht ab.
+- Dateiempfang AutoBIN: Die Prüfsumme aus der Kopfzeile wird jetzt verglichen. Passt sie nicht, bleibt die Datei
+  als „<name>.popt-part“ liegen und es gibt einen Log-Eintrag (vorher bekam eine beschädigte Datei den endgültigen Namen).
+- Dateiübertragung: Statt Konsolenausgaben schreibt YAPP/AutoBIN jetzt Log-Zeilen mit Port, Kanal und
+  Rufzeichen. Protokollfehler der Gegenstation erscheinen als Warnung statt als Fehler.
+- AutoBIN/#BIN# (erweitertes Protokoll nach DK4NB/SP):
+  - Alle Kopfvarianten werden erkannt, auch ein Name ohne Prüfsumme.
+  - Der gesendete Kopf beginnt mit einem Zeilenende. So erkennt die Gegenstelle ihn auch nach Text ohne
+    Zeilenende.
+  - Das Datum der Datei wird gesendet und beim Empfang übernommen.
+  - Antwortet die Gegenstelle mit „#OK#<name>“ statt „#OK#“, startet der Versand jetzt (vorher hing er).
+  - „#ABORT#“ zählt nur als eigener Frame. Steht es mitten in den Dateidaten, sind das Daten.
+    Bricht die Gegenstelle ab, schickt PoPT kein „#ABORT#“ zurück.
+  - Text der Gegenstelle während des Versands und Chat-Zeilen mit „SP\-“ erscheinen im QSO, statt verloren zu
+    gehen.
+  - Die Zeile „BIN-TX OK #<crc>“ am Ende ist schaltbar (ft_cfg bin_tx_ok_line). Ab Werk geht sie nicht an
+    Stationen vom Typ BBS/Node, weil diese sie als ungültigen Befehl melden.
+  - Fortsetzen (Resume):
+    - Ein abgebrochener AutoBIN-Empfang wird beim nächsten Versuch fortgesetzt, statt von vorn zu beginnen.
+      Bedingungen: dieselbe Station, dieselbe Datei (Name, Größe, Datum, Prüfsumme), und der Sender kann
+      fortsetzen.
+    - Der Sender prüft die Prüfsumme der schon empfangenen Bytes, bevor er weitersendet.
+    - Teildateien warten im Unterordner „.popt_ft“ des Download-Ordners und werden nach 14 Tagen entfernt.
+    - Abschaltbar mit ft_cfg rx_resume.
+  - Während PoPT eine Datei per AutoBIN sendet, gehen getippte Zeilen als Chat („SP\-“) zur Gegenstelle. Bisher
+    wurden sie verworfen.
+- YAPP neu nach der Spezifikation (mit den TPK/FBB-Erweiterungen):
+  - YappC funktioniert jetzt: eine 8-Bit-Prüfsumme je Datenpaket, ausgehandelt vom Empfänger. Vorher wurde eine
+    falsche Prüfsumme gesendet, und fremde Programme brachen ab.
+  - Das Datum der Datei wird gesendet und beim Empfang übernommen.
+  - Abgebrochene YAPP-Empfänge werden fortgesetzt (die letzten 256 Bytes kommen neu). Bedingungen: dieselbe
+    Station, Name, Größe und Datum.
+  - Senden ist schneller: Es gehen so viele Pakete auf einmal wie Frames im Fenster (MaxFrame), statt eines je
+    Bestätigung.
+  - Antwortet die Gegenstelle nicht, bricht YAPP nach 120 s ab (ft_cfg yapp_timeout_s), statt ewig zu warten.
+  - Abbruch und Ablehnung tragen einen Grund, und der Grund der Gegenstelle erscheint im Log. Textpakete der
+    Gegenstelle werden angezeigt.
+- Dateibereich (Befehl FS): Eine Station kann Dateien zum Abholen anbieten, wie der Filesurf einer Mailbox.
+  - Der Sysop legt die Dateien in den Ordner data/ft_share/ und schaltet den Bereich ein (ft_cfg
+    share_enabled). Ab Werk ist er aus. Der Ordner ist fest; PoPT legt ihn nicht selbst an.
+  - Verbundene Stationen tippen FS und dann DIR, CD, GET, BGET/RPRG (AutoBIN), YGET/RYAPP (YAPP), DGET
+    (DIDADIT), INFO, NEW und QUIT (wie bei OpenBCM). Auch einzeln: FS GET <datei>. GET nimmt DIDADIT, wenn
+    die Gegenstelle es in ihrer Kennung meldet, sonst AutoBIN.
+  - Nur lesen. Angezeigt und gesendet wird nur, was im Ordner liegt: keine Pfade der Gegenstelle, keine
+    Verknüpfungen (Symlinks), keine versteckten oder halb empfangenen Dateien.
+  - Grenzen: Dateigröße (share_max_file_kb, Standard 1024) und Abrufe je Station und Stunde
+    (share_gets_per_hour, Standard 10). Jeder Abruf steht im Log.
+  - Das Recht FS bekommen bestehende Installationen einmal in den Stufen basic und extended (ohne Login).
+- Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
+  - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
+    Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht
+    gespeichert.
+  - Abgebrochene Empfänge werden fortgesetzt (dieselbe Station und Datei). Der Sender prüft die schon
+    empfangenen Teile per MD5.
+  - Lässt sich die Datei packen, geht sie gepackt (gzip). Gespeichert wird immer die Originaldatei. Abschaltbar
+    mit ft_cfg didadit_compress.
+  - Antwortet die Gegenstelle nicht, wiederholt PoPT den erwarteten Block bis zu fünfmal (ft_cfg
+    didadit_timeout_s, Standard 120 s) und bricht dann ab.
+  - Das Datum der Datei wird übertragen.
+  - Die Stationskennung von PoPT trägt das Flag „D“, solange der Dateiempfang an ist. Ein Pfad in der Kopfzeile
+    der Gegenstelle wird nicht beachtet; die Datei landet im Download-Ordner.
+  - Sicherheit (Review R19): Beschädigte oder böswillige DIDADIT-Blöcke einer fremden Station können den Port
+    nicht mehr anhalten oder den Speicher füllen. Zahlenfelder werden streng geprüft. Nachforderungen (REQ)
+    sind begrenzt und werden zusammengefasst. Puffer haben feste Obergrenzen. Entpacken und MD5-Prüfung
+    laufen stückweise. Dateien ab 4 GiB lehnt DIDADIT ab, weil das Protokoll nur 32 Bit kennt. Ein
+    interner Fehler bricht nur die Übertragung ab, auch bei YAPP.
+- YAPP-Empfang: Meldet die Gegenstelle das Dateiende, bevor alle angekündigten Bytes da sind, bestätigt PoPT
+  nicht mehr mit „OK“, sondern bricht ab. Die Teildatei bleibt für einen neuen Versuch liegen. Ein Abbruch
+  wegen voller Platte oder Schreibfehler nennt jetzt den richtigen Grund statt „Datei zu groß“.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

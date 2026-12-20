@@ -64,7 +64,7 @@ SECTIONS = OrderedDict([
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
+    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Config keys that hold runtime data or state, never configuration.
@@ -78,6 +78,7 @@ RUNTIME_KEYS = frozenset((
 RUNTIME_SUBKEYS = {
     'aprs_ais': ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
     'gui_main_parm': ('gui_parm_connect_history',),
+    'ft_cfg': ('rx_dir',),      # machine-local path: an imported config must not redirect received files
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -641,6 +642,8 @@ def _write_section(cfg, name, new):
             cfg.set_rx_echo_cfg(value)          # normalized: one rule per port pair after a merge
         elif key == 'converse':
             cfg.set_converse_cfg(value)         # normalized (cfg/converse_cfg.py)
+        elif key == 'ft_cfg':
+            cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
         elif key == 'ext_process':

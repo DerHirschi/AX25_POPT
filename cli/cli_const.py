@@ -93,6 +93,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'MONITOR',
                       'UDB',
                       'CONVERS',
+                      'FS',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -178,6 +179,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'SEC',
                      'UDB',
                      'CONVERS',
+                     'FS',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -354,4 +356,5 @@ CLI_RIGHTS_MIGRATION = (
     (2, 'no_login', ['UDB']),       # cb92a36f, user decision N20
     (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
     (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
+    (5, 'no_login', ['FS']),
 )
