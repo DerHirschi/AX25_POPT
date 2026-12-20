@@ -886,7 +886,8 @@ class AX25Port(object):
         group = getattr(self, 'port_group', None)
         if group is None or self.dualPort_primaryPort is None:
             return False
-        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame))
+        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame),
+                             airtime_s=self._group_airtime(ax25_frame))
         ax25_frame.group_rx = result
         if result not in (RX_NEW, RX_COPY):
             # own TX heard back (echo) or not a member
@@ -908,7 +909,10 @@ class AX25Port(object):
         self._mh_input(ax25frame_conf, tx=False)
         primary = self.dualPort_primaryPort
         if primary is self:
-            primary.rx_handler(ax25_frame)
+            # behind the frames other members heard before (their queue): L2 must see the order of the
+            # air, else a later frame heard here first overtakes an earlier one from a member -> REJ
+            primary._group_rx_queue.append(ax25_frame)
+            primary._group_rx_drain()
         else:
             # B4: connections, digi and pipes of the group live on the primary: no L2 work from
             # this member's thread, the primary takes the frame in its own loop (_task_Port)
@@ -1262,12 +1266,13 @@ class AX25Port(object):
 
     def get_dualPort_txPort(self, call=''):
         """ Member that sends to call (next hop): PortGroup.choose_tx (§2.5, D2) """
-        if not self.check_dualPort():
+        # read once: a member closing in another thread sets these to None/{} (review R17b TOCTOU)
+        group, ports, primary = self.port_group, self.portGroup_ports, self.dualPort_primaryPort
+        if group is None or primary is None:
             return self
-        port_id, _reason = self.port_group.choose_tx(call, busy=self._group_link_busy(call))
-        port = self.portGroup_ports.get(port_id)
+        port_id, _reason = group.choose_tx(call, busy=self._group_link_busy(call))
+        port = ports.get(port_id)
         if port is None or not port._group_port_running():
-            primary = self.dualPort_primaryPort
             # a closing primary is no target either: its hold queue would never be sent (R17 nit)
             return primary if primary is not None and primary._group_port_running() else self
         return port
@@ -1635,7 +1640,11 @@ class AX25Port(object):
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()
         if self.port_group is not None:
-            self._group_hand_back()
+            try:
+                self._group_hand_back()
+            except Exception as ex:
+                # the port loop goes on, the group stays on the stand-in (review R17b)
+                logger.error(f"Port {self.port_id}: port group hand back failed: {ex!r}", exc_info=True)
         self._task_connections()
         self._digi_task()
         """ Multi Channel TNC """

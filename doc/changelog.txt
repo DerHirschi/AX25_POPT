@@ -258,6 +258,18 @@ Fixes:
 - APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
   jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
   (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
+- Portgruppe, Funkverhalten geändert: Die Sende-Sperre (nur ein Mitglied sendet) hält jetzt auch auf
+  belegtem Kanal. Ein TNC hält Frames zurück, solange er einen Träger hört (DCD), oft weit länger als
+  geschätzt; bisher lief die Sperre dann ab und ein zweites Mitglied sendete gleichzeitig (Simulation:
+  in fast jedem Lauf). Hört ein Mitglied während des Sendefensters einen fremden Frame, verschiebt sich
+  das Fenster um diese Zeit (höchstens 30 s); hören sich die Mitglieder gegenseitig, wartet die Sperre
+  zusätzlich auf das Echo der eigenen Frames (höchstens 8 s) und endet früher, wenn alle zurück sind.
+- Portgruppe: Späte Echos eigener Frames (nach langer DCD-Wartezeit im TNC) kamen als neue Frames in
+  Verbindung, Monitor und MH-Liste. Sie werden jetzt erkannt.
+- Portgruppe: Fällt der TNC des Mitglieds, über das eine Verbindung läuft, still aus, wechselt die
+  Verbindung nach 30 s auf ein Mitglied, das die Station noch hört; bisher brach sie nach N2 ab.
+- Portgruppe: Frames des Hauptports reihen sich hinter die schon gehörten Frames der anderen Mitglieder ein
+  (Reihenfolge wie auf dem Kanal).
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
