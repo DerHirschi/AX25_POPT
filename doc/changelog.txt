@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Neuer Port-Typ MESHTASTIC (Phase 1): AX.25-UI-Frames (Baken, Unproto-Chat) über ein
+  Meshtastic-LoRa-Mesh, Gerät per TCP (WLAN/LAN) oder seriell (USB). Verbindungen, Digipeater,
+  NODES und IP gehen nicht ins Mesh. Optional: Textbrücke für den Chat der Mesh-Apps in die
+  lokale Konsole und (Direktnachrichten) in einen Converse-Kanal, nur für Rufzeichen aus der
+  User-DB, mit Zeilenlimits. Braucht das optionale Python-Paket "meshtastic" (nicht
+  mitgeliefert). Ab Werk ist die Brücke aus. Spezifikation: doc/specs/meshtastic_port.txt.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
