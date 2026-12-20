@@ -46,7 +46,7 @@ class TestRelinker(unittest.TestCase):
         self.clock = _Clock()
         self.popen = _FakePopen()
         self.mgr = ExtProcessManager(clock=self.clock, probe=_Probe(), popen=self.popen)
-        self.inst = self.mgr.add_instance(_spec(restart=True))       # no ready port: running at once
+        self.inst = self.mgr.add_instance(_spec(restart=True, autostart=True))       # no ready port: running at once
         self.reinit = _Reinit()
         self.running = True
         self.rl = PortRelinker(self.mgr, self.reinit, lambda n: ports_of(PORTS, n),

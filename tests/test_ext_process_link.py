@@ -57,7 +57,7 @@ class TestPortLink(unittest.TestCase):
         self.probe = _Probe()
         self.mgr = ExtProcessManager(clock=self.clock, probe=self.probe, popen=self.popen)
         self.inst = self.mgr.add_instance(ExtProcessSpec(name='dw1', argv=['/opt/dw/direwolf'],
-                                                         ready_port=10093, ready_timeout=2))
+                                                         ready_port=10093, ready_timeout=2, autostart=True))
 
     def _cfg(self, **kw):
         d = dict(parm_PortTyp='KISSTCP', parm_PortParm=('127.0.0.1', 10093), parm_ext_instance='dw1')
@@ -106,6 +106,45 @@ class TestPortLink(unittest.TestCase):
         self.inst.tick()
         self.assertTrue(self._wait_ok(self._cfg()))
         self.assertEqual(len(self.popen.procs), 1)
+
+    def _no_autostart(self, **kw):
+        self.mgr.remove_instance('dw1')
+        self.inst = self.mgr.add_instance(ExtProcessSpec(name='dw1', argv=['/opt/dw/direwolf'],
+                                                         ready_port=10093, ready_timeout=2, **kw))
+
+    def test_no_autostart_port_does_not_start(self):
+        # R18 D-S1: a port (e.g. imported) must not start an instance without autostart
+        self._no_autostart()
+        self.assertFalse(self._wait_ok(self._cfg()))
+        self.assertEqual(self.popen.procs, [])
+        self.assertEqual(self.inst.state, m.STATE_STOPPED)
+
+    def test_no_autostart_after_local_start(self):
+        self._no_autostart()
+        self.probe.up = False
+        self.mgr.start('dw1')                       # sysop 'Start' in the port settings
+        self.probe.up = True
+        self.inst.tick()
+        self.assertTrue(self._wait_ok(self._cfg()))
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_no_autostart_after_stop_stays_off(self):
+        self._no_autostart()
+        self.mgr.start('dw1')
+        self.mgr.stop('dw1')
+        self.assertFalse(self._wait_ok(self._cfg()))
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_no_autostart_waits_for_planned_restart(self):
+        self._no_autostart(restart=True, restart_backoff=(1,))
+        self.probe.up = False
+        self.mgr.start('dw1')
+        self.popen.last.returncode = 1
+        self.inst.tick()
+        self.assertEqual(self.inst.state, m.STATE_CRASHED)
+        self.assertFalse(self._wait_ok(self._cfg()))    # port stays silent: no ready probe here
+        self.assertEqual(len(self.popen.procs), 2)      # the planned restart ran, the port refused nothing
+        self.assertEqual(self.inst.state, m.STATE_STARTING)
 
     def test_failed_program(self):
         self.popen.fail = FileNotFoundError(2, 'No such file')

@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from typing import Optional
 
 from cfg.logger_config import logger
-from core.ext_process.manager import (STATE_FOREIGN, STATE_RUNNING, STATE_STARTING,
+from core.ext_process.manager import (STATE_CRASHED, STATE_FOREIGN, STATE_RUNNING, STATE_STARTING,
                                       STATE_STOPPING)
 
 
@@ -42,6 +42,15 @@ def _port_init(name: str):
                 _init_names[name] = left
             else:
                 _init_names.pop(name, None)
+
+
+def _restart_pending(inst) -> bool:
+    """ Crashed, automatic restart already planned by the supervisor """
+    try:
+        snap = inst.snapshot()
+    except Exception:
+        return False
+    return snap.get('state') == STATE_CRASHED and snap.get('next_restart_in') is not None
 
 
 def port_mismatch(port_cfg: dict, inst) -> Optional[str]:
@@ -76,7 +85,13 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
     with _port_init(name):
         if inst.state == STATE_STOPPING:
             inst.stop()
-        if inst.state not in (STATE_STARTING, STATE_RUNNING, STATE_FOREIGN):
+        if inst.state not in (STATE_STARTING, STATE_RUNNING, STATE_FOREIGN) and not _restart_pending(inst):
+            if not inst.spec.autostart:
+                # D-S1 (R18): only autostart or a local 'Start' runs the program; a port (from an
+                # import, say) must not start it. After a local start port_relink opens the port.
+                logger.error(f"Port {port_id}: instance '{name}' is not running and has no autostart - "
+                             f"start it in the port settings, the port follows")
+                return False
             inst.start()
         ok = inst.wait_ready(inst.spec.ready_timeout if timeout is None else timeout)
     if not ok:

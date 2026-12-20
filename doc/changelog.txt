@@ -18,7 +18,7 @@ Neu:
 - Direwolf-Port (Kern, Stufe 1): PoPT kann Dire Wolf (oder andere Hilfsprogramme) selbst starten, überwachen
   und beenden. Instanzen stehen im neuen Konfig-Schlüssel "ext_process" (Programm, eigene direwolf.conf, nur
   absolute lokale Pfade, nie per Fernzugriff). Ein KISSTCP-Port mit "parm_ext_instance" startet seine Instanz
-  vorher und wartet bis 10 s auf den KISS-Port. Absturz: Neustart nach 5/10/30/60 s, nach 5 Neustarts in
+  vorher (nur mit Autostart; sonst nach "Starten" von Hand) und wartet bis 10 s auf den KISS-Port. Absturz: Neustart nach 5/10/30/60 s, nach 5 Neustarts in
   10 min gibt PoPT auf. Belegt schon ein fremdes Programm den Port, wird nichts gestartet. Beim Beenden von
   PoPT werden nur selbst gestartete Programme beendet (nach den Ports). Die conf wird nur gelesen; PoPT
   warnt, wenn Dire Wolf selbst digipeatet, bakt oder igatet (doppelte Aussendungen). Export/Import-Bereich
