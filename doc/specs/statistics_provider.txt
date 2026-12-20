@@ -210,6 +210,22 @@ Anbieter 'meshtastic' (core/statistics/mesh_provider.py, order 45)
   rx_text (aus dem Ring, sonst „seit Start“). Ansichten: Nachrichten, Knoten.
   public = False (Knotentabelle mit Rufzeichen und Knoten-IDs).
 
+Anbieter 'automation' (core/statistics/automation_provider.py, order 82)
+  Regeln der Automation (DEV-Plan-Automation) über popt_core.get_automation()
+  (automation/manager.AutomationManager), nur Attribute:
+    .engine              RuleEngine: rules(), is_active(id), brake.denied
+                         (Eingriffe der Sendebremse seit Start, alle Regeln)
+    .stat_hourly         optional HourlyCounters (Zählpatch DEV-Plan-Automation:
+                         RuleEngine(count=...)), Namen fired:<Regel>,
+                         brake:<Regel>, action:<Art>, action_error:<Art>;
+                         'tick'-Läufe zählen nicht
+  Ohne get_automation (ai-dev vor S4c) fragt der Anbieter bei jedem Aufruf neu.
+  Metriken (Stunde/Tag): fired, brake (Entität rule), actions, action_errors
+  (Entität action). Tabellen rules (Auslöser, Zustand als 'key', Aktionen,
+  ausgelöst, Sendebremse; entfernte Regeln aus dem Ring) und actions (Funk
+  ja/nein, in Regeln, ausgeführt, Fehler). Ohne Ring: nur jetzt, KPI
+  Sendebremse seit Start. public = False (Regelnamen sind Texte des Sysops).
+
 Anbieter 'bbs' (core/statistics/bbs_provider.py, order 35)
   Mail-Forward je Partner-BBS (DEV-BBS, bbs/bbs_main.BBS), über deren
   öffentliche Getter:

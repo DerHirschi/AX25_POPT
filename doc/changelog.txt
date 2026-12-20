@@ -172,6 +172,10 @@ Neu:
 - Statistikfenster: neuer Bereich „Dateiübertragung“: Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP,
   DIDADIT …) und Richtung, fertig/abgebrochen/Fehler, Bytes, je Stunde und seit Start, dazu die Gründe für
   Abbrüche und Ablehnungen. Keine Dateinamen. Zählt, sobald die Dateiübertragung ihr Ende meldet.
+- Statistikfenster: neuer Bereich „Automation“: Regeln mit Auslöser und Zustand (aktiv, bereit, abgeschaltet),
+  wie oft jede Regel ausgelöst hat und wie oft die Sendebremse eingegriffen hat, sowie die ausgeführten Aktionen
+  und Aktionsfehler nach Art, je Stunde für die letzten 48 h. Bis die Automation zählt, nur die Regeln und die
+  Eingriffe der Sendebremse seit Start.
 - Statistikfenster: neuer Bereich „Mailbox-Forward“ je Partner-BBS: Mails gesendet und empfangen (PN,
   Bulletins), NO, REJ, Hold, Fehler, Sitzungen, Abbrüche, Bytes, Warteschlange und ob gerade ein Forward
   läuft. Zählt seit dem letzten Zurücksetzen der Forward-Statistik. Verlauf je Stunde, Forward-Art (FBB oder
