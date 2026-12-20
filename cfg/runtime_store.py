@@ -177,7 +177,9 @@ def move_keys(config: dict, store: RuntimeFile, keys, backup=None) -> int:
     found = []
     for path in keys:
         ok, value = _get_path(config, path)
-        if ok:
+        if ok and not value:
+            _pop_path(config, path)     # empty (e.g. a default added again): nothing to move
+        elif ok:
             found.append((path, value))
     if not found:
         return 0
