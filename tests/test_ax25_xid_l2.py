@@ -75,13 +75,24 @@ class TestXidOnLink(unittest.TestCase):
     def test_command_answered_and_values_taken(self):
         with Sim(with_b=False):
             conn = self._linked(128)
+            conn._port_cfg['parm_N2'] = 25                  # port's N2: the upper limit (R22a)
             conn.handle_rx(_xid_cmd(encode_xid_info(modulo=128, n1_rx=64, k_rx=4, t1_ms=9000, n2=30)))
             out = _out(conn)
             self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.cmd, f.ctl_byte.pf) for f in out], [('XID', False, True)])
             ours = decode_xid_info(bytes(out[0].payload))
             self.assertEqual((ours['modulo'], ours['k_rx'], ours['n1_rx'], ours['n2'], ours['rej'], ours['srej']),
-                             (128, 63, 256, 30, True, False))
-            self.assertEqual((conn.k_max(), conn.parm_PacLen, conn.parm_N2), (4, 64, 30))
+                             (128, 63, 256, 25, True, False))
+            self.assertEqual((conn.k_max(), conn.parm_PacLen, conn.parm_N2), (4, 64, 25))
+
+    def test_n2_never_above_port(self):
+        """ R22a: the peer's N2 raises ours only up to the port's parm_N2, a lower one keeps ours """
+        with Sim(with_b=False):
+            conn = self._linked(128)
+            conn._port_cfg['parm_N2'] = 10
+            conn.handle_rx(_xid_cmd(encode_xid_info(n2=50)))
+            self.assertEqual(conn.parm_N2, 10)
+            conn.handle_rx(_xid_cmd(encode_xid_info(n2=3)))
+            self.assertEqual(conn.parm_N2, 10)
 
     def test_response_taken_not_answered(self):
         with Sim(with_b=False):

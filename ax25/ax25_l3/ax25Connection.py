@@ -506,7 +506,7 @@ class AX25Conn:
 
     def _xid_apply(self, peer: dict):
         """ negotiation (2.2 4.3.3.7): our TX window <= the peer's RX window, our I field <= its N1, N2 the
-            greater (at most 50); T1 stays ours (PoPT computes it); no SREJ offered, so REJ stays """
+            greater but never above the port's parm_N2 (R22a); T1 stays ours (PoPT computes it); no SREJ offered, so REJ stays """
         self.xid_peer = dict(peer)
         k_rx = peer.get('k_rx')
         if k_rx:
@@ -516,7 +516,9 @@ class AX25Conn:
             self.parm_PacLen = max(1, min(int(self.parm_PacLen), int(n1_rx)))
         n2 = peer.get('n2')
         if n2:
-            self.parm_N2 = max(int(self.parm_N2), min(int(n2), 50))
+            # R22a: never above the port's N2 (a peer must not keep a dead link alive longer than the sysop set)
+            port_n2 = int(self._port_cfg.get('parm_N2', 20) or 20)
+            self.parm_N2 = min(max(int(self.parm_N2), int(n2)), port_n2)
         logger.info(f"Conn {self.uid}: XID from {self.to_call_str}: k {self.k_max()}, "
                     f"N1 {self.parm_PacLen}, N2 {self.parm_N2}")
 

@@ -65,7 +65,7 @@ Neu:
   ruft selbst weiter mit SABM.
   XID (Aushandlung der Verbindungswerte, AX.25 2.2): Auf einer bestehenden EAX.25-Verbindung (Modulo 128) beantwortet PoPT ein
   XID-Kommando jetzt mit einer XID-Antwort (eigene Werte) und übernimmt die Werte der Gegenstelle: Fenster
-  höchstens so groß wie ihr Empfangsfenster, Paketlänge höchstens ihr N1. Vorher blieb XID unbeantwortet und die
+  höchstens so groß wie ihr Empfangsfenster, Paketlänge höchstens ihr N1, N2 nie über dem Port-Wert. Vorher blieb XID unbeantwortet und die
   Gegenstelle (z. B. Dire Wolf) wartete bis zu ihrem Zeitablauf. Der Monitor zeigt jetzt das Infofeld von XID-Frames
   (vorher verworfen). Baut PoPT selbst eine Verbindung mit SABME auf ('try'/'only'), sendet es nach dem UA ein
   eigenes XID (abschaltbar mit parm_eax_xid); ohne Antwort nach 3 Versuchen bleiben die alten Werte. Antwortet die
