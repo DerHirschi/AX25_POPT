@@ -13,6 +13,10 @@ from cfg.cfg_writer import BackgroundFileWriter
 from cfg_tmpdir import TmpDataDirMixin
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Upper bound for waiting on the writer thread. The waits return as soon as the event happens,
+# so a long bound costs nothing; it is only reached if something hangs (full test runs under
+# load made short bounds of 2 s flaky, KOORDINATION>CONFIG-23).
+WAIT = 30
 
 
 class _GatedWrite:
@@ -29,7 +33,7 @@ class _GatedWrite:
     def __call__(self, path, write_fn):
         self.order.append(path)
         self.started.set()
-        self.release.wait(5)
+        self.release.wait(WAIT)
         if path in self.fail_paths:
             raise OSError(28, 'No space left on device')
         write_file_atomic(path, write_fn)
@@ -42,7 +46,7 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
 
     def tearDown(self):
         for w in self.writers:
-            w.stop(2)
+            w.stop(WAIT)
         super().tearDown()
 
     def _writer(self, write_fn=write_file_atomic):
@@ -60,7 +64,7 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
 
         w = self._writer(write)
         w.submit('data/a.popt', b'\x80\x02}q\x00.')
-        self.assertTrue(w.flush(2))
+        self.assertTrue(w.flush(WAIT))
         self.assertEqual(self.read_bytes('data/a.popt'), b'\x80\x02}q\x00.')
         self.assertEqual(names, ['TestWriter'])
         self.assertEqual((w.written, w.failed), (1, 0))
@@ -70,12 +74,12 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
         gate = _GatedWrite(hold_first=True)
         w = self._writer(gate)
         w.submit('data/x.bin', b'first')
-        self.assertTrue(gate.started.wait(2))           # writer busy with 'first'
+        self.assertTrue(gate.started.wait(WAIT))           # writer busy with 'first'
         for n in range(3):
             w.submit('data/x.bin', b'v%d' % n)
         self.assertTrue(w.is_pending('data/x.bin'))
         gate.release.set()
-        self.assertTrue(w.flush(2))
+        self.assertTrue(w.flush(WAIT))
         self.assertEqual(gate.order, ['data/x.bin', 'data/x.bin'])
         self.assertEqual(self.read_bytes('data/x.bin'), b'v2')
         self.assertFalse(w.is_pending('data/x.bin'))
@@ -84,12 +88,12 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
         gate = _GatedWrite(hold_first=True)
         w = self._writer(gate)
         w.submit('data/block.bin', b'0')
-        self.assertTrue(gate.started.wait(2))
+        self.assertTrue(gate.started.wait(WAIT))
         w.submit('data/UserDB.json', b'{}')
         w.submit('data/mh_data.popt', b'mh')
         w.submit('data/popt_cfg.popt', b'cfg', priority=True)
         gate.release.set()
-        self.assertTrue(w.flush(2))
+        self.assertTrue(w.flush(WAIT))
         self.assertEqual(gate.order, ['data/block.bin', 'data/popt_cfg.popt',
                                       'data/UserDB.json', 'data/mh_data.popt'])
 
@@ -101,7 +105,7 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
         with patch.object(cfg_writer, 'logger') as log:
             for n in range(cfg_writer.WARN_EVERY):
                 w.submit('data/u.json', b'{"new": %d}' % n)
-                self.assertTrue(w.flush(2))
+                self.assertTrue(w.flush(WAIT))
             self.assertEqual(log.error.call_count, 1)           # first failure of the series
             self.assertTrue(log.error.call_args[1].get('exc_info'))
             self.assertEqual(log.warning.call_count, 1)         # then every WARN_EVERY failures
@@ -110,7 +114,7 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(f.read(), '{"old": 1}')        # old file kept
             gate.fail_paths.clear()
             w.submit('data/u.json', b'{"new": 99}')
-            self.assertTrue(w.flush(2))
+            self.assertTrue(w.flush(WAIT))
             log.info.assert_called_once()                       # written again
         self.assertEqual(w.failed_paths(), [])
         self.assertEqual(self.read_bytes('data/u.json'), b'{"new": 99}')
@@ -121,7 +125,7 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
         w = self._writer(gate)
         with patch.object(cfg_writer, 'logger'):
             w.submit('data/c.popt', b'cfg')
-            self.assertTrue(w.flush(2))
+            self.assertTrue(w.flush(WAIT))
             self.assertEqual(w.write_failed_now(), ['data/c.popt'])     # still failing
             gate.fail_paths.clear()
             self.assertEqual(w.write_failed_now(), [])
@@ -131,7 +135,7 @@ class WriterTest(TmpDataDirMixin, unittest.TestCase):
     def test_stop_flushes_and_refuses_new_data(self):
         w = self._writer()
         w.submit('data/s.bin', b's')
-        self.assertTrue(w.stop(2))
+        self.assertTrue(w.stop(WAIT))
         self.assertEqual(self.read_bytes('data/s.bin'), b's')
         self.assertFalse(w._thread.is_alive())
         with self.assertRaises(RuntimeError):

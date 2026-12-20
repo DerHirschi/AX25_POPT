@@ -13,6 +13,7 @@ from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 
 MAIN_FILE = CFG_data_path + CFG_MAIN_data_file
+WAIT = 30   # upper bound only; the waits return as soon as the writer is done (CONFIG-23)
 
 
 def writer_threads():
@@ -25,7 +26,7 @@ class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
         self.cfg = Main_CFG()
 
     def tearDown(self):
-        self.cfg.close_saves(timeout=5)
+        self.cfg.close_saves(timeout=WAIT)
         super().tearDown()
 
     def test_background_file_equals_synchronous_save(self):
@@ -33,7 +34,7 @@ class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
         sync = self.read_bytes(MAIN_FILE)
         self.cfg.set_rx_echo_cfg({'links': []})     # unchanged content, new snapshot
         self.assertTrue(self.cfg.request_save())
-        self.assertTrue(self.cfg.flush_saves(5))
+        self.assertTrue(self.cfg.flush_saves(WAIT))
         self.assertEqual(self.read_bytes(MAIN_FILE), sync)
 
     def test_written_in_the_writer_thread(self):
@@ -46,7 +47,7 @@ class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
 
         with patch.object(popt_config, 'write_file_atomic', spy):
             self.cfg.request_save()
-            self.assertTrue(self.cfg.flush_saves(5))
+            self.assertTrue(self.cfg.flush_saves(WAIT))
         self.assertEqual(threads, ['CFG-Writer'])
 
     def test_no_thread_without_request_save(self):
@@ -76,13 +77,13 @@ class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
     def test_close_saves_writes_pending_and_ends_thread(self):
         self.cfg.set_rx_echo_cfg({'links': [(0, 1, ['MD1ABC'])]})
         self.cfg.request_save()
-        self.assertTrue(self.cfg.close_saves(timeout=5))
+        self.assertTrue(self.cfg.close_saves(timeout=WAIT))
         self.assertEqual(writer_threads(), [])
         self.assertEqual(Main_CFG().get_rx_echo_links(), [(0, 1, ('MD1ABC',))])
 
     def test_after_close_saves_requests_are_synchronous(self):
         self.cfg.request_save()
-        self.cfg.close_saves(timeout=5)
+        self.cfg.close_saves(timeout=WAIT)
         self.cfg.set_rx_echo_cfg({'links': [(1, 2, ['MD2XYZ'])]})
         self.assertTrue(self.cfg.request_save())
         self.assertEqual(Main_CFG().get_rx_echo_links(), [(1, 2, ('MD2XYZ',))])
@@ -101,10 +102,10 @@ class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
         with patch.object(popt_config, 'write_file_atomic', failing), \
                 self.assertLogs('PoPT', 'ERROR'):
             self.cfg.request_save()
-            self.assertTrue(self.cfg.flush_saves(5))
+            self.assertTrue(self.cfg.flush_saves(WAIT))
             self.assertEqual(self.read_bytes(MAIN_FILE), old)  # old file kept
         with self.assertLogs('PoPT', 'INFO'):
-            self.cfg.close_saves(timeout=5)                    # rewrites it synchronously
+            self.cfg.close_saves(timeout=WAIT)                    # rewrites it synchronously
         self.assertEqual(Main_CFG().get_rx_echo_links(), [(0, 1, ('MD1ABC',))])
 
     def test_concurrent_requests_end_with_newest_state(self):
@@ -119,7 +120,7 @@ class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
         for t in threads:
             t.join()
         self.cfg.request_save()
-        self.assertTrue(self.cfg.close_saves(timeout=5))
+        self.assertTrue(self.cfg.close_saves(timeout=WAIT))
         self.assertEqual(Main_CFG().get_rx_echo_links(), self.cfg.get_rx_echo_links())
 
 
