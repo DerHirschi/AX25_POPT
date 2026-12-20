@@ -204,6 +204,14 @@ class TestRadioRule(unittest.TestCase):
         for kind in ('axip', 'telnet'):
             self.assertEqual(_walk({'kind': kind, 'tn_port': '10096'}).sends_fields(), [], kind)
 
+    def test_radio_notes_honest(self):
+        """ review R17b S3: the notes say PoPT answers incoming connects """
+        self.assertIn('wz_note_modem', [n.text_key for n in _walk({'kind': 'modem'}).notes()])
+        self.assertIn('wz_note_kernel', [n.text_key for n in _walk({'kind': 'kernel'}).notes()])
+        from cfg.string_tab_wizard import STR_TABLE_WIZARD
+        for key in ('wz_note_modem', 'wz_note_kernel'):
+            self.assertIn('connectet', STR_TABLE_WIZARD[key][0])
+
     def test_radio_port_not_started_without_tick(self):
         cfg, pm = _FakeCfg(), _FakePM()
         run = _walk({'kind': 'modem'}, ctx=_ctx(cfg, pm))

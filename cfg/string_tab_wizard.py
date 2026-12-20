@@ -40,9 +40,18 @@ _DE_EN_NL = {
         'Bij het starten van PoPT krijgt de TNC de KISS-instellingen (TXD, persistentie …). '
         'Sommige TNC\'s schakelen daarbij kort de zender in.'),
     'wz_note_modem': (
-        'Beim Start von PoPT bekommt das Modem die KISS-Einstellungen. Gesendet wird erst, wenn du eine Verbindung aufbaust.',
-        'When PoPT starts, the modem gets the KISS settings. It transmits only when you connect.',
-        'Bij het starten van PoPT krijgt de modem de KISS-instellingen. Er wordt pas gezonden als je verbinding maakt.'),
+        'Beim Start von PoPT bekommt das Modem die KISS-Einstellungen. Gesendet wird, wenn du eine Verbindung '
+        'aufbaust oder dich jemand connectet – PoPT antwortet dann auf deinem Rufzeichen.',
+        'When PoPT starts, the modem gets the KISS settings. It transmits when you connect or when someone '
+        'connects to you – PoPT then answers on your call.',
+        'Bij het starten van PoPT krijgt de modem de KISS-instellingen. Er wordt gezonden als je verbinding maakt '
+        'of als iemand met jou verbindt – PoPT antwoordt dan op je roepnaam.'),
+    'wz_note_kernel': (
+        'Gesendet wird, wenn du eine Verbindung aufbaust oder dich jemand connectet – PoPT antwortet dann auf '
+        'deinem Rufzeichen.',
+        'It transmits when you connect or when someone connects to you – PoPT then answers on your call.',
+        'Er wordt gezonden als je verbinding maakt of als iemand met jou verbindt – PoPT antwoordt dan op je '
+        'roepnaam.'),
     'wz_note_axip_all': (
         'UDP-Port {} lauscht auf allen Netzwerk-Schnittstellen (0.0.0.0). Aus dem Internet ist er nur erreichbar, '
         'wenn dein Router ihn weiterleitet.',

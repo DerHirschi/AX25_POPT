@@ -276,8 +276,10 @@ def notes(state: dict) -> list:
     ret = []
     if kind == KIND_SERIAL:
         ret.append(Note('wz_note_kiss_init', icon='warn', radio=True))
-    elif kind in (KIND_MODEM, KIND_KERNEL):
+    elif kind == KIND_MODEM:
         ret.append(Note('wz_note_modem', icon='info', radio=True))
+    elif kind == KIND_KERNEL:
+        ret.append(Note('wz_note_kernel', icon='info', radio=True))
     elif kind == KIND_AXIP:
         ret.append(Note('wz_note_axip_all', (state.get('axip_port', ''),), icon='warn'))
     elif kind == KIND_TELNET:

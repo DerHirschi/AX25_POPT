@@ -150,10 +150,13 @@ def free_port_id(port_cfgs: dict, max_ports: int = 10):
     return None
 
 
-def build_port_cfg(state: dict, port_id: int, new_cfg: dict) -> dict:
-    """ new_cfg: getNew_port_cfg(). Same keys as port_settings/model.collect() sets. """
+def build_port_cfg(state: dict, port_id: int, new_cfg: dict, existing: bool = False) -> dict:
+    """ new_cfg: getNew_port_cfg(), or the config of the existing port with the same connection.
+    Same keys as port_settings/model.collect() sets. existing=True (review R17b S1): the port keeps its
+    stations (the call is only added if missing), its multi-master and multicast settings. """
     from cfg.constant import KISSDEVICES
     typ, parm, name, baud = port_values(state)
+    call = checks.clean_call(state.get('call'))
     cfg = dict(new_cfg)
     cfg['parm_PortNr'] = port_id
     cfg['parm_PortName'] = name
@@ -161,9 +164,15 @@ def build_port_cfg(state: dict, port_id: int, new_cfg: dict) -> dict:
     cfg['parm_PortParm'] = parm
     cfg['parm_baud'] = baud
     cfg['parm_kiss_is_on'] = typ in KISSDEVICES
+    if existing:
+        calls = list(cfg.get('parm_StationCalls') or [])
+        if call not in calls:
+            calls.append(call)
+        cfg['parm_StationCalls'] = calls
+        return cfg
     cfg['parm_kiss_multi_master'] = -1
     cfg['parm_axip_Multicast'] = False
-    cfg['parm_StationCalls'] = [checks.clean_call(state.get('call'))]
+    cfg['parm_StationCalls'] = [call]
     return cfg
 
 
@@ -253,10 +262,15 @@ def apply(state: dict, ctx=None) -> list:
         if where:
             results.append(ApplyResult(True, 'wz_res_backup', (where,)))
     theme = state.get('theme')
+    old_theme = None
     if theme and hasattr(cfg, 'set_guiCFG_style_name'):
+        # set before save_setup (it writes the main config); taken back if the station is not saved
+        old_theme = cfg.get_guiCFG_style_name() if hasattr(cfg, 'get_guiCFG_style_name') else None
         cfg.set_guiCFG_style_name(str(theme))
     ok = save_setup(call, name=state.get('name', ''), locator=checks.clean_locator(state.get('locator', '')),
                     qth=state.get('qth', ''), lang=state.get('lang'))
+    if not ok and old_theme is not None:
+        cfg.set_guiCFG_style_name(old_theme)
     results.insert(0, ApplyResult(bool(ok), 'wz_res_station' if ok else 'wz_res_station_fail', (call,)))
     port = port_values(state)
     if not ok or port is None:
@@ -269,7 +283,7 @@ def apply(state: dict, ctx=None) -> list:
     if port_id is None:
         results.append(ApplyResult(False, 'wz_res_no_port_id'))
         return results
-    port_cfg = build_port_cfg(state, port_id, base)
+    port_cfg = build_port_cfg(state, port_id, base, existing=port_id in port_cfgs)
     if cfg.set_port_CFG_fm_id(port_id, port_cfg):
         cfg.save_PORT_CFG_to_file()
         results.append(ApplyResult(True, 'wz_res_port', (port_id, port_cfg['parm_PortName'])))

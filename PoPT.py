@@ -44,11 +44,30 @@ def _log_start():
     logger.info(f"PoPT {VER}: starting ({os_name})")
 
 
+def _mark_old_install(new_dirs: bool) -> bool:
+    """
+    Installations from before the 'first_setup' flag (afbfe37d) have stations or ports but no flag.
+    They are set up already: set the flag quietly instead of showing the setup on every start
+    (the old setup window set it on cancel; review R17b M1). True if the flag was set here.
+    """
+    if new_dirs or POPT_CFG.get_first_setup():
+        return False
+    if not (POPT_CFG.get_stat_CFG_keys() or POPT_CFG.get_port_CFGs()):
+        return False
+    POPT_CFG.set_first_setup(True)
+    POPT_CFG.save_MAIN_CFG_to_file()
+    logger.info("PoPT: existing stations/ports found, first setup marked as done (no setup wizard)")
+    return True
+
+
 def _first_start_wizard():
     """ New first start wizard; if it fails to open, the old one keeps PoPT usable. """
     try:
         from gui.wizard.first_start_app import run_first_start
-        run_first_start()
+        if run_first_start():
+            logger.info("PoPT: first setup saved")
+        else:
+            logger.info("PoPT: first setup not saved (cancelled or failed), asked again on the next start")
     except Exception as ex:
         logger.error(f"First start wizard failed ({ex!r}), using the old setup window", exc_info=True)
         from setup_wizard.wguiSetup_app import SetupWizardAPP
@@ -66,6 +85,7 @@ def main(argv=None, nogui=None):
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
+    _mark_old_install(first_setup)
     need_setup  = first_setup or not POPT_CFG.get_first_setup()
     if gui:
         if need_setup:

@@ -184,6 +184,32 @@ class TestApply(unittest.TestCase):
         self.assertEqual(cfg.ports[0]['parm_PortName'], 'Direwolf')
         self.assertEqual(cfg.ports[0]['parm_TXD'], 250)               # own settings of the port stay
 
+    def test_existing_port_keeps_its_data(self):
+        """ review R17b S1: stations are only added, multi-master and multicast stay """
+        cfg = _FakeCfg({0: {'parm_PortTyp': 'KISSTCP', 'parm_PortParm': ('127.0.0.1', 8001),
+                            'parm_StationCalls': ['MD2NOD', 'MD3BBS'], 'parm_kiss_multi_master': 2,
+                            'parm_axip_Multicast': True}})
+        run = _walk(dict(self.STATE))
+        run.ctx = _ctx(cfg)
+        self.assertTrue(run.finish())
+        port = cfg.ports[0]
+        self.assertEqual(port['parm_StationCalls'], ['MD2NOD', 'MD3BBS', 'MD1ABC'])
+        self.assertEqual((port['parm_kiss_multi_master'], port['parm_axip_Multicast']), (2, True))
+        cfg.ports[0]['parm_StationCalls'] = ['MD1ABC']
+        run = _walk(dict(self.STATE))
+        run.ctx = _ctx(cfg)
+        self.assertTrue(run.finish())
+        self.assertEqual(cfg.ports[0]['parm_StationCalls'], ['MD1ABC'])     # not doubled
+
+    def test_theme_taken_back_if_station_fails(self):
+        cfg = _FakeCfg()
+        cfg.style = 'alt'
+        cfg.get_guiCFG_style_name = lambda: cfg.style
+        run = _walk(dict(self.STATE, theme='clam'))
+        run.ctx = _ctx(cfg, _Saver(ok=False))
+        run.finish()
+        self.assertEqual(cfg.style, 'alt')
+
     def test_notes(self):
         self.assertEqual([n.text_key for n in _walk(dict(self.STATE, way='serial', serial_dev='/dev/ttyUSB0')).notes()],
                          ['wz_note_kiss_init'])
@@ -249,6 +275,52 @@ class TestRealSave(unittest.TestCase):
             backups = os.listdir(os.path.join(tmp, 'data', 'backup'))
             self.assertEqual(len(backups), 1)
             self.assertIn('port0.popt', os.listdir(os.path.join(tmp, 'data', 'backup', backups[0])))
+
+
+OLD_INSTALL = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+from cfg.popt_config import POPT_CFG
+mode = sys.argv[2]
+if mode == 'write':        # a config like before the first_setup flag: a station, no flag
+    from cfg.default_config import getNew_station_cfg
+    stat = getNew_station_cfg()
+    stat['stat_parm_Call'] = 'MD1ABC'
+    POPT_CFG.set_stat_CFG_fm_conf(stat)
+    POPT_CFG._config.pop('first_setup', None)
+    POPT_CFG.save_MAIN_CFG_to_file()
+elif mode == 'start':
+    import PoPT
+    print('marked', PoPT._mark_old_install(False), PoPT._mark_old_install(True))
+print('flag', POPT_CFG.get_first_setup())
+'''
+
+
+class TestOldInstall(unittest.TestCase):
+    """ review R17b M1: an installation from before the flag gets no setup wizard, the flag is set quietly """
+
+    def _py(self, cwd, *args):
+        env = dict(os.environ, POPT_LOG_LEVEL='ERROR', PYTHONDONTWRITEBYTECODE='1')
+        res = subprocess.run([sys.executable, '-c', OLD_INSTALL, REPO] + list(args), cwd=cwd, capture_output=True,
+                             text=True, timeout=120, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr[-2000:])
+        return res.stdout
+
+    def test_old_install_marked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            self.assertIn('flag False', self._py(tmp, 'write'))
+            self.assertIn('flag False', self._py(tmp, 'read'))
+            out = self._py(tmp, 'start')
+            self.assertIn('marked True False', out)
+            self.assertIn('flag True', self._py(tmp, 'read'))      # saved
+
+    def test_empty_install_still_asks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            out = self._py(tmp, 'start')
+            self.assertIn('marked False False', out)
+            self.assertIn('flag False', out)
 
 
 FALLBACK = r'''

@@ -54,15 +54,24 @@ class WizardWindow:
             self.win = tk.Tk()
         else:
             self.win = tk.Toplevel(master)
-        if before_show is not None:
-            before_show(self)
-        self.win.title(self._t(title_key or run.wizard.title_key))
-        self._center()
-        self.win.protocol('WM_DELETE_WINDOW', self._ask_cancel)
-        self.win.bind('<Escape>', lambda e: self._ask_cancel())
-        self._set_icon()
-        self._build_frame()
-        self.render()
+        try:
+            if before_show is not None:
+                before_show(self)
+            self.win.title(self._t(title_key or run.wizard.title_key))
+            self._center()
+            self.win.protocol('WM_DELETE_WINDOW', self._ask_cancel)
+            self.win.bind('<Escape>', lambda e: self._ask_cancel())
+            self._set_icon()
+            self._build_frame()
+            self.render()
+        except Exception:
+            # review R17b S2: no empty window may stay (the caller falls back to the old setup)
+            self._closed = True
+            try:
+                self.win.destroy()
+            except tk.TclError:
+                pass
+            raise
         if self._own_root:
             self.win.mainloop()
 

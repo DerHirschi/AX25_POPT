@@ -87,6 +87,16 @@ class TestWizardWindow(unittest.TestCase):
         self.assertEqual(self.applied, [])
         self.assertEqual(self.closed, [self.run])
 
+    def test_failing_build_leaves_no_window(self):
+        """ review R17b S2: an error while building destroys the window (no empty window stays) """
+        from gui.wizard.tk_wizard import WizardWindow
+        before = set(self.root.winfo_children())
+        with mock.patch.object(WizardWindow, 'render', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                WizardWindow(WizardRun(first_start.build(themes=['clam'])), master=self.root, lang=0)
+        self.root.update()
+        self.assertEqual(set(self.root.winfo_children()), before)
+
     def test_back_via_step_list(self):
         self.run.set('call', 'MD1ABC')
         self.win._next()
