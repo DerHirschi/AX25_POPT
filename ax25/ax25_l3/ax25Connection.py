@@ -839,6 +839,21 @@ class AX25Conn:
             # RTT
             self.RTT_Timer.rtt_rx(i)
 
+    def resend_SREJ(self, pf: bool):
+        """ SREJ N(R): repeat only frame N(R). With P/F = 1 it also acknowledges up to N(R) - 1, with 0 nothing
+            (AX.25 2.2 4.3.2.4). """
+        if pf:
+            self.delUNACK()
+        pac = self.tx_buf_unACK.get(self._nr)
+        if pac is None:
+            return
+        pac.ctl_byte.nr = self.vr
+        if pac not in self.tx_buf_2send:
+            self.tx_buf_2send.append(pac)
+        self.RTT_Timer.discard(self._nr)            # Karn: no RTT sample from a repeated frame
+        self.set_T1()
+        self._is_resented = True
+
     def resend_unACK_buf(self, max_pac=None):
         if not self.tx_buf_unACK:
             return

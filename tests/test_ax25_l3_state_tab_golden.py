@@ -169,9 +169,11 @@ class TestStateTabGolden(unittest.TestCase):
     def test_snapshot_pins_known_findings(self):
         """ Spot checks, so that a regenerated snapshot cannot hide these silently """
         snap = build_snapshot()
-        # L4: SREJ and TEST are unknown to the table: no reaction at all (one WARNING each)
-        for flag in ('SREJ', 'TEST'):
-            self.assertEqual(snap[f'S05 a rx {flag} pf=1 cmd=1'], '-')
+        # L4: TEST is unknown to the table: no reaction at all (one WARNING)
+        self.assertEqual(snap['S05 a rx TEST pf=1 cmd=1'], '-')
+        # P4c: SREJ on a link repeats the one frame N(R) (P/F = 1 also acknowledges), before the link: ignored
+        self.assertEqual(snap['S05 a rx SREJ pf=1 cmd=0'], 'resend_SREJ(True)')
+        self.assertEqual(snap['S02 a rx SREJ pf=1 cmd=0'], '-')
         # P4a: XID on an established link goes to handle_XID (a command is answered), before the link: ignored
         self.assertEqual(snap['S05 a rx XID pf=1 cmd=1'], 'handle_XID(True,True)')
         self.assertEqual(snap['S02 a rx XID pf=1 cmd=1'], '-')

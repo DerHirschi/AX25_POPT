@@ -5,6 +5,7 @@ carrying our values (P-5), and the peer's values are taken: our TX window <= its
 N1, N2 the greater. Before the link is up an XID is ignored.
 P4b: own XID command after UA on links we set up with SABME (TM201 = T1, NM201 3); FRMR or DM to it: the link
 stays, no XID to that station again (TNN-EAX).
+P4c: a received SREJ repeats only the frame asked for.
 """
 import unittest
 
@@ -206,6 +207,47 @@ class TestOwnXid(unittest.TestCase):
             self._up(sim)
             sim.run_until(lambda: False, max_ticks=sim.tick + 500)
             self.assertNotIn('XID+', sim.chan.mon())
+
+
+class TestSrejReceived(unittest.TestCase):
+    """ P4c: SREJ N(R) repeats only frame N(R); P/F 1 also acknowledges up to N(R) - 1 (AX.25 2.2 4.3.2.4) """
+
+    def _conn_with_frames(self):
+        conn = SimConn('MD1AAA', 'MD2BBB', incoming=False, maxframe=7, paclen=10)
+        conn.change_l3_state(5)
+        conn.tx_raw += _data(40)
+        conn.build_I_fm_raw_buf()                       # N(S) 0..3 out
+        conn.tx_buf_2send = []
+        return conn
+
+    def _srej(self, conn, nr, f):
+        frame = AX25Frame()
+        frame.decode_ax25frame(_addr('MD1AAA') + _addr('MD2BBB', c=True, last=True)
+                               + bytes([(nr << 5) | (0x10 if f else 0) | 0x0D]))
+        self.assertEqual(frame.ctl_byte.flag, 'SREJ')
+        conn.handle_rx(frame)
+        return [f.ctl_byte.ns for f in conn.tx_buf_2send]
+
+    def test_final_acknowledges(self):
+        with Sim(with_b=False):
+            conn = self._conn_with_frames()
+            self.assertEqual(sorted(conn.tx_buf_unACK), [0, 1, 2, 3])
+            self.assertEqual(self._srej(conn, 2, True), [2])
+            self.assertEqual(sorted(conn.tx_buf_unACK), [2, 3])
+
+    def test_without_final_nothing_acknowledged(self):
+        with Sim(with_b=False):
+            conn = self._conn_with_frames()
+            self.assertEqual(self._srej(conn, 2, False), [2])
+            self.assertEqual(sorted(conn.tx_buf_unACK), [0, 1, 2, 3])
+            self.assertEqual(self._srej(conn, 2, False), [2])       # not queued twice
+
+    def test_unknown_frame_and_before_link(self):
+        with Sim(with_b=False):
+            conn = self._conn_with_frames()
+            self.assertEqual(self._srej(conn, 6, False), [])
+            setup = SimConn('MD1AAA', 'MD2BBB', incoming=False)    # S2
+            self.assertEqual(self._srej(setup, 0, True), [])
 
 
 if __name__ == '__main__':

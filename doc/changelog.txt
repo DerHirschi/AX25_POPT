@@ -71,6 +71,8 @@ Neu:
   eigenes XID (abschaltbar mit parm_eax_xid); ohne Antwort nach 3 Versuchen bleiben die alten Werte. Antwortet die
   Gegenstelle mit FRMR oder DM (z. B. TNN mit EAX), bleibt die Verbindung stehen und PoPT schickt dieser Station
   24 Stunden lang kein XID mehr.
+  Ein empfangenes SREJ (selektive Wiederholung) beantwortet PoPT jetzt mit genau dem angeforderten Frame; vorher
+  wurde es ignoriert (WARNING „Unknown CLT-Byte“). PoPT selbst sendet kein SREJ.
   Digipeater mit Verbindungsführung (verwalteter Digi, Routing-Digi): Ein SABME wird jetzt wie ein SABM
   behandelt, statt ignoriert zu werden. Die Weiterverbindung ruft dann ebenfalls mit SABME (mit Rückfall auf SABM),
   außer der Ausgangsport steht auf 'off'. Jede Seite hat ihren eigenen Modulus.

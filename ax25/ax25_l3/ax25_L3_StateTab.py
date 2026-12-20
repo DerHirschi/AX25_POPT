@@ -30,6 +30,7 @@ class DefaultStat(object):
             'FRMR':     self._rx_FRMR,
             'UI':       self._rx_UI,
             'XID':      self._rx_XID,
+            'SREJ':     self._rx_SREJ,
         }
 
     def _change_state(self, zustand_id=1):
@@ -51,6 +52,16 @@ class DefaultStat(object):
             self._ax25conn.handle_XID(self._cmd, self._pf)
         else:
             logger.debug(f"XID in state {self.stat_index} ignored")
+
+    def _rx_SREJ(self):
+        """ SREJ (AX.25 2.2 4.3.2.4, PLAN_PROTOKOLL P4c): the peer asks for the one frame N(R). PoPT offers no
+            SREJ in XID, so a correct station does not send it; if one does, the frame goes again (P-5/X7c: "SREJ
+            without negotiation like REJ", which in PoPT also repeats one frame). Before: WARNING, no reaction. """
+        if self.stat_index >= 5:
+            self._ax25conn.n2 = 0
+            self._ax25conn.resend_SREJ(self._pf)
+        else:
+            logger.debug(f"SREJ in state {self.stat_index} ignored")
 
     def _eax_accepted(self) -> bool:
         """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """
