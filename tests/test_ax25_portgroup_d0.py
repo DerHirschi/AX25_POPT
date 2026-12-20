@@ -1,0 +1,133 @@
+"""
+Port group (Dual-Port), fix round D0 (DEV-AX25/berichte/ANALYSE_DUALPORT.md §1.10, user decision N35).
+Real AX25Port dual-port methods on port objects without device, thread or core (object.__new__);
+time is a virtual clock. Frames are encoded with the real codec. Calls are fictional (MD<n>xxx).
+"""
+import threading
+import unittest
+from collections import OrderedDict
+from types import SimpleNamespace
+from unittest import mock
+
+import cli  # noqa: import order (circular imports in PoPT)
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_ports import ax25Port as port_mod
+from ax25.ax25_ports.ax25Port import AX25Port
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def time(self):
+        return self.now
+
+
+def make_port(pid):
+    p = object.__new__(AX25Port)
+    p.port_id = pid
+    p._logTag = ''
+    p.dualPort_primaryPort = p.dualPort_secondaryPort = None
+    p.dualPort_cfg = {}
+    p.dualPort_monitor_buf = []
+    p.dualPort_echoFilter = []
+    p.dualPort_lastRX = b''                 # old field (before D0), only for the comparison run
+    p.dualPort_seen = OrderedDict()
+    p.dualPort_lock = threading.Lock()
+    p.mh = []
+    p.handled = []
+    p._mh_input = lambda conf, tx, p=p: p.mh.append(p.port_id)
+    p._update_monitor = lambda **kw: None
+    p.rx_handler = lambda frame, p=p: p.handled.append(bytes(frame.data_bytes))
+    return p
+
+
+def frame(src, ctl='SABMcByte', info=b''):
+    f = AX25Frame()
+    f.from_call.call = src
+    f.to_call.call = 'MD9DST'
+    f.ctl_byte.cmd = True
+    getattr(f.ctl_byte, ctl)()
+    f.encode_ax25frame()
+    out = AX25Frame()
+    out.decode_ax25frame(bytes(f.data_bytes))
+    return out
+
+
+class GroupCase(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        patch = mock.patch.object(port_mod, 'time', SimpleNamespace(time=self.clock.time))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.prim, self.sec = make_port(1), make_port(2)
+        self.prim.set_dualPort({'primary_port_id': 1, 'secondary_port_id': 2}, self.sec)
+
+    def rx(self, port, fr, dt=0.0):
+        self.clock.now += dt
+        port._rx_dualPort_handler(fr)
+
+    @property
+    def handled(self):
+        return self.prim.handled
+
+
+class TestCopyFilter(GroupCase):
+    def test_copy_from_other_port_is_dropped(self):
+        a = frame('MD1ABC')
+        self.rx(self.prim, a)
+        self.rx(self.sec, a, 0.3)
+        self.assertEqual(len(self.handled), 1)
+
+    def test_b1_repeat_on_same_port_is_processed(self):
+        """ B1: the peer repeats its SABM after T1; before, the repeat was dropped as 'double' """
+        a = frame('MD1ABC')
+        self.rx(self.prim, a)
+        self.rx(self.prim, a, 0.2)
+        self.assertEqual(len(self.handled), 2)
+
+    def test_b2_interleaved_copy_is_dropped(self):
+        """ B2: A(prim) B(prim) A(sec) - before, the late copy of A passed """
+        a, b = frame('MD1ABC'), frame('MD2XYZ')
+        self.rx(self.prim, a)
+        self.rx(self.prim, b, 0.1)
+        self.rx(self.sec, a, 0.4)
+        self.rx(self.sec, b, 0.1)
+        self.assertEqual(self.handled, [bytes(a.data_bytes), bytes(b.data_bytes)])
+
+    def test_copy_after_window_is_a_new_frame(self):
+        a = frame('MD1ABC')
+        self.rx(self.prim, a)
+        self.rx(self.sec, a, 1.6)
+        self.assertEqual(len(self.handled), 2)
+
+    def test_window_from_config(self):
+        self.prim.dualPort_cfg['dedup_ms'] = 3000
+        a = frame('MD1ABC')
+        self.rx(self.prim, a)
+        self.rx(self.sec, a, 2.5)
+        self.assertEqual(len(self.handled), 1)
+
+    def test_repeat_then_copy_of_the_repeat(self):
+        """ peer repeats (same port), the other receiver hears the repeat too: 2 processed, 2 dropped """
+        a = frame('MD1ABC')
+        self.rx(self.prim, a)
+        self.rx(self.sec, a, 0.2)
+        self.rx(self.prim, a, 3.0)
+        self.rx(self.sec, a, 0.2)
+        self.assertEqual(len(self.handled), 2)
+
+    def test_memory_is_bounded(self):
+        for i in range(300):
+            self.rx(self.prim, frame('MD1ABC', 'SABMcByte') if i == 0 else frame(f'MD{i % 9 + 1}A{i:02d}'[:6]), 0.01)
+        self.clock.now += 2
+        self.rx(self.prim, frame('MD1QQQ'))
+        self.assertEqual(len(self.prim.dualPort_seen), 1)
+        with mock.patch.object(port_mod, 'DUALPORT_SEEN_MAX', 10):
+            for i in range(50):
+                self.rx(self.prim, frame(f'MD{i % 9 + 1}B{i:02d}'[:6]))
+        self.assertLessEqual(len(self.prim.dualPort_seen), 10)
+
+
+if __name__ == '__main__':
+    unittest.main()

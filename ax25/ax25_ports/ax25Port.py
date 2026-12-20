@@ -1,6 +1,8 @@
 import datetime
 import logging
+import threading
 import time
+from collections import OrderedDict
 
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
@@ -16,6 +18,11 @@ from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
+
+# Port group (Dual-Port) filters: copies of one frame from the other port within this window are one
+# frame (user decision N35 F3: 1.5 s, settable 0.2-5 s); upper bound of remembered frames
+DUALPORT_DEDUP_MS  = 1500
+DUALPORT_SEEN_MAX  = 4096
 
 # TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
@@ -79,7 +86,8 @@ class AX25Port(object):
         """ Dual Port """
         self.dualPort_primaryPort   = None
         self.dualPort_secondaryPort = None
-        self.dualPort_lastRX        = b''  # Prim
+        self.dualPort_seen          = OrderedDict()     # Prim: raw frame -> [t_first, {port_id}] (copy filter)
+        self.dualPort_lock          = threading.Lock()  # Prim: both port threads use the filters
         self.dualPort_echoFilter    = []   # Prim
         self.dualPort_cfg           = {}
         self.dualPort_monitor_buf   = []   # TODO: Threadlock
@@ -824,16 +832,14 @@ class AX25Port(object):
         # DualPort Echo Filter
         if frame_raw in self.dualPort_primaryPort.dualPort_echoFilter:
             return True
-        # DualPort lastRX Filter
-        if frame_raw == self.dualPort_primaryPort.dualPort_lastRX:
-            self.dualPort_primaryPort.dualPort_lastRX = b''
+        # DualPort copy filter: same frame from the other port within the window
+        if self.dualPort_primaryPort.dualPort_is_copy(frame_raw, self.port_id):
             # DualPort Monitor
             self._dualPort_monitor_input(ax25frame=ax25_frame, tx=False, double=True)
             # MH / Port-Statistic
             ax25frame_conf = ax25_frame.get_frame_conf()
             self._mh_input(ax25frame_conf, tx=False)
             return True
-        self.dualPort_primaryPort.dualPort_lastRX = frame_raw
         # Monitor
         self._update_monitor(ax25frame=ax25_frame, tx=False)
         # DualPort Monitor
@@ -981,6 +987,32 @@ class AX25Port(object):
 
     ##########################################################
     # DualPort
+    def dualPort_is_copy(self, frame_raw: bytes, port_id: int) -> bool:
+        """
+        Called on the primary port by both port threads. A frame is a copy if the same raw bytes came
+        from ANOTHER port of the group within the window (dualPort_cfg 'dedup_ms', default 1.5 s).
+        The same frame again on the same port is a real repeat of the peer (T1) and is processed.
+        Before: only the last frame was kept, without port and time (repeats lost, late copies passed).
+        """
+        now = time.time()
+        window = float(self.dualPort_cfg.get('dedup_ms', DUALPORT_DEDUP_MS)) / 1000
+        with self.dualPort_lock:
+            seen = self.dualPort_seen
+            while seen:
+                oldest = next(iter(seen.values()))
+                if now - oldest[0] <= window:
+                    break
+                seen.popitem(last=False)
+            ent = seen.get(frame_raw)
+            if ent is not None and port_id not in ent[1]:
+                ent[1].add(port_id)
+                return True
+            seen.pop(frame_raw, None)
+            seen[frame_raw] = [now, {port_id}]
+            while len(seen) > DUALPORT_SEEN_MAX:
+                seen.popitem(last=False)
+            return False
+
     def reset_dualPort(self):
         """ Called fm PortHandler """
         if self.dualPort_secondaryPort:
