@@ -181,6 +181,32 @@ class TestIGateDirectHeard(_Base):
         self.rx(['WIDE1-1'], '}MD2DDD>APRS,MD7DIG*:>inner ok')                  # inner path clean: gated
         self.assertEqual(len(self.ais.lines), 1)
 
+    def test_q_construct_not_gated_again(self):
+        # R20c: a packet that already passed APRS-IS (q construct + IGate call in the path) stays off IS
+        for n, path in enumerate((['MD1DIG*', 'qAR', 'MD7IG'], ['qAO', 'MD7IG'], ['WIDE1-1', 'qAC', 'T2TEST'])):
+            with self.subTest(path=path):
+                raw = self.rx(path, f'>q{n}')
+                self.assertEqual(self.codes(raw, 'igate'), ['ig_internet'])
+        self.rx(['WIDE1-1'], '}MD2EEE>APRS,qAR,MD7IG:>inner q')             # also inside a third party packet
+        self.assertEqual(self.ais.lines, [])
+
+    def test_q_construct_helpers(self):
+        from ax25aprs.aprs_igate import dupe_key, is_q_construct
+        for hop in ('qAR', 'qAO', 'qAC', 'qAS', 'qAR*'):
+            self.assertTrue(is_q_construct(hop), hop)
+        for hop in ('QAR', 'qar', 'qA', 'qA1', 'WIDE1-1', '', None):
+            self.assertFalse(is_q_construct(hop), hop)
+        self.assertEqual(dupe_key('MD1AAA>APRS,WIDE1-1,MD1DIG*:>x:y'), 'MD1AAA>APRS:>x:y')
+        self.assertEqual(dupe_key('MD1AAA>APRS:>x'), 'MD1AAA>APRS:>x')
+        self.assertEqual(dupe_key('garbage'), 'garbage')
+
+    def test_same_packet_direct_and_via_digi_gated_once(self):
+        # R20c: the dupe key holds no path - direct copy and digipeated copy are one packet
+        self.rx(['WIDE1-1', 'WIDE2-1'], '>once')
+        raw = self.rx(['MD1DIG*', 'WIDE2-1'], '>once')
+        self.assertEqual(len(self.ais.lines), 1)
+        self.assertEqual(self.codes(raw, 'igate'), ['ig_dupe'])
+
     def test_dupe_still_blocked(self):
         self.rx(['WIDE1-1'], '>same')
         self.rx(['WIDE1-1'], '>same')

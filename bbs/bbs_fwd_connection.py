@@ -8,7 +8,10 @@ from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
     split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
+from bbs import bbs_fwd_pw
 from cli.cliStationIdent import get_station_id_obj
+from cli.cli_main import login_pw as lp
+from core.security import conn_ip, get_security
 from fnc.str_fnc import find_eol
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
@@ -37,11 +40,17 @@ class BBSConnection:
         ################################
         # self._bbs_fwd_cmd  = self._ax25_conn.cli.stat_identifier.bbs_rev_fwd_cmd
         self._dest_bbs_call  = str(self._ax25_conn.to_call_str).split('-')[0]
+        self._tx             = bool(tx)
+        self._sid_rest       = ''    # text behind the partner's SID (S&F password challenge/answer)
+        # Called side: the S&F password challenge went out with our SID in the BOX CLI (PRIO 19)
+        self._pw_check       = None if tx else getattr(getattr(ax25_connection, 'cli', None),
+                                                         'fwd_pw_check', None)
         self._feat_flag      = []
         self._handshake      = False
         self._is_bin_mode    = False
         self._logTag         = f"BBS-Conn ({self._dest_bbs_call}): "
         self._conn_to_timer  = time.time()
+        self._created        = time.time()
         ################################
         self._rx_buff        = b''
         self._rx_msg_header  = {}
@@ -142,6 +151,28 @@ class BBSConnection:
 
     def is_closed(self) -> bool:
         return self._closed
+
+    DEAD_GRACE = 10     # s: the link sets bbs_connection right after bbs_main returned the session
+
+    def is_dead(self, now=None) -> bool:
+        """ Closed, or the link no longer runs this session (no cron, no RX will reach it). """
+        if self._closed:
+            return True
+        if (time.time() if now is None else now) - self._created < self.DEAD_GRACE:
+            return False
+        return getattr(self._ax25_conn, 'bbs_connection', None) is not self
+
+    def abandon(self):
+        """ Leave without touching the link (bbs_main removes dead sessions): only release the
+            mails reserved for this session. bbs_main removes it from its list. """
+        if not self._claim_close():
+            return
+        self._state = 21
+        try:
+            self._db.bbs_outMsg_release_wait_by_list(list(self._send_next_time))
+        except Exception as ex:
+            logger.error(self._logTag + f'release wait: {ex!r}')
+        self._send_next_time = []
 
     def force_end(self):
         """ Deadline reached: end without error count. Unacked out mails stay in the FWD-Q
@@ -357,7 +388,73 @@ class BBSConnection:
 
     def _send_my_bbs_flag(self):
         # print(f"_send_my_bbs_flag: {self._mybbs_flag}")
-        self._connection_tx(self._mybbs_flag + CR)
+        self._connection_tx(self._mybbs_flag + self._fwd_pw_answer() + CR)
+
+    ###########################
+    # Password protected S&F (OpenBCM Kap. 11.1.3/11.2.3, bbs/bbs_fwd_pw.py). Never log the answer.
+    def _fwd_pw_answer(self) -> bytes:
+        """ Calling side: ' ' + answer to the partner's challenge behind our SID, or b''. """
+        if not self._tx or not self._fwd_cfg:
+            return b''
+        pw_type, password = bbs_fwd_pw.sf_pw_cfg(self._fwd_cfg, self._userDB, self._dest_bbs_call)
+        asked = bbs_fwd_pw.parse_challenge(self._sid_rest)
+        if pw_type == lp.PW_TYPE_OFF:
+            if asked:
+                BBS_LOG.warning(self._logTag + 'Partner asks for a forward password, but S&F password '
+                                               'is off for it')
+            return b''
+        answer = bbs_fwd_pw.make_answer(pw_type, password, self._sid_rest)
+        if answer is None:
+            if password == bbs_fwd_pw.ERR_NO_PW:
+                why = 'no BBS password for the partner in the UserDB'
+            elif not asked:
+                why = 'the partner asked for none'
+            elif asked[0] != pw_type:
+                why = f'the partner asks {asked[0]}, set is {pw_type}'
+            else:
+                why = 'position outside the password'
+            BBS_LOG.warning(self._logTag + f'No forward password answer ({why})')
+            return b''
+        BBS_LOG.info(self._logTag + f'Forward password answered ({pw_type})')
+        return b' ' + answer.encode('ASCII', 'ignore')
+
+    def _fwd_pw_ok(self) -> bool:
+        """ Called side: the partner's answer behind its SID. Fail closed when the S&F password is set
+            but no challenge went out. One check per challenge; the security wait counts as well. """
+        if self._tx:
+            return True
+        check = self._pw_check if isinstance(self._pw_check, bbs_fwd_pw.FwdPwCheck) else None
+        cfg_type = lp.norm_pw_type((self._fwd_cfg or {}).get(bbs_fwd_pw.SF_PW_FIELD))
+        if check is None or not check.active:
+            if cfg_type == lp.PW_TYPE_OFF:
+                return True
+            BBS_LOG.error(self._logTag + f'S&F password {cfg_type} set, but no challenge was sent')
+            self._report_fwd_pw('login_fail', cfg_type)
+            return False
+        try:
+            wait = float(getattr(get_security(), 'login_wait', lambda *_: 0.0)('bbs_login',
+                                                                                 self._dest_bbs_call) or 0.0)
+        except Exception:
+            wait = 0.0
+        ok = wait <= 0 and check.check(self._sid_rest)
+        self._report_fwd_pw('login_ok' if ok else 'login_fail', check.pw_type)
+        if ok:
+            BBS_LOG.info(self._logTag + f'Forward password ok ({check.pw_type})')
+        else:
+            BBS_LOG.warning(self._logTag + f'Forward password failed ({check.pw_type}'
+                                           f'{", wait running" if wait > 0 else ""})')
+        return ok
+
+    def _report_fwd_pw(self, kind: str, pw_type: str):
+        try:
+            port_id = int(self._ax25_port_id)
+        except (TypeError, ValueError):
+            port_id = -1
+        try:
+            get_security().report('bbs_login', conn_ip(self._ax25_conn), kind, port_id=port_id,
+                                  call=self._dest_bbs_call, method=f'FWD-{pw_type}')
+        except Exception as ex:
+            logger.error(self._logTag + f'Security report failed: {ex!r}')
 
     def _exec_state(self):
         # print(f"BBS-Conn Stat-Exec: {self._state}")
@@ -636,9 +733,18 @@ class BBSConnection:
         i = 0
         for li in inp_lines:
             i += len(li) + 1
-            temp_stat_identifier = get_station_id_obj(li)
+            # '[SID]  7 23 49 87 34' / '[SID] [1234567890]' / '[SID] <answer>' (S&F password): split
+            # first, '[SID] [1234567890]' also ends with ']' and would be taken as one SID
+            split = bbs_fwd_pw.split_sid_line(li)
+            sid_rest = ''
+            if split and split[1]:
+                temp_stat_identifier = get_station_id_obj(split[0])
+                sid_rest = split[1]
+            else:
+                temp_stat_identifier = get_station_id_obj(li)
             if temp_stat_identifier is not None:
                 self._dest_stat_id = temp_stat_identifier
+                self._sid_rest = sid_rest
                 #logger.debug(f"stat_identifier found!: {temp_stat_identifier}")
                 self._set_user_db_software_id()
                 if self._dest_stat_id.typ != 'BBS':
@@ -648,6 +754,12 @@ class BBSConnection:
                     self._state = 21
                     return False
                 self._rx_buff = self._rx_buff[i:]
+                if not self._fwd_pw_ok():
+                    self._connection_tx(bbs_fwd_pw.FAIL_TEXT)
+                    self.e      = True
+                    self._state = 21
+                    self.end_conn()
+                    return False
                 return True
         return False
 

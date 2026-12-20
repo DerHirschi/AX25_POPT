@@ -1,0 +1,47 @@
+"""
+Schema of the converse (config key 'converse', cfg/converse_cfg.py, DEV-Converse).
+
+Remote (PRP, later web) only for the user rate limit: host links dial other stations, change the
+identity of this host in the network and the protocol trace shows private messages, so they stay
+local. Changes take effect at once when the writer calls LocalConverse.reload_cfg() (the settings
+tab and CONV C/H/S do); otherwise at the next start.
+
+Not described yet (asked DEV-Config, B-0241): host_links (a table of dicts, at most
+MAX_HOST_LINKS) and host_limits (optional overrides, keys of HOST_LIMIT_RANGES); the hostname
+pattern is checked by cfg.converse_cfg.normalize_hostname.
+"""
+from cfg.converse_cfg import LIMITS
+from cfg.schema import P
+
+GROUPS = {
+    'converse':      ('Converse', 'Converse'),
+    'converse.host': ('Converse: Host-Links', 'Converse: host links'),
+}
+
+_OWNER = 'DEV-Converse'
+HOSTNAME_LEN = 9            # cfg.converse_cfg._HOSTNAME_RE: 4..9 characters
+
+ENTRIES = [
+    P('converse.rate_lines', 'converse', ('Zeilen je Zeitfenster', 'Lines per window'),
+      ('Drossel: so viele Zeilen darf ein Nutzer je Zeitfenster schreiben, 0 = aus.',
+       'Rate limit: lines a user may write per window, 0 = off.'),
+      'int', range=LIMITS['rate_lines'], remote=True, owner=_OWNER),
+    P('converse.rate_window', 'converse', ('Zeitfenster', 'Window'),
+      ('Länge des Zeitfensters der Drossel.', 'Length of the rate limit window.'),
+      'int', range=LIMITS['rate_window'], unit='s', remote=True, owner=_OWNER),
+    P('converse.trace', 'converse', ('Protokoll-Mitschnitt', 'Protocol trace'),
+      ('Zeigt alle Zeilen der Host-Links in Kanal 32767, auch private Nachrichten. Nur zur Fehlersuche.',
+       'Shows all lines of the host links in channel 32767, private messages too. For debugging only.'),
+      'bool', owner=_OWNER),
+    P('converse.host_enabled', 'converse.host', ('Host-Links ein', 'Host links on'),
+      ('Hauptschalter: verbindet den Converse mit den eingetragenen Partnern (TNN, PoPT).',
+       'Master switch: links the converse with the configured partners (TNN, PoPT).'),
+      'bool', owner=_OWNER),
+    P('converse.hostname', 'converse.host', ('Hostname', 'Host name'),
+      ('4 bis 9 Zeichen a-z 0-9 . -, mindestens ein Buchstabe; leer = Node-Rufzeichen.',
+       '4 to 9 characters a-z 0-9 . -, at least one letter; empty = node call.'),
+      'str', max_len=HOSTNAME_LEN, owner=_OWNER),
+    P('converse.host_ssid', 'converse.host', ('SSID beim Wählen', 'SSID when dialing'),
+      ('SSID des Node-Rufzeichens für ausgehende Host-Links.', 'SSID of the node call for outgoing host links.'),
+      'int', range=LIMITS['host_ssid'], owner=_OWNER),
+]

@@ -19,7 +19,7 @@ from gui.security.widgets import danger_frame, apply_tags, ScrollFrame
 
 GENERAL = (     # key, type, label key
     ('ban_base_min', int), ('ban_factor', float), ('ban_max_min', int), ('ban_forget_days', int),
-    ('ban_permanent_after', int), ('retention_days', int),
+    ('ban_permanent_after', int), ('retention_days', int), ('notice_keep_days', int),
 )
 
 
@@ -378,7 +378,7 @@ class RulesTab(ttk.Frame):
 
         def run():
             merged, overwritten = model.merge_cfg(base, edit, admin.get_cfg())
-            return admin.set_cfg(merged), overwritten
+            return admin.set_cfg(merged, who='GUI'), overwritten
 
         def done(result, error):
             if error is not None:

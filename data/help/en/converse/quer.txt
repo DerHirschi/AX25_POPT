@@ -1,0 +1,4 @@
+# PoPT converse help (quer, en) - /help in the converse, lines <= 79 chars
+@short private conversation with one user
+@syntax /query [name]
+Then every text goes to <name> only. /query without a name ends it.

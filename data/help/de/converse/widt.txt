@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (widt, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Breite deines Terminals für lange Zeilen
+@syntax /width [spalten]
+Ohne Angabe: die aktuelle Breite.

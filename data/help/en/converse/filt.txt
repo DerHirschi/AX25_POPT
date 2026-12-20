@@ -1,0 +1,4 @@
+# PoPT converse help (filt, en) - /help in the converse, lines <= 79 chars
+@short hide texts of some users
+@syntax /filter [+name -name ...]
++name hides, -name shows again, without a word: the list.
