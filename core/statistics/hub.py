@@ -12,7 +12,8 @@
       * cached(...) returns at once (last result or None) and refreshes in the hub thread;
         the GUI uses it so the Tk thread never waits for a database (callback runs in the hub
         thread: hand over with after())
-      * start()/stop(timeout): hub thread, named 'StatisticsHub'; stop() returns within timeout
+      * start()/stop(timeout): hub thread, named 'StatisticsHub', registered at the core's thread
+        manager (thread_manager.add_thread, which starts it); stop() returns within timeout
 
     Spec: doc/specs/statistics_provider.txt
 """
@@ -32,6 +33,7 @@ from core.statistics.types import Query
 # providers known to the core (factory paths); areas add theirs here or via register()
 DEFAULT_PROVIDERS = (
     'core.statistics.port_provider:make',
+    'ax25.ax25_ports.mcast.stat_provider:make',
 )
 CACHE_MAX_AGE = 30.0
 CACHE_MAX_KEYS = 200
@@ -47,7 +49,7 @@ class StatisticsHub:
         self._cache = {}                         # key -> (time, result)
         self._snap = {}                          # provider id -> (time, Snapshot)
         self._jobs = queue.Queue()
-        self._queued = set()
+        self._queued = {}                   # key of a queued job -> callbacks waiting for it
         self._thread = None
         self._running = False
 
@@ -189,9 +191,13 @@ class StatisticsHub:
         with self._lock:
             hit = self._cache.get(key)
             fresh = hit is not None and now - hit[0] <= max_age
-            if not fresh and key not in self._queued:
-                self._queued.add(key)
-                self._jobs.put((key, kind, provider_id, args, callback))
+            if not fresh:
+                waiting = self._queued.get(key)
+                if waiting is None:
+                    self._queued[key] = waiting = []
+                    self._jobs.put((key, kind, provider_id, args))
+                if callback is not None:
+                    waiting.append(callback)        # same request twice: every caller gets the result
         if not fresh:
             self._ensure_thread()
         return hit[1] if hit is not None else None
@@ -228,7 +234,12 @@ class StatisticsHub:
                 return
             self._running = True
             self._thread = threading.Thread(target=self._worker, name='StatisticsHub', daemon=True)
-            self._thread.start()
+            thread_manager = getattr(self._popt, 'thread_manager', None) if self._popt is not None else None
+            registered = False
+            if thread_manager is not None and hasattr(thread_manager, 'add_thread'):
+                registered = thread_manager.add_thread(self._thread) is True      # starts the thread
+            if not registered and not self._thread.is_alive():
+                self._thread.start()
 
     def start(self):
         self._ensure_thread()
@@ -253,7 +264,7 @@ class StatisticsHub:
             job = self._jobs.get()
             if job is None:
                 break
-            key, kind, provider_id, args, callback = job
+            key, kind, provider_id, args = job
             try:
                 result = self.run_job(kind, provider_id, args)
             except Exception:
@@ -261,12 +272,12 @@ class StatisticsHub:
                               f'Statistics: {kind} job for {provider_id} failed', exc_info=True)
                 result = None
             with self._lock:
-                self._queued.discard(key)
+                callbacks = self._queued.pop(key, [])
                 self._cache[key] = (time.monotonic(), result)
                 if len(self._cache) > CACHE_MAX_KEYS:
                     for old in sorted(self._cache, key=lambda k: self._cache[k][0])[:len(self._cache) - CACHE_MAX_KEYS]:
                         del self._cache[old]
-            if callback is not None and self._running:
+            for callback in callbacks if self._running else ():
                 try:
                     callback(result)
                 except Exception:

@@ -1,0 +1,131 @@
+"""
+DEV-Statistik texts for the statistics window (S4) and the statistics providers (core/statistics),
+merged into cfg/string_tab.STR_TABLE.
+
+Prefix: stat_ (window: stat_win_*, areas: stat_area_*, views: stat_v_*, metrics: stat_m_*, tables:
+stat_t_*, columns: stat_c_*, KPIs: stat_k_*, reasons: stat_no_*). Order like STR_TABLE: DE, EN, NL, FR,
+CZ, PL, PT, IT, RU, UA, ESP (index 10). DE/EN by hand in _DE_EN; the other nine languages follow in
+_TR_STAT (DEV-GUI); a key missing there falls back to English.
+"""
+
+_DE_EN = {
+    # window
+    'stat_win_title': ('Statistik', 'Statistics'),
+    'stat_win_period': ('Zeitraum', 'Period'),
+    'stat_win_p_1h': ('1 h', '1 h'),
+    'stat_win_p_24h': ('24 h', '24 h'),
+    'stat_win_p_7d': ('7 T', '7 d'),
+    'stat_win_p_30d': ('30 T', '30 d'),
+    'stat_win_p_1y': ('1 J', '1 y'),
+    'stat_win_p_all': ('Alles', 'All'),
+    'stat_win_from_to': ('{} bis {}', '{} to {}'),
+    'stat_win_earlier': ('Früher', 'Earlier'),
+    'stat_win_later': ('Später', 'Later'),
+    'stat_win_back': ('Zurück', 'Back'),
+    'stat_win_reload': ('Neu laden', 'Reload'),
+    'stat_win_resolution': ('Auflösung', 'Resolution'),
+    'stat_win_r_auto': ('auto', 'auto'),
+    'stat_win_r_minute': ('Minute', 'Minute'),
+    'stat_win_r_hour': ('Stunde', 'Hour'),
+    'stat_win_r_day': ('Tag', 'Day'),
+    'stat_win_compare': ('Vergleich', 'Compare'),
+    'stat_win_c_off': ('aus', 'off'),
+    'stat_win_c_prev': ('Zeitraum davor', 'Period before'),
+    'stat_win_c_year': ('Vorjahr', 'Year before'),
+    'stat_win_entities': ('Auswahl', 'Selection'),
+    'stat_win_all': ('alle', 'all'),
+    'stat_win_loading': ('Lade …', 'Loading …'),
+    'stat_win_ready': ('Daten: {} Abfragen', 'Data: {} requests'),
+    'stat_win_no_data': ('Keine Daten', 'No data'),
+    'stat_win_not_available': ('Nicht verfügbar: {}', 'Not available: {}'),
+    'stat_win_no_view': ('Für diesen Bereich gibt es noch keine Ansicht.', 'No view for this area yet.'),
+    'stat_win_events': ('Ereignisse', 'Events'),
+    'stat_win_kpis': ('Kennzahlen', 'Key figures'),
+    'stat_win_ev_time': ('Zeit', 'Time'),
+    'stat_win_ev_area': ('Bereich', 'Area'),
+    'stat_win_ev_text': ('Ereignis', 'Event'),
+    'stat_win_zoom_hint': ('Im Graph ziehen: Zeitraum wählen', 'Drag in a chart: choose the period'),
+    # areas and reasons (hub/providers)
+    'stat_area_overview': ('Übersicht', 'Overview'),
+    'stat_area_ports': ('Ports', 'Ports'),
+    'stat_not_available': ('nicht verfügbar', 'not available'),
+    'stat_no_mh': ('keine MH-Daten', 'no MH data'),
+    'stat_no_db': ('keine Datenbank', 'no database'),
+    # ports provider: views, panels, tables, columns, metrics, KPIs
+    'stat_v_port_traffic': ('Verkehr', 'Traffic'),
+    'stat_v_port_load': ('Belegung', 'Load'),
+    'stat_v_port_quality': ('Fehler/Qualität', 'Errors/quality'),
+    'stat_v_port_profile': ('Tagesprofil', 'Daily profile'),
+    'stat_p_frames_by_type': ('Frames nach Typ', 'Frames by type'),
+    'stat_t_types': ('Frametypen', 'Frame types'),
+    'stat_t_ports': ('Ports', 'Ports'),
+    'stat_c_type': ('Typ', 'Type'),
+    'stat_c_count': ('Anzahl', 'Count'),
+    'stat_c_bytes': ('Bytes', 'Bytes'),
+    'stat_c_share': ('Anteil', 'Share'),
+    'stat_c_avg_size': ('Ø Größe', 'Avg size'),
+    'stat_c_port': ('Port', 'Port'),
+    'stat_c_frames': ('Frames', 'Frames'),
+    'stat_c_n_i': ('I-Frames', 'I frames'),
+    'stat_c_n_ui': ('UI-Frames', 'UI frames'),
+    'stat_c_payload': ('Nutzdaten', 'Payload'),
+    'stat_c_header': ('Header', 'Header'),
+    'stat_c_n_rej': ('REJ', 'REJ'),
+    'stat_c_busy': ('Belegung', 'Load'),
+    'stat_m_frames': ('Frames', 'Frames'),
+    'stat_m_bytes': ('Bytes (mit Header)', 'Bytes (with header)'),
+    'stat_m_payload': ('Nutzdaten', 'Payload'),
+    'stat_m_busy': ('Belegung %', 'Load %'),
+    'stat_m_rej_ratio': ('REJ je I-Frame %', 'REJ per I frame %'),
+    'stat_k_frames': ('Frames', 'Frames'),
+    'stat_k_bytes': ('Bytes', 'Bytes'),
+    'stat_k_active_ports': ('Aktive Ports', 'Active ports'),
+    'stat_k_busy_max': ('Höchste Belegung (10 min)', 'Highest load (10 min)'),
+}
+# frame types: counts and bytes per type (names stay as on the air)
+for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR'):
+    _DE_EN[f'stat_m_n_{_ft}'] = (f'{_ft} (Anzahl)', f'{_ft} (count)')
+    _DE_EN[f'stat_m_bytes_{_ft}'] = (f'{_ft} (Bytes)', f'{_ft} (bytes)')
+
+# NL, FR, CZ, PL, PT, IT, RU, UA, ESP - filled by DEV-GUI
+_TR_STAT = {}
+
+# DEV-Multicast (M4): statistics provider 'mcast' (ax25/ax25_ports/mcast/stat_provider.py)
+# key: (DE, EN, NL); the other eight languages follow via DEV-GUI, until then English
+_MCAST = {
+    'stat_area_mcast': ('MCast-Server', 'MCast server', 'MCast-server'),
+    'stat_mcast_no_server': ('kein MCast-Server', 'no MCast server', 'geen MCast-server'),
+    'stat_mcast_inactive': ('MCast-Server inaktiv (keine Station mit CLI-Typ MCAST)',
+                            'MCast server inactive (no station with CLI type MCAST)',
+                            'MCast-server inactief (geen station met CLI-type MCAST)'),
+    'stat_v_mcast_overview': ('Übersicht', 'Overview', 'Overzicht'),
+    'stat_v_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_t_mcast_channels': ('Kanäle', 'Channels', 'Kanalen'),
+    'stat_t_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_c_mcast_ch': ('Kanal', 'Channel', 'Kanaal'),
+    'stat_c_mcast_name': ('Name', 'Name', 'Naam'),
+    'stat_c_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_c_mcast_active': ('Aktiv', 'Active', 'Actief'),
+    'stat_c_mcast_private': ('Privat', 'Private', 'Privé'),
+    'stat_c_mcast_rx_feed': ('Eigene Station/RX-Echo', 'Own station/RX echo', 'Eigen station/RX-echo'),
+    'stat_c_mcast_call': ('Rufzeichen', 'Call', 'Roepnaam'),
+    'stat_c_mcast_idle': ('Zuletzt gehört vor', 'Last heard ago', 'Laatst gehoord geleden'),
+    'stat_c_mcast_fixed': ('Feste Adresse', 'Fixed address', 'Vast adres'),
+    'stat_c_mcast_host': ('Host (maskiert)', 'Host (masked)', 'Host (gemaskeerd)'),
+    'stat_k_mcast_members_active': ('Aktive Mitglieder', 'Active members', 'Actieve leden'),
+    'stat_k_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_k_mcast_learned': ('Gelernte Stationen', 'Learned stations', 'Geleerde stations'),
+}
+for _key, (_de, _en, _nl) in _MCAST.items():
+    _DE_EN[_key] = (_de, _en)
+    _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
+
+
+def _build() -> dict:
+    table = {}
+    for key, (de, en) in _DE_EN.items():
+        table[key] = (de, en) + tuple(_TR_STAT.get(key, (en,) * 9))
+    return table
+
+
+STR_TABLE_STAT = _build()

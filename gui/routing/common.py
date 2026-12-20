@@ -7,6 +7,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.constants import rtt2qual
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_tables import bind_deselect
 from gui.routing.status_model import link_state
 
 # State colours (light theme, dark theme). Colour is never the only signal: every
@@ -133,6 +134,7 @@ class SortableTree(ttk.Frame):
         ysb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.tree.yview)
         xsb = ttk.Scrollbar(self, orient=tk.HORIZONTAL, command=self.tree.xview)
         self.tree.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
+        bind_deselect(self.tree)        # GUI-50: same deselect in every table
         self.tree.grid(row=0, column=0, sticky='nsew')
         ysb.grid(row=0, column=1, sticky='ns')
         xsb.grid(row=1, column=0, sticky='ew')

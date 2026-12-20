@@ -1,7 +1,7 @@
 """Test helpers (DEV-Statistik): frames, a controllable clock and a recording DB for the port statistic.
 
 Column layout of a PortStatistic row as returned by ``SELECT *`` (both backends, sql_db/sql_str.py).
-Readers (CLI PSTAT, gui/plots/guiPlotPort.py) access rows by position, so the layout is part of the
+Readers (CLI PSTAT, core/statistics/port_provider.py) access rows by position, so the layout is part of the
 interface and is pinned in the tests.
 """
 from datetime import datetime

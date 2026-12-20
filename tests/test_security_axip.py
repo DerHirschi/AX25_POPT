@@ -135,5 +135,42 @@ class TestHooks(SecurityEnv):
         self.assertEqual(kinds, [('ip_change', '203.0.113.7')])
 
 
+class TestRegistration(SecurityEnv):
+    """ AXIP.init() registers its services: the system schema draws a line even without events. """
+    def port(self, mcast_server, multicast=True):
+        port = AXIP.__new__(AXIP)
+        port.port_id = 3
+        port._loop_is_running = True
+        port._port_param = (LOCAL, 0)
+        port._port_cfg = {'parm_axip_Multicast': multicast}
+        port._popt_handler = SimpleNamespace(get_mcast_server=lambda: mcast_server)
+        port.init()
+        self.addCleanup(port.device.close)
+        return port
+
+    def services(self):
+        return sorted((k[0], k[1]) for k in self.eng._services)
+
+    def test_axip_only(self):
+        self.port(None, multicast=False)
+        self.assertEqual(self.services(), [('axip', 3)])
+
+    def test_multicast_port_registers_mcast(self):
+        server = SimpleNamespace(set_mcast_port=lambda _port: None)
+        port = self.port(server)
+        self.assertEqual(self.services(), [('axip', 3), ('mcast', -1)])
+        self.assertEqual(self.eng._services[('mcast', -1)]['proto'], 'udp')
+        self.assertEqual(self.eng._services[('mcast', -1)]['local'], tuple(port._port_param))
+
+    def test_second_multicast_port_does_not(self):
+        from ax25.ax25Error import MCastInitError
+
+        def refuse(_port):
+            raise MCastInitError
+
+        self.port(SimpleNamespace(set_mcast_port=refuse))
+        self.assertEqual(self.services(), [('axip', 3)])
+
+
 if __name__ == '__main__':
     unittest.main()

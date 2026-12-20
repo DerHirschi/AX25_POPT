@@ -234,3 +234,29 @@ class TestOwnIdentityForPrp(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestL4DisconnectLogbook(unittest.TestCase):
+    """Live test 2026-12-20: a plain L4 end wrote two log book lines (session + connection manager)."""
+
+    def _run(self, reason):
+        from tests.log_capture import LogCapture
+        from core.connection_manager import ConnectionManager
+        _eng, s = _session()
+        cm = mock.MagicMock(spec=ConnectionManager)
+        cm.l4_sessions = {}
+        s._popt_handler.connection_manager = cm
+        with LogCapture('Logbook') as cap:
+            s.on_netrom_disconnect(reason)
+        return cm, cap.messages()
+
+    def test_plain_end_leaves_the_line_to_the_connection_manager(self):
+        cm, lines = self._run('')
+        self.assertEqual(lines, [])
+        cm.end_connection.assert_called_once()
+
+    def test_busy_keeps_its_reason_line(self):
+        cm, lines = self._run('busy')
+        self.assertEqual(len(lines), 1)
+        self.assertIn('Busy fm MD2BBS (NET/ROM)', lines[0])
+        cm.end_connection.assert_called_once()

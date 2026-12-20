@@ -40,6 +40,10 @@ class APRSDigiPeater:
             logger.info("APRS-DIGI: No APRS Station (Call) configured yet. APRS-DIGI disabled!")
             self._enabled = False
 
+    @property
+    def is_enabled(self) -> bool:
+        return bool(self._enabled)
+
     ############################################################
     def handle_rx(self, aprs_pack: dict):
         if not self._enabled:

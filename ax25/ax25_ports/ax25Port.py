@@ -17,6 +17,12 @@ from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
 
+# TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
+_TNN_STATE_NAMES = {
+    1: 'DSC', 2: 'SET', 3: 'FMR', 4: 'DRQ', 5: 'IXF', 6: 'REJ', 7: 'WAK', 8: 'DBS',
+    9: 'RBS', 10: 'BBS', 11: 'WDB', 12: 'WRB', 13: 'WBB', 14: 'RDB', 15: 'RRB', 16: 'RBB',
+}
+
 
 class AX25Port(object):
     def __init__(self, port_id: int, popt_handler):
@@ -54,6 +60,7 @@ class AX25Port(object):
         self._parm_digi_TXD = self._port_cfg.get('parm_TXD', 400) * 4  # TODO add to Settings GUI
         self._digi_TXD      = time.time()
         self._digi_buf      = ListBuffer()     # RX/TX
+        self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0}      # digi_snapshot(): frames into / out of the digi buffer
         """ """
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
@@ -507,7 +514,7 @@ class AX25Port(object):
             # if call.call_str in self.digi_calls:
             if POPT_CFG.get_digi_is_enabled(call.call_str):
                 if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                    self._digi_buf.buffer_write(ax25_frame)
+                    self.add_frame_to_digiBuff(ax25_frame)
                     logger.debug(f"Simple DIGI: {ax25_frame.get_frame_conf()}")
                     # self.set_digi_TXD()
                     return True
@@ -628,6 +635,66 @@ class AX25Port(object):
         self._digi_connections[tx_uid] = digi_connection
         return True
 
+    def digi_rows(self) -> list:
+        """
+        Read only (CLI USER, tables U L / U +): one dict per digipeater L2 connection of this port.
+        Called from the CLI thread: works on a copy, never raises, values may be one loop old.
+        src = station that connected via us, dst = target, st = TNN link state name (see _TNN_STATE_NAMES),
+        byte counters of the incoming side, time = seconds since the incoming connection began.
+        """
+        rows = []
+        for digi in self._unique_digis():
+            try:
+                rx_conn = digi.get_rx_conn()
+                if rx_conn is None:
+                    continue
+                tx_conn = digi.get_tx_conn()
+                start = getattr(rx_conn, 'time_start', None)
+                rows.append(dict(
+                    src=str(getattr(rx_conn, 'to_call_str', '')),
+                    dst=str(getattr(tx_conn, 'to_call_str', '')) if tx_conn is not None else '',
+                    port=int(self.port_id),
+                    st=_TNN_STATE_NAMES.get(getattr(rx_conn, 'l3_state_id', None), ''),
+                    rx_bytes=getattr(rx_conn, 'rx_byte_count', None),
+                    tx_bytes=getattr(rx_conn, 'tx_byte_count', None),
+                    time=int((datetime.datetime.now() - start).total_seconds()) if start else None,
+                ))
+            except Exception as e:
+                logger.debug(self._logTag + f"digi_rows: {e}")
+        return rows
+
+    def digi_snapshot(self) -> dict:
+        """
+        Read only (DEV-GUI system schema, GUI>AX25-1): Tk-free, cheap, never raises, any thread.
+        {'active': n, 'routes': [(from_port, to_port, src, dst)], 'frames': {'rx', 'tx', 'ui'}}
+        to_port is None while the onward connection is not up. frames = digipeated frames since start
+        (rx: into the digi buffer, tx: sent from it, ui: of those UI frames).
+        """
+        routes = []
+        try:
+            for digi in self._unique_digis():
+                rx_conn = digi.get_rx_conn()
+                if rx_conn is None:
+                    continue
+                tx_conn = digi.get_tx_conn()
+                tx_port = getattr(getattr(tx_conn, 'own_port', None), 'port_id', None) if tx_conn is not None else None
+                routes.append((int(self.port_id), tx_port,
+                               str(getattr(rx_conn, 'to_call_str', '')),
+                               str(getattr(tx_conn, 'to_call_str', '')) if tx_conn is not None else ''))
+        except Exception as e:
+            logger.debug(self._logTag + f"digi_snapshot: {e}")
+        frames = dict(getattr(self, '_digi_frames', {'rx': 0, 'tx': 0, 'ui': 0}))
+        return {'active': len(routes), 'routes': routes, 'frames': frames}
+
+    def _unique_digis(self):
+        """ digi connection objects of this port, each once (stored under rx and tx uid) """
+        res, seen = [], set()
+        for digi in list(dict(self._digi_connections).values()):
+            if id(digi) not in seen:
+                seen.add(id(digi))
+                res.append(digi)
+        return res
+
     def accept_digi_conn(self, uid: str):
         """
         if uid in self._digi_connections.keys():
@@ -670,6 +737,7 @@ class AX25Port(object):
 
     def add_frame_to_digiBuff(self, ax25frame):
         # print(f"Add DIGI-BUFF: {ax25frame}")
+        self._digi_frames['rx'] += 1
         self._digi_buf.buffer_write(ax25frame)
 
     #################################################
@@ -884,6 +952,9 @@ class AX25Port(object):
                 self.tx(frame=fr)
             except AX25DeviceFAIL as e:
                 raise e
+            self._digi_frames['tx'] += 1
+            if getattr(getattr(fr, 'ctl_byte', None), 'flag', '') == 'UI':
+                self._digi_frames['ui'] += 1
             n += 1
         return True
 

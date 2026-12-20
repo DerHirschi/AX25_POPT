@@ -1,0 +1,107 @@
+"""
+Local interlink (TNN: the local hosts of a node): a user in the CLI of one PoPT station
+connects to another PoPT station of this host (node CLI 'BBS', BBS 'NODE'). No L3/L4, no
+frame on a port.
+
+A local link is a pair of LocalLinkSession objects wired to each other in place of a
+NET/ROM circuit:
+  uplink side: linked with the user's connection like the node CLI 'C <node>' (cli_uplink),
+  target side: incoming session of the target station, runs its CLI (like an L4 CONREQ).
+Whatever one side sends goes into the other side's wire buffer (any thread). It is delivered
+in that side's cron() (core thread, engine.core_task). The side that ends first marks the
+other one; that side ends in its next cron, after the data still on the wire.
+The target side can link on (BBS -> NODE): it is a complete session, as an L4 session is.
+"""
+from classes.CLbuffers import ByteArrayBuffer
+from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
+from cfg.logger_config import logger
+
+
+class LocalLinkSession(NetRomL4Session):
+    net_label = 'local'
+
+    def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1):
+        self._wire = None                   # the other side of the local link
+        self._wire_rx = ByteArrayBuffer()   # data from the other side (any thread -> cron)
+        self._wire_end = ''                 # set by the other side when it has ended
+        self._connect_pending = False       # uplink side: report 'Connected' in the next cron
+        self._start_pending = False         # target side: start the station CLI in the next cron
+        self.local_chain = ()               # stations of the user's local chain, this one last
+        self.reconnect_str = ''             # uplink side: '*** Reconnected to <this>'
+        super().__init__(popt_handler, dest_call=dest_call, own_call=own_call, port_id=port_id)
+        self.uid = 'LL' + self.uid[2:]
+
+    def _init_prp(self):
+        return _DummyPRP()                  # no remote maintenance (PRP) over a local link
+
+    def _log_ctx(self) -> str:
+        return f'Local link {self.my_call_str}>{self.to_call_str}:'
+
+    def _node_str(self, user) -> str:
+        return self.reconnect_str or str(getattr(user, 'my_call_str', ''))
+
+    def is_local_link(self) -> bool:
+        return True
+
+    # ------------------------------------------------------------------ wire
+    def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False):
+        if self._disconnected or not data or not isinstance(data, (bytes, bytearray)):
+            return False
+        data = bytes(data)
+        if self.ft_obj is not None and not file_trans:
+            return False
+        wire = self._wire
+        if wire is None or self._wire_end:
+            return False
+        self._link_holder_reset()
+        if gui_echo:
+            self._send_gui_QSO_tx(data)
+        self.tx_pack_count += 1
+        self.tx_byte_count += len(data)
+        wire._wire_rx.buffer_write(data)
+        return True
+
+    def cron(self):
+        """ Core thread """
+        if self._disconnected:
+            return
+        if self._connect_pending:
+            self._connect_pending = False
+            self.on_netrom_connected()
+        if self._start_pending:
+            self._start_pending = False
+            self.start_cli()
+        data = self._wire_rx.buffer_flush()
+        if data:
+            self.receive_netrom_data(bytes(data))
+        super().cron()          # linked partner -> send_data(), BBS forward
+        if self._wire_end and not self._disconnected:
+            self._other_side_ended(self._wire_end)
+
+    def _other_side_ended(self, reason: str):
+        link = self.LINK_Connection
+        if self.is_link and link is not None:
+            # text still waiting for the linked user (e.g. the BBS 'bye') goes before
+            # '*** Reconnected to'
+            data = self.LINK_rx_buff.buffer_flush()
+            if data:
+                link.tx_buf_rawData.buffer_write(bytes(data))
+        logger.info(f'{self._log_ctx()} ended by the other side')
+        self.on_netrom_disconnect(reason)
+
+    def conn_disco(self):
+        """ This side ends: CLI quit / GUI (target side), the user's connection (uplink side) """
+        if self._disconnected:
+            return
+        if self.cli_uplink:
+            # ended by the user's connection: no '*** Reconnected' back to it
+            self.LINK_Connection = None
+            self.is_link = False
+            cm = getattr(self._popt_handler, 'connection_manager', None)
+            if cm is not None:
+                cm.del_link(self.uid)
+        wire = self._wire
+        if wire is not None and not wire._wire_end:
+            wire._wire_end = 'disc'
+        logger.info(f'{self._log_ctx()} disconnected')
+        self.on_netrom_disconnect('disc')

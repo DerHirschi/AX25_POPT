@@ -15,18 +15,15 @@ class NodeCLI(DefaultCLI):
     # TNN abbreviations: N = NODES, PA = PARMS (applied by DefaultCLI._register)
     CMD_MIN_LEN = {'NAME': 2, 'PATH': 3}
 
-    # Extra CMDs for this CLI
+    # Extra command modules of this CLI, registered after DefaultCLI.CLI_MODULES (same format)
+    NODE_MODULES = (
+        ('_routing_cmds', CliCmdRouting, 'CLI_CMDS'),   # TheNetNode syntax (NODES, ROUTES, LINKS, ...)
+        ('_ip_cmds',      CliCmdIp,      'CLI_CMDS'),   # IP over NET/ROM / AX.25 (IPROUTE, ARP, ... STAT I)
+        ('_telnet_cmds',  CliCmdTelnet,  'CLI_CMDS'),   # telnet access log (sysop only, see get_allowed_cmds)
+    )
 
     def init(self):
-        # Routing commands in TheNetNode syntax (NODES, ROUTES, LINKS, ...)
-        self._routing_cmds = CliCmdRouting(self)
-        self._register(self._routing_cmds, CliCmdRouting.CLI_CMDS)
-        # IP over NET/ROM / AX.25 (TNN IPROUTE, ARP, IPADDR, PING, KERNELIF, STAT I)
-        self._ip_cmds = CliCmdIp(self)
-        self._register(self._ip_cmds, CliCmdIp.CLI_CMDS)
-        # Telnet access log (sysop only, not in the right levels: see get_allowed_cmds)
-        self._telnet_cmds = CliCmdTelnet(self)
-        self._register(self._telnet_cmds, CliCmdTelnet.CLI_CMDS)
+        self._add_modules(self.NODE_MODULES)
 
     def get_allowed_cmds(self):
         allowed = super().get_allowed_cmds()
@@ -36,8 +33,12 @@ class NodeCLI(DefaultCLI):
 
     def _cmd_connect(self, exclusive=False):
         """TNN ccpcon(): 'C <node|alias>' to a NET/ROM node opens an L4 circuit;
+        an own PoPT station is linked inside the host (user decision N18);
         everything else is the normal PoPT (AX.25) connect."""
         if not exclusive:
+            ret = self._connect_local()
+            if ret is not None:
+                return ret
             ret = self._routing_cmds.connect_routed(self._parameter)
             if ret:
                 return ret

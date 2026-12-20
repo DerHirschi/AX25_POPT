@@ -30,6 +30,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                                'ECHO',
                                'CONNECT',
                                'C!',
+                               'ALIAS',
                                'CH',
                                'CONV',
                                'PORT',
@@ -89,6 +90,8 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                      'LOGOUT',
                       # ==== Monitor
                       'MONITOR',
+                      'UDB',
+                      'CONVERS',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -97,6 +100,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                                'ECHO',
                                'CONNECT',
                                'C!',
+                               'ALIAS',
                                'CH',
                                'CONV',
                                'PORT',
@@ -171,11 +175,14 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT',
                      # ==== Security (cli_cmd_security.py)
                      'SEC',
+                     'UDB',
+                     'CONVERS',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
                               'BYE',
                               'CH',
+                              'ALIAS',
                               'CONV',
                               'LCSTATUS',
                               'CSTAT',
@@ -237,6 +244,8 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    # ==== AUTH
                    'SYS',
                    'LOGOUT',
+                   'UDB',
+                   'CONVERS',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -288,7 +297,9 @@ CLI_DEF_CMD_MCAST = ['QUIT',
                               'VERSION',
                               'POPT',
                               'HELP',
-                              '?']
+                              '?',
+                              'UDB',
+                              ]
 
 
 CLI_DEF_CMD_ALL = []
@@ -299,3 +310,13 @@ for el in CLI_DEF_CMD_BASIC + CLI_DEF_CMD_SYSOP + CLI_DEF_CMD_NODE + CLI_DEF_CMD
         CLI_DEF_CMD_ALL.append(el)
 
 CLI_DEF_CMD_ALL = sorted(CLI_DEF_CMD_ALL)
+
+# New commands for the STORED right levels 'basic' and 'extended' (cfg/popt_config.py
+# _migrate_cli_rights, DEV-Config): (version, 'no_login'|'with_login', [commands]).
+# Append only, never change or reuse a version: each version runs once per installation, so a
+# command the sysop removed later stays removed. tests/cli_gen.py appends new commands here.
+CLI_RIGHTS_MIGRATION = (
+    (1, 'no_login', ['ALIAS']),     # 5b22a59b, user decision N18
+    (2, 'no_login', ['UDB']),       # cb92a36f, user decision N20
+    (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
+)

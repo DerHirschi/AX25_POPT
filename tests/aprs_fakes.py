@@ -155,13 +155,15 @@ def digi_cfg(**kw):
 class CfgStore:
     """Mutable in-memory APRS config behind the patched POPT_CFG getters/setters."""
 
-    def __init__(self, ais=None, igate=None, digi=None, node_tab=None, igate_tab=None, stations=None):
+    def __init__(self, ais=None, igate=None, digi=None, node_tab=None, igate_tab=None, stations=None,
+                 beacons=None):
         self.ais = ais if ais is not None else ais_cfg()
         self.igate = igate if igate is not None else igate_cfg()
         self.digi = digi if digi is not None else digi_cfg()
         self.node_tab = node_tab if node_tab is not None else {}
         self.igate_tab = igate_tab if igate_tab is not None else {}
         self.stations = list(stations if stations is not None else OWN_STATIONS)
+        self.beacons = beacons if beacons is not None else {}
 
     def set_ais(self, data):
         self.ais = dict(data)
@@ -183,6 +185,7 @@ def aprs_cfg_patch(store=None):
             set_APRS_igate_tab=lambda tab: None,
             get_stat_CFG_keys=lambda: list(store.stations),
             get_guiCFG_locator=lambda: '',
+            get_APRS_beacon_cfg=lambda: {k: dict(v) for k, v in store.beacons.items()},
     ):
         yield store
 

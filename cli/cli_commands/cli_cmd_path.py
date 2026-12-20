@@ -6,7 +6,7 @@ from fnc.str_fnc import get_timedelta_CLIstr
 class CliCmdPath(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('PATH', 2, 'cmd_path', short='Routing / Path to station', area='mh'),
+        CliCmd('PATH', 2, 'cmd_path', short='Routing / Path to station', area='mh', deny=('MCAST',)),
     )
 
     def __init__(self, cli_main):

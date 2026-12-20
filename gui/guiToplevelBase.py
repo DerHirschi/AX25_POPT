@@ -87,7 +87,7 @@ class PoPTToplevel(tk.Toplevel):
         manager = getattr(root_win, 'toplevel_manager', None)
         if manager_attr and manager is not None:
             setattr(manager, manager_attr, self)
-        self.lift()
+        tk.Toplevel.lift(self)      # not self.lift(): subclasses may override it (MH) and are not built yet
 
     def destroy_win(self):
         """ Close handler; subclasses extend it (call super().destroy_win()). """

@@ -7,6 +7,8 @@ APRS_IGATE_RATE_LIMIT       = 30 # Max 30 Pakete/Min an IS
 # IS -> RF gating is locked until it is rebuilt to the spec (round A3); the setting
 # 'igate_is_to_rf' has no effect while this is False.
 APRS_IGATE_IS_TO_RF_ALLOWED = False
+# aprs_state(): recount the enabled beacons at most every n seconds (config can change without reinit)
+APRS_STATE_BEACON_RECOUNT   = 10
 # Formats only the PoPT fallback parser (aprs_is_override.parse) understands.
 # Receive/display only: such packets are never digipeated or gated.
 APRS_FALLBACK_FORMATS       = ('igate',)

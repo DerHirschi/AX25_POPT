@@ -1,8 +1,10 @@
 # PoPT CLI-Hilfe (pstat, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
-@short Port-Statistik (Pakete, Frames, Bytes)
+@short Port-Statistik (Frames, Bytes, Auslastung)
 @syntax PSTAT [stunden]
 @see BWSTAT, PORT
-Pakete, I- und UI-Frames, Bytes RX/TX und REJ je Port für die letzten
-[stunden] (1..168, Standard 168 = 7 Tage), dazu die Bandbreite.
+Empfangene Frames, I- und UI-Frames, Nutzdaten, Header und REJ je Port
+für die letzten [stunden] (1..168, Standard 168 = 7 Tage), dazu die
+Auslastung im Zeitraum und der letzten 10 Minuten. Graphen: Bytes je Stunde.
+Gesendetes wird noch nicht erfasst.
 Beispiel:
   PSTAT 24

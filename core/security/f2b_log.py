@@ -7,9 +7,7 @@ real fail2ban block attackers in the kernel as well. One line per event / ban, e
     2026-12-18 14:20:01 PoPT-Security: FAIL ip=203.0.113.7 service=axip kind=crc_error port=3
     2026-12-18 14:20:05 PoPT-Security: BAN ip=203.0.113.7 until=2026-12-18 14:30:05 rule=axip_garbage
 
-fail2ban filter (doc/specs/security_api.txt):
-    failregex = ^.* PoPT-Security: (FAIL|BAN) ip=<HOST> .*$
-    datepattern = ^%%Y-%%m-%%d %%H:%%M:%%S
+fail2ban filter and jail examples: doc/Scripts/fail2ban/ (default: fail2ban follows the BAN lines).
 
 File: data/logs/security.log, rotated 5 MB x 3, written by its own logging handler (the logging
 module serializes the writes; called from the security worker only).

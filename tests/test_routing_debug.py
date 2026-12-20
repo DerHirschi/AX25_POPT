@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import zipfile
 
 from core.routing import debug_log as dl
@@ -246,7 +247,28 @@ class TestWatchdog(unittest.TestCase):
         self.assertEqual(len(texts), 2)
         self.assertIn('stalled for 30 s', texts[0])
         self.assertIn('stop.wait', texts[0])
+        self.assertIn('db.lock: free', texts[0])
+        self.assertIn('--- MainThread', texts[0])          # all threads, not only the worker
+        self.assertEqual(cap.records[0].levelname, 'ERROR')
         self.assertIn('runs again', texts[1])
+
+    def test_watchdog_runs_in_its_own_thread(self):
+        """NETROM-50: the core thread itself was blocked, so the core_task watchdog never ran."""
+        engine = RoutingEngine(popt_handler=None)
+        calls = []
+        engine._running = True
+        engine._watchdog = lambda: (calls.append(threading.current_thread().name),
+                                    setattr(engine, '_running', False))
+        with unittest.mock.patch('core.routing.engine.WATCHDOG_EVERY', 0.01):
+            engine._watchdog_loop()
+        self.assertEqual(len(calls), 1)
+
+    def test_lock_owner_names_the_thread(self):
+        from core.routing.engine import lock_owner
+        engine = RoutingEngine(popt_handler=None)
+        self.assertEqual(lock_owner(engine.db.lock), 'free')
+        with engine.db.lock:
+            self.assertIn(f'held by {threading.current_thread().name}', lock_owner(engine.db.lock))
 
     def test_slow_event(self):
         engine = RoutingEngine(popt_handler=None)

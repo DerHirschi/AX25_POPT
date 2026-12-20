@@ -1,0 +1,501 @@
+""" Converse engine: local users, channels and the distribution rules of TNN's conversd.
+
+Thread model: port threads, L4 sessions and Telnet call in concurrently. All state is
+changed under one RLock; output is only collected there and handed to the sinks after
+the lock is released (sinks may take connection locks of their own).
+
+Host links: converse/hostcmds.py (mixin). IRC (V5) is not part of this module yet.
+"""
+import threading
+import time
+
+from cfg.logger_config import logger
+from converse import hostproto as hp
+from converse import texts
+from converse.channel import Channel
+from converse.commands import ConverseCommands
+from converse.hostcmds import ConverseHost, HOST_LIMITS, SenderView
+from converse.hostlink import HostLink, RemoteUser
+from converse.session import LocalUser
+
+# Defaults, overridable per engine (later from POPT_CFG['converse'], DEV-Config)
+DEFAULT_LIMITS = {
+    'line':         2000,   # longest input line (TNN)
+    'rate_lines':   20,     # flood protection: lines per window and user ...
+    'rate_window':  10,     # ... in seconds (0 lines = off)
+    'queue':        32768,  # max output bytes per user and delivery
+}
+DEFAULT_LIMITS.update(HOST_LIMITS)
+
+
+class ConverseEngine(ConverseCommands, ConverseHost):
+
+    def __init__(self, hostname: str = '', limits: dict = None, version: str = '', clock=time.time):
+        self._lock      = threading.RLock()
+        self._send_lock = threading.RLock()     # keeps the order of deliveries; a sink may call back
+        self._clock     = clock
+        self.hostname   = str(hostname).lower()
+        self.version    = str(version)
+        self.limits     = dict(DEFAULT_LIMITS)
+        self.limits.update(limits or {})
+        self.start_time = clock()
+        self._users     = {}    # handle -> LocalUser
+        self._channels  = {}    # number -> Channel
+        self._pers_store = {}   # name -> personal text (runtime only; UserDB field later, DEV-UserDB)
+        self._out       = []    # (user or HostLink, str) collected under the lock
+        self._closing   = []    # (closer, reason) of links the engine dropped, called after output
+        self._links     = {}    # link_id -> HostLink
+        self._remote    = {}    # (link_id, name, host) -> RemoteUser
+        self._dests     = {}    # host name -> Destination
+        self._closed    = False
+        self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0}
+
+    ##########################################################
+    # Frontend API
+    def login(self, handle, call: str, sink, encoding: str = 'UTF-8', channel: int = 0,
+              sysop: bool = False, host: str = '') -> bool:
+        """ Logs a user in (TNN name_command). False: refused (closed engine, double login) """
+        name = self.name_of(call)
+        user = None
+        with self._lock:
+            if self._closed or not name:
+                return False
+            if not self.hostname:
+                self.hostname = self.name_of(host) or name
+            if handle in self._users:
+                self._logout(self._users[handle], '/quit')
+            remote = self._remote_find(name)
+            if self.find_login(name) is not None:
+                # TNN: one login per name in the whole network (CONV_CHECK_USER).
+                # Login names only: a nick must never lock out a station
+                self.stats['rejected'] += 1
+                self._emit_raw(sink, encoding, '*** none login possible!\r'
+                                                f'*** {name} is already logged in.\r')
+            elif remote is not None:
+                self.stats['rejected'] += 1
+                self._emit_raw(sink, encoding, '*** none login possible!\r'
+                                                f'*** call {name} is logged in at the host {remote.host}!\r')
+            else:
+                user = LocalUser(handle, name, str(call), self.hostname, sink, encoding, sysop, self._clock())
+                user.pers = self._pers_store.get(name, '')
+                for other in self._users.values():
+                    if other.nick and other.nick.lower() == name:
+                        # the name is a login name now: no one else may use it as nick
+                        other.nick = ''
+                        self._emit(other, f"*** Nickname removed, {name} has logged in.\r")
+                self._users[handle] = user
+                self.stats['logins'] += 1
+                self._login(user, channel)
+        self._flush()
+        if user is None:
+            logger.info(f"Converse: login of {call} refused, already logged in")
+            return False
+        logger.info(f"Converse: {call} logged in, channel {user.channel}")
+        return True
+
+    def logout(self, handle, reason: str = '/quit'):
+        """ Removes a user from all channels; safe to call more than once """
+        with self._lock:
+            user = self._users.get(handle)
+            if user is None:
+                return
+            self._logout(user, reason)
+        self._flush()
+
+    def on_line(self, handle, line: bytes) -> bool:
+        """ One complete input line (without CR). False: the user has left (quit/bye) """
+        with self._lock:
+            user = self._users.get(handle)
+            if user is None:
+                return False
+            text = bytes(line[:self.limits['line']]).decode(user.encoding, 'replace')
+            text = text.replace('\x00', '')
+            user.last_input = self._clock()
+            user.lines_rx  += 1
+            try:
+                if text.startswith('/'):
+                    self._command(user, text[1:])
+                elif text:
+                    self._text(user, text)
+            except Exception as ex:
+                # A broken command must not take the port thread down
+                logger.error(f"Converse: error in input of {user.call}: {ex}", exc_info=True)
+                self._emit(user, '*** Internal error, sorry.\r')
+            alive = handle in self._users
+        self._flush()
+        return alive
+
+    def system_message(self, text: str, channel: int = None, exclude=None):
+        """ conversd notice to all users (or one channel), e.g. from the sysop """
+        with self._lock:
+            line = texts.timestamp(self._clock()) + text + '\r'
+            for user in self._users.values():
+                if user.handle is exclude:
+                    continue
+                if channel is None or channel in user.channels:
+                    self._emit(user, line)
+        self._flush()
+
+    def tick(self):
+        """ 1-s clock from the core: PING, timeouts of host links """
+        with self._lock:
+            if not self._links:
+                return
+            self._host_tick(self._clock())
+        self._flush()
+
+    def shutdown(self, reason: str = 'shutdown'):
+        """ Logs every user out; no new logins afterwards """
+        with self._lock:
+            self._closed = True
+            for link in list(self._links.values()):
+                self._link_drop(link, reason)
+            for user in list(self._users.values()):
+                self._emit(user, f"{texts.timestamp(self._clock())}conversd is going down ({reason}).\r")
+                self._logout(user, reason)
+        self._flush()
+        logger.info("Converse: shut down")
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def reopen(self):
+        with self._lock:
+            self._closed = False
+
+    ##########################################################
+    # Read access (GUI model, statistics, facade). Copies only.
+    def is_logged_in(self, handle) -> bool:
+        with self._lock:
+            return handle in self._users
+
+    def get_user(self, handle):
+        with self._lock:
+            return self._users.get(handle)
+
+    def user_items(self) -> list:
+        """ [(handle, {'call', 'channel', 'since'})] of the local users (copies) """
+        with self._lock:
+            return [(u.handle, {'call': u.call, 'channel': u.channel, 'since': u.login_time})
+                    for u in self._users.values()]
+
+    def user_count(self) -> int:
+        with self._lock:
+            return len(self._users)
+
+    def channel_numbers(self) -> list:
+        with self._lock:
+            return sorted(self._channels)
+
+    def channel_members(self, number: int) -> dict:
+        """ handle -> LocalUser of one channel """
+        with self._lock:
+            return {u.handle: u for u in self._users.values() if number in u.channels}
+
+    def snapshot(self) -> dict:
+        """ Tk-free state for GUI/CLI. No user texts. """
+        with self._lock:
+            now = self._clock()
+            return {
+                'hostname': self.hostname,
+                'uptime':   now - self.start_time,
+                'closed':   self._closed,
+                'stats':    dict(self.stats),
+                'users': [{
+                    'name': u.name, 'call': u.call, 'nick': u.nick, 'host': u.host,
+                    'channel': u.channel, 'channels': sorted(u.channels),
+                    'ops': sorted(c for c, op in u.channels.items() if op),
+                    'since': u.login_time, 'idle': now - u.last_input,
+                    'away': bool(u.away), 'encoding': u.encoding, 'sysop': u.sysop,
+                    'rx': u.lines_rx, 'tx': u.lines_tx, 'dropped': u.dropped,
+                } for u in self._users.values()],
+                'channels': [{
+                    'number': c.number, 'flags': texts.flags_str(c.flags),
+                    'topic_set': bool(c.topic), 'topic_by': c.topic_by, 'topic_time': c.topic_time,
+                    'members': self.count_users(c.number),
+                } for c in sorted(self._channels.values(), key=lambda ch: ch.number)],
+                'remote_users': [{
+                    'name': r.name, 'host': r.host, 'nick': r.nick, 'channels': sorted(r.channels),
+                    'ops': sorted(c for c, op in r.channels.items() if op), 'away': bool(r.away),
+                    'operator': r.operator, 'via': self._link_name(r.link_id),
+                } for r in self._remote.values()],
+                'links': self.link_items(),
+                'dests': self.dest_items(),
+            }
+
+    ##########################################################
+    # Helpers
+    @staticmethod
+    def name_of(call: str) -> str:
+        """ TNN: name = call without SSID, lower case """
+        return str(call or '').split('-')[0].strip().lower()
+
+    def find_login(self, name: str):
+        """ Local user by login name only """
+        name = str(name).lower()
+        for user in self._users.values():
+            if user.name == name:
+                return user
+        return None
+
+    def find_user(self, name: str):
+        """ Local user by login name, else by nick (case-insensitive); then remote users """
+        user = self.find_login(name)
+        if user is not None:
+            return user
+        name = str(name).lower()
+        for user in self._users.values():
+            if user.nick and user.nick.lower() == name:
+                return user
+        user = self._remote_find(name)
+        if user is not None:
+            return user
+        for user in self._remote.values():
+            if user.nick and user.nick.lower() == name:
+                return user
+        return None
+
+    def _members(self, number: int) -> list:
+        """ Local and remote users on a channel """
+        return [u for u in list(self._users.values()) + list(self._remote.values()) if number in u.channels]
+
+    def count_users(self, number: int) -> int:
+        return len(self._members(number))
+
+    def _get_channel(self, number: int, create=False):
+        ch = self._channels.get(number)
+        if ch is None and create:
+            ch = Channel(number, self._clock())
+            self._channels[number] = ch
+        return ch
+
+    def _drop_channel_if_empty(self, number: int):
+        if number in self._channels and not self.count_users(number):
+            del self._channels[number]
+
+    def _ts(self) -> str:
+        return texts.timestamp(self._clock())
+
+    def _chan_label(self, number: int) -> str:
+        ch = self._channels.get(number)
+        if ch is not None and 'i' in ch.flags:
+            return 'this invisible channel'
+        if ch is not None and 's' in ch.flags:
+            return 'secret channel'
+        return f"channel {number}"
+
+    ##########################################################
+    # Output
+    def _emit(self, user, text: str):
+        self._out.append((user, text))
+
+    def _emit_raw(self, sink, encoding, text: str):
+        """ Output to someone who is not (yet) a user, e.g. a refused login """
+        tmp = LocalUser(None, '', '', '', sink, encoding, False, 0)
+        self._out.append((tmp, text))
+
+    def _flush(self):
+        with self._send_lock:
+            with self._lock:
+                out, self._out = self._out, []
+                closing, self._closing = self._closing, []
+            if not out and not closing:
+                return
+            # one delivery per user, bounded
+            per_user = {}
+            order    = []
+            for user, text in out:
+                if id(user) not in per_user:
+                    per_user[id(user)] = [user, []]
+                    order.append(id(user))
+                per_user[id(user)][1].append(text)
+            overflow = []
+            for key in order:
+                user, parts = per_user[key]
+                data = ''.join(parts).encode(user.encoding, 'replace')
+                if isinstance(user, HostLink):
+                    # a cut host line would be wrong protocol: drop the link instead
+                    limit = int(self.limits['link_queue'])
+                    if limit and len(data) > limit:
+                        overflow.append(user)
+                        continue
+                    user.bytes_tx += len(data)
+                else:
+                    limit = int(self.limits['queue'])
+                    if limit and len(data) > limit:
+                        data = data[:limit] + b'\r*** Output truncated.\r'
+                        self.stats['dropped'] += 1
+                try:
+                    user.sink(data)
+                except Exception as ex:
+                    logger.warning(f"Converse: output to {user.call} failed: {ex}")
+            for closer, reason in closing:
+                try:
+                    closer(reason)
+                except Exception as ex:
+                    logger.warning(f"Converse: closing a host link failed: {ex}")
+            if overflow:
+                with self._lock:
+                    for link in overflow:
+                        self.stats['dropped'] += 1
+                        self._link_drop(link, 'queue overflow')
+                self._flush()
+
+    ##########################################################
+    # Login / logout (TNN name_command, bye_command2)
+    def _login(self, user, channel):
+        ts = self._ts()
+        try:
+            channel = int(channel)
+        except (TypeError, ValueError):
+            channel = 0
+        self._emit(user, f"{texts.CONVTYPE} @ {self.hostname} PoPT-Converse {self.version} - "
+                         f"Type /HELP for help.\r")
+        if not 0 <= channel <= texts.MAX_CHANNEL:
+            self._emit(user, f"{ts}Channel numbers must be in the range 0..{texts.MAX_CHANNEL}.\r")
+            channel = 0
+        ch = self._channels.get(channel)
+        if ch is not None and 'p' in ch.flags and not user.sysop:
+            self._emit(user, f"{ts}You need an invitation to join channel {channel}.\r")
+            self._channel_notice(channel, f"{ts}{user.display_name()}@{user.host} try to join your privat channel.\r")
+            channel, ch = 0, self._channels.get(0)
+        if ch is not None:
+            cnt = self.count_users(channel)
+            self._emit(user, f"{ts}You are now talking to channel {channel}. "
+                             + ("You're alone.\r" if not cnt else f"There are {cnt + 1} users.\r"))
+            self._show_topic_short(user, ch)
+            op = not self._has_op(channel)
+        else:
+            self._get_channel(channel, create=True)
+            self._emit(user, f"*** You created a new channel {channel}.\r")
+            op = True
+        user.channels[channel] = op
+        user.channel = channel
+        self._user_change(user, -1, channel, user.pers)
+        if op:
+            self._lflood(hp.fmt('oper', 'conversd', channel, user.name))
+        self._links_nick(user)
+        if user.pers:
+            self._emit(user, f"*** Personal text and data set.\rHello, {user.pers}\r")
+        else:
+            self._emit(user, "*** Please set your personal text. ( /H PERS )\r")
+
+    def _logout(self, user, reason):
+        for number in list(user.channels):
+            del user.channels[number]
+            self._drop_channel_if_empty(number)
+            self._user_change(user, number, -1, reason)
+        user.channel = -1
+        self._users.pop(user.handle, None)
+        self.stats['logouts'] += 1
+        logger.info(f"Converse: {user.call} logged out")
+
+    def _has_op(self, number: int) -> bool:
+        return any(u.channels.get(number) for u in self._members(number))
+
+    def _show_topic_short(self, user, ch):
+        if ch.topic:
+            self._emit(user, f"*** current Topic by: {ch.topic_by} ({texts.ts(ch.topic_time, self._clock())}):\r"
+                             f"               {ch.topic}\r")
+
+    ##########################################################
+    # Distribution (TNN send_user_change_msg, send_msg_to_channel, send_msg_to_user)
+    def _user_change(self, user, old: int, new: int, pers: str, when=None, src_link=None):
+        """ join / leave / personal text notices to the other local users, USER to the links.
+        user may be a RemoteUser (src_link: the link it came from). """
+        if when is None:
+            when = self._clock() if new < 0 else user.login_time
+        self._links_user(user, old, new, pers, when, src_link)
+        ts   = self._ts()
+        who  = f"{user.display_name()}@{user.host}"
+        for p in self._users.values():
+            if p is user:
+                continue
+            if old == new and new != -1:
+                ch = self._channels.get(new)
+                inv = ch is not None and 'i' in ch.flags
+                if (p.verbose and not inv) or new in p.channels:
+                    if pers and pers != '@':
+                        self._emit(p, f"{ts}{who} on {self._chan_label(new)} set personal text:\r    {pers}\r")
+                    else:
+                        self._emit(p, f"{ts}{who} on {self._chan_label(new)} removed personal text.\r")
+                continue
+            if old >= 0:
+                ch = self._channels.get(old)
+                inv = ch is not None and 'i' in ch.flags
+                if (p.verbose and not inv) or old in p.channels:
+                    if len(pers or '') < 2:
+                        self._emit(p, f"{ts}{who} left {self._chan_label(old)}.\r")
+                    else:
+                        self._emit(p, f"{ts}{who} left {self._chan_label(old)} ({pers}).\r")
+            if new >= 0:
+                ch = self._channels.get(new)
+                inv = ch is not None and 'i' in ch.flags
+                if new in p.channels or (not inv and (p.verbose or user.name in p.notify)):
+                    self._emit(p, f"{ts}{who} joined {self._chan_label(new)}\r")
+
+    def _channel_notice(self, number: int, line: str, exclude=None):
+        for p in self._users.values():
+            if p is not exclude and number in p.channels:
+                self._emit(p, line)
+
+    def _send_to_channel(self, sender, number: int, text: str, exclude=None, conversd=False, src_link=None):
+        """ TNN send_msg_to_channel. conversd=True: text is a ready notice (e.g. /me) """
+        self.stats['msgs'] += 1
+        self._links_channel(sender, number, text, conversd, src_link)
+        # No user text in the log (user data), only who and how much
+        logger.debug(f"Converse CH {number}: message from {getattr(sender, 'call', '?')}, len={len(text)}")
+        for p in self._users.values():
+            if p is sender or p is exclude or number not in p.channels:
+                continue
+            if sender is not None and sender.name in p.filter:
+                continue
+            if conversd:
+                self._emit(p, text + '\r')
+            else:
+                addchan = '' if p.channel == number else f"{number}:"
+                self._emit(p, texts.formline(f"<{addchan}{sender.display_name()}>:", text, p.width))
+            p.lines_tx += 1
+
+    def _send_to_user(self, sender, target, text: str):
+        """ TNN send_msg_to_user. sender may be a SenderView (from a link), target a RemoteUser """
+        self.stats['privmsgs'] += 1
+        src_link = getattr(sender, 'link', None)
+        if isinstance(target, RemoteUser):
+            self._links_umsg(sender.display_name(), target, text, src_link)
+            return
+        if sender.name in target.filter:
+            note = f"{self._ts()}Your messages are ignored by {target.name}"
+            if isinstance(sender, SenderView):
+                self._reply_umsg(src_link, sender.name, note)
+            else:
+                self._emit(sender, note + '\r')
+            return
+        if isinstance(sender, SenderView) and sender.name == 'conversd':
+            self._emit(target, text + '\r')        # notice of a host (route, links, invite)
+            return
+        bell = '\a' if target.beep else ''
+        self._emit(target, bell + texts.formline(f"<*{sender.display_name()}*>:", text, target.width))
+        target.lines_tx += 1
+
+    def _text(self, user, text: str):
+        """ A line without '/': to the default channel or the query partner """
+        if not self._rate(user):
+            return
+        if user.away:
+            self._emit(user, "*** You are away, aren't you ? :-)\r")
+        if not user.query:
+            ch = self._channels.get(user.channel)
+            if ch is None:
+                return
+            if user.is_op(user.channel) or 'm' not in ch.flags:
+                self._send_to_channel(user, user.channel, text)
+            else:
+                self._emit(user, "*** This is a moderated channel. Only channel operators may write.\r")
+            return
+        target = self.find_user(user.query)
+        if target is None:
+            self._emit(user, "*** Queried user left convers.\r")
+        else:
+            self._send_to_user(user, target, text)

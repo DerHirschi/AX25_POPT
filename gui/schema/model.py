@@ -1,0 +1,564 @@
+"""System schema 'PoPT overall system' (DEV-GUI SY1, GUI-35/37) - Tk-free view model.
+
+Sketch: DEV-GUI/berichte/SKIZZE_SYSTEMSCHEMA.md. One picture of the whole station like a control room:
+radio ports on the left, the IP side on the right, the host in the middle with its stages (router, digi,
+security, local interlink, BBS forward, CLI/node, APRS) and the lines between them.
+
+Input is one plain dict per source (never live objects); a missing source (key absent or None) makes its
+boxes 'nodata' - the schema shows "no data" instead of guessing (user N23). build_view() is pure: same
+inputs, same view; rates come from the counters of the previous view.
+
+inputs = {
+  'ts': float,                                          # time of the collection
+  'host': {'call': str, 'running': bool, 'uptime': s},
+  'ports': [{'id', 'typ', 'name', 'running', 'rx_bytes', 'tx_bytes', 'digi': bool}],
+  'conns': [row],      # rows like DEV-CLI cli_user_collect: kind l2|l4|host, up, dst, port, time, rx_bytes,
+                       # tx_bytes, rtt, state; optional uid, path (list of node ids), digi, link, bbs
+  'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits'},
+  'security': [line_states entry: service, port_id, level empty|half|full, alarm calm|busy|alert, sentence],
+  'security_state': (text, 'ok'|'busy'|'off'|'down'),   # system_state() of DEV-Security, optional
+  'local': {'stations': int, 'open': int},
+  'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)]},   # digi_snapshot() of DEV-AX25, summed
+  'telnet': [{'call', 'since', 'rx', 'tx'}],
+  'mcast': mcast_snapshot() dict (DEV-Multicast),
+  'aprs': {'igate': 'off'|'connecting'|'up', 'rf_to_is': bool, 'is_to_rf': bool,   # I-Gate directions
+           'beacon': 'ok'|'off', 'digi': bool, 'rx_per_min': n},                    # (proposed to DEV-APRS)
+  'bbs': {'active', 'queued', 'held', 'last_error'},
+}
+"""
+from typing import Callable, Dict, List, Optional, Tuple
+
+# states of boxes and lines; each one has a mark, so colour is never the only signal
+OK, ACTIVE, WARN, FAULT, OFF, NODATA = 'ok', 'active', 'warn', 'fault', 'off', 'nodata'
+STATE_MARK = {OK: '', ACTIVE: '', WARN: '⚠', FAULT: '✖', OFF: '', NODATA: '?'}
+
+RADIO_TYPES = ('KISSSER', 'KISSTCP', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
+IP_TYPES    = ('AXIP', 'TELNET')
+# Security line of a port: taken from line_states (= register_service of the port, with its proto). Only when
+# DEV-Security gives no data, this table by port type draws the line with a '?' circle (GUI-48).
+SECURED_TYPES = {'AXIP': ('axip', 'UDP'), 'TELNET': ('telnet', 'TCP'), 'TNC-EMU-TCP-SRV': ('tnc_emu', 'TCP')}
+OUTGOING_TYPES = ('KISSTCP', 'TNC-EMU-TCP-CL', 'AGWPE-TCP')    # TCP clients: no security line, 'outgoing'
+RADIO_SERVICE = 'ax25'
+OWN_BOX_SERVICES = ('ax25', 'mcast')                             # lines that are not a port's transport line
+# fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
+STAGES = {
+    'host':     (2, 2),
+    'router':   (2, 0),
+    'digi':     (1, 0),
+    'security': (3, 1),
+    'local':    (3, 3),
+    'bbs':      (1, 4),
+    'cli':      (2, 4),
+    'aprs':     (3, 4),
+}
+RATE_HIGH = 1000.0      # B/s: from here a line is drawn thick
+MAX_SIDE_PORTS = 6      # boxes per side; more are folded into one "+n" box
+
+
+class SchemaNode:
+    __slots__ = ('id', 'kind', 'title', 'lines', 'state', 'slot', 'side', 'notes')
+
+    def __init__(self, node_id: str, kind: str, title: str, slot: Tuple[int, int], side: str = ''):
+        self.id, self.kind, self.title, self.slot, self.side = node_id, kind, title, slot, side
+        self.lines: List[str] = []
+        self.notes: List[str] = []      # only in the detail panel (click on the box), not in the box
+        self.state = OK
+
+    def __repr__(self):
+        return f'SchemaNode({self.id}, {self.state})'
+
+
+class SchemaEdge:
+    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow')
+
+    def __init__(self, a: str, b: str, proto: str = '', state: str = OK):
+        self.a, self.b, self.proto, self.state = a, b, proto, state
+        self.rate = 0.0                     # B/s rx + tx on this line
+        self.sec_level: Optional[str] = None  # empty|half|full; None = no security line here
+        self.sec_alarm = ''                 # calm|busy|alert
+        self.sec_text = ''
+        self.sec_service = ''               # service of line_states (click: events of this service)
+        self.arrow = 'both'                 # both|first (towards a)|last (towards b)|none: direction of the data
+
+    @property
+    def key(self) -> Tuple[str, str]:
+        return self.a, self.b
+
+    @property
+    def width(self) -> int:
+        """1 idle, 2 traffic, 3 much traffic (thickness also tells the amount without colour)"""
+        if self.rate >= RATE_HIGH:
+            return 3
+        return 2 if self.rate > 0 else 1
+
+
+class SchemaConn:
+    __slots__ = ('uid', 'call', 'port', 'kind', 'path', 'since', 'rx', 'tx', 'rtt', 'warnings')
+
+    def __init__(self, row: dict, path: List[str], warnings: List[str]):
+        self.uid = str(row.get('uid') or f"{row.get('kind', '')}:{row.get('port', '')}:{row.get('dst', '')}")
+        self.call = str(row.get('dst', ''))
+        self.port = row.get('port')
+        self.kind = str(row.get('kind', ''))
+        self.path = path
+        self.since = row.get('time')
+        self.rx, self.tx, self.rtt = row.get('rx_bytes'), row.get('tx_bytes'), row.get('rtt')
+        self.warnings = warnings
+
+
+class SchemaView:
+    def __init__(self, ts: float):
+        self.ts = ts
+        self.nodes: Dict[str, SchemaNode] = {}
+        self.edges: List[SchemaEdge] = []
+        self.conns: List[SchemaConn] = []
+        self.header = {'rate_rx': None, 'rate_tx': None, 'conns': None, 'warnings': 0}
+        self.sources: Dict[str, str] = {}           # source: ok|none
+        self.counters: Dict[str, Tuple[int, int]] = {}  # node id: (rx_bytes, tx_bytes) for the next rates
+        self.rates: Dict[str, Tuple[float, float]] = {}
+
+    def edge(self, a: str, b: str) -> Optional[SchemaEdge]:
+        for e in self.edges:
+            if (e.a, e.b) in ((a, b), (b, a)):
+                return e
+        return None
+
+    def path_edges(self, path: List[str]) -> List[SchemaEdge]:
+        out = []
+        for a, b in zip(path, path[1:]):
+            e = self.edge(a, b)
+            if e is not None:
+                out.append(e)
+        return out
+
+    def signature(self) -> tuple:
+        """Changes only when the drawing must be rebuilt (boxes, lines, states) - not for numbers."""
+        return (tuple(sorted((n.id, n.state, n.slot) for n in self.nodes.values())),
+                tuple(sorted((e.a, e.b, e.state, e.width, e.sec_level or '', e.sec_alarm, e.arrow)
+                             for e in self.edges)))
+
+
+# ------------------------------------------------------------------ formatting
+NBSP = '\u00a0'      # keeps a number and its unit on one line when a label wraps
+
+
+def decimal_sep(tr: Callable[[str], str]) -> str:
+    """Decimal separator of the GUI language (string 'sy_decimal'); '.' if the table has none."""
+    sep = tr('sy_decimal')
+    return sep if isinstance(sep, str) and len(sep) == 1 else '.'
+
+
+def _as_int(value, default: int = 0) -> int:
+    """Number from a source field; None or garbage gives the default instead of an exception."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def fmt_bytes(n, dec: str = '.') -> str:
+    if not isinstance(n, (int, float)):
+        return '–'
+    if n < 1000:
+        return f'{n:.0f}{NBSP}B'
+    if n < 1000000:
+        return f'{n / 1000:.1f}'.replace('.', dec) + f'{NBSP}kB'
+    return f'{n / 1000000:.1f}'.replace('.', dec) + f'{NBSP}MB'
+
+
+def fmt_rate(bps: Optional[float], dec: str = '.') -> str:
+    if bps is None:
+        return '–'
+    if bps < 1000:
+        return f'{bps:.0f}{NBSP}B/s'
+    return f'{bps / 1000:.1f}'.replace('.', dec) + f'{NBSP}kB/s'
+
+
+def _rate(prev: Optional['SchemaView'], node_id: str, rx, tx, ts: float) -> Tuple[Optional[float], Optional[float]]:
+    if not isinstance(rx, int) or not isinstance(tx, int) or prev is None:
+        return None, None
+    old = prev.counters.get(node_id)
+    dt = ts - prev.ts
+    if dt <= 0 and old == (rx, tx):         # same source snapshot again: keep the last rate (STATISTIK>GUI-12)
+        return prev.rates.get(node_id, (None, None))
+    if old is None or dt <= 0 or rx < old[0] or tx < old[1]:        # restart of a counter: no rate this tick
+        return None, None
+    return (rx - old[0]) / dt, (tx - old[1]) / dt
+
+
+# ------------------------------------------------------------------ build
+def port_side(typ: str) -> str:
+    return 'ip' if typ in IP_TYPES else 'radio'
+
+
+def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[str], str] = lambda k: k) -> SchemaView:
+    ts = float(inputs.get('ts') or 0.0)
+    view = SchemaView(ts)
+    for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'digi', 'telnet', 'mcast', 'aprs', 'bbs'):
+        view.sources[src] = 'none' if inputs.get(src) is None else 'ok'
+
+    # ---- stages
+    for sid, slot in STAGES.items():
+        view.nodes[sid] = SchemaNode(sid, 'host' if sid == 'host' else 'stage', tr(f'sy_{sid}'), slot)
+    _host(view, inputs.get('host'), tr)
+    _router(view.nodes['router'], inputs.get('router'), tr)
+    _local(view.nodes['local'], inputs.get('local'), tr)
+    _digi(view.nodes['digi'], inputs.get('digi'), tr)
+    _bbs(view.nodes['bbs'], inputs.get('bbs'), tr)
+    _aprs(view.nodes['aprs'], inputs.get('aprs'), tr)
+
+    # ---- ports
+    ports = inputs.get('ports')
+    radio, ip = [], []
+    for p in ports or []:
+        (ip if port_side(str(p.get('typ', ''))) == 'ip' else radio).append(p)
+    for side, plist, col in (('radio', radio, 0), ('ip', ip, 4)):
+        shown = plist if len(plist) <= MAX_SIDE_PORTS else plist[:MAX_SIDE_PORTS - 1]
+        for row, p in enumerate(shown):
+            _port(view, p, (col, row), side, prev, tr)
+        if len(shown) < len(plist):
+            more = SchemaNode(f'more:{side}', 'more', f'+{len(plist) - len(shown)}', (col, MAX_SIDE_PORTS - 1), side)
+            more.lines = [', '.join(str(p.get('id')) for p in plist[len(shown):])]
+            view.nodes[more.id] = more
+    if ports is None:
+        for side, col in (('radio', 0), ('ip', 4)):
+            node = SchemaNode(f'none:{side}', 'port', tr('sy_ports'), (col, 0), side)
+            node.state, node.lines = NODATA, [tr('sy_no_data')]
+            view.nodes[node.id] = node
+    elif not radio:        # known, but no radio port configured: say so (the IP side has MCast/APRS-IS boxes)
+        node = SchemaNode('none:radio', 'port', tr('sy_ports'), (0, 0), 'radio')
+        node.state, node.lines = OFF, [tr('sy_no_ports')]
+        view.nodes[node.id] = node
+    # services on the IP side without an own port box
+    ip_row = min(len(ip), MAX_SIDE_PORTS)
+    _mcast(view, inputs.get('mcast'), (4, ip_row), prev, tr)
+    _aprsis(view, inputs.get('aprs'), (4, ip_row + 1), tr)
+
+    # ---- lines
+    port_of = {f"port:{p.get('id')}": p for p in ports or []}
+    sec_lines = inputs.get('security')
+    for node in list(view.nodes.values()):
+        if node.kind == 'port':
+            p = port_of.get(node.id)
+            if node.side == 'radio':
+                edge = SchemaEdge(node.id, 'host', 'AX.25')
+                edge.sec_service = RADIO_SERVICE
+                view.edges.append(edge)
+            if p is not None:
+                sec = security_line_of(p, sec_lines)
+                node.notes.append(security_note(p, sec, sec_lines, tr))
+                if sec is not None:
+                    edge = SchemaEdge(node.id, 'security', sec[1])
+                    edge.sec_service = sec[0]
+                    view.edges.append(edge)
+        elif node.id == 'mcast':
+            edge = SchemaEdge('mcast', 'security', 'UDP')
+            edge.sec_service = 'mcast'
+            view.edges.append(edge)
+        elif node.id == 'aprsis':
+            edge = SchemaEdge('aprsis', 'aprs', 'TCP')
+            edge.arrow = igate_arrow(inputs.get('aprs'))
+            view.edges.append(edge)
+    for p in ports or []:
+        if p.get('digi') and f"port:{p.get('id')}" in view.nodes:
+            view.edges.append(SchemaEdge(f"port:{p.get('id')}", 'digi', 'AX.25'))
+    for a, b, proto in (('security', 'host', ''), ('router', 'host', 'L3/L4'), ('digi', 'host', ''),
+                        ('host', 'local', 'LL'), ('host', 'bbs', 'FWD'), ('host', 'cli', ''), ('host', 'aprs', '')):
+        view.edges.append(SchemaEdge(a, b, proto))
+    for e in view.edges:
+        e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
+        e.rate = sum(view.rates.get(e.a, (0.0, 0.0)))     # outer lines: rate of their port
+
+    _security(view, inputs.get('security'), ports or [], tr, inputs.get('security_state'))
+    _conns(view, inputs.get('conns'), ports or [], tr)
+    _header(view)
+    return view
+
+
+def _host(view: SchemaView, host: Optional[dict], tr):
+    node = view.nodes['host']
+    if host is None:
+        node.state, node.lines = NODATA, [tr('sy_no_data')]
+        return
+    call = str(host.get('call', ''))
+    node.title = f"{tr('sy_host')}  {call}".strip()
+    node.state = OK if host.get('running', True) else FAULT
+    up = host.get('uptime')
+    node.lines = [tr('sy_running') if host.get('running', True) else tr('sy_stopped')]
+    if isinstance(up, (int, float)):
+        node.lines.append(f"{tr('sy_uptime')} {int(up // 86400)}{NBSP}d {int(up % 86400 // 3600)}{NBSP}h")
+
+
+def _nodata(node: SchemaNode, data, tr) -> bool:
+    if data is None:
+        node.state, node.lines = NODATA, [tr('sy_no_data')]
+        return True
+    return False
+
+
+def _router(node: SchemaNode, r: Optional[dict], tr):
+    if _nodata(node, r, tr):
+        return
+    if not r.get('enabled'):
+        node.state, node.lines = OFF, [tr('sy_off')]
+        return
+    up, links = _as_int(r.get('links_up')), _as_int(r.get('links'))
+    node.lines = [f"{tr('sy_links')} {up}/{links}", f"{tr('sy_nodes')} {r.get('nodes', 0)}",
+                  f"{tr('sy_circuits')} {r.get('circuits', 0)}"]
+    node.state = WARN if links and up < links else (ACTIVE if r.get('circuits') else OK)
+
+
+def _local(node: SchemaNode, ll: Optional[dict], tr):
+    if _nodata(node, ll, tr):
+        return
+    node.lines = [f"{tr('sy_stations')} {ll.get('stations', 0)}", f"{tr('sy_open')} {ll.get('open', 0)}"]
+    node.state = ACTIVE if ll.get('open') else (OK if ll.get('stations') else OFF)
+
+
+def _digi(node: SchemaNode, d: Optional[dict], tr):
+    if _nodata(node, d, tr):
+        return
+    active = _as_int(d.get('active'))
+    node.lines = [f"{tr('sy_lg_active')} {active}"]
+    for route in list(d.get('routes') or [])[:2]:
+        src_port, dst_port = route[0], route[1]
+        node.lines.append(f"P{src_port}→{'?' if dst_port is None else 'P' + str(dst_port)}")
+    node.state = ACTIVE if active else OK
+
+
+def _bbs(node: SchemaNode, b: Optional[dict], tr):
+    if _nodata(node, b, tr):
+        return
+    node.lines = [f"{tr('sy_fwd_active')} {b.get('active', 0)}  {tr('sy_queue')} {b.get('queued', 0)}"]
+    if b.get('last_error'):
+        node.state = WARN
+        node.lines.append(str(b.get('last_error'))[:28])
+    else:
+        node.state = ACTIVE if b.get('active') else OK
+
+
+def _aprs(node: SchemaNode, a: Optional[dict], tr):
+    if _nodata(node, a, tr):
+        return
+    node.lines = [f"{tr('sy_beacon')} {tr('sy_on') if a.get('beacon') == 'ok' else tr('sy_off')}",
+                  f"Digi {tr('sy_on') if a.get('digi') else tr('sy_off')}"]
+    # GUI-59 (user): the I-Gate directions belong to APRS (what is forwarded), one per line
+    node.lines += [f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS]
+    node.state = OK
+
+
+def security_note(p: dict, sec: Optional[Tuple[str, str]], sec_lines: Optional[list], tr) -> str:
+    """Detail line of a port box (GUI-59): is this port registered with security, and how."""
+    if sec_lines is None:
+        return f"Security: {tr('sy_no_data')}"
+    if sec is not None:
+        registered = any(str(x.get('service', '')) == sec[0] and x.get('port_id') == p.get('id') for x in sec_lines)
+        return tr('sy_sec_reg' if registered else 'sy_sec_unreg_ip').format(f'{sec[0]} / {sec[1]}')
+    if str(p.get('typ', '')) in OUTGOING_TYPES:
+        return tr('sy_sec_outgoing')
+    return tr('sy_sec_unreg')
+
+
+def security_line_of(p: dict, sec_lines: Optional[list]) -> Optional[Tuple[str, str]]:
+    """(service, PROTO) of the port's line to the security box, or None.
+    line_states known: the transport entry registered for this port id (proto from register_service).
+    A server port for IP clients (SECURED_TYPES: AXIP, Telnet, TNC-EMU server) always has its line: without
+    a registration it is shown 'not watched' (GUI-59), never left out. No line_states: '?'."""
+    typ = str(p.get('typ', ''))
+    fallback = SECURED_TYPES.get(typ)
+    if sec_lines is not None:
+        for x in sec_lines:
+            service = str(x.get('service', ''))
+            if service not in OWN_BOX_SERVICES and x.get('port_id') == p.get('id'):
+                proto = str(x.get('proto') or (fallback[1] if fallback else '')).upper()
+                return service, proto
+    if fallback is not None:
+        return fallback
+    return None
+
+
+def _port(view: SchemaView, p: dict, slot, side: str, prev, tr):
+    pid = p.get('id')
+    node = SchemaNode(f'port:{pid}', 'port', f"P{pid} {p.get('typ', '')}", slot, side)
+    rx, tx = p.get('rx_bytes'), p.get('tx_bytes')
+    if isinstance(rx, int) and isinstance(tx, int):
+        view.counters[node.id] = (rx, tx)
+    rrx, rtx = _rate(prev, node.id, rx, tx, view.ts)
+    if rrx is not None:
+        view.rates[node.id] = (rrx, rtx)
+    dec = decimal_sep(tr)
+    # one value per line: the boxes are narrow (GUI-49), a cut rate would be worse than a taller box
+    node.lines = [str(p.get('name', ''))[:22], f'▲ {fmt_rate(rtx, dec)}', f'▼ {fmt_rate(rrx, dec)}']
+    if str(p.get('typ', '')) in OUTGOING_TYPES:     # TCP client: no security line by design (GUI-48)
+        node.lines.append(tr('sy_outgoing'))
+    if not p.get('running', True):
+        node.state = OFF
+        node.lines[1:] = [tr('sy_off')]
+    else:
+        node.state = ACTIVE if (rrx or rtx) else OK
+    view.nodes[node.id] = node
+
+
+def _mcast(view: SchemaView, m: Optional[dict], slot, prev, tr):
+    node = SchemaNode('mcast', 'service', 'MCAST', slot, 'ip')
+    view.nodes['mcast'] = node
+    if _nodata(node, m, tr):
+        return
+    if not m.get('active', True):
+        node.state, node.lines = OFF, [tr('sy_off')]
+        return
+    node.lines = [f"{tr('sy_members')} {m.get('members', '–')}",
+                  f"{tr('sy_channels')} {len(m.get('channels') or {}) if 'channels' in m else '–'}"]
+    node.state = OK
+
+
+def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
+    node = SchemaNode('aprsis', 'service', 'APRS-IS', slot, 'ip')
+    view.nodes['aprsis'] = node
+    if _nodata(node, a, tr):
+        return
+    igate = a.get('igate', 'off')
+    node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
+    for key, label in (('rx_per_min', 'RX'), ('tx_per_min', 'TX')):     # GUI-59: the traffic, RX and TX
+        if a.get(key) is not None:
+            node.lines.append(f"{label} {a.get(key)}/min")
+    node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)
+
+
+IGATE_DIRS = (('rf_to_is', 'RF→IS'), ('is_to_rf', 'IS→RF'))
+
+
+def _igate_dir(a: dict, key: str, tr) -> str:
+    # IS->RF can be locked by the user's decision (APRS>GUI-3): 'locked', not just 'off'
+    if key == 'is_to_rf' and a.get('is_to_rf_locked'):
+        return tr('sy_locked')
+    return _onoff(a.get(key), tr)
+
+
+def _onoff(value, tr) -> str:
+    return '?' if value is None else (tr('sy_on') if value else tr('sy_off'))
+
+
+def igate_arrow(a: Optional[dict]) -> str:
+    """Arrow heads on the APRS-IS line (a = APRS-IS, b = APRS): RF->IS points to APRS-IS ('first'),
+    IS->RF to APRS ('last'). Unknown or closed direction: no head; I-Gate not up: none."""
+    if not a or a.get('igate') != 'up':
+        return 'none'
+    to_is, to_rf = a.get('rf_to_is') is True, a.get('is_to_rf') is True
+    return {(True, True): 'both', (True, False): 'first', (False, True): 'last'}.get((to_is, to_rf), 'none')
+
+
+def _edge_state(a: Optional[SchemaNode], b: Optional[SchemaNode]) -> str:
+    states = {n.state for n in (a, b) if n is not None}
+    for s in (FAULT, OFF, NODATA, WARN, ACTIVE):
+        if s in states:
+            return s
+    return OK
+
+
+# ------------------------------------------------------------------ security (DEV-Security line_states)
+def first_sentence(text: str) -> str:
+    """'Schutz aktiv. Ruhig: 0 Ereignisse …' -> 'Schutz aktiv.' (the box has room for one short line)."""
+    head, dot, _rest = text.partition('. ')
+    return head + '.' if dot else text
+
+
+SECURITY_STATE = {'ok': OK, 'busy': ACTIVE, 'off': OFF, 'down': FAULT}     # system_state() -> box state
+
+
+def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=None):
+    node = view.nodes['security']
+    if lines is None:                       # no line_states yet: '?' on the lines, no guessing (N23)
+        node.state, node.lines = NODATA, [tr('sy_no_data')]
+        for e in view.edges:
+            if e.b == 'security':
+                e.sec_level = None
+                e.sec_text = tr('sy_no_data')
+        return
+    by_key = {(str(x.get('service', '')), x.get('port_id')): x for x in lines}
+    by_service = {}
+    for x in lines:
+        by_service.setdefault(str(x.get('service', '')), x)
+    pid_of = {f"port:{p.get('id')}": p.get('id') for p in ports}     # the id as the source gave it
+    alerts = 0
+    for e in view.edges:
+        if not e.sec_service:
+            continue
+        if e.sec_service in OWN_BOX_SERVICES:       # one line_states entry for all radio ports / MCast
+            entry = by_service.get(e.sec_service)
+        else:                                       # transport: exactly this port, never another one's
+            entry = by_key.get((e.sec_service, pid_of.get(e.a)))
+        if entry is None:
+            e.sec_level, e.sec_text = 'empty', tr('sy_not_watched')
+            continue
+        e.sec_level = str(entry.get('level', 'empty'))
+        e.sec_alarm = str(entry.get('alarm', 'calm'))
+        e.sec_text = str(entry.get('sentence', ''))
+        e.sec_service = str(entry.get('service', ''))
+        if e.sec_alarm == 'alert':
+            alerts += 1
+            if e.state in (OK, ACTIVE):
+                e.state = WARN
+    full = sum(1 for x in lines if x.get('level') == 'full')
+    # one count per line: the box is narrow in the security window tab (GUI-46, no '…' cut)
+    node.lines = [f"{tr('sy_sec_lines')} {len(lines)}", f"{tr('sy_sec_full')} {full}",
+                  f"{tr('sy_sec_alerts')} {alerts}"]
+    node.state = WARN if alerts else OK
+    if isinstance(state, (tuple, list)) and len(state) == 2:     # the same sentence as the overview tab
+        text, code = state
+        node.lines.insert(0, first_sentence(str(text)))
+        node.state = SECURITY_STATE.get(str(code), node.state) if not alerts else WARN
+
+
+# ------------------------------------------------------------------ connections and their path
+def path_of(row: dict, ports: list, nodes: Dict[str, SchemaNode]) -> List[str]:
+    """Stages a connection passes, from the outside in. Uses row['path'] when the collector gives it
+    (agreed with DEV-CLI); otherwise derived from kind/port/digi/link/bbs. Only ids present in nodes."""
+    given = row.get('path')
+    if isinstance(given, (list, tuple)) and given:
+        return [str(x) for x in given if str(x) in nodes]
+    typ_of = {p.get('id'): str(p.get('typ', '')) for p in ports}
+    port = row.get('port')
+    kind = str(row.get('kind', ''))
+    uid = str(row.get('uid', ''))
+    end = 'bbs' if row.get('bbs') else 'cli'
+    if uid.startswith('LL'):
+        path = ['host', 'local']
+    elif kind == 'l4':
+        path = ['router', 'host', end]
+    elif kind == 'host':
+        telnet = [pid for pid, t in typ_of.items() if t == 'TELNET']
+        start = f'port:{port}' if port in typ_of else (f'port:{telnet[0]}' if telnet else '')
+        path = [start, 'security', 'host', end]
+    else:
+        start = f'port:{port}'
+        if row.get('digi'):
+            path = [start, 'digi', f"port:{row.get('digi_out', port)}"]
+        elif port_side(typ_of.get(port, '')) == 'ip':
+            path = [start, 'security', 'host', 'router' if row.get('link') else end]
+        else:
+            path = [start, 'host', 'router' if row.get('link') else end]
+    return [n for n in path if n in nodes]
+
+
+def _conns(view: SchemaView, rows: Optional[list], ports: list, tr):
+    cli = view.nodes['cli']
+    if rows is None:
+        cli.state, cli.lines = NODATA, [tr('sy_no_data')]
+        return
+    for row in rows:
+        path = path_of(row, ports, view.nodes)
+        warnings = [e.sec_text for e in view.path_edges(path) if e.sec_alarm == 'alert' and e.sec_text]
+        view.conns.append(SchemaConn(row, path, warnings))
+    users = sum(1 for c in view.conns if c.path and c.path[-1] == 'cli')
+    cli.lines = [f"{tr('sy_users')} {users}"]
+    cli.state = ACTIVE if users else OK
+
+
+def _header(view: SchemaView):
+    rx = [r[0] for r in view.rates.values() if r[0] is not None]
+    tx = [r[1] for r in view.rates.values() if r[1] is not None]
+    view.header['rate_rx'] = sum(rx) if rx else None
+    view.header['rate_tx'] = sum(tx) if tx else None
+    view.header['conns'] = None if view.sources.get('conns') == 'none' else len(view.conns)
+    view.header['warnings'] = sum(1 for n in view.nodes.values() if n.state in (WARN, FAULT))

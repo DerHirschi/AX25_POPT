@@ -7,8 +7,8 @@ from cli.cli_modulBase import CliModulBase
 class CliCmdStatus(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('PORT',     1, 'cmd_port',     short='Ports', area='node'),
-        CliCmd('LCSTATUS', 2, 'cmd_lcstatus', short_key='cmd_help_lcstatus', area='node'),
+        CliCmd('PORT',     1, 'cmd_port',     short='Ports', area='node', deny=('BOX', 'MCAST')),
+        CliCmd('LCSTATUS', 2, 'cmd_lcstatus', short_key='cmd_help_lcstatus', area='node', deny=('MCAST',)),
     )
 
     def __init__(self, cli_main):

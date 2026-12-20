@@ -48,7 +48,12 @@ Grundregeln
 ══════════════════════════════════════════════════════════════════════════
 
   sec.register_service(service, proto='tcp'|'udp', port_id=-1, local=(ip, port))
-      Beim Öffnen des Sockets. Nur für die Übersicht (GUI/CLI).
+      Beim Öffnen des Sockets. Für die Übersicht (GUI/CLI) und das Systemschema:
+      ohne Registrierung zeichnet das Schema die Leitung erst ab dem ersten
+      Ereignis. Meldungen (report/accept/check_data) müssen dieselbe port_id
+      tragen, sonst entstehen zwei Leitungen. Registriert werden: axip (je
+      Port), mcast (port_id -1, vom AXIP-Port mit Multicast-Server), tnc_emu
+      (TNC-EMU-TCP-SRV, je Port), pipe, telnet (je Port).
   sec.unregister_service(service, port_id=-1)
       Beim Schließen.
 
@@ -168,6 +173,12 @@ Grundregeln
       sec.unblock_call(call, ports='all')
       sec.call_state(port_id, call) -> 0 | 1 (ignorieren) | 2 (ablehnen)
       sec.snapshot() -> dict   (vom Worker 1×/s veröffentlicht, ohne Lock lesen)
+          status.per_service = {'lines': {(service, port_id): {events_1h, alerts_1h,
+          last}}, 'bans': {service: aktive Sperren}}  (Systemschema)
+      Systemschema (Tk-frei, gui/security/model.py): line_states(snap, cfg, now)
+          → je Leitung level empty|half|full (was das System täte; protocol_probe
+          zählt nicht für „full“), alarm calm|busy|alert, Zahlen, Satz;
+          system_state(snap) für den Mittelknoten; SecurityWindow.open_events(service).
       sec.load_archive(name, since, until=None, match=None)   blockiert! nur
           im Hintergrund-Thread; name = 'events' | 'hours' | 'actions'
       sec.admin   → Konfiguration, Regeln, Schutzliste, Whitelists
@@ -234,3 +245,4 @@ Grundregeln
     PoPT-Security: FAIL ip=… service=… kind=… port=…
     PoPT-Security: BAN ip=… until=… rule=…
     PoPT-Security: UNBAN ip=…
+  Beispiel-Filter und -Jail für fail2ban: doc/Scripts/fail2ban/

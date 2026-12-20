@@ -18,9 +18,9 @@ def _user_may_send(conn, port_id) -> bool:
 class CliCmdAprsChat(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('ACHAT',  2, 'cmd_aprs_chat',  short='APRS Chat / Messenger', area='aprs'),
-        CliCmd('AMSGS',  2, 'cmd_aprs_msgs',  short='APRS Messages', area='aprs'),
-        CliCmd('ACLEAR', 3, 'cmd_aprs_clear', short_key='cmd_help_aclear', area='aprs'),
+        CliCmd('ACHAT',  2, 'cmd_aprs_chat',  short='APRS Chat / Messenger', area='aprs', deny=('USER', 'MCAST')),
+        CliCmd('AMSGS',  2, 'cmd_aprs_msgs',  short='APRS Messages', area='aprs', deny=('USER', 'MCAST')),
+        CliCmd('ACLEAR', 3, 'cmd_aprs_clear', short_key='cmd_help_aclear', area='aprs', deny=('USER', 'MCAST')),
     )
 
     def __init__(self, cli_main):

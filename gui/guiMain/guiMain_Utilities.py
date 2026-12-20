@@ -81,6 +81,8 @@ class GuiUtilities:
         MenuTools.add_command(label=self._getTabStr('statistic'),
                               command=lambda: self._toplevelMng.open_window('PortStat'),
                               underline=1)
+        MenuTools.add_command(label=self._getTabStr('sy_menu'),                       # SY2 system schema
+                              command=lambda: self._toplevelMng.open_window('system_schema'))
         MenuTools.add_separator()
         MenuTools.add_command(label="User-DB Tree",
                               command=lambda: self._toplevelMng.open_window('userDB_tree'),
@@ -275,6 +277,7 @@ class GuiUtilities:
                              command=lambda: self._toplevelMng.open_user_db_win())
         inp_txt_men.add_separator()
         inp_txt_men.add_item(self._getTabStr('clean_prescription_win'), self._clear_inpWin)
+        self._add_menubar_check(inp_txt_men)
 
 
         # QSO
@@ -297,16 +300,27 @@ class GuiUtilities:
                              command=lambda: self._toplevelMng.open_user_db_win())
         out_txt_men.add_separator()
         out_txt_men.add_item(self._getTabStr('clean_just_qso_win'), self._clear_qsoWin)
+        self._add_menubar_check(out_txt_men)
         # Monitor
         mon_txt_men = ContextMenu(self._mon_txt)
         mon_txt_men.add_item(self._getTabStr('copy'), self._copy_select)
         mon_txt_men.add_item(self._getTabStr('save_mon_to_file'), self._save_monitor_to_file)
         mon_txt_men.add_separator()
         mon_txt_men.add_item(self._getTabStr('clean_mon_win'), self._clear_monitor_data)
+        self._add_menubar_check(mon_txt_men)
         # Mon Tab
         # TODO
         #mon_tree_men = ContextMenu(self._mon_tree)
         #mon_tree_men.add_item('Connect', self._monitor_tree_conn_selected)
+
+    def _add_menubar_check(self, men):
+        """GUI-31: the hidden menu bar can be brought back with the mouse too (not only Ctrl+F11)"""
+        view_mode = getattr(self._root_cl, 'view_mode', None)
+        if view_mode is None:
+            return
+        men.add_separator()
+        men.add_check(self._getTabStr('view_menubar'), view_mode.menubar_var, view_mode.apply_menu_vars,
+                      accelerator=ACCEL_MENUBAR)
 
     # ===================================
     # Keybindings

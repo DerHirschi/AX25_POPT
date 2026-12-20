@@ -4,6 +4,7 @@
    "QUIT",
    "BYE",
    "CONV",
+   "CONVERS",
    "PSTAT",
    "BWSTAT",
    "CSTAT",
@@ -23,6 +24,7 @@
    "POPT",
    "VERSION",
    "USER",
+   "UDB",
    "NAME",
    "QTH",
    "LOC",
@@ -38,6 +40,7 @@
    "?",
    "GAME",
    "POKER",
+   "ALIAS",
    "SYS",
    "LOGOUT",
    "LB",
@@ -56,11 +59,11 @@
    "MR",
    "FWDINFO"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r CH         = Send a short message to another channel\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r-- MH / heard --\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (packets, frames, bytes)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r USER       = User database: list or one entry\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- BBS / mail --\r FWDINFO    = Forward partners of the mail box\r K          = Delete messages\r KM         = Delete your read personal messages\r L<         = List bulletins from a call\r L>         = List messages to a call or board\r L@         = List bulletins to a distribution\r LB         = List all bulletins\r LL         = List the latest messages\r LM         = List your personal messages\r LN         = List your new personal messages\r MR         = Mark your messages as read\r R          = Read a message\r SB         = Send a bulletin\r SP         = Send a personal message\r SR         = Reply to a message\r-- Sysop --\r LOGOUT     = End the sysop login\r SYS        = Sysop login (BayCom procedure)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r CH         = Send a short message to another channel\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- BBS / mail --\r FWDINFO    = Forward partners of the mail box\r K          = Delete messages\r KM         = Delete your read personal messages\r L<         = List bulletins from a call\r L>         = List messages to a call or board\r L@         = List bulletins to a distribution\r LB         = List all bulletins\r LL         = List the latest messages\r LM         = List your personal messages\r LN         = List your new personal messages\r MR         = Mark your messages as read\r R          = Read a message\r SB         = Send a bulletin\r SP         = Send a personal message\r SR         = Reply to a message\r-- Sysop --\r LOGOUT     = End the sysop login\r SYS        = Sysop login (BayCom procedure)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # ACHAT AMSGS ACLEAR ?\r",
+   "A": "\r # The system does not know this command !\r # ACHAT AMSGS ACLEAR ALIAS ?\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -71,6 +74,11 @@
    "ACLEA": "ACLEAR",
    "ACLEAR": "ACLEAR",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "ALIAS",
+   "ALI": "ALIAS",
+   "ALIA": "ALIAS",
+   "ALIAS": "ALIAS",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "AMSGS",
    "AMS": "AMSGS",
    "AMSG": "AMSGS",
@@ -114,6 +122,10 @@
    "CONNECT": "\r # The system does not know this command !\r",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "CONV",
+   "CONVE": "CONVERS",
+   "CONVER": "CONVERS",
+   "CONVERS": "CONVERS",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "CSTAT",
    "CST": "CSTAT",
@@ -290,7 +302,10 @@
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -323,7 +338,7 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # ACHAT AMSGS ACLEAR ?\r",
+   "A": "\r # The system does not know this command !\r # ACHAT AMSGS ACLEAR ALIAS ?\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -334,6 +349,11 @@
    "ACLEA": "ACLEAR",
    "ACLEAR": "ACLEAR",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "ALIAS",
+   "ALI": "ALIAS",
+   "ALIA": "ALIAS",
+   "ALIAS": "ALIAS",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "AMSGS",
    "AMS": "AMSGS",
    "AMSG": "AMSGS",
@@ -377,6 +397,10 @@
    "CONNECT": "\r # The system does not know this command !\r",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "CONV",
+   "CONVE": "CONVERS",
+   "CONVER": "CONVERS",
+   "CONVERS": "CONVERS",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "CSTAT",
    "CST": "CSTAT",
@@ -553,7 +577,10 @@
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -583,7 +610,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR AMSGS BELL BWSTAT BYE CH CHIST CONV CSTAT \r # EMAIL ENCODER FWDINFO GAME HELP INFO K KM L< L> L@ LANG \r # LB LCSTATUS LINFO LL LM LN LOC LOGOUT MR NAME NEWS OP PATH \r # POKER POPT PRMAIL PSTAT QTH QUIT R RTT SB SP SR SYS UMLAUT \r # USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ACHAT ACLEAR ALIAS AMSGS BELL BWSTAT BYE CH CHIST CONV \r # CSTAT EMAIL ENCODER FWDINFO GAME HELP INFO K KM L< L> L@ \r # LANG LB LCSTATUS LINFO LL LM LN LOC LOGOUT MR NAME NEWS \r # OP PATH POKER POPT PRMAIL PSTAT QTH QUIT R RTT SB SP SR \r # SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -620,6 +647,12 @@
     3,
     false,
     "Converse"
+   ],
+   [
+    "CONVERS",
+    5,
+    false,
+    "Converse (TNN host link)"
    ],
    [
     "PSTAT",
@@ -767,9 +800,15 @@
    ],
    [
     "USER",
-    2,
+    1,
     false,
-    "Get Call DB entry"
+    "Users: connections (TNN), U + tables"
+   ],
+   [
+    "UDB",
+    3,
+    false,
+    "User database: entry or search"
    ],
    [
     "NAME",
@@ -860,6 +899,12 @@
     3,
     false,
     "Poker (Texas Hold'em)"
+   ],
+   [
+    "ALIAS",
+    3,
+    false,
+    "Command aliases / local stations"
    ],
    [
     "SYS",
@@ -1045,6 +1090,7 @@
    "POPT",
    "VERSION",
    "USER",
+   "UDB",
    "NAME",
    "QTH",
    "LOC",
@@ -1062,7 +1108,7 @@
    "CHINFO",
    "SETAXIP"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r USER       = User database: list or one entry\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Multicast --\r CH         = Change the MCast channel\r CHINFO     = Info about your MCast channel\r CHLIST     = MCast channel overview\r SETAXIP    = Show or set your AXIP address\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r USER       = Users: connections of this node (TNN), U + tables\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Multicast --\r CH         = Change the MCast channel\r CHINFO     = Info about your MCast channel\r CHLIST     = MCast channel overview\r SETAXIP    = Show or set your AXIP address\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -1077,6 +1123,11 @@
    "ACLEA": "\r # The system does not know this command !\r",
    "ACLEAR": "\r # The system does not know this command !\r",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "\r # The system does not know this command !\r",
+   "ALI": "\r # The system does not know this command !\r",
+   "ALIA": "\r # The system does not know this command !\r",
+   "ALIAS": "\r # The system does not know this command !\r",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "\r # The system does not know this command !\r",
    "AMS": "\r # The system does not know this command !\r",
    "AMSG": "\r # The system does not know this command !\r",
@@ -1129,6 +1180,10 @@
    "CONNECT": "\r # The system does not know this command !\r",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "\r # The system does not know this command !\r",
+   "CONVE": "\r # The system does not know this command !\r",
+   "CONVER": "\r # The system does not know this command !\r",
+   "CONVERS": "\r # The system does not know this command !\r",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "\r # The system does not know this command !\r",
    "CST": "\r # The system does not know this command !\r",
@@ -1277,7 +1332,10 @@
    "SY": "\r # The system does not know this command !\r",
    "SYS": "\r # The system does not know this command !\r",
    "SYSX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -1321,6 +1379,11 @@
    "ACLEA": "\r # The system does not know this command !\r",
    "ACLEAR": "\r # The system does not know this command !\r",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "\r # The system does not know this command !\r",
+   "ALI": "\r # The system does not know this command !\r",
+   "ALIA": "\r # The system does not know this command !\r",
+   "ALIAS": "\r # The system does not know this command !\r",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "\r # The system does not know this command !\r",
    "AMS": "\r # The system does not know this command !\r",
    "AMSG": "\r # The system does not know this command !\r",
@@ -1373,6 +1436,10 @@
    "CONNECT": "\r # The system does not know this command !\r",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "\r # The system does not know this command !\r",
+   "CONVE": "\r # The system does not know this command !\r",
+   "CONVER": "\r # The system does not know this command !\r",
+   "CONVERS": "\r # The system does not know this command !\r",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "\r # The system does not know this command !\r",
    "CST": "\r # The system does not know this command !\r",
@@ -1521,7 +1588,10 @@
    "SY": "\r # The system does not know this command !\r",
    "SYS": "\r # The system does not know this command !\r",
    "SYSX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -1551,7 +1621,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? BELL BYE CH CHINFO CHLIST EMAIL ENCODER HELP INFO LANG \r # LINFO LOC NAME NEWS OP POPT PRMAIL QTH QUIT SETAXIP UMLAUT \r # USER VERSION WEB ZIP \r\r",
+  "shelp": "\r # ? BELL BYE CH CHINFO CHLIST EMAIL ENCODER HELP INFO LANG \r # LINFO LOC NAME NEWS OP POPT PRMAIL QTH QUIT SETAXIP UDB \r # UMLAUT USER VERSION WEB ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -1588,6 +1658,12 @@
     3,
     false,
     "Converse"
+   ],
+   [
+    "CONVERS",
+    5,
+    false,
+    "Converse (TNN host link)"
    ],
    [
     "PSTAT",
@@ -1735,9 +1811,15 @@
    ],
    [
     "USER",
-    2,
+    1,
     false,
-    "Get Call DB entry"
+    "Users: connections (TNN), U + tables"
+   ],
+   [
+    "UDB",
+    3,
+    false,
+    "User database: entry or search"
    ],
    [
     "NAME",
@@ -1830,6 +1912,12 @@
     "Poker (Texas Hold'em)"
    ],
    [
+    "ALIAS",
+    3,
+    false,
+    "Command aliases / local stations"
+   ],
+   [
     "SYS",
     3,
     false,
@@ -1881,6 +1969,7 @@
    "CONNECT",
    "C!",
    "CONV",
+   "CONVERS",
    "PSTAT",
    "BWSTAT",
    "CSTAT",
@@ -1906,6 +1995,7 @@
    "POPT",
    "VERSION",
    "USER",
+   "UDB",
    "NAME",
    "QTH",
    "LOC",
@@ -1921,6 +2011,7 @@
    "?",
    "GAME",
    "POKER",
+   "ALIAS",
    "SYS",
    "LOGOUT",
    "SEC",
@@ -1941,11 +2032,11 @@
    "IPSTAT",
    "TNLOG"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r ECHO       = Echo: send the text back\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r C!         = Connect without MH path lookup\r CH         = Send a short message to another channel\r CONNECT    = Connect to another station\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r MONITOR    = Monitor: watch the traffic of a port\r PORT       = Ports of this station\r-- MH / heard --\r AXIP       = AXIP MH list\r DXLIST     = DX / tracer alarm list\r LMH        = Long MH list with details\r MH         = MH list: stations heard\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (packets, frames, bytes)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r USER       = User database: list or one entry\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r ATR        = APRS tracer: last results\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- Routing (NET/ROM, FlexNet) --\r DEST       = FlexNet destinations\r L3MHEARD   = Heard NET/ROM nodes (layer 3)\r L4PARMS    = L4 parameters of N- links\r LINKS      = Configured links of this node\r NODES      = NET/ROM nodes known to this node\r PARMS      = Routing parameters\r ROUTES     = Routing links (neighbours)\r ROUTING    = Routing status, circuits and change log (PoPT)\r-- IP --\r ARP        = ARP table (IP address to call)\r IPADDR     = IP address of this node\r IPROUTE    = IP routes of this node\r IPSTAT     = IP statistics\r KERNELIF   = Kernel IP interface (Linux TUN)\r PING       = Ping an IP address over the packet network\r-- Sysop --\r LOGOUT     = End the sysop login\r SEC        = Security system: bans, call blocks, events\r SYS        = Sysop login (BayCom procedure)\r TNLOG      = Telnet access log (sysop)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r ECHO       = Echo: send the text back\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r C!         = Connect without MH path lookup\r CH         = Send a short message to another channel\r CONNECT    = Connect to another station\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r MONITOR    = Monitor: watch the traffic of a port\r PORT       = Ports of this station\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r AXIP       = AXIP MH list\r DXLIST     = DX / tracer alarm list\r LMH        = Long MH list with details\r MH         = MH list: stations heard\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r ATR        = APRS tracer: last results\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- Routing (NET/ROM, FlexNet) --\r DEST       = FlexNet destinations\r L3MHEARD   = Heard NET/ROM nodes (layer 3)\r L4PARMS    = L4 parameters of N- links\r LINKS      = Configured links of this node\r NODES      = NET/ROM nodes known to this node\r PARMS      = Routing parameters\r ROUTES     = Routing links (neighbours)\r ROUTING    = Routing status, circuits and change log (PoPT)\r-- IP --\r ARP        = ARP table (IP address to call)\r IPADDR     = IP address of this node\r IPROUTE    = IP routes of this node\r IPSTAT     = IP statistics\r KERNELIF   = Kernel IP interface (Linux TUN)\r PING       = Ping an IP address over the packet network\r-- Sysop --\r LOGOUT     = End the sysop login\r SEC        = Security system: bans, call blocks, events\r SYS        = Sysop login (BayCom procedure)\r TNLOG      = Telnet access log (sysop)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ARP ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS ARP ?\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -1956,6 +2047,11 @@
    "ACLEA": "ACLEAR",
    "ACLEAR": "ACLEAR",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "ALIAS",
+   "ALI": "ALIAS",
+   "ALIA": "ALIAS",
+   "ALIAS": "ALIAS",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "AMSGS",
    "AMS": "AMSGS",
    "AMSG": "AMSGS",
@@ -2002,6 +2098,10 @@
    "CONNECT": "CONNECT",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "CONV",
+   "CONVE": "CONVERS",
+   "CONVER": "CONVERS",
+   "CONVERS": "CONVERS",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "CSTAT",
    "CST": "CSTAT",
@@ -2221,7 +2321,10 @@
    "TNLO": "\r # The system does not know this command !\r",
    "TNLOG": "\r # The system does not know this command !\r",
    "TNLOGX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -2254,7 +2357,7 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ARP ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS ARP ?\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -2265,6 +2368,11 @@
    "ACLEA": "ACLEAR",
    "ACLEAR": "ACLEAR",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "ALIAS",
+   "ALI": "ALIAS",
+   "ALIA": "ALIAS",
+   "ALIAS": "ALIAS",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "AMSGS",
    "AMS": "AMSGS",
    "AMSG": "AMSGS",
@@ -2311,6 +2419,10 @@
    "CONNECT": "CONNECT",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "CONV",
+   "CONVE": "CONVERS",
+   "CONVER": "CONVERS",
+   "CONVERS": "CONVERS",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "CSTAT",
    "CST": "CSTAT",
@@ -2530,7 +2642,10 @@
    "TNLO": "TNLOG",
    "TNLOG": "TNLOG",
    "TNLOGX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -2560,7 +2675,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR AMSGS ARP ATR AXIP BELL BWSTAT BYE C! CH CHIST \r # CONNECT CONV CSTAT DEST DXLIST ECHO EMAIL ENCODER GAME \r # HELP INFO IPADDR IPROUTE IPSTAT KERNELIF L3MHEARD L4PARMS \r # LANG LCSTATUS LINFO LINKS LMH LOC LOGOUT MH MONITOR \r # NAME NEWS NODES OP PARMS PATH PING POKER POPT PORT PRMAIL \r # PSTAT QTH QUIT ROUTES ROUTING RTT SEC SYS TNLOG UMLAUT \r # USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ACHAT ACLEAR ALIAS AMSGS ARP ATR AXIP BELL BWSTAT BYE C! \r # CH CHIST CONNECT CONV CSTAT DEST DXLIST ECHO EMAIL ENCODER \r # GAME HELP INFO IPADDR IPROUTE IPSTAT KERNELIF L3MHEARD \r # L4PARMS LANG LCSTATUS LINFO LINKS LMH LOC LOGOUT MH \r # MONITOR NAME NEWS NODES OP PARMS PATH PING POKER POPT PORT \r # PRMAIL PSTAT QTH QUIT ROUTES ROUTING RTT SEC SYS TNLOG \r # UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -2597,6 +2712,12 @@
     3,
     false,
     "Converse"
+   ],
+   [
+    "CONVERS",
+    5,
+    false,
+    "Converse (TNN host link)"
    ],
    [
     "PSTAT",
@@ -2744,9 +2865,15 @@
    ],
    [
     "USER",
-    2,
+    1,
     false,
-    "Get Call DB entry"
+    "Users: connections (TNN), U + tables"
+   ],
+   [
+    "UDB",
+    3,
+    false,
+    "User database: entry or search"
    ],
    [
     "NAME",
@@ -2837,6 +2964,12 @@
     3,
     false,
     "Poker (Texas Hold'em)"
+   ],
+   [
+    "ALIAS",
+    3,
+    false,
+    "Command aliases / local stations"
    ],
    [
     "SYS",
@@ -2962,6 +3095,7 @@
    "CONNECT",
    "C!",
    "CONV",
+   "CONVERS",
    "PSTAT",
    "BWSTAT",
    "CSTAT",
@@ -2984,6 +3118,7 @@
    "POPT",
    "VERSION",
    "USER",
+   "UDB",
    "NAME",
    "QTH",
    "LOC",
@@ -2998,16 +3133,17 @@
    "?",
    "GAME",
    "POKER",
+   "ALIAS",
    "SYS",
    "LOGOUT",
    "SEC",
    "MONITOR"
   ],
-  "help": "\r=== Help ===\r-- General --\r //?          = Short help: command names or one line\r //BELL       = Call the sysop\r //BYE        = Bye: disconnect from this station (same as QUIT)\r //ECHO       = Echo: send the text back\r //HELP       = Help: commands and detail pages\r //QUIT       = Quit: disconnect from this station\r-- Node / connect --\r //C!         = Connect without MH path lookup\r //CH         = Send a short message to another channel\r //CONNECT    = Connect to another station\r //CONV       = Converse: enter the local converse (chat) of this station\r //LCSTATUS   = Connected terminal channels (detailed)\r //MONITOR    = Monitor: watch the traffic of a port\r //PORT       = Ports of this station\r-- MH / heard --\r //AXIP       = AXIP MH list\r //DXLIST     = DX / tracer alarm list\r //LMH        = Long MH list with details\r //MH         = MH list: stations heard\r //PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r //BWSTAT     = Band utilization of the last 10 minutes\r //CHIST      = Connect history of the last 30 days\r //CSTAT      = Connect statistics of the last 7 days\r //PSTAT      = Port statistics (packets, frames, bytes)\r //RTT        = Packet round trip time measurement\r-- Info --\r //INFO       = Info text of this station\r //LINFO      = Long info text of this station\r //NEWS       = News of this station\r //POPT       = PoPT banner\r //VERSION    = PoPT version\r-- User data --\r //EMAIL      = Set or show your e-mail address\r //LOC        = Set or show your QTH locator\r //NAME       = Set or show your name\r //PRMAIL     = Set or show your packet radio mail address\r //QTH        = Set or show your QTH (place)\r //USER       = User database: list or one entry\r //WEB        = Set or show your web page\r //ZIP        = Set or show your ZIP code\r-- APRS --\r //ATR        = APRS tracer: last results\r //WX         = Weather stations (APRS)\r-- CLI settings --\r //ENCODER    = Set the text encoding\r //LANG       = Change the language of the CLI texts\r //UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r //GAME       = Games: poker, chess, checkers, mill, four in a row ...\r //POKER      = Poker (Texas Hold'em) against the computer\r-- Sysop --\r //LOGOUT     = End the sysop login\r //SEC        = Security system: bans, call blocks, events\r //SYS        = Sysop login (BayCom procedure)\r //? <cmd> = one line, //HELP <cmd> = details, //HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r //?          = Short help: command names or one line\r //BELL       = Call the sysop\r //BYE        = Bye: disconnect from this station (same as QUIT)\r //ECHO       = Echo: send the text back\r //HELP       = Help: commands and detail pages\r //QUIT       = Quit: disconnect from this station\r-- Node / connect --\r //ALIAS      = Command aliases and local stations\r //C!         = Connect without MH path lookup\r //CH         = Send a short message to another channel\r //CONNECT    = Connect to another station\r //CONV       = Converse: enter the local converse (chat) of this station\r //LCSTATUS   = Connected terminal channels (detailed)\r //MONITOR    = Monitor: watch the traffic of a port\r //PORT       = Ports of this station\r //USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r //AXIP       = AXIP MH list\r //DXLIST     = DX / tracer alarm list\r //LMH        = Long MH list with details\r //MH         = MH list: stations heard\r //PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r //BWSTAT     = Band utilization of the last 10 minutes\r //CHIST      = Connect history of the last 30 days\r //CSTAT      = Connect statistics of the last 7 days\r //PSTAT      = Port statistics (frames, bytes, load)\r //RTT        = Packet round trip time measurement\r-- Info --\r //INFO       = Info text of this station\r //LINFO      = Long info text of this station\r //NEWS       = News of this station\r //POPT       = PoPT banner\r //VERSION    = PoPT version\r-- User data --\r //EMAIL      = Set or show your e-mail address\r //LOC        = Set or show your QTH locator\r //NAME       = Set or show your name\r //PRMAIL     = Set or show your packet radio mail address\r //QTH        = Set or show your QTH (place)\r //UDB        = User database: entry or search\r //WEB        = Set or show your web page\r //ZIP        = Set or show your ZIP code\r-- APRS --\r //ATR        = APRS tracer: last results\r //WX         = Weather stations (APRS)\r-- CLI settings --\r //ENCODER    = Set the text encoding\r //LANG       = Change the language of the CLI texts\r //UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r //GAME       = Games: poker, chess, checkers, mill, four in a row ...\r //POKER      = Poker (Texas Hold'em) against the computer\r-- Sysop --\r //LOGOUT     = End the sysop login\r //SEC        = Security system: bans, call blocks, events\r //SYS        = Sysop login (BayCom procedure)\r //? <cmd> = one line, //HELP <cmd> = details, //HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ALIAS ?\r",
    "AC": "\r # The system does not know this command !\r",
    "ACH": "\r # The system does not know this command !\r",
    "ACHA": "\r # The system does not know this command !\r",
@@ -3018,6 +3154,11 @@
    "ACLEA": "\r # The system does not know this command !\r",
    "ACLEAR": "\r # The system does not know this command !\r",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "ALIAS",
+   "ALI": "ALIAS",
+   "ALIA": "ALIAS",
+   "ALIAS": "ALIAS",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "\r # The system does not know this command !\r",
    "AMS": "\r # The system does not know this command !\r",
    "AMSG": "\r # The system does not know this command !\r",
@@ -3061,6 +3202,10 @@
    "CONNECT": "CONNECT",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "CONV",
+   "CONVE": "CONVERS",
+   "CONVER": "CONVERS",
+   "CONVERS": "CONVERS",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "CSTAT",
    "CST": "CSTAT",
@@ -3200,7 +3345,10 @@
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -3233,7 +3381,7 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ALIAS ?\r",
    "AC": "\r # The system does not know this command !\r",
    "ACH": "\r # The system does not know this command !\r",
    "ACHA": "\r # The system does not know this command !\r",
@@ -3244,6 +3392,11 @@
    "ACLEA": "\r # The system does not know this command !\r",
    "ACLEAR": "\r # The system does not know this command !\r",
    "ACLEARX": "\r # The system does not know this command !\r",
+   "AL": "ALIAS",
+   "ALI": "ALIAS",
+   "ALIA": "ALIAS",
+   "ALIAS": "ALIAS",
+   "ALIASX": "\r # The system does not know this command !\r",
    "AM": "\r # The system does not know this command !\r",
    "AMS": "\r # The system does not know this command !\r",
    "AMSG": "\r # The system does not know this command !\r",
@@ -3287,6 +3440,10 @@
    "CONNECT": "CONNECT",
    "CONNECTX": "\r # The system does not know this command !\r",
    "CONV": "CONV",
+   "CONVE": "CONVERS",
+   "CONVER": "CONVERS",
+   "CONVERS": "CONVERS",
+   "CONVERSX": "\r # The system does not know this command !\r",
    "CONVX": "\r # The system does not know this command !\r",
    "CS": "CSTAT",
    "CST": "CSTAT",
@@ -3426,7 +3583,10 @@
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
-   "U": "\r # The system does not know this command !\r # USER UMLAUT ?\r",
+   "U": "USER",
+   "UD": "UDB",
+   "UDB": "UDB",
+   "UDBX": "\r # The system does not know this command !\r",
    "UM": "UMLAUT",
    "UML": "UMLAUT",
    "UMLA": "UMLAUT",
@@ -3456,7 +3616,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ATR AXIP BELL BWSTAT BYE C! CH CHIST CONNECT CONV CSTAT \r # DXLIST ECHO EMAIL ENCODER GAME HELP INFO LANG LCSTATUS \r # LINFO LMH LOC LOGOUT MH MONITOR NAME NEWS PATH POKER POPT \r # PORT PRMAIL PSTAT QTH QUIT RTT SEC SYS UMLAUT USER VERSION \r # WEB WX ZIP \r\r",
+  "shelp": "\r # ? ALIAS ATR AXIP BELL BWSTAT BYE C! CH CHIST CONNECT CONV \r # CSTAT DXLIST ECHO EMAIL ENCODER GAME HELP INFO LANG LCSTATUS \r # LINFO LMH LOC LOGOUT MH MONITOR NAME NEWS PATH POKER \r # POPT PORT PRMAIL PSTAT QTH QUIT RTT SEC SYS UDB UMLAUT \r # USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -3493,6 +3653,12 @@
     3,
     false,
     "Converse"
+   ],
+   [
+    "CONVERS",
+    5,
+    false,
+    "Converse (TNN host link)"
    ],
    [
     "PSTAT",
@@ -3640,9 +3806,15 @@
    ],
    [
     "USER",
-    2,
+    1,
     false,
-    "Get Call DB entry"
+    "Users: connections (TNN), U + tables"
+   ],
+   [
+    "UDB",
+    3,
+    false,
+    "User database: entry or search"
    ],
    [
     "NAME",
@@ -3727,6 +3899,12 @@
     3,
     false,
     "Poker (Texas Hold'em)"
+   ],
+   [
+    "ALIAS",
+    3,
+    false,
+    "Command aliases / local stations"
    ],
    [
     "SYS",

@@ -17,6 +17,11 @@ class ContextMenu:
         """Fügt ein Menüelement hinzu"""
         self._menu.add_command(label=label, command=lambda: [command(), self._cleanup()])
 
+    def add_check(self, label, variable, command, accelerator=''):
+        """Adds a check entry bound to a Tk variable (e.g. the menu bar on/off, GUI-31)"""
+        self._menu.add_checkbutton(label=label, variable=variable, accelerator=accelerator,
+                                   command=lambda: [command(), self._cleanup()])
+
     def add_separator(self):
         """Fügt einen Separator hinzu"""
         self._menu.add_separator()

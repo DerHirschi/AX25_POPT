@@ -46,15 +46,32 @@ class PoPTCoreTasker:
     # ===================================
     # No GUI Loop/Thread
     def _init_PH_tasker(self):
-        self._tasker_th    = threading.Thread(target=self._tasker)
+        self._tasker_th    = threading.Thread(target=self._tasker, name='core_tasker')
         self._tasker_th.start()
 
     def _tasker(self):
         while self._is_running():
-            self.popt_core_task()
+            try:
+                self.popt_core_task()
+            except Exception as ex:
+                # without GUI this thread is the core's main loop: never let it die on one task
+                log_throttled(logger, logging.ERROR, 'core_tasker_exc',
+                              f"Core-Tasker: task failed: {ex!r}", exc_info=True)
             if not self._is_running():
                 return
             time.sleep(0.25)
+
+    def stop(self, timeout=5.0):
+        """ Joins the own tasker thread (no GUI). is_running must be False already """
+        th = self._tasker_th
+        if th is None or th is threading.current_thread():
+            return True
+        th.join(timeout=timeout)
+        if th.is_alive():
+            logger.error(f"Core-Tasker: thread did not end within {timeout} s")
+            return False
+        logger.info("Core-Tasker: thread ended")
+        return True
 
     # ===================================
     # Main Tasker
@@ -102,6 +119,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._popt_handler.pipe_manager.pipeTool_task)
             self._add_task_to_q(self._gpio_task)
             self._add_task_to_q(self._routing_task)
+            self._add_task_to_q(self._popt_handler.qso_drain_task)
             """"""
             self._task_timer_05sec = time.time() + 0.5
             return True
@@ -116,6 +134,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._tasker_1wire)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
+            self._add_task_to_q(self._converse_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -139,6 +158,7 @@ class PoPTCoreTasker:
             # self._update_remote_monitor_batch_task()
             """"""
             self._add_task_to_q(self._thread_manager().thread_GC_cleanup_task)
+            self._add_task_to_q(self._popt_handler.mon_drop_report_task)
             """"""
             self._task_timer_30sec = time.time() + 30
             return True
@@ -220,6 +240,12 @@ class PoPTCoreTasker:
             return gpio.gpio_tasker_q()
         return False
     ##############################################################
+    def _converse_task(self):
+        """ Converse: PING/timeouts and dialing of host links (DEV-Converse) """
+        converse = self._popt_handler.get_loConverse()
+        if hasattr(converse, 'tick'):
+            converse.tick()
+
     def _CliMon_manager_task(self):
         cliMon_manager = self._cliMon_manager()
         if hasattr(cliMon_manager, 'tasker'):

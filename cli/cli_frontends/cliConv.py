@@ -3,6 +3,8 @@ from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_CONVERSE
 from cli.cli_main.cliMain import DefaultCLI
 from fnc.str_fnc import get_time_delta
 
+# Longest input line; a longer line without CR is passed on in parts (TNN: 2000)
+CONV_MAX_LINE = 2000
 
 
 class ConverseCLI(DefaultCLI):
@@ -13,11 +15,17 @@ class ConverseCLI(DefaultCLI):
     can_sidestop = False
 
     def __init__(self, connection):
+        self._line_buf = b''    # incomplete input line (frames end anywhere)
+        self._left     = False  # left the converse (quit, refused login)
         super().__init__(connection)
         self._converse: LocalConverse = self._port_handler.get_loConverse()
         self._current_channel_id      = 0  # Standardkanal
         ##########
         self._prev_cli = connection.cli
+        # A configured host partner (Ping-Pong link) gets the link CLI instead: no C-text, no login
+        if self._converse.accept_host_link(connection):
+            self._left = True
+            return
         self._connection.cli_type = str(self.cli_name)
         self._port_handler.connection_manager.update_conn_history(connection, disco=False, inter_connect=True)
 
@@ -26,8 +34,9 @@ class ConverseCLI(DefaultCLI):
         self._add_to_converse()
 
     def init(self):
-        """Initialisiert die verfügbaren Kommandos"""
-
+        """ Input is resolved by the converse engine (TNN names and abbreviations).
+        This table only serves registry, rights and help of the CLI framework until the
+        TNN commands are declared there (with DEV-CLI); its entries map to TNN commands. """
         self._command_set = {
             'L': (0, self._cmd_list_channels,   'List available channels',  False),
             'U': (0, self._cmd_list_users,      'List User in channel',     False),
@@ -35,9 +44,36 @@ class ConverseCLI(DefaultCLI):
             'Q': (0, self._cmd_q,               'Quit',                     True),
         }
 
+    def has_left(self) -> bool:
+        """ True after quit or a refused login: no longer the CLI of the connection """
+        return self._left
+
+    def _engine_cmd(self, line: bytes):
+        if not self._converse.on_line(self._connection, line):
+            self._leave_converse(logout=False)
+        return ''
+
+    def _cmd_list_channels(self):
+        return self._engine_cmd(b'/list')
+
+    def _cmd_list_users(self):
+        return self._engine_cmd(b'/who')
+
+    def _cmd_help(self):
+        return self._engine_cmd(b'/help')
+
     def _add_to_converse(self):
-        """Fügt die Verbindung einem Kanal hinzu"""
-        self._converse.add_participant(self._connection)
+        """ Login; refused (e.g. double login) -> back to the previous CLI """
+        try:
+            sysop = bool(self.is_sysop_auth())
+        except Exception:
+            sysop = False
+        ok = self._converse.add_participant(self._connection,
+                                            channel=0,
+                                            encoding=self.cli_encoding[0],
+                                            sysop=sysop)
+        if ok is False:
+            self._leave_converse(logout=False)
 
     def _remove_fm_converse(self):
         self._converse.remove_participant(self._connection)
@@ -46,39 +82,17 @@ class ConverseCLI(DefaultCLI):
         """Entfernt die Verbindung aus einem Kanal"""
         self._converse.remove_participant(self._connection)
 
-    def _cmd_list_users(self):
-        ret = '\r--- User in this Channel ---\r'
-        my_channel = self._converse.get_channel(self._current_channel_id)
-
-        if hasattr(my_channel, 'get_channel_members'):
-            members = my_channel.get_channel_members()
-            for gui_ch, connection in members.items():
-                db_ent = self._user_db.get_entry(connection.to_call_str ,add_new=False)
-                name = db_ent.Name
-                ret += f" {connection.to_call_str} ({name})\r"
-            return ret
-
-        return ' # Error. Channel not Found\r'
-
-    def _cmd_list_channels(self):
-        """Listet alle verfügbaren Kanäle und deren Teilnehmerzahlen auf"""
-        ret = '\r--- Available Channels ---\r'
-        for channel_id, channel in self._converse.get_channels().items():
-            ch_name = channel.get_channel_name()
-            ret += f'Channel {channel_id} ({ch_name}): {channel.get_participant_count()} Member(s)\r'
-        return ret
-
-    def _cmd_help(self):
-        """Zeigt die Hilfe für verfügbare Kommandos an"""
-        ret = '\r--- Converse CLI Commands ---\r'
-        for cmd, (min_len, _, help_text, _) in self._command_set.items():
-            ret += f'/{cmd}: {help_text}\r'
-        return ret
-
     def _cmd_q(self):
         """Beendet die Verbindung"""
+        self._leave_converse()
+        return ''
+
+    def _leave_converse(self, logout=True):
+        """ Back to the previous CLI (after /quit, /bye, /leave of the last channel) """
+        self._left = True
         self._port_handler.connection_manager.update_conn_history(self._connection, disco=True, inter_connect=True)
-        self._remove_fm_converse()
+        if logout:
+            self._remove_fm_converse()
         self._connection.cli      = self._prev_cli
         self._connection.cli_type = str(self._prev_cli.cli_name)
 
@@ -88,8 +102,6 @@ class ConverseCLI(DefaultCLI):
         self.send_output(ret, env_vars=True)
         if not self._connection.cli_type == CLI_TYP_SYSOP:
             self._connection.cli.send_prompt()
-        # self._crone_state_index = 100  # Quit State
-        return ''
 
     #######################################################
     def cli_conn_cleanup(self):
@@ -110,17 +122,33 @@ class ConverseCLI(DefaultCLI):
 
     def _s1(self):
         """Hauptstatus für Eingabeverarbeitung"""
-        #self._software_identifier()
-        self._input = self._raw_input
-        if self._is_prefix():
-            # Kommando erkannt
-            ret = self._find_cmd()
-            self.send_output(ret, self._env_var_cmd)
-        else:
-            # Kein Kommando, Nachricht an Kanal weiterleiten
-            message = self._raw_input.replace(b'\n', b'\r')
-            self._converse.broadcast_to_channel(message, self._connection)
+        if self._left:
+            # Still set as CLI after leaving (e.g. by an older enter_converse_cli()): hand back
+            self._connection.cli      = self._prev_cli
+            self._connection.cli_type = str(self._prev_cli.cli_name)
+            self._prev_cli.cli_exec(self._line_buf + bytes(self._raw_input))
+            self._line_buf = b''
+            return ''
+        lines = self._get_lines(self._raw_input)
+        # Every line on its own, in order; the engine tells commands from text
+        for i, line in enumerate(lines):
+            if self._connection.cli is not self:
+                # /quit switched back to the previous CLI: the rest of the frame belongs to it
+                self._connection.cli.cli_exec(b'\r'.join(lines[i:]) + b'\r')
+                break
+            self._engine_cmd(line)
         return ''
+
+    def _get_lines(self, data: bytes):
+        """ Complete input lines (CR, LF or CRLF); keeps the rest until the next frame.
+        Empty lines are dropped (Enter alone, CRLF split over two frames). """
+        data = self._line_buf + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        parts = data.split(b'\r')
+        self._line_buf = parts.pop()
+        while len(self._line_buf) >= CONV_MAX_LINE:
+            parts.append(self._line_buf[:CONV_MAX_LINE])
+            self._line_buf = self._line_buf[CONV_MAX_LINE:]
+        return [line for line in parts if line]
 
     def _s2(self):
         """Überschreiben, um Quit zu handhaben"""

@@ -1,11 +1,12 @@
 import logging
 import socket
 import time
+from collections import deque
 
 import serial
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
-from ax25.ax25_l2.ax25Kiss import Kiss
+from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
@@ -17,10 +18,42 @@ from fnc.os_fnc import is_linux, is_macos
 _log_close_error = log_close_error      # kept name (tests, local use)
 
 
-class KISSSerial(AX25Port):
+class _KissStreamRx:
+    """ Stream framing for the KISS ports (K1): a read can hold several frames or a part of one.
+        Complete frames wait in a queue, _rx() hands out one per call (port loop: one frame per round). """
+    def _init_kiss_rx(self):
+        self._kiss_deframer = KissDeframer()
+        self._kiss_rx_queue = deque()
+
+    def _reset_kiss_rx(self):
+        self._kiss_deframer.reset()
+        self._kiss_rx_queue.clear()
+
+    def _kiss_feed(self, data: bytes):
+        self._kiss_rx_queue.extend(self._kiss_deframer.feed(data))
+        text = self._kiss_deframer.pop_text()
+        if text:
+            self.tnc_protocol.unknown_kiss_frame(text)
+
+    def _kiss_next_rx(self):
+        while self._kiss_rx_queue:
+            kiss_frame = self._kiss_rx_queue.popleft()
+            de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(kiss_frame)
+            if de_kiss_fr is not None:
+                ret = RxBuf()
+                ret.raw_data    = bytes(de_kiss_fr)
+                ret.kiss_frame  = bytes(kiss_frame)
+                ret.tnc_channel = int(tnc_channel)
+                return ret
+            self.tnc_protocol.unknown_kiss_frame(kiss_frame)
+        return None
+
+
+class KISSSerial(_KissStreamRx, AX25Port):
     def __init__(self, port_id: int, popt_handler):
         super().__init__(port_id, popt_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
+        self._init_kiss_rx()
         if self.is_multi_ch_slave():
             self.init_multi_ch_slave()
 
@@ -106,6 +139,7 @@ class KISSSerial(AX25Port):
 
     def _reinit(self):
         self._close_dev()
+        self._reset_kiss_rx()
         try:
             self.init()
         except Exception as e:
@@ -158,41 +192,34 @@ class KISSSerial(AX25Port):
                 raise AX25DeviceFAIL
 
     def _rx(self):
-        recv_buff = bytearray()
-        while self._loop_is_running and self.device_is_running:
-            #self.port_w_dog = time.time()
+        if self._kiss_rx_queue:
+            return self._kiss_next_rx()
+        if not (self._loop_is_running and self.device_is_running):
+            return None
+        try:
+            # K6: read what is waiting (at least one byte, blocking up to the 0.4 s timeout like before)
             try:
-                recv_buff += self.device.read()
-            except serial.SerialException:
-                # There is no new data from serial port
-                if not recv_buff:
-                    return None
-            except Exception as e:
-                logger.warning(f'Port {self.port_id}: Serial Device Error {e}')
-                try:
-                    # self.init()
-                    self._reinit()
-                    return None
-                except Exception as e:
-                    self.close_device()
-                    logger.error(f"Port {self.port_id}: serial device reinit failed: {e}")
-                    logger.debug(f"Port {self.port_id}: device parameter {self._port_param}")
-                    raise AX25DeviceERROR(e, self)
-
-            if recv_buff:
-                de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
-                if de_kiss_fr is not None:
-                    ret = RxBuf()
-                    ret.raw_data    = bytes(de_kiss_fr)
-                    ret.kiss_frame  = bytes(recv_buff)
-                    ret.tnc_channel = int(tnc_channel)
-                    return ret
-                if self.tnc_protocol.unknown_kiss_frame(recv_buff):
-                    return None
-
-            else:
+                to_read = max(1, int(self.device.in_waiting))
+            except Exception:
+                to_read = 1
+            data = self.device.read(to_read)
+        except serial.SerialException:
+            # There is no new data from serial port
+            return None
+        except Exception as e:
+            logger.warning(f'Port {self.port_id}: Serial Device Error {e}')
+            try:
+                self._reinit()
                 return None
-        return None
+            except Exception as e:
+                self.close_device()
+                logger.error(f"Port {self.port_id}: serial device reinit failed: {e}")
+                logger.debug(f"Port {self.port_id}: device parameter {self._port_param}")
+                raise AX25DeviceERROR(e, self)
+        if not data:
+            return None
+        self._kiss_feed(data)
+        return self._kiss_next_rx()
 
     def _tx_device(self, frame, tnc_channel=0):
         if self.device is None:
@@ -222,10 +249,11 @@ class KISSSerial(AX25Port):
                 raise AX25DeviceERROR
 
 
-class KissTCP(AX25Port):
+class KissTCP(_KissStreamRx, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
+        self._init_kiss_rx()
 
         if self.is_multi_ch_slave():
             if self.multi_ch_tnc.init_multi_channel_tnc():
@@ -243,6 +271,7 @@ class KissTCP(AX25Port):
         if self._loop_is_running:
             # print("KISS TCP INIT")
             logger.info(f'Port {self.port_id}: KISS TCP INIT')
+            self._reset_kiss_rx()       # new connection: no rest of the old stream
             sock_timeout = 0.2
             # self.kiss = b'\x00'
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM)
@@ -319,28 +348,18 @@ class KissTCP(AX25Port):
                 raise AX25DeviceFAIL
 
     def _rx(self):
-        #self.port_w_dog = time.time()
+        if self._kiss_rx_queue:
+            return self._kiss_next_rx()
         try:
-            recv_buff = self.device.recv(999)
+            recv_buff = self.device.recv(4096)
         except socket.timeout:
             return None
         except Exception as e:
             raise AX25DeviceERROR(e, self)
-
-        if recv_buff:
-            #print(recv_buff)
-            de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
-            if de_kiss_fr is not None:
-                ret = RxBuf()
-                ret.raw_data    = bytes(de_kiss_fr)
-                ret.kiss_frame  = bytes(recv_buff)
-                ret.tnc_channel = int(tnc_channel)
-                return ret
-            if self.tnc_protocol.unknown_kiss_frame(recv_buff):
-                return None
+        if not recv_buff:
             return None
-        else:
-            return None
+        self._kiss_feed(recv_buff)
+        return self._kiss_next_rx()
 
     def _tx_device(self, frame, tnc_channel=0):
         try:

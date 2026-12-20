@@ -1,0 +1,123 @@
+"""
+Local interlink: the PoPT stations of this host as targets of a user connection
+(TNN: local hosts of the node; node CLI 'BBS', BBS 'NODE'). Works without NET/ROM routing.
+
+Targets are all stations of the station config. Alias, 'hidden' and 'enabled' come from the
+routing list 'local' if the station is there; the node station gets the node alias.
+A user's local chain holds at most MAX_HOPS local links and no station twice
+(user decision N18, 2026-12-19).
+"""
+from __future__ import annotations
+
+from cfg.logger_config import logger
+from core.routing.config import norm_alias
+from ax25.ax25_netrom.codec import norm_call
+
+MAX_HOPS = 3
+NO_TARGET_CLI = ('', 'NONE', 'NO-CLI', 'NETROM')
+
+
+def local_stations(popt_cfg, routing: dict, node_call: str = '', node_alias: str = '') -> list:
+    """All PoPT stations: dict(call, alias, cli, hidden, enabled), sorted by call."""
+    local = {}
+    for entry in list((routing or {}).get('local', []) or []):
+        if isinstance(entry, dict) and entry.get('call'):
+            local[norm_call(entry.get('call'))] = entry
+    node_call = norm_call(node_call)
+    result = []
+    for call, stat_cfg in dict(popt_cfg.get_stat_CFGs() or {}).items():
+        call = norm_call(call)
+        if not call:
+            continue
+        entry = local.get(call, {})
+        alias = norm_alias(entry.get('alias', ''))
+        if not alias and node_call and call == node_call:
+            alias = norm_alias(node_alias)
+        result.append(dict(call=call, alias=alias,
+                           cli=str((stat_cfg or {}).get('stat_parm_cli', '') or '').upper(),
+                           hidden=bool(entry.get('hidden', False)),
+                           enabled=bool(entry.get('enabled', True))))
+    return sorted(result, key=lambda st: st['call'])
+
+
+def find_station(stations: list, dest: str):
+    """Exact call (SSID 0 = none) or exact alias, no abbreviation. An alias used by more than
+    one station is no target."""
+    dest = str(dest or '').strip().upper()
+    if not dest:
+        return None
+    call = norm_call(dest)
+    for st in stations:
+        if st['call'] == call:
+            return st
+    hits = [st for st in stations if st['alias'] and st['alias'] == dest]
+    return hits[0] if len(hits) == 1 else None
+
+
+def station_str(st: dict) -> str:
+    return f"{st['alias']}:{st['call']}" if st.get('alias') else st['call']
+
+
+def user_chain(conn) -> tuple:
+    """Stations of the user's local chain so far: the station his connection ends in, or the
+    chain of the local link he came in on."""
+    chain = tuple(getattr(conn, 'local_chain', ()) or ())
+    return chain or (norm_call(getattr(conn, 'my_call_str', '')),)
+
+
+def connect(engine, conn, dest: str):
+    """CLI (user connection `conn`, any thread): link the user to the local station `dest`.
+    Returns (uplink session, '') when linked, (None, text) when `dest` is a local station
+    that cannot be linked, (None, '') when `dest` is no local station."""
+    from cfg.popt_config import POPT_CFG
+    stations = local_stations(POPT_CFG, POPT_CFG.get_routing_cfg(), engine.node_call, engine.alias)
+    st = find_station(stations, dest)
+    if st is None:
+        return None, ''
+    fail = f'*** Failure with {station_str(st)}'
+    user = norm_call(getattr(conn, 'to_call_str', ''))
+    here = norm_call(getattr(conn, 'my_call_str', ''))
+    chain = user_chain(conn)
+    why = ''
+    if not st['enabled']:
+        why = 'switched off'
+    elif st['cli'] in NO_TARGET_CLI:
+        why = f"no CLI ({st['cli'] or '-'})"
+    elif st['call'] in chain:
+        why = 'loop'
+    elif len(chain) > MAX_HOPS:
+        why = f'more than {MAX_HOPS} hops'
+    elif getattr(conn, 'is_link', False):
+        why = 'already linked'
+    if why:
+        logger.info(f'Local link {user}>{st["call"]}: refused, {why}')
+        return None, fail
+    from ax25.ax25_netrom.local_link import LocalLinkSession
+    popt = engine.popt
+    port_id = int(getattr(conn, 'port_id', -1))
+    try:
+        target = LocalLinkSession(popt, dest_call=user, own_call=st['call'], port_id=port_id)
+        uplink = LocalLinkSession(popt, dest_call=st['call'], own_call=user, port_id=port_id)
+    except Exception as ex:
+        logger.error(f'Local link {user}>{st["call"]}: cannot create session: {ex}', exc_info=True)
+        return None, fail
+    target._incoming_conn = True
+    target.via_calls = [here] if here else []
+    target.local_chain = chain + (st['call'],)
+    target._start_pending = True
+    uplink.cli_remote = False
+    uplink.cli_uplink = True
+    uplink.dest_alias = st['alias']
+    here_st = find_station(stations, here)
+    uplink.reconnect_str = station_str(here_st) if here_st is not None else here
+    uplink._connect_pending = True
+    target._wire, uplink._wire = uplink, target
+    cm = popt.connection_manager
+    cm.l4_sessions[uplink.uid] = uplink
+    uplink.LINK_Connection, uplink.is_link = conn, True
+    conn.LINK_Connection, conn.is_link = uplink, True
+    cm.l4_sessions[target.uid] = target
+    cm.insert_new_connection_PH(new_conn=target, ind=1)
+    cm.accept_new_connection(target)
+    logger.info(f'Local link {user}>{st["call"]}: connected from {here}, hop {len(chain)}')
+    return uplink, ''

@@ -1,14 +1,26 @@
+from datetime import datetime
+
 from cfg.logger_config import logger
+from cfg.constant import CLI_TYP_BOX
 from cli.cli_help.registry import CliCmd
 from cli.cli_units import fmt_distance
 from cli.cli_modulBase import CliModulBase
+from cli import cli_user_list
+from cli import cli_user_collect
+from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
+
+
+# User-DB fields anyone may see (N10 F7 free list): (key of public_info, Client attribute)
+PUBLIC_FIELDS = (('name', 'Name'), ('qth', 'QTH'), ('loc', 'LOC'), ('zip', 'ZIP'), ('land', 'Land'),
+                 ('home_bbs', 'PRmail'), ('typ', 'TYP'), ('software', 'Software'), ('http', 'HTTP'))
 
 
 class CliCmdUserDB(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
     CLI_CMDS = (
-        CliCmd('USER',   2, 'cmd_user_db_detail', short_key='cmd_help_user_db', area='user'),
+        CliCmd('USER',   1, 'cmd_user',           short='Users: connections (TNN), U + tables', area='node'),
+        CliCmd('UDB',    3, 'cmd_udb',            short='User database: entry or search', area='user'),
         CliCmd('NAME',   1, 'cmd_set_name',       short_key='cmd_help_set_name', area='user'),
         CliCmd('QTH',    3, 'cmd_set_qth',        short_key='cmd_help_set_qth', area='user'),
         CliCmd('LOC',    3, 'cmd_set_loc',        short_key='cmd_help_set_loc', area='user'),
@@ -22,55 +34,99 @@ class CliCmdUserDB(CliModulBase):
         super().__init__(cli_main=cli_main)
 
     # ============================================
-    # USER
-    def cmd_user_db_detail(self):
-        if not self._parameter:
-            # max_lines = 20  # TODO: from parameter
-            db_list = list(self._user_db.db.keys())
-            header = "\r" \
-                     f" USER-DB - {len(db_list)} Calls\r" \
-                     "-------------------------------------------------------------------------------\r"
-            ent_ret = ""
-            db_list.sort()
-            # c = 0
-            # colum_c = 0
-            for call in db_list:
-                ent_ret += f"{call} "
-                """
-                colum_c += 1
-                if colum_c > 6:
-                    ent_ret += "\r"
-                    colum_c = 0
-                    c += 1
-                """
-                """
-                if c >= max_lines:
-                    break
-                """
-            ent_ret = zeilenumbruch(ent_ret)
-            ent_ret += "\r-------------------------------------------------------------------------------\r\r"
-            return header + ent_ret
+    # USER (TNN): connection list, user decision N20
+    def _args(self) -> list:
+        enc = self._get_encoding()
+        return [p.decode(enc[0], 'ignore').strip() for p in self._parameter if p.strip()]
 
-        # -------
-        call_str = self._parameter[0].decode(self._get_encoding()[0], self._get_encoding()[1]).upper()
-        db_ent = self._user_db.get_entry(call_str, add_new=False)
-        if db_ent:
-            header = "\r" \
-                     f"| USER-DB: {call_str}\r" \
-                     "|-------------------\r"
-            ent = db_ent
-            ent_ret = ""
-            for att in dir(ent):
-                if '__' not in att and \
-                        att not in self._user_db.not_public_vars:
-                    if getattr(ent, att):
-                        ent_ret += f"| {att.ljust(10)}: {getattr(ent, att)}\r"
-            ent_ret += "|-------------------\r\r"
-            return header + ent_ret
+    def _sysop(self) -> bool:
+        try:
+            return bool(self._cliMain.is_sysop_auth)
+        except Exception:
+            return False
 
-        return "\r" \
-               f"{self._getTabStr_CLI('cli_no_user_db_ent')}" \
-               "\r"
+    def _head_info(self) -> dict:
+        info = dict(call=self._my_call_str, version='PoPT ' + VER)
+        try:
+            start = self._popt_handler.get_stat_timer()
+            info['uptime'] = (datetime.now() - start).total_seconds()
+        except Exception:
+            pass
+        return info
+
+    def cmd_user(self):
+        args = self._args()
+        sysop = self._sysop()
+        rows = cli_user_collect.collect(self._popt_handler, own_conn=self._connection)
+        lines = cli_user_list.user_list(rows, args, self._head_info(), sysop=sysop,
+                                        short_only=self._cliMain.cli_name == CLI_TYP_BOX)
+        sel = cli_user_list.parse_args(args)
+        call = sel['call']
+        if call and not any(ch in call for ch in '*?'):
+            db = self._db_lines(call)
+            if db:
+                lines = lines[:1] + db + lines[1:]
+        return '\r' + cli_user_list.to_text(lines) + '\r'
+
+    # ============================================
+    # UDB: User-DB entry (free list F7, DEV-UserDB) or search
+    def _public_info(self, call: str):
+        fnc = getattr(self._user_db, 'public_info', None)
+        if callable(fnc):
+            return fnc(call)
+        ent = self._user_db.get_entry(call, add_new=False)
+        if not ent:
+            return None
+        # until DEV-UserDB public_info() is in: same free list, never AXIP/e-mail/rights
+        info = dict(call=str(getattr(ent, 'call_str', call) or call))
+        for key, att in PUBLIC_FIELDS:
+            value = getattr(ent, att, '')
+            if value and isinstance(value, (str, int, float)):
+                info[key] = str(value).replace('\r', ' ').replace('\n', ' ').strip()[:40]
+        dist = getattr(ent, 'Distance', 0)
+        if dist and isinstance(dist, (int, float)) and getattr(ent, 'LOC', ''):
+            info['_dist'] = dist
+        return info
+
+    def _db_lines(self, call: str) -> list:
+        try:
+            info = self._public_info(call)
+        except Exception as ex:
+            logger.debug(f'{self._logTag}UDB {call}: {ex}')
+            return []
+        if not info:
+            return []
+        dist = info.get('_dist') or info.get('distance')
+        return cli_user_list.db_lines(info, fmt_distance(dist).replace(' ', '') if dist else '')
+
+    def _search(self, prefix: str, limit: int = 20):
+        fnc = getattr(self._user_db, 'search', None)
+        if callable(fnc):
+            return fnc(prefix, limit)
+        calls = sorted(c for c in list(self._user_db.db.keys()) if str(c).startswith(prefix))
+        return calls[:limit], len(calls)
+
+    def cmd_udb(self):
+        args = self._args()
+        if not args:
+            return f"\r # User-DB: {len(self._user_db.db)} calls (UDB <call|prefix*>)\r"
+        arg = args[0].upper()
+        if arg.endswith('*') or len(arg) < 3:
+            prefix = arg.rstrip('*')
+            if not prefix:
+                return f"\r # User-DB: {len(self._user_db.db)} calls (UDB <call|prefix*>)\r"
+            calls, total = self._search(prefix, 20)
+            if not calls:
+                return f"\r # {prefix}*: no entry\r"
+            lines = [f'{prefix}*: {total} calls' + (', first 20' if total > len(calls) else '')]
+            lines += zeilenumbruch(' '.join(calls)).replace('\r', '\n').split('\n')
+            return '\r' + cli_user_list.to_text([ln for ln in lines if ln.strip()]) + '\r'
+        lines = self._db_lines(arg)
+        if not lines:
+            return "\r" \
+                   f"{self._getTabStr_CLI('cli_no_user_db_ent')}" \
+                   "\r"
+        return '\r' + cli_user_list.to_text(lines) + '\r'
 
     # ============================================
     # NAME & STR CMD

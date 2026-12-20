@@ -1,0 +1,153 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""SY2 (GUI-37): texts of the selection panel, digi box, and the canvas layout (boxes never overlap)."""
+import unittest
+
+from gui.schema import model as m
+from gui.schema.demo import demo_inputs
+from gui.schema.frame import conn_detail, fmt_duration, pick_detail
+from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas, clip_lines, smaller_size
+
+
+def view():
+    return m.build_view(demo_inputs(1000.0, 1))
+
+
+class TestPanelTexts(unittest.TestCase):
+    def test_duration(self):
+        self.assertEqual(fmt_duration(3725), '01:02:05')
+        self.assertEqual(fmt_duration(None), '')
+
+    def test_conn_detail(self):
+        v = view()
+        conn = next(c for c in v.conns if c.uid == 'T1')
+        text = conn_detail(conn, v, lambda k: k)
+        self.assertIn('MD4DEF', text)
+        self.assertIn('  P4 TELNET\n  → sy_security\n  → sy_host', text)
+        self.assertIn(f'4.0{m.NBSP}kB', text)                         # number and unit stay together
+        self.assertIn('Telnet Port 4: schützt, 1 Sperre', text)
+
+    def test_pick_node_and_edge(self):
+        v = view()
+        self.assertIn('sy_state_warn', pick_detail('node', 'router', v, lambda k: k))
+        edge = pick_detail('edge', 'port:3|security', v, lambda k: k)
+        self.assertIn('UDP', edge)
+        self.assertIn('AXIP Port 3', edge)
+        self.assertEqual(pick_detail('node', 'nothing', v, lambda k: k), '')
+        self.assertEqual(pick_detail('edge', 'a|b', v, lambda k: k), '')
+
+
+class TestSecurityClick(unittest.TestCase):
+    def _frame(self, win):
+        from types import SimpleNamespace as NS
+        from gui.schema.frame import SystemSchemaFrame
+        inputs = demo_inputs(1000.0, 1)
+        shown = []
+        frame = NS(_view=m.build_view(inputs), _win=win, _tr=lambda k: k, _detail_var=NS(set=shown.append))
+        return SystemSchemaFrame._on_pick.__get__(frame), shown
+
+    def test_circle_opens_events_of_its_service(self):
+        calls = []
+        pick, shown = self._frame(type('W', (), {'open_events': lambda self, s: calls.append(s)})())
+        pick('sec', 'port:4|security')
+        self.assertEqual(calls, ['telnet'])
+        self.assertEqual(shown, [])
+
+    def test_circle_without_host_window_shows_detail(self):
+        pick, shown = self._frame(None)
+        pick('sec', 'port:3|security')
+        self.assertIn('AXIP Port 3', shown[0])
+
+
+class TestStrings(unittest.TestCase):
+    def test_every_schema_key_has_dutch(self):
+        """GUI-56: NL for all sy_* keys; a key added later without NL fails here."""
+        from cfg import string_tab_mon as st
+        keys = [k for k in st._DE_EN if k.startswith('sy_')]
+        self.assertEqual([k for k in keys if k not in st._NL_SY and k not in st._TR_MON], [])
+        for k in keys:
+            de, en, nl = st.STR_TABLE_MON[k][:3]
+            self.assertEqual(de.count('{}'), nl.count('{}'), k)
+
+
+class TestTabLoop(unittest.TestCase):
+    """GUI-47: the tab loop is planned again after any error and cancelled with the frame."""
+    def _fake(self, tasker):
+        from types import SimpleNamespace as NS
+        calls = {'after': [], 'cancel': []}
+        fake = NS(_closed=False, _loop_id=None, tasker=tasker, _tab_loop=lambda: None,
+                  after=lambda ms, fnc: calls['after'].append(ms) or 'id-1',
+                  after_cancel=lambda i: calls['cancel'].append(i))
+        return fake, calls
+
+    def test_other_error_keeps_the_loop(self):
+        from gui.schema.frame import SystemSchemaFrame
+
+        def boom():
+            raise ValueError('source')
+        fake, calls = self._fake(boom)
+        with self.assertRaises(ValueError):                 # reported by Tk, not swallowed
+            SystemSchemaFrame._tab_loop(fake)
+        self.assertEqual(calls['after'], [500])
+        self.assertEqual(fake._loop_id, 'id-1')
+
+    def test_destroy_cancels(self):
+        from types import SimpleNamespace as NS
+        from gui.schema.frame import SystemSchemaFrame
+        fake, calls = self._fake(lambda: True)
+        SystemSchemaFrame._tab_loop(fake)
+        SystemSchemaFrame._on_destroy(fake, NS(widget=fake))
+        self.assertEqual(calls['cancel'], ['id-1'])
+        self.assertTrue(fake._closed)
+        SystemSchemaFrame._tab_loop(fake)                  # closed: not planned again
+        self.assertEqual(calls['after'], [500])
+
+
+class TestDigiBox(unittest.TestCase):
+    def test_digi_from_snapshot(self):
+        v = view()
+        self.assertEqual(v.nodes['digi'].state, m.ACTIVE)
+        self.assertIn('P0→P0', v.nodes['digi'].lines)
+
+    def test_digi_without_source(self):
+        inputs = demo_inputs(1000.0, 1)
+        inputs['digi'] = None
+        v = m.build_view(inputs)
+        self.assertEqual(v.nodes['digi'].state, m.NODATA)
+
+    def test_digi_route_not_yet_up(self):
+        inputs = demo_inputs(1000.0, 1)
+        inputs['digi'] = {'active': 1, 'routes': [(1, None, 'TEST02', 'TEST03')]}
+        self.assertIn('P1→?', m.build_view(inputs).nodes['digi'].lines)
+
+
+class TestBoxText(unittest.TestCase):
+    def test_clip_lines(self):
+        self.assertEqual(clip_lines(['Links 3/4  Knoten 57', 'kurz'], 10), 'Links 3/4…\nkurz')
+        self.assertEqual(clip_lines(['abc'], 1), 'abc')               # never below 4 characters
+
+    def test_smaller_font(self):
+        self.assertEqual((smaller_size(9), smaller_size(7), smaller_size(-12), smaller_size(-9), smaller_size(0)),
+                         (8, 7, -11, -9, 8))
+
+    def test_first_sentence(self):
+        self.assertEqual(m.first_sentence('Schutz aktiv. Ruhig: 0 Ereignisse in 1 h.'), 'Schutz aktiv.')
+        self.assertEqual(m.first_sentence('Sicherheitssystem läuft nicht'), 'Sicherheitssystem läuft nicht')
+
+
+class TestLayout(unittest.TestCase):
+    def test_every_model_column_has_a_place(self):
+        self.assertEqual(len(COL_WEIGHTS), max(COL_INDEX.values()) + 1)
+        cols = {n.slot[0] for n in view().nodes.values()}
+        self.assertTrue(cols <= set(COL_INDEX))
+
+    def test_boxes_do_not_overlap(self):
+        for width, height in ((1320, 760), (800, 450)):
+            boxes = list(SchemaCanvas._layout(None, view(), width, height).values())
+            for i, (x1, y1, w1, h1) in enumerate(boxes):
+                for x2, y2, w2, h2 in boxes[i + 1:]:
+                    apart = x1 + w1 <= x2 or x2 + w2 <= x1 or y1 + h1 <= y2 or y2 + h2 <= y1
+                    self.assertTrue(apart, (width, (x1, y1), (x2, y2)))
+
+
+if __name__ == '__main__':
+    unittest.main()

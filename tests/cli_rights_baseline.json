@@ -3,6 +3,7 @@
   "?",
   "ACHAT",
   "ACLEAR",
+  "ALIAS",
   "AMSGS",
   "ARP",
   "ATR",
@@ -17,6 +18,7 @@
   "CHLIST",
   "CONNECT",
   "CONV",
+  "CONVERS",
   "CSTAT",
   "DEST",
   "DXLIST",
@@ -79,6 +81,7 @@
   "SR",
   "SYS",
   "U",
+  "UDB",
   "UMLAUT",
   "USER",
   "VERSION",
@@ -97,6 +100,7 @@
   "QUIT",
   "BYE",
   "CH",
+  "ALIAS",
   "CONV",
   "LCSTATUS",
   "CSTAT",
@@ -147,7 +151,9 @@
   "ACLEAR",
   "PATH",
   "SYS",
-  "LOGOUT"
+  "LOGOUT",
+  "UDB",
+  "CONVERS"
  ],
  "CONV": [
   "L",
@@ -189,7 +195,8 @@
   "VERSION",
   "POPT",
   "HELP",
-  "?"
+  "?",
+  "UDB"
  ],
  "NODE": [
   "QUIT",
@@ -197,6 +204,7 @@
   "ECHO",
   "CONNECT",
   "C!",
+  "ALIAS",
   "CH",
   "CONV",
   "PORT",
@@ -255,7 +263,9 @@
   "PING",
   "KERNELIF",
   "IPSTAT",
-  "SEC"
+  "SEC",
+  "UDB",
+  "CONVERS"
  ],
  "ROUTING": [
   "NODES",
@@ -273,6 +283,7 @@
   "ECHO",
   "CONNECT",
   "C!",
+  "ALIAS",
   "CH",
   "CONV",
   "PORT",
@@ -318,6 +329,8 @@
   "SEC",
   "SYS",
   "LOGOUT",
-  "MONITOR"
+  "MONITOR",
+  "UDB",
+  "CONVERS"
  ]
 }
