@@ -46,6 +46,13 @@ Neu:
   der 6PACK-Spezifikation mit der Kanalnummer gebildet; Linux 6pack.c lässt sie weg. Auf Kanal 0 (ein TNC)
   ist das gleich, bei einem TNC-Ring mit Kanal 1–7 gegen Linux-Gegenstellen weicht es ab. Empfangen werden
   beide Formen.
+- ACHTUNG, geändertes Verhalten auf Funk: PoPT nimmt EAX.25-Verbindungen (AX.25 2.2, Modulo 128) an. Auf ein SABME
+  antwortet PoPT jetzt mit UA statt mit DM; die Verbindung läuft dann mit Folgenummern 0..127, zwei Steuer-Oktetten
+  und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). In allen Frames dieser
+  Verbindung ist Bit 0x40 der Absender-SSID gelöscht (PE1CHL, damit Mitleser und TNN sie erkennen). Ein SABM setzt
+  die Verbindung wieder auf Modulo 8. Abschalten je Port mit parm_eax_mode = 0 (dann DM wie bisher); in den
+  Port-Einstellungen folgt der Schalter. Selbst SABME senden kommt später. Gilt für SABME auch auf bestehenden
+  Verbindungen (Neuaufbau der Verbindung durch die Gegenstelle).
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
@@ -269,6 +276,7 @@ Fixes:
   TNN mit EAX) wiederholte SABME bis zu ihrem eigenen Rückfall. Jetzt fällt sie sofort auf SABM zurück und die
   Verbindung steht schneller. Geändertes Verhalten auf Funk: ein zusätzliches DM-Frame je SABME. Eine Gegenstelle,
   die sich streng an die 2.2-Ablaufbeschreibung hält, wertet DM als Abweisung und bricht ab, statt zurückzufallen.
+  Inzwischen gilt das nur noch mit „EAX.25 aus“ (eax_mode 0); sonst nimmt PoPT SABME an (siehe „Neu“).
 - Ohne GUI lief der Monitorpuffer der GUI voll (niemand liest ihn). Danach stand jede Minute eine
   WARNING „monitor buffer full“ im Log. Ohne GUI wird er jetzt nicht mehr gefüllt; PRP- und
   CLI-Monitor bekommen die Frames weiter.
