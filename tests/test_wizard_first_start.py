@@ -181,8 +181,17 @@ class TestApply(unittest.TestCase):
         run.ctx = _ctx(cfg)
         self.assertTrue(run.finish())
         self.assertEqual(sorted(cfg.ports), [0, 1])
-        self.assertEqual(cfg.ports[0]['parm_PortName'], 'Direwolf')
         self.assertEqual(cfg.ports[0]['parm_TXD'], 250)               # own settings of the port stay
+
+    def test_existing_port_keeps_name_and_baud(self):
+        """ review R18 NIT: name and baud of an existing port stay; localhost = 127.0.0.1 """
+        cfg = _FakeCfg({0: {'parm_PortTyp': 'KISSTCP', 'parm_PortParm': ('localhost', 8001),
+                            'parm_PortName': 'DW', 'parm_baud': 9600}})
+        run = _walk(dict(self.STATE, port_name_m='Direwolf'))
+        run.ctx = _ctx(cfg)
+        self.assertTrue(run.finish())
+        self.assertEqual(sorted(cfg.ports), [0])
+        self.assertEqual((cfg.ports[0]['parm_PortName'], cfg.ports[0]['parm_baud']), ('DW', 9600))
 
     def test_existing_port_keeps_its_data(self):
         """ review R17b S1: stations are only added, multi-master and multicast stay """
@@ -282,7 +291,15 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from cfg.popt_config import POPT_CFG
 mode = sys.argv[2]
-if mode == 'write':        # a config like before the first_setup flag: a station, no flag
+if mode == 'write_port':   # old config with a port only, no station, no flag
+    from cfg.default_config import getNew_port_cfg
+    port = getNew_port_cfg()
+    port.update(parm_PortNr=0, parm_PortName='AXIP', parm_PortTyp='AXIP', parm_PortParm=('0.0.0.0', 10093))
+    POPT_CFG.set_port_CFG_fm_id(0, port)
+    POPT_CFG.save_PORT_CFG_to_file()
+    POPT_CFG._config.pop('first_setup', None)
+    POPT_CFG.save_MAIN_CFG_to_file()
+elif mode == 'write':      # a config like before the first_setup flag: a station, no flag
     from cfg.default_config import getNew_station_cfg
     stat = getNew_station_cfg()
     stat['stat_parm_Call'] = 'MD1ABC'
@@ -314,6 +331,13 @@ class TestOldInstall(unittest.TestCase):
             out = self._py(tmp, 'start')
             self.assertIn('marked True False', out)
             self.assertIn('flag True', self._py(tmp, 'read'))      # saved
+
+    def test_old_install_ports_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            self.assertIn('flag False', self._py(tmp, 'write_port'))
+            self.assertIn('marked True False', self._py(tmp, 'start'))
+            self.assertIn('flag True', self._py(tmp, 'read'))
 
     def test_empty_install_still_asks(self):
         with tempfile.TemporaryDirectory() as tmp:

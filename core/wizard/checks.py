@@ -49,6 +49,17 @@ def check_locator(value, _state=None):
     return None
 
 
+LOCAL_HOST_NAMES = ('localhost', '127.0.0.1', '::1')
+
+
+def same_host(a, b) -> bool:
+    """ Host names equal for a clash check: case and the local names (localhost = 127.0.0.1 = ::1). """
+    a, b = str(a or '').strip().lower(), str(b or '').strip().lower()
+    if a in LOCAL_HOST_NAMES and b in LOCAL_HOST_NAMES:
+        return True
+    return a == b
+
+
 def to_int(value):
     try:
         return int(str(value).strip())

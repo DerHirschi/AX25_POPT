@@ -83,7 +83,8 @@ def port_conflict(state: dict, port_cfgs: dict):
             return port_id
         if typ == 'KISSSER' and other_typ == 'KISSSER' and other[0] == parm[0]:
             return port_id
-        if typ == 'KISSTCP' and other_typ == 'KISSTCP' and (other[0], other[1]) == (parm[0], parm[1]):
+        if typ == 'KISSTCP' and other_typ == 'KISSTCP' and other[1] == parm[1] \
+                and checks.same_host(other[0], parm[0]):
             return port_id
         if typ == 'AX25KERNEL' and other_typ == 'AX25KERNEL' and other[0] == parm[0]:
             return port_id

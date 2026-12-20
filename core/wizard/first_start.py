@@ -153,17 +153,20 @@ def free_port_id(port_cfgs: dict, max_ports: int = 10):
 def build_port_cfg(state: dict, port_id: int, new_cfg: dict, existing: bool = False) -> dict:
     """ new_cfg: getNew_port_cfg(), or the config of the existing port with the same connection.
     Same keys as port_settings/model.collect() sets. existing=True (review R17b S1): the port keeps its
-    stations (the call is only added if missing), its multi-master and multicast settings. """
+    stations (the call is only added if missing), its name, baud, multi-master and multicast settings
+    (review R18 NIT). """
     from cfg.constant import KISSDEVICES
     typ, parm, name, baud = port_values(state)
     call = checks.clean_call(state.get('call'))
     cfg = dict(new_cfg)
     cfg['parm_PortNr'] = port_id
-    cfg['parm_PortName'] = name
     cfg['parm_PortTyp'] = typ
     cfg['parm_PortParm'] = parm
-    cfg['parm_baud'] = baud
     cfg['parm_kiss_is_on'] = typ in KISSDEVICES
+    if not existing or not cfg.get('parm_PortName'):
+        cfg['parm_PortName'] = name
+    if not existing or not cfg.get('parm_baud'):
+        cfg['parm_baud'] = baud
     if existing:
         calls = list(cfg.get('parm_StationCalls') or [])
         if call not in calls:
@@ -216,7 +219,8 @@ def _backup_if_config() -> str:
 def same_port_id(port_cfgs: dict, typ: str, parm: tuple):
     """ Id of a port with the same type and connection (setup run again): it is updated, not doubled. """
     for port_id, port_cfg in sorted((port_cfgs or {}).items()):
-        if port_cfg.get('parm_PortTyp') == typ and tuple(port_cfg.get('parm_PortParm', ()) or ()) == tuple(parm):
+        other = tuple(port_cfg.get('parm_PortParm', ()) or ()) + ('', 0)
+        if port_cfg.get('parm_PortTyp') == typ and other[1] == parm[1] and checks.same_host(other[0], parm[0]):
             return port_id
     return None
 

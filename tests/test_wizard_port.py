@@ -154,6 +154,7 @@ class TestConflicts(unittest.TestCase):
         self.assertIsNone(c({'kind': 'serial', 'serial_dev': '/dev/ttyUSB1'}, ports))
         self.assertEqual(c({'kind': 'modem', 'modem_host': '127.0.0.1', 'modem_port': '8001'}, ports), 1)
         self.assertIsNone(c({'kind': 'modem', 'modem_host': '192.0.2.10', 'modem_port': '8001'}, ports))
+        self.assertEqual(c({'kind': 'modem', 'modem_host': 'localhost', 'modem_port': '8001'}, ports), 1)
         self.assertEqual(c({'kind': 'kernel', 'kernel_iface': 'ax0'}, ports), 2)
         self.assertEqual(c({'kind': 'telnet', 'tn_bind': '0.0.0.0', 'tn_port': '10095'}, ports), 3)
         self.assertIsNone(c({'kind': 'axip', 'axip_port': '10095'}, ports))
