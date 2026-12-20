@@ -30,7 +30,12 @@ def make_port(pid):
     p.dualPort_primaryPort = p.dualPort_secondaryPort = None
     p.dualPort_cfg = {}
     p.dualPort_monitor_buf = []
-    p.dualPort_echoFilter = []
+    p.dualPort_echoFilter = []              # old field (before D0)
+    p.dualPort_echo = OrderedDict()
+    p.tnc_channel = 0
+    p.sent = []
+    p.tx_out = lambda fr, ch=0, p=p: p.sent.append(bytes(fr.data_bytes))
+    p.is_multi_ch_slave = lambda: False
     p.dualPort_lastRX = b''                 # old field (before D0), only for the comparison run
     p.dualPort_seen = OrderedDict()
     p.dualPort_lock = threading.Lock()
@@ -127,6 +132,41 @@ class TestCopyFilter(GroupCase):
             for i in range(50):
                 self.rx(self.prim, frame(f'MD{i % 9 + 1}B{i:02d}'[:6]))
         self.assertLessEqual(len(self.prim.dualPort_seen), 10)
+
+
+
+class TestEchoFilter(GroupCase):
+    def tx(self, port, fr):
+        port._tx_dualPort_handler(fr)
+
+    def test_echo_on_other_port_dropped(self):
+        a = frame('MD1ABC')
+        self.tx(self.prim, a)
+        self.rx(self.sec, a, 0.5)
+        self.assertEqual(self.handled, [])
+
+    def test_b3_tx_on_secondary_object_is_filtered(self):
+        """ B3: tx() on the secondary port object (beacon/UI on its port id); before, its echo passed """
+        a = frame('MD1ABC')
+        self.tx(self.sec, a)
+        self.rx(self.prim, a, 0.5)
+        self.rx(self.sec, a, 0.1)
+        self.assertEqual(self.handled, [])
+
+    def test_b9_echo_after_many_frames_still_filtered(self):
+        """ B9: before, only the last 7 TX frames were kept, without time """
+        first = frame('MD1ABC')
+        self.tx(self.prim, first)
+        for i in range(10):
+            self.tx(self.prim, frame(f'MD{i % 9 + 1}TX{i}'[:6]))
+        self.rx(self.sec, first, 1.0)
+        self.assertEqual(self.handled, [])
+
+    def test_echo_window_ends(self):
+        a = frame('MD1ABC')
+        self.tx(self.prim, a)
+        self.rx(self.sec, a, 4.5)
+        self.assertEqual(len(self.handled), 1)
 
 
 if __name__ == '__main__':

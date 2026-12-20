@@ -14,6 +14,9 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- Dual-Port (künftig Portgruppe): Eigene Aussendungen, die der andere Empfänger hört, werden jetzt sicher
+  ausgefiltert, auch wenn über den Sekundärport gesendet wurde (z. B. Bake) und auch nach vielen Frames in
+  Folge (vorher nur die letzten 7, ohne Zeit). Ein Echo zählt 4 s lang als eigenes Frame.
 - Dual-Port (künftig Portgruppe): Der Doppelfilter merkte sich nur das letzte Frame, ohne Port und ohne Zeit.
   Wiederholte eine Station dasselbe Frame (z. B. SABM nach T1), ging die Wiederholung als „doppelt“ verloren; kam
   zwischen zwei Kopien ein anderes Frame, wurde die Kopie zweimal verarbeitet (REJ, doppelter Digi). Jetzt gilt ein

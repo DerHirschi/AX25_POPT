@@ -23,6 +23,9 @@ from core.security import get_security
 # frame (user decision N35 F3: 1.5 s, settable 0.2-5 s); upper bound of remembered frames
 DUALPORT_DEDUP_MS  = 1500
 DUALPORT_SEEN_MAX  = 4096
+# own TX heard back (KISS buffer, TXD, SDR latency) within this window is an echo; at most this many kept
+DUALPORT_ECHO_MS   = 4000
+DUALPORT_ECHO_MAX  = 1024
 
 # TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
@@ -88,7 +91,7 @@ class AX25Port(object):
         self.dualPort_secondaryPort = None
         self.dualPort_seen          = OrderedDict()     # Prim: raw frame -> [t_first, {port_id}] (copy filter)
         self.dualPort_lock          = threading.Lock()  # Prim: both port threads use the filters
-        self.dualPort_echoFilter    = []   # Prim
+        self.dualPort_echo          = OrderedDict()     # Prim: own TX raw frame -> t_tx (echo filter)
         self.dualPort_cfg           = {}
         self.dualPort_monitor_buf   = []   # TODO: Threadlock
         """ MCast Server """
@@ -829,8 +832,8 @@ class AX25Port(object):
         if not all((self.dualPort_primaryPort, self.dualPort_secondaryPort)):
             return False
         frame_raw = bytes(ax25_frame.data_bytes)
-        # DualPort Echo Filter
-        if frame_raw in self.dualPort_primaryPort.dualPort_echoFilter:
+        # DualPort Echo Filter: own TX heard by a receiver of the group
+        if self.dualPort_primaryPort.dualPort_is_echo(frame_raw):
             return True
         # DualPort copy filter: same frame from the other port within the window
         if self.dualPort_primaryPort.dualPort_is_copy(frame_raw, self.port_id):
@@ -858,15 +861,14 @@ class AX25Port(object):
         tx_port = self.get_dualPort_txPort(frame.to_call.call_str)
         if tx_port.is_multi_ch_slave():
             if hasattr(tx_port.multi_ch_tnc.multi_ch_master_port, 'tx_out'):
-                self.dualPort_echoFilter.append(bytes(frame.data_bytes))
-                self.dualPort_echoFilter = self.dualPort_echoFilter[-7:]
+                self.dualPort_primaryPort.dualPort_echo_add(bytes(frame.data_bytes))
                 tx_port.multi_ch_tnc.multi_ch_master_port.tx_out(frame, tx_port.tnc_channel)
                 return True
             logger.error(self._logTag + "Multi Channel: Master Port not available")
             return True
         tx_port.tx_out(frame, tx_port.tnc_channel)
-        self.dualPort_echoFilter.append(bytes(frame.data_bytes))
-        self.dualPort_echoFilter = self.dualPort_echoFilter[-7:]
+        # always into the PRIMARY's filter, also when tx() ran on the secondary port object (B3)
+        self.dualPort_primaryPort.dualPort_echo_add(bytes(frame.data_bytes))
         return True
 
     def _tx_handler(self):
@@ -1012,6 +1014,29 @@ class AX25Port(object):
             while len(seen) > DUALPORT_SEEN_MAX:
                 seen.popitem(last=False)
             return False
+
+    def _dualPort_echo_prune(self, now: float):
+        window = float(self.dualPort_cfg.get('echo_ms', DUALPORT_ECHO_MS)) / 1000
+        echo = self.dualPort_echo
+        while echo and (now - next(iter(echo.values())) > window or len(echo) > DUALPORT_ECHO_MAX):
+            echo.popitem(last=False)
+
+    def dualPort_echo_add(self, frame_raw: bytes):
+        """ Primary: remember an own TX frame for the echo filter (time window 'echo_ms', default 4 s) """
+        now = time.time()
+        with self.dualPort_lock:
+            self.dualPort_echo.pop(frame_raw, None)
+            self.dualPort_echo[frame_raw] = now
+            self._dualPort_echo_prune(now)
+
+    def dualPort_is_echo(self, frame_raw: bytes) -> bool:
+        """
+        Primary: True if frame_raw is an own TX frame heard back within the window, on any port of the
+        group. Before: the last 7 TX frames without time, kept on the port object tx() ran on (B3, B9).
+        """
+        with self.dualPort_lock:
+            self._dualPort_echo_prune(time.time())
+            return frame_raw in self.dualPort_echo
 
     def reset_dualPort(self):
         """ Called fm PortHandler """
