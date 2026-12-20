@@ -18,6 +18,7 @@ from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
+from cfg.web_cfg import getNew_web_cfg, normalize_web_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -145,6 +146,9 @@ class Main_CFG:
             ##########################
             # -- Security (IP bans, core/security)
             'security': getNew_security_cfg,
+            ##########################
+            # -- Web interface (cfg/web_cfg.py, DEV-Web); local only, never written remotely
+            'web': getNew_web_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -340,6 +344,16 @@ class Main_CFG:
     @_locked
     def set_db_maint_cfg(self, maint_cfg: dict):
         self._config['db_maint_cfg'] = normalize_db_maint_cfg(maint_cfg)
+
+    # Web interface (cfg/web_cfg.py, PLAN_WEB §3.9)
+    def get_web_cfg(self) -> dict:
+        """ {'bbs': {...}, 'sys': {...}}, a normalized copy """
+        return normalize_web_cfg(self._config.get('web', {}))
+
+    @_locked
+    def set_web_cfg(self, web_cfg: dict):
+        """ Normalized and stored. Local settings only: the remote admin never calls this. """
+        self._config['web'] = normalize_web_cfg(web_cfg)
 
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:

@@ -156,6 +156,10 @@ Neu:
   db_cfg) statt fest im Code. Beim ersten Start werden die bisherigen Werte übernommen, PoPT
   startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
   für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
+- Konfiguration: neuer Bereich für die Web-Oberfläche (BBS-Web und System-Web, Schlüssel web). Ab Werk
+  ist alles aus und nur auf 127.0.0.1. "Ohne TLS erlauben" gibt es je Bereich, ist ab Werk aus und lässt
+  sich nur lokal setzen: Ein Import übernimmt diesen Schalter nie, der Fernzugriff (PRP) ändert den
+  Bereich nicht. Export-Bereich "Web-Oberfläche"; mit "Adressen weglassen" fehlen Adresse und Hostnamen.
 Fixes:
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
