@@ -106,5 +106,15 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(NullSecurity().login_wait('prp', CALL), 0.0)
 
 
+class TestGuiModel(unittest.TestCase):
+    def test_rows(self):
+        from gui.security import model
+        rows = model.login_wait_rows({'login_waits': [{'service': 'prp', 'call': CALL, 'fails': 6, 'left': 59.0}]},
+                                     s=lambda key: key)
+        self.assertEqual(rows[0][0], f'prp|{CALL}')
+        self.assertEqual(rows[0][1][:3], (CALL, 'sec_svc_prp', '6'))
+        self.assertEqual(model.login_wait_rows({}), [])
+
+
 if __name__ == '__main__':
     unittest.main()

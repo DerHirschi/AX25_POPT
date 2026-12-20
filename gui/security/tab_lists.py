@@ -251,6 +251,15 @@ class CallsTab(ttk.Frame):
         self._detail.pack(fill=tk.BOTH, expand=True)
         self._ban_ip_btn = ttk.Button(right, text=tr('sec_btn_ban_ip'), command=self._ban_ip)
         self._ban_ip_btn.pack(anchor='e', pady=(6, 0))
+        # calls that wait after failed logins (login_guard, review L25) - over radio too
+        waits = ttk.LabelFrame(right, text=tr('sec_login_waits'), padding=6)
+        waits.pack(fill=tk.X, pady=(10, 0))
+        self._waits = _tree(waits, [('call', tr('sec_col_call'), 80), ('service', tr('sec_col_service'), 90),
+                                    ('fails', tr('sec_col_fails'), 50, tk.E), ('left', tr('sec_col_left'), 60, tk.E)],
+                            height=4)
+        self._waits.pack(fill=tk.X)
+        self._waits_empty = ttk.Label(waits, text=tr('sec_no_login_waits'), wraplength=300, justify=tk.LEFT)
+        ttk.Button(waits, text=tr('sec_btn_login_unlock'), command=self._login_unlock).pack(anchor='e', pady=(4, 0))
         danger = danger_frame(right, tr('sec_danger'))
         danger.pack(fill=tk.X, pady=(10, 0))
         ttk.Button(danger, text=tr('sec_btn_unblock_call'), command=self._unblock).pack(fill=tk.X, pady=2)
@@ -261,6 +270,12 @@ class CallsTab(ttk.Frame):
         self._calls = {f"{c.get('port_id')}|{c.get('call')}": c for c in calls}
         self._bans = snap.get('bans', [])
         self._tree.set_rows(model.call_rows(calls))
+        rows = model.login_wait_rows(snap)
+        self._waits.set_rows(rows)
+        if rows:
+            self._waits_empty.pack_forget()
+        else:
+            self._waits_empty.pack(anchor='w', before=self._waits)
         if calls:
             self._empty.pack_forget()
         else:
@@ -291,6 +306,15 @@ class CallsTab(ttk.Frame):
             self._call.set(entry.get('call', ''))
             self._state.set(entry.get('state', 1))
         self._form_for = iid
+
+    def _login_unlock(self):
+        iid = self._waits.selected()
+        if not iid:
+            self._win.set_status(tr('sec_select_login_wait'), 'knock')
+            return
+        service, _sep, call = iid.partition('|')
+        self._win.submit(self._win.admin.login_unlock, service, call, source='GUI',
+                         done_text=tr('sec_done_login_unlock').format(call))
 
     def _ports_arg(self):
         text = self._ports.get().strip()
