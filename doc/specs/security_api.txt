@@ -139,7 +139,8 @@ Grundregeln
   sec.login_wait(service, call) -> float          (Review L25)
       Sekunden, bis der nächste Login-Versuch von call geprüft werden darf
       (0.0 = jetzt). Gespeist aus report(…, 'login_fail'|'login_ok',
-      call=…) – report_conn tut das –, je (Dienst, Rufzeichen), auch ohne IP
+      call=…) – report_conn tut das –, je (Dienst, Grundrufzeichen ohne SSID;
+      alle SSIDs teilen eine Wartezeit), auch ohne IP
       (Funk). Nach 5 Fehlversuchen 30 s, je weiterer Fehlversuch doppelt,
       höchstens 15 min; nach 1 h ohne Fehlversuch vergessen. Wartezeit statt
       harter Sperre (Rufzeichen sind fälschbar, N43f). Während der Wartezeit

@@ -78,11 +78,11 @@ class TestSecCli(SecCliEnv):
         node = make_node_cli()
         self.assertIn('No login waits', self.run_sec(node, 'WAITS'))
         for _ in range(6):
-            self.eng.report('prp', '', 'login_fail', call='MD2PRP')
+            self.eng.report('prp', '', 'login_fail', call=f'MD2PRP-{_}')
         out = self.run_sec(node, 'W')
         self.assertIn('MD2PRP', out)
         self.assertIn('prp', out)
-        self.assertIn('lifted (prp)', self.run_sec(node, 'UNLOCK md2prp'))
+        self.assertIn('lifted (prp)', self.run_sec(node, 'UNLOCK md2prp-7'))       # any SSID
         self.assertEqual(self.eng.login_wait('prp', 'MD2PRP'), 0)
         self.assertIn('has no login wait', self.run_sec(node, 'UNLOCK MD2PRP'))
         self.assertEqual(self.eng._audit[-1]['detail']['source'], 'CLI MD8TES')

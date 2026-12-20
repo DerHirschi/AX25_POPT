@@ -8,7 +8,8 @@ attempt:
     wait = sec.login_wait('prp', call)      # seconds; 0.0 = check the attempt now
 
 After FREE failures the next attempt waits BASE seconds, every further failure doubles the wait up to
-MAXIMUM; after FORGET seconds without a failure the call starts again. A wait instead of a hard lock: calls are easy to fake on
+MAXIMUM; after FORGET seconds without a failure the call starts again. Counted per base call: all
+SSIDs share one wait. A wait instead of a hard lock: calls are easy to fake on
 radio, a stranger must not be able to lock the real station out for long (N43f). The sysop sees the
 waiting calls (snapshot 'login_waits') and can lift a wait (admin.login_unlock). Same values as the
 LoginBackoff of the web interface. Thread-safe, bounded, no I/O.
@@ -37,7 +38,8 @@ class LoginGuard:
 
     @staticmethod
     def key(service: str, call: str):
-        return str(service), str(call or '').strip().upper()[:12]
+        """ Base call without SSID: a new SSID must not start a fresh count (all SSIDs of a station). """
+        return str(service), str(call or '').strip().upper().split('-')[0][:12]
 
     def _delay(self, count: int) -> float:
         over = count - self.free

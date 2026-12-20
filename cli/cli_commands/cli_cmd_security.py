@@ -153,7 +153,7 @@ class CliCmdSecurity(CliModulBase):
     def _unlock(self, sec, args, snap) -> str:
         if not args:
             return '\r # SEC UNLOCK <call> [service]\r'
-        call = norm_call(args[0])
+        call = norm_call(args[0]).split('-')[0]               # waits are kept per base call
         admin = getattr(sec, 'admin', None)
         if not call or admin is None or not hasattr(admin, 'login_unlock'):
             return '\r # SEC UNLOCK <call> [service]\r'

@@ -106,6 +106,18 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(NullSecurity().login_wait('prp', CALL), 0.0)
 
 
+class TestBaseCall(unittest.TestCase):
+    def test_ssid_change_does_not_reset(self):
+        clock = [1000.0]
+        guard = LoginGuard(clock=lambda: clock[0])
+        for ssid in range(1, 7):                                    # a new SSID for every attempt
+            guard.fail('prp', f'{CALL}-{ssid}')
+        self.assertGreater(guard.wait('prp', CALL), 0)
+        self.assertEqual(guard.wait('prp', f'{CALL}-15'), guard.wait('prp', CALL))
+        self.assertEqual(guard.waiting()[0]['call'], CALL)
+        self.assertTrue(guard.unlock('prp', f'{CALL}-3'))
+        self.assertEqual(guard.wait('prp', CALL), 0)
+
 class TestGuiModel(unittest.TestCase):
     def test_rows(self):
         from gui.security import model
