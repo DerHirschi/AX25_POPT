@@ -127,7 +127,7 @@ def _prompt_rest(line: str, expected_call: str):
     base = str(expected_call or '').upper().split('-')[0]
     if not base:
         return None
-    # TNN aliases may contain '-' (e.g. 'DB0XX-GW'); max. 6 in TNN, 9 allowed here
+    # TNN aliases may contain '-' (e.g. 'MD2-GW'); max. 6 in TNN, 9 allowed here
     match = re.match(r'^\s*(?:' + _ALIAS + r':)?' + re.escape(base) +
                      r'(?:-\d{1,2})?(?::' + _ALIAS + r')?>\s*', line.upper())
     if match:
