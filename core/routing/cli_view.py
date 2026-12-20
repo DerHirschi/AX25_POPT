@@ -16,6 +16,7 @@ import time
 from ax25.ax25_netrom.codec import norm_call, split_call
 from cfg.logger_config import logger
 from cfg.units import distance_unit, fmt_distance, to_display_distance
+from core.routing.routing_db import CLI_WAIT, read_lock
 from core.routing.constants import (
     DG, VC, VC_FAR, DIRTY, INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES,
 )
@@ -164,7 +165,7 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
     args = str(args or '').strip()
     flt = parse_nodes_filter(args) if args else None
     db = engine.db
-    with db.lock:
+    with read_lock(db, 'cli', CLI_WAIT):
         if args and flt is None and args != '*':
             return _show_one_node(engine, args, options)
         show_all = args == '*' or flt is not None
@@ -394,7 +395,7 @@ def putrou(engine, peer, printver: bool) -> str:
 
 
 def show_routes(engine, printver: bool = False) -> str:
-    with engine.db.lock:
+    with read_lock(engine.db, 'cli', CLI_WAIT):
         return _routes_head(engine, printver) + ''.join(
             putrou(engine, peer, printver) for peer in engine.db.peers)
 
@@ -402,7 +403,7 @@ def show_routes(engine, printver: bool = False) -> str:
 def show_routes_via(engine, call: str) -> str:
     """ROUTESMODVIANODES: one link and all nodes routed over it."""
     db = engine.db
-    with db.lock:
+    with read_lock(db, 'cli', CLI_WAIT):
         peer = db.find_peer(call)
         if peer is None:
             return _routes_head(engine, False) + 'Call does not stand in the links List!\r'
@@ -433,7 +434,7 @@ def l4para_text(peer) -> str:
 # ---- LINKS ------------------------------------------------------------------------
 def show_links(engine, sysop: bool) -> str:
     db = engine.db
-    with db.lock:
+    with read_lock(db, 'cli', CLI_WAIT):
         text = 'Syntax: L +/- TYP PORT ALIAS:CALL[-*] [Digi1 [Digi2]] [INFO=<text>]\r' if sysop else ''
         peers = list(db.peers)
         text += f'Links of {node_id(engine)} ({len(peers)}/32)\r'
@@ -495,7 +496,7 @@ def show_l3heard(engine, args: str = '') -> str:
             mask, num = args.upper(), heard.max
         else:
             call, num = norm_call(args), heard.max
-    with engine.db.lock:
+    with read_lock(engine.db, 'cli', CLI_WAIT):
         entries = heard.newest_first()
         text = f'{node_id(engine)}> MHEARD ({len(heard.entries)}/{heard.max})\r'
         text += 'Date     Time  Port                Rx         Tx    Call\r'

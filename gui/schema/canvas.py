@@ -25,7 +25,17 @@ COL_INDEX = {0: 0, 1: 2, 2: 3, 3: 4, 4: 6}
 HEADER_H, LEGEND_H = 34, 30
 MIN_W, MIN_H = 900, 520     # requested size of the canvas
 COMPACT_W, COMPACT_H = 640, 400     # below: compact boxes (title and state only)
-TEXT_Y = 23                          # first text line below the box title
+TEXT_Y = 21                          # first text line below the box title
+BOX_SCALE = 0.90                     # GUI-49: boxes ~10 % narrower than their column, wider gaps for the lines
+
+
+def smaller_size(size: int) -> int:
+    """One step smaller font: points (> 0) minus 1, pixels (< 0) one pixel less; never below 7 pt / 9 px."""
+    if size > 0:
+        return max(7, size - 1)
+    if size < 0:
+        return min(-9, size + 1)
+    return 8
 
 
 def clip_lines(lines, max_chars: int) -> str:
@@ -67,13 +77,17 @@ class SchemaCanvas(tk.Canvas):
         self._texts: Dict[str, int] = {}        # node id -> text item of its lines
         self._chars: Dict[str, int] = {}        # node id -> characters that fit in one line of its box
         self._rows: Dict[str, int] = {}         # node id -> text lines that fit in its box
+        self._labels: Dict[tuple, list] = {}
+        self._widths: Dict[str, float] = {}     # node id -> pixels for one text line
         self._line_h = 15
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
         base = tkfont.nametofont('TkFixedFont')
+        small = smaller_size(int(base.actual('size')))       # GUI-49: one step smaller, more room for lines
         self._f_text = base.copy()
+        self._f_text.configure(size=small)
         self._f_title = base.copy()
-        self._f_title.configure(weight='bold')
+        self._f_title.configure(size=small, weight='bold')
         self._f_mark = base.copy()
         self._f_mark.configure(size=30, weight='bold')
         self.bind('<Configure>', lambda _e: self.redraw(force=True))
@@ -108,7 +122,7 @@ class SchemaCanvas(tk.Canvas):
         starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
         row_h = (height - HEADER_H - LEGEND_H) / rows
         compact = width < COMPACT_W or height < COMPACT_H
-        box_w = min(220.0, unit - 10)
+        box_w = min(190.0, (unit - 10) * BOX_SCALE)
         most = max([1] + [len(n.lines) for n in view.nodes.values()])
         box_h = min(row_h - 12, 40.0 if compact else TEXT_Y + most * line_h + 6)   # room for every line
         boxes = {}
@@ -146,6 +160,8 @@ class SchemaCanvas(tk.Canvas):
         self._texts.clear()
         self._chars.clear()
         self._rows.clear()
+        self._widths.clear()
+        self._labels = {}               # (port id, side) -> protocols already written beside it
         c = colors(self, self._style)
         if self._demo:
             c = demo_colors(c)
@@ -174,7 +190,8 @@ class SchemaCanvas(tk.Canvas):
             la, lb = ends[(e.a, sa)], ends[(e.b, sb)]
             p1 = self._anchor(boxes[e.a], sa, la.index(e), len(la))
             p2 = self._anchor(boxes[e.b], sb, lb.index(e), len(lb))
-            self._draw_edge(e, p1, p2, sa, c, (e.a, e.b) in on_path, la.index(e))
+            detour = self._detour(e, boxes, la.index(e), sa)
+            self._draw_edge(e, p1, p2, sa, c, (e.a, e.b) in on_path, la.index(e), detour)
         for node in view.nodes.values():
             self._draw_node(node, boxes[node.id], c, node.id in self._path, compact)
         self._draw_header(view, width, c)
@@ -183,10 +200,28 @@ class SchemaCanvas(tk.Canvas):
             self.create_text(width / 2, height / 2, text=self._tr('sy_demo_mark'), angle=18, fill=c['dim'],
                              font=self._f_mark)
 
-    def _draw_edge(self, e: m.SchemaEdge, p1, p2, side: str, c: dict, selected: bool, lane: int = 0):
+    @staticmethod
+    def _detour(e: m.SchemaEdge, boxes: dict, lane: int, side: str):
+        """Security line of a radio-side port (TNC-EMU server, GUI-48): through the gap above the port's own
+        row and into the security box from below - a straight run would start beside another port box."""
+        if e.b != 'security' or side != 'r' or not e.a.startswith('port:'):
+            return None
+        ax, ay, _aw, _ah = boxes[e.a]
+        sx, sy, sw, sh = boxes['security']
+        if ay <= sy + sh:               # port not below the security box: the normal route is clear
+            return None
+        return ay - 6, sx + sw / 2 + 8 * lane, sy + sh
+
+    def _draw_edge(self, e: m.SchemaEdge, p1, p2, side: str, c: dict, selected: bool, lane: int = 0,
+                   detour=None):
         (x1, y1), (x2, y2) = p1, p2
         outer = e.a.startswith(('port:', 'mcast', 'aprsis', 'more:'))
-        if side in 'lr' and outer:
+        if detour is not None:
+            gap_y, xs, ys = detour
+            xm = x1 + 30 + 6 * lane
+            pts = (x1, y1, xm, y1, xm, gap_y, xs, gap_y, xs, ys)
+            mid = (x1 + 14, y1)
+        elif side in 'lr' and outer:
             # outer lines: own lane right next to their port box, the security circle on the stub before it,
             # so lines of several ports neither cross the stage boxes nor hide each other's circles
             sign = 1 if side == 'r' else -1
@@ -209,10 +244,12 @@ class SchemaCanvas(tk.Canvas):
             self.create_line(*pts, fill=c['sel'], width=width + 7, tags=tag)
         arrow = None if e.state in (m.OFF, m.NODATA) or e.arrow == 'none' else e.arrow
         self.create_line(*pts, fill=col, width=width, dash=dash, arrow=arrow, arrowshape=(8, 10, 3), tags=tag)
-        if e.proto and (not outer or lane == 0):     # one label per port side, not one per line
-            if outer:       # beside the port box, above the stub
-                anchor = 'sw' if side == 'r' else 'se'
-                px, py = x1 + (3 if side == 'r' else -3), y1 - 10
+        if e.proto and (not outer or e.proto not in self._labels.setdefault((e.a, side), [])):
+            if outer:       # each protocol once per port side: above the top stub, below any lower one
+                below = lane > 0
+                self._labels[(e.a, side)].append(e.proto)
+                anchor = ('nw' if side == 'r' else 'ne') if below else ('sw' if side == 'r' else 'se')
+                px, py = x1 + (3 if side == 'r' else -3), y1 + (10 if below else -10)
             else:
                 anchor, px, py = 'sw', mid[0] + 6, mid[1] - 12
             self.create_text(px, py, text=e.proto, anchor=anchor, fill=c['fg'], font=self._f_text, tags=tag)
@@ -247,14 +284,24 @@ class SchemaCanvas(tk.Canvas):
                          tags=tag)
         if not compact:
             self._chars[node.id] = int((w - 12) / max(1, self._f_text.measure('0')))
+            self._widths[node.id] = w - 12
             self._rows[node.id] = int((h - TEXT_Y - 2) / self._line_h)
             self._texts[node.id] = self.create_text(x + 7, y + TEXT_Y, text=self._box_text(node),
                                                     anchor='nw',
                                                     fill=c['fg'], font=self._f_text, tags=tag)
 
     def _box_text(self, node: m.SchemaNode) -> str:
-        # only the lines that fit inside the frame (a small window drops the last ones, never overlaps)
-        return clip_lines(node.lines[:max(1, self._rows.get(node.id, 4))], self._chars.get(node.id, 40))
+        # only the lines that fit inside the frame (a small window drops the last ones, never overlaps);
+        # each line cut by its real width in pixels, '…' only when it really does not fit
+        room = self._widths.get(node.id, 400)
+        out = []
+        for line in node.lines[:max(1, self._rows.get(node.id, 4))]:
+            if self._f_text.measure(line) > room:
+                while len(line) > 1 and self._f_text.measure(line + '…') > room:
+                    line = line[:-1]
+                line += '…'
+            out.append(line)
+        return '\n'.join(out)
 
     def _header_text(self, view: m.SchemaView) -> str:
         h = view.header

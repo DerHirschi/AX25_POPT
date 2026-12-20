@@ -8,19 +8,80 @@ Rules (user N23, contracts in DEV-GUI/STATUS.md):
   and the model shows "no data" for it instead of guessing;
 - only the fields the schema shows are copied: no addresses (collect() rows carry 'host' for AXIP/Telnet,
   that field is never taken over).
+- GUI-54 (hotfix): the Tk thread never waits for the core. Sources that take core locks (connections:
+  collect() -> engine.user_rows() holds db.lock) run in a daemon thread of their own, the Tk thread only
+  takes their last result. Every other source is timed: one slower than SLOW_S is logged and skipped
+  for SKIP_TICKS ticks (its last value is shown meanwhile).
 """
+import threading
 import time
 from datetime import datetime
 from typing import Callable, Optional
 
 ROUTING_PARTS = ('status', 'peers')
-SEC_FIELDS = ('service', 'port_id', 'level', 'alarm', 'sentence')
+SEC_FIELDS = ('service', 'port_id', 'proto', 'level', 'alarm', 'sentence')
 APRS_FIELDS = ('igate', 'rf_to_is', 'is_to_rf', 'is_to_rf_locked', 'rf_to_is_pkts', 'is_to_rf_pkts', 'beacon',
                'digi', 'rx_per_min')
 LINK_UP = ('up', 'static')
 # path tokens of DEV-CLI conn_row (CLI>GUI-1) -> boxes of the schema
 PATH_TOKEN = {'digi': 'digi', 'axip': 'security', 'telnet': 'security', 'netrom': 'router', 'local': 'local',
               'host': 'host'}
+
+
+SLOW_S = 0.05               # a source slower than this in the Tk thread is skipped for a while
+SKIP_TICKS = 5              # ticks (2 s each) a slow source is skipped
+STALE_S = 10.0              # a background source busy for longer: its last value is no longer shown
+
+
+def _log_warning(text: str):
+    try:
+        from cfg.logger_config import logger
+        logger.warning(text)
+    except Exception:
+        pass
+
+
+class Background:
+    """One source in a daemon thread of its own (GUI-54). get() never waits: it starts a run when none is
+    busy and returns the last finished value; a run that hangs (core lock) blocks only its own thread."""
+
+    def __init__(self, name: str, fnc: Callable, mono: Callable[[], float] = time.monotonic,
+                 start: Optional[Callable] = None):
+        self._name = name
+        self._fnc = fnc
+        self._mono = mono
+        self._start = start or self._thread
+        self._lock = threading.Lock()
+        self._busy_since: Optional[float] = None
+        self._value = None
+        self._warned = False
+
+    def _thread(self, target):
+        threading.Thread(target=target, name=f'PoPT-Schema-{self._name}', daemon=True).start()
+
+    def get(self):
+        with self._lock:
+            busy = self._busy_since
+            if busy is None:
+                self._busy_since = self._mono()
+            value = self._value
+        if busy is None:
+            self._start(self._run)
+            with self._lock:
+                return self._value      # a thread is not done yet: still the last value
+        if self._mono() - busy > STALE_S:
+            if not self._warned:
+                self._warned = True
+                _log_warning(f'System schema: source {self._name} busy for more than {STALE_S:.0f} s')
+            return None             # "no data" rather than an old picture
+        return value
+
+    def _run(self):
+        value = _safe(self._fnc)
+        with self._lock:
+            self._value = value
+            self._busy_since = None
+            self._warned = False
 
 
 def _safe(fnc: Callable, *args):
@@ -36,34 +97,55 @@ def _call(obj, name: str, *args):
 
 
 class SchemaSources:
-    def __init__(self, core, cfg=None, clock: Callable[[], float] = time.time):
+    def __init__(self, core, cfg=None, clock: Callable[[], float] = time.time,
+                 mono: Callable[[], float] = time.perf_counter, start: Optional[Callable] = None):
         self._core = core
         self._cfg = cfg
         self._clock = clock
+        self._mono = mono
+        self._skip = {}             # source -> ticks it is still skipped
+        self._last = {}             # source -> its last value
+        self._conns_bg = Background('conns', self._conns, start=start)
+
+    def _timed(self, key: str, fnc: Callable, *args):
+        """Run a Tk-thread source; slower than SLOW_S: warn and skip it for SKIP_TICKS ticks (GUI-54)."""
+        left = self._skip.get(key, 0)
+        if left > 0:
+            self._skip[key] = left - 1
+            return self._last.get(key)
+        t0 = self._mono()
+        value = _safe(fnc, *args)
+        took = self._mono() - t0
+        if took > SLOW_S:
+            self._skip[key] = SKIP_TICKS
+            _log_warning(f'System schema: source {key} took {took * 1000:.0f} ms, skipped for {SKIP_TICKS} ticks')
+        self._last[key] = value
+        return value
 
     # ---------------------------------------------------------------- all
     def collect(self, sec_snap: Optional[dict] = None) -> dict:
         """sec_snap: the security snapshot the security window already has (SY4 tab); else read here."""
         core = self._core
-        sec = _safe(self._security, sec_snap) or (None, None)
-        ports_raw = _safe(self._port_objects) or {}
-        stat = _safe(self._port_stat)
+        timed = self._timed
+        sec = timed('security', self._security, sec_snap) or (None, None)
+        ports_raw = timed('port_objects', self._port_objects) or {}
+        stat = timed('port_stat', self._port_stat)
         ts = getattr(stat, 'ts', None) if stat is not None else None
         engine = _safe(lambda: core.get_routing_engine())
         return {
             'ts': float(ts) if isinstance(ts, (int, float)) else self._clock(),
-            'host': _safe(self._host, engine),
-            'ports': _safe(self._ports, ports_raw, stat),
-            'conns': _safe(self._conns),
-            'router': _safe(self._router, engine),
+            'host': timed('host', self._host, engine),
+            'ports': timed('ports', self._ports, ports_raw, stat),
+            'conns': self._conns_bg.get(),          # core lock (user_rows): never in the Tk thread
+            'router': timed('router', self._router, engine),
             'security': sec[0],
             'security_state': sec[1],
-            'local': _safe(self._local, engine),
-            'digi': _safe(self._digi, ports_raw),
+            'local': timed('local', self._local, engine),
+            'digi': timed('digi', self._digi, ports_raw),
             'telnet': None,
-            'mcast': _safe(self._mcast),
-            'aprs': _safe(self._aprs),
-            'bbs': _safe(self._bbs),
+            'mcast': timed('mcast', self._mcast),
+            'aprs': timed('aprs', self._aprs),
+            'bbs': timed('bbs', self._bbs),
         }
 
     # ---------------------------------------------------------------- host, ports

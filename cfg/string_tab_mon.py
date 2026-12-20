@@ -70,6 +70,7 @@ _DE_EN = {
     'sy_no_ports': ('keine Ports', 'no ports'),
     'sy_demo_mark': ('DEMO – simulierte Daten', 'DEMO – simulated data'),
     'sy_locked': ('gesperrt', 'locked'),
+    'sy_outgoing': ('TCP ausgehend', 'TCP outgoing'),
     'sy_lg_active': ('aktiv', 'active'),
     'sy_lg_warn': ('Warnung', 'warning'),
     'sy_lg_fault': ('Störung', 'fault'),

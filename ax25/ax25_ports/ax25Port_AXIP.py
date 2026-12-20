@@ -62,6 +62,8 @@ class AXIP(AX25Port):
                 if hasattr(self._mcast_server, 'set_mcast_port'):
                     try:
                         self._mcast_server.set_mcast_port(self)
+                        # line of the system schema even without events; port -1 like the mcast reports
+                        get_security().register_service('mcast', proto='udp', port_id=-1, local=self._port_param)
                     except MCastInitError:
                         # e.g. a second AXIP port with the multicast flag: its frames must not reach the server
                         # (RX in ax25Port._process_rx_buf, TX in _tx_device -> mcast_tx)
