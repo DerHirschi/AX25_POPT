@@ -1,0 +1,86 @@
+"""GUI-64: tk.Tk/tk.Toplevel carry the background of the ttk theme (no light borders under awdark).
+
+Needs a display: run headless with xvfb-run -a (skipped without DISPLAY). awdark only where the awthemes are
+installed in data/ (as on the user's system)."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import os
+import unittest
+import tkinter as tk
+from tkinter import ttk
+
+from cfg.constant import STYLES_AWTHEMES_PATH
+from gui.guiToplevelBase import apply_theme_background, theme_bg, theme_mismatches, theme_mpl_toolbar
+
+
+def _themes(root) -> list:
+    style = ttk.Style(root)
+    names = [t for t in ('default', 'clam', 'alt') if t in style.theme_names()]
+    if os.path.isdir(STYLES_AWTHEMES_PATH):
+        try:
+            root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
+            root.tk.call('package', 'require', 'awthemes')
+            root.tk.call('package', 'require', 'awdark')
+            names.append('awdark')
+        except tk.TclError:
+            pass
+    return names
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestThemeBackground(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_new_windows_take_the_theme_background(self):
+        for name in _themes(self.root):
+            with self.subTest(theme=name):
+                ttk.Style(self.root).theme_use(name)
+                bg = apply_theme_background(self.root)
+                self.assertEqual(bg, theme_bg(self.root))
+                top = tk.Toplevel(self.root)
+                ttk.Frame(top).pack(fill=tk.BOTH, expand=True, pady=4)
+                self.assertEqual(theme_mismatches(top), [])
+                self.assertEqual(theme_mismatches(self.root), [])
+                top.destroy()
+
+    def test_a_plain_tk_frame_in_a_dark_theme_is_reported(self):
+        ttk.Style(self.root).theme_use('clam')
+        ttk.Style(self.root).configure('TFrame', background='#33393b')     # a dark theme without awthemes
+        apply_theme_background(self.root)
+        top = tk.Toplevel(self.root)
+        tk.Frame(top, background='#d9d9d9').pack()
+        tk.Canvas(top, highlightthickness=2, highlightbackground='white').pack()
+        found = theme_mismatches(top)
+        self.assertEqual(len(found), 2, found)
+        self.assertTrue(found[0].startswith('Frame '))
+        top.destroy()
+
+    def test_matplotlib_toolbar(self):
+        try:
+            from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
+            from matplotlib.figure import Figure
+        except ImportError:
+            self.skipTest('matplotlib not available')
+        ttk.Style(self.root).theme_use('clam')
+        ttk.Style(self.root).configure('TFrame', background='#33393b')
+        ttk.Style(self.root).configure('TLabel', foreground='#ffffff')
+        apply_theme_background(self.root)
+        top = tk.Toplevel(self.root)
+        canvas = FigureCanvasTkAgg(Figure(figsize=(2, 1)), master=top)
+        bar = NavigationToolbar2Tk(canvas, top, pack_toolbar=False)
+        bar.pack()
+        self.assertNotEqual(theme_mismatches(top), [])          # matplotlib's own colours
+        theme_mpl_toolbar(bar)
+        self.assertEqual(theme_mismatches(top), [])
+        top.destroy()
+
+
+if __name__ == '__main__':
+    unittest.main()

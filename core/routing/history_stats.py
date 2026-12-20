@@ -8,6 +8,7 @@ Records of the same hour (PoPT restarted within an hour, 'partial') are merged f
 from __future__ import annotations
 import time
 
+from core.routing.history import RTT_CLASSES
 from core.routing.traffic import OVERHEAD_KINDS
 
 # metric -> (counter kinds summed, per link possible)
@@ -28,6 +29,9 @@ VALUE_METRICS = ('nodes', 'nodes_min', 'links_up', 'overhead_bytes', 'payload_by
 # R2 metrics (2026-12-19): rtt_mean / rtt_max in ms (stored in 10 ms), link_up_pct = minutes up /
 # minutes seen * 100. Not yet in METRICS (GUI metric list, needs rt_metric_* strings from DEV-GUI).
 R2_METRICS = ('flaps', 'link_up_pct', 'rtt_mean', 'rtt_max')
+# R3 metrics (2026-12-20, per link or all links, ms): for the statistics provider
+# (core/routing/stat_provider.py); not in the metric list of the routing window (no strings yet)
+R3_METRICS = ('rtt_min', 'rtt_p90', 'his_quality_min', 'his_quality_max')
 METRICS = tuple(m for m in tuple(COUNT_METRICS) + VALUE_METRICS if m not in R2_METRICS)
 ALL_METRICS = tuple(COUNT_METRICS) + VALUE_METRICS
 LINK_METRICS = tuple(k for k, (_kinds, per_link) in COUNT_METRICS.items() if per_link and k not in R2_METRICS)
@@ -49,7 +53,9 @@ def merge_hours(hours: list[dict]) -> list[dict]:
                                flaps=dict(rec.get('flaps', {})), flaps_rest=rec.get('flaps_rest', 0),
                                flaps_via=dict(rec.get('flaps_via', {})),
                                link_min={k: list(v) for k, v in rec.get('link_min', {}).items()},
-                               rtt={k: list(v) for k, v in rec.get('rtt', {}).items()})
+                               rtt={k: list(v) for k, v in rec.get('rtt', {}).items()},
+                               rtt_h={k: list(v) for k, v in rec.get('rtt_h', {}).items()},
+                               his_q={k: list(v) for k, v in rec.get('his_q', {}).items()})
             continue
         for node, num in rec.get('flaps', {}).items():
             old['flaps'][node] = old['flaps'].get(node, 0) + num
@@ -59,14 +65,29 @@ def merge_hours(hours: list[dict]) -> list[dict]:
             cur = old['link_min'].setdefault(link, [0, 0])
             cur[0] += pair[0]
             cur[1] += pair[1]
-        for link, triple in rec.get('rtt', {}).items():
+        for link, entry in rec.get('rtt', {}).items():
             cur = old['rtt'].get(link)
             if cur is None:
-                old['rtt'][link] = list(triple)
+                old['rtt'][link] = list(entry)
+                continue
+            cur[0] += entry[0]
+            cur[1] += entry[1]
+            cur[2] = max(cur[2], entry[2])
+            if len(cur) > 3 and len(entry) > 3:
+                cur[3] = min(cur[3], entry[3])
+            elif len(cur) > 3:
+                del cur[3:]                 # an R2 part has no min: min of the hour unknown
+        for link, hist in rec.get('rtt_h', {}).items():
+            cur = old['rtt_h'].setdefault(link, [0] * len(hist))
+            for i, num in enumerate(hist):
+                cur[i] += num
+        for link, pair in rec.get('his_q', {}).items():
+            cur = old['his_q'].get(link)
+            if cur is None:
+                old['his_q'][link] = list(pair)
             else:
-                cur[0] += triple[0]
-                cur[1] += triple[1]
-                cur[2] = max(cur[2], triple[2])
+                cur[0] = min(cur[0], pair[0])
+                cur[1] = max(cur[1], pair[1])
         for kind, num in rec.get('counts', {}).items():
             old['counts'][kind] = old['counts'].get(kind, 0) + num
         for link, kinds in rec.get('links', {}).items():
@@ -121,7 +142,45 @@ def value(rec: dict, metric: str, link: str = '') -> float | None:
         if metric == 'rtt_max':
             return 10.0 * max(t[2] for t in triples)
         return 10.0 * sum(t[0] for t in triples) / sum(t[1] for t in triples)
+    if metric == 'rtt_min':
+        entries = [rec.get('rtt', {}).get(link)] if link else list(rec.get('rtt', {}).values())
+        mins = [e[3] for e in entries if e and len(e) > 3 and e[1]]
+        return 10.0 * min(mins) if mins else None
+    if metric == 'rtt_p90':
+        hists = [rec.get('rtt_h', {}).get(link)] if link else list(rec.get('rtt_h', {}).values())
+        return hist_quantile(sum_hists(h for h in hists if h), 0.9)
+    if metric in ('his_quality_min', 'his_quality_max'):
+        pairs = [rec.get('his_q', {}).get(link)] if link else list(rec.get('his_q', {}).values())
+        pairs = [p for p in pairs if p]
+        if not pairs:
+            return None
+        return 10.0 * (min(p[0] for p in pairs) if metric == 'his_quality_min' else max(p[1] for p in pairs))
     raise KeyError(metric)
+
+
+def sum_hists(hists) -> list:
+    """Add up rtt_h class counts (hours, links)."""
+    total = [0] * (len(RTT_CLASSES) + 1)
+    for hist in hists:
+        for i, num in enumerate(hist[:len(total)]):
+            total[i] += num
+    return total
+
+
+def hist_quantile(hist: list, q: float) -> float | None:
+    """Upper bound (ms) of the rtt_h class that holds quantile q; the open last class counts
+    as 2 x its lower bound. None without measurements."""
+    total = sum(hist)
+    if not total:
+        return None
+    need = q * total
+    run = 0
+    for i, num in enumerate(hist):
+        run += num
+        if run >= need:
+            bound = RTT_CLASSES[i] if i < len(RTT_CLASSES) else 2 * RTT_CLASSES[-1]
+            return 10.0 * bound
+    return 10.0 * 2 * RTT_CLASSES[-1]
 
 
 def series(hours: list[dict], metric: str, link: str = '') -> list[tuple[float, float]]:

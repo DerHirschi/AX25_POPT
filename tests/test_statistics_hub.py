@@ -11,7 +11,7 @@ from core.statistics import hub as hub_mod
 from core.statistics.hub import StatisticsHub
 from core.statistics.periods import auto_resolution, bucket_of, bucket_starts, period
 from core.statistics.provider import StatProvider
-from core.statistics.types import Event, Kpi, MetricDef, Query, Series, SeriesSet, Snapshot, Table
+from core.statistics.types import Entity, Event, Kpi, MetricDef, Query, Series, SeriesSet, Snapshot, Table
 
 T = datetime(2026, 12, 19, 10, 0, 0).timestamp()
 
@@ -41,6 +41,9 @@ class FakeProvider(StatProvider):
 
     def events(self, start, end, kinds=None):
         return [Event(T + 20, 'x', 'e_x'), Event(T + 5, 'y', 'e_y')]
+
+    def entities(self, entity_type, start, end):
+        return [Entity('MD1AAA', 'MD1AAA')] if entity_type == 'link' else []
 
     def snapshot(self):
         self.snap_calls += 1
@@ -112,6 +115,14 @@ class TestHubProviders(unittest.TestCase):
 
     def test_events_merged_oldest_first(self):
         self.assertEqual([e.kind for _, e in self.hub.events(T, T + 60)], ['y', 'x'])
+
+    def test_events_of_one_provider_and_entities_job(self):
+        self.assertEqual(len(self.hub.events(T, T + 60, provider_id='fake')), 2)
+        self.assertEqual(self.hub.events(T, T + 60, provider_id='other'), [])
+        self.assertEqual(len(self.hub.run_job('events', 'fake', {'start': T, 'end': T + 60})), 2)
+        self.assertEqual(len(self.hub.run_job('events', '', {'start': T, 'end': T + 60})), 2)   # '' = all
+        ents = self.hub.run_job('entities', 'fake', {'entity_type': 'link', 'start': T, 'end': T + 60})
+        self.assertEqual([e.id for e in ents], ['MD1AAA'])
 
     def test_snapshot_buffer(self):
         self.assertEqual(self.hub.snapshot('fake', max_age=60).state, {'n': 1})

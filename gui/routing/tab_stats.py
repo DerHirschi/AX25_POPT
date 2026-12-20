@@ -17,6 +17,7 @@ from core.routing.history import load_history
 from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
 from gui.routing.common import SortableTree, palette, theme_background, is_dark, fmt_bytes
+from gui.guiToplevelBase import theme_mpl_toolbar
 
 RANGES = (1, 7, 30, 90)
 VIEWS = ('timeline', 'profile', 'heatmap')
@@ -74,6 +75,7 @@ class StatsTab(ttk.Frame):
         self._canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self._toolbar = NavigationToolbar2Tk(self._canvas, chart, pack_toolbar=False)
         self._toolbar.pack(side=tk.BOTTOM, fill=tk.X)
+        theme_mpl_toolbar(self._toolbar)        # GUI-64: tk widgets, not styled by ttk
         self._colorbar = None
         events = ttk.Frame(pane)
         filt = ttk.Frame(events)
