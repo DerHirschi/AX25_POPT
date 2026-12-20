@@ -17,7 +17,6 @@ class APRSDigiPeater:
         self._monitor_buffer = deque([], maxlen=10000)
         # G4: why a packet was (not) digipeated - display only, the decisions below are unchanged
         self.decisions      = DecisionLog()
-        self._path_reason   = 'digi_no_alias'
         # ====================
         # CFG
         self._load_cfg()
@@ -92,11 +91,10 @@ class APRSDigiPeater:
             self._why(aprs_pack, 'digi_loop')
             return None
 
-        self._path_reason = 'digi_no_alias'
-        new_path = self._process_path(aprs_pack)
+        new_path, reason = self._process_path(aprs_pack)
 
         if not new_path:
-            self._why(aprs_pack, self._path_reason)
+            self._why(aprs_pack, reason)
             return None
 
         new_pack                     = dict(aprs_pack)
@@ -126,8 +124,11 @@ class APRSDigiPeater:
 
     ############################################################
     def _process_path(self, aprs_pack):
+        """ -> (new path or None, reason code); the reason is for display only (G4) and is returned,
+        not kept in the instance: several port RX threads may call this at the same time """
         path = aprs_pack.get('path', [])
         new_path = []
+        reason = 'digi_no_alias'
 
         for i, p in enumerate(path):
             call = p.upper()
@@ -145,9 +146,9 @@ class APRSDigiPeater:
             if base == "WIDE1" and n == 1:
                 if self._is_fillin and self._is_direct(aprs_pack):
                     new_path.append(f"{self._mycall}*")
-                    return new_path + path[i + 1:]
+                    return new_path + path[i + 1:], 'digi_ok'
                 else:
-                    self._path_reason = 'digi_wide1_not_direct'
+                    reason = 'digi_wide1_not_direct'
                     new_path.append(call)
                     continue
 
@@ -158,17 +159,15 @@ class APRSDigiPeater:
                 if self._is_fillin and not self._trace_all:
                     # Fill-In darf kein WIDE2+
                     if base != "WIDE1":
-                        self._path_reason = 'digi_fillin_wide'
-                        return None
+                        return None, 'digi_fillin_wide'
                 if n <= 0:
-                    self._path_reason = 'digi_hops_used'
-                    return None
+                    return None, 'digi_hops_used'
 
                 new_path.append(f"{self._mycall}*")
                 if n > 1:
                     new_path.append(f"{base}-{n - 1}")
 
-                return new_path + path[i + 1:]
+                return new_path + path[i + 1:], 'digi_ok'
 
             # ==================================================
             # TRACE
@@ -176,19 +175,18 @@ class APRSDigiPeater:
             if base.startswith("TRACE") and self._trace_enabled:
                 if n is None or n <= 0:
                     # TRACE without SSID: not digipeated (before: TypeError in the port RX thread)
-                    self._path_reason = 'digi_trace_nossid'
-                    return None
+                    return None, 'digi_trace_nossid'
 
                 new_path.append(f"{self._mycall}*")
                 if n > 1:
                     new_path.append(f"{base}-{n - 1}")
 
-                return new_path + path[i + 1:]
+                return new_path + path[i + 1:], 'digi_ok'
 
             # normal übernehmen
             new_path.append(call)
 
-        return None
+        return None, reason
 
     @staticmethod
     def _parse_path(call):

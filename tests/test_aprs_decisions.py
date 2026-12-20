@@ -93,6 +93,14 @@ class TestDigiReasons(_Base):
         self.assertEqual(self.codes(raw, 'digi'), ['digi_own_call'])
         self.assertEqual(len(self.port.sent), 1)                         # nothing else was sent
 
+    def test_process_path_returns_its_reason(self):
+        """ the reason is returned, not kept in the instance (several port RX threads) """
+        digi = self.main._digi
+        self.assertEqual(digi._process_path({'path': ['WIDE2-0']}), (None, 'digi_hops_used'))
+        self.assertEqual(digi._process_path({'path': ['MD1XYZ']}), (None, 'digi_no_alias'))
+        self.assertEqual(digi._process_path({'path': ['WIDE2-2']}), (['MD9DIG*', 'WIDE2-1'], 'digi_ok'))
+        self.assertFalse(hasattr(digi, '_path_reason'))
+
     def test_sent_frame_unchanged(self):
         self.rx(['WIDE2-2'])
         self.assertEqual(self.port.sent[0]['add_str'], 'APZPOP MD9DIG* WIDE2-1')
