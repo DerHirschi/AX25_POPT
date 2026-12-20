@@ -21,6 +21,15 @@ OLD_DUAL = {1: dict(primary_port_id=1, secondary_port_id=2, tx_primary=True, aut
             3: dict(primary_port_id=3, secondary_port_id=4, tx_primary=False, auto_tx=False, auto_tx_mode=0)}
 
 
+def _int_or_fail(val, default):
+    if not isinstance(val, (int, str)) and val is not None:
+        raise RuntimeError('broken entry')
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def write_main_file(data: dict):
     with open(MAIN_FILE, 'wb') as file:
         pickle.dump(data, file, 2)
@@ -95,9 +104,30 @@ class TestBrokenEntries(TmpDataDirMixin, unittest.TestCase):
         with mock.patch('ax25.ax25_ports.port_group.portgroup_cfg_from_dualport', side_effect=RuntimeError('x')):
             migrate_main_cfg(config, backup=False)
         self.assertEqual(config['portGroup_cfg'], {})
-        config[SCHEMA_KEY] = 1
+        self.assertEqual(config[SCHEMA_KEY], 1)                        # review R16 S5: not marked done
         migrate_main_cfg(config, backup=False)                         # next start: taken over
         self.assertEqual(sorted(config['portGroup_cfg']), [1, 3])
+        self.assertEqual(config[SCHEMA_KEY], 2)
+
+    def test_one_broken_old_entry_does_not_cost_the_others(self):
+        config = {'dualPort_cfg': dict(OLD_DUAL, x=dict(primary_port_id=object())), SCHEMA_KEY: 1}
+        with mock.patch('ax25.ax25_ports.port_group._int', side_effect=_int_or_fail):
+            migrate_main_cfg(config, backup=False)
+        self.assertEqual(sorted(config['portGroup_cfg']), [1, 3])
+        self.assertEqual(config[SCHEMA_KEY], 2)
+
+    def test_deleted_port_leaves_its_group(self):
+        cfg = Main_CFG()
+        cfg.set_portGroup_CFG({1: dict(primary=1, members=[1, 2, 3], station_tx={'MD1ABC': 3}),
+                               5: dict(primary=5, members=[5, 6])})
+        for port_id in (1, 6):
+            cfg._config['port_cfgs'][port_id] = {}
+            self.assertTrue(cfg.del_port_CFG_fm_id(port_id))
+        groups = cfg.get_portGroup_CFG()
+        self.assertEqual(sorted(groups), [2])                          # primary 1 gone: 2 takes over
+        self.assertEqual(groups[2]['members'], [2, 3])
+        self.assertEqual(groups[2]['station_tx'], {'MD1ABC': 3})
+        self.assertNotIn(5, cfg._config['dualPort_cfg'])
 
     def test_bad_key_skipped(self):
         cfg = Main_CFG()

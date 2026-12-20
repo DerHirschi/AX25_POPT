@@ -957,6 +957,10 @@ class Main_CFG:
         if port_id not in self._config.get('port_cfgs', {}):
             return False
         del self._config['port_cfgs'][port_id]
+        if self._config.get('portGroup_cfg'):
+            # the port leaves its port group (review R16 M2)
+            from ax25.ax25_ports.port_group import remove_port_from_groups
+            self.set_portGroup_CFG(remove_port_from_groups(self._config['portGroup_cfg'], port_id))
         return True
 
     ###########################################

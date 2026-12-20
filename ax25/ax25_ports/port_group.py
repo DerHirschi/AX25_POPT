@@ -102,21 +102,32 @@ def portgroup_cfg_from_dualport(dual_cfg: dict) -> dict:
     """
     groups = {}
     for key, old in dict(dual_cfg or {}).items():
-        old = dict(old or {})
-        prim = _int(old.get('primary_port_id', key), -1)
-        sec = _int(old.get('secondary_port_id', -1), -1)
-        if prim < 0 or sec < 0 or prim == sec:
+        try:
+            group = _group_from_dualport(key, old)
+        except Exception as ex:
+            # a broken old entry: left out, its ports work alone (review R16 S5)
+            logger.warning(f"Dual-Port {key!r}: not taken over as port group: {ex!r}")
             continue
-        if old.get('auto_tx', False):
-            tx_mode = 'last_rx' if _int(old.get('auto_tx_mode', 0), 0) == 1 else 'first_rx'
-        elif old.get('tx_primary', True):
-            tx_mode = 'primary'
-        else:
-            tx_mode = 'fixed'
-        cfg = default_group_cfg()
-        cfg.update(primary=prim, members=[prim, sec], tx_mode=tx_mode, tx_fixed=sec if tx_mode == 'fixed' else -1)
-        groups[prim] = normalize_group_cfg(cfg)
+        if group:
+            groups[group['primary']] = group
     return groups
+
+
+def _group_from_dualport(key, old: dict):
+    old = dict(old or {})
+    prim = _int(old.get('primary_port_id', key), -1)
+    sec = _int(old.get('secondary_port_id', -1), -1)
+    if prim < 0 or sec < 0 or prim == sec:
+        return None
+    if old.get('auto_tx', False):
+        tx_mode = 'last_rx' if _int(old.get('auto_tx_mode', 0), 0) == 1 else 'first_rx'
+    elif old.get('tx_primary', True):
+        tx_mode = 'primary'
+    else:
+        tx_mode = 'fixed'
+    cfg = default_group_cfg()
+    cfg.update(primary=prim, members=[prim, sec], tx_mode=tx_mode, tx_fixed=sec if tx_mode == 'fixed' else -1)
+    return normalize_group_cfg(cfg)
 
 
 def dualport_cfg_from_portgroup(groups: dict) -> dict:
@@ -147,27 +158,47 @@ def dualport_cfg_from_portgroup(groups: dict) -> dict:
     return old
 
 
-def validate_groups(groups: dict, port_types: dict):
+def validate_groups(groups: dict, port_types: dict, warnings: list = None):
     """
-    Core check (§2.2). groups: {prim: cfg}; port_types: {port_id: 'KISSTCP', ...} of the configured ports.
-    Returns ({prim: normalized cfg} of the valid groups, [error texts]). Invalid groups are left out:
-    their ports work alone. Order of groups decides when a port is in two of them.
+    Core check (§2.2). groups: {prim: cfg}; port_types: {port_id: 'KISSTCP', ...} of the ports there
+    are (the core: the RUNNING ports). Returns ({configured primary: normalized cfg} of the valid
+    groups, [error texts]). Invalid groups are left out: their ports work alone. Order of groups
+    decides when a port is in two of them.
+    A member that is not there is left out (warning) and the others stay one group with the TX lock
+    (review R16 M2); if that is the primary, the first remaining member able to send stands in for it
+    (cfg['primary'], cfg['cfg_primary'] keeps the configured one). warnings: list for those texts.
     """
     valid, errors, used = {}, [], set()
+    warnings = [] if warnings is None else warnings
     for key in sorted(dict(groups or {}), key=lambda k: _int(k, -1)):
         cfg = normalize_group_cfg(groups[key])
         prim, members = cfg['primary'], cfg['members']
         tag = f"Port group {prim}"
-        if len(members) < 2:
-            errors.append(f"{tag}: less than 2 ports")
+        if prim < 0:
+            errors.append(f"Port group {key}: no primary port")
             continue
         if prim in cfg['rx_only']:
             errors.append(f"{tag}: primary port must not be rx only")
             continue
-        bad = [p for p in members if str(port_types.get(p, '')).upper() not in PORTGROUP_RADIO_TYPES]
+        bad = [p for p in members
+               if p in port_types and str(port_types.get(p, '')).upper() not in PORTGROUP_RADIO_TYPES]
         if bad:
             errors.append(f"{tag}: no radio port: {', '.join(str(p) for p in bad)}")
             continue
+        missing = [p for p in members if p not in port_types]
+        if missing:
+            warnings.append(f"{tag}: port {', '.join(str(p) for p in missing)} not running, left out")
+            members = [p for p in members if p not in missing]
+        senders = [p for p in members if p not in cfg['rx_only']]
+        if len(members) < 2 or not senders:
+            errors.append(f"{tag}: less than 2 ports")
+            continue
+        cfg['cfg_primary'] = prim
+        if prim not in members:
+            warnings.append(f"{tag}: primary port not running, port {senders[0]} stands in")
+            prim = senders[0]
+        cfg['primary'], cfg['members'] = prim, [prim] + [p for p in members if p != prim]
+        cfg['rx_only'] = [p for p in cfg['rx_only'] if p in members]
         twice = [p for p in members if p in used]
         if twice:
             errors.append(f"{tag}: port already in another group: {', '.join(str(p) for p in twice)}")
@@ -175,8 +206,28 @@ def validate_groups(groups: dict, port_types: dict):
         if cfg['tx_mode'] == 'fixed' and (cfg['tx_fixed'] not in members or cfg['tx_fixed'] in cfg['rx_only']):
             cfg['tx_mode'] = 'primary'
         used.update(members)
-        valid[prim] = cfg
+        valid[cfg['cfg_primary']] = cfg
     return valid, errors
+
+
+def remove_port_from_groups(groups: dict, port_id: int) -> dict:
+    """ Port port_id deleted from the config: out of every group; a group with < 2 ports left goes,
+    a group that loses its primary gets the next member able to send as primary (review R16 M2). """
+    new = {}
+    for key, cfg in dict(groups or {}).items():
+        cfg = normalize_group_cfg(cfg)
+        members = [p for p in cfg['members'] if p != port_id]
+        senders = [p for p in members if p not in cfg['rx_only']]
+        if len(members) < 2 or not senders:
+            continue
+        prim = cfg['primary'] if cfg['primary'] in members else senders[0]
+        cfg.update(primary=prim, members=[prim] + [p for p in members if p != prim],
+                   rx_only=[p for p in cfg['rx_only'] if p in members],
+                   station_tx={c: p for c, p in cfg['station_tx'].items() if p != port_id})
+        if cfg['tx_fixed'] == port_id:
+            cfg['tx_fixed'], cfg['tx_mode'] = -1, 'primary' if cfg['tx_mode'] == 'fixed' else cfg['tx_mode']
+        new[prim] = normalize_group_cfg(cfg)
+    return new
 
 
 def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float = 0.0) -> float:
@@ -206,6 +257,24 @@ class PortGroup:
         self._stations = {}             # call -> station entry (_new_station)
         self._held = {}                 # call -> [port_id, t_last_tx, reason]
         self._station_prune_t = 0.0
+        self.cfg_primary = self.cfg.get('cfg_primary', self.primary)   # key in portGroup_cfg
+
+    def update_cfg(self, cfg: dict):
+        """ New config / other running members for this SAME group object: the TX lock state (who is
+        on air until when, who waits), filters and station table stay (review R16 S1: saving the
+        settings during a TX must not let another member key at once). """
+        cfg = normalize_group_cfg(cfg)
+        with self._lock:
+            self.cfg = cfg
+            self.primary = cfg['primary']
+            self.members = list(cfg['members'])
+            self.rx_only = set(cfg['rx_only'])
+            for p in self.members:
+                self.counters.setdefault(p, dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0, only_here=0))
+            for p in [p for p in self._waiting if p not in self.members]:
+                del self._waiting[p]
+            self._held = {c: h for c, h in self._held.items() if h[0] in self.members}
+            self.cfg_primary = cfg.get('cfg_primary', self.primary)
 
     # ---------------------------------------------------------------- RX
     def _prune(self, now: float):

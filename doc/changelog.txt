@@ -24,6 +24,12 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- Portgruppe: Nach dem Neustart oder Schließen eines Mitgliedsports (z. B. beim Speichern der Port-Einstellungen)
+  zerfiel die Gruppe, und die Ports konnten gleichzeitig senden. Jetzt bleiben die übrigen Ports eine Gruppe,
+  der neu gestartete Port kommt wieder dazu, und die Sendesperre bleibt dabei erhalten. Läuft ein Mitglied
+  nicht, arbeiten die anderen als Gruppe weiter; fehlt der Primärport, übernimmt der nächste sendefähige
+  Port. Eine kaputte Gruppen-Einstellung hält den Start nicht mehr an. Ein gelöschter Port wird aus seiner
+  Gruppe entfernt.
 - Portgruppe (bisher Dual-Port): Hörten beide Ports dasselbe Frame, zählte die MH-Liste Pakete und Bytes doppelt
   und zeigte als Port den, der es SPÄTER brachte (Auto-TX „Last-RX“ wählte so den langsameren Empfänger).
   Die zweite Kopie zählt jetzt nur noch in der Port-Statistik.

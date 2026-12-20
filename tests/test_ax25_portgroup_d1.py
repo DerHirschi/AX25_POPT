@@ -167,10 +167,14 @@ class TestOneL2Thread(GroupWiring):
         self.ports[1]._rx_dualPort_handler(frame('MD9DST'))
         self.assertEqual(len(self.ports[1].handled), 1)
 
-    def test_queue_drained_when_group_ends(self):
+    def test_queue_kept_when_group_ends(self):
+        """ accepted frames are not lost; since review R16 S2 the primary's own loop processes them,
+        not the thread that dissolves the group """
         self.group()
         self.ports[3]._rx_dualPort_handler(frame('MD9DST'))
         self.ports[1].reset_dualPort()
+        self.assertEqual(len(self.ports[1].handled), 0)
+        self.ports[1]._group_rx_drain()                        # its own loop (_task_Port)
         self.assertEqual(len(self.ports[1].handled), 1)
 
 
@@ -312,3 +316,177 @@ class TestNextHopAndBusy(GroupWiring):
                                                           tx_buf_2send=[])}
         self.assertTrue(self.ports[2]._group_link_busy('MD9DST'))
         self.assertFalse(self.ports[2]._group_link_busy('MD8DST'))
+
+
+class TestReinitAndMissingMembers(GroupWiring):
+    """ Review R16 M1/M2/S1/S2/S7: the TX lock holds when members close, restart or are missing """
+    def no_overlap(self):
+        air = sorted(self.log, key=lambda e: e[1])
+        for i, (m, s, e, _r) in enumerate(air):
+            for m2, s2, _e2, _r2 in air[i + 1:]:
+                if s2 >= e:
+                    break
+                self.assertEqual(m, m2, f"members {m} and {m2} on air together")
+
+    def close(self, port_id):
+        port = self.ports[port_id]
+        port._loop_is_running = False
+        port._group_member_lost()
+        return port
+
+    def test_member_closes_others_stay_one_group(self):
+        g = self.group()
+        self.close(3)
+        self.assertIsNone(self.ports[3].port_group)
+        for p in (1, 2):
+            self.assertIs(self.ports[p].port_group, g)
+            self.assertNotIn(3, self.ports[p].portGroup_ports)
+        self.assertEqual(g.members, [1, 2])
+        self.ports[2].tx(frame('MD9DST', 100))
+        self.ports[1].tx(frame('MD8DST', 5))
+        for _ in range(300):
+            self.tick()
+        self.assertEqual(len(self.log), 2)
+        self.no_overlap()
+
+    def test_primary_closes_first_sender_stands_in(self):
+        g = self.group(rx_only=[2])
+        self.close(1)
+        self.assertIs(self.ports[3].get_dualPort_primary(), self.ports[3])
+        self.assertIs(self.ports[2].port_group, g)
+        self.assertEqual(g.primary, 3)
+        self.assertEqual(g.cfg_primary, 1)
+
+    def test_too_few_left_group_ends(self):
+        self.group(members=[1, 2])
+        self.close(2)
+        self.assertIsNone(self.ports[1].port_group)
+
+    def test_reinit_new_object_joins_with_lock_state(self):
+        """ M1 + S1: port 3 restarts (new object) while member 2 is on air """
+        g = self.group()
+        self.ports[2].tx(frame('MD9DST', 200))                 # tx_mode primary -> port 1
+        self.assertEqual(self.log[-1][0], 1)
+        on_air_until = self.log[-1][2]
+        self.close(3)
+        new3 = make_port(3, log=self.log)
+        new3.tx_out = lambda fr, ch=0, port=new3: self._on_air(port, fr)
+        self.ports[3] = new3
+        _pm, active = manager(self.ports, {1: dict(primary=1, members=[1, 2, 3], tx_mode='fixed', tx_fixed=3)})
+        self.assertIs(new3.port_group, g)                      # same object: lock state kept
+        self.assertEqual(g.members, [1, 2, 3])
+        self.ports[1].tx(frame('MD8DST', 5))                   # other station -> member 3, must wait
+        self.assertEqual(len(self.log), 1)
+        while self.clock.now < on_air_until + 1:
+            self.tick()
+        self.assertEqual([m for m, *_ in self.log], [1, 3])
+        self.no_overlap()
+
+    def test_saving_during_tx_keeps_the_lock(self):
+        """ S1: a new config while member 1 is on air: member 2 must not key at once """
+        self.group()
+        self.ports[1].tx(frame('MD9DST', 200))
+        manager(self.ports, {1: dict(primary=1, members=[1, 2, 3], tx_mode='fixed', tx_fixed=2)})
+        self.ports[1].tx(frame('MD8DST', 5))                   # other station (MD9DST stays held on 1)
+        self.assertEqual(len(self.log), 1)
+        for _ in range(500):
+            self.tick()
+        self.assertEqual([m for m, *_ in self.log], [1, 2])
+        self.no_overlap()
+
+    def test_missing_member_rest_is_a_group(self):
+        """ M2: port 3 does not run: 1 + 2 stay a group (before: no group, no lock) """
+        del self.ports[3]
+        with self.assertLogs(pm_mod.logger, 'WARNING') as logs:
+            _pm, active = manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        self.assertEqual(list(active), [1])
+        self.assertEqual(self.ports[1].port_group.members, [1, 2])
+        self.assertIn('port 3 not running', '\n'.join(logs.output))
+
+    def test_missing_primary_stands_in(self):
+        del self.ports[1]
+        _pm, active = manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        self.assertEqual(list(active), [1])
+        self.assertIs(self.ports[3].get_dualPort_primary(), self.ports[2])
+
+    def test_closed_object_not_counted_as_running(self):
+        self.ports[3].ende = True
+        _pm, active = manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        self.assertEqual(active[1]['members'], [1, 2])
+
+    def test_group_without_primary_does_not_stop_the_start(self):
+        """ S7: before KeyError -> start aborted """
+        _pm, active = manager(self.ports, {1: dict(members=[1, 2])})
+        self.assertEqual(active, {})
+        pm = object.__new__(PortManager)
+        pm.ax25_ports = self.ports
+        broken = SimpleNamespace(get_portGroup_CFG=lambda: 1 / 0)
+        with mock.patch.object(pm_mod, 'POPT_CFG', broken), self.assertLogs(pm_mod.logger, 'ERROR'):
+            self.assertEqual(pm.set_portGroup_fm_cfg(), {})
+
+    def test_group_left_by_config_others_ungrouped(self):
+        self.group()
+        manager(self.ports, {1: dict(primary=1, members=[1, 2])})
+        self.assertIsNone(self.ports[3].port_group)
+        self.assertEqual(self.ports[1].port_group.members, [1, 2])
+
+    def test_leaving_from_another_thread_does_no_l2_work(self):
+        """ S2: frames already queued for the primary are processed by ITS loop, not by the caller """
+        self.group()
+        self.ports[1]._group_rx_queue.append(frame('MD7DST', 3))
+        manager(self.ports, {})                                # dissolved (settings window thread)
+        self.assertEqual(self.ports[1].handled, [])
+        self.assertEqual(len(self.ports[1]._group_rx_queue), 1)
+        self.ports[1]._group_rx_drain()                        # the primary's own loop
+        self.assertEqual(len(self.ports[1].handled), 1)
+
+
+class TestHoldQueueThreads(unittest.TestCase):
+    """ S2: drain in the port thread, dissolve/regroup in another thread: no IndexError """
+    def test_drain_and_leave_race(self):
+        import threading
+        ports = {p: make_port(p) for p in (1, 2)}
+        for port in ports.values():
+            port.tx_out = lambda fr, ch=0: None
+        errors, stop = [], threading.Event()
+
+        def drain():
+            while not stop.is_set():
+                try:
+                    ports[2]._group_drain_hold()
+                except Exception as ex:          # noqa
+                    errors.append(ex)
+                    return
+
+        th = threading.Thread(target=drain)
+        th.start()
+        try:
+            for _ in range(300):
+                manager(ports, {1: dict(primary=1, members=[1, 2], tx_mode='fixed', tx_fixed=2)})
+                for n in range(5):
+                    ports[2]._group_hold.append(frame('MD9DST', n))
+                manager(ports, {})
+        finally:
+            stop.set()
+            th.join(5)
+        self.assertEqual(errors, [])
+
+
+class TestPortLoopSurvivesTxError(unittest.TestCase):
+    """ S2: an exception in the TX handler no longer ends the port thread silently """
+    def test_loop_goes_on(self):
+        p = object.__new__(AX25Port)
+        p.port_id, p._loop_is_running, p._TXD = 9, True, 0.0
+        p._rx = lambda: None
+        p._task_Port = lambda: None
+        calls = []
+
+        def tx():
+            calls.append(1)
+            if len(calls) == 1:
+                raise IndexError('pop from an empty deque')
+            p._loop_is_running = False
+        p._tx_handler = tx
+        with self.assertLogs(port_mod.logger, 'ERROR'):
+            p._port_loop()
+        self.assertEqual(len(calls), 2)

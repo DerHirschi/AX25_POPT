@@ -91,6 +91,8 @@ class AX25Port(object):
         self.port_group             = None
         self.portGroup_ports        = {}   # {port_id: port} of all members, shared by the members
         self._group_hold            = deque()   # frames this member may not send yet (TX lock)
+        # sending through this member and its hold queue: one thread at a time (review R16 S2/S3)
+        self._group_tx_lock         = threading.RLock()
         # Primary: new frames received by other members; L2 work only in the primary's thread (B4)
         self._group_rx_queue        = deque(maxlen=GROUP_RX_QUEUE_MAX)
         self.dualPort_monitor_buf   = []   # Prim: [[prim entry, other entry], ...]; under dualPort_monitor_lock
@@ -141,6 +143,8 @@ class AX25Port(object):
         pass
 
     def close(self):
+        # a closing member leaves its port group; the others stay one group (review R16 M1)
+        self._group_member_lost()
         # self.disco_all_conns()
         # if self._port_cfg.get('parm_axip_Multicast', False):
         if self._mcast_server:
@@ -887,9 +891,20 @@ class AX25Port(object):
         if not self.check_dualPort():
             return False
         tx_port = self.get_dualPort_txPort(self._group_next_hop(frame))
-        if tx_port._group_hold or not tx_port._group_tx_now(frame):
-            tx_port._group_hold.append(frame)
+        with tx_port._group_guard():
+            if tx_port._group_hold or not tx_port._group_tx_now(frame):
+                tx_port._group_hold.append(frame)
         return True
+
+    def _group_guard(self):
+        lock = getattr(self, '_group_tx_lock', None)
+        if lock is None:
+            # port objects built without __init__ (tests)
+            lock = self._group_tx_lock = threading.RLock()
+        return lock
+
+    def _group_port_running(self) -> bool:
+        return bool(getattr(self, '_loop_is_running', True)) and not getattr(self, 'ende', False)
 
     @staticmethod
     def _group_heard_call(frame) -> str:
@@ -939,13 +954,14 @@ class AX25Port(object):
     def _group_drain_hold(self):
         """ Member loop: send held frames while the group lets this member transmit """
         hold = self._group_hold
-        while hold:
-            if self.port_group is None:
-                hold.clear()
-                return
-            if not self._group_tx_now(hold[0]):
-                return
-            hold.popleft()
+        with self._group_guard():
+            while hold:
+                if self.port_group is None:
+                    hold.clear()
+                    return
+                if not self._group_tx_now(hold[0]):
+                    return
+                hold.popleft()
 
     def _tx_handler(self):
         """ Main TX-Handler """
@@ -1077,16 +1093,46 @@ class AX25Port(object):
         self._leave_group()
 
     def _leave_group(self):
-        self.dualPort_cfg = {}
-        self.dualPort_primaryPort = None
-        self.dualPort_secondaryPort = None
-        self.port_group = None
-        self.portGroup_ports = {}
-        self._group_rx_drain()      # frames already accepted for this primary
-        if self._group_hold:
-            # group changed while frames waited for the TX lock: L2 repeats I frames after T1
-            logger.info(f"Port {self.port_id}: port group dissolved, {len(self._group_hold)} waiting frames dropped")
-            self._group_hold.clear()
+        """ May run in any thread (settings window, port manager, closing port): no L2 work here.
+        Frames already in _group_rx_queue stay there, this port's own loop processes them (B4). """
+        with self._group_guard():
+            self.dualPort_cfg = {}
+            self.dualPort_primaryPort = None
+            self.dualPort_secondaryPort = None
+            self.port_group = None
+            self.portGroup_ports = {}
+            if self._group_hold:
+                # group changed while frames waited for the TX lock: L2 repeats I frames after T1
+                logger.info(f"Port {self.port_id}: port group dissolved, {len(self._group_hold)} waiting frames dropped")
+                self._group_hold.clear()
+
+    def _group_member_lost(self):
+        """ This member closes (also after a device error): it leaves; the running members stay ONE
+        group with the same PortGroup (TX lock state kept). Primary gone: the first remaining member
+        able to send stands in. Fewer than 2 left: the group ends (review R16 M1). """
+        group = getattr(self, 'port_group', None)
+        if group is None:
+            return
+        ports = {p: port for p, port in dict(self.portGroup_ports).items()
+                 if port is not self and port._group_port_running()}
+        self._leave_group()
+        members = [p for p in group.members if p in ports]
+        senders = [p for p in members if p not in group.rx_only]
+        if len(members) < 2 or not senders:
+            for port in ports.values():
+                if port.port_group is group:
+                    port._leave_group()
+            logger.warning(f"Port group {group.cfg_primary}: port {self.port_id} closed, group ends")
+            return
+        prim = group.primary if group.primary in senders else senders[0]
+        group.update_cfg(dict(group.cfg, primary=prim, members=[prim] + [p for p in members if p != prim],
+                              cfg_primary=group.cfg_primary))
+        if not ports[prim].set_portGroup(group, ports):
+            for port in ports.values():
+                port._leave_group()
+            return
+        logger.warning(f"Port group {group.cfg_primary}: port {self.port_id} closed, "
+                       f"group goes on with ports {group.members}, primary {prim}")
 
     def set_portGroup(self, group: PortGroup, ports: dict) -> bool:
         """ Called fm PortHandler on the primary: ports {port_id: port} of all members """
@@ -1139,7 +1185,10 @@ class AX25Port(object):
         if not self.check_dualPort():
             return self
         port_id, _reason = self.port_group.choose_tx(call, busy=self._group_link_busy(call))
-        return self.portGroup_ports.get(port_id, self.dualPort_primaryPort)
+        port = self.portGroup_ports.get(port_id)
+        if port is None or not port._group_port_running():
+            return self.dualPort_primaryPort
+        return port
 
     def _dualPort_monitor_input(self, ax25frame, tx: bool, double=False):
         if not self.check_dualPort():
@@ -1460,7 +1509,15 @@ class AX25Port(object):
             # Port Tasker
             self._task_Port()
             if time.time() > self._TXD:
-                self._tx_handler()
+                try:
+                    self._tx_handler()
+                except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+                    if self._loop_is_running:
+                        logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
+                    break
+                except Exception as ex:
+                    # before: the port thread ended without close() (review R16 S2)
+                    logger.error(f"Port {self.port_id}: TX handler failed: {ex!r}", exc_info=True)
             time.sleep(0.001)
 
     ##########################################################

@@ -56,12 +56,16 @@ def _step_2_port_groups(config: dict):
     if not isinstance(dual, dict) or not dual:
         return
     try:
+        # a broken single entry is left out there (warning), the others are taken over
         from ax25.ax25_ports.port_group import portgroup_cfg_from_dualport
         config['portGroup_cfg'] = portgroup_cfg_from_dualport(dual)
     except Exception as ex:
-        # never block the start: no port groups now, the step runs again on the next start
+        # never block the start: no port groups now; schema stays below 2, so the step runs
+        # again on the next start (review R16 S5)
         logger.warning('Main CFG: Dual-Port -> port group takeover failed, ports work alone: {!r}'.format(ex))
         config['portGroup_cfg'] = {}
+        return False
+    return True
 
 
 # schema reached after the step -> step
@@ -85,10 +89,12 @@ def migrate_main_cfg(config: dict, backup=True) -> dict:
     if old > CFG_SCHEMA:
         logger.warning('Main CFG: config file of a newer PoPT version (schema {} > {}); '
                        'unknown settings are kept'.format(old, CFG_SCHEMA))
+    reached = CFG_SCHEMA
     for schema, step in _STEPS:
-        if old < schema:
-            step(config)
-    config[SCHEMA_KEY] = CFG_SCHEMA
+        if old < schema and step(config) is False:
+            # step failed: the file keeps the schema before it, the step runs again next start
+            reached = min(reached, schema - 1)
+    config[SCHEMA_KEY] = reached
     return dict(old=old, backup=backup_dir)
 
 
