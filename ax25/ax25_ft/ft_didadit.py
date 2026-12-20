@@ -1,0 +1,580 @@
+"""
+DIDADIT v0.91 (DL8NJY et al.), spec: AGENTS/spezifikationen/DIDADIT_v0.91.en.txt; gaps of the spec closed
+with the OpenBCM code (PLAN_DATEI Anhang A3): little endian, CRC = fnc.crc_fnc.get_crc (same as AutoBIN)
+over TYPE + MD5 + DATA, MD5 in blocks binary (16 bytes, of the whole file), FIN = 5, REQ = 6, ABORT sent
+with MD5 (OpenBCM) and read with or without.
+
+Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMODE):
+
+    host.send(data: bytes)              hand bytes to the link
+    host.link_room() -> bool            the link takes the next DATA block now
+    host.link_busy() -> bool            our bytes still wait in the link buffer (the timer does not run)
+    host.log_prefix() -> str
+    host.peer_text(text: str)           CHAT block of the peer (display)
+    host.tx_sent(n: int)                (optional) n payload bytes went out in DATA blocks (progress)
+  TX:
+    host.tx_info() -> dict(name, size, md5 (hex), time, payload (bytes to send), gz (bytes or None))
+  RX:
+    host.rx_open(info: dict, compressed: bool) -> (reason, offset, part_md5)
+                                        reason '' = open; offset > 0 = continued (part_md5: hex of those bytes)
+    host.rx_write_at(offset, data) -> bool
+    host.rx_finish(info: dict, compressed: bool) -> str      '' = stored, else error text (MD5, unpack)
+    host.rx_close(contiguous: int)      stop: the partial file keeps its first <contiguous> bytes
+"""
+import hashlib
+import struct
+import time
+
+from cfg.logger_config import logger
+from cfg.log_helpers import safe_text
+from fnc.crc_fnc import get_crc
+
+FEND, FESC, TFEND, TFESC = b'\xc0', b'\xdb', b'\xdc', b'\xdd'
+INFO, START, ERR, DATA, FIN, REQ, FINACK, ECHOREQ, ECHOREP, ABORT, CHAT = 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12
+MD5_TYPES = frozenset((ERR, DATA, REQ, FIN, FINACK, ABORT))
+NAMES = {INFO: 'INFO', START: 'START', ERR: 'ERR', DATA: 'DATA', FIN: 'FIN', REQ: 'REQ', FINACK: 'FIN-ACK',
+         ECHOREQ: 'ECHO-REQUEST', ECHOREP: 'ECHO-REPLY', ABORT: 'ABORT', CHAT: 'CHAT'}
+VERSION = '0.9.1'
+BLOCKSIZE = 2048                # ours (OpenBCM: 4096); 1200 Bd: about 17 s per block
+MAX_BLOCKSIZE = 8192
+RETRIES = 5                     # spec: repeat the awaited block, after five retries abort
+MAX_PAIR = 512                  # bytes of one TAG=VALUE pair
+MAX_REQ = 64                    # ranges per REQ block
+START_LINE = b'\r#DIDADIT#\r'
+OK_LINE = b'\r#OK#\r'
+ABORT_LINE = b'\r#ABORT#\r'
+_IDLE_STEP_MAX = 1.0
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+# -- codec
+def stuff(data: bytes) -> bytes:
+    return data.replace(FESC, FESC + TFESC).replace(FEND, FESC + TFEND)
+
+
+def unstuff(data: bytes):
+    """ None: invalid escape sequence """
+    out = bytearray()
+    it = iter(data)
+    for b in it:
+        if b == FESC[0]:
+            nxt = next(it, None)
+            if nxt == TFEND[0]:
+                out += FEND
+            elif nxt == TFESC[0]:
+                out += FESC
+            else:
+                return None
+        else:
+            out.append(b)
+    return bytes(out)
+
+
+def build_block(typ: int, data: bytes = b'', md5: bytes = None) -> bytes:
+    body = struct.pack('<H', typ) + (md5 or b'') + data
+    return FEND + stuff(body + struct.pack('<H', get_crc(body))) + FEND
+
+
+def text_block_data(pairs) -> bytes:
+    out = b''
+    for key, value in pairs:
+        out += f"{key}={value}".encode('latin-1', 'replace')[:MAX_PAIR - 1] + b'\r'
+    return out
+
+
+def parse_text(data: bytes) -> dict:
+    """ 'TAG=VALUE<CR>...' -> {TAG (upper): value}; lines without '=' are skipped """
+    ret = {}
+    for line in data.split(b'\r'):
+        line = line.strip(b'\n\x00')
+        if b'=' not in line or len(line) > MAX_PAIR:
+            continue
+        key, value = line.split(b'=', 1)
+        ret[key.strip().upper().decode('latin-1')] = value.decode('latin-1')
+    return ret
+
+
+def pack_data(offset: int, data: bytes) -> bytes:
+    return struct.pack('<IH', offset, len(data)) + data
+
+
+def pack_req(ranges) -> bytes:
+    return b''.join(struct.pack('<II', o, n) for o, n in ranges)
+
+
+def unpack_req(data: bytes):
+    """ [(offset, length)] or None (length not a multiple of 8) """
+    if len(data) % 8:
+        return None
+    return [struct.unpack('<II', data[i:i + 8]) for i in range(0, len(data), 8)]
+
+
+class BlockParser:
+    """ byte stream -> blocks (type, md5 or None, data); text between blocks is skipped """
+
+    def __init__(self):
+        self.buf = bytearray()
+        self.bad = 0            # blocks dropped (escape, length, CRC)
+
+    def feed(self, data: bytes):
+        self.buf += data
+
+    def blocks(self):
+        out = []
+        while True:
+            i = self.buf.find(FEND)
+            if i < 0:
+                if len(self.buf) > 4 * MAX_BLOCKSIZE:
+                    del self.buf[:]         # no block start in a lot of bytes: text, not DIDADIT
+                break
+            if i:
+                del self.buf[:i]            # text before a block
+            j = self.buf.find(FEND, 1)
+            if j < 0:
+                break                       # block not complete yet
+            raw = bytes(self.buf[1:j])
+            del self.buf[:j]                # the closing FEND may open the next block
+            if not raw:
+                continue
+            blk = self._decode(raw)
+            if blk is None:
+                self.bad += 1
+            else:
+                out.append(blk)
+        return out
+
+    @staticmethod
+    def _decode(raw: bytes):
+        body = unstuff(raw)
+        if body is None or len(body) < 4 or len(body) > MAX_BLOCKSIZE + 64:
+            return None
+        if get_crc(body[:-2]) != struct.unpack('<H', body[-2:])[0]:
+            return None
+        typ = struct.unpack('<H', body[:2])[0]
+        rest = body[2:-2]
+        md5 = None
+        if typ in MD5_TYPES:
+            if typ == ABORT and len(rest) < 16:
+                return typ, None, rest          # spec: ABORT without MD5
+            if len(rest) < 16:
+                return None
+            md5, rest = rest[:16], rest[16:]
+        return typ, md5, rest
+
+
+class Ranges:
+    """ received byte ranges of a file of <size> bytes """
+
+    def __init__(self, size: int, start: int = 0):
+        self.size = size
+        self.have = [(0, start)] if start else []
+
+    def add(self, offset: int, length: int):
+        lo, hi = offset, offset + length
+        merged = []
+        for a, b in sorted(self.have + [(lo, hi)]):
+            if merged and a <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+            else:
+                merged.append((a, b))
+        self.have = [r for r in merged if r[1] > r[0]]
+
+    def missing(self):
+        out, pos = [], 0
+        for a, b in self.have:
+            if a > pos:
+                out.append((pos, a - pos))
+            pos = max(pos, b)
+        if pos < self.size:
+            out.append((pos, self.size - pos))
+        return out
+
+    def contiguous(self) -> int:
+        return self.have[0][1] if self.have and self.have[0][0] == 0 else 0
+
+
+class DidaditEngine:
+    def __init__(self, host, timeout_s: int = 120, compress: bool = True, chat: bool = True):
+        self.host = host
+        self.parser = BlockParser()
+        self.timeout_s = timeout_s
+        self.compress = compress        # RX: take gzip when offered; TX: offer it
+        self.chat = chat
+        self.tx = None
+        self.state = ''
+        self.done = False
+        self.ok = False
+        self.refused = ''
+        self.cancelled = ''
+        self.error = ''
+        self.info = {}                  # INFO of the transfer (RX: parsed, TX: sent)
+        self.md5 = b''                  # binary MD5 of the (whole, uncompressed) file
+        self.compressed = False
+        self.blocksize = BLOCKSIZE
+        self.peer_chat = False
+        self._text = bytearray()        # TX: lines before the START block (#OK# / #ABORT#)
+        self._last_block = b''          # the awaited block (repeated on timeout)
+        self._tries = 0
+        self._idle = 0.0
+        self._last = None
+        self._payload = b''             # TX: bytes to send (gzip or file)
+        self._queue = []                # TX: (offset, length) still to send
+        self._ranges = None             # RX: received ranges
+        self._md5_warned = False
+
+    # -- helpers
+    def _tag(self) -> str:
+        return self.host.log_prefix()
+
+    def _send_block(self, typ, data=b'', awaited=False):
+        """ blocks of MD5_TYPES always carry 16 MD5 bytes (OpenBCM drops them otherwise), zeros if unknown """
+        blk = build_block(typ, data, (self.md5 or bytes(16)) if typ in MD5_TYPES else None)
+        self.host.send(blk)
+        if awaited:
+            self._last_block = blk
+            self._tries = 0
+        self._touch()
+
+    def _touch(self):
+        self._idle = 0.0
+
+    def _finish(self):
+        self.done = True
+        self.state = 'Done'
+
+    def _err(self, code: int, text: str):
+        """ ERR block; fatal when the second digit is < 5 """
+        self._send_block(ERR, f"{code} {text}".encode('latin-1', 'replace')[:80])
+
+    # -- start
+    def start_tx(self):
+        self.tx = True
+        info = self.host.tx_info()
+        self.md5 = bytes.fromhex(info['md5'])
+        self._payload = info['payload']
+        pairs = [('FILENAME', info['name']), ('SIZE', info['size']), ('MD5', info['md5']),
+                 ('TIME', int(info.get('time') or 0)), ('BLOCKSIZE', BLOCKSIZE), ('VERSION', VERSION)]
+        if self.chat:
+            pairs.append(('FEATURES', 'CHAT'))
+        if self.compress and info.get('gz') is not None:
+            pairs.append(('COMPRESS', f"gzip,{len(info['gz'])}"))
+        self.info = info
+        self.host.send(START_LINE)
+        self._send_block(INFO, text_block_data(pairs), awaited=True)
+        self.state = 'WAIT_OK'
+
+    def start_rx(self):
+        self.tx = False
+        self.state = 'WAIT_INFO'
+        self._touch()
+
+    def abort(self, reason: str = ''):
+        """ our side stops: ABORT block (with MD5, OpenBCM reads ABORT with MD5); no further block is taken """
+        if self.done:
+            return
+        if self.tx is False:
+            self.host.rx_close(self._ranges.contiguous() if self._ranges else 0)
+        if self.state in ('WAIT_INFO',):
+            self.host.send(ABORT_LINE)
+        else:
+            self._send_block(ABORT)
+        self.cancelled = f"local: {reason}" if reason else 'local'
+        self._finish()
+
+    # -- input / timer
+    def feed(self, data: bytes):
+        if data:
+            self._touch()
+            if self.state == 'WAIT_OK':
+                self._text += data
+                data = self._take_ok_line()
+                if self.state == 'WAIT_OK' or self.done:
+                    return
+            self.parser.feed(data)
+        for typ, md5, payload in self.parser.blocks():
+            if self.done:
+                break
+            self._on_block(typ, md5, payload)
+
+    def _take_ok_line(self) -> bytes:
+        """ TX: '#OK#' / '#ABORT#' line of the receiver before its START block; returns the rest """
+        head = bytes(self._text)
+        cut = head.find(FEND)
+        text = head if cut < 0 else head[:cut]
+        pos = 0
+        for line in text.replace(b'\n', b'\r').split(b'\r'):
+            end = pos + len(line)
+            word = line.strip()
+            if word.startswith(b'#OK#'):
+                self.state = 'WAIT_START'
+                self._text = bytearray()
+                return head[end:]
+            if word.startswith(b'#ABORT#') or word.startswith(b'#NO#'):
+                self.refused = 'not accepted'
+                logger.warning(f"{self._tag()} DIDADIT: receiver refused the transfer")
+                self._finish()
+                return b''
+            pos = end + 1
+        return b''
+
+    def tick(self):
+        if self.done:
+            return
+        now = _now()
+        if self._last is not None:
+            self._idle += min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
+        self._last = now
+        if self.host.link_busy():
+            self._touch()
+        if self.tx and self.state == 'SEND':
+            self._send_data()
+            return
+        if self.timeout_s and self._idle > self.timeout_s:
+            self._on_timeout()
+
+    def _on_timeout(self):
+        if self._last_block and self._tries < RETRIES:
+            self._tries += 1
+            logger.info(f"{self._tag()} DIDADIT: no answer in state {self.state}, block repeated "
+                        f"({self._tries}/{RETRIES})")
+            self.host.send(self._last_block)
+            self._touch()
+            return
+        logger.warning(f"{self._tag()} DIDADIT: no answer in state {self.state}, transfer aborted")
+        self.abort('Timeout')
+
+    # -- blocks
+    def _on_block(self, typ, md5, data):
+        if typ == CHAT:
+            self.host.peer_text(data.decode('latin-1'))
+            return
+        if typ == ECHOREQ:
+            self._send_block(ECHOREP, data)
+            return
+        if typ == ECHOREP:
+            return
+        if typ == ABORT:
+            logger.info(f"{self._tag()} DIDADIT: peer aborted the transfer")
+            if self.tx is False:
+                self.host.rx_close(self._ranges.contiguous() if self._ranges else 0)
+            self.cancelled = 'peer'
+            self._finish()
+            return
+        if typ == ERR:
+            text = safe_text(data.decode('latin-1'))
+            code = text[:3]
+            if len(code) == 3 and code.isdigit() and code[1] >= '5':
+                logger.info(f"{self._tag()} DIDADIT: peer reports {text!r} (not fatal)")
+                return
+            logger.warning(f"{self._tag()} DIDADIT: peer reports error {text!r}, transfer ended")
+            if self.tx is False:
+                self.host.rx_close(self._ranges.contiguous() if self._ranges else 0)
+            self.error = text or 'ERR'
+            self._finish()
+            return
+        if self.tx:
+            self._tx_block(typ, md5, data)
+        else:
+            self._rx_block(typ, md5, data)
+
+    def _unexpected(self, typ):
+        logger.warning(f"{self._tag()} DIDADIT: block {NAMES.get(typ, typ)} not expected in state "
+                       f"{self.state}, transfer aborted")
+        self._err(100, 'Unexpected block type')
+        if self.tx is False:
+            self.host.rx_close(self._ranges.contiguous() if self._ranges else 0)
+        self.error = 'unexpected block'
+        self._finish()
+
+    # -- sender
+    def _tx_block(self, typ, md5, data):
+        st = self.state
+        if st == 'WAIT_START' and typ == START:
+            self._on_start(parse_text(data))
+        elif st == 'WAIT_FIN' and typ == FINACK:
+            self.ok = True
+            self._finish()
+        elif st in ('WAIT_FIN', 'SEND') and typ == REQ:
+            ranges = unpack_req(data)
+            size = len(self._payload)
+            if ranges is None or any(o + n > size or n <= 0 for o, n in ranges):
+                logger.warning(f"{self._tag()} DIDADIT: bad REQ block, transfer aborted")
+                self._err(101, 'REQ block with data out of range')
+                self.error = 'bad REQ'
+                self._finish()
+                return
+            for o, n in ranges:
+                for p in range(o, o + n, self.blocksize):
+                    self._queue.append((p, min(self.blocksize, o + n - p)))
+            self.state = 'SEND'
+        else:
+            self._unexpected(typ)
+
+    def _on_start(self, tags: dict):
+        try:
+            offset = int(tags.get('OFFSET', '0') or 0)
+            size = int(tags.get('BLOCKSIZE', '0') or 0)
+        except ValueError:
+            self._err(201, 'Illegal line in START block')
+            self.error = 'bad START'
+            self._finish()
+            return
+        if size:
+            self.blocksize = max(64, min(size, BLOCKSIZE, MAX_BLOCKSIZE))
+        self.peer_chat = 'CHAT' in tags.get('FEATURES', '').upper()
+        comp = tags.get('COMPRESS', '').strip().lower()
+        if comp:
+            if comp != 'gzip' or self.info.get('gz') is None:
+                self._err(208, 'Compression type not supported')
+                self.error = 'compression'
+                self._finish()
+                return
+            self.compressed = True
+            self._payload = self.info['gz']
+        total = len(self._payload)
+        part_md5 = (tags.get('PARTMD5') or tags.get('PART_MD5') or '').strip().lower()
+        if not 0 <= offset <= total:
+            offset = 0
+        if offset and part_md5:
+            if len(part_md5) != 32:
+                self._err(103, 'PARTMD5 format error')
+                self.error = 'PARTMD5'
+                self._finish()
+                return
+            if hashlib.md5(self._payload[:offset]).hexdigest() != part_md5:
+                logger.info(f"{self._tag()} DIDADIT: receiver's part is another file, sent from the start")
+                offset = 0
+        if offset:
+            logger.info(f"{self._tag()} DIDADIT: continued at byte {offset} (resume)")
+        self._queue = [(p, min(self.blocksize, total - p)) for p in range(offset, total, self.blocksize)]
+        self.state = 'SEND'
+        self._send_data()
+
+    def _send_data(self):
+        """ next DATA block when the link has room; FIN after the last one """
+        if self._queue:
+            if not self.host.link_room():
+                return
+            offset, length = self._queue.pop(0)
+            self._send_block(DATA, pack_data(offset, self._payload[offset:offset + length]))
+            if hasattr(self.host, 'tx_sent'):
+                self.host.tx_sent(length)
+            if self._queue:
+                return
+        self._send_block(FIN, awaited=True)
+        self.state = 'WAIT_FIN'
+
+    # -- receiver
+    def _rx_block(self, typ, md5, data):
+        st = self.state
+        if st == 'WAIT_INFO':
+            if typ != INFO:
+                self._unexpected(typ)
+                return
+            self._on_info(parse_text(data))
+        elif st == 'RECV' and typ == DATA:
+            self._on_data(md5, data)
+        elif st == 'RECV' and typ == FIN:
+            self._on_fin()
+        else:
+            self._unexpected(typ)
+
+    def _on_info(self, tags: dict):
+        name = tags.get('FILENAME', '')
+        md5 = tags.get('MD5', '').strip().lower()
+        try:
+            size = int(tags.get('SIZE', '') or -1)
+            blocksize = int(tags.get('BLOCKSIZE', '') or BLOCKSIZE)
+            ftime = int(tags.get('TIME', '') or 0)
+        except ValueError:
+            size = -1
+            blocksize = ftime = 0
+        problem = ''
+        if not name:
+            problem = '205 INFO block without FILENAME info'
+        elif size < 0:
+            problem = '203 Empty file or missing size info in INFO block'
+        elif len(md5) != 32 or any(c not in '0123456789abcdef' for c in md5):
+            problem = '202 INFO block without MD5 info'
+        if problem:
+            logger.warning(f"{self._tag()} DIDADIT RX: {problem}")
+            self.host.send(OK_LINE)
+            self._err(int(problem[:3]), problem[4:])
+            self.refused = problem
+            self._finish()
+            return
+        # PATH of the peer is ignored (the target directory is ours)
+        comp = tags.get('COMPRESS', '')
+        gz_len = None
+        offers = [x.strip() for x in comp.split(',')]
+        for i in range(0, len(offers) - 1, 2):
+            if offers[i].lower() == 'gzip' and offers[i + 1].isdigit():
+                gz_len = int(offers[i + 1])
+        self.compressed = bool(self.compress and gz_len is not None and gz_len < size)
+        self.info = dict(name=name, size=size, md5=md5, time=ftime, stream=gz_len if self.compressed else size)
+        self.md5 = bytes.fromhex(md5)
+        self.peer_chat = 'CHAT' in tags.get('FEATURES', '').upper()
+        reason, offset, part_md5 = self.host.rx_open(self.info, self.compressed)
+        if reason:
+            self.refused = reason
+            self.host.send(ABORT_LINE)      # spec 33.4: '#ABORT#' instead of '#OK#'
+            self._finish()
+            return
+        self.blocksize = max(64, min(blocksize or BLOCKSIZE, MAX_BLOCKSIZE))
+        self._ranges = Ranges(self.info['stream'], offset)
+        pairs = [('OFFSET', offset)]
+        if offset and part_md5:
+            pairs.append(('PARTMD5', part_md5))
+        pairs += [('BLOCKSIZE', self.blocksize), ('VERSION', VERSION)]
+        if self.chat and self.peer_chat:
+            pairs.append(('FEATURES', 'CHAT'))
+        if self.compressed:
+            pairs.append(('COMPRESS', 'gzip'))
+        self.host.send(OK_LINE)
+        self._send_block(START, text_block_data(pairs), awaited=True)
+        self.state = 'RECV'
+
+    def _on_data(self, md5, data):
+        if len(data) < 6:
+            return
+        offset, length = struct.unpack('<IH', data[:6])
+        chunk = data[6:6 + length]
+        if len(chunk) != length or offset + length > self.info['stream']:
+            logger.warning(f"{self._tag()} DIDADIT: DATA block outside the file ({offset}+{length}), aborted")
+            self._err(104, 'Invalid offset/blocksize')
+            self.host.rx_close(self._ranges.contiguous())
+            self.error = 'bad DATA'
+            self._finish()
+            return
+        if md5 and md5 != self.md5 and not self._md5_warned:
+            # OpenBCM hashes the file 'from its offset' (Anhang A3 3a): only noted, the MD5 of the
+            # complete file is checked at the end
+            self._md5_warned = True
+            logger.info(f"{self._tag()} DIDADIT: block MD5 differs from the INFO MD5 (checked at the end)")
+        if not self.host.rx_write_at(offset, chunk):
+            self._err(300, 'Could not create file')
+            self.host.rx_close(self._ranges.contiguous())
+            self.error = 'write'
+            self._finish()
+            return
+        self._ranges.add(offset, length)
+        self._last_block = b''          # data flows: nothing to repeat
+
+    def _on_fin(self):
+        missing = self._ranges.missing()
+        if missing:
+            self._send_block(REQ, pack_req(missing[:MAX_REQ]), awaited=True)
+            return
+        problem = self.host.rx_finish(self.info, self.compressed)
+        if problem:
+            logger.warning(f"{self._tag()} DIDADIT: {problem}, file not stored")
+            self._err(102, 'MD5 validation error')
+            self.error = problem
+            self._finish()
+            return
+        self._send_block(FINACK)
+        self.ok = True
+        self._finish()

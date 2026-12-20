@@ -193,6 +193,19 @@ Fixes:
   - Antwortet die Gegenstelle nicht, bricht YAPP nach 120 s ab (ft_cfg yapp_timeout_s), statt ewig zu warten.
   - Abbruch und Ablehnung tragen einen Grund, und der Grund der Gegenstelle erscheint im Log. Textpakete der
     Gegenstelle werden angezeigt.
+- Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
+  - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
+    Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht
+    gespeichert.
+  - Abgebrochene Empfänge werden fortgesetzt (dieselbe Station und Datei). Der Sender prüft die schon
+    empfangenen Teile per MD5.
+  - Lässt sich die Datei packen, geht sie gepackt (gzip). Gespeichert wird immer die Originaldatei. Abschaltbar
+    mit ft_cfg didadit_compress.
+  - Antwortet die Gegenstelle nicht, wiederholt PoPT den erwarteten Block bis zu fünfmal (ft_cfg
+    didadit_timeout_s, Standard 120 s) und bricht dann ab.
+  - Das Datum der Datei wird übertragen.
+  - Die Stationskennung von PoPT trägt das Flag „D“, solange der Dateiempfang an ist. Ein Pfad in der Kopfzeile
+    der Gegenstelle wird nicht beachtet; die Datei landet im Download-Ordner.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

@@ -387,6 +387,43 @@ class RxFile:
         self.received = new_len
         return True
 
+    def write_at(self, offset: int, data: bytes) -> bool:
+        """ DIDADIT: a block at its offset (blocks may come out of order or again); same limits as write """
+        if self._fh is None or offset < 0:
+            return False
+        if offset == self.received:
+            return self.write(data)
+        end = offset + len(data)
+        if (self.size is not None and end > self.size) or (self.max_bytes and end > self.max_bytes):
+            logger.warning(f"FT-RX: {self.name!r}: block {offset}+{len(data)} outside the announced "
+                           f"{self.size} / limit {self.max_bytes} bytes")
+            return False
+        free = _free_bytes(self.root)
+        if free is None or free - max(0, end - self.received) < _min_free(self._cfg):
+            logger.warning(f"FT-RX: {self.name!r}: disk almost full ({free} bytes free), stopped")
+            return False
+        try:
+            self._fh.seek(offset)
+            self._fh.write(data)
+            self._fh.seek(0, os.SEEK_END)
+        except (OSError, ValueError) as e:
+            logger.warning(f"FT-RX: write to {self.part_path!r} failed: {e}")
+            return False
+        self.received = max(self.received, end)
+        return True
+
+    def truncate_to(self, length: int):
+        """ keep only the first length bytes (DIDADIT: a fragment with gaps keeps its gap-free start) """
+        if self._fh is None or not 0 <= length < self.received:
+            return
+        try:
+            self._fh.flush()
+            self._fh.truncate(length)
+            self._fh.seek(length)
+            self.received = length
+        except (OSError, ValueError) as e:
+            logger.warning(f"FT-RX: cannot truncate {self.part_path!r}: {e}")
+
     def close(self):
         """ stop without renaming ('.popt-part' stays) """
         if self._fh is not None:

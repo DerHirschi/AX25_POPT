@@ -28,6 +28,8 @@ rx_resume           continue an aborted transfer where it stopped (#BIN# with '?
                     YAPP: only with the extended header (date), RE 256 bytes before the end (fbb)
 yappc               YAPP receiver: answer RT (YappC, checksum per data packet) to an extended header
 yapp_timeout_s      YAPP Tc (crash timer): no answer for this long in a waiting state -> cancel, 0 = never
+didadit_timeout_s   DIDADIT: no answer for this long -> the awaited block again (5 times), then abort; 0 = never
+didadit_compress    DIDADIT: offer gzip (sender) / take it (receiver); stored is always the original file
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
@@ -72,6 +74,8 @@ def getNew_ft_cfg() -> dict:
         rx_resume=True,
         yapp_timeout_s=120,
         yappc=True,
+        didadit_timeout_s=120,
+        didadit_compress=True,
     )
 
 
@@ -134,6 +138,9 @@ def normalize_ft_cfg(raw) -> dict:
         else default['bin_tx_ok_line']
     ret['rx_resume'] = raw.get('rx_resume') if isinstance(raw.get('rx_resume'), bool) else default['rx_resume']
     ret['yappc'] = raw.get('yappc') if isinstance(raw.get('yappc'), bool) else default['yappc']
+    ret['didadit_compress'] = raw.get('didadit_compress') if isinstance(raw.get('didadit_compress'), bool) \
+        else default['didadit_compress']
+    ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], 0, 3600)
     ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], 0, 3600)
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)
     rx_dir = raw.get('rx_dir')

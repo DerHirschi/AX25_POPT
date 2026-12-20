@@ -601,7 +601,7 @@ class DefaultCLI(object):
             # Kein CLI TYP
             return ""
         unknown = '?'
-        didadit = ''  # True = 'D'
+        didadit = 'D' if self._didadit_rx_ok() else ''   # 'D': we receive DIDADIT (only in {..} IDs, not BBS SIDs)
         txt_enc = '4'  # UTF-8
         if self._user_db_ent:
             if self._user_db_ent.Name:
@@ -613,6 +613,16 @@ class DefaultCLI(object):
                     logger.error(f"KeyERROR STATION_ID_ENCODING_REV (constant.py): {self._user_db_ent.Encoding}")
         flag = txt_enc + didadit + unknown
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
+
+    @staticmethod
+    def _didadit_rx_ok() -> bool:
+        """ DIDADIT reception possible (ft_cfg rx_enabled); import here: the CLI must not need the FT core """
+        try:
+            from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+            return bool(load_ft_cfg().get('rx_enabled', True))
+        except Exception as e:      # never break the station ID for the FT configuration
+            logger.debug(f"station ID: DIDADIT flag not set ({e})")
+            return False
 
     def _set_user_db_software_id(self):
         if self._user_db_ent:
