@@ -296,6 +296,18 @@ class ManagerTest(unittest.TestCase):
 
 
 class CoreHookTest(unittest.TestCase):
+    def test_core_start_and_close_robust(self):
+        """ review DEV-Core S3a SOLL 1/2: sensor init in try/except (-> None), close checks for None """
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'core', 'popt_core.py')
+        with open(path, encoding='utf-8') as f:
+            src = f.read()                  # text only: importing the core needs the full environment
+        init = src[src.index('# Sensors (DEV-Automation S3)'):src.index('# Core Tasker')]
+        self.assertIn('try:', init)
+        self.assertIn('self._sensors = None', init)
+        close = src[src.index('def close_popt'):]
+        self.assertIn("getattr(self, '_sensors', None)", close)
+        self.assertNotIn('self._sensors.stop()', close)
+
     def test_core_tasker_no_1wire(self):
         import inspect
         from core import core_tasker

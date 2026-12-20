@@ -144,8 +144,13 @@ class PoPTCore(object):
 
         #######################################################
         # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire
-        self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path))
-        self._sensors.start()
+        # (review DEV-Core: an error here must not stop the core start; then no sensors)
+        try:
+            self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path))
+            self._sensors.start()
+        except Exception as ex:
+            logger.error(f"PH: Sensors Init: {ex}")
+            self._sensors = None
 
         #######################################################
         # Core Tasker
@@ -201,7 +206,9 @@ class PoPTCore(object):
         self.api.sysmsg_to_gui("Closing APRS-Client")
         self._close_aprs_ais()
         # Sensors (reads the GPIO snapshot: stop before GPIO)
-        self._sensors.stop()
+        sensors = getattr(self, '_sensors', None)
+        if sensors is not None:
+            sensors.stop()
         # GPIO
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
