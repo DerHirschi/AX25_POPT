@@ -43,6 +43,7 @@ from cfg.logger_config import logger
 FLUSH_SEC = 60
 FLAP_WINDOW = 600           # s: node lost and learned again within this time = one flap
 FLAP_TOP = 20               # nodes per hour with their own flap count (the rest as one sum)
+RECENT_RTT = 40            # last round trips per link in memory (statistics, span 1 h)
 RECENT_HOURS = 24           # closed hours kept in memory (CLI ROUTING FLAP, no file I/O in the worker)
 RTT_CLASSES = (10, 20, 50, 100, 200, 500, 1000)    # 10 ms: upper bounds of rtt_h classes 0..6
 COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
@@ -165,6 +166,7 @@ class RoutingHistory:
         self._thread = None
         self.hour = HourStats(hour_start(time.time()))
         self.errors = 0
+        self.recent_rtt = {}                        # link -> deque((time, rtt)) worker writes
         self.recent = deque(maxlen=RECENT_HOURS)    # closed hour records (also with history off)
         self._lost = {}                             # node -> time of node- (flap detection)
 
@@ -184,6 +186,20 @@ class RoutingHistory:
     def rtt(self, link: str, value: int):
         """Worker: a measured round trip time of a link (10 ms)."""
         self.hour.add_rtt(link, value)
+        ring = self.recent_rtt.get(link)
+        if ring is None:
+            ring = self.recent_rtt[link] = deque(maxlen=RECENT_RTT)
+        ring.append((time.time(), int(value)))
+
+    def recent_rtts(self) -> dict:
+        """Any thread, no lock: {link: [(time, rtt 10 ms), ...]} of the last RECENT_RTT
+        measurements per link (memory only, empty after a restart)."""
+        for _ in range(3):
+            try:
+                return {link: list(ring) for link, ring in list(self.recent_rtt.items())}
+            except RuntimeError:            # changed by the worker meanwhile: try again
+                continue
+        return {}
 
     def his_quality(self, link: str, value: int):
         """Worker: quality the neighbour reported in its L3RTT (10 ms, half round trip)."""
