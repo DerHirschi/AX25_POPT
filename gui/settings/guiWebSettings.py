@@ -1,0 +1,161 @@
+"""
+Settings tab "Web" (PRIO 21, B-0155, KOORDINATION>GUI-75): one sub-tab each for BBS-Web and System-Web.
+
+Built from the central schema (cfg/schema/web.py): every field with label, unit and help (tooltip).
+Logic in gui/settings/web_model.py (Tk-free). Local only: no remote path writes this section.
+allow_plain (N51): off by default; for the System-Web a confirmation and a lasting red warning.
+"""
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from cfg.popt_config import POPT_CFG
+from cfg.web_cfg import AREAS
+from gui.routing.common import Tooltip
+from gui.settings import web_model as wm
+from gui.settings.port_settings.common import show_state
+from gui.settings.settings_base import SettingsTab
+
+ENTRY_WIDTH = {'host': 22, 'path': 28, 'list': 28, 'int': 8, 'float': 8, 'str': 22}
+WRAP = 560
+
+
+class WebSettings(SettingsTab):
+    def __init__(self, tabctl, settings_win=None):
+        SettingsTab.__init__(self, tabctl, settings_win)
+        self._cfg = POPT_CFG.get_web_cfg()
+        self._form = wm.form_from_cfg(self._cfg)
+        self._vars = {area: {} for area in AREAS}
+        self._plain_labels = {}
+        self._start_labels = {}
+        self._tooltips = []
+
+        areas = ttk.Notebook(self)
+        areas.pack(fill='both', expand=True, padx=10, pady=(10, 4))
+        for area in AREAS:
+            areas.add(self._build_area(areas, area), text=f' {wm.area_title(area, self._lang)} ')
+        foot = ttk.Frame(self)
+        foot.pack(fill='x', padx=10, pady=(0, 6))
+        ttk.Label(foot, text=self._get('web_restart_note'), wraplength=900, justify='left').pack(anchor='w')
+        error_label = ttk.Label(foot, wraplength=900, justify='left')
+        error_label.pack(anchor='w', pady=(4, 0))
+        self.set_error_label(error_label)
+        for area in AREAS:
+            self._update_hints(area)
+
+    # ------------------------------------------------------------------ build
+    def _build_area(self, parent, area):
+        """ One sub-tab: left connection and TLS (with the hints), right the limits. """
+        page = ttk.Frame(parent, padding=(6, 6))
+        page.columnconfigure(0, weight=3, uniform='web')
+        page.columnconfigure(1, weight=2, uniform='web')
+        conn = ttk.LabelFrame(page, text=self._get('web_grp_conn'), padding=(10, 6))
+        conn.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
+        limits = ttk.LabelFrame(page, text=self._get('web_grp_limits'), padding=(10, 6))
+        limits.grid(row=0, column=1, sticky='nsew')
+        rows = {id(conn): 0, id(limits): 0}
+        for field in wm.fields(area):
+            frame = limits if field['type'] in ('int', 'float') and field['key'] != 'port' else conn
+            rows[id(frame)] = self._build_field(frame, area, field, rows[id(frame)])
+        start = ttk.Label(conn, wraplength=WRAP, justify='left')
+        start.grid(row=rows[id(conn)], column=0, columnspan=3, sticky='w', pady=(8, 0))
+        self._start_labels[area] = start
+        return page
+
+    def _build_field(self, frame, area, field, row) -> int:
+        """ Label and widget of one schema field in row; returns the next free row. """
+        frame.columnconfigure(1, weight=1)
+        key, typ = field['key'], field['type']
+        label = wm.text_of(field['label'], self._lang)
+        value = self._form[area][key]
+        if typ == 'bool':
+            var = tk.BooleanVar(self, value=value)
+            widget = ttk.Checkbutton(frame, text=label, variable=var,
+                                     command=lambda a=area, k=key: self._on_bool(a, k))
+            widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=2)
+        else:
+            ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=2)
+            var = tk.StringVar(self, value=value)
+            cell = ttk.Frame(frame)
+            cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=2, padx=(6, 0))
+            wide = typ in ('path', 'list', 'host')
+            widget = ttk.Entry(cell, textvariable=var, width=ENTRY_WIDTH.get(typ, 22))
+            widget.pack(side='left', fill='x' if wide else None, expand=wide)
+            if field['unit']:
+                ttk.Label(cell, text=field['unit']).pack(side='left', padx=(4, 0))
+            if typ == 'path':
+                ttk.Button(cell, text='…', width=2,
+                           command=lambda a=area, k=key: self._browse(a, k)).pack(side='left', padx=(4, 0))
+            var.trace_add('write', lambda *_a, a=area: self._update_hints(a))
+        self._vars[area][key] = var
+        self._tooltips.append(Tooltip(widget, wm.text_of(field['help'], self._lang)))
+        row += 1
+        if key == 'allow_plain':
+            plain = ttk.Label(frame, wraplength=WRAP, justify='left')
+            plain.grid(row=row, column=0, columnspan=3, sticky='w', padx=(20, 0), pady=(0, 4))
+            plain.grid_remove()                     # shown only while allow_plain is on
+            self._plain_labels[area] = plain
+            row += 1
+        return row
+
+    # ------------------------------------------------------------------ events
+    def _form_now(self) -> dict:
+        return {area: {key: var.get() for key, var in self._vars[area].items()} for area in AREAS}
+
+    def _on_bool(self, area, key):
+        if key == 'allow_plain':
+            var = self._vars[area][key]
+            was_on = bool(self._form[area]['allow_plain'])
+            if wm.needs_confirm(area, was_on, var.get()) and not self._confirm_plain(area):
+                var.set(False)
+        self._update_hints(area)
+
+    def _confirm_plain(self, area) -> bool:
+        warning = wm.plain_warning(area, {'allow_plain': True}, self._lang)[1]
+        try:
+            return bool(messagebox.askyesno(self._get('web_plain_confirm_title'),
+                                            self._get('web_plain_confirm').format(warning),
+                                            icon='warning', default='no', parent=self))
+        except tk.TclError:
+            return False
+
+    def _browse(self, area, key):
+        try:
+            path = filedialog.askopenfilename(parent=self, filetypes=[('PEM', '*.pem *.crt *.key'), ('*', '*')])
+        except tk.TclError:
+            return
+        if path:
+            self._vars[area][key].set(path)
+
+    def _update_hints(self, area):
+        if area not in self._start_labels:
+            return
+        form_area = self._form_now()[area]
+        plain = wm.plain_warning(area, form_area, self._lang)
+        label = self._plain_labels.get(area)
+        if label is not None:
+            if plain:
+                show_state(label, plain[0], plain[1])
+                label.grid()
+            else:
+                label.configure(text='')
+                label.grid_remove()
+        hint = wm.start_hint(form_area)
+        if hint:
+            show_state(self._start_labels[area], hint[0], self._get(hint[1]))
+        else:
+            show_state(self._start_labels[area], 'off', self._get('web_hint_off'))
+
+    # ------------------------------------------------------------------ SettingsTab
+    def has_changes(self) -> bool:
+        return wm.has_changes(POPT_CFG.get_web_cfg(), self._form_now())
+
+    def save_config(self) -> bool:
+        old = POPT_CFG.get_web_cfg()
+        new, self.errors = wm.collect(old, self._form_now(), self._lang)
+        self.show_errors()
+        if self.errors or new == old:
+            return False
+        POPT_CFG.set_web_cfg(new)
+        self._cfg = new
+        self._form = wm.form_from_cfg(new)
+        return True

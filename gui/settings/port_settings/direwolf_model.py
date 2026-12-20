@@ -1,0 +1,276 @@
+"""
+Port settings, "Direwolf-Port" - Tk-free model (DEV-Direwolf S4, draft for DEV-GUI).
+
+A Direwolf-Port is a KISSTCP port plus a managed program (PLAN_PROTOKOLL §3.5, variant C).
+In the type list it appears as the pseudo type DIREWOLF; it is saved as
+    parm_PortTyp = 'KISSTCP', parm_ext_instance = <instance name>
+and the program settings go into the main config key 'ext_process' (cfg/ext_process_cfg.py).
+
+The form (form['direwolf']) holds strings and bools:
+    name, exe, conf, extra_args (one string, split like a command line - never run by a shell),
+    autostart, restart, ready_timeout, restart_backoff ("5, 10, 30, 60"), restart_max,
+    restart_window, stop_timeout
+Errors use the format of model.collect(): [(field, text key, format args)].
+
+Status helpers turn ExtProcessManager.snapshot() into (state tag, text key, args) for the view.
+No Tk here; tests run without a display.
+"""
+import shlex
+
+from core.ext_process import direwolf as dw
+from core.ext_process import manager as em
+
+TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
+BASE_TYPE = 'KISSTCP'               # what is saved as parm_PortTyp
+KIND = 'direwolf'
+GROUPS = {'conn', 'param2', 'kiss', 'ax25', 'stations', 'colors', 'direwolf'}
+PARAM_LABELS = ('address', 'pset_tcp_port')
+DEFAULT_HOST = '127.0.0.1'
+
+FIELD_LABELS = dict(
+    dw_name='dw_name', dw_exe='dw_exe', dw_conf='dw_conf', dw_extra_args='dw_extra_args',
+    dw_ready_timeout='dw_ready_timeout', dw_restart_backoff='dw_restart_backoff',
+    dw_restart_max='dw_restart_max', dw_restart_window='dw_restart_window', dw_stop_timeout='dw_stop_timeout',
+)
+NUMBER_FIELDS = ('ready_timeout', 'restart_max', 'restart_window', 'stop_timeout')
+
+# manager state -> (state tag for show_state, text key)
+STATE_TEXT = {
+    em.STATE_STOPPED:  ('off', 'dw_st_stopped'),
+    em.STATE_STARTING: ('wait', 'dw_st_starting'),
+    em.STATE_RUNNING:  ('up', 'dw_st_running'),
+    em.STATE_STOPPING: ('wait', 'dw_st_stopping'),
+    em.STATE_EXITED:   ('off', 'dw_st_exited'),
+    em.STATE_CRASHED:  ('down', 'dw_st_crashed'),
+    em.STATE_GIVEN_UP: ('down', 'dw_st_given_up'),
+    em.STATE_FOREIGN:  ('wait', 'dw_st_foreign'),
+    em.STATE_FAILED:   ('down', 'dw_st_failed'),
+}
+
+
+# ------------------------------------------------------------------ type
+def is_direwolf_cfg(cfg: dict) -> bool:
+    return (cfg or {}).get('parm_PortTyp', '') == BASE_TYPE and bool((cfg or {}).get('parm_ext_instance', ''))
+
+
+def default_name(port_id) -> str:
+    try:
+        return f'dw-port{int(port_id)}'
+    except (TypeError, ValueError):
+        return 'dw-port'
+
+
+def _ext_cfgs():
+    from cfg.popt_config import POPT_CFG
+    return POPT_CFG.get_ext_process_cfg()
+
+
+def find_instance(name: str, ext_cfgs=None):
+    for inst in (_ext_cfgs() if ext_cfgs is None else ext_cfgs):
+        if inst.get('name') == name:
+            return dict(inst)
+    return None
+
+
+# ------------------------------------------------------------------ form
+def _fmt_num(value) -> str:
+    try:
+        val = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return str(int(val)) if val == int(val) else str(val)
+
+
+def dw_form(inst_cfg: dict) -> dict:
+    cfg = dw.new_instance_cfg(**(inst_cfg or {}))
+    return dict(
+        name=str(cfg['name']),
+        exe=str(cfg['exe']),
+        conf=str(cfg['conf']),
+        extra_args=' '.join(shlex.quote(a) for a in cfg.get('extra_args', [])),
+        autostart=bool(cfg['autostart']),
+        restart=bool(cfg['restart']),
+        ready_timeout=_fmt_num(cfg['ready_timeout']),
+        restart_backoff=', '.join(_fmt_num(w) for w in cfg['restart_backoff']),
+        restart_max=_fmt_num(cfg['restart_max']),
+        restart_window=_fmt_num(cfg['restart_window']),
+        stop_timeout=_fmt_num(cfg['stop_timeout']),
+    )
+
+
+def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
+    """ form['direwolf'] for a port config (a new instance name if the port has none) """
+    name = (port_cfg or {}).get('parm_ext_instance', '') or default_name((port_cfg or {}).get('parm_PortNr', -1))
+    inst = find_instance(name, ext_cfgs) or dict(name=name)
+    inst['name'] = name
+    return dw_form(inst)
+
+
+def connection_values(cfg: dict, form: dict = None):
+    """ (host, port) shown when DIREWOLF is chosen: 127.0.0.1 and the KISSPORT of the conf (8001) """
+    parm = tuple((cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
+    host, port = parm[0], parm[1]
+    if not port and form and form.get('conf'):
+        info, _err = dw.read_conf(form['conf'])
+        port = info.kiss_port if info is not None and info.kiss_port else 0
+    return host or DEFAULT_HOST, str(port or dw.DW_DEFAULT_KISSPORT)
+
+
+# ------------------------------------------------------------------ collect
+def _float(text):
+    try:
+        return float(str(text).strip().replace(',', '.'))
+    except (TypeError, ValueError):
+        return None
+
+
+def instance_from_form(form: dict):
+    """ -> (instance cfg dict, errors). Paths stay as typed (strip only). """
+    errors = []
+    inst = dw.new_instance_cfg(
+        name=str(form.get('name', '') or '').strip(),
+        exe=str(form.get('exe', '') or '').strip(),
+        conf=str(form.get('conf', '') or '').strip(),
+        autostart=bool(form.get('autostart')),
+        restart=bool(form.get('restart', True)),
+    )
+    try:
+        inst['extra_args'] = shlex.split(str(form.get('extra_args', '') or ''))
+    except ValueError:
+        errors.append(('dw_extra_args', 'dw_err_args', ()))
+    for key in NUMBER_FIELDS:
+        val = _float(form.get(key))
+        if val is None:
+            errors.append((f'dw_{key}', 'tn_err_number', ()))
+        else:
+            inst[key] = int(val) if key == 'restart_max' and val == int(val) else val
+    waits = []
+    for part in str(form.get('restart_backoff', '') or '').replace(';', ',').split(','):
+        if part.strip():
+            val = _float(part)
+            if val is None:
+                errors.append(('dw_restart_backoff', 'tn_err_number', ()))
+                break
+            waits.append(val)
+    inst['restart_backoff'] = waits
+    return inst, errors
+
+
+def check_instance(inst: dict, check_files: bool = True):
+    """ -> (errors [(field, key, args)], warnings [str]) via the Dire Wolf profile check """
+    errs, warnings, _info = dw.check_instance_cfg(inst, check_files=check_files)
+    errors = []
+    for text in errs:
+        field = text.split(':', 1)[0].strip()
+        errors.append((f'dw_{field}' if f'dw_{field}' in FIELD_LABELS else 'dw_name', 'dw_err_text', (text,)))
+    return errors, warnings
+
+
+def apply_to_cfg(new: dict, form: dict, errors: list, check_files: bool = True):
+    """ model.collect() hook for kind 'direwolf': port saved as KISSTCP + instance reference """
+    dwf = form.get('direwolf') or {}
+    inst, errs = instance_from_form(dwf)
+    errors += errs
+    if not errs:
+        more, _warn = check_instance(inst, check_files=check_files)
+        errors += more
+    new['parm_PortTyp'] = BASE_TYPE
+    new['parm_ext_instance'] = inst['name']
+    new['parm_kiss_is_on'] = True
+    host, port = (tuple(new.get('parm_PortParm', ('', 0))) + ('', 0))[:2]
+    if not str(host).strip():
+        new['parm_PortParm'] = (DEFAULT_HOST, port)
+
+
+def leave(new: dict):
+    """ model.collect() hook for every other kind: no managed instance any more """
+    new['parm_ext_instance'] = ''
+
+
+def merge_instance(ext_cfgs: list, inst: dict) -> list:
+    """ Replace the instance with the same name, else append """
+    result = [dict(i) for i in ext_cfgs or [] if i.get('name') != inst.get('name')]
+    result.append(dict(inst))
+    return result
+
+
+def save_instance(form: dict, cfg=None) -> bool:
+    """ Store form['direwolf'] in 'ext_process' (call after a successful collect).
+        True if the instance config changed (port reinit restarts the program). """
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG
+        cfg = POPT_CFG
+    inst, errors = instance_from_form(form.get('direwolf') or {})
+    if errors:
+        return False
+    old_list = cfg.get_ext_process_cfg()
+    new_list = merge_instance(old_list, inst)
+    cfg.set_ext_process_cfg(new_list)
+    stored = find_instance(inst['name'], cfg.get_ext_process_cfg())
+    return stored != find_instance(inst['name'], old_list)
+
+
+def conf_hints(form: dict):
+    """ [(state tag, text)] about the conf for the view: warnings of the check, KISS port """
+    dwf = form or {}
+    conf = str(dwf.get('conf', '') or '').strip()
+    if not conf:
+        return [('off', 'dw_hint_no_conf', ())]
+    info, err = dw.read_conf(conf)
+    if info is None:
+        return [('down', 'dw_err_text', (err,))]
+    hints = [('wait', 'dw_err_text', (w,)) for w in info.warnings()]
+    if info.kiss_port:
+        hints.append(('up', 'dw_hint_kissport', (info.kiss_port,)))
+    if info.gpio_pins:
+        pins = ', '.join(str(p) for _c, p, _l in info.gpio_pins)
+        hints.append(('wait', 'dw_hint_gpio', (pins,)))
+    return hints
+
+
+# ------------------------------------------------------------------ status
+def status_of(snapshot):
+    """ (state tag, text key, args) for the header line of the view """
+    if not snapshot:
+        return 'off', 'dw_st_not_loaded', ()
+    tag, key = STATE_TEXT.get(snapshot.get('state'), ('off', 'dw_st_stopped'))
+    if snapshot.get('state') == em.STATE_CRASHED and snapshot.get('next_restart_in') is not None:
+        return tag, 'dw_st_crashed_wait', (int(round(snapshot['next_restart_in'])),)
+    return tag, key, ()
+
+
+def detail_rows(snapshot) -> list:
+    """ [(text key, value)] below the status """
+    if not snapshot:
+        return []
+    rows = [('dw_pid', str(snapshot.get('pid') or '-')),
+            ('dw_uptime', fmt_duration(snapshot.get('uptime', 0)) if snapshot.get('pid') else '-'),
+            ('dw_restarts', f"{snapshot.get('restarts', 0)} ({snapshot.get('restarts_window', 0)}"
+                            f"/{snapshot.get('restart_max', em.RESTART_MAX)})"),
+            ('dw_last_rc', '-' if snapshot.get('last_rc') is None else str(snapshot.get('last_rc')))]
+    if snapshot.get('last_error'):
+        rows.append(('dw_last_error', str(snapshot['last_error'])))
+    if snapshot.get('note'):
+        rows.append(('dw_note', str(snapshot['note'])))
+    return rows
+
+
+def fmt_duration(seconds) -> str:
+    try:
+        seconds = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return '?'
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f'{hours}:{minutes:02d}:{secs:02d}'
+
+
+def buttons_enabled(snapshot) -> dict:
+    """ Which of start / stop / restart make sense now """
+    state = (snapshot or {}).get('state')
+    if not snapshot:
+        return dict(start=False, stop=False, restart=False)
+    running = state in (em.STATE_STARTING, em.STATE_RUNNING)
+    return dict(start=state not in (em.STATE_STARTING, em.STATE_RUNNING, em.STATE_STOPPING),
+                stop=running or state in (em.STATE_CRASHED, em.STATE_FOREIGN),
+                restart=running or state in (em.STATE_CRASHED, em.STATE_GIVEN_UP, em.STATE_EXITED))

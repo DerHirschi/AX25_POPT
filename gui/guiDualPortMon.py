@@ -313,8 +313,6 @@ class DualPort_Monitor(PoPTToplevel):
 
         self._init_menubar()
         self.bind('<Control-plus>',  lambda event: self._increase_textsize())
-        self.bind('<Control-plus>',  lambda event: self._increase_textsize())
-        self.bind('<Control-minus>', lambda event: self._decrease_textsize())
         self.bind('<Control-minus>', lambda event: self._decrease_textsize())
 
     def _init_menubar(self):

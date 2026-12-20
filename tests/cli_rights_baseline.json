@@ -26,6 +26,7 @@
   "ECHO",
   "EMAIL",
   "ENCODER",
+  "FS",
   "FWDINFO",
   "GAME",
   "H",
@@ -267,7 +268,8 @@
   "IPSTAT",
   "SEC",
   "UDB",
-  "CONVERS"
+  "CONVERS",
+  "FS"
  ],
  "ROUTING": [
   "NODES",
@@ -333,6 +335,7 @@
   "LOGOUT",
   "MONITOR",
   "UDB",
-  "CONVERS"
+  "CONVERS",
+  "FS"
  ]
 }

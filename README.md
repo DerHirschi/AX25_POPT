@@ -24,9 +24,8 @@ Currently under development, tested on Python 3.11, it runs on Windows, Linux, M
 Raspberry Pi.
 
 ### Requirements
-- **Installer (Linux):** Python 3.10 or higher (Debian 12, Ubuntu 22.04, Raspberry Pi OS Bookworm or newer).
-- **PoPT code:** runs from Python 3.8 – on Python 3.8/3.9 only with the manual installation below;
-  `requirements.txt` then installs an older Pillow (10.x/11.x) automatically.
+- **Python 3.10 or higher** (e.g. Debian 12, Ubuntu 22.04, Raspberry Pi OS Bookworm or newer).
+  Python 3.8/3.9: no longer supported (may run, not tested).
 - Supported platforms: Windows, Linux, Raspberry Pi, MacOS
 
 ## Install on Linux (including Raspberry Pi)
@@ -60,8 +59,6 @@ $ cd AX25_POPT
 $ python3 -m venv venv
 $ ./venv/bin/python -m pip install -r requirements.txt
 ```
-This also works on Python 3.8/3.9 (e.g. Debian 11, Ubuntu 20.04).
-
 **notice:** If there are problems with sound (playsound3): install a player such as `gstreamer1.0-tools`,
 `ffmpeg` or `mpv`.
 

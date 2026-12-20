@@ -1,15 +1,18 @@
 """
 Nightly database job (data plan S4, planung/DATEN/PLAN_DATEN.md).
 
-Inside the night window [time, time + 4 h): online backup of the SQLite database with rotation
-once a day, quick_check once per ISO week on the set weekday. Outside the window nothing runs, so a
+Inside the night window [time, time + 4 h): APRS-WX retention (PRIO 23 F2, before the backup so
+the copy is smaller) and online backup of the SQLite database with rotation once a day, quick_check
+once per ISO week on the set weekday. Outside the window nothing runs, so a
 start in the evening does not copy the database in the middle of the day (no catching up). The work itself is done by DEV-DB (sql_db/db_maint.py); this module
 only decides WHEN, runs it in a worker thread (never in the tasker loop), logs one line per result
 and hands the result to listeners as an event (level info | warn | alarm).
 
 Settings: POPT_CFG key 'db_maint_cfg' (dict), missing keys from DB_MAINT_DEFAULTS.
 Factory default is safe: backup OFF (user question 5: on only after WX retention), weekly
-quick_check ON (read only). MySQL: nothing runs (no backup API, plan S7).
+quick_check ON (read only). MySQL: no backup/check (no backup API, plan S7), the WX retention runs.
+WX retention: days from the APRS config (DEV-APRS ax25aprs.aprs_wx.wx_purge_old, 0 = never), deleted in
+batches by DEV-DB (aprsWX_delete_older); missing module or DB -> skipped.
 
 Days/weeks already done are remembered in memory; the backup day also from the newest backup file, so
 a restart on the same day does not copy the database again. PoPT off in the window of the check
@@ -141,6 +144,18 @@ class _DefaultJobs:
         return self._m.check(self.db_path(), full=False)
 
 
+class _CountResult:
+    """ Result of the WX retention for _call (same shape as db_maint.MaintResult) """
+    ok, reason, level = True, '', LEVEL_INFO
+
+    def __init__(self, count, secs):
+        self.count = int(count or 0)
+        self.secs = secs
+
+    def line(self):
+        return f"APRS-WX retention: {self.count} rows deleted in {self.secs:.1f} s"
+
+
 class _NightJobShutdownStep(ShutdownStep):
     name = 'db_nightjob'
 
@@ -153,16 +168,19 @@ class _NightJobShutdownStep(ShutdownStep):
 
     def pending(self, port_id=None):
         if port_id is None and self._job.is_running():
-            return ['DB-Backup']
+            return [self._job.running_label()]
         return []
 
 
 class DbNightJob:
     def __init__(self, get_cfg=None, jobs=None, is_mysql=False,
-                 now_fn=datetime.now, clock=time.monotonic, run_async=True):
+                 now_fn=datetime.now, clock=time.monotonic, run_async=True,
+                 get_db=None, wx_purge=None):
         """
         get_cfg:  callable -> dict (default: POPT_CFG.get_CFG_by_key('db_maint_cfg'))
         jobs:     object with db_path/backup_dir/last_backup_date/backup/check (default: db_maint adapter)
+        get_db:   callable -> SQL DB for the WX retention (None and no wx_purge: retention off)
+        wx_purge: callable(should_stop) -> rows deleted (default: ax25aprs.aprs_wx.wx_purge_old(get_db()))
         run_async False: run in the calling thread (tests)
         """
         self._get_cfg   = get_cfg or self._cfg_from_popt
@@ -178,6 +196,10 @@ class DbNightJob:
         self._backup_day = None     # date of the last backup (file or run)
         self._backup_day_read = False
         self._check_week = None     # (ISO year, ISO week) of the last check
+        self._get_db     = get_db
+        self._wx_purge   = wx_purge # callable, False = not available
+        self._wx_day     = None     # day of the last WX retention run
+        self._current    = ''       # label of the running action (shutdown progress)
         self._listeners  = []
         self._last       = {}       # action -> event dict
         self._throttle   = Throttle()   # own throttle: errors of this job never mute other log lines
@@ -206,6 +228,9 @@ class DbNightJob:
         th = self._thread
         return bool(th is not None and th.is_alive())
 
+    def running_label(self) -> str:
+        return self._current or 'DB-Nightjob'
+
     def request_stop(self):
         self._stop.set()
 
@@ -219,42 +244,67 @@ class DbNightJob:
 
     # == Internal
     def _task(self):
-        if self._disabled or self._stop.is_set() or self.is_running():
+        if self._stop.is_set() or self.is_running():
             return
         if self._clock() - self._start_t < STARTUP_GRACE_S:
             return
-        if self._is_mysql:
-            self._disable('MySQL (no online backup, plan S7)')
-            return
         cfg = merged_cfg(self._get_cfg())
-        if not (cfg['backup_on'] or cfg['check_on']):
-            return
         now = self._now()
         start = window_start(now, cfg['time'])
         if start is None:
             return
-        if not self._load_jobs():
-            return
         today = start.date()
         week = start.isocalendar()[:2]
-        do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
-        do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
-                    and self._check_week != week)
-        if not (do_backup or do_check):
+        do_purge = self._wx_day != today and self._load_wx()
+        do_backup = do_check = False
+        if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
+            do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
+            do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
+                        and self._check_week != week)
+        if not (do_purge or do_backup or do_check):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
+        if do_purge:
+            self._wx_day = today
         if do_backup:
             self._backup_day = today
         if do_check:
             self._check_week = week
+        args = (cfg, now, do_backup, do_check, do_purge)
         if self._async:
-            self._thread = threading.Thread(target=self._run, args=(cfg, now, do_backup, do_check),
-                                            name='DB-Nightjob', daemon=True)
+            self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
         else:
-            self._run(cfg, now, do_backup, do_check)
+            self._run(*args)
+
+    def _maint_possible(self) -> bool:
+        """ backup/check: not on MySQL, not after the db_maint module was found missing """
+        if self._disabled:
+            return False
+        if self._is_mysql:
+            self._disable('MySQL (no online backup, plan S7)')
+            return False
+        return True
+
+    def _load_wx(self) -> bool:
+        """ WX retention available? (imported late: DEV-APRS module may be missing) """
+        if self._wx_purge is None:
+            if self._get_db is None:
+                self._wx_purge = False
+            else:
+                try:
+                    fnc = importlib.import_module('ax25aprs.aprs_wx').wx_purge_old
+                except (ImportError, AttributeError) as ex:
+                    logger.info(f"DB-Nightjob: APRS-WX retention not available ({ex})")
+                    self._wx_purge = False
+                else:
+                    get_db = self._get_db
+                    self._wx_purge = lambda should_stop: fnc(get_db(), should_stop=should_stop)
+        return self._wx_purge is not False
 
     def _load_jobs(self) -> bool:
+        if self._disabled:
+            return False
         if self._jobs is not None:
             return True
         try:
@@ -277,11 +327,24 @@ class DbNightJob:
                 logger.warning(f"DB-Nightjob: cannot read backup dir: {ex!r}")
         return self._backup_day != today
 
-    def _run(self, cfg, now, do_backup, do_check):
-        if do_backup and not self._stop.is_set():
-            self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
-        if do_check and not self._stop.is_set():
-            self._call('quick_check', lambda: self._jobs.check(cfg))
+    def _run(self, cfg, now, do_backup, do_check, do_purge=False):
+        try:
+            if do_purge and not self._stop.is_set():
+                self._current = 'APRS-WX'
+                self._call('wx_purge', self._run_wx_purge)
+            if do_backup and not self._stop.is_set():
+                self._current = 'DB-Backup'
+                self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
+            if do_check and not self._stop.is_set():
+                self._current = 'DB-Check'
+                self._call('quick_check', lambda: self._jobs.check(cfg))
+        finally:
+            self._current = ''
+
+    def _run_wx_purge(self):
+        t0 = self._clock()
+        count = self._wx_purge(self._stop.is_set)
+        return _CountResult(count, self._clock() - t0)
 
     def _call(self, action, fnc):
         t0 = self._clock()

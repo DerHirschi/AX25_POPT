@@ -135,24 +135,33 @@ class FileSend(tk.Toplevel):
             parent=self)
 
         if filenames:
-            prot = self.protocol_var.get()
-            wait = self.wait_tx_var.get()
-            self.FileOBJ = FileTransport(
-                filename=filenames[0],
-                protocol=prot,
-                connection=self.conn,
-                tx_wait=wait,
-                direction='TX'
-            )
+            self.FileOBJ = self._new_file_obj(filenames[0])
             if not self.FileOBJ.e:
                 self.filename.insert(tk.END, filenames[0])
                 self.filename_var.set(filenames[0])
                 self._update_file_size()
 
+    def _get_wait(self) -> int:
+        try:
+            return max(0, int(self.wait_tx_var.get()))
+        except (tk.TclError, ValueError):
+            return 0
+
+    def _new_file_obj(self, filename: str):
+        """ the file is read (and its CRC computed) in a worker thread, not in the Tk thread """
+        return FileTransport(
+            filename=filename,
+            protocol=self.protocol_var.get(),
+            connection=self.conn,
+            tx_wait=self._get_wait(),
+            direction='TX',
+            load_async=True,
+        )
+
     def _update_file_size(self):
         if self.FileOBJ is not None:
             if not self.FileOBJ.e:
-                size = len(self.FileOBJ.raw_data)
+                size = self.FileOBJ.raw_data_len
                 size = size / 1024
                 text = f"{self._getTabStr('size')} {size} kb"
                 self.file_size.configure(text=text)
@@ -164,13 +173,16 @@ class FileSend(tk.Toplevel):
     def _change_settings(self, event=None):
         if self.FileOBJ is not None:
             if not self.FileOBJ.e:
-                prot = self.protocol_var.get()
-                wait = self.wait_tx_var.get()
                 f_n = self.filename_var.get()
-                self.FileOBJ.param_filename = f_n
-                self.FileOBJ.param_protocol = prot
-                self.FileOBJ.param_wait = wait
-                self.FileOBJ.ft_init()
+                if f_n != self.FileOBJ.param_filename:
+                    # another file typed in: load that one (the loaded data belong to the old name)
+                    self.FileOBJ = self._new_file_obj(f_n)
+                else:
+                    # not queued yet: no port thread uses this object, direct setting is safe
+                    self.FileOBJ.param_protocol = self.protocol_var.get()
+                    self.FileOBJ.param_wait = self._get_wait()
+                if not self.FileOBJ.e:
+                    self.FileOBJ.ft_init()
         self._update_file_size()
 
     def _chancel_btn_cmd(self):
@@ -183,7 +195,9 @@ class FileSend(tk.Toplevel):
         if self.FileOBJ is not None:
             if not self.FileOBJ.e:
                 # self.FileOBJ.reset_timer()
-                conn = self._root_win.get_conn()
+                # PRIO 28: the queue of the connection the file object sends on (made when the window opened);
+                # was the channel shown at OK - after a channel switch the file went to the wrong queue
+                conn = self.FileOBJ.connection or None
                 if conn is not None:
                     if self.FileOBJ not in conn.ft_queue:
                         conn.ft_queue.append(self.FileOBJ)

@@ -254,16 +254,18 @@ class TestConversRestOfFrame(unittest.TestCase):
 
     def test_other_commands_exactly_as_before(self):
         # KOORDINATION>CLI-41: two commands or pasted lines in one frame behave exactly as before
-        # 80f2c640 (whole input split at blanks only, no carry-over); only CONV/CONVERS take the first line
+        # 80f2c640 (whole input split at blanks only, no carry-over); only CONV/CONVERS take the first line.
+        # Since PRIO 25 the NODE CLI runs such frames line by line (test_cli_frame_lines.py); BOX and
+        # MCAST keep this old behaviour until their owners agree.
         def old_parse(inp):
             parts = (b'\r' + inp).split(b' ')
             return parts[0].upper().replace(b'\r', b'').replace(b'//', b''), [x.strip() for x in parts[1:]]
 
         frames = (b'MH\rPORT\r', b'ECHO a\rb\r', b'C MD1ABC\rhello there\r', b'ECHO x\r\nMH\r',
                   b'MH 1\r', b'\rMH\r', b'HELP\r\rHELP\r', b'CONNECT\rCONV\r', b'MH\rCONV\r')
-        for frame in frames:
-            with self.subTest(frame=frame):
-                c, sent = self._cli()
+        for typ, frame in [(t, f) for t in ('BOX', 'MCAST') for f in frames]:
+            with self.subTest(typ=typ, frame=frame):
+                c, sent = self._cli(typ)
                 seen = {}
                 fake = (lambda: (seen.setdefault('x', (c._cmd, list(c._parameter))), 'OUT\r')[1])
                 c._command_set = {k: (v[0], fake, v[2], v[3]) for k, v in c._command_set.items()}

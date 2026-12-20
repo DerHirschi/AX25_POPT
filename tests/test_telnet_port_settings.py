@@ -364,7 +364,9 @@ class TestTelnetModel(unittest.TestCase):
         from cfg.string_tab_telnet import STR_TABLE_TELNET
         keys = [f'tn_lim_{k}' for k in TELNET_LIMITS] + [f'tn_{k}' for k in model.TELNET_FLAGS]
         keys += list(model.EVENT_KEYS.values()) + list(model.REASON_KEYS.values()) + list(model.MODE_KEYS.values())
-        keys += list(model.LIMIT_UNITS.values()) + [k for pair in model.PARAM_LABELS.values() for k in pair if k]
+        # Labels of other plug-in kinds live in their own tables (mesh: test_meshtastic_settings).
+        keys += list(model.LIMIT_UNITS.values()) + [k for kind, pair in model.PARAM_LABELS.items()
+                                                    if kind not in ('mesh', 'meshcore') for k in pair if k]
         keys = [k for k in keys if k != 'address']
         self.assertEqual([k for k in keys if k not in STR_TABLE_TELNET], [])
 

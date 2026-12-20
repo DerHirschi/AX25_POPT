@@ -76,9 +76,11 @@ _DE_EN = {
     'cfg_sec_security': ('Sicherheit', 'Security'),
     'cfg_sec_rights': ('Rechte/PRP', 'Rights/PRP'),
     'cfg_sec_gpio': ('GPIO/1-Wire', 'GPIO/1-Wire'),
+    'cfg_sec_extproc': ('Externe Programme (Direwolf)', 'External programs (Direwolf)'),
     'cfg_sec_gui': ('Oberfläche', 'User interface'),
     'cfg_sec_general': ('Allgemein', 'General'),
     'cfg_sec_database': ('Datenbank', 'Database'),
+    'cfg_sec_web': ('Web-Oberfläche', 'Web interface'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -268,8 +270,15 @@ _TR_CONFIG = {
                     'Интерфейс', 'Інтерфейс', 'Interfaz'),
     'cfg_sec_general': ('Algemeen', 'Général', 'Obecné', 'Ogólne', 'Geral', 'Generale', 'Общие', 'Загальні',
                         'General'),
+    'cfg_sec_extproc': ('Externe programma\'s (Direwolf)', 'Programmes externes (Direwolf)',
+                        'Externí programy (Direwolf)', 'Programy zewnętrzne (Direwolf)',
+                        'Programas externos (Direwolf)', 'Programmi esterni (Direwolf)',
+                        'Внешние программы (Direwolf)', 'Зовнішні програми (Direwolf)',
+                        'Programas externos (Direwolf)'),
     'cfg_sec_database': ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Banco de dados',
                          'Database', 'База данных', 'База даних', 'Base de datos'),
+    'cfg_sec_web': ('Webinterface', 'Interface web', 'Webové rozhraní', 'Interfejs WWW', 'Interface web',
+                    'Interfaccia web', 'Веб-интерфейс', 'Веб-інтерфейс', 'Interfaz web'),
 }
 
 

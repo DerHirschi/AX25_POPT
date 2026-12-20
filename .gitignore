@@ -15,6 +15,7 @@ data/Network.png
 data/UserDB.json
 data/UserDB.popt
 data/popt.lock
+data/map_tiles/
 gui/prp/data/logs/
 .idea/
 # installer / update script (doc/Scripts/install_popt.sh)

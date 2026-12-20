@@ -7,7 +7,8 @@
 @see SYS, PRMAIL
 Schützt deinen Zugang zu dieser Mailbox mit einem Passwort (ab Werk aus).
 A PW <Passwort>   speichert das Passwort; ein weiteres A PW hängt an
-                  (max. 39 Zeichen).
+                  (max. 39 Zeichen). Das erste Passwort geht nur über
+                  Telnet mit eigenem Telnet-Passwort oder über den Sysop.
 A PW OFF          löscht das Passwort und setzt A LO OFF (A PW allein auch).
 A LO BAYCOM       nach dem Connect fragt die Box 5 Zeichen des Passworts ab,
                   z. B. 'MD1BBS> 9 19 27 12 3'. Antwort: diese Zeichen am
