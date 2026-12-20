@@ -76,7 +76,7 @@ class _Row:
 
 
 class MonTable(ttk.Frame):
-    def __init__(self, master, columns, keyed=False, max_rows=10000, icons=None, show_icons=True):
+    def __init__(self, master, columns, keyed=False, max_rows=10000, icons=None, show_icons=True, check_type=True):
         """ columns: [Col]; keyed: rows are replaced by key (station tables), else appended (packets);
         icons: {(symbol_table, symbol): PhotoImage} """
         super().__init__(master)
@@ -84,6 +84,7 @@ class MonTable(ttk.Frame):
         self.columns = list(columns)
         self._kind = {c.id: c.kind for c in self.columns}
         self.keyed = keyed
+        self.check_type = check_type    # False: station/object tables ignore the packet type filter
         self.max_rows = max_rows
         self._icons = icons or {}
         self._rows = OrderedDict()      # iid -> _Row, newest first in iteration order (see _order)
@@ -220,7 +221,7 @@ class MonTable(ttk.Frame):
         return row.iid
 
     def _wanted(self, row) -> bool:
-        return self._filter is None or row.pack is None or self._filter.matches(row.pack)
+        return self._filter is None or row.pack is None or self._filter.matches(row.pack, self.check_type)
 
     def _show_or_hide(self, row):
         """ new or updated row: on top (sorted in later) or detached when the filter hides it """

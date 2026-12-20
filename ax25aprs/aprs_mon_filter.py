@@ -153,11 +153,12 @@ class APRSMonFilter:
     def applies_to_monitor(self) -> bool:
         return self.cfg['monitor'] and self.is_active()
 
-    def matches(self, pack: dict) -> bool:
+    def matches(self, pack: dict, check_type: bool = True) -> bool:
+        """ check_type False: tables of stations/objects (the entry is no single packet) """
         if not isinstance(pack, dict):
             return False
         cfg = self.cfg
-        if not self._all_types and pack_type(pack) not in self._types:
+        if check_type and not self._all_types and pack_type(pack) not in self._types:
             return False
         if cfg['source'] != 'all' and pack_source(pack) != cfg['source']:
             return False
