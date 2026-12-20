@@ -17,6 +17,7 @@ class AX25DigiConnection:
         self._digi_ssid = digi_conf.get('digi_ssid', 0)
         self._route = dict(digi_conf.get('route', {}) or {})    # routing digi (see AX25Port._rx_routing_digi)
         self._rx_conn_uid = str(self._ax25_conf.get('uid', ''))
+        self._digi_key = str(self._rx_conn_uid)     # key in rx_port._digi_connections (uid of the first frame)
         self._tx_conn_uid = ''
         self._rx_port = digi_conf.get('rx_port', None)
         self._tx_port = None
@@ -264,7 +265,10 @@ class AX25DigiConnection:
             if self._rx_conn:
                 self._rx_conn.handle_rx(ax25_frame=ax25_frame)
         if self.is_done():
-            self._port_handler.delete_digi_conn(self._rx_conn_uid)
+            # the table is on the port (before: popt_handler, AttributeError -> port thread ended, D1/M2)
+            delete = getattr(self._rx_port, 'delete_digi_conn', None)
+            if delete is not None:
+                delete(self._digi_key)
 
     def is_done(self):
         if all((not self._rx_conn, not self._tx_conn)):
@@ -475,6 +479,7 @@ class AX25DigiConnection:
         if not self._tx_conn:
             logger.debug('DIGI._check_txConn_state : no txConn')
             self._state_0_error()
+            return False                # before: went on with None (AttributeError, D1/M3)
         txConn_state = self._tx_conn.l3_state_id
         if txConn_state != 2:
             if txConn_state < 5:

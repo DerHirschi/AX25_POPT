@@ -353,6 +353,11 @@ Neu:
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 Fixes:
+- Ports: Ein unerwarteter Fehler beim Empfang (z. B. im Digipeater) beendete den Port still; er empfing und
+  sendete danach nichts mehr, ohne Meldung. Jetzt wird der Fehler geloggt und der Port läuft weiter. Erst
+  nach 100 Fehlern in Folge endet der Port und wird sauber geschlossen.
+- Digipeater (verwaltet): Trennte der Rufende, nachdem das Ziel schon weg war, oder scheiterte der Aufbau
+  zum Ziel, löste das den Fehler oben aus. Behoben; ein gescheiterter Aufbau wird geloggt.
 - Mehrkanal-TNC, Funkverhalten geändert: Die Slave-Ports (weitere TNC-Kanäle) empfingen nichts. Der Master
   liest das Gerät und soll Frames der anderen Kanäle an deren Slave-Port geben, verwarf sie aber alle
   (Bedingung vertauscht). Slave-Kanäle empfangen jetzt, Verbindungen über sie kommen zustande.

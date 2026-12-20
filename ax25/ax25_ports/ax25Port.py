@@ -25,6 +25,7 @@ GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary'
 LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
+LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 
@@ -670,11 +671,11 @@ class AX25Port(object):
                             logger.debug(self._logTag + f" NewDigiConn: ax25_conf {ax25_conf}")
                             try:
                                 digi_conn = AX25DigiConnection(dict(tmp_cfg))
-                            except ConnectionError:
-                                logger.error(self._logTag + " NewDigiConn: ConnectionError")
-                                return False
-
-                            digi_conn.digi_rx_handle(ax25_frame)
+                                digi_conn.digi_rx_handle(ax25_frame)
+                            except Exception as ex:
+                                # never let a failed setup take the port thread down (like the routing digi)
+                                logger.error(self._logTag + f" NewDigiConn failed: {ex!r}", exc_info=True)
+                                return True
                             self._digi_connections[uid] = digi_conn
                             return True
                         logger.error(self._logTag + f" NewDigiConn: not ax25_frame.digi_check_and_encode")
@@ -1681,25 +1682,32 @@ class AX25Port(object):
     # Tasker
     def port_tasker(self):
         """ Main Loop """
-        #while self._loop_is_running:
-        self._port_loop()
-        # time.sleep(0.03)
-        # print(f"Loop Ends Port: {self.port_id}")
-        logger.info(f"Port {self.port_id}: Loop End")
-        self.close()
-        self.device = None
-        self.ende = True
+        try:
+            self._port_loop()
+        except Exception as ex:
+            logger.error(f"Port {self.port_id}: port loop failed: {ex!r}", exc_info=True)
+        finally:
+            # always: the port is closed and reports its end, never a silent death (D1)
+            logger.info(f"Port {self.port_id}: Loop End")
+            try:
+                self.close()
+            except Exception as ex:
+                logger.error(f"Port {self.port_id}: close after loop end failed: {ex!r}", exc_info=True)
+            self.device = None
+            self.ende = True
 
     def _port_loop(self):
         idle = 0
+        errors_in_row = 0
         while self._loop_is_running:
             self._loop_watchdog = time.time()
             active = False
+            failed = False
             try:
                 buf: RxBuf = self._rx()
                 if buf and buf.raw_data:
-                    self._process_rx_buf(buf)
                     active = True
+                    self._process_rx_buf(buf)
             except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                 # the exceptions do not log themselves any more: one line here; when the port is
                 # being closed (loop flag already off) the device error is expected -> DEBUG
@@ -1708,8 +1716,19 @@ class AX25Port(object):
                 else:
                     logger.debug(f"Port {self.port_id}: port loop ended while closing: {ex}")
                 break
+            except Exception as ex:
+                # before: any other error (e.g. in the digi) ended the port thread silently, without close()
+                failed = self._loop_error('RX', ex)
             # Port Tasker
-            self._task_Port()
+            try:
+                self._task_Port()
+            except Exception as ex:
+                failed = self._loop_error('task', ex)
+            errors_in_row = errors_in_row + 1 if failed else 0
+            if errors_in_row >= LOOP_ERROR_MAX:
+                logger.error(f"Port {self.port_id}: port loop stopped after {errors_in_row} errors in a row, "
+                             f"port closed: {getattr(self, 'loop_last_error', '')}")
+                break
             if time.monotonic() > self._TXD:
                 try:
                     active = bool(self._tx_handler()) or active
@@ -1726,6 +1745,14 @@ class AX25Port(object):
         if getattr(self, '_disco_requests', None):
             # requests queued while the loop ended: done here, not left behind (review R22a)
             self._disco_drain()
+
+    def _loop_error(self, where: str, ex: Exception) -> bool:
+        """ Unexpected error in the port loop: count, log (throttled per port and place), go on """
+        self.loop_errors = getattr(self, 'loop_errors', 0) + 1
+        self.loop_last_error = f"{where}: {ex!r}"
+        log_throttled(logger, logging.ERROR, ('port_loop', self.port_id, where),
+                      f"Port {self.port_id}: {where} failed, port goes on: {ex!r}", exc_info=True)
+        return True
 
     ##########################################################
     # Port/Connection Tasker
