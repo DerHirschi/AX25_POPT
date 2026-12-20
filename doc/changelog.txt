@@ -37,6 +37,15 @@ Neu:
     gespeicherte Geheimnis erhalten; ein neu eingegebener Wert wird gesetzt.
   * Höchstens ein Befehl gleichzeitig je Verbindung. Die Ausgabe wird schon beim Lesen begrenzt; beim
     Timeout werden auch gestartete Hintergrundprozesse beendet.
+  * Ohne PRP-Anmeldung sind nur noch lesende Abfragen erlaubt (Konfiguration, Benutzer, Statistik und Logs
+    lesen, Systeminfo, Ping). Logs löschen, Statistik löschen und "Alle Verbindungen trennen" brauchen
+    jetzt ebenfalls die Anmeldung, auch wenn die Rechtestufe PRP-Admin ohne Anmeldung erlaubt.
+  * Dateien und Netzadressen von Pipes (TX-/RX-Datei, Backend, Adresse) lassen sich nicht per Fernwartung
+    ändern, sonst ließe sich jede Datei über Funk lesen oder schreiben. Die übrigen Pipe-Werte schon.
+    Ebenso nur lokal: externe Programme (ext_process, Zuordnung eines Ports zu einem externen Programm),
+    die Datenbank-Zugangsdaten (db_cfg, db_maint_cfg) und der Empfangsordner des Dateitransfers.
+  * Stationstexte (ctext, btext ...) per Fernwartung nur für gültige Rufzeichen. Vorher ließ sich mit
+    '..' im Rufzeichen eine beliebige .ctx-/.btx-Datei lesen und schreiben.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:

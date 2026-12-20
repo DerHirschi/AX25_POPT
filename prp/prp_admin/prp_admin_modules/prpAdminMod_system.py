@@ -237,7 +237,8 @@ class AdminSystemModule(PRPAdminModuleBase):
 
     # == Zugang (N41): eingreifende Aktionen nur nach Login, RUN_COMMAND zusätzlich nur signiert.
     # Unabhängig von der Rechtestufe: auch wenn ein Betreiber prp_admin in eine no_login-Stufe setzt.
-    OPS_LOGIN_REQUIRED  = frozenset({'restart', 'reboot', 'shutdown', 'run'})
+    # R17b P3-M1: disconnect_all too (the handler also refuses every op outside NO_LOGIN_OPS)
+    OPS_LOGIN_REQUIRED  = frozenset({'restart', 'reboot', 'shutdown', 'run', 'disconnect_all'})
     OPS_SIGNED_REQUIRED = frozenset({'run'})
 
     def _check_access(self, op):

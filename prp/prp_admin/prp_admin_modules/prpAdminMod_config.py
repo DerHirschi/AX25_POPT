@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import CFG_data_path, CFG_usertxt_path
+from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from .prpAdminMod_Base import PRPAdminModuleBase
 
@@ -35,7 +36,10 @@ _RESETTABLE_KEYS = frozenset({
 # P-M1: never writable by remote admin (local settings / console only): enabling RUN_COMMAND
 # and its whitelist, and the rights tables. A whole 'prp_cfg' keeps the local admin_run_cmd* values.
 # 'glb_rights' is the config key behind POPT_CFG.global_rights (remote_access_allowed, default_level, ...)
-_PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights'})
+# CONFIG>PRP-2: external programs (Direwolf ext_process: exe, args, autostart) and the database access
+# start programs or hold credentials - set locally only (until the central schema says 'remote')
+_PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights',
+                                 'ext_process', 'db_cfg', 'db_maint_cfg'})
 _PROTECTED_PRP_PREFIX = 'admin_run_cmd'
 
 
@@ -46,6 +50,52 @@ def protected_cfg_reason(key: str):
         return f"'{parts[0]}' is not writable remotely"
     if parts[0] == 'prp_cfg' and len(parts) > 1 and parts[1].startswith(_PROTECTED_PRP_PREFIX):
         return f"'{parts[1]}' is not writable remotely (RUN_COMMAND is enabled locally only)"
+    return None
+
+
+# R17b: fields that name local files, directories or network endpoints are set locally only: a remote
+# admin could otherwise read any file over the air (pipe TX file), write any file (pipe RX file,
+# filetransfer rx_dir -> ~/.ssh/authorized_keys) or open TCP servers/clients and serial devices.
+# Refused as a path and inside a whole section, if the value differs from the local one.
+_LOCAL_ONLY_FIELDS = {
+    'pipe_cfgs': frozenset({'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_c_address'}),
+    'ft_cfg':    frozenset({'rx_dir'}),
+    'port_cfgs': frozenset({'parm_ext_instance'}),     # binds a port to an external program
+}
+
+
+def _changed_fields(new, current, fields, found):
+    if isinstance(new, dict):
+        cur = current if isinstance(current, dict) else {}
+        for k, v in new.items():
+            ck = k
+            if ck not in cur and isinstance(k, str) and k.lstrip('-').isdigit():
+                ck = int(k)                         # JSON keys are text, local ids may be int
+            if k in fields:
+                old = cur.get(ck)
+                if _norm(v) != _norm(old) and (v or old):     # empty stays empty (new entries)
+                    found.append(k)
+            else:
+                _changed_fields(v, cur.get(ck), fields, found)
+    return found
+
+
+def _norm(value):
+    return list(value) if isinstance(value, tuple) else value
+
+
+def local_only_reason(key: str, value, current_section):
+    """ -> None if allowed, else the reason. current_section: the stored top level section """
+    parts = str(key).split('.')
+    fields = _LOCAL_ONLY_FIELDS.get(parts[0])
+    if not fields:
+        return None
+    hit = [p for p in parts[1:] if p in fields]
+    if not hit:
+        current = _nested_get(current_section, '.'.join(parts[1:])) if len(parts) > 1 else current_section
+        hit = _changed_fields(value, current, fields, [])
+    if hit:
+        return f"{', '.join(sorted(set(hit)))}: set locally only (files, directories, network)"
     return None
 
 
@@ -188,6 +238,14 @@ def _nested_set(d, path, value):
     d[last] = value
 
 
+def _valid_call(call) -> bool:
+    """ R17b P3-S1: station calls become folder and file names: only real AX.25 calls """
+    try:
+        return isinstance(call, str) and bool(validate_ax25Call(call))
+    except ValueError:                  # more than one '-'
+        return False
+
+
 class AdminConfigModule(PRPAdminModuleBase):
     SUB_OP_ID = 0  # GET/SET_CONFIG
 
@@ -241,6 +299,8 @@ class AdminConfigModule(PRPAdminModuleBase):
                     parts = key.split('.')
                     call = parts[1]
                     if len(parts) == 3 and parts[2] in self._TEXT_FILE_KEYS:
+                        if not POPT_CFG.get_stat_CFG_fm_call(call):
+                            return self._error(f"pfad '{key}' nicht gefunden")
                         path = self._stat_text_path(call, self._TEXT_FILE_KEYS[parts[2]])
                         text = get_str_fm_file(path) if os.path.isfile(path) else ''
                         return json.dumps({"status": "ok", "key": key, "value": text}).encode('utf-8')
@@ -273,6 +333,10 @@ class AdminConfigModule(PRPAdminModuleBase):
                     logger.warning(f"AdminConfig: SET {key} refused: {reason}")
                     return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
                 value = _cfg_decode(req.get('value'))
+                reason = local_only_reason(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
+                if reason:
+                    logger.warning(f"AdminConfig: SET {key} refused: {reason}")
+                    return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
                 top_key = key.split('.')[0]
                 current = POPT_CFG.get_CFG_by_key(top_key)
                 if '.' in key and current is not None:
@@ -321,8 +385,8 @@ class AdminConfigModule(PRPAdminModuleBase):
         return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
 
     def _store_station(self, call: str, cfg) -> bool:
-        if not call or not isinstance(cfg, dict):
-            return False
+        if not call or not isinstance(cfg, dict) or not _valid_call(call):
+            return False                            # R17b P3-S1: the call names files and folders
         cfg = dict(cfg)
         cfg['stat_parm_Call'] = call                # texts are filed under this call
         cfg = self._save_stat_texts(cfg)
@@ -351,6 +415,8 @@ class AdminConfigModule(PRPAdminModuleBase):
         if len(parts) == 3:
             suffix = self._TEXT_FILE_KEYS.get(parts[2])
             if suffix:
+                if not POPT_CFG.get_stat_CFG_fm_call(call):
+                    return self._error(f"Station '{call}' nicht gefunden")
                 path = self._stat_text_path(call, suffix)
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 save_str_to_file(path, str(value))
@@ -367,6 +433,9 @@ class AdminConfigModule(PRPAdminModuleBase):
 
     @staticmethod
     def _stat_text_path(call, suffix):
+        # R17b P3-S1: the call goes into a path - only a real AX.25 call (no '..', '/', '\\', ...)
+        if not _valid_call(call):
+            raise ValueError(f"invalid call '{call}'")
         return os.path.join(CFG_data_path, CFG_usertxt_path, call, f'{call}{suffix}')
 
     def _augment_stat_cfg(self, call, cfg_dict):
@@ -404,7 +473,7 @@ class AdminConfigModule(PRPAdminModuleBase):
             count = len(value)
         else:
             count = None
-        raw_size = len(str(value)) if value is not None else 0
+        raw_size = len(str(mask_secrets(value))) if value is not None else 0   # no secret lengths
         return {"type": typ, "entries": count, "raw_size": raw_size}
 
     def _handle_info(self, req):

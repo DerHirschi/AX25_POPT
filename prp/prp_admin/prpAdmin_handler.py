@@ -109,6 +109,23 @@ SUB_OP_OPS = {
     17: ('cancel',         ('cancel',)),                # CANCEL
 }
 
+# R17b P3-M1: allowed WITHOUT PRP login only these (sub-op, op) pairs - reading only, no state
+# change. Everything else (also every new sub-op/op) needs a login on this connection, whatever the
+# rights level says (no_login levels included). The modules keep their own checks as a second line.
+NO_LOGIN_OPS = frozenset({
+    (0, 'get'), (0, 'list'), (0, 'info'),       # GET_CONFIG (secrets masked)
+    (2, 'get'), (2, 'list'),                    # GET_USERDB (no password fields)
+    (4, 'get'), (4, 'list'),                    # GET_STATS
+    (6, 'get'),                                 # GET_LOGS
+    (14, 'sysinfo'),                            # SYS_INFO
+    (15, 'ping'),                               # PING
+})
+
+
+def needs_login(sub_op_id: int, op: str) -> bool:
+    return (sub_op_id, op) not in NO_LOGIN_OPS
+
+
 # Max. Wartezeit (s), bis eine verzögerte Aktion (Restart/Reboot/Shutdown) auch ohne
 # bestätigte Antwort ausgeführt wird. Bei 1200 Bd + Halbduplex großzügig bemessen.
 ADMIN_DEFERRED_ACTION_TIMEOUT = 300
@@ -374,6 +391,14 @@ class PRPAdminHandler:
 
         payload = self._normalize_request(uid, sub_op_id, payload, request_seq)
         if payload is None:
+            return
+        op = json.loads(payload.decode('utf-8')).get('op')
+        if needs_login(sub_op_id, op) and not self.remote_logged_in:
+            logger.warning(f"PRP Admin [{uid}]: {SUB_OP_NAME.get(sub_op_id, sub_op_id)} '{op}' "
+                           f"refused: login required")
+            self.send_response(json.dumps({"status": "error", "reason": "login required"},
+                                          separators=(',', ':')).encode('utf-8'),
+                               sub_op_id=sub_op_id, seq=request_seq)
             return
 
         try:
