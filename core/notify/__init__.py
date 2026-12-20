@@ -94,7 +94,14 @@ def create_notify(popt_cfg, popt_core=None, security=None):
     """ Hub for the running PoPT (core/popt_core.py); start() separately """
     from core.notify.hub import NotifyHub
     probe = (lambda: port_states(popt_core)) if popt_core is not None else None
-    hub = NotifyHub(popt_cfg.get_notify_cfg, lang=lang, station_call=station_call, port_probe=probe)
+    status = None
+    if popt_core is not None:
+        import time as _time
+        from core.headless_status import status_line
+        t_start = _time.monotonic()
+        status = lambda: status_line(popt_core, _time.monotonic() - t_start).replace('Headless: ', '')  # noqa: E731
+    hub = NotifyHub(popt_cfg.get_notify_cfg, lang=lang, station_call=station_call, port_probe=probe,
+                    status_fnc=status)
     engine = getattr(security, 'engine', None)
     if engine is not None and hasattr(engine, 'add_alert_callback'):
         engine.add_alert_callback(hub.on_security_alert)

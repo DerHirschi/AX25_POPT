@@ -88,8 +88,9 @@ class PortWatch:
 
 class NotifyHub:
     def __init__(self, get_cfg, lang=lambda: 'EN', station_call=lambda: '', port_probe=None,
-                 clock=time.monotonic, target_factory=make_target):
+                 clock=time.monotonic, target_factory=make_target, status_fnc=None):
         self._get_cfg       = get_cfg
+        self._status_fnc    = status_fnc
         self._lang          = lang
         self._station_call  = station_call
         self._port_probe    = port_probe
@@ -158,6 +159,16 @@ class NotifyHub:
         self.publish('security', _text('security', lang, rule=rule, service=service), detail,
                      key=f'{rule}/{service}')
 
+    def status_text(self) -> str:
+        """ Answer to /status (Telegram): the headless status line, own call first """
+        call = self._station_call()
+        try:
+            line = self._status_fnc() if self._status_fnc is not None else ''
+        except Exception as ex:
+            logger.debug(f"Notify: status: {ex}")
+            line = ''
+        return ' '.join(x for x in (f'PoPT {call}'.strip(), line or 'running') if x)
+
     def send_test(self) -> bool:
         """ Test message to every enabled target (settings window / console), ignores categories """
         cfg = self.cfg()
@@ -193,6 +204,10 @@ class NotifyHub:
         while self._pending() and self._clock() < deadline:
             time.sleep(0.1)
             self.process(final=True)
+        self.stop_targets()
+
+    def stop_targets(self):
+        """ Closes the targets (e.g. the Telegram poller); also for the console test """
         for _cfg, target in self._targets.values():
             try:
                 target.close()
@@ -284,6 +299,12 @@ class NotifyHub:
                 self._targets.pop(name, None)
                 continue
             self._targets[name] = (dict(tcfg), target)
+            attach = getattr(target, 'attach', None)
+            if attach is not None and self._thread is not None:
+                try:
+                    attach(self)        # e.g. Telegram /status poller: only in the running hub
+                except Exception as ex:
+                    logger.warning(f"Notify: target {name}: {ex}")
 
     def _log_problem(self, name, problem):
         if self._problems.get(name) != problem:
@@ -342,4 +363,5 @@ class NotifyHub:
         with self._lock:
             queued = sum(len(b) for b in self._outbox.values())
         return {'enabled': bool(self._cfg.get('enabled')), 'targets': sorted(self._targets),
-                'queued': queued, 'sent': self.sent, 'failed': self.failed, 'dropped': self.dropped}
+                'queued': queued, 'sent': self.sent, 'failed': self.failed, 'dropped': self.dropped,
+                'problems': {n: p for n, p in self._problems.items() if p}}

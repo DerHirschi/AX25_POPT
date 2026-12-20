@@ -1,7 +1,7 @@
 """
 Targets of the notification interface (Headless S2). A target gets ready text and
 says whether it was delivered; the hub (core/notify/hub.py) does grouping, throttling,
-retries and the privacy filter. S6 adds 'telegram' through register_target_type().
+retries and the privacy filter. 'telegram' (S6) is built in, more through register_target_type().
 
 A target's send() runs in the notify worker thread, never in the port or GUI thread.
 It may block, but at most a few seconds (own timeout). Tk-free.
@@ -46,9 +46,18 @@ def register_target_type(name: str, cls):
     TARGET_TYPES[name] = cls
 
 
+def _builtin(type_name):
+    """ Built-in types loaded on first use (no network modules at import time) """
+    if type_name == 'telegram':
+        from core.notify.telegram import TelegramTarget
+        return TelegramTarget
+    return None
+
+
 def make_target(name: str, cfg: dict):
     """ Target object for a config entry, None if the type is unknown """
-    cls = TARGET_TYPES.get(str(cfg.get('type', name)) if isinstance(cfg, dict) else name)
+    type_name = str(cfg.get('type', name)) if isinstance(cfg, dict) else name
+    cls = TARGET_TYPES.get(type_name) or _builtin(type_name)
     if cls is None:
         return None
     return cls(name, cfg)

@@ -42,6 +42,8 @@ MODULES = (
     'core.notify.hub',
     'core.notify.targets',
     'core.notify.texts',
+    'core.notify.telegram',
+    'core.console_notify',
     'cfg.notify_cfg',
 )
 
