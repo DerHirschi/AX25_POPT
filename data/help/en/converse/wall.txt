@@ -1,0 +1,4 @@
+# PoPT converse help (wall, en) - /help in the converse, lines <= 79 chars
+@short sysop: message to all users of this converse
+@syntax /wall <text>
+Reaches all local users, in every channel.

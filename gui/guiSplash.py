@@ -17,6 +17,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.popt_logo import logo_image, SPLASH_SIZE
 from gui.splash_model import SplashState, ReinitWatch
 
 POLL_MS = 200
@@ -139,12 +140,19 @@ class StartSplash:
     def __init__(self, main_win, version: str = ''):
         self._win = None
         self._step_var = None
+        self.logo = None
         try:
             win = tk.Toplevel(main_win)
             win.title(_tr('splash_start_title'))
             win.resizable(False, False)
-            body = ttk.Frame(win, padding=16)
-            body.pack(fill='both', expand=True)
+            frame = ttk.Frame(win, padding=16)
+            frame.pack(fill='both', expand=True)
+            # PRIO 33: the logo on the left (small copy, see gui/popt_logo.py); without it only the text
+            self.logo = logo_image(win, SPLASH_SIZE)
+            if self.logo is not None:
+                ttk.Label(frame, image=self.logo).pack(side='left', anchor='n', padx=(0, 16))
+            body = ttk.Frame(frame)
+            body.pack(side='left', fill='both', expand=True)
             ttk.Label(body, text=_tr('splash_start_title'), font=(None, 12, 'bold')).pack(anchor='w')
             if version:
                 ttk.Label(body, text=version).pack(anchor='w')

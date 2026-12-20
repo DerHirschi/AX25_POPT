@@ -20,6 +20,23 @@ from core.ext_process.manager import (STATE_CRASHED, STATE_FOREIGN, STATE_RUNNIN
 
 _init_lock  = threading.Lock()
 _init_names = {}        # instance name -> number of port inits waiting for it (port_relink)
+_timed_out  = {}        # instance name -> generation whose start ran into ready_timeout
+
+
+def _wait_given_up(inst) -> bool:
+    """ This start of the instance already ran into the ready timeout for another port:
+        do not wait again (AX25>DIREWOLF-2) - port_relink opens the port once it runs. """
+    with _init_lock:
+        gen = _timed_out.get(inst.name)
+    return gen is not None and gen == inst.generation
+
+
+def _note_wait(inst, ok: bool, gen: int):
+    with _init_lock:
+        if ok:
+            _timed_out.pop(inst.name, None)
+        else:
+            _timed_out[inst.name] = gen
 
 
 def port_init_running(name: str) -> bool:
@@ -93,7 +110,20 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
                              f"start it in the port settings, the port follows")
                 return False
             inst.start()
-        ok = inst.wait_ready(inst.spec.ready_timeout if timeout is None else timeout)
+        if inst.state in (STATE_RUNNING, STATE_FOREIGN) or inst.is_ready():
+            ok = inst.wait_ready(0.0)
+            if ok:
+                _note_wait(inst, True, 0)
+        elif _wait_given_up(inst):
+            logger.warning(f"Port {port_id}: instance '{name}' did not get ready for an earlier port - "
+                           f"not waiting again, the port follows once it runs")
+            return False
+        else:
+            limit = inst.spec.ready_timeout if timeout is None else timeout
+            gen = inst.generation
+            logger.info(f"Port {port_id}: waiting for instance '{name}' (max {limit:g} s)")
+            ok = inst.wait_ready(limit)
+            _note_wait(inst, ok, gen)
     if not ok:
         logger.error(f"Port {port_id}: instance '{name}' not ready ({inst.state})")
     return ok

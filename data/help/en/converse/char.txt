@@ -1,0 +1,6 @@
+# PoPT converse help (char, en) - /help in the converse, lines <= 79 chars
+@short character set of your terminal
+@syntax /charset [name]
+Without a name: the current one. Known: utf8, latin1, ansi (cp1252),
+cp437 (ibmpc, pc8), cp850, ascii (dumb). Texts of other character
+sets are converted.

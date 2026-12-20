@@ -50,6 +50,7 @@ class MeshtasticDevice:
         self._last_write = clock()
         self._threads = []
         self.lost = threading.Event()
+        self._lost_lock = threading.Lock()
         self.on_packet = None                   # fn(dict) set by the driver
         self.on_lost = None                     # fn() set by the driver
         self.my_num = 0
@@ -182,9 +183,10 @@ class MeshtasticDevice:
                     return
 
     def _set_lost(self):
-        if self.lost.is_set():
-            return
-        self.lost.set()
+        with self._lost_lock:           # reader and writer may both see the loss: on_lost only once (R20b)
+            if self.lost.is_set():
+                return
+            self.lost.set()
         self._configured.set()
         callback = self.on_lost
         if callback is not None and not self._closed.is_set():

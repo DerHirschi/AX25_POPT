@@ -11,13 +11,16 @@ from cfg.log_helpers import log_ctx, safe_text
 import datetime
 
 from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
-from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK
+from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr
 from ax25.ax25_ft.ft_didadit import DidaditEngine
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH, \
     REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
+from ax25.ax25_ft import share_upload
+from ax25.ax25_ft.ft_log import trace_frame, trace_end
+from cfg.ft_cfg import base_call
 from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
@@ -40,6 +43,9 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
     """
     last_pack = bytes(last_pack or b'')
     data = bytes(data or b'')
+    ri = is_yapp_RI(data)
+    if ri:
+        return ri
     combined = last_pack + data
     pos = 0
     for line in combined.split(b'\r'):
@@ -102,6 +108,26 @@ def is_didadit(header):
 
 def check_autobin(header: bytes):
     return parse_bin_header(header) is not None
+
+
+def is_yapp_RI(frame: bytes):
+    """
+    YAPP RI (05 02 len filespec) as a frame of its own: a request for a file of the area (S5, PLAN_DATEI 3.3).
+    Only with ft_cfg share_enabled and share_yapp_ri, else the bytes stay what they were (QSO/CLI).
+    Returns an RX FileTransport that only answers the request (ri_spec, _serve_ri) or False.
+    """
+    if len(frame) < 4 or frame[:2] != b'\x05\x02' or len(frame) != 3 + frame[2]:
+        return False
+    spec = frame[3:]
+    if any(b < 0x20 for b in spec):
+        return False
+    cfg = load_ft_cfg()
+    if not cfg.get('share_enabled') or not cfg.get('share_yapp_ri'):
+        return False
+    ft = FileTransport(filename='', protocol=FT_MODES[3], tx_wait=0, direction='RX')
+    ft.ri_spec = spec.decode('latin-1')
+    ft.rx_header = bytes(frame)
+    return ft
 
 
 def is_yapp_SI(header):
@@ -172,6 +198,7 @@ class FileTransport(object):
         self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
         self.rx_start = b''         # RX: bytes of the header frame the protocol reads first
         self.rx_frame = None        # RX: the header frame (ft_rx replaces it by rx_start)
+        self.ri_spec = None         # YAPP RI: the requested filespec; the object only answers it (_serve_ri)
         self.e = False
         self.done = False
         self.abort = False
@@ -490,7 +517,38 @@ class FileTransport(object):
         if self.class_protocol is not None:
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         self._release_rnr()
+        share_upload.done_grant(getattr(self, 'upload_grant', None))
+        if not self.done:
+            trace_end(self, self._trace_result())
         self.done = True
+
+    def _trace_result(self) -> str:
+        """ result for the FT protocol log: DONE / ABORT / ERROR (+ reason of a refusal) """
+        mode = self.class_protocol
+        if self.abort or getattr(mode, 'abort', False):
+            res = 'ABORT'
+        elif self.e or getattr(mode, 'e', False):
+            res = 'ERROR'
+        else:
+            res = 'DONE'
+        reason = getattr(mode, 'reject_reason', '')
+        return f"{res} ({reason})" if reason else res
+
+    def _serve_ri(self):
+        """ YAPP RI: queue the requested file as YAPP TX (it starts with SI), or answer NR; then this ends """
+        spec, self.ri_spec = self.ri_spec, None
+        conn = self.connection
+        try:
+            from cli.cli_commands.cli_cmd_share import serve_yapp_ri
+            ft, reason = serve_yapp_ri(conn, spec)
+        except Exception as ex:
+            logger.warning(f"{self.log_prefix()} YAPP RI {spec!r} failed: {ex!r}", exc_info=True)
+            ft, reason = None, 'Server error'
+        if ft is None:
+            logger.info(f"{self.log_prefix()} YAPP RI {safe_text(spec)!r} refused: {reason}")
+            if conn is not None:
+                conn.send_data(enc_nr(reason), file_trans=True)
+        self.ft_end()
 
     def ft_abort(self):
         """ To trigger from the outside (GUI) """
@@ -514,6 +572,15 @@ class FileTransport(object):
                 return True
             self.pause = False
         return False
+
+    @property
+    def stepwise(self) -> bool:
+        """
+        TX #BIN#: hand the file to the link in pieces of PacLen x MaxFrame when its buffer is empty, not
+        all at once: with a send pause (param_wait), or on a transport without an own send buffer
+        (connection.ft_stepwise, NET/ROM L4: its circuit queue must stay small, S7)
+        """
+        return bool(self.param_wait) or bool(getattr(self.connection, 'ft_stepwise', False))
 
     def ft_set_wait_timer(self):
         if self.param_wait:
@@ -587,7 +654,9 @@ class FileTransport(object):
             self._chat_sent = False
             if not self.tx_chat:
                 return False
-        conn.send_data(self.tx_chat.popleft(), file_trans=True)
+        chat = self.tx_chat.popleft()
+        trace_frame(self, 'TX', chat)
+        conn.send_data(chat, file_trans=True)
         self._chat_sent = True
         return True
 
@@ -671,6 +740,10 @@ class FileTransport(object):
 
     def ft_rx(self, data: b''):
         """ a received frame; False: not for the transfer (QSO text, e.g. 'SP\\-' chat) """
+        trace_frame(self, 'RX', data)
+        if self.ri_spec is not None:
+            self._serve_ri()
+            return True
         if self.rx_frame is not None:
             # first frame (the one with the header): only the bytes after the header line
             # (AutoBIN) or from SI on (YAPP); text before the header is not file data
@@ -750,6 +823,7 @@ class FileTransport(object):
         return 'qso'
 
     def ft_tx(self, data):
+        trace_frame(self, 'TX', data)
         self.connection.send_data(data, file_trans=True)
         self._activity()
 
@@ -860,8 +934,20 @@ class DefaultMODE(object):
             logger.warning(f"{tag} {what} from {who} refused: {reason}")
 
     def accept_rx(self, size=None, cfg=None):
-        """ RX policy for the peer (and the announced size). False: self.reject_reason is set. """
+        """
+        RX policy for the peer (and the announced size). False: self.reject_reason is set.
+        An upload granted by the file area (share_upload, S5b) replaces the policy by the grant.
+        """
         cfg = load_ft_cfg() if cfg is None else cfg
+        grant = share_upload.take_grant(self.ft_root)
+        if grant is not None:
+            reason = self._upload_reason(cfg, size, grant)
+            if reason:
+                self.reject_reason = reason
+                self._log_refused(size, f"{reason} (upload, limit {grant.max_bytes} bytes)")
+                share_upload.done_grant(grant)
+                return False
+            return True
         trusted, calls = peer_calls(self.ft_root.connection)
         accept, reason = decide_rx(cfg, trusted, size, calls)
         if not accept:
@@ -892,6 +978,9 @@ class DefaultMODE(object):
         self.close_file()
         cfg = load_ft_cfg()
         size = self.ft_root.raw_data_len        # announced by the header: exact (0 = empty file)
+        grant = share_upload.take_grant(self.ft_root)
+        if grant is not None:
+            return self.accept_rx(size, cfg) and self._open_upload(cfg, size, grant)
         if not self.accept_rx(size, cfg) or not self._batch_ok(cfg, size):
             return False
         trusted, _calls = peer_calls(self.ft_root.connection)
@@ -900,6 +989,36 @@ class DefaultMODE(object):
                                       self.ft_root.rx_header_date, self.ft_root.rx_header_crc, resume_back)
         else:
             rx_file = RxFile(cfg, self.filename, size)
+        return self._opened(rx_file, size)
+
+    def _upload_reason(self, cfg, size, grant) -> str:
+        """ '' if the granted upload may come (one file, the granted call, not denied, size), else why not """
+        trusted, calls = peer_calls(self.ft_root.connection)
+        deny = cfg.get('rx_deny_calls', [])
+        if grant.used:
+            return REASON_BATCH                     # one file per upload command
+        if share_upload.call_dir_name(trusted) != grant.call or \
+                any(base_call(c) in deny for c in (trusted,) + tuple(calls) if base_call(c)):
+            return REASON_DENIED
+        if size is not None and (size < 0 or size > grant.max_bytes):
+            return REASON_SIZE
+        return ''
+
+    def _open_upload(self, cfg, size, grant) -> bool:
+        """
+        RX granted by the file area command PUT (share_upload, S5b): one file into the quarantine of the
+        uploader, with the limit of the grant instead of the reception rule (accept_rx). No resume.
+        """
+        grant.used = True
+        rx_file = share_upload.UploadRxFile(cfg, self.filename, size, grant)
+        if not self._opened(rx_file, size):
+            share_upload.done_grant(grant)
+            return False
+        logger.info(f"{self.ft_root.log_prefix()} upload of {grant.call} goes to the quarantine "
+                    f"(a sysop releases it into the file area)")
+        return True
+
+    def _opened(self, rx_file, size) -> bool:
         reason = rx_file.open()
         if reason:
             self.reject_reason = reason
@@ -1040,7 +1159,7 @@ class TextMODE(DefaultMODE):
     def mode_wait_for_start(self):
         self.start = True
         if self.ft_root.ft_can_start():
-            if self.ft_root.param_wait:
+            if self.ft_root.stepwise:
                 self.state = 2
             else:
                 self.state = 1
@@ -1054,7 +1173,7 @@ class TextMODE(DefaultMODE):
 
     def mode_s2(self):
         """ :returns doesn't matter """
-        if not self.ft_root.param_wait:
+        if not self.ft_root.stepwise:
             self.state = 1
         if self.ft_root.ft_can_send():
             tmp_len = self.ft_root.param_PacLen * self.ft_root.param_MaxFrame
@@ -1199,7 +1318,7 @@ class AutoBinMODE(DefaultMODE):
                 if value and not self._tx_resume(value, crc):
                     self.exec_abort()
                     return
-                if self.ft_root.param_wait:
+                if self.ft_root.stepwise:
                     self.state = 4
                 else:
                     self.state = 3
@@ -1261,7 +1380,7 @@ class AutoBinMODE(DefaultMODE):
 
     def mode_pause(self):
         if self.ft_root.ft_can_start():
-            if self.ft_root.param_wait:
+            if self.ft_root.stepwise:
                 self.state = 4
             else:
                 self.state = 3
@@ -1319,7 +1438,7 @@ class BinMODE(DefaultMODE):
     def mode_init(self):
         self.send_data(self.header)
         # self.state = 2
-        if self.ft_root.param_wait:
+        if self.ft_root.stepwise:
             self.state = 4
         else:
             self.state = 3
@@ -1390,7 +1509,7 @@ class BinMODE(DefaultMODE):
 
     def mode_pause(self):
         if self.ft_root.ft_can_start():
-            if self.ft_root.param_wait:
+            if self.ft_root.stepwise:
                 self.state = 4
             else:
                 self.state = 3

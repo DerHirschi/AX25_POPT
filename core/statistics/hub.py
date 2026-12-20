@@ -33,9 +33,11 @@ from core.statistics.types import Query
 # providers known to the core (factory paths); areas add theirs here or via register()
 DEFAULT_PROVIDERS = (
     'core.statistics.port_provider:make',
+    'core.statistics.portgroup_provider:make',  # D3: who is heard on which member of a port group
     'ax25.ax25_ports.mcast.stat_provider:make',
     'core.routing.stat_provider:make',
     'core.security.stat_provider:make',
+    'core.statistics.mesh_provider:make',       # mesh ports (Meshtastic/MeshCore): messages, nodes
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
 )

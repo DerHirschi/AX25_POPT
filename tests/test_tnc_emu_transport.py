@@ -203,6 +203,31 @@ class TestTcp(unittest.TestCase):
         self.assertFalse(http_verdict(b'\x00\x01\x00G'))
         self.assertFalse(http_verdict(b'\x1bI MD1ABC\r'))
 
+    def test_leading_empty_lines(self):
+        """ review R19g TNC-S5: empty lines before the request line do not hide it """
+        self.assertTrue(http_verdict(b'\r\n\r\nPOST /x'))
+        self.assertIsNone(http_verdict(b'\r\n'))
+        self.assertFalse(http_verdict(b'\r\x1bI MD1ABC\r'))
+        self.assertFalse(http_verdict(b'\n\x01\x00G'))                 # hostmode block on channel 10
+        got = self._http_closed([b'\r\n' * 100, b'POST /' + b'a' * 300 + b' HTTP/1.1\r\nHost: x\r\n\r\n'])
+        self.assertEqual(got, b'')
+        self.assertEqual(self.t.http_refused, 1)
+
+    def test_leading_cr_then_header_lines(self):
+        """ CR first must not count as binary start: the header scan stays on """
+        got = self._http_closed([b'\rFOO /x HTTP/1.1\r\nOrigin: null\r\n\r\n\x1bC MD9XYZ\r'])
+        self.assertNotIn(b'MD9XYZ', got)
+        self.assertFalse(self.t.connected)
+
+    def test_terminal_starting_with_cr_passes(self):
+        c = self.client()
+        poll_until(self.t, lambda d: self.t.connected)
+        c.sendall(b'\r')
+        self.assertEqual(poll_until(self.t, lambda d: d, 0.2), b'')          # held: could be an empty line
+        c.sendall(b'\x1bI MD1ABC\r')
+        self.assertEqual(poll_until(self.t, lambda d: d.endswith(b'MD1ABC\r')), b'\r\x1bI MD1ABC\r')
+        self.assertTrue(self.t.connected)
+
     def test_header_line_closes(self):
         """ a request whose first line is not recognised still has its header lines """
         got = self._http_closed([b'FOO /x HTTP/1.1\r\nUser-', b'Agent: Mozilla/5.0\r\n\r\n\x1bC MD9XYZ\r'])

@@ -97,6 +97,7 @@ class BBS:
         ####################
         # CTL / CONN / FWD-Q
         self._fwd_connections       = []   # Connects using FWD Port
+        self._fwd_alarm_state       = None # last state sent to the FWD icon (None: unknown)
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -284,6 +285,7 @@ class BBS:
                 # Make sure it does not block the next run
                 if bbs_conn in self._fwd_connections:
                     self._fwd_connections.remove(bbs_conn)
+        self._update_fwd_alarm()
 
     def close(self):
         self._save_bbs_statistic()
@@ -297,6 +299,7 @@ class BBS:
 
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop """
+        self._prune_dead_fwd_conns()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
@@ -1333,7 +1336,7 @@ class BBS:
         if bbs_conn.e:
             return None
         self._fwd_connections.append(bbs_conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return bbs_conn
 
     ###################################
@@ -1350,7 +1353,7 @@ class BBS:
         if conn.e:
             return None
         self._fwd_connections.append(conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return conn
 
     def init_fwd_conn(self, ax25_conn):
@@ -1368,24 +1371,60 @@ class BBS:
         if conn.e:
             return None
         self._fwd_connections.append(conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return conn
 
     def end_fwd_conn(self, bbs_conn):
         logTag = self._logTag + "End FWD-Conn > "
         if bbs_conn in self._fwd_connections:
-            fwd_header_bids = bbs_conn.get_fwd_header()
-            bbs_call        = bbs_conn.get_dest_bbs_call()
-            # Cleanup Global FWD Headers
-            for bid in fwd_header_bids:
-                if not self.delete_incoming_fwd_bid(bid):
-                    BBS_LOG.error(logTag + f'Error, delete_incoming_fwd_bid() - {bbs_call} - BID: {bid}')
+            # Leave the list first: an error in the cleanup must not keep the FWD icon on (bug report)
             self._fwd_connections.remove(bbs_conn)
-            if not self._fwd_connections:
-                self._port_handler.api.set_pmsFwdAlarm(False)
+            self._update_fwd_alarm()
+            try:
+                fwd_header_bids = bbs_conn.get_fwd_header()
+                bbs_call        = bbs_conn.get_dest_bbs_call()
+                # Cleanup Global FWD Headers
+                for bid in fwd_header_bids:
+                    if not self.delete_incoming_fwd_bid(bid):
+                        BBS_LOG.error(logTag + f'Error, delete_incoming_fwd_bid() - {bbs_call} - BID: {bid}')
+            except Exception as ex:
+                logger.error(logTag + f'BID cleanup failed: {ex!r}')
             self._check_msg2fwd()
             return True
+        self._update_fwd_alarm()
         return False
+
+    def _update_fwd_alarm(self):
+        """ FWD icon on while a forward session is in the list, off with the last one. Kept here for
+            every way a session starts or ends (incoming, outgoing, reverse, abort, stop_fwd); sent
+            only on a change. """
+        state = bool(self._fwd_connections)
+        if state == getattr(self, '_fwd_alarm_state', None):
+            return
+        self._fwd_alarm_state = state
+        try:
+            self._port_handler.api.set_pmsFwdAlarm(state)
+        except Exception as ex:
+            logger.error(self._logTag + f'set_pmsFwdAlarm failed: {ex!r}')
+
+    def _prune_dead_fwd_conns(self):
+        """ Sessions that cannot run any more (closed, or their link no longer points to them) leave
+            the list without a disconnect: the link may already be gone or be in use for other things. """
+        for bbs_conn in list(self._fwd_connections):
+            try:
+                dead = bbs_conn.is_dead()
+            except Exception:
+                dead = True
+            if not dead:
+                continue
+            BBS_LOG.warning(self._logTag + f'Removing dead forward session {bbs_conn.get_dest_bbs_call()}')
+            try:
+                bbs_conn.abandon()
+            except Exception as ex:
+                logger.error(self._logTag + f'abandon forward session: {ex!r}')
+            if bbs_conn in self._fwd_connections:
+                self.end_fwd_conn(bbs_conn)
+        self._update_fwd_alarm()
 
     ###################################
     # Auto FWD

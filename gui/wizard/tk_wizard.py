@@ -14,8 +14,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
-from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_LIST, KIND_PASSWORD, PROBE_FAIL,
-                               PROBE_OK, PROBE_WARN)
+from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_LIST, KIND_MEMO, KIND_PASSWORD,
+                               PROBE_FAIL, PROBE_OK, PROBE_WARN)
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
 
@@ -159,11 +159,12 @@ class WizardWindow:
         self._head = ttk.Frame(right)
         self._head.pack(fill='x', padx=18, pady=(16, 6))
         ttk.Separator(right, orient='horizontal').pack(fill='x', padx=18)
+        # buttons first (bottom): a long body is cut, the buttons always stay visible
+        self._buttons = ttk.Frame(right)
+        self._buttons.pack(side='bottom', fill='x', padx=12, pady=10)
+        ttk.Separator(right, orient='horizontal').pack(side='bottom', fill='x')
         self._body = ttk.Frame(right)
         self._body.pack(fill='both', expand=True, padx=18, pady=10)
-        ttk.Separator(right, orient='horizontal').pack(fill='x')
-        self._buttons = ttk.Frame(right)
-        self._buttons.pack(fill='x', padx=12, pady=10)
 
     def _clear(self, frame):
         for child in frame.winfo_children():
@@ -217,7 +218,8 @@ class WizardWindow:
         text.pack(side='left', fill='x', expand=True)
         num, total = self.run.position()
         ttk.Label(text, text=self._t('wz_step_x_of_y', num, total)).pack(anchor='w')
-        ttk.Label(text, text=self._t(step.title_key), font=('TkDefaultFont', 15, 'bold')).pack(anchor='w')
+        ttk.Label(text, text=self._t(step.title_key), font=('TkDefaultFont', 15, 'bold'),
+                  wraplength=WIN_W - SIDE_W - PIC - 80, justify='left').pack(anchor='w')
         if step.help_key:
             ttk.Label(text, text=self._t(step.help_key), wraplength=WIN_W - SIDE_W - PIC - 80,
                       justify='left').pack(anchor='w', pady=(4, 0))
@@ -246,7 +248,7 @@ class WizardWindow:
             if field.sends or not field.is_visible(self.run.state):
                 continue    # sends-fields: only in the radio block of the preview
             widget = self._field_widget(grid, field, row)
-            if first_entry is None and isinstance(widget, (ttk.Entry, ttk.Combobox)):
+            if first_entry is None and isinstance(widget, (ttk.Entry, ttk.Combobox, tk.Text)):
                 first_entry = widget
             row += 2
         for probe in step.probes:
@@ -258,7 +260,7 @@ class WizardWindow:
             first_entry.focus_set()
 
     def _field_widget(self, grid, field, row):
-        label = self._t(field.label_key)
+        label = self._t(field.label_key, *field.text_args(self.run.state))
         err = ttk.Label(grid, text='', foreground=ERROR, wraplength=TEXT_W, justify='left')
         if field.kind == KIND_INFO:
             box = ttk.Frame(grid)
@@ -277,6 +279,8 @@ class WizardWindow:
         value = self.run.get(field.key)
         if field.kind == KIND_LIST:
             return self._list_widget(grid, field, choices, row, err)
+        if field.kind == KIND_MEMO:
+            return self._memo_widget(grid, field, value, row, err)
         if field.kind == KIND_BOOL:
             var = tk.BooleanVar(self.win, value=bool(value))
             widget = ttk.Checkbutton(grid, variable=var,
@@ -325,6 +329,45 @@ class WizardWindow:
         self._err_labels[field.key] = err
         self._show_error(field.key)
         return box
+
+    def _memo_widget(self, grid, field, value, row, err):
+        """ Text over several lines (beacon text); with max_len a counter 'n/max' under it.
+        The counter uses field.length (the wizard can count like its check). """
+        box = ttk.Frame(grid)
+        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
+        bg, fg = self._colors()
+        text = tk.Text(box, width=max(field.width, 30), height=6, wrap='word', undo=True,
+                       background=bg, foreground=fg, insertbackground=fg, relief='solid', borderwidth=1)
+        text.insert('1.0', '' if value is None else str(value))
+        text.edit_modified(False)
+        text.grid(row=0, column=0, columnspan=2, sticky='w')
+        count = None
+        if field.max_len:
+            count = ttk.Label(box, text='', foreground=self._muted())
+            count.grid(row=1, column=1, sticky='e')
+        hint = self._t(field.help_key) if field.help_key else ''
+        if hint:
+            ttk.Label(box, text=hint, foreground=self._muted(), wraplength=TEXT_W,
+                      justify='left').grid(row=1, column=0, sticky='w')
+
+        def show_count():
+            if count is not None:
+                n = field.length(self.run.get(field.key), self.run.state)
+                count.configure(text=f'{n}/{field.max_len}', foreground=ERROR if n > field.max_len else self._muted())
+
+        def changed(_event=None):
+            if not text.edit_modified():
+                return
+            text.edit_modified(False)
+            self._set(field.key, text.get('1.0', 'end-1c'))
+            show_count()
+
+        text.bind('<<Modified>>', changed)
+        show_count()
+        err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
+        self._err_labels[field.key] = err
+        self._show_error(field.key)
+        return text
 
     def _list_set(self, key, value, on):
         cur = [v for v in (self.run.get(key) or []) if v != value]
@@ -461,14 +504,8 @@ class WizardWindow:
             ttk.Label(table, text=new, font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=1, sticky='w',
                                                                                 padx=14)
             row += 1
-        for note in self.run.notes():
-            line = ttk.Frame(self._body)
-            line.pack(fill='x', anchor='w', pady=(4, 0))
-            self._icon(line, note.icon, 22).pack(side='left', anchor='n', padx=(0, 8))
-            ttk.Label(line, text=self._t(note.text_key, *note.args), wraplength=TEXT_W + 60,
-                      justify='left').pack(side='left', anchor='w')
         radio = ttk.Frame(self._body)
-        radio.pack(fill='x', anchor='w', pady=(8, 0))
+        radio.pack(fill='x', anchor='w', pady=(0, 6))
         sends = self.run.sends_fields()
         self._icon(radio, 'warn' if sends else 'info', 22).pack(side='left', anchor='n', padx=(0, 8))
         inner = ttk.Frame(radio)
@@ -476,12 +513,19 @@ class WizardWindow:
         if not sends:
             ttk.Label(inner, text=self._t('wz_preview_no_radio'), wraplength=TEXT_W + 60,
                       justify='left').pack(anchor='w')
-            return
-        ttk.Label(inner, text=self._t('wz_preview_radio')).pack(anchor='w')
-        for field in sends:
-            var = tk.BooleanVar(self.win, value=bool(self.run.get(field.key)))
-            ttk.Checkbutton(inner, text=self._t(field.label_key), variable=var,
-                            command=lambda k=field.key, v=var: self.run.set_sends(k, v.get())).pack(anchor='w')
+        else:
+            ttk.Label(inner, text=self._t('wz_preview_radio')).pack(anchor='w')
+            for field in sends:
+                var = tk.BooleanVar(self.win, value=bool(self.run.get(field.key)))
+                ttk.Checkbutton(inner, text=self._t(field.label_key), variable=var,
+                                command=lambda k=field.key, v=var: self.run.set_sends(k, v.get())).pack(anchor='w')
+        # notes below the radio block: a long list is cut at the bottom, the switch stays visible
+        for note in self.run.notes():
+            line = ttk.Frame(self._body)
+            line.pack(fill='x', anchor='w', pady=(4, 0))
+            self._icon(line, note.icon, 22).pack(side='left', anchor='n', padx=(0, 8))
+            ttk.Label(line, text=self._t(note.text_key, *note.args), wraplength=TEXT_W + 60,
+                      justify='left').pack(side='left', anchor='w')
 
     def _render_done(self):
         ok = all(r.ok for r in self.run.results)
