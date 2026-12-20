@@ -541,6 +541,31 @@ Fixes:
     durch eine Verknüpfung, bricht der Versand ab. Die Größengrenze gilt auch beim Lesen; höchstens 8 MiB.
   - Liegt der Download-Ordner (rx_dir) im Dateibereich, nimmt PoPT keine Dateien an. Sonst würde jede
     empfangene Datei sofort weitergegeben.
+  - Hochladen (FS PUT, auch YPUT/WYAPP, BPUT/WPRG, DPUT): nur nach dem SYS-Login und nur, wenn der Sysop es
+    einschaltet (ft_cfg share_upload_enabled, ab Werk aus). Je Befehl eine Datei, die innerhalb von 120 s
+    kommen muss.
+  - Hochgeladene Dateien landen nie direkt im Bereich, sondern in der Quarantäne data/ft_share_upload/<CALL>/.
+    Andere sehen sie erst, wenn ein Sysop sie freigibt (FS RELEASE <call> <datei>, in den aktuellen Ordner,
+    nie überschreibend). Freigeben und fremde Uploads löschen braucht den SYS-Login und das Recht file_sysop
+    (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
+  - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
+    ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
+- YAPP-Server: Ein YAPP-Terminal kann eine Datei aus dem Dateibereich direkt anfordern (YAPP „Receive Init“
+  mit dem Pfad ab der Wurzel), ohne FS-Befehle. PoPT schickt die Datei per YAPP oder antwortet mit einer
+  Absage samt Grund. Es gelten dieselben Regeln wie bei FS YGET: CLI-Recht FS (Gäste nicht), Größe, Dateien je
+  Stunde, nur gelistete Dateien, kein „..“, keine Platzhalter. Schalter share_yapp_ri, Standard aus.
+- Dateiübertragung über NET/ROM: AutoBIN, YAPP und DIDADIT gehen jetzt auch über eine NET/ROM-Verbindung
+  (L4-Circuit), etwa wenn eine Station über den Node verbunden ist. Auch der Dateibereich (FS) funktioniert
+  so. Gesendet wird in Stücken, sobald der Circuit das Vorige losgeworden ist; die ganze Datei landet nie auf
+  einmal in seiner Sendeschlange. Bricht die Verbindung ab, endet die Übertragung, und die halbe Datei bleibt
+  als Teildatei liegen. Die Anzeige „TX-Buffer“ einer NET/ROM-Verbindung zeigt jetzt auch, was im Circuit
+  noch auf das Senden wartet.
+- Protokoll-Log der Dateiübertragung (für die Fehlersuche mit anderen Programmen, z. B. OpenBCM): Ist es
+  eingeschaltet (Einstellung log_cfg ft_log, ab Werk aus), schreibt PoPT jede Übertragung in
+  data/logs/ft<jjmmtt>.log: Beginn (Port, Kanal, Rufzeichen, Protokoll, Datei, Größe), jedes gesendete und
+  empfangene Paket (Länge, die ersten 64 Bytes als Hex und Text) und das Ende mit Ergebnis, Bytes und Dauer.
+  Die Datei rotiert bei 5 MB (3 alte Dateien) und wird mit den anderen Logs nach der Aufbewahrungszeit
+  gelöscht. Fehler und Abbrüche stehen weiter als eine Zeile im Hauptlog.
 - Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
   - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
     Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht
