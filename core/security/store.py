@@ -200,6 +200,31 @@ class SecurityStore:
                 logger.error(f'Security: reading {name}_{month} failed: {ex}')
         return ret
 
+    def oldest(self, name: str):
+        """ Smallest time 't' in the oldest month file of `name` (written in time order, but robust against
+            clock changes) or None. Meant for the small 'hours' archive. """
+        prefix = f'{name}_'
+        try:
+            files = sorted(f for f in os.listdir(self.path)
+                           if f.startswith(prefix) and f.endswith('.jsonl') and len(f) == len(prefix) + 13)
+        except OSError:
+            return None
+        for fname in files:
+            found = None
+            try:
+                with open(os.path.join(self.path, fname), encoding='utf-8') as file:
+                    for line in file:
+                        try:
+                            ts = float(json.loads(line).get('t'))
+                        except (ValueError, TypeError, AttributeError):
+                            continue
+                        found = ts if found is None else min(found, ts)
+            except OSError:
+                continue
+            if found is not None:
+                return found
+        return None
+
 
 def _months(since: float, until: float) -> list:
     result, ts = [], since
