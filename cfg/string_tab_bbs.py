@@ -14,6 +14,8 @@ _DE_EN = {
     # BBS login (PLAN_BBS_LOGIN), CLI texts: short, max. 73 characters
     'bbs_login_failed': ('\r # Login fehlgeschlagen.\r',
                          '\r # Login failed.\r'),
+    'bbs_login_wait': ('\r # Zu viele Fehlversuche, Login erst in {} s wieder.\r',
+                       '\r # Too many failed logins, try again in {} s.\r'),
     'bbs_login_locked': ('\r # Login gesperrt, bitte später wieder versuchen.\r',
                          '\r # Login locked, please try again later.\r'),
     # UserDB editor, tab passwords (GUI)
@@ -24,6 +26,8 @@ _DE_EN = {
     'userdb_bbs_pw_short': ('BAYCOM braucht ein Passwort mit mind. 5 Zeichen ohne Leerzeichen.',
                             'BAYCOM needs a password of at least 5 characters without blanks.'),
     'userdb_bbs_pw_cut': ('Passwort auf {} Zeichen gekürzt.', 'Password cut to {} characters.'),
+    'bbs_alter_pw_first_way': ('\r # Erstes Passwort nur über Telnet mit Passwort oder durch den Sysop.\r',
+                               '\r # First password only over Telnet with password or by the sysop.\r'),
     'bbs_alter_pw_set': ('gesetzt', 'set'),
     'bbs_alter_pw_none': ('keins', 'none'),
     'bbs_alter_pw_deleted': ('\r # Passwort gelöscht, Login ohne Passwort.\r',
@@ -38,6 +42,11 @@ _DE_EN = {
                            ' # Note: over radio everybody could read the password.\r'),
     'bbs_alter_pw_first': ('\r # Zuerst ein Passwort setzen: A PW <Passwort>\r',
                            '\r # Set a password first: A PW <password>\r'),
+    # BBS forward settings (GUI): S&F password (OpenBCM SFPWTYPE), forward over NET/ROM L4
+    'bbs_fwd_sf_pw': ('S&F-Passwort:', 'S&F password:'),
+    'bbs_fwd_sf_pw_hint': ('Passwort = BBS-Passwort des Partners in der UserDB',
+                           "Password = the partner's BBS password in the UserDB"),
+    'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
     'bbs_alter_pw_short': ('\r # Für BAYCOM mind. 5 Zeichen ohne Leerzeichen nötig.\r',
                            '\r # BAYCOM needs at least 5 characters without blanks.\r'),
 }

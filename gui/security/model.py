@@ -46,6 +46,7 @@ MAX_EVENT_ROWS = 2000           # events table (live + archive)
 RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
           '180d': (180 * 86400, 86400)}           # range -> (span, bucket) in seconds
 WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
+PROXY_SERVICES = ('web_bbs', 'web_sys')     # services that can run behind a reverse proxy (A4)
 
 
 def tr(key: str) -> str:
@@ -76,6 +77,16 @@ def fmt_until(until, now, s=tr) -> str:
     if not until:
         return s('sec_permanent')
     return s('sec_until_left').format(fmt_clock(until, now), fmt_duration(max(until - now, 0)))
+
+
+def login_wait_rows(snap: dict, s=tr) -> list:
+    """ [(iid, values, tags)] of the calls that wait after failed logins (L25). iid 'service|call'. """
+    rows = []
+    for ent in (snap or {}).get('login_waits') or []:
+        service, call = ent.get('service', ''), ent.get('call', '')
+        rows.append((f'{service}|{call}', (call, service_label(service, s), str(ent.get('fails', 0)),
+                                           fmt_duration(ent.get('left', 0))), ('garbage',)))
+    return rows
 
 
 def kind_label(kind: str, s=tr) -> str:
@@ -113,6 +124,8 @@ def state_sentence(snap: dict, now=None, s=tr):
         parts.append(s('sec_state_last_ban').format(fmt_ago(last_ban, now, s)))
     if alerts_1h:
         parts.append(s('sec_state_alerts').format(alerts_1h))
+    if st.get('notices_open'):
+        parts.append(s('sec_state_notices').format(st['notices_open']))
     return s('sec_state_on') + ' ' + ', '.join(parts) + '.', 'busy' if busy else 'ok'
 
 
@@ -315,6 +328,96 @@ def call_detail(entry: dict, now=None, s=tr, bans=None) -> list:
 
 
 # ---------------------------------------------------------------------- events
+FIXABLE_HINTS = ('off', 'host_key')       # core/security/setup_check.FIXABLE (one-click fix, C3)
+NOTICE_STATE_SYMBOL = {'open': '●', 'seen': '◐', 'done': '○'}       # colour is never the only signal
+NOTICE_SEVERITY_TAG = {'info': 'calls', 'warn': 'flood', 'alarm': 'login'}
+
+
+def notice_text(ntc: dict, s=tr) -> str:
+    """ Text of a notice: its translated text_key (with args) or the plain text. """
+    key = ntc.get('text_key') or ''
+    if key:
+        text = s(key)
+        if text != key:
+            try:
+                return text.format(**{k: v for k, v in (ntc.get('args') or {}).items()},
+                                   text=ntc.get('text', ''))
+            except (KeyError, IndexError, ValueError):
+                pass
+    return ntc.get('text') or key or ntc.get('kind', '')
+
+
+def notice_rows(notices: list, now=None, s=tr, with_done: bool = False) -> list:
+    """ [(iid=str(id), values, tags)] newest first; done ones only with with_done. """
+    now = now or time.time()
+    rows = []
+    for ntc in notices or []:
+        state = ntc.get('state', 'open')
+        if state == 'done' and not with_done:
+            continue
+        rows.append((str(ntc.get('id')), (
+            f"{NOTICE_STATE_SYMBOL.get(state, '?')} {s('sec_ntc_state_' + state)}",
+            s('sec_ntc_sev_' + ntc.get('severity', 'warn')),
+            fmt_clock(ntc.get('last'), now),
+            str(ntc.get('count', 1)),
+            ntc.get('area', ''),
+            notice_text(ntc, s),
+        ), (NOTICE_SEVERITY_TAG.get(ntc.get('severity'), 'flood') if state == 'open' else 'knock',)))
+    return rows
+
+
+def notice_target(ref: str):
+    """ 'ip:…' / 'call:…' / 'rule:…' / 'service:…' -> (tab, keyword args for window.show) or None. """
+    kind, _sep, val = str(ref or '').partition(':')
+    if not val:
+        return None
+    if kind == 'ip':
+        return 'events', {'search': val, 'service': ''}
+    if kind == 'call':
+        return 'calls', {'call': val}
+    if kind == 'rule':
+        return 'rules', {}
+    if kind == 'service':
+        return 'events', {'search': '', 'service': val}
+    return None
+
+
+def audit_detail(detail) -> str:
+    """ 'key=value' pairs of an audit record; config changes (c1, c2 ...) as their text. """
+    parts = []
+    for key, val in (detail or {}).items():
+        if val in (None, ''):
+            continue
+        parts.append(str(val) if key[:1] == 'c' and key[1:].isdigit() else f'{key}={val}')
+    return '; '.join(parts)
+
+
+def audit_origins(records: list) -> list:
+    return sorted({r.get('service', '') for r in records if r.get('service')})
+
+
+def audit_rows(records: list, now=None, origin='', text='', limit=MAX_EVENT_ROWS) -> list:
+    """ Audit records (snapshot 'audit' or archive), newest first, filtered (C1). IPs in plain text:
+        the window is for the sysop only. """
+    now = now or time.time()
+    text = (text or '').strip().upper()
+    rows = []
+    for idx in range(len(records) - 1, -1, -1):
+        rec = records[idx]
+        if origin and rec.get('service') != origin:
+            continue
+        detail = audit_detail(rec.get('detail'))
+        fields = (rec.get('action', ''), rec.get('call', ''), rec.get('ip', ''), detail)
+        if text and not any(text in str(f).upper() for f in fields):
+            continue
+        stamp = fmt_clock(rec.get('t'), now) + (time.strftime(':%S', time.localtime(rec['t'])) if rec.get('t') else '')
+        rows.append((f'u{idx}', (stamp, rec.get('service', ''), rec.get('action', ''), rec.get('call', '') or '–',
+                                 rec.get('ip', '') or '–', detail), ()))
+        if len(rows) >= limit:
+            break
+    return rows
+
+
 def event_rows(events: list, now=None, s=tr, service='', group='', text='', limit=MAX_EVENT_ROWS) -> list:
     """ Live events (snapshot) or archive minute records ('n' = count). Newest first, filtered. """
     now = now or time.time()

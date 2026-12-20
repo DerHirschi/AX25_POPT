@@ -7,6 +7,7 @@ from cfg.constant import CLI_TYP_NO_CLI, TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STAT
 from cfg.logger_config import LOG_BOOK, logger
 from cfg.log_helpers import fmt_logbook
 from cli import CLI_OPT, NoneCLI
+from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlog
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
 
@@ -69,12 +70,20 @@ class _DummyUser:
 
 
 
+def _norm_call(call) -> str:
+    """ 'md2bbb-0 ' -> 'MD2BBB' (same rule as AX25Conn.is_requested_call) """
+    call = str(call or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
 class NetRomL4Session:
     """Minimal GUI/CLI-compatible NetRom L4 session adapter."""
 
     net_label = 'NET/ROM'      # shown in the channel's system messages
+    ft_stepwise = True         # file transfers send in pieces (the circuit queue has no room for a file)
 
-    def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None):
+    def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
+                 incoming: bool = False):
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
         self.port_id = int(port_id)
@@ -83,10 +92,15 @@ class NetRomL4Session:
         self.port_name = self._port_cfg.get('parm_PortName', 'NETROM')
         self.parm_PacLen = self._port_cfg.get('parm_PacLen', 236)
         self.parm_MaxFrame = self._port_cfg.get('parm_MaxFrame', 3)
-        self._incoming_conn = False
+        # Direction first: the CLI reads it while it is built (BBS auto login only on our own
+        # outgoing connections, review R18).
+        self._incoming_conn = bool(incoming)
         self.uid = f"NR-{int(time.time() * 1000)}-{id(self) & 0xFFFF:04X}"
         self.to_call_str_add = str(dest_call or '').upper()
         self.to_call_str = str(dest_call or '').upper()
+        # Destination our side chose when it built this session (C command, uplink, operator QSO);
+        # '' on an incoming one. Fixed here, never taken from text (DEV-CLI auto login, review R19).
+        self._requested_call = '' if self._incoming_conn else self.to_call_str
         self.my_call_str_add = str(own_call or '').upper()
         self.my_call_str = str(own_call or '').upper()
         self.my_call = str(self.my_call_str).split('-')[0]
@@ -162,11 +176,8 @@ class NetRomL4Session:
         self._prp_remote = self._init_prp()
         self.L3_State = _NetRomL3State()
         self._init_cli()
-        if hasattr(self.user_db_ent, 'sys_pw_autologin'):
-            if not self.user_db_ent.sys_pw_autologin:
-                self.cli.change_cli_state(state=1)
-            else:
-                self.cli.change_cli_state(state=6)
+        if not self._incoming_conn and getattr(self.user_db_ent, 'sys_pw_autologin', False):
+            self.cli.change_cli_state(state=6)      # auto sys login: own outgoing connections only
         else:
             self.cli.change_cli_state(state=1)
 
@@ -221,9 +232,7 @@ class NetRomL4Session:
             # Trigger normal C-Text/prompt flow for incoming user session.
             if not self._incoming_conn:
                 return
-            if getattr(self.user_db_ent, 'sys_pw_autologin', False):
-                self.cli.change_cli_state(state=6)
-                return
+            # No auto sys login here: the caller chose the challenge (relay login / MD5 oracle).
             self.cli.change_cli_state(state=0)
             out = self.cli._StateManager.state_exec()
             if out:
@@ -269,6 +278,19 @@ class NetRomL4Session:
         return self._prp_remote
 
     @property
+    def requested_call(self) -> str:
+        """ Like AX25Conn.requested_call: the destination our side asked for, '' when incoming """
+        return getattr(self, '_requested_call', '')
+
+    def is_requested_call(self, call: str = None) -> bool:
+        """ call (default to_call_str) is the destination we asked for; case and SSID -0 do not
+        count. Always False on an incoming session. """
+        requested = _norm_call(self.requested_call)
+        if not requested:
+            return False
+        return _norm_call(self.to_call_str if call is None else call) == requested
+
+    @property
     def is_incoming_conn(self):
         return bool(self._incoming_conn)
 
@@ -277,7 +299,9 @@ class NetRomL4Session:
 
     @property
     def get_tx_buff_len(self):
-        return self.tx_buf_rawData.length + self._prp_raw_out.length
+        # + data queued on the circuit and not sent yet: file transfers send more only when this is 0
+        # (the L4 queue must stay below L4_MAX_TXQUEUE, DEV-FileTransfer S7)
+        return self.tx_buf_rawData.length + self._prp_raw_out.length + l4_backlog(self.circuit)
 
     @property
     def get_unACK_buff_len(self):
@@ -289,7 +313,7 @@ class NetRomL4Session:
 
     @property
     def is_tx_buff_empty(self):
-        return self.tx_buf_rawData.is_empty and self._prp_raw_out.is_empty
+        return self.tx_buf_rawData.is_empty and self._prp_raw_out.is_empty and not l4_backlog(self.circuit)
 
     def is_disco(self):
         return self._disconnected
@@ -400,6 +424,10 @@ class NetRomL4Session:
             self.rx_buf_last_data = bytearray(data)
             self._bbs_rx.buffer_write(bytes(data))
             return
+        if ft_rx(self, data):
+            # file transfer (header line or running transfer, as AX25Conn: before PRP and CLI; S7)
+            self.rx_buf_last_data = bytearray()
+            return
         if self._has_prp:
             data = self._prp_remote.prp_rx(bytes(data))   # PRP-Frames heraus, Rest ist Text
             if not data:
@@ -505,6 +533,7 @@ class NetRomL4Session:
 
     def conn_cleanup(self):
         self._disconnected = True
+        ft_disconnected(self)               # a running transfer ends, a partial file stays '.part'
         try:
             self.link_disco()
         except Exception as ex:
@@ -669,6 +698,7 @@ class NetRomL4Session:
         """ Core thread: data a linked AX.25 connection wrote into tx_buf_rawData goes out via L4 """
         if self._disconnected:
             return
+        ft_cron(self)                       # file transfer over the circuit (DEV-FileTransfer S7)
         link = self.LINK_Connection
         if self.is_link and isinstance(link, NetRomL4Session):
             # L4 <-> L4 (node CLI user on a circuit connects on via NET/ROM): an AX25Conn

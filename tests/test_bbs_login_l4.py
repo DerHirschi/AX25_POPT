@@ -48,11 +48,11 @@ class TestL4IncomingAutoLogin(unittest.TestCase):
         with mock.patch.object(NetRomL4Session, '_init_prp',
                                lambda s: l4mod._DummyPRP()), \
                 mock.patch.object(l4mod.POPT_CFG, 'get_stat_CFG_fm_call', return_value=stat):
-            # like engine._new_incoming_session: the flag is set after __init__ (CLI already built)
+            # like engine._new_incoming_session: the direction is a constructor argument (set before
+            # the CLI is built, cf9f1bab); an outgoing session knows the node it asked for (requested_call)
             s = NetRomL4Session(popt, dest_call='MD2EVL', own_call='MD1NOD', port_id=0,
-                                circuit=SimpleNamespace(state=2, tx_in=deque(), numtx=0))
+                                circuit=SimpleNamespace(state=2, tx_in=deque(), numtx=0), incoming=incoming)
         if incoming:
-            s._incoming_conn = True
             s.start_cli()
         return eng, s
 

@@ -69,14 +69,20 @@ def _pair_manual_login():
     eng = T._Engine()
     entry = lambda c, add_new=True: mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False,  # noqa: E731
                                                    auth_password='geheim', prp_auto_login=False)
-    popt = mock.MagicMock()
-    popt.connection_manager = SimpleNamespace(l4_sessions={})
-    popt.userDB = SimpleNamespace(get_entry=entry)
-    popt.get_routing_engine = lambda: eng
-    popt.get_gui = lambda: None
+    conn_manager = SimpleNamespace(l4_sessions={})
+    user_db = SimpleNamespace(get_entry=entry)
+
+    def core():
+        # two stations = two PoPT instances (own core each; L1: login challenges are per instance)
+        popt = mock.MagicMock()
+        popt.connection_manager = conn_manager
+        popt.userDB = user_db
+        popt.get_routing_engine = lambda: eng
+        popt.get_gui = lambda: None
+        return popt
     with mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', T._cli(s))):
-        a = NetRomL4Session(popt, 'MD2BBS', 'MD2SAW')
-        b = NetRomL4Session(popt, 'MD2SAW', 'MD2BBS')
+        a = NetRomL4Session(core(), 'MD2BBS', 'MD2SAW')
+        b = NetRomL4Session(core(), 'MD2SAW', 'MD2BBS')
     a.circuit = SimpleNamespace(state=2, tx_in=deque(), numtx=0)
     b.circuit = SimpleNamespace(state=2, tx_in=deque(), numtx=0)
     b._incoming_conn = True

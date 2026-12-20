@@ -80,6 +80,7 @@ _DE_EN = {
     'cfg_sec_gui': ('Oberfläche', 'User interface'),
     'cfg_sec_general': ('Allgemein', 'General'),
     'cfg_sec_database': ('Datenbank', 'Database'),
+    'cfg_sec_web': ('Web-Oberfläche', 'Web interface'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -276,6 +277,8 @@ _TR_CONFIG = {
                         'Programas externos (Direwolf)'),
     'cfg_sec_database': ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Banco de dados',
                          'Database', 'База данных', 'База даних', 'Base de datos'),
+    'cfg_sec_web': ('Webinterface', 'Interface web', 'Webové rozhraní', 'Interfejs WWW', 'Interface web',
+                    'Interfaccia web', 'Веб-интерфейс', 'Веб-інтерфейс', 'Interfaz web'),
 }
 
 

@@ -18,6 +18,9 @@ from cfg.string_tab_SP import STR_TABLE_SP
 from cfg.logger_config import logger
 
 from cfg.string_tab_telnet import STR_TABLE_TELNET
+from cfg.string_tab_converse import STR_TABLE_CONVERSE
+from cfg.string_tab_meshtastic import STR_TABLE_MESHTASTIC
+from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
@@ -28,6 +31,8 @@ from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
+from cfg.string_tab_aprs import STR_TABLE_APRS
+from cfg.string_tab_automation import STR_TABLE_AUTOMATION
 
 STR_TABLE = {
     #  GER
@@ -6867,6 +6872,11 @@ for k, tpl_item in dict(STR_TABLE).items():
 
 # Telnet port / port settings: complete rows incl. ESP, see cfg/string_tab_telnet.py
 STR_TABLE.update(STR_TABLE_TELNET)
+# Converse settings tab: complete rows incl. ESP, see cfg/string_tab_converse.py
+STR_TABLE.update(STR_TABLE_CONVERSE)
+STR_TABLE.update(STR_TABLE_MESHTASTIC)      # mesh port settings, see cfg/string_tab_meshtastic.py
+# TNC2 emulator port settings (DEV-TNC T8): complete rows incl. ESP, see cfg/string_tab_tnc2emu.py
+STR_TABLE.update(STR_TABLE_TNC2EMU)
 # Routing GUI (phase 6): complete rows incl. ESP, see cfg/string_tab_routing.py
 STR_TABLE.update(STR_TABLE_ROUTING)
 # PRP-Admin: complete rows incl. ESP, see cfg/string_tab_prp.py
@@ -6887,6 +6897,10 @@ STR_TABLE.update(STR_TABLE_DIREWOLF)
 STR_TABLE.update(STR_TABLE_WIZARD)
 # DEV-UserDB (R1 rights level editor): complete rows incl. ESP, see cfg/string_tab_userdb.py
 STR_TABLE.update(STR_TABLE_USERDB)
+# DEV-APRS (PRIO 23: statistics provider 'aprs', WX window, monitor), see cfg/string_tab_aprs.py
+STR_TABLE.update(STR_TABLE_APRS)
+# DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
+STR_TABLE.update(STR_TABLE_AUTOMATION)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

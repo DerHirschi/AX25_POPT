@@ -1,4 +1,5 @@
 from datetime import datetime
+import os
 import threading
 import time
 
@@ -20,7 +21,7 @@ from core.shutdown_steps import ShutdownCoordinator
 from core.thread_manager import ThreadManager
 from poptGPIO.poptGPIO_main import poptGPIO_main
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
-from sound.popt_sound import SOUND
+from sound.null_sound import NullSound
 from sql_db.db_main import SQL_Database
 from core.db_nightjob import DbNightJob
 from UserDB.UserDBmain import USER_DB
@@ -33,7 +34,24 @@ from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
 from core.statistics.hub import StatisticsHub
+from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path
+
+
+def _load_sound(gui_app: bool):
+    """
+    Sound module for the core (PRIO 26, S3): the real one only with GUI, loaded late.
+    Without GUI, or when loading fails, a silent NullSound - the core never depends on it.
+    """
+    if not gui_app:
+        logger.info("PH: Sound off (no GUI)")
+        return NullSound()
+    try:
+        from sound.popt_sound import SOUND
+    except Exception:
+        logger.warning("PH: Sound module not loaded, sound off", exc_info=True)
+        return NullSound()
+    return SOUND
 
 # Monitor buffers are only drained by a consumer (GUI, remote monitor):
 # limit them, so the core runs without GUI for a long time (newest frames are kept)
@@ -43,6 +61,9 @@ MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped m
 
 
 class PoPTCore(object):
+    _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
+    _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
+
     def __init__(self, gui_app=True, start_blocked=False):
         """
         gui_app: True = the GUI drives the core tasker and unblocks the ports.
@@ -82,8 +103,9 @@ class PoPTCore(object):
         self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
         # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
         self._shutdown                  = ShutdownCoordinator()
-        # Nightly DB backup/quick_check (data plan S4), worker thread, SQLite only
-        self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False))
+        # Nightly APRS-WX retention, DB backup/quick_check (data plan S4, PRIO 23 F2), worker thread
+        self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False),
+                                                     get_db=self.get_database)
         self._shutdown.register(self._db_nightjob.shutdown_step)
         #######################################################
         # Init UserDB
@@ -93,7 +115,7 @@ class PoPTCore(object):
         self._mh            = MH(self)
         self._mh.set_DB(self._db)
         #######################################################
-        self._sound             = SOUND
+        self._sound             = _load_sound(self._gui_app)
         self._thread_manager    = ThreadManager(self)   # Thread GC
         self.port_manager       = PortManager(self)
         # Central API: before the ports, they report through it (sysmsg_to_gui)
@@ -153,6 +175,18 @@ class PoPTCore(object):
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
 
         #######################################################
+        # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire
+        # (review DEV-Core: an error here must not stop the core start; then no sensors)
+        try:
+            self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path),
+                                          history_path=os.path.join(CFG_data_path, 'automation',
+                                                                    'sensor_history.json'))
+            self._sensors.start()
+        except Exception as ex:
+            logger.error(f"PH: Sensors Init: {ex}")
+            self._sensors = None
+
+        #######################################################
         # Core Tasker
         self._core_tasker = PoPTCoreTasker(self, gui_app)
 
@@ -205,6 +239,10 @@ class PoPTCore(object):
         logger.info("PH: Closing APRS-Client")
         self.api.sysmsg_to_gui("Closing APRS-Client")
         self._close_aprs_ais()
+        # Sensors (reads the GPIO snapshot: stop before GPIO)
+        sensors = getattr(self, '_sensors', None)
+        if sensors is not None:
+            sensors.stop()
         # GPIO
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
@@ -410,6 +448,22 @@ class PoPTCore(object):
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
         self._cliMon_manager.add_mon_to_buffer(dict(ax25frame_conf))
+        # App monitors (TNC2-EMU): must not block, errors stay here
+        for fnc in self._mon_listeners:
+            try:
+                fnc(dict(ax25frame_conf))
+            except Exception as e:
+                logger.error(f"Monitor listener {fnc!r}: {e!r}")
+
+    def add_monitor_listener(self, fnc):
+        """ fnc(ax25frame_conf) for every monitored frame (port threads; must never block). """
+        with self._mon_listeners_lock:
+            if fnc not in self._mon_listeners:
+                self._mon_listeners = tuple(self._mon_listeners) + (fnc,)     # new tuple: readers need no lock
+
+    def remove_monitor_listener(self, fnc):
+        with self._mon_listeners_lock:
+            self._mon_listeners = tuple(f for f in self._mon_listeners if f != fnc)
 
     def get_monitor_data(self):
         data = self._monitor_buffer.buffer_read_n(MON_BATCH_TO_PROCESS)
@@ -537,6 +591,9 @@ class PoPTCore(object):
 
     def get_GPIO(self):
         return self._gpio
+
+    def get_sensors(self):
+        return self._sensors
 
     def get_loConverse(self):
         return self._local_conv_obj

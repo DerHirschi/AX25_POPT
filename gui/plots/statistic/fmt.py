@@ -5,6 +5,7 @@
     distance km, temperature °C, pressure hPa, wind km/h, rain mm, humidity %); conversion to the user's
     unit system only here, through cfg/units.py.
 """
+import math
 from datetime import datetime
 
 from cfg import units
@@ -28,6 +29,8 @@ def fmt_bytes(num) -> str:
 
 def fmt_count(num) -> str:
     num = float(num)
+    if not math.isfinite(num):
+        return '–'
     if num == int(num):
         return f'{int(num):,}'.replace(',', ' ')       # thin space: readable in every language
     return f'{num:.1f}'
@@ -41,6 +44,8 @@ def fmt_value(value, unit: str, unit_cfg=None) -> str:
         value = float(value)
     except (TypeError, ValueError):
         return str(value)
+    if not math.isfinite(value):
+        return '–'
     if unit == 'bytes':
         return fmt_bytes(value)
     if unit == 'bytes_s':
@@ -66,9 +71,14 @@ def axis_unit(unit: str, unit_cfg=None) -> str:
     }.get(unit, '')
 
 
+def is_finite(value) -> bool:
+    """ a number that can be drawn (not None, NaN, inf, bool or text) """
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def to_display(value, unit: str, unit_cfg=None):
-    """ base unit -> display unit (number) for chart axes """
-    if value is None:
+    """ base unit -> display unit (number) for chart axes; None for no value, NaN, inf or a non-number """
+    if not is_finite(value):
         return None
     conv = {
         'distance': units.to_display_distance, 'temperature': units.to_display_temperature,
@@ -79,7 +89,7 @@ def to_display(value, unit: str, unit_cfg=None):
 
 def delta_pct(value, compare):
     """ change in % against the comparison value; None when not computable """
-    if value is None or compare in (None, 0):
+    if not is_finite(value) or not is_finite(compare) or compare == 0:
         return None
     return (float(value) - float(compare)) / abs(float(compare)) * 100.0
 
@@ -112,8 +122,8 @@ def combine_by_metric(series_set, metric_ids, kinds=None, entity_id=None) -> dic
             if ser.metric_id != metric_id or (entity_id is not None and ser.entity_id != entity_id):
                 continue
             for idx, val in enumerate(ser.values[:width]):
-                if val is None:
-                    continue
+                if not is_finite(val):
+                    continue                # None, NaN, inf, text: no data
                 num[idx] += 1
                 if acc[idx] is None:
                     acc[idx] = float(val)
@@ -132,15 +142,20 @@ def sum_by_metric(series_set, metric_ids) -> dict:
     return combine_by_metric(series_set, metric_ids)
 
 
+def _clean(values) -> list:
+    """ None for everything that cannot be drawn (NaN, inf, text) """
+    return [v if is_finite(v) else None for v in values]
+
+
 def by_entity(series_set, metric_id, entity_ids=None) -> list:
     """ [(entity id, values, vmin, vmax)] of one metric, in the provider's order (or entity_ids') """
     width = len(series_set.buckets) if series_set else 0
     found = {}
     for ser in (series_set.series if series_set else []):
         if ser.metric_id == metric_id and ser.entity_id not in found:
-            found[ser.entity_id] = (ser.entity_id, list(ser.values[:width]),
-                                    list(ser.vmin[:width]) if ser.vmin else None,
-                                    list(ser.vmax[:width]) if ser.vmax else None)
+            found[ser.entity_id] = (ser.entity_id, _clean(ser.values[:width]),
+                                    _clean(ser.vmin[:width]) if ser.vmin else None,
+                                    _clean(ser.vmax[:width]) if ser.vmax else None)
     order = [e for e in (entity_ids or []) if e in found] or list(found)
     return [found[e] for e in order]
 

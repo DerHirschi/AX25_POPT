@@ -35,10 +35,16 @@ Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
   MetricDef(id, title_key, unit, kind, entity_type, resolutions, ratio_of,
             cli_label, public)
       unit:  count bytes bytes_s percent ms s distance temperature pressure
-             wind rain humidity text time
+             wind rain humidity text time number key
+             (number: Dezimalzahl ohne Einheit, z. B. Systemlast; count
+             zeigt Tabellen ganzzahlig; key: die Zelle ist ein Schlüssel der
+             Stringtabelle, das Fenster zeigt seinen Text, CLI/CSV den
+             Schlüssel. Summenzeile: 'Total' bzw. 'Total N' in Spalte 0
+             übersetzt das Fenster.)
       kind:  counter (Summe je Eimer) | gauge (min/mean/max) | peak (max)
              | ratio (ratio_of = [Zähler, Nenner])
-      entity_type: None | port | link | node | station | service | bbs
+      entity_type: None | port | link | node | station | service | bbs | sensor
+             | host_sensor  (das Fenster merkt die Auswahl je Anbieter und Typ)
       cli_label: höchstens 12 ASCII-Zeichen (CLI-Spaltenkopf)
   ColumnDef(id, title_key, unit, cli_label)
   TableDef(id, title_key, columns, default_sort, entity_type, public)
@@ -111,6 +117,11 @@ Regeln
       (GUI: mit after() übergeben). kind: series(query) | table(table_id,
       start, end, …) | kpis(start, end, public_only) | events(start, end,
       kinds, public_only) | snapshot
+  hub.lookup(kind, id, callback=None, max_age=30, **args) -> (result, queued)
+      Wie cached(), sagt zusätzlich, ob noch etwas kommt: queued True =
+      callback folgt genau einmal (None, wenn der Anbieter scheiterte; nach
+      stop() nicht mehr); False = Ergebnis frisch, kein callback. So braucht
+      ein Fenster keine Fristen für ausstehende Aufträge.
   hub.start() / hub.stop(timeout=2.0)   Thread „StatisticsHub“; stop kommt
                                         innerhalb der Zeitgrenze zurück
   hub.export_csv(fileobj, SeriesSet|Table, dialect, labels)
@@ -155,13 +166,59 @@ ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil
 rx_bytes, tx_bytes, rx_frames, tx_frames (seit Start), busy_pct_10min,
 busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
 
+Anbieter 'portgroup' (core/statistics/portgroup_provider.py, D3, order 15)
+  Wer wird auf welchem Port einer Portgruppe gehört (DEV-AX25,
+  ax25/ax25_ports/port_group.py). Nur Zustand JETZT: Tabellen und KPIs nur
+  für einen Zeitraum, der jetzt endet (sonst None / keine KPIs).
+  Quelle: port_manager.get_port_groups() -> {Hauptport: PortGroup}
+    snapshot()     name, primary, tx_mode, stations, members [{port, rx,
+                   first, dup, echo, only_here, tx, rx_only}]
+    station_rows() [{call, ports {port: frames}, first {port: n},
+                   only_here {port: n}, last_port, tx_port, tx_reason,
+                   age_s, last_s {port: s} (optional)}]
+  Ohne last_s hat nur der zuletzt hörende Port eine Zeit.
+  Entitäten: group (Hauptport, Name), station (Rufzeichen).
+  Tabellen: members (Zähler je Port, * = Hauptport, (RX) = nur Empfang),
+  member_hist, stations (je Station und Port: Frames, zuerst hier, nur
+  hier, zuletzt vor s, sendet hierüber = stat_pg_tx_<Grund>, ◀ = zuletzt
+  gehört), station_ports (Histogramm). KPIs groups, stations,
+  only_here_pct. Ansichten: Ports der Gruppe, Gehört auf.
+  snapshot().state['portgroup'][Hauptport]: name, tx_mode, stations,
+  members {port: {rx, first, dup, echo, only_here, tx}}. public = True.
+  Ohne aktive Gruppe: available() = (False, 'stat_no_portgroup').
+
+Anbieter 'meshtastic' (core/statistics/mesh_provider.py, order 45)
+  Nachrichten und Knoten der Mesh-Ports (Meshtastic, MeshCore; DEV-Meshtastic,
+  ax25/ax25_ports/ax25Port_Mesh.MeshPortBase), nur aus vorhandenen Zählern:
+    port.mesh_status()  Zähler seit Start, state, backend, nodes
+    port.mesh_nodes()   [{call, node, hops, seen}] neueste zuerst
+    port.mesh_hourly    optional HourlyCounters (s. u.); fehlt er: kein
+                        Verlauf, nur Stand jetzt
+  Metriken (Stunde/Tag, Entität = Port): rx_text, rx_ax25, tx_ax25,
+  tx_dropped (counter), nodes (verschiedene Knoten je Stunde; peak, ein Tag
+  zeigt die stärkste Stunde). Minuten gibt es nicht ('auto' nimmt Stunden).
+  Tabellen (nur jetzt): ports (Zähler seit Start, abgelehnt = Summe
+  tx_refused_*, tx_too_long, tx_blocked_pid), nodes. KPIs ports, nodes_now,
+  rx_text (aus dem Ring, sonst „seit Start“). Ansichten: Nachrichten, Knoten.
+  public = False (Knotentabelle mit Rufzeichen und Knoten-IDs).
+
+core/statistics/hourly.HourlyCounters (Stundenzähler im Speicher)
+  Für Quellen ohne Datenbank. Der Eigentümer zählt mit add(name, n=1) bzw.
+  seen(name, id) (verschiedene ids je Stunde), der Anbieter liest
+  hours(start, end) -> [(Stundenbeginn, {name: Anzahl})]. 48 Stunden,
+  threadsicher, nach Neustart leer.
+
 Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
 Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
 Eigentümer):
   routing   core/routing/stat_provider.py        DEV-NetRom   order 30
+  aprs      ax25aprs/aprs_stat_provider.py       DEV-APRS     order 50
+            (public: WX-Daten senden die Stationen offen aus)
   mcast     ax25/ax25_ports/mcast/stat_provider.py DEV-Multicast order 60
   security  core/security/stat_provider.py       DEV-Security order 70
             (doc/specs/security_api.txt)
+  sensors   automation/stat_provider.py          DEV-Plan-Automation order 80
+            (entity_type sensor, host_sensor)
 
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
@@ -180,7 +237,13 @@ Auswahl der Entitäten
 
 PanelDef.options
   by_entity: True     timeseries: eine Linie je (Metrik, Entität) statt der
-                      Summe; Legende = Entity.label
+                      Summe; Legende = Entity.label. Farbe = Platz der
+                      Entität in der Auswahlliste, also in allen Diagrammen
+                      der Ansicht gleich; bei mehreren Metriken unterscheidet
+                      die Strichart (durchgezogen, gepunktet, Strich-Punkt) die
+                      Metrik (gestrichelt bleibt dem Vergleich)
+                      bar: Balken je Entität gestapelt (nur refs[0]),
+                      gleiche Farben wie die Linien
   events: [kind, …]   senkrechte Marken der Ereignisse dieser Arten im
                       Zeitraum (hub.events des Anbieters, nur gewählte
                       Entitäten); severity alarm = rot, warn = gelb;
@@ -201,3 +264,20 @@ histogram
   refs[0] ist eine Tabellen-Id (wie pie). Spalte 0 = Text (Entität), die
   übrigen Spalten = Klassen mit Anzahlen; Achsenbeschriftung = cli_label der
   Spalte (sonst Text von title_key). Gruppierte Balken je Zeile.
+
+Anordnung (Fenster)
+  Kennzahlen und Tabellen über volle Breite, Diagramme zu zweit nebeneinander.
+  Passen die Panels nicht in die Höhe, rollt der Bereich (Mausrad, außer über
+  Tabellen); jedes Panel behält seine Mindesthöhe. Bei genug Platz wachsen
+  Diagramme doppelt so stark wie Tabellen. Achsen mit Einheit count zeigen nur
+  ganze Zahlen. heatmap: die Farbskala nennt Metrik, Einheit und ob je Stunde
+  summiert oder gemittelt wird.
+
+Werkzeugleiste der Diagramme (PRIO 24)
+  Jedes Diagramm-Panel hat oben rechts gui/plots/compact_toolbar.CompactToolbar
+  (Zurück, Verschieben, Vergrößern, Speichern). Anbieter müssen dafür nichts
+  liefern. Ein vom Nutzer vergrößerter Ausschnitt bleibt über das Aktualisieren
+  erhalten, solange Typ, Zahl und Abstand der Buckets gleich sind. Während
+  Vergrößern/Verschieben aktiv ist, ist die Zeitraumwahl durch Ziehen aus.
+  Der Baustein ist für andere Fenster gedacht (APRS-Wettergraphen): Nutzung
+  siehe Modultext.

@@ -450,7 +450,16 @@ SQLITE_CONN_HIST_TABLES = {
 # while on a big existing table).
 _PMSIN_TYP_TO_IDX = "CREATE INDEX idx_pmsin_typ_to ON pms_in_msg(typ, to_call, MSGID, flag);"
 _PMSIN_TYP_ID_IDX = "CREATE INDEX idx_pmsin_typ_id ON pms_in_msg(typ, MSGID, flag);"
+_APRSWX_CALL_TIME_IDX = "CREATE INDEX idx_aprswx_call_time ON APRSwx(from_call, rx_time);"
+_APRSWX_TIME_CALL_IDX = "CREATE INDEX idx_aprswx_time_call ON APRSwx(rx_time, from_call);"
+
 GROUP_INDEXES = {
+    'aprs': (
+        # WX series of one station; stations heard since a time (APRS>DB-1, forced in db_aprs_wx).
+        # Same DDL on both backends.
+        ('APRSwx', 'idx_aprswx_call_time', _APRSWX_CALL_TIME_IDX, _APRSWX_CALL_TIME_IDX),
+        ('APRSwx', 'idx_aprswx_time_call', _APRSWX_TIME_CALL_IDX, _APRSWX_TIME_CALL_IDX),
+    ),
     'bbs': (
         # BBS-Web pages newest first (WEB>DB-1), by type and rubric/recipient or by type only; flag inside, so the
         # COUNT and the hidden-flag filter never read the rows (flag is stored after the mail text).

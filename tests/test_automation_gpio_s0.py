@@ -104,10 +104,11 @@ class QueueBoundTest(GpioTestBase):
         conf = gpio_conf(pin(5, task_name='conn_alarm', task_timer=0))
         gpio = self.make_gpio(conf)
         gpio.gpio_tasker()
-        gpio.reinit_gpio()
-        self.assertEqual(gpio._gpio_task_q, [])
+        old_task = gpio._gpio_task_q[0][1]
+        gpio.reinit_gpio()              # since review R18 S4: applied by the next gpio_tasker()
         gpio.gpio_tasker()
         self.assertEqual(len(gpio._gpio_task_q), 1)
+        self.assertIsNot(gpio._gpio_task_q[0][1], old_task)
 
 
 class LogErrorTest(unittest.TestCase):

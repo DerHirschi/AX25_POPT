@@ -19,15 +19,20 @@ from ax25.ax25_ports.telnet.config import TELNET_LIMITS, FIXED_PORT_PARAMS
 from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL, MULTI_CH_TNC_DEV
 from cfg.popt_config import POPT_CFG
 from fnc.os_fnc import is_linux, is_macos
+from cfg.default_config import getNew_station_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
-from gui.settings.port_settings import model, direwolf_model
+from gui.settings.port_settings import model, mesh_model, direwolf_model
 from gui.settings.port_settings.common import show_state, text_colors
+from gui.settings.port_settings import tnc2emu_model
+from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
 
 FIELD_LABELS = dict(txd='pset_txd', baud='pset_baud_timer', t2='pset_t2', t3='pset_t3', n2='pset_n2',
                     paclen='pset_paclen', maxframe='pset_maxframe', station='tn_station')
 FIELD_LABELS.update({key: f'tn_lim_{key}' for key in TELNET_LIMITS})
+FIELD_LABELS.update(mesh_model.FIELD_LABELS)
 FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
+FIELD_LABELS.update(TNC2EMU_LABELS)
 
 
 def _platform() -> str:
@@ -53,7 +58,9 @@ class PortSetTab:
         self._vars = {}
         self._body = None
         self._telnet_views = []
+        self._mesh_view = None
         self._dw_view = None
+        self._tnc2emu_view = None
 
         port_nr = self.port_setting.get('parm_PortNr', -1)
         port_manager = self._popt_handler.port_manager
@@ -109,14 +116,20 @@ class PortSetTab:
             for view in self._telnet_views:
                 view.stop()
             self._telnet_views = []
+            self._stop_mesh_view()
             self._stop_dw_view()
             self._body.destroy()
+        self._tnc2emu_view = None
         self._vars = {}
         self._body = ttk.Frame(self.tab)
         self._body.grid(row=1, column=0, sticky='nsew')
         groups = model.groups_of(self._form['choice'])
         if 'telnet' in groups:
             self._build_telnet_body(self._body, groups)
+            return
+        if 'mesh' in groups:
+            from gui.settings.port_settings.mesh_views import MeshSettingsView
+            self._mesh_view = MeshSettingsView(self, self._body, groups)
             return
         self._body.columnconfigure(0, weight=3, uniform='col')
         self._body.columnconfigure(1, weight=2, uniform='col')
@@ -127,6 +140,12 @@ class PortSetTab:
         left.columnconfigure(0, weight=1)
         right.columnconfigure(0, weight=1)
         row = 0
+        if 'tnc2emu' in groups:
+            choices = tnc2emu_model.radio_port_choices(POPT_CFG.get_port_CFGs(),
+                                                       self.port_setting.get('parm_PortNr', -1))
+            self._tnc2emu_view = Tnc2EmuView(left, self._form['tnc2emu'], self._get, choices, self.set_need_reinit)
+            self._tnc2emu_view.frame.grid(row=row, column=0, sticky='we')
+            row += 1
         if 'conn' in groups:
             self._build_conn(left, groups).grid(row=row, column=0, sticky='we', pady=(0, 6))
             row += 1
@@ -543,8 +562,12 @@ class PortSetTab:
             tn['guest_all'] = False
         if 'tn_station' in self._vars:
             tn['banner'] = self._banner_text.get('1.0', 'end-1c')
+        if self._mesh_view is not None:
+            self._mesh_view.sync(form['mesh'])
         if self._dw_view is not None:
             self._dw_view.sync(form['direwolf'])
+        if self._tnc2emu_view is not None:
+            self._tnc2emu_view.sync()
 
     def _on_type_change(self, _event=None):
         self._sync_form()
@@ -585,6 +608,13 @@ class PortSetTab:
         old_cfg = dict(self.port_setting)
         new_cfg, self.errors = model.collect(self.port_setting, self._form, POPT_CFG.get_port_CFG_fm_id,
                                              self._station_keys)
+        tnc2emu = self._kind() == 'tnc2emu'
+        if tnc2emu and not self.errors:
+            # TNC2-EMU: callsigns -> PoPT stations (CLI TNC) on the radio port; check before saving
+            self.errors = tnc2emu_model.apply_mycalls(POPT_CFG, new_cfg['parm_tnc2emu'], getNew_station_cfg,
+                                                      dry_run=True)
+        if self._tnc2emu_view is not None:
+            self._tnc2emu_view.set_errors(self.errors)
         self._show_errors()
         if self.errors:
             return False
@@ -592,6 +622,8 @@ class PortSetTab:
         if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, port_cfg=self.port_setting):
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
+        if tnc2emu:
+            tnc2emu_model.apply_mycalls(POPT_CFG, new_cfg['parm_tnc2emu'], getNew_station_cfg)
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
         return True
@@ -650,7 +682,13 @@ class PortSetTab:
         for view in self._telnet_views:
             view.stop()
         self._telnet_views = []
+        self._stop_mesh_view()
         self._stop_dw_view()
+
+    def _stop_mesh_view(self):
+        if self._mesh_view is not None:
+            self._mesh_view.stop()
+            self._mesh_view = None
 
     def _stop_dw_view(self):
         if self._dw_view is not None:

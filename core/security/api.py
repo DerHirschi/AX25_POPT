@@ -14,6 +14,11 @@ Service side (port and server threads – all calls are non-blocking):
     sec.report('axip', ip, 'crc_error', port_id=3, detail='...')
     sec.count('axip', ip, rx=123, port_id=3)          # or tx=..., packets=n
     sec.audit('web_sys', 'cfg_set', call='MD1ABC', ip=ip, path='security.rules')   # audit channel (A5)
+    sec.login_wait('prp', call) -> float   seconds before the next login attempt may be checked (L25)
+    sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
+                                          # notice for the sysop, stays until acknowledged (C2)
+    sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
+    sec.state() / sec.is_active()         # cheap state for status icons: level off|ok|warn|alarm|none
 
 Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
@@ -68,11 +73,27 @@ class NullSecurity:
     def audit(self, *args, **kwargs):
         pass
 
+    def notice(self, *args, **kwargs) -> int:
+        return 0
+
+    def register_check(self, *args, **kwargs):
+        return None
+
+    def login_wait(self, service, call) -> float:
+        return 0.0
+
     def call_state(self, port_id, call) -> int:
         return 0
 
     def snapshot(self) -> dict:
         return {}
+
+    def state(self) -> dict:
+        from core.security.engine import NULL_STATE
+        return dict(NULL_STATE)
+
+    def is_active(self) -> bool:
+        return False
 
     def ban(self, *args, **kwargs):
         return None, 'security not running'
@@ -105,6 +126,11 @@ class SecurityAPI:
         self.report = engine.report
         self.count = engine.count
         self.audit = engine.audit
+        self.notice = engine.notice
+        self.register_check = engine.register_check
+        self.state = engine.state
+        self.is_active = engine.is_active
+        self.login_wait = engine.login_wait
         self.is_whitelisted = engine.is_whitelisted
         self.accept = engine.accept
         self.check_data = engine.check_data
@@ -147,14 +173,15 @@ class SecurityAPI:
         return self._engine.store.iter_newest(name, since, until, match)
 
     # ------------------------------------------------------------------ admin
-    def ban(self, target, duration=None, reason='', note='', source='manual', force=False):
-        return self.admin.ban(target, duration, reason=reason, note=note, source=source, force=force)
+    # who: 'GUI', 'CLI <call>', 'PRP <call>', 'WEB <call>' ... - every change is written to the audit (C1)
+    def ban(self, target, duration=None, reason='', note='', source='manual', force=False, who=''):
+        return self.admin.ban(target, duration, reason=reason, note=note, source=source, force=force, who=who)
 
-    def unban(self, target, source='manual') -> bool:
-        return self.admin.unban(target, source=source)
+    def unban(self, target, source='manual', who='') -> bool:
+        return self.admin.unban(target, source=source, who=who)
 
-    def block_call(self, call, state=1, ports='all', duration=None, reason='', source='manual', note=''):
-        return self._engine.block_call(call, state, ports, duration, reason, source, note)
+    def block_call(self, call, state=1, ports='all', duration=None, reason='', source='manual', note='', who=''):
+        return self.admin.block_call(call, state, ports, duration, reason, source, note, who=who)
 
-    def unblock_call(self, call, ports='all', source='manual'):
-        return self._engine.unblock_call(call, ports, source)
+    def unblock_call(self, call, ports='all', source='manual', who=''):
+        return self.admin.unblock_call(call, ports, source, who=who)

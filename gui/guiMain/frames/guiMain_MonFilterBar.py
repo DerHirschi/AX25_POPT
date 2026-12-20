@@ -31,9 +31,13 @@ class MonFilterBar(ttk.Frame):
 
         ttk.Checkbutton(self, text=self._getTabStr('monf_q_filter'), variable=self._on_var,
                         command=self._on_toggle).pack(side='left', padx=(2, 6))
-        # kept narrow: the monitor column is often only ~400 px wide (the info line is cut first)
+        # kept narrow: the monitor column is often only ~400 px wide (the info line is cut first).
+        # The dialog button is packed first (right): it stays visible however narrow the column is.
+        dlg_btn = ttk.Button(self, text='\u2026', width=2, command=self._open_dialog)
+        dlg_btn.pack(side='right')
+        Tooltip(dlg_btn, self._getTabStr('monf_title'))
         ttk.Label(self, text=self._getTabStr('monf_q_call')).pack(side='left')
-        self._calls_ent = ttk.Entry(self, textvariable=self._calls_var, width=14)
+        self._calls_ent = ttk.Entry(self, textvariable=self._calls_var, width=12)
         self._calls_ent.pack(side='left', padx=(2, 6))
         self._calls_ent.bind('<Return>', self._on_calls)
         self._calls_ent.bind('<KP_Enter>', self._on_calls)
@@ -44,9 +48,6 @@ class MonFilterBar(ttk.Frame):
                                         values=[self._labels[n] for n in QUICK_ORDER])
         self._preset_box.pack(side='left', padx=(0, 6))
         self._preset_box.bind('<<ComboboxSelected>>', self._on_preset)
-        dlg_btn = ttk.Button(self, text='\u2026', width=2, command=self._open_dialog)
-        dlg_btn.pack(side='left')
-        Tooltip(dlg_btn, self._getTabStr('monf_title'))
         info = ttk.Label(self, textvariable=self._info_var, anchor='w')
         info.pack(side='left', fill='x', expand=True, padx=6)
         info.bind('<ButtonRelease-1>', lambda e: self._open_dialog())     # ButtonPress belongs to the tooltip

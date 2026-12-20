@@ -20,7 +20,7 @@ OLD_FIELDS = (
     'cli_sidestop', 'last_conn', 'last_edit', 'max_pac', 'pac_len', 'prp_auto_login', 'prp_cli_esc_always',
     'prp_handshake_always', 'rights', 'routes', 'software_str', 'sys_pw', 'sys_pw_autologin', 'sys_pw_parm', 'sys_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
-    'gui_role', 'web_state', 'web_pw_hash', 'web_pw_set',
+    'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
 )
 
 
@@ -302,10 +302,6 @@ class _NoCtx:
         return False
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class UserDBViewTest(TmpDataDirMixin, unittest.TestCase):
     """ R1 / N10 F6/F7: public_info, sysop_info and search for the CLI (USER <call>, UDB). """
 
@@ -470,7 +466,7 @@ class UserDBLoginFieldsTest(TmpDataDirMixin, unittest.TestCase):
     def test_private_and_local_only(self):
         from UserDB.UserDBmain import LOCAL_ONLY_FIELDS
         db = _new_db()
-        for field in ('gui_role', 'web_state', 'web_pw_hash', 'web_pw_set'):
+        for field in ('gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set'):
             self.assertIn(field, LOCAL_ONLY_FIELDS)
             self.assertIn(field, db.not_public_vars)
         sysop = db.get_entry('MD1ABC', add_new=True)
@@ -482,3 +478,6 @@ class UserDBLoginFieldsTest(TmpDataDirMixin, unittest.TestCase):
         info = db.sysop_info('MD1ABC')
         self.assertFalse({'gui_role', 'web_state', 'web_pw_hash', 'web_pw_set'} & set(info))
 
+
+if __name__ == '__main__':
+    unittest.main()

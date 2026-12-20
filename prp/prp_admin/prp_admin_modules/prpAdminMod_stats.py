@@ -27,7 +27,8 @@ class AdminStatsModule(PRPAdminModuleBase):
             if op == 'get':
                 return self._handle_get(req)
             elif op == 'clear':
-                return self._handle_clear(req)
+                # R17b P3-M1: changes state - only after PRP login (also checked in the handler)
+                return self.login_refusal() or self._handle_clear(req)
             else:
                 return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
 

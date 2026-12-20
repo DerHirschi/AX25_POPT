@@ -6,6 +6,8 @@ CLI command SEC: view and control of the security system (core/security).
     SEC TRAFFIC          traffic per service and top IPs     SEC RULES   rules (values per service)
     SEC BAN <ip|net> [min|P] [reason]   SEC BAN! ... (protected address)   SEC UNBAN <ip|net>
     SEC CALL <call> I|R [port|*] [min]  SEC CALL <call> - [port|*]
+    SEC WAITS   login waits after failed logins      SEC UNLOCK <call> [service]
+    SEC NOTICES open notices (C2)                    SEC ACK <id>|ALL
 
 The output shows IP addresses of other users: every SEC command needs the security sysop
 (SYS login, or the user right 'security_sysop' / 'all'). Views come from the published
@@ -24,7 +26,7 @@ def _is_number(word: str) -> bool:
     """ Plain ASCII digits only ('²'.isdigit() is True, int('²') fails - review S11). """
     return bool(word) and word.isascii() and word.isdecimal() and len(word) <= 9
 
-SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
+SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'WAITS', 'NOTICES', 'UNLOCK', 'ACK', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
 
 
 class CliCmdSecurity(CliModulBase):
@@ -60,11 +62,11 @@ class CliCmdSecurity(CliModulBase):
 
     @staticmethod
     def _sub(word: str) -> str:
-        """ Abbreviations: B=BANS, C=CALLS, E=EV, T=TRAFFIC, R=RULES; BAN/CALL/UNBAN must be written out. """
+        """ Abbreviations: B=BANS, C=CALLS, E=EV, T=TRAFFIC, R=RULES, W=WAITS, N=NOTICES; BAN/CALL/UNBAN/UNLOCK/ACK must be written out. """
         word = word.upper()
         if word in SUB_CMDS:
             return word
-        for full in ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES'):
+        for full in ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'WAITS', 'NOTICES'):
             if full.startswith(word):
                 return full
         return ''
@@ -99,6 +101,14 @@ class CliCmdSecurity(CliModulBase):
             return cli_view.show_events(snap, count)
         if sub == 'TRAFFIC':
             return cli_view.show_traffic(snap)
+        if sub == 'WAITS':
+            return cli_view.show_waits(snap)
+        if sub == 'UNLOCK':
+            return self._unlock(sec, args, snap)
+        if sub == 'NOTICES':
+            return cli_view.show_notices(snap)
+        if sub == 'ACK':
+            return self._ack(sec, args, snap)
         if sub == 'RULES':
             admin = getattr(sec, 'admin', None)
             return cli_view.show_rules(admin.get_cfg() if admin is not None else {})
@@ -140,10 +150,38 @@ class CliCmdSecurity(CliModulBase):
     def _unban(self, sec, args) -> str:
         if not args:
             return '\r # SEC UNBAN <ip|net>\r'
-        if not sec.unban(args[0]):
+        if not sec.unban(args[0], who=self._who()):
             return f'\r # {args[0]} is not banned\r'
         logger.info(f'Security: {self._who()} unbanned {args[0]}')
         return f'\r # {args[0]} unbanned\r'
+
+    def _unlock(self, sec, args, snap) -> str:
+        if not args:
+            return '\r # SEC UNLOCK <call> [service]\r'
+        call = norm_call(args[0]).split('-')[0]               # waits are kept per base call
+        admin = getattr(sec, 'admin', None)
+        if not call or admin is None or not hasattr(admin, 'login_unlock'):
+            return '\r # SEC UNLOCK <call> [service]\r'
+        services = [args[1].lower()] if len(args) > 1 else sorted(
+            {w.get('service', '') for w in snap.get('login_waits') or [] if w.get('call') == call})
+        done = [svc for svc in services if svc and admin.login_unlock(svc, call, source=self._who())]
+        if not done:
+            return f'\r # {call} has no login wait\r'
+        logger.info(f'Security: {self._who()} lifted the login wait of {call} ({",".join(done)})')
+        return f'\r # Login wait of {call} lifted ({", ".join(done)})\r'
+
+    def _ack(self, sec, args, snap) -> str:
+        admin = getattr(sec, 'admin', None)
+        if not args or admin is None or not hasattr(admin, 'notice_state'):
+            return '\r # SEC ACK <id>|ALL\r'
+        if args[0].upper() == 'ALL':
+            ids = [n.get('id') for n in snap.get('notices') or [] if n.get('state') == 'open']
+        else:
+            ids = [a for a in args if a.isdigit()]
+        done = admin.notice_state(ids, 'seen', who=self._who()) if ids else []
+        if not done:
+            return '\r # No open notice to mark\r'
+        return f'\r # {len(done)} notice(s) marked as seen\r'
 
     def _call(self, sec, args) -> str:
         usage = '\r # SEC CALL <call> I|R [port|*] [min]   /   SEC CALL <call> - [port|*]\r'
@@ -158,7 +196,7 @@ class CliCmdSecurity(CliModulBase):
             ports = 'all' if rest[0] == '*' else [int(rest[0])]
             rest = rest[1:]
         if action == '-':
-            done = sec.unblock_call(call, ports, source='manual')
+            done = sec.unblock_call(call, ports, source='manual', who=self._who())
             if not done:
                 return f'\r # {call} is not blocked\r'
             return f'\r # {call} unblocked on port {",".join(str(p) for p in done)}\r'

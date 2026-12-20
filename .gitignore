@@ -15,6 +15,7 @@ data/Network.png
 data/UserDB.json
 data/UserDB.popt
 data/popt.lock
+data/map_tiles/
 data/ext_process_pids.json
 data/ext_process_pids.json.tmp
 gui/prp/data/logs/

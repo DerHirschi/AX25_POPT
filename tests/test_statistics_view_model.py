@@ -234,5 +234,33 @@ class TestRequests(unittest.TestCase):
         self.assertEqual(changes, ['view', 'entities', 'entities'])
 
 
+    def test_selection_per_entity_type(self):
+        """ one provider, two entity types (sensors: 'sensor', 'host_sensor'): each view keeps its own """
+        class _Two(StatProvider):
+            id = 'sensors'
+            title_key = 'stat_area_sensors'
+            order = 80
+
+            def metrics(self):
+                return [MetricDef('temperature', 'k', 'temperature', 'gauge', 'sensor'),
+                        MetricDef('load', 'k', 'number', 'gauge', 'host_sensor')]
+
+            def views(self):
+                return [ViewDef('env', 'v', [PanelDef('timeseries', ['temperature'], {'by_entity': True})]),
+                        ViewDef('sys', 'v', [PanelDef('timeseries', ['load'], {'by_entity': True})])]
+        hub = StatisticsHub(None, factories=())
+        hub.register(_Two())
+        vm = StatViewModel(hub, clock=lambda: NOW)
+        vm.select('sensors', 'env')
+        vm.set_entities(['bme280.temp'])
+        vm.select('sensors', 'sys')
+        self.assertIsNone(vm.entities())
+        q = [r for r in vm.requests() if r.kind == 'series'][0].args['query']
+        self.assertIsNone(q.entity_ids)
+        vm.set_entities(['cpu.load'])
+        vm.select('sensors', 'env')
+        self.assertEqual(vm.entities(), ['bme280.temp'])
+        self.assertEqual(vm.entities('sensors', 'host_sensor'), ['cpu.load'])
+
 if __name__ == '__main__':
     unittest.main()

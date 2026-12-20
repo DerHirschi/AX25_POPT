@@ -30,7 +30,7 @@ import re
 from collections import OrderedDict, deque
 
 from cfg.cfg_backup import make_backup
-from cfg.cfg_fnc import write_file_atomic
+from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
@@ -59,11 +59,12 @@ SECTIONS = OrderedDict([
     ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
+    ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
+    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Config keys that hold runtime data or state, never configuration.
@@ -77,9 +78,10 @@ RUNTIME_KEYS = frozenset((
 RUNTIME_SUBKEYS = {
     'aprs_ais': ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
     'gui_main_parm': ('gui_parm_connect_history',),
+    'ft_cfg': ('rx_dir',),      # machine-local path: an imported config must not redirect received files
 }
 # Sections whose changes only take effect after a restart of PoPT.
-RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'extproc'))
+RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
 # Station text files (data/userdata/<CALL>/<CALL><suffix>).
 STATION_TEXT_FILES = OrderedDict([
     ('stat_parm_ctext',  '.ctx'),
@@ -92,7 +94,7 @@ STATION_TEXT_FILES = OrderedDict([
 SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
 # Keys holding a host, IP or address; dropped with strip_addresses=True.
 ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port)($|_)', re.I)
-ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes'))
+ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes', 'allowed_hosts'))
 LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL'))    # parm_PortParm is a device, no address
 
 
@@ -412,9 +414,7 @@ def _check_section(name: str, payload):
 
 def _valid_call(call) -> bool:
     # A call becomes a directory name: no path parts, nothing hidden.
-    return (isinstance(call, str) and 0 < len(call) <= 12
-            and re.match(r'^[A-Za-z0-9][A-Za-z0-9-]*$', call) is not None
-            and call.upper() != 'NOCALL')
+    return is_safe_call_dirname(call) and call.upper() != 'NOCALL'
 
 
 # ---------------------------------------------------------------------------
@@ -472,6 +472,18 @@ def _restore_stripped(old_payload, new_payload, paths):
             _set_path(new_payload, path, copy.deepcopy(old_value))
         except KeyError:
             continue
+
+
+def _keep_local_allow_plain(old, new):
+    """ allow_plain (listener without TLS outside loopback) is set only locally in the GUI (N51):
+    the local value of each web area stays, whatever the file says. """
+    if not isinstance(new, dict):
+        return
+    for area, area_cfg in new.items():
+        if not isinstance(area_cfg, dict) or 'allow_plain' not in area_cfg:
+            continue
+        old_area = old.get(area) if isinstance(old, dict) else None
+        area_cfg['allow_plain'] = old_area.get('allow_plain') is True if isinstance(old_area, dict) else False
 
 
 def _ext_process_no_autostart(imported) -> list:
@@ -540,6 +552,8 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
                 new[key].pop(sub, None)         # restored from the running config on write
         else:
             new[key] = copy.deepcopy(imported)
+    if name == 'web':
+        _keep_local_allow_plain(old['web'], new['web'])
     if name == 'stations':
         texts = copy.deepcopy(old.get('texts', {}))
         for call, call_texts in payload.get('texts', {}).items():
@@ -628,6 +642,8 @@ def _write_section(cfg, name, new):
             cfg.set_rx_echo_cfg(value)          # normalized: one rule per port pair after a merge
         elif key == 'converse':
             cfg.set_converse_cfg(value)         # normalized (cfg/converse_cfg.py)
+        elif key == 'ft_cfg':
+            cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
         elif key == 'ext_process':
@@ -636,6 +652,8 @@ def _write_section(cfg, name, new):
             cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
         elif key == 'db_maint_cfg':
             cfg.set_db_maint_cfg(value)         # normalized (cfg/db_cfg.py)
+        elif key == 'web':
+            cfg.set_web_cfg(value)              # normalized (cfg/web_cfg.py)
         else:
             cfg.set_CFG_by_key(key, value)
 

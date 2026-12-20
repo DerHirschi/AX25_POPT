@@ -1,0 +1,89 @@
+"""
+Schema of the config section 'web' (cfg/web_cfg.py). Fields agreed with DEV-Web (B-0155).
+Local only: no entry is remote (WEB>PRP-1, N51). Changes take effect when the listener restarts.
+"""
+from cfg.schema import P
+from cfg.web_cfg import AREAS, RANGES
+
+GROUPS = {
+    'web':     ('Web-Oberfläche', 'Web interface'),
+    'web.bbs': ('BBS-Web', 'BBS web'),
+    'web.sys': ('System-Web', 'System web'),
+}
+
+_AREA_NAME = {'bbs': ('BBS-Web', 'BBS web'), 'sys': ('System-Web', 'System web')}
+
+_ALLOW_PLAIN_HELP = {
+    'bbs': ('Erlaubt den Betrieb außerhalb von 127.0.0.1 ohne TLS. Login und Inhalte gehen dann '
+            'unverschlüsselt über das Netz. Nur lokal setzbar.',
+            'Allows running outside 127.0.0.1 without TLS. Login and content then cross the network '
+            'unencrypted. Can only be set locally.'),
+    'sys': ('WARNUNG: Erlaubt das System-Web außerhalb von 127.0.0.1 ohne TLS. Das Sysop-Passwort '
+            'geht dann im Klartext über das Netz. Nur lokal setzbar.',
+            'WARNING: Allows the system web outside 127.0.0.1 without TLS. The sysop password then '
+            'crosses the network in clear text. Can only be set locally.'),
+}
+
+# key: (type, label DE/EN, help DE/EN, unit)
+_FIELDS = (
+    ('enabled', 'bool', ('Eingeschaltet', 'Enabled'),
+     ('Startet den Listener dieses Bereichs.', 'Starts the listener of this area.'), ''),
+    ('host', 'host', ('Adresse', 'Address'),
+     ('Adresse, auf der der Listener lauscht. 127.0.0.1 = nur dieser Rechner. Außerhalb davon ist TLS '
+      'nötig.', 'Address the listener binds to. 127.0.0.1 = this computer only. Anything else needs '
+      'TLS.'), ''),
+    ('port', 'int', ('Port', 'Port'),
+     ('TCP-Port des Listeners. Von Browsern gesperrte Ports startet der Server nicht.',
+      'TCP port of the listener. The server does not start on ports browsers block.'), ''),
+    ('tls_cert', 'path', ('TLS-Zertifikat', 'TLS certificate'),
+     ('PEM-Datei des Zertifikats. Mit Schlüssel zusammen gesetzt = TLS.',
+      'PEM file of the certificate. Set together with the key = TLS.'), ''),
+    ('tls_key', 'path', ('TLS-Schlüsseldatei', 'TLS key file'),
+     ('PEM-Datei des privaten Schlüssels.', 'PEM file of the private key.'), ''),
+    ('allow_plain', 'bool', ('Ohne TLS erlauben', 'Allow without TLS'), None, ''),
+    ('behind_proxy', 'bool', ('Hinter Reverse-Proxy', 'Behind reverse proxy'),
+     ('Anfragen kommen über einen Reverse-Proxy. Dessen Adresse muss in der Security-Konfiguration '
+      'stehen (trusted_proxies).', 'Requests come through a reverse proxy. Its address must be listed '
+      'in the security configuration (trusted_proxies).'), ''),
+    ('allowed_hosts', 'list', ('Erlaubte Hostnamen', 'Allowed host names'),
+     ('Host-Header, die zusätzlich zur Adresse angenommen werden, als name oder name:port.',
+      'Host headers accepted in addition to the address, as name or name:port.'), ''),
+    ('max_conn', 'int', ('Max. Verbindungen', 'Max. connections'),
+     ('Gleichzeitige Verbindungen des Listeners.', 'Simultaneous connections of the listener.'), ''),
+    ('max_conn_ip', 'int', ('Max. Verbindungen je IP', 'Max. connections per IP'),
+     ('Gleichzeitige Verbindungen einer IP, hinter einem Proxy Anfragen eines Clients.',
+      'Simultaneous connections of one IP; behind a proxy, requests of one client.'), ''),
+    ('head_timeout', 'float', ('Zeitlimit Kopfzeilen', 'Header timeout'),
+     ('Zeit vom ersten Byte bis zum Ende der Kopfzeilen einer Anfrage.',
+      'Time from the first byte to the end of the request head.'), 's'),
+    ('body_timeout', 'float', ('Zeitlimit Inhalt', 'Body timeout'),
+     ('Zeit für den Inhalt einer Anfrage.', 'Time for the body of a request.'), 's'),
+    ('keepalive', 'float', ('Keep-Alive', 'Keep-alive'),
+     ('Leerlauf zwischen zwei Anfragen einer Verbindung.', 'Idle time between two requests of a '
+      'connection.'), 's'),
+    ('max_head', 'int', ('Max. Kopfgröße', 'Max. head size'),
+     ('Größe der Kopfzeilen einer Anfrage.', 'Size of the request head.'), 'B'),
+    ('max_body', 'int', ('Max. Inhaltsgröße', 'Max. body size'),
+     ('Größe des Inhalts einer Anfrage.', 'Size of a request body.'), 'B'),
+    ('idle_minutes', 'int', ('Sitzung: Leerlauf', 'Session: idle'),
+     ('Abmeldung nach so vielen Minuten ohne Aktivität.', 'Logout after this many minutes without '
+      'activity.'), 'min'),
+    ('abs_hours', 'int', ('Sitzung: Höchstdauer', 'Session: maximum'),
+     ('Abmeldung spätestens nach so vielen Stunden.', 'Logout after this many hours at the latest.'),
+     'h'),
+)
+
+
+def _entries():
+    ret = []
+    for area in AREAS:
+        for key, typ, label, help_txt, unit in _FIELDS:
+            if help_txt is None:
+                help_txt = _ALLOW_PLAIN_HELP[area]
+            ret.append(P(f'web.{area}.{key}', group=f'web.{area}', label=label, help=help_txt, type=typ,
+                         range=RANGES.get(key), unit=unit, item_type='host' if typ == 'list' else '',
+                         remote=False, restart=True, owner='DEV-Web'))
+    return ret
+
+
+ENTRIES = _entries()

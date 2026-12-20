@@ -116,11 +116,12 @@ class TestTileThreads(unittest.TestCase):
         m.tile_server = 'https://tiles.invalid/{z}/{x}/{y}.png'
         m.overlay_tile_server = None
         m.tile_size = 4
-        resp = mock.Mock(raw=None)
-        resp.raise_for_status = lambda: None
-        with mock.patch.object(mv.requests, 'get', return_value=resp), \
+        cache = mock.Mock()
+        cache.get.return_value = b'tile'
+        with mock.patch.object(mv, 'shared_cache', return_value=cache), \
                 mock.patch.object(mv.Image, 'open', return_value=Image.new('RGB', (4, 4))):
             image = m._fetch_tile(5, 1, 2)
+        cache.get.assert_called_once_with(m.tile_server, 5, 1, 2, mv.USER_AGENT)
         self.assertIsInstance(image, Image.Image)
         self.assertEqual(FakePhoto.made_in, [])
         self.assertEqual(m.tile_image_cache, {})

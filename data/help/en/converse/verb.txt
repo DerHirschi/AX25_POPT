@@ -1,0 +1,4 @@
+# PoPT converse help (verb, en) - /help in the converse, lines <= 79 chars
+@short verbose messages on/off
+@syntax /verbose
+Also shows logins and logouts in channels you are not in.
