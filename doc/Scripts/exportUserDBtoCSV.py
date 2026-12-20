@@ -29,9 +29,16 @@ def default_db() -> str:
 def cell(value) -> str:
     if value is None:
         return ''
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)           # numbers (e.g. negative Lat/Lon) stay numbers
     if isinstance(value, (list, tuple)):
-        return ','.join(str(v) for v in value)
-    return str(value)
+        text = ','.join(str(v) for v in value)
+    else:
+        text = str(value)
+    # values partly come from other stations: never let a spreadsheet run them as a formula
+    if text[:1] in ('=', '+', '-', '@', '\t', '\r'):
+        text = "'" + text
+    return text
 
 
 def main() -> int:

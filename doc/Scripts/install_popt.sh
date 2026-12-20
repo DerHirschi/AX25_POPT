@@ -124,6 +124,11 @@ if [ -f doc/Scripts/update_popt.sh ]; then
     sed "s/^DEFAULT_LANG=.*/DEFAULT_LANG=$INST_LANG/" doc/Scripts/update_popt.sh > update_popt.sh
     chmod +x update_popt.sh
     t "✅ update_popt.sh created" "✅ update_popt.sh angelegt"
+else
+    t "⚠️ doc/Scripts/update_popt.sh is missing in this PoPT version – no update_popt.sh created." \
+      "⚠️ doc/Scripts/update_popt.sh fehlt in dieser PoPT-Version – kein update_popt.sh angelegt."
+    t "   Update by hand: git pull, then ./venv/bin/python -m pip install -r requirements.txt" \
+      "   Update von Hand: git pull, danach ./venv/bin/python -m pip install -r requirements.txt"
 fi
 
 # 7. optional: awthemes (checked against a fixed SHA-256) ---------------------------------------------
@@ -133,10 +138,13 @@ t "🎨 Install the awthemes design? (improves the look of PoPT; download from S
 ask "   $(t '[y/N]: ' '[j/N]: ')"
 if [[ "$REPLY" =~ ^[JjYy]$ ]]; then
     TMP_AWT="$(mktemp -d)"
+    trap 'rm -rf "$TMP_AWT"' EXIT
     if wget --quiet --timeout=20 --tries=2 -O "$TMP_AWT/awt.zip" "$AWT_URL" \
         && unzip -q "$TMP_AWT/awt.zip" -d "$TMP_AWT/x" \
         && [ -d "$TMP_AWT/x/$AWT_NAME" ]; then
-        GOT_SHA="$(cd "$TMP_AWT/x" && find "$AWT_NAME" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)"
+        GOT_SHA="symlink"     # links are never part of awthemes: refuse the archive
+        [ -n "$(find "$TMP_AWT/x" -type l -print -quit)" ] || GOT_SHA=""
+        [ -n "$GOT_SHA" ] || GOT_SHA="$(cd "$TMP_AWT/x" && find "$AWT_NAME" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)"
         if [ "$GOT_SHA" = "$AWT_TREE_SHA256" ]; then
             mkdir -p data
             rm -rf "data/$AWT_NAME"
@@ -151,6 +159,7 @@ if [[ "$REPLY" =~ ^[JjYy]$ ]]; then
           "⚠️ awthemes-Download fehlgeschlagen – übersprungen. PoPT läuft auch ohne."
     fi
     rm -rf "$TMP_AWT"
+    trap - EXIT
 else
     t "⏭️ awthemes skipped" "⏭️ awthemes übersprungen"
 fi
@@ -194,8 +203,10 @@ echo ""
 t "🚀 Start:  $PROJECT_DIR/start_popt.sh   (or via the application menu → 'AX25 PoPT')" \
   "🚀 Start:  $PROJECT_DIR/start_popt.sh   (oder über das Anwendungsmenü → 'AX25 PoPT')"
 t "   Without GUI: ./start_popt.sh --nogui" "   Ohne GUI: ./start_popt.sh --nogui"
-t "🔄 Update: ./update_popt.sh   (master or ai-dev, backs up data/ first)" \
-  "🔄 Update: ./update_popt.sh   (master oder ai-dev, sichert vorher data/)"
+if [ -x update_popt.sh ]; then
+    t "🔄 Update: ./update_popt.sh   (master or ai-dev, backs up data/ first)" \
+      "🔄 Update: ./update_popt.sh   (master oder ai-dev, sichert vorher data/)"
+fi
 echo ""
 t "💡 AX.25 kernel/TNC (optional): sudo apt-get install ax25-tools direwolf; configure /etc/ax25/axports" \
   "💡 AX.25-Kernel/TNC (optional): sudo apt-get install ax25-tools direwolf; /etc/ax25/axports einrichten"

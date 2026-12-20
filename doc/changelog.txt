@@ -362,6 +362,12 @@ Optimierung/Änderungen:
 - exportUserDBtoCSV.py liest data/UserDB.json und exportiert nur freigegebene Felder (Whitelist).
 - requirements.txt: Pillow 12 nur ab Python 3.10, darunter Pillow 10.4–11 (Code bleibt 3.8-fähig); numpy
   ausdrücklich. .gitignore: venv, Backups, Start-/Update-Skript, data/bbs/, data/popt_cfg.json.
+- popt.service (Review R17): ProtectClock entfernt (sperrte über DeviceAllow KISS-tty, TUN und GPIO), UMask=0077,
+  keine Capabilities (CapabilityBoundingSet= leer), ProtectProc, SystemCallArchitectures; Installation nach
+  /opt/popt und Update-Weg im Kopf beschrieben. Neu: popt-tun.service legt das TUN-Gerät beim Booten an.
+- update_popt.sh bricht ab, wenn PoPT oder der Dienst läuft; Datensicherungen nur für den Besitzer lesbar.
+  Installer warnt, wenn die PoPT-Version noch kein update_popt.sh hat; awthemes-Archive mit Links werden
+  abgelehnt. exportUserDBtoCSV.py schützt vor Formeln in Tabellenkalkulationen.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.

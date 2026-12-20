@@ -7,8 +7,10 @@
 # Usage:  ./update_popt.sh [master|ai-dev]      (without an argument it asks)
 #
 # Order (nothing is changed before git has succeeded):
-#   1. checks (git repository, no local changes in tracked files, Python >= 3.10)
-#   2. backup of the user data in data/ -> backups/popt_data_<time>.tgz (the last 5 are kept)
+#   1. checks (PoPT not running, git repository, no local changes in tracked files, Python >= 3.10)
+#   2. backup of the user data in data/ -> backups/popt_data_<time>.tgz (mode 600, the last 5 are kept);
+#      data/help, data/image and data/sound come from git and are not in it (own files there neither,
+#      git does not delete them)
 #   3. git fetch + switch + merge --ff-only           -> on any error: stop, venv untouched
 #   4. Python packages into the existing venv          (new venv only if the Python version changed)
 #   5. clean up old venv_backup_* folders of the former update script, refresh menu entry and this copy
@@ -53,6 +55,13 @@ main() {
     t "Current branch: ${current:-?}" "Aktueller Branch: ${current:-?}"
 
     # 1. checks ------------------------------------------------------------------------------------
+    # a running PoPT would get an inconsistent backup (SQLite) and could lose its venv
+    if pgrep -f 'PoPT(_core)?\.py( |$)' >/dev/null 2>&1 \
+        || systemctl is-active --quiet popt.service 2>/dev/null; then
+        t "❌ PoPT is running. Please close it first (service: sudo systemctl stop popt) – nothing was changed." \
+          "❌ PoPT läuft. Bitte erst beenden (Dienst: sudo systemctl stop popt) – es wurde nichts geändert."
+        exit 1
+    fi
     if ! git diff --quiet || ! git diff --cached --quiet; then
         t "❌ Local changes in tracked files – nothing was changed. Save or undo them first:" \
           "❌ Lokale Änderungen an versionierten Dateien – es wurde nichts geändert. Bitte erst sichern oder verwerfen:"
@@ -95,6 +104,7 @@ main() {
     # 2. backup of the user data ---------------------------------------------------------------------
     local ts backup
     ts="$(date +%Y%m%d_%H%M%S)"
+    umask 077          # the backup holds passwords (UserDB, configuration)
     mkdir -p backups
     backup="backups/popt_data_${ts}.tgz"
     if [ -d data ]; then
@@ -158,8 +168,10 @@ main() {
 
     local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications/ax25-popt.desktop"
     if [ -f "$apps" ]; then
-        sed -i "s|^Exec=.*|Exec=\"$dir/start_popt.sh\"|" "$apps"
-        if [ -f popt.png ]; then sed -i "s|^Icon=.*|Icon=$dir/popt.png|" "$apps"; fi
+        local sdir
+        sdir="$(printf '%s' "$dir" | sed 's/[\\|&]/\\&/g')"     # escape \ | & for sed
+        sed -i "s|^Exec=.*|Exec=\"$sdir/start_popt.sh\"|" "$apps"
+        if [ -f popt.png ]; then sed -i "s|^Icon=.*|Icon=$sdir/popt.png|" "$apps"; fi
         update-desktop-database "$(dirname "$apps")" 2>/dev/null || true
     fi
 

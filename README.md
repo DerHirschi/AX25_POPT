@@ -47,7 +47,10 @@ fixed checksum). The branches for Fedora, Arch and SUSE are untested.
 - Start: `./start_popt.sh` (without GUI: `./start_popt.sh --nogui`)
 - Update: `./update_popt.sh` – asks for `master` (stable) or `ai-dev` (development), saves `data/` to
   `backups/` first and only touches the venv after git has succeeded.
-- Server without GUI (24/7): see the example unit `doc/Scripts/popt.service`.
+- Server without GUI (24/7): see the example unit `doc/Scripts/popt.service` – its header shows the
+  installation to `/opt/popt` with an own system user and the update way
+  (`sudo systemctl stop popt`, `sudo -u popt /opt/popt/update_popt.sh master`, `sudo systemctl start popt`).
+  IP over NET/ROM (TUN) after a reboot: `doc/Scripts/popt-tun.service`.
 
 #### Option 2: Manual installation
 ``` sh
