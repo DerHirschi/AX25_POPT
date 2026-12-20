@@ -1,6 +1,17 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- TNC2-Emulator, neuer Porttyp TNC2-EMU:
+  - PoPT verhält sich gegenüber anderen Programmen wie ein TNC2 mit TheFirmware 2.7 (TF-Terminalmodus,
+    WA8DED-Hostmode, KISS nach ESC @K).
+  - Terminal- und Node-Programme werden über TCP (ab Werk 127.0.0.1), ein PTY (Linux/macOS) oder eine
+    serielle Schnittstelle angeschlossen. Sie arbeiten über einen gewählten Funkport von PoPT: bis zu
+    27 Kanäle, Monitor auf Kanal 0, ankommende Verbindungen auf den eigenen Rufzeichen.
+  - Die Rufzeichen des Programms legt PoPT als Stationen mit dem neuen CLI-Typ TNC an.
+  - KISS wahlweise als Brücke zum Funkport (Frames mit PoPT-Rufzeichen als Absender werden verworfen)
+    oder als virtuelle Station.
+  - Webbrowser-Anfragen an den TCP-Port werden erkannt und getrennt.
+  - Ein Client je Port. Spezifikation: doc/specs/tnc_emu_spec.txt.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer

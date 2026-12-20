@@ -61,7 +61,7 @@ oder Ergänzungen gegenüber TF.
   Richtungen über eine Queue.
 
 
-2. Port-Konfiguration (parm_tnc2emu, CFG_SCHEMA 5)
+2. Port-Konfiguration (parm_tnc2emu)
 ══════════════════════════════════════════════════════════════════════════
 
   Schlüssel        Werte / Standard                 Bedeutung
@@ -620,3 +620,23 @@ oder Ergänzungen gegenüber TF.
   - zwei PoPT-Kopien über AXIP (127.0.0.1:10094/10095);
   - Emulator auf TCP 127.0.0.1:10093;
   - Rufzeichen MD1TNC und MD2xxx.
+  [PoPT] Ergebnis T9 (20.12.2026, Scratch-Kopien mit allen Review-Diffs):
+  - 13 von 13 Prüfpunkten erfüllt:
+    · I, C, CONNECTED, Ctext des Nodes, L;
+    · Rück-Connect des Nodes kommt auf Kanal 2 als
+      "CONNECTED to MD1TNC-1 via MD2NOD";
+    · 20 × 256 Bytes ohne Verlust und in Reihenfolge (rund 540 B/s über
+      AXIP mit den Standard-L2-Werten);
+    · Monitor auf Kanal 0;
+    · D auf beiden Kanälen.
+  - Poll-Antwortzeit:
+    · Median 1,2 ms, p95 2,4 ms, höchstens 82 ms;
+    · 1584 Abfragen.
+  - Ein POST mit langem Pfad wird am laufenden Port getrennt und an
+    Security gemeldet.
+  - Logbuch:
+    · Client verbunden/getrennt;
+    · Connect/Disconnect je Kanal;
+    · Start und Ende des Ports.
+  - Hinweis: Die Ereignisse (CONNECTED/DISCONNECTED) kamen im Test von
+    einem Platzhalter für den Haken _emit_event (DEV-AX25, noch offen).
