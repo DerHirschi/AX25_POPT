@@ -8,6 +8,9 @@ from .commands import TF_DEFAULTS
 from .transport import parse_ser_format, LOCAL_BINDS
 
 PORT_TYPE = 'TNC2-EMU'
+# port types the emulator cannot use as its radio port: no AX.25 links behind them (virtual ports;
+# the mesh ports carry UI frames only) - review R20a SOLL-2
+NOT_RADIO_TYPES = ('TELNET', PORT_TYPE, 'MESHTASTIC', 'MESHCORE')
 TRANSPORTS = ('tcp', 'pty', 'serial')
 START_MODES = ('terminal', 'host', 'kiss')
 RADIO_PARAMS = ('virtual', 'port')

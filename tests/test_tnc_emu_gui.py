@@ -41,6 +41,13 @@ class Store:
 class TestModel(unittest.TestCase):
     def test_choices_skip_virtual_and_self(self):
         self.assertEqual(m.radio_port_choices(PORTS, 9), ['1: VHF'])
+
+    def test_choices_skip_mesh_ports(self):
+        """ review R20a SOLL-2: mesh ports carry no AX.25 links """
+        ports = dict(PORTS)
+        ports[5] = dict(parm_PortTyp='MESHTASTIC', parm_PortName='LORA')
+        ports[6] = dict(parm_PortTyp='MESHCORE', parm_PortName='MC')
+        self.assertEqual(m.radio_port_choices(ports, 9), ['1: VHF'])
         self.assertEqual(m.match_choice('1', ['1: VHF']), '1: VHF')
         self.assertEqual(good_form()['radio_port'], '1: VHF')
 

@@ -173,6 +173,20 @@ class TestPortFails(unittest.TestCase):
         self.assertFalse(port.device_is_running)
         self.assertIsNone(port.transport)
 
+    def test_mesh_port_is_no_radio_port(self):
+        """ review R20a SOLL-2, also for a hand-edited config """
+        from ax25.ax25_ports.ax25Port_TNC2EMU import TNC2EMUPort
+        mesh = getNew_port_cfg()
+        mesh.update(parm_PortNr=RADIO, parm_PortTyp='MESHTASTIC')
+        POPT_CFG.set_port_CFG_fm_id(RADIO, mesh)
+        try:
+            setup_port_cfg()
+            port = TNC2EMUPort(PORT_ID, make_handler())
+            self.assertFalse(port.device_is_running)
+            self.assertIsNone(port.transport)
+        finally:
+            POPT_CFG.del_port_CFG_fm_id(RADIO)
+
     def test_transport_fails(self):
         from ax25.ax25_ports.ax25Port_TNC2EMU import TNC2EMUPort
         setup_port_cfg({'tcp_bind': '0.0.0.0'})         # no whitelist: refused

@@ -11,12 +11,11 @@ is already a PoPT station of another CLI type is an error (no second L2 on the s
 """
 from ax25.ax25_ports.tnc_emu.config import (
     normalize_tnc2emu_cfg, TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, CHANNELS_MIN, CHANNELS_MAX,
-    CALL_MAX, SER_BAUDS, PORT_TYPE,
+    CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES,
 )
 from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format
 
 CLI_TYP_TNC = 'TNC'             # cfg.constant.CLI_TYP_TNC (hook T4); literal until that is merged
-VIRTUAL_TYPES = ('TELNET', PORT_TYPE)
 TCP_PORT_RANGE = (1, 65535)
 RESYNC_RANGE = (0, 3600)
 
@@ -32,11 +31,11 @@ def radio_port_choice(port_id: int, cfg: dict) -> str:
 
 
 def radio_port_choices(port_cfgs: dict, own_id: int) -> list:
-    """ Ports the emulator can serve: every port except itself and other virtual ports. """
+    """ Ports the emulator can serve: every port except itself, virtual ports and mesh ports. """
     out = []
     for port_id in sorted(port_cfgs or {}):
         cfg = port_cfgs[port_id] or {}
-        if port_id == own_id or cfg.get('parm_PortTyp', '') in VIRTUAL_TYPES:
+        if port_id == own_id or cfg.get('parm_PortTyp', '') in NOT_RADIO_TYPES:
             continue
         out.append(radio_port_choice(port_id, cfg))
     return out

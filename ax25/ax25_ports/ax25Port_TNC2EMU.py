@@ -21,7 +21,7 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
-from ax25.ax25_ports.tnc_emu.config import normalize_tnc2emu_cfg, PORT_TYPE
+from ax25.ax25_ports.tnc_emu.config import normalize_tnc2emu_cfg, PORT_TYPE, NOT_RADIO_TYPES
 from ax25.ax25_ports.tnc_emu.core_adapter import PoptCoreAdapter
 from ax25.ax25_ports.tnc_emu.kissmode import KissHandler, RawFeed
 from ax25.ax25_ports.tnc_emu.monitor import MonitorFeed
@@ -67,6 +67,10 @@ class TNC2EMUPort(AX25Port):
         radio = cfg['radio_port']
         if radio < 0 or radio == self.port_id:
             logger.error(f'Port {self.port_id}: TNC2-EMU: no radio port configured')
+            raise AX25DeviceFAIL
+        radio_typ = (POPT_CFG.get_port_CFG_fm_id(radio) or {}).get('parm_PortTyp', '')
+        if radio_typ in NOT_RADIO_TYPES:
+            logger.error(f'Port {self.port_id}: TNC2-EMU: port {radio} ({radio_typ}) cannot be the radio port')
             raise AX25DeviceFAIL
         if not cfg['mycalls']:
             logger.warning(f'Port {self.port_id}: TNC2-EMU: no callsigns (mycalls) - the client cannot connect')
