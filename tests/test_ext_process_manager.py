@@ -313,6 +313,55 @@ class TestStateMachine(unittest.TestCase):
         texts = [t for e in events for t in e.get('texts', [])]
         self.assertIn('External program a', texts)
 
+    def test_probe_runs_without_lock(self):
+        # DEV-Core R1: the TCP probe must not hold the instance lock
+        inst = self.mgr.add_instance(_spec(ready_port=10393))
+        seen = []
+
+        def probe(host, port):
+            # another thread must get the lock while the probe runs
+            got = []
+
+            def other():
+                ok = inst._lock.acquire(timeout=1)
+                if ok:
+                    inst._lock.release()
+                got.append(ok)
+            th = threading.Thread(target=other)
+            th.start()
+            th.join(3)
+            seen.append(bool(got and got[0]))
+            return False
+        inst._probe = probe
+        inst.start()
+        inst.tick()
+        self.assertTrue(seen)
+        self.assertTrue(all(seen))
+
+    def test_stop_while_popen_runs(self):
+        inst = self.mgr.add_instance(_spec())
+        orig = self.popen.__call__
+
+        def slow_popen(argv, **kw):
+            inst.begin_stop()   # stop comes in while Popen runs (no lock held)
+            return orig(argv, **kw)
+        inst._popen = slow_popen
+        inst.start()
+        self.assertTrue(self.popen.last.terminated)
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_STOPPED)
+        self.clock.t += 100
+        inst.tick()
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_foreign_note(self):
+        self.probe.up = True
+        inst = self.mgr.add_instance(_spec(ready_port=10393))
+        inst.start()
+        self.assertIn('earlier PoPT run', inst.snapshot()['note'])
+        inst.stop(sleep=self.clock.sleep)
+        self.assertEqual(inst.snapshot()['note'], '')
+
     def test_autostart(self):
         self.mgr.add_instance(_spec(name='a', autostart=True))
         self.mgr.add_instance(_spec(name='b'))

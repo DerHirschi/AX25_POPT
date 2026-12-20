@@ -27,6 +27,18 @@ States:
     foreign   port taken by a program PoPT did not start
     failed    start not possible (program missing, no permission ...)
 
+Threads and listeners (DEV-Core review R1/R2):
+    The instance lock is never held over slow calls (TCP probe, Popen, wait).
+    Log and state listeners run in the reader thread (one per process), the
+    supervisor thread or the caller's thread, partly while the instance lock
+    is held. Listeners must not block and must NEVER touch Tk: a GUI only
+    queues the event and reads snapshot()/get_log() in its own thread
+    (e.g. via after()).
+
+Foreign instance (review R3): if PoPT crashed or was killed, a Dire Wolf it had
+started keeps running. At the next start it is found on its port and used as
+'foreign' - PoPT never ends it. snapshot()['note'] says so. (Later: PID file.)
+
 No Tk dependency, stdlib only (Python >= 3.8).
 """
 import os
@@ -62,6 +74,9 @@ STOP_TIMEOUT     = 5.0                        # s, terminate -> kill (DEV-Core d
 LOG_LINES        = 500                        # ring buffer per instance
 PROBE_TIMEOUT    = 0.5                        # s, one TCP connect
 SUPERVISOR_POLL  = 0.5                        # s
+
+FOREIGN_NOTE = ('program not started by PoPT (maybe left over from an earlier PoPT run); '
+                'PoPT uses it but never ends it')
 
 
 def tcp_probe(host: str, port: int, timeout: float = PROBE_TIMEOUT) -> bool:
@@ -135,6 +150,9 @@ class ExtProcessInstance:
         self._restart_times  = []         # clock() of automatic restarts in the window
         self._restarts_total = 0
         self._next_restart_at = None
+        self._spawning       = False      # Popen/probe running outside the lock
+        self._gen            = 0          # generation of the started process
+        self._note           = ''         # hint for the status (e.g. foreign instance)
 
     # == Info
     @property
@@ -190,18 +208,18 @@ class ExtProcessInstance:
                 next_restart_in=next_in,
                 ready_port=self.spec.ready_port,
                 autostart=self.spec.autostart,
+                note=self._note,
             )
 
     # == Control
     def start(self) -> str:
         """ Manual start (also leaves 'given_up'). Returns the new state. """
         with self._lock:
-            if self._state in (STATE_STARTING, STATE_RUNNING, STATE_STOPPING):
+            if self._spawning or self._state in (STATE_STARTING, STATE_RUNNING, STATE_STOPPING):
                 return self._state
             self._restart_times = []
             self._next_restart_at = None
-            self._stop_requested = False
-            return self._spawn(check_foreign=True)
+        return self._spawn()
 
     def stop(self, timeout: float = STOP_TIMEOUT, sleep=time.sleep) -> str:
         """ Blocking stop: terminate -> wait timeout -> kill. Foreign programs are never touched. """
@@ -223,6 +241,7 @@ class ExtProcessInstance:
             if self._state in (STATE_CRASHED, STATE_GIVEN_UP, STATE_EXITED, STATE_FAILED, STATE_FOREIGN):
                 self._own = False
                 self._ready = False
+                self._note = ''
                 self._set_state(STATE_STOPPED)
                 return
             if self._proc is None or not self._own:
@@ -231,12 +250,7 @@ class ExtProcessInstance:
             if self._proc.poll() is not None:
                 self._handle_exit(self._proc.returncode)
                 return
-            self._stop_deadline = self._clock() + STOP_TIMEOUT
-            self._set_state(STATE_STOPPING)
-            try:
-                self._proc.terminate()
-            except OSError as ex:
-                logger.warning(f"ExtProc {self.name}: terminate failed: {ex}")
+            self._terminate_locked()
 
     def pending(self) -> bool:
         """ True while an own process is still alive after begin_stop() """
@@ -249,51 +263,65 @@ class ExtProcessInstance:
             return True
 
     def force_stop(self):
+        """ kill() an own process that is still alive. Waits (max 2 s) without holding the lock. """
         with self._lock:
-            if self._proc is None or self._proc.poll() is not None:
+            proc = self._proc
+            if proc is None or proc.poll() is not None:
                 if self._state == STATE_STOPPING:
-                    self._handle_exit(self._proc.returncode if self._proc is not None else None)
+                    self._handle_exit(proc.returncode if proc is not None else None)
                 return
-            logger.warning(f"ExtProc {self.name}: no end after terminate, kill (PID {self._proc.pid})")
+            if not self._own:
+                return
+            logger.warning(f"ExtProc {self.name}: no end after terminate, kill (PID {proc.pid})")
             try:
-                self._proc.kill()
+                proc.kill()
             except OSError as ex:
                 logger.error(f"ExtProc {self.name}: kill failed: {ex}")
                 return
-            try:
-                self._proc.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                logger.error(f"ExtProc {self.name}: process does not end after kill (PID {self._proc.pid})")
-                return
-            self._handle_exit(self._proc.returncode)
+        try:
+            proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            logger.error(f"ExtProc {self.name}: process does not end after kill (PID {proc.pid})")
+            return
+        with self._lock:
+            if self._proc is proc and self._state in (STATE_STOPPING, STATE_STARTING, STATE_RUNNING):
+                self._handle_exit(proc.returncode)
 
     def restart(self, timeout: float = STOP_TIMEOUT, sleep=time.sleep) -> str:
         self.stop(timeout=timeout, sleep=sleep)
         return self.start()
 
     def tick(self):
-        """ Supervision step: readiness, exit detection, delayed restarts """
+        """ Supervision step: readiness, exit detection, delayed restarts.
+            The TCP probe and Popen run without the lock (DEV-Core R1). """
+        probe_gen = None
+        do_spawn = False
+        do_force = False
         with self._lock:
             now = self._clock()
             st = self._state
             if st == STATE_STOPPING:
-                if self.pending() and self._stop_deadline is not None and now >= self._stop_deadline:
-                    self.force_stop()
-                return
-            if st in (STATE_STARTING, STATE_RUNNING):
+                do_force = self.pending() and self._stop_deadline is not None and now >= self._stop_deadline
+            elif st in (STATE_STARTING, STATE_RUNNING):
                 rc = self._proc.poll() if self._proc is not None else -1
                 if rc is not None:
                     self._handle_exit(rc)
-                    return
-                if st == STATE_STARTING:
-                    self._check_ready(now)
-                return
-            if st == STATE_CRASHED and self._next_restart_at is not None and now >= self._next_restart_at:
+                elif st == STATE_STARTING:
+                    probe_gen = self._gen
+            elif st == STATE_CRASHED and not self._spawning \
+                    and self._next_restart_at is not None and now >= self._next_restart_at:
+                self._next_restart_at = None
                 self._restart_times.append(now)
                 self._restarts_total += 1
                 logger.info(f"ExtProc {self.name}: automatic restart "
                             f"({len(self._restart_times)}/{RESTART_MAX} in {int(RESTART_WINDOW)} s)")
-                self._spawn(check_foreign=True)
+                do_spawn = True
+        if do_force:
+            self.force_stop()
+        elif probe_gen is not None:
+            self._probe_ready(probe_gen)
+        elif do_spawn:
+            self._spawn()
 
     def wait_ready(self, timeout: float, sleep=time.sleep) -> bool:
         """ Block until the instance is ready (or foreign = port usable). For port_manager. """
@@ -309,7 +337,7 @@ class ExtProcessInstance:
                 return False
             sleep(0.1)
 
-    # == Internals (lock held)
+    # == Internals. '_locked' = caller holds self._lock; listeners may run under it (R2).
     def _set_state(self, state: str):
         if state == self._state:
             return
@@ -330,20 +358,16 @@ class ExtProcessInstance:
             except Exception as ex:
                 logger.error(f"ExtProc {self.name}: log listener: {ex}")
 
-    def _spawn(self, check_foreign: bool) -> str:
+    def _terminate_locked(self):
+        self._stop_deadline = self._clock() + STOP_TIMEOUT
+        self._set_state(STATE_STOPPING)
+        try:
+            self._proc.terminate()
+        except OSError as ex:
+            logger.warning(f"ExtProc {self.name}: terminate failed: {ex}")
+
+    def _popen_kwargs(self) -> dict:
         spec = self.spec
-        self._ready = False
-        self._ready_warned = False
-        self._last_error = ''
-        if check_foreign and spec.ready_port and self._probe(spec.ready_host, spec.ready_port):
-            # Another program already serves the port: never start a second one
-            logger.info(f"ExtProc {self.name}: port {spec.ready_port} already in use, "
-                        f"foreign instance - not started")
-            self._own = False
-            self._ready = True
-            self._proc = None
-            self._set_state(STATE_FOREIGN)
-            return self._state
         kwargs = dict(
             shell=False,
             stdin=subprocess.DEVNULL,
@@ -361,47 +385,100 @@ class ExtProcessInstance:
         else:
             # Own session: Ctrl-C at PoPT does not hit the child, PoPT ends it in order
             kwargs['start_new_session'] = True
-        try:
-            proc = self._popen(spec.argv, **kwargs)
-        except (OSError, ValueError, subprocess.SubprocessError) as ex:
-            self._proc = None
-            self._own = False
-            self._last_error = str(ex)
-            logger.error(f"ExtProc {self.name}: start failed: {ex}")
-            self._add_log(f"[PoPT] start failed: {ex}")
-            self._set_state(STATE_FAILED)
-            return self._state
-        self._proc = proc
-        self._own = True
-        self._started_at = self._clock()
-        self._stop_requested = False
-        self._stop_deadline = None
-        logger.info(f"ExtProc {self.name}: started (PID {proc.pid})")
-        self._add_log(f"[PoPT] started, PID {proc.pid}")
-        self._reader = threading.Thread(target=self._read_output, args=(proc,),
-                                        name=f"ExtProc-{self.name}", daemon=True)
-        self._reader.start()
-        self._set_state(STATE_STARTING)
-        self._check_ready(self._started_at)
-        return self._state
+        return kwargs
 
-    def _check_ready(self, now: float):
+    def _spawn(self) -> str:
+        """ Foreign check + Popen. Called WITHOUT the lock; probe and Popen run unlocked (R1). """
         spec = self.spec
-        if not spec.ready_port:
-            self._ready = True
-            self._set_state(STATE_RUNNING)
-            return
-        if self._probe(spec.ready_host, spec.ready_port):
-            self._ready = True
-            logger.info(f"ExtProc {self.name}: ready (port {spec.ready_port})")
-            self._set_state(STATE_RUNNING)
-            return
-        if not self._ready_warned and self._started_at is not None \
-                and now - self._started_at >= spec.ready_timeout:
-            self._ready_warned = True
-            logger.warning(f"ExtProc {self.name}: port {spec.ready_port} not ready after "
-                           f"{spec.ready_timeout:.0f} s, still waiting")
-            self._add_log(f"[PoPT] port {spec.ready_port} not ready after {spec.ready_timeout:.0f} s")
+        with self._lock:
+            if self._spawning:
+                return self._state
+            self._spawning = True
+            self._ready = False
+            self._ready_warned = False
+            self._last_error = ''
+            self._note = ''
+            self._stop_requested = False
+        gen = None
+        try:
+            foreign = bool(spec.ready_port) and self._probe(spec.ready_host, spec.ready_port)
+            proc, err = None, None
+            if not foreign:
+                try:
+                    proc = self._popen(spec.argv, **self._popen_kwargs())
+                except (OSError, ValueError, subprocess.SubprocessError) as ex:
+                    err = ex
+            with self._lock:
+                if foreign:
+                    if self._stop_requested:
+                        self._set_state(STATE_STOPPED)
+                        return self._state
+                    # Another program already serves the port: never start a second one.
+                    # It may be a Dire Wolf left over from an earlier PoPT run (R3): PoPT uses it but never ends it.
+                    logger.info(f"ExtProc {self.name}: port {spec.ready_port} already in use, "
+                                f"foreign instance - not started")
+                    self._own = False
+                    self._ready = True
+                    self._proc = None
+                    self._note = FOREIGN_NOTE
+                    self._add_log(f"[PoPT] port {spec.ready_port} in use: {FOREIGN_NOTE}")
+                    self._set_state(STATE_FOREIGN)
+                    return self._state
+                if err is not None:
+                    self._proc = None
+                    self._own = False
+                    self._last_error = str(err)
+                    logger.error(f"ExtProc {self.name}: start failed: {err}")
+                    self._add_log(f"[PoPT] start failed: {err}")
+                    self._set_state(STATE_FAILED)
+                    return self._state
+                self._proc = proc
+                self._own = True
+                self._gen += 1
+                gen = self._gen
+                self._started_at = self._clock()
+                self._stop_deadline = None
+                logger.info(f"ExtProc {self.name}: started (PID {proc.pid})")
+                self._add_log(f"[PoPT] started, PID {proc.pid}")
+                self._reader = threading.Thread(target=self._read_output, args=(proc,),
+                                                name=f"ExtProc-{self.name}", daemon=True)
+                self._reader.start()
+                if self._stop_requested:
+                    # stop() came in while Popen ran
+                    self._terminate_locked()
+                    return self._state
+                self._set_state(STATE_STARTING)
+        finally:
+            with self._lock:
+                self._spawning = False
+        self._probe_ready(gen)
+        return self.state
+
+    def _probe_ready(self, gen):
+        """ Readiness check of generation gen; the TCP probe runs without the lock (R1) """
+        spec = self.spec
+        with self._lock:
+            if self._state != STATE_STARTING or gen != self._gen:
+                return
+        ok = True
+        if spec.ready_port:
+            ok = self._probe(spec.ready_host, spec.ready_port)
+        with self._lock:
+            if self._state != STATE_STARTING or gen != self._gen:
+                return
+            if ok:
+                self._ready = True
+                if spec.ready_port:
+                    logger.info(f"ExtProc {self.name}: ready (port {spec.ready_port})")
+                self._set_state(STATE_RUNNING)
+                return
+            now = self._clock()
+            if not self._ready_warned and self._started_at is not None \
+                    and now - self._started_at >= spec.ready_timeout:
+                self._ready_warned = True
+                logger.warning(f"ExtProc {self.name}: port {spec.ready_port} not ready after "
+                               f"{spec.ready_timeout:.0f} s, still waiting")
+                self._add_log(f"[PoPT] port {spec.ready_port} not ready after {spec.ready_timeout:.0f} s")
 
     def _handle_exit(self, rc):
         self._last_rc = rc

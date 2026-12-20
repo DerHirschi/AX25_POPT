@@ -141,10 +141,13 @@ class TestCheckCfg(_Files):
         self.assertTrue(any('differs' in w for w in warnings))
 
     def test_conf_never_written(self):
-        before = os.stat(self.conf).st_mtime_ns, open(self.conf).read()
+        def state():
+            with open(self.conf) as f:
+                return os.stat(self.conf).st_mtime_ns, f.read()
+        before = state()
         dw.check_instance_cfg(self.cfg())
         dw.build_spec(self.cfg(), dw.read_conf(self.conf)[0])
-        self.assertEqual(before, (os.stat(self.conf).st_mtime_ns, open(self.conf).read()))
+        self.assertEqual(before, state())
 
 
 class TestSpec(_Files):
@@ -206,14 +209,16 @@ class TestFakeDirewolfRun(_Files):
                     f'sys.argv = [{fake!r}, "--argv-dump"] + sys.argv[1:]\n'
                     f'runpy.run_path({fake!r}, run_name="__main__")\n')
         os.chmod(self.exe, 0o755)
+        from tests.test_ext_process_manager import _free_port
+        port = _free_port(10493)
+        with open(self.conf, 'w') as f:
+            f.write(f'MYCALL MD1ABC\nKISSPORT {port}\n')
         mgr = ExtProcessManager()
         rep = load_instances(mgr, [self.cfg(kiss_port=0)])
         self.assertTrue(rep['dw1']['loaded'], rep)
         inst = mgr.get_instance('dw1')
-        # conf says KISSPORT 10093; the fake does not listen -> no foreign, starting
-        from core.ext_process.manager import tcp_probe
-        if tcp_probe('127.0.0.1', 10093):
-            self.skipTest('test port 10093 in use')
+        self.assertEqual(inst.spec.ready_port, port)
+        # the fake does not listen on the port -> not foreign, starting
         inst.start()
         try:
             import time
