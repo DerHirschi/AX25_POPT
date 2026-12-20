@@ -123,6 +123,8 @@ class GuiUtilities:
         MenuTools.add_command(label='Dual-Port Monitor',
                               command=lambda: self._toplevelMng.open_window('dualPort_monitor'),
                               underline=0)
+        MenuTools.add_command(label=self._getTabStr('mesh_chat'),                     # mesh console (Meshtastic)
+                              command=lambda: self._toplevelMng.open_window('mesh_chat'))
         MenuTools.add_separator()
         MenuTools.add_command(label=self._getTabStr('right_level_editor'),
                               command=lambda: self._toplevelMng.open_window('right_level_editor'),

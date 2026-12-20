@@ -34,8 +34,8 @@ _DE_EN = {
     'mesh_reconnect_max': ('Neuverbindung bis (s)', 'Reconnect up to (s)'),
     'mesh_connect_timeout': ('Verbindungsaufbau max. (s)', 'Connect timeout (s)'),
     'mesh_grp_bridge': ('Textbrücke (Chat der Mesh-Apps)', 'Text bridge (chat of the mesh apps)'),
-    'mesh_bridge_console': ('Mesh-Chat in die lokale Konsole (Anzeige folgt)',
-                            'Mesh chat to the local console (display follows)'),
+    'mesh_bridge_console': ('Mesh-Chat in die lokale Konsole (Tools → Mesh-Chat)',
+                            'Mesh chat to the local console (Tools → Mesh chat)'),
     'mesh_bridge_converse': ('Direktnachrichten in den Converse-Kanal', 'Direct messages to the converse channel'),
     'mesh_converse_channel': ('Converse-Kanal', 'Converse channel'),
     'mesh_bridge_rate_lines': ('Zeilen je Absender', 'Lines per sender'),
@@ -71,6 +71,32 @@ _DE_EN = {
     'mesh_err_target': ('Host bzw. Gerät fehlt', 'host or device missing'),
     'mesh_err_tcp_port': ('TCP-Port 1 bis 65535', 'TCP port 1 to 65535'),
     'mesh_err_nodes': ('Zeile {}: erwartet „!0000abcd RUFZEICHEN“', 'line {}: expected "!0000abcd CALLSIGN"'),
+    # mesh chat console (window 'mesh_chat')
+    'mesh_chat': ('Mesh-Chat', 'Mesh chat'),
+    'mesh_chat_port': ('Port:', 'Port:'),
+    'mesh_chat_direct_only': ('nur Direktnachrichten', 'direct messages only'),
+    'mesh_chat_to': ('An:', 'To:'),
+    'mesh_chat_channel': ('Kanal', 'Channel'),
+    'mesh_chat_node': ('Knoten', 'Node'),
+    'mesh_chat_send': ('Senden', 'Send'),
+    'mesh_chat_connected': ('verbunden', 'connected'),
+    'mesh_chat_disconnected': ('nicht verbunden', 'not connected'),
+    'mesh_chat_bridge_off': ('Textbrücke aus (Port-Einstellungen)', 'text bridge off (port settings)'),
+    'mesh_chat_no_ports': ('Kein Mesh-Port mit Textbrücke. In den Port-Einstellungen „Mesh-Chat in die lokale '
+                           'Konsole“ einschalten.',
+                           'No mesh port with text bridge. Switch on "Mesh chat to the local console" in the port '
+                           'settings.'),
+    'mesh_chat_size': ('{} Byte · {} Paket(e) zu max. {} Byte', '{} bytes · {} packet(s) of max. {} bytes'),
+    'mesh_chat_hint': ('Sendet über das Mesh-Gerät auf LoRa. Absender nur aus der Knoten-Tabelle des Ports.',
+                       'Sends over the mesh device on LoRa. Senders only from the node table of the port.'),
+    'mesh_chat_send_ok': ('gesendet', 'sent'),
+    'mesh_chat_send_empty': ('kein Text', 'no text'),
+    'mesh_chat_send_no_port': ('Port fehlt', 'port missing'),
+    'mesh_chat_send_bridge_off': ('Textbrücke aus', 'text bridge off'),
+    'mesh_chat_send_offline': ('Gerät nicht verbunden', 'device not connected'),
+    'mesh_chat_send_unknown_dest': ('Knoten nicht in der Tabelle', 'node not in the table'),
+    'mesh_chat_send_limit': ('Limit erreicht, später erneut', 'limit reached, try again later'),
+    'mesh_chat_send_failed': ('Senden fehlgeschlagen', 'sending failed'),
 }
 
 
