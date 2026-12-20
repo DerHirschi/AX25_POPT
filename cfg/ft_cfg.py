@@ -26,6 +26,8 @@ rx_part_max         at most this many '.part' files are kept (oldest removed fir
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
+bin_tx_ok_line      #BIN# sender: 'BIN-TX OK #<crc>' line at the end ('on' / 'off' / 'auto': not to
+                    stations of type BBS/NODE/... in the user DB; Anhang A1.5)
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not part of the config export/import (cfg_transfer RUNTIME_SUBKEYS)
 
@@ -61,6 +63,7 @@ def getNew_ft_cfg() -> dict:
         rx_part_max=50,
         rx_dir='',
         activity_timeout_s=600,
+        bin_tx_ok_line='auto',
     )
 
 
@@ -119,6 +122,8 @@ def normalize_ft_cfg(raw) -> dict:
     ret['rx_batch_max_kb'] = _int(raw.get('rx_batch_max_kb'), default['rx_batch_max_kb'], 0, MAX_SIZE_KB)
     ret['rx_part_keep_days'] = _int(raw.get('rx_part_keep_days'), default['rx_part_keep_days'], 0, 3650)
     ret['rx_part_max'] = _int(raw.get('rx_part_max'), default['rx_part_max'], 0, 10000)
+    ret['bin_tx_ok_line'] = raw.get('bin_tx_ok_line') if raw.get('bin_tx_ok_line') in ('auto', 'on', 'off') \
+        else default['bin_tx_ok_line']
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']

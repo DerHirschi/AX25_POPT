@@ -54,6 +54,16 @@ Fixes:
   als „<name>.popt-part“ liegen und es gibt einen Log-Eintrag (vorher bekam eine beschädigte Datei den endgültigen Namen).
 - Dateiübertragung: Statt Konsolenausgaben schreibt YAPP/AutoBIN jetzt Log-Zeilen mit Port, Kanal und
   Rufzeichen. Protokollfehler der Gegenstation erscheinen als Warnung statt als Fehler.
+- AutoBIN/#BIN# (erweitertes Protokoll nach DK4NB/SP):
+  - Alle Kopfvarianten werden erkannt, auch ein Name ohne Prüfsumme.
+  - Das Datum der Datei wird gesendet und beim Empfang übernommen.
+  - Antwortet die Gegenstelle mit „#OK#<name>“ statt „#OK#“, startet der Versand jetzt (vorher hing er).
+  - „#ABORT#“ zählt nur als eigener Frame. Steht es mitten in den Dateidaten, sind das Daten.
+    Bricht die Gegenstelle ab, schickt PoPT kein „#ABORT#“ zurück.
+  - Text der Gegenstelle während des Versands und Chat-Zeilen mit „SP\-“ erscheinen im QSO, statt verloren zu
+    gehen.
+  - Die Zeile „BIN-TX OK #<crc>“ am Ende ist schaltbar (ft_cfg bin_tx_ok_line). Ab Werk geht sie nicht an
+    Stationen vom Typ BBS/Node, weil diese sie als ungültigen Befehl melden.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

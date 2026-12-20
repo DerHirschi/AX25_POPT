@@ -6,8 +6,10 @@ from cfg.logger_config import logger
 from cfg.log_helpers import log_ctx, safe_text
 import datetime
 
-from cfg.constant import FT_MODES, FT_RX_HEADERS
+from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
 from ax25.ax25_ft.Yapp import Yapp
+from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
+    dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
@@ -61,96 +63,29 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
 
 
 def is_autobin(header):
-    # if header[-1:] != b'\r':
-    #     return False
-    parts = header.split(b'#')
-    if not parts:
+    """ a '#BIN#' header line -> FileTransport (RX; 'Bin' for '#BIN#<len>' only, else 'AutoBin') or False """
+    info = parse_bin_header(header)
+    if info is None:
         return False
-    parts = parts[1:]
-    if len(parts) < 2:
-        return False
-    if parts[0] != b'BIN':
-        return False
-    if not parts[1].isdigit():
-        return False
-    if len(parts) == 2:
-        # BIN MODE
-        new_ft_obj = FileTransport(
-            filename='',
-            protocol=FT_MODES[1],
-            # connection=None,
-            tx_wait=0,
-            direction='RX'
-        )
-        # return parts[1], 0, 0, '', False
-        new_ft_obj.raw_data_len = int(parts[1])
-
+    if is_plain_bin(info):
+        new_ft_obj = FileTransport(filename='', protocol=FT_MODES[1], tx_wait=0, direction='RX')
+        new_ft_obj.raw_data_len = info['size']
         return new_ft_obj
-    if len(parts) != 5:
-        return False
-    if parts[2][:1] != b'|':
-        return False
-
-    if not parts[2][1:].isdigit():
-        return False
-
-    if parts[3][:1] != b'$':
-        return False
-    """
-    if not parts[3][1:].isdigit():
-        print(f"not parts[3][1:].isdigit(): {parts}")
-        return False
-    """
-    size = int(parts[1])
-    crc = int(parts[2][1:])
-    # datetime_hex = parts[3][1:]
-    filename = parts[4].decode('ASCII', 'ignore')
-
-    new_ft_obj = FileTransport(
-        filename=filename,
-        protocol=FT_MODES[2],
-        # connection=None,
-        tx_wait=0,
-        direction='RX'
-    )
-    new_ft_obj.raw_data_len = size
-    new_ft_obj.raw_data_crc = crc
-    # return size, crc, datetime_hex, filename, True
+    try:
+        filename = info['name'].decode('utf-8')
+    except UnicodeDecodeError:
+        filename = info['name'].decode('latin-1')
+    new_ft_obj = FileTransport(filename=filename, protocol=FT_MODES[2], tx_wait=0, direction='RX')
+    new_ft_obj.raw_data_len = info['size']
+    new_ft_obj.raw_data_crc = info['crc'] or 0
+    new_ft_obj.rx_header_crc = info['crc']              # None: the sender gave no CRC
+    new_ft_obj.rx_file_mtime = dos_ftime_decode(info['date'])
+    new_ft_obj.rx_peer_resume = info['resume']
     return new_ft_obj
 
 
 def check_autobin(header: bytes):
-    # if header[-1:] != b'\r':
-    #     return False
-    # parts = header[1:-1].split(b'#')
-    header = header.replace(b'\r', b'')
-    parts = header.split(b'#')
-    if not parts:
-        return False
-    parts = parts[1:]
-    if len(parts) < 2:
-        return False
-    if parts[0] != b'BIN':
-        return False
-    # len
-    if not parts[1].isdigit():
-        return False
-    if len(parts) == 2:
-        # BIN MODE
-        return True
-    elif len(parts) != 5:
-        return False
-    if parts[2][:1] != b'|':
-        return False
-    if not parts[2][1:].isdigit():
-        return False
-    if parts[3][:1] != b'$':
-        return False
-    """
-    if not parts[3][1:].isdigit():
-        return False
-    """
-    return True
+    return parse_bin_header(header) is not None
 
 
 def is_yapp_SI(header):
@@ -215,6 +150,10 @@ class FileTransport(object):
         self.rx_crc = 0             # RX: CRC of the written bytes (get_crc, block-wise)
         self.rx_batch_files = 0     # RX: files accepted in this transfer (YAPP sends several after one SI)
         self.rx_batch_bytes = 0     # RX: announced bytes of these files
+        self.rx_header_crc = None   # RX #BIN#: CRC from the header, None = not given
+        self.rx_file_mtime = None   # RX: file date from the header (timestamp), set on the finished file
+        self.rx_peer_resume = False     # RX #BIN#: sender offers resume ('$...?')
+        self.rx_peer_abort = False  # RX #BIN#: the peer sent '<CR>#ABORT#<CR>' as a frame of its own
         self.ft_tx_buf = bytearray()    # TX: not yet sent; consumed with del (no O(n^2) copies)
         self.ft_rx_buf = b''
         self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
@@ -325,6 +264,29 @@ class FileTransport(object):
             self._set_loaded(data, crc, error)
 
         threading.Thread(target=work, name='FT-TX-load', daemon=True).start()
+
+    def file_dos_date(self) -> int:
+        """ TX: modification time of the file as DOS ftime (#BIN# '$' field), 0 if unknown """
+        try:
+            return dos_ftime_encode(os.path.getmtime(self.param_filename))
+        except (OSError, ValueError, OverflowError):
+            return 0
+
+    def send_success_line(self) -> bool:
+        """
+        TX #BIN#: send 'BIN-TX OK #<crc>' at the end? Not part of the protocol (Anhang A1.5);
+        ft_cfg bin_tx_ok_line: 'on' / 'off' / 'auto' (not to a BBS or node: they read it as a command).
+        """
+        mode = load_ft_cfg().get('bin_tx_ok_line', 'auto')
+        if mode in ('on', 'off'):
+            return mode == 'on'
+        conn = self.connection
+        if conn is None:
+            return True
+        if getattr(conn, 'bbs_connection', None):
+            return False
+        entry = getattr(conn, 'user_db_ent', None)
+        return getattr(entry, 'TYP', '') not in NO_REMOTE_STATION_TYPE
 
     def log_prefix(self) -> str:
         """ 'Port 1 (DW) CH 3 MD2RX>MD1TX FT Yapp RX:' (LOG_LEITFADEN: context first) """
@@ -578,6 +540,7 @@ class FileTransport(object):
                     self.last_tx = time.time()
 
     def ft_rx(self, data: b''):
+        """ a received frame; False: not for the transfer (QSO text, e.g. 'SP\\-' chat) """
         if self.rx_frame is not None:
             # first frame (the one with the header): only the bytes after the header line
             # (AutoBIN) or from SI on (YAPP); text before the header is not file data
@@ -585,6 +548,12 @@ class FileTransport(object):
                 data = self.rx_start
             self.rx_frame = None
             self.rx_start = b''
+        elif self.param_protocol in (FT_MODES[1], FT_MODES[2]):
+            kind = self._bin_frame(bytes(data))
+            if kind == 'qso':
+                return False
+            if kind == 'skip':
+                return True
         self.ft_rx_buf += data
         self._activity()
         return True
@@ -630,6 +599,25 @@ class FileTransport(object):
                     logger.debug(out)
                 c += 1
     """
+
+    def _bin_frame(self, frame: bytes) -> str:
+        """
+        #BIN# (Anhang A1), elements are frames of their own: 'data' (for the protocol),
+        'skip' (handled here) or 'qso' (text for the QSO window).
+        """
+        line = frame.strip(b'\r')
+        if self.dir == 'RX':
+            if line == b'#ABORT#':
+                self.rx_peer_abort = True       # counts only as a frame of its own, never inside the data
+                self._activity()
+                return 'skip'
+            if frame.startswith(CHAT_PREFIX):
+                return 'qso'                    # operator chat of the sender
+            return 'data'
+        # TX: the receiver's answers; any other text of the peer is QSO (text never aborts)
+        if line.startswith(b'#OK#') or line.startswith(b'#NO#') or line == b'#ABORT#':
+            return 'data'
+        return 'qso'
 
     def ft_tx(self, data):
         self.connection.send_data(data, file_trans=True)
@@ -805,10 +793,39 @@ class DefaultMODE(object):
         """ complete: '<name>.part' -> '<name>' (never overwrites) """
         if self.file is not None:
             final = self.file.finalize()
+            if final and self.ft_root.rx_file_mtime:
+                try:
+                    os.utime(final, (time.time(), self.ft_root.rx_file_mtime))     # date from the header
+                except (OSError, ValueError, OverflowError):
+                    pass
             if final:
                 logger.info(f"{self.ft_root.log_prefix()} {os.path.basename(final)!r} complete "
                             f"({self.file.received} bytes) from {self.peer_call()}")
             self.file = None
+
+    def check_abort(self) -> bool:
+        """
+        #BIN#: did the peer abort? RX: only '<CR>#ABORT#<CR>' as a frame of its own (FileTransport
+        _bin_frame) - the same bytes inside the file data are data. TX: an '#ABORT#' line of the receiver.
+        """
+        root = self.ft_root
+        if root.dir == 'RX':
+            if root.rx_peer_abort:
+                self.peer_abort()
+                return True
+            return False
+        if root.ft_rx_buf and b'#ABORT#' in bytes(root.ft_rx_buf).split(b'\r'):
+            self.peer_abort()
+            return True
+        return False
+
+    def peer_abort(self):
+        """ the peer aborted: stop, no '#ABORT#' back (it is gone already); RX keeps the partial file """
+        self.ft_root.ft_flush_buff()
+        self.close_file()
+        logger.info(f"{self.ft_root.log_prefix()} file {self._name()}: transfer aborted by the peer")
+        self.abort = True
+        self.state = 9
 
     def header_line(self):
         """
@@ -924,12 +941,10 @@ class AutoBinMODE(DefaultMODE):
             6: self.mode_pause,
             9: self.ft_root.ft_mode_wait_for_end,
         }
-        """ Simple Mode .. There seems another Mode but i can't find any specs. """
-        # self.header = f'\r#BIN#{self.ft_root.raw_data_len}\r'.encode('ASCII')
-        pos = '0' * 8  # Don't know how to decode. Maybe it's a Timestamp but results don't match.
+        # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        self.header = f"#BIN#{self.ft_root.raw_data_len}#|{int(self.ft_root.raw_data_crc)}#${pos}#{self.filename}\r".encode(
-            'ASCII')
+        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+                                       self.ft_root.file_dos_date(), self.filename)
         self.state = 0
         self.e = False
         self.parm_can_pause = True
@@ -987,7 +1002,7 @@ class AutoBinMODE(DefaultMODE):
                     """ END """
                     # self.state = 2
                     crc = self.ft_root.rx_crc
-                    if crc == self.ft_root.raw_data_crc:
+                    if self.ft_root.rx_header_crc is None or crc == self.ft_root.rx_header_crc:
                         self.finish_file()
                     else:
                         # damaged on the way: keep '<name>.part', it must not get the final name
@@ -1003,21 +1018,34 @@ class AutoBinMODE(DefaultMODE):
             lines = self.ft_root.ft_rx_buf.split(b'\r')
             self.ft_root.ft_rx_buf = b''
             lines = [x for x in lines if x != b'']
-            if lines:
-                if lines[-1] == b'#OK#':
-                    if self.ft_root.param_wait:
-                        self.state = 4
-                    else:
-                        self.state = 3
-                    self.start_ft()
-                elif b'#ABORT#' in lines:
-                    self.exec_abort()
-                elif lines[-1].startswith(b'#NO#'):
+            for line in lines:
+                if line == b'#ABORT#':
+                    self.peer_abort()
+                    return
+                answer = parse_ok_answer(line)
+                if answer is None:
+                    continue
+                kind, value, crc = answer
+                if kind == 'no':
                     # receiver refuses (DK4NB #BIN# protocol 2.1): end without #ABORT#
                     logger.warning(f"{self.ft_root.log_prefix()} file {self._name()} refused by the peer: "
-                                   f"{safe_text(lines[-1][4:].decode('ASCII', 'replace'))!r}")
+                                   f"{safe_text(value)!r}")
                     self.abort = True
                     self.state = 9
+                    return
+                if value:
+                    # resume offered although we did not send '?': the peer would expect data from
+                    # byte <value> on - we cannot continue there yet (resume: later in S2)
+                    logger.warning(f"{self.ft_root.log_prefix()} file {self._name()}: peer offers resume "
+                                   f"at byte {value} without being asked, transfer aborted")
+                    self.exec_abort()
+                    return
+                if self.ft_root.param_wait:
+                    self.state = 4
+                else:
+                    self.state = 3
+                self.start_ft()
+                return
 
     def mode_tx_data(self):
         if not self.check_abort():
@@ -1042,7 +1070,8 @@ class AutoBinMODE(DefaultMODE):
 
     def mode_tx_end_resp(self):
         """ END """
-        self.send_data(f'\rBIN-TX OK #{int(self.ft_root.raw_data_crc)}\r\r'.encode('ASCII'))
+        if self.ft_root.send_success_line():
+            self.send_data(f'\rBIN-TX OK #{int(self.ft_root.raw_data_crc)}\r\r'.encode('ASCII'))
         self.state = 9
         """
         if self.ft_root.ft_rx_buf:
@@ -1062,15 +1091,6 @@ class AutoBinMODE(DefaultMODE):
                 self.state = 4
             else:
                 self.state = 3
-
-    def check_abort(self):
-        if self.ft_root.ft_rx_buf:
-            lines = self.ft_root.ft_rx_buf.split(b'\r')
-
-            if b'#ABORT#' in lines:
-                self.exec_abort()
-                return True
-        return False
 
     def exec_abort(self):
         self.ft_root.ft_flush_buff()
@@ -1096,12 +1116,10 @@ class BinMODE(DefaultMODE):
             6: self.mode_pause,
             9: self.ft_root.ft_mode_wait_for_end,
         }
-        """ Simple Mode .. There seems another Mode but i can't find any specs. """
-        # self.header = f'\r#BIN#{self.ft_root.raw_data_len}\r'.encode('ASCII')
-        pos = '0' * 8  # Don't know how to decode. Maybe it's a Timestamp but results don't match.
+        # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        self.header = f"#BIN#{self.ft_root.raw_data_len}#|{int(self.ft_root.raw_data_crc)}#${pos}#{self.filename}\r".encode(
-            'ASCII')
+        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+                                       self.ft_root.file_dos_date(), self.filename)
         self.state = 0
         self.e = False
         self.parm_can_pause = True
@@ -1142,7 +1160,7 @@ class BinMODE(DefaultMODE):
                 self.reject_rx()
                 return
             self.state = 1
-            self.send_data(b'#OK#')
+            self.send_data(b'#OK#\r')
             self.start_ft()
         else:
             self.e = True
@@ -1201,15 +1219,6 @@ class BinMODE(DefaultMODE):
                 self.state = 4
             else:
                 self.state = 3
-
-    def check_abort(self):
-        if self.ft_root.ft_rx_buf:
-            lines = self.ft_root.ft_rx_buf.split(b'\r')
-            # self.ft_root.ft_rx_buf = b''
-            if b'#ABORT#' in lines:
-                self.exec_abort()
-                return True
-        return False
 
     def exec_abort(self):
         self.ft_root.ft_flush_buff()
