@@ -13,6 +13,16 @@ Neu:
   Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
+- PRP-Admin RUN_COMMAND abgesichert. ACHTUNG, Verhaltensänderung: Wer "Befehle ausführen erlauben"
+  eingeschaltet und die Liste der erlaubten Befehle LEER hat, kann ab jetzt KEINEN Befehl mehr ausführen.
+  Alle Befehle erlaubt nur noch '*' in der Liste (Einstellungen > PRP). Außerdem:
+  * nur exakte Treffer: 'uptime' erlaubt nicht mehr /beliebiger/pfad/uptime; ein Eintrag mit Pfad gilt
+    nur für genau diesen Pfad;
+  * Warnung in den Einstellungen bei '*', Shells und Interpretern (python3, sh, env, find, awk …), weil
+    die Argumente frei sind und diese Einträge damit jeden Befehl erlauben;
+  * RUN_COMMAND, Neustart, Reboot und Herunterfahren nur nach PRP-Anmeldung, auch wenn eine Rechtestufe
+    PRP-Admin ohne Anmeldung erlaubt;
+  * RUN_COMMAND nur mit signierter Anfrage (Gegenstation ab PoPT 2.127.15).
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:

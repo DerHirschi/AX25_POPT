@@ -55,6 +55,10 @@ class AdminSystemModule(PRPAdminModuleBase):
         }
         handler = handler_map.get(op)
         if handler:
+            refused = self._check_access(op)
+            if refused:
+                logger.warning(f"AdminSystem [{self._uid}]: {op} abgelehnt: {refused}")
+                return json.dumps({"status": "error", "reason": refused}).encode('utf-8')
             return handler(req)
         return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
 
@@ -128,13 +132,37 @@ class AdminSystemModule(PRPAdminModuleBase):
             "ts_server": time.time()
         }).encode('utf-8')
 
-    # == RUN_COMMAND (S1)
+    # == Zugang (N41): eingreifende Aktionen nur nach Login, RUN_COMMAND zusätzlich nur signiert.
+    # Unabhängig von der Rechtestufe: auch wenn ein Betreiber prp_admin in eine no_login-Stufe setzt.
+    OPS_LOGIN_REQUIRED  = frozenset({'restart', 'reboot', 'shutdown', 'run'})
+    OPS_SIGNED_REQUIRED = frozenset({'run'})
+
+    def _check_access(self, op):
+        """ -> None wenn erlaubt, sonst Grund (Klartext für die Antwort) """
+        if op in self.OPS_LOGIN_REQUIRED and not self._prp_admin_root.remote_logged_in:
+            return "login required"
+        if op in self.OPS_SIGNED_REQUIRED and not self._signed:
+            return "signed request required (PoPT >= 2.127.15)"
+        return None
+
+    # == RUN_COMMAND (S1, N41)
     # Standardmäßig AUS. Freigabe nur lokal in den PRP-Einstellungen (prp_cfg):
     #   admin_run_cmd           = True/False
-    #   admin_run_cmd_whitelist = ['uptime', 'df', ...]  (erstes Wort des Befehls)
-    # Leere Whitelist bei aktivierter Option = alle Befehle erlaubt (bewusste Entscheidung des Betreibers).
+    #   admin_run_cmd_whitelist = ['uptime', '/usr/bin/df', ...]  (erstes Wort des Befehls)
+    # Leere Whitelist = nichts erlaubt; '*' = alles erlaubt (bewusste Entscheidung des Betreibers).
+    # Ein Name ohne Pfad gilt nur für einen Aufruf ohne Pfad, ein Eintrag mit Pfad nur für genau diesen Pfad.
     # Nie über eine Shell (keine Pipes/Umleitungen/Verkettung), läuft in eigenem Thread,
     # Ausgabe wird für die Funkstrecke gekürzt.
+    RUN_CMD_ALL        = '*'
+    # Stehen diese in der Whitelist, ist faktisch jeder Befehl erlaubt (Argumente sind frei)
+    RUN_CMD_RISKY      = frozenset({
+        'sh', 'bash', 'dash', 'zsh', 'ksh', 'csh', 'tcsh', 'fish', 'busybox', 'cmd', 'cmd.exe',
+        'powershell', 'powershell.exe', 'pwsh', 'python', 'python3', 'python2', 'perl', 'ruby', 'php',
+        'node', 'lua', 'tclsh', 'wish', 'awk', 'gawk', 'mawk', 'sed', 'env', 'find', 'xargs', 'sudo',
+        'su', 'doas', 'nohup', 'timeout', 'nice', 'ionice', 'strace', 'gdb', 'vi', 'vim', 'less',
+        'more', 'man', 'git', 'tar', 'zip', 'rsync', 'ssh', 'scp', 'curl', 'wget', 'nc', 'socat',
+        'docker', 'systemctl', 'crontab', 'at', 'make', 'cp', 'mv', 'dd', 'tee', 'install', 'chmod',
+    })
     RUN_CMD_TIMEOUT    = 30
     RUN_CMD_MAX_OUTPUT = 2000   # Zeichen
 
@@ -166,10 +194,28 @@ class AdminSystemModule(PRPAdminModuleBase):
             return None, f"cmd invalid: {e}"
         if not args:
             return None, "cmd missing"
-        prog = os.path.basename(args[0])
-        if whitelist and args[0] not in whitelist and prog not in whitelist:
-            return None, f"cmd '{prog}' not in whitelist"
+        if not whitelist:
+            # Leer = nichts (N41). 'disabled' im Grund: der Client zeigt RUN_COMMAND als gesperrt an
+            return None, "RUN_COMMAND disabled on remote station (empty whitelist)"
+        if cls.RUN_CMD_ALL not in whitelist and not cls.is_whitelisted(args[0], whitelist):
+            return None, f"cmd '{os.path.basename(args[0])}' not in whitelist"
         return args, None
+
+    @staticmethod
+    def is_whitelisted(prog: str, whitelist) -> bool:
+        """ Nur exakte Treffer (früher reichte der Dateiname: 'uptime' erlaubte auch /beliebig/uptime).
+        Ein Name ohne Pfad passt so nur auf einen Aufruf ohne Pfad, ein Pfad nur auf genau diesen Pfad. """
+        return prog in whitelist
+
+    @classmethod
+    def risky_entries(cls, whitelist) -> list:
+        """ Einträge, die faktisch alles freigeben ('*', Shells, Interpreter, Werkzeuge mit Befehlsausführung) """
+        risky = []
+        for w in whitelist:
+            name = os.path.basename(str(w).replace('\\', '/')).lower()
+            if w == cls.RUN_CMD_ALL or name in cls.RUN_CMD_RISKY or name.startswith('python'):
+                risky.append(w)
+        return risky
 
     def _handle_run_command(self, req):
         cmd = str(req.get('cmd', '')).strip()

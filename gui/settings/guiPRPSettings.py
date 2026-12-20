@@ -87,7 +87,8 @@ class PRPSettings(ttk.Frame):
             textvariable=self._run_cmd_whitelist_var,
         ).grid(row=8, column=1, sticky="w", padx=15, pady=8)
 
-        # Aktiv + leere Whitelist = jeder Befehl erlaubt: deutlich warnen (Text, nicht nur Farbe)
+        # N41: '*', Shells/Interpreter in der Liste geben alles frei -> deutlich warnen (Text, nicht nur Farbe);
+        # leere Liste = kein Befehl erlaubt -> Hinweis
         self._run_cmd_warn = ttk.Label(
             main_frame,
             text=self._getTabStr('prp_admin_run_cmd_all_warn'),
@@ -100,13 +101,16 @@ class PRPSettings(ttk.Frame):
 
     def _update_run_cmd_warn(self):
         try:
-            open_all = bool(self._run_cmd_var.get()) and not self._run_cmd_whitelist_var.get().split()
+            enabled = bool(self._run_cmd_var.get())
+            words   = self._run_cmd_whitelist_var.get().split()
         except tk.TclError:
-            open_all = False
-        if open_all:
-            self._run_cmd_warn.grid()
-        else:
+            enabled, words = False, []
+        text, color = run_cmd_warning(enabled, words, self._getTabStr)
+        if not text:
             self._run_cmd_warn.grid_remove()
+            return
+        self._run_cmd_warn.configure(text=text, foreground=color)
+        self._run_cmd_warn.grid()
 
     def _load_cfg(self):
         cfg = POPT_CFG.prp_cfg
@@ -137,3 +141,18 @@ class PRPSettings(ttk.Frame):
         cfg['admin_run_cmd_whitelist'] = [c for c in self._run_cmd_whitelist_var.get().split() if c]
         POPT_CFG.set_prp_cfg(cfg)
         return True
+
+
+def run_cmd_warning(enabled: bool, words, get_str):
+    """ (Text, Farbe) der Warnung unter der RUN_COMMAND-Whitelist, ('', None) = keine (N41) """
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
+    if not enabled:
+        return '', None
+    if not words:
+        return get_str('prp_admin_run_cmd_empty_info'), ''
+    if AdminSystemModule.RUN_CMD_ALL in words:
+        return get_str('prp_admin_run_cmd_all_warn'), '#b00020'
+    risky = AdminSystemModule.risky_entries(words)
+    if risky:
+        return get_str('prp_admin_run_cmd_risky_warn').format(', '.join(risky)), '#b00020'
+    return '', None

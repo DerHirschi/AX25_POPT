@@ -154,6 +154,7 @@ class PRPAdminHandler:
 
         # v2 (Server): Requests, die v2 verstehen: seq -> {'h': Hash des Clients oder None}
         self._v2_req = {}
+        self._req_signed = False      # laufende Anfrage signiert (N41)
         # v2 (Server): Antworten in Teilen, werden einzeln über die Stream-Queue gesendet
         self._out_parts = deque()            # [seq, sub_op_id, [teil, ...]]
         self._out_lock = threading.Lock()
@@ -213,6 +214,17 @@ class PRPAdminHandler:
         return str(self._prp_root.to_call_str)
 
     @property
+    def remote_logged_in(self) -> bool:
+        """ Server: die Gegenstation hat sich auf dieser Verbindung angemeldet (Challenge/Response) """
+        sm = getattr(self._prp_root, 'prp_state_manager', None)
+        if sm is None:
+            return False
+        try:
+            return bool(sm.get_own('login_ok'))
+        except (AttributeError, KeyError):
+            return False
+
+    @property
     def has_admin_access(self):
         if self._init_client_call != self._prp_root.to_call_str:
             logger.error(
@@ -257,7 +269,12 @@ class PRPAdminHandler:
                 self.send_nack(seq=seq, sub_op_id=sub_op_id)
                 self._processor.consume(self.remote_key, seq)   # Seq verbraucht, sonst blockiert die Folge
                 return
-            self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
+            # Signiert? (N41: RUN_COMMAND nur signiert) - process_request ruft execute_sub_op synchron auf
+            self._req_signed = bool(decoded.get('signed'))
+            try:
+                self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
+            finally:
+                self._req_signed = False
         else:
             self._handle_response(seq, sub_op_id, data, nack=decoded.get('nack', False), v2=decoded.get('v2', False))
 
@@ -335,7 +352,10 @@ class PRPAdminHandler:
     # ===================================================================
     # Server: Sub-OP ausfuehren
     # ===================================================================
-    def execute_sub_op(self, uid, sub_op_id, payload, request_seq=0):
+    def execute_sub_op(self, uid, sub_op_id, payload, request_seq=0, signed=None):
+        """ signed: Anfrage war signiert (None = laut laufendem handle_admin_frame) """
+        if signed is None:
+            signed = self._req_signed
         if sub_op_id == SUB_OP_CANCEL:
             self._v2_req.pop(request_seq, None)
             self._handle_cancel(uid, payload)
@@ -360,6 +380,7 @@ class PRPAdminHandler:
             module._request_seq   = request_seq
             module._sub_op_id     = sub_op_id
             module._v2            = request_seq in self._v2_req
+            module._signed        = bool(signed)
             response = module.handle(payload)
             if not module._response_sent:
                 self.send_response(response or b'', sub_op_id=sub_op_id, seq=request_seq)

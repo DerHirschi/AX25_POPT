@@ -13,6 +13,7 @@ class PRPAdminModuleBase(ABC):
         self._response_sent = False
         self._request_seq = 0
         self._v2 = False        # Client versteht v2: Antwort darf (dict, raw_bytes) sein
+        self._signed = False    # Anfrage war signiert (setzt execute_sub_op)
         self._sub_op_id = getattr(self, 'SUB_OP_ID', 0)  # angefragte Sub-OP (setzt execute_sub_op)
 
     @property

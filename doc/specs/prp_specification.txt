@@ -211,6 +211,15 @@ Signierte Anfragen (ab PoPT PRP_VER_ADM_SIG):
   Inhalt bleibt Klartext: die Signatur belegt nur die Herkunft (Schutz gegen
   übernommene Verbindungen und gefälschte Rufzeichen).
 
+Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, unabhängig von der Rechtestufe):
+  9 RESTART_POPT, 10 REBOOT, 11 SHUTDOWN, 16 RUN_COMMAND nur nach Login auf dieser
+  Verbindung; 16 RUN_COMMAND zusätzlich nur als signierte Anfrage. Sonst Antwort
+  status error, reason "login required" bzw. "signed request required …".
+  RUN_COMMAND-Freigabe (lokal, prp_cfg): admin_run_cmd an UND erstes Wort des
+  Befehls steht exakt in admin_run_cmd_whitelist ("*" = alle; leere Liste = keiner,
+  reason "RUN_COMMAND disabled …"). Keine Shell; ein Name ohne Pfad passt nur auf
+  einen Aufruf ohne Pfad, ein Pfad nur auf genau diesen Pfad.
+
 v2-Antwort, Daten:
 ┌───────┬──────────────────────────┬────────────────────┐
 │  CTL  │ [IDX u16 LE][TOTAL u16 LE]│ DATA               │
