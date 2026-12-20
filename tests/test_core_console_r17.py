@@ -1,7 +1,8 @@
 """
 Headless S0, review R17 (DEV-Koordination): console tools refuse to run next to a
 running PoPT (S2), report failed saves with exit code 2 (S3), write exports with
-mode 0600 through a random temp file (S1).
+mode 0600 through a random temp file (S1). N49: a second PoPT start on the same
+data directory stops with exit code 2 and a clear message.
 
 End-to-end runs are fresh interpreters in their own temporary working directory,
 tkinter blocked. Example values only: MD<n>xxx, RFC 5737 addresses, ports from 10093.
@@ -117,6 +118,68 @@ class TestInstanceLock(_Base):
             holder.stderr.close()
         # holder gone -> the tool works
         self._ok(_run(MAIN, self.dir, ['--nogui', '--add-port', 'KISSTCP,192.0.2.20,10094']))
+
+
+@unittest.skipUnless(POSIX, 'flock test on POSIX')
+class TestSecondStart(_Base):
+    """ N49: a second PoPT start on the same data directory stops with a clear message """
+
+    def _hold(self):
+        holder = subprocess.Popen([sys.executable, '-c', HOLD_LOCK], cwd=self.dir, env=_env(),
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(holder.stdout.readline().strip(), 'READY')
+        return holder
+
+    @staticmethod
+    def _free(holder):
+        holder.stdin.close()
+        holder.wait(30)
+        holder.stdout.close()
+        holder.stderr.close()
+
+    def test_second_start_refused(self):
+        self._setup()
+        holder = self._hold()
+        try:
+            res = _run(MAIN, self.dir, ['--nogui'])
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertIn('PoPT is running on this data directory', res.stdout)
+            self.assertIn(f'PID {holder.pid}', res.stdout)
+            self.assertIn('second start stops', res.stdout)
+            self.assertNotIn('Traceback', res.stdout + res.stderr)
+            # also before the console setup: nothing is asked, nothing written
+            res = _run(MAIN, self.dir, ['--nogui', '--setup', '--call', 'MD3ABC', '--lang', 'EN'])
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        finally:
+            self._free(holder)
+
+    def test_wait_for_restart(self):
+        from core.instance_lock import InstanceLock
+        import threading
+        import time
+        path = os.path.join(self.dir, 'popt.lock')
+        old, new = InstanceLock(path), InstanceLock(path)
+        self.assertTrue(old.acquire())
+        t0 = time.monotonic()
+        self.assertFalse(new.acquire(wait=0.3, poll=0.05))
+        self.assertGreaterEqual(time.monotonic() - t0, 0.3)
+        timer = threading.Timer(0.3, old.release)
+        timer.start()
+        try:
+            self.assertTrue(new.acquire(wait=5.0, poll=0.05))     # old process ends during the wait
+        finally:
+            timer.join()
+            new.release()
+
+    def test_gui_start_shows_message_box(self):
+        import PoPT
+        from unittest import mock
+        with mock.patch.object(PoPT, '_show_gui_error') as box, mock.patch('builtins.print'):
+            PoPT._refuse_second_start('4711', gui=True)
+            PoPT._refuse_second_start('4711', gui=False)
+            PoPT._refuse_second_start('4711', tool=True, gui=True)
+        box.assert_called_once()
+        self.assertIn('PID 4711', box.call_args[0][0])
 
 
 @unittest.skipUnless(POSIX and not IS_ROOT, 'read-only directory test needs POSIX and no root')

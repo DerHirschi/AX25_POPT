@@ -2,6 +2,7 @@
 Access passwords without GUI (Headless S0c).
 
     python3 PoPT.py --set-password MD2XYZ --for prp       # PRP-Admin login of station MD2XYZ
+    python3 PoPT.py --set-password MD2XYZ --for sys       # SYS login (BayCom) of the CLI, after N50
     python3 PoPT.py --set-password MD2XYZ --for telnet    # Telnet port login (access mode 'password')
 
 The password is read from the terminal without echo (getpass), twice. With
@@ -12,6 +13,10 @@ Storage goes through the existing UserDB functions (UserDB/rights_manager.py), t
 same ones the GUI uses: Telnet as PBKDF2 hash (telnet_auth.py), PRP through
 rights_manager.set_prp_password() once DEV-PRP adds it (N43 f, hashed), until then
 set_auth_password() (plain text in the UserDB, like the GUI today).
+
+Today the PRP password is also the SYS password of the CLI (one field, auth_password).
+N50 separates them (DEV-PRP with N43 f): SYS then goes through
+rights_manager.set_sys_password(). Until it exists, --for sys refuses with a hint.
 
 Runs instead of the start and exits; stop PoPT first (a running PoPT writes its own
 UserDB back). No Tk dependency, stdlib only (Python >= 3.8).
@@ -30,8 +35,10 @@ EXIT_OK    = 0
 EXIT_ERROR = 2
 
 TARGET_PRP    = 'prp'
+TARGET_SYS    = 'sys'
 TARGET_TELNET = 'telnet'
-TARGETS       = (TARGET_PRP, TARGET_TELNET)
+TARGETS       = (TARGET_PRP, TARGET_SYS, TARGET_TELNET)
+SYS_SETTER    = 'set_sys_password'      # DEV-PRP N50: (call_str, password) -> '' or error text
 
 PRP_MIN_LEN   = 8           # the PRP login can be attacked offline over the air: long passwords
 PW_MAX_LEN    = 128
@@ -86,7 +93,7 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
     if not validate_ax25Call(call):
         return f"invalid call '{call}'"
     if target not in TARGETS:
-        return f"unknown target '{target}' (prp or telnet)"
+        return f"unknown target '{target}' ({', '.join(TARGETS)})"
     if user_db is None:
         from UserDB.UserDBmain import USER_DB
         user_db = USER_DB
@@ -94,8 +101,15 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
         return 'the user DB could not be read at start, it is not overwritten (see log)'
     rights = _rights_manager(user_db)
     base_call = call.split('-')[0]
-    set_prp = getattr(rights, 'set_prp_password', None) if target == TARGET_PRP else None
-    if set_prp is None:
+    if target == TARGET_SYS:
+        setter = getattr(rights, SYS_SETTER, None)
+        if setter is None:
+            return 'PRP and SYS password are still one field (N50 not there yet): use --for prp'
+    elif target == TARGET_PRP:
+        setter = getattr(rights, 'set_prp_password', None)
+    else:
+        setter = None
+    if not (target == TARGET_PRP and setter is not None):
         # DEV-PRP set_prp_password() has its own rules (min. 8, prp/prp_password.py); else ours
         error = check_password(target, password)
         if error:
@@ -104,21 +118,21 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
     if error:
         return error
     watch = FileWatch([CFG_user_db_json])
-    error = _store(rights, target, base_call, password, set_prp)
+    error = _store(rights, target, base_call, password, setter)
     if not error and watch.not_written():
         error = f'{CFG_user_db_json} not written (see log)'
     return error
 
 
-def _store(rights, target, base_call, password, set_prp) -> str:
+def _store(rights, target, base_call, password, setter) -> str:
     if target == TARGET_TELNET:
         from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_PASSWORD
         error = rights.set_telnet_access(base_call, TN_ACCESS_PASSWORD, password)
         return f'telnet: {error}' if error else ''
-    if set_prp is not None:
-        # DEV-PRP N43 f: hashed PRP password, own rules; returns '' or an error text
-        error = set_prp(base_call, password)
-        return f'prp: {error}' if error else ''
+    if setter is not None:
+        # DEV-PRP: N43 f hashed PRP password / N50 SYS password, own rules; returns '' or an error text
+        error = setter(base_call, password)
+        return f'{target}: {error}' if error else ''
     rights.set_auth_password(base_call, password)
     return ''
 
