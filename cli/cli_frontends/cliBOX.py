@@ -2,7 +2,8 @@ from datetime import datetime
 
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
-from bbs.bbs_fnc import generate_sid
+from bbs.bbs_charset import display_text
+from bbs.bbs_fnc import generate_sid, reply_subject
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
@@ -67,6 +68,8 @@ class BoxCLI(DefaultCLI):
         self._send_msg_state    = 0
         self._s9_state          = 0
         self._no_fwd_warned     = False
+        # N18/7, BBS-10: new PN count when the user left over a sysop alias (None = not away)
+        self._pn_count_at_exit = None
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -240,7 +243,7 @@ class BoxCLI(DefaultCLI):
         if self._send_msg_state == 0:
             # Save Subject Text
             lines = self._input.split(eol)
-            subject = lines[0].decode('ASCII', 'ignore')[:79]
+            subject = lines[0].decode(self._encoding[0], 'ignore')[:79]   # B0.11: keep umlauts
             if not subject:
                 # Nachricht fuer {} anulliert.
                 self._send_msg_state = 0
@@ -419,7 +422,7 @@ class BoxCLI(DefaultCLI):
         elif self._s9_state == 3:
             if self._raw_input == eol and self._user_db_ent.LOC:
                 pass
-            if self._raw_input.endswith(eol):
+            elif self._raw_input.endswith(eol):
                 loc = self._raw_input.replace(eol, b'').decode(self._encoding[0], 'ignore').upper()
                 self._user_db_ent.LOC = str(loc)
             if self._user_db_ent.PRmail:
@@ -580,14 +583,14 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         for el in msg_list:
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_l_to(self):
@@ -617,7 +620,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
 
@@ -630,7 +633,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_l_at(self):
@@ -660,7 +663,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
 
@@ -673,7 +676,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_lb(self):
@@ -696,7 +699,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         msg_list.reverse()
@@ -710,7 +713,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_ln(self):
@@ -733,7 +736,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         msg_list.reverse()
@@ -748,7 +751,7 @@ class BoxCLI(DefaultCLI):
                 try:
                     ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
                 except IndexError:
-                    pass
+                    BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         if not tr:
             return f"{self._getTabStr_CLI('hint_no_mail')}\r"
         return ret + '\r'
@@ -772,7 +775,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         msg_list.reverse()
@@ -785,7 +788,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
     def _cmd_box_ll(self):
@@ -812,7 +815,7 @@ class BoxCLI(DefaultCLI):
                                           f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
                                           f"{str(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
-                                          f"{str(data[6])}"
+                                          f"{display_text(data[6])}"
                                           )
         ret += BOX_MAIL_TAB_HEADER
         for el in msg_list:
@@ -824,7 +827,7 @@ class BoxCLI(DefaultCLI):
             try:
                 ret += BOX_MAIL_TAB_DATA(el)[:79] + '\r'
             except IndexError:
-                pass
+                BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
 
@@ -918,7 +921,7 @@ class BoxCLI(DefaultCLI):
         ret += f"RX {str(self._getTabStr_CLI('date_time')).ljust(10)}: {rx_time[2:]}\r"
         ret += f"{'BID'.ljust(13)}: {BID}\r"
         ret += f"{str(self._getTabStr_CLI('message') + ' #').ljust(13)}: {MSGID}\r"
-        ret += zeilenumbruch(f"{str(self._getTabStr_CLI('titel')).ljust(13)}: {subject}\r\r")
+        ret += zeilenumbruch(f"{str(self._getTabStr_CLI('titel')).ljust(13)}: {display_text(subject)}\r\r")
         ret += msg.decode(self._encoding[0], self._encoding[1])
         ret += self._getTabStr_CLI('box_msg_foter').format(
             MSGID, to_call, from_call, BID
@@ -932,7 +935,7 @@ class BoxCLI(DefaultCLI):
         return ret
 
     def _cmd_box_sp(self):
-        self._decode_param(defaults=[''])
+        self._decode_param()
         if not self._parameter:
             return self._getTabStr_CLI('box_error_no_address')
 
@@ -944,7 +947,8 @@ class BoxCLI(DefaultCLI):
             logger.error(self._logTag + "_cmd_box_sp: User-DB available")
             return "\r # Error: No User-DB available !\r\r"
         #print(self._parameter)
-        parameter: str  = self._parameter[0]
+        # 'SP CALL @ BBS' arrives as several parameters: join them (B7)
+        parameter: str  = ''.join(self._parameter)
         to_address      = parameter.replace(' ', '').split('@')
         call            = to_address[0].upper()
         try:
@@ -998,7 +1002,7 @@ class BoxCLI(DefaultCLI):
         return ret
 
     def _cmd_box_sb(self):
-        self._decode_param(defaults=[''])
+        self._decode_param()
         if not self._parameter:
             return self._getTabStr_CLI('box_error_no_address')
 
@@ -1007,7 +1011,8 @@ class BoxCLI(DefaultCLI):
             logger.error(self._logTag + "_cmd_box_sb: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
 
-        parameter: str  = self._parameter[0]
+        # 'SP CALL @ BBS' arrives as several parameters: join them (B7)
+        parameter: str  = ''.join(self._parameter)
         to_address      = parameter.replace(' ', '').split('@')
         call            = to_address[0].upper()
         try:
@@ -1052,10 +1057,10 @@ class BoxCLI(DefaultCLI):
             msg_id = int(self._parameter[0])
         except (ValueError, IndexError):
             return self._getTabStr_CLI('box_parameter_error')
+        # F6: reply to own PN as well as to bulletins (was: PN only displayed)
         msg = bbs.get_pn_msg_by_id(msg_id=msg_id, call=self._to_call)
-        if msg:
-            return self._fnc_box_r(msg)
-        msg = bbs.get_bl_msg_by_id(msg_id=msg_id)
+        if not msg:
+            msg = bbs.get_bl_msg_by_id(msg_id=msg_id)
         if not msg:
             return self._getTabStr_CLI('box_r_no_msg_found').format(msg_id)
         ####################
@@ -1096,7 +1101,7 @@ class BoxCLI(DefaultCLI):
             sender_bbs=str(self._bbs_address),
             receiver=str(from_call),
             recipient_bbs=str(from_bbs),
-            subject=f"Re: {subject}"
+            subject=reply_subject(subject)
         ))
         self.change_cli_state(8)
         self._send_msg_state = 1
@@ -1164,6 +1169,56 @@ class BoxCLI(DefaultCLI):
 
     def get_ts_prompt(self):
         return f"\r({datetime.now().strftime('%H:%M:%S')}) {self._my_call_str}>\r"
+
+    ########################################################################
+    # Way out to another own station (N18/7, KOORDINATION>BBS-10)
+    # quit (2), writing a mail (8), registration (9): no way out in the middle of it
+    _NO_EXIT_STATES = (2, 8, 9)
+
+    def _local_exit_refused(self) -> str:
+        """ Extra lock on top of DEV-CLI's alias check: in the BOX the way out exists only as a
+            sysop alias 'C <station>'. '' = allowed, else a short answer (weak links, PacLen 80). """
+        if self.state_index in self._NO_EXIT_STATES:
+            return ' # Not possible now\r'
+        if getattr(self._connection, 'bbs_connection', None):
+            return ' # Not possible now\r'
+        bbs = self._port_handler.get_bbs()
+        try:
+            fwd_partners = bbs.get_pms_cfg().get('fwd_bbs_cfg', {}).keys()
+        except Exception:
+            fwd_partners = ()
+        if self._to_call in fwd_partners:
+            return ' # Not for BBS\r'
+        if getattr(self.stat_identifier, 'typ', '') in ('BBS', 'NODE'):
+            return ' # Not for BBS/NODE\r'
+        return ''
+
+    def _connect_local(self):
+        refused = self._local_exit_refused()
+        if refused:
+            logger.info(self._logTag + f"local exit refused for {self._to_call}: {refused.strip()}")
+            return '\r' + refused
+        pn_count = self._new_pn_count()
+        ret = super()._connect_local()
+        if ret == '':
+            self._pn_count_at_exit = pn_count
+        return ret
+
+    def _new_pn_count(self) -> int:
+        bbs = self._port_handler.get_bbs()
+        try:
+            return int(bbs.get_new_pn_count_by_call(self._to_call) or 0)
+        except Exception:
+            return 0
+
+    def send_prompt(self):
+        """ Back from a local station ('*** Reconnected to'): note PN that came in meanwhile """
+        if self._pn_count_at_exit is not None:
+            new_count = self._new_pn_count()
+            if new_count > self._pn_count_at_exit:
+                self.send_output(self._getTabStr_CLI('box_new_mail_ctext').format(new_count), env_vars=False)
+            self._pn_count_at_exit = None
+        super().send_prompt()
 
     ########################################################################
     # Overrides

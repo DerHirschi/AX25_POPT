@@ -1,0 +1,49 @@
+"""
+Charset rules for BBS subjects (B0.11 / decision B3 (a), O18). No imports, usable by core, CLI and GUI.
+
+Storage: a received subject is kept as latin-1 decoded str, i.e. every byte maps 1:1 to one char.
+         Nothing is dropped any more (was: ASCII 'ignore'), and encoding it again gives the bytes the
+         sender wrote. Own subjects are plain str.
+Forward: subject_to_bytes() gives the original bytes back; own chars outside latin-1 become '?'.
+Display: display_text() guesses the charset of the bytes:
+         valid UTF-8 -> UTF-8, bytes 0x80-0x9F (no printable latin-1) -> CP437, else latin-1.
+         (corpus 2026-12: texts are mixed ASCII/UTF-8/CP437/latin-1 depending on the origin box)
+"""
+
+SUBJECT_MAX_BIN = 80    # title length in the binary (FA) header, FBB spec
+
+
+def subject_from_bytes(raw) -> str:
+    """ Received subject bytes -> stored str (lossless). """
+    if isinstance(raw, str):
+        return raw
+    return bytes(raw or b'').decode('latin-1')
+
+
+def subject_to_bytes(subject) -> bytes:
+    """ Stored subject -> bytes for the forward (lossless for received subjects). """
+    if isinstance(subject, (bytes, bytearray)):
+        return bytes(subject)
+    return str(subject or '').encode('latin-1', 'replace')
+
+
+def display_text(value) -> str:
+    """ Stored subject (or raw bytes) -> text for the user. """
+    if isinstance(value, str):
+        if any(ord(c) > 0xFF for c in value):
+            # own text, real unicode
+            return value
+        raw = value.encode('latin-1')
+    elif isinstance(value, (bytes, bytearray)):
+        raw = bytes(value)
+    else:
+        return str(value)
+    if not any(b > 0x7F for b in raw):
+        return raw.decode('ascii')
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        pass
+    if any(0x80 <= b <= 0x9F for b in raw):
+        return raw.decode('cp437')
+    return raw.decode('latin-1')

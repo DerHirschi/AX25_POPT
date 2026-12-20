@@ -91,6 +91,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       # ==== Monitor
                       'MONITOR',
                       'UDB',
+                      'CONVERS',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -175,6 +176,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      # ==== Security (cli_cmd_security.py)
                      'SEC',
                      'UDB',
+                     'CONVERS',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -243,6 +245,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'SYS',
                    'LOGOUT',
                    'UDB',
+                   'CONVERS',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -315,4 +318,5 @@ CLI_DEF_CMD_ALL = sorted(CLI_DEF_CMD_ALL)
 CLI_RIGHTS_MIGRATION = (
     (1, 'no_login', ['ALIAS']),     # 5b22a59b, user decision N18
     (2, 'no_login', ['UDB']),       # cb92a36f, user decision N20
+    (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
 )
