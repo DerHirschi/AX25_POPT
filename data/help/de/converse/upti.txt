@@ -1,0 +1,3 @@
+# PoPT-Converse-Hilfe (upti, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Laufzeit dieses Converse
+@syntax /uptime

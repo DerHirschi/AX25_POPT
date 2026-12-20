@@ -143,6 +143,13 @@ class TestModel(_Files):
         self.assertEqual(dm.buttons_enabled(snap), dict(start=True, stop=True, restart=True))
         self.assertEqual(dm.buttons_enabled(dict(snap, state=m.STATE_RUNNING))['start'], False)
         self.assertEqual(dm.buttons_enabled(None), dict(start=False, stop=False, restart=False))
+
+    def test_leftover_pid(self):
+        self.assertIsNone(dm.leftover_pid(None))
+        self.assertIsNone(dm.leftover_pid(dict(state=m.STATE_FOREIGN, leftover_pid=None)))
+        self.assertIsNone(dm.leftover_pid(dict(state=m.STATE_RUNNING, leftover_pid=4711)))
+        self.assertIsNone(dm.leftover_pid(dict(state=m.STATE_FOREIGN, leftover_pid=True)))
+        self.assertEqual(dm.leftover_pid(dict(state=m.STATE_FOREIGN, leftover_pid=4711)), 4711)
         for state in m.ALL_STATES:
             self.assertIn(state, dm.STATE_TEXT)
 
@@ -338,6 +345,9 @@ class _FakeMgr:
     def restart(self, name):
         self._call('restart', name)
 
+    def end_leftover(self, name):
+        self._call('end_leftover', name)
+
 
 class TestView(_Files):
     """ GUI>DIREWOLF-3 (4): the view alone, with a fake manager """
@@ -415,6 +425,38 @@ class TestView(_Files):
         self.mgr.inst.fail = None
         self.view._refresh()
         self.assertTrue(self.view._state_label.cget('text'))
+
+    def _leftover(self):
+        self.mgr.inst.snap.update(state=m.STATE_FOREIGN, leftover_pid=4711)
+
+    def test_leftover_button_only_for_leftover(self):
+        self.view._refresh()
+        self.assertFalse(self.view._leftover_btn.winfo_manager())
+        self.mgr.inst.snap['state'] = m.STATE_FOREIGN            # foreign, not ours: no button
+        self.view._refresh()
+        self.assertFalse(self.view._leftover_btn.winfo_manager())
+        self._leftover()
+        self.view._refresh()
+        self.assertEqual(self.view._leftover_btn.winfo_manager(), 'grid')
+        self.mgr.inst.snap['state'] = m.STATE_STOPPED
+        self.view._refresh()
+        self.assertFalse(self.view._leftover_btn.winfo_manager())
+
+    def test_leftover_asks_first(self):
+        from unittest import mock
+        from gui.settings.port_settings import direwolf_views as dv
+        self._leftover()
+        self.view._refresh()
+        with mock.patch.object(dv.messagebox, 'askyesno', return_value=False) as ask:
+            self.view._end_leftover()
+        self.assertIn('4711', ask.call_args[0][1])
+        self.assertIsNone(self.view._busy)
+        self.assertEqual(self.mgr.calls, [])
+        self.mgr.release.set()
+        with mock.patch.object(dv.messagebox, 'askyesno', return_value=True):
+            self.view._end_leftover()
+        self.view._busy.join(5)
+        self.assertEqual(self.mgr.calls, [('end_leftover', 'dw-port1')])
 
     def test_double_click_one_thread(self):
         self.view._refresh()

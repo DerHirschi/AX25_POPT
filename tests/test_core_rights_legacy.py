@@ -1,4 +1,5 @@
-"""DEV-Rechte R1: the model (core/rights) against today's rights_manager, with the factory tables.
+"""DEV-Rechte R1/R4: the model (core/rights) and the facade rights_manager against the previous implementation
+(rights_manager._legacy_*), with the factory tables.
 
 Matrix: every kind of entry x every CLI type x login yes/no x access path. Differences are only allowed where
 R1_SCHNITTSTELLEN.md / KOORDINATION>RECHTE-10 decided them; they are listed in EXPECTED_* and the test fails
@@ -42,7 +43,8 @@ ENTRIES = {
                             'cli_rights': 2}),
     'MD1ALL': entry(rights={'no_login': ['MH'], 'with_login': ['all'], 'cli_rights': 2}),
     'MD1ANY': entry(rights={'no_login': ['all'], 'with_login': [], 'cli_rights': 2}),
-    'MD1SEC': entry(rights={'no_login': ['SEC', 'gui_rem_mon', 'prp_admin'], 'with_login': [], 'cli_rights': 2}),
+    'MD1SEC': entry(rights={'no_login': ['SEC', 'gui_rem_mon', 'prp_admin', 'routing_sysop'], 'with_login': [],
+                            'cli_rights': 2}),
     'MD1BLK': entry(rights='admin', blocked=True),
     'MD1BLK-3': entry(rights='basic'),                   # base call blocked -> SSID blocked too
 }
@@ -56,6 +58,8 @@ EXPECTED_FUNCTIONS = {
     # login, N54 left this to the sysop)
     ('MD1SEC', 'prp_admin', False),
 }
+# a grant never lifts the cap: sysop rights (min role admin) in custom rights without login
+EXPECTED_CLI_RIGHTS = {('MD1SEC', 'routing_sysop', False)}
 # CLI: no difference. (SEC without login in custom rights stays: SEC needs 'user' plus a login ex works,
 # a grant of the sysop counts without login - the cap is 'user' and not lifted.)
 EXPECTED_CLI = {}
@@ -102,7 +106,7 @@ class LegacyComparisonTest(unittest.TestCase):
             for cli_type in CLI_TYPES:
                 base = self.rm._get_base_cli_commands(cli_type)
                 for login in (False, True):
-                    old = set(self.rm.get_allowed_cli_commands(call, cli_type, is_auth=login, **legacy_kwargs))
+                    old = set(self.rm._legacy_get_allowed_cli_commands(call, cli_type, is_auth=login, **legacy_kwargs))
                     new = set(self.policy.allowed_cli(ident_of(call, login), base))
                     if old != new:
                         diffs[(call, cli_type, login)] = old ^ new
@@ -129,7 +133,7 @@ class LegacyComparisonTest(unittest.TestCase):
         for call in CALLS:
             for cli_type in CLI_TYPES:
                 base = self.rm._get_base_cli_commands(cli_type)
-                old = set(self.rm.get_allowed_cli_commands(call, cli_type, is_auth=False))
+                old = set(self.rm._legacy_get_allowed_cli_commands(call, cli_type, is_auth=False))
                 new = set(self.policy.allowed_cli(self.ident(call, 'telnet', 'verified', 'telnet_pw'), base))
                 self.assertEqual(old ^ new, EXPECTED_CLI.get((call, cli_type, False), set()), (call, cli_type))
 
@@ -140,7 +144,7 @@ class LegacyComparisonTest(unittest.TestCase):
             for function in FUNCTIONS:
                 for login in (False, True):
                     self._logged = login
-                    old = bool(self.rm.is_function_allowed(call, function))
+                    old = bool(self.rm._legacy_is_function_allowed(call, function))
                     new = self.policy.has_right(self.ident(call, 'prp', 'link', 'prp' if login else None),
                                                 right_of(function))
                     if old != new:
@@ -148,12 +152,15 @@ class LegacyComparisonTest(unittest.TestCase):
         self.assertEqual(diffs, EXPECTED_FUNCTIONS)
 
     def test_cli_function_rights(self):
+        diffs = set()
         for call in CALLS:
             for right in CLI_RIGHTS:
                 for login in (False, True):
-                    old = bool(self.rm.is_cli_right(call, right, login))
+                    old = bool(self.rm._legacy_is_cli_right(call, right, login))
                     new = self.policy.has_right(self.ident(call, login='sys' if login else None), right_of(right))
-                    self.assertEqual(old, new, (call, right, login))
+                    if old != new:
+                        diffs.add((call, right, login))
+        self.assertEqual(diffs, EXPECTED_CLI_RIGHTS)
 
     def test_remote_access_off_blocks_everything_remote(self):
         self.glb['remote_access_allowed'] = False
@@ -161,6 +168,101 @@ class LegacyComparisonTest(unittest.TestCase):
         self.assertEqual(policy.allowed_cli(self.ident('MD1ADM', login='sys'), ['MH', 'QUIT']), [])
         local = make_identity('MD1ADM', 'local', 'local', 'local')
         self.assertEqual(policy.allowed_cli(local, ['MH']), ['MH'])
+
+
+class FacadeComparisonTest(LegacyComparisonTest):
+    """ R4: the public methods of rights_manager (through core/rights) against _legacy_* - same matrix. """
+
+    def test_option_caps_gives_the_decided_differences_only(self):
+        """ RIGHTS_CAPS on: the same differences as the model with its caps (decision C, grant lifts no cap) """
+        from UserDB import rights_manager
+        state = {'login': False}
+        self.rm._prp_root = SimpleNamespace(prp_auth=SimpleNamespace(is_authenticated=lambda call: state['login']),
+                                            connection=None)
+        diffs = set()
+        with patch.object(rights_manager, 'RIGHTS_CAPS', True):
+            for call in CALLS:
+                for function in FUNCTIONS:
+                    for login in (False, True):
+                        state['login'] = login
+                        if bool(self.rm._legacy_is_function_allowed(call, function)) != \
+                                bool(self.rm.is_function_allowed(call, function)):
+                            diffs.add((call, function, login))
+        self.assertEqual(diffs, EXPECTED_FUNCTIONS)
+
+    def test_facade_cli(self):
+        prp_login = {'on': False}
+        self.rm._prp_root = SimpleNamespace(prp_auth=SimpleNamespace(is_authenticated=lambda call: prp_login['on']))
+        diffs = {}
+        for call in CALLS:
+            for cli_type in CLI_TYPES:
+                for is_auth, prp, level in ((False, False, ''), (True, False, ''), (False, True, ''),
+                                            (False, False, 'telnet_guest'), (True, False, 'telnet_guest'),
+                                            (False, False, 'basic'), (True, False, 'minimal')):
+                    prp_login['on'] = prp
+                    old = self.rm._legacy_get_allowed_cli_commands(call, cli_type, is_auth, level)
+                    new = self.rm.get_allowed_cli_commands(call, cli_type, is_auth, level)
+                    if old != new:
+                        diffs[(call, cli_type, is_auth, prp, level)] = set(old) ^ set(new)
+        self.assertEqual(diffs, {})
+
+    def test_facade_cli_rights(self):
+        """ N60: exactly like before - also custom rights without their base 'minimal' (as is_cli_right was).
+        Not compared: is_cli_right('prp_admin') - PRP admin is asked through is_function_allowed only (N54 rule
+        there); the old is_cli_right gave it through 'all' to every level, the facade only to 'admin'. """
+        for call in CALLS:
+            for right in CLI_RIGHTS + ('NODES', 'QUIT', 'XYZ', 'SEC', 'cli_esc', 'gui_rem_mon'):
+                for is_auth in (False, True):
+                    for level in ('', 'telnet_guest', 'basic'):
+                        self.assertEqual(self.rm._legacy_is_cli_right(call, right, is_auth, level),
+                                         self.rm.is_cli_right(call, right, is_auth, level),
+                                         (call, right, is_auth, level))
+
+    def test_telnet_guest_option_caps(self):
+        """ N60: the level telnet_guest alone decides, as before. Option RIGHTS_CAPS: the cap of the telnet
+        guest blocks CONNECT/C!/MONITOR/mail even if the sysop adds them to the level (CLI-55 (A)). """
+        from UserDB import rights_manager
+        self.levels['telnet_guest']['no_login'] += ['CONNECT', 'C!', 'MONITOR', 'R']
+        for is_auth in (False, True):
+            self.assertEqual(self.rm._legacy_get_allowed_cli_commands('MD1ADM', CLI_TYP_NODE, is_auth, 'telnet_guest'),
+                             self.rm.get_allowed_cli_commands('MD1ADM', CLI_TYP_NODE, is_auth, 'telnet_guest'))
+        patch.object(rights_manager, 'RIGHTS_CAPS', True).start()
+        self.addCleanup(patch.stopall)
+        for is_auth in (False, True):
+            old = self.rm._legacy_get_allowed_cli_commands('MD1ADM', CLI_TYP_NODE, is_auth, 'telnet_guest')
+            new = self.rm.get_allowed_cli_commands('MD1ADM', CLI_TYP_NODE, is_auth, 'telnet_guest')
+            self.assertLessEqual({'CONNECT', 'C!', 'MONITOR'}, set(old))
+            self.assertEqual(set(old) - set(new), {'CONNECT', 'C!', 'MONITOR'})
+            self.assertLessEqual(set(new), set(old))
+
+    def test_facade_functions(self):
+        state = {'login': False, 'conn': None}
+        self.rm._prp_root = SimpleNamespace(prp_auth=SimpleNamespace(is_authenticated=lambda call: state['login']))
+        diffs = set()
+        for call in CALLS:
+            for function in FUNCTIONS + ('remote_monitor', 'log_level'):
+                for login in (False, True):
+                    for guest in (False, True):
+                        state['login'] = login
+                        self.rm._prp_root.connection = SimpleNamespace(fixed_rights_level='telnet_guest') \
+                            if guest else None
+                        old = bool(self.rm._legacy_is_function_allowed(call, function))
+                        new = bool(self.rm.is_function_allowed(call, function))
+                        if old != new:
+                            diffs.add((call, function, login, guest))
+        self.assertEqual(diffs, set())         # N60: exactly like before
+
+    def test_switch_back_to_the_legacy_implementation(self):
+        from UserDB import rights_manager
+        with patch.object(rights_manager, 'CORE_RIGHTS', False), \
+                patch.object(self.rm, '_core_allowed', side_effect=AssertionError('core used')):
+            self.assertTrue(self.rm.get_allowed_cli_commands('MD1BAS', CLI_TYP_NODE, False))
+            self.assertFalse(self.rm.is_cli_right('MD1BAS', 'routing_sysop', False))
+
+    def test_error_is_fail_closed(self):
+        with patch.object(self.rm, '_get_user_level', side_effect=RuntimeError('db gone')), \
+                self.assertLogs('PoPT', level='ERROR'):
+            self.assertEqual(self.rm.get_allowed_cli_commands('MD1ADM', CLI_TYP_NODE, True), [])
 
 
 class LegacyMappingTest(unittest.TestCase):

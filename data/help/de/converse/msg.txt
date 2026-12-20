@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (msg, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short private Nachricht (auch /send, /write)
+@syntax /msg <name> <text>
+Geht nur an <name>, auch an Nutzer anderer Hosts.

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from bbs import bbs_user_login
+from bbs import bbs_fwd_pw, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
@@ -81,6 +81,7 @@ class BoxCLI(DefaultCLI):
         self._user_login        = None
         self._user_login_done   = False
         self._no_partner_warned = False
+        self.fwd_pw_check       = None      # S&F password check of an incoming forward (bbs_fwd_pw)
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -134,8 +135,8 @@ class BoxCLI(DefaultCLI):
             # Speichere eigenen Station Identy
             self._own_stat_identifier = get_station_id_obj(bbs_id_flag)
 
-            # == Senden
-            ret = bbs_id_flag + '\r'
+            # == Senden (with the S&F password challenge of a forward partner, PRIO 19)
+            ret = bbs_id_flag + self._fwd_pw_challenge() + '\r'
             self.send_output(ret + self.get_ts_prompt(), env_vars=True)
             # ====== No Remote Access = Disco ....
             if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
@@ -254,6 +255,19 @@ class BoxCLI(DefaultCLI):
         get_security().report('bbs_login', self._origin_ip(), kind, port_id=port_id,
                               call=bbs_user_login.base_call(self._to_call), method=pw_type)
 
+    @staticmethod
+    def _login_guard_on() -> bool:
+        """ The security LoginGuard counts BBS logins: security running, switched on, with login_wait.
+            False for an older security, NullSecurity or security.enabled False (review R19g SOLL 2). """
+        sec = get_security()
+        if not getattr(sec, 'active', False) or not callable(getattr(sec, 'login_wait', None)):
+            return False
+        enabled = getattr(getattr(sec, 'engine', None), 'enabled', True)
+        try:
+            return bool(enabled() if callable(enabled) else enabled)
+        except Exception:
+            return False
+
     def _login_wait(self) -> float:
         """ Seconds before the next BBS login may be checked (security LoginGuard per service and
             call, rising after failures; over every way incl. Telnet guests). 0.0 without it. """
@@ -295,13 +309,38 @@ class BoxCLI(DefaultCLI):
             BBS_LOG.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
         return False
 
+    def _fwd_pw_challenge(self) -> str:
+        """ Called by a forward partner with S&F password: ' ' + challenge behind our SID (OpenBCM
+            '[SID]  7 23 49 87 34' / '[SID] [1234567890]'); the BBS forward session checks the answer
+            behind the partner's SID (self.fwd_pw_check). '' when off or no forward partner. """
+        self.fwd_pw_check = None
+        if getattr(self._connection, 'bbs_connection', None) or not self._is_fwd_partner():
+            return ''
+        try:
+            cfg = partner_cfg(self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call) or {}
+        except Exception:
+            cfg = {}
+        pw_type, password = bbs_fwd_pw.sf_pw_cfg(cfg, self._user_db, self._to_call)
+        if pw_type == lp.PW_TYPE_OFF:
+            return ''
+        if password == bbs_fwd_pw.ERR_NO_PW:
+            BBS_LOG.error(self._logTag + f"{self._to_call}: S&F password {pw_type} set, but no BBS password "
+                                         f"in the UserDB - the forward will be refused")
+        self.fwd_pw_check = bbs_fwd_pw.FwdPwCheck(pw_type, password)
+        challenge = self.fwd_pw_check.challenge()
+        return ' ' + challenge if challenge else ''
+
     def _use_call_lock(self) -> bool:
         """ The per call lock is for radio, where the call is all we know. Over Telnet (also behind a
-            local link) the security system counts per IP; a faked call must not lock out the real
-            user there (review S2). Own station calls are never locked (user decision BBS-28). """
+            local link) the security LoginGuard counts per base call and makes the caller wait instead,
+            so a faked call cannot lock out the real user there (review S2). Without that guard
+            (security off or too old) Telnet gets the call lock as well: fail closed (R19g SOLL 2).
+            Own station calls are never locked (user decision BBS-28). """
         if self._is_own_station():
             return False
-        return self._origin_kind() != 'TELNET'
+        if self._origin_kind() != 'TELNET':
+            return True
+        return not self._login_guard_on()
 
     def _login_gate(self) -> bool:
         """ Central lock: True while the BBS login of this connection is not passed (challenge sent
@@ -321,6 +360,12 @@ class BoxCLI(DefaultCLI):
         self.send_output(text, env_vars=False)
         self.change_cli_state(5)                # no more input
         self._crone_state_index = 100           # Quit State
+
+    def _login_blocked_now(self) -> bool:
+        """ Call lock or security wait running right now (checked again before an answer counts). """
+        if self._use_call_lock() and bbs_user_login.is_locked(self._to_call):
+            return True
+        return self._login_wait() > 0
 
     def _start_user_login(self) -> bool:
         """ True: the challenge went out, the answer comes in _s_user_login.
@@ -354,8 +399,12 @@ class BoxCLI(DefaultCLI):
         res = self._user_login.feed(self._raw_input.decode(self._encoding[0], 'ignore'))
         if res is None:
             return ''
-        ok, rest = res
         pw_type = self._user_login.pw_type
+        if self._login_blocked_now():
+            # Another session failed while this challenge was open: a failure, the answer is not
+            # checked (no oracle) - parallel sessions cannot get around the wait (review R19g SOLL 1).
+            res = (False, '')
+        ok, rest = res
         self._user_login = None
         self.can_sidestop = BoxCLI.can_sidestop
         if not ok:

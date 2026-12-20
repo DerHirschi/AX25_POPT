@@ -1,6 +1,21 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- TNC2-Emulator, neuer Porttyp TNC2-EMU:
+  - PoPT verhält sich gegenüber anderen Programmen wie ein TNC2 mit TheFirmware 2.7 (TF-Terminalmodus,
+    WA8DED-Hostmode, KISS nach ESC @K).
+  - Terminal- und Node-Programme werden über TCP (ab Werk 127.0.0.1), ein PTY (Linux/macOS) oder eine
+    serielle Schnittstelle angeschlossen. Sie arbeiten über einen gewählten Funkport von PoPT: bis zu
+    27 Kanäle, Monitor auf Kanal 0, ankommende Verbindungen auf den eigenen Rufzeichen.
+  - Die Rufzeichen des Programms legt PoPT als Stationen mit dem neuen CLI-Typ TNC an.
+  - KISS wahlweise als Brücke zum Funkport (Frames mit PoPT-Rufzeichen als Absender werden verworfen)
+    oder als virtuelle Station.
+  - Webbrowser-Anfragen an den TCP-Port werden erkannt und getrennt.
+  - Ein Client je Port. Spezifikation: doc/specs/tnc_emu_spec.txt.
+  - Achtung beim Zurückgehen auf eine ältere PoPT-Version:
+    · Sie kennt den Porttyp nicht; der Port startet dann nicht.
+    · Beim ersten Start entfernt sie die Einstellungen des Ports (parm_tnc2emu).
+    · Nach einem erneuten Update müssen sie neu eingegeben werden.
 - ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
   Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
@@ -38,6 +53,29 @@ Neu:
   DAMA-M = DAMA-Master (in den letzten 24 h), DAMA-S? = vermutlich DAMA-Nutzer (mindestens 5 Frames an einen
   bekannten Master). Grundlage sind die Kennbits in der Absender-SSID; Stationen, die beide Bits als 0 senden,
   bekommen keine Kennzeichnung. Sortierbar.
+- Neuer Porttyp „6PACK“ (serielle Leitung, z. B. TNC2 mit 6PACK-Firmware): Anders als bei KISS meldet der TNC
+  Träger (DCD) und das Ende jeder Aussendung; den Kanalzugriff (Persistenz/Slot) macht PoPT selbst mit
+  diesen Meldungen. Genutzt werden die KISS-Werte des Ports (TXD, Persistenz, Slot, Duplex, Kanal). Bei
+  Dauerbelegung warten höchstens 64 Frames je Kanal, ältere werden verworfen (Log). Noch nicht in den
+  Port-Einstellungen wählbar und nicht als Mitglied einer Portgruppe. Funkverhalten: Die Prüfsumme wird nach
+  der 6PACK-Spezifikation mit der Kanalnummer gebildet; Linux 6pack.c lässt sie weg. Auf Kanal 0 (ein TNC)
+  ist das gleich, bei einem TNC-Ring mit Kanal 1–7 gegen Linux-Gegenstellen weicht es ab. Empfangen werden
+  beide Formen.
+- ACHTUNG, geändertes Verhalten auf Funk: PoPT nimmt EAX.25-Verbindungen (AX.25 2.2, Modulo 128) an. Auf ein SABME
+  antwortet PoPT jetzt mit UA statt mit DM; die Verbindung läuft dann mit Folgenummern 0..127, zwei Steuer-Oktetten
+  und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). In allen Frames dieser
+  Verbindung ist Bit 0x40 der Absender-SSID gelöscht (PE1CHL, damit Mitleser und TNN sie erkennen). Ein SABM setzt
+  die Verbindung wieder auf Modulo 8. Abschalten je Port mit parm_eax_mode = 'off' (dann DM wie bisher); in den
+  Port-Einstellungen folgt der Schalter. Gilt für SABME auch auf bestehenden Verbindungen (Neuaufbau der
+  Verbindung durch die Gegenstelle).
+  Mit parm_eax_mode = 'try' ruft PoPT selbst mit SABME. Antwortet die Gegenstelle mit DM oder FRMR, ruft PoPT sofort
+  mit SABM nach (DM-Rückfall abschaltbar mit parm_eax_dm_fallback); kommt nach parm_eax_fallback_tries (2)
+  Versuchen keine Antwort, ebenfalls SABM. PoPT merkt sich 24 Stunden lang (nur im Speicher), welche Station
+  kein EAX kann, und ruft sie dann gleich mit SABM. 'only' ruft nur mit SABME. Standard bleibt 'accept': PoPT
+  ruft selbst weiter mit SABM.
+  Digipeater mit Verbindungsführung (verwalteter Digi, Routing-Digi): Ein SABME wird jetzt wie ein SABM
+  behandelt, statt ignoriert zu werden. Die Weiterverbindung ruft dann ebenfalls mit SABME (mit Rückfall auf SABM),
+  außer der Ausgangsport steht auf 'off'. Jede Seite hat ihren eigenen Modulus.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
@@ -79,8 +117,20 @@ Neu:
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
   Ab Werk: Fehllogins im System-Web und bei PRP über AXIP sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Sicherheit: Einrichtungsprüfung: Einmal je Stunde weist das Sicherheitssystem auf Schwächen der eigenen
+  Einrichtung hin (z. B. System aus, TNC-EMU oder Pipe offen ohne Whitelist, weite Proxy-Netze, lesbare
+  Schlüsseldatei). Die Hinweise erscheinen als Meldungen und verschwinden von selbst, wenn sie behoben sind.
+  „Jetzt prüfen“ und für einfache Fälle „Beheben …“ nach Rückfrage.
+- Sicherheit: Neuer Reiter „Meldungen“: Alarme und Hinweise bleiben stehen, bis jemand sie als gesehen oder
+  erledigt markiert; gleiche Meldungen werden gezählt; „Zur Ursache“ springt zum passenden Reiter. Der Reiter
+  zeigt die Zahl offener Meldungen. In der CLI: SEC NOTICES und SEC ACK.
+- Sicherheit: Neuer Reiter „Audit“ im Sicherheitsfenster: Wer hat wann Sperren, Rufzeichen-Sperren, Regeln,
+  Listen und Einstellungen geändert (GUI, CLI mit Rufzeichen, Web …), mit Zeitraum bis 360 Tage, Herkunft und
+  Suche. Konfigurationsänderungen zeigen die geänderten Werte (alt -> neu).
+- Statistik: Bereich Sicherheit mit neuer Ansicht „Protokoll“: Admin-Aktionen je Dienst über die Zeit, Liste der
+  Admin-Aktionen (Hosts maskiert) und die Rufzeichen, die nach Fehllogins warten.
 - Sicherheit: Fremdprotokoll-Erkennung erkennt HTTP-Anfragen mit langem Pfad und SOCKS5 mit mehreren
-  Methoden; WA8DED-Hostmode-Blöcke gelten nicht mehr als SOCKS.
+  Methoden; WA8DED-Hostmode-Blöcke gelten nicht mehr als SOCKS5 oder SOCKS4 (auch mehrere Blöcke am Stück).
 - Sicherheit: Steigende Wartezeit nach Fehllogins je Dienst und Rufzeichen (alle SSIDs zusammen), auch über Funk ohne IP (nach 5
   Fehlversuchen 30 s, bis 15 min). Der Sysop sieht wartende Rufzeichen und kann die Wartezeit aufheben.
 - Sicherheit: Audit-Kanal für Verwaltungsaktionen (z. B. aus dem Webinterface). Eigenes Archiv
@@ -102,7 +152,15 @@ Neu:
   (ab Werk Node-Rufzeichen ohne SSID). Ab Werk aus (Hauptschalter, nur Sysop). Neu im Converse:
   /hosts # (alle Ziele mit Weg), /hosts <ziel> (Route), /links @host (Linkliste eines anderen
   Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. NET/ROM als Weg
-  folgt später.
+  ist vorbereitet und folgt mit der Routing-Engine.
+- Einstellungen: neues Tab "Converse" mit Flutschutz, Hauptschalter der Host-Links, Hostname,
+  SSID beim Anruf, Protokoll-Mitschnitt und Partnerliste (Rufzeichen, Name, Art, Port, Digis,
+  aktiv) mit laufend aktualisiertem Zustand. Gilt mit Speichern/OK. Telnet-Ports werden für
+  Host-Links nicht angeboten. Texte in allen elf Sprachen.
+- Converse: /help zeigt alle Befehle mit Kurzbeschreibung, /help <befehl> die Hilfe zu einem
+  Befehl, in der Sprache des Nutzers (Deutsch, Englisch; sonst Englisch). Eigene Texte des
+  Sysops unter data/userdata/help/<sprache>/converse/. /restart (Sysop) baut die Host-Links
+  neu auf und hebt Sperren auf.
 - BW-Plot im Seitenframe überarbeitet: Farben wie das Theme (hell/dunkel) und wie die Statistik-Diagramme,
   „jetzt“ rechts, y-Achse passt sich an (10/25/50/100 %), Legende über dem Plot mit dem Mittel der letzten
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
@@ -247,13 +305,64 @@ Neu:
   Einheiten nach der Einstellung, Farben nach dem Theme, kompakte Diagramm-Toolleiste. Liste mit Suche, Filter
   RF/APRS-IS, Sortierung als Zahl; Kontextmenü: Graphen in neuem Fenster, CSV-Export, Daten einer Station löschen.
   Menü Daten: Aufbewahrung der Wetterdaten in Tagen. Die Daten kommen im Hintergrund, das Fenster friert nicht ein.
+  Das alte Wetterfenster und das alte Plot-Fenster je Station sind entfernt.
 - APRS-Monitor: Neue Filterleiste für Tabellen und Monitor (Rufzeichen mit * und mehreren Einträgen, Pakettyp,
   Quelle RF/APRS-IS, Port, Digi/Pfad, Text oder Regex; wahlweise nur für die Tabellen oder nur den Monitor).
   Der Filter wirkt auch auf schon angezeigte Zeilen und den bisherigen Monitortext und bleibt gespeichert.
   Pause hält die Anzeige an, danach wird nachgeholt. Die Tabellen Stationen, Objekte, WX, Nachrichten,
   Bulletins und Pakete sortieren Entfernung als Zahl und Zeit als Zeitpunkt, Locator steht in eigener Spalte,
   Pakete zeigen den Typ. Kontextmenü: Zeilen kopieren, RAW kopieren, Filter auf diese Station.
+- APRS-Monitor: Neuer Tab „Details“ (rechts, vorne). Ein Klick auf ein Paket zeigt das RAW mit farbigem Kopf,
+  Pfad und Info-Feld, den Pfad Hop für Hop, Position, Symbol, wie oft das Paket in ±30 s gesehen wurde (RF/IS)
+  und auf Wunsch alle zerlegten Felder. Dazu die Entscheidung des eigenen IGates und Digis mit Begründung,
+  z. B. „nicht wiederholt: Duplikat“ oder „RF→IS: NOGATE im Pfad“. Das ist nur Anzeige, das Sende-
+  verhalten ist unverändert.
+- APRS-Monitor: Neuer Tab „Analyse“ (rechts) für 10 min, 1 h oder seit Start: Pakete RF/IS mit Verlauf je
+  Minute, Anteile nach Typ, lauteste Stationen und Digis (RF), Duplikate (≤30 s), Parser-Fehler sowie die
+  Entscheidungen von IGate (RF→IS, IS→RF) und Digi nach Grund. Pakete, die der Parser nicht lesen kann,
+  verschwanden bisher still; die letzten 100 lassen sich jetzt mit RAW und Fehlertext anzeigen und kopieren.
+  Im Statistikfenster zeigt der Bereich APRS zusätzlich die Pakete der letzten 10 Minuten.
+- Direwolf-Port: Kommt Dire Wolf beim Start nicht rechtzeitig hoch, wartet nur der erste zugehörige Port
+  (Logzeile "waiting for instance … (max n s)"); weitere Ports derselben Instanz warten nicht erneut und
+  öffnen sich, sobald Dire Wolf läuft. Bei Multi-CH wird nach einem Neustart nur der Master neu initialisiert.
+- Konsole (nur nach SYS-Login): EXTPROC zeigt die verwalteten Programme (Zustand, PID, Laufzeit, Neustarts),
+  EXTPROC START|STOP|RESTART <Name> steuert sie. Pfade und Argumente werden nie angezeigt oder geändert.
+- Externe Programme: PoPT merkt sich gestartete Programme in data/ext_process_pids.json. Läuft nach einem
+  Absturz von PoPT noch ein Dire Wolf vom letzten Lauf, zeigt der Status "left over from an earlier PoPT
+  run (PID n)" (Prüfung über PID, Startzeit und Programmname; nur Linux). PoPT nutzt ihn und beendet ihn nicht
+  von selbst. In den Port-Einstellungen erscheint dann der Knopf "Alte Instanz beenden" (nur lokal, mit Rückfrage;
+  PID, Startzeit und Programmname werden direkt davor erneut geprüft, dann SIGTERM an genau diese PID).
 Fixes:
+- PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
+  keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
+  mit [EAX].
+- APRS-Nachrichten: Der Chat-Tab im APRS-Monitor bot als Pfad WIDE1-1 bis WIDE7-7 an, die Vorauswahl war
+  zufällig (auch WIDE7-7 war möglich). Jetzt gibt es eine feste Auswahl (WIDE1-1,WIDE2-1 vorausgewählt; WIDE1-1;
+  WIDE2-1; WIDE2-2) plus die Wege früherer Nachrichten. Beim Senden von Nachrichten und Acks wird der Pfad
+  bereinigt: Ein „*“ aus einem übernommenen Empfangspfad setzte das H-Bit, der Digi wiederholte dann nicht;
+  APRS-IS-Teile (TCPIP, q-Konstrukt mit IGate) fliegen raus.
+- APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
+  Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
+  (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
+  BBS, Node und Sysop auf der Karte zeigen jetzt ihr Icon statt des Ersatz-Icons.
+- APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
+  jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
+  (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
+- Portgruppe, Funkverhalten geändert: Die Sende-Sperre (nur ein Mitglied sendet) hält jetzt auch auf
+  belegtem Kanal. Ein TNC hält Frames zurück, solange er einen Träger hört (DCD), oft weit länger als
+  geschätzt; bisher lief die Sperre dann ab und ein zweites Mitglied sendete gleichzeitig (Simulation:
+  in fast jedem Lauf). Hört ein Mitglied während des Sendefensters einen fremden Frame, verschiebt sich
+  das Fenster um diese Zeit (höchstens 30 s); hören sich die Mitglieder gegenseitig, wartet die Sperre
+  zusätzlich auf das Echo der eigenen Frames (höchstens 8 s) und endet früher, wenn alle zurück sind.
+- Portgruppe: Späte Echos eigener Frames (nach langer DCD-Wartezeit im TNC) kamen als neue Frames in
+  Verbindung, Monitor und MH-Liste. Sie werden jetzt erkannt.
+- Portgruppe: Fällt der TNC des Mitglieds, über das eine Verbindung läuft, still aus, wechselt die
+  Verbindung nach 30 s auf ein Mitglied, das die Station noch hört; bisher brach sie nach N2 ab.
+- Portgruppe: Frames des Hauptports reihen sich hinter die schon gehörten Frames der anderen Mitglieder ein
+  (Reihenfolge wie auf dem Kanal).
+  Pakete, die schon durch das APRS-IS gelaufen sind (q-Konstrukt wie qAR/qAO/qAC im Pfad), gehen nicht noch
+  einmal ins IS; die Erkennung schlug bisher immer fehl. Dasselbe Paket direkt und über einen Digi gehört
+  zählt als ein Paket (Duplikat-Prüfung ohne Pfad) und geht nur einmal ins IS.
 - Statistikfenster: Absturz behoben, wenn ein gestapeltes Diagramm nur Nullen zeigen sollte (ValueError in
   panels.py). Auch fehlende, ungültige (NaN/unendlich) oder unpassende Werte bringen kein Diagramm, keine
   Kachel und keine Tabelle mehr zum Absturz; ein Diagramm, das trotzdem scheitert, bleibt leer, das Fenster
@@ -291,6 +400,7 @@ Fixes:
   TNN mit EAX) wiederholte SABME bis zu ihrem eigenen Rückfall. Jetzt fällt sie sofort auf SABM zurück und die
   Verbindung steht schneller. Geändertes Verhalten auf Funk: ein zusätzliches DM-Frame je SABME. Eine Gegenstelle,
   die sich streng an die 2.2-Ablaufbeschreibung hält, wertet DM als Abweisung und bricht ab, statt zurückzufallen.
+  Inzwischen gilt das nur noch mit „EAX.25 aus“ (parm_eax_mode 'off'); sonst nimmt PoPT SABME an (siehe „Neu“).
 - Ohne GUI lief der Monitorpuffer der GUI voll (niemand liest ihn). Danach stand jede Minute eine
   WARNING „monitor buffer full“ im Log. Ohne GUI wird er jetzt nicht mehr gefüllt; PRP- und
   CLI-Monitor bekommen die Frames weiter.
@@ -464,6 +574,31 @@ Fixes:
     durch eine Verknüpfung, bricht der Versand ab. Die Größengrenze gilt auch beim Lesen; höchstens 8 MiB.
   - Liegt der Download-Ordner (rx_dir) im Dateibereich, nimmt PoPT keine Dateien an. Sonst würde jede
     empfangene Datei sofort weitergegeben.
+  - Hochladen (FS PUT, auch YPUT/WYAPP, BPUT/WPRG, DPUT): nur nach dem SYS-Login und nur, wenn der Sysop es
+    einschaltet (ft_cfg share_upload_enabled, ab Werk aus). Je Befehl eine Datei, die innerhalb von 120 s
+    kommen muss.
+  - Hochgeladene Dateien landen nie direkt im Bereich, sondern in der Quarantäne data/ft_share_upload/<CALL>/.
+    Andere sehen sie erst, wenn ein Sysop sie freigibt (FS RELEASE <call> <datei>, in den aktuellen Ordner,
+    nie überschreibend). Freigeben und fremde Uploads löschen braucht den SYS-Login und das Recht file_sysop
+    (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
+  - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
+    ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
+- YAPP-Server: Ein YAPP-Terminal kann eine Datei aus dem Dateibereich direkt anfordern (YAPP „Receive Init“
+  mit dem Pfad ab der Wurzel), ohne FS-Befehle. PoPT schickt die Datei per YAPP oder antwortet mit einer
+  Absage samt Grund. Es gelten dieselben Regeln wie bei FS YGET: CLI-Recht FS (Gäste nicht), Größe, Dateien je
+  Stunde, nur gelistete Dateien, kein „..“, keine Platzhalter. Schalter share_yapp_ri, Standard aus.
+- Dateiübertragung über NET/ROM: AutoBIN, YAPP und DIDADIT gehen jetzt auch über eine NET/ROM-Verbindung
+  (L4-Circuit), etwa wenn eine Station über den Node verbunden ist. Auch der Dateibereich (FS) funktioniert
+  so. Gesendet wird in Stücken, sobald der Circuit das Vorige losgeworden ist; die ganze Datei landet nie auf
+  einmal in seiner Sendeschlange. Bricht die Verbindung ab, endet die Übertragung, und die halbe Datei bleibt
+  als Teildatei liegen. Die Anzeige „TX-Buffer“ einer NET/ROM-Verbindung zeigt jetzt auch, was im Circuit
+  noch auf das Senden wartet.
+- Protokoll-Log der Dateiübertragung (für die Fehlersuche mit anderen Programmen, z. B. OpenBCM): Ist es
+  eingeschaltet (Einstellung log_cfg ft_log, ab Werk aus), schreibt PoPT jede Übertragung in
+  data/logs/ft<jjmmtt>.log: Beginn (Port, Kanal, Rufzeichen, Protokoll, Datei, Größe), jedes gesendete und
+  empfangene Paket (Länge, die ersten 64 Bytes als Hex und Text) und das Ende mit Ergebnis, Bytes und Dauer.
+  Die Datei rotiert bei 5 MB (3 alte Dateien) und wird mit den anderen Logs nach der Aufbewahrungszeit
+  gelöscht. Fehler und Abbrüche stehen weiter als eine Zeile im Hauptlog.
 - Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
   - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
     Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht
@@ -513,9 +648,10 @@ Fixes:
   immer der ganze Name; unbekannte Namen bleiben stehen.
 - Datenbank: Neue Indizes (BBS, APRS-Wetter, Statistik, Verbindungsliste) werden beim ersten Start nach dem
   Update im Hintergrund angelegt. PoPT startet sofort. Bei großen SQLite-Datenbanken dauert das einige
-  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter, Schreiben in die
-  Datenbank wartet, bis der jeweilige Index fertig ist. Fortschritt und Dauer stehen im Log. Wird PoPT
-  vorher beendet, geht es beim nächsten Start weiter.
+  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter. Muss PoPT
+  schreiben, wartet es höchstens 2 s; dann wird der Index später neu versucht, nach drei Versuchen nur noch
+  nachts (03:30–07:30). Bei MySQL und kleinen Datenbanken entstehen die Indizes wie bisher sofort beim Start.
+  Fortschritt und Dauer stehen im Log. Wird PoPT vorher beendet, geht es beim nächsten Start weiter.
 Fixes:
 - APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
   einer Station kommen jetzt zeitlich sortiert.
@@ -912,6 +1048,14 @@ Optimierung/Änderungen:
   User-DB-Feldern; „GPIO: Ausgänge beim Beenden“; Kapitel „Betrieb ohne GUI (Server, Raspberry Pi)“ mit
   --setup/--add-port/--export-cfg/--import-cfg/--set-password/--heartbeat. (Funktionen aus feature/ax25, protokoll,
   bbs-rework, automation, headless.)
+- Handbuch (DE/EN/NL), Stand 2.127.36: Rechte-Stufen und SYS-Login (guest, minimal, telnet_guest, Admin nur nach
+  Login); Sicherheit: Login-Wartezeit, Regeln je Dienst, Fernwartung (PRP-Admin) absichern, File-Baken aus data/beacon/;
+  GPIO-Zugriff und Bus-Pins, Sensoren und Sensor-Variablen; neue Kapitel „Weitere Port-Typen“ (TNC2-Emulator,
+  Meshtastic/MeshCore, Direwolf-Port), „Dateiübertragung“ (Annahme-Richtlinie, AutoBIN/YAPP/DIDADIT, Dateibereich FS)
+  und „APRS: Monitor und Wetterstationen“; Statistik: APRS, Sensoren, Diagramm-Werkzeugleiste, BW-Plot; MH-Spalte
+  EAX/DAMA.
+- Handbuch (DE/EN/NL): neue Kapitel „Converse“ (Befehle, Host-Links mit CONV C/H/R/S) und „Logdateien“ (Dateien,
+  Aufbau einer Zeile, Stufen, Datenschutz, Einstellungen); Abschnitt „Telnet-Port“ mit drei Bildern.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
@@ -940,6 +1084,12 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Logs: Logbuch, BBS-, Admin- und NetRom-Verkehrslog werden jetzt als UTF-8 geschrieben. Bisher gingen unter
+  Windows Zeilen mit Zeichen außerhalb der Systemcodepage (z. B. kyrillische Betreffs) verloren.
+- Sound: Abgebrochene Abspieler und Stimmen werden sauber beendet, es bleiben keine toten Prozesse zurück.
+- Sound: Ohne GUI (--nogui) lädt PoPT das Sound-Modul nicht mehr und bleibt stumm; Kern und AX.25 greifen nur
+  noch über den Core darauf zu. Lässt sich das Modul nicht laden, läuft PoPT ohne Ton weiter (eine Warnung).
+  Die Ansage beim Wechsel des Ziel-Rufzeichens unterbricht die laufende Ansage, statt dahinter zu warten.
 - Abhängigkeiten: requirements.txt enthält nur noch, was PoPT wirklich braucht. numpy, gTTS und
   playsound3 sind keine Pflicht mehr; gTTS (Google-Stimme), playsound3 (Rückfall-Abspieler), MySQL und
   MQTT stehen im Abschnitt „optional“ und lassen sich dort einzeln einschalten.

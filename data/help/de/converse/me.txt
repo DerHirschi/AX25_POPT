@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (me, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Aktion in den Kanal schreiben (auch /action)
+@syntax /me <text>
+Zeigt "*** <name> <text>", z. B. /me holt Kaffee.

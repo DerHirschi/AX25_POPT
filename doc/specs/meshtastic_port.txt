@@ -164,7 +164,7 @@ Dateien
   Sysop                              → port.mesh_send_text(text, dest)
 
   Konsole: get_chat_log() – begrenzter Verlauf (300) mit Listenern, Tk-frei.
-  Anzeige: Fenster Mesh-Chat (§7); CLI folgt.
+  Anzeige: Fenster Mesh-Chat und CLI-Befehl MESH (§7).
   Grenzen: Gleitfenster je Absender und gesamt, auch für Sendungen.
   Security: Dienst 'meshtastic', ohne IP; Ereignisse 'not_allowed' und
   'rate_limit' (Details: node, call, reason, je max. 12 Zeichen);
@@ -188,7 +188,10 @@ Dateien
   Ergebnis ok|empty|no_port|bridge_off|offline|unknown_dest|limit|failed.
   Ziel-Knoten nur aus bridge_nodes. Fenster gui/mesh/guiMeshChat.py
   ('mesh_chat', Menü Tools → Mesh-Chat) holt alle 250 ms im Tk-Thread ab.
-  Sysop-CLI-Befehl MESH (Recht mesh_console) folgt nach Abstimmung.
+  CLI: cli/cli_commands/cli_cmd_mesh.py, Befehl MESH [port [S text | D call
+  text]], nur nach SYS-Login oder mit Recht mesh_console (Prüfung
+  DefaultCLI._mesh_console_ok auf feature/cli, im Handler erneut, fehlt sie:
+  verweigert). In keiner Rechte-Stufe, log_args='none' (Texte nie im Log).
 
 
 8. Nicht in Phase 1
@@ -235,3 +238,73 @@ Dateien
                verwaltung. Gerätefehler (Kanal fehlt, Puffer voll) werden
                gezählt und gedrosselt geloggt, sie trennen die Verbindung
                nicht.
+
+
+10. Eigener Meshtastic-Code ohne Lib (MS1/MS2, noch nicht wählbar)
+══════════════════════════════════════════════════════════════════════════
+
+  Quelle: nur Schnittstellenfakten (Feldnummern, Aufbau, Rahmen) aus
+  meshtastic/protobufs v2.8.3 und der Client-API-Doku; kein kopierter oder
+  generierter Code. Byte-Layouts: planung/MESHTASTIC/AUFWAND_EIGENCODE_
+  MESHTASTIC.md Anhang A.
+
+  protowire.py         Protobuf-Wire-Format, Decoder mit Grenzprüfung
+  meshtastic_proto.py  Rahmen 0x94 0xC3 + Länge (≤ 512), Deframer (Resync,
+                       Debug-Ausgabe begrenzt und verworfen), ToRadio
+                       packet/want_config/heartbeat/disconnect, FromRadio
+                       packet/my_info/node_info/config_complete/rebooted/
+                       queue_status; Pakete als Dicts wie die Lib
+  meshtastic_stream.py MeshtasticStreamDriver: gleiche Methoden wie
+                       LibDriver. TCP über socket, seriell über pyserial
+                       (115200 Baud). Start: want_config(Zufallsnonce) →
+                       Dump → config_complete (Timeout 30 s), nur my_info
+                       wird gelesen, Knoteninfos nur gezählt. Heartbeat,
+                       wenn 60 s nichts geschrieben wurde. rebooted oder
+                       Lesefehler = Verbindung verloren (MeshLink verbindet
+                       neu). Verschlüsselte Pakete für andere: gezählt.
+                       disconnect beim Schließen.
+
+  Am Gerät noch zu prüfen (Lesetest beim Nutzer, vor MS3): Paket ohne
+  'from', Heartbeat-Abstand seriell, Baudrate, Debug-Text beim Öffnen.
+  MS3: Auswahl builtin/library im Port, eigener Code als Standard.
+
+  Herkunft der Feldnummern (nur Quellenangabe; keine .proto im Repo,
+  nichts davon kopiert oder generiert, abgerufen 2026-12-20):
+    P  https://github.com/meshtastic/protobufs, Release v2.8.3,
+       Commit 62b09edf40711fd7bd17804b2fa62ba327fcea60,
+       meshtastic/mesh.proto und meshtastic/portnums.proto (GPL-3.0)
+    D  https://github.com/meshtastic/meshtastic (Quelle von
+       meshtastic.org/docs), Commit 5bd98e1e47a12b7b84da6c1318d14413c99e0763,
+       docs/development/device/client-api.mdx, „Streaming version“
+    W  Protobuf-Wire-Format: öffentliche Protobuf-Spezifikation (encoding)
+
+    Fakt                                   genutzt in              Quelle
+    Kopf 0x94 0xC3 + Länge MSB/LSB, ≤ 512  meshtastic_proto.frame  D
+    want_config → config_complete_id       meshtastic_stream       D, P
+    ToRadio 1 packet, 3 want_config_id,    to_packet/to_want_...   P ToRadio
+      4 disconnect, 7 heartbeat
+    Heartbeat 1 nonce                      to_heartbeat            P Heartbeat
+    FromRadio 2 packet, 3 my_info,         parse_from_radio        P FromRadio
+      4 node_info, 7 config_complete_id,
+      8 rebooted, 11 queueStatus
+    MeshPacket 1 from, 2 to (fixed32),     to_packet/              P MeshPacket
+      3 channel, 4 decoded, 5 encrypted,   parse_mesh_packet
+      6 id, 7 rx_time, 8 rx_snr (float),
+      9 hop_limit, 10 want_ack,
+      12 rx_rssi (int32), 15 hop_start
+    to = 0xFFFFFFFF: Kanal statt Knoten    BROADCAST_NUM           P MeshPacket.to
+    Data 1 portnum, 2 payload              parse_data/to_packet    P Data
+    DATA_PAYLOAD_LEN = 233                 DATA_PAYLOAD_LEN        P Constants
+    MyNodeInfo 1 my_node_num               parse_my_info           P MyNodeInfo
+    NodeInfo 1 num, 2 user; User 1 id,     parse_node_info         P NodeInfo, User
+      2 long_name, 3 short_name
+    QueueStatus 1 res, 2 free, 3 maxlen,   parse_queue_status      P QueueStatus
+      4 mesh_packet_id
+    TEXT_MESSAGE_APP 1, PRIVATE_APP 256    config.PORTNUM_*        P portnums.proto
+    Varint, fixed32/64, Längenfeld,        protowire               W
+      int32 negativ als 10-Byte-Varint
+
+  Node-IDs (Review R20b): nur '!' + genau 8 Hex-Ziffern einer Node
+  (config.is_node_id); '!ffffffff' (Broadcast-Nummer) und '!00000000'
+  (anonym) sind nie eine Node, Vorzeichen oder Leerzeichen nie gültig.
+  Broadcast nur als '^all'.

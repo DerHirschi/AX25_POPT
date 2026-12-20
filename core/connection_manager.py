@@ -359,9 +359,9 @@ class ConnectionManager:
                     ch_index=connection.ch_index
                 )
                 if 0 < connection.ch_index < SERVICE_CH_START:
-                    SOUND.new_conn_sound()
+                    self._sound().new_conn_sound()
                     speech = ' '.join(connection.to_call_str.replace('-', ' '))
-                    SOUND.sprech(speech)
+                    self._sound().sprech(speech, wait=False)
 
             self._gui.ch_status_update()
             self._gui.conn_btn_update()
