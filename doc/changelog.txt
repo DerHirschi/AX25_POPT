@@ -807,6 +807,13 @@ Neue Implementierungen / Funktionen:
   Passwörter, Zugangsdaten und Rufzeichen-Felder sind nicht mehr fernschreibbar.
 - User-DB: "Sysop-Daten übernehmen" kopiert keine Rechte, Sperre, Passwörter und Zugangsdaten mehr
   auf Node-/BBS-Einträge.
+- PRP-Admin: Nach dem PRP-Login bekommt eine Station das Recht prp_admin nicht mehr automatisch,
+  ihre Stufe (oder ihre eigenen Rechte) muss es enthalten. Beim Start wird prp_admin nicht mehr in
+  alle Stufen geschrieben; aus 'guest' wird es einmalig entfernt. Ab Werk haben 'basic' (mit Login),
+  'extended' und 'admin' das Recht.
+- Rechte-Prüfungen verändern gespeicherte eigene Rechte eines Eintrags nicht mehr.
+- User-DB > Rechte: Eine Stufe, die man ausdrücklich wählt, wird gespeichert, auch wenn sie gleich der
+  geerbten ist. Nur unverändert gespeicherte geerbte Rechte bleiben "nicht gesetzt".
 
 ###########################################################################################################
 ###########################################################################################################
