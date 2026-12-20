@@ -4,7 +4,7 @@ import tkinter as tk
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 from fnc.str_fnc import get_strTab
-from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, service_states
+from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, service_states, security_level
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -171,6 +171,19 @@ STATUS_FRM_CFG = {
                                                   'alarm_reset_behavior': 'restore',
                                                   'invert_blink': False,
                                                   'init_state': False},
+                        # SECURITY>GUI-8: open notices (sec.state() level warn / alarm)
+                        'warn': {'symbol': '◐',
+                                 'color': 'orange',
+                                 'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
+                                 'alarm_reset_behavior': 'restore',
+                                 'invert_blink': False,
+                                 'init_state': True},
+                        'alarm': {'symbol': '◐',
+                                  'color': '#fa2020',
+                                  'blink_rate': 'alarm_05',
+                                  'alarm_reset_behavior': 'restore',
+                                  'invert_blink': True,
+                                  'init_state': True},
                     }
                 },
                 'router': {
@@ -228,15 +241,15 @@ class AlarmIconFrame(tk.Frame):
         icon_tab['new_aprs_mail'].icon.bind(
             '<Button-1>', lambda event: self._toplevel_manager.open_window('aprs_msg'))
         # PRIO 36: service icons
-        openers = {'security': self._toplevel_manager.open_security_win,
+        openers = {'security': self.open_security,
                    'router':   self._toplevel_manager.open_RoutingTab_win,
                    'web':      self.open_web_settings}
-        self._tips = []
+        self._tips = {}
         for name in SERVICES:
             icon_tab[name].icon.bind('<Button-1>', lambda event, fnc=openers[name]: fnc())
-            self._tips.append(Tooltip(icon_tab[name].icon,
-                                      get_strTab(SERVICE_TIPS[name], POPT_CFG.get_guiCFG_language())))
+            self._tips[name] = Tooltip(icon_tab[name].icon, self._tr(SERVICE_TIPS[name]))
         self._service_state = {}
+        self._sec_level = None          # (level, open notices) last shown
 
         ##############################
         # States
@@ -261,12 +274,46 @@ class AlarmIconFrame(tk.Frame):
             self.service_icons_tasker()
         self._flip05 = not self._flip05
 
+    @staticmethod
+    def _tr(key: str) -> str:
+        return get_strTab(key, POPT_CFG.get_guiCFG_language())
+
     def service_icons_tasker(self):
         """ PRIO 36: security / router / web icons on or off (cheap reads, every second) """
-        for name, active in service_states(self._popt_handler).items():
+        states = service_states(self._popt_handler)
+        for name in ('router', 'web'):
+            active = states[name]
             if self._service_state.get(name) != active:
                 self._service_state[name] = active
                 self._status_frame.set_icon_state(name, active)
+        self._service_state['security'] = states['security']
+        try:
+            level = security_level(self._popt_handler)
+        except Exception:
+            level = ('off', 0)
+        self.show_security_level(*level)
+
+    def show_security_level(self, level: str, notices: int):
+        """ SECURITY>GUI-8: grey off, green ok, orange warn (open notices), red blinking alarm. Tk calls only
+        when level or count change. """
+        if self._sec_level == (level, notices):
+            return
+        self._sec_level = (level, notices)
+        frame = self._status_frame
+        frame.set_icon_alarm_state('security', False)
+        frame.set_icon_state_cfg('security', level if level in ('warn', 'alarm') else STAT_FRAME_DEF_STAT_KEY)
+        frame.set_icon_state('security', level != 'off')
+        if level == 'alarm':
+            frame.set_icon_alarm_state('security', True)
+        tip = self._tr(SERVICE_TIPS['security'])
+        if notices:
+            tip += '\n' + self._tr('svc_icon_notices').format(notices)
+        self._tips['security'].set_text(tip)
+
+    def open_security(self):
+        """ security window; on the 'notices' tab when there are open notices (SECURITY>GUI-8) """
+        level, notices = self._sec_level or ('off', 0)
+        self._toplevel_manager.open_security_win('notices' if notices else '')
 
     def open_web_settings(self):
         """ settings window on its 'Web' tab """
