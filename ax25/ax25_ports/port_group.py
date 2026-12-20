@@ -38,6 +38,11 @@ ECHO_MAX = 1024
 TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key (default)
 TX_GUARD_MS_MAX = 2000  # cfg 'tx_guard_ms': the airtime is an estimate (TNC TXD/tail, no persistence/slottime)
 HELD_KEEP_S = 600       # choose_tx entries of stations without TX are dropped after this
+HAND_BACK_CHECK_S = 5.0 # stand-in primary: how often it checks whether it can hand back (no links left)
+
+# One group change at a time (port manager, closing ports, hand back). Never taken while holding a
+# member's TX lock waits for another member's TX lock: members do not take each other's locks (R17 S-A)
+GROUP_CHANGE_LOCK = threading.RLock()
 TX_WAIT_KEEP_S = 2.0    # a refused member keeps its turn this long (it asks again every TX round)
 
 STATION_KEEP_S = 24 * 3600    # station table entry without RX expires (B11)
@@ -240,6 +245,8 @@ def merge_dualport_edit(groups: dict, dual_cfg: dict) -> dict:
         members = [p for p in old['members'] if p != sec_old or sec_old == sec_new]
         if sec_new not in members:
             members.append(sec_new)
+        if sec_old != sec_new and sec_old in old['members']:
+            logger.info(f"Port group {prim}: Dual-Port window replaced port {sec_old} by port {sec_new}")
         mode_shown = new['tx_mode'] == 'last_rx' and old['tx_mode'] == 'best'
         merged.update(members=members,
                       tx_mode=old['tx_mode'] if mode_shown else new['tx_mode'],
@@ -330,7 +337,11 @@ class PortGroup:
         if len(ports) != 1:
             return
         port_id = next(iter(ports))
-        self.counters[port_id]['only_here'] += 1
+        cnt = self.counters.get(port_id)
+        if cnt is None:
+            # member left the group (or counters reset) while the frame was in the window (R17 nit)
+            return
+        cnt['only_here'] += 1
         st = self._stations.get(call)
         if st is not None:
             st['only_here'][port_id] = st['only_here'].get(port_id, 0) + 1

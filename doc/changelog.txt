@@ -24,6 +24,10 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- Portgruppe: Fielen zwei Ports einer Gruppe gleichzeitig aus (z. B. derselbe TNC-Rechner), konnten beide
+  Port-Threads für immer hängen bleiben. Das Speichern der Gruppen wartet nicht mehr auf einen Port, dessen
+  Senden hängt. Kommt der eigentliche Primärport zurück, während über den Ersatz-Port noch Verbindungen laufen,
+  übernimmt er erst, wenn diese beendet sind (vorher brach er sie mit DM ab).
 - Portgruppe: Das alte Dual-Port-Fenster überschreibt beim Speichern keine Gruppe mehr, die es nicht darstellen
   kann (mehr als 2 Ports, nur Empfang, feste Sendeports je Station). RX-Echo leitet doppelt gehörte und eigene
   Frames nicht mehr weiter, und eine RX-Echo-Regel zwischen Ports derselben Gruppe ist abgeschaltet (Warnung im

@@ -4,6 +4,8 @@ import time
 
 from ax25.ax25Error import AX25DeviceFAIL
 from ax25.ax25_ports import AX25DeviceTAB
+# port groups are set from the GUI thread, the reinit threads, closing ports and the start: one at a time
+from ax25.ax25_ports.port_group import GROUP_CHANGE_LOCK as _PORT_GROUP_LOCK
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
@@ -12,8 +14,6 @@ from fnc.str_fnc import get_strTab
 
 # Upper limit for one port to end its thread/device (close_port)
 PORT_CLOSE_TIMEOUT = 10.0
-# port groups are set from the GUI thread, the reinit threads and the start: one at a time
-_PORT_GROUP_LOCK = threading.RLock()
 
 class RxEchoVars(object):
     def __init__(self, port_id: int):
@@ -331,8 +331,20 @@ class PortManager:
         active, grouped = {}, set()
         for key, cfg in groups.items():
             ports = {port_id: running[port_id] for port_id in cfg['members']}
-            primary = ports[cfg['primary']]
             group = in_use.get(key)
+            if group is not None and group.primary != cfg['primary'] and group.primary in ports:
+                stand_in = ports[group.primary]
+                links = len(getattr(stand_in, 'connections', {}) or {}) + \
+                    len(getattr(stand_in, '_digi_connections', {}) or {})
+                if links:
+                    # the configured primary is back, but links run on the stand-in: they would get a
+                    # DM from the new primary. The stand-in stays primary and hands back when it has
+                    # no links any more (AX25Port._group_hand_back, review R17 S-B)
+                    cfg = dict(cfg, primary=group.primary,
+                               members=[group.primary] + [p for p in cfg['members'] if p != group.primary])
+                    logger.info(f"PortManager: port group {key}: port {cfg['cfg_primary']} is back, port "
+                                f"{group.primary} stays primary while it has {links} link(s)")
+            primary = ports[cfg['primary']]
             if group is None:
                 group = PortGroup(cfg)
             else:

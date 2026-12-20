@@ -272,11 +272,13 @@ class TestTxThroughLock(GroupWiring):
         g.cfg.update(tx_mode='fixed', tx_fixed=2)
         self.ports[1].tx(frame('MD8DST', 5))               # other station: member 2, must wait
         self.assertEqual(len(self.ports[2]._group_hold), 1)
-        with self.assertLogs(port_mod.logger, level='INFO') as logs:
-            self.ports[1].reset_dualPort()
-        self.assertIn('1 waiting frames dropped', ' '.join(logs.output))
+        self.ports[1].reset_dualPort()                     # any thread: takes no member lock (R17 S-A)
         self.assertFalse(self.ports[2].is_dualPort())
+        with self.assertLogs(port_mod.logger, level='INFO') as logs:
+            self.ports[2]._group_drain_hold()              # member 2's own loop drops them
+        self.assertIn('1 waiting frames dropped', ' '.join(logs.output))
         self.assertEqual(len(self.ports[2]._group_hold), 0)
+        self.assertEqual([m for m, *_ in self.log], [1])
 
 
 if __name__ == '__main__':
@@ -530,3 +532,117 @@ class TestRxEchoInGroup(GroupWiring):
             pm.rx_echo_input(frame('MD9DST'), 2)
         self.assertEqual(pm.rx_echo[1].tx_buff, [])
         self.assertEqual(len(pm.rx_echo[4].tx_buff), 1)                # port 4 is no member
+
+
+class TestR17Locks(unittest.TestCase):
+    """ Review R17 S-A: two members fail at the same time (same TNC host) -> no deadlock of the port
+    threads; S-C: a member whose TX hangs does not freeze the thread that changes the groups """
+    def make(self, pid, barrier):
+        from ax25.ax25Error import AX25DeviceERROR
+        p = make_port(pid)
+        del p.handled
+        p._port_cfg = dict(p._port_cfg, parm_baud=10 ** 9, parm_kiss_TXD=0, parm_kiss_Tail=0)
+        p._loop_is_running, p.ende = True, False
+        p._mh = SimpleNamespace(count_port_bytes=lambda *a, **k: None)
+        p._mcast_server = None
+        p.multi_ch_tnc = SimpleNamespace(multi_ch_close_slaves=lambda: True)
+        p.close_device = lambda: None
+
+        def tx_device(frame, tnc_channel=0):
+            barrier.wait(3)                             # both members inside tx_out, each holds its lock
+            raise AX25DeviceERROR('TNC host gone')
+        p._tx_device = tx_device
+        return p
+
+    def test_two_members_fail_together(self):
+        import threading
+        barrier = threading.Barrier(2)
+        ports = {p: self.make(p, barrier) for p in (1, 2)}
+        manager(ports, {1: dict(primary=1, members=[1, 2], tx_guard_ms=0)})
+        errors = []
+
+        def run(port):
+            port._group_hold.append(frame('MD9DST', 1))
+            try:
+                while port._loop_is_running:
+                    port._group_drain_hold()
+            except Exception as ex:          # noqa
+                errors.append(ex)
+
+        threads = [threading.Thread(target=run, args=(ports[p],), daemon=True) for p in (1, 2)]
+        with self.assertLogs(port_mod.logger, 'ERROR'):
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(5)
+        self.assertEqual([th.is_alive() for th in threads], [False, False], 'port threads hang (deadlock)')
+        self.assertEqual(errors, [])
+        self.assertIsNone(ports[1].port_group)
+        self.assertIsNone(ports[2].port_group)
+
+    def test_regroup_does_not_wait_for_a_hanging_member(self):
+        import threading
+        ports = {p: make_port(p) for p in (1, 2)}
+        manager(ports, {1: dict(primary=1, members=[1, 2])})
+        hold = threading.Event()
+        holder = threading.Thread(target=lambda: (ports[2]._group_guard().acquire(), hold.wait(5),
+                                                  ports[2]._group_guard().release()), daemon=True)
+        holder.start()
+        done = threading.Event()
+        worker = threading.Thread(target=lambda: (manager(ports, {}), done.set()), daemon=True)
+        worker.start()
+        self.assertTrue(done.wait(2), 'regroup waits for the TX lock of a hanging member')
+        hold.set()
+        holder.join(5)
+
+
+class TestR17HandBack(GroupWiring):
+    """ Review R17 S-B: the configured primary comes back while links run on the stand-in """
+    def test_stand_in_keeps_its_links(self):
+        del self.ports[1]
+        manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        g = self.ports[2].port_group
+        g._clock = self.clock
+        self.assertEqual(g.primary, 2)
+        self.ports[2].connections = {'MD2BBB': object()}
+        self.ports[2]._digi_connections = {}
+        self.ports[1] = make_port(1)
+        with self.assertLogs(pm_mod.logger, 'INFO') as logs:
+            manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        self.assertIn('stays primary', '\n'.join(logs.output))
+        self.assertIs(self.ports[1].get_dualPort_primary(), self.ports[2])
+        self.assertIs(self.ports[1].port_group, g)
+        self.ports[2]._group_hand_back()                         # links still there
+        self.assertEqual(g.primary, 2)
+        self.ports[2].connections = {}
+        self.clock.now += 10
+        self.ports[2]._group_hand_back()
+        self.assertEqual(g.primary, 1)
+        for p in (1, 2, 3):
+            self.assertIs(self.ports[p].get_dualPort_primary(), self.ports[1])
+
+    def test_without_links_back_at_once(self):
+        del self.ports[1]
+        manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        self.ports[2].connections, self.ports[2]._digi_connections = {}, {}
+        self.ports[1] = make_port(1)
+        manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        self.assertIs(self.ports[3].get_dualPort_primary(), self.ports[1])
+
+
+class TestR17Nits(GroupWiring):
+    def test_member_leaves_while_its_frame_is_in_the_window(self):
+        """ before: KeyError in rx_in -> port thread ended without close() """
+        g = self.group()
+        g.rx_in(b'only-on-3', 3, call='MD1ABC')
+        manager(self.ports, {1: dict(primary=1, members=[1, 2])})
+        g.reset_counters()
+        self.clock.now += 10
+        g.rx_in(b'next', 1, call='MD1ABC')                    # the old entry leaves the window here
+
+    def test_closing_primary_is_no_tx_target(self):
+        self.group()
+        self.ports[1]._loop_is_running = False
+        self.ports[2].port_group.cfg.update(tx_mode='fixed', tx_fixed=3)
+        self.ports[3]._loop_is_running = False
+        self.assertIs(self.ports[2].get_dualPort_txPort('MD9DST'), self.ports[2])

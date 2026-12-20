@@ -18,7 +18,8 @@ from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
-from ax25.ax25_ports.port_group import PortGroup, estimate_airtime, RX_NEW, RX_COPY
+from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
+                                        HAND_BACK_CHECK_S)
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
@@ -143,6 +144,8 @@ class AX25Port(object):
         pass
 
     def close(self):
+        # first: the other members must see this port as not running (review R17 S-A)
+        self._loop_is_running = False
         # a closing member leaves its port group; the others stay one group (review R16 M1)
         self._group_member_lost()
         # self.disco_all_conns()
@@ -968,6 +971,8 @@ class AX25Port(object):
         with self._group_guard():
             while hold:
                 if self.port_group is None:
+                    # group changed while frames waited for the TX lock: L2 repeats I frames after T1
+                    logger.info(f"Port {self.port_id}: port group dissolved, {len(hold)} waiting frames dropped")
                     hold.clear()
                     return
                 if not self._group_tx_now(hold[0]):
@@ -1104,23 +1109,24 @@ class AX25Port(object):
         self._leave_group()
 
     def _leave_group(self):
-        """ May run in any thread (settings window, port manager, closing port): no L2 work here.
-        Frames already in _group_rx_queue stay there, this port's own loop processes them (B4). """
-        with self._group_guard():
-            self.dualPort_cfg = {}
-            self.dualPort_primaryPort = None
-            self.dualPort_secondaryPort = None
-            self.port_group = None
-            self.portGroup_ports = {}
-            if self._group_hold:
-                # group changed while frames waited for the TX lock: L2 repeats I frames after T1
-                logger.info(f"Port {self.port_id}: port group dissolved, {len(self._group_hold)} waiting frames dropped")
-                self._group_hold.clear()
+        """ May run in any thread (settings window, port manager, closing port) and takes NO lock: a
+        member never waits for another member's TX lock (review R17 S-A deadlock, S-C GUI freeze).
+        No L2 work here: frames in _group_rx_queue stay for this port's own loop (B4); held frames are
+        dropped by this port's own loop (_group_drain_hold sees port_group None). """
+        self.port_group = None
+        self.dualPort_cfg = {}
+        self.dualPort_primaryPort = None
+        self.dualPort_secondaryPort = None
+        self.portGroup_ports = {}
 
     def _group_member_lost(self):
         """ This member closes (also after a device error): it leaves; the running members stay ONE
         group with the same PortGroup (TX lock state kept). Primary gone: the first remaining member
         able to send stands in. Fewer than 2 left: the group ends (review R16 M1). """
+        with GROUP_CHANGE_LOCK:
+            self._group_member_lost_locked()
+
+    def _group_member_lost_locked(self):
         group = getattr(self, 'port_group', None)
         if group is None:
             return
@@ -1198,8 +1204,35 @@ class AX25Port(object):
         port_id, _reason = self.port_group.choose_tx(call, busy=self._group_link_busy(call))
         port = self.portGroup_ports.get(port_id)
         if port is None or not port._group_port_running():
-            return self.dualPort_primaryPort
+            primary = self.dualPort_primaryPort
+            # a closing primary is no target either: its hold queue would never be sent (R17 nit)
+            return primary if primary is not None and primary._group_port_running() else self
         return port
+
+    def _group_hand_back(self):
+        """ Stand-in primary (the configured one did not run): hand the group back to the configured
+        primary once it runs again and this port has no links left; links on the stand-in would
+        otherwise get a DM from the new primary (review R17 S-B). Own loop, every HAND_BACK_CHECK_S. """
+        group = self.port_group
+        if group is None or group.primary != self.port_id or group.cfg_primary == self.port_id:
+            return
+        now = time.monotonic()
+        if now < getattr(self, '_group_hand_back_t', 0.0):
+            return
+        self._group_hand_back_t = now + HAND_BACK_CHECK_S
+        if self.connections or getattr(self, '_digi_connections', None):
+            return
+        back = self.portGroup_ports.get(group.cfg_primary)
+        if back is None or not back._group_port_running():
+            return
+        with GROUP_CHANGE_LOCK:
+            if self.port_group is not group:
+                return
+            members = [back.port_id] + [p for p in group.members if p != back.port_id]
+            group.update_cfg(dict(group.cfg, primary=back.port_id, members=members, cfg_primary=group.cfg_primary))
+            if not back.set_portGroup(group, dict(self.portGroup_ports)):
+                return
+        logger.info(f"Port group {group.cfg_primary}: port {self.port_id} hands the group back to port {back.port_id}")
 
     def _dualPort_monitor_input(self, ax25frame, tx: bool, double=False):
         if not self.check_dualPort():
@@ -1538,6 +1571,8 @@ class AX25Port(object):
         if self._group_rx_queue:
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()
+        if self.port_group is not None:
+            self._group_hand_back()
         self._task_connections()
         self._digi_task()
         """ Multi Channel TNC """
