@@ -338,6 +338,7 @@ def getNew_aprs_runtime():
         'be_tracer_alarm_hist':     {},
         'aprs_msg_pool':            {'message': [], 'bulletin': []},
         'aprs_msg_ack_c':           0,
+        'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
     }
 
 def getNew_APRS_beacon_cfg():

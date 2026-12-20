@@ -20,6 +20,12 @@ from cfg_tmpdir import TmpDataDirMixin
 
 WAIT = 30
 POS = '!5130.00N/00730.00E-test'
+
+
+def _mark_saved(rt):
+    """ as if the writer had just saved the runtime file (cfg/runtime_store change counters) """
+    with rt.locked():
+        rt._saved_gen = rt._produced_gen = rt._change_gen
 RUNTIME_KEYS = ('aprs_node_tab', 'aprs_IGate_tab', 'be_tracer_traced_packets', 'be_tracer_alarm_hist',
                 'aprs_msg_pool', 'aprs_msg_ack_c')
 
@@ -35,7 +41,8 @@ class TestSpec(unittest.TestCase):
         spec = runtime_store.RUNTIME_FILES['aprs']
         self.assertEqual(spec.filename, 'aprs_runtime.popt')
         self.assertEqual(tuple(path[-1] for path in spec.keys), RUNTIME_KEYS)
-        self.assertEqual(set(spec.factory()), set(RUNTIME_KEYS))
+        # moved keys plus the retention state, which only exists in the runtime file
+        self.assertEqual(set(spec.factory()), set(RUNTIME_KEYS) | {'aprs_retention'})
 
     def test_settings_only_in_aprs_ais(self):
         ais = getNew_APRS_ais_cfg()
@@ -118,7 +125,7 @@ class TestCoreUsesStore(_CoreBase):
     def test_rx_updates_store_and_marks_changed(self):
         main = self.main()
         rt = self.store.runtime
-        rt._changed = False
+        _mark_saved(rt)
         main.aprs_ax25frame_rx(0, ax25_conf('MD1AAA', 'APDR16', ['WIDE1-1'], POS))
         self.assertTrue(rt.changed)
         with rt.locked() as data:
@@ -165,7 +172,7 @@ class TestCoreUsesStore(_CoreBase):
         main = self.main()
         rt = self.store.runtime
         self.assertEqual(main.aprs_sms._ack_counter, 7)
-        rt._changed = False
+        _mark_saved(rt)
         main._runtime_tasks(now=0)                      # timers not due: nothing
         self.assertFalse(rt.changed)
         main._runtime_tasks(now=10 ** 12)               # unchanged data: not marked
@@ -338,6 +345,42 @@ class TestRetention(_CoreBase):
         aprs_runtime.purge_runtime(now=datetime.now() + timedelta(days=31))
         self.assertEqual(set(main.get_node_tab()), set())
 
+    def test_pause_credit_survives_restarts(self):
+        """ Review R17b A1b: the credit is in the runtime file; two later restarts with new
+        packets in between do not drop the stations from before the pause """
+        from ax25aprs import aprs_runtime
+        t0 = datetime.now()
+        pause = t0 - timedelta(days=35)
+        self.store.node_tab = {'MD1LST': {'node_id': 'MD1LST', 'rx_time': pause},
+                               'MD2MID': {'node_id': 'MD2MID', 'rx_time': pause - timedelta(days=20)}}
+        main = self.main()                                              # start 1: 35 days off
+        main.aprs_ax25frame_rx(0, ax25_conf('MD5NEW', 'APDR16', ['WIDE1-1'], POS))
+        main.save_conf_to_file()                                        # close 1
+        rt = self.store.runtime
+        on_disk = pickle.loads(rt._produce())
+        self.assertEqual(len(on_disk['aprs_retention']['pauses']), 1)
+        for n in (2, 3):                                                # restarts 2 and 3
+            main = self.main()
+            main.aprs_ax25frame_rx(0, ax25_conf(f'MD{n}NXT', 'APDR16', ['WIDE1-1'], POS))
+            aprs_runtime.purge_runtime(now=datetime.now() + timedelta(hours=1))
+            self.assertTrue({'MD1LST', 'MD2MID'} <= set(main.get_node_tab()))
+            main.save_conf_to_file()
+        aprs_runtime.purge_runtime(now=datetime.now() + timedelta(days=11))
+        self.assertNotIn('MD2MID', main.get_node_tab())
+        self.assertIn('MD1LST', main.get_node_tab())
+
+    def test_later_pause_adds_up(self):
+        """ two pauses: an entry heard before both gets both credited """
+        from ax25aprs.aprs_runtime import purge_old_entries
+        now = datetime(2026, 6, 1)
+        pauses = [(now - timedelta(days=50), timedelta(days=20).total_seconds()),
+                  (now - timedelta(days=10), timedelta(days=15).total_seconds())]
+        tab = {'MD1A': {'rx_time': now - timedelta(days=60)},     # 60 - 35 credit = 25 running days
+               'MD2B': {'rx_time': now - timedelta(days=40)},     # 40 - 15 = 25
+               'MD3C': {'rx_time': now - timedelta(days=75)}}     # 75 - 35 = 40: too old
+        self.assertEqual(purge_old_entries(tab, 30, now, pauses), 1)
+        self.assertEqual(set(tab), {'MD1A', 'MD2B'})
+
     def test_no_pause_counts_from_now(self):
         from ax25aprs.aprs_runtime import start_retention
         self.store.node_tab = {'MD1NOW': {'node_id': 'MD1NOW', 'rx_time': datetime.now()}}
@@ -361,7 +404,7 @@ class TestRetention(_CoreBase):
         main = self.main()
         main.aprs_ax25frame_rx(0, ax25_conf('MD1AAA', 'APDR16', ['WIDE1-1'], POS))
         self.assertIn('MD1AAA', main.get_node_tab())
-        self.store.runtime._changed = False
+        _mark_saved(self.store.runtime)
         self.assertGreaterEqual(reset_node_tabs(), 1)
         self.assertTrue(self.store.runtime.changed)
         self.assertEqual(main.get_node_tab(), {})

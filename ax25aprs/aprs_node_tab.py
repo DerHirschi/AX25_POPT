@@ -37,8 +37,9 @@ class APRSnodeTab:
 
     # =======================
     def aprs_node_tab_save(self):
-        """ The tables are in the runtime store already; only the retention runs before the save """
-        purge_runtime()
+        """ The tables are in the runtime store already; only the retention runs before the save
+        (and the running time is noted for the pause credit after the next start) """
+        purge_runtime(save_run=True)
 
     # =======================
     def node_tab_process_rx(self, aprs_pack: dict):
