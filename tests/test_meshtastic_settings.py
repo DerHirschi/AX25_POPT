@@ -33,6 +33,13 @@ class TestMeshModel(unittest.TestCase):
         self.assertEqual(model.groups_of('MESHTASTIC'), {'conn', 'param2', 'mesh', 'stations', 'colors'})
         self.assertEqual(model.PARAM_LABELS['mesh'], ('mesh_target', 'pset_tcp_port'))
 
+    def test_every_label_key_is_in_a_table(self):
+        from cfg.string_tab import STR_TABLE
+        from cfg.string_tab_meshtastic import STR_TABLE_MESHTASTIC
+        keys = list(mesh_model.PARAM_LABELS) + list(mesh_model.FIELD_LABELS.values())
+        keys += [f'mesh_{k}' for k in mesh_model.FLAGS]
+        self.assertEqual([k for k in keys if k not in STR_TABLE and k not in STR_TABLE_MESHTASTIC], [])
+
     def test_connection_values(self):
         self.assertEqual(model.connection_values('mesh', port_cfg(1, 'KISSTCP', ('192.0.2.10', 8001))),
                          ('', '4403'))
