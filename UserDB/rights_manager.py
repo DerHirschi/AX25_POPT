@@ -76,6 +76,76 @@ def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
     return bool(blocked_reason(call_str, user_db, global_rights))
 
 
+# L20: sysop roles for the GUI / system web / later PRP-admin (DEV-Core §7.8, H6). A BBS web account
+# (web_state, web_pw_hash) never gives one of them.
+GUI_ROLES = ('admin', 'operator', 'viewer')
+GUI_PW_MIN_LEN = 10
+GUI_PW_ITERATIONS = 200000
+
+
+def gui_role_of(call_str: str, user_db=None, global_rights=None) -> str:
+    """ L20: the sysop role of a station, '' = none. Only gui_role of the base call's entry, only while it has
+    its own secret gui_pw_hash, never for a blocked station. Not taken from web_pw_hash/web_state or rights. """
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=False) if call_str else None
+    if not entry:
+        return ''
+    role = getattr(entry, 'gui_role', '')
+    if role not in GUI_ROLES or not getattr(entry, 'gui_pw_hash', None):
+        return ''
+    if blocked_reason(call_str, user_db, global_rights):
+        return ''
+    return role
+
+
+def check_gui_login(call_str: str, password: str, user_db=None, global_rights=None) -> str:
+    """ L20: login for a sysop role: the role if the password matches gui_pw_hash, else '' (same cost for an
+    unknown call or a call without role). Never checks web_pw_hash, telnet or PRP passwords. """
+    from ax25.ax25_ports.telnet.telnet_auth import verify_password, dummy_verify
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    role = gui_role_of(call_str, user_db, global_rights)
+    if not role:
+        dummy_verify(password)
+        return ''
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=False)
+    return role if verify_password(password, getattr(entry, 'gui_pw_hash', None)) else ''
+
+
+def set_gui_access(call_str: str, role: str, password: str = None, user_db=None) -> str:
+    """ L20, sysop only (local): sets gui_role and, if given, the own GUI password (hash) on the base call.
+    role '' removes the role and the password. '' = ok, else an error key. """
+    from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password
+    from fnc.str_fnc import conv_time_DE_str
+    if role and role not in GUI_ROLES:
+        return 'gui_err_role'
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=bool(role)) if call_str else None
+    if not entry:
+        return 'gui_err_call'
+    if not role:
+        entry.gui_role, entry.gui_pw_hash, entry.gui_pw_set = '', None, ''
+    else:
+        if password is not None:
+            error = check_password_rules(password)
+            if not error and len(password) < GUI_PW_MIN_LEN:
+                error = 'gui_pw_short'
+            if error:
+                return error
+            entry.gui_pw_hash = hash_password(password, GUI_PW_ITERATIONS)
+            entry.gui_pw_set = conv_time_DE_str()
+        entry.gui_role = role
+    user_db.save_data()
+    logger.info(f"PoPT Rights: GUI role of {_base_call_of(call_str)}: {role or '-'}"
+                f"{' (new password)' if role and password is not None else ''}")
+    return ''
+
+
 def _base_call_of(call_str: str) -> str:
     return call_tuple_fm_call_str(str(call_str or ''))[0]
 

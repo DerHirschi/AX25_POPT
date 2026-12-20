@@ -29,7 +29,7 @@ _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 LOCAL_ONLY_FIELDS = frozenset((
     'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
-    'gui_role', 'web_state', 'web_pw_hash', 'web_pw_set',
+    'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
 ))
 
@@ -134,6 +134,8 @@ class Client(object):
     web_state                           = ''                # '' = no web account | pending/limited/full/off
     web_pw_hash: str or None            = None              # PBKDF2 hash, format like telnet_pw_hash
     web_pw_set                          = ''                # date the password was set
+    gui_pw_hash: str or None            = None              # L20: own secret of gui_role (never web_pw_hash)
+    gui_pw_set                          = ''                # date the GUI password was set
 
     def __init__(self):
         # U4: mutable class defaults were shared by all entries without an own value
@@ -179,6 +181,8 @@ class UserDB:
             'telnet_pw_hash',
             'telnet_pw_set',
             'gui_role',
+            'gui_pw_hash',
+            'gui_pw_set',
             'web_state',
             'web_pw_hash',
             'web_pw_set',

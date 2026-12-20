@@ -26,6 +26,8 @@ not_public_vars = [
             'telnet_pw_hash',
             'telnet_pw_set',
             'gui_role',
+            'gui_pw_hash',
+            'gui_pw_set',
             'web_state',
             'web_pw_hash',
             'web_pw_set',

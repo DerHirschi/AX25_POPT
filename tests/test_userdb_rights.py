@@ -330,5 +330,56 @@ class StoredRightsUnchangedTest(unittest.TestCase):
             POPT_CFG.set_global_rights(old)
 
 
+
+class GuiRoleTest(unittest.TestCase):
+    """ L20: gui_role had no own secret; a system web login could have used web_pw_hash of the BBS account
+    and made a BBS user a sysop. A role now needs gui_pw_hash, is read from the base call, and blocked
+    stations have none. Passwords invented, few iterations would not matter: the real hash is used. """
+    GLB = {'block_list': []}
+
+    def _db(self, **kw):
+        db = _FakeDB({'MD1ABC': _entry(gui_role='', gui_pw_hash=None, gui_pw_set='', web_state='full',
+                                       web_pw_hash=None, **kw)})
+        db.save_data = lambda: None
+        return db
+
+    def test_role_needs_own_password(self):
+        from UserDB.rights_manager import gui_role_of, set_gui_access
+        db = self._db()
+        db.db['MD1ABC'].gui_role = 'admin'
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), '')            # role without own secret
+        self.assertEqual(set_gui_access('MD1ABC', 'operator', 'gui-secret-1', db), '')
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), 'operator')
+        self.assertEqual(gui_role_of('MD1ABC-7', db, self.GLB), 'operator')    # base call
+        db.db['MD1ABC'].blocked = True
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), '')
+        self.assertEqual(gui_role_of('MD1ABC', db, {'block_list': ['MD1ABC']}), '')
+
+    def test_login_only_with_gui_password(self):
+        from ax25.ax25_ports.telnet.telnet_auth import hash_password
+        from UserDB.rights_manager import check_gui_login, set_gui_access
+        db = self._db()
+        db.db['MD1ABC'].web_pw_hash = hash_password('bbs-secret-1', 1000)   # BBS web account
+        db.db['MD1ABC'].gui_role = 'admin'
+        self.assertEqual(check_gui_login('MD1ABC', 'bbs-secret-1', db, self.GLB), '')
+        set_gui_access('MD1ABC', 'admin', 'gui-secret-1', db)
+        self.assertEqual(check_gui_login('MD1ABC', 'gui-secret-1', db, self.GLB), 'admin')
+        self.assertEqual(check_gui_login('MD1ABC', 'bbs-secret-1', db, self.GLB), '')
+        self.assertEqual(check_gui_login('MD9NEW', 'gui-secret-1', db, self.GLB), '')
+        self.assertTrue(db.db['MD1ABC'].gui_pw_hash.startswith('pbkdf2_sha256$200000$'))
+
+    def test_set_gui_access_checks(self):
+        from UserDB.rights_manager import gui_role_of, set_gui_access
+        db = self._db()
+        self.assertEqual(set_gui_access('MD1ABC', 'root', 'gui-secret-1', db), 'gui_err_role')
+        self.assertEqual(set_gui_access('MD1ABC', 'admin', 'short-pw', db), 'gui_pw_short')
+        self.assertIsNone(db.db['MD1ABC'].gui_pw_hash)
+        set_gui_access('MD1ABC', 'viewer', 'gui-secret-1', db)
+        self.assertEqual(set_gui_access('MD1ABC', '', None, db), '')            # remove role and password
+        self.assertEqual((db.db['MD1ABC'].gui_role, db.db['MD1ABC'].gui_pw_hash), ('', None))
+        self.assertEqual(gui_role_of('MD1ABC', db, self.GLB), '')
+        self.assertEqual(set_gui_access('MD9NEW', '', None, db), 'gui_err_call')
+
+
 if __name__ == '__main__':
     unittest.main()
