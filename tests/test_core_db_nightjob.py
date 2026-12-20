@@ -300,5 +300,25 @@ class TestDefaultAdapter(unittest.TestCase):
         self.assertIn('db_maint', job.get_status()['disabled'])
 
 
+
+class TestCfgSource(unittest.TestCase):
+
+    def test_prefers_normalised_getter(self):
+        from unittest import mock
+        from cfg import popt_config
+        with mock.patch.object(popt_config.POPT_CFG, 'get_db_maint_cfg', create=True,
+                               return_value={'backup_on': True}):
+            self.assertEqual(nj.DbNightJob._cfg_from_popt(), {'backup_on': True})
+
+    def test_falls_back_to_key(self):
+        from unittest import mock
+        from cfg import popt_config
+        if hasattr(popt_config.POPT_CFG, 'get_db_maint_cfg'):
+            self.skipTest('getter present')
+        with mock.patch.object(popt_config.POPT_CFG, 'get_CFG_by_key', return_value={'x': 1}) as get:
+            self.assertEqual(nj.DbNightJob._cfg_from_popt(), {'x': 1})
+        get.assert_called_once_with(nj.DB_MAINT_CFG_KEY)
+
+
 if __name__ == '__main__':
     unittest.main()

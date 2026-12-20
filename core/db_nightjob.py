@@ -183,6 +183,9 @@ class DbNightJob:
     @staticmethod
     def _cfg_from_popt():
         from cfg.popt_config import POPT_CFG
+        getter = getattr(POPT_CFG, 'get_db_maint_cfg', None)    # normalised copy (DEV-Config, R17 G3)
+        if callable(getter):
+            return getter()
         return POPT_CFG.get_CFG_by_key(DB_MAINT_CFG_KEY)
 
     # == Public
