@@ -317,6 +317,14 @@ class TestNextHopAndBusy(GroupWiring):
         self.assertTrue(self.ports[2]._group_link_busy('MD9DST'))
         self.assertFalse(self.ports[2]._group_link_busy('MD8DST'))
 
+    def test_busy_link_via_digi(self):
+        """ review R16 nit: a link over a digi is held by its next hop, as its frames are """
+        self.group()
+        self.ports[1].connections = {'u': SimpleNamespace(to_call_str='MD9DST', via_calls=['MD5DIG', 'MD6DIG'],
+                                                          tx_buf_unACK={}, tx_buf_2send=[b'x'])}
+        self.assertTrue(self.ports[2]._group_link_busy('MD5DIG'))
+        self.assertFalse(self.ports[2]._group_link_busy('MD9DST'))
+
 
 class TestReinitAndMissingMembers(GroupWiring):
     """ Review R16 M1/M2/S1/S2/S7: the TX lock holds when members close, restart or are missing """

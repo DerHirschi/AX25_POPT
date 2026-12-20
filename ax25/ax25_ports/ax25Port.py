@@ -935,7 +935,9 @@ class AX25Port(object):
         """ A link of the group's primary to call has unacked or queued frames: keep its TX member """
         primary = self.dualPort_primaryPort or self
         for conn in list(getattr(primary, 'connections', {}).values()):
-            if getattr(conn, 'to_call_str', None) != call:
+            # next hop of the link, as for the frames (B8): first digi of its path, else the partner
+            path = [str(v).rstrip('*') for v in (getattr(conn, 'via_calls', None) or [])]
+            if (path[0] if path else getattr(conn, 'to_call_str', None)) != call:
                 continue
             if getattr(conn, 'tx_buf_unACK', None) or getattr(conn, 'tx_buf_2send', None):
                 return True
