@@ -546,6 +546,12 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
             # Imported instances never start by themselves: paths from a foreign file are checked first.
             imported = _ext_process_no_autostart(imported)
             new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else imported
+        elif key == 'converse' and mode == MODE_MERGE and isinstance(imported, dict):
+            # host links (conversd partners) by name: the file wins, local partners stay
+            value = _merge(old[key], imported)
+            if 'host_links' in imported:
+                value['host_links'] = _merge_by_name(old[key].get('host_links'), imported['host_links'])
+            new[key] = _with_defaults(cfg.get_default_CFG_by_key(key), value)
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):

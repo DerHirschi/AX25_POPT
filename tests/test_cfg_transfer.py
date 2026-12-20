@@ -411,6 +411,26 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD3MC'})
         self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD1ABC'])
 
+    def test_converse_host_links_merged_by_name(self):
+        def link(name, call, port_id=0):
+            return {'name': name, 'call': call, 'mode': 'l2', 'port_id': port_id, 'via': [], 'enabled': True}
+        os.chdir(self._tmp.name)
+        conv = self.src.get_converse_cfg()
+        conv.update(rate_lines=30, host_links=[link('md2nod', 'MD2NOD-3', 1), link('md3new', 'MD3NEW')])
+        self.src.set_converse_cfg(conv)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        conv = self.dst.get_converse_cfg()
+        conv['host_links'] = [link('md7loc', 'MD7LOC'), link('md2nod', 'MD2NOD-1')]
+        self.dst.set_converse_cfg(conv)
+        T.apply_import(self.dst, doc, sections=['general'], backup=False)
+        conv = self.dst.get_converse_cfg()
+        self.assertEqual(conv['rate_lines'], 30)
+        self.assertEqual([(l['name'], l['call'], l['port_id']) for l in conv['host_links']],
+                         [('md7loc', 'MD7LOC', 0), ('md2nod', 'MD2NOD-3', 1), ('md3new', 'MD3NEW', 0)])
+        T.apply_import(self.dst, doc, modes={'general': T.MODE_REPLACE}, sections=['general'], backup=False)
+        self.assertEqual([l['name'] for l in self.dst.get_converse_cfg()['host_links']], ['md2nod', 'md3new'])
+
     def test_station_merge_keeps_local_fields_replace_does_not(self):
         self.dst.set_stat_CFG_fm_conf(station('MD2XYZ', stat_parm_Name='Lokal', stat_parm_MaxFrame=5,
                                               local_extra='x'))
