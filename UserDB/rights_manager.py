@@ -104,7 +104,7 @@ class PRPRightsManager:
 
         # == User level und Custom CMDs von UserDB holen
         level, custom = self._get_user_level(call_str)
-        rights = custom or self._predefined_levels.get(level, self._predefined_levels['guest'])
+        rights = custom or self._level_rights(level)
 
         # == PRP Auth-Check
         is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str)  # Auth-Check
@@ -126,7 +126,7 @@ class PRPRightsManager:
         if not allowed and custom:
             # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
             # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
-            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            predefined = self._level_rights(level)
             allowed = _check_rights(predefined)
         if not allowed:
             # == Automatischer Admin-Zugriff für eingeloggte User
@@ -142,7 +142,7 @@ class PRPRightsManager:
         """Filtert CLI-Commands pro User/Level/CLI-Typ"""
         self._predefined_levels = POPT_CFG.right_level_tab
         level, custom = self._get_user_level(call_str)
-        rights = custom or self._predefined_levels.get(level, self._predefined_levels['guest'])
+        rights = custom or self._level_rights(level)
 
         # == Generell kein Remote Access
         if not self.is_remote_access_allowed(call_str):
@@ -155,7 +155,7 @@ class PRPRightsManager:
 
         # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung)
         if custom:
-            predefined = self._predefined_levels.get(level, self._predefined_levels['guest'])
+            predefined = self._level_rights(level)
             for k in ('no_login', 'with_login'):
                 if k not in rights:
                     rights[k] = []
@@ -186,7 +186,7 @@ class PRPRightsManager:
             return False
         self._predefined_levels = POPT_CFG.right_level_tab
         level, custom = self._get_user_level(call_str)
-        rights = custom or self._predefined_levels.get(level, self._predefined_levels['guest'])
+        rights = custom or self._level_rights(level)
         allowed = list(rights.get('no_login', []))
         if is_auth:
             allowed += list(rights.get('with_login', []))
@@ -269,6 +269,24 @@ class PRPRightsManager:
     # ===================================================================
     # Interne Helfer (gekapselt)
     # ===================================================================
+    def _level_rights(self, level: str) -> dict:
+        """ U17: rights of a level. A missing level falls back to 'guest'; if 'guest' is missing too
+        (deleted/renamed in the editor), to no rights at all - never a KeyError for every station. """
+        levels = self._predefined_levels if isinstance(self._predefined_levels, dict) else {}
+        rights = levels.get(level)
+        if isinstance(rights, dict):
+            return rights
+        guest = levels.get('guest')
+        if isinstance(guest, dict):
+            return guest
+        warned = getattr(self, '_missing_level_warned', None)
+        if warned is None:
+            warned = self._missing_level_warned = set()
+        if level not in warned:
+            warned.add(level)
+            logger.warning(f"PoPT Rights: rights level '{level}' and level 'guest' are missing - no rights")
+        return {}
+
     def _get_user_level(self, call_str: str):
         """Holt Level oder custom Dict aus User-DB (gekapselt)"""
         entry = self._user_db.get_entry(call_str, add_new=False)
