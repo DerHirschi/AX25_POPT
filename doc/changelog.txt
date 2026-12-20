@@ -13,6 +13,9 @@ Neu:
   Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
+- Konfiguration: Grundlage, um große Laufzeitdaten (APRS-Knoten, Verbindungs-Historie) aus
+  popt_cfg.popt in eigene Dateien auszulagern (Autosave V2, Schritt 1). Noch zieht nichts um;
+  beim Umzug wird vorher ein Backup angelegt, alte Konfigurationen laden weiter.
 Fixes:
 - Autosave: Mit GUI wurde die Hauptkonfiguration je Autosave und beim Beenden zweimal
   aufbereitet (je etwa 0,3 s bei großen Konfigurationen, Überlast-Warnungen im Tasker). Jetzt
