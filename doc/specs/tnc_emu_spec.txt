@@ -514,13 +514,22 @@ oder Ergänzungen gegenüber TF.
             allow_tx, count und die Erkennung fremder Protokolle in den
             ersten Bytes. Die Erkennung ist im Terminalmodus weich: ESC,
             ^Q, ^X und Text sind erwartet.
+          - [PoPT] Im Hostmode beginnt jeder Block mit einer Kanalnummer.
+            Manche Blöcke sehen aus wie SOCKS (04 01 …, 05 01 00 …). Beginnt
+            die Sitzung mit einer gültigen Kanalnummer (oder 0xFF), wird
+            darum nicht geprüft. Im KISS-Modus gilt 'kiss', sonst 'any'.
+          - Ein Client, der 2 s lang nichts liest, wird getrennt.
           - Kein Login: Der Hostmode kennt keinen.
   pty     - Linux/macOS: os.openpty(), Raw-Modus.
           - Der Slave-Name kommt ins Logbuch; optional wird ein Symlink
             pty_link angelegt (wird beim Beenden entfernt).
           - Der Zugriff ist auf den PoPT-Benutzer beschränkt. Kein sudo.
+          - Ein Client gilt als verbunden, solange die Slave-Seite offen ist.
+            Ist sie zu, meldet der Master EIO.
   serial  - pyserial: Gerät, Baud, Format, RTS/CTS.
           - Die Gerätegruppe (z. B. dialout) richtet der Nutzer ein.
+          - Ein Client gilt als verbunden, solange das Gerät offen ist. Fällt
+            es weg, versucht PoPT alle 5 s, es wieder zu öffnen.
   Windows: tcp und serial.
 
 
