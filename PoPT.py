@@ -37,7 +37,19 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true', help="import: only show what would change")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
+    tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
+    tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet'), default='prp',
+                       help="--set-password: PRP-Admin login (default) or Telnet port login")
+    tools.add_argument('--password-stdin', action='store_true',
+                       help="--set-password: read the password from the first line of stdin")
+    tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
+                       help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
+                            "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
     return parser.parse_args(argv)
+
+
+def has_console_tool(args):
+    return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None)
 
 
 def run_console_tools(args):
@@ -48,6 +60,12 @@ def run_console_tools(args):
             return import_cfg(POPT_CFG, args.import_cfg, sections=args.sections, replace=args.replace,
                               dry_run=args.dry_run)
         return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
+    if args.set_password:
+        from core.console_access import run_set_password
+        return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin)
+    if args.add_port is not None:
+        from core.console_port import run_add_port
+        return run_add_port(POPT_CFG, args.add_port)
     return None
 
 
@@ -75,9 +93,14 @@ def main(argv=None, nogui=None):
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
-    tool_exit   = run_console_tools(args)
-    if tool_exit is not None:
-        return tool_exit
+    if has_console_tool(args):
+        # console tools run instead of PoPT; with --setup the station is set up first (e.g. before --add-port)
+        if args.setup:
+            from core.console_setup import run_console_setup
+            if not run_console_setup(args):
+                logger.error("PoPT: setup not done, stopping")
+                return 2
+        return run_console_tools(args)
     need_setup  = first_setup or not POPT_CFG.get_first_setup()
     if gui:
         if need_setup:

@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Ohne GUI: Zugangspasswort setzen mit PoPT.py --set-password RUFZEICHEN --for prp|telnet (fragt ohne Echo;
+  für Skripte --password-stdin; nie als Parameter). Ersten Port anlegen mit --add-port (fragt) bzw.
+  --add-port AXIP,0.0.0.0,10093 / KISSTCP,HOST,PORT / KISSSER,GERÄT,BAUD[,NAME]; mit --setup --call …
+  in einem Aufruf kombinierbar. Damit ist eine Station ohne GUI erreichbar und per PRP-Admin fernwartbar.
 - Konfiguration ohne GUI übertragen: PoPT.py --export-cfg DATEI bzw. --import-cfg DATEI (mit
   --sections stations,ports, --replace, --dry-run zur Vorschau; vor dem Import wird gesichert). So lässt sich
   eine Station samt Ports am PC einrichten und auf einen Server ohne Bildschirm übernehmen. Läuft statt des
