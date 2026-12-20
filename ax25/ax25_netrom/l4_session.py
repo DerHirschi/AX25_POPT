@@ -62,6 +62,7 @@ class _DummyUser:
     is_new = True
     # read by cliMain.__init__ (a CLI is built for every session, also for unknown calls)
     Encoding = 'UTF-8'
+    cli_sidestop = 0          # read by cliMain.send_output (0 = no paging)
     software_str = ''
     CText = ''
     Name = ''
