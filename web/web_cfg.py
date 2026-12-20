@@ -7,14 +7,17 @@ Two areas with their own listener, login and cookie:
 
 Everything is off by default. A listener on a non-loopback address only starts with TLS
 (tls_cert + tls_key) or behind a reverse proxy (behind_proxy + the proxy IPs in the security
-configuration, trusted_proxies, DEV-Security A4), or with allow_plain (user decision N51: a GUI
-switch allows it without TLS, with a warning). No second factor (N51: W7 dropped).
+configuration, trusted_proxies, DEV-Security A4), or with allow_plain. allow_plain is a separate
+switch per area (user decision N51, KOORDINATION 2026-12-20): off by default, set only locally in
+the GUI, never remotely (PRP/web can neither set nor change the 'web' section); System-Web needs
+TLS unless its own switch is on, and then warns much louder (sysop password in clear text).
+No second factor (N51: W7 dropped).
 
 Per area:
     enabled         listener on/off
     host, port      bind address
     tls_cert/key    PEM files; both set = TLS listener
-    allow_plain     outside loopback without TLS (N51; the GUI shows a warning, the log too)
+    allow_plain     outside loopback without TLS (N51; own switch per area, local GUI only, warns)
     behind_proxy    requests come through a reverse proxy (client IP from X-Forwarded-For,
                     resolved by core.security.proxy.client_ip – never by the web server itself)
     allowed_hosts   accepted Host headers in addition to the bind address and loopback names

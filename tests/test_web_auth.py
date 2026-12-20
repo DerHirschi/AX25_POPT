@@ -231,6 +231,8 @@ class TestLoginOverHttp(unittest.TestCase):
         self.assertTrue(self.sec.reports('login_ok'))
         status, _, set_cookie = self.req('POST', '/api/logout', {}, logged, data['csrf'])
         self.assertEqual(status, 200)
+        audits = [(c[1][1], c[2]['call']) for c in self.sec.names('audit')]
+        self.assertEqual(audits, [('login', 'MD1ABC'), ('logout', 'MD1ABC')])
         self.assertIn('Max-Age=0', set_cookie)
         self.assertEqual(self.req('GET', '/api/me', cookie=logged)[0], 401)
 

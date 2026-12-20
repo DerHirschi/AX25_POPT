@@ -53,7 +53,11 @@ class TestWebCfg(unittest.TestCase):
             cfg = clean_area_cfg(area, {'host': '192.0.2.10'})
             self.assertFalse(cfg['allow_plain'])
             self.assertTrue(start_problem(area, cfg))
+            # own switch per area (N51, KOORDINATION): only this area's switch counts
             self.assertEqual(start_problem(area, dict(cfg, allow_plain=True)), '')
+        web = clean_web_cfg({'bbs': {'host': '192.0.2.10', 'allow_plain': True}, 'sys': {'host': '192.0.2.10'}})
+        self.assertEqual(start_problem('bbs', web['bbs']), '')
+        self.assertIn('TLS', start_problem('sys', web['sys']))
 
     def test_start_needs_real_security(self):
         self.assertEqual(start_problem('bbs', clean_area_cfg('bbs', {}), security_active=False),

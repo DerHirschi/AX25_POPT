@@ -19,7 +19,7 @@ from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
 from web.app import App, json_response
 from web.security_hook import WebSecurity
-from web.server import WebListener
+from web.server import AreaHTTPServer, ConnState, WebListener
 
 LOCAL = '127.0.0.1'
 
@@ -66,6 +66,9 @@ class FakeSec:
 
     def report(self, service, ip, kind, port_id=-1, **detail):
         self._rec('report', service, ip, kind, **detail)
+
+    def audit(self, service, action, call='', ip='', **detail):
+        self._rec('audit', service, action, call=call, ip=ip, **detail)
 
     def names(self, name):
         return [c for c in self.calls if c[0] == name]
@@ -456,6 +459,37 @@ class TestSecurityDecisions(WebEnv):
         c2.request('GET', '/api/health', headers={'Host': self.host(listener), 'X-Forwarded-For': '203.0.113.9'})
         self.assertEqual(c2.getresponse().status, 200)
         slow.close()
+
+
+class TestTlsFirstBytes(unittest.TestCase):
+    """ TLS listener: bytes before the handshake (SECURITY>WEB-2 KANN 2), without a certificate. """
+    def setUp(self):
+        self.sec = FakeSec()
+        self.listener = WebListener('bbs', {'enabled': True, 'host': LOCAL}, security=make_hook('bbs', self.sec))
+        self.listener.cfg['port'] = 0
+        self.listener.server = server = AreaHTTPServer(self.listener)
+        self.addCleanup(server.server_close)
+
+    def first(self, data):
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        b.sendall(data)
+        state = ConnState(LOCAL, a)
+        return self.listener.server._tls_first_bytes(a, state)
+
+    def test_tls_record_goes_on(self):
+        self.assertTrue(self.first(b'\x16\x03\x01\x00\x05hello'))
+        self.assertEqual(self.sec.calls, [])
+
+    def test_plain_http_on_tls(self):
+        self.assertFalse(self.first(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n'))
+        self.assertEqual(self.sec.reports('http_bad')[0][2]['reason'], 'plain_on_tls')
+
+    def test_scanner_is_probe(self):
+        self.assertFalse(self.first(b'SSH-2.0-scanner\r\n'))
+        self.assertTrue(self.sec.names('check_data'))
+        self.assertEqual(self.sec.reports('http_bad'), [])
 
 
 class TestStartRefused(unittest.TestCase):

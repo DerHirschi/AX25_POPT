@@ -65,12 +65,16 @@ class BbsApi:
         if result != RESULT_OK:
             return error_response(401)
         token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_BBS_USER)
+        self.listener.security.audit('login', account.call, req.ip)
         sess.data['state'] = account.state
         sess.data['enc'] = account.encoding
         return json_response({'user': account.call, 'state': account.state, 'csrf': sess.csrf},
                              headers=[self.listener.cookie_header(token)])
 
     def logout(self, req):
+        sess = req.session
+        if sess is not None and sess.user:
+            self.listener.security.audit('logout', sess.user, req.ip)
         self.listener.sessions.drop(req.cookie)
         return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
 

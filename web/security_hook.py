@@ -194,5 +194,10 @@ class WebSecurity:
         self._call('report', self.service, ip, 'login_fail', port_id=self.port_id, call=str(call or '')[:12],
                    reason=str(reason)[:32], attempt=int(attempt))
 
+    def audit(self, action: str, call: str = '', ip: str = '', **detail):
+        """ DEV-Security A5: who did what (login, password set/changed, sessions ended, sysop actions).
+        Missing on older security states and a no-op in the NullSecurity - never fails the request. """
+        self._call('audit', self.service, str(action)[:32], call=str(call or '')[:12], ip=str(ip or ''), **detail)
+
     def login_ok(self, ip: str, call: str):
         self._call('report', self.service, ip, 'login_ok', port_id=self.port_id, call=str(call or '')[:12])

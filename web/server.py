@@ -19,6 +19,7 @@ The access log never contains query strings, cookies or bodies; hosts only maske
 """
 import email.utils
 import io
+import os
 import re
 import socket
 import socketserver
@@ -139,6 +140,8 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         ctx = self.listener.ssl_ctx
         if ctx is not None:
             state.deadline = time.monotonic() + self.listener.cfg['head_timeout']
+            if not self._tls_first_bytes(request, state):
+                return
             try:
                 sock = ctx.wrap_socket(request, server_side=True)
             except (ssl.SSLError, OSError):
@@ -155,6 +158,26 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                     sock.close()
                 except OSError:
                     pass
+
+    def _tls_first_bytes(self, request, state) -> bool:
+        """ TLS listener: peek at the first bytes before the handshake. Anything that is no TLS record
+        goes through check_first like on a plain port, so scanners (SSH, SIP, ...) end as protocol_probe
+        in the security system; plain HTTP on the TLS port is http_bad 'plain_on_tls'. """
+        try:
+            first = request.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return False
+        if not first or state.timed_out:
+            return False
+        if first[0] == 0x16:
+            return True
+        try:
+            data = request.recv(256, socket.MSG_PEEK)
+        except OSError:
+            return False
+        if self.listener.security.check_first(state.peer_ip, data, tls=False):
+            self.listener.security.bad_request(state.peer_ip, 'plain_on_tls')
+        return False
 
     def handle_error(self, request, client_address):
         logger.debug(f'Web {self.listener.security.service}: connection error', exc_info=True)
@@ -443,6 +466,9 @@ class WebListener:
                 ctx.minimum_version = ssl.TLSVersion.TLSv1_2
                 ctx.load_cert_chain(self.cfg['tls_cert'], self.cfg['tls_key'])
                 self.ssl_ctx = ctx
+                if os.stat(self.cfg['tls_key']).st_mode & 0o077:
+                    logger.warning(f'Web {self.security.service}: TLS key file is readable for group/others '
+                                   f'(chmod 600)')
             except (ssl.SSLError, OSError, ValueError) as ex:
                 problem = f'TLS: {ex.__class__.__name__}'
         if not problem:
@@ -455,8 +481,13 @@ class WebListener:
             return problem
         host, port = self.address
         if not self.ssl_ctx and not is_loopback(host) and self.cfg['allow_plain']:
-            logger.warning(f'Web {self.security.service}: outside loopback WITHOUT TLS (allow_plain): passwords and '
-                           f'cookies go over the net in clear text')
+            if self.area == 'sys':
+                logger.warning(f'Web {self.security.service}: !!! SYSTEM-WEB WITHOUT TLS outside loopback '
+                               f'(allow_plain): the SYSOP password and session go over the net in clear text - '
+                               f'anyone on the path can take over the station !!!')
+            else:
+                logger.warning(f'Web {self.security.service}: outside loopback WITHOUT TLS (allow_plain): '
+                               f'passwords and cookies go over the net in clear text')
         self._allowed_hosts = self._make_allowed_hosts(port)
         self.security.register((host, port))
         self._running.set()
