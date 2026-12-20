@@ -17,7 +17,7 @@ A LO MD5          die Box sendet 10 Ziffern, z. B. 'MD1BBS> [1234567890]'.
 A LO OFF          keine Abfrage, das Passwort bleibt gespeichert.
 A LO BAYCOM und A LO MD5 brauchen ein gespeichertes Passwort, BAYCOM eins mit
 mind. 5 Zeichen ohne Leerzeichen.
-Kurzform: A oder ALT (AL ist mehrdeutig). A allein zeigt die Einstellung;
+Kurzform: A oder ALT; AL ist ALIAS. A allein zeigt die Einstellung;
 steht noch ungesendeter Text an, bricht A diesen ab. Ein Passwort 'OFF' ist
 nicht möglich, mehrere Leerzeichen werden zu einem. Die meisten
 Terminalprogramme antworten selbst. Eine falsche Antwort trennt die

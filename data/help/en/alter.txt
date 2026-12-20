@@ -17,7 +17,7 @@ A LO MD5          the box sends 10 digits, e.g. 'MD1BBS> [1234567890]'.
 A LO OFF          no question, the password stays stored.
 A LO BAYCOM and A LO MD5 need a stored password, BAYCOM one of at least
 5 characters without blanks.
-Short form: A or ALT (AL is ambiguous). A alone shows the setting; with
+Short form: A or ALT; AL is ALIAS. A alone shows the setting; with
 unsent text waiting, A cancels that text. A password 'OFF' is not possible,
 several blanks become one. Most terminal programs answer by themselves.
 A wrong answer ends the connection; 5 wrong answers within one hour lock
