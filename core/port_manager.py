@@ -8,6 +8,7 @@ from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from cfg.rx_echo_cfg import apply_links
+from core.ext_process.port_link import ensure_ready_safe
 from fnc.str_fnc import get_strTab
 
 # Upper limit for one port to end its thread/device (close_port)
@@ -58,6 +59,9 @@ class PortManager:
         if new_cfg.get('parm_PortTyp', '') not in AX25DeviceTAB.keys():
             logger.info(f'PortManager: Port {port_id} disabled.')
             return False
+        # Managed program behind the port (Direwolf-Port): start it and wait for its KISS port
+        if new_cfg.get('parm_ext_instance', ''):
+            ensure_ready_safe(self._popt_handler, port_id, new_cfg)
         #########################
         # Init Port/Device
         try:

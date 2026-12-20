@@ -60,6 +60,7 @@ SECTIONS = OrderedDict([
     ('security', ('security',)),
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
+    ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
 ])
@@ -76,7 +77,7 @@ RUNTIME_SUBKEYS = {
     'gui_main_parm': ('gui_parm_connect_history',),
 }
 # Sections whose changes only take effect after a restart of PoPT.
-RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing'))
+RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'extproc'))
 # Station text files (data/userdata/<CALL>/<CALL><suffix>).
 STATION_TEXT_FILES = OrderedDict([
     ('stat_parm_ctext',  '.ctx'),
@@ -435,6 +436,20 @@ def _merge_list(old, new):
     return result
 
 
+def _merge_by_name(old, new):
+    """ Lists of dicts with a 'name': same name -> replaced by new, others kept/added in order. """
+    result = copy.deepcopy(old) if isinstance(old, list) else []
+    index = {item.get('name'): i for i, item in enumerate(result) if isinstance(item, dict)}
+    for item in new if isinstance(new, list) else []:
+        name = item.get('name') if isinstance(item, dict) else None
+        if name in index:
+            result[index[name]] = copy.deepcopy(item)
+        else:
+            index[name] = len(result)
+            result.append(copy.deepcopy(item))
+    return result
+
+
 def _with_defaults(default, value):
     """ Flat fill with default sub keys, like Main_CFG._update_old_CFGs on load. """
     if not isinstance(default, dict) or not isinstance(value, dict):
@@ -483,6 +498,9 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
             if mode == MODE_MERGE:
                 links = links_from_cfg(old[key]) + links
             new[key] = cfg_from_links(links)
+        elif key == 'ext_process':
+            # managed programs (DEV-Direwolf): merge by instance name, the file wins
+            new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):
@@ -582,6 +600,8 @@ def _write_section(cfg, name, new):
             cfg.set_converse_cfg(value)         # normalized (cfg/converse_cfg.py)
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
+        elif key == 'ext_process':
+            cfg.set_ext_process_cfg(value)      # normalized (cfg/ext_process_cfg.py)
         else:
             cfg.set_CFG_by_key(key, value)
 

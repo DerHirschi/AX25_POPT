@@ -15,6 +15,14 @@ Neu:
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
+- Direwolf-Port (Kern, Stufe 1): PoPT kann Dire Wolf (oder andere Hilfsprogramme) selbst starten, überwachen
+  und beenden. Instanzen stehen im neuen Konfig-Schlüssel "ext_process" (Programm, eigene direwolf.conf, nur
+  absolute lokale Pfade, nie per Fernzugriff). Ein KISSTCP-Port mit "parm_ext_instance" startet seine Instanz
+  vorher und wartet bis 10 s auf den KISS-Port. Absturz: Neustart nach 5/10/30/60 s, nach 5 Neustarts in
+  10 min gibt PoPT auf. Belegt schon ein fremdes Programm den Port, wird nichts gestartet. Beim Beenden von
+  PoPT werden nur selbst gestartete Programme beendet (nach den Ports). Die conf wird nur gelesen; PoPT
+  warnt, wenn Dire Wolf selbst digipeatet, bakt oder igatet (doppelte Aussendungen). Export/Import-Bereich
+  "Externe Programme". Die Einstellungen in der Oberfläche folgen.
 Fixes:
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in

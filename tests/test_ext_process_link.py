@@ -1,0 +1,152 @@
+"""DEV-Direwolf S3: KISSTCP port <-> managed instance (port_link) and config normalizing."""
+import unittest
+
+from cfg.ext_process_cfg import EXT_PROCESS_MAX, normalize_ext_process_cfg
+from core.ext_process import manager as m
+from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
+from core.ext_process.core_setup import create_ext_process, shutdown_ext_process
+from core.ext_process.port_link import ensure_ready, ensure_ready_safe, port_mismatch
+from test_ext_process_manager import _Clock, _FakePopen, _Probe
+
+
+class TestNormalize(unittest.TestCase):
+    def test_garbage(self):
+        self.assertEqual(normalize_ext_process_cfg(None), [])
+        self.assertEqual(normalize_ext_process_cfg('x'), [])
+        self.assertEqual(normalize_ext_process_cfg([1, None, {}, {'name': ''}]), [])
+
+    def test_types_fixed(self):
+        out = normalize_ext_process_cfg([dict(name='dw1', exe=5, extra_args=['-q', 3, 'd'],
+                                              kiss_port=True, autostart=1, ready_timeout='abc')])
+        self.assertEqual(len(out), 1)
+        o = out[0]
+        self.assertEqual(o['exe'], '')
+        self.assertEqual(o['extra_args'], ['-q', 'd'])
+        self.assertEqual(o['kiss_port'], 0)
+        self.assertIs(o['autostart'], True)
+        self.assertEqual(o['ready_timeout'], 10.0)
+        self.assertEqual(o['profile'], 'direwolf')
+        for bad in (float('nan'), float('inf'), 0.5, 500):
+            self.assertEqual(normalize_ext_process_cfg([dict(name='a', ready_timeout=bad)])[0]['ready_timeout'], 10.0)
+
+    def test_unique_and_max(self):
+        raw = [dict(name='a'), dict(name='a')] + [dict(name=f'n{i}') for i in range(40)]
+        out = normalize_ext_process_cfg(raw)
+        self.assertEqual(len(out), EXT_PROCESS_MAX)
+        self.assertEqual([o['name'] for o in out].count('a'), 1)
+
+    def test_copy(self):
+        raw = [dict(name='a', extra_args=['x'])]
+        out = normalize_ext_process_cfg(raw)
+        out[0]['extra_args'].append('y')
+        self.assertEqual(raw[0]['extra_args'], ['x'])
+
+
+class TestPortLink(unittest.TestCase):
+    def setUp(self):
+        self.clock = _Clock()
+        self.popen = _FakePopen()
+        self.probe = _Probe()
+        self.mgr = ExtProcessManager(clock=self.clock, probe=self.probe, popen=self.popen)
+        self.inst = self.mgr.add_instance(ExtProcessSpec(name='dw1', argv=['/opt/dw/direwolf'],
+                                                         ready_port=10093, ready_timeout=2))
+
+    def _cfg(self, **kw):
+        d = dict(parm_PortTyp='KISSTCP', parm_PortParm=('127.0.0.1', 10093), parm_ext_instance='dw1')
+        d.update(kw)
+        return d
+
+    def _wait_ok(self, cfg):
+        # wait_ready with the fake clock: sleep moves the clock
+        orig = self.inst.wait_ready
+
+        def wr(timeout, sleep=None):
+            return orig(timeout, sleep=self.clock.sleep)
+        self.inst.wait_ready = wr
+        return ensure_ready(self.mgr, 1, cfg)
+
+    def test_no_instance_configured(self):
+        self.assertTrue(ensure_ready(self.mgr, 1, dict(parm_PortTyp='KISSTCP')))
+        self.assertTrue(ensure_ready(None, 1, dict(parm_ext_instance='')))
+        self.assertEqual(self.popen.procs, [])
+
+    def test_unknown_instance(self):
+        self.assertFalse(ensure_ready(self.mgr, 1, self._cfg(parm_ext_instance='nope')))
+        self.assertFalse(ensure_ready(None, 1, self._cfg()))
+
+    def test_start_and_ready(self):
+        seq = iter([False, False, True])   # foreign check, first ready check, then up
+        self.inst._probe = lambda h, p: next(seq, True)
+        self.assertTrue(self._wait_ok(self._cfg()))
+        self.assertEqual(self.inst.state, m.STATE_RUNNING)
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_not_ready_in_time(self):
+        self.assertFalse(self._wait_ok(self._cfg()))
+        self.assertEqual(self.inst.state, m.STATE_STARTING)
+
+    def test_foreign_ok_no_start(self):
+        self.probe.up = True
+        self.assertTrue(self._wait_ok(self._cfg()))
+        self.assertEqual(self.popen.procs, [])
+        self.assertEqual(self.inst.state, m.STATE_FOREIGN)
+
+    def test_running_not_started_twice(self):
+        self.probe.up = False
+        self.inst.start()
+        self.probe.up = True
+        self.inst.tick()
+        self.assertTrue(self._wait_ok(self._cfg()))
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_failed_program(self):
+        self.popen.fail = FileNotFoundError(2, 'No such file')
+        self.assertFalse(self._wait_ok(self._cfg()))
+        self.assertEqual(self.inst.state, m.STATE_FAILED)
+
+    def test_port_mismatch(self):
+        self.assertIsNone(port_mismatch(self._cfg(), self.inst))
+        self.assertIn('10094', port_mismatch(self._cfg(parm_PortParm=('127.0.0.1', 10094)), self.inst))
+        self.assertIsNone(port_mismatch(self._cfg(parm_PortParm=None), self.inst))
+        self.assertIsNone(port_mismatch(self._cfg(parm_PortParm=('x',)), self.inst))
+
+
+class TestCoreGlue(unittest.TestCase):
+    def test_create_with_garbage_never_raises(self):
+        mgr = create_ext_process([dict(name='x', profile='direwolf', exe='rel', conf='rel'), 'junk'])
+        self.assertEqual(mgr.get_names(), [])
+        self.assertIsNone(mgr._supervisor)
+        shutdown_ext_process(mgr)
+        shutdown_ext_process(None)
+
+    def test_create_empty(self):
+        self.assertEqual(create_ext_process(None).get_names(), [])
+
+    def test_ensure_ready_safe(self):
+        class NoMgr:
+            pass
+
+        class Boom:
+            def get_ext_process(self):
+                raise RuntimeError('x')
+        cfg = dict(parm_ext_instance='dw1')
+        self.assertFalse(ensure_ready_safe(NoMgr(), 1, cfg))
+        self.assertFalse(ensure_ready_safe(Boom(), 1, cfg))
+        self.assertTrue(ensure_ready_safe(NoMgr(), 1, dict(parm_ext_instance='')))
+
+    def test_port_manager_and_core_use_hooks(self):
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, 'core', 'port_manager.py'), encoding='utf-8') as f:
+            pm = f.read()
+        with open(os.path.join(root, 'core', 'popt_core.py'), encoding='utf-8') as f:
+            pc = f.read()
+        self.assertIn('ensure_ready_safe(self._popt_handler, port_id, new_cfg)', pm)
+        # programs end after the ports are closed
+        self.assertLess(pc.index('self.port_manager.close_all_ports()'), pc.index('shutdown_ext_process('))
+        # instances are created before the ports
+        self.assertLess(pc.index('create_ext_process('), pc.index('self.port_manager.init_port(port_id=port_id)'))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -85,6 +85,9 @@ def getNew_port_cfg():
         parm_mon_clr_bg = DEF_PORT_MON_BG_COL,
         # Telnet port (port type TELNET): ax25/ax25_ports/telnet/config.py
         parm_telnet = {},
+        # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
+        # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
+        parm_ext_instance = '',
     )
 
 #######################################
