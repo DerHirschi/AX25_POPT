@@ -87,6 +87,9 @@ Neu:
   startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
   für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
 Fixes:
+- APRS-Wettergraph: Fehlende Messwerte wurden entfernt und am Ende mit 0 aufgefüllt; dadurch rutschten die
+  übrigen Werte auf falsche Zeitpunkte, und es erschienen erfundene Nullen. Jetzt bleibt eine Lücke an ihrer Stelle,
+  die Werte stehen nach Zeit sortiert, und die Infozeile zeigt die neueste Messung.
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
   aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.
 - Datenschutz: Maskierte Adressen (host-…) in Logs, Statistik und Routing-Debug-Paket nutzen jetzt einen
