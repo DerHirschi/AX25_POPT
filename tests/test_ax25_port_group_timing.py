@@ -10,7 +10,7 @@ import unittest
 
 from ax25.ax25_ports.port_group import (PortGroup, RX_NEW, RX_COPY, RX_ECHO, WARN_DOWN, WARN_SILENT,
                                         WARN_LATE_COPY, WARN_LATE_ECHO, SILENT_S, SILENT_MIN_FRAMES,
-                                        TIMING_MIN_SAMPLES)
+                                        TIMING_MIN_SAMPLES, LATE_MAX_S, SUGGEST_DEDUP_MAX_MS)
 
 
 class Clock:
@@ -149,6 +149,54 @@ class TestTiming(unittest.TestCase):
         t = g.timing()
         self.assertEqual((t['members'][2]['late_copy'], t['members'][2]['copy_n']), (0, 0))
         self.assertEqual(warn_codes(g), {(2, WARN_DOWN)})            # link state is no counter
+
+    # ---- review R19e P-S1: L2 repetitions (T1) are no late copies
+    def test_t1_repetition_heard_by_both_is_no_late_copy(self):
+        """ member 2 missed the frame and hears only the repetition of the sender (T1 = 3 s); member 1
+            hears the repetition too: no late copy, the suggestion stays untouched """
+        g = self.group()
+        for i in range(5):
+            raw = b'i-frame-%d' % i
+            self.assertEqual(g.rx_in(raw, 1), RX_NEW)
+            self.clock.now += 3.0                                     # T1, no answer: repeated
+            self.assertEqual(g.rx_in(raw, 2), RX_NEW)                 # member 2 hears it first now
+            self.clock.now += 0.3
+            self.assertEqual(g.rx_in(raw, 1), RX_COPY)                # member 1 hears the repetition too
+            self.clock.now += 10
+        t = g.timing()
+        self.assertEqual((t['members'][2]['late_copy'], t['members'][2]['repeat']), (0, 5))
+        self.assertNotIn((2, WARN_LATE_COPY), warn_codes(g))
+        self.assertEqual((t['suggest']['dedup_ms'], t['suggest']['differs']), (None, False))
+
+    def test_long_t1_repetition_heard_only_once(self):
+        """ member 1 does not hear the repetition: later than LATE_MAX_S it is no late copy either """
+        g = self.group()
+        g.rx_in(b'i-frame', 1)
+        self.clock.now += LATE_MAX_S + 1
+        self.assertEqual(g.rx_in(b'i-frame', 2), RX_NEW)
+        self.clock.now += 10
+        t = g.timing()
+        self.assertEqual((t['members'][2]['late_copy'], t['members'][2]['repeat']), (0, 1))
+        self.assertIsNone(t['suggest']['dedup_ms'])
+
+    def test_repetition_heard_first_by_the_old_member(self):
+        g = self.group()
+        g.rx_in(b'i-frame', 1)
+        self.clock.now += 3.0
+        self.assertEqual(g.rx_in(b'i-frame', 1), RX_NEW)              # repetition, same member: nothing
+        self.clock.now += 0.3
+        self.assertEqual(g.rx_in(b'i-frame', 2), RX_COPY)
+        self.assertEqual(g.timing()['members'][2]['late_copy'], 0)
+
+    def test_suggestion_capped(self):
+        """ real late copies of 4 s (no repetition): suggestion capped, flagged """
+        g = self.group()
+        self.air(g, 3, 4.0, gap=10)
+        t = g.timing()
+        self.assertEqual(t['members'][2]['late_copy'], 3)
+        self.assertEqual(t['suggest']['dedup_ms'], SUGGEST_DEDUP_MAX_MS)
+        self.assertTrue(t['suggest']['capped'])
+        self.assertLessEqual(t['suggest']['echo_ms'], 8000)
 
     def test_new_member_after_update_cfg(self):
         g = PortGroup(dict(primary=1, members=[1, 2]), clock=self.clock)
