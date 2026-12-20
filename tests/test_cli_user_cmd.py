@@ -29,12 +29,12 @@ def link(a, b):
     a.LINK_Connection, b.LINK_Connection = b, a
 
 
-def handler(conns, l4=(), digis=(), conv=()):
+def handler(conns, l4=(), digis=(), conv=(), engine=None):
     port = SimpleNamespace(connections={c.uid: c for c in conns}, digi_rows=lambda: list(digis))
     loconv = SimpleNamespace(user_rows=lambda: list(conv))
     return SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={0: port}),
                            connection_manager=SimpleNamespace(l4_sessions={c.uid: c for c in l4}),
-                           get_routing_engine=lambda: None, get_loConverse=lambda: loconv)
+                           get_routing_engine=lambda: engine, get_loConverse=lambda: loconv)
 
 
 class TestCollect(unittest.TestCase):
@@ -85,6 +85,58 @@ class TestCollect(unittest.TestCase):
         from cli import cli_user_list as U
         self.assertEqual(len(U.user_list(rows, ())), 2)                   # digi not in the short form
         self.assertTrue(any('MD5AAA' in line for line in U.user_list(rows, ('L',))))
+
+    def test_gui_fields(self):
+        # extra fields for the GUI system schema (DEV-GUI, GUI>CLI-3); USER ignores them
+        user = Conn('MD1ABC', via_calls=['MD1DIG'])
+        down = Conn('MD1JKL', port=1, incoming=False)
+        link(user, down)
+        axip = Conn('MD1AXP', port=2, own_port=SimpleNamespace(port_id=2, port_typ='AXIP'))
+        circ = Conn('MD9XYZ', uid='NR-1', incoming=True)
+        loc = LocalSession('MD2BOX', uid='LL-1', incoming=False)
+        loc_user = Conn('MD1KLM')
+        link(loc_user, loc)
+        term = Conn('MD5OUT', incoming=False)
+        fwd = Conn('MD3BBS', incoming=False, bbs_connection=object())
+        digi = dict(src='MD5AAA', dst='MD5BBB', port=0, st='IXF')
+        rows = C.collect(handler([user, down, axip, loc_user, term, fwd], l4=[circ, loc], digis=[digi]),
+                         telnet_ips={'MD1TEL': '192.0.2.9'}, aliases={})
+        rows += C.collect(handler([Conn('MD1TEL')]), telnet_ips={'MD1TEL': '192.0.2.9'}, aliases={})
+        got = {r['up']: (r['uid'], r['digis'], r['path'], r['bbs']) for r in rows}
+        self.assertEqual(got['MD1ABC'], ('AX-MD1ABC', ['MD1DIG'], ['port:0', 'digi', 'port:1'], False))
+        self.assertEqual(got['MD1AXP'][2], ['port:2', 'axip'])
+        self.assertEqual(got['MD9XYZ'][2], ['netrom'])
+        self.assertEqual(got['MD5AAA'][2], ['port:0', 'digi'])
+        self.assertEqual(got['MD1TEL'][2], ['telnet'])
+        self.assertEqual(got['MD1KLM'][2], ['port:0', 'local'])
+        by_uid = {r['uid']: r for r in rows}
+        self.assertEqual(by_uid['AX-MD5OUT']['path'], ['port:0', 'host'])
+        self.assertTrue(by_uid['AX-MD3BBS']['bbs'])
+
+    def test_netrom_user_rows(self):
+        # engine.user_rows() (DEV-NetRom): state, window, counters and RTT of L4 circuits
+        incoming = Conn('MD1ABC', uid='NR-1', incoming=True)
+        user = Conn('MD1DEF')
+        out = Conn('MD9XYZ', uid='NR-2', incoming=False, dest_alias='DBX')
+        link(user, out)
+        rows_l4 = [dict(session=incoming, kind='l4', node='NOD:MD1NOD', user='MD1ABC', st='CON', win=4, rx=0,
+                        tx=2, rtt=1.5, time=60, chain=(), hidden=False),
+                   dict(session=out, kind='l4', node='DBX:MD9XYZ', user='MD1DEF', st='SET', win=4, rx=0,
+                        tx=0, rtt=0.0, time=1, chain=(), hidden=False)]
+        engine = SimpleNamespace(user_rows=lambda: rows_l4, local_stations=lambda: [])
+        rows = C.collect(handler([user], l4=[incoming, out], engine=engine), telnet_ips={})
+        got = {r['up']: r for r in rows}
+        self.assertEqual([got['MD1ABC'][k] for k in ('st', 'win', 'rx', 'tx', 'rtt', 'via')],
+                         ['CON', 4, 0, 2, 1.5, 'NOD:MD1NOD'])
+        self.assertEqual(got['MD1DEF']['state'], 'setup')
+
+    def test_netrom_user_rows_broken(self):
+        def boom():
+            raise RuntimeError('changed interface')
+        incoming = Conn('MD1ABC', uid='NR-1', incoming=True)
+        engine = SimpleNamespace(user_rows=boom, local_stations=lambda: [])
+        rows = C.collect(handler([], l4=[incoming], engine=engine), telnet_ips={})
+        self.assertEqual([(r['up'], r['st'], r['win']) for r in rows], [('MD1ABC', 'CON', None)])
 
     def test_broken_sources(self):
         self.assertEqual(C.collect(SimpleNamespace()), [])

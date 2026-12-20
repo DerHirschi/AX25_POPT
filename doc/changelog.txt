@@ -295,6 +295,8 @@ Optimierung/Änderungen:
   gespeichert. Ein älterer Stand überschreibt dabei nie einen neueren.
 - Handbuch DE/EN/NL: Gliederung mit Kapitel-/Abschnittsüberschriften, Titelseite,
   Inhaltsverzeichnis und Lesezeichen im PDF.
+- Handbuch DE/EN/NL: Kapitel Dual Port sprachlich überarbeitet, Port-Paare und
+  Hinweis am Sekundärport ergänzt, neuer Abschnitt Dual-Port Monitor.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.

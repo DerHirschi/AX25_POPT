@@ -67,6 +67,29 @@ class TestShippedHelpFiles(unittest.TestCase):
                     for sub in meta.subs:
                         self.assertIn(sub, page.subs)
 
+    def test_no_todo_marks(self):
+        # skeletons from tests/cli_gen.py carry 'TODO' until the page is written
+        for path in _help_files():
+            with self.subTest(path=os.path.relpath(path, ROOT)):
+                body = [ln for ln in _read(path).split('\n') if not ln.startswith('#')]
+                self.assertNotIn('TODO', '\n'.join(body))
+
+    def test_generator_skeleton(self):
+        # tests/cli_gen.py: a skeleton passes lint and the syntax/sub checks, but not test_no_todo_marks
+        import cli_gen
+        from cli.cli_help.registry import CliCmd
+        meta = CliCmd('NEWCMD', 3, 'cmd_x', short='New command for the test', subs=('LIST',))
+        for lang in cli_gen.HELP_LANGS:
+            with self.subTest(lang=lang):
+                text = cli_gen.help_skeleton(meta, lang)
+                self.assertEqual([], lint_help(text))
+                page = parse_help(text, 'newcmd.txt')
+                self.assertTrue(page.short)
+                self.assertTrue(page.syntax)
+                self.assertIn('LIST', page.subs)
+                self.assertIn('TODO', text)
+        self.assertEqual([], cli_gen.missing_help())
+
     def test_en_de_same_files(self):
         def rel(lang):
             base = os.path.join(HELP_DIR, lang)
