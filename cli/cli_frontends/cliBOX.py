@@ -254,6 +254,19 @@ class BoxCLI(DefaultCLI):
         get_security().report('bbs_login', self._origin_ip(), kind, port_id=port_id,
                               call=bbs_user_login.base_call(self._to_call), method=pw_type)
 
+    @staticmethod
+    def _login_guard_on() -> bool:
+        """ The security LoginGuard counts BBS logins: security running, switched on, with login_wait.
+            False for an older security, NullSecurity or security.enabled False (review R19g SOLL 2). """
+        sec = get_security()
+        if not getattr(sec, 'active', False) or not callable(getattr(sec, 'login_wait', None)):
+            return False
+        enabled = getattr(getattr(sec, 'engine', None), 'enabled', True)
+        try:
+            return bool(enabled() if callable(enabled) else enabled)
+        except Exception:
+            return False
+
     def _login_wait(self) -> float:
         """ Seconds before the next BBS login may be checked (security LoginGuard per service and
             call, rising after failures; over every way incl. Telnet guests). 0.0 without it. """
@@ -297,11 +310,15 @@ class BoxCLI(DefaultCLI):
 
     def _use_call_lock(self) -> bool:
         """ The per call lock is for radio, where the call is all we know. Over Telnet (also behind a
-            local link) the security system counts per IP; a faked call must not lock out the real
-            user there (review S2). Own station calls are never locked (user decision BBS-28). """
+            local link) the security LoginGuard counts per base call and makes the caller wait instead,
+            so a faked call cannot lock out the real user there (review S2). Without that guard
+            (security off or too old) Telnet gets the call lock as well: fail closed (R19g SOLL 2).
+            Own station calls are never locked (user decision BBS-28). """
         if self._is_own_station():
             return False
-        return self._origin_kind() != 'TELNET'
+        if self._origin_kind() != 'TELNET':
+            return True
+        return not self._login_guard_on()
 
     def _login_gate(self) -> bool:
         """ Central lock: True while the BBS login of this connection is not passed (challenge sent
@@ -321,6 +338,12 @@ class BoxCLI(DefaultCLI):
         self.send_output(text, env_vars=False)
         self.change_cli_state(5)                # no more input
         self._crone_state_index = 100           # Quit State
+
+    def _login_blocked_now(self) -> bool:
+        """ Call lock or security wait running right now (checked again before an answer counts). """
+        if self._use_call_lock() and bbs_user_login.is_locked(self._to_call):
+            return True
+        return self._login_wait() > 0
 
     def _start_user_login(self) -> bool:
         """ True: the challenge went out, the answer comes in _s_user_login.
@@ -354,8 +377,12 @@ class BoxCLI(DefaultCLI):
         res = self._user_login.feed(self._raw_input.decode(self._encoding[0], 'ignore'))
         if res is None:
             return ''
-        ok, rest = res
         pw_type = self._user_login.pw_type
+        if self._login_blocked_now():
+            # Another session failed while this challenge was open: a failure, the answer is not
+            # checked (no oracle) - parallel sessions cannot get around the wait (review R19g SOLL 1).
+            res = (False, '')
+        ok, rest = res
         self._user_login = None
         self.can_sidestop = BoxCLI.can_sidestop
         if not ok:

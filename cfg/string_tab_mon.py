@@ -58,6 +58,9 @@ _DE_EN = {
     'sy_host': ('HOST', 'HOST'),
     'sy_router': ('ROUTER', 'ROUTER'),
     'sy_digi': ('DIGI', 'DIGI'),
+    'sy_rx_echo': ('RX-ECHO', 'RX-ECHO'),
+    'sy_rules': ('Regeln', 'rules'),
+    'sy_all': ('alle', 'all'),
     'sy_security': ('SECURITY', 'SECURITY'),
     'sy_local': ('LOKAL-LINK', 'LOCAL LINK'),
     'sy_bbs': ('BBS / FWD', 'BBS / FWD'),
@@ -213,6 +216,9 @@ _DE_EN = {
 
 _TR_MON = {
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'sy_rx_echo': ('RX-ECHO',) * 9,
+    'sy_rules': ('regels', 'règles', 'pravidla', 'reguły', 'regras', 'regole', 'правила', 'правила', 'reglas'),
+    'sy_all': ('alle', 'tous', 'všechny', 'wszystkie', 'todas', 'tutte', 'все', 'усі', 'todas'),
     'monf_fbar_open': ('Snelfilter openen (Ctrl+Shift+F)', 'Ouvrir le filtre rapide (Ctrl+Maj+F)',
                        'Otevřít rychlý filtr (Ctrl+Shift+F)', 'Otwórz szybki filtr (Ctrl+Shift+F)',
                        'Abrir filtro rápido (Ctrl+Shift+F)', 'Apri filtro rapido (Ctrl+Maiusc+F)',

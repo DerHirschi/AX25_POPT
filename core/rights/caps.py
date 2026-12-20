@@ -45,6 +45,13 @@ CAPS = {
     ('web_bbs', ANY, ANY): Cap('user'),
 }
 
+# User decision N60: rights stay as they are today - no cap by path; a login only decides whether the
+# with_login lists count. Used by the facade (UserDB/rights_manager.py) while CAPS is an option (default off).
+NO_CAPS = {
+    (ANY, ANY, None): Cap('admin'),
+    (ANY, ANY, ANY): Cap('admin', login=True),
+}
+
 # no matching line: guest with the telnet guest's blocks (fail closed)
 DEFAULT_CAP = Cap('guest', deny_tags=TELNET_GUEST_DENY)
 

@@ -96,7 +96,10 @@ class TestUserLogin(unittest.TestCase):
 
 class FakeSecurity:
     """ Like core.security (report, login_wait of the LoginGuard: a wait after 5 failures per call). """
+    active = True
+
     def __init__(self, reports):
+        self.engine = SimpleNamespace(enabled=True)
         self.reports = reports
         self.seen = []                      # (ip, call) of every report
         self.fails = {}
@@ -265,6 +268,43 @@ class TestBoxLogin(unittest.TestCase):
         self.assertFalse(ul.is_locked('MD3USR'))
         self.assertEqual(len(self.reports), 5)                  # the security system counts ...
         self.assertIn('try again in 30 s', self.out(sent))       # ... and the 6th attempt has to wait
+
+    def test_parallel_sessions_cannot_get_around_the_wait(self):
+        """ Review R19g SOLL 1: challenges sent before the 5th failure are not checked afterwards. """
+        boxes = []
+        for _ in range(8):
+            c, sent = self.box()
+            c._connection.own_port.port_kind = 'TELNET'
+            c._s0()
+            self.assertEqual(c.state_index, 15)
+            boxes.append((c, sent))
+        c, sent = boxes[-1]
+        pos = lp.parse_login_prompt(self.out(sent))['baycom']
+        for c, sent in boxes[:-1]:
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.feed(c, 'wrong\r')
+        c, sent = boxes[-1]
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.feed(c, lp.baycom_expected(PW, pos) + '\r')      # right answer, but the wait runs
+        self.assertNotIn('Welcome', self.out(sent))
+        self.assertNotIn(('bbs_login', 'login_ok', {'method': 'BAYCOM'}), self.reports)
+
+    def test_telnet_without_security_gets_the_call_lock(self):
+        """ Review R19g SOLL 2: security switched off -> no endless guessing over Telnet. """
+        self.sec.engine.enabled = False
+        self.sec.login_wait = lambda service, call: 0.0          # like the engine while off
+        for _ in range(ul.LOCK_FAILS):
+            c, sent = self.box()
+            c._connection.own_port.port_kind = 'TELNET'
+            c._s0()
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.feed(c, 'wrong\r')
+        self.assertTrue(ul.is_locked('MD3USR'))
+        c, sent = self.box()
+        c._connection.own_port.port_kind = 'TELNET'
+        with self.assertLogs('PoPT', level='INFO'):
+            c._s0()
+        self.assertIn('Login locked', self.out(sent))
 
     def test_telnet_guest_behind_local_link_has_to_wait(self):
         """ Review R19d: Telnet guest -> C BBS cannot guess the BBS password without end. """

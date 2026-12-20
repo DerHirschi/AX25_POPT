@@ -201,6 +201,8 @@ class TestNoSharedSegments(unittest.TestCase):
         cases = {'demo': self._view(), 'user': self._view(self.USER, self.SEC),
                  'radio': self._view(('KISSSER', 'KISSTCP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-SRV', 'AX25KERNEL',
                                       'AXIP', 'TELNET'))}
+        echo = {'on': True, 'rules': [(0, 1, ()), (1, 0, ()), (0, 2, ()), (3, 0, ())]}     # PRIO 31
+        cases['rx_echo'] = m.build_view(dict(demo_inputs(1000.0, 3), rx_echo=echo), None, lambda k: k)
         for name, v in cases.items():
             for width, height in ((1320, 760), (1050, 700), (800, 450), (1600, 1000)):
                 boxes = SchemaCanvas._layout(None, v, width, height)
