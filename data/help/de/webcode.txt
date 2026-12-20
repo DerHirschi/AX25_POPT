@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (webcode, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Web-Anmeldung per Funk bestätigen
+@syntax WEBCODE <code>
+@see WEB
+Bestätigt eine Anmeldung im BBS-Web. Die Webseite zeigt nach der Anmeldung
+einen Code; diesen hier eingeben. Bestätigt wird immer das Rufzeichen
+dieser Verbindung (die SSID zählt nicht), nie ein eingetipptes.
+Ist für dein Postfach ein Passwort gesetzt, geht das nur nach dem Login.
+Der Code gilt nur kurze Zeit. Ist die Anmeldung per Funk beim Sysop
+abgeschaltet, kommt ein Hinweis.
+Nicht verwechseln mit WEB: das setzt die Webseite in deinem Eintrag.
+Beispiel:
+  WEBCODE 123456
