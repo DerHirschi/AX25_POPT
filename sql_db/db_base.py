@@ -25,14 +25,19 @@ class DBBase:
     # Fallbacks for instances built without __init__ (tests use SQL_Database.__new__); a real instance
     # gets its own lock in _init_base().
     _lock = threading.RLock()
+    _writes_open = threading.Event()      # cleared while an index is built on its own connection (db_index_build)
+    _writes_open.set()
     _tx_depth = 0
     _logTag = "Database: "
     db = None
     error = False
+    MYSQL = False
 
     def _init_base(self):
         self._lock = threading.RLock()    # serialises all access to the shared connection
         self._tx_depth = 0                # > 0 while a transaction() block is open (owned by the lock holder)
+        self._writes_open = threading.Event()
+        self._writes_open.set()
 
     @staticmethod
     def _in_list(values) -> tuple:
@@ -53,24 +58,51 @@ class DBBase:
             lambda db: db.execute_query(query) if data is None else db.execute_query_bin(query, data),
             commit=commit)
 
+    def _insert(self, query: str, data: tuple):
+        """
+        One INSERT with bound values, committed (or part of the open transaction). Returns the new row id,
+        0 if the row was not inserted (duplicate with INSERT OR IGNORE / INSERT IGNORE), None if the DB is off.
+        """
+        return self._call_backend(lambda db: db.execute_insert(query, data), commit=True)
+
+    def _insert_ignore(self) -> str:
+        """ Dialect: INSERT that skips rows violating a UNIQUE key. """
+        return "INSERT IGNORE INTO" if self.MYSQL else "INSERT OR IGNORE INTO"
+
+    def _acquire(self, write: bool):
+        """
+        Takes the lock. A write (outside an open transaction) first waits, without the lock, until no index is
+        being built on a second connection: reads go on meanwhile, writes wait instead of failing with
+        "database is locked" after the busy timeout. The builder closes the gate under the lock.
+        """
+        while True:
+            if write:
+                self._writes_open.wait()
+            self._lock.acquire()
+            if not write or self._tx_depth or self._writes_open.is_set():
+                return
+            self._lock.release()
+
     def _call_backend(self, func, commit=False, default=None):
         """ Runs func(backend) under the lock with the common error handling (see module doc). """
-        with self._lock:
+        self._acquire(write=commit)
+        try:
             if self.db is None:
                 return default
-            try:
-                ret = func(self.db)
-                if commit and not self._tx_depth:
-                    self.db.commit_query()
-                return ret
-            except SQLConnectionError as e:
-                self._connection_lost(e)
-                return default
-            except Exception as e:
-                logger.error(self._logTag + f"query failed: {e}")
-                if not self._tx_depth:
-                    self._rollback()
-                raise
+            ret = func(self.db)
+            if commit and not self._tx_depth:
+                self.db.commit_query()
+            return ret
+        except SQLConnectionError as e:
+            self._connection_lost(e)
+            return default
+        except Exception as e:
+            logger.error(self._logTag + f"query failed: {e}")
+            if not self._tx_depth:
+                self._rollback()
+            raise
+        finally:
+            self._lock.release()
 
     def _connection_lost(self, error):
         logger.error(self._logTag + f"connection lost, database disabled: {error or 'no connection'}")
@@ -96,7 +128,8 @@ class DBBase:
         Holds the lock for the whole block - keep it short, no waiting on the network inside.
         A nested block joins the outer one.
         """
-        with self._lock:
+        self._acquire(write=True)
+        try:
             self._tx_depth += 1
             try:
                 yield
@@ -109,6 +142,8 @@ class DBBase:
                 self._tx_depth -= 1
                 if not self._tx_depth:
                     self._call_backend(lambda db: None, commit=True)
+        finally:
+            self._lock.release()
 
     ############################################
     # Old names (all callers in db_main use them)

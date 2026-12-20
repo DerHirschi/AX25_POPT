@@ -38,6 +38,13 @@ Grundregeln
              und einmal login_fail_series (Runde 3).
   prp        PRP-Login                          eingebaut (S4)
   telnet     Telnet-Server                      DEV-Telnet
+  web_bbs    Webinterface, Bereich BBS (TCP)    DEV-Web (eigener Listener)
+  web_sys    Webinterface, Bereich System (TCP) DEV-Web (eigener Listener)
+             port_id ist eine Zahl (int); ein Listener je Bereich: -1,
+             mehrere Listener eines Bereichs: 0, 1, … (wie Telnet je Port).
+  bbs_login  BBS-Login im BOX-CLI               DEV-BBS (meist Funk, ip '')
+  meshtastic Meshtastic-Textbrücke               DEV-Meshtastic (Node-IDs,
+             keine IP: ip '', Absender im Detail node=, call=)
 
   Neue Dienste: Name in core/security/rules.py KNOWN_SERVICES eintragen
   (TCP-Dienste zusätzlich in TCP_SERVICES), sonst zeigt die GUI ihn nur
@@ -74,7 +81,7 @@ Grundregeln
         not_whitelisted  Client nicht auf der Whitelist
       Gesperrte IPs werden nicht gemeldet, nur gezählt.
 
-  sec.check_data(service, ip, data, expect='any'|'kiss'|'text', port_id=-1) -> bool
+  sec.check_data(service, ip, data, expect='any'|'kiss'|'text'|'http', port_id=-1) -> bool
       Die ersten Bytes einer TCP-Sitzung (8–256 Byte). Ein fremdes
       Protokoll (HTTP, TLS, SSH, SIP, RTSP, Redis, RDP, SMB, MQTT, SOCKS;
       bei expect='kiss' auch Klartext) wird immer als protocol_probe
@@ -87,6 +94,37 @@ Grundregeln
       Packet-Radio-Klartext wie „connect DB0XYZ“, „Get datei“ oder
       „OPTIONS“ allein ist nie ein Treffer.
       Nur einmal je Sitzung aufrufen.
+      expect='http' (Webserver, A2): HTTP-Anfragezeilen und PRI * HTTP/2 sind
+      erwartet, nie ein Treffer. Ein TLS-ClientHello auf einem Klartext-
+      Listener (Besucher tippt https://) ist KEIN protocol_probe: gemeldet
+      als http_bad (reason='tls_on_plain', Regel http_abuse, keine Sperre),
+      Rückgabe False (Sitzung schließen). CONNECT host:port HTTP/1.x ist
+      protocol_probe 'http_connect' (Test auf offenen Proxy). SSH, SIP, RDP,
+      SMB, Redis, MQTT, SOCKS bleiben Treffer. Auf TLS-Listenern mit den
+      entschlüsselten ersten Bytes nach dem Handshake aufrufen.
+
+  client_ip(service, peer_ip, xff=None) -> str       (A4, Reverse-Proxy)
+      from core.security.proxy import client_ip
+      Adresse des Clients für allow/count/report. X-Forwarded-For (Wert
+      oder Liste bei mehrfachem Kopf) zählt nur, wenn peer_ip ein
+      eingetragener Proxy des Dienstes ist (Konfig 'trusted_proxies':
+      {service: [{'net', 'note'}]}). Dann gilt der RECHTESTE Eintrag, der
+      kein eigener Proxy ist – links davon schreibt der Client und kann
+      fälschen. Kaputter Eintrag: Abbruch, letzte sichere Adresse gilt
+      (WARNING im Log, höchstens alle 10 min je Dienst).
+      Eingetragene Proxys stehen immer auf der Schutzliste (nie gesperrt).
+      PFLICHT für den Betreiber (Review R18 S3): Der Proxy muss die Adresse,
+      die er sieht, ANHÄNGEN (nginx: proxy_set_header X-Forwarded-For
+      $proxy_add_x_forwarded_for; HAProxy: option forwardfor; Apache
+      mod_proxy macht es von selbst). Reicht er den Kopf des Clients
+      unverändert durch, wählt der Client seine Adresse selbst; schreibt er
+      Unsinn, zählt jede Anfrage für den Proxy – niemand wird gesperrt.
+      Netze (R18 S2): IPv4 mindestens /16, IPv6 mindestens /48, sonst
+      Fehler (validate) bzw. verworfen (normalize). Weiter als /24 bzw. /64:
+      WARNING beim Übernehmen. Ein Proxy ist ein Rechner, kein Netz.
+      accept() bekommt die Socket-Adresse (den Proxy), allow()/count()/
+      report() je Anfrage die Client-Adresse.
+  sec.is_trusted_proxy(service, ip) -> bool
 
   sec.count(service, ip, rx=0, tx=0, port_id=-1, packets=1)
       Traffic in Bytes. Je Paket/Frame einmal, getrennt nach rx und tx.
@@ -97,6 +135,32 @@ Grundregeln
       löst aber keine IP-Regel aus.
       detail: nur kurze, JSON-fähige Werte (str, int, float, bool).
       Übliche Schlüssel: call, attempt, size, probe, reason.
+
+  sec.login_wait(service, call) -> float          (Review L25)
+      Sekunden, bis der nächste Login-Versuch von call geprüft werden darf
+      (0.0 = jetzt). Gespeist aus report(…, 'login_fail'|'login_ok',
+      call=…) – report_conn tut das –, je (Dienst, Grundrufzeichen ohne SSID;
+      alle SSIDs teilen eine Wartezeit), auch ohne IP
+      (Funk). Nach 5 Fehlversuchen 30 s, je weiterer Fehlversuch doppelt,
+      höchstens 15 min; nach 1 h ohne Fehlversuch vergessen. Wartezeit statt
+      harter Sperre (Rufzeichen sind fälschbar, N43f). Während der Wartezeit
+      den Versuch NICHT prüfen und NICHT als login_fail melden (die Wartezeit
+      würde sonst nie enden). Sysop: snapshot()['login_waits'],
+      admin.login_unlock(service, call) (mit Audit). 0.0, wenn das System aus ist.
+
+  sec.audit(service, action, call='', ip='', **detail)
+      Audit-Kanal (A5): was ein Benutzer in einem Dienst getan hat, z. B.
+      audit('web_sys', 'cfg_set', call=…, ip=…, path='security.rules').
+      Keine Regeln, keine Sperren; wird auch geschrieben, wenn das System
+      ausgeschaltet ist. Archiv data/security/audit_YYYY-MM.jsonl (Aufbewahrung
+      retention_days, Entscheidung 10), höchstens 20000 Sätze am Tag.
+      Logzeile INFO 'Security audit: <dienst> <aktion> by <CALL> from host-…'
+      (Host nur über mask_host). snapshot()['audit']: die letzten 100.
+      Gekürzt: service 32, action 40, call 12 Zeichen, detail höchstens 16
+      Schlüssel und 200 Zeichen je Wert. Schlüssel mit pass, pw, secret,
+      token, cookie, key, hash, salt oder otp werden verworfen – trotzdem nie
+      Geheimnisse übergeben. Löst nie eine Ausnahme beim Aufrufer aus.
+      Lesen: load_archive('audit', …) / iter_archive_newest('audit', …).
 
   Hilfen für AX.25-Verbindungen:
       from core.security import report_conn, conn_ip
@@ -123,6 +187,10 @@ Grundregeln
   login_fail_series  SYS (Baycom)          login_fail_series 1 / 3600 s (warn)
                                              (> 20 Fehlversuche am Stück)
   not_whitelisted    accept()              not_whitelisted 10 / 60 s (warn)
+  http_bad           Webserver, check_data http_abuse     30 / 60 s (warn), nur web_bbs/web_sys
+                                           detail reason: tls_on_plain, bad_request,
+                                           too_large, host, csrf, origin, session …
+  slow_client        Webserver             http_abuse (Kopf nicht in der Gesamtfrist)
   mcast_new_member   MCast                 mcast_new_member 5 / 600 s (aus)
   ip_change          MCast                 – nur Statistik/Hinweis
   call_blocked       ax25Port              – Rufzeichen-Sperrliste, Statistik
@@ -135,6 +203,26 @@ Grundregeln
   banned_hit         Engine                – nur Statistik
   tx_blocked         Engine                – nur Statistik
   manual             Admin                 – manuelle Sperre/Entsperrung
+
+  Werte je Dienst (A3): cfg['rules'][<regel>]['per_service'] = {dienst: {'mode',
+  'count', 'window'[, 'pps', 'pps_window']}}. Jeder Wert ist optional; was fehlt,
+  kommt von der Regel. Ein Dienst mit eigenen Werten hat ein eigenes Zählfenster.
+  Steht 'per_service' in der gespeicherten Konfig, ersetzt es die Vorgaben ganz
+  (so lässt sich eine Vorgabe löschen); fehlt es, gelten die Vorgaben:
+
+    login_fail   web_sys  3 / 3600 s (ban)   Nutzer N47 F2
+                 prp      3 / 3600 s (ban)   wie web_sys (Admin-Zugriff; nur mit IP)
+                 web_bbs 10 / 900 s (warn)   NAT bei Klubs und Mobilfunk
+    http_abuse   web_sys 10 / 60 s (warn)    Nutzer N47 F1
+    flood        web_bbs  2 Anfragen/s über 60 s, web_sys 5/s über 60 s
+                 (der Webserver meldet count(packets=1) je Anfrage)
+
+  flood: Ein Dienst mit eigener Grenze wird je IP für sich gemessen (nur seine
+  Pakete). Die Dienste ohne eigene Grenze zählen je IP zusammen gegen die
+  Regel. Ein AXIP-Partner, der die BBS-Seite öffnet, bleibt so unter der
+  Web-Grenze (Review R18 S1). Admin: set_rule(..., service=<dienst>),
+  drop_rule_service(regel, dienst). Anzeige: SEC RULES, Reiter „Regeln“
+  (Zeile „nur <Dienst>“ unter der Regel).
 
   Modi je Regel: off | warn (nur Alarm) | ban (sperren).
   Entscheidung 2: Vorgabe ist warn; der Nutzer schaltet auf ban. Ausnahme
@@ -185,6 +273,9 @@ Grundregeln
           nur für Zeiträume, die jetzt enden. Abstimmung mit DEV-Statistik.
       sec.load_archive(name, since, until=None, match=None)   blockiert! nur
           im Hintergrund-Thread; name = 'events' | 'hours' | 'actions'
+      sec.iter_archive_newest(name, since, until=None, match=None)   Generator,
+          neueste Datei/Zeile zuerst; der Aufrufer bricht nach seinem Budget ab
+          (Statistik: höchstens 50000 Sätze bzw. 0,15 s für die Hosttabelle)
       sec.admin   → Konfiguration, Regeln, Schutzliste, Whitelists
 
 

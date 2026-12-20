@@ -33,6 +33,12 @@ AXIP_T2_AUTO_MAX = 0.2
 AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
 
 
+def _norm_call(call) -> str:
+    """ 'md2bbb-0 ' -> 'MD2BBB' (compare calls: case and SSID 0 do not count) """
+    call = str(call or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
 class AX25Conn:
     def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
         """ AX25 L3 Connection
@@ -68,26 +74,7 @@ class AX25Conn:
         """ Config new Connection Address """
         #####################################
         ax25_conf = ax25_frame.get_frame_conf()
-        self.axip_add = tuple(ax25_conf.get('axip_add', ()))
-        if rx:
-            self._incoming_conn     = True
-            self.uid                = str(reverse_uid(ax25_conf.get('uid', '')))  # Unique ID for Connection
-            self.to_call_str_add    = str(ax25_conf.get('from_call_str', ''))
-            self.to_call_str        = str(ax25_conf.get('from_call_str', ''))
-            self.my_call_str_add    = str(ax25_conf.get('to_call_str', ''))
-            self.my_call_str        = str(ax25_conf.get('to_call_str', ''))
-            self.my_call            = str(ax25_conf.get('to_call', ''))
-            self.via_calls          = list(ax25_conf.get('via_calls_str', []))
-            self.via_calls.reverse()
-        else:
-            self._incoming_conn     = False
-            self.uid                = str(ax25_conf.get('uid', ''))  # Unique ID for Connection
-            self.to_call_str_add    = str(ax25_conf.get('to_call_str', ''))
-            self.to_call_str        = str(ax25_conf.get('to_call_str', ''))
-            self.my_call_str_add    = str(ax25_conf.get('from_call_str', ''))
-            self.my_call_str        = str(ax25_conf.get('from_call_str', ''))
-            self.my_call            = str(ax25_conf.get('from_call', ''))
-            self.via_calls          = list(ax25_conf.get('via_calls_str', []))
+        self._init_address(ax25_conf, rx)
         """ GUI Stuff """
         self.ch_index: int = 0
         self._my_locator   = POPT_CFG.get_guiCFG_locator()
@@ -330,7 +317,8 @@ class AX25Conn:
         if self._await_disco:
             return False
         if self.ft_obj is not None and not file_trans:
-            return False
+            # #BIN# sender: operator text goes as 'SP\-' chat frames between the file data (ax25_ft)
+            return bool(data) and isinstance(data, (bytes, bytearray)) and self.ft_obj.send_chat(data)
         if not data:
             return False
         if not isinstance(data, (bytes, bytearray)):
@@ -1517,6 +1505,11 @@ class AX25Conn:
 
     # ======= Interconnect Lookup
     def _set_dest_call_fm_data_inp(self, raw_data: b''):
+        # Only on a connection WE built: a node reports the next hop with this line. On an incoming
+        # connection the remote station writes it and would take over the call, the CLI rights, the
+        # user DB entry and the SYS auto login of any other call (finding R17b).
+        if self.is_incoming_conn:
+            return False
         # TODO AGAIN !!
         data = self.rx_buf_last_data + raw_data
         # tmp_raw = bytes(raw_data)
@@ -1601,6 +1594,49 @@ class AX25Conn:
 
     def is_prp_opt_id_in_tx_buff(self, opt_id: int):
         return self._prp_remote.is_prp_opt_id_in_tx_buff(opt_id)
+
+    def _init_address(self, ax25_conf: dict, rx: bool):
+        """ Address part of __init__: calls, path, uid from the first frame (rx: frame of the remote) """
+        self.axip_add = tuple(ax25_conf.get('axip_add', ()))
+        if rx:
+            self._incoming_conn     = True
+            self.uid                = str(reverse_uid(ax25_conf.get('uid', '')))  # Unique ID for Connection
+            self.to_call_str_add    = str(ax25_conf.get('from_call_str', ''))
+            self.to_call_str        = str(ax25_conf.get('from_call_str', ''))
+            self.my_call_str_add    = str(ax25_conf.get('to_call_str', ''))
+            self.my_call_str        = str(ax25_conf.get('to_call_str', ''))
+            self.my_call            = str(ax25_conf.get('to_call', ''))
+            self.via_calls          = list(ax25_conf.get('via_calls_str', []))
+            self.via_calls.reverse()
+            self._requested_call    = None
+        else:
+            self._incoming_conn     = False
+            self.uid                = str(ax25_conf.get('uid', ''))  # Unique ID for Connection
+            self.to_call_str_add    = str(ax25_conf.get('to_call_str', ''))
+            self.to_call_str        = str(ax25_conf.get('to_call_str', ''))
+            self.my_call_str_add    = str(ax25_conf.get('from_call_str', ''))
+            self.my_call_str        = str(ax25_conf.get('from_call_str', ''))
+            self.my_call            = str(ax25_conf.get('from_call', ''))
+            self.via_calls          = list(ax25_conf.get('via_calls_str', []))
+            # the destination our side chose (C command, connect mask, link, program), fixed here
+            self._requested_call    = str(ax25_conf.get('to_call_str', ''))
+
+    @property
+    def requested_call(self):
+        """
+        Destination our side asked for when it built this connection (C command, connect mask, link,
+        program; with a digi path the destination after the digis); None on an incoming connection. A node's '*** connected to X' line changes to_call_str,
+        never this. The CLI compares both (is_requested_call) before it acts on the new call.
+        """
+        return getattr(self, '_requested_call', None)
+
+    def is_requested_call(self, call: str = None) -> bool:
+        """ call (default: the current remote call to_call_str) is the destination we asked for.
+        Case and an SSID -0 do not count. Always False on an incoming connection. """
+        requested = _norm_call(self.requested_call)
+        if not requested:
+            return False
+        return _norm_call(self.to_call_str if call is None else call) == requested
 
     @property
     def is_incoming_conn(self):

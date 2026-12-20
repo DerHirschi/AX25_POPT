@@ -1,8 +1,35 @@
+import threading
+
 from cfg.constant import ONE_WIRE_PATH
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.file_fnc import get_str_fm_file
 from fnc.os_fnc import is_linux, path_exists
+
+
+# W1: measured values live here (runtime only), not in the config ('device_value' of
+# 1wire_cfg is no longer written, so readings do not end up in the autosave).
+_VALUES = {}                # {text variable: value str}
+_VALUES_LOCK = threading.Lock()
+
+
+def set_1wire_value(text_var: str, value):
+    with _VALUES_LOCK:
+        if value is None:
+            _VALUES.pop(text_var, None)
+        else:
+            _VALUES[text_var] = str(value)
+
+
+def get_1wire_value(text_var: str):
+    """ last measured value (str) of a text variable, None before the first reading """
+    with _VALUES_LOCK:
+        return _VALUES.get(text_var)
+
+
+def clear_1wire_values():
+    with _VALUES_LOCK:
+        _VALUES.clear()
 
 
 def is_1wire_device():
@@ -55,7 +82,7 @@ def oneWire_task():
         if not sens_id:
             continue
         try:
-            sens_cfg['device_value'] = str(get_1wire_temperature(sens_id)[0])
+            set_1wire_value(textVar, get_1wire_temperature(sens_id)[0])
         except IndexError:
             logger.warning(f"oneWire_task: IndexError: {textVar}")
             logger.warning(f"oneWire_task: IndexError: {sens_cfg}")

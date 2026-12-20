@@ -2,10 +2,13 @@
 import hashlib
 import hmac
 import os
+import threading
+import time
+import weakref
 
-from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key
+from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_sig
 from cfg.logger_config import logger
-from core.security import report_conn
+from core.security import get_security, report_conn
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
     PRP_OPT_LOGIN_RESP,
@@ -13,6 +16,185 @@ from prp.prp_const import (
     PRP_ACK,
     PRP_NACK,
 )
+
+
+# L1 (DEV-Rechte BESTAND_RECHTE.md): login reflection. Both directions use the same password and the
+# response is SHA256(SHA256(pw) + nonce). An impostor sent our own challenge back to us as its challenge
+# (while we logged in there, e.g. auto login), took our answer and returned it as its response -> login_ok
+# without the password; also across two connections. Without a format change: every challenge we issue
+# is registered for the whole PoPT instance, and our client never answers a challenge we issued.
+# (Binding the role into the hash input changes the login format: comes with the v2 login, N43 f.)
+NONCE_TTL_S  = 600
+NONCE_MAX    = 1024
+
+
+# R19 (KOORDINATION>PRP-28): the registry must not be emptied by a flood of LOGIN requests (over 1024 our
+# old challenge was evicted and could be reflected again). It holds only challenges still pending on a
+# server handler and never evicts one: when full, or too many/too fast for one base call, a new challenge is
+# refused. Answered/replaced challenges are accepted nowhere any more; they stay in a separate list for a while
+# (still refused as reflection), which may be evicted - that is harmless.
+NONCE_PER_CALL = 4         # pending challenges per base call (connections)
+NONCE_RATE     = 10        # challenges per base call ...
+NONCE_RATE_S   = 60.0      # ... within this time
+
+
+def _base_call(call) -> str:
+    return str(call or '').strip().upper().split('-')[0][:10]
+
+
+class _NonceRegistry:
+    """ challenges this PoPT instance issued as server (all PRP connections), while they can be answered """
+    def __init__(self):
+        self._lock   = threading.Lock()
+        self._issued = {}          # nonce -> (expiry (monotonic), base call) - open, never evicted
+        self._used   = {}          # nonce -> expiry - answered/replaced, may be evicted
+        self._rate   = {}          # base call -> [times of the last challenges]
+
+    def _purge(self, now):
+        for n in [n for n, (exp, _c) in self._issued.items() if exp <= now]:
+            del self._issued[n]
+        for n in [n for n, exp in self._used.items() if exp <= now]:
+            del self._used[n]
+        for c in [c for c, times in self._rate.items() if not times or now - times[-1] >= NONCE_RATE_S]:
+            del self._rate[c]
+
+    def issue(self, nonce: bytes, call='') -> str:
+        """ registers a new challenge -> '' or the reason it is refused (nothing is evicted) """
+        now, base = time.monotonic(), _base_call(call)
+        with self._lock:
+            self._purge(now)
+            if len(self._issued) >= NONCE_MAX or (base not in self._rate and len(self._rate) >= NONCE_MAX):
+                return 'too many open logins'
+            if sum(1 for _e, c in self._issued.values() if c == base) >= NONCE_PER_CALL:
+                return 'too many open logins of this call'
+            times = [t for t in self._rate.get(base, ()) if now - t < NONCE_RATE_S]
+            if len(times) >= NONCE_RATE:
+                return 'too many login requests'
+            self._rate[base] = times + [now]
+            self._issued[bytes(nonce)] = (now + NONCE_TTL_S, base)
+            return ''
+
+    def is_ours(self, nonce: bytes) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            self._purge(now)
+            return bytes(nonce) in self._issued or bytes(nonce) in self._used
+
+    def is_open(self, nonce: bytes) -> bool:
+        with self._lock:
+            return bytes(nonce) in self._issued
+
+    def done(self, nonce):
+        """ answered, replaced or connection gone: no server accepts it any more """
+        if nonce is None:
+            return
+        with self._lock:
+            if self._issued.pop(bytes(nonce), None) is not None:
+                self._used[bytes(nonce)] = time.monotonic() + NONCE_TTL_S
+                while len(self._used) > NONCE_MAX:
+                    del self._used[next(iter(self._used))]
+
+
+# L25: failed PRP logins slow the next attempt down. One counter (KOORDINATION>PRP-26): the login wait of
+# the security system, sec.login_wait('prp', call), fed by our login_fail/login_ok reports, shown and lifted
+# by the sysop (SEC WAITS / SEC UNLOCK). Without an active security system the same pattern locally:
+# after FAIL_FREE failures WAIT_BASE s, doubled per failure up to WAIT_MAX s, forgotten after WAIT_FORGET s.
+# A wait, not a hard lock: calls are easy to fake on radio (N43 f).
+FAIL_FREE   = 5
+WAIT_BASE   = 30.0
+WAIT_MAX    = 900.0
+WAIT_FORGET = 3600.0
+WAIT_ENTRIES = 10000
+
+
+def _sec_login_wait(call):
+    """ seconds from the security system, or None if it is not active (then the local fallback counts) """
+    sec = get_security()
+    fnc = getattr(sec, 'login_wait', None)
+    if not getattr(sec, 'active', False) or not callable(fnc) \
+            or not getattr(getattr(sec, 'engine', None), 'enabled', False):
+        return None
+    try:
+        return max(0.0, float(fnc('prp', call)))
+    except Exception as ex:
+        logger.error(f"PRP Auth: login_wait failed: {ex!r}")
+        return None
+
+
+class _LoginWait:
+    """ local fallback, same pattern as the security login wait (per call) """
+    def __init__(self):
+        self._lock  = threading.Lock()
+        self._fails = {}           # call -> [count, time of the last failure]
+
+    @staticmethod
+    def _key(call):
+        return _base_call(call)                  # R19: per base call (all SSIDs)
+
+    @staticmethod
+    def _delay(count) -> float:
+        over = count - FAIL_FREE
+        return 0.0 if over < 0 else min(WAIT_MAX, WAIT_BASE * (2 ** min(over, 30)))
+
+    def _get(self, key, now):
+        rec = self._fails.get(key)
+        if rec is not None and now - rec[1] > max(WAIT_FORGET, self._delay(rec[0])):
+            del self._fails[key]
+            return None
+        return rec
+
+    def wait(self, call) -> float:
+        now = time.monotonic()
+        with self._lock:
+            rec = self._get(self._key(call), now)
+            return 0.0 if rec is None else max(0.0, rec[1] + self._delay(rec[0]) - now)
+
+    def fail(self, call):
+        key, now = self._key(call), time.monotonic()
+        with self._lock:
+            rec = self._get(key, now)
+            if rec is None:
+                if len(self._fails) >= WAIT_ENTRIES and not self._make_room(now):
+                    logger.error(f"PRP Auth: login wait table full, failure of {key} not counted")
+                    return
+                rec = self._fails[key] = [0, now]
+            rec[0] += 1
+            rec[1] = now
+
+    def _make_room(self, now) -> bool:
+        """ R19: only entries without a running wait go (oldest first) - a flood of other calls never
+        lifts the wait of a call """
+        for key in list(self._fails):
+            rec = self._get(key, now)
+            if rec is not None and rec[1] + self._delay(rec[0]) <= now:
+                del self._fails[key]
+            if len(self._fails) < WAIT_ENTRIES:
+                return True
+        return len(self._fails) < WAIT_ENTRIES
+
+    def ok(self, call):
+        with self._lock:
+            self._fails.pop(self._key(call), None)
+
+
+_INSTANCES = weakref.WeakKeyDictionary()      # PoPT core (port_handler) -> (_NonceRegistry, _LoginWait)
+_REG_LOCK  = threading.Lock()
+
+
+def _instance_state(prp_root):
+    """ one nonce registry and fail counter per PoPT instance (all its PRP connections);
+    without a core (tests): one per handler """
+    core = getattr(prp_root, 'port_handler', None)
+    if core is None:
+        return _NonceRegistry(), _LoginWait()
+    with _REG_LOCK:
+        try:
+            state = _INSTANCES.get(core)
+            if state is None:
+                state = _INSTANCES[core] = (_NonceRegistry(), _LoginWait())
+            return state
+        except TypeError:          # not weak-referenceable / not hashable
+            return _NonceRegistry(), _LoginWait()
 
 
 class PRPAuthHandler:
@@ -31,8 +213,10 @@ class PRPAuthHandler:
         # Call speichern zum Abgleich
         self._call          = str(prp_root.to_call_str)
 
-        # Temporäre Auth-Daten
-        self._login_nonce   = None         # Server-seitig: gesendeter Nonce
+        # Temporäre Auth-Daten - L1: getrennt je Rolle (vorher ein gemeinsamer Nonce)
+        self._srv_nonce     = None         # Server: gesendete Challenge
+        self._cli_nonce     = None         # Client: empfangene Challenge
+        self._nonces, self._fails = _instance_state(prp_root)
         self._password_hash = None         # Client-seitig: hash(password)
         self._pending_key   = None         # Client: Signaturschlüssel bis zur Login-Bestätigung
         # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
@@ -108,10 +292,52 @@ class PRPAuthHandler:
     # ===================================================================
     # Interne Logik
     # ===================================================================
+    def _wait_refusal(self):
+        left = _sec_login_wait(self._call)
+        if left is None:
+            left = self._fails.wait(self._call)
+        if left > 0:
+            return f'login wait ({int(left) + 1} s left)'
+        return None
+
+    def _login_refusal(self):
+        """ L25: server checks before a challenge -> None or reason """
+        if not getattr(self._prp_root, 'is_handshake', True):
+            return 'no handshake'
+        wait = self._wait_refusal()
+        if wait:
+            return wait
+        rights = getattr(self._prp_root, 'prp_rights', None)
+        is_blocked = getattr(rights, 'is_blocked', None)
+        if callable(is_blocked):
+            if is_blocked(self._call):
+                return 'blocked'
+        else:
+            allowed = getattr(rights, 'is_remote_access_allowed', None)
+            if callable(allowed) and not allowed(self._call):
+                return 'blocked'
+        return None
+
     def _send_challenge(self):
         """Server: Sendet Nonce als Challenge"""
-        self._login_nonce = os.urandom(16)
-        self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_REQ, tx_flag=False, data=self._login_nonce, prio=True)
+        reason = self._login_refusal()
+        if reason:
+            # SECURITY>PRP-6: no login_fail - nothing was checked (would only lengthen the wait)
+            logger.warning(f"PRP Auth: login request refused: {reason} ({self._prp_root.uid})")
+            self._nonces.done(self._srv_nonce)
+            self._srv_nonce = None
+            self._send_login_ack(False)
+            return
+        self._nonces.done(self._srv_nonce)                   # a new challenge replaces the open one
+        self._srv_nonce = None
+        nonce = os.urandom(16)
+        refused = self._nonces.issue(nonce, self._call)
+        if refused:
+            logger.warning(f"PRP Auth: login request refused: {refused} ({self._prp_root.uid})")
+            self._send_login_ack(False)
+            return
+        self._srv_nonce = nonce
+        self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_REQ, tx_flag=False, data=self._srv_nonce, prio=True)
         logger.debug(f"PRP Auth: Challenge (Nonce) gesendet – UID: {self._prp_root.uid}")
 
     def _receive_challenge(self, nonce: bytes):
@@ -120,13 +346,20 @@ class PRPAuthHandler:
             logger.warning(f"PRP Auth: invalid nonce length ({self._prp_root.uid})")
             return
 
-        self._login_nonce = nonce
+        if self._nonces.is_ours(nonce):
+            # L1: our own challenge comes back as the other side's challenge - never answer it
+            logger.warning(f"PRP Auth: challenge is one we issued ourselves (reflection), not answered "
+                           f"({self._prp_root.uid})")
+            report_conn(self._sec_conn(), 'prp', 'login_fail', reason='reflected challenge')
+            self._cli_nonce = None
+            return
+        self._cli_nonce = bytes(nonce)
         logger.debug("PRP Auth: Challenge (Nonce) empfangen")
 
         # Sofort Response senden
         if self._password_hash:
-            response = hashlib.sha256(self._password_hash + self._login_nonce).digest()
-            self._pending_key = derive_key(self._password_hash, self._login_nonce)
+            response = hashlib.sha256(self._password_hash + self._cli_nonce).digest()
+            self._pending_key = derive_key(self._password_hash, self._cli_nonce)
             self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_RESP, tx_flag=True, data=response, prio=True)
             logger.debug("PRP Auth: Login-Response gesendet")
 
@@ -136,8 +369,19 @@ class PRPAuthHandler:
 
     def _verify_response(self, response: bytes):
         """Server: Prüft Client-Response"""
-        if not self._login_nonce:
+        nonce, self._srv_nonce = self._srv_nonce, None      # one response per challenge
+        if not nonce:
             logger.warning(f"PRP Auth: no nonce for verification ({self._prp_root.uid})")
+            return
+        self._nonces.done(nonce)
+        # R19: the wait also before the check - challenges fetched on several connections before the
+        # failures counted are not checked while the call waits (not counted, nothing was checked)
+        wait = self._wait_refusal()
+        if wait:
+            logger.warning(f"PRP Auth: login response not checked: {wait} ({self._prp_root.uid})")
+            self.admin_sig.set_rx_key(None)
+            self._state_manager.set_own('login_ok', False)
+            self._send_login_ack(False)
             return
 
         server_pw = self._server_password
@@ -150,26 +394,35 @@ class PRPAuthHandler:
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
-            self._login_nonce = None
             return
         pw_hash  = hashlib.sha256(str(server_pw).encode()).digest()
-        expected = hashlib.sha256(pw_hash + self._login_nonce).digest()
+        expected = hashlib.sha256(pw_hash + nonce).digest()
         if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_ok')
-            self.admin_sig.set_rx_key(derive_key(pw_hash, self._login_nonce))
+            self._fails.ok(self._call)
+            self.admin_sig.set_rx_key(derive_key(pw_hash, nonce))
+            if self._remote_signs_at_login():
+                self.admin_sig.require_rx_sig()           # L16: fixed now, not by later version claims
             self._state_manager.set_own('login_ok', True)
             self._send_login_ack(True)
         else:
             logger.warning(f"PRP Auth: Login fehlgeschlagen – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_fail')
+            if _sec_login_wait(self._call) is None:          # the security system counts the report itself
+                self._fails.fail(self._call)
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
 
-        # Aufräumen
-        self._login_nonce   = None
-        self._password_hash = None
+    def _remote_signs_at_login(self) -> bool:
+        get_remote = getattr(self._state_manager, 'get_remote', None)
+        if not callable(get_remote):
+            return False
+        try:
+            return remote_supports_sig(get_remote('stat_identy'))
+        except (AttributeError, KeyError, TypeError):
+            return False
 
     def _send_login_ack(self, success: bool):
         """Server: Sendet ACK/NACK"""
@@ -189,11 +442,13 @@ class PRPAuthHandler:
             self._state_manager.set_remote('login_ok', False)
         # Aufräumen
         self._password_hash = None
-        self._login_nonce = None
+        self._cli_nonce = None
         self._pending_key = None
 
     def _confirm_logout(self):
         """Server: Bestätigt Logout"""
+        self._nonces.done(self._srv_nonce)
+        self._srv_nonce = None
         self._state_manager.set_own('login_ok', False)
         self.admin_sig.set_rx_key(None)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)

@@ -3,8 +3,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
-from cfg.constant import FONT_STAT_BAR, TEXT_SIZE_STATUS, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
+from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact
 from fnc.str_fnc import get_strTab
 
 
@@ -38,6 +39,7 @@ class AX25StatusFrame(ttk.Frame):
         self.ansi_var           = tk.IntVar(self)       # G8
         # ================================
         self._init_ax25status_frame()
+        compact(self)                   # GUI-79 (a): no vertical padding
 
     # ===========================================
     def _init_ax25status_frame(self):
@@ -71,7 +73,7 @@ class AX25StatusFrame(ttk.Frame):
         fg, bg = self._get_colorMap()
         tk.Label(name_f,
                  textvariable=self._status_name_var,
-                 font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                 font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                  foreground=fg,
                  bg=bg,
                  width=10
@@ -79,7 +81,7 @@ class AX25StatusFrame(ttk.Frame):
 
         self._status_status = tk.Label(stat_f,
                                        textvariable=self._status_status_var,
-                                       font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                                       font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                                        bg=bg,
                                        foreground=STAT_BAR_TXT_CLR,
                                        # width=8
@@ -89,7 +91,7 @@ class AX25StatusFrame(ttk.Frame):
         self._status_unack = tk.Label(nack_f,
                                       textvariable=self._status_unack_var,
                                       foreground=STAT_BAR_TXT_CLR,
-                                      font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                                      font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                                       bg=bg,
                                       # width=8
                                       )
@@ -97,14 +99,14 @@ class AX25StatusFrame(ttk.Frame):
 
         tk.Label(vsvr_f,
                  textvariable=self._status_vs_var,
-                 font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                 font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                  bg=bg,
                  foreground=fg
                  ).pack(side='left', anchor='w')
 
         self._status_n2 = tk.Label(n2_f,
                                    textvariable=self._status_n2_var,
-                                   font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                                   font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                                    bg=bg,
                                    foreground=fg,
                                    width=5
@@ -113,28 +115,28 @@ class AX25StatusFrame(ttk.Frame):
 
         tk.Label(t1_f,
                  textvariable=self._status_t1_var,
-                 font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                 font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                  bg=bg,
                  foreground=fg
                  ).pack(side='left', anchor='w')
         # PARM T2
         tk.Label(t2_f,
                  textvariable=self._status_t2_var,
-                 font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                 font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                  bg=bg,
                  foreground=fg
                  ).pack(side='left', anchor='w')
         # RTT
         tk.Label(rtt_f,
                  textvariable=self._status_rtt_var,
-                 font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                 font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                  bg=bg,
                  foreground=fg
                  ).pack(side='left', anchor='w')
 
         tk.Label(t3_f,
                  textvariable=self._status_t3_var,
-                 font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                 font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                  bg=bg,
                  foreground=fg
                  ).pack(side='left', anchor='w')
@@ -142,7 +144,7 @@ class AX25StatusFrame(ttk.Frame):
         self.rx_beep_box = tk.Checkbutton(rx_beep_f,
                                           text="RX-BEEP",
                                           bg=bg,
-                                          font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                                          font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                                           activebackground=bg,
                                           background=bg,
                                           borderwidth=0,
@@ -160,7 +162,7 @@ class AX25StatusFrame(ttk.Frame):
         self.ansi_box = tk.Checkbutton(rx_beep_f,
                                        text="ANSI",
                                        bg=bg,
-                                       font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                                       font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                                        activebackground=bg,
                                        background=bg,
                                        borderwidth=0,
@@ -177,7 +179,7 @@ class AX25StatusFrame(ttk.Frame):
         """
         self._ts_box_box = ttk.Checkbutton(ts_f,
                                        text="T-S",
-                                       #font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                                       #font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                                        #bg=bg,
                                        #borderwidth=0,
                                        #activebackground=bg,

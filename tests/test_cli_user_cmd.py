@@ -1,5 +1,6 @@
 """USER / UDB commands (cli_cmd_userDB.py) and the row collector (cli/cli_user_collect.py)."""
 import re
+import os
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -177,14 +178,26 @@ class TestCollect(unittest.TestCase):
 
 
 class FakeDB:
-    def __init__(self):
-        ent = SimpleNamespace(call_str='MD1ABC', Name='Max', QTH='Musterstadt', LOC='JO40AB', ZIP='', Land='',
-                              PRmail='', TYP='USER', Software='', HTTP='', Distance=12.0,
-                              AXIP=('192.0.2.1', 10093), Email='max@example.org', Info='secret')
-        self.db = {'MD1ABC': ent, 'MD1ABD': SimpleNamespace(call_str='MD1ABD'), 'MD2XYZ': ent}
+    """ Contract of USER_DB.public_info / sysop_info / search (DEV-UserDB R1, 796ffbfc) """
+    PUBLIC = {'MD1ABC': dict(call='MD1ABC', name='Max', qth='Musterstadt', loc='JO40AB', typ='USER',
+                             distance=12.0)}
+    SYSOP = dict(entry='MD1ABC', email='max@example.org', info='secret', rights_level='admin', connects=7,
+                 last_conn='2026-12-19 20:14', blocked=True, axip='192.0.2.1:10093')
 
-    def get_entry(self, call, add_new=False):
-        return self.db.get(str(call).upper().split('-')[0])
+    def __init__(self):
+        self.db = {'MD1ABC': 1, 'MD1ABD': 1, 'MD2XYZ': 1}
+
+    def public_info(self, call):
+        info = self.PUBLIC.get(str(call).upper().split('-')[0])
+        return dict(info, call=str(call).upper()) if info else None
+
+    def sysop_info(self, call):
+        info = self.public_info(call)
+        return dict(info, **self.SYSOP) if info else None
+
+    def search(self, prefix, limit=20):
+        calls = sorted(c for c in self.db if c.startswith(prefix.upper().rstrip('*')))
+        return calls[:limit], len(calls)
 
 
 class TestCommands(unittest.TestCase):
@@ -227,9 +240,69 @@ class TestCommands(unittest.TestCase):
         self.assertIn('MD1ABC MD1ABD', out)
         self.assertNotIn('MD2XYZ', out)
 
+    def test_sysop_line(self):
+        # sysop_info for the sysop: one more line; AXIP and the info text never (readable over radio)
+        for cmd in ('USER', 'UDB'):
+            out = self._call(self._cli(sysop=True), cmd, 'MD1ABC')
+            self.assertIn('BLOCKED  Rights admin  Conn 7  Last 2026-12-19 20:14\r        Mail max@example.org', out)
+            for secret in ('192.0.2.1', '10093', 'secret'):
+                self.assertNotIn(secret, out)
+            self.assertNotIn('Rights', self._call(self._cli(sysop=False), cmd, 'MD1ABC'))
+
+    def test_unknown_call(self):
+        self.assertNotIn('Max', self._call(self._cli(), 'UDB', 'MD9ZZZ'))
+
     def test_box_short_only(self):
         out = self._call(self._cli('BOX'), 'USER', '+')
         self.assertNotIn('L2 Po', out)
+
+
+@unittest.skipUnless(os.path.exists(os.path.join(os.path.dirname(__file__), 'userdb_fixtures.py')),
+                     'needs DEV-UserDB R1 (796ffbfc)')
+class TestGoldenUserDB(unittest.TestCase):
+    """ USER/UDB with the real User-DB and the invented entries of DEV-UserDB (tests/userdb_fixtures.py) """
+    def setUp(self):
+        import tempfile
+        from unittest.mock import patch
+        from userdb_fixtures import write_userdb_fixture, OWN_LOCATOR
+        self._old = os.getcwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(os.chdir, self._old)
+        os.makedirs('data', exist_ok=True)
+        write_userdb_fixture()
+        patcher = patch('UserDB.UserDBmain.POPT_CFG.get_guiCFG_locator', return_value=OWN_LOCATOR)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        from UserDB.UserDBmain import UserDB
+        self.db = UserDB()
+
+    def _out(self, sysop, *params):
+        cli_obj, _sent = make_cli('NODE', sysop=sysop)
+        cli_obj._user_db_cmds._user_db = self.db
+        cli_obj.set_parameter([p.encode() for p in params])
+        return cli_obj._command_set['UDB'][1]()
+
+    def test_public_never_secrets(self):
+        from userdb_fixtures import USERDB_FIXTURE, SECRETS
+        for call in USERDB_FIXTURE:
+            out = self._out(False, call)
+            for secret in SECRETS:
+                self.assertNotIn(secret, out, call)
+        self.assertIn('MD1ABC  Max  Musterstadt  JO40AB', self._out(False, 'MD1ABC'))
+        self.assertIn('Anna', self._out(False, 'MD2XYZ-3'))
+
+    def test_sysop_sees_more_but_no_axip(self):
+        out = self._out(True, 'MD1ABC')
+        self.assertIn('Rights admin', out)
+        self.assertIn('Mail md1abc@example.org', out)
+        for secret in ('192.0.2.17', 'secret-pw', 'auth-secret', 'hash$abc', 'sysop-note'):
+            self.assertNotIn(secret, out)
+        self.assertIn('BLOCKED', self._out(True, 'MD5SYS'))
+
+    def test_search(self):
+        self.assertIn('MD1*: 2 calls', self._out(False, 'MD1*'))
 
 
 if __name__ == '__main__':

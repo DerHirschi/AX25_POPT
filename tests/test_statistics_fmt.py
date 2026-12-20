@@ -13,6 +13,8 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(fmt.fmt_value(1234567, 'count'), '1 234 567')
         self.assertEqual(fmt.fmt_value(2.5, 'count'), '2.5')
         self.assertEqual(fmt.fmt_value(512, 'bytes'), '512 B')
+        self.assertEqual(fmt.fmt_value(1.37, 'number'), '1.4')         # e.g. system load
+        self.assertEqual(fmt.axis_unit('number'), '')
         self.assertEqual(fmt.fmt_value(20480, 'bytes'), '20.0 kB')
         self.assertEqual(fmt.fmt_value(41.26, 'percent'), '41.3 %')
         self.assertEqual(fmt.fmt_value(300, 's'), '5.0 min')

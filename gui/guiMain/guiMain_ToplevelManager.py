@@ -5,7 +5,7 @@ from gui.UserDB.guiUserDBoverview import UserDBtreeview
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
 from gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg import APRS_msg_SYS_PN
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
-from gui.aprs.guiAPRS_wx_tree import WXWin
+from gui.aprs.guiAPRS_wx_win import WXWin
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_center import MSG_Center
 from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
 from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
@@ -33,6 +33,7 @@ from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
 from gui.settings.guiSettingsMain import SettingsMain
 from gui.guiToplevelBase import close_toplevel
+from gui.mesh.guiMeshChat import MeshChatWin
 
 # Windows opened through open_settings_window(); each key has its own slot.
 SETTINGS_WINDOWS = {
@@ -76,6 +77,7 @@ class ToplevelManager:
         self.locator_calc_window    = None
         self.aprs_mon_win           = None
         self.aprs_pn_msg_win        = None
+        self.mesh_chat_win          = None
         self.aprs_pn_msg_frame      = []
         self.userdb_win             = None
         self.userDB_tree_win        = None
@@ -308,6 +310,7 @@ class ToplevelManager:
             'system_schema': (self.schema_win, SystemSchemaWin),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
+            'mesh_chat': (self.mesh_chat_win, MeshChatWin),
 
             # TODO .......
 
@@ -395,6 +398,7 @@ class ToplevelManager:
             self.mon_filter_win,
             self.qso_export_win,
             self.schema_win,
+            self.mesh_chat_win,
         ]:
             if hasattr(wn, 'destroy_win'):
                 wn.destroy_win()

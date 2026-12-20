@@ -11,6 +11,7 @@ Design: berichte/DESIGN_SECURITY_GUI.md (watch strip, event groups, state as a s
 import time
 
 from cfg.popt_config import POPT_CFG
+from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import parse_net
 from core.security.rules import ANY, RULE_DEFS, TCP_SERVICES
@@ -20,7 +21,7 @@ from fnc.str_fnc import get_strTab
 # Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
 _GROUP_LOOK = {'garbage': ('░', 'gray50'), 'probe': ('◇', 'gray75'), 'login': ('✕', ''), 'flood': ('≋', 'gray25'),
                'calls': ('☎', 'gray50'), 'knock': ('○', 'gray12')}
-GROUPS = tuple((group, kinds) + _GROUP_LOOK[group] for group, kinds in EVENT_GROUPS)
+GROUPS = tuple((group, kinds) + _GROUP_LOOK.get(group, ('•', '')) for group, kinds in EVENT_GROUPS)
 GROUP_SYMBOL = {group: sym for group, _k, sym, _st in GROUPS}
 GROUP_STIPPLE = {group: st for group, _k, _sym, st in GROUPS}
 
@@ -45,6 +46,7 @@ MAX_EVENT_ROWS = 2000           # events table (live + archive)
 RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
           '180d': (180 * 86400, 86400)}           # range -> (span, bucket) in seconds
 WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
+PROXY_SERVICES = ('web_bbs', 'web_sys')     # services that can run behind a reverse proxy (A4)
 
 
 def tr(key: str) -> str:
@@ -75,6 +77,16 @@ def fmt_until(until, now, s=tr) -> str:
     if not until:
         return s('sec_permanent')
     return s('sec_until_left').format(fmt_clock(until, now), fmt_duration(max(until - now, 0)))
+
+
+def login_wait_rows(snap: dict, s=tr) -> list:
+    """ [(iid, values, tags)] of the calls that wait after failed logins (L25). iid 'service|call'. """
+    rows = []
+    for ent in (snap or {}).get('login_waits') or []:
+        service, call = ent.get('service', ''), ent.get('call', '')
+        rows.append((f'{service}|{call}', (call, service_label(service, s), str(ent.get('fails', 0)),
+                                           fmt_duration(ent.get('left', 0))), ('garbage',)))
+    return rows
 
 
 def kind_label(kind: str, s=tr) -> str:
@@ -466,6 +478,47 @@ def rule_params(rule_id: str) -> list:
     return base
 
 
+def service_label(service: str, s=tr) -> str:
+    return s(f'sec_svc_{service}') if f'sec_svc_{service}' in STR_TABLE_SECURITY else service.upper()
+
+
+def rule_values(cfg: dict, rule_id: str, service: str = '') -> dict:
+    """ Mode and limits of a rule; with `service` its own values over those of the rule (A3). """
+    ent = ((cfg or {}).get('rules') or {}).get(rule_id) or {}
+    ret = {key: val for key, val in ent.items() if key != 'per_service'}
+    if service:
+        ret.update((ent.get('per_service') or {}).get(service) or {})
+    return ret
+
+
+def set_rule_service_values(ent: dict, service: str, values: dict):
+    """ Store only what differs from the rule, so a later change of the rule still reaches the service. """
+    own = {key: val for key, val in values.items() if ent.get(key) != val}
+    ent.setdefault('per_service', {})[service] = own
+
+
+def rule_rows(cfg: dict, s=tr) -> list:
+    """ [(iid, (rule, mode, limit), tags)] - one row per rule, below it one per service with own values. """
+    rows = []
+    for rule_id in RULE_DEFS:
+        ent = ((cfg or {}).get('rules') or {}).get(rule_id) or {}
+        rows.append((rule_id, _rule_row(rule_values(cfg, rule_id), s(f'sec_rule_{rule_id}'), s)))
+        for service in sorted(ent.get('per_service') or {}):
+            name = s('sec_rule_for_service').format(service_label(service, s))
+            rows.append((f'{rule_id}@{service}', _rule_row(rule_values(cfg, rule_id, service), name, s)))
+    return [(iid, values, tags) for iid, (values, tags) in rows]
+
+
+def _rule_row(ent: dict, name: str, s):
+    limit = s('sec_limit').format(ent.get('count'), ent.get('window'))
+    if 'pps' in ent:
+        limit = s('sec_limit_pps').format(ent['pps'], ent['pps_window'])
+    mode = ent.get('mode', 'off')
+    tag = {'ban': 'login', 'warn': 'garbage', 'off': 'knock'}[mode]
+    sym = {'ban': '⊘', 'warn': '◐', 'off': '○'}[mode]
+    return (name, f'{sym} {s("sec_mode_" + mode)}', limit), (tag,)
+
+
 def merge_cfg(base: dict, edited: dict, current: dict, path: str = ''):
     """ Three-way merge (GUI_LEITFADEN): only what was edited in the window overwrites `current`
         (changes made meanwhile e.g. by the CLI stay). Returns (merged, overwritten_paths). """
@@ -547,7 +600,7 @@ def load_stats(sec, range_key: str, snap_hours: list, now=None) -> dict:
 # ---------------------------------------------------------------------- system schema (DEV-GUI frame)
 # Lines of the schema: transport services (one per registered instance), the radio side ('ax25'),
 # logins/console as one node with a small circle each, and IP clients PoPT does not watch (roadmap S8).
-LOGIN_SERVICES = ('sys_login', 'prp', 'cli')
+LOGIN_SERVICES = ('sys_login', 'prp', 'bbs_login', 'cli')
 RADIO_SERVICE = 'ax25'
 UNWATCHED_CLIENTS = ('kiss_tcp', 'tnc_emu_cl', 'agwpe', 'aprs_is', 'mqtt')   # tnc_emu_cl: port type TNC-EMU-TCP-CL
 # Event kinds a service can produce: decides which rules for all services ('*') matter for its line.
@@ -557,6 +610,9 @@ SERVICE_EVENTS = {
     'mcast': ('crc_error', 'decode_error', 'oversize', 'flood', 'mcast_new_member', 'mcast_notice_limit', 'ip_change'),
     'sys_login': ('login_fail', 'login_fail_series'),
     'prp': ('login_fail',),
+    'bbs_login': ('login_fail',),
+    'web_bbs': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
+    'web_sys': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
     'cli': ('cmd_unknown', 'cmd_denied'),
     'ax25': (),
 }
@@ -581,7 +637,9 @@ def rules_of_service(service: str, cfg: dict) -> list:
                 continue
         else:
             continue
-        ret.append((rule_id, (modes.get(rule_id) or {}).get('mode', base['mode'])))
+        ent = modes.get(rule_id) or {}
+        own = (ent.get('per_service') or {}).get(service) or {}
+        ret.append((rule_id, own.get('mode', ent.get('mode', base['mode']))))
     return ret
 
 
@@ -671,7 +729,8 @@ def line_states(snap: dict, cfg: dict, now=None, s=tr) -> list:
         alarm = 'alert' if alerts_1h else ('busy' if events_1h > BUSY_EVENTS_HOUR else 'calm')
         bans = bans_cnt.get(service, 0) if group != 'unwatched' else 0
         local = reg.get('local') or ()
-        name = s(f'sec_svc_{service}') if group in ('radio', 'login', 'unwatched') else service.upper()
+        named = group in ('radio', 'login', 'unwatched') or f'sec_svc_{service}' in STR_TABLE_SECURITY
+        name = s(f'sec_svc_{service}') if named else service.upper()
         if port_id is not None and port_id >= 0:
             name = f"{name} {s('sec_port_n').format(port_id)}"
         sentence = f"{name}: {s(reason).format(num)}"

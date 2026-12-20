@@ -1,0 +1,5 @@
+# Optional: port type MESHTASTIC only (MESHCORE needs nothing extra).
+# License GPL-3.0 - never bundled with PoPT, installed by the user on demand:
+#   venv/bin/python3 -m pip install -r requirements-meshtastic.txt
+# Guide: doc/meshtastic_install.txt
+meshtastic>=2.3

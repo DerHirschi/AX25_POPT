@@ -4,14 +4,43 @@ import time
 
 from ax25.ax25Error import AX25DeviceFAIL
 from ax25.ax25_ports import AX25DeviceTAB
+# port groups are set from the GUI thread, the reinit threads, closing ports and the start: one at a time
+from ax25.ax25_ports.port_group import GROUP_CHANGE_LOCK as _PORT_GROUP_LOCK
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from cfg.rx_echo_cfg import apply_links
+from core.ext_process.port_link import ensure_ready_safe
 from fnc.str_fnc import get_strTab
 
 # Upper limit for one port to end its thread/device (close_port)
 PORT_CLOSE_TIMEOUT = 10.0
+
+# Port settings only the GUI/CLI read (name, monitor colours): never a port restart
+PORT_DISPLAY_KEYS = ('parm_PortName', 'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg')
+# Results of PortManager.apply_port_cfg()
+PORT_CFG_NONE   = 'none'      # nothing changed
+PORT_CFG_LIVE   = 'live'      # taken over by the running port
+PORT_CFG_REINIT = 'reinit'    # the port must be restarted
+
+
+def multi_ch_slave_ids(port_cfgs: dict, master_id: int) -> list:
+    """ Ids of the Multi-CH TNC slave ports of master_id from the port configs, sorted """
+    out = []
+    for port_id, cfg in (port_cfgs or {}).items():
+        if not isinstance(cfg, dict) or port_id == master_id:
+            continue
+        if cfg.get('parm_kiss_multi_ch', False) and cfg.get('parm_kiss_multi_master', -1) == master_id:
+            out.append(port_id)
+    return sorted(out)
+
+
+def changed_port_keys(old_cfg: dict, new_cfg: dict) -> set:
+    """ Keys whose value differs (missing on one side counts as changed) """
+    old_cfg = old_cfg or {}
+    new_cfg = new_cfg or {}
+    return {key for key in set(old_cfg) | set(new_cfg) if old_cfg.get(key, None) != new_cfg.get(key, None)}
+
 
 class RxEchoVars(object):
     def __init__(self, port_id: int):
@@ -32,6 +61,8 @@ class PortManager:
         self._glb_port_blocking = 1
         """ Thread Garbage Collector """
         self._thread_manager    = popt_handler.thread_manager
+        # one port reinit at a time: a Multi-CH master takes its slaves along (R17 C4)
+        self._reinit_lock       = threading.RLock()
 
     #@property
     #def _is_running(self):
@@ -58,6 +89,9 @@ class PortManager:
         if new_cfg.get('parm_PortTyp', '') not in AX25DeviceTAB.keys():
             logger.info(f'PortManager: Port {port_id} disabled.')
             return False
+        # Managed program behind the port (Direwolf-Port): start it and wait for its KISS port
+        if new_cfg.get('parm_ext_instance', ''):
+            ensure_ready_safe(self._popt_handler, port_id, new_cfg)
         #########################
         # Init Port/Device
         try:
@@ -99,7 +133,67 @@ class PortManager:
         if hasattr(self._popt_handler, 'api'):
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_init', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Port {port_id} Typ: {new_cfg.get('parm_PortTyp', '')} erfolgreich initialisiert.")
+        # port group: the new port object joins its group again (review R16 M1)
+        self._regroup()
         return True
+
+    def apply_port_cfg(self, port_id: int) -> str:
+        """
+        Saved settings of one port -> running port, restart only if really needed (T2, KOORDINATION>CORE-1).
+        Compares POPT_CFG with the config the port runs with (port._port_cfg):
+        - nothing changed -> 'none'
+        - only name/monitor colours -> 'live' (port name set here)
+        - port.reconfigure(new_cfg) answers 'live' -> 'live' (the port takes over the values and
+          stores new_cfg itself; same content again changes nothing)
+        - else -> 'reinit' (the caller starts reinit_port(); not started here, the GUI asks first)
+        No port running (new or failed port) or port disabled -> 'reinit'.
+        A 'live' answer makes the settings window redraw text tags, port names and its tabs
+        (guiPortSettings.save_config -> guiSettingsMain._save_cfg), without a port restart.
+
+        Driver contract for port.reconfigure(new_cfg) -> 'live' | 'reopen' | 'new_object':
+        - it is called in the Tk main thread (settings window), so it must not block
+          (no socket/serial open, no waiting on the port loop, no sleep);
+        - the port loop runs in its own thread at the same time, so taking over the values
+          must be thread-safe (assign whole values / swap the cfg dict, or use the port's lock);
+        - if the change needs blocking work (rebind, reopen device) answer 'reopen' or
+          'new_object' and change nothing: the caller then restarts the port via reinit_port().
+        """
+        port = self.ax25_ports.get(port_id, None)
+        new_cfg = POPT_CFG.get_port_CFG_fm_id(port_id=port_id)
+        if port is None or not new_cfg:
+            return PORT_CFG_REINIT
+        changed = changed_port_keys(getattr(port, '_port_cfg', None), new_cfg)
+        if not changed:
+            return PORT_CFG_NONE
+        if changed.issubset(PORT_DISPLAY_KEYS):
+            self._apply_display_keys(port, new_cfg)
+            logger.info(f"PortManager: port {port_id} display settings taken over live ({sorted(changed)})")
+            return PORT_CFG_LIVE
+        reconfigure = getattr(port, 'reconfigure', None)
+        if callable(reconfigure):
+            try:
+                res = reconfigure(dict(new_cfg))
+            except Exception as ex:
+                logger.error(f"PortManager: port {port_id} reconfigure failed: {ex!r}", exc_info=True)
+                res = None
+            if res == PORT_CFG_LIVE:
+                self._apply_display_keys(port, new_cfg)
+                logger.info(f"PortManager: port {port_id} settings taken over live ({sorted(changed)})")
+                return PORT_CFG_LIVE
+            logger.info(f"PortManager: port {port_id} needs a restart ({res}, {sorted(changed)})")
+            return PORT_CFG_REINIT
+        logger.info(f"PortManager: port {port_id} needs a restart ({sorted(changed)})")
+        return PORT_CFG_REINIT
+
+    @staticmethod
+    def _apply_display_keys(port, new_cfg: dict):
+        port_cfg = getattr(port, '_port_cfg', None)
+        if isinstance(port_cfg, dict):
+            for key in PORT_DISPLAY_KEYS:
+                if key in new_cfg:
+                    port_cfg[key] = new_cfg[key]
+        if hasattr(port, 'portname'):
+            port.portname = new_cfg.get('parm_PortName', port.portname)
 
     def reinit_port(self, port_id: int):
         thread_name = f"reinit_port-{port_id}"
@@ -113,14 +207,36 @@ class PortManager:
         self._popt_handler.api.set_diesel()
 
     def _reinit_port_th(self, port_id: int):
+        with self._reinit_lock:
+            self._reinit_port(port_id)
+
+    def _reinit_port(self, port_id: int):
         if hasattr(self._popt_handler, 'api'):
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_reinit', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Reinit Port {port_id}")
         #self.disco_conn_fm_port(port_id)
+        # Multi-CH TNC: the slaves use the device of the master -> close them first (their DISC still
+        # goes out over the old device), start them again after the new master (R17 C4)
+        slaves = multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), port_id)
+        for slave_id in slaves:
+            if slave_id in self.ax25_ports:
+                logger.info(f"PortManager: Reinit Port {port_id}: closing Multi-CH slave port {slave_id}")
+                self._run_shutdown_steps(slave_id)
+                self.close_port(slave_id)
         self._run_shutdown_steps(port_id)
         self.close_port(port_id)
         time.sleep(1)  # Cooldown for Device
         if not self.init_port(port_id=port_id):
+            return
+        self._start_reinit_port(port_id)
+        for slave_id in slaves:
+            if slave_id not in self.ax25_ports:
+                logger.info(f"PortManager: Reinit Port {port_id}: starting Multi-CH slave port {slave_id}")
+                self._start_reinit_port(slave_id)
+
+    def _start_reinit_port(self, port_id: int):
+        """ After init_port() of a reinit: incoming connections on, pipes (also for Multi-CH slaves) """
+        if port_id not in self.ax25_ports and not self.init_port(port_id=port_id):
             return
         try:
             port = self.ax25_ports[port_id]
@@ -179,11 +295,14 @@ class PortManager:
             if port_id in list(self.ax25_ports.keys()):
                 del self.ax25_ports[port_id]
             # del port
+            # port group: the others go on as a group without this port (review R16 M1)
+            self._regroup()
         # self.sysmsg_to_gui(get_strTab('port_closed', POPT_CFG.get_guiCFG_language()).format(port_id))
         #self.sysmsg_to_gui('Info: Port {} erfolgreich geschlossen.'.format(port_id))
         logger.info(f'PortManager: port {port_id} closed ({round(time.monotonic() - t_start, 1)} s)')
 
     def close_all_ports(self):
+        self._port_groups_ready = False     # shutdown: no regrouping while the ports close
         for k in list(self.ax25_ports.keys()):
             self._popt_handler.api.sysmsg_to_gui(f"Closing Port {k}")
             self.close_port(k)
@@ -283,34 +402,90 @@ class PortManager:
     # =================================
     # Dual Port
     def set_dualPort_fm_cfg(self):
-        dualPort_cfg = POPT_CFG.get_dualPort_CFG()
-        # print(f"dualPort CFG: {dualPort_cfg}")
-        for port_id in self.ax25_ports.keys():
-            self.ax25_ports[port_id].reset_dualPort()
-        for k in dualPort_cfg.keys():
-            cfg = dualPort_cfg.get(k, {})
-            if cfg:
-                prim_port_id = cfg.get('primary_port_id', -1)
-                sec_port_id = cfg.get('secondary_port_id', -1)
-                if not any((
-                    bool(prim_port_id == -1),
-                    bool(sec_port_id == -1),
-                    bool(sec_port_id == prim_port_id),
-                    bool(prim_port_id not in self.ax25_ports.keys()),
-                    bool(sec_port_id not in self.ax25_ports.keys()),
-                )):
-                    self._set_dualPort_PH(cfg)
+        """ Old name (settings window): port groups from the config """
+        return self.set_portGroup_fm_cfg()
 
-    def _set_dualPort_PH(self, conf: dict):
-        if not conf:
-            return False
-        primary_port = self.ax25_ports.get(conf.get('primary_port_id', -1), None)
-        secondary_port = self.ax25_ports.get(conf.get('secondary_port_id', -1), None)
-        if not hasattr(secondary_port, 'set_dualPort'):
-            return False
-        if hasattr(primary_port, 'set_dualPort'):
-            return primary_port.set_dualPort(conf, secondary_port)
-        return False
+    def set_portGroup_fm_cfg(self):
+        """
+        Port groups (before: Dual-Port, DEV-AX25 D1, N35) from POPT_CFG 'portGroup_cfg'. Checked here in
+        the core: only running radio ports, each port in one group only, >= 2 members. An invalid group
+        is logged and its ports work alone; a member that does not run is left out, the others stay a
+        group with the TX lock (review R16 M2). Called again after a port init/close (M1). A group that
+        is already active keeps its PortGroup: TX lock state and statistics stay (S1).
+        Never raises: the start must not stop here (S7).
+        """
+        try:
+            with _PORT_GROUP_LOCK:
+                groups = self._set_port_groups()
+        except Exception as ex:
+            logger.error(f"PortManager: port groups not set: {ex!r}", exc_info=True)
+            return {}
+        self._port_groups_ready = True
+        return groups
+
+    def _set_port_groups(self) -> dict:
+        from ax25.ax25_ports.port_group import PortGroup, validate_groups
+        all_ports = dict(self.ax25_ports)
+        running = {port_id: port for port_id, port in all_ports.items()
+                   if port and (not hasattr(port, '_group_port_running') or port._group_port_running())}
+        port_types = {port_id: getattr(port, 'port_typ', '') for port_id, port in running.items()}
+        warnings = []
+        groups, errors = validate_groups(POPT_CFG.get_portGroup_CFG(), port_types, warnings)
+        for warning in warnings:
+            logger.warning(f"PortManager: {warning}")
+        for error in errors:
+            logger.warning(f"PortManager: {error} - group not active, its ports work alone")
+        in_use = {}
+        for port in all_ports.values():
+            group = getattr(port, 'port_group', None)
+            if group is not None:
+                in_use.setdefault(getattr(group, 'cfg_primary', group.primary), group)
+        active, grouped = {}, set()
+        for key, cfg in groups.items():
+            ports = {port_id: running[port_id] for port_id in cfg['members']}
+            group = in_use.get(key)
+            if group is not None and group.primary != cfg['primary'] and group.primary in ports:
+                stand_in = ports[group.primary]
+                links = len(getattr(stand_in, 'connections', {}) or {}) + \
+                    len(getattr(stand_in, '_digi_connections', {}) or {})
+                if links:
+                    # the configured primary is back, but links run on the stand-in: they would get a
+                    # DM from the new primary. The stand-in stays primary and hands back when it has
+                    # no links any more (AX25Port._group_hand_back, review R17 S-B)
+                    cfg = dict(cfg, primary=group.primary,
+                               members=[group.primary] + [p for p in cfg['members'] if p != group.primary])
+                    logger.info(f"PortManager: port group {key}: port {cfg['cfg_primary']} is back, port "
+                                f"{group.primary} stays primary while it has {links} link(s)")
+            primary = ports[cfg['primary']]
+            if group is None:
+                group = PortGroup(cfg)
+            else:
+                group.update_cfg(cfg)
+            if not hasattr(primary, 'set_portGroup') or not primary.set_portGroup(group, ports):
+                logger.warning(f"PortManager: port group {key} could not be set")
+                continue
+            grouped.update(ports)
+            active[key] = cfg
+            logger.info(f"PortManager: port group {key} active, ports {cfg['members']}, "
+                        f"primary {cfg['primary']}, TX {cfg['tx_mode']}")
+        for port_id, port in all_ports.items():
+            if port_id not in grouped and getattr(port, 'port_group', None) is not None:
+                port._leave_group()
+        return active
+
+    def _regroup(self):
+        """ After a port init/close at runtime: groups again from the running ports (review R16 M1) """
+        if getattr(self, '_port_groups_ready', False):
+            self.set_portGroup_fm_cfg()
+
+    def get_port_groups(self) -> dict:
+        """ {primary port id: PortGroup} of the active port groups (read: snapshot(), station_rows()) """
+        ret = {}
+        for port_id, port in dict(self.ax25_ports).items():
+            group = getattr(port, 'port_group', None)
+            if group is not None and group.primary == port_id:
+                ret[port_id] = group
+        return ret
 
     def get_all_dualPorts_primary(self):
         # Get all Primary Dual Ports
@@ -334,7 +509,16 @@ class PortManager:
     def rx_echo_input(self, ax_frame, receiving_port_id):
         """Opt by Grok3-AI"""
         from_call = ax_frame.from_call.call_str
+        group = getattr(getattr(self, 'ax25_ports', {}).get(receiving_port_id), 'port_group', None)
+        same_group = set(group.members) if group is not None else set()
         for target_port_id in self.rx_echo.keys():
+            if target_port_id in same_group:
+                # one channel: the group would send its own frames again (§2.7, review R16 S8)
+                if receiving_port_id in self.rx_echo[target_port_id].rx_ports:
+                    log_throttled(logger, logging.WARNING, ('rx_echo_group', receiving_port_id, target_port_id),
+                                  f"PortManager: RX-Echo {receiving_port_id} -> {target_port_id} is off: "
+                                  f"both ports are in one port group")
+                continue
             if target_port_id != receiving_port_id:
                 rx_echo_var = self.rx_echo[target_port_id]
                 if receiving_port_id in rx_echo_var.rx_ports:
