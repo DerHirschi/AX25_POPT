@@ -102,6 +102,15 @@ Fixes:
   den letzten Zustand.
 - GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
   beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
+- Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
+  der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
+  ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
+- Ports: Wurde die Systemuhr zurückgestellt (z. B. durch NTP), konnte ein Port bis zu dieser Zeitspanne nichts
+  mehr senden, in einer Portgruppe die ganze Gruppe. Die Sendeverzögerung (TXD, Digi-TXD) nutzt jetzt eine Uhr,
+  die nicht springt.
+- Ports: Gepufferte UI-Frames (z. B. Baken, UI-Pipes) gingen alle in einem Sende-Durchgang raus; „MaxFrame“
+  wirkte darauf nicht. Jetzt gehen höchstens MaxFrame UI-Frames je Durchgang raus, wie beim Digi-Puffer.
+  Verbindungs-Frames können dazwischen gesendet werden.
 - Portgruppe: Fielen zwei Ports einer Gruppe gleichzeitig aus (z. B. derselbe TNC-Rechner), konnten beide
   Port-Threads für immer hängen bleiben. Das Speichern der Gruppen wartet nicht mehr auf einen Port, dessen
   Senden hängt. Kommt der eigentliche Primärport zurück, während über den Ersatz-Port noch Verbindungen laufen,
