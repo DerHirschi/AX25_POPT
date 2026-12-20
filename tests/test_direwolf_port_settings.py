@@ -166,6 +166,108 @@ class TestModel(_Files):
         self.assertIn('dw_grp_prog', STR_TABLE)
 
 
+class TestStage2Model(_Files):
+    """ N64: conf_mode 'popt' in the form; MYCALL and KISSPORT from the port """
+    def port(self, calls=('MD1ABC',), tcp=10095):
+        return port_cfg(1, 'KISSTCP', ('127.0.0.1', tcp), parm_StationCalls=list(calls), parm_ext_instance='dw-port1')
+
+    def popt_form(self, **kw):
+        form = dm.dw_form(self.inst(conf=''))
+        form['conf_mode'] = 'popt'
+        form.update(kw)
+        return form
+
+    def test_form_roundtrip(self):
+        inst = self.inst(conf_mode='popt', gen=dm.dwc.new_gen(modem=9600, ptt_type='gpio', ptt_gpio=4,
+                                                            ptt_invert=True))
+        form = dm.dw_form(inst)
+        self.assertEqual((form['conf_mode'], form['g_modem'], form['g_ptt_type'], form['g_ptt_gpio']),
+                         ('popt', '9600', 'gpio', '4'))
+        self.assertIs(form['g_ptt_invert'], True)
+        back, errors = dm.instance_from_form(form, self.port())
+        self.assertEqual(errors, [])
+        self.assertEqual(back['gen']['modem'], 9600)
+        self.assertEqual(back['gen']['mycall'], 'MD1ABC')
+        self.assertEqual(back['kiss_port'], 10095)
+
+    def test_default_mode_own(self):
+        form = dm.dw_form(self.inst())
+        self.assertEqual(form['conf_mode'], 'own')
+        inst, errors = dm.instance_from_form(form, self.port())
+        self.assertEqual((inst['conf_mode'], inst['kiss_port'], errors), ('own', 0, []))
+
+    def test_own_mode_ignores_broken_gen(self):
+        form = dm.dw_form(self.inst())
+        form['g_txdelay'] = 'abc'
+        inst, errors = dm.instance_from_form(form, self.port())
+        self.assertEqual(errors, [])
+        self.assertEqual(inst['gen']['txdelay'], 30)
+
+    def test_popt_number_error(self):
+        _inst, errors = dm.instance_from_form(self.popt_form(g_txdelay='3.5'), self.port())
+        self.assertIn(('dw_g_txdelay', 'tn_err_number', ()), errors)
+
+    def test_check_maps_gen_fields(self):
+        inst, _ = dm.instance_from_form(self.popt_form(g_adevice='a b'), self.port(calls=()))
+        errors, _w = dm.check_instance(inst)
+        fields = {f for f, _k, _a in errors}
+        self.assertIn('dw_g_adevice', fields)
+        self.assertIn('dw_g_mycall', fields)
+        for field in fields:
+            self.assertIn(field, dm.FIELD_LABELS)
+
+    def test_collect_popt_needs_no_conf(self):
+        inst, errors = dm.instance_from_form(self.popt_form(), self.port())
+        self.assertEqual(errors, [])
+        self.assertEqual(dm.check_instance(inst)[0], [])
+
+    def test_save_instance_with_port(self):
+        store = SimpleNamespace(data=[])
+        store.get_ext_process_cfg = lambda: [dict(i) for i in store.data]
+        store.set_ext_process_cfg = lambda lst: setattr(store, 'data', lst)
+        self.assertTrue(dm.save_instance(dict(direwolf=self.popt_form()), cfg=store, port_cfg=self.port()))
+        self.assertEqual(store.data[0]['conf_mode'], 'popt')
+        self.assertEqual(store.data[0]['kiss_port'], 10095)
+        self.assertFalse(dm.save_instance(dict(direwolf=self.popt_form()), cfg=store, port_cfg=self.port()))
+        self.assertTrue(dm.save_instance(dict(direwolf=self.popt_form(g_modem='9600')), cfg=store,
+                                         port_cfg=self.port()))
+
+    def test_preview(self):
+        text, errors = dm.gen_preview(self.popt_form(), self.port())
+        self.assertEqual(errors, [])
+        self.assertIn('MYCALL MD1ABC', text)
+        self.assertIn('KISSPORT 10095', text)
+        text, errors = dm.gen_preview(self.popt_form(), self.port(calls=()))
+        self.assertEqual(text, '')
+        self.assertTrue(any('mycall' in e for e in errors))
+        self.assertTrue(dm.gen_preview(self.popt_form(g_arate='x'), self.port())[1])
+
+    def test_hints_popt(self):
+        keys = [k for _t, k, _a in dm.conf_hints(dict(conf_mode='popt', g_ptt_type='none'), self.port())]
+        self.assertEqual(keys, ['dw_hint_gen', 'dw_hint_ptt_vox'])
+        keys = [k for _t, k, _a in dm.conf_hints(dict(conf_mode='popt', g_ptt_type='gpio', g_ptt_gpio='17'),
+                                                 self.port(calls=()))]
+        self.assertEqual(keys, ['dw_hint_gen', 'dw_hint_gen_nocall', 'dw_hint_gpio'])
+
+    def test_port_helpers(self):
+        self.assertEqual(dm.port_mycall(dict(parm_StationCalls=['md2xyz-1'])), 'MD2XYZ-1')
+        self.assertEqual(dm.port_mycall(None), '')
+        self.assertEqual(dm.port_tcp(dict(parm_PortParm=('127.0.0.1', '10094'))), 10094)
+        self.assertEqual(dm.port_tcp(dict(parm_PortParm=('127.0.0.1', 'x'))), 0)
+        self.assertEqual(dm.audio_choices([('plughw:1,0', 'USB')]), ['plughw:1,0'])
+
+    def test_strings_complete(self):
+        keys = set(STR_TABLE_DIREWOLF)
+        for key in list(dm.FIELD_LABELS.values()) + ['dw_mode_own', 'dw_mode_popt', 'dw_grp_gen', 'dw_g_scan',
+                                                     'dw_hint_gen', 'dw_hint_gen_nocall', 'dw_hint_ptt_vox',
+                                                     'dw_audio_not_found', 'dw_audio_failed', 'dw_audio_none',
+                                                     'dw_audio_found', 'dw_preview_errors', 'dw_g_preview'] + \
+                [f'dw_ptt_{t}' for t in dm.dwc.PTT_TYPES]:
+            if key.startswith('dw_'):
+                self.assertIn(key, keys)
+                self.assertEqual(len(STR_TABLE_DIREWOLF[key]), 11, key)
+
+
 class TestSyncInstance(_Files):
     def test_replace_on_change_only(self):
         mgr = ExtProcessManager(probe=lambda h, p: False, popen=MagicMock())
@@ -457,6 +559,48 @@ class TestView(_Files):
             self.view._end_leftover()
         self.view._busy.join(5)
         self.assertEqual(self.mgr.calls, [('end_leftover', 'dw-port1')])
+
+    def test_mode_switch_shows_gen_frame(self):
+        self.assertFalse(self.view.gen_frame.winfo_manager())
+        self.assertEqual(str(self.view._conf_entry.cget('state')), 'normal')
+        self.view._vars['conf_mode'].set('popt')
+        self.view._update_mode()
+        self.assertEqual(self.view.gen_frame.winfo_manager(), 'grid')
+        self.assertEqual(str(self.view._conf_entry.cget('state')), 'disabled')
+        texts = [c.cget('text') for c in self.view._hint_frame.winfo_children()]
+        self.assertTrue(any('data/ext_process' in t for t in texts))
+        form = {}
+        self.view.sync(form)
+        self.assertEqual(form['conf_mode'], 'popt')
+        self.assertEqual(form['g_modem'], '1200')
+        self.view._vars['conf_mode'].set('own')
+        self.view._update_mode()
+        self.assertFalse(self.view.gen_frame.winfo_manager())
+
+    def test_show_audio(self):
+        self.view.show_audio([('plughw:1,0', 'USB Audio')], '')
+        self.assertEqual(list(self.view._adevice.cget('values')), ['plughw:1,0'])
+        self.assertIn('plughw:1,0: USB Audio', self.view._audio_label.cget('text'))
+        self.view.show_audio([], 'not_found')
+        self.assertIn('arecord', self.view._audio_label.cget('text'))
+
+    def test_scan_audio_thread(self):
+        from gui.settings.port_settings import direwolf_views as dv
+        with patch.object(dv.dwc, 'list_audio_devices', return_value=([('plughw:2,0', 'X')], '')):
+            self.view._scan_audio()
+            self.view._audio_th.join(5)
+        self.view._scan_done()
+        self.assertIsNone(self.view._audio_th)
+        self.assertEqual(list(self.view._adevice.cget('values')), ['plughw:2,0'])
+
+    def test_preview_window(self):
+        self.fake_tab.port_setting.update(parm_StationCalls=['MD1ABC'], parm_PortParm=('127.0.0.1', 10095))
+        self.view._vars['conf_mode'].set('popt')
+        self.view._preview()
+        win = self.view._preview_win
+        text = [c for c in win.winfo_children() if c.winfo_class() == 'Text'][0].get('1.0', 'end')
+        self.assertIn('KISSPORT 10095', text)
+        win.destroy()
 
     def test_double_click_one_thread(self):
         self.view._refresh()

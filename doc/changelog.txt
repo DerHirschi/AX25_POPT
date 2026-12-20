@@ -173,10 +173,17 @@ Neu:
 - Statistikfenster: neuer Bereich „Mesh (Meshtastic)“ für Meshtastic- und MeshCore-Ports: Zähler seit Start je
   Port (Textnachrichten, AX.25 empfangen/gesendet, verworfen, abgelehnt) und die gehörten Knoten. Den Verlauf je
   Stunde (Nachrichten, verschiedene Knoten) gibt es, sobald der Mesh-Port Stundenzähler führt.
+- Statistikfenster: neuer Bereich „Dateiübertragung“: Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP,
+  DIDADIT …) und Richtung, fertig/abgebrochen/Fehler, Bytes, je Stunde und seit Start, dazu die Gründe für
+  Abbrüche und Ablehnungen. Keine Dateinamen. Zählt, sobald die Dateiübertragung ihr Ende meldet.
+- Statistikfenster: neuer Bereich „TNC-Emulator“ für TNC2-EMU-Ports: Client verbunden, Modus, belegte Kanäle,
+  Frames und Bytes zum/vom Client, verworfene und abgewiesene. Verlauf je Stunde, sobald der Port Stundenzähler
+  führt. Nichts vom Client selbst (keine Adresse).
 - Statistikfenster: neuer Bereich „Portgruppen“. „Ports der Gruppe“ zeigt je Port, wie viel er empfangen hat,
   was er zuerst hatte, Doppel, Echos und was nur dieser Port gehört hat (lohnt sich die Antenne?). „Gehört auf“
   zeigt je Station, auf welchem Port sie wie oft und wann zuletzt gehört wurde und über welchen Port PoPT ihr
-  sendet. Nur Stand jetzt (seit Start bzw. 24 h), kein Verlauf. Summenzeilen der Tabellen sind übersetzt.
+  sendet. Die Ansicht „Verlauf je Port“ zeigt je Stunde (48 h), wie viel jeder Port empfangen, zuerst und
+  allein gehört hat. Summenzeilen der Tabellen sind übersetzt.
 - Statistik-Hub (für Entwickler): hub.lookup() liefert wie cached() das letzte Ergebnis und dazu, ob noch ein
   Rückruf kommt; Fenster brauchen dann keine Fristen für ausstehende Aufträge.
 - Die übrigen Diagrammfenster (alter APRS-Wetterplot, Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
@@ -288,9 +295,14 @@ Neu:
 - Direwolf-Port: Läuft Dire Wolf nach einem Absturz oder einem Neustart von Hand wieder, werden die
   zugehörigen Ports neu initialisiert (vorher blieb die KISS-Verbindung tot). Importierte externe Programme
   starten nie von selbst (Autostart aus, Hinweis nach dem Import).
+- PRP-Admin: Externe Programme (z. B. Dire Wolf) aus der Ferne: Zustand ansehen sowie Starten, Stoppen und
+  Neu starten nach Namen. Nur für die Stufe „admin“ und nach dem PRP-Login. Pfade, Argumente und
+  Einstellungen sind aus der Ferne weder sichtbar noch änderbar.
 - Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
   Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
   nach der Einheiten-Einstellung.
+- Statistik: Die Übersicht zeigt die Kennzahl "APRS-Pakete (10 min)". APRS-Wetter steht nicht im
+  Statistikfenster, sondern im Wetterfenster.
 - APRS-Wetterdaten: Werden jetzt nach 365 Tagen gelöscht (einstellbar, 0 = nie); das Löschen läuft im Nachtjob.
 - APRS-Wetterstationen: Neues Fenster mit der Stationsliste oben und den Graphen der gewählten Station unten
   (Temperatur mit Taupunkt, Druck, Wind/Böen/Richtung, Regen, Feuchte, Helligkeit; je Graph ein- und ausblendbar,
@@ -325,7 +337,29 @@ Neu:
   run (PID n)" (Prüfung über PID, Startzeit und Programmname; nur Linux). PoPT nutzt ihn und beendet ihn nicht
   von selbst. In den Port-Einstellungen erscheint dann der Knopf "Alte Instanz beenden" (nur lokal, mit Rückfrage;
   PID, Startzeit und Programmname werden direkt davor erneut geprüft, dann SIGTERM an genau diese PID).
+- Direwolf-Port (Stufe 2): Unter "Konfiguration" wahlweise "Eigene direwolf.conf" (wie bisher, Standard) oder
+  "Von PoPT erzeugen". Dann schreibt PoPT data/ext_process/<Instanz>/direwolf.conf aus den Feldern Audiogerät
+  ("Geräte suchen" listet die Aufnahmegeräte über arecord -l), Abtastrate, Modem, PTT (Standard: keine/VOX;
+  serielle Leitung, GPIO, CM108), DCD-GPIO, TXDELAY/TXTAIL/SLOTTIME/PERSIST/DWAIT, Vollduplex, FX.25/IL2P.
+  MYCALL ist das erste Rufzeichen des Ports, KISSPORT dessen TCP-Port. Nichts Sendendes (kein Digipeater,
+  keine Baken, kein IGate). Eine Datei, die nicht von PoPT stammt, wird nie überschrieben. Vorschau vor dem
+  Speichern; geänderte Werte starten Dire Wolf und den Port nach dem Speichern neu. Ein Kanal je Instanz.
+- BBS-Forward ohne FBB-Modus (W0RLI/MBL, z. B. XRouter, BPQ): Hat die SID des Partners kein „F“, forwardet
+  PoPT jetzt eine Mail je Vorgang (SP/SB, OK/NO/REJ/LATER, Text mit ^Z, Prompt „>“, Rückwärts-Forward mit
+  „F>“), senden und empfangen. Bisher brach PoPT mit „no mode F“ ab. Je Partner einstellbar (Forward-
+  Einstellungen „Forward-Verfahren“): AUTO (ab Werk, FBB wenn der Partner F anbietet), FBB oder W0RLI. Im
+  W0RLI-Modus gehen alle Mails als Text, auch wenn für den Partner der Binärmodus an ist.
+- BBS-Forward mit S&F-Passwort wie OpenBCM (BAYCOM oder MD5, je Partner, ab Werk aus): Passwort ist das
+  BBS-Passwort des Partners in der UserDB. Die gerufene Box hängt die Abfrage an ihre SID, die rufende
+  antwortet hinter ihrer SID; falsch: „*** pw failure“ und Trennung. Fehlversuche zählen beim Dienst
+  BBS-Login der Sicherheit.
+- BBS: Forward über NET/ROM-L4 je Partner annehmbar (Forward-Einstellungen, ab Werk aus).
+- BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
+  gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 Fixes:
+- BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
+  Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
+- BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.
 - PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
   keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
   mit [EAX].
@@ -341,6 +375,13 @@ Fixes:
 - APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
   jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
   (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
+- Ports im Leerlauf sparsamer: Die Port-Schleife lief auch ohne Verkehr 1000-mal je Sekunde. Nach 50 leeren
+  Runden pausiert sie jetzt 10 ms statt 1 ms, bei Empfang oder Senden sofort wieder 1 ms. Ein AXIP-Port
+  ohne Verkehr braucht damit etwa 1 % statt 6 % CPU. Ein Frame aus der Ruhe heraus geht dadurch höchstens
+  10 ms später auf Sendung (TXD liegt meist bei einigen hundert ms).
+- Empfang schneller: Je empfangenem Frame wurde die Frame-Beschreibung komplett tief kopiert, in der
+  Portgruppe sogar zweimal. Ein Frame kostet jetzt etwa die Hälfte der Rechenzeit, in der Portgruppe mit
+  drei Mitgliedern weniger als die Hälfte (Messung S7: 550 → 240 µs je Frame mit 3 Empfängen).
 - Portgruppe, Funkverhalten geändert: Die Sende-Sperre (nur ein Mitglied sendet) hält jetzt auch auf
   belegtem Kanal. Ein TNC hält Frames zurück, solange er einen Träger hört (DCD), oft weit länger als
   geschätzt; bisher lief die Sperre dann ab und ein zweites Mitglied sendete gleichzeitig (Simulation:
@@ -360,6 +401,16 @@ Fixes:
   panels.py). Auch fehlende, ungültige (NaN/unendlich) oder unpassende Werte bringen kein Diagramm, keine
   Kachel und keine Tabelle mehr zum Absturz; ein Diagramm, das trotzdem scheitert, bleibt leer, das Fenster
   läuft weiter.
+- PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
+  keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
+  mit [EAX].
+- APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
+  Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
+  (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
+  BBS, Node und Sysop auf der Karte zeigen jetzt ihr Icon statt des Ersatz-Icons.
+- APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
+  jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
+  (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
@@ -652,6 +703,10 @@ Fixes:
   Luftfeuchte, freiem Speicher/Platz, Systemlast und GPIO-Eingängen (je Minute, Stunde, Tag, mit min–max) und
   die aktuellen Werte. PoPT behält den Minutenverlauf 48 Stunden und den Stundenverlauf 400 Tage.
   Gespeichert wird er im Autosave-Takt und beim Beenden in data/automation/sensor_history.json.
+- GPIO/Automation: Die Alarm-Ausgänge der GPIO-Einstellungen (DX, Verbindung, PMS, APRS, //BELL) laufen jetzt
+  im neuen Regel-Kern. Blinken, Halten und Takt verhalten sich wie bisher. Nach dem Beenden schaltet keine Regel
+  einen Pin wieder ein. Eigene Regeln (Auslöser → Bedingung → Aktion) kann der Kern schon ausführen; die Eingabe im
+  GUI folgt. Alles, was auf Funk sendet, läuft über eine Sendebremse, die sich nicht abschalten lässt.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
@@ -1049,6 +1104,8 @@ Optimierung/Änderungen:
   EAX/DAMA.
 - Handbuch (DE/EN/NL): neue Kapitel „Converse“ (Befehle, Host-Links mit CONV C/H/R/S) und „Logdateien“ (Dateien,
   Aufbau einer Zeile, Stufen, Datenschutz, Einstellungen); Abschnitt „Telnet-Port“ mit drei Bildern.
+- Handbuch (DE/EN/NL) auf 2.127.37: APRS-Monitor mit den Reitern Details und Analyse, Overlay-Symbole, IGate-Regel;
+  Statistik-Bereich Sicherheit mit „Protokoll“; Werkzeugleiste in allen Diagrammfenstern; Konsolenbefehl MESH; Ton ohne GUI.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
@@ -1077,6 +1134,8 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- PRP-Fernwartung: Endet eine Verbindung (AX.25 oder NET/ROM), meldet sich ihr Log-Stream sofort ab. Bisher
+  sammelte er noch eine Weile Logzeilen für die beendete Sitzung.
 - Logs: Logbuch, BBS-, Admin- und NetRom-Verkehrslog werden jetzt als UTF-8 geschrieben. Bisher gingen unter
   Windows Zeilen mit Zeichen außerhalb der Systemcodepage (z. B. kyrillische Betreffs) verloren.
 - Sound: Abgebrochene Abspieler und Stimmen werden sauber beendet, es bleiben keine toten Prozesse zurück.

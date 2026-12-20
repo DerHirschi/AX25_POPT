@@ -5,17 +5,18 @@ TNCs with DCD and p-persistence, delays, losses and collisions on a virtual cloc
 
 S1 three receivers, 20 kB each way          S4 SDR member (rx_only) with 1.2 s latency
 S2 B heard better on member 1/2 in turns    S5 the TNC of the member in use dies silently
-S3 B connects to A over 3 receivers         S8 busy channel: link on member 2, beacons on member 1
-Not here: S6 (digi through the group, needs the core's digi) and S7 (load), see the report.
+S3 B connects to A over 3 receivers         S6 A is a digi: UI frames of B heard on 3 members
+S8 busy channel: link on member 2, beacons on member 1
+Not here: S7 (load), see the report.
 Calls are free inventions (MD<n>xxx).
 """
 import unittest
 from collections import Counter
 from unittest import mock
 
-from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_l2.ax25dec_enc import AX25Frame, Call
 from ax25.ax25_ports import port_group as pg
-from portgroup_sim import CALL_A, GroupSim
+from portgroup_sim import CALL_A, GroupSim, decode
 
 
 def data(n, seed):
@@ -135,6 +136,43 @@ class TestS5MemberDiesSilently(unittest.TestCase):
                                           or sim.a.closed or sim.b.closed, max_s=1500))
             self.assertFalse(sim.a.closed or sim.b.closed)             # before: N2, link lost
             self.assertEqual((bytes(sim.b.rx_data), bytes(sim.a.rx_data)), (data(6000, 1), data(3000, 2)))
+
+
+class TestS6Digi(unittest.TestCase):
+    DIGI = 'MD1DIG'
+
+    def ui(self, i):
+        f = AX25Frame()
+        f.from_call.call = 'MD2BBB'
+        f.to_call.call = 'MD3CCC'
+        via = Call()
+        via.call = self.DIGI
+        f.via_calls = [via]
+        f.ctl_byte.cmd = True
+        f.ctl_byte.UIcByte()
+        f.payload = f'ui {i:02d} '.encode() + b'y' * 40
+        f.encode_ax25frame()
+        return bytes(f.data_bytes)
+
+    def test_each_frame_digipeated_once(self):
+        for seed in (1, 2, 3):
+            hear = {1: dict(p=0.9), 2: dict(p=0.9, delay=0.05), 3: dict(p=1.0, delay=0.3)}
+            with GroupSim(seed=seed, a_calls=False, digi_call=self.DIGI, hear_b=hear) as sim:
+                sim.b = None                                           # no link, digi traffic only
+                for i in range(20):
+                    sim.medium.radios['B'].send(self.ui(i))
+                    sim.run_for(4)
+                sim.run_for(10)
+                log = sim.medium.log
+                a_tx = [t for t in log if t.sender.startswith('A')]
+                rep = Counter(bytes(decode(t.raw).payload[:5]) for t in a_tx)
+                self.assertTrue(all(decode(t.raw).via_calls[0].c_bit for t in a_tx))     # H bit set
+                self.assertEqual(max(rep.values()), 1)                 # 3 receptions, one repeat
+                clean = [bytes(decode(t.raw).payload[:5]) for t in log if t.sender == 'B'
+                         and not any(o.start < t.end and t.start < o.end for o in a_tx)]
+                self.assertGreater(len(clean), 10)
+                self.assertTrue(set(clean) <= set(rep), seed)          # every frame heard clean is repeated
+                self.assertEqual(sim.members_on_air_together(), 0)
 
 
 class TestS8BusyChannel(unittest.TestCase):

@@ -225,3 +225,21 @@ class TestGroupF(_Case):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestConnHistoryLimit(unittest.TestCase):
+    """ Cleanup 13g: the address list of the connect dialog keeps the newest 100 entries. """
+
+    def test_trim_keeps_the_newest(self):
+        from gui.guiNewConnWin import trim_conn_history, CONN_HISTORY_MAX
+        hist = {f'MD1TES-{n}': n for n in range(CONN_HISTORY_MAX + 5)}
+        self.assertIs(trim_conn_history(hist), hist)
+        self.assertEqual(len(hist), CONN_HISTORY_MAX)
+        self.assertEqual(list(hist)[0], 'MD1TES-5')
+        self.assertEqual(list(hist)[-1], f'MD1TES-{CONN_HISTORY_MAX + 4}')
+
+    def test_short_list_unchanged(self):
+        from gui.guiNewConnWin import trim_conn_history
+        hist = {'TEST01': 1, 'MD2XYZ': 2}
+        self.assertEqual(trim_conn_history(hist), {'TEST01': 1, 'MD2XYZ': 2})
+        self.assertEqual(trim_conn_history({}, 0), {})

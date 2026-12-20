@@ -64,9 +64,17 @@ BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (revie
 BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
 
 _HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
+_VAR_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
 
 
 # ---------------------------------------------------------------------------- helpers
+def _finite(value) -> bool:
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
+
+
 def parse_hhmm(text):
     m = _HHMM.match(str(text or '').strip())
     if not m:
@@ -161,6 +169,10 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: pin missing")
         elif kind == 'beacon' and not act.get('beacon_id'):
             errors.append(f"action {idx + 1}: beacon_id missing")
+        elif kind == 'var' and not _VAR_NAME.match(str(act.get('name', ''))):
+            errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
+        elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
+            errors.append(f"action {idx + 1}: seconds must be a number")
     trig = (rule.get('trigger') or {}).get('type')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
