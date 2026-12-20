@@ -500,9 +500,10 @@ class UserDB(tk.Toplevel):
         ttk.Label(tab3, text="Auto Login:").place(x=x, y=y)
         ttk.Checkbutton(tab3, variable=self._autoLogin_var, ).place(x=x + 110, y=y)
         # Procedure of the login at the remote station (BAYCOM or MD5)
-        ttk.Label(tab3, text=self._getTabStr('userdb_sys_pw_type')).place(x=x + 170, y=y)
+        # same columns as the row below (label like 'BBS password:', selection like the password field)
+        ttk.Label(tab3, text=self._getTabStr('userdb_sys_pw_type')).place(x=x + 290, y=y)
         ttk.Combobox(tab3, textvariable=self._sys_pw_type_var, values=['BAYCOM', 'MD5'],
-                     state='readonly', width=8).place(x=x + 330, y=y - 2)
+                     state='readonly', width=8).place(x=x + 400, y=y - 2)
         # BBS login of this user at our BOX (password masked, never shown in clear)
         y = 320
         ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw_type')).place(x=x, y=y)
