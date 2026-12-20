@@ -38,6 +38,8 @@ DEFAULT_PROVIDERS = (
     'core.routing.stat_provider:make',
     'core.security.stat_provider:make',
     'core.statistics.mesh_provider:make',       # mesh ports (Meshtastic/MeshCore): messages, nodes
+    'core.statistics.ft_provider:make',         # file transfer: transfers, bytes, aborts per protocol
+    'core.statistics.tnc_provider:make',        # TNC2 emulator ports: clients, channels, frames
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
 )
