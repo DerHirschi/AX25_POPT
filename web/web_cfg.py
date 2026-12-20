@@ -37,6 +37,10 @@ BBS-Web only (W2, PLAN_WEB §3.4):
     reg_approve     new accounts stay 'limited' (read only) until the sysop approves them (Q5)
 
 Unknown keys are kept; invalid values fall back to the default.
+
+Note (R20b W-N6): without TLS on loopback the session cookie is a plain cookie. Browsers do not bind
+cookies to a port, so other local web services on 127.0.0.1 (other ports) can see it. On a shared
+machine use TLS or keep the BBS-Web off; with TLS the cookie is __Host- and Secure.
 """
 import copy
 import ipaddress

@@ -36,7 +36,7 @@ class Request:
         """ Body as JSON object; None if it is none. """
         try:
             data = json.loads(self.body.decode('utf-8'))
-        except (UnicodeDecodeError, ValueError):
+        except Exception:           # also RecursionError of deeply nested JSON (R20b W-S1)
             return None
         return data if isinstance(data, dict) else None
 

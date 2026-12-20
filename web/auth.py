@@ -35,6 +35,9 @@ BACKOFF_BASE = 30.0             # first wait (seconds), doubled per further fail
 BACKOFF_MAX = 15 * 60.0
 BACKOFF_FORGET = 60 * 60.0      # a call without failures for this long starts again at 0
 BACKOFF_MAX_ENTRIES = 10000
+IP_FREE = 20                    # failed logins of one client IP without wait (many users behind one NAT)
+IP_BASE = 10.0
+IP_MAX = 5 * 60.0
 
 STATE_PENDING = 'pending'       # registered in the browser, radio confirmation missing
 STATE_LIMITED = 'limited'       # confirmed, waits for the sysop (read only)
@@ -60,8 +63,21 @@ def base_call(call) -> str:
     return call if _BASE_CALL_RE.match(call) else ''
 
 
+def encodable(text) -> bool:
+    """ str that is valid UTF-8 (a lone surrogate from JSON is not, R20b W-S1). """
+    if not isinstance(text, str):
+        return False
+    try:
+        text.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def check_web_password(call: str, password: str) -> str:
     """ '' if the password may be set, else an error key (the page translates it). """
+    if isinstance(password, str) and not encodable(password):
+        return 'web_pw_chars'
     err = check_password_rules(password)
     if err:
         return err.replace('tn_', 'web_')
@@ -82,10 +98,16 @@ def dummy_verify(password='') -> bool:
 
 
 def verify_web_password(password, stored) -> bool:
-    """ Like telnet_auth.verify_password, but an invalid/missing hash costs the web iterations. """
-    if not isinstance(password, str) or parse_hash(stored) is None:
+    """ Like telnet_auth.verify_password, but an invalid/missing hash costs the web iterations, and a
+    password that is no valid UTF-8 counts as wrong after the same work (R20b W-S1). Never raises. """
+    if not encodable(password):
+        return dummy_verify('')
+    if parse_hash(stored) is None:
         return dummy_verify(password)
-    return verify_password(password, stored)
+    try:
+        return verify_password(password, stored)
+    except Exception:
+        return dummy_verify('')
 
 
 class LoginBackoff:
@@ -317,6 +339,8 @@ class WebAuth:
         self.accounts = accounts
         self.security = security
         self.backoff = LoginBackoff(clock=clock)
+        # per client IP (R20b W-N4): generous, only against one source keeping both hash slots busy
+        self.ip_backoff = LoginBackoff(free=IP_FREE, base=IP_BASE, maximum=IP_MAX, clock=clock)
         self._slots = threading.BoundedSemaphore(max_parallel)
         self.slots = self._slots        # shared with the registration (register.py): one PBKDF2 budget
         self._wait_slot = float(wait_slot)
@@ -326,14 +350,20 @@ class WebAuth:
     def login(self, call_raw, password, ip: str):
         """ -> (RESULT_OK | RESULT_FAIL | RESULT_BUSY, Account | None) """
         call = base_call(call_raw)
+        if not call:
+            # no call at all: answered without a hash (it tells nothing about accounts) - W-N4
+            self.security.login_fail(ip, '', 'bad_call', attempt=0)
+            self.ip_backoff.fail(ip)
+            return RESULT_FAIL, None
+        if self.ip_backoff.wait(ip) > 0:
+            self.security.login_fail(ip, call, 'ip_wait', attempt=0)
+            return RESULT_FAIL, None
         if not self._slots.acquire(timeout=self._wait_slot):
             return RESULT_BUSY, None
         try:
             account = None
             reason = ''
-            if not call:
-                reason = 'bad_call'
-            elif self.backoff.wait(call) > 0:
+            if self.backoff.wait(call) > 0:
                 reason = 'call_wait'
             else:
                 account = self.accounts.lookup(call)
@@ -350,8 +380,9 @@ class WebAuth:
         if reason:
             attempt = self._count(call)
             self.security.login_fail(ip, call, reason, attempt=attempt)
-            if call and reason != 'call_wait':
+            if reason != 'call_wait':
                 self.backoff.fail(call)
+            self.ip_backoff.fail(ip)
             return RESULT_FAIL, None
         self._reset(call)
         self.backoff.ok(call)

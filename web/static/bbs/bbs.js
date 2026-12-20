@@ -89,6 +89,11 @@
     web_pw_short: 'Das Passwort ist zu kurz (mindestens 10 Zeichen).',
     web_pw_call: 'Das Passwort darf das Rufzeichen nicht enthalten.',
     web_pw_old: 'Das bisherige Passwort stimmt nicht.',
+    web_pw_empty: 'Bitte ein Passwort eingeben.',
+    web_pw_long: 'Das Passwort ist zu lang.',
+    web_pw_ctrl: 'Das Passwort enthält Steuerzeichen.',
+    web_pw_space: 'Das Passwort darf nicht mit Leerzeichen beginnen oder enden.',
+    web_pw_chars: 'Das Passwort enthält ungültige Zeichen.',
     bad_call: 'Das ist kein gültiges Rufzeichen.',
     owner: 'Bitte bestätige, dass du Inhaber des Rufzeichens bist.'
   };
