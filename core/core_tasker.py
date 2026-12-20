@@ -134,6 +134,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._tasker_1wire)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
+            self._add_task_to_q(self._converse_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -239,6 +240,12 @@ class PoPTCoreTasker:
             return gpio.gpio_tasker_q()
         return False
     ##############################################################
+    def _converse_task(self):
+        """ Converse: PING/timeouts and dialing of host links (DEV-Converse) """
+        converse = self._popt_handler.get_loConverse()
+        if hasattr(converse, 'tick'):
+            converse.tick()
+
     def _CliMon_manager_task(self):
         cliMon_manager = self._cliMon_manager()
         if hasattr(cliMon_manager, 'tasker'):
