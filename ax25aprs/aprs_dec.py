@@ -27,7 +27,8 @@ def parse_aprs_with_fallback(packet):
 from fnc.loc_fnc import coordinates_to_locator, locator_distance
 
 
-def parse_aprs_fm_ax25frame(ax25frame_conf: dict):
+def parse_aprs_fm_ax25frame(ax25frame_conf: dict, on_error=None):
+    """ on_error(raw, error_text): told about frames the parser drops (monitor statistics, G5) """
     aprs_msg_input = f"{ax25frame_conf.get('from_call_str', '')}>{ax25frame_conf.get('to_call_str', '')}"
     for call_str, c_bit in ax25frame_conf.get('via_calls_str_c_bit', []):
         aprs_msg_input += f",{call_str}"
@@ -36,15 +37,27 @@ def parse_aprs_fm_ax25frame(ax25frame_conf: dict):
     # print(aprs_msg_input)
     try:
         aprs_msg_input += f":{ax25frame_conf.get('payload', b'').decode('UTF-8')}"  # FIXME UTF-8 ??
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as ex:
         # print(f"APRS Data decoding error: {ax25frame.data}")
+        _tell(on_error, aprs_msg_input + ':' + ax25frame_conf.get('payload', b'').decode('UTF-8', 'replace'), ex)
         return {}
     try:
         return parse_aprs_with_fallback(aprs_msg_input)
-    except aprslib.UnknownFormat:
+    except aprslib.UnknownFormat as ex:
+        _tell(on_error, aprs_msg_input, ex)
         return {}
-    except aprslib.ParseError:
+    except aprslib.ParseError as ex:
+        _tell(on_error, aprs_msg_input, ex)
         return {}
+
+
+def _tell(on_error, raw, error):
+    if on_error is None:
+        return
+    try:
+        on_error(raw, f'{type(error).__name__}: {error}')
+    except Exception:   # noqa: BLE001 - statistics must not disturb the RX path
+        pass
 
 
 def parse_aprs_fm_aprsframe(aprs_frame):

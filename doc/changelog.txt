@@ -227,10 +227,27 @@ Neu:
   Pause hält die Anzeige an, danach wird nachgeholt. Die Tabellen Stationen, Objekte, WX, Nachrichten,
   Bulletins und Pakete sortieren Entfernung als Zahl und Zeit als Zeitpunkt, Locator steht in eigener Spalte,
   Pakete zeigen den Typ. Kontextmenü: Zeilen kopieren, RAW kopieren, Filter auf diese Station.
+- APRS-Monitor: Neuer Tab „Details“ (rechts, vorne). Ein Klick auf ein Paket zeigt das RAW mit farbigem Kopf,
+  Pfad und Info-Feld, den Pfad Hop für Hop, Position, Symbol, wie oft das Paket in ±30 s gesehen wurde (RF/IS)
+  und auf Wunsch alle zerlegten Felder. Dazu die Entscheidung des eigenen IGates und Digis mit Begründung,
+  z. B. „nicht wiederholt: Duplikat“ oder „RF→IS: NOGATE im Pfad“. Das ist nur Anzeige, das Sende-
+  verhalten ist unverändert.
+- APRS-Monitor: Neuer Tab „Analyse“ (rechts) für 10 min, 1 h oder seit Start: Pakete RF/IS mit Verlauf je
+  Minute, Anteile nach Typ, lauteste Stationen und Digis (RF), Duplikate (≤30 s), Parser-Fehler sowie die
+  Entscheidungen von IGate (RF→IS, IS→RF) und Digi nach Grund. Pakete, die der Parser nicht lesen kann,
+  verschwanden bisher still; die letzten 100 lassen sich jetzt mit RAW und Fehlertext anzeigen und kopieren.
+  Im Statistikfenster zeigt der Bereich APRS zusätzlich die Pakete der letzten 10 Minuten.
 Fixes:
 - PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
   keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
   mit [EAX].
+- APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
+  Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
+  (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
+  BBS, Node und Sysop auf der Karte zeigen jetzt ihr Icon statt des Ersatz-Icons.
+- APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
+  jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
+  (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.

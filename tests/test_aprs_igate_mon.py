@@ -26,10 +26,11 @@ class TestIGateMonIsToRf(unittest.TestCase):
         self.port = self.handler.ports[0]
         self.gui_packs = []
         self.main.gui_add_igate_mon_pack = self.gui_packs.append
-        # MD1AAA heard on RF port 0 (direct, so nothing goes to IS)
+        # MD1AAA heard on RF port 0 (direct; since N59 it is also gated to IS - not part of these tests)
         self.main.aprs_ax25frame_rx(0, ax25_conf('MD1AAA', 'APDR16', ['WIDE1-1'], POS))
         self.buf = self.main._i_gate.get_igate_mon_buf()
         self.buf.clear()
+        self.gui_packs.clear()
 
     def tearDown(self):
         self._p.__exit__(None, None, None)
