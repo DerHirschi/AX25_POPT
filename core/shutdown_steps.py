@@ -21,7 +21,7 @@ from threading import RLock
 
 from cfg.logger_config import logger
 
-SHUTDOWN_DEADLINE = 5.0     # fixed, user decision Q19
+SHUTDOWN_DEADLINE = 5.0     # default, user decision Q19 (a step may bring its own, PRIO 34)
 SHUTDOWN_POLL     = 0.5
 
 
@@ -81,7 +81,10 @@ class ShutdownCoordinator:
     # == Run
     def run(self, port_id=None, deadline=None):
         """
-        Starts all steps for the scope, waits until all are done or the deadline is reached.
+        Starts all steps for the scope, waits until all are done or their deadline is reached.
+        Deadline per step: step.deadline (seconds, read once at the start; PRIO 34 'disconnect_all'
+        has its own setting), else the default (5 s, Q19, or the deadline argument).
+        A step past its deadline is forced at once, the others keep their time.
         Returns dict(done=[names], forced=[names], seconds=float). Blocks the caller:
         call it from a worker thread, never from the GUI thread.
         """
@@ -90,36 +93,52 @@ class ShutdownCoordinator:
         t_start  = self._clock()
         if not steps:
             return dict(done=[], forced=[], seconds=0.0)
-        deadline = self._deadline if deadline is None else float(deadline)
-        t_end    = t_start + deadline
+        default = self._deadline if deadline is None else float(deadline)
+        limits = {name: self._step_deadline(step, default) for name, step in steps.items()}
+        t_ends = {name: t_start + limits[name] for name in steps}
         for name, step in steps.items():
             self._call(step, 'begin', port_id)
-            self._emit('begin', port_id, name, self._pending(step, port_id), deadline)
+            self._emit('begin', port_id, name, self._pending(step, port_id), limits[name])
 
         open_steps = dict(steps)
-        while True:
-            for name in list(open_steps):
-                if not self._pending(open_steps[name], port_id):
-                    del open_steps[name]
-            remaining = max(0.0, t_end - self._clock())
-            if not open_steps or remaining <= 0:
-                break
-            for name, step in open_steps.items():
-                self._emit('wait', port_id, name, self._pending(step, port_id), remaining)
-            self._sleep(min(self._poll, remaining))
-
         forced = []
-        for name, step in open_steps.items():
-            texts = self._pending(step, port_id)
-            logger.warning(f"Shutdown: step '{name}' not done after {deadline} s, forcing: {texts}")
-            self._call(step, 'force', port_id)
-            self._emit('force', port_id, name, texts, 0.0)
-            forced.append(name)
+        while True:
+            now = self._clock()
+            for name in list(open_steps):
+                step = open_steps[name]
+                texts = self._pending(step, port_id)
+                if not texts:
+                    del open_steps[name]
+                elif now >= t_ends[name]:
+                    logger.warning(f"Shutdown: step '{name}' not done after {limits[name]} s, forcing: {texts}")
+                    self._call(step, 'force', port_id)
+                    self._emit('force', port_id, name, texts, 0.0)
+                    forced.append(name)
+                    del open_steps[name]
+            if not open_steps:
+                break
+            now = self._clock()
+            for name, step in open_steps.items():
+                self._emit('wait', port_id, name, self._pending(step, port_id), max(0.0, t_ends[name] - now))
+            next_end = min(t_ends[name] for name in open_steps)
+            self._sleep(max(0.0, min(self._poll, next_end - now)))
+
         seconds = round(self._clock() - t_start, 2)
         done = [n for n in steps if n not in forced]
-        self._emit('done', port_id, '', [], max(0.0, t_end - self._clock()))
+        self._emit('done', port_id, '', [], 0.0)
         logger.info(f"Shutdown: steps done={done} forced={forced} ({seconds} s, port={port_id})")
         return dict(done=done, forced=forced, seconds=seconds)
+
+    @staticmethod
+    def _step_deadline(step, default: float) -> float:
+        value = getattr(step, 'deadline', None)
+        if value is None:
+            return default
+        try:
+            return max(0.0, float(value))
+        except (TypeError, ValueError):
+            logger.error(f"Shutdown: {getattr(step, 'name', step)}.deadline invalid: {value!r}")
+            return default
 
     # == Helpers
     @staticmethod
