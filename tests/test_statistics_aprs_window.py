@@ -81,10 +81,12 @@ class TestAprsProviderInWindow(unittest.TestCase):
         self.assertTrue(area['available'])
         self.assertEqual(area['views'], [])
         self.assertFalse(self.win.model.select('aprs', 'wx'))
-        self.assertFalse(self.win._nav.get_children('aprs'))
+        # areas without a view are hidden in the navigation (statistik c4c9476a)
+        self.assertFalse(self.win._nav.exists('aprs'))
 
     def test_click_on_area_keeps_overview(self):
-        self.win._nav.selection_set('aprs')
+        # the aprs area is hidden (no view), so nothing can select it
+        self.assertFalse(self.win._nav.exists('aprs'))
         self.win._nav_selected()
         self.root.update()
         self.assertEqual(self.win.model.area, 'overview')
