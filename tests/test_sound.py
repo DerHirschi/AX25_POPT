@@ -73,6 +73,7 @@ class _Base(unittest.TestCase):
         self.snd = popt_sound.POPT_Sound()
         self.snd.master_sound_on = True
         self.snd.master_sprech_on = True
+        self.snd.set_speech_engine('gtts')
 
     def tearDown(self):
         self.snd.close_sound()
@@ -157,6 +158,54 @@ class TestSpeech(_Base):
         self.snd.master_sound_on = False
         self.snd.sound_tasker()
         self.assertTrue(self.player.played[0].stopped)
+
+
+class _FakeLocal:
+    def __init__(self, duration=0.2):
+        self.duration, self.spoken = duration, []
+
+    def speak(self, text, lang='en'):
+        self.spoken.append((text, lang))
+        return _FakeSound(text, self.duration)
+
+
+class TestEngine(_Base):
+    def test_default_is_local(self):
+        """ F1: a new installation (no key) speaks with the local voice, nothing goes to Google """
+        with mock.patch.object(popt_sound.POPT_CFG, 'load_guiPARM_main', lambda: {'gui_cfg_sound': True,
+                                                                                 'gui_cfg_sprech': True}):
+            snd = popt_sound.POPT_Sound()
+        try:
+            self.assertEqual(snd.get_speech_engine(), 'local')
+            snd.master_sound_on = snd.master_sprech_on = True
+            snd._local_speech = _FakeLocal()
+            snd.sprech('hello')
+            self.assertTrue(_wait(lambda: snd._local_speech.spoken))
+            self.assertEqual(_FakeTTS.calls, [])
+        finally:
+            snd.close_sound()
+
+    def test_unknown_and_missing_gtts(self):
+        self.assertEqual(self.snd.set_speech_engine('nonsense'), 'local')
+        with mock.patch.object(popt_sound, 'GTTS_AVAILABLE', False), LogCapture('PoPT') as cap:
+            self.assertEqual(self.snd.set_speech_engine('gtts'), 'local')
+        self.assertEqual(len(cap.messages(logging.WARNING)), 1)
+
+    def test_local_stop_on_close(self):
+        self.snd.set_speech_engine('local')
+        fake = self.snd._local_speech = _FakeLocal(duration=5.0)
+        self.snd.sprech('long text')
+        self.assertTrue(_wait(lambda: fake.spoken))
+        self.snd.close_sound()
+        self.assertTrue(_wait(lambda: not self.snd._sounds))
+
+    def test_language_ukrainian(self):
+        self.snd.set_speech_engine('local')
+        fake = self.snd._local_speech = _FakeLocal(duration=0.01)
+        with mock.patch.object(popt_sound.POPT_CFG, 'get_guiCFG_language', lambda: 9):
+            self.snd.sprech('x')
+            self.assertTrue(_wait(lambda: fake.spoken))
+        self.assertEqual(fake.spoken[0][1], 'uk')
 
 
 if __name__ == '__main__':

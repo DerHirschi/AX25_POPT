@@ -573,6 +573,10 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Sprachausgabe: Ab Werk spricht PoPT mit der lokalen Systemstimme (Linux: espeak-ng/espeak/spd-say,
+  macOS: say, Windows: SAPI) – offline, es verlässt kein Text den Rechner. Die Google-Stimme (gTTS,
+  online) gibt es nur noch, wenn sie ausdrücklich gewählt wird (gui_cfg_sprech_engine = 'gtts').
+  Ukrainisch nutzt jetzt den richtigen Sprachcode.
 - Sound: PoPT spielt Klänge jetzt selbst ab (Windows: winsound, macOS: afplay, Linux: pw-play/paplay/
   aplay, MP3 zusätzlich mpg123/ffplay/mpv); playsound3 wird nur noch genutzt, wenn nichts davon da ist.
   Ansagen bekommen je eine eigene temporäre Datei, die nach dem Abspielen gelöscht wird.
