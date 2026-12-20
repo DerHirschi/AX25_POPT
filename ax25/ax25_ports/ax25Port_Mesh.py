@@ -25,7 +25,7 @@ from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.mesh import codec
 from ax25.ax25_ports.mesh.config import BROADCAST_ID, MODE_UI
 from ax25.ax25_ports.mesh.link import MeshLink
-from ax25.ax25_ports.mesh.text_bridge import TextBridge
+from ax25.ax25_ports.mesh.text_bridge import CHUNK as BRIDGE_CHUNK, TextBridge
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -59,6 +59,7 @@ class MeshPortBase(AX25Port):
     backend_name = 'Mesh'
     cfg_key = ''                    # port config key of the backend dict (e.g. 'parm_meshtastic')
     max_payload = codec.MESHTASTIC_MAX_PAYLOAD
+    text_chunk = BRIDGE_CHUNK       # bytes per chat text packet
     fixed_port_params = {}
 
     def __init__(self, port_id: int, port_handler, driver=None):
@@ -140,7 +141,7 @@ class MeshPortBase(AX25Port):
             self._fail_reason = f'{self.backend_name}: no device configured (host or serial device)'
             raise AX25DeviceFAIL
         self.link = MeshLink(self.port_id, target, self.mesh_cfg, driver=self._driver,
-                             want_portnums=self._want_portnums())
+                             want_portnums=self._want_portnums(), label=self.backend_name)
         self.link.start()               # connects in the background, never blocks the port start
         if self.mesh_cfg.get('bridge_console') or self.mesh_cfg.get('bridge_converse'):
             self.bridge = self._make_bridge()
@@ -156,6 +157,7 @@ class MeshPortBase(AX25Port):
             security_getter=get_security,
             block_getter=lambda: POPT_CFG.get_block_list_by_id(self.port_id),
             node_call_getter=self.call_of_node,
+            chunk=self.text_chunk,
         )
 
     def _send_text_packet(self, payload: bytes, dest: str) -> bool:

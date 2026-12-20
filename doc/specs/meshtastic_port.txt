@@ -1,22 +1,26 @@
 ══════════════════════════════════════════════════════════════════════════
-              PoPT MESH-PORT – Port-Typ MESHTASTIC (Phase 1)
+          PoPT MESH-PORT – Port-Typen MESHTASTIC und MESHCORE (Phase 1)
 ══════════════════════════════════════════════════════════════════════════
                   Stand: 20. Dezember 2026 (DEV-Meshtastic)
 ══════════════════════════════════════════════════════════════════════════
 
 Zweck: AX.25-UI-Frames (Baken, Unproto-Chat) und Chat-Text über ein
-LoRa-Mesh (Meshtastic). Die Port-Basis ist backend-neutral, ein zweites
-Backend (MeshCore) ist vorbereitet.
+LoRa-Mesh. Die Port-Basis ist backend-neutral; zwei Backends: Meshtastic
+(Port-Typ MESHTASTIC) und MeshCore (Port-Typ MESHCORE, Abschnitt 9).
 
 Dateien
   ax25/ax25_ports/ax25Port_Mesh.py       MeshPortBase (gemeinsamer Teil)
   ax25/ax25_ports/ax25Port_Meshtastic.py MeshtasticPort (Backend)
+  ax25/ax25_ports/ax25Port_MeshCore.py   MeshCorePort (Backend)
+  ax25/ax25_ports/mesh/meshcore_proto.py MeshCore-Companion-Protokoll (rein)
+  ax25/ax25_ports/mesh/meshcore_driver.py MeshCore-Treiber (Socket/pyserial)
   ax25/ax25_ports/mesh/config.py         Konfiguration, Grenzen
   ax25/ax25_ports/mesh/link.py           Verbindung zum Gerät (Thread, Queues)
   ax25/ax25_ports/mesh/codec.py          Hülle der PoPT-Daten im Mesh-Paket
   ax25/ax25_ports/mesh/text_bridge.py    Textbrücke Konsole / Converse
   gui/settings/port_settings/mesh_*.py   Port-Einstellungen
   tests/meshtastic_fake.py, meshtastic_sim.py   Attrappe und Netz-Simulator
+  tests/meshcore_fake.py                 Attrappe eines MeshCore-Geräts
 
 
 1. Abhängigkeit
@@ -153,4 +157,38 @@ Dateien
   Verbundenes AX.25 (nur experimentell, später), eigener Datagramm-
   Transport mit Fragmentierung und Sammel-ACK (Phase 3), BLE, persistente
   Node-Tabelle, Aufzeichnung echter Pakete (nur beim Nutzer, anonymisiert),
-  Backend MeshCore (planung/MESHTASTIC/ANALYSE_MESHCORE.md).
+  MeshCore-Direktnachrichten (und damit Converse über MeshCore).
+
+
+9. Backend MeshCore (Port-Typ MESHCORE)
+══════════════════════════════════════════════════════════════════════════
+
+  Grundlage: planung/MESHTASTIC/ANALYSE_MESHCORE.md (mit Anhang A,
+  Byte-Layouts nach Companion-Firmware v1.19.0). Kein Zusatzpaket: das
+  Protokoll ist eigen implementiert (meshcore_py braucht Python >= 3.10),
+  seriell über pyserial (ohnehin Abhängigkeit), TCP über socket.
+
+  Gerät        Companion-Firmware, TCP (WLAN-Companion, Standard-Port 5000)
+               oder seriell (USB, 115200 Baud). Konfiguration 'parm_meshcore',
+               dieselben Schlüssel wie 'parm_meshtastic' (Abschnitt 2).
+  Ablauf       DEVICE_QUERY (Version 3) -> APP_START -> Nachrichten holen
+               (SYNC_NEXT_MESSAGE bis NO_MORE), danach bei jedem Push
+               MSG_WAITING und spätestens alle 30 s. Ein Befehl zur Zeit,
+               5 s Zeitlimit; ein Zeitlimit gilt als Verbindungsverlust
+               (Neuverbindung wie bei Meshtastic über MeshLink).
+  AX.25        Kanal-Datagramm (0x3E/0x1B) auf 'channel_index',
+               data_type 0xFF50, 1 Folgebyte vor der Hülle (die Firmware
+               verwirft gleiche Pakete). Nutzlast max. 165 B, also Hülle
+               max. 164 B. Datagramme haben keinen Absender: Knoten
+               '!00000000', der Absender steht im AX.25-Frame.
+  Text         Kanal-Text (0x03 / 0x08, 0x11) auf 'channel_index'. Die
+               Firmware setzt "<Knotenname>: " davor und kürzt auf 160 B;
+               PoPT sendet daher Stücke zu max. 126 B. Empfangene Absender-
+               namen sind frei wählbar und ungeprüft; die Knoten-ID wird als
+               '!' + crc32(Name) abgeleitet (für Ratenlimit und Tabelle).
+  Nicht dabei  Direktnachrichten (gezählt, verworfen), daher keine
+               Converse-Brücke (bridge_converse wird erzwungen aus),
+               kein Hop-Limit, kein ACK, keine Kontakt- oder Schlüssel-
+               verwaltung. Gerätefehler (Kanal fehlt, Puffer voll) werden
+               gezählt und gedrosselt geloggt, sie trennen die Verbindung
+               nicht.

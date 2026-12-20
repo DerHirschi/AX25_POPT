@@ -1,5 +1,5 @@
 import cli  # noqa: F401
-"""DEV-Meshtastic M6: port settings of a MESHTASTIC port – Tk-free model and the tab (xvfb)."""
+"""DEV-Meshtastic M6/MC: port settings of a MESHTASTIC / MESHCORE port – Tk-free model and the tab (xvfb)."""
 import os
 import unittest
 from types import SimpleNamespace
@@ -66,6 +66,27 @@ class TestMeshModel(unittest.TestCase):
         for key, value in FIXED_PORT_PARAMS.items():
             self.assertEqual(new[key], value)
         self.assertEqual(new['parm_meshtastic'], dict(getNew_mesh_cfg()))
+
+    def test_meshcore_kind(self):
+        self.assertEqual(model.kind_of('MESHCORE'), 'meshcore')
+        self.assertEqual(model.groups_of('MESHCORE'), {'conn', 'param2', 'mesh', 'stations', 'colors'})
+        self.assertEqual(model.connection_values('meshcore', port_cfg(1, 'MESHTASTIC', ('192.0.2.11', 4403))),
+                         ('', '5000'))
+        self.assertEqual(model.connection_values('meshcore', port_cfg(1, 'MESHCORE', ('192.0.2.11', 10095))),
+                         ('192.0.2.11', '10095'))
+
+    def test_meshcore_from_meshtastic(self):
+        cfg = port_cfg(3, 'MESHTASTIC', ('192.0.2.10', 4403), parm_meshtastic=dict(bridge_converse=True))
+        new, errors = roundtrip(cfg, dict(choice='MESHCORE', param1='192.0.2.12', param2=''),
+                                dict(channel_index='2'))
+        self.assertEqual(errors, [])
+        self.assertEqual(new['parm_PortTyp'], 'MESHCORE')
+        self.assertEqual(new['parm_PortParm'], ('192.0.2.12', 5000))
+        self.assertEqual(new['parm_meshcore']['channel_index'], 2)
+        self.assertFalse(new['parm_meshcore']['bridge_converse'])
+        self.assertEqual(new['parm_meshtastic'], cfg['parm_meshtastic'])   # other backend untouched
+        again = model.form_from_cfg(new, 'linux', STATIONS)['mesh']
+        self.assertEqual(again['channel_index'], '2')
 
     def test_serial(self):
         cfg = port_cfg(3, 'MESHTASTIC', ('192.0.2.10', 4403))
@@ -183,6 +204,21 @@ class TestMeshPortTab(unittest.TestCase):
         self.assertEqual(self.setting['parm_PortParm'], ('192.0.2.20', 4403))
         self.assertEqual(self.setting['parm_PacLen'], FIXED_PORT_PARAMS['parm_PacLen'])
         self.assertTrue(self.tab.need_reinit())
+
+    def test_meshcore_view_hides_unused_fields(self):
+        self.tab._type_var.set('MESHCORE')
+        self.tab._on_type_change()
+        view = self.tab._mesh_view
+        self.assertIsNotNone(view)
+        for key in mesh_model.MESHCORE_HIDDEN:
+            self.assertNotIn(key, view._vars)
+        self.tab._vars['param1'].set('192.0.2.21')
+        self.tab._vars['param2'].set('5000')
+        view._vars['bridge_console'].set(True)
+        self.assertTrue(self.tab.set_vars_to_cfg(), self.tab.error_lines())
+        self.assertEqual(self.setting['parm_PortTyp'], 'MESHCORE')
+        self.assertTrue(self.setting['parm_meshcore']['bridge_console'])
+        self.assertEqual(self.setting['parm_PortParm'], ('192.0.2.21', 5000))
 
     def test_errors_shown(self):
         self.switch_to_mesh()

@@ -20,6 +20,7 @@ class MeshSettingsView:
         self._get = tab._get
         self._form = tab._form['mesh']
         self._vars = {}
+        self._hidden = mesh_model.MESHCORE_HIDDEN if tab._kind() == mesh_model.KIND_MESHCORE else ()
         self._after = None
         body.columnconfigure(0, weight=3, uniform='col')
         body.columnconfigure(1, weight=2, uniform='col')
@@ -47,6 +48,7 @@ class MeshSettingsView:
         return var
 
     def _limit_rows(self, frame, keys, start_row=0):
+        keys = [key for key in keys if key not in self._hidden]
         for row, key in enumerate(keys, start=start_row):
             _default, low, high = MESH_LIMITS[key]
             ttk.Label(frame, text=self._tab._label(f'mesh_{key}')).grid(row=row, column=0, sticky='w', pady=2)
@@ -72,24 +74,28 @@ class MeshSettingsView:
     def _build_mesh(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('mesh_grp_mesh'), padding=(10, 4))
         row = self._limit_rows(frame, mesh_model.MESH_KEYS)
-        ttk.Label(frame, text=self._get('mesh_ax25_portnum')).grid(row=row, column=0, sticky='w', pady=2)
-        portnum = self._var('ax25_portnum', tk.StringVar)
-        radios = ttk.Frame(frame)
-        radios.grid(row=row, column=1, sticky='w', padx=(6, 0))
-        for col, (value, key) in enumerate((('private', 'mesh_portnum_private'), ('text', 'mesh_portnum_text'))):
-            ttk.Radiobutton(radios, text=self._get(key), value=value, variable=portnum,
-                            command=self._tab.set_need_reinit).grid(row=0, column=col, sticky='w', padx=(0, 12))
+        if 'ax25_portnum' not in self._hidden:
+            ttk.Label(frame, text=self._get('mesh_ax25_portnum')).grid(row=row, column=0, sticky='w', pady=2)
+            portnum = self._var('ax25_portnum', tk.StringVar)
+            radios = ttk.Frame(frame)
+            radios.grid(row=row, column=1, sticky='w', padx=(6, 0))
+            for col, (value, key) in enumerate((('private', 'mesh_portnum_private'),
+                                                ('text', 'mesh_portnum_text'))):
+                ttk.Radiobutton(radios, text=self._get(key), value=value, variable=portnum,
+                                command=self._tab.set_need_reinit).grid(row=0, column=col, sticky='w', padx=(0, 12))
+            row += 1
         ttk.Checkbutton(frame, text=self._get('mesh_show_monitor'), variable=self._var('show_monitor', tk.BooleanVar)
-                        ).grid(row=row + 1, column=0, columnspan=2, sticky='w', pady=(4, 0))
+                        ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(4, 0))
         return frame
 
     def _build_bridge(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('mesh_grp_bridge'), padding=(10, 4))
         frame.columnconfigure(1, weight=1)
-        for row, key in enumerate(('bridge_console', 'bridge_converse')):
+        flags = [key for key in ('bridge_console', 'bridge_converse') if key not in self._hidden]
+        for row, key in enumerate(flags):
             ttk.Checkbutton(frame, text=self._get(f'mesh_{key}'), variable=self._var(key, tk.BooleanVar),
                             command=self._tab.set_need_reinit).grid(row=row, column=0, columnspan=2, sticky='w')
-        row = self._limit_rows(frame, mesh_model.BRIDGE_KEYS, start_row=2)
+        row = self._limit_rows(frame, mesh_model.BRIDGE_KEYS, start_row=len(flags))
         ttk.Label(frame, text=self._get('mesh_bridge_nodes'), wraplength=380, justify='left'
                   ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(6, 2))
         fg, bg, cursor = text_colors(frame)
@@ -98,7 +104,10 @@ class MeshSettingsView:
         self._nodes_text.grid(row=row + 1, column=0, columnspan=2, sticky='we')
         self._nodes_text.insert('1.0', self._form['bridge_nodes'])
         self._nodes_text.bind('<KeyRelease>', self._tab.set_need_reinit)
-        ttk.Label(frame, text=self._get('mesh_bridge_hint'), wraplength=380, justify='left'
+        hint = self._get('mesh_bridge_hint')
+        if self._hidden:
+            hint = f"{hint}\n{self._get('mesh_meshcore_hint')}"
+        ttk.Label(frame, text=hint, wraplength=380, justify='left'
                   ).grid(row=row + 2, column=0, columnspan=2, sticky='w', pady=(4, 0))
         return frame
 
@@ -110,7 +119,7 @@ class MeshSettingsView:
         ttk.Label(frame, text=self._get('mesh_fixed_hint').format(mesh_model.fixed_hint()), wraplength=520,
                   justify='left').grid(row=1, column=0, sticky='w', pady=(2, 0))
         row = 2
-        ok, _reason = library_available()
+        ok, _reason = library_available() if not self._hidden else (True, '')
         if not ok:
             hint = ttk.Label(frame, wraplength=520, justify='left')
             hint.grid(row=row, column=0, sticky='w', pady=(4, 0))

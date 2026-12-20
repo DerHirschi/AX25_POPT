@@ -1,5 +1,7 @@
 """
-Port settings of a MESHTASTIC port – Tk-free model (DEV-Meshtastic M6, pattern of the telnet parts in model.py).
+Port settings of a MESHTASTIC or MESHCORE port – Tk-free model (DEV-Meshtastic M6, pattern of the telnet parts
+in model.py). Both types share the view; kind 'meshcore' hides what MeshCore does not have (AX.25 port number,
+hop limit, Converse bridge).
 
 form['mesh'] is a plain dict of what the widgets hold (strings and bools):
     conn ('tcp'|'serial'), ax25_portnum ('private'|'text'), every key of MESH_LIMITS (str),
@@ -7,11 +9,21 @@ form['mesh'] is a plain dict of what the widgets hold (strings and bools):
 """
 from ax25.ax25_ports.mesh.config import (
     MESH_LIMITS, DEFAULT_TCP_PORT, CONN_TCP, CONN_SERIAL, FIXED_PORT_PARAMS, PORT_TYPE,
-    normalize_mesh_cfg, validate_mesh_cfg, FLOAT_KEYS,
+    MESHCORE_PORT_TYPE, MESHCORE_CFG_KEY, MESHCORE_TCP_PORT,
+    normalize_mesh_cfg, normalize_meshcore_cfg, validate_mesh_cfg, FLOAT_KEYS,
 )
 
 KIND = 'mesh'
+KIND_MESHCORE = 'meshcore'
+KINDS = (KIND, KIND_MESHCORE)
 CFG_KEY = 'parm_meshtastic'
+KIND_BY_TYPE = {PORT_TYPE: KIND, MESHCORE_PORT_TYPE: KIND_MESHCORE}
+TYPE_OF_KIND = {KIND: PORT_TYPE, KIND_MESHCORE: MESHCORE_PORT_TYPE}
+CFG_KEYS = {KIND: CFG_KEY, KIND_MESHCORE: MESHCORE_CFG_KEY}
+DEFAULT_PORTS = {KIND: DEFAULT_TCP_PORT, KIND_MESHCORE: MESHCORE_TCP_PORT}
+NORMALIZE = {KIND: normalize_mesh_cfg, KIND_MESHCORE: normalize_meshcore_cfg}
+# keys a MeshCore port does not use (hidden in the view)
+MESHCORE_HIDDEN = ('ax25_portnum', 'hop_limit', 'bridge_converse', 'converse_channel', 'bridge_idle_logout')
 GROUPS = {'conn', 'param2', 'mesh', 'stations', 'colors'}
 PARAM_LABELS = ('mesh_target', 'pset_tcp_port')
 FLAGS = ('show_monitor', 'bridge_console', 'bridge_converse')
@@ -60,25 +72,31 @@ def parse_nodes(text: str):
     return nodes, bad
 
 
-def mesh_form(parm) -> dict:
-    cfg = normalize_mesh_cfg(parm)
+def mesh_form(parm, kind: str = KIND) -> dict:
+    cfg = NORMALIZE.get(kind, normalize_mesh_cfg)(parm)
     form = {key: _fmt(cfg[key]) for key in LIMIT_KEYS}
     form.update({key: bool(cfg[key]) for key in FLAGS})
     form.update(conn=cfg['conn'], ax25_portnum=cfg['ax25_portnum'], bridge_nodes=nodes_text(cfg['bridge_nodes']))
     return form
 
 
-def connection_values(cfg: dict):
-    """ (param1, param2) shown when the type MESHTASTIC is chosen. """
+def mesh_form_of(cfg: dict) -> dict:
+    """ form['mesh'] of a saved port config (MeshCore values if it is a MESHCORE port). """
+    kind = KIND_BY_TYPE.get(cfg.get('parm_PortTyp', ''), KIND)
+    return mesh_form(cfg.get(CFG_KEYS[kind], {}), kind)
+
+
+def connection_values(cfg: dict, kind: str = KIND):
+    """ (param1, param2) shown when the type MESHTASTIC / MESHCORE (kind) is chosen. """
     parm = tuple(cfg.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
-    is_mesh = cfg.get('parm_PortTyp', '') == PORT_TYPE
-    host = parm[0] if is_mesh else ''
-    port = parm[1] if is_mesh and parm[1] else DEFAULT_TCP_PORT
+    same = cfg.get('parm_PortTyp', '') == TYPE_OF_KIND.get(kind, PORT_TYPE)
+    host = parm[0] if same else ''
+    port = parm[1] if same and parm[1] else DEFAULT_PORTS.get(kind, DEFAULT_TCP_PORT)
     return host, str(port)
 
 
-def mesh_collect(form: dict, param1: str, param2: str):
-    """ form['mesh'] + connection fields -> (parm_meshtastic, parm_PortParm, errors [(field, key, args)]). """
+def mesh_collect(form: dict, param1: str, param2: str, kind: str = KIND):
+    """ form['mesh'] + connection fields -> (mesh cfg, parm_PortParm, errors [(field, key, args)]). """
     errors = []
     raw = dict(form or {})
     conn = raw.get('conn') if raw.get('conn') in (CONN_TCP, CONN_SERIAL) else CONN_TCP
@@ -105,23 +123,23 @@ def mesh_collect(form: dict, param1: str, param2: str):
         port_parm = (param1, 0)
     else:
         try:
-            port_parm = (param1, int(str(param2 or DEFAULT_TCP_PORT).strip()))
+            port_parm = (param1, int(str(param2 or DEFAULT_PORTS.get(kind, DEFAULT_TCP_PORT)).strip()))
         except ValueError:
             port_parm = (param1, -1)
-    full = normalize_mesh_cfg(cfg)
+    full = NORMALIZE.get(kind, normalize_mesh_cfg)(cfg)
     for key, error in validate_mesh_cfg(full, port_parm):
         if key == 'parm_PortParm':
             errors.append(('param2' if error == 'mesh_err_tcp_port' else 'param1', error, ()))
     return full, port_parm, errors
 
 
-def apply_to_cfg(new: dict, form: dict, errors: list) -> dict:
+def apply_to_cfg(new: dict, form: dict, errors: list, kind: str = KIND) -> dict:
     """ collect() hook of model.py: writes the mesh parts into the new port config. """
     mesh_cfg, port_parm, mesh_errors = mesh_collect(form.get('mesh', {}), form.get('param1', ''),
-                                                   form.get('param2', ''))
+                                                   form.get('param2', ''), kind)
     # the generic param2 check of model.collect() does not know serial devices: drop its error for 'param2'
     errors[:] = [e for e in errors if e[0] != 'param2'] + mesh_errors
-    new[CFG_KEY] = mesh_cfg
+    new[CFG_KEYS.get(kind, CFG_KEY)] = mesh_cfg
     new['parm_PortParm'] = port_parm
     new.update(FIXED_PORT_PARAMS)
     return new

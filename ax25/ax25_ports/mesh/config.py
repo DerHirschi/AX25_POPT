@@ -12,6 +12,11 @@ Channel keys (PSKs) are never stored in PoPT: the device holds them.
 PORT_TYPE = 'MESHTASTIC'
 DEFAULT_TCP_PORT = 4403         # meshtastic API port of a WiFi/ethernet node
 
+# second backend (ax25Port_MeshCore.py): MeshCore companion firmware, WiFi companion TCP port
+MESHCORE_PORT_TYPE = 'MESHCORE'
+MESHCORE_CFG_KEY = 'parm_meshcore'
+MESHCORE_TCP_PORT = 5000
+
 CONN_TCP = 'tcp'
 CONN_SERIAL = 'serial'
 CONN_TYPES = (CONN_TCP, CONN_SERIAL)
@@ -109,6 +114,14 @@ def normalize_mesh_cfg(cfg) -> dict:
     return result
 
 
+def normalize_meshcore_cfg(cfg) -> dict:
+    """ MeshCore: AX.25 always as channel datagram; no Converse bridge (it needs direct messages). """
+    result = normalize_mesh_cfg(cfg)
+    result['ax25_portnum'] = 'private'
+    result['bridge_converse'] = False
+    return result
+
+
 BRIDGE_NODES_MAX = 256
 
 
@@ -159,7 +172,7 @@ def validate_mesh_cfg(cfg: dict, port_parm=None) -> list:
     return errors
 
 
-def link_target(cfg: dict, port_parm) -> dict:
+def link_target(cfg: dict, port_parm, default_port: int = DEFAULT_TCP_PORT) -> dict:
     """ What the link opens: {'conn': 'tcp', 'host': .., 'port': ..} or {'conn': 'serial', 'device': ..}.
     Empty dict if the port parameter is not usable. """
     try:
@@ -171,9 +184,9 @@ def link_target(cfg: dict, port_parm) -> dict:
     if cfg.get('conn') == CONN_SERIAL:
         return dict(conn=CONN_SERIAL, device=first)
     try:
-        tcp_port = int(port_parm[1]) or DEFAULT_TCP_PORT
+        tcp_port = int(port_parm[1]) or default_port
     except (TypeError, ValueError, IndexError):
-        tcp_port = DEFAULT_TCP_PORT
+        tcp_port = default_port
     return dict(conn=CONN_TCP, host=first, port=tcp_port)
 
 

@@ -7,7 +7,13 @@ DE/EN written by hand; the other languages fall back to the English text until D
 
 _DE_EN = {
     'mesh_target': ('Host / Gerät', 'Host / device'),
-    'mesh_grp_device': ('Meshtastic-Gerät', 'Meshtastic device'),
+    'mesh_grp_device': ('Mesh-Gerät', 'Mesh device'),
+    'mesh_meshcore_hint': ('MeshCore: nur Kanal-Chat zur Konsole, keine Direktnachrichten und kein Converse. '
+                           'Absendernamen sind frei wählbar und nicht geprüft; die Knoten-ID eines Absenders '
+                           'leitet PoPT aus seinem Namen ab (siehe Port-Status).',
+                           'MeshCore: channel chat to the console only, no direct messages and no converse. '
+                           'Sender names are free text and not verified; PoPT derives the node id of a sender '
+                           'from its name (see port status).'),
     'mesh_conn': ('Anbindung:', 'Connection:'),
     'mesh_conn_tcp': ('TCP (WLAN/LAN)', 'TCP (WiFi/LAN)'),
     'mesh_conn_serial': ('Seriell (USB)', 'Serial (USB)'),

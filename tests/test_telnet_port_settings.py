@@ -365,7 +365,7 @@ class TestTelnetModel(unittest.TestCase):
         keys += list(model.EVENT_KEYS.values()) + list(model.REASON_KEYS.values()) + list(model.MODE_KEYS.values())
         # Labels of other plug-in kinds live in their own tables (mesh: test_meshtastic_settings).
         keys += list(model.LIMIT_UNITS.values()) + [k for kind, pair in model.PARAM_LABELS.items()
-                                                    if kind != 'mesh' for k in pair if k]
+                                                    if kind not in ('mesh', 'meshcore') for k in pair if k]
         keys = [k for k in keys if k != 'address']
         self.assertEqual([k for k in keys if k not in STR_TABLE_TELNET], [])
 

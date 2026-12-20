@@ -145,7 +145,8 @@ class MeshConverseUser:
 
 class TextBridge:
     def __init__(self, port_id: int, cfg: dict, send_fn, user_db=None, converse_getter=None, security_getter=None,
-                 block_getter=None, node_call_getter=None, chat_log: MeshChatLog = None, clock=time.monotonic):
+                 block_getter=None, node_call_getter=None, chat_log: MeshChatLog = None, clock=time.monotonic,
+                 chunk: int = CHUNK):
         """
         send_fn(payload: bytes, dest: str) -> bool        queue one mesh text packet (never blocks)
         user_db                                            object with get_entry(call, add_new=False)
@@ -153,6 +154,7 @@ class TextBridge:
         security_getter() -> security API (core.security.get_security)
         block_getter() -> {call: state} of this port      (POPT_CFG block list)
         node_call_getter(node) -> call learned from AX.25 frames of this node ('' if none)
+        chunk                                              bytes per text packet of the backend
         """
         self.port_id = port_id
         self.cfg = dict(cfg)
@@ -164,6 +166,7 @@ class TextBridge:
         self._node_call_getter = node_call_getter or (lambda node: '')
         self.chat_log = chat_log if chat_log is not None else get_chat_log()
         self._clock = clock
+        self._chunk = max(16, int(chunk))
         window = cfg.get('bridge_rate_window', 60)
         self._rx_limit = RateLimiter(cfg.get('bridge_rate_lines', 3), cfg.get('bridge_total_lines', 20), window,
                                      clock)
@@ -275,7 +278,7 @@ class TextBridge:
 
     def _send_text(self, text: str, dest: str) -> bool:
         ok = True
-        for chunk in split_utf8(text, CHUNK):
+        for chunk in split_utf8(text, self._chunk):
             if self._tx_limit.allow(dest):
                 self.stats['tx_limited'] += 1
                 return False
