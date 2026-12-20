@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 from datetime import datetime
 
-from gui import (FigureCanvasTkAgg, NavigationToolbar2Tk)
-from gui.guiToplevelBase import theme_mpl_toolbar
+from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
 import networkx as nx
 import random
 
@@ -112,19 +112,9 @@ class ConnPathsPlot(ttk.Frame):
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FigureCanvasTkAgg(self._fig, master=g_frame)
         self._canvas.get_tk_widget().pack(expand=True, fill=tk.BOTH)
-        # Werkzeugleisten für die plots erstellen
-        #fg, bg = self._get_colorMap()
-        #toolbar1.configure(
-        #    bg=bg
-        #)
-        #toolbar1._message_label.config(background=bg, fg=fg)
-        toolbar1 = NavigationToolbar2Tk(self._canvas, g_frame)
-        toolbar1.update()
-        toolbar1.pack(side=tk.TOP, fill=tk.X)
-        theme_mpl_toolbar(toolbar1)      # GUI-64/66: theme colours, no light island under awdark
-        for button in toolbar1.winfo_children():
-            if isinstance(button, tk.Button):
-                button.config(width=20, height=20)
+        # PRIO 24: small ttk toolbar (follows the theme), above the graph
+        toolbar1 = CompactToolbar(self._canvas, g_frame, buttons=('home', 'pan', 'zoom', 'save'), save_name='conn_path')
+        toolbar1.pack(side=tk.TOP, anchor=tk.E, before=self._canvas.get_tk_widget())
         right_frame = ttk.Frame(self)
         right_frame.pack(side=tk.LEFT, fill=tk.Y, expand=False)
         # ###################################

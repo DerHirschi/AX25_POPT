@@ -110,10 +110,11 @@ class TestIGateSendLock(_Base):
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], POS)
         self.assertEqual(self.ais.lines, [f'MD1AAA>APDR16,MD3CCC*,WIDE2-1,qAR,MD9DIG:{POS}'])
 
-    def test_rf_to_is_direct_heard_not_gated(self):
-        # F1 (A3)
+    def test_rf_to_is_direct_heard_gated(self):
+        # user decision N59 (before: F1/A3 not gated): heard directly -> to APRS-IS like every IGate
         self.rx('MD1AAA', 'APDR16', ['WIDE1-1', 'WIDE2-1'], POS)
-        self.assertEqual(self.ais.lines, [])
+        self.assertEqual(self.ais.lines, [f'MD1AAA>APDR16,WIDE1-1,WIDE2-1,qAR,MD9DIG:{POS}'])
+        self.assertEqual(self.port.sent, [])
 
     def test_rf_to_is_nogate(self):
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'NOGATE'], POS)

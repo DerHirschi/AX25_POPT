@@ -153,6 +153,36 @@ class TestHubProviders(unittest.TestCase):
         self.assertEqual(self.fake.series_calls, 1)
         self.assertEqual(self.hub._thread.name, 'StatisticsHub')
 
+    def test_lookup_says_whether_a_callback_follows(self):
+        done = threading.Event()
+        got = []
+        self.fake.release.clear()
+        query = Query(['m'], T, T + 3600, resolution='hour')
+        result, queued = self.hub.lookup('series', 'fake', callback=lambda r: (got.append(r), done.set()),
+                                         query=query)
+        self.assertIsNone(result)
+        self.assertTrue(queued)
+        self.assertTrue(self.hub.lookup('series', 'fake', query=query)[1])         # still running: queued
+        self.fake.release.set()
+        self.assertTrue(done.wait(2))
+        result, queued = self.hub.lookup('series', 'fake', callback=got.append, query=query)
+        self.assertEqual(result.resolution, 'hour')
+        self.assertFalse(queued)                                                    # fresh: no callback
+        time.sleep(0.1)
+        self.assertEqual(len(got), 1)
+        result, queued = self.hub.lookup('series', 'fake', max_age=0.0, query=query)  # too old: refresh
+        self.assertEqual(result.resolution, 'hour')
+        self.assertTrue(queued)
+
+    def test_lookup_failed_provider_answers_none(self):
+        done = threading.Event()
+        got = []
+        result, queued = self.hub.lookup('table', 'broken', callback=lambda r: (got.append(r), done.set()),
+                                         table_id='t', start=T, end=T + 60)     # no such table: job fails
+        self.assertTrue(queued)
+        self.assertTrue(done.wait(2))
+        self.assertEqual(got, [None])
+
     def test_same_request_twice_every_caller_answered(self):
         got = []
         both = threading.Event()

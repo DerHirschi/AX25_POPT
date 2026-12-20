@@ -79,8 +79,10 @@ Neu:
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
   Ab Werk: Fehllogins im System-Web und bei PRP über AXIP sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Statistik: Bereich Sicherheit mit neuer Ansicht „Protokoll“: Admin-Aktionen je Dienst über die Zeit, Liste der
+  Admin-Aktionen (Hosts maskiert) und die Rufzeichen, die nach Fehllogins warten.
 - Sicherheit: Fremdprotokoll-Erkennung erkennt HTTP-Anfragen mit langem Pfad und SOCKS5 mit mehreren
-  Methoden; WA8DED-Hostmode-Blöcke gelten nicht mehr als SOCKS.
+  Methoden; WA8DED-Hostmode-Blöcke gelten nicht mehr als SOCKS5 oder SOCKS4 (auch mehrere Blöcke am Stück).
 - Sicherheit: Steigende Wartezeit nach Fehllogins je Dienst und Rufzeichen (alle SSIDs zusammen), auch über Funk ohne IP (nach 5
   Fehlversuchen 30 s, bis 15 min). Der Sysop sieht wartende Rufzeichen und kann die Wartezeit aufheben.
 - Sicherheit: Audit-Kanal für Verwaltungsaktionen (z. B. aus dem Webinterface). Eigenes Archiv
@@ -108,6 +110,14 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistik-Hub (für Entwickler): hub.lookup() liefert wie cached() das letzte Ergebnis und dazu, ob noch ein
+  Rückruf kommt; Fenster brauchen dann keine Fristen für ausstehende Aufträge.
+- Die übrigen Diagrammfenster (alter APRS-Wetterplot, Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
+  haben jetzt auch die kleine Werkzeugleiste des Statistikfensters statt der großen matplotlib-Leiste.
+- Statistikfenster: Ansichten mit vielen Diagrammen (z. B. Sicherheit › Sperren) rollen jetzt, statt die
+  Diagramme zusammenzudrücken. Eine Station/ein Dienst hat in allen Diagrammen einer Ansicht dieselbe Farbe,
+  auch wenn andere abgewählt werden. Zähl-Achsen zeigen nur ganze Zahlen, die Farbskala des Wochenprofils sagt,
+  was sie zählt.
 - Statistikfenster: jedes Diagramm hat eine kleine Werkzeugleiste (Zurück, Verschieben, Ausschnitt
   vergrößern, als Bild speichern; PNG/SVG/PDF). Ein vergrößerter Ausschnitt bleibt beim automatischen
   Aktualisieren erhalten, solange der Zeitraum gleich bleibt. Solange Vergrößern oder Verschieben
@@ -227,7 +237,27 @@ Neu:
   Pause hält die Anzeige an, danach wird nachgeholt. Die Tabellen Stationen, Objekte, WX, Nachrichten,
   Bulletins und Pakete sortieren Entfernung als Zahl und Zeit als Zeitpunkt, Locator steht in eigener Spalte,
   Pakete zeigen den Typ. Kontextmenü: Zeilen kopieren, RAW kopieren, Filter auf diese Station.
+- APRS-Monitor: Neuer Tab „Details“ (rechts, vorne). Ein Klick auf ein Paket zeigt das RAW mit farbigem Kopf,
+  Pfad und Info-Feld, den Pfad Hop für Hop, Position, Symbol, wie oft das Paket in ±30 s gesehen wurde (RF/IS)
+  und auf Wunsch alle zerlegten Felder. Dazu die Entscheidung des eigenen IGates und Digis mit Begründung,
+  z. B. „nicht wiederholt: Duplikat“ oder „RF→IS: NOGATE im Pfad“. Das ist nur Anzeige, das Sende-
+  verhalten ist unverändert.
+- APRS-Monitor: Neuer Tab „Analyse“ (rechts) für 10 min, 1 h oder seit Start: Pakete RF/IS mit Verlauf je
+  Minute, Anteile nach Typ, lauteste Stationen und Digis (RF), Duplikate (≤30 s), Parser-Fehler sowie die
+  Entscheidungen von IGate (RF→IS, IS→RF) und Digi nach Grund. Pakete, die der Parser nicht lesen kann,
+  verschwanden bisher still; die letzten 100 lassen sich jetzt mit RAW und Fehlertext anzeigen und kopieren.
+  Im Statistikfenster zeigt der Bereich APRS zusätzlich die Pakete der letzten 10 Minuten.
 Fixes:
+- PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
+  keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
+  mit [EAX].
+- APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
+  Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
+  (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
+  BBS, Node und Sysop auf der Karte zeigen jetzt ihr Icon statt des Ersatz-Icons.
+- APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
+  jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
+  (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
@@ -483,9 +513,10 @@ Fixes:
   immer der ganze Name; unbekannte Namen bleiben stehen.
 - Datenbank: Neue Indizes (BBS, APRS-Wetter, Statistik, Verbindungsliste) werden beim ersten Start nach dem
   Update im Hintergrund angelegt. PoPT startet sofort. Bei großen SQLite-Datenbanken dauert das einige
-  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter, Schreiben in die
-  Datenbank wartet, bis der jeweilige Index fertig ist. Fortschritt und Dauer stehen im Log. Wird PoPT
-  vorher beendet, geht es beim nächsten Start weiter.
+  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter. Muss PoPT
+  schreiben, wartet es höchstens 2 s; dann wird der Index später neu versucht, nach drei Versuchen nur noch
+  nachts (03:30–07:30). Bei MySQL und kleinen Datenbanken entstehen die Indizes wie bisher sofort beim Start.
+  Fortschritt und Dauer stehen im Log. Wird PoPT vorher beendet, geht es beim nächsten Start weiter.
 Fixes:
 - APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
   einer Station kommen jetzt zeitlich sortiert.
@@ -910,6 +941,9 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Sound: Ohne GUI (--nogui) lädt PoPT das Sound-Modul nicht mehr und bleibt stumm; Kern und AX.25 greifen nur
+  noch über den Core darauf zu. Lässt sich das Modul nicht laden, läuft PoPT ohne Ton weiter (eine Warnung).
+  Die Ansage beim Wechsel des Ziel-Rufzeichens unterbricht die laufende Ansage, statt dahinter zu warten.
 - Abhängigkeiten: requirements.txt enthält nur noch, was PoPT wirklich braucht. numpy, gTTS und
   playsound3 sind keine Pflicht mehr; gTTS (Google-Stimme), playsound3 (Rückfall-Abspieler), MySQL und
   MQTT stehen im Abschnitt „optional“ und lassen sich dort einzeln einschalten.

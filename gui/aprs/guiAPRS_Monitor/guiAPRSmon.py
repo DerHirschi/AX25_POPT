@@ -17,8 +17,10 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_IGate_Tab import IGateTab
-from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonFilterBar, load_filter_cfg, make_table, \
-    save_filter_cfg, table_add
+from gui.aprs.guiAPRS_Monitor.mon_stats_tab import MonStatsFrame
+from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonDetailFrame, MonFilterBar, load_filter_cfg, \
+    make_table, save_filter_cfg, table_add
+from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
 from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
 
@@ -62,6 +64,7 @@ class AISmonitor(tk.Toplevel):
         self._tasker_q_dropped       = 0
         self._tasker_q_drop_log_time = 0.0
         self._10_sec_task_timer      = time.time() + 10
+        self._1_sec_task_timer       = 0.0
         ####
         self._marker_timeout         = 30  # Minuten, bis Marker gelöscht wird (anpassen nach Bedarf)
         self._markers                = {}  # {call: {'marker': MarkerObj, 'lat': float, 'lon': float}}
@@ -120,7 +123,7 @@ class AISmonitor(tk.Toplevel):
                 ('sep',),
                 ('action', 'aprs_mon_m_filter_call', lambda iid, t=table: self._filter_on_row(t, iid), '#iid'),
             ])
-            table.tree.bind('<<TreeviewSelect>>', lambda e, t=table: self._draw_connection(e, t))
+            table.tree.bind('<<TreeviewSelect>>', lambda e, t=table: self._row_selected(e, t))
         ##############################################
         # Frame für den linken Bereich
         ##############################################
@@ -128,6 +131,10 @@ class AISmonitor(tk.Toplevel):
         tab2 = ttk.Notebook(mon_f)
         tab2.pack(fill='both', expand=True)
         ##############################################
+        # G4: details of the chosen packet, first tab on the right (SKIZZE_APRS_GUI §3.4)
+        self._detail = MonDetailFrame(tab2, get_buffer=lambda: self._ais_obj.ais_rx_buff,
+                                      get_decisions=self._get_decisions,
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call))
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
         sms_tab_f = APRSChatFrame(tab2, self._popt_handler)
@@ -136,6 +143,11 @@ class AISmonitor(tk.Toplevel):
         map_tab_f.pack(fill='both', expand=True)
         sms_tab_f.pack(fill='both', expand=True)
 
+        tab2.add(self._detail, text=self._getTabStr('aprs_mon_tab_details'))
+        # G5: analysis (SKIZZE_APRS_GUI §3.5), counters from the core, refreshed once a second while visible
+        self._right_tabs = tab2
+        self._stats_tab  = MonStatsFrame(tab2, get_stats=lambda: getattr(self._ais_obj, 'mon_stats', None))
+        tab2.add(self._stats_tab, text=self._getTabStr('aprs_mon_tab_analysis'))
         tab2.add(mon_tab_f, text="Monitor")
         tab2.add(map_tab_f, text="Map")
         tab2.add(sms_tab_f, text="SMS")
@@ -308,6 +320,17 @@ class AISmonitor(tk.Toplevel):
                         f"Aktualisierungen verworfen (Warteschlange voll)")
             self._tasker_q_dropped = 0
 
+    def _refresh_stats_tab(self):
+        stats_tab = getattr(self, '_stats_tab', None)
+        if stats_tab is None:
+            return
+        try:
+            if self._right_tabs.select() != str(stats_tab):
+                return
+        except tk.TclError:
+            return
+        stats_tab.refresh()
+
     def _update_counts(self):
         table = self._tables.get('nodes')
         if table is None:
@@ -316,6 +339,21 @@ class AISmonitor(tk.Toplevel):
             self._table_nb.tab(table, text=f"{self._getTabStr('aprs_mon_tab_nodes')} ({table.shown_count()})")
         except tk.TclError:
             pass
+
+    def _get_decisions(self, raw):
+        if hasattr(self._ais_obj, 'get_decisions'):
+            return self._ais_obj.get_decisions(raw)
+        return {}
+
+    def _row_selected(self, event, table):
+        selected = table.tree.selection()
+        if selected:
+            pack = table.row_pack(selected[0]) or {}
+            if not pack.get('raw'):                     # station/object row: its newest packet
+                call = table.row_key(selected[0]) or pack.get('node_id', '')
+                pack = newest_packet_of(call, getattr(self._ais_obj, 'ais_rx_buff', ())) or pack
+            self._detail.show(pack)
+        self._draw_connection(event, table)
 
     def _copy_raw(self, table, iid):
         pack = table.row_pack(iid) or {}
@@ -379,6 +417,9 @@ class AISmonitor(tk.Toplevel):
         if self._withdrawn:
             return False
         ret = False
+        if time.time() > self._1_sec_task_timer:
+            self._1_sec_task_timer = time.time() + 1
+            self._refresh_stats_tab()
         if time.time() > self._10_sec_task_timer:
             self._10_sec_task_timer = time.time() + 10
             self._check_map_timeouts()

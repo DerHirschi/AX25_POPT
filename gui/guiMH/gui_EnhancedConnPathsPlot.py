@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 import random
 import networkx as nx
-from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
-from gui.guiToplevelBase import theme_mpl_toolbar
+from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
 from gui import plt
 
 
@@ -71,10 +71,9 @@ class EnhancedConnPathsPlot(ttk.Frame):
         self._canvas = FigureCanvasTkAgg(self._fig, master=plot_frame)
         self._canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
-        toolbar = NavigationToolbar2Tk(self._canvas, plot_frame)
-        toolbar.update()
-        toolbar.pack(side=tk.TOP, fill=tk.X)
-        theme_mpl_toolbar(toolbar)      # GUI-64/66: theme colours, no light island under awdark
+        toolbar = CompactToolbar(self._canvas, plot_frame, buttons=('home', 'pan', 'zoom', 'save'),
+                                 save_name='conn_paths')     # PRIO 24: small ttk toolbar
+        toolbar.pack(side=tk.TOP, anchor=tk.E, before=self._canvas.get_tk_widget())
 
     def destroy(self):
         plt.close(self._fig)

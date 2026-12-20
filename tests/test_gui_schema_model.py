@@ -258,3 +258,40 @@ class TestHeaderAndSignature(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestRxEcho(unittest.TestCase):
+    """PRIO 31: RX-Echo block like the digi - switch, rules as lines from source to target port."""
+    RULES = [(0, 1, ()), (1, 0, ('MD2XYZ',)), (0, 2, ('TEST01', 'MD1TES'))]
+
+    def view(self, d):
+        return view_at(1, rx_echo=d)
+
+    def test_box_and_lines(self):
+        v = self.view({'on': True, 'rules': self.RULES})
+        node = v.nodes['rx_echo']
+        self.assertEqual(node.slot, (1, 1))
+        self.assertEqual(node.state, m.OK)
+        self.assertEqual(node.lines, ['sy_on', 'sy_rules 3', 'P0→P1', 'P1→P0'])
+        self.assertEqual(node.notes, ['P0 → P1: sy_all', 'P1 → P0: MD2XYZ', 'P0 → P2: TEST01, MD1TES'])
+        arrows = {e.a: e.arrow for e in v.edges if e.b == 'rx_echo'}
+        self.assertEqual(arrows, {'port:0': 'both', 'port:1': 'both', 'port:2': 'first'})    # 2 only receives
+
+    def test_source_only_points_to_the_box(self):
+        v = self.view({'on': True, 'rules': [(1, 2, ())]})
+        self.assertEqual({e.a: e.arrow for e in v.edges if e.b == 'rx_echo'}, {'port:1': 'last', 'port:2': 'first'})
+
+    def test_off_and_no_data(self):
+        v = self.view({'on': False, 'rules': self.RULES})
+        self.assertEqual(v.nodes['rx_echo'].state, m.OFF)
+        self.assertTrue(all(e.state == m.OFF for e in v.edges if e.b == 'rx_echo'))        # dashed, no arrows
+        v = self.view(None)
+        self.assertEqual(v.nodes['rx_echo'].state, m.NODATA)
+        self.assertEqual(v.sources['rx_echo'], 'none')
+        self.assertFalse([e for e in v.edges if e.b == 'rx_echo'])
+
+    def test_unknown_or_folded_port_has_no_line(self):
+        nodes = {'port:0': m.SchemaNode('port:0', 'port', 'P0', (0, 0), 'radio'),
+                 'port:3': m.SchemaNode('port:3', 'port', 'AXIP', (4, 0), 'ip')}
+        edges = m.rx_echo_edges({'rules': [(0, 9, ()), (3, 0, ())]}, nodes)        # 9 folded, 3 on the IP side
+        self.assertEqual([(e.a, e.arrow) for e in edges], [('port:0', 'both')])
