@@ -34,6 +34,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Port wizard: {ex!r}', exc_info=True)
 
+    def _open_beacon_wizard(self):
+        """ Settings > Beacon assistant (DEV-Wizard W3); imported late like the port wizard. """
+        try:
+            from gui.wizard.beacon_app import open_beacon_wizard
+            open_beacon_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Beacon wizard: {ex!r}', exc_info=True)
+
     # ===================================
     # Main Menu Bar
     def init_menubar(self):
@@ -160,6 +168,9 @@ class GuiUtilities:
                                  underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_pw_menu'),
                                  command=self._open_port_wizard,
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_bw_menu'),
+                                 command=self._open_beacon_wizard,
                                  underline=0)
         MenuSettings.add_separator()
 

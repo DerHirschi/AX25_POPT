@@ -30,8 +30,9 @@ KIND_BOOL = 'bool'
 KIND_LIST = 'list'          # several of choices(state)
 KIND_PASSWORD = 'password'
 KIND_INFO = 'info'          # text only, no value
+KIND_MEMO = 'memo'          # text over several lines (e.g. a beacon text)
 KINDS = (KIND_TEXT, KIND_CALL, KIND_LOCATOR, KIND_INT, KIND_CHOICE, KIND_BOOL, KIND_LIST,
-         KIND_PASSWORD, KIND_INFO)
+         KIND_PASSWORD, KIND_INFO, KIND_MEMO)
 
 # Probe results
 PROBE_OK = 'ok'
@@ -67,12 +68,14 @@ class Field:
     visible:  fnc(state) -> bool (default: always)
     sends:    True = switches on something that transmits (radio rule)
     secret:   True = never shown in the preview or logged
+    max_len:  text/memo: the display shows a counter 'n/max_len' (the check stays with check=)
+    count:    fnc(value, state) -> int for that counter (default: UTF-8 bytes of the value)
     """
 
     def __init__(self, key: str, kind: str = KIND_TEXT, label_key: str = '', help_key: str = '',
                  default=None, choices=None, required: bool = False, check=None, visible=None,
                  sends: bool = False, secret: bool = False, icon: str = '', width: int = 0,
-                 gui_only: bool = False):
+                 gui_only: bool = False, max_len: int = 0, count=None):
         """ text + choices: free input with suggestions (editable list in Tk).
         gui_only: the console display leaves the field out (e.g. the theme). """
         if kind not in KINDS:
@@ -91,9 +94,20 @@ class Field:
         self.icon = icon
         self.width = width
         self.gui_only = gui_only
+        self.max_len = max_len
+        self.count = count
 
     def is_visible(self, state: dict) -> bool:
         return True if self.visible is None else bool(self.visible(state))
+
+    def length(self, value, state: dict) -> int:
+        """ Size for the max_len counter. """
+        if self.count is not None:
+            try:
+                return int(self.count(value, state))
+            except Exception:
+                pass
+        return len(str(value or '').encode('UTF-8', 'ignore'))
 
     def get_choices(self, state: dict) -> list:
         return list(_value(self.choices, state) or [])

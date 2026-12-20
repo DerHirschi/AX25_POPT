@@ -301,6 +301,118 @@ _DE_EN_NL = {
     'wz_res_port_not_running': ('Port {} läuft (noch) nicht – sieh in den Port-Einstellungen und im Log nach.',
                                 'Port {} is not running (yet) – look at the port settings and the log.',
                                 'Poort {} draait (nog) niet – kijk in de poortinstellingen en het log.'),
+    # ------------------------------------------------------------ W3 beacon
+    'wz_bw_menu': ('Baken-Assistent …', 'Beacon assistant …', 'Baken-assistent …'),
+    'wz_bw_title': ('Bake einrichten', 'Set up a beacon', 'Baken instellen'),
+    'wz_area_beacon': ('Bake', 'Beacon', 'Baken'),
+    'wz_bw_port_title': ('Auf welchem Port soll die Bake laufen?', 'On which port should the beacon run?',
+                         'Op welke poort moet het baken lopen?'),
+    'wz_bw_port_help': ('Eine Bake ist ein kurzer Text, den PoPT in festen Abständen als UI-Paket aussendet – '
+                        'z. B. dein Rufzeichen, dein QTH und wie man dich erreicht.',
+                        'A beacon is a short text PoPT sends at fixed intervals as a UI packet – '
+                        'e.g. your call, your QTH and how to reach you.',
+                        'Een baken is een korte tekst die PoPT op vaste tijden als UI-pakket uitzendt – '
+                        'bijv. je roepnaam, je QTH en hoe men je bereikt.'),
+    'wz_bw_port': ('Port', 'Port', 'Poort'),
+    'wz_bw_no_port_info': ('Es gibt noch keinen Port. Richte zuerst einen Port ein (Einstellungen › Port-Assistent).',
+                           'There is no port yet. Set up a port first (Settings › Port assistant).',
+                           'Er is nog geen poort. Stel eerst een poort in (Instellingen › Poort-assistent).'),
+    'wz_err_bw_no_port': ('Ohne Port kann keine Bake laufen.', 'A beacon needs a port.',
+                          'Zonder poort kan er geen baken lopen.'),
+    'wz_bw_call_title': ('Mit welchem Rufzeichen?', 'With which call?', 'Met welke roepnaam?'),
+    'wz_bw_call_help': ('Die Bake wird mit einem deiner eigenen Rufzeichen gesendet. Angeboten werden die Stationen '
+                        'dieses Ports.',
+                        'The beacon is sent with one of your own calls. The stations of this port are offered.',
+                        'Het baken wordt met een van je eigen roepnamen verzonden. De stations van deze poort '
+                        'worden aangeboden.'),
+    'wz_bw_own_call': ('Absender', 'Sender', 'Afzender'),
+    'wz_bw_no_station_info': ('Es gibt noch keine eigene Station. Lege zuerst eine Station an.',
+                              'There is no own station yet. Create a station first.',
+                              'Er is nog geen eigen station. Maak eerst een station aan.'),
+    'wz_err_bw_no_station': ('Ohne eigenes Rufzeichen kann keine Bake laufen.', 'A beacon needs an own call.',
+                             'Zonder eigen roepnaam kan er geen baken lopen.'),
+    'wz_bw_dest_title': ('An wen geht die Bake?', 'Who is the beacon addressed to?', 'Aan wie is het baken gericht?'),
+    'wz_bw_dest_help': ('Das Ziel ist nur eine Adresse im Paket, keine Verbindung. Üblich ist BEACON oder ID. '
+                        'Über Digipeater (Via) erreicht die Bake mehr Stationen, belegt aber auch mehr Funkzeit.',
+                        'The destination is only an address in the packet, not a connection. BEACON or ID is usual. '
+                        'Via digipeaters the beacon reaches more stations, but it also takes more air time.',
+                        'De bestemming is alleen een adres in het pakket, geen verbinding. Gebruikelijk is BEACON '
+                        'of ID. Via digipeaters bereikt het baken meer stations, maar het kost ook meer zendtijd.'),
+    'wz_bw_dest': ('Ziel', 'Destination', 'Bestemming'),
+    'wz_bw_dest_hint': ('z. B. BEACON', 'e.g. BEACON', 'bijv. BEACON'),
+    'wz_bw_via': ('Via (optional)', 'Via (optional)', 'Via (optioneel)'),
+    'wz_bw_via_hint': ('Rufzeichen mit Leerzeichen getrennt, z. B. MD2DIG. Leer = direkt.',
+                       'Calls separated by spaces, e.g. MD2DIG. Empty = direct.',
+                       'Roepnamen gescheiden door spaties, bijv. MD2DIG. Leeg = direct.'),
+    'wz_err_bw_vias': ('Höchstens {} Via-Rufzeichen.', 'At most {} via calls.', 'Hoogstens {} via-roepnamen.'),
+    'wz_bw_text_title': ('Was soll in der Bake stehen?', 'What should the beacon say?', 'Wat moet er in het baken staan?'),
+    'wz_bw_text_help': ('Kurz halten: jede Bake belegt den Kanal. Variablen wie $ver oder $date füllt PoPT '
+                        'beim Senden aus.',
+                        'Keep it short: every beacon takes the channel. Variables like $ver or $date are filled in '
+                        'by PoPT when sending.',
+                        'Houd het kort: elk baken bezet het kanaal. Variabelen zoals $ver of $date vult PoPT in '
+                        'bij het zenden.'),
+    'wz_bw_text': ('Text', 'Text', 'Tekst'),
+    'wz_bw_text_hint': ('Höchstens 256 Byte (nach dem Ausfüllen der Variablen).',
+                        'At most 256 bytes (after the variables are filled in).',
+                        'Hoogstens 256 bytes (na het invullen van de variabelen).'),
+    'wz_bw_text_vars': ('Variablen: $ver (PoPT-Version), $date, $time, $uptime, $portNr, $parmPacLen, $parmMaxFrame',
+                        'Variables: $ver (PoPT version), $date, $time, $uptime, $portNr, $parmPacLen, $parmMaxFrame',
+                        'Variabelen: $ver (PoPT-versie), $date, $time, $uptime, $portNr, $parmPacLen, $parmMaxFrame'),
+    'wz_err_bw_text_long': ('Der Text ist {} Byte lang, erlaubt sind {}.', 'The text is {} bytes long, {} are allowed.',
+                            'De tekst is {} bytes lang, {} zijn toegestaan.'),
+    'wz_bw_interval_title': ('Wie oft soll die Bake gesendet werden?', 'How often should the beacon be sent?',
+                             'Hoe vaak moet het baken worden verzonden?'),
+    'wz_bw_interval_help': ('Rücksicht auf den Kanal: nicht öfter als alle 10 Minuten, 30 Minuten sind ein guter Wert. '
+                            'Feinere Zeitpläne gibt es später in den Baken-Einstellungen.',
+                            'Be kind to the channel: not more often than every 10 minutes, 30 minutes is a good value. '
+                            'Finer schedules are in the beacon settings later.',
+                            'Houd rekening met het kanaal: niet vaker dan elke 10 minuten, 30 minuten is een goede '
+                            'waarde. Fijnere schema\'s vind je later in de bakeninstellingen.'),
+    'wz_bw_interval': ('Abstand', 'Interval', 'Interval'),
+    'wz_bw_min_10': ('alle 10 Minuten', 'every 10 minutes', 'elke 10 minuten'),
+    'wz_bw_min_20': ('alle 20 Minuten', 'every 20 minutes', 'elke 20 minuten'),
+    'wz_bw_min_30': ('alle 30 Minuten (empfohlen)', 'every 30 minutes (recommended)', 'elke 30 minuten (aanbevolen)'),
+    'wz_bw_min_60': ('jede Stunde', 'every hour', 'elk uur'),
+    'wz_bw_enable_now': ('Bake jetzt einschalten (sendet auf Funk)', 'Switch the beacon on now (transmits on air)',
+                         'Baken nu inschakelen (zendt via de radio)'),
+    'wz_ch_bw_port': ('Port', 'Port', 'Poort'),
+    'wz_ch_bw_from_to': ('Von > An', 'From > To', 'Van > Aan'),
+    'wz_ch_bw_interval': ('Abstand (Minuten)', 'Interval (minutes)', 'Interval (minuten)'),
+    'wz_ch_bw_text': ('Text ({}/{} Byte)', 'Text ({}/{} bytes)', 'Tekst ({}/{} bytes)'),
+    'wz_ch_bw_state': ('Eingeschaltet', 'Switched on', 'Ingeschakeld'),
+    'wz_note_bw_radio': ('Ohne Haken wird die Bake ausgeschaltet gespeichert.',
+                         'Without the tick the beacon is saved switched off.',
+                         'Zonder vinkje wordt het baken uitgeschakeld opgeslagen.'),
+    'wz_note_bw_switch_off': ('Alle Baken sind global abgeschaltet (Hauptfenster) – auch diese sendet erst nach dem '
+                              'Einschalten dort.',
+                              'All beacons are switched off globally (main window) – this one too only transmits '
+                              'once that is switched on.',
+                              'Alle bakens zijn globaal uitgeschakeld (hoofdvenster) – ook dit baken zendt pas als '
+                              'die schakelaar aan staat.'),
+    'wz_note_bw_same': ('Es gibt schon eine Bake mit demselben Port, Absender und Ziel. Die neue kommt dazu, die '
+                        'alte bleibt.',
+                        'There already is a beacon with the same port, sender and destination. The new one is added, '
+                        'the old one stays.',
+                        'Er is al een baken met dezelfde poort, afzender en bestemming. Het nieuwe komt erbij, het '
+                        'oude blijft.'),
+    'wz_note_bw_vars': ('Einige Variablen kann PoPT erst beim Senden ausfüllen; sie stehen hier noch als $…',
+                        'Some variables can only be filled in by PoPT when sending; they still show as $… here.',
+                        'Sommige variabelen kan PoPT pas bij het zenden invullen; ze staan hier nog als $…'),
+    'wz_note_bw_settings_open': ('Ein Einstellungsfenster ist offen. Schließe es ohne Speichern, sonst überschreibt '
+                                 'es die neue Bake.',
+                                 'A settings window is open. Close it without saving, otherwise it overwrites the '
+                                 'new beacon.',
+                                 'Er is een instellingenvenster open. Sluit het zonder op te slaan, anders '
+                                 'overschrijft het het nieuwe baken.'),
+    'wz_res_bw_saved': ('Bake {} > {} auf Port {} gespeichert', 'Beacon {} > {} on port {} saved',
+                        'Baken {} > {} op poort {} opgeslagen'),
+    'wz_res_bw_on': ('Die Bake ist eingeschaltet und sendet alle {} Minuten.',
+                     'The beacon is switched on and transmits every {} minutes.',
+                     'Het baken is ingeschakeld en zendt elke {} minuten.'),
+    'wz_res_bw_off': ('Die Bake ist ausgeschaltet. Einschalten: Einstellungen › Baken.',
+                      'The beacon is switched off. To switch it on: Settings › Beacons.',
+                      'Het baken is uitgeschakeld. Inschakelen: Instellingen › Bakens.'),
 }
 
 
