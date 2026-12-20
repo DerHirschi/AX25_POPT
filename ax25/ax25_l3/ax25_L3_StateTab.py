@@ -56,9 +56,17 @@ class DefaultStat(object):
         elif flag == 'FRMR' and self.stat_index >= 2:
             emit('frmr', {'dir': 'fm', 'frmr': bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]})
 
+    def _eax_accepted(self) -> bool:
+        """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """
+        mode = getattr(self._ax25conn, 'eax_mode', None)
+        return mode is not None and mode() != 'off'
+
     def _rx_SABME(self):
-        """ EAX.25 """
-        pass
+        """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 'off': ignored as before """
+        if not self._eax_accepted():
+            return
+        self._ax25conn.set_modulo(128)
+        self._rx_SABM()
 
     def _rx_SABM(self):
         self._cleanup()
@@ -76,7 +84,7 @@ class DefaultStat(object):
 
     def _rx_UA(self):
         if self.stat_index:
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
             self._ax25conn.set_T1()
             self._change_state(2)
 
@@ -85,7 +93,7 @@ class DefaultStat(object):
         if self.stat_index:
             """
             self._ax25conn.reset_conn() ####
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
             self._ax25conn.set_T1()
             self._change_state(2)
             """
@@ -181,15 +189,19 @@ class S1Frei(DefaultStat):  # INIT RX
     stat_index = 1  # FREI
 
     def _rx_SABME(self):
-        """ EAX.25 (modulo 128) is not built yet: AX.25 2.2 4.3.3.2 - a TNC that cannot accept
-        SABME answers DM. Before: no answer, the caller (Dire Wolf, Linux, TNN) repeated SABME
+        """ EAX.25 (P3c): accepted (UA, link modulo 128) unless the port has eax_mode 'off'.
+        Off: AX.25 2.2 4.3.3.2 - a TNC that cannot accept SABME answers DM. Before: no answer, the caller (Dire Wolf, Linux, TNN) repeated SABME
         until N2/its own fallback. With DM it falls back to SABM at once (PLAN_PROTOKOLL P1).
         Caveat: the strict 2.2 SDL treats DM in "Awaiting v2.2 Connection" as a refusal; Dire Wolf
         (ax25_link.c) and Linux (ax25_std_in.c) deliberately fall back to SABM on DM with F=1 instead.
         A spec-strict peer would give up rather than fall back; FRMR would be the 2.0-typical answer.
         DM always goes out with F=1 (DMcByte), also on SABME with P=0 (2.2: F=P); old behaviour of
         every DM, harmless, and exactly what the fallback of both peers keys on. """
-        self._reject()
+        if not self._eax_accepted():
+            self._reject()
+            return
+        self._ax25conn.set_modulo(128)
+        self._rx_SABM()
 
     def _rx_SABM(self):
         self._ax25conn.insert_new_connection()
@@ -286,16 +298,27 @@ class S2Aufbau(DefaultStat):  # INIT TX
         self._reject()
 
     def _rx_UA(self):
+        self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
         self._accept()
 
     def _rx_DM(self):
+        if self._eax_fall_back('DM'):
+            return
         self._reject()
 
     def _rx_FRMR(self):
-        pass
+        self._eax_fall_back('FRMR')
 
     def _rx_I(self):
         pass
+
+    def _eax_fall_back(self, reason: str) -> bool:
+        """ P3d: our SABME was refused - call again at once with SABM (eax_mode 'try') """
+        if not self._ax25conn.eax_fall_back(reason):
+            return False
+        self._ax25conn.send_connect()
+        self._ax25conn.set_T1()
+        return True
 
     def _accept(self):
         # print("S2 - ACCEPT")
@@ -316,7 +339,7 @@ class S2Aufbau(DefaultStat):  # INIT TX
 
     def _t1_fail(self):
         if self._ax25conn.n2 < self._ax25conn.parm_N2:
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
 
@@ -605,7 +628,7 @@ class S6sendREJ(DefaultStat):
         self._change_state(7)  # S7 Warten auf Final
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S7WaitForFinal(DefaultStat):
@@ -671,7 +694,7 @@ class S7WaitForFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S8SelfNotReady(DefaultStat):
@@ -914,7 +937,7 @@ class S11SelfNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S12DestNotReadyFinal(DefaultStat):
@@ -967,7 +990,7 @@ class S12DestNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S13BothNotReadyFinal(DefaultStat):
@@ -1018,7 +1041,7 @@ class S13BothNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S14sendREJselfNotReady(DefaultStat):  # TODO  /  / Testing

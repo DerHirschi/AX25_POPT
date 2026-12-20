@@ -1,0 +1,5 @@
+# PoPT converse help (noti, en) - /help in the converse, lines <= 79 chars
+@short report when some users come or go
+@syntax /notify [+name -name ...]
++name reports login and logout, -name stops it, without a word: the
+list.

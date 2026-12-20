@@ -1,5 +1,7 @@
 """
 PLAN_PROTOKOLL P1: SABME (connect request for EAX.25, modulo 128) in a free state is answered with DM.
+Since P3c only with the port key parm_eax_mode = 'off'; the default ('accept') answers UA and runs the
+link modulo 128 (tests at the end).
 
 PoPT does not do modulo 128 yet. AX.25 2.2 4.3.3.2: "If the TNC is not capable of accepting a SABME
 command, it responds with a DM frame." Before, PoPT did not answer at all, so a caller that tries
@@ -22,10 +24,13 @@ def addr(call: str, ssid=0, c=False, last=False) -> bytes:
 
 class TestSabmeAnsweredWithDM(unittest.TestCase):
 
+    eax_mode = 'off'
+
     def _answer(self, ctl: int):
         from tests.test_ax25_l2_two_station_sim import Sim, SimConn
         with Sim(with_b=False):
             conn = SimConn('MD2BBB', 'MD1AAA', incoming=True)      # like AX25Conn(rx=True): state S1
+            conn._port_cfg['parm_eax_mode'] = self.eax_mode
             conn.set_T1()
             conn.set_T3()
             raw = addr('MD2BBB', 0, c=True) + addr('MD1AAA', 0, c=False, last=True) + bytes([ctl])
@@ -59,6 +64,29 @@ class TestSabmeAnsweredWithDM(unittest.TestCase):
         self.assertEqual([o[14] for o in out], [0x73])
         self.assertIn('accept', conn.events)
         self.assertEqual(conn.l3_state_id, 5)
+
+
+class TestSabmeAccepted(TestSabmeAnsweredWithDM):
+    """ P3c: default eax_mode 'accept' (N14 'annehmen') """
+    eax_mode = 'accept'
+
+    def test_sabme_poll_gets_dm_final(self):
+        conn, out = self._answer(0x7F)          # SABME, P=1 -> UA, link modulo 128
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0][14], 0x73)      # UA, F=1
+        self.assertEqual(out[0][13] & 0x40, 0)  # source SSID bit 0x40 cleared: frame of a mod-128 link
+        self.assertEqual(conn.events[:2], ['insert', 'accept'])
+        self.assertEqual((conn.l3_state_id, conn.modulo, conn.parm_MaxFrame), (5, 128, 32))
+
+    def test_sabme_without_poll_gets_dm(self):
+        conn, out = self._answer(0x6F)          # SABME, P=0 -> UA too
+        self.assertEqual([o[14] for o in out], [0x73])
+        self.assertEqual(conn.modulo, 128)
+
+    def test_sabm_still_accepted(self):
+        conn, out = self._answer(0x3F)
+        self.assertEqual([o[14] for o in out], [0x73])
+        self.assertEqual((conn.modulo, conn.parm_MaxFrame), (8, 3))
 
 
 if __name__ == '__main__':

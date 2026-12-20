@@ -7,6 +7,7 @@ from cfg.constant import CLI_TYP_NO_CLI, TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STAT
 from cfg.logger_config import LOG_BOOK, logger
 from cfg.log_helpers import fmt_logbook
 from cli import CLI_OPT, NoneCLI
+from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlog
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
 
@@ -79,6 +80,7 @@ class NetRomL4Session:
     """Minimal GUI/CLI-compatible NetRom L4 session adapter."""
 
     net_label = 'NET/ROM'      # shown in the channel's system messages
+    ft_stepwise = True         # file transfers send in pieces (the circuit queue has no room for a file)
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
                  incoming: bool = False):
@@ -297,7 +299,9 @@ class NetRomL4Session:
 
     @property
     def get_tx_buff_len(self):
-        return self.tx_buf_rawData.length + self._prp_raw_out.length
+        # + data queued on the circuit and not sent yet: file transfers send more only when this is 0
+        # (the L4 queue must stay below L4_MAX_TXQUEUE, DEV-FileTransfer S7)
+        return self.tx_buf_rawData.length + self._prp_raw_out.length + l4_backlog(self.circuit)
 
     @property
     def get_unACK_buff_len(self):
@@ -309,7 +313,7 @@ class NetRomL4Session:
 
     @property
     def is_tx_buff_empty(self):
-        return self.tx_buf_rawData.is_empty and self._prp_raw_out.is_empty
+        return self.tx_buf_rawData.is_empty and self._prp_raw_out.is_empty and not l4_backlog(self.circuit)
 
     def is_disco(self):
         return self._disconnected
@@ -420,6 +424,10 @@ class NetRomL4Session:
             self.rx_buf_last_data = bytearray(data)
             self._bbs_rx.buffer_write(bytes(data))
             return
+        if ft_rx(self, data):
+            # file transfer (header line or running transfer, as AX25Conn: before PRP and CLI; S7)
+            self.rx_buf_last_data = bytearray()
+            return
         if self._has_prp:
             data = self._prp_remote.prp_rx(bytes(data))   # PRP-Frames heraus, Rest ist Text
             if not data:
@@ -525,6 +533,7 @@ class NetRomL4Session:
 
     def conn_cleanup(self):
         self._disconnected = True
+        ft_disconnected(self)               # a running transfer ends, a partial file stays '.part'
         try:
             self.link_disco()
         except Exception as ex:
@@ -689,6 +698,7 @@ class NetRomL4Session:
         """ Core thread: data a linked AX.25 connection wrote into tx_buf_rawData goes out via L4 """
         if self._disconnected:
             return
+        ft_cron(self)                       # file transfer over the circuit (DEV-FileTransfer S7)
         link = self.LINK_Connection
         if self.is_link and isinstance(link, NetRomL4Session):
             # L4 <-> L4 (node CLI user on a circuit connects on via NET/ROM): an AX25Conn

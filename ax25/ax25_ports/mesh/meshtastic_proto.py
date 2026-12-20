@@ -24,7 +24,7 @@ Packets are returned as dicts in the key names the library uses (fromId, toId, d
 driver of MS2 can hand them to link.normalize_packet() like the library's packets.
 """
 from ax25.ax25_ports.mesh import protowire as pw
-from ax25.ax25_ports.mesh.config import BROADCAST_ID
+from ax25.ax25_ports.mesh.config import BROADCAST_ID, is_node_id
 
 START1 = 0x94
 START2 = 0xC3
@@ -126,12 +126,12 @@ class Deframer:
 
 # ---------------------------------------------------------------------- ToRadio
 def node_num(node_id: str) -> int:
-    """ '!0000abcd' -> 0x0000abcd, '^all' -> broadcast. ValueError for anything else. """
+    """ '!0000abcd' -> 0x0000abcd, '^all' -> broadcast. ValueError for anything else: signs, spaces, the
+    broadcast number written as a node, the anonymous placeholder (review R20b). """
     if node_id == BROADCAST_ID:
         return BROADCAST_NUM
-    text = str(node_id or '')
-    if len(text) == 9 and text[0] == '!':
-        return int(text[1:], 16)
+    if is_node_id(node_id):
+        return int(str(node_id)[1:], 16)
     raise ValueError(f'node id {node_id!r}')
 
 
