@@ -158,6 +158,39 @@ class TestGroupE(_Case):
 
 
 
+class TestNewConnWinFixes(TestGroupE):
+    """PRIO 28 (DURCHSICHT_NEWCONN): AXIP address from the MH when the typed host is unknown - the fields are
+    ttk.Entry, the old Text-style delete('1.0') raised a TclError and no connection was made; SSID from an old
+    history entry ('MD1TES-5') is an int."""
+    def test_axip_fallback_from_mh(self):
+        from gui import guiNewConnWin as nc
+        port = SimpleNamespace(port_id=0, port_typ='AXIP')
+        self.ph.get_port_by_index.return_value = port
+        self.ph.get_MH.get_AXIP_fm_DB_MH.return_value = ('192.0.2.10', 10093)       # documentation address
+        self.ph.api.get_stat_calls_fm_port.return_value = ['MD1TES']
+        self.ph.connection_manager.new_outgoing_connection.return_value = (None, 'no link')
+        msgs = []
+        self.gui_root.sysMsg_to_qso = lambda msg, ch: msgs.append(msg)
+        win = self.open()
+        win._axip_ip_var.set('unknown-host')
+        win._axip_port_var.set('')
+        win._call_txt_inp_var.set('MD2XYZ')
+        with mock.patch.object(nc, 'get_ip_by_hostname', return_value=''):
+            win._process_new_conn_win()
+        self.assertEqual((win._axip_ip_var.get(), win._axip_port_var.get()), ('192.0.2.10', '10093'))
+        kwargs = self.ph.connection_manager.new_outgoing_connection.call_args.kwargs
+        self.assertEqual(kwargs['axip_add'], ('192.0.2.10', 10093))
+        self.assertEqual(msgs, ['no link'])
+        win.destroy_win()
+
+    def test_history_ssid_is_int(self):
+        from gui.guiNewConnWin import NewConnWin
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES-5'}), ('MD1TES', 5))
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES', 'ssid': 3}), ('MD1TES', 3))
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES-x-1'}), ('MD1TES', 0))
+        self.assertEqual(NewConnWin.hist_own_call({}), ('', 0))
+
+
 class TestGroupF(_Case):
     """Rights level editor (USERDB>GUI-2): only the window class changed - open, close (window close button,
     shutdown) and reopen behave as before; closing by the window button stores nothing (as before)."""

@@ -342,15 +342,14 @@ class NewConnWin(PoPTToplevel):
                         if mh_ent[0]:
                             ip = mh_ent[0]
                             prt = str(mh_ent[1])
-                            self._ax_ip_ip[1].delete('1.0', tk.END)
-                            self._ax_ip_ip[1].insert(tk.END, ip)
-                            self._ax_ip_port[1].delete('1.0', tk.END)
-                            self._ax_ip_port[1].insert(tk.END, prt)
+                            # PRIO 28: the fields are ttk.Entry - delete('1.0') (Text syntax) raised a TclError
+                            self._axip_ip_var.set(ip)
+                            self._axip_port_var.set(prt)
                             axip_port = prt
                             if check_ip_add_format(ip):
                                 axip_ip = ip
                             else:
-                                axip_ip = get_ip_by_hostname(axip_ip)
+                                axip_ip = get_ip_by_hostname(ip)     # was the empty axip_ip
                     else:
 
                         USER_DB.set_AXIP(str(dest_call), (axip_ip_inp, axip_port))
@@ -392,15 +391,24 @@ class NewConnWin(PoPTToplevel):
                 else:
                     self._main.sysMsg_to_qso(msg, ch_id)
 
+    @staticmethod
+    def hist_own_call(ent: dict):
+        """ (own call, ssid as int) of a connect history entry; old entries keep the SSID in the call
+        ('MD1TES-5'). PRIO 28: the SSID was a string then and never matched the free SSIDs (ints). """
+        own_call = str(ent.get('own_call', '') or '')
+        ssid = ent.get('ssid', 0)
+        if '-' in own_call:
+            own_call, ssid = own_call.split('-', 1)
+        try:
+            ssid = int(ssid)
+        except (TypeError, ValueError):
+            ssid = 0
+        return own_call, ssid
+
     def _set_fm_conn_hist(self, event):
         ent_key  = self._call_txt_inp_var.get().upper()
         port_id  = self._conn_hist.get(ent_key, {}).get('port_id', None)
-        own_call = self._conn_hist.get(ent_key, {}).get('own_call', '')
-        if '-' in own_call:
-            # Invalid data fm testing ..
-            own_call, ssid = own_call.split('-')
-        else:
-            ssid = self._conn_hist.get(ent_key, {}).get('ssid', 0)
+        own_call, ssid = self.hist_own_call(self._conn_hist.get(ent_key, {}))
 
         if port_id is not None:
             self._set_port_index(port_id)
@@ -413,13 +421,7 @@ class NewConnWin(PoPTToplevel):
 
     def _set_ownCall_fm_hist(self):
         ent_key  = self._call_txt_inp_var.get().upper()
-        own_call = self._conn_hist.get(ent_key, {}).get('own_call', '')
-
-        if '-' in own_call:
-            # Invalid data fm testing ..
-            own_call, ssid = own_call.split('-')
-        else:
-            ssid = self._conn_hist.get(ent_key, {}).get('ssid', 0)
+        own_call, ssid = self.hist_own_call(self._conn_hist.get(ent_key, {}))
 
         if own_call:
             self._own_call_var.set(own_call)
