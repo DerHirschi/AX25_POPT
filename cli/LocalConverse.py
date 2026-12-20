@@ -14,6 +14,7 @@ import time
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, SERVICE_CH_START
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
+from cfg.converse_cfg import normalize_host_link, normalize_hostname, MAX_HOST_LINKS
 from converse.permlinks import PermLinks, LOOP_REASON
 from core.shutdown_steps import ShutdownStep
 
@@ -165,6 +166,16 @@ class LocalConverse:
             dropped = self._permlinks.configure(entries if isinstance(entries, list) else [])
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
+        self._close_orphans()
+
+    def _close_orphans(self):
+        """ Connections of partners that were removed, switched off or changed (or all, with the
+        master switch off) are closed; a changed partner is dialed again with its new settings """
+        with self._plock:
+            conns = [c for c, p in self._conn_peer.items()
+                     if self._permlinks.get(p.name) is not p or not p.cfg['enabled']]
+        for conn in conns:
+            self._closer(conn)('link removed')
 
     ##########################################
     # Host links: transport
@@ -369,6 +380,121 @@ class LocalConverse:
         """ TNN /restart: unlock the partners, dial again """
         with self._plock:
             self._permlinks.unlock_all()
+        return True, 'restarted'
+
+    ##########################################
+    # Host links: sysop interface (DEV-CLI CONV C/H/R/S, GUI later). Any thread.
+    # Every change returns (ok, text): text is a short English reason when ok is False.
+    # On ok the setting is stored (POPT_CFG, saved soon) and active at once.
+    def _store(self, change) -> tuple:
+        """ change(cfg) -> (ok, text) edits a copy of the converse settings """
+        try:
+            from cfg.popt_config import POPT_CFG
+            cfg = POPT_CFG.get_converse_cfg()
+            ok, text = change(cfg)
+            if not ok:
+                return ok, text
+            POPT_CFG.set_converse_cfg(cfg)
+            POPT_CFG.request_save()
+        except Exception as ex:
+            logger.error(f"Converse: storing the host link settings failed: {ex}", exc_info=True)
+            return False, 'not stored'
+        self.reload_cfg()
+        return True, text
+
+    def set_link(self, entry: dict) -> tuple:
+        """ Add or change a partner (a host_links entry; 'enabled' kept if not given) """
+        link = normalize_host_link(entry)
+        if link is None:
+            return False, 'bad entry'
+
+        def change(cfg):
+            links = cfg['host_links']
+            for i, old in enumerate(links):
+                if old['name'] == link['name']:
+                    if 'enabled' not in entry:
+                        link['enabled'] = old['enabled']
+                    links[i] = link
+                    return True, link['name']
+            if len(links) >= MAX_HOST_LINKS:
+                return False, f'max {MAX_HOST_LINKS} links'
+            links.append(link)
+            return True, link['name']
+        ok, text = self._store(change)
+        if ok:
+            logger.info(f"Converse: host link {link['name']} set ({link['mode']})")
+        return ok, text
+
+    def remove_link(self, name: str) -> tuple:
+        name = str(name or '').strip().lower()
+
+        def change(cfg):
+            links = [l for l in cfg['host_links'] if l['name'] != name]
+            if len(links) == len(cfg['host_links']):
+                return False, 'unknown name'
+            cfg['host_links'] = links
+            return True, name
+        ok, text = self._store(change)
+        if ok:
+            logger.info(f"Converse: host link {name} removed")
+        return ok, text
+
+    def enable_link(self, name: str, on: bool) -> tuple:
+        name = str(name or '').strip().lower()
+
+        def change(cfg):
+            for l in cfg['host_links']:
+                if l['name'] == name:
+                    l['enabled'] = bool(on)
+                    return True, name
+            return False, 'unknown name'
+        ok, text = self._store(change)
+        if ok:
+            logger.info(f"Converse: host link {name} {'on' if on else 'off'}")
+        return ok, text
+
+    def set_hostname(self, name: str) -> tuple:
+        """ '' or '-' = node call; only while no host link is open (the name is the link identity) """
+        raw = str(name or '').strip().lower()
+        raw = '' if raw == '-' else raw
+        new = normalize_hostname(raw)
+        if raw and not new:
+            return False, 'bad name'
+        if self._fixed_host:
+            return False, 'fixed name'
+        if self._engine.link_items() or self.open_links():
+            return False, 'links open'
+
+        def change(cfg):
+            cfg['hostname'] = new
+            return True, new
+        ok, text = self._store(change)
+        if ok:
+            name_now = new or ConverseEngine.name_of(self._node_call())
+            self._engine.hostname = name_now
+            logger.info(f"Converse: converse name is now {name_now}")
+            text = name_now
+        return ok, text
+
+    def set_host_enabled(self, on: bool) -> tuple:
+        """ Master switch: off closes every host link and nothing is dialed or accepted """
+        def change(cfg):
+            cfg['host_enabled'] = bool(on)
+            return True, 'on' if on else 'off'
+        ok, text = self._store(change)
+        if ok:
+            logger.info(f"Converse: host links switched {text}")
+        return ok, text
+
+    def host_status(self) -> dict:
+        rows = self.link_rows()
+        return {'enabled': self._host_enabled,
+                'hostname': self._engine.hostname or ConverseEngine.name_of(self._node_call()),
+                'ssid': self._host_ssid,
+                'links': len(rows),
+                'up': sum(1 for r in rows if r['state'] == 'up'),
+                'locked': sum(1 for r in rows if r['locked']),
+                'trace': bool(self._engine.limits.get('trace'))}
 
     ##########################################
     def user_rows(self) -> list:

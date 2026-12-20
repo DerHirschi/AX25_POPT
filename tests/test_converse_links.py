@@ -425,5 +425,96 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(s.dialed[0][1], 'MD3NOD-7')
 
 
+
+class TestSysopInterface(TestTransport):
+    """ set_link/remove_link/enable_link/set_hostname/set_host_enabled/host_status (DEV-CLI CONV C/H/S) """
+
+    def setUp(self):
+        super().setUp()
+        from cfg.converse_cfg import normalize_converse_cfg
+        self.store = normalize_converse_cfg(cfg(host_links=[link_cfg('md2nod', 'MD2NOD', port_id=1,
+                                                                      via=['MD5DIG'])]))
+        self.saves = 0
+
+        def get():
+            return normalize_converse_cfg(self.store)
+
+        def put(value):
+            self.store = normalize_converse_cfg(value)
+
+        def save():
+            self.saves += 1
+            return True
+        for name, fn in (('get_converse_cfg', get), ('set_converse_cfg', put), ('request_save', save)):
+            patcher = patch(f'cfg.popt_config.POPT_CFG.{name}', side_effect=fn)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_set_link_validates_and_stores(self):
+        lc = self.A.lc
+        self.assertEqual(lc.set_link({'call': 'bad call', 'port_id': 0}), (False, 'bad entry'))
+        self.assertEqual(lc.set_link({'name': 'md3nod', 'call': 'MD3NOD', 'mode': 'accept'}), (True, 'md3nod'))
+        self.assertEqual([l['name'] for l in self.store['host_links']], ['md2nod', 'md3nod'])
+        self.assertEqual([r['name'] for r in lc.link_rows()], ['md2nod', 'md3nod'])
+        self.assertEqual(self.saves, 1)
+        for i in range(8):
+            self.assertTrue(lc.set_link({'call': f'MD{i}X', 'mode': 'accept'})[0])
+        self.assertEqual(lc.set_link({'call': 'MD9Y', 'mode': 'accept'}), (False, 'max 10 links'))
+
+    def test_change_redials_with_new_route(self):
+        self.connect()
+        old = self.A.lc._permlinks.get('md2nod').handle
+        self.assertEqual(self.A.lc.set_link(link_cfg('md2nod', 'MD2NOD', port_id=1)), (True, 'md2nod'))
+        self.wire.pump()
+        self.assertEqual(old.l3_state_id, 0)
+        self.tick()
+        self.assertEqual(self.A.dialed[-1][2], [])                  # without the digi now
+
+    def test_remove_and_switch_off_close_the_link(self):
+        self.connect()
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.assertEqual(self.A.lc.enable_link('md2nod', False), (True, 'md2nod'))
+        self.wire.pump()
+        self.assertEqual(out.l3_state_id, 0)
+        self.tick(20)
+        self.assertEqual(len(self.A.dialed), 1)                     # off: not dialed
+        self.assertEqual(self.A.lc.link_rows()[0]['state'], 'idle')
+        self.assertEqual(self.A.lc.set_link({'name': 'md2nod', 'call': 'MD2NOD', 'port_id': 2})[0], True)
+        self.assertFalse(self.store['host_links'][0]['enabled'])    # 'enabled' kept on change
+        self.assertEqual(self.A.lc.remove_link('md2nod'), (True, 'md2nod'))
+        self.assertEqual(self.A.lc.link_rows(), [])
+        self.assertEqual(self.A.lc.remove_link('md2nod'), (False, 'unknown name'))
+        self.assertEqual(self.A.lc.enable_link('xx', True), (False, 'unknown name'))
+
+    def test_master_switch(self):
+        self.connect()
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.assertEqual(self.A.lc.set_host_enabled(False), (True, 'off'))
+        self.wire.pump()
+        self.assertEqual(out.l3_state_id, 0)
+        self.assertFalse(self.A.lc.host_status()['enabled'])
+        self.tick(20)
+        self.assertEqual(len(self.A.dialed), 1)
+        self.assertEqual(self.A.lc.set_host_enabled(True), (True, 'on'))
+        self.tick()
+        self.assertEqual(len(self.A.dialed), 2)
+
+    def test_hostname(self):
+        lc = self.A.lc
+        self.assertEqual(lc.set_hostname('ab'), (False, 'bad name'))
+        self.assertEqual(lc.set_hostname('cb0xyz'), (True, 'cb0xyz'))
+        self.assertEqual(self.store['hostname'], 'cb0xyz')
+        self.assertEqual(lc.host_status()['hostname'], 'cb0xyz')
+        self.assertEqual(lc.set_hostname('-'), (True, 'md1nod'))   # node call again
+        self.tick(), self.tick()
+        self.assertEqual(lc.set_hostname('other'), (False, 'links open'))
+
+    def test_status(self):
+        self.connect()
+        self.assertEqual(self.A.lc.host_status(), {'enabled': True, 'hostname': 'md1nod', 'ssid': 0,
+                                                   'links': 1, 'up': 1, 'locked': 0, 'trace': False})
+        self.assertEqual(self.A.lc.restart_links(), (True, 'restarted'))
+
+
 if __name__ == '__main__':
     unittest.main()
