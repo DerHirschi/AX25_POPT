@@ -388,7 +388,8 @@ SQL_CREATE_PMS_IN_MARK_TAB = ("CREATE TABLE IF NOT EXISTS pms_in_mark (\n"
                               "	PRIMARY KEY (MSGID, mark)\n"
                               ");")
 # Connection history (Autosave V2 S3, sql_db/db_conn_hist.py). time as fixed text with microseconds
-# ('%Y-%m-%d %H:%M:%S.%f'); the UNIQUE key makes the import from popt_cfg.popt repeatable.
+# ('%Y-%m-%d %H:%M:%S.%f'); the UNIQUE key (with disco: CONN and DISCO may share a time) makes the
+# import from popt_cfg.popt repeatable. Pages go by (time, ID).
 # MySQL: indexes inside CREATE TABLE (MySQL has no CREATE INDEX IF NOT EXISTS).
 SQL_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
                     "	`ID` int NOT NULL AUTO_INCREMENT,\n"
@@ -411,9 +412,10 @@ SQL_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
                     "	`tx_pack_n` int NOT NULL,\n"
                     "	`rx_pack_n` int NOT NULL,\n"
                     "	PRIMARY KEY (ID),\n"
-                    "	UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call),\n"
-                    "	KEY idx_connhist_call (from_call, ID),\n"
-                    "	KEY idx_connhist_port (port_id, ID)\n"
+                    "	UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call, disco),\n"
+                    "	KEY idx_connhist_time (time, ID),\n"
+                    "	KEY idx_connhist_call (from_call, time, ID),\n"
+                    "	KEY idx_connhist_port (port_id, time, ID)\n"
                     ");")
 SQLITE_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
                     "	`ID` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
@@ -435,7 +437,7 @@ SQLITE_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
                     "	`rx_bytes_n` bigint NOT NULL,\n"
                     "	`tx_pack_n` int NOT NULL,\n"
                     "	`rx_pack_n` int NOT NULL,\n"
-                    "	UNIQUE (time, port_id, ch_id, from_call)\n"
+                    "	UNIQUE (time, port_id, ch_id, from_call, disco)\n"
                     ");")
 CONN_HIST_TABLES = {
     "ConnHistory": SQL_CREATE_CONN_HIST_TAB,
@@ -451,8 +453,11 @@ GROUP_INDEXES = {
         ('PortStatistic', 'idx_portstat_port_time', PORT_STATISTIK_IDX, PORT_STATISTIK_IDX),
     ),
     'conn_hist': (
-        ('ConnHistory', 'idx_connhist_call', "CREATE INDEX idx_connhist_call ON ConnHistory(from_call, ID);", None),
-        ('ConnHistory', 'idx_connhist_port', "CREATE INDEX idx_connhist_port ON ConnHistory(port_id, ID);", None),
+        ('ConnHistory', 'idx_connhist_time', "CREATE INDEX idx_connhist_time ON ConnHistory(time, ID);", None),
+        ('ConnHistory', 'idx_connhist_call',
+         "CREATE INDEX idx_connhist_call ON ConnHistory(from_call, time, ID);", None),
+        ('ConnHistory', 'idx_connhist_port',
+         "CREATE INDEX idx_connhist_port ON ConnHistory(port_id, time, ID);", None),
     ),
 }
 

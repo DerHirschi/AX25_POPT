@@ -137,7 +137,7 @@ class TestShutdownPath(unittest.TestCase):
         return SimpleNamespace(**{m: (lambda m=m: self.calls.append(f'{name}.{m}')) for m in methods})
 
     def test_old_close_name_is_used(self):
-        self.tm.prp_remote_win = self._win('prp', '_destroy_win', 'destroy')
+        self.tm.prp_admin_win = self._win('prp', '_destroy_win', 'destroy')
         self.tm.destroy_win()
         self.assertEqual(self.calls, ['prp._destroy_win', 'prp.destroy'])
 

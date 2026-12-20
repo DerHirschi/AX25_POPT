@@ -118,15 +118,23 @@ class DP_MonitorTab(ttk.Frame):
     def _get_mon_buf(self):
         if not self._port.check_dualPort():
             return []
-        tmp = list(self._port.dualPort_monitor_buf)
+        take = getattr(self._port, 'dualPort_monitor_take', None)
+        if callable(take):      # port group D1-5: thread-safe, nothing lost between read and reset
+            tmp = list(take())
+        else:                   # older port without the lock
+            tmp = list(self._port.dualPort_monitor_buf)
+            self._port.dualPort_monitor_buf = self._port.dualPort_monitor_buf[len(tmp):]
         self._port_mon_buf += tmp
         if len(self._port_mon_buf) > DP_MAX_BUF:
             del self._port_mon_buf[:-DP_MAX_BUF]
-        self._port.dualPort_monitor_buf = self._port.dualPort_monitor_buf[len(tmp):]
         return tmp
 
     def del_mon_buf(self):
-        self._port.dualPort_monitor_buf = []
+        clear = getattr(self._port, 'dualPort_monitor_clear', None)
+        if callable(clear):
+            clear()
+        else:
+            self._port.dualPort_monitor_buf = []
         self._port_mon_buf = []
         self._primPort_text.configure(state='normal')
         self._primPort_text.delete('1.0', tk.END)
@@ -231,6 +239,8 @@ class DP_MonitorTab(ttk.Frame):
                                       )
 
     def close_tab(self):
+        if callable(getattr(self._port, 'dualPort_monitor_take', None)):
+            return              # the port keeps its own list (D1-5); never write it from the GUI thread
         self._port.dualPort_monitor_buf = self._port_mon_buf + self._port.dualPort_monitor_buf
 
     def tab_tasker(self):

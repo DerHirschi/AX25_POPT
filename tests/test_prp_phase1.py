@@ -9,7 +9,6 @@ import os
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import pytest
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 
 from fnc.crc_fnc import crc16_ccitt
@@ -368,3 +367,9 @@ def test_s4_clear_logs_skips_open_log(tmp_path, monkeypatch):
     finally:
         lg.removeHandler(fh)
         fh.close()
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

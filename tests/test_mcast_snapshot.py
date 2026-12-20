@@ -21,6 +21,7 @@ KEYS = {'active', 'members', 'members_active', 'learned', 'channels', 'rx_pkts',
         'notices', 'ts'}
 MEMBERS = {'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094), 'MD3CCC': (IP_C, 10095), 'MD4DDD': (IP_D, 10096)}
 CHANNELS = {0: ['MD1AAA', 'MD2BBB', 'MD3CCC'], 1: ['MD4DDD']}
+NOW_P = (time.time() - 3600, None)      # period up to now (end None = now)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -184,15 +185,24 @@ class TestProvider(SnapshotBase):
         none = stat_provider.McastStatProvider(get_server=lambda: None)
         self.assertEqual(none.available(), (False, 'stat_mcast_no_server'))
         self.assertIsNone(none.snapshot())
-        self.assertEqual(none.kpis(0, 1), [])
-        self.assertIsNone(none.table('channels', 0, 1))
+        self.assertEqual(none.kpis(*NOW_P), [])
+        self.assertIsNone(none.table('channels', *NOW_P))
+
+    def test_past_period_gives_no_data(self):
+        now = time.time()
+        self.assertEqual(self.prov.kpis(now - 7200, now - 3600), [])
+        self.assertIsNone(self.prov.table('channels', now - 7200, now - 3600))
+        self.assertIsNone(self.prov.table('members', now - 7200, now - 3600))
+        self.assertTrue(self.prov.kpis(now - 3600, now - 60))         # within NOW_SLACK: still now
+        self.assertTrue(self.prov.kpis(now - 3600, now + 600))
+        self.assertIsNotNone(self.prov.snapshot())                     # snapshot has no period
 
     def test_make_without_core(self):
         self.assertIsNone(stat_provider.make(None))
         self.assertIsNone(stat_provider.make(SimpleNamespace()))
 
     def test_kpis(self):
-        kpis = {k.id: k for k in self.prov.kpis(0, 1)}
+        kpis = {k.id: k for k in self.prov.kpis(*NOW_P)}
         self.assertEqual(kpis['members_active'].value, 3.0)
         self.assertEqual(kpis['members'].value, 4.0)
         self.assertEqual(kpis['learned'].value, 0.0)
@@ -204,13 +214,13 @@ class TestProvider(SnapshotBase):
         snap.to_dict()                                      # JSON-ready dataclass
 
     def test_tables(self):
-        ch = self.prov.table('channels', 0, 1)
+        ch = self.prov.table('channels', *NOW_P)
         self.assertEqual([r[0] for r in ch.rows], [0, 1])
         self.assertEqual(ch.total[2], 4)
-        members = self.prov.table('members', 0, 1, limit=2)
+        members = self.prov.table('members', *NOW_P, limit=2)
         self.assertEqual([r[0] for r in members.rows], ['MD1AAA', 'MD2BBB'])
         self.assertNotIn(IP_A, repr(members.rows))
-        self.assertIsNone(self.prov.table('nope', 0, 1))
+        self.assertIsNone(self.prov.table('nope', *NOW_P))
         ids = {t.id for t in self.prov.tables()}
         self.assertEqual(ids, {'channels', 'members'})
         self.assertTrue(all(not t.public for t in self.prov.tables()))
@@ -218,7 +228,7 @@ class TestProvider(SnapshotBase):
     def test_describe_refs_exist(self):
         desc = self.prov.describe()
         tables = {t['id'] for t in desc['tables']}
-        kpis = {k.id for k in self.prov.kpis(0, 1)}
+        kpis = {k.id for k in self.prov.kpis(*NOW_P)}
         for view in desc['views']:
             for panel in view['panels']:
                 for ref in panel['refs']:
@@ -235,7 +245,7 @@ class TestProvider(SnapshotBase):
         from unittest import mock
         prov = stat_provider.make(mock.MagicMock())
         self.assertFalse(prov.available()[0])
-        self.assertEqual(prov.kpis(0, 1), [])
+        self.assertEqual(prov.kpis(*NOW_P), [])
         self.assertIsNone(prov.snapshot())
 
     def test_registered_by_default(self):

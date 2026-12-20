@@ -207,6 +207,20 @@ class TestDualPortLimits(TkCase):
         self.assertEqual(port.dualPort_monitor_buf, [])
         self.assertEqual(fake._port_mon_buf, list(range(20, 50)))
 
+    def test_m6_takes_from_a_locked_port_buffer(self):
+        # port group D1-5 (DEV-AX25): take()/clear() instead of re-assigning the port's list
+        from gui import guiDualPortMon as dp
+        calls = []
+        port = SimpleNamespace(check_dualPort=lambda: True, dualPort_monitor_buf=['never touched'],
+                               dualPort_monitor_take=lambda: calls.append('take') or [1, 2, 3],
+                               dualPort_monitor_clear=lambda: calls.append('clear'))
+        fake = SimpleNamespace(_port=port, _port_mon_buf=[0])
+        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [1, 2, 3])
+        self.assertEqual(fake._port_mon_buf, [0, 1, 2, 3])
+        dp.DP_MonitorTab.close_tab(fake)
+        self.assertEqual(port.dualPort_monitor_buf, ['never touched'])
+        self.assertEqual(calls, ['take'])
+
 
 class TestMhCompare(unittest.TestCase):
     def test_unchanged_rows_do_not_rebuild(self):

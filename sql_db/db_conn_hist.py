@@ -5,11 +5,17 @@ entwurf/conn_history_store.py, DB part DEV-DB).
 Entries keep the format of cfg.default_config.getNew_ConnHistory_struc (time: datetime, via: list,
 duration: timedelta after a disconnect, else 0), so the GUI tables need no change.
 
-Duplicates: the table has a UNIQUE key (time, port_id, ch_id, from_call); time is stored with microseconds.
-Inserts skip duplicates, so the one-time import from popt_cfg.popt can run again after a crash or after an
-older PoPT version added entries to the pickle in between - it only adds what is missing.
+Duplicates: the table has a UNIQUE key (time, port_id, ch_id, from_call, disco); time is stored with
+microseconds. Inserts skip duplicates, so the one-time import from popt_cfg.popt can run again after a crash
+or after an older PoPT version added entries to the pickle in between - it only adds what is missing.
+An entry without a readable time is skipped (never a stand-in time: that would be a new row on every run).
+
+Pages are ordered by (time, ID), newest first; IDs alone do not follow the time when older entries are
+imported after newer ones.
 """
 from datetime import datetime, timedelta
+
+from cfg.logger_config import logger
 
 CONN_HIST_TIME_FORMAT = '%Y-%m-%d %H:%M:%S.%f'      # fixed width, sorts as text, same on SQLite and MySQL
 
@@ -25,7 +31,8 @@ _COL_NAMES = tuple(c for c, _ in _COLS)
 _IMPORT_ROWS_PER_STATEMENT = 50
 
 
-def _time_text(value) -> str:
+def _time_text(value):
+    """ datetime or time text -> stored text; None if it cannot be read. """
     if isinstance(value, datetime):
         return value.strftime(CONN_HIST_TIME_FORMAT)
     text = str(value or '')
@@ -34,17 +41,21 @@ def _time_text(value) -> str:
             return datetime.strptime(text, fmt).strftime(CONN_HIST_TIME_FORMAT)
         except ValueError:
             pass
-    return datetime.now().strftime(CONN_HIST_TIME_FORMAT)
+    return None
 
 
-def conn_hist_to_row(ent: dict) -> tuple:
-    """ History entry -> values in column order (text cut to the column length, MySQL strict mode). """
+def conn_hist_to_row(ent: dict):
+    """ History entry -> values in column order (text cut to the column length, MySQL strict mode);
+    None if the entry has no readable time. """
+    time_text = _time_text(ent.get('time'))
+    if time_text is None:
+        return None
     dur = ent.get('duration', 0)
     dur_s = dur.total_seconds() if isinstance(dur, timedelta) else float(dur or 0)
     via = ent.get('via', [])
     via_s = ','.join(str(v) for v in via) if isinstance(via, (list, tuple)) else str(via or '')
     values = {
-        'time': _time_text(ent.get('time')),
+        'time': time_text,
         'ch_id': int(ent.get('ch_id') or 0),
         'port_id': int(ent.get('port_id') or 0),
         'from_call': str(ent.get('from_call', '')),
@@ -97,18 +108,29 @@ class ConnHistDBMixin:
     """ Methods of SQL_Database for the table ConnHistory (uses _run/_insert/transaction of DBBase). """
 
     def conn_hist_insert(self, ent: dict):
-        """ One entry. Returns its ID; None if it was already stored or the DB is off. Errors: sql_Error. """
+        """
+        One entry. Returns its ID (> 0); 0 if it is not stored (already there, or no readable time - logged);
+        None if the DB is off. SQL errors: sql_Error.
+        """
+        row = conn_hist_to_row(ent)
+        if row is None:
+            logger.warning(self._logTag + f"ConnHistory: entry without readable time skipped: {ent.get('time')!r}")
+            return 0
         query = (f"{self._insert_ignore()} ConnHistory ({','.join(_COL_NAMES)}) "
                  f"VALUES ({','.join(['%s'] * len(_COL_NAMES))});")
-        return self._insert(query, conn_hist_to_row(ent))
+        return self._insert(query, row)
 
     def conn_hist_import(self, entries: list) -> int:
         """
-        One-time move from popt_cfg.popt: all entries in ONE transaction, oldest first (IDs follow the time),
-        duplicates skipped. Returns the number of new rows (0 when run again). Holds the DB lock for the whole
-        import - call it at start, before the ports run.
+        One-time move from popt_cfg.popt: all entries in ONE transaction, oldest first, duplicates and entries
+        without readable time skipped (one log line). Returns the number of new rows (0 when run again).
+        Holds the DB lock for the whole import - call it at start, before the ports run.
         """
-        rows = sorted((conn_hist_to_row(e) for e in entries if isinstance(e, dict)), key=lambda r: r[0])
+        rows = [conn_hist_to_row(e) for e in entries if isinstance(e, dict)]
+        skipped = sum(1 for r in rows if r is None)
+        if skipped:
+            logger.warning(self._logTag + f"ConnHistory import: {skipped} entries without readable time skipped")
+        rows = sorted((r for r in rows if r is not None), key=lambda r: r[0])
         if not rows:
             return 0
         one_row = '(' + ','.join(['%s'] * len(_COL_NAMES)) + ')'
@@ -121,28 +143,48 @@ class ConnHistDBMixin:
                 self._commit_query_bin(query, tuple(v for row in chunk for v in row))
             return self.conn_hist_count() - before
 
-    def conn_hist_page(self, before_id=None, limit=500, port_id=None, call=None, typ_like=None) -> list:
+    def conn_hist_page(self, before_id=None, limit=500, port_id=None, call=None, call_base=None, typ_like=None,
+                       since=None, until=None, incoming=None) -> list:
         """
-        Newest first: [(ID, entry), ...]. before_id=None: the newest `limit` entries, else the ones older than
-        before_id (loading more when the GUI table is scrolled to the end). Filters: port, call (from_call),
-        typ_like (SQL LIKE pattern on typ).
+        Newest first by (time, ID): [(ID, entry), ...].
+        before_id: only entries older than the entry with this ID (keyset: pass the ID of the last row of the
+        previous page); an unknown ID gives [].
+        Filters: port_id; call (exact from_call); call_base (the call with every SSID: 'MD1ABC', 'MD1ABC-1' ...);
+        typ_like (SQL LIKE pattern on typ); since <= time < until (datetime or time text); incoming (bool).
         """
         where, args = [], []
         if before_id is not None:
-            where.append('ID < %s')
-            args.append(int(before_id))
+            ref = self._send_query_bin("SELECT time FROM ConnHistory WHERE ID = %s;", (int(before_id),))
+            if not ref:
+                return []
+            where.append('(time < %s OR (time = %s AND ID < %s))')
+            args += [ref[0][0], ref[0][0], int(before_id)]
         if port_id is not None:
             where.append('port_id = %s')
             args.append(int(port_id))
         if call:
             where.append('from_call = %s')
             args.append(str(call))
+        if call_base:
+            base = str(call_base).split('-')[0]
+            where.append("(from_call = %s OR from_call LIKE %s ESCAPE '!')")
+            args += [base, base.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '-%']
         if typ_like:
             where.append('typ LIKE %s')
             args.append(str(typ_like))
+        for value, op in ((since, '>='), (until, '<')):
+            if value is not None:
+                text = _time_text(value)
+                if text is None:
+                    raise ValueError(f"ConnHistory: unreadable time {value!r}")
+                where.append(f'time {op} %s')
+                args.append(text)
+        if incoming is not None:
+            where.append('conn_incoming = %s')
+            args.append(int(bool(incoming)))
         args.append(int(limit))
         query = (f"SELECT ID,{','.join(_COL_NAMES)} FROM ConnHistory "
-                 f"{'WHERE ' + ' AND '.join(where) + ' ' if where else ''}ORDER BY ID DESC LIMIT %s;")
+                 f"{'WHERE ' + ' AND '.join(where) + ' ' if where else ''}ORDER BY time DESC, ID DESC LIMIT %s;")
         return [conn_hist_from_row(r) for r in (self._send_query_bin(query, tuple(args)) or [])]
 
     def conn_hist_count(self) -> int:

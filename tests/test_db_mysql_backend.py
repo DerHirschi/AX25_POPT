@@ -165,7 +165,7 @@ class TestMySqlBackend(unittest.TestCase):
         self.conn.script = [None, 'dup']
         query = "INSERT IGNORE INTO t (a) VALUES (%s);"
         self.assertEqual(self.backend.execute_insert(query, ('MD1ABC',)), 1)
-        self.assertIsNone(self.backend.execute_insert(query, ('MD1ABC',)))
+        self.assertEqual(self.backend.execute_insert(query, ('MD1ABC',)), 0)
 
     def test_commit_and_rollback(self):
         self.backend.commit_query()
