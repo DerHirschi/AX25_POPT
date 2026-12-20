@@ -353,6 +353,10 @@ Neu:
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 Fixes:
+- TNC2-Emulator: Startet die Gegenstelle eine EAX.25-Verbindung (Modulo 128) neu (SABME), meldet der Emulator
+  jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
+- Routing-Alias auf eine TNC2-EMU-Station: Ein Connect auf den Alias wird jetzt mit DM abgelehnt (Logbuch-
+  eintrag); bisher entstand eine Verbindung ohne Programm dahinter, die nichts beantwortete.
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
 - BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.

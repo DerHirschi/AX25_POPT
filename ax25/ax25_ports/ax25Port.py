@@ -540,6 +540,12 @@ class AX25Port(object):
             if uid not in self.connections.keys():
                 if not self._block_incoming_conn:
                     app_binder = None
+                    if alias_of and self._is_tnc_station(alias_of):
+                        # routing alias onto a TNC2-EMU station: no unbound link without CLI (review R21a NIT-3)
+                        LOG_BOOK.info(f"*** Connection rejected (alias {ax25_frame.to_call.call_str} -> TNC2-EMU "
+                                      f"station {alias_of})! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
+                        self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                        return True
                     if not alias_of and self._is_tnc_station(ax25_frame.to_call.call_str):
                         # TNC2-EMU (DEV-TNC): the emulator takes the link or it is refused at once
                         from ax25.ax25_ports.tnc_emu.core_adapter import claim_incoming
