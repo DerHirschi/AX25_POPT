@@ -47,12 +47,20 @@ ECHO_MAX = 1024
 TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key (default)
 TX_GUARD_MS_MAX = 2000  # cfg 'tx_guard_ms': the airtime is an estimate (TNC TXD/tail, no persistence/slottime)
 HELD_KEEP_S = 600       # choose_tx entries of stations without TX are dropped after this
+HELD_DEAF_S = 30.0      # a link stays on its member while busy - unless that member has not heard the station
+#                         this long and another member able to send has (TNC died silently, simulation S5)
 HAND_BACK_CHECK_S = 5.0 # stand-in primary: how often it checks whether it can hand back (no links left)
 
 # One group change at a time (port manager, closing ports, hand back). Never taken while holding a
 # member's TX lock waits for another member's TX lock: members do not take each other's locks (R17 S-A)
 GROUP_CHANGE_LOCK = threading.RLock()
 TX_WAIT_KEEP_S = 2.0    # a refused member keeps its turn this long (it asks again every TX round)
+# TX lock and the TNC buffer PoPT does not see (level 2 simulation, tests/portgroup_sim.py): a KISS TNC waits
+# while it hears a carrier (DCD), so a claimed frame can go on air much later than estimated.
+CARRIER_SHIFT_MAX_S = 30.0  # a foreign frame heard during our TX window pushes it back, at most this much
+ECHO_KNOWN_S = 600.0        # echoes of a member's TX heard within this time: its frames are expected back
+ECHO_WAIT_MAX_S = 8.0       # ... and the lock waits for them at most this long after the estimated end
+AIRTIME_MIN_PART = 0.8      # a frame is on air at least this part of its estimate (estimate: +10 %, tail)
 
 STATION_KEEP_S = 24 * 3600    # station table entry without RX expires (B11)
 STATION_PRUNE_S = 60
@@ -388,6 +396,11 @@ class PortGroup:
         self._waiting = {}              # port_id -> time of its last refused claim
         self._air_port = None           # member that holds the channel
         self._air_until = 0.0
+        self._air_start = 0.0           # start of the holder's current TX window
+        self._air_shift = 0.0           # how far foreign carriers pushed that window back
+        self._tx_raw = OrderedDict()    # raw -> [port_id, wait for its echo until (0.0 = no wait)]
+        self._air_win = {}              # holder's current window: raw -> earliest possible end of its TX
+        self._echo_heard_t = {}         # port_id -> last time an echo of its TX was heard
         self.counters = {p: dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0, only_here=0)
                          for p in self.members}
         self._seen_call = {}            # raw -> heard station of a frame in _seen (only_here per station)
@@ -518,7 +531,7 @@ class PortGroup:
     @staticmethod
     def _new_station(now):
         return dict(ports={}, first={}, only_here={}, first_port=None, last_port=None, cand=None, cand_n=0,
-                    recent=deque(), last_rx=now)
+                    recent=deque(), last_rx=now, heard_t={})
 
     def _station_rx(self, call: str, port_id: int, now: float, first: bool):
         if not call:
@@ -527,6 +540,7 @@ class PortGroup:
         if st is None:
             st = self._stations[call] = self._new_station(now)
         st['last_rx'] = now
+        st.setdefault('heard_t', {})[port_id] = now
         st['ports'][port_id] = st['ports'].get(port_id, 0) + 1
         if first:
             st['first'][port_id] = st['first'].get(port_id, 0) + 1
@@ -563,9 +577,10 @@ class PortGroup:
             del self._stations[call]
             self._held.pop(call, None)
 
-    def rx_in(self, raw: bytes, port_id: int, call: str = '') -> str:
+    def rx_in(self, raw: bytes, port_id: int, call: str = '', airtime_s: float = None) -> str:
         """ Member port_id received raw: RX_NEW (process it once), RX_COPY, RX_ECHO or RX_FOREIGN (drop).
-        call: the station heard on air (last digi that repeated it, else the sender), for the table """
+        call: the station heard on air (last digi that repeated it, else the sender), for the table.
+        airtime_s: estimated air time of raw; a foreign frame then pushes our TX window back (TNC DCD). """
         raw = bytes(raw)
         if port_id not in self.members:
             logger.warning(f"Port group {self.primary}: frame from port {port_id}, not a member - dropped")
@@ -579,6 +594,7 @@ class PortGroup:
             if raw in self._echo:
                 cnt['echo'] += 1
                 self._timing_rx(port_id, now, raw, RX_ECHO, self._echo[raw])
+                self._echo_heard(raw, now)
                 return RX_ECHO
             ent = self._seen.get(raw)
             if ent is not None and port_id not in ent[1]:
@@ -589,6 +605,7 @@ class PortGroup:
                 if not ent[2] and self.can_tx(port_id):
                     ent[2] = True
                     self._station_tx_credit(call, port_id, now)
+                    self._carrier_shift(now, airtime_s)     # first member with a TNC that heard it
                 return RX_COPY
             # new frame, or a real repeat of the peer on a member that already had it
             old = self._seen.pop(raw, None)
@@ -604,7 +621,64 @@ class PortGroup:
             self._station_rx(call, port_id, now, first=True)
             if self.can_tx(port_id):
                 self._station_tx_credit(call, port_id, now)
+                self._carrier_shift(now, airtime_s)
             return RX_NEW
+
+    def _carrier_shift(self, now: float, airtime_s):
+        """ A foreign frame was on air [now - airtime_s, now]. The TNC of the member holding the channel did
+        not send meanwhile (DCD): its TX window and the echo times of its frames move back by the overlap.
+        Without this, the lock ended while the frames still sat in the TNC, another member keyed and both
+        went on air together after the carrier (simulation S8), and late echoes passed as new frames. """
+        if airtime_s is None:
+            return
+        start = now - max(float(airtime_s), 0.0)
+        if self._air_until <= start:
+            return
+        overlap = min(self._air_until, now) - max(start, self._air_start)
+        shift = min(overlap, CARRIER_SHIFT_MAX_S - self._air_shift)
+        if shift <= 0:
+            return
+        self._air_until += shift
+        self._air_shift += shift
+        for raw, end in self._echo.items():
+            if end > start:
+                self._echo[raw] = end + shift
+
+    def _echo_heard(self, raw: bytes, now: float):
+        """ Our frame raw came back on another member: it is on air now, the members hear each other """
+        ent = self._tx_raw.get(raw)
+        if ent is None:
+            return
+        port_id, ent[1] = ent[0], 0.0
+        self._echo_heard_t[port_id] = now
+        if port_id != self._air_port:
+            return
+        guard = self.cfg['tx_guard_ms'] / 1000
+        earliest = self._air_win.get(raw)
+        if earliest is None or now < earliest:
+            # the same bytes went out before (L2 repeats RR/I frames byte for byte): this is the echo of
+            # the older transmission, the one of this window can not be done yet
+            return
+        del self._air_win[raw]
+        if self._air_win:
+            # on air right now, later than estimated (TNC buffer): the rest follows
+            self._air_until = max(self._air_until, now + guard)
+            return
+        # every frame of the window was heard back: the TX is really over (the estimate counts a TXD per
+        # frame and may be long); a carrier after this is no reason to move the window
+        self._air_until = now + guard
+        self._air_start = now
+
+    def _echo_wait(self, now: float) -> bool:
+        """ The holder sent frames whose echo is expected and not heard yet (bounded by ECHO_WAIT_MAX_S) """
+        waiting = False
+        for ent in self._tx_raw.values():
+            if ent[1] and ent[0] == self._air_port:
+                if now < ent[1]:
+                    waiting = True
+                else:
+                    ent[1] = 0.0
+        return waiting
 
     # ---------------------------------------------------------------- TX lock (F9, fixed)
     def can_tx(self, port_id: int) -> bool:
@@ -615,6 +689,8 @@ class PortGroup:
         Ask for the channel before a member sends raw. True: send now, the channel is held for
         airtime_s. False: another member is (estimated) on air, or port_id must not send; the
         caller keeps the frame and asks again later. Never two members on air at the same time.
+        A frame behind the holder's own running TX is counted with its full airtime (TXD included): the
+        TNC may have keyed down already, and too short an estimate lets another member key.
         """
         raw = bytes(raw)
         with self._lock:
@@ -625,7 +701,7 @@ class PortGroup:
                 if now - since > TX_WAIT_KEEP_S:
                     del self._waiting[waiter]
             others_wait = any(p != port_id for p in self._waiting)
-            busy = now < self._air_until
+            busy = now < self._air_until or self._echo_wait(now)
             if busy and self._air_port != port_id:
                 self._waiting[port_id] = now
                 self.counters[port_id]['tx_wait'] += 1
@@ -638,12 +714,19 @@ class PortGroup:
                 self.counters[port_id]['tx_wait'] += 1
                 return False
             airtime_s = max(float(airtime_s), 0.0)
-            if busy:
-                # same member goes on: queued behind its own frames, no second TXD
+            if busy and now < self._air_until:
+                # same member goes on: queued behind its own frames
                 self._air_until += airtime_s
+            elif busy:
+                # same member, its estimate ran out but an echo is still awaited: new key-up
+                self._air_until = now + airtime_s
             else:
                 self._air_until = now + airtime_s + self.cfg['tx_guard_ms'] / 1000
                 self._air_port = port_id
+                self._air_start = now
+                self._air_shift = 0.0
+                self._air_win = {}
+            self._air_win[raw] = now + airtime_s * AIRTIME_MIN_PART
             self._waiting.pop(port_id, None)
             self.counters[port_id]['tx'] += 1
             # the echo can come until echo_ms after the estimated END of this TX (TNC buffer)
@@ -651,6 +734,12 @@ class PortGroup:
             self._echo[raw] = self._air_until
             while len(self._echo) > ECHO_MAX:
                 self._echo.popitem(last=False)
+            heard = self._echo_heard_t.get(port_id)
+            expect = heard is not None and now - heard < ECHO_KNOWN_S
+            self._tx_raw.pop(raw, None)
+            self._tx_raw[raw] = [port_id, self._air_until + ECHO_WAIT_MAX_S if expect else 0.0]
+            while len(self._tx_raw) > ECHO_MAX:
+                self._tx_raw.popitem(last=False)
             return True
 
     # ---------------------------------------------------------------- TX choice
@@ -733,7 +822,8 @@ class PortGroup:
                 self._held[call] = [fixed, now, 'station']
                 return fixed, 'station'
             held = self._held.get(call)
-            if held is not None and self.can_tx(held[0]) and (busy or now - held[1] < self.cfg['hold_idle_s']):
+            if held is not None and self.can_tx(held[0]) and (busy or now - held[1] < self.cfg['hold_idle_s']) \
+                    and not self._held_deaf(call, held[0], now):
                 held[1] = now
                 return held[0], 'held'
             port_id, reason = self._mode_port(call)
@@ -746,12 +836,21 @@ class PortGroup:
                     self._held = {c: h for c, h in self._held.items() if now - h[1] < keep}
             return port_id, reason
 
+    def _held_deaf(self, call: str, port_id: int, now: float) -> bool:
+        """ The held member has not heard call for HELD_DEAF_S, another member able to send has since """
+        heard = (self._stations.get(call) or {}).get('heard_t') or {}
+        mine = heard.get(port_id)
+        if mine is not None and now - mine < HELD_DEAF_S:
+            return False
+        return any(p != port_id and self.can_tx(p) and t > (mine or 0.0) and now - t < HELD_DEAF_S
+                   for p, t in heard.items())
+
     def air_state(self):
         """ (member on air or None, seconds left) """
         with self._lock:
             now = self._clock()
-            if now < self._air_until:
-                return self._air_port, self._air_until - now
+            if now < self._air_until or self._echo_wait(now):
+                return self._air_port, max(self._air_until - now, 0.0)
             return None, 0.0
 
     # ---------------------------------------------------------------- P8 timing/health

@@ -886,7 +886,8 @@ class AX25Port(object):
         group = getattr(self, 'port_group', None)
         if group is None or self.dualPort_primaryPort is None:
             return False
-        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame))
+        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame),
+                             airtime_s=self._group_airtime(ax25_frame))
         ax25_frame.group_rx = result
         if result not in (RX_NEW, RX_COPY):
             # own TX heard back (echo) or not a member
@@ -908,7 +909,10 @@ class AX25Port(object):
         self._mh_input(ax25frame_conf, tx=False)
         primary = self.dualPort_primaryPort
         if primary is self:
-            primary.rx_handler(ax25_frame)
+            # behind the frames other members heard before (their queue): L2 must see the order of the
+            # air, else a later frame heard here first overtakes an earlier one from a member -> REJ
+            primary._group_rx_queue.append(ax25_frame)
+            primary._group_rx_drain()
         else:
             # B4: connections, digi and pipes of the group live on the primary: no L2 work from
             # this member's thread, the primary takes the frame in its own loop (_task_Port)
