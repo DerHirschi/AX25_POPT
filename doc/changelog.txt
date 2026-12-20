@@ -16,6 +16,10 @@ Neu:
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
+- Datenschutz: Maskierte Adressen (host-…) in Logs, Statistik und Routing-Debug-Paket nutzen jetzt einen
+  geheimen Schlüssel je Installation (data/host_mask.key, wird beim ersten Start angelegt). Die alte Maske
+  ließ sich bei IPv4-Adressen leicht zurückrechnen. Die Masken unterscheiden sich deshalb von denen in
+  älteren Logs. Die Datei nicht weitergeben.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
@@ -473,7 +477,9 @@ Neue Implementierungen / Funktionen:
   (ab Werk nur melden).
 - Statistik: neuer Bereich "Sicherheit" im Statistikfenster – Ereignisse je Gruppe und je Dienst,
   Verbindungen, Sperren, Alarme, Tagesprofil, Tabellen (Ereignisarten, Dienste, Sperren je Regel,
-  häufigste Hosts nur maskiert, Traffic). Nur für den Sysop.
+  häufigste Hosts nur maskiert, Traffic). Nur für den Sysop. Sperren als Balken; die Hosttabelle
+  zählt die neuesten Ereignisse (bei sehr vielen begrenzt, die Summenzeile sagt es), "jetzt gesperrt"
+  berücksichtigt auch Netzsperren; die Zahl aktiver Sperren ist auch über 2000 richtig.
 - Sicherheit: Der MCast-Server meldet sich beim Sicherheitssystem an; das Systemschema zeigt seine
   Schutzleitung auch ohne Ereignisse.
 - Sicherheit: Reiter "Schema" im Sicherheitsfenster (nach "Übersicht"): Systemschema mit den

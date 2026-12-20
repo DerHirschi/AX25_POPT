@@ -6,6 +6,7 @@ data/userdata/
 data/awthemes-10.4.0/
 data/mh_data.popt
 data/popt_cfg.popt
+data/host_mask.key
 data/popt_db
 data/popt_db_ln
 data/port*.popt

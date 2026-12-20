@@ -82,6 +82,9 @@ class NullSecurity:
     def load_archive(self, *args, **kwargs) -> list:
         return []
 
+    def iter_archive_newest(self, *args, **kwargs):
+        return iter(())
+
 
 class SecurityAPI:
     active = True
@@ -127,6 +130,10 @@ class SecurityAPI:
 
     def load_archive(self, name: str, since: float, until=None, match=None, limit: int = 200000) -> list:
         return self._engine.store.load_range(name, since, until, match, limit)
+
+    def iter_archive_newest(self, name: str, since: float, until=None, match=None):
+        """ Archive records newest first, as a generator (see SecurityStore.iter_newest) """
+        return self._engine.store.iter_newest(name, since, until, match)
 
     # ------------------------------------------------------------------ admin
     def ban(self, target, duration=None, reason='', note='', source='manual', force=False):
