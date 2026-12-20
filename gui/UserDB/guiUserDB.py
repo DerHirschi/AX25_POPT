@@ -6,6 +6,7 @@ from UserDB.UserDBmain import Client
 from cfg.constant import ENCODINGS, STATION_TYPS, LANG_IND
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from cli.cli_main.login_pw import norm_pw_type, USER_PW_MAX
 from fnc.str_fnc import conv_time_DE_str, get_strTab, lob_gen
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.UserDB.guiNewEntry import GUINewUserEntry
@@ -90,6 +91,10 @@ class UserDB(tk.Toplevel):
         self._fill_char_var = tk.StringVar(self, value='80')
         self._login_cmd_var = tk.StringVar(self, value='SYS')
         self._autoLogin_var = tk.BooleanVar(self, value=False)
+        # BBS login (PLAN_BBS_LOGIN S6): procedure at the remote station, BBS login of this user here
+        self._sys_pw_type_var = tk.StringVar(self, value='BAYCOM')
+        self._bbs_pw_type_var = tk.StringVar(self, value='OFF')
+        self._bbs_pw_var = tk.StringVar(self, value='')
         self._stations_node_var = tk.StringVar(self)
         self._stations_bbs_var = tk.StringVar(self)
         self._stations_other_var = tk.StringVar(self)
@@ -494,6 +499,17 @@ class UserDB(tk.Toplevel):
         y = 280
         ttk.Label(tab3, text="Auto Login:").place(x=x, y=y)
         ttk.Checkbutton(tab3, variable=self._autoLogin_var, ).place(x=x + 110, y=y)
+        # Procedure of the login at the remote station (BAYCOM or MD5)
+        ttk.Label(tab3, text=self._getTabStr('userdb_sys_pw_type')).place(x=x + 170, y=y)
+        ttk.Combobox(tab3, textvariable=self._sys_pw_type_var, values=['BAYCOM', 'MD5'],
+                     state='readonly', width=8).place(x=x + 330, y=y - 2)
+        # BBS login of this user at our BOX (password masked, never shown in clear)
+        y = 320
+        ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw_type')).place(x=x, y=y)
+        ttk.Combobox(tab3, textvariable=self._bbs_pw_type_var, values=['OFF', 'BAYCOM', 'MD5'],
+                     state='readonly', width=8).place(x=x + 170, y=y - 2)
+        ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw')).place(x=x + 290, y=y)
+        ttk.Entry(tab3, textvariable=self._bbs_pw_var, show='*', width=30).place(x=x + 400, y=y - 2)
 
         #######################
         # TAB4
@@ -780,6 +796,9 @@ class UserDB(tk.Toplevel):
             if len(self.current_ent.sys_pw_parm) == 2:
                 self.current_ent.sys_pw_parm.append('SYS')
             self._login_cmd_var.set(str(self.current_ent.sys_pw_parm[2]))
+            self._sys_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'sys_pw_type', ''), 'BAYCOM'))
+            self._bbs_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'bbs_pw_type', '')))
+            self._bbs_pw_var.set(str(getattr(self.current_ent, 'bbs_pw', '') or ''))
             axip = self.current_ent.AXIP
             if not axip:
                 axip = '', 0
@@ -884,6 +903,12 @@ class UserDB(tk.Toplevel):
             str(self._login_cmd_var.get()),
         ]
         self.current_ent.sys_pw_autologin = bool(self._autoLogin_var.get())
+        self.current_ent.sys_pw_type = norm_pw_type(self._sys_pw_type_var.get(), 'BAYCOM')
+        if self.current_ent.sys_pw_type == 'OFF':
+            self.current_ent.sys_pw_type = 'BAYCOM'
+        bbs_pw = str(self._bbs_pw_var.get()).strip('\r\n')[:USER_PW_MAX]
+        self.current_ent.bbs_pw = bbs_pw
+        self.current_ent.bbs_pw_type = norm_pw_type(self._bbs_pw_type_var.get()) if bbs_pw else 'OFF'
 
         self.current_ent.last_edit = conv_time_DE_str()
         self.current_ent.TYP = str(self._typ_var.get())
@@ -942,6 +967,9 @@ class UserDB(tk.Toplevel):
 
         self._login_cmd_var.set('')
         self._autoLogin_var.set(False)
+        self._sys_pw_type_var.set('BAYCOM')
+        self._bbs_pw_type_var.set('OFF')
+        self._bbs_pw_var.set('')
 
     def _ok_btn_cmd(self):
         self._save_vars()
