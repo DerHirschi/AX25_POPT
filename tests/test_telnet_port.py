@@ -493,6 +493,10 @@ class TestTelnetPort(unittest.TestCase):
 
     def test_achat_respects_port_rules(self):
         """T2: ACHAT <call> <port> sends APRS with the user's call: only on allowed ports."""
+        # N54: unknown stations (level 'guest') have no ACHAT at all; a known station without telnet access
+        # logs in as guest too and has it - the port rule applies to that one
+        for call in ('MD9XYZ', USER):
+            self.port._popt_handler.userDB.get_entry(call, add_new=True).rights = 'basic'
         guest = self.login('MD9XYZ', mode='guest')
         guest.out.clear()
         self.port.submit_input(guest, b'ACHAT ALL 1\r')
