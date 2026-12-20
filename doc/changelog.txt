@@ -62,6 +62,11 @@ Neu:
   /hosts # (alle Ziele mit Weg), /hosts <ziel> (Route), /links @host (Linkliste eines anderen
   Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. NET/ROM als Weg
   folgt später.
+- BW-Plot im Seitenframe überarbeitet: Farben wie das Theme (hell/dunkel) und wie die Statistik-Diagramme,
+  „jetzt“ rechts, y-Achse passt sich an (10/25/50/100 %), Legende über dem Plot mit dem Mittel der letzten
+  10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
+  Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
+  wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
 - Statistikfenster: jedes Diagramm hat eine kleine Werkzeugleiste (Zurück, Verschieben, Ausschnitt
   vergrößern, als Bild speichern; PNG/SVG/PDF). Ein vergrößerter Ausschnitt bleibt beim automatischen
   Aktualisieren erhalten, solange der Zeitraum gleich bleibt. Solange Vergrößern oder Verschieben
