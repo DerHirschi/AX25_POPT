@@ -1,0 +1,64 @@
+"""DEV-UserDB R1 / U11: PRP-Admin SET_USERDB only sets allowed fields with the right type.
+
+Before, 'set' wrote any attribute of the entry (auth_password, telnet_pw_hash, sys_pw, prp_*, call_str ...).
+Calls invented (MD<n>xxx); the User-DB is a fake, nothing is written.
+"""
+import json
+import unittest
+from unittest import mock
+
+from UserDB.UserDBmain import Client
+from prp.prp_admin.prp_admin_modules import prpAdminMod_userdb as mod
+
+
+class AdminUserDBSetTest(unittest.TestCase):
+    def setUp(self):
+        self.entry = Client()
+        self.entry.call_str, self.entry.Call = 'MD1ABC', 'MD1ABC'
+        self.db = mock.MagicMock()
+        self.db.get_entry.return_value = self.entry
+        p = mock.patch.object(mod, 'USER_DB', self.db)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def set(self, data, merge=False):
+        out = mod.AdminUserDBModule._handle_set({'op': 'set', 'call': 'md1abc', 'data': data, 'merge': merge})
+        return json.loads(out.decode('utf-8'))
+
+    def test_public_fields_and_rights(self):
+        res = self.set({'Name': 'Max', 'QTH': 'Musterstadt', 'NODE': ['MD1NOD'], 'rights': 'basic',
+                        'blocked': True, 'Connects': 3})
+        self.assertEqual(res['status'], 'ok')
+        self.assertEqual((self.entry.Name, self.entry.QTH, self.entry.NODE, self.entry.rights, self.entry.blocked,
+                          self.entry.Connects), ('Max', 'Musterstadt', ['MD1NOD'], 'basic', True, 3))
+        self.db.save_data.assert_called_once()
+
+    def test_secrets_and_identity_are_rejected_all_or_nothing(self):
+        for field in ('auth_password', 'telnet_pw_hash', 'telnet_access', 'sys_pw', 'prp_auto_login', 'call_str',
+                      'Call', 'SSID', 'AXIP', 'no_such_field'):
+            res = self.set({'Name': 'Max', field: 'x'})
+            self.assertEqual((res['status'], res['rejected']), ('error', [field]), field)
+        self.assertEqual(self.entry.Name, '')               # nothing applied
+        self.assertIsNone(self.entry.auth_password)
+        self.db.save_data.assert_not_called()
+        self.db.get_entry.assert_not_called()                # no entry created for a rejected request
+
+    def test_wrong_types_are_rejected(self):
+        for field, value in (('Name', 5), ('blocked', 'yes'), ('Connects', True), ('Connects', '3'),
+                             ('NODE', 'MD1NOD'), ('NODE', [1]), ('rights', 5)):
+            res = self.set({field: value})
+            self.assertEqual(res['status'], 'error', (field, value))
+
+    def test_merge_of_custom_rights(self):
+        self.entry.rights = {'no_login': ['QUIT'], 'with_login': []}
+        res = self.set({'rights': {'with_login': ['NODES']}}, merge=True)
+        self.assertEqual(res['status'], 'ok')
+        self.assertEqual(self.entry.rights, {'no_login': ['QUIT'], 'with_login': ['NODES']})
+
+    def test_data_must_be_a_dict(self):
+        res = self.set(['Name'])
+        self.assertEqual(res['status'], 'error')
+
+
+if __name__ == '__main__':
+    unittest.main()
