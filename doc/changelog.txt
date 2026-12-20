@@ -4,9 +4,13 @@ Neu:
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
-  lesbar geschrieben (0600). Startet ein zweites PoPT auf demselben Verzeichnis, steht eine Warnung im Log.
-- Ohne GUI: Zugangspasswort setzen mit PoPT.py --set-password RUFZEICHEN --for prp|telnet (fragt ohne Echo;
-  für Skripte --password-stdin; nie als Parameter). Ersten Port anlegen mit --add-port (fragt) bzw.
+  lesbar geschrieben (0600).
+- Ein zweiter PoPT-Start auf demselben Datenverzeichnis bricht mit klarer Meldung ab (mit PID; beim Start
+  mit GUI auch als Fenster), noch vor Einrichtung und Core. Zwei Instanzen würden sich Ports und Dateien
+  gegenseitig überschreiben. Ein Neustart (PRP-Admin) wartet bis zu 3 s auf die alte Instanz.
+- Ohne GUI: Zugangspasswort setzen mit PoPT.py --set-password RUFZEICHEN --for prp|sys|telnet (fragt ohne Echo;
+  für Skripte --password-stdin; nie als Parameter). --for sys (SYS-Login der Konsole) geht erst, wenn PRP- und
+  SYS-Passwort getrennt sind; bis dahin gilt das PRP-Passwort auch als SYS-Passwort. Ersten Port anlegen mit --add-port (fragt) bzw.
   --add-port AXIP,0.0.0.0,10093 / KISSTCP,HOST,PORT / KISSSER,GERÄT,BAUD[,NAME]; mit --setup --call …
   in einem Aufruf kombinierbar. Damit ist eine Station ohne GUI erreichbar und per PRP-Admin fernwartbar.
 - Konfiguration ohne GUI übertragen: PoPT.py --export-cfg DATEI bzw. --import-cfg DATEI (mit
@@ -25,6 +29,22 @@ Neu:
   150 ms ab; seine Frames gehen danach in der richtigen Reihenfolge raus. Die Sperre ist fest eingebaut.
   Die Einstellungen werden beim ersten Start einmal übernommen (neuer Konfig-Schlüssel, alte Versionen
   lesen die Datei weiter). Gruppen mit mehr als zwei Ports und das neue Fenster folgen.
+- Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
+  Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
+  eine eigene Whitelist.
+- Sicherheit: Prüfmodus für Webserver. HTTP gilt dort als erwartet; wer https:// vor den Klartext-Port
+  schreibt, wird nicht gesperrt, sondern nur als fehlerhafte Web-Anfrage gezählt (neue Regel „Fehlerhafte
+  Web-Anfragen“, ab Werk nur melden). Proxy-Tests (CONNECT), SSH, RDP usw. gelten weiter als Scanner.
+- Sicherheit: vertrauenswürdige Reverse-Proxys je Dienst (Konfig security.trusted_proxies). Nur von ihnen
+  wird X-Forwarded-For geglaubt, und zwar der rechte, von den eigenen Proxys geschriebene Teil; sie stehen
+  automatisch auf der Schutzliste. Proxy-Netze höchstens /16 (IPv4) bzw. /48 (IPv6); der Proxy muss die
+  Client-Adresse anhängen (nginx: $proxy_add_x_forwarded_for), sonst steht eine Warnung im Log.
+- Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
+  Ab Werk: Fehllogins im System-Web sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
+  15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Sicherheit: Audit-Kanal für Verwaltungsaktionen (z. B. aus dem Webinterface). Eigenes Archiv
+  data/security/audit_JJJJ-MM.jsonl mit der Aufbewahrungszeit des Sicherheitsarchivs; Passwörter und ähnliche
+  Felder werden nie gespeichert.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
@@ -102,6 +122,15 @@ Fixes:
   den letzten Zustand.
 - GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
   beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
+- Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
+  der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
+  ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
+- Ports: Wurde die Systemuhr zurückgestellt (z. B. durch NTP), konnte ein Port bis zu dieser Zeitspanne nichts
+  mehr senden, in einer Portgruppe die ganze Gruppe. Die Sendeverzögerung (TXD, Digi-TXD) nutzt jetzt eine Uhr,
+  die nicht springt.
+- Ports: Gepufferte UI-Frames (z. B. Baken, UI-Pipes) gingen alle in einem Sende-Durchgang raus; „MaxFrame“
+  wirkte darauf nicht. Jetzt gehen höchstens MaxFrame UI-Frames je Durchgang raus, wie beim Digi-Puffer.
+  Verbindungs-Frames können dazwischen gesendet werden.
 - Portgruppe: Fielen zwei Ports einer Gruppe gleichzeitig aus (z. B. derselbe TNC-Rechner), konnten beide
   Port-Threads für immer hängen bleiben. Das Speichern der Gruppen wartet nicht mehr auf einen Port, dessen
   Senden hängt. Kommt der eigentliche Primärport zurück, während über den Ersatz-Port noch Verbindungen laufen,
@@ -123,6 +152,13 @@ Fixes:
 - Portgruppe (bisher Dual-Port): Frames, die nur ein anderer Port der Gruppe empfing, wurden im Thread dieses
   Ports verarbeitet, gleichzeitig mit dem Primärport an derselben Verbindung. Jetzt verarbeitet nur noch der
   Primärport (seltene Zählerfehler/REJ bei gleichzeitigem Empfang auf beiden Ports).
+  Achtung bei alten Konfigurationen: Ein Pin ohne Startwert ('value') startet jetzt AUS statt AN.
+- GPIO: Ohne pinctrl stimmten die Pin-Nummern über /sys/class/gpio ab Kernel 6.6 nicht (der GPIO-Chip beginnt
+  dort meist bei 512). Jetzt rechnet PoPT die Nummer selbst um: BCM-Nummer + Beginn des GPIO-Chips.
+- GPIO: Schalten und Lesen der Pins bremsten das Programm. Auf einem Pi 4 dauerte ein Schaltbefehl 33 ms, und er
+  lief in der Hauptschleife. Jetzt läuft der Zugriff auf die Pins in einem eigenen Thread. Die Hauptschleife und
+  die GPIO-Einstellungen lesen nur noch den zuletzt gelesenen Stand (alle 0,5 s, alle Pins mit einem Aufruf).
+  Beim Start steht im Log, welches Verfahren benutzt wird (pinctrl oder /sys/class/gpio) und warum.
 - Dateiempfang (Sicherheit): Eine fremde Station konnte per YAPP (und unter Windows per AutoBIN) Dateien
   außerhalb des Download-Ordners schreiben (Dateiname „../x“, „..\x“, „C:\x“). Empfangene Dateinamen werden
   jetzt auf einen sicheren Basisnamen reduziert (keine Pfade, Steuerzeichen, reservierten Windows-Namen,
@@ -423,6 +459,8 @@ Fixes:
   Beim ersten Start werden sie einmalig übernommen (mit Sicherung). Stationen, die 30 Tage Betriebszeit lang nicht
   gehört wurden, werden entfernt (Einstellung aprs_node_keep_days, 0 = nie); Zeiten, in denen PoPT aus war,
   zählen nicht mit.
+- APRS: Sichere Werkseinstellungen für neue Einträge: Eine neu angelegte Bake ist zunächst aus, und das
+  I-Gate sendet ab Werk nichts vom APRS-IS auf Funk (IS→RF aus). Bestehende Einstellungen bleiben unverändert.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
@@ -581,6 +619,15 @@ Optimierung/Änderungen:
 - update_popt.sh bricht ab, wenn PoPT oder der Dienst läuft; Datensicherungen nur für den Besitzer lesbar.
   Installer warnt, wenn die PoPT-Version noch kein update_popt.sh hat; awthemes-Archive mit Links werden
   abgelehnt. exportUserDBtoCSV.py schützt vor Formeln in Tabellenkalkulationen.
+- Dienst-Installation: Setup-Schritt läuft ganz als Dienstbenutzer (/opt/popt ist 750); update_popt.sh setzt die
+  umask nach der Sicherung zurück; popt-tun.service räumt ein altes TUN-Gerät vorher weg; fail2ban-Jail nennt den
+  Log-Pfad für den Dienst.
+- Handbuch (DE/EN/NL): Kapitel „Dual Port“ heißt jetzt „Portgruppe (früher Dual-Port)“, mit Abschnitt „Senden in der
+  Portgruppe“ (Sendesperre, Sendeport je Station, Ausfall/Rückkehr, MH/RX-Echo); Last-RX und Reihenfolge aktualisiert.
+  Neu: SABME -> DM und Abschnitt „Monitor: EAX.25 und DAMA“; „BBS-Login an der eigenen Box (ALTER)“ mit den neuen
+  User-DB-Feldern; „GPIO: Ausgänge beim Beenden“; Kapitel „Betrieb ohne GUI (Server, Raspberry Pi)“ mit
+  --setup/--add-port/--export-cfg/--import-cfg/--set-password/--heartbeat. (Funktionen aus feature/ax25, protokoll,
+  bbs-rework, automation, headless.)
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.

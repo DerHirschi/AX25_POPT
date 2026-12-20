@@ -1,11 +1,18 @@
 from cfg.popt_config import POPT_CFG
-from poptGPIO.gpio_fnc import is_gpio_device, set_gpio_dir, setup_gpio, set_gpio_val, close_gpio, get_gpio_val, \
-    get_sysfs_gpio_base
-from poptGPIO.pinctl_fnc import is_pinctrl_device, set_pinctrl_dir, set_pinctrl_val, get_pinctrl_val
 from cfg.logger_config import logger
+from poptGPIO.gpio_backend import select_backend
+from poptGPIO.gpio_worker import GpioWorker
 from poptGPIO.poptGPIO_fnc import PIN_VALUE_DEFAULT
 from poptGPIO.poptGPIO_fnc import GPIO_DXAlarmOUT, GPIO_ConnAlarmOUT, GPIO_PMSAlarmOUT, GPIO_APRS_PMAlarmOUT, \
     GPIO_SYSOP_AlarmOUT
+
+
+def _level(pin_conf: dict, value: bool) -> bool:
+    """ logical value -> physical level (polarity) """
+    value = bool(value)
+    if not pin_conf.get('polarity_high', 1):
+        return not value
+    return value
 
 
 class poptGPIO_main:
@@ -13,13 +20,16 @@ class poptGPIO_main:
         self._logTag = 'poptGPIO: '
         logger.info(self._logTag + "Init")
         self._portHandler = port_handler
-        self._is_pinctrl = is_pinctrl_device()
-        if not any((self._is_pinctrl, is_gpio_device())):
-            logger.warning(self._logTag + f"No GPIO Device found !")
+        # S1/A2: the access method is chosen once at start (pinctrl, sysfs with chip base);
+        # all hardware access runs in the hardware thread of the worker (G1).
+        self._backend, backend_text = select_backend()
+        if self._backend is None:
+            logger.warning(self._logTag + f"No GPIO Device found ! {backend_text}")
             logger.warning(self._logTag + "Init failed !")
             raise IOError('No GPIO Device found !')
-        if not self._is_pinctrl:
-            self._warn_sysfs_base()
+        logger.info(self._logTag + backend_text)
+        self._is_pinctrl = self._backend.name == 'pinctrl'
+        self._worker = GpioWorker(self._backend)
 
         ##################################
         self._is_pms_alarm      = False
@@ -43,17 +53,9 @@ class poptGPIO_main:
         self._gpio_task_q = []          # [(pin_name, task)] - at most one entry per pin (G2)
         self._gpio_tasks  = {}
         self._init_tasker_fm_conf()
+        self._worker.start()
 
         logger.info(self._logTag + "Init done..")
-
-    def _warn_sysfs_base(self):
-        """ G4: since kernel 6.6 the sysfs number of a Pi GPIO is BCM + chip base (mostly 512).
-        The config holds BCM numbers, so sysfs access would hit the wrong (or no) line. """
-        base = get_sysfs_gpio_base()
-        if base:
-            logger.warning(self._logTag + f"sysfs GPIO chip base is {base}, not 0 (kernel >= 6.6). "
-                                          f"Pin numbers are BCM numbers - sysfs access may fail or hit "
-                                          f"other lines. Install 'pinctrl' (Raspberry Pi OS) to use it instead.")
 
     def _init_fm_conf(self):
         logger.info(self._logTag + "Init Pins fm Config..")
@@ -61,12 +63,11 @@ class poptGPIO_main:
             if att_name.startswith('pin_'):
                 if not self._setup_pin(value):
                     logger.error(self._logTag + "Init Pins fm Config")
-                    logger.error(self._logTag + f"pinctrl: {self._is_pinctrl}")
                     logger.error(self._logTag + f"{att_name} > {value}")
                     continue
                 # time.sleep(0.05)
                 self._pin_cfg[att_name] = value
-                logger.info(self._logTag + f"{att_name} init successful!  pinctrl: {self._is_pinctrl}")
+                logger.info(self._logTag + f"{att_name} init successful! ({self._backend.info()})")
         logger.info(self._logTag + "Init Pins fm Config.. Done !")
 
     def _init_tasker_fm_conf(self):
@@ -88,6 +89,7 @@ class poptGPIO_main:
         self.close_gpio_pins()
 
         self._gpio_conf = POPT_CFG.get_gpio_cfg()
+        self._worker = GpioWorker(self._backend)       # a thread cannot be started twice
         ##################################
         self._pin_cfg = {}
         self._init_fm_conf()
@@ -95,6 +97,7 @@ class poptGPIO_main:
         self._gpio_task_q = []
         self._gpio_tasks  = {}
         self._init_tasker_fm_conf()
+        self._worker.start()
         logger.info(self._logTag + "ReInit done..")
 
     #####################################################################
@@ -135,95 +138,56 @@ class poptGPIO_main:
         if pin_name in self._pin_cfg:
             logger.warning(self._logTag + f"{pin_name} already in Config")
             return False
+        if not self._setup_pin(pin_conf):
+            return False
         self._pin_cfg[pin_name] = pin_conf
-        if self._is_pinctrl:
-            return self._setup_pinctrl_pin(pin_conf)
-        return self._setup_gpio_pin(pin_conf)
-
+        return True
 
     def _setup_pin(self, pin_conf: dict):
         pin = pin_conf.get('pin', 0)
         if not pin:
             logger.error(self._logTag + "_setup_pin: No Pin (Pin = 0)")
             return False
-
-        if self._is_pinctrl:
-            return self._setup_pinctrl_pin(pin_conf)
-        return self._setup_gpio_pin(pin_conf)
-
-    def _setup_pinctrl_pin(self, pin_conf: dict):
-        pin = pin_conf.get('pin', 0)
-        pin_dir_in = pin_conf.get('pin_dir_in', False)
+        pin_dir_in = bool(pin_conf.get('pin_dir_in', False))
         value = pin_conf.get('value', PIN_VALUE_DEFAULT)
-        res = set_pinctrl_dir(pin, pin_dir_in)
-        # time.sleep(0.05)
-        if not res:
-            logger.error(self._logTag + f"_setup_pinctrl_pin: {res}")
-            return False
+        level = None
         if value is not None and not pin_dir_in:
-            if not pin_conf.get('polarity_high', 1):
-                value = bool(not value)
-            return set_pinctrl_val(pin, value=value)
-        return True
-
-    def _setup_gpio_pin(self, pin_conf: dict):
-        pin = pin_conf.get('pin', 0)
-        pin_dir_in = pin_conf.get('pin_dir_in', False)
-        value = pin_conf.get('value', PIN_VALUE_DEFAULT)
-        res = setup_gpio(pin)
-        if not res:
-            logger.error(self._logTag + f"_setup_gpio_pin, setup_gpio(): {res}")
+            level = _level(pin_conf, value)
+        if not self._worker.setup_pin(pin, pin_dir_in, level):
+            logger.error(self._logTag + f"_setup_pin: pin {pin} ({self._backend.info()})")
             return False
-        res = set_gpio_dir(pin, pin_dir_in)
-        # time.sleep(0.05)
-        if not res:
-            logger.error(self._logTag + f"_setup_gpio_pin, set_gpio_dir(): {res}")
-            return False
-
-        if value is not None and not pin_dir_in:
-            if not pin_conf.get('polarity_high', 1):
-                value = bool(not value)
-            return set_gpio_val(pin, value=value)
         return True
 
     #####################################################################
     def get_pin_val(self, pin_id: int):
+        """ logical value from the snapshot of the hardware thread (no hardware access) """
         pin_name = f"pin_{pin_id}"
         if pin_name not in self._pin_cfg:
             logger.error(self._logTag + f"{pin_name} not in Config")
             raise IOError(f"{pin_name} not in Config")
-        pin_conf = self._pin_cfg.get(pin_name, {})
-        if self._is_pinctrl:
-            ret = get_pinctrl_val(pin_id)
-            # time.sleep(0.03)
-            if ret is None:
-                return None
-            if not pin_conf.get('polarity_high', 1):
-                return not ret
-            return ret
-        ret = get_gpio_val(pin_id)
-        # time.sleep(0.03)
+        ret = self._worker.read(pin_id)
         if ret is None:
             return None
-        if not pin_conf.get('polarity_high', 1):
-            return not ret
-        return ret
+        return _level(self._pin_cfg.get(pin_name, {}), ret)
 
     def set_pin_val(self, pin_id: int, val: bool):
+        """ queues the write for the hardware thread and returns at once """
         pin_name = f"pin_{pin_id}"
         if pin_name not in self._pin_cfg:
             logger.error(self._logTag + f"{pin_name} not in Config")
             raise IOError(f"{pin_name} not in Config")
-        pin_conf = self._pin_cfg.get(pin_name, {})
-        if self._is_pinctrl:
-            if not pin_conf.get('polarity_high', 1):
-                val = bool(not val)
-            return set_pinctrl_val(gpio=pin_id, value=val)
-        if not pin_conf.get('polarity_high', 1):
-            val = bool(not val)
-        ret = set_gpio_val(gpio=pin_id, value=val)
-        # time.sleep(0.03)
-        return ret
+        return self._worker.write(pin_id, _level(self._pin_cfg.get(pin_name, {}), val))
+
+    def get_pin_level(self, pin_id: int):
+        """ physical level from the snapshot, None if unknown (GPIO settings tab) """
+        return self._worker.read(pin_id)
+
+    def get_snapshot(self):
+        """ {pin: {'level', 'dir_in', 'time'}} physical levels of all set up pins """
+        return self._worker.snapshot()
+
+    def get_backend_info(self):
+        return self._backend.info()
 
     #####################################################################
     def is_pinctrl(self):
@@ -285,19 +249,12 @@ class poptGPIO_main:
         logger.info(self._logTag + "CLosing GPIO")
         self._gpio_task_q = []
         self._gpio_tasks  = {}
+        # queued writes are done first; then the rest values are set directly (G5)
+        self._worker.stop()
         self._reset_outputs()
-        if self._is_pinctrl:
-            logger.info(self._logTag + f"CLosing GPIO done ! pinctrl: {self._is_pinctrl}")
-            return True
-        for pin_name, pin_conf in self._gpio_conf.items():
+        for pin_name, pin_conf in dict(self._pin_cfg).items():
             pin = pin_conf.get('pin', 0)
-            if not pin:
-                continue
-            res = close_gpio(pin)
-            if not res:
-                logger.error(self._logTag + f"CLosing GPIO - pin:{pin}: {res}")
-                continue
-            logger.info(self._logTag + f"CLosing GPIO - pin:{pin}: done!")
-
-        logger.info(self._logTag + "CLosing GPIO done !")
+            if pin and not self._worker.release_pin(pin):
+                logger.error(self._logTag + f"CLosing GPIO - pin:{pin}: release failed")
+        logger.info(self._logTag + f"CLosing GPIO done ! ({self._backend.info()})")
         return True

@@ -199,5 +199,39 @@ class RightsTabStoreTest(unittest.TestCase):
         self.assertIs(rights_to_store(db, 'MD1ABC', custom), custom)
 
 
+
+class IsBlockedTest(unittest.TestCase):
+    """ is_blocked/blocked_reason: one block check for PRP, telnet, BBS web and GUI login - without the global
+    PRP switch and without a PRP answer (KOORDINATION>USERDB-13). """
+    GLB = {'block_list': ['md9bad'], 'remote_access_allowed': False}
+
+    def test_reasons(self):
+        from UserDB.rights_manager import blocked_reason, is_blocked
+        db = _FakeDB({'MD1ABC': _entry(blocked=True), 'MD2ABC': _entry(), 'MD2ABC-7': _entry(blocked=True),
+                      'MD3ABC': _entry()})
+        for call, reason in (('MD9BAD', 'block_list'), ('MD9BAD-3', 'block_list'),
+                             ('MD1ABC', 'user_db'), ('MD1ABC-5', 'user_db'),
+                             ('md2abc-7', 'user_db'), ('MD2ABC', ''), ('MD2ABC-1', ''),
+                             ('MD3ABC', ''), ('MD4NEW-2', ''), ('', '')):
+            self.assertEqual(blocked_reason(call, db, self.GLB), reason, call)
+            self.assertEqual(is_blocked(call, db, self.GLB), bool(reason), call)
+
+    def test_global_prp_switch_does_not_block(self):
+        from UserDB.rights_manager import is_blocked
+        self.assertFalse(is_blocked('MD3ABC', _FakeDB({}), {'remote_access_allowed': False}))
+
+    def test_defaults_and_manager_method(self):
+        from UserDB import rights_manager
+        db = _FakeDB({'MD1ABC': _entry(blocked=True)})
+        with patch('UserDB.UserDBmain.USER_DB', db), patch.object(rights_manager, 'POPT_CFG') as cfg:
+            cfg.global_rights = {'block_list': []}
+            self.assertTrue(rights_manager.is_blocked('MD1ABC-9'))
+            self.assertFalse(rights_manager.is_blocked('MD2ABC'))
+        rm = _manager({'MD1ABC': _entry(blocked=True)}, glb={'block_list': ['MD5ABC']})
+        self.assertTrue(rm.is_blocked('MD1ABC-1'))
+        self.assertTrue(rm.is_blocked('MD5ABC-2'))
+        self.assertFalse(rm.is_blocked('MD6ABC'))
+
+
 if __name__ == '__main__':
     unittest.main()

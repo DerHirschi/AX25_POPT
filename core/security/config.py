@@ -19,14 +19,18 @@ The config holds only settings; bans, history and statistics live in data/securi
       'protect_private':  True,      # private/loopback networks on the protection list
       'protect':          [{'net': '192.0.2.0/24', 'note': '...'}],   # manual protection list
       'whitelist':        {'tnc_emu': {'enabled': False, 'nets': [{'net': ..., 'note': ...}]}},
-      'rules':            {rule_id: {'mode', 'count', 'window'[, 'pps', 'pps_window']}},
+      'trusted_proxies':  {'web_bbs': [{'net': '127.0.0.1', 'note': 'nginx'}]},   # A4: reverse proxies per
+                          # service; X-Forwarded-For only from these; always on the protection list
+      'rules':            {rule_id: {'mode', 'count', 'window'[, 'pps', 'pps_window'],
+                                     'per_service': {service: {same keys, each optional}}}},
       'cli_rights':       0,         # once: SEC merged into the stored right levels (popt_config)
     }
 """
 import copy
 import ipaddress
 
-from core.security.rules import RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, default_rules_cfg
+from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
+                                 MAX_RULE_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
 SECURITY_CFG_VERSION = 1
 # CLI commands of the security system (cli/cli_cmd_security.py). Defined here, not in cli/cli_const.py:
@@ -64,6 +68,7 @@ def getNew_security_cfg() -> dict:
         'protect_private': True,
         'protect': [],
         'whitelist': {},
+        'trusted_proxies': {},
         'rules': default_rules_cfg(),
         'cli_rights': 0,        # migration step of the CLI right levels (cfg/popt_config.py)
     }
@@ -75,6 +80,28 @@ def parse_net(text):
         return ipaddress.ip_network(str(text).strip(), strict=False)
     except (ValueError, TypeError):
         return None
+
+
+# Trusted reverse proxies (review R18 S2): a proxy is a few hosts, never a whole provider. Wider networks
+# would make any address of it a 'proxy' (believed X-Forwarded-For, protection list): refused. Wider than
+# PROXY_WARN_PREFIX is allowed but logged.
+PROXY_MIN_PREFIX = {4: 16, 6: 48}
+PROXY_WARN_PREFIX = {4: 24, 6: 64}
+
+
+def proxy_net_problem(net) -> str:
+    """ '' if the network may be a trusted proxy, else the reason. """
+    net = parse_net(net)
+    if net is None:
+        return 'invalid network'
+    if net.prefixlen < PROXY_MIN_PREFIX[net.version]:
+        return f'too wide for a proxy (at least /{PROXY_MIN_PREFIX[net.version]})'
+    return ''
+
+
+def proxy_net_wide(net) -> bool:
+    net = parse_net(net)
+    return net is not None and net.prefixlen < PROXY_WARN_PREFIX[net.version]
 
 
 def _norm_net_list(entries) -> list:
@@ -122,19 +149,65 @@ def normalize_security_cfg(cfg) -> dict:
         whitelist[str(service)] = {'enabled': bool(ent.get('enabled', False)),
                                    'nets': _norm_net_list(ent.get('nets', []))}
     new['whitelist'] = whitelist
+    proxies = {}
+    for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
+        nets = [ent for ent in _norm_net_list(nets) if not proxy_net_problem(ent['net'])]
+        if nets:
+            proxies[str(service)] = nets
+    new['trusted_proxies'] = proxies
     rules = new['rules']
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS or not isinstance(ent, dict):
             continue
         if ent.get('mode') in MODES:
             rules[rule_id]['mode'] = ent['mode']
-        for key, (low, high) in (('count', COUNT_RANGE), ('window', WINDOW_RANGE),
-                                 ('pps', PPS_RANGE), ('pps_window', (1, 3600))):
-            if key in ent and key in rules[rule_id]:
-                value = _clamp(ent[key], low, high, int)
-                if value is not None:
-                    rules[rule_id][key] = value
+        rules[rule_id].update(_norm_rule_values(rule_id, ent))
+        if isinstance(ent.get('per_service'), dict):        # stored: replaces the defaults (may delete one)
+            per = {}
+            for service, svc_ent in ent['per_service'].items():
+                service = str(service)[:SERVICE_NAME_LEN]
+                if not service or not isinstance(svc_ent, dict) or len(per) >= MAX_RULE_SERVICES:
+                    continue
+                values = _norm_rule_values(rule_id, svc_ent)
+                if svc_ent.get('mode') in MODES:
+                    values['mode'] = svc_ent['mode']
+                per[service] = values
+            rules[rule_id]['per_service'] = per
     return new
+
+
+_PARAM_RANGES = {'count': COUNT_RANGE, 'window': WINDOW_RANGE, 'pps': PPS_RANGE, 'pps_window': PPS_WINDOW_RANGE}
+
+
+def _norm_rule_values(rule_id: str, ent: dict) -> dict:
+    """ The numeric values of a rule (or of one service of it), clamped; unknown keys dropped. """
+    ret = {}
+    for key in rule_keys(rule_id):
+        if key in ent:
+            value = _clamp(ent[key], *_PARAM_RANGES[key], int)
+            if value is not None:
+                ret[key] = value
+    return ret
+
+
+def _rule_value_errors(path: str, rule_id: str, ent: dict) -> list:
+    errors = []
+    if ent.get('mode', 'warn') not in MODES:
+        errors.append((f'{path}.mode', f'one of {MODES}'))
+    for key, (low, high) in _PARAM_RANGES.items():
+        if key not in ent:
+            continue
+        if key not in rule_keys(rule_id):
+            errors.append((f'{path}.{key}', 'not a parameter of this rule'))
+            continue
+        try:
+            value = int(ent[key])
+        except (TypeError, ValueError):
+            errors.append((f'{path}.{key}', 'not a number'))
+            continue
+        if not low <= value <= high:
+            errors.append((f'{path}.{key}', f'out of range {low}..{high}'))
+    return errors
 
 
 def validate_security_cfg(cfg: dict) -> list:
@@ -161,21 +234,34 @@ def validate_security_cfg(cfg: dict) -> list:
             net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
             if parse_net(net) is None:
                 errors.append((f'whitelist.{service}[{idx}]', f'invalid network {net!r}'))
+    for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
+        for idx, net_ent in enumerate(nets or []):
+            net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
+            problem = proxy_net_problem(net)
+            if problem:
+                errors.append((f'trusted_proxies.{service}[{idx}]', f'{problem}: {net!r}'))
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))
             continue
-        if ent.get('mode', 'warn') not in MODES:
-            errors.append((f'rules.{rule_id}.mode', f'one of {MODES}'))
-        for key, (low, high) in (('count', COUNT_RANGE), ('window', WINDOW_RANGE), ('pps', PPS_RANGE)):
-            if key in ent:
-                try:
-                    value = int(ent[key])
-                except (TypeError, ValueError):
-                    errors.append((f'rules.{rule_id}.{key}', 'not a number'))
-                    continue
-                if not low <= value <= high:
-                    errors.append((f'rules.{rule_id}.{key}', f'out of range {low}..{high}'))
+        if not isinstance(ent, dict):
+            errors.append((f'rules.{rule_id}', 'no dict'))
+            continue
+        errors += _rule_value_errors(f'rules.{rule_id}', rule_id, ent)
+        per = ent.get('per_service', {})
+        if not isinstance(per, dict):
+            errors.append((f'rules.{rule_id}.per_service', 'no dict'))
+            continue
+        if len(per) > MAX_RULE_SERVICES:
+            errors.append((f'rules.{rule_id}.per_service', f'more than {MAX_RULE_SERVICES} services'))
+        for service, svc_ent in per.items():
+            path = f'rules.{rule_id}.per_service.{service}'
+            if not service or len(str(service)) > SERVICE_NAME_LEN:
+                errors.append((path, 'invalid service name'))
+            elif not isinstance(svc_ent, dict):
+                errors.append((path, 'no dict'))
+            else:
+                errors += _rule_value_errors(path, rule_id, svc_ent)
     return errors
 
 
