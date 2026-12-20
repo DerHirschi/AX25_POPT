@@ -55,15 +55,31 @@ class FakeConn:
         self.cli = SimpleNamespace(cli_exec=lambda d: None, cli_conn_cleanup=lambda: None)
         self.cli_type = ''
         self.sent = []
+        self.frames = []                # what went over the air, one entry per I-frame
         self.cleaned = 0
+        self._txbuf = b''
+
+    @property
+    def get_tx_buff_len(self):
+        return len(self._txbuf)
+
+    get_unACK_buff_len = 0
 
     def send_data(self, data, gui_echo=True, file_trans=False, use_prp=False):
+        """ Like AX.25: everything sent before the next delivery leaves in one I-frame """
         assert use_prp is False         # host links never go through PRP
         self.sent.append(bytes(data))
-        peer = self.peer
-        if peer is not None and self.l3_state_id == 5:
-            self.wire.q.append(lambda d=bytes(data): peer.cli.cli_exec(d))
+        if self.peer is not None and self.l3_state_id == 5:
+            if not self._txbuf:
+                self.wire.q.append(self._deliver)
+            self._txbuf += bytes(data)
         return True
+
+    def _deliver(self):
+        frame, self._txbuf = self._txbuf, b''
+        if frame and self.peer is not None and self.l3_state_id == 5:
+            self.frames.append(frame)
+            self.peer.cli.cli_exec(frame)
 
     def conn_disco(self):
         if self.l3_state_id == 0:
@@ -80,7 +96,8 @@ class FakeConn:
 
 
 class NodeCLI:
-    """ The node prompt of the called side: 'convers' enters the converse (like CONV) """
+    """ The node prompt of the called side. A frame is one command; 'convers' enters the converse
+    (like CONV) and the lines after it in the same frame go to the CLI that follows (DEV-CLI) """
 
     def __init__(self, conn, converse):
         self.conn = conn
@@ -89,8 +106,11 @@ class NodeCLI:
 
     def cli_exec(self, data):
         self.got.append(data)
-        if data.strip().lower() == b'convers':
+        first, _, rest = data.replace(b'\n', b'\r').partition(b'\r')
+        if first.strip().lower() == b'convers':
             self.converse.accept_host_link(self.conn)
+            if rest and self.conn.cli is not self:
+                self.conn.cli.cli_exec(rest)
 
     def cli_conn_cleanup(self):
         pass
@@ -237,8 +257,9 @@ class TestTransport(unittest.TestCase):
         self.wire.pump()
 
     def connect(self):
-        """ dial, open (convers + HOST), mark up """
-        self.tick(), self.tick(), self.tick()
+        """ dial, convers, HOST, mark up """
+        for _ in range(4):
+            self.tick()
 
     def test_off_by_default(self):
         s = station('md3nod', self.wire, self.clock, {'rate_lines': 20, 'rate_window': 10,
@@ -254,10 +275,11 @@ class TestTransport(unittest.TestCase):
         out = self.A.lc._permlinks.get('md2nod').handle
         self.assertIsInstance(out.cli, ConverseLinkCLI)
         self.tick()
-        self.assertEqual(out.sent[0], b'convers\r')
-        self.assertTrue(out.sent[1].startswith(b'/\xff\x80HOST md1nod '))
+        self.assertEqual(out.frames, [b'convers\r'])
         inc = self.B.incoming[0]
         self.assertIsInstance(inc.cli, ConverseLinkCLI)
+        self.tick()
+        self.assertTrue(out.frames[1].startswith(b'/\xff\x80HOST md1nod '))   # a frame of its own
         self.tick()
         self.assertEqual([l['state'] for l in self.A.lc.engine.link_items()], ['host'])
         self.assertEqual([r['state'] for r in self.A.lc.link_rows()], ['up'])
@@ -348,6 +370,53 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(step.pending(None), [])
         self.tick(20)
         self.assertEqual(len(self.A.dialed), 1)
+
+    def test_tnn_caller_sends_convers_and_host_in_one_frame(self):
+        inc = FakeConn(self.wire, 'MD1NOD', 0)
+        tnn = FakeConn(self.wire, 'MD2NOD', 0)
+        inc.peer, tnn.peer = tnn, inc
+        inc.l3_state_id = tnn.l3_state_id = 5
+        inc.cli = NodeCLI(inc, self.B.lc)
+        tnn.send_data(b'convers\r')
+        tnn.send_data(b'/\xff\x80HOST md1nod 3.14t Admpun\r')
+        self.wire.pump()
+        self.assertEqual(len(tnn.frames), 1)
+        self.assertEqual([l['state'] for l in self.B.lc.engine.link_items()], ['host'])
+        self.assertTrue(tnn.cli is not None)
+
+    def test_partner_says_locked(self):
+        self.tick(), self.tick()
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.B.incoming[0].send_data(b'Locked!\r')
+        self.wire.pump()
+        p = self.A.lc._permlinks.get('md2nod')
+        self.assertEqual((p.state, p.reason), ('idle', 'locked by partner'))
+        self.assertEqual(out.l3_state_id, 0)
+
+    def test_loop_during_setup_locks(self):
+        """ Review CONVERSE-8/1: 'loop detect' before the link was up must lock as well """
+        self.tick(), self.tick()
+        self.clock.t += 1
+        self.A.lc.tick()                            # /..HOST sent, link not up yet
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.A.lc.engine.link_input(out, b'/\xff\x80HOST md1nod 3.14t Admpun')   # our own name
+        self.wire.pump()
+        p = self.A.lc._permlinks.get('md2nod')
+        self.assertEqual((p.state, p.locked, p.reason), ('idle', True, 'loop detect'))
+        self.tick(200)
+        self.assertEqual(len(self.A.dialed), 1)
+
+    def test_exit_closes_links_in_setup(self):
+        """ Review CONVERSE-8/3 """
+        s = station('md3nod', self.wire, self.clock, cfg(host_links=[link_cfg('md9zzz', 'MD9ZZZ')]), {})
+        s.lc.tick()
+        conn = s.lc._permlinks.get('md9zzz').handle
+        step = s.coord.register.call_args[0][0]
+        self.assertEqual(step.pending(None), ['Converse link md9zzz'])
+        step.begin(None)
+        self.wire.pump()
+        self.assertEqual(conn.l3_state_id, 0)
+        self.assertEqual(step.pending(None), [])
 
     def test_own_call_with_ssid(self):
         s = station('md3nod', self.wire, self.clock,

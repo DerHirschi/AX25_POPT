@@ -14,7 +14,7 @@ import time
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, SERVICE_CH_START
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
-from converse.permlinks import PermLinks
+from converse.permlinks import PermLinks, LOOP_REASON
 from core.shutdown_steps import ShutdownStep
 
 # Settings of converse_cfg that go into the engine limits
@@ -63,11 +63,12 @@ class LocalConverse:
         self._fixed_host   = hostname
         self._engine = ConverseEngine(hostname=hostname, limits=limits, version=VER, clock=clock)
         self._permlinks    = PermLinks(clock)
-        # Guards _permlinks, _conn_peer, _opened, _close_reason (port threads and core clock).
+        # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()
         self._conn_peer    = {}     # transport connection -> PermLink (outgoing and incoming)
         self._opened       = set()  # outgoing connections whose link is open in the engine
+        self._host_wait    = {}     # outgoing connection -> time 'convers' was sent (HOST not yet)
         self._close_reason = {}     # connection -> reason of an engine-side disconnect
         self._host_enabled = False
         self._host_ssid    = 0
@@ -223,6 +224,14 @@ class LocalConverse:
 
     def link_line(self, connection, line: bytes) -> bool:
         """ One line from a host link connection (ConverseLinkCLI) """
+        with self._plock:
+            waiting = connection in self._host_wait
+        if waiting:
+            # before our /..HOST: node texts of the partner are ignored, TNN refuses a locked link
+            if line.strip() == b'Locked!':
+                self._closer(connection)('locked by partner')
+                return False
+            return True
         return self._engine.link_input(connection, line)
 
     def link_lost(self, connection):
@@ -232,10 +241,11 @@ class LocalConverse:
         self._engine.link_close(connection, reason)
         with self._plock:
             self._opened.discard(connection)
+            self._host_wait.pop(connection, None)
             p = self._conn_peer.pop(connection, None)
             if p is None or p.handle is not connection:
                 return
-            if p.state == 'up':
+            if p.state == 'up' or reason == LOOP_REASON:
                 self._permlinks.down(p, reason or 'link failure')
             else:
                 self._permlinks.failed(p, reason or 'no link')
@@ -281,19 +291,30 @@ class LocalConverse:
         states = {l['id']: l['state'] for l in self._engine.link_items()}
         with self._plock:
             items = [(c, p) for c, p in self._conn_peer.items() if p.handle is c]
+        now = self._engine._clock()
         for conn, p in items:
             with self._plock:
                 to_open = conn not in states and conn not in self._opened and p.state == 'connecting'
+                sent_at = self._host_wait.get(conn)
             if to_open:
-                # outgoing: L2 up -> enter the convers of the partner, then /..HOST
-                if getattr(conn, 'l3_state_id', 0) == 5:
+                # outgoing: L2 up -> enter the convers of the partner; /..HOST only once 'convers'
+                # is acknowledged, so both never share one I-frame (the node prompt reads one command)
+                if getattr(conn, 'l3_state_id', 0) != 5:
+                    continue
+                if sent_at is None:
+                    with self._plock:
+                        self._host_wait[conn] = now
+                    conn.send_data(b'convers\r', use_prp=False)
+                elif self._tx_idle(conn) and now > sent_at:
                     self._ensure_hostname()
                     with self._plock:
+                        self._host_wait.pop(conn, None)
                         self._opened.add(conn)
-                    conn.send_data(b'convers\r', use_prp=False)
                     if not self._engine.link_open(conn, self._sink(conn), self._closer(conn),
                                                   peer=p.name, outgoing=True):
                         self._closer(conn)('refused')
+                elif now - sent_at > float(self._engine.limits['host_timeout']):
+                    self._closer(conn)('no link')
                 continue
             if states.get(conn) == 'host' and p.state != 'up':
                 with self._plock:
@@ -304,6 +325,14 @@ class LocalConverse:
                 due = self._permlinks.due()
             for p in due:
                 self._dial(p)
+
+    @staticmethod
+    def _tx_idle(conn) -> bool:
+        """ Everything sent so far is acknowledged (AX.25 tx buffer and unACK frames empty) """
+        try:
+            return not getattr(conn, 'get_tx_buff_len', 0) and not getattr(conn, 'get_unACK_buff_len', 0)
+        except Exception:
+            return True
 
     def link_rows(self) -> list:
         """ Configured partners with their state (GUI, /links for the sysop in V2c) """
@@ -323,7 +352,13 @@ class LocalConverse:
     def shutdown_links(self, port_id=None):
         """ Shutdown step: PoPT exit (port_id None: everything) or reinit of one port """
         if port_id is None:
+            in_engine = {l['id'] for l in self._engine.link_items()}
             self._engine.shutdown('shutdown')
+            # links still in L2 setup or before /..HOST are not in the engine yet
+            with self._plock:
+                conns = [c for c in self._conn_peer if c not in in_engine]
+            for conn in conns:
+                self._closer(conn)('shutdown')
             return
         with self._plock:
             conns = [c for c in self._conn_peer if getattr(c, 'port_id', None) == port_id]

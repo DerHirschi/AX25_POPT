@@ -5,50 +5,15 @@ and reports up/down. Retry like TNN (cvs_cvsd.c connect_permlinks/update_permlin
 - after a link that was up is lost: next try in 9 s (3600 s after 'loop detect': locked);
 - every try doubles the wait, starting at 150 s, at most 3 h.
 """
-import re
+from cfg.converse_cfg import MAX_HOST_LINKS as MAX_LINKS, LINK_MODES as MODES, base_call, \
+    normalize_host_link as normalize_link
 
-MAX_LINKS     = 10          # TNN MAXCVSHOST
 WAIT_FIRST    = 9
 WAIT_LOCKED   = 3600
 WAIT_MAX      = 3 * 3600
-MODES         = ('l2', 'l4', 'accept')
 LOOP_REASON   = 'loop detect'
 
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
-_NAME_RE = re.compile(r'^[a-z0-9.\-]{1,15}$')
-
-
-def base_call(call: str) -> str:
-    return str(call or '').split('-')[0].strip().upper()
-
-
-def normalize_link(raw):
-    """ One config entry -> clean dict, or None if it is not usable (dropped, not repaired) """
-    if not isinstance(raw, dict):
-        return None
-    call = str(raw.get('call', '')).strip().upper()
-    if not _CALL_RE.match(call):
-        return None
-    name = str(raw.get('name', '') or base_call(call)).strip().lower()
-    if not _NAME_RE.match(name):
-        return None
-    mode = str(raw.get('mode', 'l2')).lower()
-    if mode not in MODES:
-        return None
-    try:
-        port_id = int(raw.get('port_id', -1))
-    except (TypeError, ValueError):
-        return None
-    via = raw.get('via', []) or []
-    if not isinstance(via, (list, tuple)) or len(via) > 7:
-        return None
-    via = [str(v).strip().upper() for v in via]
-    if not all(_CALL_RE.match(v) for v in via):
-        return None
-    if mode == 'l2' and port_id < 0:
-        return None
-    return {'name': name, 'call': call, 'mode': mode, 'port_id': port_id, 'via': via,
-            'enabled': bool(raw.get('enabled', True))}
+__all__ = ['PermLinks', 'PermLink', 'normalize_link', 'base_call', 'MAX_LINKS', 'MODES', 'LOOP_REASON']
 
 
 class PermLink:
