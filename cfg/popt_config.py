@@ -17,7 +17,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
-from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg
+from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -334,6 +334,14 @@ class Main_CFG:
         """ Normalized and stored; takes effect after a restart of PoPT. """
         self._config['db_cfg'] = normalize_db_cfg(db_cfg)
 
+    def get_db_maint_cfg(self) -> dict:
+        """ Nightly DB job (core/db_nightjob.py), a normalized copy """
+        return normalize_db_maint_cfg(self._config.get('db_maint_cfg', {}))
+
+    @_locked
+    def set_db_maint_cfg(self, maint_cfg: dict):
+        self._config['db_maint_cfg'] = normalize_db_maint_cfg(maint_cfg)
+
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:
         """ {CLI type: {ALIAS: command line}}, a normalized copy """
@@ -504,10 +512,13 @@ class Main_CFG:
         to the newest submitted snapshot (or an older one that is replaced right after). An older
         state never replaces a newer, synchronously saved one (_saved_gen). """
         if path != CFG_data_path + CFG_MAIN_data_file:
-            write_file_atomic(path, write)          # runtime data file (Autosave V2)
+            # runtime data file (Autosave V2): bytes made by the producer in this thread just before
+            # (S0); an older state never replaces a newer synchronous save (G1, review R17)
             for store in list(self._runtime.values()):
                 if store.path == path:
-                    store.written()
+                    store.write_file(lambda: write_file_atomic(path, write), store.take_thread_gen())
+                    return
+            write_file_atomic(path, write)
             return
         t_start = time.monotonic()
         with self._save_lock:
