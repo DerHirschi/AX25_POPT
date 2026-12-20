@@ -69,6 +69,20 @@ class TestL2AutoLoginOnlyOutgoing(unittest.TestCase):
         c._s6()
         self.assertIsNone(c._sys_login)
 
+    def test_s0_drops_login_prepared_before_direction(self):
+        # the CLI was built while the session still looked outgoing (direction set late, old L4
+        # engine): the C-text start (state 0) drops the prepared login, a manual SYS works again
+        c = self._cli('SYSOP', False)
+        self.assertTrue(c._baycom_auto_login())
+        c._connection.is_incoming_conn = True
+        c.change_cli_state(0)
+        c._s0()
+        self.assertIsNone(c._sys_login)
+        c = self._cli('SYSOP', False)
+        self.assertTrue(c._baycom_auto_login())
+        c._s0()                                  # still outgoing: the login stays
+        self.assertIsNotNone(c._sys_login)
+
     def test_overrides_stay_off(self):
         for typ in ('NODE', 'BOX', 'MCAST'):
             c = self._cli(typ, False)
@@ -149,6 +163,59 @@ class TestL12BlockedStations(unittest.TestCase):
                 self.assertEqual(link.calls, calls, blocked)
                 if blocked:
                     self.assertIn('No access', out)
+
+
+class TestTelnetGuestNoRadioConnect(unittest.TestCase):
+    """ KOORDINATION>CLI-55 (A): a telnet guest (call not proven) never connects over a port (C, C!,
+        routed C / L4), it would send on air under the claimed call; local stations stay allowed. """
+
+    def _cli(self, typ, guest_by):
+        c, sent = make_cli(typ)
+        conn = c._connection
+        conn.fixed_rights_level = ''
+        conn.own_port.is_guest_user = lambda cn: False
+        if guest_by == 'level':
+            conn.fixed_rights_level = 'guest'
+        elif guest_by == 'port':
+            conn.own_port.is_guest_user = lambda cn: True
+        elif guest_by == 'port_error':
+            def broken(cn):
+                raise RuntimeError('x')
+            conn.own_port.is_guest_user = broken
+        cm = conn.own_port.popt_handler.connection_manager
+        cm.new_outgoing_connection = MagicMock(return_value=(None, 'busy'))
+        c._port_handler.connection_manager.new_outgoing_connection = cm.new_outgoing_connection
+        c._connect_local = lambda: None
+        if hasattr(c, '_routing_cmds'):
+            c._routing_cmds.connect_routed = MagicMock(return_value='')
+        return c, cm.new_outgoing_connection
+
+    def test_guest_never_connects_over_a_port(self):
+        for typ in ('NODE', 'SYSOP'):
+            for guest_by in ('level', 'port', 'port_error'):
+                for exclusive in (False, True):
+                    c, out_conn = self._cli(typ, guest_by)
+                    c._parameter = [b'MD1ABC']
+                    ret = c._cmd_connect(exclusive=exclusive)
+                    self.assertIn('only local stations', ret, (typ, guest_by, exclusive))
+                    out_conn.assert_not_called()
+                    if typ == 'NODE':
+                        c._routing_cmds.connect_routed.assert_not_called()
+
+    def test_guest_local_station_still_works(self):
+        c, out_conn = self._cli('NODE', 'level')
+        c._connect_local = lambda: '\r*** connected to MD1BOX\r'
+        c._parameter = [b'MD1BOX']
+        self.assertIn('connected to MD1BOX', c._cmd_connect())
+
+    def test_others_unchanged(self):
+        # radio guests (N54) and proven users: the normal connect runs
+        for typ in ('NODE', 'SYSOP'):
+            c, out_conn = self._cli(typ, None)
+            self.assertFalse(c.is_unproven_guest())
+            c._parameter = [b'MD1ABC']
+            c._cmd_connect()
+            out_conn.assert_called_once()
 
 
 class TestL13RoutingSysopOnlyRouting(unittest.TestCase):

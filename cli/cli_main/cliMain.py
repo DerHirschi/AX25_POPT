@@ -20,7 +20,7 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
@@ -47,19 +47,45 @@ def split_cmd_line(data: bytes):
     return data, b''
 
 
+def split_frame_lines(data: bytes) -> list:
+    """ Lines of one frame, in order, each with its end of line (CR, LF or CRLF); empty lines left out.
+        A last piece without end of line is a line too (as before). [(line, rest after it), ...] """
+    data = bytes(data)
+    out, start, i, n = [], 0, 0, len(data)
+    while i < n:
+        ch = data[i]
+        if ch in (13, 10):
+            end = i + 1
+            if ch == 13 and data[end:end + 1] == b'\n':
+                end += 1
+            if data[start:i].strip():
+                out.append((data[start:end], data[end:]))
+            start = i = end
+            continue
+        i += 1
+    if data[start:].strip():
+        out.append((data[start:], b''))
+    return out
+
+
 def _norm_call(call) -> str:
     """ 'md2xyz-0 ' -> 'MD2XYZ' (SSID 0 is the same station in AX.25) """
     call = str(call or '').strip().upper()
     return call[:-2] if call.endswith('-0') else call
 
 
-BLOCKED_TEXT = '\r # No access\r'     # L12: blocked station, before the disconnect
+BLOCKED_TEXT = '\r # No access\r'
+GUEST_NO_RADIO_TEXT = '\r # Guest: only local stations\r'   # CLI-55 (A): telnet guest, no C over a port     # L12: blocked station, before the disconnect
 
 
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
     prefix        = b'//'
+    # PRIO 25: several command lines in one frame run line by line (TNN). Only CLI types that
+    # switch it on (NODE); BOX (forward SID/FB lines) and MCAST stay as before until their owners agree.
+    split_frame_lines = False
+    max_frame_lines   = CLI_MAX_FRAME_LINES
     sw_id         = ''
     can_sidestop  = True
     new_aprs_msg_noty = False
@@ -881,6 +907,8 @@ class DefaultCLI(object):
             ret = self._connect_local()
             if ret is not None:
                 return ret
+        if self.is_unproven_guest():
+            return GUEST_NO_RADIO_TEXT
         self._decode_param()
         if not self._parameter:
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
@@ -1029,6 +1057,24 @@ class DefaultCLI(object):
             self._parameter = params
         return None
 
+    def is_unproven_guest(self) -> bool:
+        """ Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never a connect over a port, it
+            would send on air under the claimed call. Local stations (local_link) stay allowed.
+            TelnetPort sets conn.fixed_rights_level; a port that knows guests (is_guest_user) but
+            cannot answer counts as guest. Radio guests (N54) are not affected. """
+        conn = self._connection
+        level = getattr(conn, 'fixed_rights_level', '')
+        if isinstance(level, str) and level:
+            return True
+        check = getattr(getattr(conn, 'own_port', None), 'is_guest_user', None)
+        if not callable(check):
+            return False
+        try:
+            return check(conn) is True
+        except Exception as ex:
+            logger.error(f'{self._logTag}guest check failed: {ex}')
+            return True
+
     def is_blocked_incoming(self) -> bool:
         """ L12 (DEV-Rechte): an incoming connection of a blocked station (global block list or
             User-DB 'blocked', base call and SSID) gets no CLI. Own outgoing connections are never
@@ -1157,7 +1203,41 @@ class DefaultCLI(object):
     ##############################################
     def cli_exec(self, inp=b''):
         """ Exec on RX """
-        self._raw_input = bytes(inp)
+        data = bytes(inp)
+        if not self._splits_frame():
+            self._exec_input(data)
+            return
+        lines = split_frame_lines(data)
+        if not lines:
+            self._exec_input(data)
+            return
+        # PRIO 25 (TNN): several lines in one frame run line by line, in order, empty lines skipped
+        for nr, (line, rest) in enumerate(lines):
+            if nr >= self.max_frame_lines:
+                logger.debug(self._logTag + f"CLI: more than {self.max_frame_lines} lines in a frame, rest dropped")
+                self.send_output(f'\r # Max. {self.max_frame_lines} lines per frame\r', env_vars=False)
+                return
+            # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
+            self._exec_input(line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line)
+            new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self and new_cli is not None:
+                # e.g. CONV: the rest of the frame belongs to the new CLI, unchanged
+                if rest:
+                    new_cli.cli_exec(rest)
+                return
+            if self._crone_state_index == 100 or self.state_index != 1:
+                # quit, blocked, or a dialog started (SYS login, connect ...): the rest unchanged to
+                # the dialog in one piece, as before; never more commands
+                if rest and self._crone_state_index != 100 and self.state_index not in (4, 5):
+                    self._exec_input(rest)
+                return
+
+    def _splits_frame(self) -> bool:
+        """ Line by line only for a CLI without prefix that allows it, in the command state (1) """
+        return self.split_frame_lines and not self.prefix and self.state_index == 1
+
+    def _exec_input(self, data: bytes):
+        self._raw_input = bytes(data)
         ret = self._StateManager.state_exec()
         if ret:
             self.send_output(ret, env_vars=False)
@@ -1187,6 +1267,10 @@ class DefaultCLI(object):
     ########################################################
     # States
     def _s0(self):  # C-Text
+        # An auto login prepared while the connection still looked outgoing (direction set late)
+        # must not stay: it would block a manual SYS and could answer later (review R19).
+        if self._sys_login is not None and not self._auto_login_allowed():
+            self._sys_login = None
         ret = self._get_own_identy_str() + '\r'
         ret += self._c_text
 
