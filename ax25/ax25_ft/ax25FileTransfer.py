@@ -178,6 +178,7 @@ class FileTransport(object):
         self.pause = False
         self.can_rnr = False
         self.last_tx = 0
+        self._rnr_by_ft = False     # RNR of the link was set by ft_rnr (released at the end: review R19f FT-S10)
         self.time_start = 0
         self.tmp_param_wait = 0
         self._cmds = collections.deque()    # (command, value) from other threads, see request_*
@@ -290,7 +291,10 @@ class FileTransport(object):
             with opener.open() as fh:
                 mtime = os.fstat(fh.fileno()).st_mtime
                 while True:
-                    block = fh.read(64 * 1024)
+                    want = 64 * 1024
+                    if limit:
+                        want = min(want, limit + 1 - len(buf))      # never more than limit + 1 bytes
+                    block = fh.read(want)
                     if not block:
                         break
                     buf += block
@@ -461,10 +465,31 @@ class FileTransport(object):
         if not self.time_start:
             self.time_start = time.time()
 
+    def _ft_rnr_tracked(self):
+        """ ft_rnr (user feature, unchanged), remembering whether the RNR of the link is ours """
+        conn = self.connection
+        was = bool(getattr(conn, 'is_RNR', False))
+        self.ft_rnr()
+        now = bool(getattr(conn, 'is_RNR', False))
+        if now != was:
+            self._rnr_by_ft = now
+
+    def _release_rnr(self):
+        """ end or abort: take back an RNR set by ft_rnr - nobody else would (review R19f FT-S10) """
+        self.can_rnr = False
+        if not self._rnr_by_ft:
+            return
+        self._rnr_by_ft = False
+        conn = self.connection
+        if conn is not None and getattr(conn, 'is_RNR', False):
+            conn.unset_RNR()
+            logger.debug(f"{self.log_prefix()} RNR pause released at the end of the transfer")
+
     def ft_end(self):
         # self.debug_find_missing_data()
         if self.class_protocol is not None:
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
+        self._release_rnr()
         self.done = True
 
     def ft_abort(self):
@@ -473,6 +498,7 @@ class FileTransport(object):
             self.ft_pause()
         self.param_wait = 0
         self.abort = True
+        self._release_rnr()
         if self.time_start:
             self.class_protocol.exec_abort()
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
@@ -527,7 +553,7 @@ class FileTransport(object):
         if not self.e:
             # Set RNR for RECV
             if self.dir != 'TX':
-                self.ft_rnr()
+                self._ft_rnr_tracked()
             elif self._chat_tx():
                 return True         # a 'SP\\-' chat frame goes out alone, file data waits
             return self.class_protocol.crone_mode()

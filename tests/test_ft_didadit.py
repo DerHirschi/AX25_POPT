@@ -693,6 +693,68 @@ class TestReviewR19e(_Base):
             self.assertFalse(ft.can_rnr)
 
 
+class TestReviewR19f(_Base):
+    """ FT-S10: an RNR pause set by ft_rnr is taken back when the transfer ends """
+
+    def start(self, lb, data):
+        tags = dict(FILENAME='r.bin', SIZE=len(data), MD5=hashlib.md5(data).hexdigest())
+        lb.inject_rx(b'\r#DIDADIT#\r' + dd.build_block(dd.INFO, dd.text_block_data(tags.items())))
+        for _ in range(3):
+            lb.rx._ft_cron()
+        ft = lb.rx.ft_obj
+        ft.param_wait = 5
+        ft.last_tx = time.time() + 100      # another station is sending: ft_rnr pauses
+        return ft
+
+    def test_end_in_same_pass_releases_rnr(self):
+        data = DATA[:3000]
+        md5 = hashlib.md5(data).digest()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            ft = self.start(lb, data)
+            lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(0, data[:1000]), md5))
+            lb.rx._ft_cron()                # can_rnr armed
+            lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(1000, data[1000:]), md5)
+                         + dd.build_block(dd.FIN, md5=md5))
+            lb.rx._ft_cron()                # RNR set, the engine is done in the same pass
+            self.assertTrue(lb.rx.is_RNR)
+            for _ in range(10):
+                if ft.done:
+                    break
+                lb.step()                   # FINACK leaves the TX buffer, then the transfer ends
+            self.assertTrue(ft.done)
+            self.assertFalse(lb.rx.is_RNR)  # nobody else would take it back
+            lb.rx._ft_cron()
+            self.assertIsNone(lb.rx.ft_obj)
+            self.assertFalse(lb.rx.is_RNR)
+
+    def test_rnr_of_the_operator_stays(self):
+        data = DATA[:3000]
+        md5 = hashlib.md5(data).digest()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            ft = self.start(lb, data)
+            ft.can_rnr = True
+            lb.rx.is_RNR = True             # set by hand before: not ours
+            lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(0, data), md5) + dd.build_block(dd.FIN, md5=md5))
+            ft.ft_crone()
+            ft.ft_end()
+            self.assertTrue(lb.rx.is_RNR)
+
+    def test_abort_releases_rnr(self):
+        data = DATA[:3000]
+        md5 = hashlib.md5(data).digest()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            ft = self.start(lb, data)
+            lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(0, data[:1000]), md5))
+            lb.rx._ft_cron()
+            lb.rx._ft_cron()
+            self.assertTrue(lb.rx.is_RNR)
+            ft.ft_abort()
+            self.assertFalse(lb.rx.is_RNR)
+
+
 class TestYappEarlyEnd(_Base):
     """ R19 S5: YAPP EF before all announced bytes -> CN, no AF, the partial file stays """
 

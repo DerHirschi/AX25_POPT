@@ -241,6 +241,7 @@ Fixes:
     (share_gets_per_hour, Standard 10). Jeder Abruf steht im Log.
   - Das Recht FS bekommen bestehende Installationen einmal in den Stufen basic und extended (ohne Login).
     Unbekannte Stationen (Gast) dürfen FS ab Werk nicht; der Sysop kann es über die Rechte freigeben.
+  - Dateien mit mehreren harten Links werden nicht angeboten.
   - Gesendet wird nur genau die gelistete Datei. Wird sie zwischen Anzeige und Senden ausgetauscht, etwa
     durch eine Verknüpfung, bricht der Versand ab. Die Größengrenze gilt auch beim Lesen; höchstens 8 MiB.
   - Liegt der Download-Ordner (rx_dir) im Dateibereich, nimmt PoPT keine Dateien an. Sonst würde jede
@@ -265,6 +266,9 @@ Fixes:
     interner Fehler bricht nur die Übertragung ab, auch bei YAPP.
 - Dateiempfang mit DIDADIT und YAPP: Die Empfangspause per RNR (Sendepause der Übertragung) greift jetzt auch
   hier, wie bei AutoBIN.
+- Dateiempfang: Hat die Übertragung die Verbindung per RNR angehalten, wird RNR am Ende oder beim Abbruch
+  wieder aufgehoben. Bisher konnte die Verbindung danach angehalten bleiben (auch bei AutoBIN). Ein von Hand
+  gesetztes RNR bleibt unberührt.
 - YAPP-Empfang: Meldet die Gegenstelle das Dateiende, bevor alle angekündigten Bytes da sind, bestätigt PoPT
   nicht mehr mit „OK“, sondern bricht ab. Die Teildatei bleibt für einen neuen Versuch liegen. Ein Abbruch
   wegen voller Platte oder Schreibfehler nennt jetzt den richtigen Grund statt „Datei zu groß“.
