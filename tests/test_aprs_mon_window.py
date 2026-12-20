@@ -92,6 +92,12 @@ class _AIS:
     def get_digi_mon(self):
         return []
 
+    def get_decisions(self, raw):
+        if raw.startswith('MD4POS'):
+            return {'igate': [(T0.timestamp(), 'ig_not_digipeated', '')],
+                    'digi': [(T0.timestamp(), 'digi_ok', 'MD9DIG*')]}
+        return {'igate': [], 'digi': []}
+
 
 class TestAprsMonitorWindow(unittest.TestCase):
     def setUp(self):
@@ -214,6 +220,32 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.mon._filter_on_row(table, iid)
         self.assertEqual(self.mon._filter_bar.calls_var.get(), 'MD4POS')
         self.assertEqual(self.calls('packets'), ['MD4POS'])
+
+    def test_details_of_chosen_row(self):
+        detail = self.mon._detail
+        table = self.mon._tables['packets']
+        iid = next(i for i in table.shown_iids() if table.tree.set(i, 'from') == 'MD4POS')
+        table.tree.selection_set(iid)
+        self.root.update()
+        text = detail.content()
+        self.assertIn('MD4POS>APDR16', text)
+        self.assertIn('MD1DIG* → WIDE2-1', text)
+        self.assertIn('IGate', text)
+        self.assertIn('MD9DIG*', text)                                       # digi detail: new path
+        detail.fields_var.set(True)
+        detail._fields_toggled()
+        self.assertIn('symbol_table', detail.content())
+        detail.copy_raw()
+        self.assertTrue(self.root.clipboard_get().startswith('MD4POS>APDR16'))
+        detail._filter_station()
+        self.assertEqual(self.mon._filter_bar.calls_var.get(), 'MD4POS')
+        # station row (node tab entry, no RAW): its newest packet from the buffer
+        nodes = self.mon._tables['nodes']
+        self.mon._filter_bar.reset()
+        iid = next(i for i in nodes.shown_iids() if nodes.tree.set(i, 'node_id') == 'MD3ABC')
+        nodes.tree.selection_set(iid)
+        self.root.update()
+        self.assertIn('MD3ABC>APDR16', detail.content())
 
     def test_bad_regex_named_and_ignored(self):
         bar = self.mon._filter_bar

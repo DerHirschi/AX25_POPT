@@ -17,8 +17,9 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_IGate_Tab import IGateTab
-from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonFilterBar, load_filter_cfg, make_table, \
-    save_filter_cfg, table_add
+from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonDetailFrame, MonFilterBar, load_filter_cfg, \
+    make_table, save_filter_cfg, table_add
+from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
 from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
 
@@ -120,7 +121,7 @@ class AISmonitor(tk.Toplevel):
                 ('sep',),
                 ('action', 'aprs_mon_m_filter_call', lambda iid, t=table: self._filter_on_row(t, iid), '#iid'),
             ])
-            table.tree.bind('<<TreeviewSelect>>', lambda e, t=table: self._draw_connection(e, t))
+            table.tree.bind('<<TreeviewSelect>>', lambda e, t=table: self._row_selected(e, t))
         ##############################################
         # Frame für den linken Bereich
         ##############################################
@@ -128,6 +129,10 @@ class AISmonitor(tk.Toplevel):
         tab2 = ttk.Notebook(mon_f)
         tab2.pack(fill='both', expand=True)
         ##############################################
+        # G4: details of the chosen packet, first tab on the right (SKIZZE_APRS_GUI §3.4)
+        self._detail = MonDetailFrame(tab2, get_buffer=lambda: self._ais_obj.ais_rx_buff,
+                                      get_decisions=self._get_decisions,
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call))
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
         sms_tab_f = APRSChatFrame(tab2, self._popt_handler)
@@ -136,6 +141,7 @@ class AISmonitor(tk.Toplevel):
         map_tab_f.pack(fill='both', expand=True)
         sms_tab_f.pack(fill='both', expand=True)
 
+        tab2.add(self._detail, text=self._getTabStr('aprs_mon_tab_details'))
         tab2.add(mon_tab_f, text="Monitor")
         tab2.add(map_tab_f, text="Map")
         tab2.add(sms_tab_f, text="SMS")
@@ -316,6 +322,21 @@ class AISmonitor(tk.Toplevel):
             self._table_nb.tab(table, text=f"{self._getTabStr('aprs_mon_tab_nodes')} ({table.shown_count()})")
         except tk.TclError:
             pass
+
+    def _get_decisions(self, raw):
+        if hasattr(self._ais_obj, 'get_decisions'):
+            return self._ais_obj.get_decisions(raw)
+        return {}
+
+    def _row_selected(self, event, table):
+        selected = table.tree.selection()
+        if selected:
+            pack = table.row_pack(selected[0]) or {}
+            if not pack.get('raw'):                     # station/object row: its newest packet
+                call = table.row_key(selected[0]) or pack.get('node_id', '')
+                pack = newest_packet_of(call, getattr(self._ais_obj, 'ais_rx_buff', ())) or pack
+            self._detail.show(pack)
+        self._draw_connection(event, table)
 
     def _copy_raw(self, table, iid):
         pack = table.row_pack(iid) or {}

@@ -624,6 +624,15 @@ class APRSmain(object):
 
     def get_digi_mon(self):
         return self._digi.get_digi_mon_buf()
+
+    def get_decisions(self, raw: str) -> dict:
+        """ G4 (display only): what the own IGate / digi decided for this RAW, oldest first:
+        {'igate': [(epoch, code, detail), ...], 'digi': [...]} """
+        out = {}
+        for name, obj in (('igate', self._i_gate), ('digi', self._digi)):
+            log = getattr(obj, 'decisions', None)
+            out[name] = log.get(raw) if log is not None else []
+        return out
     ############################################
     # GUI
     def gui_add_igate_mon_pack(self, aprs_pack: dict):
