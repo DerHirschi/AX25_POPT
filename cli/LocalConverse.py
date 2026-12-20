@@ -321,16 +321,52 @@ class LocalConverse:
                 self._permlinks.failed(p, reason or 'no link')
         logger.info(f"Converse: host link {p.name} ended ({reason or 'link failure'})")
 
-    def _dial(self, p):
-        if p.mode == 'l4':
-            # NET/ROM service circuits follow with DEV-NetRom (l4_service_connect)
+    def _l4_service(self):
+        """ engine.l4_service_connect of DEV-NetRom, or None while it does not exist """
+        try:
+            engine = self._port_handler.get_routing_engine()
+        except Exception:
+            return None
+        svc = getattr(engine, 'l4_service_connect', None)
+        return svc if callable(svc) else None
+
+    def _dial_l4(self, p, own: str):
+        """ NET/ROM: a service circuit to the partner node, then the same handshake as over AX.25 """
+        svc = self._l4_service()
+        if svc is None:
             if p.name not in self._l4_warned:
                 logger.warning(f"Converse: host link {p.name} over NET/ROM is not available yet")
                 self._l4_warned.add(p.name)
             with self._plock:
                 self._permlinks.failed(p, 'NET/ROM not available')
             return
+        from cli.converse_l4 import L4HostLink
+        link = L4HostLink(self, p.call)
+        with self._plock:
+            # registered first: the circuit may report its end before l4_service_connect returns
+            self._conn_peer[link] = p
+            self._permlinks.connecting(p, link)
+        try:
+            res = svc(own, p.call, link.on_data, link.on_state)
+        except Exception as ex:
+            logger.error(f"Converse: dialing host link {p.name} over NET/ROM failed: {ex}", exc_info=True)
+            res = None
+        handle = res[0] if isinstance(res, tuple) else res
+        if handle is None:
+            text = str(res[1]) if isinstance(res, tuple) and len(res) > 1 and res[1] else 'no route'
+            with self._plock:
+                self._close_reason[link] = text
+            link.conn_disco()               # -> link_lost: partner failed, dialed again later
+            logger.info(f"Converse: host link {p.name} not dialed over NET/ROM: {text}")
+            return
+        link.attach(handle)
+        logger.info(f"Converse: dialing host link {p.name} over NET/ROM")
+
+    def _dial(self, p):
         own = self._own_call()
+        if p.mode == 'l4' and own:
+            self._dial_l4(p, own)
+            return
         cm = getattr(self._port_handler, 'connection_manager', None)
         if not own or cm is None:
             with self._plock:

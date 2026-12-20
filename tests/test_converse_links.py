@@ -150,6 +150,59 @@ class Station:
         return out, 'ok'
 
 
+class FakeL4Engine:
+    """ Routing engine with l4_service_connect (DEV-NetRom, NETROM>CONVERSE-2/3): the circuit is a
+    pair of fake connections; 'up' and the end are reported over the wire like the real thing """
+
+    class Handle:
+        def __init__(self, out):
+            self.out = out
+            self.closed = 0
+
+        def send(self, data):
+            return self.out.send_data(bytes(data))
+
+        def close(self):
+            self.closed += 1
+            self.out.conn_disco()
+
+        @property
+        def tx_pending(self):
+            return self.out.get_tx_buff_len
+
+    def __init__(self, wire, peers, node_call, result=None, end_at_once=False):
+        self.wire = wire
+        self.peers = peers
+        self.node_call = node_call
+        self.result = result            # e.g. (None, 'no route')
+        self.end_at_once = end_at_once
+        self.calls = []
+        self.handles = []
+
+    def l4_service_connect(self, own_call, dest, on_data, on_state):
+        self.calls.append((own_call, dest))
+        if self.result is not None:
+            return self.result
+        other = self.peers.get(dest.split('-')[0])
+        out = FakeConn(self.wire, dest, port_id=None)
+        out.cli = SimpleNamespace(cli_exec=on_data, cli_conn_cleanup=lambda: on_state('down'))
+        handle = self.Handle(out)
+        self.handles.append(handle)
+        if self.end_at_once:
+            on_state('failed')
+            return handle
+        if other is None:
+            return handle               # no answer: never up
+        inc = FakeConn(self.wire, own_call, port_id=None)
+        out.peer, inc.peer = inc, out
+        inc.cli = NodeCLI(inc, other.lc)
+        out.l3_state_id = inc.l3_state_id = 5
+        other.incoming.append(inc)
+        self.wire.q.append(lambda: on_state('up'))
+        inc.send_data(b'{PoPTNode-9.9}\r\rMD2NOD (12:00)>')
+        return handle
+
+
 def station(name, wire, clock, converse_cfg, peers):
     s = Station(name, wire, clock, converse_cfg, peers)
     peers[name.upper()] = s
@@ -339,6 +392,94 @@ class TestTransport(unittest.TestCase):
         s.lc.tick()
         self.assertEqual(s.dialed, [])
         self.assertEqual(s.lc.link_rows()[0]['reason'], 'NET/ROM not available')
+
+    def _l4_station(self, **kw):
+        a = station('md3nod', self.wire, self.clock,
+                    cfg(host_links=[link_cfg('md2nod', 'MD2NOD-4', mode='l4', port_id=-1)]), self.peers)
+        self.B.lc.reload_cfg = lambda *x: None
+        self.B.lc._permlinks.configure([link_cfg('md3nod', 'MD3NOD', mode='accept')])
+        engine = FakeL4Engine(self.wire, self.peers, 'MD3NOD', **kw)
+        a.lc._port_handler.get_routing_engine.return_value = engine
+        return a, engine
+
+    def test_l4_host_link(self):
+        """ NET/ROM: the same handshake over a service circuit; users meet; loss and redial """
+        a, engine = self._l4_station()
+        for _ in range(4):
+            self.tick()
+            a.lc.tick()
+            self.wire.pump()
+        self.assertEqual(engine.calls, [('MD3NOD', 'MD2NOD-4')])
+        self.assertEqual(a.dialed, [])                                  # no AX.25 connect
+        out = engine.handles[0].out
+        self.assertEqual(out.frames[0], b'convers\r')
+        self.assertTrue(out.frames[1].startswith(b'/\xff\x80HOST md3nod '))
+        self.assertEqual([r['state'] for r in a.lc.link_rows()], ['up'])
+        self.assertEqual([r['state'] for r in self.B.lc.link_rows() if r['name'] == 'md3nod'], ['up'])
+        got = []
+        self.B.lc.engine.login('ub', 'MD2BBB', got.append)
+        a.lc.engine.login('ua', 'MD3AAA', [].append)
+        self.wire.pump()
+        got.clear()
+        a.lc.engine.on_line('ua', b'via netrom')
+        self.wire.pump()
+        self.assertEqual(b''.join(got), b'<md3aaa>: via netrom\r')
+        self.assertEqual(a.lc.open_links(port_id=0), [])               # no radio port: no port reinit
+        # partner side ends the circuit
+        self.B.incoming[-1].conn_disco()
+        self.wire.pump()
+        p = a.lc._permlinks.get('md2nod')
+        self.assertEqual(p.state, 'idle')
+        self.assertEqual(a.lc.engine.link_items(), [])
+        self.clock.t += 10
+        a.lc.tick()
+        self.assertEqual(len(engine.calls), 2)                          # dialed again after 9 s
+
+    def test_l4_no_route_and_early_end(self):
+        a, engine = self._l4_station(result=(None, 'no route to MD2NOD'))
+        a.lc.tick()
+        row = a.lc.link_rows()[0]
+        self.assertEqual((row['state'], row['reason']), ('idle', 'no route to MD2NOD'))
+        self.assertEqual(a.lc._conn_peer, {})
+        b, engine = self._l4_station(end_at_once=True)                  # ends before it returns
+        b.lc.tick()
+        self.wire.pump()
+        self.assertEqual(b.lc.link_rows()[0]['state'], 'idle')
+        self.assertEqual(engine.handles[0].closed, 1)                   # the returned circuit is closed
+        self.assertEqual(b.lc._conn_peer, {})
+
+    def test_l4_close_by_us(self):
+        a, engine = self._l4_station()
+        for _ in range(4):
+            self.tick()
+            a.lc.tick()
+            self.wire.pump()
+        a.lc.shutdown_links(None)
+        self.wire.pump()
+        self.assertEqual(engine.handles[0].closed, 1)
+        self.assertEqual(a.lc.link_rows()[0]['state'], 'idle')
+        self.assertEqual([r['state'] for r in self.B.lc.link_rows() if r['name'] == 'md3nod'], ['idle'])
+
+    def test_l4_link_buffers_data_before_attach(self):
+        from cli.converse_l4 import L4HostLink
+        got = []
+        lc = SimpleNamespace(link_line=lambda c, l: got.append(l) or True, link_lost=lambda c: got.append('lost'))
+        link = L4HostLink(lc, 'MD2NOD')
+        link.on_data(b'/\xff\x80PI')
+        self.assertEqual(got, [])
+        self.assertFalse(link.send_data(b'x'))                          # nothing to send on yet
+        handle = SimpleNamespace(send=lambda d: True, close=lambda: got.append('closed'))
+        link.attach(handle)
+        link.on_data(b'NG\r')
+        self.assertEqual(got, [b'/\xff\x80PING'])
+        link.on_state('connected')
+        self.assertEqual(link.l3_state_id, 5)
+        link.conn_disco()
+        link.conn_disco()
+        link.on_state('down')
+        self.assertEqual(got[1:], ['closed', 'lost'])                  # closed and lost only once
+        self.assertEqual(link.l3_state_id, 0)
+        self.assertFalse(link.send_data(b'x'))
 
     def test_nobody_answers(self):
         s = station('md3nod', self.wire, self.clock, cfg(host_links=[link_cfg('md9zzz', 'MD9ZZZ')]), {})
