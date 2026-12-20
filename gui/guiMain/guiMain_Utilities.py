@@ -115,10 +115,6 @@ class GuiUtilities:
                               command=lambda: self._toplevelMng.open_settings_window('priv_win'),
                               underline=0)
         MenuTools.add_separator()
-        # FIXME: PRP-Remote Disabled
-        MenuTools.add_command(label='Remote Monitor',
-                              command=lambda: self._toplevelMng.open_window('remote_monitor'),
-                              underline=0)
         MenuTools.add_command(label='PRP-Admin',
                               command=lambda: self._toplevelMng.open_window('prp_admin'),
                               underline=0)
