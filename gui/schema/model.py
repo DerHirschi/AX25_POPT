@@ -342,6 +342,8 @@ def _aprs(node: SchemaNode, a: Optional[dict], tr):
         return
     node.lines = [f"{tr('sy_beacon')} {tr('sy_on') if a.get('beacon') == 'ok' else tr('sy_off')}",
                   f"Digi {tr('sy_on') if a.get('digi') else tr('sy_off')}"]
+    # GUI-59 (user): the I-Gate directions belong to APRS (what is forwarded), one per line
+    node.lines += [f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS]
     node.state = OK
 
 
@@ -417,10 +419,9 @@ def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
         return
     igate = a.get('igate', 'off')
     node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
-    if igate == 'up':           # user (GUI-43): each direction on its own, readable without colour
-        node.lines += [f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS]   # one per line
-    if a.get('rx_per_min') is not None:
-        node.lines.append(f"RX {a.get('rx_per_min')}/min")
+    for key, label in (('rx_per_min', 'RX'), ('tx_per_min', 'TX')):     # GUI-59: the traffic, RX and TX
+        if a.get(key) is not None:
+            node.lines.append(f"{label} {a.get(key)}/min")
     node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)
 
 

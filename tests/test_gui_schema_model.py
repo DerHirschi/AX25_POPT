@@ -54,7 +54,8 @@ class TestIGate(unittest.TestCase):
     def test_directions(self):
         v = view_at(1)                                            # demo: RF->IS open, IS->RF closed
         self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'first')
-        self.assertEqual(v.nodes['aprsis'].lines[1:3], ['RF→IS sy_on', 'IS→RF sy_off'])
+        self.assertEqual(v.nodes['aprs'].lines[2:4], ['RF→IS sy_on', 'IS→RF sy_off'])          # GUI-59: in APRS
+        self.assertEqual(v.nodes['aprsis'].lines, ['I-Gate sy_igate_up', 'RX 3/min', 'TX 1/min'])
         for rf, inet, arrow in ((True, True, 'both'), (False, True, 'last'), (False, False, 'none')):
             a = {'igate': 'up', 'rf_to_is': rf, 'is_to_rf': inet}
             self.assertEqual(m.igate_arrow(a), arrow)
@@ -63,12 +64,13 @@ class TestIGate(unittest.TestCase):
 
     def test_locked_direction(self):
         v = view_at(1, aprs={'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'is_to_rf_locked': True})
-        self.assertEqual(v.nodes['aprsis'].lines[1:3], ['RF→IS sy_on', 'IS→RF sy_locked'])
+        self.assertEqual(v.nodes['aprs'].lines[2:4], ['RF→IS sy_on', 'IS→RF sy_locked'])
         self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'first')
 
     def test_unknown_direction_is_question(self):
         v = view_at(1, aprs={'igate': 'up'})
-        self.assertEqual(v.nodes['aprsis'].lines[1:3], ['RF→IS ?', 'IS→RF ?'])
+        self.assertEqual(v.nodes['aprs'].lines[2:4], ['RF→IS ?', 'IS→RF ?'])
+        self.assertEqual(v.nodes['aprsis'].lines, ['I-Gate sy_igate_up'])                  # no traffic: no line
         self.assertEqual(v.edge('aprsis', 'aprs').arrow, 'none')
 
     def test_arrow_change_redraws(self):
