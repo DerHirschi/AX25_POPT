@@ -352,6 +352,18 @@ Neu:
 - BBS: Forward über NET/ROM-L4 je Partner annehmbar (Forward-Einstellungen, ab Werk aus).
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
+- Oberfläche: Das Startbild zeigt das PoPT-Logo; Hauptfenster und alle Fenster haben das Logo als Symbol.
+- Oberfläche: Neue Symbole in der Icon-Leiste für Sicherheit (◐), Router (⋈) und Webserver (⌂); grün heißt
+  aktiv, ein Klick öffnet das passende Fenster. Das Sicherheits-Symbol zeigt den Zustand: grau aus, grün ok,
+  orange bei offenen Meldungen, rot blinkend bei Alarm; der Tooltip nennt die Zahl offener Meldungen, und ein
+  Klick öffnet dann direkt den Reiter „Meldungen“.
+- Systemschema: neues Kästchen RX-Echo mit Ein/Aus und den Regeln; Linien zeigen, welche Funkports Quelle
+  bzw. Ziel sind.
+- Oberfläche: Einheitliche Tooltips (auch über die Tastatur, im dunklen Thema gut lesbar) und ein „?“-Knopf
+  für längere Hilfe; zuerst im Routing-Fenster.
+- Verbindungsdialog: Die Adressliste behält höchstens die letzten 100 Einträge, die ältesten fallen heraus.
+- Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
+  Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
