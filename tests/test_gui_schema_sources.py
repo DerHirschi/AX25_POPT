@@ -185,6 +185,22 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(inp['bbs']['queued'], 3)
 
 
+class TestRxEcho(unittest.TestCase):
+    """PRIO 31: the rules as they run, copied (rx_echo[dst].rx_ports[src] = calls)."""
+    def test_rules_copied(self):
+        core = Core()
+        calls = ['MD2XYZ']
+        core.port_manager.rx_echo = {1: NS(rx_ports={0: calls}), 0: NS(rx_ports={1: []}), 2: NS(rx_ports={})}
+        core.port_manager.rx_echo_on = True
+        inp = collect(core)
+        self.assertEqual(inp['rx_echo'], {'on': True, 'rules': [(0, 1, ('MD2XYZ',)), (1, 0, ())]})
+        calls.append('TEST01')                                               # no live list in the snapshot
+        self.assertEqual(inp['rx_echo']['rules'][0][2], ('MD2XYZ',))
+
+    def test_no_rx_echo_in_core(self):
+        self.assertIsNone(collect(Core())['rx_echo'])
+
+
 class TestRows(unittest.TestCase):
     def test_rows(self):
         rows = [src.conn_input(r) for r in ROWS]
