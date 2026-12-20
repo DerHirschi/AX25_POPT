@@ -65,6 +65,9 @@ Fixes:
   zurück und gab unsere Antwort als ihre aus. Jetzt hat jede Rolle ihren eigenen Wert, und PoPT beantwortet
   nie eine Challenge, die es selbst ausgegeben hat (auch nicht über eine andere Verbindung). Das
   Login-Format bleibt gleich, alte Stationen funktionieren weiter.
+- PRP-Anmeldung: nur nach abgeschlossenem PRP-Handshake und nicht für gesperrte Rufzeichen. Nach 5 falschen
+  Antworten in 10 Minuten ist das Rufzeichen (alle SSIDs) 30 Minuten gesperrt; das erscheint als Ereignis
+  im Sicherheitsfenster. Eine erfolgreiche Anmeldung setzt den Zähler zurück.
 - PRP-Admin Konfiguration per Fernwartung: Eine Änderung wurde bisher nur gespeichert und wirkte meist erst
   nach einem Neustart; bei MCast und MH-Alarmen ging sie sogar wieder verloren (das Programm schrieb beim
   nächsten Autosave seinen alten Stand zurück). Jetzt übernimmt die Gegenstation die Änderung wie die lokalen

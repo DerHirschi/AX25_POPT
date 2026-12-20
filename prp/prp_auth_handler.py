@@ -61,23 +61,70 @@ class _NonceRegistry:
                 self._issued[bytes(nonce)] = time.monotonic() + NONCE_TTL_S
 
 
-_REGISTRIES = weakref.WeakKeyDictionary()     # PoPT core (port_handler) -> _NonceRegistry
-_REG_LOCK   = threading.Lock()
+# L25: failed logins per base call (all SSIDs, all connections of this PoPT instance).
+# FAIL_MAX wrong answers within FAIL_WINDOW_S -> no login for LOCK_S (values of the N43 f design).
+FAIL_MAX      = 5
+FAIL_WINDOW_S = 600
+LOCK_S        = 1800
 
 
-def _registry_for(prp_root):
-    """ one registry per PoPT instance (all its PRP connections); without a core: one per handler """
+class _LoginFails:
+    def __init__(self):
+        self._lock  = threading.Lock()
+        self._fails = {}           # base call -> [fail times]
+        self._until = {}           # base call -> end of lockout (monotonic)
+
+    @staticmethod
+    def _base(call):
+        return str(call).upper().split('-')[0]
+
+    def locked_for(self, call) -> float:
+        """ seconds left of a lockout, 0 = not locked """
+        now = time.monotonic()
+        with self._lock:
+            left = self._until.get(self._base(call), 0) - now
+            if left <= 0:
+                self._until.pop(self._base(call), None)
+                return 0.0
+            return left
+
+    def failed(self, call) -> bool:
+        """ -> True if this failure starts a lockout """
+        now, base = time.monotonic(), self._base(call)
+        with self._lock:
+            times = [t for t in self._fails.get(base, []) if now - t < FAIL_WINDOW_S] + [now]
+            if len(times) >= FAIL_MAX:
+                self._fails.pop(base, None)
+                self._until[base] = now + LOCK_S
+                return True
+            self._fails[base] = times
+            if len(self._fails) > NONCE_MAX:
+                del self._fails[next(iter(self._fails))]
+            return False
+
+    def succeeded(self, call):
+        with self._lock:
+            self._fails.pop(self._base(call), None)
+
+
+_INSTANCES = weakref.WeakKeyDictionary()      # PoPT core (port_handler) -> (_NonceRegistry, _LoginFails)
+_REG_LOCK  = threading.Lock()
+
+
+def _instance_state(prp_root):
+    """ one nonce registry and fail counter per PoPT instance (all its PRP connections);
+    without a core (tests): one per handler """
     core = getattr(prp_root, 'port_handler', None)
     if core is None:
-        return _NonceRegistry()
+        return _NonceRegistry(), _LoginFails()
     with _REG_LOCK:
         try:
-            reg = _REGISTRIES.get(core)
-            if reg is None:
-                reg = _REGISTRIES[core] = _NonceRegistry()
-            return reg
+            state = _INSTANCES.get(core)
+            if state is None:
+                state = _INSTANCES[core] = (_NonceRegistry(), _LoginFails())
+            return state
         except TypeError:          # not weak-referenceable / not hashable
-            return _NonceRegistry()
+            return _NonceRegistry(), _LoginFails()
 
 
 class PRPAuthHandler:
@@ -99,7 +146,7 @@ class PRPAuthHandler:
         # Temporäre Auth-Daten - L1: getrennt je Rolle (vorher ein gemeinsamer Nonce)
         self._srv_nonce     = None         # Server: gesendete Challenge
         self._cli_nonce     = None         # Client: empfangene Challenge
-        self._nonces        = _registry_for(prp_root)
+        self._nonces, self._fails = _instance_state(prp_root)
         self._password_hash = None         # Client-seitig: hash(password)
         self._pending_key   = None         # Client: Signaturschlüssel bis zur Login-Bestätigung
         # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
@@ -175,8 +222,33 @@ class PRPAuthHandler:
     # ===================================================================
     # Interne Logik
     # ===================================================================
+    def _login_refusal(self):
+        """ L25: server checks before a challenge -> None or reason """
+        if not getattr(self._prp_root, 'is_handshake', True):
+            return 'no handshake'
+        left = self._fails.locked_for(self._call)
+        if left:
+            return f'locked ({int(left)} s left)'
+        rights = getattr(self._prp_root, 'prp_rights', None)
+        is_blocked = getattr(rights, 'is_blocked', None)
+        if callable(is_blocked):
+            if is_blocked(self._call):
+                return 'blocked'
+        else:
+            allowed = getattr(rights, 'is_remote_access_allowed', None)
+            if callable(allowed) and not allowed(self._call):
+                return 'blocked'
+        return None
+
     def _send_challenge(self):
         """Server: Sendet Nonce als Challenge"""
+        reason = self._login_refusal()
+        if reason:
+            logger.warning(f"PRP Auth: login request refused: {reason} ({self._prp_root.uid})")
+            report_conn(self._sec_conn(), 'prp', 'login_fail', reason=reason)
+            self._srv_nonce = None
+            self._send_login_ack(False)
+            return
         self._srv_nonce = os.urandom(16)
         self._nonces.issue(self._srv_nonce)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_REQ, tx_flag=False, data=self._srv_nonce, prio=True)
@@ -233,12 +305,17 @@ class PRPAuthHandler:
         if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_ok')
+            self._fails.succeeded(self._call)
             self.admin_sig.set_rx_key(derive_key(pw_hash, nonce))
             self._state_manager.set_own('login_ok', True)
             self._send_login_ack(True)
         else:
             logger.warning(f"PRP Auth: Login fehlgeschlagen – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_fail')
+            if self._fails.failed(self._call):
+                logger.warning(f"PRP Auth: {FAIL_MAX} failed logins of {self._call}, no login for "
+                               f"{LOCK_S // 60} min")
+                report_conn(self._sec_conn(), 'prp', 'login_fail_series', count=FAIL_MAX)
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)

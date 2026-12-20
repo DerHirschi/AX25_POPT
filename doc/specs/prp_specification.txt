@@ -83,6 +83,9 @@ OPT-ID | Richtung TX (CMD)         | Richtung RX (RESP/ACK)      | Payload
   eine Antwort. Eine Station beantwortet nie eine Challenge, die sie selbst (auf irgendeiner
   Verbindung, 600 s) ausgegeben hat (Schutz gegen Spiegeln der eigenen Challenge). Format
   unverändert; Rolle/Richtung im Hash kommt mit dem Login v2 (N43 f).
+  Login (L25): Der Server sendet keine Challenge (sondern gleich Login-NACK) ohne
+  abgeschlossenen Handshake, für gesperrte Rufzeichen und während einer Sperre: 5 falsche
+  Antworten in 600 s je Basis-Rufzeichen (alle SSIDs, alle Verbindungen) sperren 1800 s.
  25    | Logout                    | ACK Logout                 | leer
  26    | State Update              | ACK State Update           | Binäres State-Update (siehe 5.1) / b'OK' oder b'FAIL'
  27    | PRP-Admin                 | ACK/NACK                   | Admin-spezifisch
