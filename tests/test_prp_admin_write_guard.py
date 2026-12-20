@@ -141,7 +141,7 @@ class TestLoggedInStillProtected(_Base):
         self.assertTrue(self.cfg.tab['prp_cfg']['handshake_always'])
 
     def test_secret_fields_refused_all_or_nothing(self):
-        for field in ('auth_password', 'sys_pw', 'telnet_pw_hash', 'telnet_access', 'rights', 'Call'):
+        for field in ('auth_password', 'sys_pw', 'telnet_pw_hash', 'telnet_access', 'rights', 'Call', 'TYP'):  # TYP: L15
             resp = self._req('SET_USERDB', {'call': 'MD1ATK', 'data': {'Name': 'Neu', field: 'x'}})
             self.assertEqual(resp['status'], 'error', field)
             self.assertEqual(resp['rejected'], [field])

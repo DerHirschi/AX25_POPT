@@ -20,10 +20,12 @@ _CLIENT_ATTRS = [
 _STR, _LIST, _BOOL, _INT = (str,), (list,), (bool,), (int,)
 _SET_FIELDS = {
     'Name': _STR, 'Land': _STR, 'ZIP': _STR, 'QTH': _STR, 'LOC': _STR, 'PRmail': _STR, 'Email': _STR,
-    'HTTP': _STR, 'Info': _STR, 'Encoding': _STR, 'Software': _STR, 'Alias': _STR, 'TYP': _STR,
+    'HTTP': _STR, 'Info': _STR, 'Encoding': _STR, 'Software': _STR, 'Alias': _STR,
     'QRG1': _STR, 'QRG2': _STR, 'QRG3': _STR, 'QRG4': _STR, 'QRG5': _STR,
     'NODE': _LIST, 'BBS': _LIST, 'Other': _LIST,
     # 'rights': (str, dict, type(None)),   R17 P-M1: not remotely until N43 f (decision DEV-Koordination)
+    # 'TYP': L15 (DEV-Rechte, KOORDINATION>PRP-27): the station type switches rights and BBS behaviour
+    # (BOX commands, C text, forward) - local only
     'blocked': _BOOL, 'bbs_newUser': _BOOL,
     'Connects': _INT, 'Language': _INT,
 }
