@@ -287,5 +287,24 @@ class TestNoTk(unittest.TestCase):
         self.assertEqual(res.stdout.strip(), 'ok', res.stderr)
 
 
+
+class TestStaleProbe(unittest.TestCase):
+
+    def test_answer_for_old_values_dropped(self):
+        from core.wizard.model import Field, Probe, ProbeResult, Step, Wizard, PROBE_OK
+        run_ref = {}
+
+        def slow(state):
+            run_ref['run'].set('x', 'new')      # the user typed while the probe ran
+            return ProbeResult(PROBE_OK, 'k')
+        probe = Probe('p', 'l', slow)
+        wizard = Wizard('t', 't', [Step('s', 't', fields=[Field('x')], probes=[probe])], lambda s: [],
+                        lambda s, c: [])
+        run = WizardRun(wizard)
+        run_ref['run'] = run
+        res = run.run_probe(probe)
+        self.assertEqual(res.status, PROBE_OK)
+        self.assertNotIn('p', run.probe_results)
+
 if __name__ == '__main__':
     unittest.main()

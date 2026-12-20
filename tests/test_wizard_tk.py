@@ -120,3 +120,107 @@ class TestIcons(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestPortWizardWindow(unittest.TestCase):
+    """ W2: station list as check boxes, probes run on step entry, 'go on anyway',
+    radio switch only in the preview, the done page asks the port status. """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        from core.wizard import port_wizard
+        self.pw = port_wizard
+        self.status = {'poll': None}
+        wizard = port_wizard.build({}, {'MD1ABC': 'USER', 'MD2NOD': 'NODE'}, devices=lambda: [])
+
+        def apply(state, ctx):
+            res = ApplyResult(True, 'wz_res_port_starting', (0,), poll=lambda: self.status['poll'])
+            return [ApplyResult(True, 'wz_res_port_saved', (0, state['port_name'])), res]
+        wizard.apply = apply
+        self.run = WizardRun(wizard)
+        from gui.wizard.tk_wizard import WizardWindow
+        self.win = WizardWindow(self.run, master=self.root, lang=0, lang_key='')
+        self.root.update_idletasks()
+
+    def tearDown(self):
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+
+    def _all(self, widget, cls):
+        out = []
+        for child in widget.winfo_children():
+            if isinstance(child, cls):
+                out.append(child)
+            out += self._all(child, cls)
+        return out
+
+    def _wait(self, cond, sec=5.0):
+        import time
+        end = time.monotonic() + sec
+        while time.monotonic() < end:
+            self.root.update()
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_modem_walk(self):
+        self.assertEqual(self.run.current_step().id, 'kind')
+        self.win._choice_set('kind', 'modem', rerender=True)
+        self.win._next()
+        self.assertEqual(self.run.current_step().id, 'modem')
+        # the probe ran by itself (nothing listens on the test port: a warning, no block)
+        self.win._vars['modem_port'].set('10097')
+        self.win.render()
+        self.assertTrue(self._wait(lambda: 'modem' in self.run.probe_results))
+        self.win._next()
+        self.assertEqual(self.run.current_step().id, 'stations')
+        boxes = self._all(self.win._body, ttk.Checkbutton)
+        self.assertEqual([str(b.cget('text')) for b in boxes], ['MD1ABC', 'MD2NOD'])
+        boxes[0].invoke()
+        self.assertEqual(self.run.get('stations'), ['MD2NOD'])
+        boxes[0].invoke()
+        self.assertEqual(self.run.get('stations'), ['MD1ABC', 'MD2NOD'])
+        self.win._next()
+        self.assertEqual(self.run.current_step().id, 'name')
+        self.assertEqual(self.win._vars['port_name'].get(), 'Modem')
+        self.assertNotIn('start_now', self.win._vars)      # sends-field: preview only
+        self.win._next()
+        self.assertTrue(self.run.is_preview())
+        radio = [b for b in self._all(self.win._body, ttk.Checkbutton)]
+        self.assertEqual(len(radio), 1)
+        radio[0].invoke()
+        self.assertTrue(self.run.get('start_now'))
+        self.win._finish()
+        self.assertTrue(self.run.is_done())
+        texts = lambda: [str(lbl.cget('text')) for lbl in self._all(self.win._body, ttk.Label)]
+        self.assertTrue(any('prüfe' in t for t in texts()))
+        self.status['poll'] = (True, 'wz_res_port_running', (0,))
+        self.assertTrue(self._wait(lambda: any('Port 0 läuft' in t for t in texts())))
+
+    def test_busy_udp_port_blocks_until_anyway(self):
+        import socket
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.bind(('0.0.0.0', 0))
+            busy = str(sock.getsockname()[1])
+            self.win._choice_set('kind', 'axip', rerender=True)
+            self.win._next()
+            self.win._vars['axip_port'].set(busy)
+            self.win._next()                 # runs the probe first: busy -> stays
+            self.assertEqual(self.run.current_step().id, 'axip')
+            self.assertEqual(self.run.errors[''][0], 'wz_pr_bind_busy')
+            over = self.win._probe_labels.get('axip#over')
+            self.assertTrue(over.winfo_ismapped() or over.winfo_manager() == 'pack')
+            over.invoke()
+            self.win._next()
+            self.assertEqual(self.run.current_step().id, 'stations')
+        finally:
+            sock.close()

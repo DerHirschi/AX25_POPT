@@ -14,8 +14,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
-from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_LIST, KIND_PASSWORD, PROBE_OK,
-                               PROBE_WARN)
+from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_LIST, KIND_PASSWORD, PROBE_FAIL,
+                               PROBE_OK, PROBE_WARN)
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
 
@@ -48,6 +48,7 @@ class WizardWindow:
         self._err_labels = {}
         self._probe_labels = {}
         self._probe_threads = {}
+        self._poll_labels = {}
         self._own_root = master is None
         if self._own_root:
             self.win = tk.Tk()
@@ -188,7 +189,7 @@ class WizardWindow:
             step_marker(marker, state, 0, 0, 24, i + 1, fg, ACCENT)
             marker.pack(side='left')
             font = ('TkDefaultFont', 10, 'bold') if state == 'current' else ('TkDefaultFont', 10)
-            lbl = ttk.Label(row, text=self._t(step.title_key), font=font, wraplength=SIDE_W - 60)
+            lbl = ttk.Label(row, text=self._t(step.title_key), font=font, wraplength=SIDE_W - 75)
             lbl.pack(side='left', padx=8)
             if state == 'done' and not self.run.finished:
                 for widget in (marker, lbl):
@@ -233,8 +234,8 @@ class WizardWindow:
         row = 0
         first_entry = None
         for field in step.fields:
-            if not field.is_visible(self.run.state):
-                continue
+            if field.sends or not field.is_visible(self.run.state):
+                continue    # sends-fields: only in the radio block of the preview
             widget = self._field_widget(grid, field, row)
             if first_entry is None and isinstance(widget, (ttk.Entry, ttk.Combobox)):
                 first_entry = widget
@@ -242,6 +243,8 @@ class WizardWindow:
         for probe in step.probes:
             self._probe_row(grid, probe, row)
             row += 1
+            if probe.id not in self.run.probe_results and not probe.sends:
+                self._start_probe(probe)     # local and silent: run it at once, the user sees the answer
         if first_entry is not None:
             first_entry.focus_set()
 
@@ -263,6 +266,8 @@ class WizardWindow:
             return widget
         ttk.Label(grid, text=label + ':').grid(row=row, column=0, sticky='w', padx=(0, 12), pady=(8, 0))
         value = self.run.get(field.key)
+        if field.kind == KIND_LIST:
+            return self._list_widget(grid, field, choices, row, err)
         if field.kind == KIND_BOOL:
             var = tk.BooleanVar(self.win, value=bool(value))
             widget = ttk.Checkbutton(grid, variable=var,
@@ -297,6 +302,31 @@ class WizardWindow:
         self._show_error(field.key)
         return widget
 
+    def _list_widget(self, grid, field, choices, row, err):
+        """ Several choices: one check box each. """
+        box = ttk.Frame(grid)
+        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
+        cur = list(self.run.get(field.key) or [])
+        for i, choice in enumerate(choices):
+            var = tk.BooleanVar(self.win, value=choice.value in cur)
+            ttk.Checkbutton(box, text=self._t(choice.label_key), variable=var,
+                            command=lambda k=field.key, v=choice.value, b=var: self._list_set(k, v, b.get())
+                            ).grid(row=i // 3, column=i % 3, sticky='w', padx=(0, 14), pady=1)
+        err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
+        self._err_labels[field.key] = err
+        self._show_error(field.key)
+        return box
+
+    def _list_set(self, key, value, on):
+        cur = [v for v in (self.run.get(key) or []) if v != value]
+        field = next((f for f in self.run.wizard.fields() if f.key == key), None)
+        if on:
+            cur.append(value)
+        if field is not None:       # keep the order of the choices
+            order = [c.value for c in field.get_choices(self.run.state)]
+            cur.sort(key=lambda v: order.index(v) if v in order else len(order))
+        self._set(key, cur)
+
     def _muted(self):
         """ Colour of hint texts: the theme's disabled text colour, grey if it has none. """
         try:
@@ -310,22 +340,32 @@ class WizardWindow:
         box.grid(row=row, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
         bg, fg = self._colors()
         cur = self.run.get(field.key)
-        cols = 2
+        # up to 4 choices: 2 columns, picture left; more: 3 columns, picture on top (fits the window)
+        wide = len(choices) <= 4
+        cols = 2 if wide else 3
+        wrap = 170 if wide else 150
         for i, choice in enumerate(choices):
             selected = choice.value == cur
             tile = tk.Frame(box, background=bg, highlightthickness=2, cursor='hand2',
                             highlightbackground=ACCENT if selected else self._muted(),
                             highlightcolor=ACCENT)
-            tile.grid(row=i // cols, column=i % cols, sticky='nsew', padx=6, pady=6)
+            tile.grid(row=i // cols, column=i % cols, sticky='nsew', padx=5 if wide else 4, pady=5 if wide else 4)
             box.columnconfigure(i % cols, weight=1, uniform='tiles')
-            pic = self._canvas(tile, TILE_PIC)
-            draw_icon(pic, choice.icon, 0, 0, TILE_PIC, fg=fg, accent=ACCENT if selected else fg)
-            pic.grid(row=0, column=0, rowspan=2, padx=10, pady=10)
+            pic = self._canvas(tile, TILE_PIC if wide else TILE_PIC - 12)
+            draw_icon(pic, choice.icon, 0, 0, TILE_PIC if wide else TILE_PIC - 12, fg=fg,
+                      accent=ACCENT if selected else fg)
             title = ttk.Label(tile, text=('● ' if selected else '○ ') + self._t(choice.label_key),
-                              font=('TkDefaultFont', 11, 'bold' if selected else 'normal'), wraplength=170)
-            title.grid(row=0, column=1, sticky='sw', padx=(0, 10), pady=(10, 0))
-            helptext = ttk.Label(tile, text=self._t(choice.help_key), wraplength=170, justify='left')
-            helptext.grid(row=1, column=1, sticky='nw', padx=(0, 10), pady=(0, 10))
+                              font=('TkDefaultFont', 11 if wide else 10, 'bold' if selected else 'normal'),
+                              wraplength=wrap)
+            helptext = ttk.Label(tile, text=self._t(choice.help_key), wraplength=wrap, justify='left')
+            if wide:
+                pic.grid(row=0, column=0, rowspan=2, padx=10, pady=10)
+                title.grid(row=0, column=1, sticky='sw', padx=(0, 10), pady=(10, 0))
+                helptext.grid(row=1, column=1, sticky='nw', padx=(0, 10), pady=(0, 10))
+            else:
+                pic.grid(row=0, column=0, padx=8, pady=(8, 2), sticky='w')
+                title.grid(row=1, column=0, sticky='w', padx=8)
+                helptext.grid(row=2, column=0, sticky='nw', padx=8, pady=(0, 8))
             for widget in (tile, pic, title, helptext):
                 widget.bind('<Button-1>', lambda e, k=field.key, v=choice.value: self._choice_set(k, v, rerender=True))
                 widget.bind('<Double-Button-1>', lambda e: self._next())
@@ -335,9 +375,12 @@ class WizardWindow:
         box = ttk.Frame(grid)
         box.grid(row=row, column=0, columnspan=3, sticky='w', pady=(12, 0))
         ttk.Button(box, text=self._t(probe.label_key), command=lambda p=probe: self._start_probe(p)).pack(side='left')
-        lbl = ttk.Label(box, text='')
+        lbl = ttk.Label(box, text='', wraplength=TEXT_W - 60, justify='left')
         lbl.pack(side='left', padx=10)
         self._probe_labels[probe.id] = lbl
+        if probe.needs_ok:
+            over = ttk.Button(box, text=self._t('wz_btn_anyway'), command=lambda p=probe: self._override(p))
+            self._probe_labels[probe.id + '#over'] = over
         res = self.run.probe_results.get(probe.id)
         if res is not None:
             self._show_probe(probe, res)
@@ -364,8 +407,8 @@ class WizardWindow:
         if th.is_alive():
             self.win.after(100, lambda: self._poll_probe(probe, th, result))
             return
-        if 'res' in result:
-            self._show_probe(probe, result['res'])
+        if 'res' in result and self.run.probe_results.get(probe.id) is result['res']:
+            self._show_probe(probe, result['res'])      # an answer for old values is not shown
 
     def _show_probe(self, probe, res):
         lbl = self._probe_labels.get(probe.id)
@@ -373,6 +416,21 @@ class WizardWindow:
             return
         sign, col = {PROBE_OK: ('✔', ACCENT), PROBE_WARN: ('⚠', WARN)}.get(res.status, ('✖', ERROR))
         lbl.configure(text=f'{sign} {self._t(res.text_key, *res.args)}', foreground=col)
+        over = self._probe_labels.get(probe.id + '#over')
+        if over is not None:
+            if res.status == PROBE_FAIL and probe.id not in self.run.probe_override:
+                over.pack(side='left', padx=(4, 0))
+            else:
+                over.pack_forget()
+
+    def _override(self, probe):
+        """ 'Go on anyway': the failed probe no longer blocks (e.g. the port is freed later). """
+        self.run.override_probe(probe.id)
+        self.run.errors.pop('', None)
+        over = self._probe_labels.get(probe.id + '#over')
+        if over is not None:
+            over.pack_forget()
+        self._render_head()
 
     def _render_preview(self):
         changes = self.run.plan()
@@ -420,13 +478,40 @@ class WizardWindow:
         ok = all(r.ok for r in self.run.results)
         ttk.Label(self._body, text=self._t('wz_done_ok' if ok else 'wz_done_fail'),
                   font=('TkDefaultFont', 12, 'bold')).pack(anchor='w', pady=(0, 8))
-        for res in self.run.results:
+        self._poll_labels = {}
+        for i, res in enumerate(self.run.results):
             line = ttk.Frame(self._body)
             line.pack(anchor='w', pady=2)
             self._icon(line, 'done' if res.ok else 'fail', 18).pack(side='left', padx=(0, 8))
-            ttk.Label(line, text=self._t(res.text_key, *res.args)).pack(side='left')
+            ttk.Label(line, text=self._t(res.text_key, *res.args), wraplength=TEXT_W + 60,
+                      justify='left').pack(side='left')
+            if getattr(res, 'poll', None) is not None:
+                lbl = ttk.Label(self._body, text='   ' + self._t('wz_probe_running'))
+                lbl.pack(anchor='w', padx=(26, 0))
+                self._poll_labels[i] = lbl
+                self.win.after(300, lambda n=i, r=res: self._poll_result(n, r))
         ttk.Label(self._body, text=self._t('wz_done_next'), wraplength=WIN_W - SIDE_W - 60,
                   justify='left').pack(anchor='w', pady=(16, 0))
+
+    def _poll_result(self, i, res):
+        """ Asks ApplyResult.poll until it answers (e.g. 'port runs'), shows the answer under the result. """
+        if self._closed:
+            return
+        try:
+            answer = res.poll()
+        except Exception as ex:
+            answer = (False, 'wz_apply_error', (repr(ex),))
+        lbl = self._poll_labels.get(i)
+        if answer is None:
+            if lbl is not None:
+                self.win.after(500, lambda: self._poll_result(i, res))
+            return
+        ok, key, args = answer
+        if lbl is not None:
+            try:
+                lbl.configure(text=('✔ ' if ok else '⚠ ') + self._t(key, *args), foreground=ACCENT if ok else WARN)
+            except tk.TclError:
+                pass
 
     def _render_buttons(self):
         self._clear(self._buttons)
@@ -471,6 +556,10 @@ class WizardWindow:
     def _next(self):
         if not self.run.can_next():
             return
+        if not self.run.is_preview():
+            for probe in self.run.current_step().probes:
+                if probe.needs_ok and not probe.sends and probe.id not in self.run.probe_results:
+                    self.run.run_probe(probe)
         self.run.next()
         self.render()
 

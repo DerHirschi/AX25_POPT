@@ -4,7 +4,8 @@ size and take the colours of the active theme (fg = text colour, accent = highli
 
 draw_icon(canvas, name, x, y, size, fg, accent) draws picture `name` into the square with the
 top left corner (x, y). Unknown names draw a neutral dot, so a new wizard never breaks the window.
-Names: station, tnc, modem, internet, later, language, network, preview, done, fail, info, warn.
+Names: station, tnc, modem, internet, later, language, network, preview, done, fail, info, warn,
+telnet, kernel, port.
 """
 import math
 
@@ -150,8 +151,47 @@ def _warn(c, x, y, s, fg, ac):
                   font=('TkDefaultFont', max(6, int(s * 0.45)), 'bold'))
 
 
+def _telnet(c, x, y, s, fg, ac):
+    w = _w(s)
+    # terminal screen with a prompt
+    c.create_rectangle(x + s * 0.08, y + s * 0.14, x + s * 0.92, y + s * 0.72, outline=fg, width=w)
+    c.create_line(x + s * 0.18, y + s * 0.30, x + s * 0.30, y + s * 0.40, x + s * 0.18, y + s * 0.50,
+                  fill=ac, width=w + 1)
+    c.create_line(x + s * 0.36, y + s * 0.52, x + s * 0.56, y + s * 0.52, fill=ac, width=w + 1)
+    c.create_line(x + s * 0.5, y + s * 0.72, x + s * 0.5, y + s * 0.82, fill=fg, width=w)
+    c.create_line(x + s * 0.30, y + s * 0.84, x + s * 0.70, y + s * 0.84, fill=fg, width=w)
+
+
+def _kernel(c, x, y, s, fg, ac):
+    w = _w(s)
+    # chip with pins and the interface name
+    c.create_rectangle(x + s * 0.24, y + s * 0.24, x + s * 0.76, y + s * 0.76, outline=fg, width=w)
+    for i in range(4):
+        p = s * (0.32 + i * 0.12)
+        c.create_line(x + p, y + s * 0.10, x + p, y + s * 0.24, fill=fg, width=w)
+        c.create_line(x + p, y + s * 0.76, x + p, y + s * 0.90, fill=fg, width=w)
+        c.create_line(x + s * 0.10, y + p, x + s * 0.24, y + p, fill=fg, width=w)
+        c.create_line(x + s * 0.76, y + p, x + s * 0.90, y + p, fill=fg, width=w)
+    c.create_text(x + s * 0.5, y + s * 0.5, text='ax0', fill=ac,
+                  font=('TkDefaultFont', max(6, int(s * 0.16)), 'bold'))
+
+
+def _port(c, x, y, s, fg, ac):
+    w = _w(s)
+    # socket (left) and plug with cable (right), a plus: 'add a port'
+    c.create_rectangle(x + s * 0.06, y + s * 0.30, x + s * 0.36, y + s * 0.70, outline=fg, width=w)
+    for yy in (0.42, 0.58):
+        c.create_line(x + s * 0.36, y + s * yy, x + s * 0.48, y + s * yy, fill=fg, width=w + 1)
+    c.create_rectangle(x + s * 0.48, y + s * 0.34, x + s * 0.68, y + s * 0.66, outline=ac, fill=ac, width=w)
+    c.create_line(x + s * 0.68, y + s * 0.5, x + s * 0.80, y + s * 0.5, x + s * 0.88, y + s * 0.70,
+                  fill=ac, width=w + 1, smooth=True)
+    c.create_line(x + s * 0.80, y + s * 0.10, x + s * 0.80, y + s * 0.30, fill=ac, width=w + 1)
+    c.create_line(x + s * 0.70, y + s * 0.20, x + s * 0.90, y + s * 0.20, fill=ac, width=w + 1)
+
+
 _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later=_later, language=_language,
-             network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn)
+             network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
+             telnet=_telnet, kernel=_kernel, port=_port)
 NAMES = tuple(_DRAW)
 
 

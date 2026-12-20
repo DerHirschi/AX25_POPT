@@ -229,12 +229,15 @@ class Note:
 
 
 class ApplyResult:
-    __slots__ = ('ok', 'text_key', 'args')
+    """ poll: optional fnc() -> None (still running) or (ok, text key, args), e.g. 'port runs';
+    displays ask it now and then and show the answer under the result. """
+    __slots__ = ('ok', 'text_key', 'args', 'poll')
 
-    def __init__(self, ok: bool, text_key: str, args: tuple = ()):
+    def __init__(self, ok: bool, text_key: str, args: tuple = (), poll=None):
         self.ok = bool(ok)
         self.text_key = text_key
         self.args = tuple(args)
+        self.poll = poll
 
     def __repr__(self):
         return f'ApplyResult({self.ok!r}, {self.text_key!r}, {self.args!r})'
@@ -262,9 +265,13 @@ class WizardRun:
         self._preview = Step(STEP_PREVIEW, 'wz_step_preview', icon='preview', kind='preview')
         self._done = Step(STEP_DONE, 'wz_step_done', icon='done', kind='done')
         self._index = 0
+        self._auto = {}           # key -> value a callable default gave (recomputed until the user types)
+        self._gen = 0             # counts set(): a probe answer for older values is dropped
         for field in wizard.fields():
             if field.kind != KIND_INFO and field.key not in self.state:
                 self.state[field.key] = field.initial(self.state)
+                if callable(field.default) and not field.sends:
+                    self._auto[field.key] = self.state[field.key]
         for key, value in (state or {}).items():
             self.set(key, value)
         self._index = self._first_visible(0, 1)
@@ -320,6 +327,19 @@ class WizardRun:
             value = False if not value else self.state.get(key, False)
         self.state[key] = value
         self.errors.pop(key, None)
+        self._auto.pop(key, None)
+        self._gen += 1
+        self.probe_results = {}       # values changed: old probe answers no longer apply
+        self.probe_override = set()
+
+    def _refresh_defaults(self):
+        """ Callable defaults follow earlier answers (e.g. the port name follows the port kind)
+        as long as the user did not type an own value. Runs when a step is entered. """
+        for field in self.current_step().fields:
+            if field.key in self._auto and self.state.get(field.key) == self._auto[field.key]:
+                value = field.initial(self.state)
+                self.state[field.key] = value
+                self._auto[field.key] = value
 
     def set_sends(self, key: str, on: bool):
         """ The user ticked a 'transmit' switch (preview block 'radio'). """
@@ -368,14 +388,18 @@ class WizardRun:
         return errors
 
     def run_probe(self, probe: Probe) -> ProbeResult:
-        """ Runs one probe (blocking; displays call it in a thread). Errors become 'fail'. """
+        """ Runs one probe (blocking; displays call it in a thread). Errors become 'fail'.
+        The answer is kept only if no value changed meanwhile (a slow probe of old values must not
+        overwrite a newer answer). """
+        gen = self._gen
         try:
             res = probe.run(self.state)
         except Exception as ex:   # a probe must never break the wizard
             res = ProbeResult(PROBE_FAIL, 'wz_probe_error', (repr(ex),))
         if not isinstance(res, ProbeResult):
             res = ProbeResult(PROBE_FAIL, 'wz_probe_error', (repr(res),))
-        self.probe_results[probe.id] = res
+        if gen == self._gen:
+            self.probe_results[probe.id] = res
         return res
 
     def override_probe(self, probe_id: str):
@@ -392,6 +416,7 @@ class WizardRun:
         if self.errors:
             return False
         self._index = self._first_visible(self._index + 1, 1)
+        self._refresh_defaults()
         return True
 
     def back(self) -> bool:
