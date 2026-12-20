@@ -13,6 +13,7 @@ from gui.settings.port_settings.common import show_state, text_colors
 from gui.tnc_term.term_model import TermModel, MAX_LINES
 
 POLL_MS = 50
+WAIT_KEYS = ('t2e_term_full', 't2e_term_no_host', 't2e_term_no_kiss')     # hints: input refused
 MANAGER_ATTR = 'tnc_term_win'
 
 
@@ -64,7 +65,7 @@ class TncTermWin(PoPTToplevel):
         self._ch_box = ttk.Combobox(top, textvariable=self._ch_var, state='disabled', width=4)
         self._ch_box.pack(side='left', padx=4)
         self._ch_box.bind('<<ComboboxSelected>>', lambda _e: self._on_channel())
-        for name in ('R', 'S', 'Q'):
+        for name in ('Q', 'S', 'R'):              # packed from the right: shows ^R ^S ^Q
             ttk.Button(top, text=f'^{name}', width=4,
                        command=lambda n=name: self._model.send_ctrl(n) or self._update_state()
                        ).pack(side='right', padx=1)
@@ -176,7 +177,7 @@ class TncTermWin(PoPTToplevel):
             self._ch_var.set(str(model.channel()))
         key, args = model.locked() or model.message
         if model.connected:
-            state = 'wait' if model.locked() or key == 't2e_term_full' else 'up'
+            state = 'wait' if model.locked() or key in WAIT_KEYS else 'up'
         else:
             state = 'down' if key in ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed') else 'off'
         try:
