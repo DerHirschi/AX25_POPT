@@ -476,6 +476,10 @@ Fixes:
 Fixes:
 - APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
   einer Station kommen jetzt zeitlich sortiert.
+- Statistik: Neuer Bereich „Sensoren“ im Statistikfenster. Er zeigt den Verlauf von Temperatur, Luftdruck,
+  Luftfeuchte, freiem Speicher/Platz, Systemlast und GPIO-Eingängen (je Minute, Stunde, Tag, mit min–max) und
+  die aktuellen Werte. PoPT behält den Minutenverlauf 48 Stunden und den Stundenverlauf 400 Tage.
+  Gespeichert wird er im Autosave-Takt und beim Beenden in data/automation/sensor_history.json.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

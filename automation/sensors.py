@@ -29,7 +29,7 @@ import threading
 import time
 
 from cfg import units
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 
 # kinds and how they are shown
@@ -40,6 +40,9 @@ PERCENT = 'percent'             # %
 LOAD = 'load'                   # load average
 DURATION = 'duration'           # s
 LEVEL = 'level'                 # 0/1
+
+# kinds that go into the history (statistics provider 'sensors'); uptime is no curve
+HISTORY_KINDS = (TEMPERATURE, PRESSURE, HUMIDITY, PERCENT, LOAD, LEVEL)
 
 OK = 'ok'
 ERROR = 'error'
@@ -451,14 +454,37 @@ def default_sources(get_gpio=None, disk_path='.') -> list:
 
 
 # ---------------------------------------------------------------------------- manager
+def _autosave_seconds() -> float:
+    """ autosave interval of the core (GUI parameter 'param_autosave', minutes), at least 60 s """
+    try:
+        from cfg.popt_config import POPT_CFG
+        minutes = float(POPT_CFG.load_guiPARM_main().get('param_autosave', 60) or 60)
+    except Exception:
+        minutes = 60.0
+    return max(60.0, minutes * 60.0)
+
+
 class SensorManager:
     """ reads every source at its interval in the thread 'popt_sensors' """
     TICK = 0.5
 
-    def __init__(self, sources, store: SensorStore = None, clock=time.monotonic):
+    def __init__(self, sources, store: SensorStore = None, clock=time.monotonic, history=None,
+                 history_path: str = None, save_every=None):
+        """ history: SensorHistory for the statistics provider 'sensors' (S3b), None = HISTORY;
+        history_path: JSON file, loaded at start(), saved in the autosave interval of the core
+        (save_every() -> seconds, default: GUI parameter 'param_autosave' in minutes) and at stop(),
+        in this thread (not the GUI thread); None = memory only """
         self._sources = list(sources)
         self.store = store or STORE
         self._clock = clock
+        if history is None:
+            from automation.sensor_history import HISTORY
+            history = HISTORY
+        self.history = history
+        self._history_path = history_path
+        self._save_every = save_every or _autosave_seconds
+        self._next_save = None
+        self._throttle = Throttle()     # own counter (hint DEV-Core): no effect on other modules' logs
         self._due = {}
         self._stop = threading.Event()
         self._thread = None
@@ -481,24 +507,43 @@ class SensorManager:
             values = src.read()
         except Exception as ex:
             self.store.mark_error(src.id)
-            log_throttled(logger, logging.WARNING, ('sensors', src.id), f"Sensors: source {src.id}: {ex}")
+            log_throttled(logger, logging.WARNING, ('sensors', src.id), f"Sensors: source {src.id}: {ex}",
+                          throttle=self._throttle)
             return
         max_age = interval * STALE_FACTOR
         for name, value, kind in values:
             self.store.set(name, value, kind, src.id, max_age)
+            if kind in HISTORY_KINDS and value is not None:
+                self.history.add(name, kind, value)
         self.store.drop_source(src.id, keep={v[0] for v in values})
+
+    def _save_due(self):
+        """ saves the history when the autosave interval is over (DEV-Statistik: not only at the end) """
+        if not self._history_path:
+            return
+        now = self._clock()
+        if self._next_save is None:
+            self._next_save = now + self._save_every()
+            return
+        if now >= self._next_save:
+            self._next_save = now + self._save_every()
+            self.history.save(self._history_path)
 
     def _run(self):
         while not self._stop.is_set():
             try:
                 self.poll()
+                self._save_due()
             except Exception:
-                log_throttled(logger, logging.ERROR, ('sensors', 'loop'), "Sensors: loop error", exc_info=True)
+                log_throttled(logger, logging.ERROR, ('sensors', 'loop'), "Sensors: loop error", exc_info=True,
+                              throttle=self._throttle)
             self._stop.wait(self.TICK)
 
     def start(self):
         if self._thread is not None and self._thread.is_alive():
             return
+        if self._history_path:
+            self.history.load(self._history_path)
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name='popt_sensors', daemon=True)
         self._thread.start()
@@ -508,6 +553,8 @@ class SensorManager:
         if self._thread is not None:
             self._thread.join(timeout)
             self._thread = None
+        if self._history_path:
+            self.history.save(self._history_path)
 
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
