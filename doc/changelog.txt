@@ -28,6 +28,9 @@ Neu:
   Hinweise aus der conf (KISS-Port, GPIO-PTT, eigene Baken/Digi); Zustand, PID, Laufzeit, Neustarts,
   Starten/Stoppen/Neu starten und die Ausgabe von Dire Wolf. Geänderte Programm-Einstellungen gelten
   nach dem Speichern, Port und Programm starten dann neu.
+- Direwolf-Port: Läuft Dire Wolf nach einem Absturz oder einem Neustart von Hand wieder, werden die
+  zugehörigen Ports neu initialisiert (vorher blieb die KISS-Verbindung tot). Importierte externe Programme
+  starten nie von selbst (Autostart aus, Hinweis nach dem Import).
 Fixes:
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in

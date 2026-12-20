@@ -9,11 +9,39 @@ The port code itself stays unchanged (PLAN_PROTOKOLL §3.5, variant C).
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
+import threading
+from contextlib import contextmanager
 from typing import Optional
 
 from cfg.logger_config import logger
 from core.ext_process.manager import (STATE_FOREIGN, STATE_RUNNING, STATE_STARTING,
                                       STATE_STOPPING)
+
+
+_init_lock  = threading.Lock()
+_init_names = {}        # instance name -> number of port inits waiting for it (port_relink)
+
+
+def port_init_running(name: str) -> bool:
+    """ True while a port init waits for instance <name>: no extra reinit needed then """
+    with _init_lock:
+        return _init_names.get(name, 0) > 0
+
+
+@contextmanager
+def _port_init(name: str):
+    """ Marks a port init waiting for <name> (counts, may nest) """
+    with _init_lock:
+        _init_names[name] = _init_names.get(name, 0) + 1
+    try:
+        yield
+    finally:
+        with _init_lock:
+            left = _init_names.get(name, 0) - 1
+            if left > 0:
+                _init_names[name] = left
+            else:
+                _init_names.pop(name, None)
 
 
 def port_mismatch(port_cfg: dict, inst) -> Optional[str]:
@@ -42,12 +70,15 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
         return False
     warn = port_mismatch(port_cfg, inst)
     if warn:
-        logger.warning(f"Port {port_id}: {warn}")
-    if inst.state == STATE_STOPPING:
-        inst.stop()
-    if inst.state not in (STATE_STARTING, STATE_RUNNING, STATE_FOREIGN):
-        inst.start()
-    ok = inst.wait_ready(inst.spec.ready_timeout if timeout is None else timeout)
+        # AX25>DIREWOLF-1 c: a warning is enough, ports only on DEBUG
+        logger.warning(f"Port {port_id}: TCP port differs from the KISS port of instance '{name}'")
+        logger.debug(f"Port {port_id}: {warn}")
+    with _port_init(name):
+        if inst.state == STATE_STOPPING:
+            inst.stop()
+        if inst.state not in (STATE_STARTING, STATE_RUNNING, STATE_FOREIGN):
+            inst.start()
+        ok = inst.wait_ready(inst.spec.ready_timeout if timeout is None else timeout)
     if not ok:
         logger.error(f"Port {port_id}: instance '{name}' not ready ({inst.state})")
     return ok
@@ -77,12 +108,15 @@ def ensure_ready_safe(popt_handler, port_id: int, port_cfg: dict, cfg_list=None)
         get = getattr(popt_handler, 'get_ext_process', None)
         manager = get() if callable(get) else None
         name = port_cfg.get('parm_ext_instance', '') if isinstance(port_cfg, dict) else ''
-        if manager is not None and name:
-            if cfg_list is None:
-                from cfg.popt_config import POPT_CFG
-                cfg_list = POPT_CFG.get_ext_process_cfg()
-            sync_instance(manager, name, cfg_list)
-        return ensure_ready(manager, port_id, port_cfg)
+        if not name:
+            return ensure_ready(manager, port_id, port_cfg)
+        with _port_init(name):              # a (re)start from here needs no relink (port_relink)
+            if manager is not None:
+                if cfg_list is None:
+                    from cfg.popt_config import POPT_CFG
+                    cfg_list = POPT_CFG.get_ext_process_cfg()
+                sync_instance(manager, name, cfg_list)
+            return ensure_ready(manager, port_id, port_cfg)
     except Exception as ex:
         logger.error(f"Port {port_id}: managed instance check failed: {ex!r}", exc_info=True)
         return False
