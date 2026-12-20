@@ -1,5 +1,5 @@
 # PoPT CLI-Hilfe (pstat, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
-@short Port-Statistik (Pakete, Frames, Bytes)
+@short Port-Statistik (Frames, Bytes, Auslastung)
 @syntax PSTAT [stunden]
 @see BWSTAT, PORT
 Empfangene Frames, I- und UI-Frames, Nutzdaten, Header und REJ je Port

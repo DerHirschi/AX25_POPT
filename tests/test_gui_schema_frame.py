@@ -5,7 +5,7 @@ import unittest
 from gui.schema import model as m
 from gui.schema.demo import demo_inputs
 from gui.schema.frame import conn_detail, fmt_duration, pick_detail
-from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas
+from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas, clip_lines
 
 
 def view():
@@ -36,6 +36,28 @@ class TestPanelTexts(unittest.TestCase):
         self.assertEqual(pick_detail('edge', 'a|b', v, lambda k: k), '')
 
 
+class TestSecurityClick(unittest.TestCase):
+    def _frame(self, win):
+        from types import SimpleNamespace as NS
+        from gui.schema.frame import SystemSchemaFrame
+        inputs = demo_inputs(1000.0, 1)
+        shown = []
+        frame = NS(_view=m.build_view(inputs), _win=win, _tr=lambda k: k, _detail_var=NS(set=shown.append))
+        return SystemSchemaFrame._on_pick.__get__(frame), shown
+
+    def test_circle_opens_events_of_its_service(self):
+        calls = []
+        pick, shown = self._frame(type('W', (), {'open_events': lambda self, s: calls.append(s)})())
+        pick('sec', 'port:4|security')
+        self.assertEqual(calls, ['telnet'])
+        self.assertEqual(shown, [])
+
+    def test_circle_without_host_window_shows_detail(self):
+        pick, shown = self._frame(None)
+        pick('sec', 'port:3|security')
+        self.assertIn('AXIP Port 3', shown[0])
+
+
 class TestDigiBox(unittest.TestCase):
     def test_digi_from_snapshot(self):
         v = view()
@@ -52,6 +74,16 @@ class TestDigiBox(unittest.TestCase):
         inputs = demo_inputs(1000.0, 1)
         inputs['digi'] = {'active': 1, 'routes': [(1, None, 'TEST02', 'TEST03')]}
         self.assertIn('P1→?', m.build_view(inputs).nodes['digi'].lines)
+
+
+class TestBoxText(unittest.TestCase):
+    def test_clip_lines(self):
+        self.assertEqual(clip_lines(['Links 3/4  Knoten 57', 'kurz'], 10), 'Links 3/4…\nkurz')
+        self.assertEqual(clip_lines(['abc'], 1), 'abc')               # never below 4 characters
+
+    def test_first_sentence(self):
+        self.assertEqual(m.first_sentence('Schutz aktiv. Ruhig: 0 Ereignisse in 1 h.'), 'Schutz aktiv.')
+        self.assertEqual(m.first_sentence('Sicherheitssystem läuft nicht'), 'Sicherheitssystem läuft nicht')
 
 
 class TestLayout(unittest.TestCase):

@@ -1,5 +1,6 @@
 import time
 from collections import deque
+from types import MappingProxyType
 
 import aprslib
 from cfg.logger_config import logger
@@ -15,6 +16,7 @@ from .aprs_digi import APRSDigiPeater
 from .aprs_igate import APRSiGate
 from .aprs_is_override import APRS_IS
 from .aprs_node_tab import APRSnodeTab
+from .aprs_rate import RateCounter
 from .aprs_sms import APRSsms
 from .aprs_tracer import APRSTracer
 from .aprs_wx import APRSwx
@@ -45,6 +47,10 @@ class APRSmain(object):
         self._i_gate            = APRSiGate(self, port_handler)
         """ DIGI """
         self._digi              = APRSDigiPeater(self)
+        """ Counters / state for status displays (aprs_state) """
+        self._rx_count          = RateCounter(max_window=60, bucket=5)
+        self._tx_count          = RateCounter(max_window=60, bucket=5)
+        self._beacons_enabled   = self._count_enabled_beacons()
         """ Loop Control """
         self.loop_is_running            = False
         self._ais_closing               = False     # own close(): socket errors that follow are expected
@@ -76,6 +82,7 @@ class APRSmain(object):
 
     def reinit(self):
         self._port_handler.reinit_aprs_beacon_task()
+        self._beacons_enabled = self._count_enabled_beacons()
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self.ais_loc     = ais_cfg.get('ais_loc', '')
         if not self.ais_loc:
@@ -239,6 +246,7 @@ class APRSmain(object):
                 logger.info("APRS-IS: consumer stopped")
 
     def ais_tx(self, ais_pack):
+        """ Returns True if the line was handed to the APRS-IS connection """
         if self._ais is not None:
             if ais_pack:
                 try:
@@ -247,6 +255,10 @@ class APRSmain(object):
                     self.loop_is_running = False
                     del self._ais
                     self._ais = None
+                    return False
+                self._tx_count.add()
+                return True
+        return False
 
     def _ais_log_filter(self, record):
         """ Filter on the aprslib logger: drops its socket errors while we close the connection. """
@@ -267,6 +279,7 @@ class APRSmain(object):
     def callback(self, packet):
         """ RX fm APRS-Server"""
         self._watchdog_reset()
+        self._rx_count.add()
         packet['port_id'] = APRS_INET_PORT_ID
         packet['rx_time'] = datetime.now()
 
@@ -291,6 +304,7 @@ class APRSmain(object):
         aprs_pack = parse_aprs_fm_ax25frame(ax25frame_conf)
         if not aprs_pack:
             return
+        self._rx_count.add()
         if 'addresse' in aprs_pack:
             aprs_pack['address'] = aprs_pack['addresse']
 
@@ -379,6 +393,7 @@ class APRSmain(object):
             digi=digi
         )
         if sent:
+            self._tx_count.add()
             logger.debug(f"APRS →RF: {from_call} ({add_str}) auf Port {port_id}")
         else:
             logger.debug(f"APRS →RF: Port {port_id} hat das Frame von {from_call} nicht angenommen")
@@ -507,6 +522,53 @@ class APRSmain(object):
 
     ############################################
     # Digi/IGate Mon
+    ############################################
+    # State for status displays (system schema, DEV-GUI)
+    def aprs_state(self):
+        """ Read-only snapshot, no Tk, no DB, callable from any thread (cheap, polled every 2 s).
+        Contract with DEV-GUI (system schema, GUI>APRS-4); no server name, address or passcode.
+
+        igate:            'off' | 'connecting' | 'up'   (APRS-IS connection)
+        igate_active:     IGate switched on (and a call is set)
+        rf_to_is:         IGate forwards RF -> Internet
+        is_to_rf:         IGate forwards Internet -> RF (effective)
+        is_to_rf_locked:  switched on in the config, but locked (user decision, until round A3)
+        rf_to_is_pkts / is_to_rf_pkts:    packets per direction since start
+        rf_to_is_10min / is_to_rf_10min:  packets per direction in the last 10 minutes
+        beacon:           'ok' if at least one beacon is enabled, else 'off'; beacons: number enabled
+        digi:             digipeater enabled
+        rx_per_min / tx_per_min: APRS packets received / accepted for sending in the last 60 s (RF + IS)
+        """
+        if not self._ais_active:
+            ais = 'off'
+        elif self._ais is not None and self.loop_is_running:
+            ais = 'up'
+        else:
+            ais = 'connecting'
+        igate = self._i_gate.igate_state()
+        beacons = self._beacons_enabled
+        return MappingProxyType({
+            'igate':           ais,
+            'igate_active':    igate['active'],
+            'rf_to_is':        igate['rf_to_is'],
+            'is_to_rf':        igate['is_to_rf'],
+            'is_to_rf_locked': igate['is_to_rf_locked'],
+            'rf_to_is_pkts':   igate['rf_to_is_pkts'],
+            'is_to_rf_pkts':   igate['is_to_rf_pkts'],
+            'rf_to_is_10min':  igate['rf_to_is_10min'],
+            'is_to_rf_10min':  igate['is_to_rf_10min'],
+            'beacon':          'ok' if beacons else 'off',
+            'beacons':         beacons,
+            'digi':            self._digi.is_enabled,
+            'rx_per_min':      self._rx_count.count(60),
+            'tx_per_min':      self._tx_count.count(60),
+        })
+
+    @staticmethod
+    def _count_enabled_beacons() -> int:
+        return sum(1 for cfg in POPT_CFG.get_APRS_beacon_cfg().values()
+                   if cfg.get('be_enabled', False) and cfg.get('be_from', 'NOCALL') != 'NOCALL')
+
     def get_igate_mon(self):
         return self._i_gate.get_igate_mon_buf()
 
