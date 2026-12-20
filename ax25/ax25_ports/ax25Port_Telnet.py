@@ -22,6 +22,7 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail, fmt_addr
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
+from ax25.ax25_ports.telnet.own_calls import own_call
 from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CLOSED
 from cfg.constant import CLI_TYP_NODE
 from cfg.logger_config import logger, LOG_BOOK
@@ -155,6 +156,12 @@ class TelnetPort(AX25Port):
         entry = self._stations.get(str(getattr(conn, 'to_call_str', '') or ''))
         return entry is None or self._limited_session(entry[1])
 
+    def is_guest_user(self, conn) -> bool:
+        """ L3: the CLI gives this connection guest rights, never the rights of the claimed call.
+        True for a guest login - and for any connection that is not a known session (fail-safe). """
+        entry = self._stations.get(str(getattr(conn, 'to_call_str', '') or ''))
+        return entry is None or getattr(entry[1], 'mode', '') == 'guest'
+
     # ------------------------------------------------------------------ server API (any thread)
     def reserve_call(self, call: str) -> bool:
         """ False if the call is already logged in on this port (decision 5). """
@@ -215,7 +222,7 @@ class TelnetPort(AX25Port):
     def _open(self, session):
         call = session.call
         node = self.node_station()
-        if not node or call in self._stations:
+        if not node or call in self._stations or own_call(call, node):     # L4: never our own call
             session.end('refused')
             self.release_call(call)
             return

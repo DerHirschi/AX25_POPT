@@ -17,6 +17,7 @@ import threading
 import time
 
 from ax25.ax25_ports.telnet import telnet_auth
+from ax25.ax25_ports.telnet import own_calls
 from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CALL_LEN
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
@@ -127,13 +128,30 @@ class TelnetSession:
             return by
 
 
+def _sysop_rights_check(handler):
+    """ call -> True if the call's rights reach routing_sysop or 'all' (with login). None without
+    a user DB (tests with a fake port); errors count as "has rights" (fail-safe for the guest check). """
+    if getattr(handler, 'userDB', None) is None:
+        return None
+    rights = []
+
+    def check(call: str) -> bool:
+        if not rights:
+            from UserDB.rights_manager import PRPRightsManager
+            rights.append(PRPRightsManager(handler))
+        from cli.cli_const import CLI_RIGHT_ROUTING_SYSOP
+        return bool(rights[0].is_cli_right(call, CLI_RIGHT_ROUTING_SYSOP, True))
+    return check
+
+
 class TelnetAuthenticator:
     """ User DB rules of the telnet login (auth worker thread; needs_password: server thread). """
 
-    def __init__(self, port, user_db, call_block_state=None):
+    def __init__(self, port, user_db, call_block_state=None, sysop_rights=None):
         self._port = port
         self._user_db = user_db
         self._call_block_state = call_block_state     # call -> 0 | 1 ignore | 2 reject (call block list)
+        self._sysop_rights = sysop_rights             # call -> True if the call has sysop rights (L3)
 
     def _entry(self, call: str):
         if self._user_db is None:
@@ -149,7 +167,15 @@ class TelnetAuthenticator:
         return self._port.telnet_cfg
 
     def mode_of(self, call: str) -> str:
-        """ password | call | guest | off | blocked | call_blocked | unknown """
+        """ password | call | guest | off | blocked | call_blocked | reserved | unknown
+        reserved: one of our own calls (L4) - asked for a password and refused like an unknown call,
+        so a scanner learns nothing. """
+        node = ''
+        node_station = getattr(self._port, 'node_station', None)
+        if callable(node_station):
+            node = node_station()
+        if own_calls.own_call(call, node):
+            return 'reserved'
         if self._call_block_state is not None and self._call_block_state(call.split('-')[0]):
             return 'call_blocked'
         entry = self._entry(call)
@@ -157,7 +183,10 @@ class TelnetAuthenticator:
             return 'blocked'
         if not entry or not telnet_auth.access_configured(entry):
             # unknown or never configured by the sysop (e.g. created by an earlier guest login, T4)
-            return 'guest' if self._cfg().get('guest_login') else 'unknown'
+            if not self._cfg().get('guest_login'):
+                return 'unknown'
+            # L3: a guest gets guest rights only (CLI); calls a guest could misuse are refused
+            return 'reserved' if own_calls.guest_refused(call, self._sysop_rights) else 'guest'
         mode = telnet_auth.normalize_access(getattr(entry, 'telnet_access', telnet_auth.TN_ACCESS_OFF))
         if mode == telnet_auth.TN_ACCESS_PASSWORD and not getattr(entry, 'telnet_pw_hash', None):
             return 'off'
@@ -181,7 +210,8 @@ class TelnetAuthenticator:
 
 
 class TelnetServer:
-    def __init__(self, port, user_db=None, access_log=None, security=None, clock=time.monotonic):
+    def __init__(self, port, user_db=None, access_log=None, security=None, clock=time.monotonic,
+                 sysop_rights=None):
         self._port = port
         self.port_id = int(port.port_id)
         self._addr = tuple(port.port_get_port_cfg().get('parm_PortParm', ('0.0.0.0', 0)))
@@ -195,7 +225,8 @@ class TelnetServer:
             access_log = get_access_log(CFG_data_path + 'telnet/', cfg.get('log_retention', 180))
         self.access_log = access_log
         self.security = security or TelnetSecurity(self.port_id, cfg)
-        self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state)
+        self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state,
+                                        sysop_rights=sysop_rights or _sysop_rights_check(handler))
         self._listen = None
         self._sel = None
         self._sessions = {}             # fileno -> TelnetSession

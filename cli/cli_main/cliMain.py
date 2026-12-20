@@ -409,19 +409,39 @@ class DefaultCLI(object):
         if not callable(check):
             return False
         try:
+            level = self._fixed_rights_level
+            if level:
+                return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False, level=level))
             return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False))
         except Exception as ex:
             logger.error(f'{self._logTag}rights check failed: {ex}')
             return False
 
+    @property
+    def _fixed_rights_level(self) -> str:
+        """ L3: a telnet guest gets guest rights, never the rights of the call it claims.
+        The port decides (TelnetPort.is_guest_user); other ports have no such method. """
+        check = getattr(self._own_port, 'is_guest_user', None)
+        if not callable(check):
+            return ''
+        try:
+            return 'guest' if check(self._connection) is True else ''
+        except Exception as ex:
+            logger.error(f'{self._logTag}guest check failed: {ex}')
+            return 'guest'
+
     ##################################
     # Rechte / CMD Update
     def get_allowed_cmds(self):
         if hasattr(self.rights_manager, 'get_allowed_cli_commands'):
+            kwargs = dict(is_auth=self._BaycomAuth_srv.is_auth)
+            level = self._fixed_rights_level
+            if level:
+                kwargs['level'] = level
             allowed = self.rights_manager.get_allowed_cli_commands(
                 self._connection.to_call_str,
                 self.cli_name,
-                is_auth=self._BaycomAuth_srv.is_auth
+                **kwargs
             )
             # GAME came after POKER: stored right tables only know POKER
             if 'POKER' in allowed and 'GAME' not in allowed:
