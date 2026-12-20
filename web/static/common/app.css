@@ -1,0 +1,10 @@
+/* PoPT web – base style (mobile first, light/dark) */
+:root { color-scheme: light dark; --fg: #1b1f23; --bg: #fafafa; --mute: #5f6b76; --line: #d0d7de; --accent: #0b5cad; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --bg: #0d1117; --mute: #8b949e; --line: #30363d; --accent: #58a6ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+header { display: flex; gap: .75rem; align-items: center; padding: .6rem 1rem; border-bottom: 1px solid var(--line); }
+header h1 { font-size: 1.1rem; margin: 0; }
+main { padding: 1rem; max-width: 60rem; margin: 0 auto; }
+.mute { color: var(--mute); }
+pre.mail { font: 14px/1.35 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
