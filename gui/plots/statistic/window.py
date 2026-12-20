@@ -43,6 +43,7 @@ class StatWindow(PoPTToplevel):
         self.title(self._getTabStr('stat_win_title'))
         self._gen = 0                       # request generation: older results are dropped
         self._results = {}                  # (panel, compare) -> result
+        self._note = ''                     # status hint kept until the next navigation (area not available)
         self._pending = 0
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
@@ -159,9 +160,12 @@ class StatWindow(PoPTToplevel):
             return
         area, _sep, view_id = sel[0].partition(':')
         if area in self._reasons:
-            self._status.configure(text=self._getTabStr('stat_win_not_available').format(
-                self._getTabStr(self._reasons[area] or 'stat_not_available')))
+            # kept until the next navigation: a late hub result must not overwrite it (_update_status)
+            self._note = self._getTabStr('stat_win_not_available').format(
+                self._getTabStr(self._reasons[area] or 'stat_not_available'))
+            self._update_status()
             return
+        self._note = ''
         if not self.model.select(area, view_id) or (area != OVERVIEW and not view_id):
             self._sync_nav()                    # area row: show its first view as selected
 
@@ -178,6 +182,7 @@ class StatWindow(PoPTToplevel):
 
     def _model_changed(self, what):
         if what == 'view':
+            self._note = ''
             self._sync_nav()
         self._sync_bar()
         self._reload()
@@ -263,10 +268,9 @@ class StatWindow(PoPTToplevel):
 
     def _update_status(self):
         s = self._getTabStr
-        if self._pending:
-            self._status.configure(text=s('stat_win_loading'))
-        else:
-            self._status.configure(text=s('stat_win_ready').format(len(self._results)))
+        text = s('stat_win_loading') if self._pending else s('stat_win_ready').format(len(self._results))
+        note = getattr(self, '_note', '')
+        self._status.configure(text=f'{note}  ·  {text}' if note else text)
 
     # ================================================================ panel area
     def show_requests(self, requests):

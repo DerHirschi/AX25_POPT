@@ -18,6 +18,7 @@
   "CHLIST",
   "CONNECT",
   "CONV",
+  "CONVERS",
   "CSTAT",
   "DEST",
   "DXLIST",
@@ -151,7 +152,8 @@
   "PATH",
   "SYS",
   "LOGOUT",
-  "UDB"
+  "UDB",
+  "CONVERS"
  ],
  "CONV": [
   "L",
@@ -262,7 +264,8 @@
   "KERNELIF",
   "IPSTAT",
   "SEC",
-  "UDB"
+  "UDB",
+  "CONVERS"
  ],
  "ROUTING": [
   "NODES",
@@ -327,6 +330,7 @@
   "SYS",
   "LOGOUT",
   "MONITOR",
-  "UDB"
+  "UDB",
+  "CONVERS"
  ]
 }

@@ -21,7 +21,7 @@ from typing import Callable, Optional
 ROUTING_PARTS = ('status', 'peers')
 SEC_FIELDS = ('service', 'port_id', 'proto', 'level', 'alarm', 'sentence')
 APRS_FIELDS = ('igate', 'rf_to_is', 'is_to_rf', 'is_to_rf_locked', 'rf_to_is_pkts', 'is_to_rf_pkts', 'beacon',
-               'digi', 'rx_per_min')
+               'digi', 'rx_per_min', 'tx_per_min')
 LINK_UP = ('up', 'static')
 # path tokens of DEV-CLI conn_row (CLI>GUI-1) -> boxes of the schema
 PATH_TOKEN = {'digi': 'digi', 'axip': 'security', 'telnet': 'security', 'netrom': 'router', 'local': 'local',

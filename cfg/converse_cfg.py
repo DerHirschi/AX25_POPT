@@ -1,24 +1,60 @@
 """
-Converse settings (DEV-Converse, released KOORDINATION>CONFIG-21). Tk-free core module.
+Converse settings (DEV-Converse, released KOORDINATION>CONFIG-21, host keys KOORDINATION>CONVERSE-8).
+Tk-free core module without imports from the converse package (no import cycle).
 
-    POPT_CFG.get_converse_cfg() -> {'rate_lines': 20, 'rate_window': 10}
+    POPT_CFG.get_converse_cfg() -> {'rate_lines': 20, 'rate_window': 10, 'host_enabled': False, ...}
 
-rate_lines   flood protection: lines per window and user, 0 = off (0..200)
-rate_window  length of the window in seconds (1..120)
+rate_lines    flood protection: lines per window and user, 0 = off (0..200)
+rate_window   length of the window in seconds (1..120)
+host_enabled  master switch of the conversd host links (default off; nothing is dialed or accepted)
+hostname      converse host name, '' = node call; 4..9 characters [a-z0-9.-] with a letter
+host_ssid     SSID of the own call when dialing a partner (0..15)
+host_links    configured partners (TNN permlinks), at most 10, names unique; one entry:
+              {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2'|'l4'|'accept',
+               'port_id': 0, 'via': ['MD5DIG'], 'enabled': True}
+              invalid entries are dropped, not repaired
+host_limits   overrides of the link limits (HOST_LIMITS of converse/hostcmds.py), each within
+              HOST_LIMIT_RANGES; unknown keys and invalid values are dropped (built-in value then)
+trace         protocol trace of the host links to channel 32767 (default off)
 
-Unknown keys are kept (settings of a newer PoPT). Later extensions (host links, IRC) only
-after their own release; their defaults go into getNew_converse_cfg().
+Unknown keys are kept (settings of a newer PoPT). IRC only after its own release.
 """
+import re
+
 LIMITS = {
     'rate_lines': (0, 200),
     'rate_window': (1, 120),
+    'host_ssid': (0, 15),
 }
+HOST_LIMIT_RANGES = {
+    'links_max':        (1, 10),
+    'link_rate_lines':  (0, 2000),
+    'link_rate_window': (1, 120),
+    'link_fwd_lines':   (0, 200),
+    'link_fwd_len':     (16, 1024),
+    'link_queue':       (4096, 1048576),
+    'remote_users_max': (10, 5000),
+    'dests_max':        (10, 1000),
+    'host_timeout':     (10, 600),
+}
+MAX_HOST_LINKS = 10         # TNN MAXCVSHOST
+LINK_MODES     = ('l2', 'l4', 'accept')
+
+_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
+_LINK_NAME_RE = re.compile(r'^[a-z0-9.\-]{1,15}$')
+_HOSTNAME_RE = re.compile(r'^(?=.*[a-z])[a-z0-9.\-]{4,9}$')
 
 
 def getNew_converse_cfg() -> dict:
     return dict(
         rate_lines=20,
         rate_window=10,
+        host_enabled=False,
+        hostname='',
+        host_ssid=0,
+        host_links=[],
+        host_limits={},
+        trace=False,
     )
 
 
@@ -33,10 +69,83 @@ def _int_in(value, low: int, high: int, default: int) -> int:
     return min(max(number, low), high)
 
 
+def base_call(call) -> str:
+    return str(call or '').split('-')[0].strip().upper()
+
+
+def normalize_host_link(raw):
+    """ One host_links entry -> clean dict, or None if it is not usable (dropped, not repaired) """
+    if not isinstance(raw, dict):
+        return None
+    call = str(raw.get('call', '')).strip().upper()
+    if not _CALL_RE.match(call):
+        return None
+    name = str(raw.get('name', '') or base_call(call)).strip().lower()
+    if not _LINK_NAME_RE.match(name):
+        return None
+    mode = str(raw.get('mode', 'l2')).lower()
+    if mode not in LINK_MODES:
+        return None
+    if isinstance(raw.get('port_id', -1), bool):
+        return None
+    try:
+        port_id = int(raw.get('port_id', -1))
+    except (TypeError, ValueError):
+        return None
+    via = raw.get('via', []) or []
+    if not isinstance(via, (list, tuple)) or len(via) > 7:
+        return None
+    via = [str(v).strip().upper() for v in via]
+    if not all(_CALL_RE.match(v) for v in via):
+        return None
+    if mode == 'l2' and port_id < 0:
+        return None
+    return {'name': name, 'call': call, 'mode': mode, 'port_id': port_id, 'via': via,
+            'enabled': raw.get('enabled', True) is not False}
+
+
+def normalize_host_links(raw) -> list:
+    """ List of valid entries, at most MAX_HOST_LINKS, first entry of a name wins """
+    result, names = [], set()
+    for entry in raw if isinstance(raw, (list, tuple)) else []:
+        link = normalize_host_link(entry)
+        if link is None or link['name'] in names:
+            continue
+        names.add(link['name'])
+        result.append(link)
+        if len(result) >= MAX_HOST_LINKS:
+            break
+    return result
+
+
+def normalize_hostname(raw) -> str:
+    name = str(raw or '').strip().lower()
+    return name if _HOSTNAME_RE.match(name) else ''
+
+
+def _host_limits(raw) -> dict:
+    result = {}
+    if not isinstance(raw, dict):
+        return result
+    for key, (low, high) in HOST_LIMIT_RANGES.items():
+        value = raw.get(key)
+        if value is None or isinstance(value, bool):
+            continue
+        number = _int_in(value, low, high, None)
+        if number is not None:
+            result[key] = number
+    return result
+
+
 def normalize_converse_cfg(raw) -> dict:
     """ Config value -> a new, valid dict (defaults for missing or invalid values). """
     result = dict(raw) if isinstance(raw, dict) else {}
-    for key, default in getNew_converse_cfg().items():
-        low, high = LIMITS[key]
-        result[key] = _int_in(result.get(key, default), low, high, default)
+    defaults = getNew_converse_cfg()
+    for key, (low, high) in LIMITS.items():
+        result[key] = _int_in(result.get(key, defaults[key]), low, high, defaults[key])
+    result['host_enabled'] = result.get('host_enabled') is True
+    result['trace']        = result.get('trace') is True
+    result['hostname']     = normalize_hostname(result.get('hostname', ''))
+    result['host_links']   = normalize_host_links(result.get('host_links', []))
+    result['host_limits']  = _host_limits(result.get('host_limits', {}))
     return result

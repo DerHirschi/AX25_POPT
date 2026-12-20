@@ -156,6 +156,10 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self._flush()
         logger.info("Converse: shut down")
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def reopen(self):
         with self._lock:
             self._closed = False

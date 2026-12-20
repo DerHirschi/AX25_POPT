@@ -4,3 +4,37 @@
 @see CH
 Wechselt in den Converse-Modus dieses PoPT. Befehle dort beginnen mit '/':
 /L Kanäle, /U Teilnehmer im Kanal, /H Hilfe, /Q zurück in die CLI.
+CONVERS (ab CONVE) tut dasselbe: Ein TNN-Partner sendet es beim Aufbau
+eines Converse-Host-Links. Ein Alias CONVE, CONVER oder CONVERS wird
+dadurch verdeckt.
+CONV C, H, R und S (auch LINKS, HOST, RESTART, STATUS) sind Sysop-Befehle:
+ohne SYS-Login antworten sie 'Sysop login (SYS) required'.
+@sysop
+Host-Links zu anderen Converse-Hosts (TNN-Syntax):
+CONV C      Partner             CONV H [name]   Hostname
+CONV R      Neustart            CONV S [ON|OFF] Status / Hauptschalter
+@sub C
+@sysop
+CONV C                                Partner anzeigen: Weg, Zustand,
+                                      Versuche, nächster Versuch, Sperre
+CONV C <name> <call> <port> [via ..]  Partner über AX.25 anlegen/ändern
+CONV C <name> <call> L4               ... über NET/ROM
+CONV C <name> <call> ACCEPT           nur annehmen, nie selbst wählen
+CONV C <name> ON | OFF                Partner ein-/ausschalten
+CONV C - <name>                       Partner löschen
+Höchstens 10 Partner. Nur eingetragene Partner werden als Host verbunden.
+Beispiel:
+  CONV C md2xyz MD2XYZ 1 MD3ABC
+@sub H
+@sysop
+CONV H          zeigt den Hostnamen dieses Converse
+CONV H <name>   setzt ihn (4..9 Zeichen a-z 0-9 . -)
+CONV H -        zurück auf das Node-Rufzeichen
+@sub R
+@sysop
+CONV R hebt die Sperren aller Partner auf (z. B. nach 'loop detect') und
+wählt sofort neu, wie /restart bei TNN.
+@sub S
+@sysop
+CONV S          Host-Links an/aus, Hostname, SSID, offene Links, Sperren
+CONV S ON|OFF   Hauptschalter der Host-Links (ab Werk aus)

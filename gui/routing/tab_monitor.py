@@ -131,6 +131,8 @@ class MonitorTab(ttk.Frame):
         iid = self.table.selected()
         item = next((i for i in self._raw if str(i[0]) == iid), None)
         if item is None:
+            if not iid:                 # deselected (GUI-50): no old frame stays in the detail
+                self._detail.clear()
             return
         seq, ts, direction, call, port, frame, proto = item
         self._detail.set_text(f"#{seq} {fmt_clock(ts)} {direction} {call} P{port} {proto} "
