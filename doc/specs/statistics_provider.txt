@@ -145,7 +145,10 @@ Verlauf aus PortStatistic (Minutenzeilen, nur RX; Stunden-/Tagestabellen
 folgen mit S2b). Kennzahlen: frames, bytes (mit Header), payload, n_<Typ>,
 bytes_<Typ>, busy_pct (Bytes / (Baud/8 · Sekunden)), rej_ratio (REJ/I).
 Tabellen: types (Typ, Anzahl, Bytes, Anteil, Ø Größe), ports (Port, Frames,
-I, UI, Nutzdaten, Header, REJ, Belegung). snapshot().state['ports'][id]:
+I, UI, Nutzdaten, Header, REJ, Belegung). Entitäten = Ports (Auswahlleiste);
+Ansichten: Verkehr, Ports im Vergleich (Frames und Belegung je Port, Tabelle
+ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil
+(Summe der gewählten Ports). snapshot().state['ports'][id]:
 rx_bytes, tx_bytes, rx_frames, tx_frames (seit Start), busy_pct_10min,
 busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
 

@@ -117,6 +117,9 @@ Fixes:
   als 5 sind die ersten 5 vorgewählt), eine Linie je Link mit Band min–max, Marken für Ausfälle und
   Timeouts, Verteilung als Histogramm und Tagesprofil eines Links als Mittelwert. Die Routing-Daten liefert
   DEV-NetRom mit dem Anbieter 'routing'.
+- Statistik-Fenster, Ports: Auswertung je Port. Ports zum Anhaken, neue Ansicht „Ports im Vergleich“
+  (Frames und Belegung je Port, Port-Tabelle), Belegung und REJ-Anteil als eine Linie je Port. Die
+  Belegung in % mehrerer Ports wird jetzt gemittelt statt addiert.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des

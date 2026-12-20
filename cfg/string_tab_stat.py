@@ -116,8 +116,9 @@ _MCAST = {
     'stat_k_mcast_members': ('Mitglieder', 'Members', 'Leden'),
     'stat_k_mcast_learned': ('Gelernte Stationen', 'Learned stations', 'Geleerde stations'),
 }
-# DEV-Statistik S5 (link run times): window texts, DE/EN/NL
+# DEV-Statistik S5 (link run times, per port): window and port view texts, DE/EN/NL
 _S5 = {
+    'stat_v_port_compare': ('Ports im Vergleich', 'Ports compared', 'Poorten vergeleken'),
     'stat_win_entities': ('Auswahl:', 'Selection:', 'Selectie:'),
     'stat_win_all_entities': ('Alle', 'All', 'Alle'),
 }

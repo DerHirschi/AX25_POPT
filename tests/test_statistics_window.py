@@ -249,7 +249,7 @@ class TestPortViewsRender(unittest.TestCase):
         from gui.plots.statistic.panels import ChartPanel, TablePanel
         self.win.model.set_compare('prev')
         views = [v['id'] for v in self.win.model.describe('ports')['views']]
-        self.assertEqual(views, ['traffic', 'load', 'quality', 'profile'])
+        self.assertEqual(views, ['traffic', 'ports', 'load', 'quality', 'profile'])
         for view in views:
             self.win.model.select('ports', view)
             self.assertTrue(self.pump(lambda: self.win._pending == 0), view)
@@ -266,6 +266,21 @@ class TestPortViewsRender(unittest.TestCase):
                 else:
                     self.assertIsInstance(widget, TablePanel)
                     self.assertTrue(widget.tree.tree.get_children(''), (view, idx))
+
+    def test_ports_compared_one_line_per_port_and_selection(self):
+        self.win.model.select('ports', 'ports')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
+        self.assertEqual(sorted(self.win._ent_vars), ['0', '1'])            # 2 ports: no preselection
+        self.assertIsNone(self.win.model.entities())
+        lines = [ln.get_label() for ln in self.win._widgets[0].fig.axes[0].get_lines()]
+        self.assertEqual(lines, ['0 DW', '1 AXIP'])
+        self.win._ent_vars['1'].set(False)
+        self.win._entities_toggled()
+        self.assertEqual(self.win.model.entities(), ['0'])
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        self.assertEqual([ln.get_label() for ln in self.win._widgets[0].fig.axes[0].get_lines()], ['0 DW'])
+        rows = [self.win._widgets[2].tree.tree.item(i, 'values')[0] for i in self.win._widgets[2].tree.tree.get_children('')]
+        self.assertTrue(all(not str(r).startswith('1') for r in rows), rows)
 
     def test_view_change_disposes_charts(self):
         from unittest.mock import patch
