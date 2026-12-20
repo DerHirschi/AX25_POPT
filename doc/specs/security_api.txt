@@ -179,6 +179,10 @@ Grundregeln
           → je Leitung level empty|half|full (was das System täte; protocol_probe
           zählt nicht für „full“), alarm calm|busy|alert, Zahlen, Satz;
           system_state(snap) für den Mittelknoten; SecurityWindow.open_events(service).
+      Statistik-Anbieter 'security' (core/security/stat_provider.py, im zentralen
+          Statistikfenster): Reihen Stunde/Tag aus den Stundensätzen, Tabellen,
+          Kacheln, Marken (Sperre/Alarm); Hosts nur mask_host; Zustand „jetzt“
+          nur für Zeiträume, die jetzt enden. Abstimmung mit DEV-Statistik.
       sec.load_archive(name, since, until=None, match=None)   blockiert! nur
           im Hintergrund-Thread; name = 'events' | 'hours' | 'actions'
       sec.admin   → Konfiguration, Regeln, Schutzliste, Whitelists

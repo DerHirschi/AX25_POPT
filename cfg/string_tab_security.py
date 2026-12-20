@@ -3374,6 +3374,61 @@ _OTHER = {
 }
 
 
+# Statistics provider 'security' (core/security/stat_provider.py) in the central statistics window:
+# DE, EN, NL (agreed with DEV-Statistik); the other languages use EN.
+_STAT = {
+    'stat_area_security': ('Sicherheit', 'Security', 'Beveiliging'),
+    'stat_sec_down': ('Sicherheitssystem läuft nicht', 'security system not running', 'beveiligingssysteem draait niet'),
+    'stat_m_sec_events': ('Ereignisse', 'Events', 'Gebeurtenissen'),
+    'stat_m_sec_connects': ('Verbindungen', 'Connections', 'Verbindingen'),
+    'stat_m_sec_ev_garbage': ('Datenmüll', 'Garbage', 'Rommel'),
+    'stat_m_sec_ev_probe': ('Abtasten', 'Probing', 'Aftasten'),
+    'stat_m_sec_ev_login': ('Fehl-Logins', 'Failed logins', 'Mislukte logins'),
+    'stat_m_sec_ev_flood': ('Flut', 'Flood', 'Vloed'),
+    'stat_m_sec_ev_calls': ('Rufzeichen-Sperre', 'Call block', 'Roepnaamblokkade'),
+    'stat_m_sec_ev_knock': ('Anklopfen Gesperrter', 'Banned knocking', 'Geblokkeerden kloppen aan'),
+    'stat_m_sec_ev_other': ('Sonstige', 'Other', 'Overig'),
+    'stat_m_sec_bans': ('Sperren', 'Bans', 'Blokkades'),
+    'stat_m_sec_unbans': ('Aufhebungen', 'Unbans', 'Opheffingen'),
+    'stat_m_sec_alerts': ('Alarme', 'Alerts', 'Alarmen'),
+    'stat_m_sec_banned_hits': ('Abgewiesene Pakete', 'Refused packets', 'Geweigerde pakketten'),
+    'stat_m_sec_tx_blocked': ('Nicht gesendet (gesperrt)', 'Not sent (banned)', 'Niet verzonden (geblokkeerd)'),
+    'stat_t_sec_kinds': ('Ereignisarten', 'Event kinds', 'Soorten gebeurtenissen'),
+    'stat_t_sec_services': ('Dienste', 'Services', 'Diensten'),
+    'stat_t_sec_top_hosts': ('Häufigste Hosts (maskiert)', 'Top hosts (masked)', 'Meest voorkomende hosts (gemaskeerd)'),
+    'stat_t_sec_ban_rules': ('Sperren je Regel', 'Bans per rule', 'Blokkades per regel'),
+    'stat_t_sec_traffic': ('Traffic je Dienst (seit Start)', 'Traffic per service (since start)',
+                           'Verkeer per dienst (sinds start)'),
+    'stat_c_sec_kind': ('Art', 'Kind', 'Soort'),
+    'stat_c_sec_group': ('Gruppe', 'Group', 'Groep'),
+    'stat_c_sec_n': ('Anzahl', 'Count', 'Aantal'),
+    'stat_c_sec_share': ('Anteil', 'Share', 'Aandeel'),
+    'stat_c_sec_service': ('Dienst', 'Service', 'Dienst'),
+    'stat_c_sec_events': ('Ereignisse', 'Events', 'Gebeurtenissen'),
+    'stat_c_sec_connects': ('Verbindungen', 'Connections', 'Verbindingen'),
+    'stat_c_sec_alerts': ('Alarme', 'Alerts', 'Alarmen'),
+    'stat_c_sec_bans': ('Sperren', 'Bans', 'Blokkades'),
+    'stat_c_sec_host': ('Host', 'Host', 'Host'),
+    'stat_c_sec_banned': ('Jetzt gesperrt', 'Banned now', 'Nu geblokkeerd'),
+    'stat_c_sec_rule': ('Regel', 'Rule', 'Regel'),
+    'stat_c_sec_permanent': ('Davon dauerhaft', 'Of these permanent', 'Waarvan permanent'),
+    'stat_c_sec_port': ('Port', 'Port', 'Poort'),
+    'stat_c_sec_proto': ('Protokoll', 'Protocol', 'Protocol'),
+    'stat_c_sec_rx': ('Empfangen', 'Received', 'Ontvangen'),
+    'stat_c_sec_tx': ('Gesendet', 'Sent', 'Verzonden'),
+    'stat_c_sec_packets': ('Pakete', 'Packets', 'Pakketten'),
+    'stat_v_sec_overview': ('Überblick', 'Overview', 'Overzicht'),
+    'stat_v_sec_services': ('Dienste', 'Services', 'Diensten'),
+    'stat_v_sec_bans': ('Sperren', 'Bans', 'Blokkades'),
+    'stat_v_sec_profile': ('Tagesprofil', 'Daily profile', 'Dagprofiel'),
+    'stat_k_sec_bans_active': ('Aktive Sperren', 'Active bans', 'Actieve blokkades'),
+    'stat_k_sec_events': ('Ereignisse', 'Events', 'Gebeurtenissen'),
+    'stat_k_sec_alerts': ('Alarme', 'Alerts', 'Alarmen'),
+    'stat_e_sec_ban': ('Sperre', 'Ban', 'Blokkade'),
+    'stat_e_sec_alert': ('Alarm', 'Alert', 'Alarm'),
+}
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
@@ -3381,6 +3436,8 @@ def _build() -> dict:
         if len(other) != 9:
             other = (en,) * 9
         table[key] = (de, en) + other
+    for key, (de, en, nl) in _STAT.items():
+        table[key] = (de, en, nl) + (en,) * 8
     return table
 
 

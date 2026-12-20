@@ -435,6 +435,9 @@ Neue Implementierungen / Funktionen:
 - Sicherheit: neue Regel "cmd_probe" – unbekannte oder nicht erlaubte Konsolen-Befehle (aus dem
   Befehlslog, ohne Argumente) zählen als Ereignis des Dienstes "cli"; 20 in 10 Minuten = Meldung
   (ab Werk nur melden).
+- Statistik: neuer Bereich "Sicherheit" im Statistikfenster – Ereignisse je Gruppe und je Dienst,
+  Verbindungen, Sperren, Alarme, Tagesprofil, Tabellen (Ereignisarten, Dienste, Sperren je Regel,
+  häufigste Hosts nur maskiert, Traffic). Nur für den Sysop.
 - Sicherheit: Der MCast-Server meldet sich beim Sicherheitssystem an; das Systemschema zeigt seine
   Schutzleitung auch ohne Ereignisse.
 - Sicherheit: Reiter "Schema" im Sicherheitsfenster (nach "Übersicht"): Systemschema mit den
