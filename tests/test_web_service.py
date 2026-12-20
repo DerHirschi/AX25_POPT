@@ -1,0 +1,134 @@
+""" DEV-Web W2b: start/stop of the web areas inside PoPT (web/service.py). """
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+
+import unittest
+from types import SimpleNamespace
+
+from web import register, service
+from web.server import WebListener
+from web.service import SYS_NOT_BUILT, WebService, start_web, stop_web
+from tests.test_web_bbs_facade import RefDB
+from tests.test_web_register import MemAccounts
+from tests.test_web_server import FakeSec, LOCAL, make_hook
+
+
+def factory(area, area_cfg):
+    cfg = dict(area_cfg)
+    cfg['port'] = 0
+    return WebListener(area, cfg, security=make_hook(area, FakeSec()))
+
+
+class Cfg:
+    def __init__(self, **areas):
+        self.value = areas
+
+    def __call__(self):
+        return self.value
+
+
+class TestWebService(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(register.set_active, None)
+
+    def make(self, cfg, **kw):
+        kw.setdefault('accounts', MemAccounts())
+        svc = WebService(get_cfg=cfg, listener_factory=factory, **kw)
+        self.addCleanup(svc.stop)
+        return svc
+
+    def test_default_nothing_listens(self):
+        svc = self.make(Cfg())
+        self.assertEqual(svc.start(), {'bbs': 'off', 'sys': 'off'})
+        self.assertEqual(svc.listeners, {})
+        self.assertIsNone(register.get_active())
+        self.assertFalse(svc.status()['bbs']['running'])
+
+    def test_bbs_runs_sys_waits_for_w4(self):
+        svc = self.make(Cfg(bbs={'enabled': True, 'host': LOCAL}, sys={'enabled': True, 'host': LOCAL}))
+        result = svc.start()
+        self.assertEqual(result['bbs'], '')
+        self.assertEqual(result['sys'], SYS_NOT_BUILT)
+        self.assertNotIn('sys', svc.listeners)
+        self.assertIs(register.get_active(), svc.apis['bbs'].registrations)
+        status = svc.status()['bbs']
+        self.assertTrue(status['running'])
+        self.assertEqual(status['address'][0], LOCAL)
+        svc.stop()
+        self.assertIsNone(register.get_active())
+        self.assertEqual(svc.status()['bbs'], {'running': False, 'address': None, 'sessions': 0, 'problem': 'off'})
+
+    def test_refused_start_keeps_reason(self):
+        svc = self.make(Cfg(bbs={'enabled': True, 'host': '192.0.2.1'}))     # no TLS, no proxy
+        problem = svc.start()['bbs']
+        self.assertIn('TLS', problem)
+        self.assertEqual(svc.listeners, {})
+        self.assertIsNone(register.get_active())
+
+    def test_apply_restarts_changed_area_only(self):
+        cfg = Cfg(bbs={'enabled': True, 'host': LOCAL})
+        svc = self.make(cfg)
+        svc.start()
+        first = svc.listeners['bbs']
+        svc.apply()
+        self.assertIs(svc.listeners['bbs'], first)                   # unchanged: sessions stay
+        cfg.value = {'bbs': {'enabled': True, 'host': LOCAL, 'idle_minutes': 30}}
+        svc.apply()
+        self.assertIsNot(svc.listeners['bbs'], first)
+        self.assertIsNone(first.server)
+        cfg.value = {'bbs': {'enabled': False}}
+        self.assertEqual(svc.apply()['bbs'], 'off')
+        self.assertEqual(svc.listeners, {})
+
+    def test_registration_switches_from_config(self):
+        svc = self.make(Cfg(bbs={'enabled': True, 'host': LOCAL, 'reg_radio': False, 'reg_approve': False}))
+        svc.start()
+        reg = svc.apis['bbs'].registrations
+        self.assertFalse(reg.enabled)
+        self.assertFalse(reg.approve)
+
+    def test_facade_from_core_database(self):
+        cfg = Cfg(bbs={'enabled': True, 'host': LOCAL})
+        svc = self.make(cfg, popt_core=SimpleNamespace(get_database=RefDB))
+        svc.start()
+        self.assertIsNotNone(svc.apis['bbs'].facade)
+        svc.stop()
+        old_db = SimpleNamespace(get_database=lambda: SimpleNamespace(bbs_get_l_to=None))   # DEV-DB queries missing
+        svc = self.make(cfg, popt_core=old_db)
+        svc.start()
+        self.assertIsNone(svc.apis['bbs'].facade)                    # mailbox answers 503, login still works
+        svc.stop()
+        svc = self.make(cfg, popt_core=None)
+        svc.start()
+        self.assertIsNone(svc.apis['bbs'].facade)
+
+
+class TestCoreHook(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(stop_web)
+        self.addCleanup(register.set_active, None)
+
+    def test_never_raises(self):
+        def broken():
+            raise RuntimeError('config broken')
+        svc = start_web(None, get_cfg=broken, listener_factory=factory)
+        self.assertIs(service.get_web_service(), svc)
+        self.assertEqual(svc.listeners, {})
+        stop_web()
+        self.assertIsNone(service.get_web_service())
+        stop_web()                                                   # twice is fine
+
+    def test_start_stop(self):
+        svc = start_web(None, get_cfg=Cfg(bbs={'enabled': True, 'host': LOCAL}), listener_factory=factory,
+                        accounts=MemAccounts())
+        self.assertTrue(svc.status()['bbs']['running'])
+        self.assertIs(start_web(None), svc)                          # one service per PoPT
+        listener = svc.listeners['bbs']
+        stop_web()
+        self.assertIsNone(listener.server)
+
+    def test_without_config_section(self):
+        self.assertIsInstance(service._config_web_cfg(), dict)
+
+
+if __name__ == '__main__':
+    unittest.main()

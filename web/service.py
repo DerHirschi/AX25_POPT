@@ -1,0 +1,224 @@
+"""
+Start and stop of the web interface inside PoPT (DEV-Web W2b; PLAN_WEB §3.2, §3.9).
+
+The core hooks in with two calls (DEV-Core, after its approval):
+    start_web(popt_core)    at the end of the core start (security system already running)
+    stop_web()              at the beginning of the core shutdown
+Nothing else of PoPT is changed here. Without the config section 'web' (DEV-Config) or with every
+area off - the default - nothing listens and nothing is imported beyond this module.
+
+Per area (cfg['bbs'], cfg['sys']):
+    enabled False           -> not started ('off')
+    start_problem(...)      -> not started, the reason is logged and kept in status()
+    'sys'                   -> not started before C2 (W4): 'System-Web comes with W4'
+The BBS area gets the BBS API (api_bbs.py): accounts from the user DB, mailbox through the read
+facade on the PoPT database (DEV-DB queries; missing queries -> mailbox routes answer 503).
+
+Thread model: the listeners run their own threads (server.py). start/stop/apply are called from
+the core or the GUI; a lock keeps them apart.
+"""
+import threading
+
+from cfg.logger_config import logger
+
+AREAS = ('bbs', 'sys')
+SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
+FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
+
+
+def _config_web_cfg() -> dict:
+    """ Section 'web' of POPT_CFG (DEV-Config, cfg/web_cfg.py); {} while it does not exist. """
+    try:
+        from cfg.popt_config import POPT_CFG
+    except ImportError:         # pragma: no cover
+        return {}
+    getter = getattr(POPT_CFG, 'get_web_cfg', None)
+    if getter is None:
+        return {}
+    try:
+        cfg = getter()
+    except Exception as ex:
+        logger.error(f'Web: config section web not readable: {ex}')
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def _area_cfg(cfg: dict, area: str) -> dict:
+    raw = cfg.get(area) if isinstance(cfg, dict) else None
+    return raw if isinstance(raw, dict) else {}
+
+
+class WebService:
+    """ get_cfg: callable -> {'bbs': {...}, 'sys': {...}}; popt_core: for the database (facade);
+    accounts/facade/notify: injected in tests (None = the real ones). """
+
+    def __init__(self, popt_core=None, get_cfg=None, accounts=None, facade=None, notify=None,
+                 listener_factory=None):
+        self.popt_core = popt_core
+        self._get_cfg = get_cfg or _config_web_cfg
+        self._accounts = accounts
+        self._facade = facade
+        self._notify = notify
+        self._listener_factory = listener_factory
+        self._lock = threading.RLock()
+        self.listeners = {}         # area -> WebListener (running)
+        self.problems = {}          # area -> '' | 'off' | reason
+        self.apis = {}              # area -> API object
+        self._cfg = {}
+
+    # ------------------------------------------------------------------ parts
+    def _new_listener(self, area: str, area_cfg: dict):
+        if self._listener_factory is not None:
+            return self._listener_factory(area, area_cfg)
+        from web.server import WebListener
+        return WebListener(area, area_cfg)
+
+    def _facade_for_bbs(self):
+        if self._facade is not None:
+            return self._facade
+        get_db = getattr(self.popt_core, 'get_database', None)
+        if get_db is None:
+            return None
+        try:
+            db = get_db()
+        except Exception as ex:
+            logger.warning(f'Web: no database for the BBS mailbox: {ex}')
+            return None
+        missing = [q for q in FACADE_QUERIES if not callable(getattr(db, q, None))]
+        if db is None or missing:
+            logger.warning('Web: BBS mailbox not available (database queries missing: %s)' % ', '.join(missing))
+            return None
+        from bbs.bbs_web_facade import BbsWebFacade
+        return BbsWebFacade(db)
+
+    def _install(self, area: str, listener):
+        if area == 'bbs':
+            from web.api_bbs import install_bbs_api
+            self.apis[area] = install_bbs_api(listener, self._accounts, self._facade_for_bbs(), self._notify)
+
+    # ------------------------------------------------------------------ control
+    def start(self) -> dict:
+        """ Starts every enabled area that is not running. -> area -> '' (running) | 'off' | reason """
+        with self._lock:
+            self._cfg = self._get_cfg() or {}
+            for area in AREAS:
+                if area not in self.listeners:
+                    self._start_area(area)
+            return dict(self.problems)
+
+    def _start_area(self, area: str):
+        area_cfg = _area_cfg(self._cfg, area)
+        if area_cfg.get('enabled') is not True:
+            self.problems[area] = 'off'
+            return
+        if area == 'sys':
+            self.problems[area] = SYS_NOT_BUILT
+            logger.info(f'Web: {SYS_NOT_BUILT}, not started')
+            return
+        try:
+            listener = self._new_listener(area, area_cfg)
+            self._install(area, listener)
+            problem = listener.start()
+        except Exception as ex:
+            logger.error(f'Web {area}: start failed: {ex}')
+            problem = f'start failed: {ex}'
+            listener = None
+        if problem:
+            self.problems[area] = problem
+            self.apis.pop(area, None)
+            if area == 'bbs':
+                self._unset_registrations()
+            return
+        self.listeners[area] = listener
+        self.problems[area] = ''
+
+    def stop(self):
+        with self._lock:
+            for area in list(self.listeners):
+                self._stop_area(area)
+
+    def _stop_area(self, area: str):
+        listener = self.listeners.pop(area, None)
+        self.apis.pop(area, None)
+        if area == 'bbs':
+            self._unset_registrations()
+        if listener is None:
+            return
+        try:
+            listener.stop()
+        except Exception as ex:
+            logger.error(f'Web {area}: stop failed: {ex}')
+        self.problems[area] = 'off'
+
+    @staticmethod
+    def _unset_registrations():
+        from web import register
+        register.set_active(None)
+
+    def apply(self) -> dict:
+        """ After a config change (GUI): areas whose settings changed are restarted, others keep
+        running (their sessions stay). -> like start() """
+        with self._lock:
+            new = self._get_cfg() or {}
+            for area in AREAS:
+                if _area_cfg(new, area) != _area_cfg(self._cfg, area):
+                    self._stop_area(area)
+                    self.problems.pop(area, None)
+            self._cfg = new
+            for area in AREAS:
+                if area not in self.listeners:
+                    self._start_area(area)
+            return dict(self.problems)
+
+    def status(self) -> dict:
+        """ For the GUI and the sysop: per area running, address, sessions, problem. """
+        with self._lock:
+            ret = {}
+            for area in AREAS:
+                listener = self.listeners.get(area)
+                ret[area] = {
+                    'running': listener is not None,
+                    'address': list(listener.address) if listener is not None and listener.address else None,
+                    'sessions': len(listener.sessions) if listener is not None else 0,
+                    'problem': self.problems.get(area, 'off'),
+                }
+            return ret
+
+
+# ---------------------------------------------------------------------- core hook
+_SERVICE = None
+_SERVICE_LOCK = threading.Lock()
+
+
+def start_web(popt_core=None, **kwargs) -> WebService:
+    """ Called once by the core after the security system started. Never raises. """
+    global _SERVICE
+    with _SERVICE_LOCK:
+        if _SERVICE is None:
+            _SERVICE = WebService(popt_core, **kwargs)
+        service = _SERVICE
+    try:
+        result = service.start()
+    except Exception as ex:         # the web must never stop PoPT from starting
+        logger.error(f'Web: start failed: {ex}')
+        return service
+    for area, problem in result.items():
+        if problem and problem != 'off':
+            logger.warning(f'Web {area}: not started: {problem}')
+    return service
+
+
+def stop_web():
+    global _SERVICE
+    with _SERVICE_LOCK:
+        service, _SERVICE = _SERVICE, None
+    if service is not None:
+        try:
+            service.stop()
+        except Exception as ex:
+            logger.error(f'Web: stop failed: {ex}')
+
+
+def get_web_service():
+    with _SERVICE_LOCK:
+        return _SERVICE
