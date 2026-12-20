@@ -11,6 +11,17 @@ PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände änder
 PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
 CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
+# U17: levels the rights editor must not delete or rename (every fallback ends there)
+PROTECTED_LEVELS = ('guest',)
+
+
+def level_edit_error(level: str, default_level: str, delete: bool) -> str:
+    """ Why a level must not be renamed/deleted in the rights editor: string-tab key, '' = allowed. """
+    if level in PROTECTED_LEVELS:
+        return 'error_level_guest_protected'
+    if delete and level == default_level:
+        return 'error_delete_standard_level'
+    return ''
 
 
 def merge_routing_cmds(rights: dict) -> bool:

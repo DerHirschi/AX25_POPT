@@ -398,3 +398,18 @@ class UserDBViewTest(TmpDataDirMixin, unittest.TestCase):
         self.db.search('MD')
         self.db.save_data()
         self.assertEqual(self.read_bytes('data/UserDB.json'), before)
+
+
+class UserDBRightLevelTest(TmpDataDirMixin, unittest.TestCase):
+    """ U18: the rights editor shows which entries a rename/delete touches. """
+
+    def test_rename_returns_changed_calls_and_lists_by_level(self):
+        db = _new_db()
+        for call, rights in (('MD1ABC', 'friends'), ('MD2ABC', 'friends'), ('MD3ABC', 'basic'),
+                             ('MD4ABC', {'no_login': []})):
+            db.get_entry(call, add_new=True).rights = rights
+        self.assertEqual(db.get_calls_by_right_level('friends'), ['MD1ABC', 'MD2ABC'])
+        self.assertEqual(db.rename_right_level('friends', 'pals'), ['MD1ABC', 'MD2ABC'])
+        self.assertEqual(db.get_calls_by_right_level('pals'), ['MD1ABC', 'MD2ABC'])
+        self.assertEqual(db.get_calls_by_right_level('friends'), [])
+        self.assertEqual(db.rename_right_level('nothing', 'x'), [])

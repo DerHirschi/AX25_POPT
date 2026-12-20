@@ -629,12 +629,22 @@ class UserDB:
     ##########################################
     # Rechte
     @_locked
-    def rename_right_level(self, old_level_name: str, new_level_name: str):
+    def rename_right_level(self, old_level_name: str, new_level_name: str) -> list:
+        """ Sets every entry with the old level to the new one; returns the changed calls (U18). """
+        changed = []
         for call, db_entry in self.db.items():
             db_entry: Client
             if isinstance(db_entry.rights, str):
                 if db_entry.rights == old_level_name:
                     db_entry.rights = new_level_name
+                    changed.append(call)
+        return sorted(changed)
+
+    @_locked
+    def get_calls_by_right_level(self, level_name: str) -> list:
+        """ Calls whose entry has this rights level (U18: shown before a level is deleted). """
+        return sorted(call for call, ent in self.db.items()
+                      if isinstance(getattr(ent, 'rights', None), str) and ent.rights == level_name)
 
     ##########################################
     # ============================================
