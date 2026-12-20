@@ -98,8 +98,8 @@ _DE_EN = {
                         'PoPT connectet {} über Port {}.',
                         'Port {} (TNC {} internal): new ports {} (PoPT side) and {} (TNC side) created. '
                         'PoPT connects {} over port {}.'),
-    'pset_intern_peer': ('Gegenport (intern, ohne Funk):', 'Other port (internal, no radio):'),
-    'pset_intern_err_peer': ('Nummer des anderen INTERN-Ports angeben', 'give the number of the other INTERN port'),
+    't2e_intern_peer': ('Gegenport (intern, ohne Funk):', 'Other port (internal, no radio):'),
+    't2e_intern_err_peer': ('Nummer des anderen INTERN-Ports angeben', 'give the number of the other INTERN port'),
     # PRIO 35: TNC terminal window
     't2e_term_title': ('TNC-Terminal', 'TNC terminal'),
     't2e_term_open': ('Terminal öffnen', 'Open terminal'),

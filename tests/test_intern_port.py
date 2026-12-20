@@ -165,12 +165,12 @@ class TestSettingsModel(unittest.TestCase):
         self.assertEqual(model.connection_values('intern', new), (str(B), ''))
         for bad in ('', 'x', str(A)):
             _new, errors = model.collect(cfg, dict(form, param1=bad))
-            self.assertIn(('param1', 'pset_intern_err_peer', ()), errors, bad)
+            self.assertIn(('param1', 't2e_intern_err_peer', ()), errors, bad)
 
     def test_texts(self):
         from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
         from gui.settings.port_settings import model
-        for key in model.PARAM_LABELS['intern'] + ('pset_intern_err_peer',):
+        for key in model.PARAM_LABELS['intern'] + ('t2e_intern_err_peer',):
             if key:
                 self.assertIn(key, STR_TABLE_TNC2EMU)
 

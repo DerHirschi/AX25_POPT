@@ -66,7 +66,7 @@ PARAM_LABELS = {
     'axip':    ('address', 'pset_udp_port'),
     'serial':  ('pset_serial_dev', 'pset_serial_baud'),
     'kernel':  ('pset_interface', ''),
-    'intern':  ('pset_intern_peer', ''),
+    'intern':  ('t2e_intern_peer', ''),
     'tnc_emu': ('address', 'pset_tcp_port'),
     'telnet':  ('tn_bind', 'pset_tcp_port'),
     **{kind: mesh_model.PARAM_LABELS for kind in mesh_model.KINDS},
@@ -340,7 +340,7 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         # T11: param1 = port number of the other side of the pair; no address, no KISS
         peer = _int(param1)
         if peer is None or peer < 0 or peer == cfg.get('parm_PortNr', -1):
-            errors.append(('param1', 'pset_intern_err_peer', ()))
+            errors.append(('param1', 't2e_intern_err_peer', ()))
         new['parm_intern_peer'] = peer if peer is not None else -1
         new['parm_PortParm'] = ('', 0)
         new['parm_kiss_is_on'] = False
