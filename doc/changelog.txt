@@ -46,6 +46,13 @@ Fixes:
   beim Auswählen großer Dateien nicht mehr. Abbruch, Pause und Wartezeit im FT-Manager führt der Port-Thread
   aus (vorher griff die Oberfläche direkt in die laufende Übertragung ein). Eine nicht lesbare Datei beendet
   den Versand mit Log-Eintrag statt mit einer Ausnahme.
+- Dateiübertragung: Eine Übertragung ohne Fortschritt wird nach 10 Minuten abgebrochen (ft_cfg
+  activity_timeout_s, 0 = nie). Als Fortschritt zählt auch, wenn der Sendepuffer auf einer langsamen Strecke
+  kleiner wird. Pausierte Übertragungen laufen nicht ab.
+- Dateiempfang AutoBIN: Die Prüfsumme aus der Kopfzeile wird jetzt verglichen. Passt sie nicht, bleibt die Datei
+  als „<name>.part“ liegen und es gibt einen Log-Eintrag (vorher bekam eine beschädigte Datei den endgültigen Namen).
+- Dateiübertragung: Statt Konsolenausgaben schreibt YAPP/AutoBIN jetzt Log-Zeilen mit Port, Kanal und
+  Rufzeichen. Protokollfehler der Gegenstation erscheinen als Warnung statt als Fehler.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

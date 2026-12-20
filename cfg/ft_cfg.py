@@ -23,6 +23,9 @@ rx_batch_max_files  files per transfer session (YAPP sends several files after o
 rx_batch_max_kb     KiB per transfer session, 0 = no limit besides rx_max_size_kb per file
 rx_part_keep_days   '.part' files of aborted transfers older than this are removed, 0 = keep
 rx_part_max         at most this many '.part' files are kept (oldest removed first), 0 = no limit
+activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
+                    Progress: data received, data handed to the link, the link's send buffer shrinking.
+                    Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not part of the config export/import (cfg_transfer RUNTIME_SUBKEYS)
 
@@ -57,6 +60,7 @@ def getNew_ft_cfg() -> dict:
         rx_part_keep_days=14,
         rx_part_max=50,
         rx_dir='',
+        activity_timeout_s=600,
     )
 
 
@@ -115,6 +119,7 @@ def normalize_ft_cfg(raw) -> dict:
     ret['rx_batch_max_kb'] = _int(raw.get('rx_batch_max_kb'), default['rx_batch_max_kb'], 0, MAX_SIZE_KB)
     ret['rx_part_keep_days'] = _int(raw.get('rx_part_keep_days'), default['rx_part_keep_days'], 0, 3650)
     ret['rx_part_max'] = _int(raw.get('rx_part_max'), default['rx_part_max'], 0, 10000)
+    ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']
     return ret

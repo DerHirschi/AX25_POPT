@@ -1,4 +1,5 @@
 from cfg.logger_config import logger
+from cfg.log_helpers import fmt_hex, safe_text
 from fnc.crc_fnc import get_crc
 from ax25.ax25_ft.ft_rx_guard import REASON_HEADER, REASON_SIZE
 
@@ -230,25 +231,26 @@ class Yapp(object):
             self.yapp_tx('SI')
     """
 
+    def _tag(self) -> str:
+        return self.ft_class.ft_root.log_prefix()
+
     def check_init(self):
         if not self.ft_class.ft_root.ft_tx_buf:
-            print("Yapp INIT Check - NO ft_class.ft_root.ft_tx_buf")
-            logger.error("Yapp INIT Check - NO ft_class.ft_root.ft_tx_buf")
+            logger.warning(f"{self._tag()} nothing to send (empty file)")
             return False
         if not self.file_name:
-            print("Yapp INIT Check - NO file_name")
-            logger.error("Yapp INIT Check - NO file_name")
+            logger.warning(f"{self._tag()} no file name")
             return False
         return True
 
     def done(self):
-        print(f"Yapp done - self.TX: {self.TX}")
+        logger.debug(f"{self._tag()} YAPP done, state={self.state}")
         self.Done = True
         # self.ft_class.close_file()
 
     def abort(self):
         self.ft_class.close_file()
-        print(f"Yapp abort - self.TX: {self.TX}")
+        logger.debug(f"{self._tag()} YAPP aborted, state={self.state}")
         self.Done = True
         # self.e = True
         self.ft_class.abort = True
@@ -312,10 +314,10 @@ class Yapp(object):
                         # STATES EXEC
                         res = self.exec_state_tab()
                         if not res:
-                            print("Yapp State Tab no results")
-                            logger.error("Yapp State Tab no results")
-                            logger.error(f"data_in: {data_in}")
-                            logger.error(f"rx_pack_buff: {self.rx_pack_buff}")
+                            # the peer sent a packet that does not fit the state: protocol violation
+                            logger.warning(f"{self._tag()} YAPP packet {self.rx_pac_type} not expected "
+                                           f"in state {self.state}, transfer aborted")
+                            logger.debug(f"{self._tag()} YAPP rx_pack_buff={fmt_hex(self.rx_pack_buff)}")
                             self.e = True
                             self.rx_pack_buff = self.rx_pack_buff[1:]
                             self.exec_abort()
@@ -327,21 +329,16 @@ class Yapp(object):
                             self.rx_pac_len = len(self.rx_pack_buff)
                             return
                     else:
-                        print("Yapp pack decoding Error")
-                        logger.error("Yapp pack decoding Error")
-                        logger.error(f"data_in: {data_in}")
-                        logger.error(f"rx_pack_buff: {self.rx_pack_buff}")
-                        logger.error(f"state: {self.state}")
+                        logger.warning(f"{self._tag()} YAPP packet not decodable in state {self.state}, "
+                                       f"transfer aborted")
+                        logger.debug(f"{self._tag()} YAPP rx_pack_buff={fmt_hex(self.rx_pack_buff)}")
                         self.e = True
                         self.rx_pack_buff = self.rx_pack_buff[1:]
                         self.exec_abort()
                         return
                 else:
-                    print("Yapp pack not Found")
-                    #logger.error("Yapp pack not Found")
-                    #logger.error(f"data_in: {data_in}")
-                    #logger.error(f"rx_pack_buff: {self.rx_pack_buff}")
-                    #self.e = True
+                    logger.debug(f"{self._tag()} YAPP unknown packet type, byte skipped: "
+                                 f"{fmt_hex(self.rx_pack_buff[:8])}")
                     self.rx_pack_buff = self.rx_pack_buff[1:]
                     #self.exec_abort()
                     #return
@@ -361,7 +358,7 @@ class Yapp(object):
         else:
             # Receive File
             if self.state not in self.rx_state_table:
-                print(f"YAPP RX NOT STATE: {self.state}")
+                logger.debug(f"{self._tag()} YAPP RX: no state table for state {self.state}")
                 return False
             #print(f"YAPP RX self.rx_pac_type: {self.rx_pac_type}")
             # resp, self.state = self.rx_state_table[self.state].get(self.rx_pac_type, ('CN', 'CW'))
@@ -597,8 +594,7 @@ class Yapp(object):
         if not self.ft_class.ft_root.ft_tx_buf:
             self.state = 'SE'
         if self.YappC or self.Resume:
-            print(f"Yapp DT data: {data}")
-            print(f"Yapp DT CRC: {checksum}")
+            logger.debug(f"{self._tag()} YAPP DT len={len(data)} crc={checksum}")
             return self.build_frame(pack_typ=b'\x02', data=data) + hex(checksum).encode()
         return self.build_frame(pack_typ=b'\x02', data=data)
 
@@ -615,7 +611,6 @@ class Yapp(object):
             data = self.rx_pack_buff[2:self.rx_pac_len]
             self.ft_class.ft_root.can_rnr = True
             if self.YappC or self.Resume:
-                print("YAPP C DT DEC !!!!")
                 self.rx_pac_len = pac_len + 2           # TODO + 1 if 8 Bit CRC
                 chk_sum = self.rx_pack_buff[pac_len: self.rx_pac_len]
                 calc_chk_sum = get_crc(data)
@@ -625,10 +620,9 @@ class Yapp(object):
                     # print(f"Yapp get data: {data}")
                     return 'DT'
                 else:
-                    logger.error(f"Yapp CRC-Error: chk_sum: {chk_sum} | calc_chk_sum: {calc_chk_sum}")
-                    print(f"Yapp CRC-Error: chk_sum: {chk_sum} | calc_chk_sum: {calc_chk_sum}")
-                    logger.error(f"Yapp CRC-Error: self.rx_pack_buff {self.rx_pack_buff} | hex: {self.rx_pack_buff.hex()}")
-                    print(f"Yapp CRC-Error: self.rx_pack_buff {self.rx_pack_buff} | hex: {self.rx_pack_buff.hex()}")
+                    logger.warning(f"{self._tag()} YAPP-C DT checksum mismatch: "
+                                   f"got={fmt_hex(chk_sum, 8)} calc={calc_chk_sum}")
+                    logger.debug(f"{self._tag()} YAPP rx_pack_buff={fmt_hex(self.rx_pack_buff)}")
                     if not self.ft_class.write_to_file(data):
                         self.cancel_rx(REASON_SIZE)
                     return 'DT'    # ABORT ?
@@ -654,7 +648,7 @@ class Yapp(object):
         #    return False
         if len(self.rx_pack_buff) >= 2:
             if bytes([self.rx_pack_buff[1]]) == b'\x01':
-                print(f"YAPP EOF !!")
+                logger.debug(f"{self._tag()} YAPP EF (end of file)")
                 self.rx_pac_len = 2
                 self.ft_class.finish_file()     # '.part' -> name (only if the size matches)
                 return 'EF'
@@ -727,7 +721,7 @@ class Yapp(object):
 
     def enc_CN(self):
         """ Cancel """
-        print("YAPP enc_CN !!")
+        logger.debug(f"{self._tag()} YAPP sending CN (cancel)")
         # CAN  len  (Optional Reason in ASCII)
         ret = b'\x18\x00'
         # self.ft_class.send_data(b'\x06\x05')
@@ -737,14 +731,13 @@ class Yapp(object):
 
     def dec_CN(self):
         """ Cancel """
-        print("YAPP dec_CN !!")
         pac_len = self.check_packet_length()
         if pac_len < 0:
             self.rx_pac_len = pac_len + 2
             return 'CN'
         if b'\x18\x00' in self.rx_pack_buff:
             # CAN  len  (Optional Reason in ASCII)
-            print(f"YAPP dec_CN - (b'\x18' + NUL): {self.rx_pack_buff}")
+            logger.info(f"{self._tag()} peer cancelled the transfer (YAPP CN)")
             self.rx_pac_len = 2
             return 'CN'
         #if len(self.rx_pack_buff[2:]) != pac_len:
@@ -752,8 +745,8 @@ class Yapp(object):
         tmp = self.rx_pack_buff[2:pac_len + 2]
         # if tmp.isalnum():
         self.rx_pac_len = 2 + pac_len
-        print(f"YAPP ABORT REASON: {tmp}")
-        print(f"YAPP dec_CN - self.rx_pack_buff: {self.rx_pack_buff}")
+        logger.info(f"{self._tag()} peer cancelled the transfer (YAPP CN), "
+                    f"reason={safe_text(bytes(tmp).decode('latin-1'))!r}")
         return 'CN'
 
     @staticmethod

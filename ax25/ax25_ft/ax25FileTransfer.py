@@ -3,6 +3,7 @@ import os
 import threading
 import time
 from cfg.logger_config import logger
+from cfg.log_helpers import log_ctx, safe_text
 import datetime
 
 from cfg.constant import FT_MODES, FT_RX_HEADERS
@@ -10,6 +11,11 @@ from ax25.ax25_ft.Yapp import Yapp
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
+
+
+def _now() -> float:
+    """ clock for the activity timeout (monotonic; tests replace it) """
+    return time.monotonic()
 
 
 def ft_rx_header_lookup(data: b'', last_pack: b''):
@@ -226,6 +232,9 @@ class FileTransport(object):
         self._loaded = threading.Event()    # TX: raw_data / raw_data_len / raw_data_crc are set
         self._load_error = ''
         self._init_pending = False          # TX: ft_init waits for the file (load_async)
+        self._activity_at = 0.0             # last progress (_now), 0 = not active yet
+        self._activity_timeout = 0          # s, from ft_cfg activity_timeout_s when it becomes active
+        self._last_buf_len = -1             # link send buffer at the last check
         """ DEBUG """
         #self.debug_raw_data = b''
         #self.debug_last_frames = []
@@ -292,7 +301,7 @@ class FileTransport(object):
         self.raw_data_crc = crc
         self._load_error = error
         if error:
-            logger.warning(f"FT-TX: cannot read {self.param_filename!r}: {error}")
+            logger.warning(f"{self.log_prefix()} cannot read {self.param_filename!r}: {error}")
         if not data:
             self.e = True
         self._loaded.set()
@@ -316,6 +325,14 @@ class FileTransport(object):
             self._set_loaded(data, crc, error)
 
         threading.Thread(target=work, name='FT-TX-load', daemon=True).start()
+
+    def log_prefix(self) -> str:
+        """ 'Port 1 (DW) CH 3 MD2RX>MD1TX FT Yapp RX:' (LOG_LEITFADEN: context first) """
+        conn = self.connection
+        return log_ctx(getattr(conn, 'port_id', None), getattr(conn, 'port_name', ''),
+                       getattr(conn, 'ch_index', None), getattr(conn, 'my_call_str', ''),
+                       safe_text(getattr(conn, 'to_call_str', ''), 12),
+                       f"FT {self.param_protocol} {self.dir}")
 
     @property
     def is_loaded(self) -> bool:
@@ -463,8 +480,11 @@ class FileTransport(object):
             if not self._loaded.is_set():
                 return True         # TX: file still loading (load_async)
             if not self._ft_init_now():
-                logger.warning(f"FT-TX: {self.param_filename!r} not sent: {self._load_error or 'empty file'}")
+                logger.warning(f"{self.log_prefix()} {self.param_filename!r} not sent: "
+                               f"{self._load_error or 'empty file'}")
                 self.ft_end()
+        if not self.done and self._timed_out():
+            self.ft_abort()
         if self.done:
             if self.class_protocol is not None:
                 del self.class_protocol
@@ -478,6 +498,33 @@ class FileTransport(object):
                 self.ft_rnr()
             return self.class_protocol.crone_mode()
         return False
+
+    def _activity(self):
+        if self._activity_at:
+            self._activity_at = _now()
+
+    def _timed_out(self) -> bool:
+        """ no progress for activity_timeout_s (ft_cfg): True once, with a log line """
+        now = _now()
+        if not self._activity_at:           # first run as the active transfer of the connection
+            self._activity_at = now
+            self._activity_timeout = int(load_ft_cfg().get('activity_timeout_s', 0) or 0)
+            return False
+        conn = self.connection
+        buf_len = conn.get_tx_buff_len if conn is not None else 0
+        if buf_len < self._last_buf_len:    # the link got rid of data: progress (sending counts in ft_tx)
+            self._activity_at = now
+        self._last_buf_len = buf_len
+        if self.pause or self.abort or not self._activity_timeout:
+            self._activity_at = now
+            return False
+        limit = max(self._activity_timeout, 3 * int(self.param_wait or 0))
+        if now - self._activity_at <= limit:
+            return False
+        logger.warning(f"{self.log_prefix()} no progress for {limit} s, transfer aborted "
+                       f"(ft_cfg activity_timeout_s)")
+        self._activity_at = now
+        return True
 
     def ft_rnr(self):
         if self.connection is not None:
@@ -539,6 +586,7 @@ class FileTransport(object):
             self.rx_frame = None
             self.rx_start = b''
         self.ft_rx_buf += data
+        self._activity()
         return True
         # TODO Pause State (Auswertung der Pakete)
         # if self.pause:
@@ -585,6 +633,7 @@ class FileTransport(object):
 
     def ft_tx(self, data):
         self.connection.send_data(data, file_trans=True)
+        self._activity()
 
     def get_ft_infos(self):
         time_spend = (time.time() - self.time_start)
@@ -675,17 +724,21 @@ class DefaultMODE(object):
             return trusted
         return f"{'/'.join(calls) or '?'} (unverified)"
 
+    def _name(self) -> str:
+        """ the file name for log lines (foreign text: printable, limited) """
+        return repr(safe_text(self.filename, 80))
+
     def _log_refused(self, size, reason):
-        proto = self.ft_root.param_protocol
+        tag = self.ft_root.log_prefix()
         who = self.peer_call()
-        what = 'transfer' if size is None and not self.filename else f"file {self.filename!r} ({size} bytes)"
+        what = 'transfer' if size is None and not self.filename else f"file {self._name()} ({size} bytes)"
         if reason == REASON_DENIED:
-            logger.warning(f"FT-RX {proto}: {what} from {who} refused "
+            logger.warning(f"{tag} {what} from {who} refused "
                            f"(policy). To allow: rx_policy='always' (PRP-Admin key ft_cfg.rx_policy) "
                            f"or add the call to ft_cfg rx_allow_calls (only the L2 call of a direct "
                            f"connection counts; 'known' is a convenience filter, no authentication)")
         else:
-            logger.warning(f"FT-RX {proto}: {what} from {who} refused: {reason}")
+            logger.warning(f"{tag} {what} from {who} refused: {reason}")
 
     def accept_rx(self, size=None, cfg=None):
         """ RX policy for the peer (and the announced size). False: self.reject_reason is set. """
@@ -731,8 +784,8 @@ class DefaultMODE(object):
         self.ft_root.rx_batch_files += 1
         self.ft_root.rx_batch_bytes += size
         self.e = False
-        logger.info(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
-                    f"receiving {rx_file.name!r} ({size} bytes)")
+        logger.info(f"{self.ft_root.log_prefix()} receiving {rx_file.name!r} ({size} bytes) "
+                    f"from {self.peer_call()}")
         return True
 
     def write_file(self, data: bytes) -> bool:
@@ -753,8 +806,8 @@ class DefaultMODE(object):
         if self.file is not None:
             final = self.file.finalize()
             if final:
-                logger.info(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
-                            f"{os.path.basename(final)!r} complete ({self.file.received} bytes)")
+                logger.info(f"{self.ft_root.log_prefix()} {os.path.basename(final)!r} complete "
+                            f"({self.file.received} bytes) from {self.peer_call()}")
             self.file = None
 
     def header_line(self):
@@ -934,9 +987,14 @@ class AutoBinMODE(DefaultMODE):
                     """ END """
                     # self.state = 2
                     crc = self.ft_root.rx_crc
-                    # print(f"AutoBIN RX ENDE {crc}")
-                    # print(f"AutoBIN RX ENDE rest: {self.ft_root.ft_rx_buf}")
-                    self.finish_file()
+                    if crc == self.ft_root.raw_data_crc:
+                        self.finish_file()
+                    else:
+                        # damaged on the way: keep '<name>.part', it must not get the final name
+                        part = os.path.basename(self.file.part_path) if self.file is not None else ''
+                        logger.warning(f"{self.ft_root.log_prefix()} file {self._name()}: CRC mismatch "
+                                       f"(header={self.ft_root.raw_data_crc} received={crc}), kept as {part!r}")
+                        self.close_file()
                     self.state = 9
                     self.ft_root.can_rnr = False
 
@@ -956,8 +1014,8 @@ class AutoBinMODE(DefaultMODE):
                     self.exec_abort()
                 elif lines[-1].startswith(b'#NO#'):
                     # receiver refuses (DK4NB #BIN# protocol 2.1): end without #ABORT#
-                    logger.warning(f"AutoBIN TX {self.filename!r}: refused by the peer: "
-                                   f"{lines[-1][4:].decode('ASCII', 'replace')!r}")
+                    logger.warning(f"{self.ft_root.log_prefix()} file {self._name()} refused by the peer: "
+                                   f"{safe_text(lines[-1][4:].decode('ASCII', 'replace'))!r}")
                     self.abort = True
                     self.state = 9
 
@@ -1104,11 +1162,7 @@ class BinMODE(DefaultMODE):
                 if self.ft_root.rx_count == self.ft_root.raw_data_len:
                     """ END """
                     # self.state = 2
-                    crc = self.ft_root.rx_crc
-                    print(f"AutoBIN RX ENDE {self.ft_root.raw_data_crc} <> {crc}")
-                    if crc == self.ft_root.raw_data_crc:
-                        print(f"CRC OK")
-                    print(f"AutoBIN RX ENDE rest: {self.ft_root.ft_rx_buf}")
+                    # #BIN#<len> has no CRC: nothing to compare
                     self.finish_file()
                     self.state = 9
                     self.ft_root.can_rnr = False
@@ -1170,7 +1224,6 @@ class BinMODE(DefaultMODE):
 
 class YappMODE(DefaultMODE):
     def init_TX(self):
-        print("Yapp prot_class INIT")
         self.state_tab = {
             0: self.mode_wait_for_free_tx_buf,
             1: self.mode_init,
@@ -1184,7 +1237,6 @@ class YappMODE(DefaultMODE):
         self.yapp = Yapp(self)
 
     def init_RX(self):
-        print("Yapp prot_class INIT-RX")
         # TODO
         self.state_tab = {
             0: self.mode_wait_for_free_tx_buf,
@@ -1217,7 +1269,7 @@ class YappMODE(DefaultMODE):
                 # self.yapp.send_init_pack()
                 return True
         # self.state = 9
-        logger.error("Yapp Init Error (mode_init)")
+        logger.debug(f"{self.ft_root.log_prefix()} YAPP init failed (mode_init)")     # cause logged by Yapp
         self.e = True
         return False
 
@@ -1234,7 +1286,7 @@ class YappMODE(DefaultMODE):
                 logger.debug("Yapp Init RX (mode_init)")
                 return True
             # self.state = 9
-        logger.error("Yapp Init Error (mode_init)")
+        logger.debug(f"{self.ft_root.log_prefix()} YAPP init failed (mode_init_RX)")
         self.e = True
         return False
 
@@ -1245,7 +1297,7 @@ class YappMODE(DefaultMODE):
             logger.debug("Yapp (mode_yapp) Done !")
             return
         if self.yapp.e:
-            logger.error("Yapp Error (mode_yapp)")
+            logger.debug(f"{self.ft_root.log_prefix()} YAPP stopped after an error (mode_yapp)")
             self.state = 9
             return
         if self.ft_root.ft_rx_buf:
@@ -1305,7 +1357,6 @@ class YappMODE(DefaultMODE):
 
 class YappCMODE(YappMODE):
     def init_TX(self):
-        print("Yapp prot_class INIT")
         self.state_tab = {
             0: self.mode_wait_for_free_tx_buf,
             1: self.mode_init,
