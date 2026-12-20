@@ -18,6 +18,7 @@ weekday -> no check that week (next week again). A failed run counts as done for
 
 No Tk, stdlib only (Python >= 3.8).
 """
+import importlib
 import inspect
 import logging
 import threading
@@ -25,7 +26,7 @@ import time
 from datetime import datetime, timedelta
 
 from cfg.logger_config import logger
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from core.shutdown_steps import ShutdownStep
 
 DB_MAINT_CFG_KEY = 'db_maint_cfg'
@@ -110,7 +111,8 @@ class _DefaultJobs:
     """ Adapter to DEV-DB's sql_db/db_maint (imported late: the module may be missing). """
 
     def __init__(self):
-        from sql_db import db_maint     # ImportError -> job not available
+        # import_module honours sys.modules (a test can block the module), ImportError -> job off
+        db_maint = importlib.import_module('sql_db.db_maint')
         from cfg.constant import CFG_data_path
         self._m = db_maint
         self._data_path = CFG_data_path
@@ -178,6 +180,7 @@ class DbNightJob:
         self._check_week = None     # (ISO year, ISO week) of the last check
         self._listeners  = []
         self._last       = {}       # action -> event dict
+        self._throttle   = Throttle()   # own throttle: errors of this job never mute other log lines
         self.shutdown_step = _NightJobShutdownStep(self)
 
     @staticmethod
@@ -211,7 +214,8 @@ class DbNightJob:
         try:
             self._task()
         except Exception as ex:
-            log_throttled(logger, logging.ERROR, ('db_nightjob', 'task'), f"DB-Nightjob: task failed: {ex!r}")
+            log_throttled(logger, logging.ERROR, ('db_nightjob', 'task'), f"DB-Nightjob: task failed: {ex!r}",
+                          throttle=self._throttle)
 
     # == Internal
     def _task(self):
@@ -293,9 +297,11 @@ class DbNightJob:
         if ok:
             logger.info(f"DB-Nightjob: {line}")
         elif level == LEVEL_WARN:
-            log_throttled(logger, logging.WARNING, ('db_nightjob', action), f"DB-Nightjob: {line}")
+            log_throttled(logger, logging.WARNING, ('db_nightjob', action), f"DB-Nightjob: {line}",
+                          throttle=self._throttle)
         else:
-            log_throttled(logger, logging.ERROR, ('db_nightjob', action), f"DB-Nightjob: {line}")
+            log_throttled(logger, logging.ERROR, ('db_nightjob', action), f"DB-Nightjob: {line}",
+                          throttle=self._throttle)
         event = {'action': action, 'ok': ok, 'level': level, 'reason': reason,
                  'line': line, 'time': self._now()}
         self._last[action] = event

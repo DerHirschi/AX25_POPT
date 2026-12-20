@@ -292,12 +292,41 @@ class TestAsync(unittest.TestCase):
 class TestDefaultAdapter(unittest.TestCase):
 
     def test_missing_module_disables(self):
+        # R17b K1: independent of test order - even if sql_db.db_maint was imported by another test,
+        # the job must neither use it nor touch data/ (no real backup from a test)
+        import sys
+        from unittest import mock
+        real_import = nj.importlib.import_module
+
+        def blocked(name, *a, **kw):
+            if name == 'sql_db.db_maint':
+                raise ImportError('blocked by test')
+            return real_import(name, *a, **kw)
+        with mock.patch.dict(sys.modules, {'sql_db.db_maint': None}), \
+                mock.patch.object(nj.importlib, 'import_module', side_effect=blocked):
+            job, _c = _job({'backup_on': True}, None, _Now(SUNDAY_0331))
+            with self.assertLogs(nj.logger, 'INFO'):
+                job.task()
+        self.assertIn('db_maint', job.get_status()['disabled'])
+        self.assertEqual(job.get_status()['last'], {})
+
+    def test_sys_modules_none_blocks_adapter(self):
         import sys
         from unittest import mock
         with mock.patch.dict(sys.modules, {'sql_db.db_maint': None}):
-            job, _c = _job({'backup_on': True}, None, _Now(SUNDAY_0331))
-            job.task()
-        self.assertIn('db_maint', job.get_status()['disabled'])
+            with self.assertRaises(ImportError):
+                nj._DefaultJobs()
+
+
+class TestOwnThrottle(unittest.TestCase):
+
+    def test_errors_of_one_job_do_not_mute_another(self):
+        for _ in range(2):
+            jobs = _Jobs(raise_backup=True)
+            job, _c = _job({'backup_on': True, 'check_on': False}, jobs, _Now(SUNDAY_0331))
+            with self.assertLogs(nj.logger, 'ERROR') as logs:
+                job.task()
+            self.assertEqual(len(logs.output), 1)
 
 
 
