@@ -47,7 +47,8 @@ class DefaultStat(object):
 
     def _rx_XID(self):
         """ XID (AX.25 2.2 4.3.3.7, PLAN_PROTOKOLL P4): parameter negotiation on an established link; a command
-            is always answered (P-5). Before the link is up: ignored (DEBUG), as before P4 (then: WARNING). """
+            is always answered (P-5). Before the link is up: ignored (DEBUG), as before P4 (then: WARNING).
+            Modulo 128 only (R22a): handle_XID ignores it on a modulo-8 link. """
         if self.stat_index >= 5:
             self._ax25conn.handle_XID(self._cmd, self._pf)
         else:
@@ -58,8 +59,7 @@ class DefaultStat(object):
             SREJ in XID, so a correct station does not send it; if one does, the frame goes again (P-5/X7c: "SREJ
             without negotiation like REJ", which in PoPT also repeats one frame). Before: WARNING, no reaction. """
         if self.stat_index >= 5:
-            self._ax25conn.n2 = 0
-            self._ax25conn.resend_SREJ(self._pf)
+            self._ax25conn.resend_SREJ(self._pf)        # modulo 128 only, n2 reset there (R22a)
         else:
             logger.debug(f"SREJ in state {self.stat_index} ignored")
 

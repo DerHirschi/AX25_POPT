@@ -488,7 +488,12 @@ class AX25Conn:
 
     def handle_XID(self, cmd: bool, pf: bool):
         """ XID on an established link: take the peer's values, answer a command with ours (P-5: always).
-            A field that does not parse is ignored (DEBUG; FRMR is abolished in 2.2). """
+            A field that does not parse is ignored (DEBUG; FRMR is abolished in 2.2).
+            Only on modulo-128 links (R22a): a modulo-8 link (AX.25 2.0 peer) ignores XID as before, its values
+            (N2, window, N1) stay. """
+        if self.modulo != 128:
+            logger.debug(f"Conn {self.uid}: XID on a modulo-8 link ignored")
+            return
         peer = decode_xid_info(bytes(self._frame_payload))
         if peer is None:
             logger.debug(f"Conn {self.uid}: XID with unreadable parameter field ignored")
@@ -841,7 +846,11 @@ class AX25Conn:
 
     def resend_SREJ(self, pf: bool):
         """ SREJ N(R): repeat only frame N(R). With P/F = 1 it also acknowledges up to N(R) - 1, with 0 nothing
-            (AX.25 2.2 4.3.2.4). """
+            (AX.25 2.2 4.3.2.4). Only on modulo-128 links (R22a): a modulo-8 link ignores SREJ as before. """
+        if self.modulo != 128:
+            logger.debug(f"Conn {self.uid}: SREJ on a modulo-8 link ignored")
+            return
+        self.n2 = 0
         if pf:
             self.delUNACK()
         pac = self.tx_buf_unACK.get(self._nr)

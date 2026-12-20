@@ -65,7 +65,7 @@ class TestXidOnLink(unittest.TestCase):
         eax_peers_clear()
         self.addCleanup(eax_peers_clear)
 
-    def _linked(self, modulo=8):
+    def _linked(self, modulo=128):
         conn = SimConn('MD2BBB', 'MD1AAA', incoming=True, paclen=200, maxframe=7, n2=10)
         if modulo == 128:
             conn.set_modulo(128)
@@ -95,9 +95,10 @@ class TestXidOnLink(unittest.TestCase):
     def test_unreadable_field_ignored(self):
         with Sim(with_b=False):
             conn = self._linked()
+            k = conn.k_max()
             conn.handle_rx(_xid_cmd(b'\x82\x80\x00\x09\x02'))
             self.assertEqual(_out(conn), [])
-            self.assertEqual((conn.k_max(), conn.parm_PacLen), (7, 200))
+            self.assertEqual((conn.k_max(), conn.parm_PacLen), (k, 200))
 
     def test_empty_field_answered(self):
         """ an XID without parameters (all defaults) is still answered """
@@ -105,6 +106,14 @@ class TestXidOnLink(unittest.TestCase):
             conn = self._linked()
             conn.handle_rx(_xid_cmd(b''))
             self.assertEqual([f.ctl_byte.flag for f in _out(conn)], ['XID'])
+
+    def test_modulo8_link_unchanged(self):
+        """ R22a: on a modulo-8 link (AX.25 2.0 peer) XID changes nothing and is not answered, as before P4 """
+        with Sim(with_b=False):
+            conn = self._linked(8)
+            conn.handle_rx(_xid_cmd(encode_xid_info(n1_rx=64, k_rx=2, n2=50)))
+            self.assertEqual(_out(conn), [])
+            self.assertEqual((conn.k_max(), conn.parm_PacLen, conn.parm_N2, getattr(conn, 'xid_peer', None)), (7, 200, 10, None))
 
     def test_not_before_the_link(self):
         with Sim(with_b=False):
@@ -210,10 +219,14 @@ class TestOwnXid(unittest.TestCase):
 
 
 class TestSrejReceived(unittest.TestCase):
-    """ P4c: SREJ N(R) repeats only frame N(R); P/F 1 also acknowledges up to N(R) - 1 (AX.25 2.2 4.3.2.4) """
+    """ P4c: SREJ N(R) repeats only frame N(R); P/F 1 also acknowledges up to N(R) - 1 (AX.25 2.2 4.3.2.4).
+        Modulo-128 links only (R22a). """
 
-    def _conn_with_frames(self):
+    def _conn_with_frames(self, modulo=128):
         conn = SimConn('MD1AAA', 'MD2BBB', incoming=False, maxframe=7, paclen=10)
+        if modulo == 128:
+            conn.set_modulo(128)
+            conn.parm_MaxFrame = 7
         conn.change_l3_state(5)
         conn.tx_raw += _data(40)
         conn.build_I_fm_raw_buf()                       # N(S) 0..3 out
@@ -222,8 +235,11 @@ class TestSrejReceived(unittest.TestCase):
 
     def _srej(self, conn, nr, f):
         frame = AX25Frame()
-        frame.decode_ax25frame(_addr('MD1AAA') + _addr('MD2BBB', c=True, last=True)
-                               + bytes([(nr << 5) | (0x10 if f else 0) | 0x0D]))
+        if getattr(conn, 'modulo', 8) == 128:
+            ctl = bytes([0x0D, (nr << 1) | (1 if f else 0)])          # modulo 128: two control bytes
+        else:
+            ctl = bytes([(nr << 5) | (0x10 if f else 0) | 0x0D])
+        frame.decode_ax25frame(_addr('MD1AAA') + _addr('MD2BBB', c=True, last=True) + ctl)
         self.assertEqual(frame.ctl_byte.flag, 'SREJ')
         conn.handle_rx(frame)
         return [f.ctl_byte.ns for f in conn.tx_buf_2send]
@@ -248,6 +264,14 @@ class TestSrejReceived(unittest.TestCase):
             self.assertEqual(self._srej(conn, 6, False), [])
             setup = SimConn('MD1AAA', 'MD2BBB', incoming=False)    # S2
             self.assertEqual(self._srej(setup, 0, True), [])
+
+    def test_modulo8_link_unchanged(self):
+        """ R22a: on a modulo-8 link SREJ is ignored as before P4c: nothing repeated, acknowledged or reset """
+        with Sim(with_b=False):
+            conn = self._conn_with_frames(modulo=8)
+            conn.n2 = 3
+            self.assertEqual(self._srej(conn, 2, True), [])
+            self.assertEqual((sorted(conn.tx_buf_unACK), conn.n2), ([0, 1, 2, 3], 3))
 
 
 if __name__ == '__main__':
