@@ -380,6 +380,9 @@ def getNew_maniGUI_parm():
         # Monitor filter (DEV-GUI G4, models in gui/guiMain/mon_filter_model.py)
         gui_cfg_mon_ports_off       = [],       # port IDs (int) with monitor output off
         gui_cfg_mon_filter          = {},       # {} = filter off; normalized by the model
+        gui_cfg_mon_fbar_open       = False,    # GUI-79: monitor quick filter open (floating field)
+        gui_cfg_stat_bar_top        = True,     # GUI-79: channel status bar above the QSO (AX25StatusFrame)
+        gui_cfg_stat_bar_bottom     = True,     # GUI-79: channel status bar below the QSO (ConnStatusBar)
         # Monitor colors per category (DEV-GUI G6b, gui/guiMain/mon_color_model.py); {} = all off
         gui_cfg_mon_cat_colors      = {},
         # Main window (DEV-GUI G6a)
