@@ -4,7 +4,7 @@ DEV-Security/berichte/SECURITY_WEB_ANBINDUNG.md §5).
 
 The security system is mandatory for the web server (user decision): there is no own fallback
 protection and no switch "without security". Before the core started it, get_security() is the
-NullSecurity that allows everything (unit tests).
+NullSecurity that allows everything: then the listener does not start (active, R17b SOLL).
 
 Call order of the server:
     accept()                  admit(peer_ip)                 False -> close
@@ -88,6 +88,28 @@ class WebSecurity:
     def proxy_support(self) -> bool:
         return self._client_ip is not None
 
+    @property
+    def active(self) -> bool:
+        """ The real security system runs (NullSecurity has active = False). """
+        sec = self._sec()
+        return sec is not None and getattr(sec, 'active', False) is True
+
+    @property
+    def proxy_ready(self) -> bool:
+        """ security.trusted_proxies has at least one entry for this service. Without one client_ip()
+        never believes X-Forwarded-For: every request would count for the (protected) proxy address
+        and nobody could ever be banned (SECURITY>WEB-1 SOLL 1). """
+        sec = self._sec()
+        admin = getattr(sec, 'admin', None)
+        if admin is None:
+            return False
+        try:
+            proxies = (admin.get_cfg() or {}).get('trusted_proxies') or {}
+            return bool(proxies.get(self.service))
+        except Exception as ex:
+            logger.warning(f'Web security ({self.service}): trusted_proxies: {ex}')
+            return False
+
     # ------------------------------------------------------------------ plumbing
     def _sec(self):
         if self._get_security is None:
@@ -145,9 +167,9 @@ class WebSecurity:
         return self._call('check_data', self.service, peer_ip, bytes(data[:256]), expect='http',
                           port_id=self.port_id, fail=True) is not False
 
-    def client_ip(self, peer_ip: str, xff: str = '') -> str:
+    def client_ip(self, peer_ip: str, xff=None) -> str:
         """ Real client IP. Only core.security decides about X-Forwarded-For (A4); without it the
-        header is ignored. """
+        header is ignored. xff: header value or list of values. """
         if self._client_ip is None or not xff:
             return peer_ip
         try:

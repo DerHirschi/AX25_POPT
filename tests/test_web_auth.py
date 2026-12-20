@@ -11,8 +11,8 @@ from unittest import mock
 from types import SimpleNamespace
 
 from web.api_bbs import install_bbs_api
-from web.auth import (Account, RESULT_BUSY, RESULT_FAIL, RESULT_OK, STATE_FULL, STATE_LIMITED, STATE_OFF,
-                      STATE_PENDING, UserDBAccounts, WEB_ITERATIONS, WebAuth, base_call, check_web_password,
+from web.auth import (Account, LoginBackoff, RESULT_BUSY, RESULT_FAIL, RESULT_OK, STATE_FULL, STATE_LIMITED,
+                      STATE_OFF, STATE_PENDING, UserDBAccounts, WEB_ITERATIONS, WebAuth, base_call, check_web_password,
                       hash_web_password, verify_web_password)
 from web.server import WebListener
 from tests.test_web_server import FakeSec, LOCAL, make_hook
@@ -101,15 +101,23 @@ class TestWebAuth(unittest.TestCase):
             self.assertEqual(self.sec.events[-1][3], reason, call)
         self.assertEqual(len(self.sec.events), len(cases))
 
-    def test_call_lock(self):
+    def test_call_backoff(self):
         for n in range(5):
             self.assertEqual(self.auth.login('MD1ABC', 'falsch-falsch', '192.0.2.1')[0], RESULT_FAIL)
         self.assertEqual(self.sec.events[-1][4], 5)
-        # locked: even the right password fails, from any IP
+        # waiting: even the right password fails, from any IP - but only for 30 s, not 15 min
         self.assertEqual(self.auth.login('MD1ABC', PW, '198.51.100.7')[0], RESULT_FAIL)
-        self.assertEqual(self.sec.events[-1][3], 'call_locked')
-        self.clock.now += 15 * 60 + 1
+        self.assertEqual(self.sec.events[-1][3], 'call_wait')
+        self.clock.now += 31
         self.assertEqual(self.auth.login('MD1ABC', PW, '198.51.100.7')[0], RESULT_OK)
+
+    def test_sysop_unlock(self):
+        for n in range(6):
+            self.auth.login('MD1ABC', 'falsch-falsch', '192.0.2.1')
+        self.assertIn('MD1ABC', self.auth.backoff.waiting())
+        self.auth.backoff.unlock('MD1ABC')
+        self.assertEqual(self.auth.login('MD1ABC', PW, '192.0.2.1')[0], RESULT_OK)
+
 
     def test_same_work_for_unknown_call(self):
         # Count PBKDF2 iterations instead of measuring wall time (stable under load):
@@ -234,6 +242,33 @@ class TestLoginOverHttp(unittest.TestCase):
         sys_listener = WebListener('sys', {'enabled': True, 'host': LOCAL}, security=make_hook('sys', FakeSec()))
         with self.assertRaises(ValueError):
             install_bbs_api(sys_listener, Accounts())
+
+
+class TestLoginBackoff(unittest.TestCase):
+    def test_rising_wait_capped_and_forgotten(self):
+        clock = Clock()
+        b = LoginBackoff(clock=clock)
+        for n in range(4):
+            b.fail('MD1ABC')
+            self.assertEqual(b.wait('MD1ABC'), 0.0)
+        waits = []
+        for n in range(12):
+            b.fail('MD1ABC')
+            waits.append(b.wait('MD1ABC'))
+        self.assertEqual(waits[:3], [30.0, 60.0, 120.0])
+        self.assertEqual(max(waits), 15 * 60.0)
+        self.assertEqual(b.wait('MD2ABC'), 0.0)        # other calls untouched
+        clock.now += 15 * 60 + 1
+        self.assertEqual(b.wait('MD1ABC'), 0.0)
+        clock.now += 60 * 60
+        b.fail('MD1ABC')                                # forgotten: counts from 1 again
+        self.assertEqual(b.wait('MD1ABC'), 0.0)
+
+    def test_bounded(self):
+        b = LoginBackoff(max_entries=10, clock=Clock())
+        for n in range(50):
+            b.fail(f'MD{n}AB')
+        self.assertLessEqual(len(b._fails), 10)
 
 
 if __name__ == '__main__':

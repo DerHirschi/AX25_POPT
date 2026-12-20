@@ -10,6 +10,7 @@ import socket
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 
 from core.security import install, uninstall
 from core.security.admin import SecurityAdmin
@@ -25,7 +26,11 @@ LOCAL = '127.0.0.1'
 
 class FakeSec:
     """ Records every call of the web server; switches to refuse. """
+    active = True
+
     def __init__(self):
+        self.trusted_proxies = {}
+        self.admin = SimpleNamespace(get_cfg=lambda: {'trusted_proxies': self.trusted_proxies})
         self.calls = []
         self.deny_accept = set()
         self.deny_allow = set()
@@ -418,7 +423,8 @@ class TestSecurityDecisions(WebEnv):
 
         def client_ip(svc, peer, xff):
             seen.append((svc, peer, xff))
-            return xff.split(',')[-1].strip()
+            return ','.join(xff).split(',')[-1].strip()
+        self.sec.trusted_proxies = {'web_bbs': [{'net': LOCAL, 'note': ''}]}
         listener = self.make_listener({'behind_proxy': True},
                                       hook=make_hook('bbs', self.sec, client_ip=client_ip))
         self.assertTrue(listener.cookie_name.startswith('__Host-'))
@@ -426,11 +432,47 @@ class TestSecurityDecisions(WebEnv):
         c.request('GET', '/api/health', headers={'Host': self.host(listener),
                                                  'X-Forwarded-For': '203.0.113.9, 198.51.100.7'})
         c.getresponse().read()
-        self.assertEqual(seen, [('web_bbs', LOCAL, '203.0.113.9, 198.51.100.7')])
+        self.assertEqual(seen, [('web_bbs', LOCAL, ['203.0.113.9, 198.51.100.7'])])
         self.assertIn(('allow', ('web_bbs', '198.51.100.7'), {}), self.sec.calls)
+
+    def test_requests_per_client_behind_proxy(self):
+        self.sec.trusted_proxies = {'web_bbs': [{'net': LOCAL, 'note': ''}]}
+        listener = self.make_listener({'behind_proxy': True, 'max_conn_ip': 1},
+                                      hook=make_hook('bbs', self.sec,
+                                                     client_ip=lambda s, p, x: ','.join(x).split(',')[-1].strip()))
+        # client 198.51.100.7 has one request in work (slow body); a second one of it gets 503,
+        # another client behind the same proxy is served
+        head = ('POST /api/echo HTTP/1.1\r\nHost: %s\r\nX-Forwarded-For: %%s\r\n'
+                'Content-Length: 10\r\n\r\n' % self.host(listener))
+        slow = self.raw((head % '198.51.100.7').encode(), listener=listener)
+        end = time.monotonic() + 2
+        while time.monotonic() < end and not listener.server._per_client:
+            time.sleep(0.01)
+        c = self.conn(listener)
+        c.request('GET', '/api/health', headers={'Host': self.host(listener), 'X-Forwarded-For': '198.51.100.7'})
+        self.assertEqual(c.getresponse().status, 503)
+        self.assertTrue(self.sec.reports('http_bad'))
+        c2 = self.conn(listener)
+        c2.request('GET', '/api/health', headers={'Host': self.host(listener), 'X-Forwarded-For': '203.0.113.9'})
+        self.assertEqual(c2.getresponse().status, 200)
+        slow.close()
 
 
 class TestStartRefused(unittest.TestCase):
+    def test_null_security_refused(self):
+        from core.security.api import NullSecurity
+        listener = WebListener('bbs', {'enabled': True, 'host': LOCAL},
+                               security=WebSecurity('bbs', get_security=lambda: NullSecurity(),
+                                                    probe=lambda d, e: '', fail_kinds=()))
+        self.assertEqual(listener.start(), 'security system not running')
+        self.assertIsNone(listener.server)
+
+    def test_proxy_without_trusted_entry_refused(self):
+        listener = WebListener('bbs', {'enabled': True, 'host': LOCAL, 'behind_proxy': True},
+                               security=make_hook('bbs', FakeSec(), client_ip=lambda s, p, x: p))
+        self.assertIn('trusted_proxies', listener.start())
+        self.assertIsNone(listener.server)
+
     def test_not_loopback_without_tls(self):
         listener = WebListener('bbs', {'enabled': True, 'host': '192.0.2.10'},
                                security=make_hook('bbs', FakeSec()))

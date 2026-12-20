@@ -34,7 +34,7 @@ from web.app import App, Request, Response, error_response, json_response, REASO
 from web.security_hook import WebSecurity
 from web.session import SessionStore
 from web.static_files import load_area
-from web.web_cfg import clean_area_cfg, start_problem, uses_tls
+from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
 REAPER_INTERVAL = 0.2
@@ -86,6 +86,7 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self._conn_lock = threading.Lock()
         self._conns = {}            # request socket -> ConnState
         self._per_ip = {}           # peer ip -> open connections
+        self._per_client = {}       # client ip (behind a proxy) -> requests in work
         super().__init__((cfg['host'], cfg['port']), WebHandler, bind_and_activate=True)
 
     # ------------------------------------------------------------------ connection limits
@@ -102,6 +103,22 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             self._conns[request] = ConnState(peer, request)
             self._per_ip[peer] = self._per_ip.get(peer, 0) + 1
         return True
+
+    def enter_client(self, ip: str) -> bool:
+        with self._conn_lock:
+            n = self._per_client.get(ip, 0)
+            if n >= self.listener.cfg['max_conn_ip']:
+                return False
+            self._per_client[ip] = n + 1
+            return True
+
+    def leave_client(self, ip: str):
+        with self._conn_lock:
+            left = self._per_client.get(ip, 1) - 1
+            if left > 0:
+                self._per_client[ip] = left
+            else:
+                self._per_client.pop(ip, None)
 
     def shutdown_request(self, request):
         with self._conn_lock:
@@ -260,11 +277,27 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
         # security on every request (keep-alive included)
-        xff = self.headers.get('X-Forwarded-For', '') if cfg['behind_proxy'] else ''
+        xff = (self.headers.get_all('X-Forwarded-For') or []) if cfg['behind_proxy'] else []
         self.ip = listener.security.client_ip(st.peer_ip, xff)
         if not listener.security.allow(self.ip):
             return                              # silently closed
         rx = len(head)
+        if cfg['behind_proxy']:
+            # behind a proxy max_conn_ip cannot count sockets: limit the requests of one client IP
+            if not self.server.enter_client(self.ip):
+                self._refuse(503, 'client_limit', rx=rx)
+                return
+            try:
+                self._handle_request(rx, keep_alive)
+            finally:
+                self.server.leave_client(self.ip)
+        else:
+            self._handle_request(rx, keep_alive)
+
+    def _handle_request(self, rx: int, keep_alive: bool):
+        listener = self.server.listener
+        cfg = listener.cfg
+        st = self.st
 
         method = self.command
         if method not in METHODS:
@@ -402,7 +435,8 @@ class WebListener:
 
     def start(self) -> str:
         """ '' if the listener runs, else the reason it does not start (logged). """
-        problem = start_problem(self.area, self.cfg, self.security.proxy_support)
+        problem = start_problem(self.area, self.cfg, self.security.proxy_support, self.security.active,
+                                self.security.proxy_ready if self.cfg['behind_proxy'] else True)
         if not problem and uses_tls(self.cfg):
             try:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -420,6 +454,9 @@ class WebListener:
             logger.error(f'Web {self.security.service}: not started: {problem}')
             return problem
         host, port = self.address
+        if not self.ssl_ctx and not is_loopback(host) and self.cfg['allow_plain']:
+            logger.warning(f'Web {self.security.service}: outside loopback WITHOUT TLS (allow_plain): passwords and '
+                           f'cookies go over the net in clear text')
         self._allowed_hosts = self._make_allowed_hosts(port)
         self.security.register((host, port))
         self._running.set()

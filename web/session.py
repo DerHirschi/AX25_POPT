@@ -6,7 +6,10 @@ Web sessions (DEV-Web W0, PLAN_WEB §3.9 "Anfragen und Sitzungen").
   debug print of the store never shows a usable cookie value.
 * One CSRF token per session (sent by the page in the X-CSRF header, compared in constant time).
 * Idle timeout and absolute lifetime per area; new session id after login (session fixation).
-* Bounded: at most max_sessions; the oldest idle one is dropped first.
+* Bounded, with separate limits (R17b SOLL): at most max_sessions logged-in sessions and
+  max_anon anonymous ones (page opened, not logged in). A new anonymous session only ever drops
+  the oldest anonymous one, so a flood of anonymous requests never ends a logged-in session.
+  When the logged-in limit is full, the oldest logged-in session is dropped.
 Thread-safe (the HTTP server runs one thread per connection).
 """
 import hashlib
@@ -16,6 +19,7 @@ import threading
 import time
 
 MAX_SESSIONS = 1000
+MAX_ANON = 256
 
 
 def _digest(token: str) -> str:
@@ -42,10 +46,11 @@ class Session:
 
 class SessionStore:
     def __init__(self, idle_seconds: float, abs_seconds: float, max_sessions: int = MAX_SESSIONS,
-                 clock=time.monotonic):
+                 clock=time.monotonic, max_anon: int = MAX_ANON):
         self.idle_seconds = float(idle_seconds)
         self.abs_seconds = float(abs_seconds)
         self.max_sessions = int(max_sessions)
+        self.max_anon = int(max_anon)
         self._clock = clock
         self._lock = threading.Lock()
         self._sessions = {}         # sid_hash -> Session
@@ -57,12 +62,15 @@ class SessionStore:
     def _expired(self, sess: Session, now: float) -> bool:
         return now - sess.last_seen > self.idle_seconds or now - sess.created > self.abs_seconds
 
-    def _make_room(self, now: float):
+    def _make_room(self, now: float, logged_in: bool):
         for key in [k for k, s in self._sessions.items() if self._expired(s, now)]:
             del self._sessions[key]
-        while len(self._sessions) >= self.max_sessions:
-            oldest = min(self._sessions.values(), key=lambda s: s.last_seen)
-            del self._sessions[oldest.sid_hash]
+        limit = self.max_sessions if logged_in else self.max_anon
+        same = [s for s in self._sessions.values() if bool(s.user) == logged_in]
+        if len(same) >= limit:
+            same.sort(key=lambda s: s.last_seen)
+            for sess in same[:len(same) - limit + 1]:
+                del self._sessions[sess.sid_hash]
 
     def create(self, user: str = '', role: str = ''):
         """ -> (token for the cookie, Session) """
@@ -70,7 +78,7 @@ class SessionStore:
         now = self._clock()
         sess = Session(_digest(token), now, user, role)
         with self._lock:
-            self._make_room(now)
+            self._make_room(now, bool(user))
             self._sessions[sess.sid_hash] = sess
         return token, sess
 

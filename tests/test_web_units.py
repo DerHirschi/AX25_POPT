@@ -8,7 +8,8 @@ from web.app import App
 from web.security_hook import WebSecurity, is_tls_hello
 from web.session import SessionStore
 from web.static_files import load_area
-from web.web_cfg import clean_area_cfg, clean_web_cfg, getNew_web_cfg, is_loopback, start_problem
+from web.web_cfg import (AREAS, BROWSER_BLOCKED_PORTS, clean_area_cfg, clean_web_cfg, getNew_web_cfg, is_loopback,
+                         start_problem)
 
 
 class Clock:
@@ -37,7 +38,31 @@ class TestWebCfg(unittest.TestCase):
         self.assertEqual(cfg['keepalive'], 15.0)
         self.assertEqual(cfg['allowed_hosts'], ['bbs.example.org'])
         self.assertEqual(cfg['future_key'], {'a': 1})
-        self.assertEqual(clean_web_cfg(None)['sys']['port'], 10080)
+        self.assertEqual(clean_web_cfg(None)['sys']['port'], 10082)
+
+    def test_default_ports_not_blocked_by_browsers(self):
+        cfg = getNew_web_cfg()
+        for area in AREAS:
+            self.assertNotIn(cfg[area]['port'], BROWSER_BLOCKED_PORTS, area)
+        self.assertIn(10080, BROWSER_BLOCKED_PORTS)
+        self.assertIn('blocked by browsers', start_problem('sys', clean_area_cfg('sys', {'port': 10080})))
+        self.assertIn('blocked by browsers', start_problem('bbs', clean_area_cfg('bbs', {'port': 6667})))
+
+    def test_allow_plain_switch(self):
+        for area in AREAS:
+            cfg = clean_area_cfg(area, {'host': '192.0.2.10'})
+            self.assertFalse(cfg['allow_plain'])
+            self.assertTrue(start_problem(area, cfg))
+            self.assertEqual(start_problem(area, dict(cfg, allow_plain=True)), '')
+
+    def test_start_needs_real_security(self):
+        self.assertEqual(start_problem('bbs', clean_area_cfg('bbs', {}), security_active=False),
+                         'security system not running')
+
+    def test_proxy_needs_trusted_entry(self):
+        cfg = clean_area_cfg('bbs', {'behind_proxy': True})       # loopback, proxy on the same host
+        self.assertIn('trusted_proxies', start_problem('bbs', cfg, proxy_support=True, proxy_ready=False))
+        self.assertEqual(start_problem('bbs', cfg, proxy_support=True, proxy_ready=True), '')
 
     def test_loopback(self):
         for host in ('127.0.0.1', '::1', '[::1]', 'localhost', '127.0.0.5'):
@@ -53,14 +78,14 @@ class TestWebCfg(unittest.TestCase):
         self.assertEqual(start_problem('bbs', dict(bbs, tls_cert='c.pem', tls_key='k.pem')), '')
         sys_ = clean_area_cfg('sys', {'host': '0.0.0.0', 'behind_proxy': True})
         self.assertTrue(start_problem('sys', sys_, proxy_support=True))
-        self.assertEqual(start_problem('sys', dict(sys_, tls_cert='c.pem', tls_key='k.pem')), '')
+        self.assertEqual(start_problem('sys', dict(sys_, tls_cert='c.pem', tls_key='k.pem'), proxy_support=True), '')
         self.assertEqual(start_problem('sys', clean_area_cfg('sys', {})), '')
 
 
 class TestSessions(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
-        self.store = SessionStore(idle_seconds=60, abs_seconds=600, max_sessions=3, clock=self.clock)
+        self.store = SessionStore(idle_seconds=60, abs_seconds=600, max_sessions=3, clock=self.clock, max_anon=3)
 
     def test_token_not_stored(self):
         token, sess = self.store.create('MD1ABC', 'bbs_user')
@@ -96,6 +121,18 @@ class TestSessions(unittest.TestCase):
         self.assertEqual(len(self.store), 3)
         self.assertIsNone(self.store.get(tokens[0]))
         self.assertIsNotNone(self.store.get(tokens[-1]))
+
+    def test_anonymous_never_displace_logged_in(self):
+        users = [self.store.create('MD%dABC' % n, 'bbs_user')[0] for n in range(3)]
+        for _ in range(50):                             # flood of anonymous sessions
+            self.clock.now += 0.1
+            self.store.create()
+        for token in users:
+            self.assertIsNotNone(self.store.get(token))
+        self.assertEqual(len(self.store), 6)            # 3 logged in + 3 anonymous
+        self.store.create('MD9ABC', 'bbs_user')        # logged-in limit: oldest logged-in goes
+        self.assertIsNone(self.store.get(users[0]))
+        self.assertEqual(len(self.store), 6)
 
     def test_drop_user_and_csrf(self):
         t1, s1 = self.store.create('MD1ABC', 'bbs_user')

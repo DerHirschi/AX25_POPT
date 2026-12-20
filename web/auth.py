@@ -9,29 +9,32 @@ Login of the web areas (DEV-Web W1a; PLAN_WEB §3.4, §3.9; SECURITY_WEB_ANBINDU
   which calls have an account. Every failure is reported to the security system as login_fail
   (also the dummy ones, SECURITY_WEB_ANBINDUNG §6.6).
 * At most MAX_PARALLEL hash checks at a time (CPU of a Pi); more waiting logins get 'busy'.
-* Lock per call (5 failures in 15 min -> 15 min) here, not in the call block list of the
-  security system (that would block the call on the radio ports). Per IP the security rule
-  login_fail of the service works.
+* Rising wait per call (LoginBackoff: 5 free failures, then 30 s, 60 s, ... up to 15 min), not a
+  hard lock: a stranger must not be able to lock the real owner out for long (DoS lever, N43f).
+  The sysop can lift it (unlock). Kept here, not in the call block list of the security system
+  (that would block the call on the radio ports). Per IP the security rule login_fail works.
+  LoginBackoff has no web dependencies, so Telnet and PRP can use it as well (SECURITY>WEB-1 5).
 * The client only learns ok / failed / busy, never the reason.
 
 Accounts come from an object with lookup(call) -> Account | None. UserDBAccounts reads the
-user DB (DEV-UserDB fields web_pw_hash, web_state, access_role; until they exist nobody can log in).
+user DB (DEV-UserDB fields web_pw_hash, web_state, gui_role; until they exist nobody can log in).
 """
 import hashlib
 import re
 import threading
 import time
 
-from ax25.ax25_ports.telnet.security_hook import FailLock
 from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password, parse_hash, verify_password
 
 WEB_ITERATIONS = 200000
 MIN_PASSWORD_LEN = 10
 MAX_PARALLEL = 2
 WAIT_SLOT = 5.0                 # seconds a login waits for a free hash slot
-CALL_FAIL_COUNT = 5
-CALL_FAIL_WINDOW = 15 * 60
-CALL_LOCK_TIME = 15 * 60
+BACKOFF_FREE = 5                # failures without wait
+BACKOFF_BASE = 30.0             # first wait (seconds), doubled per further failure
+BACKOFF_MAX = 15 * 60.0
+BACKOFF_FORGET = 60 * 60.0      # a call without failures for this long starts again at 0
+BACKOFF_MAX_ENTRIES = 10000
 
 STATE_PENDING = 'pending'       # registered in the browser, radio confirmation missing
 STATE_LIMITED = 'limited'       # confirmed, waits for the sysop (read only)
@@ -84,6 +87,76 @@ def verify_web_password(password, stored) -> bool:
     return verify_password(password, stored)
 
 
+class LoginBackoff:
+    """ Rising wait per key (call) after failed logins. Thread-safe, bounded, no I/O.
+
+        wait(key) -> seconds until the next attempt may be checked (0.0 = now)
+        fail(key) -> failures so far;  ok(key) / unlock(key) -> start again at 0 """
+
+    def __init__(self, free: int = BACKOFF_FREE, base: float = BACKOFF_BASE, maximum: float = BACKOFF_MAX,
+                 forget: float = BACKOFF_FORGET, max_entries: int = BACKOFF_MAX_ENTRIES, clock=time.time):
+        self.free = int(free)
+        self.base = float(base)
+        self.maximum = float(maximum)
+        self.forget = float(forget)
+        self.max_entries = int(max_entries)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._fails = {}            # key -> [count, time of the last failure]
+
+    def _delay(self, count: int) -> float:
+        over = count - self.free
+        if over < 0:
+            return 0.0
+        return min(self.maximum, self.base * (2 ** min(over, 30)))
+
+    def _get(self, key, now):
+        rec = self._fails.get(key)
+        if rec is not None and now - rec[1] > max(self.forget, self._delay(rec[0])):
+            del self._fails[key]
+            return None
+        return rec
+
+    def wait(self, key) -> float:
+        now = self._clock()
+        with self._lock:
+            rec = self._get(key, now)
+            if rec is None:
+                return 0.0
+            return max(0.0, rec[1] + self._delay(rec[0]) - now)
+
+    def fail(self, key) -> int:
+        now = self._clock()
+        with self._lock:
+            rec = self._get(key, now)
+            if rec is None:
+                rec = self._fails[key] = [0, now]
+                while len(self._fails) > self.max_entries:
+                    self._fails.pop(next(iter(self._fails)))
+            rec[0] += 1
+            rec[1] = now
+            return rec[0]
+
+    def ok(self, key):
+        with self._lock:
+            self._fails.pop(key, None)
+
+    unlock = ok
+
+    def waiting(self) -> dict:
+        """ For the sysop: key -> seconds still to wait (only keys that wait now). """
+        now = self._clock()
+        with self._lock:
+            ret = {}
+            for key in list(self._fails):
+                rec = self._get(key, now)
+                if rec is not None:
+                    left = rec[1] + self._delay(rec[0]) - now
+                    if left > 0:
+                        ret[key] = left
+            return ret
+
+
 class Account:
     __slots__ = ('call', 'pw_hash', 'state', 'blocked', 'role', 'encoding')
 
@@ -103,7 +176,8 @@ class Account:
 
 class UserDBAccounts:
     """ Accounts from the user DB (read only here). Field names agreed with DEV-UserDB
-    (USERDB>WEB-1); is_blocked() moves to rights_manager.is_blocked(call) when it exists. """
+    (USERDB>WEB-1/-2: web_pw_hash, web_state, gui_role). Blocked: UserDB.rights_manager.is_blocked
+    (feature/userdb@48044140); until that is merged the same check runs here. """
 
     def __init__(self, user_db=None, global_rights=None):
         self._user_db = user_db
@@ -124,6 +198,15 @@ class UserDBAccounts:
         return [str(c).upper() for c in (rights or {}).get('block_list', []) or []]
 
     def is_blocked(self, call: str, entry=None) -> bool:
+        try:
+            from UserDB.rights_manager import is_blocked
+        except ImportError:
+            is_blocked = None
+        if is_blocked is not None and self._global_rights is None and self._user_db is None:
+            try:
+                return bool(is_blocked(call))
+            except Exception:
+                return True         # fail closed
         base = base_call(call)
         for blocked in self._block_list():
             if blocked == base or blocked.split('-')[0] == base:
@@ -144,7 +227,7 @@ class UserDBAccounts:
                        pw_hash=getattr(entry, 'web_pw_hash', '') or '',
                        state=getattr(entry, 'web_state', STATE_OFF) or STATE_OFF,
                        blocked=self.is_blocked(call, entry),
-                       role=getattr(entry, 'access_role', '') or '',
+                       role=getattr(entry, 'gui_role', '') or '',
                        encoding=getattr(entry, 'Encoding', '') or '')
 
 
@@ -156,7 +239,7 @@ class WebAuth:
                  wait_slot: float = WAIT_SLOT):
         self.accounts = accounts
         self.security = security
-        self.call_lock = FailLock(CALL_FAIL_COUNT, CALL_FAIL_WINDOW, CALL_LOCK_TIME, clock)
+        self.backoff = LoginBackoff(clock=clock)
         self._slots = threading.BoundedSemaphore(max_parallel)
         self._wait_slot = float(wait_slot)
         self._attempts = {}
@@ -172,8 +255,8 @@ class WebAuth:
             reason = ''
             if not call:
                 reason = 'bad_call'
-            elif self.call_lock.is_locked(call):
-                reason = 'call_locked'
+            elif self.backoff.wait(call) > 0:
+                reason = 'call_wait'
             else:
                 account = self.accounts.lookup(call)
                 if account is None:
@@ -189,11 +272,11 @@ class WebAuth:
         if reason:
             attempt = self._count(call)
             self.security.login_fail(ip, call, reason, attempt=attempt)
-            if call and reason != 'call_locked':
-                self.call_lock.fail(call)
+            if call and reason != 'call_wait':
+                self.backoff.fail(call)
             return RESULT_FAIL, None
         self._reset(call)
-        self.call_lock.ok(call)
+        self.backoff.ok(call)
         self.security.login_ok(ip, call)
         return RESULT_OK, account
 
