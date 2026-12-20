@@ -540,6 +540,12 @@ class AX25Port(object):
             if uid not in self.connections.keys():
                 if not self._block_incoming_conn:
                     app_binder = None
+                    if alias_of and self._is_tnc_station(alias_of):
+                        # routing alias onto a TNC2-EMU station: no unbound link without CLI (review R21a NIT-3)
+                        LOG_BOOK.info(f"*** Connection rejected (alias {ax25_frame.to_call.call_str} -> TNC2-EMU "
+                                      f"station {alias_of})! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
+                        self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                        return True
                     if not alias_of and self._is_tnc_station(ax25_frame.to_call.call_str):
                         # TNC2-EMU (DEV-TNC): the emulator takes the link or it is refused at once
                         from ax25.ax25_ports.tnc_emu.core_adapter import claim_incoming
@@ -1518,6 +1524,9 @@ class AX25Port(object):
             self._disco_now(conn, hard)
             return
         self._disco_requests.append((conn, bool(hard)))
+        if not getattr(self, '_loop_is_running', False):
+            # the loop ended between the check and the append: nobody else takes it (review R22a)
+            self._disco_drain()
 
     def _disco_drain(self):
         queue = self._disco_requests
@@ -1714,6 +1723,9 @@ class AX25Port(object):
             # idle: a longer pause (TX from other threads waits at most LOOP_IDLE_SLEEP_S, << TXD)
             idle = 0 if active else idle + 1
             time.sleep(LOOP_SLEEP_S if idle < LOOP_IDLE_ROUNDS else LOOP_IDLE_SLEEP_S)
+        if getattr(self, '_disco_requests', None):
+            # requests queued while the loop ended: done here, not left behind (review R22a)
+            self._disco_drain()
 
     ##########################################################
     # Port/Connection Tasker

@@ -46,12 +46,13 @@ class DefaultStat(object):
         self._ctl_tab[ax25_frame.ctl_byte.flag]()
 
     def _app_event(self, ax25_frame):
-        """ Remote link reset (SABM while connected) and FRMR for an app binding (TNC2 emulator) """
+        """ Remote link reset (SABM while connected, or SABME if EAX.25 takes it) and FRMR for an app binding
+        (TNC2 emulator). A SABME that eax_mode 'off' ignores is no reset (DEV-TNC, KOORDINATION>TNC-9). """
         emit = getattr(self._ax25conn, '_emit_event', None)
         if emit is None:
             return
         flag = ax25_frame.ctl_byte.flag
-        if flag == 'SABM' and self.stat_index >= 5:
+        if self.stat_index >= 5 and (flag == 'SABM' or (flag == 'SABME' and self._eax_accepted())):
             emit('reset', {'dir': 'fm'})
         elif flag == 'FRMR' and self.stat_index >= 2:
             emit('frmr', {'dir': 'fm', 'frmr': bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]})
