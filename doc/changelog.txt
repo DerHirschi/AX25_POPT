@@ -74,7 +74,12 @@ Neu:
   beide Formen.
 - ACHTUNG, geändertes Verhalten auf Funk: PoPT nimmt EAX.25-Verbindungen (AX.25 2.2, Modulo 128) an. Auf ein SABME
   antwortet PoPT jetzt mit UA statt mit DM; die Verbindung läuft dann mit Folgenummern 0..127, zwei Steuer-Oktetten
-  und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). In allen Frames dieser
+  und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). Auf Funkports begrenzt
+  PoPT das Fenster zusätzlich nach Sendezeit: ein Block dauert höchstens parm_eax_burst_max_s (10 s), auf 1200 Bd
+  mit PacLen 256 sind das 4 Frames. T1 wartet mindestens so lange, wie der eigene Block plus Antwort dauert, und
+  quittierte Frames werden sofort nachgefüllt (gleitendes Fenster, nur Modulo 128). Fehlt ein Frame, hebt PoPT
+  die danach empfangenen auf (Resequenzierung nach PE1CHL, nur Modulo 128) und gibt sie mit dem nachgeholten
+  Frame weiter; die Gegenstelle muss nur das verlorene wiederholen. In allen Frames dieser
   Verbindung ist Bit 0x40 der Absender-SSID gelöscht (PE1CHL, damit Mitleser und TNN sie erkennen). Ein SABM setzt
   die Verbindung wieder auf Modulo 8. Abschalten je Port mit parm_eax_mode = 'off' (dann DM wie bisher); in den
   Port-Einstellungen folgt der Schalter. Gilt für SABME auch auf bestehenden Verbindungen (Neuaufbau der
@@ -84,6 +89,18 @@ Neu:
   Versuchen keine Antwort, ebenfalls SABM. PoPT merkt sich 24 Stunden lang (nur im Speicher), welche Station
   kein EAX kann, und ruft sie dann gleich mit SABM. 'only' ruft nur mit SABME. Standard bleibt 'accept': PoPT
   ruft selbst weiter mit SABM.
+  XID (Aushandlung der Verbindungswerte, AX.25 2.2): Auf einer bestehenden EAX.25-Verbindung (Modulo 128) beantwortet PoPT ein
+  XID-Kommando jetzt mit einer XID-Antwort (eigene Werte) und übernimmt die Werte der Gegenstelle: Fenster
+  höchstens so groß wie ihr Empfangsfenster, Paketlänge höchstens ihr N1, N2 nie über dem Port-Wert. Vorher blieb XID unbeantwortet und die
+  Gegenstelle (z. B. Dire Wolf) wartete bis zu ihrem Zeitablauf. Der Monitor zeigt jetzt das Infofeld von XID-Frames
+  lesbar an, z. B. „XID mod 128, k 32, N1 256, T1 3000 ms, N2 10, REJ, half duplex“ (vorher verworfen). Baut PoPT selbst eine Verbindung mit SABME auf ('try'/'only'), sendet es nach dem UA ein
+  eigenes XID (abschaltbar mit parm_eax_xid); ohne Antwort nach 3 Versuchen bleiben die alten Werte. Antwortet die
+  Gegenstelle mit FRMR oder DM (z. B. TNN mit EAX), bleibt die Verbindung stehen und PoPT schickt dieser Station
+  24 Stunden lang kein XID mehr.
+  Ein empfangenes SREJ (selektive Wiederholung) beantwortet PoPT jetzt mit genau dem angeforderten Frame; vorher
+  wurde es ignoriert (WARNING „Unknown CLT-Byte“). PoPT selbst sendet kein SREJ.
+  XID und SREJ wirken nur auf EAX.25-Verbindungen; auf normalen Verbindungen (Modulo 8) ändert sich nichts, sie
+  werden dort wie bisher nicht beantwortet.
   Digipeater mit Verbindungsführung (verwalteter Digi, Routing-Digi): Ein SABME wird jetzt wie ein SABM
   behandelt, statt ignoriert zu werden. Die Weiterverbindung ruft dann ebenfalls mit SABME (mit Rückfall auf SABM),
   außer der Ausgangsport steht auf 'off'. Jede Seite hat ihren eigenen Modulus.
@@ -102,6 +119,18 @@ Neu:
   - Fenster „Einrichtung & Assistenten“: Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
     liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
     Knopf, der den passenden Assistenten oder die Einstellungen öffnet.
+- DAMA-Slave (neu, ab Werk aus): Ein Port kann als Slave an einem DAMA-Knoten (TNN, FlexNet) arbeiten. Einstellung
+  je Port parm_dama_slave_mode: 'off' (Standard), 'fixed' (nur die Master aus parm_dama_masters, Platz 1 bevorzugt)
+  oder 'auto' (auch unbekannte Master). Ein Master gilt erst als „unser Master“, wenn er uns geantwortet oder
+  gepollt hat und mindestens 3 DAMA-Frames in 60 s sendet; reines Mithören zählt nie (Schutz gegen Überreichweiten).
+  ACHTUNG, geändertes Verhalten auf Funk, nur auf diesem Port und nur solange ein Master aktiv ist: PoPT sendet
+  I- und S-Frames einer Verbindung nur nach einem Poll des Masters auf dieser Verbindung (1 s Fenster), Baken,
+  UI-Frames, Digi- und Pipe-Frames nur direkt nach einem Poll; T1 ruht. Verbindungsauf- und -abbau (SABM, DISC)
+  gehen weiter per CSMA. Hört PoPT den Master 120 s nicht, fällt der Port auf normalen Betrieb oder den nächsten
+  Master der Liste zurück; zum bevorzugten Master geht es erst nach 5 min durchgehender Erreichbarkeit zurück.
+  Solange der Master aktiv ist, stellt PoPT am KISS-TNC Persistence 255 und Slot 0 ein (der Poll ist der
+  Kanalzugang); danach wieder die Werte des Ports.
+  Für Ports in einer Portgruppe ist der DAMA-Slave noch nicht freigegeben (bleibt dort aus).
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
