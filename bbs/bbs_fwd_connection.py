@@ -3,7 +3,7 @@ import threading
 import time
 
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
-    FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, EOM, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
+    FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
@@ -20,6 +20,11 @@ from cfg.popt_config import POPT_CFG
 
 
 _EOL_RE = re.compile(rb'\r\n|\r|\n')
+# End of a text mail (BBS_Specification: EOMA = ^Z EOL, EOMB = EOL "/EX" EOL). '/EX' only as a line of its own:
+# '... http://a/ex' + CR must not end the mail (review R22d S1, data loss). The earliest end counts.
+_EOM_RE = re.compile(rb'\x1a(?:\r\n|\r|\n)|(?:^|(?<=[\r\n]))/ex(?:\r\n|\r|\n)', re.IGNORECASE)
+
+_OTHER_SEND_RE = re.compile(r'^S[A-Z]\s', re.IGNORECASE)
 
 # review BBS-23: force_end() runs in another thread than the port loop; only one may close
 _CLOSE_LOCK = threading.Lock()
@@ -70,6 +75,8 @@ class BBSConnection:
         self._w_bid          = ''    # mail offered / sent by us, waiting for the answer / the prompt
         self._w_ack          = ''    # 'S+'/'H': ack of _w_bid on the next prompt
         self._w_rev          = False # we are the master and sent 'F>': answer received mails with 'F>'
+        self._w_offered      = set() # BIDs offered in this session: never twice (R22d S3)
+        self._w_cr_end       = False # last line ended with CR at the end of the buffer (LF may follow)
         BBS_LOG.info(self._logTag + f'New FWD Connection> {self._dest_bbs_call} - TX: {tx}')
         ################################
 
@@ -260,16 +267,13 @@ class BBSConnection:
             return b''
 
         if not bin_mode:
-            # Textmodus: Suche nach EOM (z. B. b'\r\n.\r\n')
-            for eom in EOM:
-                try:
-                    index         = self._rx_buff.index(eom)
-                    ret           = bytes(self._rx_buff[:index])
-                    self._rx_buff = bytes(self._rx_buff[index + len(eom):])
-                    return ret
-                except ValueError:
-                    continue
-            return b''
+            # Text mode: ^Z EOL anywhere, '/EX' EOL only as a line of its own (R22d S1)
+            match = _EOM_RE.search(self._rx_buff)
+            if match is None:
+                return b''
+            ret           = bytes(self._rx_buff[:match.start()])
+            self._rx_buff = bytes(self._rx_buff[match.end():])
+            return ret
 
         # Binärmodus: FBB-Protokoll
         if SOH not in self._rx_buff:
@@ -717,12 +721,28 @@ class BBSConnection:
         if match is None:
             return None
         line = bytes(self._rx_buff[:match.start()]).decode('latin-1')
+        self._w_cr_end = match.group() == CR and match.end() == len(self._rx_buff)
         self._rx_buff = bytes(self._rx_buff[match.end():])
         return line
 
     def _w_take_prompt(self, errors: bool):
         """ True: a prompt came (text before it is skipped). None: waiting. False: error line ('***'),
-            only after the handshake (a welcome text may have '***' lines). """
+            only after the handshake (a welcome text may have '***' lines).
+            Before the handshake (R22d S2) the greeting may have '>' inside ('Hallo -->'): only the last
+            complete line of the buffer counts, and a prompt without EOL is not taken. """
+        if not self._handshake:
+            lines = []
+            while True:
+                line = self._w_next_line()
+                if line is None:
+                    break
+                lines.append(line)
+            while lines and not lines[-1].strip():
+                lines.pop()
+            if self._rx_buff.strip() or not lines:
+                # more greeting is coming (or nothing yet)
+                return None
+            return True if w0rli.is_prompt(lines[-1]) else None
         while True:
             line = self._w_next_line()
             if line is None:
@@ -768,7 +788,8 @@ class BBSConnection:
         self._w_bid = ''
         self._w_ack = ''
         if not self._handshake:
-            # master: our SID after the slave's (first) prompt
+            # master: our SID after the slave's (first) prompt. Everything before is greeting (R22d S2).
+            self._rx_buff = b''
             self._send_my_bbs_flag()
             self._handshake = True
             return
@@ -780,6 +801,10 @@ class BBSConnection:
             return None
         _header, bids = self._bbs.get_bbs_next_fwd_header_fm_next_q(self._dest_bbs_call, bin_mode=False)
         for bid in bids:
+            if bid in self._w_offered:
+                # the ack did not take it out of the queue: offering it again would loop on the channel
+                BBS_LOG.error(self._logTag + f'W0RLI> {bid} already offered in this session, skipped')
+                continue
             entry = self._bbs.get_fwd_q_msg(self._dest_bbs_call, bid)
             if entry:
                 return bid, entry
@@ -800,6 +825,7 @@ class BBSConnection:
             return
         bid, entry = nxt
         self._w_bid = bid
+        self._w_offered.add(bid)
         self._w_ack = ''
         cmd = w0rli.build_send_cmd(entry, self._feat_flag)
         BBS_LOG.info(self._logTag + f'W0RLI> {cmd}')
@@ -809,7 +835,8 @@ class BBSConnection:
     def _w_wait_answer(self):
         # 31: OK / NO / REJ / LATER / HOLD / ERROR for our SEND_CMD
         line = self._w_next_line()
-        while line is not None and not line.strip():
+        while line is not None and (not line.strip() or w0rli.is_prompt(line)):
+            # R22d S2: a prompt line is no answer (e.g. the end of the greeting after an early SID)
             line = self._w_next_line()
         if line is None:
             return
@@ -838,6 +865,8 @@ class BBSConnection:
                     self._bbs.send_sysop_msg(topic='HELD MAIL',
                                              msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\rHeld by {self._dest_bbs_call}')
                 self._connection_tx(tx_msg)
+                # Acked only with the next prompt. Link lost before it: the next session offers the mail
+                # again, the partner answers NO and it is acked 'S-' (delivered, only the statistic differs).
                 self._w_ack = 'S+' if code == FWD_RESP_OK else 'H'
                 self._state = 30
                 return
@@ -889,6 +918,11 @@ class BBSConnection:
                 BBS_LOG.error(self._logTag + f'W0RLI> partner sends error: {text[:80]}')
                 self._w_error_end()
                 return
+            if _OTHER_SEND_RE.match(text):
+                # SA/SX/... (features we do not offer): NO instead of breaking every session (R22d N1)
+                BBS_LOG.warning(self._logTag + f'W0RLI> send command not supported, NO: {text[:80]}')
+                self._connection_tx(b'NO\r' + self._w_prompt())
+                return
             BBS_LOG.warning(self._logTag + f'W0RLI> no send command, end: {text[:80]}')
             self._close(send_fq=False)
             return
@@ -896,6 +930,8 @@ class BBSConnection:
         code = self._check_rx_proposal(msg, self._logTag + 'W0RLI-RX> ', text)
         self._connection_tx(w0rli.answer(code, self._feat_flag))
         if code in (FWD_RESP_OK, FWD_RESP_HLD):
+            if self._w_cr_end and self._rx_buff.startswith(LF):
+                self._rx_buff = self._rx_buff[1:]
             self._state = 34
             return
         self._rx_msg_header = {}
@@ -906,6 +942,11 @@ class BBSConnection:
         if not self._rx_msg_header:
             self._state = 33
             return
+        if self._rx_buff and self._w_cr_end:
+            # R22d N2: the LF of the SEND line's CR LF came in the next frame
+            if self._rx_buff.startswith(LF):
+                self._rx_buff = self._rx_buff[1:]
+            self._w_cr_end = False
         mail = self._get_next_mail_fm_rx_buff(bin_mode=False)
         if not mail:
             return
