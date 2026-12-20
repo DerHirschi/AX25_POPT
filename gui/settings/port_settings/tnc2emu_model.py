@@ -13,7 +13,7 @@ from ax25.ax25_ports.tnc_emu.config import (
     normalize_tnc2emu_cfg, TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, CHANNELS_MIN, CHANNELS_MAX,
     CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES,
 )
-from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format
+from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind
 
 CLI_TYP_TNC = 'TNC'             # cfg.constant.CLI_TYP_TNC (hook T4); literal until that is merged
 TCP_PORT_RANGE = (1, 65535)
@@ -101,7 +101,7 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
     errors = []
     raw = {}
     raw['transport'] = form.get('transport') if form.get('transport') in TRANSPORTS else 'tcp'
-    raw['tcp_bind'] = str(form.get('tcp_bind', '') or '').strip() or '127.0.0.1'
+    raw['tcp_bind'] = norm_bind(form.get('tcp_bind'))
     raw['pty_link'] = str(form.get('pty_link', '') or '').strip()
     raw['ser_dev'] = str(form.get('ser_dev', '') or '').strip()
     raw['ser_format'] = str(form.get('ser_format', '') or '').strip().upper() or '8N1'
@@ -164,7 +164,7 @@ def transport_hint(form: dict):
     """ (state, text key) under the transport fields (review R19f TNC-S4). """
     transport = form.get('transport')
     if transport == 'tcp':
-        if str(form.get('tcp_bind', '')).strip() in LOCAL_BINDS:
+        if norm_bind(form.get('tcp_bind')) in LOCAL_BINDS:
             return 'wait', 't2e_hint_tcp_local'
         return 'wait', 't2e_hint_tcp_net'
     if transport == 'pty':

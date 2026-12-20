@@ -37,6 +37,12 @@ def make_handler():
 
 
 class TestConfig(unittest.TestCase):
+    def test_localhost_is_stored_as_loopback(self):
+        """ review R20a NIT: 'localhost' is never resolved """
+        self.assertEqual(normalize_tnc2emu_cfg(dict(tcp_bind=' LocalHost '))['tcp_bind'], '127.0.0.1')
+        self.assertEqual(normalize_tnc2emu_cfg(dict(tcp_bind=''))['tcp_bind'], '127.0.0.1')
+        self.assertEqual(normalize_tnc2emu_cfg(dict(tcp_bind='::1'))['tcp_bind'], '::1')
+
     def test_defaults(self):
         cfg = normalize_tnc2emu_cfg(None)
         self.assertEqual(cfg, getNew_tnc2emu_cfg())

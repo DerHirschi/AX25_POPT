@@ -20,7 +20,15 @@ from core.security import get_security
 
 SEC_SERVICE = 'tnc_emu'
 SEC_HEAD_LEN = 8                # first bytes of a TCP session checked for foreign protocols
-LOCAL_BINDS = ('127.0.0.1', '::1', 'localhost')
+LOCAL_BINDS = ('127.0.0.1', '::1')      # no 'localhost': /etc/hosts may point it elsewhere (review R20a)
+
+
+def norm_bind(text) -> str:
+    """ Bind address as stored: empty -> 127.0.0.1, 'localhost' -> 127.0.0.1 (never resolved). """
+    text = str(text or '').strip()
+    if not text or text.lower() == 'localhost':
+        return '127.0.0.1'
+    return text
 SER_REOPEN = 5.0                # seconds between tries to reopen a lost serial device
 SER_POLL = 0.05                 # read timeout of the serial device (poll() waits at most this)
 TCP_DEFAULT_PORT = 10093
@@ -363,9 +371,11 @@ class PtyTransport(BaseTransport):
         import tty
         try:
             master, slave = os.openpty()
+            # first thing: only the PoPT user (devpts creates the node with its mount mode, usually 0620
+            # group tty; umask does not apply there and is process wide, so it is not changed)
+            os.fchmod(slave, 0o600)
             self.slave_name = os.ttyname(slave)
             tty.setraw(slave)
-            os.fchmod(slave, 0o600)     # only the PoPT user
             os.close(slave)
             os.set_blocking(master, False)
         except OSError as ex:
