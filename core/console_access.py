@@ -9,9 +9,9 @@ The password is read from the terminal without echo (getpass), twice. With
 the process list). Never from the command line or the environment.
 
 Storage goes through the existing UserDB functions (UserDB/rights_manager.py), the
-same ones the GUI uses: Telnet as PBKDF2 hash (telnet_auth.py), PRP as the rights
-manager stores it (today plain text in the UserDB, DEV-PRP O15 plans a hash; this
-tool follows that change without own code).
+same ones the GUI uses: Telnet as PBKDF2 hash (telnet_auth.py), PRP through
+rights_manager.set_prp_password() once DEV-PRP adds it (N43 f, hashed), until then
+set_auth_password() (plain text in the UserDB, like the GUI today).
 
 Runs instead of the start and exits; stop PoPT first (a running PoPT writes its own
 UserDB back). No Tk dependency, stdlib only (Python >= 3.8).
@@ -98,6 +98,11 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
         from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_PASSWORD
         error = rights.set_telnet_access(base_call, TN_ACCESS_PASSWORD, password)
         return f'telnet: {error}' if error else ''
+    set_prp = getattr(rights, 'set_prp_password', None)
+    if set_prp is not None:
+        # DEV-PRP N43 f: hashed PRP password, own rules; returns '' or an error text
+        error = set_prp(base_call, password)
+        return f'prp: {error}' if error else ''
     rights.set_auth_password(base_call, password)
     return ''
 

@@ -175,6 +175,20 @@ class TestUnits(unittest.TestCase):
         self.assertEqual(read_password(from_stdin=True, stdin=io.StringIO('pw one\nrest\n')), 'pw one')
         self.assertIsNone(read_password(from_stdin=True, stdin=io.StringIO('')))
 
+    def test_prefers_set_prp_password(self):
+        from unittest import mock
+        import core.console_access as ca
+        rights = mock.Mock()
+        rights.set_prp_password.return_value = ''
+        with mock.patch.object(ca, '_rights_manager', return_value=rights):
+            self.assertEqual(ca.set_password('MD2XYZ-1', 'prp', 'lang-genug', user_db=mock.Mock(_save_blocked=False)), '')
+        rights.set_prp_password.assert_called_once_with('MD2XYZ', 'lang-genug')
+        rights.set_auth_password.assert_not_called()
+        rights.set_prp_password.return_value = 'too short'
+        with mock.patch.object(ca, '_rights_manager', return_value=rights):
+            self.assertEqual(ca.set_password('MD2XYZ', 'prp', 'lang-genug', user_db=mock.Mock(_save_blocked=False)),
+                             'prp: too short')
+
     def test_args(self):
         from PoPT import parse_args, has_console_tool
         self.assertFalse(has_console_tool(parse_args([])))
