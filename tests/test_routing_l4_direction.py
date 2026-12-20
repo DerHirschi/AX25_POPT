@@ -1,0 +1,133 @@
+"""
+Direction of NET/ROM L4 and local link sessions (review R18, BBS login): the direction must be
+set before the CLI is built. An incoming session that looks outgoing while its CLI is created
+would run the BBS auto sys login (BayCom/MD5) for any caller.
+The sessions are created over the real paths: engine._new_incoming_session(),
+engine.start_downlink() and core.routing.local_link.connect().
+"""
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
+from cfg.popt_config import POPT_CFG
+from ax25.ax25_netrom.l4 import LINK_SETUP
+from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
+from core.routing import local_link
+from core.routing.engine import RoutingEngine
+
+USER = 'MD9USR'
+STATIONS = {'MD1NOD': dict(stat_parm_cli='NODE'), 'MD2BOX': dict(stat_parm_cli='BOX')}
+ROUTING = dict(local=[dict(call='MD2BOX', alias='BBS')])
+
+
+class RecCLI:
+    """Records the direction the session had while its CLI was built and every CLI state."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.built_incoming = conn.is_incoming_conn
+        self.states = []
+        self._StateManager = SimpleNamespace(state_exec=lambda: '')
+
+    def change_cli_state(self, state=1):
+        self.states.append(int(state))
+
+    def send_output(self, text, env_vars=False):
+        return
+
+    def send_prompt(self):
+        return
+
+    def cli_exec(self, inp=b''):
+        return
+
+    def cli_cron(self):
+        return
+
+
+class DirectionBase(unittest.TestCase):
+    def setUp(self):
+        patches = [
+            mock.patch.object(POPT_CFG, 'get_stat_CFGs', lambda: dict(STATIONS)),
+            mock.patch.object(POPT_CFG, 'get_routing_cfg', lambda: dict(ROUTING)),
+            mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', RecCLI(s))),
+            mock.patch.object(NetRomL4Session, '_init_prp', lambda s: _DummyPRP()),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        # Every station has auto sys login: it must only run on our own outgoing connections.
+        entry = SimpleNamespace(sys_pw_autologin=True, sys_pw='x' * 10, sys_pw_parm=[1, 10, 'SYS'],
+                                last_conn=None, Name='', Language=-1)
+        self.popt = mock.MagicMock()
+        self.cm = SimpleNamespace(l4_sessions={}, del_link=lambda uid: None, end_connection=lambda c: None,
+                                  insert_new_connection_PH=lambda new_conn, ind=1: None,
+                                  accept_new_connection=lambda conn: None)
+        self.popt.connection_manager = self.cm
+        self.popt.userDB = SimpleNamespace(get_entry=lambda c, add_new=True: entry)
+        self.popt.get_gui = lambda: None
+        self.log = []
+        self.eng = SimpleNamespace(
+            popt=self.popt, node_call='MD1NOD', alias='POPTNO', _peer_port=lambda call: 0,
+            db=SimpleNamespace(log_change=lambda *a: self.log.append(a)), post=lambda *a: self.log.append(a),
+            l4=SimpleNamespace(request_disconnect=lambda cir: self.log.append(('disc', cir))))
+
+    def assert_incoming(self, session):
+        self.assertTrue(session.is_incoming_conn)
+        self.assertTrue(session.cli.built_incoming, 'direction set only after the CLI was built')
+        self.assertNotIn(6, session.cli.states, 'auto sys login on an incoming session')
+
+    def only_session(self):
+        self.assertEqual(len(self.cm.l4_sessions), 1, self.log)
+        return list(self.cm.l4_sessions.values())[0]
+
+
+class TestEnginePaths(DirectionBase):
+    def test_incoming_circuit(self):
+        cir = SimpleNamespace(user_call=USER, local_call='MD1NOD', l3node='MD3NBR', origin_node='MD3NBR')
+        RoutingEngine._new_incoming_session(self.eng, cir)
+        session = self.only_session()
+        self.assertIs(cir.session, session)
+        self.assert_incoming(session)
+        self.assertEqual(session.cli.states[-1], 0)            # start_cli(): normal C-text start
+
+    def test_downlink(self):
+        cir = SimpleNamespace(state=LINK_SETUP, downlink=True, user_call=USER, index=1)
+        with mock.patch.object(NetRomL4Session, 'start_downlink') as start:
+            RoutingEngine.start_downlink(self.eng, cir, 'MD5LOC', [], 0, ('', 0))
+        start.assert_called_once()
+        self.assert_incoming(self.only_session())
+
+
+class TestLocalLinkPath(DirectionBase):
+    def test_target_incoming_uplink_outgoing(self):
+        user = SimpleNamespace(my_call_str='MD1NOD', to_call_str=USER, port_id=0, is_link=False,
+                               LINK_Connection=None, cli=None)
+        uplink, err = local_link.connect(self.eng, user, 'BBS')
+        self.assertEqual(err, '')
+        target = uplink._wire
+        self.assert_incoming(target)
+        self.assertFalse(uplink.is_incoming_conn)
+        self.assertFalse(uplink.cli.built_incoming)
+        self.assertEqual(uplink.cli.states, [6])               # own outgoing side keeps its auto login
+
+
+class TestConstructor(DirectionBase):
+    def test_default_is_outgoing(self):
+        s = NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0)
+        self.assertFalse(s.is_incoming_conn)
+        self.assertEqual(s.cli.states, [6])
+        s.start_cli()                                          # outgoing: no C-text start
+        self.assertEqual(s.cli.states, [6])
+
+    def test_incoming_start_never_logs_in(self):
+        s = NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0, incoming=True)
+        self.assertEqual(s.cli.states, [1])
+        s.start_cli()
+        self.assertEqual(s.cli.states, [1, 0])
+        self.assert_incoming(s)
+
+
+if __name__ == '__main__':
+    unittest.main()

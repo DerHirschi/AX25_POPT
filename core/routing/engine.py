@@ -1121,8 +1121,7 @@ class RoutingEngine:
             return
         try:
             session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=self.node_call,
-                                      port_id=port_id, circuit=cir)
-            session._incoming_conn = True
+                                      port_id=port_id, circuit=cir, incoming=True)
             session.cli_remote = False
         except Exception as ex:
             logger.error(f'Routing: cannot create downlink session: {ex}', exc_info=True)
@@ -1138,8 +1137,7 @@ class RoutingEngine:
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         try:
             session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=cir.local_call,
-                                      port_id=self._peer_port(cir.l3node), circuit=cir)
-            session._incoming_conn = True
+                                      port_id=self._peer_port(cir.l3node), circuit=cir, incoming=True)
             session.via_calls = [cir.origin_node] if cir.origin_node != cir.user_call else []
         except Exception as ex:
             logger.error(f'Routing: cannot create L4 session: {ex}', exc_info=True)

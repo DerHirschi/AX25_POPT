@@ -74,7 +74,8 @@ class NetRomL4Session:
 
     net_label = 'NET/ROM'      # shown in the channel's system messages
 
-    def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None):
+    def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
+                 incoming: bool = False):
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
         self.port_id = int(port_id)
@@ -83,7 +84,9 @@ class NetRomL4Session:
         self.port_name = self._port_cfg.get('parm_PortName', 'NETROM')
         self.parm_PacLen = self._port_cfg.get('parm_PacLen', 236)
         self.parm_MaxFrame = self._port_cfg.get('parm_MaxFrame', 3)
-        self._incoming_conn = False
+        # Direction first: the CLI reads it while it is built (BBS auto login only on our own
+        # outgoing connections, review R18).
+        self._incoming_conn = bool(incoming)
         self.uid = f"NR-{int(time.time() * 1000)}-{id(self) & 0xFFFF:04X}"
         self.to_call_str_add = str(dest_call or '').upper()
         self.to_call_str = str(dest_call or '').upper()
@@ -162,11 +165,8 @@ class NetRomL4Session:
         self._prp_remote = self._init_prp()
         self.L3_State = _NetRomL3State()
         self._init_cli()
-        if hasattr(self.user_db_ent, 'sys_pw_autologin'):
-            if not self.user_db_ent.sys_pw_autologin:
-                self.cli.change_cli_state(state=1)
-            else:
-                self.cli.change_cli_state(state=6)
+        if not self._incoming_conn and getattr(self.user_db_ent, 'sys_pw_autologin', False):
+            self.cli.change_cli_state(state=6)      # auto sys login: own outgoing connections only
         else:
             self.cli.change_cli_state(state=1)
 
@@ -221,9 +221,7 @@ class NetRomL4Session:
             # Trigger normal C-Text/prompt flow for incoming user session.
             if not self._incoming_conn:
                 return
-            if getattr(self.user_db_ent, 'sys_pw_autologin', False):
-                self.cli.change_cli_state(state=6)
-                return
+            # No auto sys login here: the caller chose the challenge (relay login / MD5 oracle).
             self.cli.change_cli_state(state=0)
             out = self.cli._StateManager.state_exec()
             if out:
