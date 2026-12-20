@@ -46,6 +46,14 @@ SEEN_MAX = 4096
 ECHO_MAX = 1024
 TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key (default)
 TX_GUARD_MS_MAX = 2000  # cfg 'tx_guard_ms': the airtime is an estimate (TNC TXD/tail, no persistence/slottime)
+# number settings of a group (min, max): normalize_group_cfg and the config schema (cfg/schema/ax25.py)
+GROUP_LIMITS = dict(
+    dedup_ms=(DEDUP_MS_MIN, DEDUP_MS_MAX),
+    echo_ms=(DEDUP_MS_MIN, 60000),         # never below dedup_ms (normalize_group_cfg)
+    hold_idle_s=(0, 3600),
+    tx_guard_ms=(0, TX_GUARD_MS_MAX),
+    best_window_min=(1, 1440),
+)
 HELD_KEEP_S = 600       # choose_tx entries of stations without TX are dropped after this
 HISTORY_H = 48          # hours of member counters kept for the statistics window (D3 'when')
 HISTORY_KEYS = ('rx', 'first', 'dup', 'only_here')
@@ -195,11 +203,10 @@ def normalize_group_cfg(cfg: dict) -> dict:
         new['tx_mode'] = 'primary'
     new['tx_fixed'] = _int(new['tx_fixed'], -1)
     new['station_tx'] = {str(k): _int(v, -1) for k, v in dict(new.get('station_tx') or {}).items()}
-    new['dedup_ms'] = min(max(_int(new['dedup_ms'], DEDUP_MS_DEFAULT), DEDUP_MS_MIN), DEDUP_MS_MAX)
-    new['echo_ms'] = max(_int(new['echo_ms'], ECHO_MS_DEFAULT), new['dedup_ms'])
-    new['hold_idle_s'] = max(_int(new['hold_idle_s'], 10), 0)
-    new['tx_guard_ms'] = min(max(_int(new['tx_guard_ms'], int(TX_GUARD_S * 1000)), 0), TX_GUARD_MS_MAX)
-    new['best_window_min'] = max(_int(new['best_window_min'], 15), 1)
+    dflt = default_group_cfg()
+    for key, (low, high) in GROUP_LIMITS.items():
+        new[key] = min(max(_int(new[key], dflt[key]), low), high)
+    new['echo_ms'] = max(new['echo_ms'], new['dedup_ms'])
     new['dist_km'] = {p: [lo, hi] for p, (lo, hi) in _dist_bands(new.get('dist_km')).items() if p in members}
     if new['distance_fallback'] not in DISTANCE_FALLBACK_MODES:
         new['distance_fallback'] = 'last_rx'
