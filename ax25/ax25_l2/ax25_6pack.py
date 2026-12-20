@@ -43,6 +43,7 @@ RESYNC_IN_SYNC_S  = 3.0
 RESYNC_UNSYNC_S   = 5.0
 WATCHDOG_S        = 0.5         # the TNC stops a transmission when the PC is silent: send the LED state
 TX_STUCK_S        = 60.0        # no "TX counter + 1" back for so long: PTT counter is reset
+TX_QUEUE_MAX      = 64          # frames waiting per channel (review R19f P6-S1: endless DCD); oldest dropped
 
 EV_FRAME    = 'frame'
 EV_PRIO     = 'prio'
@@ -228,7 +229,8 @@ class SixPackLink:
         self._last_prio = None
         self._last_write = None
         self.stats = dict(rx_frames=0, tx_frames=0, cs_linux=0, bad=0, resync=0, tx_underrun=0, rx_overrun=0,
-                          rx_buf_overflow=0, tx_stuck=0, unknown=0, cal=0, addr_zero=0)
+                          rx_buf_overflow=0, tx_stuck=0, unknown=0, cal=0, addr_zero=0,
+                          tx_dropped=0)
 
     # ---------------------------------------------------------------- setup
     def start(self) -> bytes:
@@ -319,8 +321,17 @@ class SixPackLink:
                 self.on_tx_done(ch, now)
 
     # ---------------------------------------------------------------- TX
-    def queue_tx(self, data: bytes, channel=0):
-        self.ch[channel & SIXP_CHN_MASK].queue.append(bytes(data))
+    def queue_tx(self, data: bytes, channel=0) -> int:
+        """ returns how many old frames were dropped to make room (channel blocked, e.g. endless DCD);
+            L2 repeats what is lost, an old frame waiting that long is outdated anyway """
+        q = self.ch[channel & SIXP_CHN_MASK].queue
+        dropped = 0
+        while len(q) >= TX_QUEUE_MAX:
+            q.popleft()
+            dropped += 1
+        q.append(bytes(data))
+        self.stats['tx_dropped'] += dropped
+        return dropped
 
     def poll(self) -> bytes:
         """ resync, watchdog and channel access; returns what has to go to the TNC now """
