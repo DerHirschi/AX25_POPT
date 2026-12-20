@@ -1,0 +1,101 @@
+"""
+PoPT notification interface (Headless S2, user decision H11): one way out for alarms and
+events (sysop bell, new mail, port down, security alert, start/stop) to targets such as
+the log and (S6) Telegram. Config: POPT_CFG section 'notify' (cfg/notify_cfg.py), off by default.
+
+Entry points for the rest of PoPT (cheap, never block, no-op while nothing is installed):
+
+    from core import notify
+    notify.publish('sysop_bell', notify.message('sysop_bell', ch=3), detail='', key='3')
+    notify.publish('pms_mail')              # text '' = the category's standard text
+    notify.alarm('xyz', on)                 # state source: only the change to "on" is sent
+
+No tkinter, no GUI imports. See core/notify/hub.py.
+"""
+from cfg.logger_config import logger
+
+_instance = None
+
+
+def get_notify():
+    """ The running hub or None """
+    return _instance
+
+
+def install(hub):
+    global _instance
+    _instance = hub
+
+
+def uninstall():
+    global _instance
+    _instance = None
+
+
+def publish(category: str, text: str = '', detail: str = '', key: str = '') -> bool:
+    hub = _instance
+    if hub is None:
+        return False
+    try:
+        return hub.publish(category, text or message(category), detail, key)
+    except Exception as ex:      # a notification must never break the caller
+        logger.debug(f"Notify: publish {category}: {ex!r}")
+        return False
+
+
+def alarm(category: str, on: bool, text: str = '', detail: str = '', key: str = '') -> bool:
+    hub = _instance
+    if hub is None:
+        return False
+    try:
+        return hub.alarm(category, on, text or message(category), detail, key)
+    except Exception as ex:
+        logger.debug(f"Notify: alarm {category}: {ex!r}")
+        return False
+
+
+def lang() -> str:
+    from cfg.popt_config import POPT_CFG
+    from core.notify.texts import lang_key
+    try:
+        return lang_key(POPT_CFG.get_guiCFG_language())
+    except Exception:
+        return 'EN'
+
+
+def message(key: str, **fmt) -> str:
+    from core.notify.texts import text as _text
+    return _text(key, lang(), **fmt)
+
+
+def port_states(popt_core) -> dict:
+    """ {port_id: running} of the configured ports (read only) """
+    from cfg.popt_config import POPT_CFG
+    ports = dict(getattr(getattr(popt_core, 'port_manager', None), 'ax25_ports', {}) or {})
+    ret = {}
+    for port_id, pcfg in POPT_CFG.get_port_CFGs().items():
+        if not isinstance(pcfg, dict) or not pcfg.get('parm_PortTyp'):
+            continue
+        port = ports.get(port_id)
+        ret[port_id] = bool(port is not None and getattr(port, 'device_is_running', False))
+    return ret
+
+
+def station_call() -> str:
+    from cfg.popt_config import POPT_CFG
+    try:
+        calls = sorted(POPT_CFG.get_stat_CFG_keys())
+    except Exception:
+        return ''
+    return calls[0] if calls else ''
+
+
+def create_notify(popt_cfg, popt_core=None, security=None):
+    """ Hub for the running PoPT (core/popt_core.py); start() separately """
+    from core.notify.hub import NotifyHub
+    probe = (lambda: port_states(popt_core)) if popt_core is not None else None
+    hub = NotifyHub(popt_cfg.get_notify_cfg, lang=lang, station_call=station_call, port_probe=probe)
+    engine = getattr(security, 'engine', None)
+    if engine is not None and hasattr(engine, 'add_alert_callback'):
+        engine.add_alert_callback(hub.on_security_alert)
+    return hub

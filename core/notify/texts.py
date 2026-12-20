@@ -1,0 +1,55 @@
+"""
+Texts of the notifications (Headless S2). Short, without foreign calls or QSO text
+(those only go into the detail part, sent only with 'details' on).
+
+Language: POPT_CFG gui_lang (0 = DE, else EN). Tk-free.
+"""
+
+TEXTS = {
+    'DE': {
+        'sysop_bell': 'Sysop-Glocke auf Kanal {ch}',
+        'pms_mail':   'Neue PMS-Mail',
+        'pms_fwd':    'PMS-Forward',
+        'aprs_mail':  'Neue APRS-Nachricht',
+        'dx_alarm':   'DX-Alarm',
+        'tracer':     'APRS-Tracer-Alarm',
+        'port_down':  'Port {port} läuft nicht',
+        'port_up':    'Port {port} läuft wieder',
+        'security':   'Security-Alarm {rule} ({service})',
+        'station_up': 'PoPT {call} gestartet',
+        'station_dn': 'PoPT {call} beendet',
+        'more':       '{text}: {n} weitere in {s} s',
+        'test':       'Testmeldung von PoPT {call}',
+    },
+    'EN': {
+        'sysop_bell': 'Sysop bell on channel {ch}',
+        'pms_mail':   'New PMS mail',
+        'pms_fwd':    'PMS forward',
+        'aprs_mail':  'New APRS message',
+        'dx_alarm':   'DX alarm',
+        'tracer':     'APRS tracer alarm',
+        'port_down':  'Port {port} is not running',
+        'port_up':    'Port {port} is running again',
+        'security':   'Security alert {rule} ({service})',
+        'station_up': 'PoPT {call} started',
+        'station_dn': 'PoPT {call} stopped',
+        'more':       '{text}: {n} more in {s} s',
+        'test':       'Test message from PoPT {call}',
+    },
+}
+
+
+def lang_key(gui_lang) -> str:
+    try:
+        return 'DE' if int(gui_lang) == 0 else 'EN'
+    except (TypeError, ValueError):
+        return 'EN'
+
+
+def text(key: str, lang='EN', **fmt) -> str:
+    tab = TEXTS.get(lang) or TEXTS['EN']
+    tmpl = tab.get(key) or TEXTS['EN'].get(key) or key
+    try:
+        return tmpl.format(**fmt)
+    except (KeyError, IndexError, ValueError):
+        return tmpl

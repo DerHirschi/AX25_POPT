@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Benachrichtigungen (Grundlage für Telegram u. a.): Sysop-Glocke, neue PMS-/APRS-Mail, PMS-Forward, DX-/Tracer-
+  Alarm, Port ausgefallen/wieder da, Security-Alarm, PoPT gestartet/beendet laufen über eine gemeinsame
+  Schnittstelle. Gleiche Meldungen innerhalb von 60 s werden zu einer zusammengefasst. Standard: aus, und ohne
+  fremde Rufzeichen oder Texte (nur „Sysop-Glocke auf Kanal 3“); Details nur nach Einstellung. Erstes Ziel ist
+  das Log; Telegram folgt. Einstellung vorerst nur in der Konfiguration (Abschnitt notify).
 - ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
   Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und

@@ -1,0 +1,345 @@
+"""
+Notification hub (Headless S2, user decision H11): events from the core -> targets
+(log now, Telegram with S6, more later).
+
+    publish(category, text, detail='', key='')   one event (any thread, never blocks)
+    alarm(category, on, text, ...)               alarm state: only the change to "on" is sent
+
+The worker thread (or process() in tests) does the rest:
+  * grouping: the first event of (category, key) goes out at once; more of the same
+    within window_s are counted and sent as one summary ("... 9 more in 60 s");
+  * privacy: by default only the short text, no foreign calls or QSO/mail text
+    (detail only with 'details' on, per target);
+  * throttling per target (min_gap_s), bounded queues, retries with backoff;
+  * port watch: a port that stops (or does not start within PORT_GRACE_S) -> port_down,
+    running again -> port_up.
+
+Tk-free, standard library only (Python >= 3.8).
+"""
+import threading
+import time
+from collections import deque
+
+from cfg.logger_config import logger
+from cfg.notify_cfg import normalize_notify_cfg, target_wants, target_details
+from core.notify.targets import make_target
+from core.notify.texts import text as _text
+
+INBOX_MAX     = 500         # events waiting for the worker
+OUTBOX_MAX    = 50          # messages waiting per target
+MAX_TRIES     = 4           # delivery attempts per message
+RETRY_BASE_S  = 30.0        # backoff: 30, 60, 120 s
+PORT_PROBE_S  = 10.0        # port watch interval
+PORT_GRACE_S  = 120.0       # a port that never ran: port_down after this time
+TICK_S        = 1.0
+MAX_TEXT      = 1000        # characters per message
+
+
+class _Group:
+    __slots__ = ('text', 'until', 'extra')
+
+    def __init__(self, text, until):
+        self.text  = text
+        self.until = until
+        self.extra = 0
+
+
+class _Out:
+    __slots__ = ('text', 'tries')
+
+    def __init__(self, text):
+        self.text  = text
+        self.tries = 0
+
+
+class PortWatch:
+    """ States of the configured ports -> port_down / port_up events """
+    def __init__(self, grace_s=PORT_GRACE_S):
+        self._grace = grace_s
+        self._ports = {}        # port_id: {'running', 'down_since', 'reported'}
+
+    def update(self, now: float, states: dict) -> list:
+        """ states: {port_id: running}. Returns [(category, port_id)] """
+        events = []
+        for port_id in list(self._ports):
+            if port_id not in states:
+                del self._ports[port_id]            # port removed from the config
+        for port_id, running in states.items():
+            running = bool(running)
+            ent = self._ports.get(port_id)
+            if ent is None:
+                self._ports[port_id] = {'running': running, 'down_since': None if running else now,
+                                        'reported': False}
+                continue
+            if running:
+                if ent['reported']:
+                    events.append(('port_up', port_id))
+                ent.update(running=True, down_since=None, reported=False)
+                continue
+            if ent['running']:
+                ent.update(running=False, down_since=now)
+                events.append(('port_down', port_id))
+                ent['reported'] = True
+            elif not ent['reported'] and now - ent['down_since'] >= self._grace:
+                events.append(('port_down', port_id))
+                ent['reported'] = True
+        return events
+
+
+class NotifyHub:
+    def __init__(self, get_cfg, lang=lambda: 'EN', station_call=lambda: '', port_probe=None,
+                 clock=time.monotonic, target_factory=make_target):
+        self._get_cfg       = get_cfg
+        self._lang          = lang
+        self._station_call  = station_call
+        self._port_probe    = port_probe
+        self._clock         = clock
+        self._make_target   = target_factory
+        self._lock          = threading.Lock()
+        self._inbox         = deque()
+        self._wake          = threading.Event()
+        self._stop          = threading.Event()
+        self._thread        = None
+        self._groups        = {}
+        self._alarms        = {}
+        self._targets       = {}    # name: (cfg, target)
+        self._outbox        = {}    # name: deque(_Out)
+        self._next_send     = {}    # name: time
+        self._problems      = {}    # name: last problem text (logged once)
+        self._ports         = PortWatch()
+        self._next_probe    = 0.0
+        self._cfg           = normalize_notify_cfg(None)
+        self.dropped        = 0
+        self.sent           = 0
+        self.failed         = 0
+
+    # ---------------------------------------------------------------- input (any thread)
+    def cfg(self) -> dict:
+        try:
+            return normalize_notify_cfg(self._get_cfg())
+        except Exception as ex:
+            logger.debug(f"Notify: config: {ex}")
+            return normalize_notify_cfg(None)
+
+    def wanted(self, category: str, cfg=None) -> bool:
+        cfg = cfg or self._cfg
+        if not cfg.get('enabled'):
+            return False
+        return any(target_wants(cfg, name, category) for name in cfg.get('targets', {}))
+
+    def publish(self, category: str, text: str, detail: str = '', key: str = '') -> bool:
+        """ True = queued. Cheap: callers are port, CLI and GUI threads """
+        if not self.wanted(category):
+            return False
+        with self._lock:
+            if len(self._inbox) >= INBOX_MAX:
+                self._inbox.popleft()
+                self.dropped += 1
+            self._inbox.append((category, str(text)[:MAX_TEXT], str(detail or '')[:MAX_TEXT], str(key)))
+        self._wake.set()
+        return True
+
+    def alarm(self, category: str, on: bool, text: str, detail: str = '', key: str = '') -> bool:
+        """ Alarm states are set again and again (e.g. every new mail): send only off -> on """
+        akey = (category, key)
+        with self._lock:
+            was = self._alarms.get(akey, False)
+            self._alarms[akey] = bool(on)
+        if on and not was:
+            return self.publish(category, text, detail, key)
+        return False
+
+    def on_security_alert(self, alert: dict):
+        """ core/security engine.add_alert_callback() """
+        lang = self._lang()
+        rule = str(alert.get('rule', ''))
+        service = str(alert.get('service', ''))
+        detail = f"{alert.get('ip', '')}: {alert.get('reason', '')}"
+        self.publish('security', _text('security', lang, rule=rule, service=service), detail,
+                     key=f'{rule}/{service}')
+
+    def send_test(self) -> bool:
+        """ Test message to every enabled target (settings window / console), ignores categories """
+        cfg = self.cfg()
+        msg = _text('test', self._lang(), call=self._station_call())
+        with self._lock:
+            for name, tcfg in cfg.get('targets', {}).items():
+                if tcfg.get('enabled'):
+                    self._queue_out(name, msg)
+        self._wake.set()
+        return True
+
+    # ---------------------------------------------------------------- worker
+    def start(self):
+        self._cfg = self.cfg()
+        if self._thread is not None:
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name='Notify', daemon=True)
+        self._thread.start()
+        self.publish('station', _text('station_up', self._lang(), call=self._station_call()), key='up')
+
+    def stop(self, timeout: float = 3.0):
+        """ Sends the stop message and what is queued, for at most timeout seconds """
+        if self._thread is None:
+            return
+        self.publish('station', _text('station_dn', self._lang(), call=self._station_call()), key='down')
+        self._stop.set()
+        self._wake.set()
+        self._thread.join(timeout + 2.0)
+        self._thread = None
+        deadline = self._clock() + max(0.0, timeout)
+        self.process(final=True)
+        while self._pending() and self._clock() < deadline:
+            time.sleep(0.1)
+            self.process(final=True)
+        for _cfg, target in self._targets.values():
+            try:
+                target.close()
+            except Exception as ex:
+                logger.debug(f"Notify: close {target.name}: {ex}")
+        self._targets = {}
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                self.process()
+            except Exception as ex:
+                logger.error(f"Notify: worker: {ex!r}", exc_info=True)
+            self._wake.wait(TICK_S)
+            self._wake.clear()
+
+    def _pending(self) -> bool:
+        return any(self._outbox.values()) or bool(self._inbox)
+
+    def process(self, now=None, final=False):
+        """ One worker step (also for tests with a fake clock) """
+        now = self._clock() if now is None else now
+        self._cfg = cfg = self.cfg()
+        self._sync_targets(cfg)
+        if self._port_probe is not None and now >= self._next_probe and not final:
+            self._next_probe = now + PORT_PROBE_S
+            self._probe_ports(now)
+        with self._lock:
+            events = list(self._inbox)
+            self._inbox.clear()
+        window = cfg.get('window_s', 60)
+        for category, txt, detail, key in events:
+            gkey = (category, key)
+            grp = self._groups.get(gkey)
+            if grp is not None and now < grp.until:
+                grp.extra += 1
+                continue
+            if grp is not None:
+                self._flush_group(grp, window, category)
+            self._groups[gkey] = _Group(txt, now + window)
+            self._emit(category, txt, detail, cfg)
+        for gkey, grp in list(self._groups.items()):
+            if now >= grp.until or final:
+                self._flush_group(grp, window, gkey[0])
+                del self._groups[gkey]
+        self._deliver(now, final)
+
+    def _flush_group(self, grp, window, category=None):
+        if grp.extra and category is not None:
+            self._emit(category, _text('more', self._lang(), text=grp.text, n=grp.extra, s=int(window)), '',
+                       self._cfg)
+        grp.extra = 0
+
+    def _emit(self, category, txt, detail, cfg):
+        with self._lock:
+            for name in cfg.get('targets', {}):
+                if not target_wants(cfg, name, category):
+                    continue
+                body = txt
+                if detail and target_details(cfg, name):
+                    body = f"{txt}\n{detail}"
+                self._queue_out(name, body)
+
+    def _queue_out(self, name, body):
+        box = self._outbox.setdefault(name, deque())
+        if len(box) >= OUTBOX_MAX:
+            box.popleft()
+            self.dropped += 1
+        box.append(_Out(body[:MAX_TEXT]))
+
+    def _sync_targets(self, cfg):
+        """ (Re)create targets whose config changed; drop removed ones """
+        tcfgs = cfg.get('targets', {})
+        for name in list(self._targets):
+            if name not in tcfgs or not tcfgs[name].get('enabled'):
+                self._targets.pop(name)[1].close()
+                self._outbox.pop(name, None)
+        for name, tcfg in tcfgs.items():
+            if not tcfg.get('enabled'):
+                continue
+            old = self._targets.get(name)
+            if old is not None and old[0] == tcfg:
+                continue
+            if old is not None:
+                old[1].close()
+            target = self._make_target(name, tcfg)
+            if target is None:
+                self._log_problem(name, 'unknown target type')
+                self._targets.pop(name, None)
+                continue
+            self._targets[name] = (dict(tcfg), target)
+
+    def _log_problem(self, name, problem):
+        if self._problems.get(name) != problem:
+            self._problems[name] = problem
+            if problem:
+                logger.warning(f"Notify: target {name}: {problem}")
+
+    def _deliver(self, now, final=False):
+        for name, box in list(self._outbox.items()):
+            entry = self._targets.get(name)
+            if entry is None:
+                continue
+            target = entry[1]
+            while box:
+                if now < self._next_send.get(name, 0.0) and not final:
+                    break
+                problem = target.problem()
+                self._log_problem(name, problem)
+                if problem or not self._send_one(name, target, box, now):
+                    break
+                if target.min_gap_s > 0 and not final:
+                    break               # throttled: the next one in a later tick
+
+    def _send_one(self, name, target, box, now) -> bool:
+        """ True = delivered """
+        out = box[0]
+        try:
+            ok = bool(target.send(out.text))
+        except Exception as ex:
+            logger.debug(f"Notify: {name}: {ex!r}")
+            ok = False
+        if ok:
+            box.popleft()
+            self.sent += 1
+            self._next_send[name] = now + target.min_gap_s
+            return True
+        out.tries += 1
+        if out.tries >= MAX_TRIES:
+            box.popleft()
+            self.failed += 1
+            logger.warning(f"Notify: target {name}: message dropped after {MAX_TRIES} attempts")
+        self._next_send[name] = now + RETRY_BASE_S * (2 ** max(0, out.tries - 1))
+        return False
+
+    def _probe_ports(self, now):
+        try:
+            states = self._port_probe()
+        except Exception as ex:
+            logger.debug(f"Notify: port probe: {ex}")
+            return
+        lang = self._lang()
+        for category, port_id in self._ports.update(now, states or {}):
+            self.publish(category, _text(category, lang, port=port_id), key=str(port_id))
+
+    def status(self) -> dict:
+        with self._lock:
+            queued = sum(len(b) for b in self._outbox.values())
+        return {'enabled': bool(self._cfg.get('enabled')), 'targets': sorted(self._targets),
+                'queued': queued, 'sent': self.sent, 'failed': self.failed, 'dropped': self.dropped}

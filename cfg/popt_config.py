@@ -21,6 +21,7 @@ from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import getNew_web_cfg, normalize_web_cfg
+from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -153,6 +154,9 @@ class Main_CFG:
             ##########################
             # -- Web interface (cfg/web_cfg.py, DEV-Web); local only, never written remotely
             'web': getNew_web_cfg,
+            ##########################
+            # -- Notifications (cfg/notify_cfg.py, Headless S2); off by default
+            'notify': getNew_notify_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -378,6 +382,15 @@ class Main_CFG:
     def set_web_cfg(self, web_cfg: dict):
         """ Normalized and stored. Local settings only: the remote admin never calls this. """
         self._config['web'] = normalize_web_cfg(web_cfg)
+
+    # Notifications (cfg/notify_cfg.py, Headless S2, H11)
+    def get_notify_cfg(self) -> dict:
+        """ A normalized copy """
+        return normalize_notify_cfg(self._config.get('notify', {}))
+
+    @_locked
+    def set_notify_cfg(self, notify_cfg: dict):
+        self._config['notify'] = normalize_notify_cfg(notify_cfg)
 
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:
