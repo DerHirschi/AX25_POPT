@@ -245,6 +245,23 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(stored['parm_kiss_end_cmd'], port['parm_kiss_end_cmd'])
         self.assertEqual(stored['parm_N2'], 10)
 
+    def test_web_section_local_only_and_read_partly(self):
+        web = {'bbs': {'enabled': True, 'host': '192.0.2.7', 'port': 8080, 'tls_cert': '/etc/x.pem',
+                       'tls_key': '/etc/x.key', 'allow_plain': False, 'behind_proxy': True},
+               'sys': {'enabled': False, 'host': '127.0.0.1', 'port': 8081, 'allow_plain': False}}
+        self.cfg.set_CFG_by_key('web', web)
+        for key, value in (('web', {}), ('web.sys.allow_plain', True), ('web.bbs.tls_key', '/tmp/k'),
+                           ('web.bbs.host', '0.0.0.0')):
+            ret = self._set(key, value)
+            self.assertEqual(ret['status'], 'error', key)
+        self.assertEqual(self.cfg.get_CFG_by_key('web')['sys']['allow_plain'], False)
+        self.assertEqual(self._get('web')['value'], {'bbs': {'enabled': True, 'port': 8080},
+                                                     'sys': {'enabled': False, 'port': 8081}})
+        self.assertEqual(self._get('web.bbs.host')['status'], 'error')
+        text = json.dumps(self._get('*')) + json.dumps(self._get('web.bbs'))
+        for secret in ('192.0.2.7', 'x.pem', 'x.key', 'behind_proxy'):
+            self.assertNotIn(secret, text)
+
     def test_get_masks_db_password_and_aprs_passcode(self):
         self.cfg.set_CFG_by_key('db_cfg', {'host': 'db.example', 'user': 'popt', 'password': 'geheim123'})
         ais = self.cfg.get_CFG_aprs_ais()

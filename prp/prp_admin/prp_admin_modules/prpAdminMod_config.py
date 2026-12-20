@@ -39,8 +39,24 @@ _RESETTABLE_KEYS = frozenset({
 # start programs or hold credentials - set locally only (until the central schema says 'remote').
 # SECURITY>PRP-2/-3: 'security' too - whoever controls the protection layer (enabled, tx_block,
 # protect/trusted networks, rules) does it locally only, like the rights tables.
+# 'web' (N51, SECURITY>PRP-4, WEB>PRP-1): TLS files, host/port, allow_plain, behind_proxy - local only.
 _PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights',
-                                 'ext_process', 'db_cfg', 'db_maint_cfg', 'security'})
+                                 'ext_process', 'db_cfg', 'db_maint_cfg', 'security', 'web'})
+
+# Sections a remote admin reads only partly: {key: fields kept per area}. 'web' (WEB>PRP-1): only
+# enabled/port of each area (bbs/sys), no host, TLS paths or proxy settings.
+_REMOTE_READ_FIELDS = {'web': ('enabled', 'port')}
+
+
+def remote_view(key: str, value):
+    """ the part of a top level section a remote admin may read """
+    fields = _REMOTE_READ_FIELDS.get(key)
+    if fields is None:
+        return value
+    if not isinstance(value, dict):
+        return {}
+    return {area: {f: sub[f] for f in fields if f in sub}
+            for area, sub in value.items() if isinstance(sub, dict)}
 _PROTECTED_PRP_PREFIX = 'admin_run_cmd'
 
 
@@ -312,7 +328,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                         if k in _LARGE_NON_CFG_KEYS:
                             all_cfg[k] = None
                             continue
-                        v = POPT_CFG.get_CFG_by_key(k)
+                        v = remote_view(k, POPT_CFG.get_CFG_by_key(k))
                         if v is not None:
                             all_cfg[k] = _cfg_encode(mask_secrets(v, k))
                     return json.dumps({"status": "ok", "key": "*", "value": all_cfg}).encode('utf-8')
@@ -326,6 +342,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 value = POPT_CFG.get_CFG_by_key(top_key)
                 if value is None:
                     return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
+                value = remote_view(top_key, value)
                 if top_key == 'stat_cfgs' and key.count('.') >= 1:
                     parts = key.split('.')
                     call = parts[1]
@@ -548,7 +565,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         if key == '*':
             sections = []
             for k in sorted(POPT_CFG._default_cfg_tab.keys()):
-                v = POPT_CFG.get_CFG_by_key(k)
+                v = remote_view(k, POPT_CFG.get_CFG_by_key(k))
                 meta = self._entry_meta(v)
                 meta['key'] = k
                 meta['runtime'] = k in _LARGE_NON_CFG_KEYS
@@ -561,7 +578,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 "total_sections": len(sections),
                 "cfg_file_size": file_size,
             }).encode('utf-8')
-        v = POPT_CFG.get_CFG_by_key(key)
+        v = remote_view(key, POPT_CFG.get_CFG_by_key(key))
         if v is None:
             return json.dumps({"status": "error", "reason": f"key '{key}' nicht gefunden"}).encode('utf-8')
         meta = self._entry_meta(v)
