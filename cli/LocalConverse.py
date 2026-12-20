@@ -101,6 +101,11 @@ class LocalConverse:
                                   sysop=sysop,
                                   host=str(getattr(connection, 'my_call_str', '') or ''))
 
+    def online_text(self, sysop: bool = False, encoding: str = 'UTF-8') -> bytes:
+        """ CONV O at the node prompt (DEV-CLI): who is in which channel, without logging in """
+        text = self._engine.online_text(sysop=sysop)
+        return text.encode(encoding or 'UTF-8', 'replace')
+
     def remove_participant(self, connection, reason: str = '/quit'):
         """ Safe to call more than once (conn_cleanup runs on every cron tick in L3 state 0) """
         self._engine.logout(connection, reason)

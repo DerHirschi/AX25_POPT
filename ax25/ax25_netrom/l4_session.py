@@ -420,7 +420,7 @@ class NetRomL4Session:
         self.cli.cli_exec(inp)
         return True
 
-    def enter_converse_cli(self):
+    def enter_converse_cli(self, channel=None):
         return False
 
     def conn_disco(self):

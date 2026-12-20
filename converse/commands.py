@@ -329,6 +329,10 @@ class ConverseCommands:
             self._emit(user, f"{self._ts()}Default channel is now {user.channel}.\r")
 
     def _c_list(self, user, arg):
+        self._emit(user, self._list_text(user))
+
+    def _list_text(self, user) -> str:
+        """ TNN /who (list_command); user only decides what hidden channels it may see """
         out = "Channel Flags  Topic\r        Users\r"
         width = max(user.width, 40)
         for number in sorted(self._channels):
@@ -356,7 +360,7 @@ class ConverseCommands:
                 line += entry
                 n += len(entry)
             out += line + '\r'
-        self._emit(user, out)
+        return out
 
     def _c_msg(self, user, arg):
         to, _, text = arg.partition(' ')

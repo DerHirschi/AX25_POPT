@@ -304,8 +304,9 @@ class AX25Conn:
 
     ###################################################################
     # Converse Interconnect
-    def enter_converse_cli(self):
-        cli = ConverseCLI(self)
+    def enter_converse_cli(self, channel=None):
+        """ channel: join this converse channel instead of 0 (CONV <channel>, DEV-CLI) """
+        cli = ConverseCLI(self, channel=channel)
         # A refused login (call already in the converse) has switched back to the previous CLI
         if not cli.has_left():
             self.cli = cli

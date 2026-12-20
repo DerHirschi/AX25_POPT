@@ -287,6 +287,13 @@ class ConverseEngine(ConverseCommands, ConverseHost):
 
     ##########################################################
     # Output
+    def online_text(self, sysop: bool = False) -> str:
+        """ The /who list for someone outside the converse (TNN 'CONVERS O' at the node prompt):
+        hidden (+s, +i) channels only for a sysop """
+        with self._lock:
+            viewer = LocalUser(None, '', '', self.hostname, None, 'UTF-8', sysop, self._clock())
+            return self._list_text(viewer)
+
     def _emit(self, user, text: str):
         self._out.append((user, text))
 
