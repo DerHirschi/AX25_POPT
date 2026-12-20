@@ -215,11 +215,11 @@ class N54FactoryValuesTest(RightsCase):
             self.assertNotIn(cmd, cmds)
         self.assertFalse(rm.is_cli_right('MD9NEW', 'routing_sysop', True))
 
-    def test_guest_in_the_mailbox_reads_only(self):
+    def test_guest_in_the_mailbox_like_fbb(self):
         cmds = self.cmds(self.manager({}), 'MD9NEW', typ=CLI_TYP_BOX)
-        for cmd in ('LB', 'LN', 'LL', 'R'):
+        for cmd in ('LB', 'LN', 'LL', 'R', 'SP', 'SB', 'SR'):
             self.assertIn(cmd, cmds)
-        for cmd in ('SP', 'SB', 'SR', 'K', 'KM', 'MR', 'ALTER'):
+        for cmd in ('K', 'KM', 'MR', 'ALTER'):
             self.assertNotIn(cmd, cmds)
 
     def test_guest_login_adds_nothing(self):

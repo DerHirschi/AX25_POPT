@@ -325,8 +325,9 @@ CLI_GUEST_CMDS = [
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT', 'KERNELIF',
     # connect (not C!), converse, channels, monitor
     'CONNECT', 'CONV', 'CONVERS', 'L', 'H', 'U', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
-    # mailbox: reading only (no SP/SB/SR/K/KM/MR, no ALTER)
-    'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO',
+    # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
+    # L18 fix (first password only with a proven call) - until then the sysop sets it
+    'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
     # own session and own profile (R2a-2)
     'LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP',
     'GAME', 'POKER',
