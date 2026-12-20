@@ -81,7 +81,7 @@ class NetRomL4Session:
     net_label = 'NET/ROM'      # shown in the channel's system messages
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
-                 incoming: bool = False):
+                 incoming: bool = False, fixed_rights_level: str = ''):
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
         self.port_id = int(port_id)
@@ -93,6 +93,9 @@ class NetRomL4Session:
         # Direction first: the CLI reads it while it is built (BBS auto login only on our own
         # outgoing connections, review R18).
         self._incoming_conn = bool(incoming)
+        # Fixed rights level bound to the connection (UserDB.rights_manager.fixed_rights_level), e.g.
+        # a telnet guest that came over a local link stays a guest. Set before PRP and the CLI exist.
+        self.fixed_rights_level = str(fixed_rights_level or '')
         self.uid = f"NR-{int(time.time() * 1000)}-{id(self) & 0xFFFF:04X}"
         self.to_call_str_add = str(dest_call or '').upper()
         self.to_call_str = str(dest_call or '').upper()

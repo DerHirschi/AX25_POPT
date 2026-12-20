@@ -15,6 +15,7 @@ import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular
 from cfg.popt_config import POPT_CFG
 from ax25.ax25_netrom.l4 import LINK_SETUP
 from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
+from ax25.ax25_netrom.local_link import LocalLinkSession
 from core.routing import local_link
 from core.routing.engine import RoutingEngine
 
@@ -29,6 +30,7 @@ class RecCLI:
     def __init__(self, conn):
         self.conn = conn
         self.built_incoming = conn.is_incoming_conn
+        self.built_level = getattr(conn, 'fixed_rights_level', None)
         self.states = []
         self._StateManager = SimpleNamespace(state_exec=lambda: '')
 
@@ -113,9 +115,26 @@ class TestLocalLinkPath(DirectionBase):
         self.assertFalse(uplink.is_incoming_conn)
         self.assertFalse(uplink.cli.built_incoming)
         self.assertEqual(uplink.cli.states, [6])               # own outgoing side keeps its auto login
+        self.assertEqual(target.cli.built_level, '')           # no fixed level: normal rights
+
+    def test_guest_level_reaches_the_target_before_its_cli(self):
+        user = SimpleNamespace(my_call_str='MD1NOD', to_call_str=USER, port_id=0, is_link=False,
+                               LINK_Connection=None, cli=None, fixed_rights_level='telnet_guest')
+        uplink, err = local_link.connect(self.eng, user, 'BBS')
+        self.assertEqual(err, '')
+        self.assertEqual(uplink._wire.cli.built_level, 'telnet_guest')
+        self.assertEqual(uplink._wire.fixed_rights_level, 'telnet_guest')
 
 
 class TestConstructor(DirectionBase):
+    def test_fixed_rights_level(self):
+        self.assertEqual(NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0).fixed_rights_level, '')
+        s = NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0, incoming=True,
+                            fixed_rights_level='telnet_guest')
+        self.assertEqual(s.cli.built_level, 'telnet_guest')     # set before the CLI was built
+        s = LocalLinkSession(self.popt, USER, 'MD1NOD', port_id=0, incoming=True, fixed_rights_level=None)
+        self.assertEqual(s.fixed_rights_level, '')
+
     def test_default_is_outgoing(self):
         s = NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0)
         self.assertFalse(s.is_incoming_conn)

@@ -93,16 +93,17 @@ def connect(engine, conn, dest: str):
         logger.info(f'Local link {user}>{st["call"]}: refused, {why}')
         return None, fail
     from ax25.ax25_netrom.local_link import LocalLinkSession
+    from UserDB.rights_manager import fixed_rights_level
     popt = engine.popt
     port_id = int(getattr(conn, 'port_id', -1))
     try:
-        target = LocalLinkSession(popt, dest_call=user, own_call=st['call'], port_id=port_id, incoming=True)
+        # L3: a guest stays a guest (fixed level set before the station CLI is built)
+        target = LocalLinkSession(popt, dest_call=user, own_call=st['call'], port_id=port_id, incoming=True,
+                                  fixed_rights_level=fixed_rights_level(conn))
         uplink = LocalLinkSession(popt, dest_call=st['call'], own_call=user, port_id=port_id)
     except Exception as ex:
         logger.error(f'Local link {user}>{st["call"]}: cannot create session: {ex}', exc_info=True)
         return None, fail
-    from UserDB.rights_manager import fixed_rights_level
-    target.fixed_rights_level = fixed_rights_level(conn)     # L3: a guest stays a guest
     target.via_calls = [here] if here else []
     target.local_chain = chain + (st['call'],)
     target._start_pending = True
