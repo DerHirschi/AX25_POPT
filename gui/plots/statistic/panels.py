@@ -36,16 +36,16 @@ def raw_cell(value, unit):
     """ table cell: plain numbers (the table sorts by the first number), units in the header """
     if value is None:
         return '–'
-    if unit in ('count', 'bytes'):
-        try:
-            return str(int(value))
-        except (TypeError, ValueError):
-            return str(value)
-    if unit in ('percent', 'ms', 's', 'humidity'):
-        return f'{float(value):.1f}'
-    if unit == 'text':
+    if unit == 'text' or isinstance(value, str):      # text, or '' / a label in a total row
         return str(value)
-    return fmt.fmt_value(value, unit)
+    try:
+        if unit in ('count', 'bytes'):
+            return str(int(value))
+        if unit in ('percent', 'ms', 's', 'humidity'):
+            return f'{float(value):.1f}'
+        return fmt.fmt_value(value, unit)
+    except (TypeError, ValueError, OverflowError):
+        return str(value)
 
 
 class _Themed:
@@ -230,6 +230,9 @@ class ChartPanel(ttk.Frame, _Themed):
             ax.set_xticklabels(names, fontsize=7)
             self._buckets = []
             return
+        elif ptype == 'bar' and self._opt('by_entity') and self._draw_bar_by_entity(ax, result, refs[0], unit, xs):
+            self._finish_time(ax, result, unit, xs, legend=True)
+            return
         elif ptype == 'bar':
             ax.bar(xs, [v or 0.0 for v in conv[0]], width=0.85, color=self.colors[0])
         else:
@@ -273,6 +276,22 @@ class ChartPanel(ttk.Frame, _Themed):
                 if (ref, ent) in cmp_rows:
                     row = conv(cmp_rows[(ref, ent)])
                     ax.plot(range(len(row)), row, linestyle='--', linewidth=1.0, color=color, alpha=0.7)
+
+    def _draw_bar_by_entity(self, ax, result, ref, unit, xs) -> bool:
+        """ bar + by_entity: bars stacked by entity (refs[0]), colour per entity; False: no series per entity """
+        rows = fmt.by_entity(result, ref, self.entity_order)
+        if not rows:
+            return False
+        bottom = [0.0] * len(xs)
+        for idx, (ent, values, _vmin, _vmax) in enumerate(rows):
+            ys = [fmt.to_display(v, unit, self._unit_cfg) or 0.0 for v in values[:len(xs)]]
+            ys += [0.0] * (len(xs) - len(ys))
+            if not any(ys):
+                continue                    # an entity without any value: no empty legend entry
+            ax.bar(xs, ys, width=0.85, bottom=bottom, color=self.entity_color(ent, idx),
+                   label=self.entity_labels.get(ent, ent or ''))
+            bottom = [b + y for b, y in zip(bottom, ys)]
+        return True
 
     def entity_color(self, entity_id, fallback_idx: int = 0) -> str:
         """ one colour per entity in every chart of the view: by its place in the window's entity list """

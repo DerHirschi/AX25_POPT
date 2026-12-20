@@ -21,7 +21,10 @@ class ManyPanelsProvider(FakeLinkProvider):
                 PanelDef('timeseries', ['rtt_mean', 'rtt_timeouts'], {'by_entity': True}),
                 PanelDef('histogram', ['rtt_hist']),
                 PanelDef('table', ['rtt_hist']),
-                PanelDef('table', ['rtt_hist'])])]
+                PanelDef('table', ['rtt_hist'])]),
+            ViewDef('stackbar', 'stat_v_stackbar', [
+                PanelDef('timeseries', ['rtt_timeouts'], {'by_entity': True}),
+                PanelDef('bar', ['rtt_timeouts'], {'by_entity': True})])]
 
 
 class TestWindowLayout(unittest.TestCase):
@@ -102,6 +105,21 @@ class TestWindowLayout(unittest.TestCase):
         styles = {ln.get_linestyle() for ln in self.win._widgets[3].fig.axes[0].get_lines()
                   if ln.get_label().startswith(LINKS[1])}
         self.assertEqual(styles, {'-', ':'})                               # two metrics: line style per metric
+
+    def test_bar_by_entity_stacked_same_colours(self):
+        widgets = self.open('stackbar', '1000x700+0+0')
+        lines = {ln.get_label(): ln.get_color() for ln in widgets[0].fig.axes[0].get_lines()
+                 if ln.get_label() in LINKS}
+        ax = widgets[1].fig.axes[0]
+        handles, labels = ax.get_legend_handles_labels()
+        self.assertTrue(labels)
+        self.assertTrue(set(labels) <= set(LINKS[:5]))                     # one bar series per chosen entity
+        from matplotlib.colors import to_hex
+        for handle, label in zip(handles, labels):
+            self.assertEqual(to_hex(handle.patches[0].get_facecolor()), to_hex(lines[label]))
+        if len(handles) > 1:                                                # stacked: 2nd starts on top of 1st
+            first, second = handles[0].patches, handles[1].patches
+            self.assertTrue(any(b.get_y() > 0 for b in second) or not any(a.get_height() for a in first))
 
     def test_count_axis_whole_numbers_and_title_above_marks(self):
         widgets = self.open('many', '1000x600+0+0')

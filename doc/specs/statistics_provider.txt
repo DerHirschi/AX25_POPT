@@ -197,6 +197,8 @@ PanelDef.options
                       der Ansicht gleich; bei mehreren Metriken unterscheidet
                       die Strichart (durchgezogen, gepunktet, Strich-Punkt) die
                       Metrik (gestrichelt bleibt dem Vergleich)
+                      bar: Balken je Entität gestapelt (nur refs[0]),
+                      gleiche Farben wie die Linien
   events: [kind, …]   senkrechte Marken der Ereignisse dieser Arten im
                       Zeitraum (hub.events des Anbieters, nur gewählte
                       Entitäten); severity alarm = rot, warn = gelb;
