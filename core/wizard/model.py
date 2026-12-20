@@ -70,12 +70,13 @@ class Field:
     secret:   True = never shown in the preview or logged
     max_len:  text/memo: the display shows a counter 'n/max_len' (the check stays with check=)
     count:    fnc(value, state) -> int for that counter (default: UTF-8 bytes of the value)
+    info_args: info fields: fnc(state) -> tuple for the {} in the text
     """
 
     def __init__(self, key: str, kind: str = KIND_TEXT, label_key: str = '', help_key: str = '',
                  default=None, choices=None, required: bool = False, check=None, visible=None,
                  sends: bool = False, secret: bool = False, icon: str = '', width: int = 0,
-                 gui_only: bool = False, max_len: int = 0, count=None):
+                 gui_only: bool = False, max_len: int = 0, count=None, info_args=None):
         """ text + choices: free input with suggestions (editable list in Tk).
         gui_only: the console display leaves the field out (e.g. the theme). """
         if kind not in KINDS:
@@ -96,9 +97,19 @@ class Field:
         self.gui_only = gui_only
         self.max_len = max_len
         self.count = count
+        self.info_args = info_args
 
     def is_visible(self, state: dict) -> bool:
         return True if self.visible is None else bool(self.visible(state))
+
+    def text_args(self, state: dict) -> tuple:
+        """ Arguments of an info text (empty when there are none or they fail). """
+        if self.info_args is None:
+            return ()
+        try:
+            return tuple(self.info_args(state) or ())
+        except Exception:
+            return ()
 
     def length(self, value, state: dict) -> int:
         """ Size for the max_len counter. """

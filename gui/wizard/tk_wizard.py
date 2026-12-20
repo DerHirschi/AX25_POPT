@@ -218,7 +218,8 @@ class WizardWindow:
         text.pack(side='left', fill='x', expand=True)
         num, total = self.run.position()
         ttk.Label(text, text=self._t('wz_step_x_of_y', num, total)).pack(anchor='w')
-        ttk.Label(text, text=self._t(step.title_key), font=('TkDefaultFont', 15, 'bold')).pack(anchor='w')
+        ttk.Label(text, text=self._t(step.title_key), font=('TkDefaultFont', 15, 'bold'),
+                  wraplength=WIN_W - SIDE_W - PIC - 80, justify='left').pack(anchor='w')
         if step.help_key:
             ttk.Label(text, text=self._t(step.help_key), wraplength=WIN_W - SIDE_W - PIC - 80,
                       justify='left').pack(anchor='w', pady=(4, 0))
@@ -259,7 +260,7 @@ class WizardWindow:
             first_entry.focus_set()
 
     def _field_widget(self, grid, field, row):
-        label = self._t(field.label_key)
+        label = self._t(field.label_key, *field.text_args(self.run.state))
         err = ttk.Label(grid, text='', foreground=ERROR, wraplength=TEXT_W, justify='left')
         if field.kind == KIND_INFO:
             box = ttk.Frame(grid)

@@ -42,6 +42,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Beacon wizard: {ex!r}', exc_info=True)
 
+    def _open_netrom_wizard(self):
+        """ Settings > NET/ROM link assistant (DEV-Wizard W6); imported late like the port wizard. """
+        try:
+            from gui.wizard.netrom_app import open_netrom_wizard
+            open_netrom_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'NET/ROM link wizard: {ex!r}', exc_info=True)
+
     def _open_setup_center(self):
         """ Settings > Setup & assistants (DEV-Wizard S9): assistants + setup check. """
         try:
@@ -182,6 +190,9 @@ class GuiUtilities:
                                  underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_bw_menu'),
                                  command=self._open_beacon_wizard,
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_nl_menu'),
+                                 command=self._open_netrom_wizard,
                                  underline=0)
         MenuSettings.add_separator()
 

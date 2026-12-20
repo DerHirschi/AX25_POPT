@@ -1,7 +1,7 @@
 """
 'Setup & assistants' window (DEV-Wizard S9): 'Settings > Setup & assistants ...' in the main window.
 
-Top: one tile per assistant (port, beacon), a click opens it. Below: the result of 'check the setup'
+Top: one tile per assistant (port, beacon, NET/ROM link), a click opens it. Below: the result of 'check the setup'
 (core/wizard/setup_check.py) – every finding with its picture and, where there is one, a button that opens
 the assistant or the settings window that fixes it. The list is read again when the window gets the
 focus back (e.g. after a wizard was closed) and with the 'check again' button.
@@ -26,6 +26,7 @@ LEVEL_ICON = {setup_check.LEVEL_ERROR: 'fail', setup_check.LEVEL_WARN: 'warn', s
 ASSISTANTS = (
     ('port', 'wz_pw_title', 'wz_sc_port_help', 'port'),
     ('beacon', 'wz_bw_title', 'wz_sc_beacon_help', 'beacon'),
+    ('netrom', 'wz_nl_title', 'wz_sc_netrom_help', 'network'),
 )
 
 _OPEN = {}
@@ -38,6 +39,9 @@ def _open_assistant(main_gui, name):
     if name == setup_check.FIX_BEACON:
         from gui.wizard.beacon_app import open_beacon_wizard
         return open_beacon_wizard(main_gui)
+    if name == 'netrom':
+        from gui.wizard.netrom_app import open_netrom_wizard
+        return open_netrom_wizard(main_gui)
     if name == setup_check.FIX_SETTINGS:
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is not None:
@@ -146,13 +150,14 @@ class SetupCenter:
         self.tiles = {}
         for i, (name, title_key, help_key, icon) in enumerate(ASSISTANTS):
             tile = ttk.Frame(tiles, relief='groove', borderwidth=2, padding=8, cursor='hand2')
-            tile.grid(row=0, column=i, sticky='nsew', padx=(0, 10))
+            tile.grid(row=0, column=i, sticky='nsew', padx=(0, 10 if i < len(ASSISTANTS) - 1 else 0))
             tiles.columnconfigure(i, weight=1)
             pic = self._icon(tile, icon, TILE_PIC)
             pic.grid(row=0, column=0, rowspan=2, padx=(0, 10))
             title = ttk.Label(tile, text=self._t(title_key), font=('TkDefaultFont', 11, 'bold'))
             title.grid(row=0, column=1, sticky='w')
-            hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(), wraplength=220, justify='left')
+            hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(),
+                             wraplength=(WIN_W - 60) // len(ASSISTANTS) - TILE_PIC - 40, justify='left')
             hint.grid(row=1, column=1, sticky='w')
             for widget in (tile, pic, title, hint):
                 widget.bind('<Button-1>', lambda e, n=name: self.open(n))

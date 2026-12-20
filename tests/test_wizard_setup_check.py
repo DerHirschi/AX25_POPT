@@ -174,7 +174,7 @@ class TestSetupCenterWindow(unittest.TestCase):
     def test_tiles_open_assistants(self):
         self.win.open('beacon')
         self.assertEqual(self.opened, ['beacon'])
-        self.assertEqual(sorted(self.win.tiles), ['beacon', 'port'])
+        self.assertEqual(sorted(self.win.tiles), ['beacon', 'netrom', 'port'])
 
     def test_all_ok_and_refresh(self):
         from tkinter import ttk
