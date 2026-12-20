@@ -40,7 +40,8 @@ PUBLIC_METHODS = [
     'bbs_outMsg_release_all_wait', 'bbs_outMsg_release_wait_by_list', 'bbs_outMsg_wait_by_FWD_ID',
     'bbs_set_all_bl_msg_notNew', 'bbs_set_all_pn_msg_notNew', 'bbs_set_all_pn_msg_notNew_for_call',
     'bbs_set_fwd_q_fwdActive', 'bbs_set_in_msg_notNew', 'bbs_trash_in_msg_by_MID', 'bbs_trash_out_msg_by_MID',
-    'bbs_unhold_msg_by_BID', 'bbs_update_out_msg', 'check_tables_exists', 'close_db', 'create_db_tables', 'db_commit',
+    'bbs_unhold_msg_by_BID', 'bbs_update_out_msg', 'check_tables_exists', 'close_db', 'conn_hist_count',
+    'conn_hist_delete_all', 'conn_hist_import', 'conn_hist_insert', 'conn_hist_page', 'create_db_tables', 'db_commit',
     'fwd_node_get', 'pms_copy_outMsg_by_MID', 'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid',
     'pms_save_outMsg_by_MID', 'pms_setFlag_fwdQ_by_MID', 'pms_setFlag_outMsg_by_MID', 'pms_set_bid',
     'transaction', 'update_db_tables',
@@ -127,6 +128,7 @@ class TestSchemaParity(unittest.TestCase):
         (sql_str.SQL_BBS_TABLES, sql_str.SQLITE_BBS_TABLES),
         (sql_str.APRS_TABLES, sql_str.SQLITE_APRS_TABLES),
         (sql_str.PORT_STATISTIK_TAB, sql_str.SQLITE_PORT_STATISTIK_TAB),
+        (sql_str.CONN_HIST_TABLES, sql_str.SQLITE_CONN_HIST_TABLES),
     ]
 
     def test_same_tables_and_columns(self):
