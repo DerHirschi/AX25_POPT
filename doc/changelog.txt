@@ -34,6 +34,10 @@ Neu:
 - Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
   USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
   Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
+- MH-Liste: neue Spalte „EAX/DAMA“. EAX = Station wurde mit einer EAX.25-Verbindung (Modulo 128) gehört,
+  DAMA-M = DAMA-Master (in den letzten 24 h), DAMA-S? = vermutlich DAMA-Nutzer (mindestens 5 Frames an einen
+  bekannten Master). Grundlage sind die Kennbits in der Absender-SSID; Stationen, die beide Bits als 0 senden,
+  bekommen keine Kennzeichnung. Sortierbar.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
