@@ -533,11 +533,16 @@ oder Ergänzungen gegenüber TF.
               PUT, OPTIONS, CONNECT, DELETE, PATCH, PROPFIND, TRACE; groß
               geschrieben) und einem Ziel '/', '*' oder 'http(s):', wird
               getrennt. Die ersten Bytes werden zurückgehalten, bis das
-              entschieden ist (höchstens bis 'METHODE https:').
+              entschieden ist (höchstens bis 'METHODE https:'). Leere Zeilen
+              (CR/LF) vor der Request-Zeile werden übergangen, wie es ein
+              HTTP-Server tut (RFC 9112 §2.2, Review R19g TNC-S5). Kommen nur
+              leere Zeilen, hält der Emulator davon höchstens die letzten 64
+              Bytes zurück.
             · Enthält eine Zeile in den ersten 4096 Bytes einen typischen
               Header (Host:, Origin:, User-Agent:, Referer:, Sec-Fetch-…:),
               wird ebenfalls getrennt. Das gilt nicht, wenn die Sitzung binär
-              beginnt (Hostmode, KISS).
+              beginnt (Hostmode, KISS). ESC, CR und LF gelten dabei nicht als
+              binärer Anfang.
             · Gemeldet wird an Security als 'protocol_probe' (probe 'http').
               Die Trennung erfolgt immer, auch wenn die Regel nur warnt.
           - Ein Client, der 2 s lang nichts liest, wird getrennt.

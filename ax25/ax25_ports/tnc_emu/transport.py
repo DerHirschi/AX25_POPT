@@ -35,12 +35,16 @@ _HTTP_TARGETS = (b'/', b'*', b'http:', b'https:')
 # second line of defence: typical request header lines in the first bytes of a session
 HTTP_HEADER_RE = re.compile(rb'(?:^|[\r\n])[ \t]*(?:host|origin|user-agent|referer|sec-fetch-[a-z]+)[ \t]*:',
                             re.IGNORECASE)
+HTTP_HOLD_MAX = 64               # held bytes while only empty lines came (TNC-S5)
 HTTP_SCAN_LEN = 4096            # bytes at the start of a session searched for header lines
 
 
 def http_verdict(head: bytes):
-    """ Start of a TCP session -> True (HTTP request line), False (no HTTP), None (more bytes needed). """
-    head = bytes(head)
+    """ Start of a TCP session -> True (HTTP request line), False (no HTTP), None (more bytes needed).
+    Leading empty lines are skipped, as an HTTP server does (RFC 9112 2.2, review R19g TNC-S5). """
+    head = bytes(head).lstrip(b'\r\n')
+    if not head:
+        return None
     for method in HTTP_METHODS:
         start = method + b' '
         if not (head.startswith(start) or start.startswith(head)):
@@ -276,13 +280,16 @@ class TcpTransport(BaseTransport):
             self._head += data
             verdict = http_verdict(self._head)
             if verdict is None:
+                if len(self._head) > HTTP_HOLD_MAX:
+                    # only empty lines so far: keep the last ones, they are empty lines for the session
+                    self._head = self._head[-HTTP_HOLD_MAX:]
                 return b''
             data, self._head = self._head, None
             if verdict:
                 self._http_refuse(data, 'HTTP request line')
                 return b''
         if self._scan is not None:
-            if self._scan == b'' and data[:1] and data[0] < 0x20 and data[:1] != b'\x1b':
+            if self._scan == b'' and data[:1] and data[0] < 0x20 and data[:1] not in (b'\x1b', b'\r', b'\n'):
                 self._scan = None           # hostmode / KISS (binary start): no header lines to look for
             else:
                 window = self._scan + data[:HTTP_SCAN_LEN - self._scanned]
