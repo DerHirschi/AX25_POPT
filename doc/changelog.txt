@@ -630,6 +630,11 @@ Neue Implementierungen / Funktionen:
   mehrdeutig/nicht erlaubt). Schalter log_cfg 'cmd_log', Standard an; nicht im Hauptlog.
   Freitext und SYS nur als Länge, IPs/Hosts maskiert, nie SYS-Antworten oder Nachrichtentexte.
   Das Sicherheitssystem kann die Ereignisse auswerten.
+- User-DB: USER <call> und UDB zeigen fremden Stationen nur noch öffentliche Felder (Name, QTH,
+  Locator, PLZ, Land, Home-BBS, Typ, Software, Web) aus einer festen Freigabeliste der User-DB.
+  Personendaten kommen bei Rufzeichen mit SSID vom Basisrufzeichen. Die Entfernung erscheint nur,
+  wenn eigener und fremder Locator plausibel sind. Der Sysop sieht zusätzlich die privaten
+  Felder, nie Passwörter. Die Suche UDB <präfix>* zeigt höchstens 20 Treffer.
 
 ###########################################################################################################
 ###########################################################################################################
