@@ -90,6 +90,17 @@ class MainCfgDbTest(TmpDataDirMixin, unittest.TestCase):
         doc = cfg_transfer.build_export(cfg, sections=['database'], with_secrets=True)
         self.assertIn(TEST_PASS, json.dumps(doc))
 
+    def test_db_maint_default_stored_and_exported(self):
+        cfg = Main_CFG()
+        self.assertEqual(cfg.get_CFG_by_key('db_maint_cfg'), db_cfg.getNew_db_maint_cfg())
+        maint = cfg.get_CFG_by_key('db_maint_cfg')
+        maint['backup_on'] = True
+        cfg.set_CFG_by_key('db_maint_cfg', maint)
+        cfg.save_MAIN_CFG_to_file()
+        self.assertTrue(Main_CFG().get_CFG_by_key('db_maint_cfg')['backup_on'])
+        doc = cfg_transfer.build_export(cfg, sections=['database'])
+        self.assertTrue(doc['sections']['database']['db_maint_cfg']['backup_on'])
+
     def test_password_not_logged(self):
         cfg = Main_CFG()
         cfg.set_db_cfg({'password': TEST_PASS})

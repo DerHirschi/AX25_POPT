@@ -62,7 +62,7 @@ SECTIONS = OrderedDict([
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
-    ('database', ('db_cfg',)),    # password only with secrets (SECRET_KEY)
+    ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Config keys that hold runtime data or state, never configuration.
 RUNTIME_KEYS = frozenset((

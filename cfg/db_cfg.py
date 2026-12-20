@@ -35,6 +35,20 @@ def getNew_db_cfg() -> dict:
     )
 
 
+def getNew_db_maint_cfg() -> dict:
+    """ Nightly database job (DEV-Core S4, core/db_nightjob.py DB_MAINT_DEFAULTS; set in the
+    settings with PLAN_DATEN S5). The job ignores unknown keys and adds missing ones. """
+    return dict(
+        backup_on=False,
+        time='03:30',
+        backup_dir='',
+        keep_daily=3,
+        keep_weekly=2,
+        check_on=True,
+        check_weekday=6,
+    )
+
+
 def normalize_db_cfg(raw) -> dict:
     """ A valid copy: invalid values fall back to the default of the key. """
     default = getNew_db_cfg()
