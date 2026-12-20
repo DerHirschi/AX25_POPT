@@ -529,6 +529,10 @@ Fixes:
   panels.py). Auch fehlende, ungültige (NaN/unendlich) oder unpassende Werte bringen kein Diagramm, keine
   Kachel und keine Tabelle mehr zum Absturz; ein Diagramm, das trotzdem scheitert, bleibt leer, das Fenster
   läuft weiter.
+- Routing: Ein eingehender BBS-Forward über NET/ROM (L4) landete auf Kanal 1 statt auf einem Service-Kanal.
+  Jetzt entscheidet wie bei AX.25-Verbindungen die CLI der Station: BOX und NODE bekommen einen Service-Kanal
+  (ab 11), Benutzer-CLIs einen normalen Kanal. Dasselbe gilt für lokale Stationen, die über den Knoten
+  verbunden werden.
 - Routing: Gesperrte Stationen (globale Blockliste, Port-Blockliste, UserDB „gesperrt“) kamen über NET/ROM
   trotzdem durch: Eine L4-Verbindung von ihnen wurde angenommen, Frames über den Routing-Digi und den
   Übergang AX.25 -> L4 liefen weiter. Jetzt lehnt der Knoten die L4-Verbindung ab (Choke, eine INFO-Zeile je

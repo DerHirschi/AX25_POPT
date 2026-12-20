@@ -70,6 +70,15 @@ class TestCover(unittest.TestCase):
         self.assertEqual(missing, set())
         self.assertEqual({p for p in BY_PATH if p not in leaves}, set())
 
+    def test_texts_from_param_doc(self):
+        """PRIO 40: one source - label, help and unit are those of core/routing/param_doc."""
+        from core.routing import param_doc as D
+        for entry in R.ENTRIES:
+            doc = D.DOC[entry['path'][len('routing.'):]]
+            self.assertEqual(entry['label'], doc.name, entry['path'])
+            self.assertEqual(entry['help'], doc.short, entry['path'])
+            self.assertEqual(entry['unit'], doc.unit, entry['path'])
+
     def test_local_only(self):
         for entry in R.ENTRIES:
             self.assertFalse(entry['remote'], entry['path'])
