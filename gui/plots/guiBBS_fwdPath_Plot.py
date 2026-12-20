@@ -8,8 +8,9 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 #from matplotlib.backends._backend_tk import NavigationToolbar2Tk
 #from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from gui import (NavigationToolbar2Tk, FigureCanvasTkAgg)
-from gui.guiToplevelBase import theme_bg, theme_mpl_toolbar, theme_tk_widgets
+from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
+from gui.guiToplevelBase import theme_bg, theme_tk_widgets
 from matplotlib.lines import Line2D
 from fnc.gui_fnc import generate_random_hex_color
 from fnc.str_fnc import convert_str_to_datetime
@@ -145,10 +146,9 @@ class FwdGraph(tk.Toplevel):
         self._canvas = FigureCanvasTkAgg(self._fig, master=g_frame)
         self._canvas.get_tk_widget().pack(expand=True, fill=tk.BOTH)
         # Werkzeugleisten für die plots erstellen
-        toolbar1 = NavigationToolbar2Tk(self._canvas, g_frame)
-        toolbar1.update()
-        toolbar1.pack(side=tk.TOP, fill=tk.X)
-        theme_mpl_toolbar(toolbar1)      # GUI-64/66: theme colours, no light island under awdark
+        toolbar1 = CompactToolbar(self._canvas, g_frame, buttons=('home', 'pan', 'zoom', 'save'),
+                                  save_name='bbs_fwd_path')     # PRIO 24: small ttk toolbar
+        toolbar1.pack(side=tk.TOP, anchor=tk.E, before=self._canvas.get_tk_widget())
 
         right_frame = tk.Frame(self)
         right_frame.pack(side=tk.LEFT, fill=tk.Y, expand=False)

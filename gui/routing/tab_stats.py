@@ -14,9 +14,9 @@ from cfg.popt_config import POPT_CFG
 from core.routing import history_stats as hs
 from core.routing.history import load_history
 from fnc.str_fnc import get_strTab
-from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
+from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, palette, theme_background, is_dark, fmt_bytes
-from gui.guiToplevelBase import theme_mpl_toolbar
 
 RANGES = (1, 7, 30, 90)
 VIEWS = ('timeline', 'profile', 'heatmap')
@@ -72,9 +72,9 @@ class StatsTab(ttk.Frame):
         self._ax = self._fig.add_subplot(111)
         self._canvas = FigureCanvasTkAgg(self._fig, master=chart)
         self._canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-        self._toolbar = NavigationToolbar2Tk(self._canvas, chart, pack_toolbar=False)
-        self._toolbar.pack(side=tk.BOTTOM, fill=tk.X)
-        theme_mpl_toolbar(self._toolbar)        # GUI-64: tk widgets, not styled by ttk
+        self._toolbar = CompactToolbar(self._canvas, chart, buttons=('home', 'back', 'pan', 'zoom', 'save'),
+                                       save_name='routing')     # PRIO 24: small ttk toolbar
+        self._toolbar.pack(side=tk.BOTTOM, anchor=tk.E)
         self._colorbar = None
         events = ttk.Frame(pane)
         filt = ttk.Frame(events)
