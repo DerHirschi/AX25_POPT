@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Portgruppe: Auswahl des Sendeports je Station. Eine Verbindung wechselt den Sendeport nicht mehr mitten in
+  einer Übertragung (erst wenn nichts mehr offen ist und 10 s nichts gesendet wurde). „Last-RX“ wechselt erst,
+  wenn ein anderer Port die Station zweimal hintereinander zuerst hörte. Maßgeblich ist bei Digi-Pfaden der
+  nächste Digi, nicht das Ziel. Ein Port, der nur empfangen darf (z. B. SDR), sendet nie. Neu vorbereitet
+  (Fenster folgt): Modus „am häufigsten gehört“ und fester Sendeport je Station.
 - Portgruppe (bisher Dual-Port): Es sendet immer nur ein Port der Gruppe. Will ein anderer Port der Gruppe
   senden, während einer auf Sendung ist, wartet er die geschätzte Sendezeit (TXD, Länge, Baud, Tail) plus
   150 ms ab; seine Frames gehen danach in der richtigen Reihenfolge raus. Die Sperre ist fest eingebaut.

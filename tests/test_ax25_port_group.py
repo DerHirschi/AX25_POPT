@@ -300,3 +300,146 @@ class TestSimulatedChannel(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestStationTable(unittest.TestCase):
+    """ D2 §2.6: who is heard where """
+    def setUp(self):
+        self.clock = Clock()
+        self.g = PortGroup(dict(primary=1, members=[1, 2, 3], rx_only=[3]), clock=self.clock)
+        self.n = 0
+
+    def hear(self, call, *ports, gap=0.1):
+        """ one frame of call, heard by ports in this order """
+        self.n += 1
+        raw = b'%s-%d' % (call.encode(), self.n)
+        for p in ports:
+            self.g.rx_in(raw, p, call=call)
+            self.clock.now += gap
+        self.clock.now += 2.0
+        return raw
+
+    def row(self, call):
+        return {r['call']: r for r in self.g.station_rows()}[call]
+
+    def test_heard_on_and_only_here(self):
+        self.hear('MD1ABC', 1, 2)
+        self.hear('MD1ABC', 2)
+        self.hear('MD1ABC', 2, 1)
+        self.g.rx_in(b'flush', 1)                       # window over: count the last frame
+        row = self.row('MD1ABC')
+        self.assertEqual(row['ports'], {1: 2, 2: 3})
+        self.assertEqual(row['first'], {1: 1, 2: 2})
+        self.assertEqual(row['only_here'], {2: 1})
+        self.assertEqual(row['first_port'], 1)
+        snap = {m['port']: m for m in self.g.snapshot()['members']}
+        self.assertEqual(snap[2]['only_here'], 1)
+
+    def test_expires_after_24h(self):
+        self.hear('MD1ABC', 1)
+        self.clock.now += 24 * 3600 + 120
+        self.g.rx_in(b'x', 1, call='MD2XYZ')
+        self.assertEqual([r['call'] for r in self.g.station_rows()], ['MD2XYZ'])
+
+
+class TestTxChoice(TestStationTable):
+    """ D2 §2.5 """
+    def mode(self, **cfg):
+        self.g.cfg.update(cfg)
+
+    def test_primary_default_and_unknown_station(self):
+        self.assertEqual(self.g.choose_tx('MD9ZZZ'), (1, 'primary'))
+
+    def test_first_rx(self):
+        self.mode(tx_mode='first_rx')
+        self.hear('MD1ABC', 2, 1)
+        self.hear('MD1ABC', 1, 2)
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (2, 'first_rx'))
+
+    def test_last_rx_hysteresis(self):
+        self.mode(tx_mode='last_rx', hold_idle_s=0)
+        self.hear('MD1ABC', 1, 2)
+        self.hear('MD1ABC', 2, 1)                      # 2 first once: no switch yet
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (1, 'last_rx'))
+        self.hear('MD1ABC', 2, 1)                      # twice in a row: switch
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (2, 'last_rx'))
+
+    def test_best_counts_first_copies_in_window(self):
+        self.mode(tx_mode='best', hold_idle_s=0)
+        self.hear('MD1ABC', 2, 1)
+        self.hear('MD1ABC', 2, 1)
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (1, 'primary'))     # < 3 frames
+        self.hear('MD1ABC', 1, 2)
+        self.hear('MD1ABC', 2, 1)
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (2, 'best'))
+        self.clock.now += 16 * 60                                         # window (15 min) over
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (2, 'best'))         # pruned on next RX only
+        self.hear('MD1ABC', 1)
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (1, 'primary'))
+
+    def test_rx_only_member_never_chosen(self):
+        self.mode(tx_mode='first_rx')
+        self.hear('MD1ABC', 3, 2, 1)                    # member 3 (SDR) first: credit goes to 2
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (2, 'first_rx'))
+        self.assertEqual(self.row('MD1ABC')['first'], {3: 1})      # statistic: 3 really was first
+        self.mode(tx_mode='best', hold_idle_s=0)
+        for _ in range(4):
+            self.hear('MD2XYZ', 3, 2)
+        self.assertEqual(self.g.choose_tx('MD2XYZ')[0], 2)
+
+    def test_station_tx_beats_everything(self):
+        self.mode(tx_mode='first_rx', station_tx={'MD1ABC': 2}, hold_idle_s=0)
+        self.hear('MD1ABC', 1)
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (2, 'station'))
+        self.mode(station_tx={'MD1ABC': 3})             # rx_only: ignored
+        self.assertEqual(self.g.choose_tx('MD1ABC')[0], 1)
+
+    def test_link_keeps_member_while_busy_and_hold_time(self):
+        """ B6: one link never jumps between members in the middle of a transfer """
+        self.mode(tx_mode='last_rx', hold_idle_s=10)
+        self.hear('MD1ABC', 1, 2)
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (1, 'last_rx'))
+        self.hear('MD1ABC', 2, 1)
+        self.hear('MD1ABC', 2, 1)                       # last_rx would now say 2
+        self.assertEqual(self.g.choose_tx('MD1ABC', busy=True), (1, 'held'))
+        self.clock.now += 30
+        self.assertEqual(self.g.choose_tx('MD1ABC', busy=True), (1, 'held'))   # still busy
+        self.clock.now += 30
+        self.assertEqual(self.g.choose_tx('MD1ABC'), (2, 'last_rx'))           # idle: new choice
+        self.assertEqual(self.row('MD1ABC')['tx_port'], 2)
+
+
+class TestSimulatedChannelWithTxChoice(unittest.TestCase):
+    """ §4.2 with D2: 4 members, stations heard best on different members; TX goes there, lock holds """
+    def test_best_member_per_station(self):
+        rnd = random.Random(7)
+        clock = Clock(0.0)
+        g = PortGroup(dict(primary=1, members=[1, 2, 3, 4], rx_only=[4], tx_mode='best', hold_idle_s=1),
+                      clock=clock)
+        home = {'MD1AAA': 1, 'MD2BBB': 2, 'MD3CCC': 3, 'MD4DDD': 2}
+        air, n = [], 0
+        for _ in range(4000):
+            clock.now += 0.05
+            call = rnd.choice(list(home))
+            n += 1
+            raw = b'%s-%d' % (call.encode(), n)
+            ports = [home[call]] + [p for p in (1, 2, 3, 4) if p != home[call] and rnd.random() < 0.5]
+            if rnd.random() < 0.3:
+                ports.insert(0, 4)                      # the SDR is sometimes faster
+            for p in ports:
+                g.rx_in(raw, p, call=call)
+            if rnd.random() < 0.05:                     # links with pauses > hold_idle_s
+                port_id, _ = g.choose_tx(call)
+                a = estimate_airtime(60, 1200, 300, 50)
+                if g.tx_claim(port_id, raw + b'tx', a):
+                    air.append((port_id, clock.now, clock.now + a, call))
+        rows = {r['call']: r for r in g.station_rows()}
+        for call, p in home.items():
+            self.assertEqual(rows[call]['tx_port'], p, call)
+        self.assertNotIn(4, {m for m, *_ in air})
+        air.sort(key=lambda e: e[1])
+        for i, (m, s, e, _c) in enumerate(air):
+            for m2, s2, _e2, _c2 in air[i + 1:]:
+                if s2 >= e:
+                    break
+                self.assertEqual(m, m2)

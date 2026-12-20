@@ -844,7 +844,7 @@ class AX25Port(object):
         group = getattr(self, 'port_group', None)
         if group is None or self.dualPort_primaryPort is None:
             return False
-        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id)
+        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame))
         if result not in (RX_NEW, RX_COPY):
             # own TX heard back (echo) or not a member
             return True
@@ -886,10 +886,36 @@ class AX25Port(object):
         queue (order kept) and goes out from its own loop (_group_drain_hold). """
         if not self.check_dualPort():
             return False
-        tx_port = self.get_dualPort_txPort(frame.to_call.call_str)
+        tx_port = self.get_dualPort_txPort(self._group_next_hop(frame))
         if tx_port._group_hold or not tx_port._group_tx_now(frame):
             tx_port._group_hold.append(frame)
         return True
+
+    @staticmethod
+    def _group_heard_call(frame) -> str:
+        """ Station heard on air: the last digi that repeated the frame, else the sender """
+        for via in reversed(list(getattr(frame, 'via_calls', []) or [])):
+            if via.c_bit:
+                return via.call_str
+        return frame.from_call.call_str
+
+    @staticmethod
+    def _group_next_hop(frame) -> str:
+        """ Station that must hear our frame: first digi not yet repeated, else the destination (B8) """
+        for via in list(getattr(frame, 'via_calls', []) or []):
+            if not via.c_bit:
+                return via.call_str
+        return frame.to_call.call_str
+
+    def _group_link_busy(self, call: str) -> bool:
+        """ A link of the group's primary to call has unacked or queued frames: keep its TX member """
+        primary = self.dualPort_primaryPort or self
+        for conn in list(getattr(primary, 'connections', {}).values()):
+            if getattr(conn, 'to_call_str', None) != call:
+                continue
+            if getattr(conn, 'tx_buf_unACK', None) or getattr(conn, 'tx_buf_2send', None):
+                return True
+        return False
 
     def _group_airtime(self, frame) -> float:
         cfg = self._port_cfg
@@ -1109,22 +1135,11 @@ class AX25Port(object):
         return bool(getattr(self, 'port_group', None) is not None and self.dualPort_primaryPort is not None)
 
     def get_dualPort_txPort(self, call=''):
-        """ Member that sends a frame to call (tx_mode of the group; per-link holding follows in D2) """
+        """ Member that sends to call (next hop): PortGroup.choose_tx (§2.5, D2) """
         if not self.check_dualPort():
             return self
-        group, ports = self.port_group, self.portGroup_ports
-        primary = self.dualPort_primaryPort
-        mode = group.cfg.get('tx_mode', 'primary')
-        port_id = None
-        if mode == 'fixed':
-            port_id = group.cfg.get('tx_fixed', -1)
-        elif mode == 'first_rx':
-            port_id = self._mh.get_dualPort_firstRX(call, primary.port_id)
-        elif mode in ('last_rx', 'best'):
-            port_id = self._mh.get_dualPort_lastRX(call, primary.port_id)
-        if port_id in ports and group.can_tx(port_id):
-            return ports[port_id]
-        return primary
+        port_id, _reason = self.port_group.choose_tx(call, busy=self._group_link_busy(call))
+        return self.portGroup_ports.get(port_id, self.dualPort_primaryPort)
 
     def _dualPort_monitor_input(self, ax25frame, tx: bool, double=False):
         if not self.check_dualPort():

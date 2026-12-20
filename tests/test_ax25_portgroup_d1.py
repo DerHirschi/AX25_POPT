@@ -259,7 +259,7 @@ class TestTxThroughLock(GroupWiring):
         g = self.group()
         self.ports[1].tx(frame('MD9DST'))                  # member 1 on air
         g.cfg.update(tx_mode='fixed', tx_fixed=2)
-        self.ports[1].tx(frame('MD9DST', 5))               # member 2 must wait
+        self.ports[1].tx(frame('MD8DST', 5))               # other station: member 2, must wait
         self.assertEqual(len(self.ports[2]._group_hold), 1)
         with self.assertLogs(port_mod.logger, level='INFO') as logs:
             self.ports[1].reset_dualPort()
@@ -270,3 +270,38 @@ class TestTxThroughLock(GroupWiring):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestNextHopAndBusy(GroupWiring):
+    """ D2 in the port: B8 reference station = next hop; busy link keeps its member """
+    def via_frame(self, dst, vias, repeated=()):
+        f = AX25Frame()
+        f.from_call.call = f.from_call.call_str = 'MD1ABC'
+        f.to_call.call = f.to_call.call_str = dst
+        f.ctl_byte.cmd = True
+        f.ctl_byte.UIcByte()
+        for v in vias:
+            c = __import__('ax25.ax25_l2.ax25dec_enc', fromlist=['Call']).Call(v)
+            c.c_bit = v in repeated
+            f.via_calls.append(c)
+        return f
+
+    def test_next_hop(self):
+        f = self.via_frame('MD9DST', ['MD5DIG', 'MD6DIG'], repeated=['MD5DIG'])
+        self.assertEqual(AX25Port._group_next_hop(f), 'MD6DIG')
+        self.assertEqual(AX25Port._group_heard_call(f), 'MD5DIG')
+        f = self.via_frame('MD9DST', [])
+        self.assertEqual(AX25Port._group_next_hop(f), 'MD9DST')
+        self.assertEqual(AX25Port._group_heard_call(f), 'MD1ABC')
+
+    def test_station_tx_through_port(self):
+        self.group(station_tx={'MD5DIG': 2})
+        self.ports[1].tx(self.via_frame('MD9DST', ['MD5DIG']))
+        self.assertEqual([m for m, *_ in self.log], [2])
+
+    def test_busy_link(self):
+        self.group()
+        self.ports[1].connections = {'u': SimpleNamespace(to_call_str='MD9DST', tx_buf_unACK={1: b''},
+                                                          tx_buf_2send=[])}
+        self.assertTrue(self.ports[2]._group_link_busy('MD9DST'))
+        self.assertFalse(self.ports[2]._group_link_busy('MD8DST'))
