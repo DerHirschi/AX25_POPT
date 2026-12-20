@@ -60,6 +60,8 @@ Neu:
 - Konfiguration: Grundlage, um große Laufzeitdaten (APRS-Knoten, Verbindungs-Historie) aus
   popt_cfg.popt in eigene Dateien auszulagern (Autosave V2, Schritt 1). Noch zieht nichts um;
   beim Umzug wird vorher ein Backup angelegt, alte Konfigurationen laden weiter.
+- PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
+  PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 - Konfiguration: Datenbank-Art und Zugangsdaten stehen jetzt in der Konfiguration (Schlüssel
   db_cfg) statt fest im Code. Beim ersten Start werden die bisherigen Werte übernommen, PoPT
   startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
@@ -331,6 +333,11 @@ Fixes:
   Baken, Digi, I-Gate je Richtung mit Zählern der letzten 10 Minuten).
 - APRS: aprs_state() zeigt geänderte Baken auch ohne Neuinitialisierung (spätestens nach 10 s);
   ein Verbindungsabbruch beim Senden an APRS-IS kann keinen AttributeError in anderen Threads mehr auslösen.
+- APRS: Laufzeitdaten (Stationsliste, I-Gate-Liste, Tracer, Nachrichten) liegen jetzt in
+  data/aprs_runtime.popt statt in popt_cfg.popt; der Autosave schreibt sie im Hintergrund und nur bei Änderung.
+  Beim ersten Start werden sie einmalig übernommen (mit Sicherung). Stationen, die 30 Tage Betriebszeit lang nicht
+  gehört wurden, werden entfernt (Einstellung aprs_node_keep_days, 0 = nie); Zeiten, in denen PoPT aus war,
+  zählen nicht mit.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

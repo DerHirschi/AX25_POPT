@@ -372,8 +372,8 @@ class MainCfgRuntimeTest(TmpDataDirMixin, unittest.TestCase):
         self.addCleanup(cfg.close_saves, WAIT)
         return cfg
 
-    def test_s1_moves_nothing(self):
-        self.assertEqual(runtime_store.RUNTIME_FILES, {})   # S2/S3 add entries
+    def test_registered_runtime_files(self):
+        self.assertEqual(set(runtime_store.RUNTIME_FILES), {'aprs'})    # S2 (DEV-APRS); S3 adds more
 
     def test_init_moves_and_main_save_drops_key(self):
         cfg = self.new_cfg()
