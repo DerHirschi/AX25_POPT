@@ -108,6 +108,38 @@ def merge_routing_cmds(rights: dict) -> bool:
     return True
 
 
+# N54 (user decision): 'all' in no_login never counts without login - there the station gets the
+# no_login list of this level instead ("like a user"); with the SYS/PRP login 'all' counts.
+NO_LOGIN_ALL_FALLBACK = 'basic'
+# N54: PRP admin only for the level 'admin' (or custom rights per call that name it / 'all'), never through
+# with_login or 'all' of another level, never automatically with the PRP login.
+PRP_ADMIN_LEVEL = 'admin'
+
+
+def _as_list(value) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def granted(rights: dict, is_logged_in: bool, levels: dict) -> list:
+    """ N54: the items a rights dict grants (copy). Without login: no_login, where 'all' is replaced by
+    the no_login list of NO_LOGIN_ALL_FALLBACK (without 'all'). With login: no_login + with_login, 'all' kept. """
+    no_login = _as_list((rights or {}).get('no_login'))
+    if is_logged_in:
+        result = no_login
+        for item in _as_list((rights or {}).get('with_login')):
+            if item not in result:
+                result.append(item)
+        return result
+    if 'all' not in no_login:
+        return no_login
+    fallback = (levels or {}).get(NO_LOGIN_ALL_FALLBACK) if isinstance(levels, dict) else None
+    result = [item for item in no_login if item != 'all']
+    for item in _as_list((fallback or {}).get('no_login') if isinstance(fallback, dict) else None):
+        if item != 'all' and item not in result:
+            result.append(item)
+    return result
+
+
 class PRPRightsManager:
     """
     by Grok AI
@@ -129,21 +161,11 @@ class PRPRightsManager:
 
         # Vordefinierte Levels (erweiterbar)
         self._predefined_levels = POPT_CFG.right_level_tab
-
-        # prp_admin in alle Levels mergen (auch für bestehende Configs)
-        self._ensure_prp_admin_rights()
+        # N54: no more prp_admin for every level (_ensure_prp_admin_rights wrote it into with_login of
+        # all levels on every start); PRP admin needs the level 'admin', see _prp_admin_allowed
 
         # Globale Defaults aus POPT_CFG (erweitere dein POPT_CFG-Dict damit)
         self._global_rights     = POPT_CFG.global_rights
-
-    def _ensure_prp_admin_rights(self):
-        """Stellt sicher dass prp_admin in with_login aller Levels vorhanden ist"""
-        for level, rights in self._predefined_levels.items():
-            if not isinstance(rights, dict):
-                continue
-            items = rights.get('with_login')
-            if isinstance(items, list) and PRP_ADMIN_FNC not in items:
-                items.append(PRP_ADMIN_FNC)
 
     # ===================================================================
     # Öffentliche API
@@ -187,33 +209,35 @@ class PRPRightsManager:
         # == PRP Auth-Check
         is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str)  # Auth-Check
 
-        # == God mode (logged-in user hat Zugriff auf no_login UND with_login)
-        if is_logged_in:
-            if 'all' in rights.get('no_login', []) or 'all' in rights.get('with_login', []):
-                return True
+        if function == PRP_ADMIN_FNC:
+            # N54: only the level 'admin' or custom rights that name it; no automatic grant with the login
+            allowed = self._prp_admin_allowed(level, custom, is_logged_in)
         else:
-            if 'all' in rights.get('no_login', []):
-                return True
+            # == Rechte-Prüfung: eingeloggte User erben no_login + with_login; 'all' only with login (N54)
+            def _check_rights(src):
+                items = granted(src, is_logged_in, self._predefined_levels)
+                return function in items or 'all' in items
 
-        # == Rechte-Prüfung: eingeloggte User erben no_login + with_login
-        def _check_rights(src):
-            return function in src.get('no_login', []) or \
-                   (is_logged_in and function in src.get('with_login', []))
-
-        allowed = _check_rights(rights)
-        if not allowed and custom:
-            # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
-            # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
-            predefined = self._level_rights(level)
-            allowed = _check_rights(predefined)
-        if not allowed:
-            # == Automatischer Admin-Zugriff für eingeloggte User
-            if function == PRP_ADMIN_FNC and is_logged_in:
-                allowed = True
+            allowed = _check_rights(rights)
+            if not allowed and custom:
+                # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
+                # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
+                allowed = _check_rights(self._level_rights(level))
         if not allowed:
             msg = f"Function <{function}> not allowed for your access level"
             self._send_denied_response(msg)
         return allowed
+
+    def _prp_admin_allowed(self, level: str, custom, is_logged_in: bool) -> bool:
+        """ N54: PRP admin for the level 'admin' and for custom rights per call that name 'prp_admin' or
+        'all' (set locally by the sysop). Never through another level, 'all' without login does not count. """
+        if custom:
+            items = granted(custom, is_logged_in, self._predefined_levels)
+        elif level == PRP_ADMIN_LEVEL:
+            items = granted(self._level_rights(level), is_logged_in, self._predefined_levels)
+        else:
+            return False
+        return PRP_ADMIN_FNC in items or 'all' in items
 
     # == CLI CMD's
     def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool):
@@ -231,43 +255,36 @@ class PRPRightsManager:
         else:
             is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str) or is_auth
 
-        # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung)
+        # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung) - on a copy: the stored custom
+        # rights of the entry stay as the sysop set them
         if custom:
             predefined = self._level_rights(level)
+            rights = {k: _as_list(rights.get(k)) for k in ('no_login', 'with_login')}
             for k in ('no_login', 'with_login'):
-                if k not in rights:
-                    rights[k] = []
                 for cmd in predefined.get(k, []):
                     if cmd not in rights[k]:
                         rights[k].append(cmd)
 
-        allowed = list(rights.get('no_login', []))
-        if is_logged_in:
-            login_rights = list(rights.get('with_login', []))
-            for cmd in login_rights:
-                if cmd not in allowed:
-                    allowed.append(cmd)
+        allowed = granted(rights, is_logged_in, self._predefined_levels)
 
         # CLI-Typ-spezifische Basis (aus deiner CLI-Liste)
         base_commands = self._get_base_cli_commands(cli_type)
 
         # Filtern: Nur erlaubte aus Base zurückgeben
-        if 'all' in allowed:      # God Mode
+        if 'all' in allowed:      # God Mode (N54: only after the login)
             return base_commands  # Alle des CLI-Typs
 
         return [cmd for cmd in base_commands if cmd in allowed]
 
     def is_cli_right(self, call_str: str, right: str, is_auth: bool) -> bool:
         """Funktions-Recht für CLI-Befehle (z. B. CLI_RIGHT_ROUTING_SYSOP), ohne PRP:
-        Level/Custom-Rechte des Users, 'all' gilt als erlaubt."""
+        Level/Custom-Rechte des Users, 'all' gilt als erlaubt (N54: nur nach dem Login)."""
         if not self.is_remote_access_allowed(call_str):
             return False
         self._predefined_levels = POPT_CFG.right_level_tab
         level, custom = self._get_user_level(call_str)
         rights = custom or self._level_rights(level)
-        allowed = list(rights.get('no_login', []))
-        if is_auth:
-            allowed += list(rights.get('with_login', []))
+        allowed = granted(rights, is_auth, self._predefined_levels)
         return right in allowed or 'all' in allowed
 
     # == Passwort-Management

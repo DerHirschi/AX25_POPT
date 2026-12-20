@@ -1,7 +1,7 @@
 """DEV-Rechte R2a (user decision N54): rights decisions of UserDB/rights_manager.py with the factory tables.
 
-Part 1 (this file, class Unchanged*): what must stay as it is through N54 - known stations with 'basic',
-'extended', custom rights per call, SSID inheritance, blocking.
+Unchanged*: what must stay as it is through N54 - known stations with 'basic', 'extended', custom rights
+per call, SSID inheritance, blocking. N54*: the new rules (admin only after the login, PRP admin only for admin).
 All calls are invented (MD<n>xxx); no file access, the user DB is a small fake.
 """
 import copy
@@ -122,6 +122,78 @@ class UnchangedKnownStationsTest(RightsCase):
         self.assertTrue(rm.is_function_allowed('MD1ABC', 'gui_rem_mon'))
         rm = self.manager({'MD2ABC': entry(rights='extended')}, prp_logged_in=False)
         self.assertTrue(rm.is_function_allowed('MD2ABC', 'cli_rem_mon'))
+
+
+
+class N54AdminNeedsLoginTest(RightsCase):
+    """ N54 rule 1: 'all' in no_login does not count without login - there 'admin' is like 'basic'. """
+
+    def test_admin_without_login_is_like_basic(self):
+        rm = self.manager({'MD1ADM': entry(rights='admin'), 'MD1USR': entry(rights='basic')})
+        self.assertEqual(self.cmds(rm, 'MD1ADM'), self.cmds(rm, 'MD1USR'))
+        self.assertNotIn('SEC', self.cmds(rm, 'MD1ADM'))
+        self.assertFalse(rm.is_cli_right('MD1ADM', 'routing_sysop', False))
+        self.assertFalse(rm.is_cli_right('MD1ADM', 'security_sysop', False))
+
+    def test_admin_with_sys_login_gets_everything(self):
+        rm = self.manager({'MD1ADM': entry(rights='admin')})
+        self.assertIn('SEC', self.cmds(rm, 'MD1ADM', login=True))
+        self.assertTrue(rm.is_cli_right('MD1ADM', 'routing_sysop', True))
+
+    def test_custom_all_without_login(self):
+        custom = {'no_login': ['all'], 'with_login': [], 'cli_rights': 2}
+        rm = self.manager({'MD2ABC': entry(rights=custom)})
+        self.assertFalse(rm.is_cli_right('MD2ABC', 'routing_sysop', False))
+        self.assertTrue(rm.is_cli_right('MD2ABC', 'routing_sysop', True))
+        self.assertNotIn('SEC', self.cmds(rm, 'MD2ABC'))
+
+    def test_no_login_all_is_not_changed_in_the_table(self):
+        rm = self.manager({'MD1ADM': entry(rights='admin')})
+        self.cmds(rm, 'MD1ADM')
+        self.assertEqual(self.levels['admin']['no_login'], ['all'])
+
+    def test_custom_rights_of_the_entry_stay_unchanged(self):
+        custom = {'no_login': ['MH'], 'with_login': [], 'cli_rights': 2}
+        rm = self.manager({'MD3ABC': entry(rights=custom)})
+        self.cmds(rm, 'MD3ABC', login=True)
+        self.assertEqual(custom, {'no_login': ['MH'], 'with_login': [], 'cli_rights': 2})
+
+    def test_prp_functions_of_admin_need_login(self):
+        rm = self.manager({'MD1ADM': entry(rights='admin')}, prp_logged_in=False)
+        self.assertFalse(rm.is_function_allowed('MD1ADM', 'gui_rem_mon'))
+        rm = self.manager({'MD1ADM': entry(rights='admin')}, prp_logged_in=True)
+        self.assertTrue(rm.is_function_allowed('MD1ADM', 'gui_rem_mon'))
+
+
+class N54PrpAdminOnlyAdminTest(RightsCase):
+    """ N54 rule 2: PRP admin only for the level 'admin' (with login) or custom rights naming it. """
+
+    def test_login_alone_gives_no_prp_admin(self):
+        for level in ('guest', 'basic', 'extended'):
+            rm = self.manager({'MD1ABC': entry(rights=level)}, prp_logged_in=True)
+            self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'), level)
+
+    def test_prp_admin_in_with_login_of_another_level_does_not_count(self):
+        self.levels['basic']['with_login'].append('prp_admin')       # old configs had it there
+        rm = self.manager({'MD1ABC': entry(rights='basic')}, prp_logged_in=True)
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+
+    def test_admin_level(self):
+        rm = self.manager({'MD1ADM': entry(rights='admin')}, prp_logged_in=False)
+        self.assertFalse(rm.is_function_allowed('MD1ADM', 'prp_admin'))
+        rm = self.manager({'MD1ADM': entry(rights='admin')}, prp_logged_in=True)
+        self.assertTrue(rm.is_function_allowed('MD1ADM', 'prp_admin'))
+
+    def test_custom_rights_naming_prp_admin(self):
+        custom = {'no_login': ['MH'], 'with_login': ['prp_admin'], 'cli_rights': 2}
+        rm = self.manager({'MD2ABC': entry(rights=custom)}, prp_logged_in=True)
+        self.assertTrue(rm.is_function_allowed('MD2ABC', 'prp_admin'))
+        rm = self.manager({'MD2ABC': entry(rights=custom)}, prp_logged_in=False)
+        self.assertFalse(rm.is_function_allowed('MD2ABC', 'prp_admin'))
+
+    def test_manager_no_longer_writes_prp_admin_into_the_levels(self):
+        from UserDB import rights_manager
+        self.assertFalse(hasattr(rights_manager.PRPRightsManager, '_ensure_prp_admin_rights'))
 
 
 if __name__ == '__main__':

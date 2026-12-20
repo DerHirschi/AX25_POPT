@@ -114,7 +114,7 @@ class RightsBaseCallTest(unittest.TestCase):
         rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry()})
         self.assertFalse(rm.is_cli_right('MD1ABC-7', 'NODES', False))
         rm = _manager({'MD1ABC': _entry(rights='admin'), 'MD1ABC-7': _entry(rights='')})
-        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', True))       # N54: 'all' after the login
         custom = {'no_login': ['XYZ'], 'with_login': [], 'cli_rights': 2}
         rm = _manager({'MD1ABC': _entry(rights=custom), 'MD1ABC-7': _entry()})
         self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
@@ -131,7 +131,7 @@ class RightsBaseCallTest(unittest.TestCase):
     def test_existing_ssid_rights_above_base_are_kept(self):
         # R17 M2: no silent change in the other direction either (sysop's own SSID with admin)
         rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry(rights='admin')})
-        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', True))       # N54: 'all' after the login
         self.assertFalse(rm.is_cli_right('MD1ABC', 'NODES', False))
 
     def test_block_of_base_call_wins_over_ssid_rights(self):
