@@ -59,6 +59,7 @@ SECTIONS = OrderedDict([
     ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
+    ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('gui',      ('gui_main_parm',)),
@@ -78,7 +79,7 @@ RUNTIME_SUBKEYS = {
     'gui_main_parm': ('gui_parm_connect_history',),
 }
 # Sections whose changes only take effect after a restart of PoPT.
-RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database'))
+RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web'))
 # Station text files (data/userdata/<CALL>/<CALL><suffix>).
 STATION_TEXT_FILES = OrderedDict([
     ('stat_parm_ctext',  '.ctx'),
@@ -91,7 +92,7 @@ STATION_TEXT_FILES = OrderedDict([
 SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
 # Keys holding a host, IP or address; dropped with strip_addresses=True.
 ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port)($|_)', re.I)
-ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes'))
+ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes', 'allowed_hosts'))
 LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL'))    # parm_PortParm is a device, no address
 
 
@@ -459,6 +460,18 @@ def _restore_stripped(old_payload, new_payload, paths):
             continue
 
 
+def _keep_local_allow_plain(old, new):
+    """ allow_plain (listener without TLS outside loopback) is set only locally in the GUI (N51):
+    the local value of each web area stays, whatever the file says. """
+    if not isinstance(new, dict):
+        return
+    for area, area_cfg in new.items():
+        if not isinstance(area_cfg, dict) or 'allow_plain' not in area_cfg:
+            continue
+        old_area = old.get(area) if isinstance(old, dict) else None
+        area_cfg['allow_plain'] = old_area.get('allow_plain') is True if isinstance(old_area, dict) else False
+
+
 def _new_section(cfg, name, payload, mode, stripped_paths):
     old = _read_section(cfg, name)
     new = {}
@@ -501,6 +514,8 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
                 new[key].pop(sub, None)         # restored from the running config on write
         else:
             new[key] = copy.deepcopy(imported)
+    if name == 'web':
+        _keep_local_allow_plain(old['web'], new['web'])
     if name == 'stations':
         texts = copy.deepcopy(old.get('texts', {}))
         for call, call_texts in payload.get('texts', {}).items():
@@ -595,6 +610,8 @@ def _write_section(cfg, name, new):
             cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
         elif key == 'db_maint_cfg':
             cfg.set_db_maint_cfg(value)         # normalized (cfg/db_cfg.py)
+        elif key == 'web':
+            cfg.set_web_cfg(value)              # normalized (cfg/web_cfg.py)
         else:
             cfg.set_CFG_by_key(key, value)
 
