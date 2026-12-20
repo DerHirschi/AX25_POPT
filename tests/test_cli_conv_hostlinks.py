@@ -13,7 +13,10 @@ class MockConverse:
         self.rows = [dict(name='md2xyz', call='MD2XYZ', mode='l2', port_id=1, via=['MD3ABC'], state='up',
                           locked=False, tries=1, next_try=None, reason='', enabled=True),
                      dict(name='tnn01', call='MD1ABC', mode='l4', port_id=-1, via=[], state='idle',
-                          locked=True, tries=3, next_try=150.0, reason='loop detect', enabled=True)]
+                          locked=True, tries=3, next_try=150.0, reason='loop detect', enabled=True),
+                     # fe4c7d2a: a switched-off partner (or main switch off) has state 'off', next_try None
+                     dict(name='old', call='MD1OLD', mode='l2', port_id=0, via=[], state='off',
+                          locked=False, tries=0, next_try=None, reason='', enabled=False)]
         self.hostname, self.enabled, self.calls = 'md1nod', False, []
 
     def link_rows(self):
@@ -97,6 +100,7 @@ class TestConvHostCommands(unittest.TestCase):
         self.assertIn('L4', lines[2])
         self.assertIn('locked loop detect', lines[2])
         self.assertIn('2:30', lines[2])
+        self.assertRegex(lines[3], r'^old +MD1OLD +0 +off +0$')
         self.assertTrue(all(len(ln) <= 79 for ln in lines))
         self.assertEqual(link_table([]), [link_table([])[0], '(no partners)'])
 
@@ -133,7 +137,7 @@ class TestConvHostCommands(unittest.TestCase):
         self.assertEqual(self.conv.calls[-1], ('restart_links',))
         out = self.run_cmd(c, 'S')
         self.assertIn('Host links : off', out)
-        self.assertIn('Links      : 0 up / 2', out)               # md2xyz set idle above
+        self.assertIn('Links      : 0 up / 3', out)               # md2xyz set idle above
         self.run_cmd(c, 'S', 'on')
         self.assertEqual(self.conv.calls[-1], ('set_host_enabled', True))
 

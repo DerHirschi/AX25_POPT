@@ -7,6 +7,8 @@ Wechselt in den Converse-Modus dieses PoPT. Befehle dort beginnen mit '/':
 CONVERS (ab CONVE) tut dasselbe: Ein TNN-Partner sendet es beim Aufbau
 eines Converse-Host-Links. Ein Alias CONVE, CONVER oder CONVERS wird
 dadurch verdeckt.
+CONV C, H, R und S (auch LINKS, HOST, RESTART, STATUS) sind Sysop-Befehle:
+ohne SYS-Login antworten sie 'Sysop login (SYS) required'.
 @sysop
 Host-Links zu anderen Converse-Hosts (TNN-Syntax):
 CONV C      Partner             CONV H [name]   Hostname
