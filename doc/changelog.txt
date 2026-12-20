@@ -107,6 +107,9 @@ Neu:
   öffnen sich, sobald Dire Wolf läuft. Bei Multi-CH wird nach einem Neustart nur der Master neu initialisiert.
 - Konsole (nur nach SYS-Login): EXTPROC zeigt die verwalteten Programme (Zustand, PID, Laufzeit, Neustarts),
   EXTPROC START|STOP|RESTART <Name> steuert sie. Pfade und Argumente werden nie angezeigt oder geändert.
+- Externe Programme: PoPT merkt sich gestartete Programme in data/ext_process_pids.json. Läuft nach einem
+  Absturz von PoPT noch ein Dire Wolf vom letzten Lauf, zeigt der Status "left over from an earlier PoPT
+  run (PID n)" (Prüfung über PID, Startzeit und Programmname; nur Linux). PoPT nutzt ihn, beendet ihn aber nie.
 Fixes:
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
   aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.

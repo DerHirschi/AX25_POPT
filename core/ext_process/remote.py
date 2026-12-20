@@ -32,7 +32,7 @@ RESULT_NO_MGR  = 'unavailable'  # no process manager (PoPT without ext_process)
 
 ACTIONS = ('start', 'stop', 'restart')
 
-STATUS_FIELDS = ('name', 'profile', 'state', 'own', 'ready', 'pid', 'uptime', 'restarts',
+STATUS_FIELDS = ('name', 'profile', 'state', 'own', 'ready', 'pid', 'leftover_pid', 'uptime', 'restarts',
                  'next_restart_in', 'last_rc', 'note', 'last_error')
 TEXT_MAX = 80                   # characters kept of note / last_error
 NAME_MAX = 64

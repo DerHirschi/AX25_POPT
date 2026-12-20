@@ -39,7 +39,7 @@ class FakeExtManager:
             running = st in ('starting', 'running')
             out.append(dict(
                 name=name, profile='direwolf', state=st, own=running, ready=st == 'running',
-                pid=4242 if running else None,
+                pid=4242 if running else None, leftover_pid=None,
                 uptime=12.5 if running else 0.0, last_rc=None,
                 last_error=err, restarts=0, restarts_window=0, next_restart_in=None,
                 ready_port=10093, autostart=False, note=note, restart_max=5, restart_window=600.0,

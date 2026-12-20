@@ -7,6 +7,7 @@ from cfg.logger_config import logger
 from typing import Optional
 
 from core.ext_process.manager import ExtProcessManager
+from core.ext_process.pidfile import PidRegistry
 from core.ext_process.port_relink import PortRelinker, ports_of
 from core.ext_process.profiles import load_instances
 
@@ -16,7 +17,7 @@ def create_ext_process(cfg_list) -> Optional[ExtProcessManager]:
         the ports wait for their instance, so the waits run in parallel, not as a sum).
         None if the manager itself cannot be created (all users accept None). """
     try:
-        manager = ExtProcessManager()
+        manager = ExtProcessManager(pid_registry=PidRegistry())
     except Exception as ex:
         logger.error(f"PH: External programs: no process manager: {ex!r}", exc_info=True)
         return None
@@ -25,6 +26,10 @@ def create_ext_process(cfg_list) -> Optional[ExtProcessManager]:
         if report:
             logger.info(f"PH: External programs: {len(manager.get_names())} of {len(report)} loaded")
         if manager.get_names():
+            left = manager.load_leftovers()
+            if left:
+                logger.warning("PH: External programs left over from an earlier PoPT run (used, never ended): "
+                               + ', '.join(f'{n} (PID {p})' for n, p in sorted(left.items())))
             manager.start_supervisor()
             started = manager.start_autostart()
             if started:
