@@ -103,6 +103,19 @@ Grundregeln
       SMB, Redis, MQTT, SOCKS bleiben Treffer. Auf TLS-Listenern mit den
       entschlüsselten ersten Bytes nach dem Handshake aufrufen.
 
+  client_ip(service, peer_ip, xff=None) -> str       (A4, Reverse-Proxy)
+      from core.security.proxy import client_ip
+      Adresse des Clients für allow/count/report. X-Forwarded-For (Wert
+      oder Liste bei mehrfachem Kopf) zählt nur, wenn peer_ip ein
+      eingetragener Proxy des Dienstes ist (Konfig 'trusted_proxies':
+      {service: [{'net', 'note'}]}). Dann gilt der RECHTESTE Eintrag, der
+      kein eigener Proxy ist – links davon schreibt der Client und kann
+      fälschen. Kaputter Eintrag: Abbruch, letzte sichere Adresse gilt.
+      Eingetragene Proxys stehen immer auf der Schutzliste (nie gesperrt).
+      accept() bekommt die Socket-Adresse (den Proxy), allow()/count()/
+      report() je Anfrage die Client-Adresse.
+  sec.is_trusted_proxy(service, ip) -> bool
+
   sec.count(service, ip, rx=0, tx=0, port_id=-1, packets=1)
       Traffic in Bytes. Je Paket/Frame einmal, getrennt nach rx und tx.
 

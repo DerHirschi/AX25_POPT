@@ -7,6 +7,9 @@ Neu:
 - Sicherheit: Prüfmodus für Webserver. HTTP gilt dort als erwartet; wer https:// vor den Klartext-Port
   schreibt, wird nicht gesperrt, sondern nur als fehlerhafte Web-Anfrage gezählt (neue Regel „Fehlerhafte
   Web-Anfragen“, ab Werk nur melden). Proxy-Tests (CONNECT), SSH, RDP usw. gelten weiter als Scanner.
+- Sicherheit: vertrauenswürdige Reverse-Proxys je Dienst (Konfig security.trusted_proxies). Nur von ihnen
+  wird X-Forwarded-For geglaubt, und zwar der rechte, von den eigenen Proxys geschriebene Teil; sie stehen
+  automatisch auf der Schutzliste.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,

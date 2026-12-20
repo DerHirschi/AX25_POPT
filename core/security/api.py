@@ -55,6 +55,9 @@ class NullSecurity:
     def is_protected(self, ip) -> bool:
         return False
 
+    def is_trusted_proxy(self, service, ip) -> bool:
+        return False
+
     def report(self, *args, **kwargs):
         pass
 
@@ -121,6 +124,9 @@ class SecurityAPI:
 
     def is_protected(self, ip) -> bool:
         return self._engine.is_protected(ip)
+
+    def is_trusted_proxy(self, service, ip) -> bool:
+        return self._engine.is_trusted_proxy(service, ip)
 
     def call_state(self, port_id, call) -> int:
         return self._engine.calls.state(port_id, call)

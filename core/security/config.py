@@ -19,6 +19,8 @@ The config holds only settings; bans, history and statistics live in data/securi
       'protect_private':  True,      # private/loopback networks on the protection list
       'protect':          [{'net': '192.0.2.0/24', 'note': '...'}],   # manual protection list
       'whitelist':        {'tnc_emu': {'enabled': False, 'nets': [{'net': ..., 'note': ...}]}},
+      'trusted_proxies':  {'web_bbs': [{'net': '127.0.0.1', 'note': 'nginx'}]},   # A4: reverse proxies per
+                          # service; X-Forwarded-For only from these; always on the protection list
       'rules':            {rule_id: {'mode', 'count', 'window'[, 'pps', 'pps_window']}},
       'cli_rights':       0,         # once: SEC merged into the stored right levels (popt_config)
     }
@@ -64,6 +66,7 @@ def getNew_security_cfg() -> dict:
         'protect_private': True,
         'protect': [],
         'whitelist': {},
+        'trusted_proxies': {},
         'rules': default_rules_cfg(),
         'cli_rights': 0,        # migration step of the CLI right levels (cfg/popt_config.py)
     }
@@ -122,6 +125,12 @@ def normalize_security_cfg(cfg) -> dict:
         whitelist[str(service)] = {'enabled': bool(ent.get('enabled', False)),
                                    'nets': _norm_net_list(ent.get('nets', []))}
     new['whitelist'] = whitelist
+    proxies = {}
+    for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
+        nets = _norm_net_list(nets)
+        if nets:
+            proxies[str(service)] = nets
+    new['trusted_proxies'] = proxies
     rules = new['rules']
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS or not isinstance(ent, dict):
@@ -161,6 +170,11 @@ def validate_security_cfg(cfg: dict) -> list:
             net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
             if parse_net(net) is None:
                 errors.append((f'whitelist.{service}[{idx}]', f'invalid network {net!r}'))
+    for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
+        for idx, net_ent in enumerate(nets or []):
+            net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
+            if parse_net(net) is None:
+                errors.append((f'trusted_proxies.{service}[{idx}]', f'invalid network {net!r}'))
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))

@@ -77,6 +77,7 @@ class SecurityEngine:
         self.protect = NetSet()
         self._protect_auto = []             # [{'net', 'note'}] from the auto-protect provider
         self._whitelists = {}               # service -> NetSet (only enabled ones)
+        self._proxies = {}                  # service -> NetSet of trusted reverse proxies (A4)
         self.rules = {}
         self.traffic = TrafficMonitor(clock=clock)
         self.store = SecurityStore(data_path, self._cfg['retention_days'])
@@ -133,6 +134,7 @@ class SecurityEngine:
             if ent.get('enabled'):
                 whitelists[service] = NetSet(ent.get('nets', []))
         self._whitelists = whitelists
+        self._proxies = {service: NetSet(nets) for service, nets in cfg['trusted_proxies'].items()}
         self._rebuild_protect()
 
     def set_auto_protect(self, entries: list):
@@ -148,10 +150,19 @@ class SecurityEngine:
             entries += [{'net': '127.0.0.0/8', 'note': 'localhost'}, {'net': '::1/128', 'note': 'localhost'}]
         if self._cfg['auto_protect']:
             entries += self._protect_auto
+        # trusted proxies always: a ban of the proxy would lock out every visitor behind it (A4)
+        for service, nets in self._cfg['trusted_proxies'].items():
+            entries += [{'net': ent['net'], 'note': f"proxy {service}" + (f" ({ent['note']})" if ent.get('note') else '')}
+                        for ent in nets]
         self.protect.replace(entries)
 
     def is_protected(self, ip: str) -> bool:
         return self.protect.contains(ip)
+
+    def is_trusted_proxy(self, service: str, ip) -> bool:
+        """ Is ip a configured reverse proxy of the service (X-Forwarded-For is believed only then)? """
+        nets = self._proxies.get(service)
+        return bool(ip) and nets is not None and nets.contains(ip)
 
     # ================================================================== hot path
     def allow(self, service: str, ip) -> bool:
