@@ -184,9 +184,12 @@ _DE_EN_NL = {
     'wz_res_backup': ('Sicherung der bisherigen Einstellungen: {}', 'Backup of the previous settings: {}',
                       'Back-up van de vorige instellingen: {}'),
     'wz_res_no_port_id': ('Kein freier Port-Platz', 'No free port slot', 'Geen vrije poortplaats'),
-    'wz_done_next': ('Tipp: Weitere Ports, Baken und APRS findest du unter Einstellungen.',
-                     'Tip: more ports, beacons and APRS are in the settings.',
-                     'Tip: meer poorten, bakens en APRS vind je in de instellingen.'),
+    'wz_done_next': ('Tipp: Weitere Ports und Baken richtest du unter Einstellungen › Einrichtung & Assistenten '
+                     'ein – dort prüft PoPT auch deine Einrichtung.',
+                     'Tip: set up more ports and beacons under Settings › Setup & assistants – PoPT also checks '
+                     'your setup there.',
+                     'Tip: meer poorten en bakens stel je in onder Instellingen › Instelling & assistenten – daar '
+                     'controleert PoPT ook je instelling.'),
     # ------------------------------------------------------------ W2 add a port
     'wz_pw_title': ('Port hinzufügen', 'Add a port', 'Poort toevoegen'),
     'wz_pw_menu': ('Port-Assistent …', 'Port assistant …', 'Poort-assistent …'),
