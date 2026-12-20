@@ -456,6 +456,14 @@ Fixes:
 - Text-Variablen: Eine Variable ersetzte den Anfang einer längeren, Baken sendeten dadurch falsche Werte
   (z. B. wurde $gpio17 zu „17“, $1wire-10 bekam den Wert von Fühler 1, $loadavg wurde zu „0.50avg“). Jetzt zählt
   immer der ganze Name; unbekannte Namen bleiben stehen.
+- Datenbank: Neue Indizes (BBS, APRS-Wetter, Statistik, Verbindungsliste) werden beim ersten Start nach dem
+  Update im Hintergrund angelegt. PoPT startet sofort. Bei großen SQLite-Datenbanken dauert das einige
+  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter, Schreiben in die
+  Datenbank wartet, bis der jeweilige Index fertig ist. Fortschritt und Dauer stehen im Log. Wird PoPT
+  vorher beendet, geht es beim nächsten Start weiter.
+Fixes:
+- APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
+  einer Station kommen jetzt zeitlich sortiert.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
