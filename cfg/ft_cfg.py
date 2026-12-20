@@ -30,6 +30,10 @@ yappc               YAPP receiver: answer RT (YappC, checksum per data packet) t
 yapp_timeout_s      YAPP Tc (crash timer): no answer for this long in a waiting state -> cancel, 0 = never
 didadit_timeout_s   DIDADIT: no answer for this long -> the awaited block again (5 times), then abort; 0 = never
 didadit_compress    DIDADIT: offer gzip (sender) / take it (receiver); stored is always the original file
+share_enabled       file area (CLI 'FS'): connected stations list and fetch files of data/ft_share/ (read only,
+                    fixed folder, created by the sysop). Off by default
+share_max_file_kb   largest file the area sends, 0 = no limit
+share_gets_per_hour files one station may fetch from the area per hour
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
@@ -76,6 +80,9 @@ def getNew_ft_cfg() -> dict:
         yappc=True,
         didadit_timeout_s=120,
         didadit_compress=True,
+        share_enabled=False,
+        share_max_file_kb=1024,
+        share_gets_per_hour=10,
     )
 
 
@@ -140,6 +147,10 @@ def normalize_ft_cfg(raw) -> dict:
     ret['yappc'] = raw.get('yappc') if isinstance(raw.get('yappc'), bool) else default['yappc']
     ret['didadit_compress'] = raw.get('didadit_compress') if isinstance(raw.get('didadit_compress'), bool) \
         else default['didadit_compress']
+    ret['share_enabled'] = raw.get('share_enabled') if isinstance(raw.get('share_enabled'), bool) \
+        else default['share_enabled']
+    ret['share_max_file_kb'] = _int(raw.get('share_max_file_kb'), default['share_max_file_kb'], 0, MAX_SIZE_KB)
+    ret['share_gets_per_hour'] = _int(raw.get('share_gets_per_hour'), default['share_gets_per_hour'], 1, 1000)
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], 0, 3600)
     ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], 0, 3600)
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)

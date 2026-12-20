@@ -1,0 +1,15 @@
+# PoPT CLI-Hilfe (fs, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Dateibereich: Dateien anzeigen und abholen
+@syntax FS
+@syntax FS <befehl> [name]
+FS öffnet den Dateibereich dieser Station (wenn der Sysop ihn freigibt).
+Prompt FS:/ordner> - die Befehle wie beim OpenBCM-Filesurf:
+ DIR [ordner]   Dateien anzeigen    CD <ordner> | .. | /  Ordner wechseln
+ GET <datei>    abholen: DIDADIT, wenn deine Station es meldet, sonst AutoBIN
+ BGET <datei>   AutoBIN (auch RPRG)   YGET <datei>  YAPP (auch RYAPP)
+ DGET <datei>   DIDADIT               INFO <datei>  Größe und Datum
+ NEW [tage]     neue Dateien (Standard 7 Tage)
+ QUIT           Dateibereich verlassen  //<befehl>  normaler CLI-Befehl
+FS <befehl> führt einen Befehl ohne den Modus aus, z. B. FS GET liesmich.txt
+Vor YGET den YAPP-Empfang im Terminal starten. Der Bereich ist nur zum Lesen;
+Dateien je Stunde und Dateigröße begrenzt der Sysop.

@@ -229,6 +229,17 @@ Fixes:
   - Antwortet die Gegenstelle nicht, bricht YAPP nach 120 s ab (ft_cfg yapp_timeout_s), statt ewig zu warten.
   - Abbruch und Ablehnung tragen einen Grund, und der Grund der Gegenstelle erscheint im Log. Textpakete der
     Gegenstelle werden angezeigt.
+- Dateibereich (Befehl FS): Eine Station kann Dateien zum Abholen anbieten, wie der Filesurf einer Mailbox.
+  - Der Sysop legt die Dateien in den Ordner data/ft_share/ und schaltet den Bereich ein (ft_cfg
+    share_enabled). Ab Werk ist er aus. Der Ordner ist fest; PoPT legt ihn nicht selbst an.
+  - Verbundene Stationen tippen FS und dann DIR, CD, GET, BGET/RPRG (AutoBIN), YGET/RYAPP (YAPP), DGET
+    (DIDADIT), INFO, NEW und QUIT (wie bei OpenBCM). Auch einzeln: FS GET <datei>. GET nimmt DIDADIT, wenn
+    die Gegenstelle es in ihrer Kennung meldet, sonst AutoBIN.
+  - Nur lesen. Angezeigt und gesendet wird nur, was im Ordner liegt: keine Pfade der Gegenstelle, keine
+    Verknüpfungen (Symlinks), keine versteckten oder halb empfangenen Dateien.
+  - Grenzen: Dateigröße (share_max_file_kb, Standard 1024) und Abrufe je Station und Stunde
+    (share_gets_per_hour, Standard 10). Jeder Abruf steht im Log.
+  - Das Recht FS bekommen bestehende Installationen einmal in den Stufen basic und extended (ohne Login).
 - Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
   - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
     Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht

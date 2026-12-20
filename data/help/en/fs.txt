@@ -1,0 +1,15 @@
+# PoPT CLI help (fs, en) - lines <= 79 chars, see data/help/README.txt
+@short File area: list and fetch files
+@syntax FS
+@syntax FS <command> [name]
+FS opens the file area of this station (if the sysop enabled it). Prompt
+FS:/dir> - the commands work as in OpenBCM filesurf:
+ DIR [dir]      list files          CD <dir> | .. | /   change directory
+ GET <file>     fetch: DIDADIT if your station announces it, else AutoBIN
+ BGET <file>    AutoBIN (also RPRG)   YGET <file>  YAPP (also RYAPP)
+ DGET <file>    DIDADIT               INFO <file>  size and date
+ NEW [days]     new files (default 7 days)
+ QUIT           leave the file area   //<cmd>      normal CLI command
+FS <command> runs one command without the mode, e.g. FS GET readme.txt
+Start your terminal's receiver (YAPP) before YGET. The area is read only;
+files per hour and file size are limited by the sysop.
