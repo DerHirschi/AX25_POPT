@@ -16,6 +16,7 @@ from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
+from gui.guiSplash import SplashController
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -279,6 +280,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.view_mode.bind_keys()          # G6: F11, Ctrl+F11
 
         # ===============================
+        # GUI-71: splash at exit and port reinit (listener on the core's shutdown coordinator)
+        get_coord = getattr(self._popt_handler, 'get_shutdown_coordinator', None)
+        self.splash = SplashController(self.main_win, get_coord() if get_coord else None)
+        # ===============================
         # GUI Tasker
         self._GuiTasker = GuiTasker(self, )
         self._GuiTasker.quit = self._quit
@@ -328,6 +333,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._popt_handler.connection_manager.disco_all_Conn()
         self._quit = True
         self._GuiTasker.quit = True
+        if getattr(self, 'splash', None) is not None:
+            self.splash.start_exit()           # GUI-71
+            self.splash.add_line(self._getTabStr('mon_end_msg1'))
         self._popt_handler.close_sound_PH()
         self.add_thread_gc(SOUND.get_sound_thread())
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
@@ -721,6 +729,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     ###############################################################
     # Monitor WIN
     def sysMsg_to_monitor(self, var: str):
+        if getattr(self, 'splash', None) is not None:
+            self.splash.add_line(var)          # GUI-71: shown while the exit splash is open
         self._GuiTasker.add_tasker_q(self.monFrame.sysMsg_to_monitor_task, var)
 
     # END Monitor WIN

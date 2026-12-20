@@ -1,0 +1,158 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""GUI-71: splash at PoPT exit and port reinit – Tk-free model and (with a display) the windows."""
+import os
+import threading
+import tkinter as tk
+import unittest
+
+from core.shutdown_steps import ShutdownCoordinator, ShutdownStep
+from gui.splash_model import SplashState, ReinitWatch, MAX_LINES
+
+
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def ev(phase, scope=None, step='bbs', texts=(), remaining=5.0):
+    return {'phase': phase, 'scope': scope, 'step': step, 'texts': list(texts), 'remaining': remaining}
+
+
+class TestSplashState(unittest.TestCase):
+    def test_exit_wait_and_done(self):
+        st = SplashState(None)
+        self.assertTrue(st.on_event(ev('begin', texts=['Forward an MD2XYZ'], remaining=5.0)))
+        self.assertTrue(st.on_event(ev('wait', texts=['Forward an MD2XYZ'], remaining=2.0)))
+        snap = st.snapshot()
+        self.assertEqual(snap['waiting'], ['Forward an MD2XYZ'])
+        self.assertAlmostEqual(snap['fraction'], 0.4)
+        self.assertTrue(st.is_waiting)
+        st.on_event(ev('done', step='', remaining=1.0))
+        snap = st.snapshot()
+        self.assertEqual(snap['waiting'], [])
+        self.assertIsNone(snap['fraction'])
+        self.assertFalse(st.is_waiting)
+        self.assertTrue(st.had_wait)
+
+    def test_other_scope_and_garbage_ignored(self):
+        st = SplashState(None)
+        self.assertFalse(st.on_event(ev('begin', scope=3, texts=['x'])))
+        self.assertFalse(st.on_event('nonsense'))
+        self.assertTrue(st.on_event({'phase': 'wait', 'scope': None, 'remaining': 'bad'}))
+        self.assertEqual(st.snapshot()['waiting'], [])
+
+    def test_force_and_lines(self):
+        st = SplashState(None)
+        st.on_event(ev('begin', texts=['Forward an MD2XYZ']))
+        st.on_event(ev('force', texts=['Forward an MD2XYZ'], remaining=0.0))
+        self.assertEqual(st.snapshot()['forced'], ['Forward an MD2XYZ'])
+        for i in range(MAX_LINES + 3):
+            st.add_line(f'line {i}')
+        st.add_line(f'line {MAX_LINES + 2}')          # same as the last one: dropped
+        st.add_line('   ')
+        lines = st.snapshot()['lines']
+        self.assertEqual(len(lines), MAX_LINES)
+        self.assertEqual(lines[-1], f'line {MAX_LINES + 2}')
+
+
+class TestReinitWatch(unittest.TestCase):
+    def test_only_waiting_reinits_want_a_window(self):
+        clock = Clock()
+        rw = ReinitWatch(clock=clock, hold=1.5)
+        self.assertFalse(rw.on_event(ev('begin', scope=None)))           # exit is not a reinit
+        rw.on_event(ev('begin', scope=2, texts=[]))                      # nothing to wait for
+        rw.on_event(ev('done', scope=2, step=''))
+        self.assertEqual(rw.wanted(), [])
+        rw.on_event(ev('begin', scope=1, texts=['Forward an MD2XYZ']))
+        self.assertEqual(rw.wanted(), [1])
+        rw.on_event(ev('done', scope=1, step=''))
+        clock.t += 1.0
+        self.assertEqual(rw.wanted(), [1])                               # short hold
+        clock.t += 1.0
+        self.assertEqual(rw.wanted(), [])
+        rw.forget_done()
+        self.assertIsNone(rw.state(1))
+
+    def test_new_reinit_gets_a_new_state(self):
+        clock = Clock()
+        rw = ReinitWatch(clock=clock)
+        rw.on_event(ev('begin', scope=1, texts=['a']))
+        rw.on_event(ev('done', scope=1, step=''))
+        first = rw.state(1)
+        rw.on_event(ev('begin', scope=1, texts=['b']))
+        self.assertIsNot(rw.state(1), first)
+        self.assertEqual(rw.state(1).snapshot()['waiting'], ['b'])
+
+    def test_with_the_real_coordinator(self):
+        class Step(ShutdownStep):
+            name = 'fake'
+
+            def __init__(self):
+                self.left = 2
+
+            def pending(self, port_id=None):
+                self.left -= 1
+                return ['Forward an MD2XYZ'] if self.left > 0 else []
+        coord = ShutdownCoordinator(deadline=5, poll=0.01, sleep=lambda s: None)
+        coord.register(Step())
+        rw = ReinitWatch()
+        exit_state = SplashState(None)
+        coord.add_listener(rw.on_event)
+        coord.add_listener(exit_state.on_event)
+        coord.run(port_id=4)
+        self.assertTrue(rw.state(4).had_wait)
+        self.assertEqual(exit_state.snapshot()['version'], 0)            # exit state saw nothing
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestSplashWindows(unittest.TestCase):
+    def setUp(self):
+        from gui import guiSplash
+        self.mod = guiSplash
+        self.root = tk.Tk()
+        self.coord = ShutdownCoordinator()
+        self.ctl = guiSplash.SplashController(self.root, self.coord)
+
+    def tearDown(self):
+        self.ctl.close()
+        self.root.destroy()
+
+    def _pump(self, ms=700):
+        end = [False]
+        self.root.after(ms, lambda: end.__setitem__(0, True))
+        while not end[0]:
+            self.root.update()
+
+    def test_reinit_window_opens_and_closes(self):
+        self.ctl._reinit = ReinitWatch(hold=0.2)
+        t = threading.Thread(target=self.coord._emit, args=('begin', 1, 'bbs', ['Forward an MD2XYZ'], 5.0))
+        t.start()
+        t.join()
+        self._pump()
+        self.assertEqual(list(self.ctl._reinit_wins), [1])
+        win = self.ctl._reinit_wins[1]
+        self.assertIn('MD2XYZ', win._wait_var.get())
+        self.coord._emit('done', 1, '', [], 0.0)
+        self._pump(1200)
+        self.assertEqual(self.ctl._reinit_wins, {})
+
+    def test_exit_window_shows_lines_and_wait(self):
+        self.ctl.add_line('ignored before exit')
+        self.ctl.start_exit()
+        self.ctl.add_line('Closing BBS')
+        self.coord._emit('begin', None, 'bbs', ['Forward an MD2XYZ'], 5.0)
+        self.coord._emit('wait', None, 'bbs', ['Forward an MD2XYZ'], 2.5)
+        self._pump(500)
+        win = self.ctl._exit_win
+        self.assertEqual(win._lines_var.get(), 'Closing BBS')
+        self.assertIn('MD2XYZ', win._wait_var.get())
+        self.assertEqual(int(float(win._bar.cget('value'))), 500)
+        self.root.destroy()                                  # main window takes the splash with it
+        self.root = tk.Tk()                                  # for tearDown
+
+
+if __name__ == '__main__':
+    unittest.main()

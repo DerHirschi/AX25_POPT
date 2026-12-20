@@ -1,7 +1,7 @@
 """
 DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7), QSO export (G8) and row menus (RM), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, dxa_, qexp_, rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -29,6 +29,12 @@ _DE_EN = {
     'monf_info_on': ('Filter: {}', 'Filter: {}'),
     'monf_info_empty': ('Filter aktiv, keine Regel', 'Filter active, no rule'),
     'monf_menu': ('Monitor-Filter …', 'Monitor filter …'),
+    'splash_exit_title': ('PoPT wird beendet …', 'PoPT is closing …'),
+    'splash_reinit_title': ('Port {} wird neu gestartet …', 'Port {} is restarting …'),
+    'splash_wait': ('Warte auf:', 'Waiting for:'),
+    'splash_left': ('(noch {} s)', '({} s left)'),
+    'splash_forced': ('Hart beendet: {}', 'Ended hard: {}'),
+    'splash_threads': ('Warte auf {} Hintergrund-Aufgabe(n)', 'Waiting for {} background task(s)'),
     'monf_q_filter': ('Filter', 'Filter'),
     'monf_q_call': ('Call:', 'Call:'),
     'monf_q_calls_tip': ('Nur diese Rufzeichen zeigen (Komma trennt, * und ? als Platzhalter). Mit „-“ davor '
@@ -167,6 +173,26 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    'splash_exit_title': ('PoPT wordt afgesloten …', 'Fermeture de PoPT …', 'PoPT se ukončuje …',
+                          'PoPT jest zamykany …', 'PoPT está a fechar …', 'Chiusura di PoPT …',
+                          'PoPT завершает работу …', 'PoPT завершує роботу …', 'PoPT se está cerrando …'),
+    'splash_reinit_title': ('Poort {} wordt herstart …', 'Redémarrage du port {} …',
+                            'Port {} se restartuje …', 'Port {} jest uruchamiany ponownie …',
+                            'A reiniciar a porta {} …', 'Riavvio della porta {} …',
+                            'Порт {} перезапускается …', 'Порт {} перезапускається …',
+                            'Reiniciando el puerto {} …'),
+    'splash_wait': ('Wacht op:', 'En attente de :', 'Čeká se na:', 'Oczekiwanie na:', 'A aguardar:', 'In attesa di:',
+                    'Ожидание:', 'Очікування:', 'Esperando:'),
+    'splash_left': ('(nog {} s)', '(encore {} s)', '(ještě {} s)', '(jeszcze {} s)', '(faltam {} s)',
+                    '(ancora {} s)', '(ещё {} с)', '(ще {} с)', '(quedan {} s)'),
+    'splash_forced': ('Hard beëindigd: {}', 'Arrêt forcé : {}', 'Ukončeno natvrdo: {}', 'Zakończono siłą: {}',
+                      'Terminado à força: {}', 'Terminato forzatamente: {}', 'Принудительно завершено: {}',
+                      'Примусово завершено: {}', 'Terminado a la fuerza: {}'),
+    'splash_threads': ('Wacht op {} achtergrondtaak/-taken', 'En attente de {} tâche(s) de fond',
+                       'Čeká se na {} úloh(y) na pozadí', 'Oczekiwanie na {} zadań w tle',
+                       'A aguardar {} tarefa(s) em segundo plano', 'In attesa di {} attività in background',
+                       'Ожидание фоновых задач: {}', 'Очікування фонових завдань: {}',
+                       'Esperando {} tarea(s) en segundo plano'),
     'monf_menu': ('Monitorfilter …', 'Filtre du moniteur …', 'Filtr monitoru …', 'Filtr monitora …',
                   'Filtro do monitor …', 'Filtro monitor …', 'Фильтр монитора …', 'Фільтр монітора …',
                   'Filtro del monitor …'),
