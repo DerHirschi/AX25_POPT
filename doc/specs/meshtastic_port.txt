@@ -142,13 +142,13 @@ Dateien
 6. Textbrücke (text_bridge.py)
 ══════════════════════════════════════════════════════════════════════════
 
-  Zugelassen: Absender, deren Rufzeichen in der UserDB steht und auf dem
-  Port nicht gesperrt ist. Rufzeichen aus (1) bridge_nodes, (2) AX.25-Frames
-  des Knotens, (3) nur mit bridge_trust_names (ab Werk aus): erstes Wort des
-  Namens (Meshtastic-Langname, MeshCore „Name: “) – frei wählbar, jeder kann
-  ein fremdes Rufzeichen eintragen. Der Converse-Kanal nimmt NUR Knoten aus
-  bridge_nodes an (Review R18 S5). Der Platzhalter '!00000000' bekommt nie
-  ein Rufzeichen (S1). Das identifiziert, authentifiziert aber nicht.
+  Zugelassen: nur Knoten aus bridge_nodes (vom Sysop lokal eingetragen),
+  deren Rufzeichen in der UserDB steht und nicht gesperrt ist (Rechte-
+  Bestand L21, Review R18 S1/S5). Namen der Mesh-Apps (Meshtastic-Langname,
+  MeshCore „Name: “) und Rufzeichen aus AX.25-Frames geben KEINE Rechte –
+  beides kann jeder frei setzen. Der Platzhalter '!00000000' bekommt nie ein
+  Rufzeichen. Bei MeshCore ist die Knoten-ID aus dem Namen abgeleitet: ein
+  Tabelleneintrag vertraut dort dem Namen (Hinweis im Dialog).
 
   Mesh-Broadcast auf channel_index  → Konsole
   Direktnachricht an unsere Node    → Konsole und Converse-Kanal (ein
@@ -216,6 +216,7 @@ Dateien
                PoPT sendet daher Stücke zu max. 126 B. Empfangene Absender-
                namen sind frei wählbar und ungeprüft; die Knoten-ID wird als
                '!' + crc32(Name) abgeleitet (für Ratenlimit und Tabelle).
+               Rechte nur über bridge_nodes, das vertraut hier dem Namen.
   Nicht dabei  Direktnachrichten (gezählt, verworfen), daher keine
                Converse-Brücke (bridge_converse wird erzwungen aus),
                kein Hop-Limit, kein ACK, keine Kontakt- oder Schlüssel-

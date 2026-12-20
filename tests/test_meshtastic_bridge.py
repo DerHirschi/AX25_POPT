@@ -81,7 +81,6 @@ class BridgeCase(unittest.TestCase):
         self.sent = []
         self.security = MagicMock()
         self.blocked = {}
-        self.learned = {}
         self.engine = ConverseEngine(hostname='MD1MSH', clock=lambda: self.clock.now)
         self.converse = SimpleNamespace(engine=self.engine)
         self.log = MeshChatLog()
@@ -89,7 +88,7 @@ class BridgeCase(unittest.TestCase):
             5, cfg, lambda payload, dest: self.sent.append((bytes(payload), dest)) or True,
             user_db=FakeUserDB([CALL, 'MD3XYZ', 'MD4LRN']), converse_getter=lambda: self.converse,
             security_getter=lambda: self.security, block_getter=lambda: self.blocked,
-            node_call_getter=lambda node: self.learned.get(node, ''), chat_log=self.log, clock=self.clock)
+            chat_log=self.log, clock=self.clock)
         return self.bridge
 
     def local_user(self, call='MD5LOC', channel=0):
@@ -129,30 +128,16 @@ class TestIdentityAndRights(BridgeCase):
         bridge.on_text(text_pkt('x'))
         self.assertEqual(self.log.lines(), [])
 
-    def test_learned_and_long_name(self):
-        bridge = self.make(bridge_nodes={}, bridge_trust_names=True)
-        self.learned['!0000e005'] = 'MD4LRN'
-        bridge.on_text(text_pkt('a', node='!0000e005'))
-        bridge.on_text(text_pkt('b', node='!0000f006'), long_name='MD3XYZ Portabel')
-        bridge.on_text(text_pkt('c', node='!0000f007'), long_name='Hans im Garten')
-        self.assertEqual([e['call'] for e in self.log.lines()], ['MD4LRN', 'MD3XYZ'])
-
-    def test_names_not_trusted_by_default(self):
-        """ R18 S5: a free-text name is no callsign unless bridge_trust_names is on. """
+    def test_names_and_learned_calls_give_no_rights(self):
+        """ L21 / R18 S5: only the sysop's table bridge_nodes gives a callsign; free-text names and calls seen
+        in AX.25 frames do not (console and converse). """
         bridge = self.make(bridge_nodes={})
-        bridge.on_text(text_pkt('b', node='!0000f006'), long_name='MD3XYZ Portabel')
+        bridge.on_text(text_pkt('a', node='!0000e005'))
+        bridge.on_text(text_pkt('b', node='!0000f006', direct=True))
         self.assertEqual(self.log.lines(), [])
-        self.assertEqual(bridge.stats['rx_refused'], 1)
-
-    def test_converse_only_with_manual_table(self):
-        """ R18 S5: a learned or named sender reaches the console (trusted names), never the converse. """
-        bridge = self.make(bridge_nodes={}, bridge_trust_names=True)
-        self.learned['!0000e005'] = 'MD4LRN'
-        bridge.on_text(text_pkt('a', node='!0000e005', direct=True))
-        bridge.on_text(text_pkt('b', node='!0000f006', direct=True), long_name='MD3XYZ')
         self.assertEqual(self.engine.user_count(), 0)
-        self.assertEqual(bridge.stats['converse_refused'], 2)
-        self.assertEqual(len(self.log.lines()), 2)
+        self.assertEqual(bridge.stats['rx_refused'], 2)
+        self.assertEqual(bridge.resolve_call('!0000f006'), '')
 
     def test_not_allowed_reported_once_per_window(self):
         """ R18 S7: a chatty stranger on a public channel gives one event per window, not one per line. """
@@ -293,8 +278,9 @@ class TestPortWithBridge(PortCase):
         self.assertIsNone(port.bridge)
         self.assertFalse(port.mesh_send_text('x'))
 
-    def test_sender_long_name_from_device(self):
-        port = self.connected_port(dict(bridge_console=True, bridge_trust_names=True))
+    def test_sender_long_name_from_device_gives_no_rights(self):
+        """ L21: the device's long name of a node is no identity for the bridge. """
+        port = self.connected_port(dict(bridge_console=True))
         port.bridge._user_db = FakeUserDB(['MD3XYZ'])
         self.driver.node_names[PEER_ID] = 'MD3XYZ mobil'
         seen = []
@@ -302,7 +288,8 @@ class TestPortWithBridge(PortCase):
         port.bridge.chat_log.add_listener(seen.append)
         self.driver.inject(lib_packet('moin'.encode(), portnum='TEXT_MESSAGE_APP'))
         self.run_rx()
-        self.assertEqual([e['call'] for e in seen], ['MD3XYZ'])
+        self.assertEqual(seen, [])
+        self.assertEqual(port.bridge.stats['rx_refused'], 1)
 
     def test_close_logs_out_converse_users(self):
         port = self.connected_port(dict(bridge_converse=True, bridge_nodes={PEER_ID: CALL}))

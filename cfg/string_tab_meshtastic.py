@@ -10,10 +10,11 @@ _DE_EN = {
     'mesh_grp_device': ('Mesh-Gerät', 'Mesh device'),
     'mesh_meshcore_hint': ('MeshCore: nur Kanal-Chat zur Konsole, keine Direktnachrichten und kein Converse. '
                            'Absendernamen sind frei wählbar und nicht geprüft; die Knoten-ID eines Absenders '
-                           'leitet PoPT aus seinem Namen ab (siehe Port-Status).',
+                           'leitet PoPT aus seinem Namen ab. Ein Tabelleneintrag vertraut daher dem Namen – '
+                           'nur für bekannte Runden eintragen.',
                            'MeshCore: channel chat to the console only, no direct messages and no converse. '
                            'Sender names are free text and not verified; PoPT derives the node id of a sender '
-                           'from its name (see port status).'),
+                           'from its name. A table entry therefore trusts the name - only add known groups.'),
     'mesh_conn': ('Anbindung:', 'Connection:'),
     'mesh_conn_tcp': ('TCP (WLAN/LAN)', 'TCP (WiFi/LAN)'),
     'mesh_conn_serial': ('Seriell (USB)', 'Serial (USB)'),
@@ -35,8 +36,6 @@ _DE_EN = {
     'mesh_grp_bridge': ('Textbrücke (Chat der Mesh-Apps)', 'Text bridge (chat of the mesh apps)'),
     'mesh_bridge_console': ('Mesh-Chat in die lokale Konsole (Anzeige folgt)',
                             'Mesh chat to the local console (display follows)'),
-    'mesh_bridge_trust_names': ('Namen der Mesh-Apps als Rufzeichen annehmen (nur Konsole, ungeprüft!)',
-                                'Take names of the mesh apps as callsign (console only, not verified!)'),
     'mesh_bridge_converse': ('Direktnachrichten in den Converse-Kanal', 'Direct messages to the converse channel'),
     'mesh_converse_channel': ('Converse-Kanal', 'Converse channel'),
     'mesh_bridge_rate_lines': ('Zeilen je Absender', 'Lines per sender'),
@@ -45,14 +44,12 @@ _DE_EN = {
     'mesh_bridge_idle_logout': ('Converse-Abmeldung nach Leerlauf (s)', 'Converse logout after idle (s)'),
     'mesh_bridge_nodes': ('Mesh-Knoten → Rufzeichen (je Zeile „!0000abcd MD1ABC“):',
                           'Mesh node → callsign (one per line "!0000abcd MD1ABC"):'),
-    'mesh_bridge_hint': ('Nur Absender mit Rufzeichen in der User-DB (und nicht gesperrt) kommen durch. '
-                         'Converse nur für Knoten aus dieser Tabelle. Für die Konsole gilt ohne Eintrag das '
-                         'Rufzeichen aus AX.25-Frames des Knotens, mit der Option oben auch das erste Wort '
-                         'seines Namens – den kann jeder frei setzen.',
-                         'Only senders whose callsign is in the user DB (and not blocked) get through. '
-                         'Converse only for nodes of this table. For the console, without an entry the callsign '
-                         'of AX.25 frames of the node is used, with the option above also the first word of '
-                         'its name - anyone can set that freely.'),
+    'mesh_bridge_hint': ('Durch kommen nur Knoten aus dieser Tabelle, deren Rufzeichen in der User-DB steht '
+                         'und nicht gesperrt ist. Namen aus den Mesh-Apps oder Rufzeichen aus AX.25-Frames '
+                         'geben keine Rechte – die kann jeder frei setzen.',
+                         'Only nodes of this table whose callsign is in the user DB and not blocked get '
+                         'through. Names from the mesh apps or calls in AX.25 frames give no rights - anyone '
+                         'can set them freely.'),
     'mesh_hint_legal': ('Phase 1: nur UI-Frames (Baken, Unproto-Chat). Verbindungen, Digipeater, NODES und IP '
                         'gehen nicht ins Mesh. Kanal-Schlüssel bleiben im Gerät, PoPT speichert keine. '
                         'Auf 868 MHz gelten keine Amateurfunk-Regeln; Ham-Modus nur auf Amateurfunkfrequenzen.',

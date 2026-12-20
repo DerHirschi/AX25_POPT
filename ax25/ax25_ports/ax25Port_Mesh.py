@@ -175,7 +175,6 @@ class MeshPortBase(AX25Port):
             converse_getter=lambda: handler.get_loConverse(),
             security_getter=get_security,
             block_getter=lambda: POPT_CFG.get_block_list_by_id(self.port_id),
-            node_call_getter=self.call_of_node,
             chunk=self.text_chunk,
         )
 
@@ -300,7 +299,7 @@ class MeshPortBase(AX25Port):
         bridge = self.bridge
         if bridge is not None:
             try:
-                bridge.on_text(pkt, getattr(pkt, 'sender_name', ''))
+                bridge.on_text(pkt)
             except Exception as ex:
                 logger.error(f'Port {self.port_id}: {self.backend_name}: text bridge failed: {ex!r}', exc_info=True)
 

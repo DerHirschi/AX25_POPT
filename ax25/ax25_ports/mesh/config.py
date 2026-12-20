@@ -90,9 +90,6 @@ def getNew_mesh_cfg() -> dict:
         show_monitor=True,              # AX.25 frames of this port in the monitor
         bridge_console=False,           # text bridge to the local console (off by default)
         bridge_converse=False,          # text bridge to a converse channel (off by default)
-        # sender names (Meshtastic long name, MeshCore 'Name: ') are free text: as callsign only if the sysop
-        # says so, and never for the converse bridge (only bridge_nodes there) - review R18 S5
-        bridge_trust_names=False,
         bridge_nodes={},                # manual node -> callsign table of the text bridge {'!0000abcd': 'MD1ABC'}
     ))
     return cfg
@@ -122,7 +119,7 @@ def normalize_mesh_cfg(cfg) -> dict:
     result['mode'] = mode if mode in MODES else MODE_UI
     portnum = str(cfg.get('ax25_portnum', 'private') or '').lower()
     result['ax25_portnum'] = portnum if portnum in AX25_PORTNUM else 'private'
-    for key in ('show_monitor', 'bridge_console', 'bridge_converse', 'bridge_trust_names'):
+    for key in ('show_monitor', 'bridge_console', 'bridge_converse'):
         result[key] = bool(cfg.get(key, result[key]))
     result['bridge_nodes'] = _norm_nodes(cfg.get('bridge_nodes', {}))
     return result

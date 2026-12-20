@@ -27,7 +27,7 @@ FIXED_BY_KIND = {KIND: FIXED_PORT_PARAMS, KIND_MESHCORE: MESHCORE_FIXED_PORT_PAR
 MESHCORE_HIDDEN = ('ax25_portnum', 'hop_limit', 'bridge_converse', 'converse_channel', 'bridge_idle_logout')
 GROUPS = {'conn', 'param2', 'mesh', 'stations', 'colors'}
 PARAM_LABELS = ('mesh_target', 'pset_tcp_port')
-FLAGS = ('show_monitor', 'bridge_console', 'bridge_converse', 'bridge_trust_names')
+FLAGS = ('show_monitor', 'bridge_console', 'bridge_converse')
 LIMIT_KEYS = tuple(MESH_LIMITS)
 FIELD_LABELS = {key: f'mesh_{key}' for key in LIMIT_KEYS}
 FIELD_LABELS.update(bridge_nodes='mesh_bridge_nodes', param1='mesh_target')
