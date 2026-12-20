@@ -15,7 +15,14 @@ Neu:
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
+- Datenbank: Neue Indizes (BBS, APRS-Wetter, Statistik, Verbindungsliste) werden beim ersten Start nach dem
+  Update im Hintergrund angelegt. PoPT startet sofort. Bei großen SQLite-Datenbanken dauert das einige
+  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter, Schreiben in die
+  Datenbank wartet, bis der jeweilige Index fertig ist. Fortschritt und Dauer stehen im Log. Wird PoPT
+  vorher beendet, geht es beim nächsten Start weiter.
 Fixes:
+- APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
+  einer Station kommen jetzt zeitlich sortiert.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
