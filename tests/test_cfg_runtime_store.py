@@ -149,6 +149,15 @@ class MoveKeysTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(backups, [])
         self.assertFalse(os.path.exists(store.path))
 
+    def test_empty_values_dropped_without_backup(self):
+        config = {'aprs_node_tab': {}, 'aprs_ais': {'aprs_msg_pool': {}}, 'other': 1}
+        backups = []
+        store = RuntimeFile('aprs', 'aprs_runtime.popt')
+        self.assertEqual(move_keys(config, store, self.KEYS, backup=lambda: backups.append(1)), 0)
+        self.assertEqual(config, {'aprs_ais': {}, 'other': 1})
+        self.assertEqual(backups, [])
+        self.assertFalse(os.path.exists(store.path))
+
     def test_crash_before_main_saved_is_idempotent(self):
         store = RuntimeFile('aprs', 'aprs_runtime.popt')
         store.load()
