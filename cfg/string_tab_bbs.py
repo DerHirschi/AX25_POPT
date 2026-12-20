@@ -14,6 +14,8 @@ _DE_EN = {
     # BBS login (PLAN_BBS_LOGIN), CLI texts: short, max. 73 characters
     'bbs_login_failed': ('\r # Login fehlgeschlagen.\r',
                          '\r # Login failed.\r'),
+    'bbs_login_wait': ('\r # Zu viele Fehlversuche, Login erst in {} s wieder.\r',
+                       '\r # Too many failed logins, try again in {} s.\r'),
     'bbs_login_locked': ('\r # Login gesperrt, bitte später wieder versuchen.\r',
                          '\r # Login locked, please try again later.\r'),
     # UserDB editor, tab passwords (GUI)

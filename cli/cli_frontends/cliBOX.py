@@ -9,7 +9,7 @@ from bbs.bbs_fnc import generate_sid, reply_subject
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
-from core.security import report_conn
+from core.security import conn_ip, get_security
 from cli.StringVARS import replace_StringVARS
 from cli.cli_help.registry import CliCmd
 from cli.cli_main import login_pw as lp
@@ -226,6 +226,45 @@ class BoxCLI(DefaultCLI):
             return ''
         return getattr(getattr(conn, 'own_port', None), 'port_kind', '') or 'PORT'
 
+    def _origin_ip(self) -> str:
+        """ IP of the user's own connection: the Telnet client, or a direct AXIP connection. """
+        origin = self._origin_conn()
+        if origin is None:
+            return ''
+        port = getattr(origin, 'own_port', None)
+        if getattr(port, 'port_kind', '') == 'TELNET':
+            call = str(getattr(origin, 'to_call_str', '') or '')
+            try:
+                for sess in port.get_telnet_sessions():
+                    if sess.get('call') == call:
+                        return str(sess.get('ip') or '')
+            except Exception:
+                return ''
+            return ''
+        return conn_ip(origin)
+
+    def _report_login(self, kind: str, pw_type: str):
+        """ To the security system: base call (an SSID must not start a new count) and the IP of the
+            user's own connection, also behind NODE -> BBS (review R19d). Never the answer. """
+        port_id = getattr(self._connection, 'port_id', -1)
+        try:
+            port_id = int(port_id)
+        except (TypeError, ValueError):
+            port_id = -1
+        get_security().report('bbs_login', self._origin_ip(), kind, port_id=port_id,
+                              call=bbs_user_login.base_call(self._to_call), method=pw_type)
+
+    def _login_wait(self) -> float:
+        """ Seconds before the next BBS login may be checked (security LoginGuard per service and
+            call, rising after failures; over every way incl. Telnet guests). 0.0 without it. """
+        wait_fnc = getattr(get_security(), 'login_wait', None)
+        if not callable(wait_fnc):
+            return 0.0
+        try:
+            return float(wait_fnc('bbs_login', bbs_user_login.base_call(self._to_call)) or 0.0)
+        except Exception:
+            return 0.0
+
     def _is_own_station(self) -> bool:
         """ One of our own station calls. Over radio (also behind a local link) it can be faked, so it
             is asked like any other call; it is only never locked (user decision BBS-28). The sysop at
@@ -296,6 +335,12 @@ class BoxCLI(DefaultCLI):
             self._user_login_quit(self._getTabStr_CLI('bbs_login_locked'))
             self._user_login_done = False       # stays locked for every later path
             return False
+        wait = self._login_wait()
+        if wait > 0:
+            logger.info(self._logTag + f"BBS login of {self._to_call}: wait {int(wait + 0.999)} s (failed logins)")
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_wait').format(int(wait + 0.999)))
+            self._user_login_done = False       # stays closed for every later path
+            return False
         self._user_login = bbs_user_login.UserLogin(pw_type, password, self._bbs_call or self._my_call_str)
         self._user_login_done = False
         self.can_sidestop = False
@@ -322,12 +367,12 @@ class BoxCLI(DefaultCLI):
             if count >= bbs_user_login.LOCK_FAILS:
                 BBS_LOG.warning(self._logTag + f"BBS login of {self._to_call} locked for "
                                                f"{bbs_user_login.LOCK_TIME // 60} min")
-            report_conn(self._connection, 'bbs_login', 'login_fail', method=pw_type)
+            self._report_login('login_fail', pw_type)
             self._user_login_quit(self._getTabStr_CLI('bbs_login_failed'))
             return ''
         bbs_user_login.note_ok(self._to_call)
         logger.info(self._logTag + f"BBS login ({pw_type}) of {self._to_call_str} ok")
-        report_conn(self._connection, 'bbs_login', 'login_ok', method=pw_type)
+        self._report_login('login_ok', pw_type)
         self._user_login_done = True
         self._s0()
         if rest.strip() and self.state_index == 1:

@@ -94,13 +94,32 @@ class TestUserLogin(unittest.TestCase):
         self.assertEqual(login.feed('x' * 1100), (False, ''))
 
 
+class FakeSecurity:
+    """ Like core.security (report, login_wait of the LoginGuard: a wait after 5 failures per call). """
+    def __init__(self, reports):
+        self.reports = reports
+        self.seen = []                      # (ip, call) of every report
+        self.fails = {}
+
+    def report(self, service, ip, kind, port_id=-1, call='', **kw):
+        self.reports.append((service, kind, kw))
+        self.seen.append((ip, call))
+        if kind == 'login_fail':
+            self.fails[(service, call)] = self.fails.get((service, call), 0) + 1
+        elif kind == 'login_ok':
+            self.fails.pop((service, call), None)
+
+    def login_wait(self, service, call):
+        return 30.0 if self.fails.get((service, call), 0) >= 5 else 0.0
+
+
 class TestBoxLogin(unittest.TestCase):
     def setUp(self):
         ul.reset()
         self.reports = []
+        self.sec = FakeSecurity(self.reports)
         patches = (
-            patch('cli.cli_frontends.cliBOX.report_conn',
-                  side_effect=lambda conn, service, kind, **kw: self.reports.append((service, kind, kw))),
+            patch('cli.cli_frontends.cliBOX.get_security', return_value=self.sec),
             patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=['MD1NODE']),
         )
         for p in patches:
@@ -188,7 +207,7 @@ class TestBoxLogin(unittest.TestCase):
     def test_own_station_is_asked_but_never_locked(self):
         """ Review R19: the local link proves nothing (any remote user opens NODE -> BBS); own calls
             are asked like others, but never locked (user decision BBS-28). """
-        for _ in range(6):
+        for _ in range(5):
             c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
             c._connection.is_local_link = lambda: True
             c._s0()
@@ -198,7 +217,8 @@ class TestBoxLogin(unittest.TestCase):
         self.assertFalse(ul.is_locked('MD1NODE'))
         c, sent = self.box(call='MD1NODE', entries={'MD1NODE': ent()})
         c._s0()
-        self.assertNotIn('Login locked', self.out(sent))
+        self.assertNotIn('Login locked', self.out(sent))          # never the hard lock ...
+        self.assertIn('try again in', self.out(sent))              # ... but the rising wait (R19d)
 
     def test_own_call_over_a_port_is_asked(self):
         """ Review R17b S1: over radio the own call can be faked. """
@@ -239,10 +259,31 @@ class TestBoxLogin(unittest.TestCase):
             c, sent = self.box()
             c._connection.own_port.port_kind = 'TELNET'
             c._s0()
-            with self.assertLogs('PoPT', level='WARNING'):
-                self.feed(c, 'wrong\r')
+            if c.state_index == 15:
+                with self.assertLogs('PoPT', level='WARNING'):
+                    self.feed(c, 'wrong\r')
         self.assertFalse(ul.is_locked('MD3USR'))
-        self.assertEqual(len(self.reports), 6)                  # the security system still counts
+        self.assertEqual(len(self.reports), 5)                  # the security system counts ...
+        self.assertIn('try again in 30 s', self.out(sent))       # ... and the 6th attempt has to wait
+
+    def test_telnet_guest_behind_local_link_has_to_wait(self):
+        """ Review R19d: Telnet guest -> C BBS cannot guess the BBS password without end. """
+        outs = []
+        for _ in range(7):
+            c, sent = self.box(call='MD3USR-7')
+            origin = SimpleNamespace(to_call_str='MD3USR-7', is_local_link=None, axip_add=('', 0), via_calls=[],
+                                     own_port=SimpleNamespace(port_kind='TELNET', get_telnet_sessions=lambda: [
+                                         dict(call='MD3USR-7', ip='198.51.100.23')]))
+            c._connection.is_local_link = lambda: True
+            c._connection._wire = SimpleNamespace(LINK_Connection=origin)
+            c._s0()
+            if c.state_index == 15:
+                with self.assertLogs('PoPT', level='WARNING'):
+                    self.feed(c, 'wrong\r')
+            outs.append(self.out(sent))
+        self.assertEqual(len(self.reports), 5)
+        self.assertTrue(all('try again in' in out for out in outs[5:]))
+        self.assertEqual(set(self.sec.seen), {('198.51.100.23', 'MD3USR')})   # telnet IP, base call
 
     def test_forward_partner_is_not_asked(self):
         c, sent = self.box(call='MD7BOX', entries={'MD7BOX': ent()})
