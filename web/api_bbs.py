@@ -1,0 +1,159 @@
+"""
+JSON API of BBS-Web (DEV-Web W1). Role bbs_user only; a BBS account never gets sysop rights
+(user decision H6). Reading the mailbox follows with the BBS read facade (bbs/bbs_web_facade.py).
+
+    GET  /api/session   CSRF token (+ anonymous session)            (server.py)
+    POST /api/login     {"call": "MD1ABC", "password": "…"}  -> {"user", "state"} | 401 | 503
+    POST /api/logout
+    GET  /api/me        -> {"user", "state"}
+    GET  /api/mail      ?box=P|B&before=<mid>&rubric=<to>&q=<subject part>  -> {items, next, total}
+    GET  /api/read      ?box=P|B&mid=<mid>                                   -> one mail | 404
+    GET  /api/outbox    ?before=<mid>                                        -> {items, next}
+    GET  /api/rubrics   -> {rubrics: [{rubric, count}]}
+    GET  /api/newcount  -> {new}
+Before C2 nothing is written: reading a PN in the web does not mark it read (the BOX R does);
+that comes with the C2 commands (W3). Mailbox routes answer 503 until the facade is connected.
+"""
+from urllib.parse import parse_qs
+
+from web.app import json_response, error_response
+from web.auth import RESULT_BUSY, RESULT_OK, STATE_LIMITED, UserDBAccounts, WebAuth
+from web.text import decode_line, decode_radio
+
+ROLE_BBS_USER = 'bbs_user'
+MAX_FIELD = 128
+
+
+def _field(data: dict, name: str) -> str:
+    value = data.get(name) if isinstance(data, dict) else None
+    return value if isinstance(value, str) and len(value) <= MAX_FIELD else ''
+
+
+def _query(req) -> dict:
+    try:
+        raw = parse_qs(req.query or '', keep_blank_values=False, max_num_fields=10)
+    except ValueError:
+        return {}
+    return {key: values[0] for key, values in raw.items() if values}
+
+
+def _int(value) -> int:
+    value = str(value or '')
+    return int(value) if value.isascii() and value.isdigit() and len(value) <= 12 else 0
+
+
+class BbsApi:
+    def __init__(self, listener, accounts=None, facade=None):
+        self.listener = listener
+        self.auth = WebAuth(accounts or UserDBAccounts(), listener.security)
+        self.facade = facade
+        app = listener.app
+        app.route('POST', '/api/login', self.login)
+        app.route('POST', '/api/logout', self.logout)
+        app.route('GET', '/api/me', self.me, role=ROLE_BBS_USER)
+        app.route('GET', '/api/mail', self.mail, role=ROLE_BBS_USER)
+        app.route('GET', '/api/read', self.read, role=ROLE_BBS_USER)
+        app.route('GET', '/api/outbox', self.outbox, role=ROLE_BBS_USER)
+        app.route('GET', '/api/rubrics', self.rubrics, role=ROLE_BBS_USER)
+        app.route('GET', '/api/newcount', self.newcount, role=ROLE_BBS_USER)
+
+    def login(self, req):
+        data = req.json() or {}
+        result, account = self.auth.login(_field(data, 'call'), _field(data, 'password'), req.ip)
+        if result == RESULT_BUSY:
+            return error_response(503)
+        if result != RESULT_OK:
+            return error_response(401)
+        token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_BBS_USER)
+        self.listener.security.audit('login', account.call, req.ip)
+        sess.data['state'] = account.state
+        sess.data['enc'] = account.encoding
+        return json_response({'user': account.call, 'state': account.state, 'csrf': sess.csrf},
+                             headers=[self.listener.cookie_header(token)])
+
+    def logout(self, req):
+        sess = req.session
+        if sess is not None and sess.user:
+            self.listener.security.audit('logout', sess.user, req.ip)
+        self.listener.sessions.drop(req.cookie)
+        return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
+
+    def me(self, req):
+        sess = req.session
+        return json_response({'user': sess.user, 'state': sess.data.get('state', STATE_LIMITED)})
+
+
+    # ------------------------------------------------------------------ mailbox (read only, W1)
+    def _item(self, item: dict, enc: str) -> dict:
+        ret = {
+            'mid': item.get('mid'),
+            'from': decode_line(item.get('from_call'), enc, 12),
+            'from_bbs': decode_line(item.get('from_bbs'), enc, 40),
+            'to': decode_line(item.get('to_call'), enc, 12),
+            'to_bbs': decode_line(item.get('to_bbs'), enc, 40),
+            'subject': decode_line(item.get('subject'), enc, 100),
+            'time': decode_line(item.get('time'), enc, 30),
+        }
+        for key in ('size', 'new', 'state'):
+            if key in item:
+                ret[key] = item[key]
+        return ret
+
+    def mail(self, req):
+        if self.facade is None:
+            return error_response(503)
+        q = _query(req)
+        box = q.get('box', 'P')
+        if box not in ('P', 'B'):
+            return error_response(400)
+        enc = req.session.data.get('enc', '')
+        res = self.facade.list(req.session.user, box, before_id=_int(q.get('before')) or None,
+                               rubric=q.get('rubric') if box == 'B' else None, subject=q.get('q'))
+        items = [self._item(i, enc) for i in res['items']]
+        if box == 'B':      # pms_in_msg.new is one flag per mail, not per reader (PLAN_WEB B1): never shown for BL
+            for item in items:
+                item.pop('new', None)
+        return json_response({'items': items, 'next': res['next'], 'total': res['total']})
+
+    def read(self, req):
+        if self.facade is None:
+            return error_response(503)
+        q = _query(req)
+        box = q.get('box', 'P')
+        mid = _int(q.get('mid'))
+        if box not in ('P', 'B') or not mid:
+            return error_response(400)
+        item = self.facade.read(req.session.user, box, mid)
+        if item is None:
+            return error_response(404)
+        enc = req.session.data.get('enc', '')
+        ret = self._item(item, enc)
+        ret['rx_time'] = decode_line(item.get('rx_time'), enc, 30)
+        ret['header'] = decode_radio(item.get('header'), enc)[:4096]
+        ret['text'] = decode_radio(item.get('msg'), enc)
+        return json_response(ret)
+
+    def outbox(self, req):
+        if self.facade is None:
+            return error_response(503)
+        enc = req.session.data.get('enc', '')
+        res = self.facade.outbox(req.session.user, before_id=_int(_query(req).get('before')) or None)
+        return json_response({'items': [self._item(i, enc) for i in res['items']], 'next': res['next']})
+
+    def rubrics(self, req):
+        if self.facade is None:
+            return error_response(503)
+        return json_response({'rubrics': [{'rubric': decode_line(r['rubric'], '', 12), 'count': r['count']}
+                                          for r in self.facade.rubrics()]})
+
+    def newcount(self, req):
+        if self.facade is None:
+            return error_response(503)
+        return json_response({'new': self.facade.new_count(req.session.user)})
+
+
+def install_bbs_api(listener, accounts=None, facade=None) -> BbsApi:
+    if listener.area != 'bbs':
+        raise ValueError('BBS API only on the BBS listener')
+    return BbsApi(listener, accounts, facade)
+
