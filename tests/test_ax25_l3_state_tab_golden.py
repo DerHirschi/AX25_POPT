@@ -172,8 +172,9 @@ class TestStateTabGolden(unittest.TestCase):
         # L4: SREJ, TEST, XID are unknown to the table: no reaction at all (one WARNING each)
         for flag in ('SREJ', 'TEST', 'XID'):
             self.assertEqual(snap[f'S05 a rx {flag} pf=1 cmd=1'], '-')
-        # L4: SABME gets no answer (neither UA nor DM) in a free state
-        self.assertEqual(snap['S01 a rx SABME pf=1 cmd=1'], '-')
+        # L4 / PLAN_PROTOKOLL P1: SABME in a free state is answered with DM (modulo 128 not built yet,
+        # AX.25 2.2 4.3.3.2); before: no answer at all
+        self.assertTrue(snap['S01 a rx SABME pf=1 cmd=1'].startswith('send_DM ->1'), snap['S01 a rx SABME pf=1 cmd=1'])
         # S1 answers SABM with UA and goes to S5
         self.assertIn('send_UA ->5', snap['S01 a rx SABM pf=1 cmd=1'])
         # S5: DISC command is answered with UA, the link ends (state 1)

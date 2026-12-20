@@ -62,7 +62,7 @@ class SQL_DB:
             return SQLConnectionError(f"MySQL: {error}")
         return SQLSyntaxError(error)
 
-    def _execute(self, query: str, data=None, retry=True):
+    def _execute(self, query: str, data=None, retry=True, insert=False):
         if not self._connected():
             self.conn = None
             logger.debug("MySQL: no connection")     # the caller (db_base) logs it once
@@ -76,6 +76,8 @@ class SQL_DB:
                 cursor.execute(query)
             else:
                 cursor.execute(query, data)
+            if insert:
+                return cursor.lastrowid if cursor.rowcount > 0 else 0
             # no result set after INSERT/UPDATE/DDL: fetchall() would raise
             return cursor.fetchall() if cursor.with_rows else []
         except AttributeError:
@@ -89,7 +91,7 @@ class SQL_DB:
                 raise SQLConnectionError("MySQL: ReferenceError")
             logger.warning("MySQL: ReferenceError, retrying once")
             time.sleep(0.3)
-            return self._execute(query, data, retry=False)
+            return self._execute(query, data, retry=False, insert=insert)
         except mysql.connector.Error as e:
             raise self._map_error(e) from e
         finally:
@@ -103,6 +105,10 @@ class SQL_DB:
 
     def execute_query_bin(self, query_str: str, query_data: tuple):
         return self._execute(query_str, query_data)
+
+    def execute_insert(self, query_str: str, query_data: tuple):
+        """ INSERT with bound values: new row id, or 0 if nothing was inserted (INSERT IGNORE duplicate). """
+        return self._execute(query_str, query_data, insert=True)
 
     def commit_query(self):
         if self.conn:

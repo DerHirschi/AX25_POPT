@@ -4,6 +4,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 from tkinter.scrolledtext import ScrolledText
+from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import is_cq_call
 from cfg.constant import COLOR_MAP
@@ -207,6 +208,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
                                                    state='disabled'
                                                    )
         self._selected_message_text.pack(fill=tk.BOTH, expand=True, pady=5)
+        theme_scrolled_text(self._selected_message_text)     # GUI-66: no light scroll bar under awdark
         self._selected_message_text.tag_config("header", foreground="green2")
         #
         to_address_label = ttk.Label(middle_frame, textvariable=self._msg_to_var)

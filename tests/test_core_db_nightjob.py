@@ -1,0 +1,353 @@
+"""DEV-Core S4: nightly DB job - when it runs, once per day/week, errors logged once, safe defaults."""
+import types
+import unittest
+from datetime import date, datetime, timedelta
+
+from core import db_nightjob as nj
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+class _Now:
+    def __init__(self, dt):
+        self.dt = dt
+
+    def __call__(self):
+        return self.dt
+
+
+def _res(ok=True, reason='', action='backup'):
+    return types.SimpleNamespace(ok=ok, reason=reason, line=lambda: f"DB {action}: {'ok' if ok else reason}")
+
+
+class _Jobs:
+    def __init__(self, last_backup=None, backup_result=None, check_result=None, raise_backup=False):
+        self.last_backup = last_backup
+        self.backup_result = backup_result or _res()
+        self.check_result = check_result or _res(action='quick_check')
+        self.raise_backup = raise_backup
+        self.backups = []
+        self.checks = 0
+
+    def last_backup_date(self, cfg):
+        return self.last_backup
+
+    def backup(self, cfg, now, should_stop):
+        self.backups.append((dict(cfg), now, should_stop()))
+        if self.raise_backup:
+            raise OSError('disk gone')
+        return self.backup_result
+
+    def check(self, cfg):
+        self.checks += 1
+        return self.check_result
+
+
+# 2026-12-20 is a Sunday (weekday 6)
+SUNDAY_0300 = datetime(2026, 12, 20, 3, 0)
+SUNDAY_0331 = datetime(2026, 12, 20, 3, 31)
+
+
+def _job(cfg, jobs, now, mysql=False):
+    clock = _Clock()
+    job = nj.DbNightJob(get_cfg=lambda: cfg, jobs=jobs, is_mysql=mysql,
+                        now_fn=now, clock=clock, run_async=False)
+    clock.t = nj.STARTUP_GRACE_S + 1
+    return job, clock
+
+
+class TestDefaults(unittest.TestCase):
+
+    def test_factory_default_safe(self):
+        self.assertFalse(nj.DB_MAINT_DEFAULTS['backup_on'])
+        self.assertTrue(nj.DB_MAINT_DEFAULTS['check_on'])
+        self.assertEqual(nj.merged_cfg(None), nj.DB_MAINT_DEFAULTS)
+
+    def test_merged_cfg_ignores_unknown(self):
+        cfg = nj.merged_cfg({'backup_on': True, 'evil': 1})
+        self.assertTrue(cfg['backup_on'])
+        self.assertNotIn('evil', cfg)
+
+    def test_clamped_values(self):
+        # R17 C3: keep 0 would rotate away the new backup; import may hold anything
+        cfg = nj.merged_cfg({'keep_daily': 0, 'keep_weekly': -3, 'check_weekday': 9, 'time': 'x',
+                             'backup_dir': None, 'backup_on': 1})
+        self.assertEqual((cfg['keep_daily'], cfg['keep_weekly']), (1, 1))
+        self.assertEqual(cfg['check_weekday'], 6)
+        self.assertEqual(cfg['time'], '03:30')
+        self.assertEqual(cfg['backup_dir'], '')
+        self.assertIs(cfg['backup_on'], True)
+        self.assertEqual(nj.merged_cfg({'keep_daily': 'abc'})['keep_daily'], 3)
+
+    def test_parse_hhmm(self):
+        self.assertEqual(nj.parse_hhmm('04:05'), (4, 5))
+        self.assertEqual(nj.parse_hhmm('25:00'), (3, 30))
+        self.assertEqual(nj.parse_hhmm(None), (3, 30))
+
+    def test_default_only_weekly_check(self):
+        jobs = _Jobs()
+        job, _c = _job(None, jobs, _Now(SUNDAY_0331))
+        job.task()
+        self.assertEqual(jobs.backups, [])
+        self.assertEqual(jobs.checks, 1)
+
+
+class TestSchedule(unittest.TestCase):
+
+    def test_not_before_time(self):
+        jobs = _Jobs()
+        job, _c = _job({'backup_on': True}, jobs, _Now(SUNDAY_0300))
+        job.task()
+        self.assertEqual((jobs.backups, jobs.checks), ([], 0))
+
+    def test_not_in_startup_grace(self):
+        jobs = _Jobs()
+        job, clock = _job({'backup_on': True}, jobs, _Now(SUNDAY_0331))
+        clock.t = 10
+        job.task()
+        self.assertEqual(jobs.backups, [])
+
+    def test_once_per_day(self):
+        jobs = _Jobs()
+        now = _Now(SUNDAY_0331)
+        job, _c = _job({'backup_on': True, 'check_on': False}, jobs, now)
+        for _ in range(5):
+            job.task()
+        self.assertEqual(len(jobs.backups), 1)
+        now.dt = SUNDAY_0331 + timedelta(hours=10)
+        job.task()
+        self.assertEqual(len(jobs.backups), 1)
+        now.dt = SUNDAY_0331 + timedelta(days=1)
+        job.task()
+        self.assertEqual(len(jobs.backups), 2)
+
+    def test_backup_file_of_today_counts(self):
+        # restart on the same day: the newest backup file is from today -> no second copy
+        jobs = _Jobs(last_backup=SUNDAY_0331.date())
+        job, _c = _job({'backup_on': True, 'check_on': False}, jobs, _Now(SUNDAY_0331))
+        job.task()
+        self.assertEqual(jobs.backups, [])
+
+    def test_check_only_on_weekday(self):
+        jobs = _Jobs()
+        now = _Now(SUNDAY_0331 + timedelta(days=1))     # Monday
+        job, _c = _job({'check_on': True}, jobs, now)
+        job.task()
+        self.assertEqual(jobs.checks, 0)
+        now.dt = SUNDAY_0331 + timedelta(days=7)        # next Sunday
+        job.task()
+        job.task()
+        self.assertEqual(jobs.checks, 1)
+
+    def test_rotation_values_passed(self):
+        jobs = _Jobs()
+        job, _c = _job({'backup_on': True, 'keep_daily': 5, 'keep_weekly': 1}, jobs, _Now(SUNDAY_0331))
+        job.task()
+        cfg, now, stopped = jobs.backups[0]
+        self.assertEqual((cfg['keep_daily'], cfg['keep_weekly']), (5, 1))
+        self.assertEqual(now, SUNDAY_0331)
+        self.assertFalse(stopped)
+
+    def test_no_catch_up_outside_window(self):
+        # R17 C2: start in the evening -> nothing during the day, next night in the window
+        jobs = _Jobs()
+        now = _Now(datetime(2026, 12, 20, 18, 0))
+        job, _c = _job({'backup_on': True}, jobs, now)
+        job.task()
+        now.dt = datetime(2026, 12, 20, 7, 31)          # window 03:30-07:30 is over
+        job.task()
+        self.assertEqual((jobs.backups, jobs.checks), ([], 0))
+        now.dt = datetime(2026, 12, 21, 7, 29)
+        job.task()
+        self.assertEqual(len(jobs.backups), 1)
+
+    def test_window_past_midnight_counts_for_start_day(self):
+        jobs = _Jobs()
+        now = _Now(datetime(2026, 12, 20, 22, 30))
+        job, _c = _job({'backup_on': True, 'check_on': False, 'time': '22:00'}, jobs, now)
+        job.task()
+        now.dt = datetime(2026, 12, 21, 1, 30)          # same window, next calendar day
+        job.task()
+        self.assertEqual(len(jobs.backups), 1)
+        now.dt = datetime(2026, 12, 21, 2, 1)           # window over
+        job.task()
+        now.dt = datetime(2026, 12, 21, 22, 0)
+        job.task()
+        self.assertEqual(len(jobs.backups), 2)
+
+    def test_check_once_per_iso_week(self):
+        jobs = _Jobs()
+        now = _Now(SUNDAY_0331)
+        job, _c = _job({'check_on': True}, jobs, now)
+        job.task()
+        now.dt = SUNDAY_0331 + timedelta(hours=2)
+        job.task()
+        self.assertEqual(jobs.checks, 1)
+
+    def test_mysql_never_runs(self):
+        jobs = _Jobs()
+        job, _c = _job({'backup_on': True}, jobs, _Now(SUNDAY_0331), mysql=True)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        job.task()
+        self.assertEqual((jobs.backups, jobs.checks), ([], 0))
+        self.assertTrue(job.get_status()['disabled'])
+
+    def test_stop_requested(self):
+        jobs = _Jobs()
+        job, _c = _job({'backup_on': True}, jobs, _Now(SUNDAY_0331))
+        job.shutdown_step.begin(port_id=None)
+        job.task()
+        self.assertEqual(jobs.backups, [])
+
+    def test_port_reinit_does_not_stop(self):
+        jobs = _Jobs()
+        job, _c = _job({'backup_on': True, 'check_on': False}, jobs, _Now(SUNDAY_0331))
+        job.shutdown_step.begin(port_id=1)
+        self.assertEqual(job.shutdown_step.pending(port_id=1), [])
+        job.task()
+        self.assertEqual(len(jobs.backups), 1)
+
+
+class TestResults(unittest.TestCase):
+
+    def test_event_levels(self):
+        stopped = _res(False, 'stopped')
+        stopped.level = 'info'                           # MaintResult.level wins (one place for the rule)
+        self.assertEqual(nj.result_level(stopped), nj.LEVEL_INFO)
+        self.assertEqual(nj.result_level(_res()), nj.LEVEL_INFO)
+        self.assertEqual(nj.result_level(_res(False, 'no_space')), nj.LEVEL_WARN)
+        self.assertEqual(nj.result_level(_res(False, 'check_failed')), nj.LEVEL_ALARM)
+
+    def test_listener_and_status(self):
+        jobs = _Jobs(check_result=_res(False, 'check_failed', 'quick_check'))
+        job, _c = _job({'backup_on': True}, jobs, _Now(SUNDAY_0331))
+        events = []
+        job.add_listener(events.append)
+        with self.assertLogs(nj.logger, 'INFO') as logs:
+            job.task()
+        self.assertEqual([e['action'] for e in events], ['backup', 'quick_check'])
+        self.assertEqual(events[1]['level'], nj.LEVEL_ALARM)
+        self.assertEqual(sum('ERROR' in r for r in logs.output), 1)
+        status = job.get_status()
+        self.assertFalse(status['running'])
+        self.assertFalse(status['last']['quick_check']['ok'])
+
+    def test_exception_one_error_then_throttled(self):
+        jobs = _Jobs(raise_backup=True)
+        now = _Now(SUNDAY_0331 + timedelta(days=1))
+        job, _c = _job({'backup_on': True, 'check_on': False}, jobs, now)
+        with self.assertLogs(nj.logger, 'INFO') as logs:
+            job.task()
+            now.dt += timedelta(days=1)
+            job.task()      # next day fails again: throttled, no second ERROR
+            nj.logger.info('marker')
+        self.assertEqual(len(jobs.backups), 2)
+        self.assertEqual(sum('ERROR' in r for r in logs.output), 1)
+        self.assertEqual(job.get_status()['last']['backup']['level'], nj.LEVEL_ALARM)
+
+    def test_listener_error_does_not_break(self):
+        jobs = _Jobs()
+        job, _c = _job({'backup_on': True, 'check_on': False}, jobs, _Now(SUNDAY_0331))
+
+        def bad(_e):
+            raise RuntimeError('x')
+        job.add_listener(bad)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertTrue(job.get_status()['last']['backup']['ok'])
+
+
+class TestAsync(unittest.TestCase):
+
+    def test_worker_thread_and_shutdown_pending(self):
+        import threading
+        gate = threading.Event()
+
+        class _Slow(_Jobs):
+            def backup(self, cfg, now, should_stop):
+                gate.wait(10)
+                return _res()
+        jobs = _Slow()
+        clock = _Clock()
+        job = nj.DbNightJob(get_cfg=lambda: {'backup_on': True, 'check_on': False}, jobs=jobs,
+                            now_fn=_Now(SUNDAY_0331), clock=clock)
+        clock.t = nj.STARTUP_GRACE_S + 1
+        job.task()
+        self.assertTrue(job.is_running())
+        self.assertEqual(job.shutdown_step.pending(port_id=None), ['DB-Backup'])
+        job.task()                              # still running: no second worker
+        gate.set()
+        job._thread.join(10)
+        self.assertFalse(job.is_running())
+        self.assertEqual(job.shutdown_step.pending(port_id=None), [])
+
+
+class TestDefaultAdapter(unittest.TestCase):
+
+    def test_missing_module_disables(self):
+        # R17b K1: independent of test order - even if sql_db.db_maint was imported by another test,
+        # the job must neither use it nor touch data/ (no real backup from a test)
+        import sys
+        from unittest import mock
+        real_import = nj.importlib.import_module
+
+        def blocked(name, *a, **kw):
+            if name == 'sql_db.db_maint':
+                raise ImportError('blocked by test')
+            return real_import(name, *a, **kw)
+        with mock.patch.dict(sys.modules, {'sql_db.db_maint': None}), \
+                mock.patch.object(nj.importlib, 'import_module', side_effect=blocked):
+            job, _c = _job({'backup_on': True}, None, _Now(SUNDAY_0331))
+            with self.assertLogs(nj.logger, 'INFO'):
+                job.task()
+        self.assertIn('db_maint', job.get_status()['disabled'])
+        self.assertEqual(job.get_status()['last'], {})
+
+    def test_sys_modules_none_blocks_adapter(self):
+        import sys
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {'sql_db.db_maint': None}):
+            with self.assertRaises(ImportError):
+                nj._DefaultJobs()
+
+
+class TestOwnThrottle(unittest.TestCase):
+
+    def test_errors_of_one_job_do_not_mute_another(self):
+        for _ in range(2):
+            jobs = _Jobs(raise_backup=True)
+            job, _c = _job({'backup_on': True, 'check_on': False}, jobs, _Now(SUNDAY_0331))
+            with self.assertLogs(nj.logger, 'ERROR') as logs:
+                job.task()
+            self.assertEqual(len(logs.output), 1)
+
+
+
+class TestCfgSource(unittest.TestCase):
+
+    def test_prefers_normalised_getter(self):
+        from unittest import mock
+        from cfg import popt_config
+        with mock.patch.object(popt_config.POPT_CFG, 'get_db_maint_cfg', create=True,
+                               return_value={'backup_on': True}):
+            self.assertEqual(nj.DbNightJob._cfg_from_popt(), {'backup_on': True})
+
+    def test_falls_back_to_key(self):
+        from unittest import mock
+        from cfg import popt_config
+        if hasattr(popt_config.POPT_CFG, 'get_db_maint_cfg'):
+            self.skipTest('getter present')
+        with mock.patch.object(popt_config.POPT_CFG, 'get_CFG_by_key', return_value={'x': 1}) as get:
+            self.assertEqual(nj.DbNightJob._cfg_from_popt(), {'x': 1})
+        get.assert_called_once_with(nj.DB_MAINT_CFG_KEY)
+
+
+if __name__ == '__main__':
+    unittest.main()

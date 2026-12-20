@@ -10,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
+from gui.guiMain.frames.guiMain_MonFilterBar import MonFilterBar
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 
 
@@ -40,6 +41,8 @@ class MonitorFrame(ttk.Frame):
 
     # ================================
     def _init_frame(self):
+        self.filter_bar = MonFilterBar(self, self._gui_root)     # GUI-71 quick filter
+        self.filter_bar.pack(side='top', fill='x')
         self.mon_txt = tk.Text(self,
                           background=MON_SYS_MSG_CLR_BG,
                           foreground=MON_SYS_MSG_CLR_FG,
