@@ -58,6 +58,8 @@ class TestFTManager(TkCase):
         obj = self.ft('a.txt')
         win, _tree = self.fake([obj])
         win._selected_ft_obj = obj
+        # the window hands the value to the port thread (request_wait, feature/filetransfer); applied at once here
+        obj.request_wait = lambda seconds: setattr(obj, 'param_wait', max(0, int(seconds)))
         win._tx_wait_var.set('20')
         FileTransferManager._tx_wait_combox_cmd(win)
         self.assertEqual(obj.param_wait, 20)
