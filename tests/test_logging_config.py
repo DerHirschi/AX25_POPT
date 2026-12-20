@@ -161,5 +161,34 @@ class TestPruneOldLogs(unittest.TestCase):
         self.assertEqual(lc.prune_old_logs(30, path=os.path.join(self.dir, 'nope'), now=self.now), [])
 
 
+class TestLogFileEncoding(unittest.TestCase):
+    """ F1: every PoPT log file is written as UTF-8 (Windows/C locale lost lines with e.g. Cyrillic) """
+
+    def test_all_file_handlers_utf8(self):
+        names = ['', 'PoPT', 'Logbook', 'BBS', 'PRP-Admin', 'CmdLog', 'NetRomTraffic']
+        found = 0
+        for name in names:
+            for h in logging.getLogger(name).handlers:
+                if isinstance(h, logging.FileHandler) and getattr(h, 'baseFilename', ''):
+                    if os.path.basename(h.baseFilename).startswith(('log_book', 'bbs', 'admin', 'cmd',
+                                                                    'netrom_traffic', 'popt')):
+                        found += 1
+                        self.assertEqual((h.encoding or '').lower().replace('-', ''), 'utf8', h.baseFilename)
+        self.assertGreaterEqual(found, 3)
+
+    def test_non_codepage_text_round_trip(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            path = os.path.join(tmp, 'bbs_test.log')
+            h = logging.FileHandler(path, mode='a', encoding=lc.fileHandler_bbs.encoding)
+            h.setFormatter(logging.Formatter('%(message)s'))
+            h.emit(_record(msg='Тема: привет DL1ABC'))
+            h.close()
+            with open(path, encoding='utf-8') as f:
+                self.assertEqual(f.read().strip(), 'Тема: привет DL1ABC')
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == '__main__':
     unittest.main()

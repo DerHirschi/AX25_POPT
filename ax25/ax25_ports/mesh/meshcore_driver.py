@@ -115,6 +115,7 @@ class MeshCoreDevice:
         self._wake = threading.Event()
         self._closed = threading.Event()
         self.lost = threading.Event()
+        self._lost_lock = threading.Lock()
         self.on_message = None                  # fn(dict) set by the driver
         self.on_lost = None                     # fn() set by the driver
         self.node_name = ''
@@ -260,9 +261,10 @@ class MeshCoreDevice:
                 logger.error(f'MeshCore: message handler failed: {ex!r}', exc_info=True)
 
     def _set_lost(self):
-        if self.lost.is_set():
-            return
-        self.lost.set()
+        with self._lost_lock:           # reader and writer may both see the loss: on_lost only once (R20b)
+            if self.lost.is_set():
+                return
+            self.lost.set()
         self._answer_evt.set()
         self._wake.set()
         callback = self.on_lost

@@ -207,3 +207,31 @@ class TestVirtual(PortCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestSendAppFrame(unittest.TestCase):
+    """ T7 shared part: AX25Port.send_app_frame() puts the frame on the UI TX buffer of the radio port """
+
+    def port(self, running=True):
+        from ax25.ax25_ports.ax25Port import AX25Port
+        from classes.CLbuffers import ListBuffer
+        port = AX25Port.__new__(AX25Port)
+        port._loop_is_running = running
+        port.device_is_running = running
+        port._unProto_buf = ListBuffer()
+        return port
+
+    def test_queued(self):
+        port = self.port()
+        frame = AX25Frame()
+        frame.decode_ax25frame(raw_frame())
+        self.assertTrue(port.send_app_frame(frame))
+        self.assertIs(port._unProto_buf.buffer_read, frame)
+
+    def test_refused_when_not_running_or_empty(self):
+        frame = AX25Frame()
+        frame.decode_ax25frame(raw_frame())
+        port = self.port(running=False)
+        self.assertFalse(port.send_app_frame(frame))
+        self.assertTrue(port._unProto_buf.is_empty)
+        self.assertFalse(self.port().send_app_frame(AX25Frame()))

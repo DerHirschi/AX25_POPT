@@ -404,5 +404,13 @@ class TestPort(unittest.TestCase):
         self.assertIsNone(port._rx())
 
 
+class TestRegistry(unittest.TestCase):
+    def test_port_type_registered_not_in_groups(self):
+        from ax25.ax25_ports import AX25DeviceTAB
+        from ax25.ax25_ports.port_group import PORTGROUP_RADIO_TYPES
+        self.assertIs(AX25DeviceTAB['6PACK'], SixPackSerial)
+        self.assertNotIn('6PACK', PORTGROUP_RADIO_TYPES)          # B-0218: TX lock until the real end first
+
+
 if __name__ == '__main__':
     unittest.main()

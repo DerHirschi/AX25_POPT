@@ -187,6 +187,18 @@ class TestPoll(unittest.TestCase):
         self.assertEqual(self.c.one(1, 'G'), (1, 7, b'hello'))
         self.assertEqual(self.c.one(1, 'G'), (1, 0, b''))
 
+    def test_connected_reported_twice_counts_once(self):
+        """ review R20a MUSS-1 (bind after setup + later state change): one message, one Ctext on air """
+        self.c.one(0, 'U 1 hello')
+        ch = self.s.incoming_connect('MD1ABC', 'MD2XYZ')
+        sent = []
+        self.s.adapter.send = lambda channel, data: sent.append((channel, data))
+        self.s.on_link_event(ch, EV_CONNECTED, 'MD2XYZ')
+        self.s.on_link_event(ch, EV_CONNECTED, 'MD2XYZ')
+        self.assertEqual(self.c.one(ch, 'G'), (ch, 3, f'({ch}) CONNECTED to MD2XYZ'.encode()))
+        self.assertEqual(self.c.one(ch, 'G'), (ch, 0, b''))
+        self.assertEqual(len(sent), 1)
+
     def test_g0_and_g1_select_kind(self):
         self.s.on_link_event(1, EV_CONNECTED, 'MD2XYZ')
         self.s.on_rx_data(1, b'data')

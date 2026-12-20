@@ -1,0 +1,71 @@
+"""
+Beacon wizard window (DEV-Wizard W3): 'Settings > Beacon assistant ...' in the main window.
+
+Builds the run from POPT_CFG (ports, stations, beacons) and shows it in a WizardWindow over the main window.
+Finish calls core.wizard.beacon_wizard.apply with the running core, which rebuilds its beacon tasks.
+The beacon is saved switched off unless the user ticks 'switch on now' in the preview (radio rule).
+Only one beacon wizard at a time.
+"""
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+from core.wizard import beacon_wizard
+from core.wizard.model import WizardRun
+from gui.wizard.tk_wizard import WizardWindow
+
+_OPEN = {}
+
+
+def _settings_open_fnc(main_gui):
+    """ fnc() -> True while a settings window of the main window is open (its 'save' rewrites all beacons). """
+    manager = getattr(main_gui, 'toplevel_manager', None)
+
+    def is_open():
+        wins = getattr(manager, '_settings_wins', None) or {}
+        for win in list(wins.values()):
+            try:
+                if win.winfo_exists():
+                    return True
+            except Exception:
+                continue
+        return False
+    return is_open
+
+
+def beacon_switch(main_gui) -> bool:
+    """ Global beacon switch: the main window's check box if there is one, else the config. """
+    var = getattr(main_gui, 'setting_bake', None)
+    try:
+        if var is not None:
+            return bool(var.get())
+    except Exception:
+        pass
+    return bool(POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'))
+
+
+def open_beacon_wizard(main_gui):
+    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_PH_mainGUI). """
+    win = _OPEN.get('win')
+    if win is not None and not win._closed:
+        try:
+            win.win.lift()
+            win.win.focus_force()
+        except Exception:
+            pass
+        return win
+    popt_handler = main_gui.get_PH_mainGUI()
+    wizard = beacon_wizard.build(POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFG_keys(),
+                                 POPT_CFG.get_Beacon_tasks(), beacon_switch(main_gui),
+                                 settings_open=_settings_open_fnc(main_gui))
+    run = WizardRun(wizard, ctx={'popt_handler': popt_handler})
+
+    def on_close(_run):
+        _OPEN.pop('win', None)
+
+    try:
+        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=POPT_CFG.get_guiCFG_language(),
+                           on_close=on_close)
+    except Exception as ex:
+        logger.error(f'Beacon wizard: window failed: {ex!r}', exc_info=True)
+        return None
+    _OPEN['win'] = win
+    return win

@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (away, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short als abwesend markieren oder zurückmelden
+@syntax /away [text]
+Mit Text: Du bist abwesend, alle in deinen Kanälen sehen den Text.
+Ohne Text: Du bist wieder da.

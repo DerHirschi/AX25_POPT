@@ -38,7 +38,12 @@ def set_popt_icon(win):
         win.iconbitmap("favicon.ico")
     except tk.TclError:
         try:
-            win.iconphoto(False, tk.PhotoImage(file='popt.png'))
+            # PRIO 33: the cached 64 px logo - was popt.png (1024 px, 2.4 MB) decoded anew for every window
+            from gui.popt_logo import logo_image, ICON_SIZE
+            icon = logo_image(win, ICON_SIZE)
+            if icon is None:
+                raise OSError('no logo file')           # the warning below, as before
+            win.iconphoto(False, icon)
         except Exception as ex:
             logger.warning(f"Window icon: {ex}")
 

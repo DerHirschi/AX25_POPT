@@ -18,6 +18,7 @@ from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
+from gui.popt_logo import logo_image, ICON_SIZE
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -109,7 +110,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             # .ico is not supported on every platform (Linux): expected, popt.png follows
             logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")
             try:
-                self.main_win.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                icon = logo_image(self.main_win, ICON_SIZE)     # PRIO 33: small cached logo (not 1024 px)
+                if icon is None:
+                    raise OSError('no logo file')
+                self.main_win.iconphoto(False, icon)
             except Exception as ex:
                 logger.warning(self._logTag + f"Couldn't load popt.png: {ex}")
         self.main_win.protocol("WM_DELETE_WINDOW", self._destroy_win)

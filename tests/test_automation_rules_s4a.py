@@ -125,11 +125,46 @@ class BrakeTest(unittest.TestCase):
         self.assertTrue(self.brake.allow(self.rule)[0])
 
     def test_per_hour(self):
-        self.rule['brake'] = {'min_interval_s': 0, 'max_per_hour': 6}
-        ok = sum(self.brake.allow(self.rule)[0] for _ in range(10))
+        self.rule['brake'] = {'min_interval_s': 10, 'max_per_hour': 6}
+        ok = 0
+        for _ in range(10):
+            ok += self.brake.allow(self.rule)[0]
+            self.clock.t += 10
         self.assertEqual(ok, 6)
         self.clock.t += 3600
         self.assertTrue(self.brake.allow(self.rule)[0])
+
+    def test_interval_zero_and_huge_rate_are_clamped(self):
+        """ review R20c: interval 0 and any max_per_hour must not lift the brake """
+        self.rule['brake'] = {'min_interval_s': 0, 'max_per_hour': 10 ** 9}
+        self.assertTrue(R.validate_rule(self.rule)[0])
+        self.assertEqual(R.brake_limits(self.rule), (R.BRAKE_HARD_MIN, R.BRAKE_HARD_MAX_PER_HOUR))
+        self.brake.global_per_hour = 10 ** 6            # only the rule limits count here
+        ok = 0
+        for _ in range(3600):                           # one try per second for an hour
+            ok += self.brake.allow(self.rule)[0]
+            self.clock.t += 1
+        self.assertEqual(ok, R.BRAKE_HARD_MAX_PER_HOUR)
+
+    def test_hard_interval(self):
+        self.rule['brake'] = {'min_interval_s': 0, 'max_per_hour': 60}
+        self.assertTrue(self.brake.allow(self.rule)[0])
+        self.clock.t += R.BRAKE_HARD_MIN - 1
+        self.assertFalse(self.brake.allow(self.rule)[0])
+        self.clock.t += 1
+        self.assertTrue(self.brake.allow(self.rule)[0])
+
+    def test_not_finite(self):
+        """ NaN/Infinity: error in validation, factory values in the brake """
+        for bad in (float('nan'), float('inf'), float('-inf')):
+            for key in ('min_interval_s', 'max_per_hour'):
+                r = dict(self.rule, brake=dict(R.brake_defaults(), **{key: bad}))
+                self.assertTrue(any('finite' in e for e in R.validate_rule(r)[0]), (key, bad))
+                interval, per_hour = R.brake_limits(r)
+                self.assertGreaterEqual(interval, R.BRAKE_HARD_MIN)
+                self.assertTrue(1 <= per_hour <= R.BRAKE_HARD_MAX_PER_HOUR)
+        r = dict(self.rule, brake={'min_interval_s': float('nan'), 'max_per_hour': 'x'})
+        self.assertEqual(R.brake_limits(r), (R.BRAKE_MIN_INTERVAL, R.BRAKE_PER_HOUR))
 
     def test_global(self):
         ok = 0
@@ -139,7 +174,7 @@ class BrakeTest(unittest.TestCase):
         self.assertEqual(ok, R.BRAKE_GLOBAL_PER_HOUR)
 
     def test_remote_floor(self):
-        self.rule.update(source='remote', brake={'min_interval_s': 0, 'max_per_hour': 60})
+        self.rule.update(source='remote', brake={'min_interval_s': 10, 'max_per_hour': 60})
         self.assertTrue(self.brake.allow(self.rule)[0])
         self.clock.t += 59
         self.assertFalse(self.brake.allow(self.rule)[0])
@@ -244,6 +279,24 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(len(env.events(kind='beacon')), 1)
         self.assertEqual(len(env.events('on', 'var')), 200)        # local actions are not braked
         self.assertEqual(env.events('off', 'beacon'), [])
+
+    def test_brake_counts_every_send_action(self):
+        """ review R20c: many beacon actions in one rule must not multiply the global limit """
+        many = [{'type': 'beacon', 'beacon_id': f'b{i}'} for i in range(15)]
+        r1 = rule('m1', {'type': 'cli', 'command': 'A'}, many, brake={'min_interval_s': 600, 'max_per_hour': 60})
+        r2 = rule('m2', {'type': 'cli', 'command': 'B'}, many, brake={'min_interval_s': 600, 'max_per_hour': 60})
+        env = Env([r1, r2])
+        env.eng.fire('cli', 'A')
+        env.eng.fire('cli', 'B')
+        env.step()
+        self.assertEqual(len(env.events('on', 'beacon')), R.BRAKE_GLOBAL_PER_HOUR)
+
+    def test_brake_per_rule_counts_sends(self):
+        many = [{'type': 'beacon', 'beacon_id': f'b{i}'} for i in range(10)]
+        env = Env([rule('m', {'type': 'cli', 'command': 'A'}, many)])      # factory 6/h
+        env.eng.fire('cli', 'A')
+        env.step()
+        self.assertEqual(len(env.events('on', 'beacon')), R.BRAKE_PER_HOUR)
 
     def test_tick_actions(self):
         env = Env([rule('g', {'type': 'gpio_level', 'pin': 4}, [{'type': 'gpio_follow', 'pin': 17}])])

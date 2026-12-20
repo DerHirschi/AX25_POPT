@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (nick, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Spitzname neben dem Rufzeichen
+@syntax /nickname [nick]
+Ohne Angabe: der aktuelle. /nonickname entfernt ihn.
