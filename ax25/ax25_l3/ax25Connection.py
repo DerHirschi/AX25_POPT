@@ -17,6 +17,7 @@ from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set
+from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
@@ -404,6 +405,7 @@ class AX25Conn:
         self._autoMaxFrameScore = 0
         self.modulo = modulo
         self.__dict__.pop('_reseq', None)
+        self.__dict__.pop('_k_peer', None)     # an XID of the old link does not count for the new one
         self.vs = self.vr = 0
         self._nr = -1
         if self.tx_buf_unACK:
@@ -472,9 +474,63 @@ class AX25Conn:
             also by air time (PLAN 3.1.3, P-4): a block of k frames takes at most parm_eax_burst_max_s. """
         cap = K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8
         k = max(1, min(int(self.parm_MaxFrame), cap))
+        k_peer = self.__dict__.get('_k_peer')
+        if k_peer:
+            k = min(k, k_peer)          # receive window the peer gave in XID (P4)
         if self._eax_on_air():
             k = min(k, self._k_air())
         return k
+
+    # ====== XID (AX.25 2.2 4.3.3.7, PLAN_PROTOKOLL P4)
+    XID_N1_RX = 256         # longest I field we take (octets); PoPT has no smaller limit
+
+    def handle_XID(self, cmd: bool, pf: bool):
+        """ XID on an established link: take the peer's values, answer a command with ours (P-5: always).
+            A field that does not parse is ignored (DEBUG; FRMR is abolished in 2.2). """
+        peer = decode_xid_info(bytes(self._frame_payload))
+        if peer is None:
+            logger.debug(f"Conn {self.uid}: XID with unreadable parameter field ignored")
+            return
+        self._xid_apply(peer)
+        if cmd:
+            self.send_XID(cmd=False, pf=pf)
+
+    def _xid_apply(self, peer: dict):
+        """ negotiation (2.2 4.3.3.7): our TX window <= the peer's RX window, our I field <= its N1, N2 the
+            greater (at most 50); T1 stays ours (PoPT computes it); no SREJ offered, so REJ stays """
+        self.xid_peer = dict(peer)
+        k_rx = peer.get('k_rx')
+        if k_rx:
+            self._k_peer = int(k_rx)
+        n1_rx = peer.get('n1_rx')
+        if n1_rx:
+            self.parm_PacLen = max(1, min(int(self.parm_PacLen), int(n1_rx)))
+        n2 = peer.get('n2')
+        if n2:
+            self.parm_N2 = max(int(self.parm_N2), min(int(n2), 50))
+        logger.info(f"Conn {self.uid}: XID from {self.to_call_str}: k {self.k_max()}, "
+                    f"N1 {self.parm_PacLen}, N2 {self.parm_N2}")
+
+    def _xid_info(self) -> bytes:
+        try:
+            t1_ms = int(float(self._get_rtt()) * 3)
+        except Exception:       # noqa: values for the air, never break the RX path
+            t1_ms = 3000
+        return encode_xid_info(half_duplex=not self._port_cfg.get('parm_full_duplex', False), rej=True,
+                               srej=False, modulo=self.modulo, n1_rx=max(int(self.parm_PacLen), self.XID_N1_RX),
+                               k_rx=K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8,
+                               t1_ms=max(0, min(t1_ms, 0xFFFF)), n2=max(0, min(int(self.parm_N2), 0xFF)))
+
+    def send_XID(self, cmd: bool, pf: bool):
+        new_axFrame = self._get_new_ax25frame()
+        new_axFrame.ctl_byte.cmd = bool(cmd)
+        new_axFrame.ctl_byte.pf = bool(pf)
+        new_axFrame.ctl_byte.XIDcByte()
+        new_axFrame.payload = self._xid_info()
+        if cmd:
+            self.tx_buf_2send.append(new_axFrame)
+        else:
+            self.tx_buf_ctl.append(new_axFrame)
 
     def _eax_on_air(self) -> bool:
         """ modulo-128 link on a radio port (AXIP: air time means nothing, k_cfg rules) """

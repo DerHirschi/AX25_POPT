@@ -1,0 +1,129 @@
+"""
+PLAN_PROTOKOLL P4a: XID on an established link (AX.25 2.2 4.3.3.7). The decoder keeps the parameter field
+(before: dropped, payload empty), XIDcByte() encodes the frame, a command is always answered with a response
+carrying our values (P-5), and the peer's values are taken: our TX window <= its RX window, our I field <= its
+N1, N2 the greater. Before the link is up an XID is ignored.
+"""
+import unittest
+
+import cli  # noqa: F401  (import order: circular imports in PoPT)
+from ax25.ax25_l2.ax25_xid import decode_xid_info, encode_xid_info
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_l3.eax_config import eax_peers_clear
+from tests.test_ax25_l2_two_station_sim import Sim, SimConn, _data
+
+
+def _addr(call, c=False, last=False):
+    return bytes(ord(ch) << 1 for ch in call.ljust(6)) + bytes([(0x80 if c else 0) | 0x60 | (1 if last else 0)])
+
+
+def _xid_cmd(info: bytes, poll=True):
+    """ XID command MD1AAA -> MD2BBB """
+    frame = AX25Frame()
+    frame.decode_ax25frame(_addr('MD2BBB', c=True) + _addr('MD1AAA', last=True) + bytes([0xBF if poll else 0xAF])
+                           + info)
+    return frame
+
+
+def _out(conn):
+    frames = []
+    for f in list(conn.tx_buf_ctl) + list(conn.tx_buf_2send):
+        f.encode_ax25frame()
+        back = AX25Frame()
+        back.decode_ax25frame(bytes(f.data_bytes))
+        frames.append(back)
+    conn.tx_buf_ctl, conn.tx_buf_2send = [], []
+    return frames
+
+
+class TestXidCodec(unittest.TestCase):
+
+    def test_decoder_keeps_the_field(self):
+        info = encode_xid_info(modulo=128, n1_rx=256, k_rx=32, t1_ms=3000, n2=10)
+        frame = _xid_cmd(info)
+        self.assertEqual((frame.ctl_byte.flag, frame.ctl_byte.pf, frame.ctl_byte.cmd), ('XID', True, True))
+        self.assertEqual(bytes(frame.payload), info)
+
+    def test_encode(self):
+        frame = AX25Frame(dict(uid='x', from_call_str='MD1AAA', to_call_str='MD2BBB', via_calls=[],
+                               axip_add=('', 0), digi_call=''))
+        frame.ctl_byte.cmd, frame.ctl_byte.pf = False, True
+        frame.ctl_byte.XIDcByte()
+        frame.payload = encode_xid_info(k_rx=7)
+        frame.encode_ax25frame()
+        raw = bytes(frame.data_bytes)
+        self.assertEqual(raw[14], 0xBF)
+        self.assertEqual(decode_xid_info(raw[15:])['k_rx'], 7)
+
+
+class TestXidOnLink(unittest.TestCase):
+
+    def setUp(self):
+        eax_peers_clear()
+        self.addCleanup(eax_peers_clear)
+
+    def _linked(self, modulo=8):
+        conn = SimConn('MD2BBB', 'MD1AAA', incoming=True, paclen=200, maxframe=7, n2=10)
+        if modulo == 128:
+            conn.set_modulo(128)
+        conn.change_l3_state(5)
+        return conn
+
+    def test_command_answered_and_values_taken(self):
+        with Sim(with_b=False):
+            conn = self._linked(128)
+            conn.handle_rx(_xid_cmd(encode_xid_info(modulo=128, n1_rx=64, k_rx=4, t1_ms=9000, n2=30)))
+            out = _out(conn)
+            self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.cmd, f.ctl_byte.pf) for f in out], [('XID', False, True)])
+            ours = decode_xid_info(bytes(out[0].payload))
+            self.assertEqual((ours['modulo'], ours['k_rx'], ours['n1_rx'], ours['n2'], ours['rej'], ours['srej']),
+                             (128, 63, 256, 30, True, False))
+            self.assertEqual((conn.k_max(), conn.parm_PacLen, conn.parm_N2), (4, 64, 30))
+
+    def test_response_taken_not_answered(self):
+        with Sim(with_b=False):
+            conn = self._linked()
+            frame = _xid_cmd(encode_xid_info(k_rx=2))
+            frame.ctl_byte.cmd = False
+            conn.handle_rx(frame)
+            self.assertEqual(_out(conn), [])
+            self.assertEqual(conn.k_max(), 2)
+
+    def test_unreadable_field_ignored(self):
+        with Sim(with_b=False):
+            conn = self._linked()
+            conn.handle_rx(_xid_cmd(b'\x82\x80\x00\x09\x02'))
+            self.assertEqual(_out(conn), [])
+            self.assertEqual((conn.k_max(), conn.parm_PacLen), (7, 200))
+
+    def test_empty_field_answered(self):
+        """ an XID without parameters (all defaults) is still answered """
+        with Sim(with_b=False):
+            conn = self._linked()
+            conn.handle_rx(_xid_cmd(b''))
+            self.assertEqual([f.ctl_byte.flag for f in _out(conn)], ['XID'])
+
+    def test_not_before_the_link(self):
+        with Sim(with_b=False):
+            conn = SimConn('MD1AAA', 'MD2BBB', incoming=False)        # S2, setting up
+            conn.handle_rx(_xid_cmd(encode_xid_info()))
+            self.assertEqual(_out(conn), [])
+
+    def test_exchange_in_simulation(self):
+        """ two PoPT, modulo 128: XID command from A, response from B, data afterwards """
+        data = _data(3000, 9)
+        with Sim(maxframe=7, baud=9600) as sim:
+            sim.a._port_cfg['parm_eax_mode'] = 'try'
+            self.assertTrue(sim.run_until(lambda: sim.b is not None and sim.a.l3_state_id == 5
+                                          and sim.b.l3_state_id == 5))
+            sim.a.send_XID(cmd=True, pf=True)
+            self.assertTrue(sim.run_until(lambda: getattr(sim.a, 'xid_peer', None) is not None))
+            self.assertEqual(sim.b.xid_peer['modulo'], 128)
+            self.assertEqual(sim.a.xid_peer['k_rx'], 63)
+            sim.a.tx_raw += data
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK))
+            self.assertEqual(bytes(sim.b.rx_data), data)
+
+
+if __name__ == '__main__':
+    unittest.main()

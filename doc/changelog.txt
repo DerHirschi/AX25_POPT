@@ -63,6 +63,11 @@ Neu:
   Versuchen keine Antwort, ebenfalls SABM. PoPT merkt sich 24 Stunden lang (nur im Speicher), welche Station
   kein EAX kann, und ruft sie dann gleich mit SABM. 'only' ruft nur mit SABME. Standard bleibt 'accept': PoPT
   ruft selbst weiter mit SABM.
+  XID (Aushandlung der Verbindungswerte, AX.25 2.2): Auf einer bestehenden Verbindung beantwortet PoPT ein
+  XID-Kommando jetzt mit einer XID-Antwort (eigene Werte) und übernimmt die Werte der Gegenstelle: Fenster
+  höchstens so groß wie ihr Empfangsfenster, Paketlänge höchstens ihr N1. Vorher blieb XID unbeantwortet und die
+  Gegenstelle (z. B. Dire Wolf) wartete bis zu ihrem Zeitablauf. Der Monitor zeigt jetzt das Infofeld von XID-Frames
+  (vorher verworfen).
   Digipeater mit Verbindungsführung (verwalteter Digi, Routing-Digi): Ein SABME wird jetzt wie ein SABM
   behandelt, statt ignoriert zu werden. Die Weiterverbindung ruft dann ebenfalls mit SABME (mit Rückfall auf SABM),
   außer der Ausgangsport steht auf 'off'. Jede Seite hat ihren eigenen Modulus.

@@ -29,6 +29,7 @@ class DefaultStat(object):
             'I':        self._rx_I,
             'FRMR':     self._rx_FRMR,
             'UI':       self._rx_UI,
+            'XID':      self._rx_XID,
         }
 
     def _change_state(self, zustand_id=1):
@@ -42,6 +43,14 @@ class DefaultStat(object):
         self._pf    = ax25_frame.ctl_byte.pf
         self._cmd   = ax25_frame.ctl_byte.cmd
         self._ctl_tab[ax25_frame.ctl_byte.flag]()
+
+    def _rx_XID(self):
+        """ XID (AX.25 2.2 4.3.3.7, PLAN_PROTOKOLL P4): parameter negotiation on an established link; a command
+            is always answered (P-5). Before the link is up: ignored (DEBUG), as before P4 (then: WARNING). """
+        if self.stat_index >= 5:
+            self._ax25conn.handle_XID(self._cmd, self._pf)
+        else:
+            logger.debug(f"XID in state {self.stat_index} ignored")
 
     def _eax_accepted(self) -> bool:
         """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """
