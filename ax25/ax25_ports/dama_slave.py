@@ -4,7 +4,7 @@ decisions N14, N21: auto slave off by default, fixed masters per port, protectio
 
 Tk-free model, no device and no thread of its own (like port_group.py). The port thread feeds every received
 frame (rx_frame) and asks active()/master(); P7b holds back our own frames while a master is active.
-This step only decides; nothing changes on air yet.
+P7a decides; P7b (DamaSlavePortMixin, below) holds our frames back while a master is active.
 
 A DAMA master clears bit 0x20 of the source SSID in all its frames (codec: frame conf key 'dama'). A heard master
 only becomes OUR master when all criteria hold (8.11.1):
@@ -21,6 +21,8 @@ Rejected masters are listed with the reason ("heard, not taken: ...") for the di
 import threading
 import time
 from collections import deque
+
+from fnc.ax25_fnc import reverse_uid
 
 DAMA_SLAVE_MODES = ('off', 'fixed', 'auto')
 DAMA_SLAVE_DEFAULTS = dict(
@@ -203,3 +205,77 @@ class DamaSlave:
                         active_until_s=round(self.cfg['dama_lost_s'] - (now - self._cand[self._master].last), 1)
                         if self._master else 0.0,
                         polls_rx=self.polls_rx, heard=heard, events=list(self.events)[-20:])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Port hooks (PLAN_PROTOKOLL P7b). AX25Port inherits the mixin and calls _dama_init() (port start), _dama_rx(frame)
+# (start of rx_handler), _dama_may_send(conn, frames) (per connection in _tx_connection_buf) and
+# _dama_others_may_send() (UI, digi, pipe, RX echo). Without a port key nothing is held back.
+DAMA_POLL_WINDOW_S = 1.0        # TNN DAMA-Tout default: the master waits 1 s of silence, then the next user
+DAMA_CSMA_FLAGS = ('SABM', 'SABME', 'DISC')     # link setup/teardown by CSMA (8.11.2: a master polls links only)
+
+
+def dama_cfg_from_port(port_cfg) -> dict:
+    """ port keys parm_dama_* -> DamaSlave cfg """
+    port_cfg = port_cfg if isinstance(port_cfg, dict) else {}
+    return normalize_dama_slave_cfg({key: port_cfg[f'parm_{key}'] for key in DAMA_SLAVE_DEFAULTS
+                                     if f'parm_{key}' in port_cfg})
+
+
+class DamaSlavePortMixin:
+    """ DAMA slave behaviour of a port: while a master is active, our frames go only after his poll """
+
+    def _dama_init(self, own_calls=()):
+        cfg = dama_cfg_from_port(getattr(self, '_port_cfg', None))
+        self._dama = DamaSlave(cfg, own_calls=own_calls) if cfg['dama_slave_mode'] != 'off' else None
+        self._dama_polled = {}          # conn uid -> time of the master's poll
+        self._dama_any_poll = 0.0
+        self._dama_held = 0
+
+    def _dama_rx(self, ax25_frame):
+        dama = getattr(self, '_dama', None)
+        if dama is None:
+            return
+        try:
+            ctl = ax25_frame.ctl_byte
+            conf = dict(from_call_str=ax25_frame.from_call.call_str, to_call_str=ax25_frame.to_call.call_str,
+                        ctl_flag=ctl.flag, ctl_cmd=ctl.cmd, ctl_pf=ctl.pf, dama=bool(getattr(ax25_frame, 'dama_hint', False)))
+        except AttributeError:
+            return
+        if dama.rx_frame(conf):
+            now = dama._clock()
+            self._dama_polled[reverse_uid(str(ax25_frame.addr_uid))] = now
+            self._dama_any_poll = now
+
+    def _dama_master(self):
+        dama = getattr(self, '_dama', None)
+        return dama.master() if dama is not None else None
+
+    def _dama_may_send(self, conn, frames) -> bool:
+        """ True: the frames of this connection may go now. Held back: T1 rests (pushed on), nothing is lost. """
+        if self._dama_master() is None:
+            return True
+        now = self._dama._clock()
+        polled = self._dama_polled.pop(str(conn.uid), None)
+        if polled is not None and now - polled <= DAMA_POLL_WINDOW_S:
+            return True
+        if frames and all(getattr(f.ctl_byte, 'flag', '') in DAMA_CSMA_FLAGS for f in frames):
+            return True
+        if getattr(conn, 't1', 0):
+            conn.t1 = max(conn.t1, time.time() + DAMA_POLL_WINDOW_S)
+        self._dama_held += 1
+        return False
+
+    def _dama_others_may_send(self) -> bool:
+        """ UI (beacons), digi, pipe, RX echo: only right after a poll of our master (N14 question 23) """
+        if self._dama_master() is None:
+            return True
+        return self._dama._clock() - self._dama_any_poll <= DAMA_POLL_WINDOW_S
+
+    def dama_snapshot(self):
+        dama = getattr(self, '_dama', None)
+        if dama is None:
+            return None
+        snap = dama.snapshot()
+        snap['held'] = self._dama_held
+        return snap

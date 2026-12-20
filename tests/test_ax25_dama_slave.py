@@ -1,9 +1,15 @@
 """
-PLAN_PROTOKOLL P7a: DAMA slave - which master is ours (DEV-AX25 8.11.1/2, N14/N21). Model only, no port yet.
+PLAN_PROTOKOLL P7a: DAMA slave - which master is ours (DEV-AX25 8.11.1/2, N14/N21).
+P7b: DamaSlavePortMixin - while a master is active, our frames go only after his poll.
 """
+import time
 import unittest
+from types import SimpleNamespace
 
-from ax25.ax25_ports.dama_slave import DamaSlave, normalize_dama_slave_cfg
+import cli  # noqa: F401  (import order: circular imports in PoPT)
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_ports.dama_slave import (DamaSlave, DamaSlavePortMixin, dama_cfg_from_port,
+                                        normalize_dama_slave_cfg)
 
 OWN = ('MD1AAA', 'MD1AAA-2')
 
@@ -120,6 +126,82 @@ class TestMasterChoice(unittest.TestCase):
         slave = self.slave('auto')
         self.feed(slave, *[conf(f'MD{i % 10}X{i:02d}') for i in range(80)], step=0.1)
         self.assertLessEqual(len(slave.snapshot()['heard']), 50)
+
+
+def _addr(call, c=False, last=False, dama=False):
+    """ address field; dama: source SSID with bit 0x20 cleared (DAMA master) """
+    rbits = 0x40 if dama else 0x60
+    return bytes(ord(ch) << 1 for ch in call.ljust(6)) + bytes([(0x80 if c else 0) | rbits | (1 if last else 0)])
+
+
+def _master_frame(ctl, to='MD1AAA', cmd=True):
+    frame = AX25Frame()
+    frame.decode_ax25frame(_addr(to, c=cmd) + _addr('MD9DIG', c=not cmd, last=True, dama=True) + bytes([ctl]))
+    return frame
+
+
+class FakePort(DamaSlavePortMixin):
+    def __init__(self, **port_cfg):
+        self._port_cfg = port_cfg
+        self._dama_init(own_calls=('MD1AAA',))
+
+
+def _frames(*flags):
+    return [SimpleNamespace(ctl_byte=SimpleNamespace(flag=f)) for f in flags]
+
+
+class TestPortHooks(unittest.TestCase):
+
+    def active_port(self):
+        port = FakePort(parm_dama_slave_mode='fixed', parm_dama_masters=['MD9DIG'])
+        for ctl in (0x73, 0x01, 0x21):                       # UA, RR, RR to us (responses)
+            port._dama_rx(_master_frame(ctl, cmd=False))
+        self.assertEqual(port._dama_master(), 'MD9DIG')
+        return port
+
+    def test_cfg_from_port(self):
+        cfg = dama_cfg_from_port(dict(parm_dama_slave_mode='auto', parm_dama_lost_s=30, parm_other=1))
+        self.assertEqual((cfg['dama_slave_mode'], cfg['dama_lost_s']), ('auto', 30.0))
+
+    def test_off_sends_everything(self):
+        port = FakePort()
+        self.assertIsNone(port._dama)
+        port._dama_rx(_master_frame(0x11))
+        self.assertTrue(port._dama_may_send(SimpleNamespace(uid='MD1AAA:MD9DIG', t1=0), _frames('I')))
+        self.assertTrue(port._dama_others_may_send())
+        self.assertIsNone(port.dama_snapshot())
+
+    def test_dama_bit_read_by_codec(self):
+        self.assertTrue(_master_frame(0x11).dama_hint)
+
+    def test_held_until_poll(self):
+        port = self.active_port()
+        conn = SimpleNamespace(uid='MD1AAA:MD9DIG', t1=time.time() + 0.1)
+        self.assertFalse(port._dama_may_send(conn, _frames('I', 'I')))
+        self.assertGreater(conn.t1, time.time() + 0.5)        # T1 rests
+        self.assertFalse(port._dama_others_may_send())
+        port._dama_rx(_master_frame(0x11))                      # RR command with P to us: poll
+        self.assertTrue(port._dama_others_may_send())
+        other = SimpleNamespace(uid='MD1AAA:MD5OTH', t1=0)
+        self.assertFalse(port._dama_may_send(other, _frames('I')))   # poll was for the link to the master
+        self.assertTrue(port._dama_may_send(conn, _frames('RR', 'I')))
+        self.assertFalse(port._dama_may_send(conn, _frames('I')))     # one answer per poll
+        self.assertEqual(port.dama_snapshot()['held'], 3)
+
+    def test_setup_by_csma(self):
+        port = self.active_port()
+        conn = SimpleNamespace(uid='MD1AAA:MD9DIG', t1=0)
+        self.assertTrue(port._dama_may_send(conn, _frames('SABM')))
+        self.assertTrue(port._dama_may_send(conn, _frames('DISC')))
+        self.assertFalse(port._dama_may_send(conn, _frames('DISC', 'I')))
+
+    def test_poll_window_runs_out(self):
+        port = self.active_port()
+        port._dama_rx(_master_frame(0x11))
+        port._dama_polled['MD1AAA:MD9DIG'] -= 2.0
+        port._dama_any_poll -= 2.0
+        self.assertFalse(port._dama_may_send(SimpleNamespace(uid='MD1AAA:MD9DIG', t1=0), _frames('I')))
+        self.assertFalse(port._dama_others_may_send())
 
 
 if __name__ == '__main__':
