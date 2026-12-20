@@ -352,10 +352,22 @@ _DE_EN = {
     'sec_svc_agwpe': ('AGWPE', 'AGWPE'),
     'sec_svc_aprs_is': ('APRS-IS', 'APRS-IS'),
     'sec_svc_mqtt': ('MQTT', 'MQTT'),
+    'sec_svc_web_bbs': ('BBS-Web', 'BBS web'),
+    'sec_svc_web_sys': ('System-Web', 'System web'),
+    'sec_svc_bbs_login': ('BBS-Login', 'BBS login'),
+    'sec_svc_meshtastic': ('Meshtastic', 'Meshtastic'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP – filled by the translation step; missing keys use EN.
 _OTHER = {
+    # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'sec_svc_web_bbs': ('BBS-web', 'BBS web', 'BBS web', 'BBS web', 'BBS web', 'BBS web', 'BBS веб', 'BBS веб',
+                        'BBS web'),
+    'sec_svc_web_sys': ('Systeem-web', 'Web système', 'Systémový web', 'Web systemowy', 'Web do sistema',
+                        'Web di sistema', 'Системный веб', 'Системний веб', 'Web del sistema'),
+    'sec_svc_bbs_login': ('BBS-login', 'Connexion BBS', 'BBS přihlášení', 'Logowanie BBS', 'Login BBS',
+                          'Accesso BBS', 'Вход BBS', 'Вхід BBS', 'Inicio de sesión BBS'),
+    'sec_svc_meshtastic': ('Meshtastic',) * 9,
     'sec_svc_tnc_emu_cl': (
         'TNC-EMU-client',
         'Client TNC-EMU',

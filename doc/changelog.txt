@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
+  Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
+  eine eigene Whitelist.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,

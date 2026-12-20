@@ -38,6 +38,13 @@ Grundregeln
              und einmal login_fail_series (Runde 3).
   prp        PRP-Login                          eingebaut (S4)
   telnet     Telnet-Server                      DEV-Telnet
+  web_bbs    Webinterface, Bereich BBS (TCP)    DEV-Web (eigener Listener)
+  web_sys    Webinterface, Bereich System (TCP) DEV-Web (eigener Listener)
+             port_id ist eine Zahl (int); ein Listener je Bereich: -1,
+             mehrere Listener eines Bereichs: 0, 1, … (wie Telnet je Port).
+  bbs_login  BBS-Login im BOX-CLI               DEV-BBS (meist Funk, ip '')
+  meshtastic Meshtastic-Textbrücke               DEV-Meshtastic (Node-IDs,
+             keine IP: ip '', Absender im Detail node=, call=)
 
   Neue Dienste: Name in core/security/rules.py KNOWN_SERVICES eintragen
   (TCP-Dienste zusätzlich in TCP_SERVICES), sonst zeigt die GUI ihn nur

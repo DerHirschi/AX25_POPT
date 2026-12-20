@@ -11,6 +11,7 @@ Design: berichte/DESIGN_SECURITY_GUI.md (watch strip, event groups, state as a s
 import time
 
 from cfg.popt_config import POPT_CFG
+from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import parse_net
 from core.security.rules import ANY, RULE_DEFS, TCP_SERVICES
@@ -547,7 +548,7 @@ def load_stats(sec, range_key: str, snap_hours: list, now=None) -> dict:
 # ---------------------------------------------------------------------- system schema (DEV-GUI frame)
 # Lines of the schema: transport services (one per registered instance), the radio side ('ax25'),
 # logins/console as one node with a small circle each, and IP clients PoPT does not watch (roadmap S8).
-LOGIN_SERVICES = ('sys_login', 'prp', 'cli')
+LOGIN_SERVICES = ('sys_login', 'prp', 'bbs_login', 'cli')
 RADIO_SERVICE = 'ax25'
 UNWATCHED_CLIENTS = ('kiss_tcp', 'tnc_emu_cl', 'agwpe', 'aprs_is', 'mqtt')   # tnc_emu_cl: port type TNC-EMU-TCP-CL
 # Event kinds a service can produce: decides which rules for all services ('*') matter for its line.
@@ -557,6 +558,7 @@ SERVICE_EVENTS = {
     'mcast': ('crc_error', 'decode_error', 'oversize', 'flood', 'mcast_new_member', 'mcast_notice_limit', 'ip_change'),
     'sys_login': ('login_fail', 'login_fail_series'),
     'prp': ('login_fail',),
+    'bbs_login': ('login_fail',),
     'cli': ('cmd_unknown', 'cmd_denied'),
     'ax25': (),
 }
@@ -671,7 +673,8 @@ def line_states(snap: dict, cfg: dict, now=None, s=tr) -> list:
         alarm = 'alert' if alerts_1h else ('busy' if events_1h > BUSY_EVENTS_HOUR else 'calm')
         bans = bans_cnt.get(service, 0) if group != 'unwatched' else 0
         local = reg.get('local') or ()
-        name = s(f'sec_svc_{service}') if group in ('radio', 'login', 'unwatched') else service.upper()
+        named = group in ('radio', 'login', 'unwatched') or f'sec_svc_{service}' in STR_TABLE_SECURITY
+        name = s(f'sec_svc_{service}') if named else service.upper()
         if port_id is not None and port_id >= 0:
             name = f"{name} {s('sec_port_n').format(port_id)}"
         sentence = f"{name}: {s(reason).format(num)}"
