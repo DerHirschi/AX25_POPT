@@ -49,8 +49,13 @@ Neu:
   * Logs und Benutzerdatenbank lesen per Fernwartung nur noch nach PRP-Anmeldung (Daten Dritter).
   * Die Einstellungen des Webinterfaces sind per Fernwartung nicht änderbar; lesbar ist nur, ob ein
     Bereich an ist und sein Port.
-  * Ebenfalls nur noch lokal änderbar: Sperrlisten der Ports, Routing (Node, Links, Rechte) und die
-    Stationseinstellungen (eigene Rufzeichen, CLI-Typ, Texte). Lesen geht weiter.
+  * Ebenfalls nur noch lokal änderbar: Routing (Node, Links, Rechte) und die Stationseinstellungen
+    (eigene Rufzeichen, CLI-Typ, Texte). Lesen geht weiter.
+  * Sperrlisten der Ports bleiben per Fernwartung änderbar, eigene Rufzeichen lassen sich darüber aber
+    nicht sperren.
+  * Nur noch lokal: die Datei einer Bake vom Typ "File", der APRS-IS-Server, die AXIP-Adressen der
+    MCast-Teilnehmer und die AXIP-Adresse eines BBS-Forwards. Fehlen solche Felder in einer Änderung
+    per Fernwartung, bleibt der lokale Wert erhalten (statt verloren zu gehen).
   * Ports per Fernwartung: Gerät/Adresse, Port-Typ, Baudrate, KISS- und serielle Parameter, eigene
     Rufzeichen, Telnet- und AXIP-Einstellungen nur noch lokal, bis der Schutz des Zugangsports mit
     automatischem Rückfall fertig ist. Name, Farben, T2/T3/N2, PacLen, MaxFrame und TXD gehen weiter.

@@ -202,7 +202,7 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         for key, value in (('ext_process', {'exe': '/bin/sh'}), ('ext_process.0.exe', '/bin/sh'),
                            ('ext_process.0.autostart', True), ('db_cfg', {}), ('db_cfg.password', 'x'),
                            ('db_maint_cfg', {}), ('security', {}), ('security.enabled', False),
-                           ('block_list', {}), ('block_list.0', ['MD1XXX']), ('routing', {}),
+                           ('routing', {}),
                            ('routing.node_call', 'MD9XXX'), ('stat_cfgs.MD1XXX.stat_parm_Name', 'x')):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)

@@ -35,8 +35,8 @@ RUNTIME_SUBKEYS = {
 }
 
 # Live because the program reads them on every use (P2 table)
-# (block_list, routing, stat_cfgs, security, web ... are not writable remotely: prpAdminMod_config)
-_LIVE_KEYS = frozenset({'prp_cfg', 'digi_cfg', 'cli_alias', 'unit_cfg', '1wire_cfg'})
+# (routing, stat_cfgs, security, web ... are not writable remotely: prpAdminMod_config)
+_LIVE_KEYS = frozenset({'prp_cfg', 'digi_cfg', 'block_list', 'cli_alias', 'unit_cfg', '1wire_cfg'})
 
 
 def refused_reason(top_key: str):
@@ -109,6 +109,15 @@ def write_section(cfg, top_key: str, value):
     if top_key == 'port_cfgs':
         for port_id, conf in value.items():
             cfg.set_port_CFG_fm_id(int(port_id), conf)
+    elif top_key == 'block_list':
+        # port ids are int (ax25Port/security look up by int); JSON brings text, an empty list gives no hint
+        out = {}
+        for port_id, calls in value.items():
+            try:
+                out[int(port_id)] = dict(calls)
+            except (TypeError, ValueError):
+                continue
+        cfg.set_block_list(out)
     elif top_key == 'log_cfg':
         cfg.set_logging_cfg(value)           # applies file sizes too
     elif top_key == 'rx_echo_cfg':
@@ -146,9 +155,55 @@ def _call_hook(name, fnc, in_thread=False):
         return False
 
 
-def check_section(core, top_key: str, value):
+def _base_call(call) -> str:
+    return str(call or '').strip().upper().split('-')[0]
+
+
+def own_calls(cfg) -> set:
+    """ base calls of this station: station configs, station calls of the ports, node call """
+    calls = set()
+    for getter, pick in (('get_stat_CFG_keys', lambda v: v), ('get_all_stationCalls', lambda v: v),
+                         ('get_routing_cfg', lambda v: [(v or {}).get('node_call', '')])):
+        try:
+            calls.update(_base_call(c) for c in pick(getattr(cfg, getter)()) or ())
+        except (AttributeError, TypeError):
+            pass
+    calls.discard('')
+    return calls
+
+
+def _block_own_calls(value, cfg) -> list:
+    """ KOORDINATION>PRP-25: calls of ours that the new block list blocks (and the stored one does not) """
+    if cfg is None or not isinstance(value, dict):
+        return []
+    own = own_calls(cfg)
+    try:
+        stored = cfg.get_block_list() or {}
+    except AttributeError:
+        stored = {}
+    hit = []
+    for port_id, calls in value.items():
+        if not isinstance(calls, dict):
+            continue
+        old = stored.get(port_id, stored.get(str(port_id), {})) or {}
+        try:
+            old = {_base_call(c): s for c, s in old.items()}
+        except AttributeError:
+            old = {}
+        for call, state in calls.items():
+            base = _base_call(call)
+            if base in own and state and old.get(base) != state:
+                hit.append(base)
+    return sorted(set(hit))
+
+
+def check_section(core, top_key: str, value, cfg=None):
     """ -> None or error text, before anything is stored. Sections whose service checks the values
     itself are checked here, so an invalid remote value changes nothing. """
+    if top_key == 'block_list':
+        hit = _block_own_calls(value, cfg)
+        if hit:
+            return f"block_list: own station calls cannot be blocked remotely ({', '.join(hit)})"
     if top_key == 'mh_cfg':
         mh = _service(core, 'get_MH')
         if mh is not None and hasattr(mh, 'set_alarm_cfg'):

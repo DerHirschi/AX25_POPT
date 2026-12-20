@@ -40,11 +40,12 @@ _RESETTABLE_KEYS = frozenset({
 # SECURITY>PRP-2/-3: 'security' too - whoever controls the protection layer (enabled, tx_block,
 # protect/trusted networks, rules) does it locally only, like the rights tables.
 # 'web' (N51, SECURITY>PRP-4, WEB>PRP-1): TLS files, host/port, allow_plain, behind_proxy - local only.
-# L17 (DEV-Rechte, KOORDINATION>PRP-24): the port block lists, routing (node, links, L3/L4 rights) and the
-# station configs (own calls, CLI type, texts, passwords) - local only.
+# L17 (DEV-Rechte, KOORDINATION>PRP-24): routing (node, links, L3/L4 rights) and the station configs
+# (own calls, CLI type, texts, passwords) - local only. The port block lists stay writable after login
+# (KOORDINATION>PRP-25), but never against our own calls (cfg_apply.check_section).
 _PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights',
                                  'ext_process', 'db_cfg', 'db_maint_cfg', 'security', 'web',
-                                 'block_list', 'routing', 'stat_cfgs'})
+                                 'routing', 'stat_cfgs'})
 
 # Sections a remote admin reads only partly: {key: fields kept per area}. 'web' (WEB>PRP-1): only
 # enabled/port of each area (bbs/sys), no host, TLS paths or proxy settings.
@@ -87,6 +88,12 @@ _LOCAL_ONLY_FIELDS = {
     'port_cfgs': frozenset({'parm_ext_instance', 'parm_PortNr', 'parm_PortTyp', 'parm_PortParm', 'parm_baud',
                             'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex',
                             'parm_StationCalls', 'parm_telnet', 'parm_axip_*'}),
+    # R18 P4-M1: a 'File' beacon sends the file over the air -> the file name is local only (list entries)
+    'beacon_tasks': frozenset({'text_filename'}),
+    # R18 P4-S1: network endpoints (APRS-IS server, AXIP addresses of MCast members, BBS forward via AXIP)
+    'aprs_ais':     frozenset({'ais_host'}),
+    'mcast_cfg':    frozenset({'mcast_axip_list'}),
+    'bbs_main':     frozenset({'axip_add'}),
 }
 
 
@@ -96,17 +103,32 @@ def _is_field(key, fields) -> bool:
     return isinstance(key, str) and any(f.endswith('*') and key.startswith(f[:-1]) for f in fields)
 
 
-def _changed_fields(new, current, fields, found):
-    if isinstance(new, dict):
+def _cur_key(k, cur):
+    if k not in cur and isinstance(k, str) and k.lstrip('-').isdigit():
+        return int(k)                               # JSON keys are text, local ids may be int
+    return k
+
+
+def _in_siblings(k, v, siblings) -> bool:
+    """ the value is already set locally in another entry of the same list (entries moved/deleted) """
+    return any(isinstance(s, dict) and k in s and _plain(s[k]) == _plain(v) for s in siblings or ())
+
+
+def _changed_fields(new, current, fields, found, siblings=None):
+    """ local-only fields whose value differs from the local one; lists entry by entry (index to index,
+    a new entry with a non-empty field counts as a change) """
+    if isinstance(new, (list, tuple)):
+        cur = list(current) if isinstance(current, (list, tuple)) else []
+        for i, v in enumerate(new):
+            _changed_fields(v, cur[i] if i < len(cur) else None, fields, found, cur)
+    elif isinstance(new, dict):
         cur = current if isinstance(current, dict) else {}
         for k, v in new.items():
-            ck = k
-            if ck not in cur and isinstance(k, str) and k.lstrip('-').isdigit():
-                ck = int(k)                         # JSON keys are text, local ids may be int
+            ck = _cur_key(k, cur)
             if _is_field(k, fields):
                 old = cur.get(ck)
-                if _plain(v) != _plain(old) and (v or old):   # empty stays empty (new entries)
-                    found.append(k)
+                if _plain(v) != _plain(old) and (v or old) and not _in_siblings(k, v, siblings):
+                    found.append(k)               # empty stays empty (new entries)
             else:
                 _changed_fields(v, cur.get(ck), fields, found)
     return found
@@ -134,20 +156,31 @@ def keep_local_only(key: str, value, current_section):
     return _restore_fields(value, current, fields)
 
 
-def _restore_fields(new, current, fields):
+def _restore_fields(new, current, fields, fill=True):
+    """ unchanged local-only fields get the stored value; missing ones are filled in from it (R18 P4-S3:
+    a port without parm_PortParm would lose its device) - in list entries only if no entry was added
+    or removed, so a value never moves to another entry """
+    if isinstance(new, list) and isinstance(current, (list, tuple)):
+        same_len = len(new) == len(current)
+        return [_restore_fields(v, current[i], fields, same_len) if i < len(current) else v
+                for i, v in enumerate(new)]
     if not isinstance(new, dict) or not isinstance(current, dict):
         return new
     out = dict(new)
     for k, v in new.items():
-        ck = k
-        if ck not in current and isinstance(k, str) and k.lstrip('-').isdigit():
-            ck = int(k)
+        ck = _cur_key(k, current)
         if ck not in current:
             continue
         if _is_field(k, fields):
-            out[k] = copy.deepcopy(current[ck])
+            if _plain(v) == _plain(current[ck]):
+                out[k] = copy.deepcopy(current[ck])
         else:
             out[k] = _restore_fields(v, current[ck], fields)
+    if fill:
+        have = {str(k) for k in new}
+        for ck, cv in current.items():
+            if str(ck) not in have and _is_field(ck, fields):
+                out[ck] = copy.deepcopy(cv)
     return out
 
 
@@ -160,7 +193,9 @@ def local_only_reason(key: str, value, current_section):
     hit = [p for p in parts[1:] if _is_field(p, fields)]
     if not hit:
         current = _nested_get(current_section, '.'.join(parts[1:])) if len(parts) > 1 else current_section
-        hit = _changed_fields(value, current, fields, [])
+        parent = _nested_get(current_section, '.'.join(parts[1:-1])) if len(parts) > 2 else current_section
+        siblings = parent if len(parts) > 1 and isinstance(parent, (list, tuple)) else None
+        hit = _changed_fields(value, current, fields, [], siblings)
     if hit:
         return f"{', '.join(sorted(set(hit)))}: set locally only (files, directories, network)"
     return None
@@ -275,7 +310,12 @@ def _cfg_decode(value):
 
 def _nested_get(d, path):
     for part in path.split('.'):
-        if isinstance(d, dict):
+        if isinstance(d, (list, tuple)):
+            try:
+                d = d[int(part)]
+            except (ValueError, IndexError):
+                return None
+        elif isinstance(d, dict):
             if part in d:
                 d = d[part]
             else:
@@ -433,7 +473,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         if type(section) is not type(current) and not (isinstance(section, dict) and isinstance(current, dict)):
             return self._error(f"'{top_key}' expects {type(current).__name__}")
         section = cfg_apply.keep_runtime_subkeys(top_key, section, current)
-        error = cfg_apply.check_section(self._core(), top_key, section)
+        error = cfg_apply.check_section(self._core(), top_key, section, POPT_CFG)
         if error:
             logger.warning(f"AdminConfig: SET {key} refused: {error}")
             return self._error(error)
