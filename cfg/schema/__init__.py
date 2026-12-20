@@ -3,8 +3,9 @@ Central config schema (PRIO 17 P1, draft DEV-Config/berichte/ENTWURF_KONFIG_SCHE
 Every parameter is described once, Tk-free: label/help (DE, EN), type, range, unit and flags.
 Defaults are not part of the schema; they stay in the getNew_* factories.
 
-One file per area (cfg/schema/<area>.py) with ENTRIES = [P(...), ...]. The collecting module
-(cfg/cfg_schema.py, validate/remote_writable/describe) follows with SC1; 'web' comes first (B-0155).
+One file per area (cfg/schema/<area>.py) with GROUPS and ENTRIES = [P(...), ...], listed in
+cfg/cfg_schema.AREAS. The collecting module cfg/cfg_schema.py answers find/validate/
+remote_writable/describe. choices: ((value, (DE, EN)), ...).
 """
 
 # Config sections a remote admin (PRP SET_CONFIG, later the web interface) never writes, neither the
@@ -38,7 +39,7 @@ def remote_write_refused(path) -> str:
 
 
 TYPES = frozenset(('bool', 'int', 'float', 'str', 'text', 'choice', 'call', 'locator', 'port_id',
-                   'path', 'host', 'list'))
+                   'path', 'host', 'time', 'list'))     # time: 'HH:MM'
 
 
 def P(path: str, group: str, label: tuple, help: tuple, type: str, range: tuple = None,
@@ -50,6 +51,6 @@ def P(path: str, group: str, label: tuple, help: tuple, type: str, range: tuple 
         raise ValueError(f'{path}: unknown type {type}')
     if remote and (secret or section_of(path) in LOCAL_ONLY_SECTIONS):
         raise ValueError(f'{path}: a secret or a field of a local only section is never remote')
-    return dict(path=path, group=group, label=tuple(label), help=tuple(help), type=type, range=range,
-                unit=unit, max_len=max_len, choices=tuple(choices), item_type=item_type, secret=secret,
+    return dict(path=path, group=group, label=tuple(label), help=tuple(help) if help else (), type=type,
+                range=range, unit=unit, max_len=max_len, choices=tuple(choices), item_type=item_type, secret=secret,
                 remote=remote, restart=restart, protect=protect, owner=owner)

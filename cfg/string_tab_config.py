@@ -924,10 +924,27 @@ _TR_G6 = {
 }
 
 
+# Errors of cfg/cfg_schema.validate (central config schema SC1); the field label comes first.
+# Not translated yet: the other languages fall back to English.
+_DE_EN_SCHEMA = {
+    'cfg_sch_err_unknown': ('{}: diese Einstellung ist unbekannt.', '{}: this setting is unknown.'),
+    'cfg_sch_err_bool': ('{}: bitte ein oder aus wählen.', '{}: please choose on or off.'),
+    'cfg_sch_err_float': ('{}: bitte eine Zahl von {} bis {} eingeben.', '{}: please enter a number from {} to {}.'),
+    'cfg_sch_err_choice': ('{}: erlaubt sind nur: {}.', '{}: allowed are only: {}.'),
+    'cfg_sch_err_text': ('{}: der Text enthält unerlaubte Zeichen.', '{}: the text contains characters that are not allowed.'),
+    'cfg_sch_err_len': ('{}: höchstens {} Zeichen.', '{}: at most {} characters.'),
+    'cfg_sch_err_call': ('{}: das Rufzeichen ist ungültig (z. B. MD1ABC-7).', '{}: the call is not valid (e.g. MD1ABC-7).'),
+    'cfg_sch_err_time': ('{}: bitte eine Uhrzeit als HH:MM eingeben.', '{}: please enter a time as HH:MM.'),
+    'cfg_sch_err_host': ('{}: die Adresse ist ungültig.', '{}: the address is not valid.'),
+    'cfg_sch_err_list': ('{}: eine Liste wird erwartet.', '{}: a list is expected.'),
+    'cfg_sch_err_list_len': ('{}: höchstens {} Einträge.', '{}: at most {} entries.'),
+}
+
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6)
-    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6):
+    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6, _DE_EN_SCHEMA):
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     return table
