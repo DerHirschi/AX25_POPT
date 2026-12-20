@@ -586,6 +586,10 @@ class DefaultCLI(object):
             return False
         if not self._user_db_ent.sys_pw_autologin:
             return False
+        # Only on our own outgoing connections (review R17b M3): a station with a faked call must
+        # never get an answer to a challenge it chose (relay login / MD5 oracle).
+        if getattr(self._connection, 'is_incoming_conn', True) is not False:
+            return False
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
             sys_pw=self._user_db_ent.sys_pw,
