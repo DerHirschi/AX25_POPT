@@ -82,7 +82,7 @@ Neu:
   XID-Kommando jetzt mit einer XID-Antwort (eigene Werte) und übernimmt die Werte der Gegenstelle: Fenster
   höchstens so groß wie ihr Empfangsfenster, Paketlänge höchstens ihr N1, N2 nie über dem Port-Wert. Vorher blieb XID unbeantwortet und die
   Gegenstelle (z. B. Dire Wolf) wartete bis zu ihrem Zeitablauf. Der Monitor zeigt jetzt das Infofeld von XID-Frames
-  (vorher verworfen). Baut PoPT selbst eine Verbindung mit SABME auf ('try'/'only'), sendet es nach dem UA ein
+  lesbar an, z. B. „XID mod 128, k 32, N1 256, T1 3000 ms, N2 10, REJ, half duplex“ (vorher verworfen). Baut PoPT selbst eine Verbindung mit SABME auf ('try'/'only'), sendet es nach dem UA ein
   eigenes XID (abschaltbar mit parm_eax_xid); ohne Antwort nach 3 Versuchen bleiben die alten Werte. Antwortet die
   Gegenstelle mit FRMR oder DM (z. B. TNN mit EAX), bleibt die Verbindung stehen und PoPT schickt dieser Station
   24 Stunden lang kein XID mehr.

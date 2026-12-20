@@ -10,7 +10,7 @@ P4c: a received SREJ repeats only the frame asked for.
 import unittest
 
 import cli  # noqa: F401  (import order: circular imports in PoPT)
-from ax25.ax25_l2.ax25_xid import decode_xid_info, encode_xid_info
+from ax25.ax25_l2.ax25_xid import decode_xid_info, describe_xid, encode_xid_info
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3.eax_config import eax_peers_clear, xid_refused, xid_refused_set
 from tests.test_ax25_l2_two_station_sim import Sim, SimConn, _data
@@ -57,6 +57,27 @@ class TestXidCodec(unittest.TestCase):
         raw = bytes(frame.data_bytes)
         self.assertEqual(raw[14], 0xBF)
         self.assertEqual(decode_xid_info(raw[15:])['k_rx'], 7)
+
+
+class TestXidMonitor(unittest.TestCase):
+    """ P4 open point: the monitor shows the XID parameters readable """
+
+    def test_describe(self):
+        info = encode_xid_info(modulo=128, n1_rx=256, k_rx=32, t1_ms=3000, n2=10)
+        self.assertEqual(describe_xid(info), 'XID mod 128, k 32, N1 256, T1 3000 ms, N2 10, REJ, half duplex')
+        self.assertEqual(describe_xid(b''), 'XID (no parameters: defaults)')
+        self.assertEqual(describe_xid(b'\x82\x80\x00\x09\x02'), 'XID <invalid field> 5 Bytes')
+
+    def test_monitor_line(self):
+        from ax25.ax25_util.ax25monitor import monitor_frame_inp, cli_monitor_frame_inp
+        frame = _xid_cmd(encode_xid_info(modulo=128, k_rx=7))
+        conf = frame.get_frame_conf()
+        out = monitor_frame_inp(conf, dict(port_name='P1', distance=False, aprs_dec=False, nr_dec=True,
+                                           hex_out=False, decoding='Auto'))
+        self.assertIn('XID mod 128, k 7', out)
+        self.assertNotIn('<BIN>', out)
+        cli = cli_monitor_frame_inp(conf, dict(port_name='P1', distance=False, decoding='Auto'))
+        self.assertIn('XID mod 128, k 7', cli)
 
 
 class TestXidOnLink(unittest.TestCase):
