@@ -15,7 +15,7 @@ from unittest import mock
 
 from cfg.cfg_fnc import save_all_port_cfg_to_file
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, file_schema, migrate_main_cfg
-from cfg.constant import CFG_MAIN_data_file, MAX_PORTS
+from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS
 from cfg import popt_config
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_maniGUI_parm, getNew_APRS_ais_cfg
 from cfg.popt_config import Main_CFG
@@ -304,6 +304,17 @@ class SchemaTest(TmpDataDirMixin, unittest.TestCase):
         migrate_main_cfg(config, backup=False)
         self.assertEqual(config, once)
         self.assertEqual(config['bbs_main'], {'user': 'B', 'fwd_bbs_cfg': {'X': {}}})
+
+
+class GuiParmDefaultTest(TmpDataDirMixin, unittest.TestCase):
+    def test_map_tile_cache_default_added_to_old_config(self):
+        # GUI>CONFIG-11: 500 MB, also for a config written before the key existed
+        self.assertEqual(getNew_maniGUI_parm()['gui_parm_map_tile_cache_mb'], 500)
+        with open(CFG_data_path + CFG_MAIN_data_file, 'wb') as file:
+            pickle.dump({'gui_main_parm': {'gui_parm_text_size': 12}}, file, 2)
+        parm = Main_CFG().get_CFG_by_key('gui_main_parm')
+        self.assertEqual(parm['gui_parm_map_tile_cache_mb'], 500)
+        self.assertEqual(parm['gui_parm_text_size'], 12)
 
 
 class StationPortTest(TmpDataDirMixin, unittest.TestCase):
