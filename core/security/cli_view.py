@@ -106,7 +106,7 @@ def frame(blocks, footer: str = '', width: int = WIDTH) -> str:
     return '\r' + '\r'.join(out) + '\r'
 
 
-FOOTER = 'SEC BANS|CALLS|EV [n]|TRAFFIC|RULES   sysop: BAN|UNBAN|CALL   SEC ? = help'
+FOOTER = 'SEC BANS|CALLS|EV [n]|TRAFFIC|RULES|WAITS   sysop: BAN|UNBAN|CALL   SEC ? = help'
 
 
 # ---------------------------------------------------------------------- views
@@ -250,6 +250,17 @@ def show_traffic(snap: dict, now=None) -> str:
     return frame(blocks)
 
 
+def show_waits(snap: dict) -> str:
+    """ Calls whose login waits after failed logins (login_guard, L25). """
+    waits = snap.get('login_waits') or []
+    if not waits:
+        return '\r # No login waits\r'
+    cols = [('Call', 9, 'l'), ('Service', 10, 'l'), ('Fails', 5, 'r'), ('Left', 8, 'r')]
+    rows = [[w.get('call', ''), w.get('service', ''), str(w.get('fails', 0)), fmt_duration(w.get('left', 0))]
+            for w in waits]
+    return frame([(f'Login waits ({len(waits)})', table(cols, rows))], 'sysop: SEC UNLOCK <call> [service]')
+
+
 def rule_limit(ent: dict) -> str:
     if 'pps' in ent:
         return f"{ent['pps']}/s over {ent['pps_window']} s"
@@ -279,10 +290,12 @@ HELP = (
     ' SEC EV [n]           last n events (default 20)\r'
     ' SEC TRAFFIC          traffic per service, top IPs\r'
     ' SEC RULES            rules, with the own values per service\r'
+    ' SEC WAITS            calls that wait after failed logins\r'
     ' Sysop (SYS login):\r'
     ' SEC BAN <ip|net> [min|P] [reason]   ban (P = permanent, no min = next step)\r'
     ' SEC BAN! ...         ban a protected address (partner, LAN)\r'
     ' SEC UNBAN <ip|net>   lift a ban\r'
     ' SEC CALL <call> I|R [port|*] [min]   block call (I = ignore, R = reject)\r'
     ' SEC CALL <call> - [port|*]          unblock call\r'
+    ' SEC UNLOCK <call> [service]         lift the login wait (all services)\r'
 )

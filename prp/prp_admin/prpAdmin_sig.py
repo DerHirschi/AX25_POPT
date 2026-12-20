@@ -61,6 +61,9 @@ class AdminSigner:
         self._tx_ctr = 0
         self._rx_ctr = 0
         self.fails = 0
+        # L16: once the logged-in station could sign (version at login) or did sign, unsigned admin
+        # requests stay refused until logout - a later claimed older version does not lower it
+        self._rx_sig_required = False
 
     # == Schlüssel
     def set_tx_key(self, key):
@@ -70,6 +73,17 @@ class AdminSigner:
     def set_rx_key(self, key):
         with self._lock:
             self._rx_key, self._rx_ctr, self.fails = key, 0, 0
+            self._rx_sig_required = False
+
+    def require_rx_sig(self):
+        """ Server: from now on (until logout/new login) only signed admin requests """
+        with self._lock:
+            if self._rx_key is not None:
+                self._rx_sig_required = True
+
+    @property
+    def rx_sig_required(self):
+        return self._rx_sig_required
 
     @property
     def can_sign(self):
@@ -100,6 +114,7 @@ class AdminSigner:
                 if hmac.compare_digest(make_tag(self._rx_key, ctr, data), tag):
                     self._rx_ctr = ctr + 1
                     self.fails = 0
+                    self._rx_sig_required = True        # L16: it signs - never accept unsigned again
                     return data
             self.fails += 1
             return None
