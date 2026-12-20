@@ -153,10 +153,21 @@ class TestAsk(_Base):
 
     def test_without_front_end_headless(self):
         ft_ask.set_available(False)
+        self.addCleanup(ft_ask.set_available, True)         # setUp's cleanup takes it back down
         lb = self.start('AutoBin', rx_policy_headless='always')
         self.finish(lb)
         self.assertEqual(ft_ask.pending(), [])
         self.assertIn('SRC.BIN', self.files())
+
+    def test_front_ends_are_counted(self):
+        ft_ask.set_available(True)                          # second bar (FT manager)
+        ft_ask.set_available(False)                         # it closes: the first still answers
+        self.assertTrue(ft_ask.available())
+        ft_ask.set_available(False)
+        self.assertFalse(ft_ask.available())
+        ft_ask.set_available(False)                         # never below zero
+        ft_ask.set_available(True)
+        self.assertTrue(ft_ask.available())
 
     def test_limit_of_open_questions(self):
         with mock.patch.object(ft_ask, 'MAX_PENDING', 1):

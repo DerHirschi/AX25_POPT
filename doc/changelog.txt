@@ -482,6 +482,20 @@ Fixes:
 - Dateiübertragung, Verlauf: Jede Übertragung bekommt einen Eintrag mit Ergebnis (fertig, abgelehnt mit Grund,
   abgebrochen, Fehler) in data/ft_history.json, höchstens history_max (200) Einträge und history_days (30)
   Tage. Die Anzeige kommt mit dem neuen FT-Manager.
+- Dateiübertragung, neue Fenster: Der FT-Manager zeigt alle laufenden und wartenden Übertragungen aller Kanäle
+  mit Fortschritt, Restzeit und Zustand. Darunter stehen die Details der gewählten Übertragung mit Sendepause,
+  Pause/Weiter und Abbrechen. Wartet eine Datei auf Ihre Antwort, erscheint dort die Annahme-Leiste: Annehmen,
+  Immer von <Call> annehmen, Ablehnen, Nie von <Call>. Kam das Rufzeichen über einen Node, ist es nicht geprüft;
+  „Immer“ und „Nie“ sind dann gesperrt. Weitere Reiter: Verlauf (Datei zeigen, abgelehntes Rufzeichen freigeben,
+  Verlauf leeren) und Freigaben (Zustand des Dateibereichs, Uploads in der Quarantäne löschen).
+  Solange der FT-Manager geschlossen ist, entscheidet bei „Nachfragen“ weiter die Ersatzregel. Die Leiste über
+  dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI.
+- Datei senden: Mehrere Dateien auf einmal. „Automatisch“ wählt DIDADIT, wenn die Gegenstelle es in ihrer
+  Kennung meldet, sonst AutoBIN. Das Fenster zeigt eine grobe Dauer aus der Baudrate des Ports. Die Dateien
+  gehen immer an die Verbindung, die beim Öffnen des Fensters gewählt war.
+- Einstellungen › Dateiübertragung: Neuer Reiter mit den Unterreitern Empfang, Protokolle und allgemein,
+  Dateibereich. Jede Zahl zeigt ihren erlaubten Bereich. Der Download-Ordner darf nicht im Dateibereich liegen.
+  Steht die Annahme auf „Nur bekannte Rufzeichen“, warnt der Reiter: Rufzeichen lassen sich fälschen.
 - DIDADIT-Empfang: Am Ende einer Übertragung laufen das Entpacken und die MD5-Prüfung jetzt im Hintergrund.
   Große Dateien halten so den Funkverkehr auf dem Port nicht mehr an. Wird die Übertragung währenddessen
   abgebrochen, stoppt die Prüfung sofort.

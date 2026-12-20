@@ -27,6 +27,7 @@ from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
+from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
@@ -6895,6 +6896,8 @@ STR_TABLE.update(STR_TABLE_USERDB)
 STR_TABLE.update(STR_TABLE_APRS)
 # DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
 STR_TABLE.update(STR_TABLE_AUTOMATION)
+# DEV-FileTransfer (S6 FT manager, send dialog, accept bar, settings tab), see cfg/string_tab_ft.py
+STR_TABLE.update(STR_TABLE_FT)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

@@ -6,8 +6,9 @@ in a waiting state (AutoBIN: no #OK# yet, YAPP: no RF after HD, DIDADIT: no STAR
 again on every cron pass (FileTransport.accept_rx) until the operator answered or the deadline passed; then
 rx_policy_headless decides.
 
-    set_available(True)        a front end (GUI) can answer: rx_policy 'ask' asks; without one 'ask' falls back
-                               to rx_policy_headless at once (headless start, tests)
+    set_available(True/False)  a front end (GUI accept bar) appears / goes: counted, so the bar of the main
+                               window and the one in the FT manager do not switch each other off. With none
+                               'ask' falls back to rx_policy_headless at once (headless start, tests)
     request(...)               core thread: new question (one per transfer)
     pending()                  GUI (any thread): list of snapshot dicts of the open questions
     answer(ask_id, accept, remember=None)   GUI: the decision; remember 'allow' / 'deny' also puts the call on
@@ -27,7 +28,7 @@ DEFAULT_TIMEOUT_S = 60
 MAX_PENDING = 50            # open questions at once; more are answered by the headless policy
 
 _lock = threading.Lock()
-_available = False
+_available = 0              # number of front ends that can answer
 _pending = {}               # ask_id -> AskRequest
 _ids = itertools.count(1)
 
@@ -67,11 +68,12 @@ class AskRequest:
 
 def set_available(flag: bool):
     global _available
-    _available = bool(flag)
+    with _lock:
+        _available = _available + 1 if flag else max(0, _available - 1)
 
 
 def available() -> bool:
-    return _available
+    return _available > 0
 
 
 def request(call, direct, name, size, proto, ch_index=0, port_id=-1, timeout_s=DEFAULT_TIMEOUT_S):

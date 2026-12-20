@@ -1,0 +1,160 @@
+"""
+Tk-free model of the settings tab "File transfer" (DEV-FileTransfer S6, SKIZZE_FT_GUI section 4).
+
+    GROUPS                              sub-tab -> fields (key, type, unit key or choices)
+    form_from_cfg(ft_cfg, log_cfg)      start values for the widgets (strings / bools)
+    collect(form, ft_cfg, log_cfg, lang) -> (new ft_cfg, new ft_log flag, errors)
+    has_changes(form, ft_cfg, log_cfg)
+
+Limits come from cfg/ft_cfg.RANGES (one source with normalize_ft_cfg). Errors: (field, string key, args) for
+SettingsTab.show_errors(); the field label is translated here already.
+"""
+import os
+import unicodedata
+
+from cfg.ft_cfg import BIN_TX_OK_LINE, MAX_CALLS, RANGES, RX_POLICIES, RX_POLICIES_HEADLESS, base_call
+from cfg.ft_cfg import normalize_ft_cfg
+from fnc.str_fnc import get_strTab
+
+LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
+
+# type: bool | int | calls | path | choice; extra: unit string key (int) or the choices (choice)
+GROUPS = {
+    'ft_grp_rx': (
+        ('rx_enabled', 'bool', None),
+        ('rx_policy', 'choice', RX_POLICIES),
+        ('rx_policy_headless', 'choice', RX_POLICIES_HEADLESS),
+        ('rx_ask_timeout_s', 'int', 'ft_unit_s'),
+        ('rx_allow_calls', 'calls', None),
+        ('rx_deny_calls', 'calls', None),
+        ('rx_dir', 'path', None),
+        ('rx_max_size_kb', 'int', 'ft_unit_kib'),
+        ('rx_batch_max_files', 'int', None),
+        ('rx_batch_max_kb', 'int', 'ft_unit_kib'),
+        ('rx_min_free_mb', 'int', 'ft_unit_mb'),
+        ('rx_part_keep_days', 'int', 'ft_unit_days'),
+        ('rx_part_max', 'int', None),
+        ('rx_resume', 'bool', None),
+    ),
+    'ft_grp_tx': (
+        ('activity_timeout_s', 'int', 'ft_unit_s'),
+        ('yapp_timeout_s', 'int', 'ft_unit_s'),
+        ('yappc', 'bool', None),
+        ('didadit_timeout_s', 'int', 'ft_unit_s'),
+        ('didadit_compress', 'bool', None),
+        ('bin_tx_ok_line', 'choice', BIN_TX_OK_LINE),
+        ('history_max', 'int', 'ft_unit_entries'),
+        ('history_days', 'int', 'ft_unit_days'),
+        (LOG_KEY, 'bool', None),
+    ),
+    'ft_grp_share': (
+        ('share_enabled', 'bool', None),
+        ('share_max_file_kb', 'int', 'ft_unit_kib'),
+        ('share_gets_per_hour', 'int', None),
+        ('share_yapp_ri', 'bool', None),
+        ('share_upload_enabled', 'bool', None),
+        ('share_upload_max_file_kb', 'int', 'ft_unit_kib'),
+        ('share_upload_call_kb', 'int', 'ft_unit_kib'),
+        ('share_upload_total_kb', 'int', 'ft_unit_kib'),
+    ),
+}
+CHOICE_TEXT = {'rx_policy': 'ft_pol_', 'rx_policy_headless': 'ft_pol_', 'bin_tx_ok_line': 'ft_okl_'}
+
+
+def fields():
+    for group in GROUPS.values():
+        yield from group
+
+
+def label_key(key: str) -> str:
+    return 'ft_f_' + key
+
+
+def choice_text(key: str, value: str, lang: int) -> str:
+    return get_strTab(CHOICE_TEXT[key] + value, lang)
+
+
+def form_from_cfg(ft_cfg: dict, log_cfg: dict) -> dict:
+    cfg = normalize_ft_cfg(ft_cfg or {})
+    form = {}
+    for key, typ, _extra in fields():
+        if key == LOG_KEY:
+            form[key] = bool((log_cfg or {}).get(LOG_KEY, False))
+        elif typ == 'bool':
+            form[key] = bool(cfg[key])
+        elif typ == 'calls':
+            form[key] = ', '.join(cfg[key])
+        else:
+            form[key] = str(cfg[key])
+    return form
+
+
+def _bad_dir(path: str) -> bool:
+    """ control characters, or inside the file area / its quarantine (stations could fetch received files) """
+    if any(unicodedata.category(c).startswith('C') for c in path):
+        return True
+    from ax25.ax25_ft.share_area import SHARE_ROOT
+    from ax25.ax25_ft.share_upload import UPLOAD_ROOT
+    try:
+        real = os.path.realpath(os.path.abspath(path))
+        for root in (SHARE_ROOT, UPLOAD_ROOT):
+            root = os.path.realpath(os.path.abspath(root))
+            if real == root or real.startswith(root + os.sep):
+                return True
+    except (OSError, ValueError):
+        return True
+    return False
+
+
+def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0):
+    """ -> (new ft_cfg, ft_log flag, errors); with errors the caller writes nothing """
+    new = dict(normalize_ft_cfg(ft_cfg or {}))
+    log_on = bool((log_cfg or {}).get(LOG_KEY, False))
+    errors = []
+    for key, typ, extra in fields():
+        label = get_strTab(label_key(key), lang)
+        value = form.get(key)
+        if key == LOG_KEY:
+            log_on = bool(value)
+        elif typ == 'bool':
+            new[key] = bool(value)
+        elif typ == 'choice':
+            if value in extra:
+                new[key] = value
+        elif typ == 'int':
+            low, high = RANGES[key]
+            try:
+                number = int(str(value).strip())
+            except (TypeError, ValueError):
+                errors.append((key, 'ft_err_int', (label,)))
+                continue
+            if not low <= number <= high:
+                errors.append((key, 'ft_err_range', (label, low, high)))
+                continue
+            new[key] = number
+        elif typ == 'calls':
+            calls = []
+            for raw in str(value or '').replace(';', ',').replace(' ', ',').split(','):
+                if not raw.strip():
+                    continue
+                call = base_call(raw)
+                if not call:
+                    errors.append((key, 'ft_err_call', (label, raw.strip()[:12])))
+                    break
+                if call not in calls:
+                    calls.append(call)
+            new[key] = calls[:MAX_CALLS]
+        elif typ == 'path':
+            path = str(value or '').strip()
+            if path and _bad_dir(path):
+                errors.append((key, 'ft_err_dir', (label,)))
+                continue
+            new[key] = path
+    return normalize_ft_cfg(new), log_on, errors
+
+
+def has_changes(form: dict, ft_cfg: dict, log_cfg: dict) -> bool:
+    new, log_on, errors = collect(form, ft_cfg, log_cfg)
+    if errors:
+        return True
+    return new != normalize_ft_cfg(ft_cfg or {}) or log_on != bool((log_cfg or {}).get(LOG_KEY, False))

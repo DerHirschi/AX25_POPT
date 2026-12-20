@@ -1,0 +1,133 @@
+"""
+Settings tab "File transfer" (DEV-FileTransfer S6, SKIZZE_FT_GUI section 4; style after guiWebSettings, DEV-GUI).
+
+Three sub-tabs: receive, protocols and general, file area. Logic and limits in gui/settings/ft_model.py
+(Tk-free, limits from cfg/ft_cfg.RANGES). ft_cfg is local only (no remote path writes it). The protocol log
+switch is log_cfg['ft_log'] (DEV-Logs); it is read again when saving, so the general tab keeps its keys.
+"""
+import tkinter as tk
+from tkinter import filedialog, ttk
+
+from cfg.ft_cfg import RANGES
+from cfg.popt_config import POPT_CFG
+from gui.settings import ft_model as fm
+from gui.settings.port_settings.common import show_state
+from gui.settings.settings_base import SettingsTab
+
+WRAP = 560
+
+
+class FTSettings(SettingsTab):
+    def __init__(self, tabctl, settings_win=None):
+        SettingsTab.__init__(self, tabctl, settings_win)
+        self._form = fm.form_from_cfg(POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg())
+        self._vars = {}
+        self._choice = {}           # key -> {text: value}
+        self._hint = None
+
+        nb = ttk.Notebook(self)
+        nb.pack(fill='both', expand=True, padx=10, pady=(10, 4))
+        for group, group_fields in fm.GROUPS.items():
+            nb.add(self._build_group(nb, group, group_fields), text=f' {self._get(group)} ')
+        foot = ttk.Frame(self)
+        foot.pack(fill='x', padx=10, pady=(0, 6))
+        error_label = ttk.Label(foot, wraplength=900, justify='left')
+        error_label.pack(anchor='w')
+        self.set_error_label(error_label)
+        self._update_hint()
+
+    # ------------------------------------------------------------------ build
+    def _build_group(self, parent, group, group_fields):
+        page = ttk.Frame(parent, padding=(10, 8))
+        page.columnconfigure(1, weight=1)
+        row = 0
+        for key, typ, extra in group_fields:
+            row = self._build_field(page, key, typ, extra, row)
+        if group == 'ft_grp_rx':
+            self._hint = ttk.Label(page, wraplength=WRAP, justify='left')
+            self._hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        return page
+
+    def _build_field(self, frame, key, typ, extra, row) -> int:
+        label = self._get(fm.label_key(key))
+        value = self._form[key]
+        if typ == 'bool':
+            var = tk.BooleanVar(self, value=value)
+            ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hint).grid(
+                row=row, column=0, columnspan=3, sticky='w', pady=2)
+            self._vars[key] = var
+            return row + 1
+        ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=2)
+        cell = ttk.Frame(frame)
+        cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=2, padx=(6, 0))
+        var = tk.StringVar(self, value=value)
+        if typ == 'choice':
+            texts = {fm.choice_text(key, v, self._lang): v for v in extra}
+            self._choice[key] = texts
+            var.set(next((t for t, v in texts.items() if v == value), value))
+            ttk.Combobox(cell, textvariable=var, values=list(texts), state='readonly', width=24).pack(side='left')
+            var.trace_add('write', lambda *_a: self._update_hint())
+        elif typ == 'int':
+            low, high = RANGES[key]
+            ttk.Spinbox(cell, textvariable=var, from_=low, to=high, width=9).pack(side='left')
+            unit = self._get(extra) if extra else ''
+            ttk.Label(cell, text=f"{unit}  ({low}–{high})".strip()).pack(side='left', padx=(4, 0))
+        else:
+            ttk.Entry(cell, textvariable=var, width=40).pack(side='left', fill='x', expand=True)
+            if typ == 'path':
+                ttk.Button(cell, text='…', width=2, command=lambda k=key: self._browse(k)).pack(side='left',
+                                                                                            padx=(4, 0))
+        self._vars[key] = var
+        row += 1
+        if key == 'rx_deny_calls':            # after both call lists
+            ttk.Label(frame, text=self._get('ft_hint_calls')).grid(row=row, column=1, sticky='w', padx=(6, 0))
+            row += 1
+        return row
+
+    # ------------------------------------------------------------------ events
+    def _browse(self, key):
+        try:
+            path = filedialog.askdirectory(parent=self, mustexist=False)
+        except tk.TclError:
+            return
+        if path:
+            self._vars[key].set(path)
+
+    def _form_now(self) -> dict:
+        form = {}
+        for key, var in self._vars.items():
+            value = var.get()
+            if key in self._choice:
+                value = self._choice[key].get(value, value)
+            form[key] = value
+        return form
+
+    def _update_hint(self):
+        if self._hint is None:
+            return
+        form = self._form_now()
+        if form.get('rx_policy') == 'known' or form.get('rx_policy_headless') == 'known':
+            show_state(self._hint, 'wait', self._get('ft_warn_known'))
+        else:
+            self._hint.configure(text='')
+
+    # ------------------------------------------------------------------ SettingsTab
+    def has_changes(self) -> bool:
+        return fm.has_changes(self._form_now(), POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg())
+
+    def save_config(self) -> bool:
+        old = POPT_CFG.get_ft_cfg()
+        log_cfg = POPT_CFG.get_logging_cfg()
+        new, log_on, self.errors = fm.collect(self._form_now(), old, log_cfg, self._lang)
+        self.show_errors()
+        if self.errors:
+            return False
+        changed = False
+        if new != old:
+            POPT_CFG.set_ft_cfg(new)
+            changed = True
+        if log_on != bool(log_cfg.get(fm.LOG_KEY, False)):
+            log_cfg[fm.LOG_KEY] = log_on
+            POPT_CFG.set_logging_cfg(log_cfg)
+            changed = True
+        return changed
