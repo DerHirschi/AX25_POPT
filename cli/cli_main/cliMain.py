@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from UserDB.rights_manager import PRPRightsManager
+from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
@@ -11,6 +11,7 @@ from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
 from cli.cli_commands.cli_cmd_path import CliCmdPath
 from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
+from cli.cli_commands.cli_cmd_share import CliCmdShare
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
@@ -140,6 +141,7 @@ class DefaultCLI(object):
         ('_aprs_chat_cmds',  CliCmdAprsChat,     'CLI_CMDS'),
         ('',                 None,               'CMDS_BELL'),
         ('_infos_cmds',      CliCmdInfos,        'CLI_CMDS'),
+        ('_share_cmds',      CliCmdShare,        'CLI_CMDS'),       # FS (file area, DEV-FileTransfer)
         ('_user_db_cmds',    CliCmdUserDB,       'CLI_CMDS'),
         ('_cli_cfg_cmds',    CliCmdCliCFG,       'CLI_CMDS'),
         ('_help_cmds',       CliCmdHelp,         'CLI_CMDS'),
@@ -262,6 +264,10 @@ class DefaultCLI(object):
         # Add Game State 20
         self._StateManager.add_state(self._game_cmds.own_state_id,
                                      self._game_cmds.game_state)
+        # ============================================
+        # Add file area State 30 (FS)
+        self._StateManager.add_state(self._share_cmds.own_state_id,
+                                     self._share_cmds.share_state)
         # ============================================
         # Add BayCom Auth State 50
         self._StateManager.add_state(self._BaycomAuth_srv.own_state_id,
@@ -454,19 +460,33 @@ class DefaultCLI(object):
         if not callable(check):
             return False
         try:
+            level = self._fixed_rights_level
+            if level:
+                return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False, level=level))
             return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False))
         except Exception as ex:
             logger.error(f'{self._logTag}rights check failed: {ex}')
             return False
 
+    @property
+    def _fixed_rights_level(self) -> str:
+        """ L3: a telnet guest gets the fixed level 'telnet_guest' (R-M2: not the N54 'guest' with
+        CONNECT), never the rights of the call it claims - also behind a local link or a sysop alias
+        (the level is bound to the connection, UserDB.rights_manager.fixed_rights_level). """
+        return fixed_rights_level(self._connection)
+
     ##################################
     # Rechte / CMD Update
     def get_allowed_cmds(self):
         if hasattr(self.rights_manager, 'get_allowed_cli_commands'):
+            kwargs = dict(is_auth=self._BaycomAuth_srv.is_auth)
+            level = self._fixed_rights_level
+            if level:
+                kwargs['level'] = level
             allowed = self.rights_manager.get_allowed_cli_commands(
                 self._connection.to_call_str,
                 self.cli_name,
-                is_auth=self._BaycomAuth_srv.is_auth
+                **kwargs
             )
             # GAME came after POKER: stored right tables only know POKER
             if 'POKER' in allowed and 'GAME' not in allowed:
@@ -685,7 +705,7 @@ class DefaultCLI(object):
             # Kein CLI TYP
             return ""
         unknown = '?'
-        didadit = ''  # True = 'D'
+        didadit = 'D' if self._didadit_rx_ok() else ''   # 'D': we receive DIDADIT (only in {..} IDs, not BBS SIDs)
         txt_enc = '4'  # UTF-8
         if self._user_db_ent:
             if self._user_db_ent.Name:
@@ -697,6 +717,16 @@ class DefaultCLI(object):
                     logger.error(f"KeyERROR STATION_ID_ENCODING_REV (constant.py): {self._user_db_ent.Encoding}")
         flag = txt_enc + didadit + unknown
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
+
+    @staticmethod
+    def _didadit_rx_ok() -> bool:
+        """ DIDADIT reception possible (ft_cfg rx_enabled); import here: the CLI must not need the FT core """
+        try:
+            from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+            return bool(load_ft_cfg().get('rx_enabled', True))
+        except Exception as e:      # never break the station ID for the FT configuration
+            logger.debug(f"station ID: DIDADIT flag not set ({e})")
+            return False
 
     def _set_user_db_software_id(self):
         if self._user_db_ent:
@@ -868,7 +898,7 @@ class DefaultCLI(object):
         # CMD Input for No User Terminals ( Node ... )
         ret = self._find_cmd()
         if self._crone_state_index not in [100] and \
-                self.state_index not in [2, 4, 8, 10, 20]:  # Not Quit| 8 = BBS send msg, 10 = APRS Chat, 20 = Game
+                self.state_index not in [2, 4, 8, 10, 20, 30]:  # Not Quit| 8 = BBS send msg, 10 = APRS Chat, 20 = Game, 30 = FS
             if self.skip_prompt:
                 self.skip_prompt = False
             else:
@@ -1278,6 +1308,8 @@ class DefaultCLI(object):
         self._CliMonitor.cleanup()
         # ====== Games (seat is kept for a while, see GameManager.GRACE)
         self._game_cmds.cleanup()
+        # ====== File area (FS)
+        self._share_cmds.cleanup()
 
     ########################################################
     # States

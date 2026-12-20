@@ -234,8 +234,10 @@ class _AdminRoot:
         return self.tx_busy
 
 
-def _admin():
+def _admin(logged_in=True):
     root = _AdminRoot()
+    # N41: Restart/Reboot/Shutdown/RUN_COMMAND nur nach Login
+    root.prp_state_manager = SimpleNamespace(get_own=lambda k: logged_in if k == 'login_ok' else None)
     return PRPAdminHandler(root), root
 
 
@@ -333,14 +335,15 @@ def test_s1_run_command_whitelist(monkeypatch):
     args, reason = AdminSystemModule.check_run_command('echo hi; rm -rf /')
     assert args == ['echo', 'hi;', 'rm', '-rf', '/']     # keine Shell: ';' ist nur ein Argument
     args, reason = AdminSystemModule.check_run_command('/bin/echo hi')
-    assert args == ['/bin/echo', 'hi']
+    assert args is None and 'whitelist' in reason        # N41 b: Name ohne Pfad erlaubt keinen Pfad
 
 
 def test_s1_run_command_runs_async(monkeypatch):
     import threading
     monkeypatch.setattr(AdminSystemModule, 'run_command_policy', staticmethod(lambda: (True, ['echo'])))
     admin, root = _admin()
-    admin.execute_sub_op('u', ADMIN_SUB_OP['RUN_COMMAND'], b'{"cmd":"echo hi"}', request_seq=3)
+    admin.execute_sub_op('u', ADMIN_SUB_OP['RUN_COMMAND'], b'{"cmd":"echo hi"}', request_seq=3,
+                         signed=True)                       # N41 e: nur signiert
     for t in threading.enumerate():
         if t.name == 'PRP-Admin-RunCmd':
             t.join(5)

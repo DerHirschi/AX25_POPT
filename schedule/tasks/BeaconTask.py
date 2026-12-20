@@ -1,7 +1,75 @@
+import os
+import threading
+
 from cli.StringVARS import replace_StringVARS
+from cfg.constant import CFG_data_path
 from fnc.file_fnc import get_str_fm_file
 from cfg.logger_config import logger
 from fnc.str_fnc import zeilenumbruch_lines
+
+# R18 P4-M1 (decision KOORDINATION>PRP-27): a 'File' beacon sends the file over the air, unencrypted, to
+# everyone. It reads only from data/beacon/; text_filename is relative to it. '..', and paths that lead out
+# (also through a symlink) are refused. Older local configs: a path into the data folder (absolute, or
+# relative to the program folder like 'data/bake.txt') is still read, with one warning per start - except
+# the names FILE_DOWNLOAD never hands out (user DB, configs, keys ...). Anything else is refused.
+BEACON_DIR = os.path.join(CFG_data_path, 'beacon')
+_warned = set()
+_warn_lock = threading.Lock()
+
+
+def _inside(path: str, folder: str) -> bool:
+    try:
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:                  # other drive (Windows)
+        return False
+
+
+def _denied(path: str, data: str) -> bool:
+    try:
+        from prp.prp_admin.prp_admin_modules.prpAdminMod_files import is_denied
+    except ImportError:
+        return True
+    return is_denied(os.path.relpath(path, data))
+
+
+def resolve_beacon_file(name):
+    """ text_filename -> (path to read or None, problem text or None). A path is returned with a problem
+    text only for an older config that is still read (warn). """
+    name = str(name or '').strip()
+    if not name:
+        return None, None
+    base = os.path.realpath(BEACON_DIR)
+    data = os.path.realpath(CFG_data_path)
+    if '..' in name.replace('\\', '/').split('/'):
+        return None, "'..' is not allowed"
+    if not os.path.isabs(name):
+        path = os.path.realpath(os.path.join(base, name))
+        if _inside(path, base) and os.path.isfile(path):
+            return path, None
+        legacy = os.path.realpath(name)              # older config: relative to the program folder
+        if _inside(legacy, data) and os.path.isfile(legacy) and not _denied(legacy, data):
+            return legacy, f'old path outside {BEACON_DIR}, please move the file there'
+        if not _inside(path, base):
+            return None, f'leads out of {BEACON_DIR}'
+        return path, None                            # inside, not there (yet): empty beacon
+    path = os.path.realpath(name)
+    if _inside(path, base):
+        return path, None
+    if _inside(path, data) and not _denied(path, data):
+        return path, f'old path outside {BEACON_DIR}, please move the file there'
+    return None, f'outside {BEACON_DIR}'
+
+
+def _warn_once(name, text, error):
+    with _warn_lock:
+        if (name, text) in _warned:
+            return
+        _warned.add((name, text))
+    msg = f"Beacon file '{name}': {text}{' - not sent' if error else ''}"
+    if error:
+        logger.error(msg)
+    else:
+        logger.warning(msg)
 
 
 class BeaconTask:
@@ -26,6 +94,11 @@ class BeaconTask:
         self._conf = beacon_conf
         self._port_handler = porthandler
         self._text = ''
+        if self._conf.get('typ', '') == 'File':
+            try:
+                os.makedirs(BEACON_DIR, exist_ok=True)
+            except OSError as ex:
+                logger.error(f"Beacon: cannot create {BEACON_DIR}: {ex}")
 
     def _send_UI(self):
         """
@@ -83,7 +156,13 @@ class BeaconTask:
         if not file_n:
             self._text = ''
             return
-        text = get_str_fm_file(file_n)
+        path, problem = resolve_beacon_file(file_n)
+        if problem:
+            _warn_once(file_n, problem, path is None)
+        if path is None:
+            self._text = ''
+            return
+        text = get_str_fm_file(path)
         if text:
             text = zeilenumbruch_lines(text)
             self._text = text.replace('\n', '\r')

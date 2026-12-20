@@ -9,15 +9,8 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from gui import plt as plt
 from gui.guiToplevelBase import theme_mpl_toolbar
-from fnc.str_fnc import convert_str_to_datetime
+from ax25aprs.aprs_wx import wx_newest_row, wx_plot_series
 from cfg.logger_config import logger
-
-
-def adjust_list_len(target_list: list, compare_list: list) -> list:
-    """Adjust the length of target_list to match compare_list by padding with zeros."""
-    if len(target_list) < len(compare_list):
-        target_list.extend([0] * (len(compare_list) - len(target_list)))
-    return target_list
 
 
 class WXPlotWindow(tk.Toplevel):
@@ -118,19 +111,20 @@ class WXPlotWindow(tk.Toplevel):
 
     def _update_info_frame(self):
         """Update the info frame with the latest weather data."""
-        if not self.wx_data or not self.wx_data[-1]:
+        newest = wx_newest_row(self.wx_data)
+        if not newest:
             return
 
         for widget in self.info_frame.winfo_children():
             widget.destroy()
 
-        call = self.wx_data[-1][10]
-        comment = self.wx_data[-1][11]
+        call = newest[10]
+        comment = newest[11]
         wx_data_str = (
-            f"{self.wx_data[-1][15]}: "
-            f"Temp: {self.wx_data[-1][5]}°C | "
-            f"Hum: {self.wx_data[-1][1]}% | "
-            f"Pres: {self.wx_data[-1][0]}hPa"
+            f"{newest[15]}: "
+            f"Temp: {newest[5]}°C | "
+            f"Hum: {newest[1]}% | "
+            f"Pres: {newest[0]}hPa"
         )
         location_frame = ttk.Frame(self.info_frame)
 
@@ -138,9 +132,9 @@ class WXPlotWindow(tk.Toplevel):
         ttk.Label(self.info_frame, text=comment).pack(side=tk.TOP)
         ttk.Label(self.info_frame, text=wx_data_str).pack(side=tk.TOP)
 
-        loc = f'Locator: {self.wx_data[-1][12]}'
-        lat = f'Lat: {self.wx_data[-1][13]}'
-        lon = f'Lon: {self.wx_data[-1][14]}'
+        loc = f'Locator: {newest[12]}'
+        lat = f'Lat: {newest[13]}'
+        lon = f'Lon: {newest[14]}'
         ttk.Label(location_frame, text=loc).pack(side=tk.LEFT, padx=20)
         ttk.Label(location_frame, text=lat).pack(side=tk.LEFT, padx=20)
         ttk.Label(location_frame, text=lon).pack(side=tk.LEFT, padx=20)
@@ -156,41 +150,10 @@ class WXPlotWindow(tk.Toplevel):
         self.plot1.clear()
         self.plot2.clear()
 
-        # Prepare data
-        x_scale = []
-        data_dict = {
-            'Pressure': [],
-            'Humidity': [],
-            'Rain 1h': [],
-            'Rain 24h': [],
-            'Rain Day': [],
-            'Temperature': [],
-            'Wind Dir': [],
-            'Wind Gust': [],
-            'Wind Speed': [],
-            'Luminosity': []
-        }
-
+        # Prepare data: one value (or None = gap) per packet time, sorted by time
+        times, data_dict = wx_plot_series(self.wx_data)
         ts_now = datetime.now()
-        for data in self.wx_data:
-            timestamp_dt = convert_str_to_datetime(data[15])
-            if not timestamp_dt:
-                continue
-
-            dif = ts_now - timestamp_dt
-            hours_diff = dif.total_seconds() / 3600
-
-            # Only include data points up to the last valid data point
-            valid_data = False
-            for idx, key in enumerate(data_dict.keys()):
-                if data[idx] and data[idx] != '':
-                    valid_data = True
-                    data_dict[key].append(float(data[idx]))
-                else:
-                    data_dict[key].append(None)  # Use None for null data
-
-            if valid_data:
-                x_scale.append(hours_diff)
+        x_scale = [(ts_now - t).total_seconds() / 3600 for t in times]
 
         # Plot data
         colors = {
@@ -207,12 +170,16 @@ class WXPlotWindow(tk.Toplevel):
         }
 
         for key, var in self.check_vars.items():
-            if var.get() and data_dict[key]:
-                y_data = adjust_list_len([y for y in data_dict[key] if y is not None], x_scale)
-                if key == 'Pressure':
-                    self.plot2.plot(x_scale[:len(y_data)], y_data, label=key, color=colors[key], linestyle='dashed')
-                else:
-                    self.plot1.plot(x_scale[:len(y_data)], y_data, label=key, color=colors[key])
+            values = data_dict.get(key, [])
+            if not var.get() or all(y is None for y in values):
+                continue
+            # NaN breaks the line: a missing value is a gap, not 0 and not the next value
+            y_data = [float('nan') if y is None else y for y in values]
+            if key == 'Pressure':
+                self.plot2.plot(x_scale, y_data, label=key, color=colors[key], linestyle='dashed',
+                                marker='.', markersize=3)
+            else:
+                self.plot1.plot(x_scale, y_data, label=key, color=colors[key], marker='.', markersize=3)
 
         # Set axis limits
         try:

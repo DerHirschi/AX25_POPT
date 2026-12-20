@@ -15,7 +15,7 @@ from unittest import mock
 
 from cfg.cfg_fnc import save_all_port_cfg_to_file
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, file_schema, migrate_main_cfg
-from cfg.constant import CFG_MAIN_data_file, MAX_PORTS
+from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS
 from cfg import popt_config
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_maniGUI_parm, getNew_APRS_ais_cfg
 from cfg.popt_config import Main_CFG
@@ -306,6 +306,17 @@ class SchemaTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(config['bbs_main'], {'user': 'B', 'fwd_bbs_cfg': {'X': {}}})
 
 
+class GuiParmDefaultTest(TmpDataDirMixin, unittest.TestCase):
+    def test_map_tile_cache_default_added_to_old_config(self):
+        # GUI>CONFIG-11: 500 MB, also for a config written before the key existed
+        self.assertEqual(getNew_maniGUI_parm()['gui_parm_map_tile_cache_mb'], 500)
+        with open(CFG_data_path + CFG_MAIN_data_file, 'wb') as file:
+            pickle.dump({'gui_main_parm': {'gui_parm_text_size': 12}}, file, 2)
+        parm = Main_CFG().get_CFG_by_key('gui_main_parm')
+        self.assertEqual(parm['gui_parm_map_tile_cache_mb'], 500)
+        self.assertEqual(parm['gui_parm_text_size'], 12)
+
+
 class StationPortTest(TmpDataDirMixin, unittest.TestCase):
     def test_station_saved_at_once_and_reloaded_with_defaults(self):
         cfg = Main_CFG()
@@ -315,6 +326,18 @@ class StationPortTest(TmpDataDirMixin, unittest.TestCase):
         cfg2 = Main_CFG()
         self.assertEqual(cfg2.get_stat_CFG_fm_call('TEST1'), st)
         self.assertEqual(cfg2.get_stat_CFG_keys(), ['TEST1'])
+
+    def test_station_call_must_be_a_safe_dirname(self):
+        # PRP>CONFIG-2: the call becomes data/userdata/<CALL>/: no path parts, nothing hidden
+        cfg = Main_CFG()
+        for call in ('../MD1ABC', 'MD1/ABC', '.MD1', '-MD1', 'MD1 ABC', 'A' * 13, '', None, 5):
+            with self.subTest(call=call):
+                self.assertFalse(cfg.set_stat_CFG_fm_conf(station(call)))
+        self.assertEqual(cfg.get_stat_CFG_keys(), [])
+        self.assertFalse(os.path.exists('data/MD1ABC'))
+        self.assertFalse(os.path.exists('data/userdata/.MD1'))
+        self.assertTrue(cfg.set_stat_CFG_fm_conf(station('MD1ABC-15')))
+        self.assertEqual(cfg.get_stat_CFG_keys(), ['MD1ABC-15'])
 
     def test_old_station_file_gets_new_keys_and_loses_unknown(self):
         os.makedirs('data/userdata/TEST1')

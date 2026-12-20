@@ -18,6 +18,7 @@ from cfg.string_tab_SP import STR_TABLE_SP
 from cfg.logger_config import logger
 
 from cfg.string_tab_telnet import STR_TABLE_TELNET
+from cfg.string_tab_meshtastic import STR_TABLE_MESHTASTIC
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
@@ -25,8 +26,11 @@ from cfg.string_tab_config import STR_TABLE_CONFIG
 from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
+from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
+from cfg.string_tab_aprs import STR_TABLE_APRS
+from cfg.string_tab_automation import STR_TABLE_AUTOMATION
 
 STR_TABLE = {
     #  GER
@@ -6866,6 +6870,7 @@ for k, tpl_item in dict(STR_TABLE).items():
 
 # Telnet port / port settings: complete rows incl. ESP, see cfg/string_tab_telnet.py
 STR_TABLE.update(STR_TABLE_TELNET)
+STR_TABLE.update(STR_TABLE_MESHTASTIC)      # mesh port settings, see cfg/string_tab_meshtastic.py
 # Routing GUI (phase 6): complete rows incl. ESP, see cfg/string_tab_routing.py
 STR_TABLE.update(STR_TABLE_ROUTING)
 # PRP-Admin: complete rows incl. ESP, see cfg/string_tab_prp.py
@@ -6880,10 +6885,16 @@ STR_TABLE.update(STR_TABLE_MON)
 STR_TABLE.update(STR_TABLE_STAT)
 # DEV-BBS (J3 forward stop texts): complete rows incl. ESP, see cfg/string_tab_bbs.py
 STR_TABLE.update(STR_TABLE_BBS)
+# DEV-Direwolf (Direwolf-Port in the port settings): complete rows incl. ESP, see cfg/string_tab_direwolf.py
+STR_TABLE.update(STR_TABLE_DIREWOLF)
 # DEV-Wizard (guided setup): complete rows incl. ESP, see cfg/string_tab_wizard.py
 STR_TABLE.update(STR_TABLE_WIZARD)
 # DEV-UserDB (R1 rights level editor): complete rows incl. ESP, see cfg/string_tab_userdb.py
 STR_TABLE.update(STR_TABLE_USERDB)
+# DEV-APRS (PRIO 23: statistics provider 'aprs', WX window, monitor), see cfg/string_tab_aprs.py
+STR_TABLE.update(STR_TABLE_APRS)
+# DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
+STR_TABLE.update(STR_TABLE_AUTOMATION)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

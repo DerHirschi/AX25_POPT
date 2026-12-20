@@ -3,6 +3,7 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
 
 
 class PRPSettings(ttk.Frame):
@@ -72,7 +73,7 @@ class PRPSettings(ttk.Frame):
 
         ttk.Label(
             main_frame,
-            text=self._getTabStr('prp_admin_run_cmd_hint'),
+            text=self._getTabStr('prp_admin_run_cmd_hint') + ' ' + self._getTabStr('prp_admin_run_cmd_args_hint'),
             wraplength=600,
         ).grid(row=7, column=0, columnspan=2, sticky="w", padx=30, pady=(0, 8))
 
@@ -87,7 +88,8 @@ class PRPSettings(ttk.Frame):
             textvariable=self._run_cmd_whitelist_var,
         ).grid(row=8, column=1, sticky="w", padx=15, pady=8)
 
-        # Aktiv + leere Whitelist = jeder Befehl erlaubt: deutlich warnen (Text, nicht nur Farbe)
+        # N41: '*', Shells/Interpreter in der Liste geben alles frei -> deutlich warnen (Text, nicht nur Farbe);
+        # leere Liste = kein Befehl erlaubt -> Hinweis
         self._run_cmd_warn = ttk.Label(
             main_frame,
             text=self._getTabStr('prp_admin_run_cmd_all_warn'),
@@ -100,13 +102,16 @@ class PRPSettings(ttk.Frame):
 
     def _update_run_cmd_warn(self):
         try:
-            open_all = bool(self._run_cmd_var.get()) and not self._run_cmd_whitelist_var.get().split()
+            enabled = bool(self._run_cmd_var.get())
+            words   = AdminSystemModule.parse_whitelist_text(self._run_cmd_whitelist_var.get())
         except tk.TclError:
-            open_all = False
-        if open_all:
-            self._run_cmd_warn.grid()
-        else:
+            enabled, words = False, []
+        text, color = run_cmd_warning(enabled, words, self._getTabStr)
+        if not text:
             self._run_cmd_warn.grid_remove()
+            return
+        self._run_cmd_warn.configure(text=text, foreground=color)
+        self._run_cmd_warn.grid()
 
     def _load_cfg(self):
         cfg = POPT_CFG.prp_cfg
@@ -118,7 +123,8 @@ class PRPSettings(ttk.Frame):
         self._cli_esc_always_var.set(bool(cfg.get('cli_esc_always', True)))
         self._handshake_timeout_var.set(max(60, min(timeout, 3600)))
         self._run_cmd_var.set(bool(cfg.get('admin_run_cmd', False)))
-        self._run_cmd_whitelist_var.set(' '.join(cfg.get('admin_run_cmd_whitelist', [])))
+        wl = cfg.get('admin_run_cmd_whitelist', [])
+        self._run_cmd_whitelist_var.set(AdminSystemModule.format_whitelist_text(wl if isinstance(wl, (list, tuple)) else []))
         self._update_run_cmd_warn()
 
     def save_config(self):
@@ -134,6 +140,21 @@ class PRPSettings(ttk.Frame):
         cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
         cfg['handshake_timeout'] = timeout
         cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
-        cfg['admin_run_cmd_whitelist'] = [c for c in self._run_cmd_whitelist_var.get().split() if c]
+        cfg['admin_run_cmd_whitelist'] = AdminSystemModule.parse_whitelist_text(self._run_cmd_whitelist_var.get())
         POPT_CFG.set_prp_cfg(cfg)
         return True
+
+
+def run_cmd_warning(enabled: bool, words, get_str):
+    """ (Text, Farbe) der Warnung unter der RUN_COMMAND-Whitelist, ('', None) = keine (N41) """
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
+    if not enabled:
+        return '', None
+    if not words:
+        return get_str('prp_admin_run_cmd_empty_info'), ''
+    if AdminSystemModule.RUN_CMD_ALL in words:
+        return get_str('prp_admin_run_cmd_all_warn'), '#b00020'
+    risky = AdminSystemModule.risky_entries(words)
+    if risky:
+        return get_str('prp_admin_run_cmd_risky_warn').format(', '.join(risky)), '#b00020'
+    return '', None
