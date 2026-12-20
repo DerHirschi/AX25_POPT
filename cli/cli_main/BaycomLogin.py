@@ -1,6 +1,8 @@
 import random
 import string
 
+from cli.cli_main import login_pw as lp
+
 
 def get_baycom_pw(password: str, req_pattern: str):
     # print(f"BC pw: {password}\n patt: {req_pattern}")
@@ -33,7 +35,12 @@ def get_random_string(length: int):
 
 
 class BaycomLogin(object):
-    def __init__(self, sys_pw: str, sys_pw_parm: str, login_cmd=''):
+    """ Login at a remote station. pw_type BAYCOM (positions, fill and fake answers as set in
+        sys_pw_parm) or MD5 (answer MD5(digits + password) to '[dddddddddd]', one answer only). """
+    def __init__(self, sys_pw: str, sys_pw_parm: str, login_cmd='', pw_type=lp.PW_TYPE_BAYCOM):
+        self.pw_type = lp.norm_pw_type(pw_type, lp.PW_TYPE_BAYCOM)
+        if self.pw_type == lp.PW_TYPE_OFF:
+            self.pw_type = lp.PW_TYPE_BAYCOM
         if login_cmd:
             login_cmd = login_cmd.replace('\r', '').replace('\n', '')
             self._sys_cmd = login_cmd + '\r'
@@ -59,6 +66,9 @@ class BaycomLogin(object):
         # TODO Maybe own gui_classes for each SW
         if self.attempt_count == self.attempts:
             return ''       # all attempts sent; stays silent (Baycom rule, log guide)
+
+        if self.pw_type == lp.PW_TYPE_MD5:
+            return self._step_md5(inp)
 
         res = get_baycom_pw(self._sys_pw, inp)
         if not res:
@@ -87,4 +97,13 @@ class BaycomLogin(object):
             return ret + self._sys_cmd
         return ret
 
-
+    def _step_md5(self, inp: str):
+        challenge = lp.parse_login_prompt(inp)['md5']
+        if not challenge or not self._sys_pw:
+            self.fail_counter += 1
+            return ''
+        # One real answer, no fake answers: a wrong MD5 answer gives a mitreader nothing anyway.
+        self.fail_counter = 0
+        self.attempts = 1
+        self.attempt_count = 1
+        return lp.md5_response(challenge, self._sys_pw) + '\r'

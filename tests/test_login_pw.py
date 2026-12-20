@@ -122,5 +122,56 @@ class TestSysServerChallenge(unittest.TestCase):
             self.assertEqual(srv._expected_res, lp.baycom_expected(srv._password, pos))
 
 
+class TestClientLogin(unittest.TestCase):
+    """ S5: PoPT answers the login prompt of the remote station (BaycomLogin, auto login state 6). """
+    def test_md5_answer(self):
+        from cli.cli_main.BaycomLogin import BaycomLogin
+        login = BaycomLogin(sys_pw=PW, sys_pw_parm=[5, 80, 'SYS'], pw_type='MD5')
+        self.assertEqual(login.step('Welcome to MD2BBS\r'), '')                       # not yet the prompt
+        self.assertEqual(login.fail_counter, 1)
+        self.assertEqual(login.step('MD2BBS> [1234567890]\r'), lp.md5_response('1234567890', PW) + '\r')
+        self.assertEqual(login.attempt_count, login.attempts)                        # one answer only
+        self.assertEqual(login.step('MD2BBS> [1234567891]\r'), '')
+
+    def test_md5_on_fbb_sys_line(self):
+        from cli.cli_main.BaycomLogin import BaycomLogin
+        fbb = 'MD2BBS>  1 5 7 2 13  [0852415395]\r'
+        md5 = BaycomLogin(sys_pw=PW, sys_pw_parm=[1, 0, 'SYS'], pw_type='MD5')
+        self.assertEqual(md5.step(fbb), lp.md5_response('0852415395', PW) + '\r')
+        bay = BaycomLogin(sys_pw=PW, sys_pw_parm=[1, 0, 'SYS'], pw_type='BAYCOM')
+        self.assertEqual(bay.step(fbb), 'k9Z32\r')
+
+    def test_baycom_unchanged_and_default(self):
+        from cli.cli_main.BaycomLogin import BaycomLogin
+        for pw_type in ('BAYCOM', '', None, 'OFF'):
+            login = BaycomLogin(sys_pw=PW, sys_pw_parm=[1, 0, 'SYS'], pw_type=pw_type)
+            self.assertEqual(login.pw_type, 'BAYCOM')
+            self.assertEqual(login.step('MD2BBS> 1 5 7 2 13\r'), 'k9Z32\r')
+        old = BaycomLogin(sys_pw=PW, sys_pw_parm=[1, 0, 'SYS'])                       # old callers
+        self.assertEqual(old.step('MD2BBS> 1 5 7 2 13\r'), 'k9Z32\r')
+
+    def test_auto_login_uses_sys_pw_type(self):
+        from cli_fake import make_cli
+        for pw_type, prompt, expected in (
+                ('MD5', 'MD2BBS> [1234567890]\r', lp.md5_response('1234567890', PW) + '\r'),
+                ('BAYCOM', 'MD2BBS> 1 5 7 2 13\r', 'k9Z32\r')):
+            c, _ = make_cli('SYSOP')
+            c._user_db_ent.sys_pw, c._user_db_ent.sys_pw_parm = PW, [1, 0, 'SYS']
+            c._user_db_ent.sys_pw_autologin, c._user_db_ent.sys_pw_type = True, pw_type
+            c._sys_login = None
+            self.assertTrue(c._baycom_auto_login())
+            self.assertEqual(c._sys_login.pw_type, pw_type)
+            self.assertEqual(c._sys_login.step(prompt), expected)
+
+    def test_old_entry_without_type_is_baycom(self):
+        from cli_fake import make_cli
+        c, _ = make_cli('SYSOP')
+        c._user_db_ent.sys_pw, c._user_db_ent.sys_pw_parm = PW, [1, 0, 'SYS']
+        c._user_db_ent.sys_pw_autologin = True
+        c._sys_login = None
+        self.assertTrue(c._baycom_auto_login())
+        self.assertEqual(c._sys_login.pw_type, 'BAYCOM')
+
+
 if __name__ == '__main__':
     unittest.main()
