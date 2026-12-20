@@ -8,6 +8,7 @@ matplotlib.use('TkAgg')  # Ensure TkAgg backend for thread safety
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from gui import plt as plt
+from gui.guiToplevelBase import theme_mpl_toolbar
 from fnc.str_fnc import convert_str_to_datetime
 from cfg.logger_config import logger
 
@@ -80,6 +81,7 @@ class WXPlotWindow(tk.Toplevel):
         toolbar = NavigationToolbar2Tk(self.canvas, self.plot_frame, pack_toolbar=False)
         toolbar.update()
         toolbar.pack(side=tk.TOP, fill=tk.X)
+        theme_mpl_toolbar(toolbar)      # GUI-64/66: theme colours, no light island under awdark
         self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
         # Info Frame
