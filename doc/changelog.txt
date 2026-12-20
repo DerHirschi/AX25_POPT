@@ -14,6 +14,8 @@ Neu:
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
   Ab Werk: Fehllogins im System-Web und bei PRP über AXIP sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Statistik: Bereich Sicherheit mit neuer Ansicht „Protokoll“: Admin-Aktionen je Dienst über die Zeit, Liste der
+  Admin-Aktionen (Hosts maskiert) und die Rufzeichen, die nach Fehllogins warten.
 - Sicherheit: Fremdprotokoll-Erkennung erkennt HTTP-Anfragen mit langem Pfad und SOCKS5 mit mehreren
   Methoden; WA8DED-Hostmode-Blöcke gelten nicht mehr als SOCKS.
 - Sicherheit: Steigende Wartezeit nach Fehllogins je Dienst und Rufzeichen (alle SSIDs zusammen), auch über Funk ohne IP (nach 5
