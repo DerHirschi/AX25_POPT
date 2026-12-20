@@ -1,145 +1,147 @@
+"""
+Send dialog (DEV-FileTransfer S6, SKIZZE_FT_GUI section 2; style checked by DEV-GUI, GUI>FILETRANSFER-1).
+
+The connection is taken when the window opens (PRIO 28: a channel switch later must not redirect the files).
+Several files, protocol 'automatic' (DIDADIT if the station announced it, else AutoBIN) or a fixed one,
+send pause, rough duration from the baud rate of the port. OK puts one FileTransport per file into the queue
+of that connection, each file once; the files are read in a worker thread (load_async), never in the Tk thread.
+"""
+import os
 import tkinter as tk
-from tkinter import ttk
 from tkinter import filedialog as fd
+from tkinter import ttk
+
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from cfg.constant import FT_MODES
-from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import get_strTab
+from fnc.str_fnc import get_kb_str_fm_bytes
+from gui.ft import ft_view
+from gui.guiToplevelBase import PoPTToplevel
+from gui.settings.port_settings.common import show_state
+
+AUTO = 'auto'
 
 
-class FileSend(tk.Toplevel):
-    def __init__(self, main_win):
-        tk.Toplevel.__init__(self, master=main_win.main_win)
-        self._root_win = main_win
-        main_win.toplevel_manager.FileSend_win = self
-        self.win_height = 200
-        self.win_width  = 780
-        self.style      = main_win.style
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+def file_size(path: str):
+    """ size in bytes or None (unreadable / not a file) - a stat, no read """
+    try:
+        return os.path.getsize(path) if os.path.isfile(path) and os.access(path, os.R_OK) else None
+    except (OSError, ValueError):
+        return None
 
-        self.title(self._getTabStr('send_file'))
-        # self.geometry("{}x{}".format(self.win_width, self.win_height))
-        self.geometry(f"{self.win_width}x"
-                      f"{self.win_height}+"
-                      f"{self._root_win.main_win.winfo_x()}+"
-                      f"{self._root_win.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-        self.resizable(False, False)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
-        ###############
-        main_f = ttk.Frame(self)
-        main_f.pack(fill=tk.BOTH, expand=True)
-        ###############
-        # VARS
-        # self.port_handler = main_win.ax25_port_handler
-        self.FileOBJ = None
-        ##########################
-        # OK, Save, Cancel
-        ok_bt = ttk.Button(main_f,
-                          text=self._getTabStr('OK'),
-                          # height=1,
-                          width=6,
-                          command=self._ok_btn_cmd)
 
-        cancel_bt = ttk.Button(main_f,
-                              text=self._getTabStr('cancel'),
-                              #height=1,
-                              width=8,
-                              command=self._chancel_btn_cmd)
-        ok_bt.place(x=20, y=self.win_height - 50)
-        cancel_bt.place(x=self.win_width - 120, y=self.win_height - 50)
+def usable(conn) -> bool:
+    """ a connection files can be queued on: not bound to an external program (TNC emulation, app_bind) """
+    return conn is not None and hasattr(conn, 'ft_queue') and getattr(conn, 'app_bind', None) is None
 
-        #################
-        # Aus Datei
-        _x = 20
-        _y = 20
-        # call_y = 100
-        _label = ttk.Label(main_f, text=self._getTabStr('file_2'))
-        self.filename_var = tk.StringVar(self)
-        self.filename = ttk.Entry(main_f, textvariable=self.filename_var, width=50)
-        # self.filename.bind("<KeyRelease>", self.on_key_press_filename_ent)
-        openfile_btn = ttk.Button(main_f, text=self._getTabStr('file_1'), command=self._select_files)
 
-        _label.place(x=_x, y=_y)
-        self.filename.place(x=_x + 70, y=_y)
-        openfile_btn.place(x=_x + 640, y=_y - 2)
+def queue_files(conn, ft_objs) -> int:
+    """ append to conn.ft_queue what is not in it yet; number appended """
+    if not usable(conn):
+        return 0
+    added = 0
+    for ft in ft_objs:
+        if ft is not None and not getattr(ft, 'e', True) and ft not in conn.ft_queue:
+            conn.ft_queue.append(ft)
+            added += 1
+    return added
 
-        #################
-        # Protokoll
-        _x = 20
-        _y = 80
-        _label = ttk.Label(main_f, text=self._getTabStr('protocol'))
-        self.protocol_var = tk.StringVar(self)
-        opt = FT_MODES
-        opt = [opt[0]] + opt
-        self.protocol_var.set(opt[0])
-        prot = ttk.OptionMenu(main_f, self.protocol_var, *opt, command=self._change_settings)
-        # prot.configure(width=8, height=1)
 
-        _label.place(x=_x, y=_y)
-        prot.place(x=_x + 100, y=_y - 5)
+class FileSend(PoPTToplevel):
+    def __init__(self, root_win):
+        PoPTToplevel.__init__(self, root_win, size=(720, 470), resizable=(True, True), manager_attr='FileSend_win')
+        self.conn = root_win.get_conn() or None
+        self._files = {}                # iid -> (path, size or None)
+        self.FileOBJ = None             # last queued (old name, kept for callers)
+        call, _direct = ft_view.peer(self.conn) if self.conn is not None else ('-', False)
+        ch = getattr(self.conn, 'ch_index', '-') if self.conn is not None else '-'
+        self.title(self._getTabStr('ft_send_title').format(call, ch))
 
-        #################
-        #
-        _x = 340
-        _y = 80
-        _label = ttk.Label(main_f, text=self._getTabStr('send_if_free'))
-        self.wait_tx_var = tk.IntVar(self)
-        self.wait_tx_var.set(0)
-        wait_tx = ttk.Spinbox(main_f,
-                             from_=0,
-                             to=60,
-                             increment=2,
-                             width=3,
-                             textvariable=self.wait_tx_var,
-                             command=self._change_settings
-                             )
-        _label.place(x=_x, y=_y)
-        wait_tx.place(x=_x + 290, y=_y)
+        main = ttk.Frame(self, padding=(10, 8))
+        main.pack(fill=tk.BOTH, expand=True)
+        self._msg = ttk.Label(main, wraplength=680, justify='left')
+        self._msg.pack(anchor='w')
 
-        self.conn = self._root_win.get_conn()
+        files = ttk.LabelFrame(main, text=self._getTabStr('ft_send_files'), padding=(8, 6))
+        files.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self._tree = ttk.Treeview(files, columns=('file', 'size'), show='headings', height=5, selectmode='extended')
+        self._tree.heading('file', text=self._getTabStr('ft_col_file'))
+        self._tree.heading('size', text=self._getTabStr('ft_col_size'))
+        self._tree.column('file', width=480, stretch=True)
+        self._tree.column('size', width=100, stretch=False, anchor='e')
+        self._tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        side = ttk.Frame(files)
+        side.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 0))
+        self._add_btn = ttk.Button(side, text=self._getTabStr('ft_btn_add'), command=self._select_files)
+        self._add_btn.pack(fill=tk.X)
+        ttk.Button(side, text=self._getTabStr('ft_btn_remove'), command=self._remove_files).pack(fill=tk.X,
+                                                                                                pady=(4, 0))
+
+        proto = ttk.LabelFrame(main, text=self._getTabStr('ft_send_proto'), padding=(8, 6))
+        proto.pack(fill=tk.X, pady=(8, 0))
+        auto_proto, why = ft_view.auto_protocol(self.conn)
+        self._auto_proto = auto_proto
+        self.protocol_var = tk.StringVar(self, value=AUTO)
+        ttk.Radiobutton(proto, variable=self.protocol_var, value=AUTO, command=self._change_settings,
+                        text=f"{self._getTabStr('ft_proto_auto').format(auto_proto)}  {self._getTabStr(why)}"
+                        ).grid(row=0, column=0, columnspan=len(FT_MODES), sticky='w')
+        for col, mode in enumerate(FT_MODES):
+            ttk.Radiobutton(proto, variable=self.protocol_var, value=mode, text=mode,
+                            command=self._change_settings).grid(row=1, column=col, sticky='w', padx=(0, 10))
+
+        opts = ttk.Frame(main)
+        opts.pack(fill=tk.X, pady=(8, 0))
+        ttk.Label(opts, text=self._getTabStr('send_if_free')).pack(side=tk.LEFT)
+        self.wait_tx_var = tk.StringVar(self, value='0')
+        ttk.Spinbox(opts, from_=0, to=360, increment=5, width=4, textvariable=self.wait_tx_var,
+                    command=self._change_settings).pack(side=tk.LEFT, padx=(6, 2))
+        ttk.Label(opts, text='s').pack(side=tk.LEFT)
+        self._estimate = ttk.Label(main)
+        self._estimate.pack(anchor='w', pady=(6, 0))
+
+        btns = ttk.Frame(main)
+        btns.pack(fill=tk.X, pady=(10, 0))
+        self._ok_btn = ttk.Button(btns, text=self._getTabStr('ft_btn_send_go'), command=self._ok_btn_cmd)
+        self._ok_btn.pack(side=tk.LEFT)
+        ttk.Button(btns, text=self._getTabStr('ft_btn_cancel'), command=self._chancel_btn_cmd).pack(side=tk.RIGHT)
+
         if self.conn is None:
-            self.conn = False
-        if not self.conn:
-            ok_bt.configure(state='disabled')
-            openfile_btn.configure(state='disabled')
+            show_state(self._msg, 'down', self._getTabStr('ft_send_no_conn'))
+            self._add_btn.configure(state='disabled')
+        elif not usable(self.conn):
+            show_state(self._msg, 'down', self._getTabStr('ft_send_app_bind'))
+            self._add_btn.configure(state='disabled')
+        self._change_settings()
 
-        #################
-        #
-        _x = 20
-        _y = 120
-        self.file_size = ttk.Label(main_f, text='')
-        self.file_size.place(x=_x, y=_y)
-
+    # ---------------------------------------------------------------- files
     def _select_files(self):
+        try:
+            names = fd.askopenfilenames(title=self._getTabStr('ft_btn_add'), initialdir='data/', parent=self)
+        except tk.TclError:
+            return
+        for path in names or ():
+            self.add_file(path)
+        self._change_settings()
 
-        self.attributes("-topmost", False)
-        # self.root.lower
-        filetypes = (
-            ('All files', '*.*'),
-            ('text files', '*.txt'),
-        )
+    def add_file(self, path: str):
+        if not path or any(p == path for p, _s in self._files.values()):
+            return
+        size = file_size(path)
+        if size is None:
+            show_state(self._msg, 'down', self._getTabStr('ft_send_unreadable').format(os.path.basename(path)))
+            return
+        iid = self._tree.insert('', tk.END, values=(path, get_kb_str_fm_bytes(size)))
+        self._files[iid] = (path, size)
 
-        filenames = fd.askopenfilenames(
-            title='Open files',
-            initialdir='data/',
-            filetypes=filetypes,
-            parent=self)
+    def _remove_files(self):
+        for iid in self._tree.selection():
+            self._files.pop(iid, None)
+            self._tree.delete(iid)
+        self._change_settings()
 
-        if filenames:
-            self.FileOBJ = self._new_file_obj(filenames[0])
-            if not self.FileOBJ.e:
-                self.filename.insert(tk.END, filenames[0])
-                self.filename_var.set(filenames[0])
-                self._update_file_size()
+    # ---------------------------------------------------------------- settings
+    def chosen_protocol(self) -> str:
+        value = self.protocol_var.get()
+        return self._auto_proto if value == AUTO else value
 
     def _get_wait(self) -> int:
         try:
@@ -147,65 +149,37 @@ class FileSend(tk.Toplevel):
         except (tk.TclError, ValueError):
             return 0
 
-    def _new_file_obj(self, filename: str):
-        """ the file is read (and its CRC computed) in a worker thread, not in the Tk thread """
-        return FileTransport(
-            filename=filename,
-            protocol=self.protocol_var.get(),
-            connection=self.conn,
-            tx_wait=self._get_wait(),
-            direction='TX',
-            load_async=True,
-        )
-
-    def _update_file_size(self):
-        if self.FileOBJ is not None:
-            if not self.FileOBJ.e:
-                size = self.FileOBJ.raw_data_len
-                size = size / 1024
-                text = f"{self._getTabStr('size')} {size} kb"
-                self.file_size.configure(text=text)
-            else:
-                self.file_size.configure(text='')
-        else:
-            self.file_size.configure(text='')
-
     def _change_settings(self, event=None):
-        if self.FileOBJ is not None:
-            if not self.FileOBJ.e:
-                f_n = self.filename_var.get()
-                if f_n != self.FileOBJ.param_filename:
-                    # another file typed in: load that one (the loaded data belong to the old name)
-                    self.FileOBJ = self._new_file_obj(f_n)
-                else:
-                    # not queued yet: no port thread uses this object, direct setting is safe
-                    self.FileOBJ.param_protocol = self.protocol_var.get()
-                    self.FileOBJ.param_wait = self._get_wait()
-                if not self.FileOBJ.e:
-                    self.FileOBJ.ft_init()
-        self._update_file_size()
+        total = sum(s or 0 for _p, s in self._files.values())
+        baud = ft_view.port_baud(self.conn)
+        secs = ft_view.estimate_seconds(total, baud)
+        text = self._getTabStr('ft_send_estimate').format(baud, ft_view.fmt_secs(secs)) if secs is not None \
+            else self._getTabStr('ft_send_estimate_none')
+        if self._files and self.chosen_protocol() == 'Text':
+            text += '\n' + self._getTabStr('ft_send_text_warn')
+        self._estimate.configure(text=text if self._files else '')
+        self._ok_btn.configure(state='normal' if self._files and usable(self.conn) else 'disabled')
 
-    def _chancel_btn_cmd(self):
-        if self.FileOBJ is not None:
-            del self.FileOBJ
-        self.destroy_win()
+    # ---------------------------------------------------------------- OK / cancel
+    def _new_file_obj(self, path: str):
+        return FileTransport(filename=path, protocol=self.chosen_protocol(), connection=self.conn,
+                             tx_wait=self._get_wait(), direction='TX', load_async=True)
 
     def _ok_btn_cmd(self):
-        self._change_settings()
-        if self.FileOBJ is not None:
-            if not self.FileOBJ.e:
-                # self.FileOBJ.reset_timer()
-                # PRIO 28: the queue of the connection the file object sends on (made when the window opened);
-                # was the channel shown at OK - after a channel switch the file went to the wrong queue
-                conn = self.FileOBJ.connection or None
-                if conn is not None:
-                    if self.FileOBJ not in conn.ft_queue:
-                        conn.ft_queue.append(self.FileOBJ)
+        objs = []
+        for path, _size in self._files.values():
+            ft = self._new_file_obj(path)
+            if not ft.e:
+                ft.ft_init()
+            objs.append(ft)
+        if objs:
+            self.FileOBJ = objs[-1]
+        queue_files(self.conn, objs)            # PRIO 28: the connection of the window, not the channel shown now
+        self._files.clear()
         self.destroy_win()
 
-    def destroy_win(self):
-        self._root_win.toplevel_manager.FileSend_win = None
-        self.destroy()
+    def _chancel_btn_cmd(self):
+        self.destroy_win()
 
     def tasker(self):
         pass
