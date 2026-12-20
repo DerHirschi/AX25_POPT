@@ -1,0 +1,480 @@
+"""DEV-Direwolf S1: generic external process manager (core/ext_process/manager.py).
+
+Part 1 drives the state machine with a fake Popen and a fake clock (restart
+waits, give-up, foreign instance). Part 2 starts a real fake program
+(tests/ext_process_fake.py, plain Python) - no Dire Wolf, nothing on air.
+"""
+import os
+import socket
+import sys
+import threading
+import time
+import unittest
+
+from core.ext_process import manager as m
+from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
+from core.ext_process.shutdown import ExtProcessShutdownStep
+from core.shutdown_steps import ShutdownCoordinator
+
+FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ext_process_fake.py')
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class _FakeProc:
+    _next_pid = 4000
+
+    def __init__(self, argv, **kw):
+        _FakeProc._next_pid += 1
+        self.pid = _FakeProc._next_pid
+        self.argv = argv
+        self.kw = kw
+        self.returncode = None
+        self.stdout = None
+        self.terminated = False
+        self.killed = False
+        self.term_ends = True
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.terminated = True
+        if self.term_ends:
+            self.returncode = -15
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+class _FakePopen:
+    def __init__(self):
+        self.procs = []
+        self.fail = None
+
+    def __call__(self, argv, **kw):
+        if self.fail is not None:
+            raise self.fail
+        p = _FakeProc(argv, **kw)
+        self.procs.append(p)
+        return p
+
+    @property
+    def last(self):
+        return self.procs[-1]
+
+
+class _Probe:
+    def __init__(self):
+        self.up = False
+        self.calls = 0
+
+    def __call__(self, host, port):
+        self.calls += 1
+        return self.up
+
+
+def _spec(**kw):
+    d = dict(name='dw1', argv=['/usr/bin/direwolf', '-c', '/tmp/x.conf'], profile='direwolf')
+    d.update(kw)
+    return ExtProcessSpec(**d)
+
+
+class TestSpec(unittest.TestCase):
+    def test_argv_must_be_list_of_str(self):
+        with self.assertRaises(ValueError):
+            ExtProcessSpec(name='a', argv='direwolf -c x')
+        with self.assertRaises(ValueError):
+            ExtProcessSpec(name='a', argv=[])
+        with self.assertRaises(ValueError):
+            ExtProcessSpec(name='a', argv=['x', 1])
+        with self.assertRaises(ValueError):
+            ExtProcessSpec(name='', argv=['x'])
+
+
+class TestStateMachine(unittest.TestCase):
+    def setUp(self):
+        self.clock = _Clock()
+        self.popen = _FakePopen()
+        self.probe = _Probe()
+        self.mgr = ExtProcessManager(clock=self.clock, probe=self.probe, popen=self.popen)
+        self.states = []
+        self.mgr.add_state_listener(lambda n, s: self.states.append((n, s)))
+
+    def test_popen_never_uses_shell(self):
+        self.mgr.add_instance(_spec())
+        self.mgr.start('dw1')
+        kw = self.popen.last.kw
+        self.assertIs(kw['shell'], False)
+        self.assertEqual(self.popen.last.argv, ['/usr/bin/direwolf', '-c', '/tmp/x.conf'])
+        self.assertNotIn('sudo', self.popen.last.argv)
+
+    def test_without_port_running_at_once(self):
+        self.mgr.add_instance(_spec())
+        self.assertEqual(self.mgr.start('dw1'), m.STATE_RUNNING)
+        snap = self.mgr.snapshot()[0]
+        self.assertTrue(snap['own'])
+        self.assertTrue(snap['ready'])
+        self.assertEqual(snap['pid'], self.popen.last.pid)
+
+    def test_ready_only_when_port_accepts(self):
+        self.mgr.add_instance(_spec(ready_port=10393))
+        self.assertEqual(self.mgr.start('dw1'), m.STATE_STARTING)
+        self.mgr.tick()
+        self.assertEqual(self.mgr.get_instance('dw1').state, m.STATE_STARTING)
+        self.probe.up = True
+        self.mgr.tick()
+        self.assertEqual(self.mgr.get_instance('dw1').state, m.STATE_RUNNING)
+        self.assertTrue(self.mgr.get_instance('dw1').is_ready())
+
+    def test_ready_timeout_warns_once_keeps_waiting(self):
+        inst = self.mgr.add_instance(_spec(ready_port=10393, ready_timeout=10))
+        inst.start()
+        self.clock.t += 11
+        inst.tick()
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_STARTING)
+        self.assertEqual(sum('not ready' in l for l in inst.get_log()), 1)
+
+    def test_foreign_instance_not_started(self):
+        self.probe.up = True
+        inst = self.mgr.add_instance(_spec(ready_port=10393))
+        self.assertEqual(inst.start(), m.STATE_FOREIGN)
+        self.assertEqual(self.popen.procs, [])
+        self.assertFalse(inst.is_own())
+        self.assertTrue(inst.is_ready())
+        self.assertTrue(self.mgr.wait_ready('dw1', 0))
+
+    def test_restart_backoff_and_give_up(self):
+        inst = self.mgr.add_instance(_spec())
+        inst.start()
+        waits = []
+        for i in range(m.RESTART_MAX):
+            self.popen.last.returncode = 1
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_CRASHED)
+            waits.append(round(inst.snapshot()['next_restart_in']))
+            # not before the wait has passed
+            self.clock.t += waits[-1] - 0.5
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_CRASHED)
+            self.clock.t += 0.5
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_RUNNING)
+        self.assertEqual(waits, [5, 10, 30, 60, 60])
+        self.assertEqual(len(self.popen.procs), m.RESTART_MAX + 1)
+        self.popen.last.returncode = 1
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_GIVEN_UP)
+        self.clock.t += 3600
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_GIVEN_UP)
+        self.assertEqual(inst.snapshot()['restarts'], m.RESTART_MAX)
+        # manual start leaves given_up and resets the window
+        self.assertEqual(inst.start(), m.STATE_RUNNING)
+        self.popen.last.returncode = 1
+        inst.tick()
+        self.assertEqual(round(inst.snapshot()['next_restart_in']), 5)
+
+    def test_restarts_outside_window_do_not_count(self):
+        inst = self.mgr.add_instance(_spec())
+        inst.start()
+        for _ in range(20):
+            self.popen.last.returncode = 1
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_CRASHED)
+            self.clock.t += m.RESTART_WINDOW / 4
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_RUNNING)
+
+    def test_clean_exit_no_restart(self):
+        inst = self.mgr.add_instance(_spec())
+        inst.start()
+        self.popen.last.returncode = 0
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_EXITED)
+        self.clock.t += 100
+        inst.tick()
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_restart_disabled(self):
+        inst = self.mgr.add_instance(_spec(restart=False))
+        inst.start()
+        self.popen.last.returncode = 2
+        inst.tick()
+        self.clock.t += 100
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_CRASHED)
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_restart_finds_foreign_on_port(self):
+        inst = self.mgr.add_instance(_spec(ready_port=10393))
+        inst.start()
+        self.popen.last.returncode = 1
+        inst.tick()
+        self.probe.up = True    # someone else took the port meanwhile
+        self.clock.t += 5
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_FOREIGN)
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_start_failure(self):
+        self.popen.fail = FileNotFoundError(2, 'No such file', '/usr/bin/direwolf')
+        inst = self.mgr.add_instance(_spec())
+        self.assertEqual(inst.start(), m.STATE_FAILED)
+        self.assertIn('No such file', inst.snapshot()['last_error'])
+        self.assertIn('start failed', inst.get_log()[-1])
+
+    def test_stop_terminate(self):
+        inst = self.mgr.add_instance(_spec())
+        inst.start()
+        p = self.popen.last
+        self.assertEqual(inst.stop(sleep=self.clock.sleep), m.STATE_STOPPED)
+        self.assertTrue(p.terminated)
+        self.assertFalse(p.killed)
+        self.clock.t += 100
+        inst.tick()
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_stop_kill_after_deadline(self):
+        inst = self.mgr.add_instance(_spec())
+        inst.start()
+        p = self.popen.last
+        p.term_ends = False
+        self.assertEqual(inst.stop(timeout=5, sleep=self.clock.sleep), m.STATE_STOPPED)
+        self.assertTrue(p.terminated)
+        self.assertTrue(p.killed)
+
+    def test_stop_foreign_touches_nothing(self):
+        self.probe.up = True
+        inst = self.mgr.add_instance(_spec(ready_port=10393))
+        inst.start()
+        self.assertEqual(inst.stop(sleep=self.clock.sleep), m.STATE_STOPPED)
+
+    def test_stop_while_crashed_cancels_restart(self):
+        inst = self.mgr.add_instance(_spec())
+        inst.start()
+        self.popen.last.returncode = 1
+        inst.tick()
+        inst.stop(sleep=self.clock.sleep)
+        self.clock.t += 100
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_STOPPED)
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_start_twice_no_second_process(self):
+        inst = self.mgr.add_instance(_spec())
+        inst.start()
+        inst.start()
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_shutdown_only_own(self):
+        self.mgr.add_instance(_spec(name='own'))
+        self.mgr.add_instance(_spec(name='foreign', ready_port=10394))
+        self.mgr.start('own')
+        self.probe.up = True
+        self.mgr.start('foreign')
+        own_proc = self.popen.last
+        self.assertEqual(len(self.popen.procs), 1)
+        self.mgr.shutdown(sleep=self.clock.sleep)
+        self.assertTrue(own_proc.terminated)
+        self.assertEqual({s['name']: s['state'] for s in self.mgr.snapshot()},
+                         {'own': m.STATE_STOPPED, 'foreign': m.STATE_STOPPED})
+
+    def test_shutdown_step_with_coordinator(self):
+        self.mgr.add_instance(_spec(name='a'))
+        self.mgr.add_instance(_spec(name='b'))
+        self.mgr.start('a')
+        self.mgr.start('b')
+        for p in self.popen.procs:
+            p.term_ends = False
+        coord = ShutdownCoordinator(clock=self.clock, sleep=self.clock.sleep)
+        coord.register(ExtProcessShutdownStep(self.mgr))
+        events = []
+        coord.add_listener(events.append)
+        # port reinit leaves the processes alone
+        coord.run(port_id=1)
+        self.assertFalse(any(p.terminated for p in self.popen.procs))
+        coord.run(port_id=None)
+        self.assertTrue(all(p.terminated and p.killed for p in self.popen.procs))
+        texts = [t for e in events for t in e.get('texts', [])]
+        self.assertIn('External program a', texts)
+
+    def test_autostart(self):
+        self.mgr.add_instance(_spec(name='a', autostart=True))
+        self.mgr.add_instance(_spec(name='b'))
+        self.assertEqual(self.mgr.start_autostart(), ['a'])
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_unknown_name(self):
+        self.assertIsNone(self.mgr.start('nope'))
+        self.assertIsNone(self.mgr.stop('nope'))
+        self.assertEqual(self.mgr.get_log('nope'), [])
+        self.assertFalse(self.mgr.wait_ready('nope', 0))
+        self.assertFalse(self.mgr.remove_instance('nope'))
+
+    def test_duplicate_name(self):
+        self.mgr.add_instance(_spec())
+        with self.assertRaises(ValueError):
+            self.mgr.add_instance(_spec())
+
+    def test_log_ring_buffer(self):
+        mgr = ExtProcessManager(clock=self.clock, probe=self.probe, popen=self.popen, log_lines=3)
+        inst = mgr.add_instance(_spec())
+        for i in range(10):
+            inst._add_log(f"l{i}")
+        self.assertEqual(inst.get_log(), ['l7', 'l8', 'l9'])
+        self.assertEqual(inst.get_log(2), ['l8', 'l9'])
+        self.assertEqual(inst.get_log(0), [])
+
+    def test_listener_error_does_not_break(self):
+        def bad(*_):
+            raise RuntimeError('x')
+        self.mgr.add_log_listener(bad)
+        self.mgr.add_state_listener(bad)
+        self.mgr.add_instance(_spec())
+        self.assertEqual(self.mgr.start('dw1'), m.STATE_RUNNING)
+
+
+def _free_port(start=10393):
+    for port in range(start, start + 200):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(('127.0.0.1', port))
+            return port
+        except OSError:
+            continue
+        finally:
+            s.close()
+    raise unittest.SkipTest('no free test port')
+
+
+def _wait(cond, timeout=10.0):
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < timeout:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class TestRealFakeProgram(unittest.TestCase):
+    """ Real subprocess (Python fake program), real clock """
+    def setUp(self):
+        self.mgr = ExtProcessManager()
+        self.lines = []
+        self._llock = threading.Lock()
+
+        def on_log(name, line):
+            with self._llock:
+                self.lines.append((name, line))
+        self.mgr.add_log_listener(on_log)
+
+    def tearDown(self):
+        self.mgr.shutdown(timeout=3)
+
+    def _add(self, name, *args, **kw):
+        return self.mgr.add_instance(ExtProcessSpec(name=name, argv=[sys.executable, FAKE] + list(args), **kw))
+
+    def test_start_log_ready_stop(self):
+        port = _free_port()
+        inst = self._add('fake', '--port', str(port), '--lines', '3', '--ready-delay', '0.3',
+                         ready_port=port, ready_timeout=10)
+        self.assertIn(inst.start(), (m.STATE_STARTING, m.STATE_RUNNING))
+        self.assertTrue(self.mgr.wait_ready('fake', 10))
+        self.assertEqual(inst.state, m.STATE_RUNNING)
+        self.assertTrue(_wait(lambda: any('Ready to accept' in l for l in inst.get_log())))
+        log = inst.get_log()
+        self.assertIn('Fake TNC version 0.1', log)
+        self.assertIn('line 2', log)
+        with self._llock:
+            self.assertTrue(any(n == 'fake' and l == 'line 0' for n, l in self.lines))
+        pid = inst.get_pid()
+        self.assertTrue(pid)
+        self.assertEqual(inst.stop(timeout=5), m.STATE_STOPPED)
+        self.assertFalse(tcp_alive(port))
+
+    def test_argv_passed_verbatim_no_shell(self):
+        inst = self._add('argv', '--argv-dump', '--', 'a b', '$HOME', ';', 'echo', 'x')
+        inst.start()
+        self.assertTrue(_wait(lambda: any(l.startswith('ARGV') for l in inst.get_log())))
+        line = [l for l in inst.get_log() if l.startswith('ARGV')][0]
+        self.assertIn('a b|$HOME|;|echo|x', line)
+
+    def test_crash_detected_and_restart_scheduled(self):
+        inst = self._add('crash', '--exit-after', '0.1', '--rc', '3')
+        inst.start()
+        self.assertTrue(_wait(lambda: (inst.tick() or inst.state) == m.STATE_CRASHED))
+        snap = inst.snapshot()
+        self.assertEqual(snap['last_rc'], 3)
+        self.assertGreater(snap['next_restart_in'], 4)
+
+    def test_kill_when_term_ignored(self):
+        if os.name == 'nt':
+            self.skipTest('SIGTERM semantics')
+        inst = self._add('stubborn', '--ignore-term', '--lines', '1')
+        inst.start()
+        self.assertTrue(_wait(lambda: 'line 0' in inst.get_log()))
+        t0 = time.monotonic()
+        self.assertEqual(inst.stop(timeout=1.0), m.STATE_STOPPED)
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(inst.snapshot()['last_rc'], -9)
+
+    def test_foreign_port_in_use(self):
+        port = _free_port()
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(('127.0.0.1', port))
+        srv.listen(1)
+        try:
+            inst = self._add('dup', '--port', str(port), ready_port=port)
+            self.assertEqual(inst.start(), m.STATE_FOREIGN)
+            self.assertIsNone(inst.get_pid())
+        finally:
+            srv.close()
+
+    def test_missing_program(self):
+        inst = self.mgr.add_instance(ExtProcessSpec(
+            name='missing', argv=[os.path.join(os.path.dirname(FAKE), 'no_such_program_xyz')]))
+        self.assertEqual(inst.start(), m.STATE_FAILED)
+
+    def test_supervisor_thread_restarts(self):
+        inst = self._add('sv', '--exit-after', '0.1', '--rc', '1')
+        old = m.RESTART_BACKOFF
+        m.RESTART_BACKOFF = (0.2, 0.2, 0.2, 0.2)
+        try:
+            inst.start()
+            self.mgr.start_supervisor(interval=0.05)
+            self.assertTrue(_wait(lambda: inst.snapshot()['restarts'] >= 2, timeout=15))
+        finally:
+            m.RESTART_BACKOFF = old
+            self.mgr.stop_supervisor()
+
+
+def tcp_alive(port):
+    return m.tcp_probe('127.0.0.1', port, timeout=0.3)
+
+
+class TestNoTk(unittest.TestCase):
+    def test_module_has_no_gui_imports(self):
+        import core.ext_process.manager as mod
+        src = open(mod.__file__, encoding='utf-8').read()
+        for bad in ('tkinter', 'gui.', 'matplotlib'):
+            self.assertNotIn(bad, src)
+
+
+if __name__ == '__main__':
+    unittest.main()
