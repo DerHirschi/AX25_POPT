@@ -16,6 +16,16 @@ Neu:
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
+- GPIO: Die Aufgaben der GPIO-Funktionen stauten sich ohne GUI ab 3 Pins (mit GUI ab 6) in einer
+  Warteschlange ohne Grenze. Folgen waren wachsende Verzögerung und wachsender Speicher. Jetzt wartet je Pin
+  höchstens eine Aufgabe.
+- GPIO: Ein Lese- oder Schreibfehler am Pin erzeugte statt einer Logzeile einen TypeError. Jetzt wird
+  er geloggt und die Funktion des Pins angehalten.
+- GPIO: Beim Beenden gehen Ausgänge auf ihren Ruhewert („aus“ gemäß Polarität). Vorher
+  blieb z. B. ein Alarm-Relais nach dem Programmende an. Die Pin-Option reset_on_close=False behält
+  den letzten Zustand.
+- GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
+  beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

@@ -86,7 +86,7 @@ class GPIO_DefaultFNC_OUT:
         try:
             ret = self._gpio.get_pin_val(self._pin)
         except IOError as e:
-            logger.error(self._logTag + e)
+            logger.error(f"{self._logTag}{e}")
             self._e = True
             return None
         if ret is None:
@@ -106,7 +106,7 @@ class GPIO_DefaultFNC_OUT:
         try:
             ret = self._gpio.set_pin_val(self._pin, val)
         except IOError as e:
-            logger.error(self._logTag + e)
+            logger.error(f"{self._logTag}{e}")
             self._e = True
             return None
         if not ret:
@@ -260,7 +260,7 @@ class GPIO_DefaultFNC_IN:
         try:
             ret = self._gpio.get_pin_val(self._pin)
         except IOError as e:
-            logger.error(self._logTag + e)
+            logger.error(f"{self._logTag}{e}")
             self._e = True
             return None
         if ret is None:
