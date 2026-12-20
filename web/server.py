@@ -40,6 +40,9 @@ from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
 REAPER_INTERVAL = 0.2
 SECURITY_CHECK_INTERVAL = 5.0     # seconds between two checks of security.enabled
+FIRST_BYTE_TIMEOUT = 5.0          # seconds from accept to the first byte (R20b W-S2); head_timeout caps it
+SILENT_PER_IP = 2                 # connections of one IP that have not sent a byte yet (R20b W-S2)
+SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')
 
@@ -48,10 +51,13 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 
 
 def _accepts_gzip(value) -> bool:
-    """ Accept-Encoding allows gzip (q=0 means NO, RFC 9110 12.5.3). """
+    """ Accept-Encoding allows gzip (q=0 means NO, RFC 9110 12.5.3). An explicit gzip entry wins over
+    '*' wherever it stands ('*;q=0, gzip' = gzip yes, R20b W-N7). """
+    found = {}
     for part in str(value or '').lower().split(','):
         name, _, params = part.strip().partition(';')
-        if name.strip() not in ('gzip', '*'):
+        name = name.strip()
+        if name not in ('gzip', '*') or name in found:
             continue
         q = 1.0
         for param in params.split(';'):
@@ -61,13 +67,15 @@ def _accepts_gzip(value) -> bool:
                     q = float(val)
                 except ValueError:
                     q = 0.0
-        return q > 0
-    return False
+        found[name] = q > 0
+    if 'gzip' in found:
+        return found['gzip']
+    return found.get('*', False)
 
 
 class ConnState:
     """ One TCP connection; the reaper thread closes it when a deadline is over. """
-    __slots__ = ('peer_ip', 'sock', 'deadline', 'timed_out', 'phase')
+    __slots__ = ('peer_ip', 'sock', 'deadline', 'timed_out', 'phase', 'accepted', 'idle_since')
 
     def __init__(self, peer_ip: str, sock):
         self.peer_ip = peer_ip
@@ -75,6 +83,8 @@ class ConnState:
         self.deadline = 0.0
         self.timed_out = False
         self.phase = ''
+        self.accepted = 0.0
+        self.idle_since = 0.0
 
 
 def _norm_ip(ip: str) -> str:
@@ -122,12 +132,38 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             self.listener.security.bad_request(peer, 'not_proxy')
             return False
         with self._conn_lock:
-            if len(self._conns) >= cfg['max_conn']:
+            if not cfg['behind_proxy'] and self._per_ip.get(peer, 0) >= cfg['max_conn_ip'] \
+                    and not self._drop_idle(peer):
                 return False
-            if not cfg['behind_proxy'] and self._per_ip.get(peer, 0) >= cfg['max_conn_ip']:
+            if len(self._conns) >= cfg['max_conn'] and not self._drop_idle():
                 return False
-            self._conns[request] = ConnState(peer, request)
+            # silent sockets of one IP: a few (browser pre-connect), never all slots of the IP (W-S2)
+            silent = sum(1 for st in self._conns.values() if st.peer_ip == peer and st.phase == 'first')
+            if silent >= SILENT_PER_IP:
+                return False
+            state = ConnState(peer, request)
+            # the first byte must come soon after the accept (R20b W-S2): a silent socket gets no slot for long
+            state.accepted = time.monotonic()
+            state.deadline = state.accepted + min(FIRST_BYTE_TIMEOUT, cfg['head_timeout'])
+            state.phase = 'first'
+            self._conns[request] = state
             self._per_ip[peer] = self._per_ip.get(peer, 0) + 1
+        return True
+
+    def _drop_idle(self, peer: str = '') -> bool:
+        """ Listener (or the IP of peer) full: end the longest idle keep-alive connection (between two
+        requests) so a new connection gets its slot; nothing is lost, the browser opens a new one.
+        A silent or slow connection is never idle - it ends by its deadline. Lock held. """
+        idle = [st for st in self._conns.values()
+                if st.phase == 'idle' and not st.timed_out and (not peer or st.peer_ip == peer)]
+        if not idle:
+            return False
+        state = min(idle, key=lambda st: st.idle_since)
+        state.timed_out = True
+        try:
+            state.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         return True
 
     def enter_client(self, ip: str) -> bool:
@@ -164,7 +200,8 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         sock = request
         ctx = self.listener.ssl_ctx
         if ctx is not None:
-            state.deadline = time.monotonic() + self.listener.cfg['head_timeout']
+            # until the first byte the socket stays 'first' with the accept deadline: silent TLS sockets
+            # get the same 5 s and count for SILENT_PER_IP like on a plain port (R21c W-S2)
             if not self._tls_first_bytes(request, state):
                 return
             try:
@@ -194,6 +231,12 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             return False
         if not first or state.timed_out:
             return False
+        with self._conn_lock:
+            if state.timed_out:
+                return False
+            # a byte came: the handshake (or the probe) gets head_timeout counted from the accept
+            state.phase = 'head'
+            state.deadline = (state.accepted or time.monotonic()) + self.listener.cfg['head_timeout']
         if first[0] == 0x16:
             return True
         try:
@@ -216,7 +259,7 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                     state.timed_out = True
                     expired.append(state)
         for state in expired:
-            if state.phase in ('head', ''):
+            if state.phase in ('head', 'first', ''):
                 self.listener.security.slow_client(state.peer_ip)
             try:
                 state.sock.shutdown(socket.SHUT_RDWR)
@@ -290,16 +333,26 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         cfg = listener.cfg
         st = self.st
         self.close_connection = True
-        st.deadline = 0.0
-        st.phase = 'idle'
+        now = time.monotonic()
+        if self.first_checked:              # keep-alive: idle until the next request (socket timeout)
+            st.deadline = 0.0
+            st.phase = 'idle'
+            st.idle_since = now
+        else:                               # first request: the accept deadline runs (W-S2)
+            if not st.deadline:             # TLS: handshake done, the head gets head_timeout from here
+                st.deadline = now + min(FIRST_BYTE_TIMEOUT, cfg['head_timeout'])
+            st.phase = 'first'
         try:
-            first = self.rfile.peek(1)          # keep-alive idle: socket timeout
+            first = self.rfile.peek(1)
         except (OSError, ValueError):
             return
         if not first or st.timed_out:
             return
+        if not listener.security_on:        # switched off at run time: keep-alive ends too (R20b W-N1)
+            return
         st.phase = 'head'
-        st.deadline = time.monotonic() + cfg['head_timeout']
+        st.deadline = (st.accepted if not self.first_checked and st.accepted and not listener.ssl_ctx
+                       else time.monotonic()) + cfg['head_timeout']
         if not self.first_checked:
             self.first_checked = True
             try:
@@ -368,7 +421,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             return
 
         body = b''
-        if self.headers.get('Transfer-Encoding'):
+        if self.headers.get('Transfer-Encoding') is not None:      # also an empty one (R20b W-N2)
             self._refuse(501, 'chunked', rx=rx)
             return
         length_raw = self.headers.get('Content-Length')
@@ -399,9 +452,12 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         req = Request(method, url.path, url.query, self.headers, body, self.ip, listener.area)
         try:
             resp = listener.dispatch(req)
-        except Exception:
-            logger.error(f'Web {listener.security.service}: handler error {method} {url.path}', exc_info=True)
-            resp = error_response(500)
+        except Exception as ex:
+            # one line, no traceback flood; counted by the security system as http_bad 'internal' (R20b W-S1)
+            logger.error(f'Web {listener.security.service}: handler error {method} {url.path[:80]}: '
+                         f'{ex.__class__.__name__}')
+            logger.debug('Web handler error', exc_info=True)
+            resp = error_response(500, 'internal')
         if resp.reason:
             listener.security.bad_request(self.ip, resp.reason)
         self.close_connection = not keep_alive or resp.status >= 400 and resp.status not in (401, 403, 404, 405)
@@ -464,6 +520,7 @@ class WebListener:
         self._running = threading.Event()
         self._allowed_hosts = set()
         self.security_on = False            # real security system with enabled = True (R18 S4)
+        self.account_check = None          # callable(user) -> bool, set by the area API (W-N5)
         self._security_checked = 0.0
         self.security_headers = [
             f'Content-Security-Policy: {CSP}',
@@ -472,7 +529,7 @@ class WebListener:
             'X-Frame-Options: DENY',
             'Cross-Origin-Opener-Policy: same-origin',
             'Cross-Origin-Resource-Policy: same-origin',
-            'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+            'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
         ]
         if uses_tls(self.cfg):
             self.security_headers.append('Strict-Transport-Security: max-age=31536000')
@@ -626,9 +683,30 @@ class WebListener:
             return error_response(403, 'csrf')
         if route.auth and (req.session is None or not req.session.user):
             return error_response(401)
+        if route.auth and not self._session_still_valid(req):
+            self.sessions.drop(req.cookie)
+            return error_response(401)
         if route.role and req.session.role != route.role:
             return error_response(403)
         return route.fn(req)
+
+    def _session_still_valid(self, req: Request) -> bool:
+        """ A logged-in session ends when the account is blocked or switched off (R20b W-N5): the API of
+        the area sets account_check(user) -> bool; it runs at most every SESSION_RECHECK seconds. """
+        check = self.account_check
+        sess = req.session
+        if check is None:
+            return True
+        now = time.monotonic()
+        if now - sess.data.get('checked', 0.0) < SESSION_RECHECK:
+            return True
+        try:
+            ok = check(sess.user) is True
+        except Exception:
+            ok = False              # fail closed
+        if ok:
+            sess.data['checked'] = now
+        return ok
 
     def _static(self, req: Request) -> Response:
         item = self.static[req.path]

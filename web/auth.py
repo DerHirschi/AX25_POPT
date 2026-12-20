@@ -35,6 +35,9 @@ BACKOFF_BASE = 30.0             # first wait (seconds), doubled per further fail
 BACKOFF_MAX = 15 * 60.0
 BACKOFF_FORGET = 60 * 60.0      # a call without failures for this long starts again at 0
 BACKOFF_MAX_ENTRIES = 10000
+IP_FREE = 20                    # failed logins of one client IP without wait (many users behind one NAT)
+IP_BASE = 10.0
+IP_MAX = 5 * 60.0
 
 STATE_PENDING = 'pending'       # registered in the browser, radio confirmation missing
 STATE_LIMITED = 'limited'       # confirmed, waits for the sysop (read only)
@@ -42,6 +45,7 @@ STATE_FULL = 'full'
 STATE_OFF = 'off'
 WEB_STATES = (STATE_PENDING, STATE_LIMITED, STATE_FULL, STATE_OFF)
 LOGIN_STATES = (STATE_LIMITED, STATE_FULL)
+WRITABLE_FIELDS = frozenset(('web_pw_hash', 'web_state', 'web_pw_set'))
 
 _DUMMY_SALT = b'PoPT-web-dummy-salt'
 _BASE_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$')
@@ -59,8 +63,21 @@ def base_call(call) -> str:
     return call if _BASE_CALL_RE.match(call) else ''
 
 
+def encodable(text) -> bool:
+    """ str that is valid UTF-8 (a lone surrogate from JSON is not, R20b W-S1). """
+    if not isinstance(text, str):
+        return False
+    try:
+        text.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def check_web_password(call: str, password: str) -> str:
     """ '' if the password may be set, else an error key (the page translates it). """
+    if isinstance(password, str) and not encodable(password):
+        return 'web_pw_chars'
     err = check_password_rules(password)
     if err:
         return err.replace('tn_', 'web_')
@@ -81,10 +98,16 @@ def dummy_verify(password='') -> bool:
 
 
 def verify_web_password(password, stored) -> bool:
-    """ Like telnet_auth.verify_password, but an invalid/missing hash costs the web iterations. """
-    if not isinstance(password, str) or parse_hash(stored) is None:
+    """ Like telnet_auth.verify_password, but an invalid/missing hash costs the web iterations, and a
+    password that is no valid UTF-8 counts as wrong after the same work (R20b W-S1). Never raises. """
+    if not encodable(password):
+        return dummy_verify('')
+    if parse_hash(stored) is None:
         return dummy_verify(password)
-    return verify_password(password, stored)
+    try:
+        return verify_password(password, stored)
+    except Exception:
+        return dummy_verify('')
 
 
 class LoginBackoff:
@@ -188,7 +211,7 @@ class Account:
 
 
 class UserDBAccounts:
-    """ Accounts from the user DB (read only here). Field names agreed with DEV-UserDB
+    """ Accounts from the user DB; writes only the web fields (W2, register.py). Field names agreed with DEV-UserDB
     (USERDB>WEB-1/-2: web_pw_hash, web_state, gui_role). Blocked: UserDB.rights_manager.is_blocked
     (feature/userdb@48044140); until that is merged the same check runs here. """
 
@@ -226,6 +249,69 @@ class UserDBAccounts:
                 return True
         return bool(getattr(entry, 'blocked', False))
 
+    def state(self, call: str):
+        """ -> (web_state as stored, blocked) or None if the call is not in the user DB. """
+        call = base_call(call)
+        if not call:
+            return None
+        try:
+            entry = self._db().get_entry(call, add_new=False)
+        except Exception:
+            return None
+        if not entry:
+            return None
+        return str(getattr(entry, 'web_state', '') or ''), self.is_blocked(call, entry)
+
+    def write(self, call: str, add_new: bool = False, **fields) -> bool:
+        """ Sets web fields of the user DB entry and saves (W2). Only the fields of the web account. """
+        call = base_call(call)
+        if not call or not fields or any(key not in WRITABLE_FIELDS for key in fields):
+            return False
+        db = self._db()
+        try:
+            lock = getattr(db, '_lock', None)
+            if lock is not None:
+                with lock:
+                    entry = db.get_entry(call, add_new=add_new)
+                    if not entry:
+                        return False
+                    for key, value in fields.items():
+                        setattr(entry, key, value)
+            else:
+                entry = db.get_entry(call, add_new=add_new)
+                if not entry:
+                    return False
+                for key, value in fields.items():
+                    setattr(entry, key, value)
+            db.save_data()
+        except Exception:
+            return False
+        return True
+
+    def list_accounts(self) -> list:
+        """ For the sysop (WEBUSER, GUI): every entry with a web account, sorted by call.
+        -> [{'call', 'state', 'pw_set', 'blocked'}]; never the hash. """
+        db = self._db()
+        lock = getattr(db, '_lock', None)
+        entries = getattr(db, 'db', None)
+        if not isinstance(entries, dict):
+            return []
+        if lock is not None:
+            with lock:
+                items = list(entries.items())
+        else:
+            items = list(entries.items())
+        ret = []
+        for key, entry in items:
+            state = str(getattr(entry, 'web_state', '') or '')
+            call = base_call(key)
+            if not state or not call or call != str(key).upper():
+                continue
+            ret.append({'call': call, 'state': state, 'pw_set': str(getattr(entry, 'web_pw_set', '') or ''),
+                        'blocked': self.is_blocked(call, entry)})
+        ret.sort(key=lambda x: x['call'])
+        return ret
+
     def lookup(self, call: str):
         call = base_call(call)
         if not call:
@@ -253,7 +339,10 @@ class WebAuth:
         self.accounts = accounts
         self.security = security
         self.backoff = LoginBackoff(clock=clock)
+        # per client IP (R20b W-N4): generous, only against one source keeping both hash slots busy
+        self.ip_backoff = LoginBackoff(free=IP_FREE, base=IP_BASE, maximum=IP_MAX, clock=clock)
         self._slots = threading.BoundedSemaphore(max_parallel)
+        self.slots = self._slots        # shared with the registration (register.py): one PBKDF2 budget
         self._wait_slot = float(wait_slot)
         self._attempts = {}
         self._lock = threading.Lock()
@@ -261,14 +350,20 @@ class WebAuth:
     def login(self, call_raw, password, ip: str):
         """ -> (RESULT_OK | RESULT_FAIL | RESULT_BUSY, Account | None) """
         call = base_call(call_raw)
+        if not call:
+            # no call at all: answered without a hash (it tells nothing about accounts) - W-N4
+            self.security.login_fail(ip, '', 'bad_call', attempt=0)
+            self.ip_backoff.fail(ip)
+            return RESULT_FAIL, None
+        if self.ip_backoff.wait(ip) > 0:
+            self.security.login_fail(ip, call, 'ip_wait', attempt=0)
+            return RESULT_FAIL, None
         if not self._slots.acquire(timeout=self._wait_slot):
             return RESULT_BUSY, None
         try:
             account = None
             reason = ''
-            if not call:
-                reason = 'bad_call'
-            elif self.backoff.wait(call) > 0:
+            if self.backoff.wait(call) > 0:
                 reason = 'call_wait'
             else:
                 account = self.accounts.lookup(call)
@@ -285,8 +380,9 @@ class WebAuth:
         if reason:
             attempt = self._count(call)
             self.security.login_fail(ip, call, reason, attempt=attempt)
-            if call and reason != 'call_wait':
+            if reason != 'call_wait':
                 self.backoff.fail(call)
+            self.ip_backoff.fail(ip)
             return RESULT_FAIL, None
         self._reset(call)
         self.backoff.ok(call)
