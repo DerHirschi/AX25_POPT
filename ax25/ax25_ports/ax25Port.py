@@ -196,6 +196,20 @@ class AX25Port(object):
         """ Internal TXD. Not Kiss TXD """
         self._TXD = time.time() + self._port_cfg.get('parm_TXD', 400) / 1000
 
+    def _set_rx_TXD(self):
+        """ After RX: TX and digi TX wait. In a port group on ALL members, it is one channel (B7):
+        before, RX on the secondary did not delay the primary, which sends for the whole group """
+        self._set_TXD()
+        self._set_digi_TXD()
+        prim = getattr(self, 'dualPort_primaryPort', None)
+        sec = getattr(self, 'dualPort_secondaryPort', None)
+        if not (getattr(self, 'dualPort_cfg', None) and prim and sec):
+            return
+        for port in (prim, sec):
+            if port is not self:
+                port._set_TXD()
+                port._set_digi_TXD()
+
     def _set_digi_TXD(self):
         """ Internal TXD. Not Kiss TXD """
         self._digi_TXD = time.time() + self._parm_digi_TXD / 1000
@@ -797,8 +811,7 @@ class AX25Port(object):
             self.multi_ch_tnc.multi_ch_rx(buf)
             return
 
-        self._set_TXD()
-        self._set_digi_TXD()
+        self._set_rx_TXD()
         ax25frame = AX25Frame()
         try:
             ax25frame.decode_ax25frame(buf.raw_data)

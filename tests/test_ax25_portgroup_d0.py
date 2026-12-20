@@ -36,6 +36,9 @@ def make_port(pid):
     p.sent = []
     p.tx_out = lambda fr, ch=0, p=p: p.sent.append(bytes(fr.data_bytes))
     p.is_multi_ch_slave = lambda: False
+    p._port_cfg = {'parm_TXD': 400 + 100 * pid}
+    p._parm_digi_TXD = 1600
+    p._TXD = p._digi_TXD = 0.0
     p.dualPort_lastRX = b''                 # old field (before D0), only for the comparison run
     p.dualPort_seen = OrderedDict()
     p.dualPort_lock = threading.Lock()
@@ -167,6 +170,23 @@ class TestEchoFilter(GroupCase):
         self.tx(self.prim, a)
         self.rx(self.sec, a, 4.5)
         self.assertEqual(len(self.handled), 1)
+
+
+
+class TestGroupTxd(GroupCase):
+    def test_b7_rx_on_secondary_delays_primary(self):
+        """ B7: before, only the receiving port waited; the primary (which sends) could key at once """
+        self.sec._set_rx_TXD()
+        now = self.clock.now
+        self.assertAlmostEqual(self.prim._TXD, now + 0.5)          # primary's own parm_TXD
+        self.assertAlmostEqual(self.sec._TXD, now + 0.6)
+        self.assertAlmostEqual(self.prim._digi_TXD, now + 1.6)
+
+    def test_single_port_unchanged(self):
+        alone = make_port(3)
+        alone._set_rx_TXD()
+        self.assertAlmostEqual(alone._TXD, self.clock.now + 0.7)
+        self.assertEqual(self.prim._TXD, 0.0)
 
 
 if __name__ == '__main__':
