@@ -184,13 +184,11 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self._set('pipe_cfgs.0-MD2XXX', new_pipe)['status'], 'error')
         self.assertEqual(self.cfg.get_pipe_CFG()['0-MD1XXX']['pipe_parm_pipe_rx'], '/tmp/x/rx')
 
-    def test_filetransfer_rx_dir_refused(self):
-        # ft_cfg comes with feature/filetransfer; the rule must already hold
-        self.assertIsNotNone(prpAdminMod_config.local_only_reason('ft_cfg.rx_dir', '/home/u/.ssh', {}))
-        self.assertIsNotNone(prpAdminMod_config.local_only_reason('ft_cfg', {'rx_dir': '/home/u/.ssh'},
-                                                                  {'rx_dir': 'data/ft'}))
-        self.assertIsNone(prpAdminMod_config.local_only_reason('ft_cfg', {'rx_dir': 'data/ft', 'x': 1},
-                                                               {'rx_dir': 'data/ft'}))
+    def test_filetransfer_settings_never_writable(self):
+        # KOORDINATION>PRP-30 (CONFIG-32): ft_cfg is wholly local - also with rx_dir under data/
+        for key, value in (('ft_cfg', {'rx_dir': 'data/ft', 'x': 1}), ('ft_cfg.rx_dir', 'data/ft'),
+                           ('ft_cfg.rx_dir', '/home/u/.ssh'), ('ft_cfg.x', 1)):
+            self.assertIn('not writable remotely', prpAdminMod_config.protected_cfg_reason(key), key)
 
 
     # -- CONFIG>PRP-2: external programs, database, secrets ------------------------

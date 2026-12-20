@@ -147,9 +147,10 @@ class LocalListsTest(TmpDataDirMixin, unittest.TestCase):
             self.assertIn('not writable remotely', self._refused(key, value), key)
 
     def test_same_list_as_the_central_one(self):
-        if prpAdminMod_config.LOCAL_ONLY_SECTIONS is None:
-            self.skipTest('cfg.schema (DEV-Config) not in this branch yet')
-        self.assertTrue(set(prpAdminMod_config.LOCAL_ONLY_SECTIONS) <= prpAdminMod_config._PROTECTED_TOP_KEYS)
+        from cfg.schema import LOCAL_ONLY_SECTIONS
+        self.assertEqual(prpAdminMod_config._PROTECTED_TOP_KEYS, frozenset(LOCAL_ONLY_SECTIONS))
+        for section in LOCAL_ONLY_SECTIONS:
+            self.assertIn('not writable remotely', self._refused(section, {}), section)
 
     # -- block list -----------------------------------------------------------------------------
     def test_block_list_writable_but_not_against_own_calls(self):

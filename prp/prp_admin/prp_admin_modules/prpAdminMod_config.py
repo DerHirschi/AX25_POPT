@@ -8,6 +8,7 @@ from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import CFG_data_path, CFG_usertxt_path
 from fnc.ax25_fnc import validate_ax25Call
+from cfg.schema import LOCAL_ONLY_SECTIONS, remote_write_refused
 from fnc.file_fnc import get_str_fm_file
 from .prpAdminMod_Base import PRPAdminModuleBase
 from .. import cfg_apply
@@ -43,9 +44,9 @@ _RESETTABLE_KEYS = frozenset({
 # L17 (DEV-Rechte, KOORDINATION>PRP-24): routing (node, links, L3/L4 rights) and the station configs
 # (own calls, CLI type, texts, passwords) - local only. The port block lists stay writable after login
 # (KOORDINATION>PRP-25), but never against our own calls (cfg_apply.check_section).
-_PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights',
-                                 'ext_process', 'db_cfg', 'db_maint_cfg', 'security', 'web',
-                                 'routing', 'stat_cfgs'})
+# ft_cfg (KOORDINATION>CONFIG-32): file transfer settings (reception rule, rx_dir, file area) local only.
+# One list, kept by DEV-Config (KOORDINATION>CONFIG-31, >PRP-30): cfg/schema LOCAL_ONLY_SECTIONS.
+_PROTECTED_TOP_KEYS = frozenset(LOCAL_ONLY_SECTIONS)
 
 # Sections a remote admin reads only partly: {key: fields kept per area}. 'web' (WEB>PRP-1): only
 # enabled/port of each area (bbs/sys), no host, TLS paths or proxy settings.
@@ -64,22 +65,12 @@ def remote_view(key: str, value):
 _PROTECTED_PRP_PREFIX = 'admin_run_cmd'
 
 
-try:
-    # KOORDINATION>CONFIG-31 / CONFIG>PRP-5: the central list of local-only sections (DEV-Config)
-    from cfg.schema import LOCAL_ONLY_SECTIONS, remote_write_refused
-except ImportError:              # before the merge with feature/config: _PROTECTED_TOP_KEYS (same list)
-    LOCAL_ONLY_SECTIONS, remote_write_refused = None, None
-
-
 def protected_cfg_reason(key: str):
     """ -> None if a remote SET of key is allowed, else the reason """
     parts = str(key).split('.')
-    if remote_write_refused is not None:
-        reason = remote_write_refused(key)
-        if reason:
-            return reason
-    if parts[0] in _PROTECTED_TOP_KEYS:          # also kept after the merge: second line
-        return f"'{parts[0]}' is not writable remotely"
+    reason = remote_write_refused(key)
+    if reason:
+        return reason
     if parts[0] == 'prp_cfg' and len(parts) > 1 and parts[1].startswith(_PROTECTED_PRP_PREFIX):
         return f"'{parts[1]}' is not writable remotely (RUN_COMMAND is enabled locally only)"
     return None
@@ -91,7 +82,7 @@ def protected_cfg_reason(key: str):
 # Refused as a path and inside a whole section, if the value differs from the local one.
 _LOCAL_ONLY_FIELDS = {
     'pipe_cfgs': frozenset({'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_c_address'}),
-    'ft_cfg':    frozenset({'rx_dir'}),
+    # (ft_cfg: the whole section is local only, CONFIG>PRP-6)
     # port_cfgs: binding to an external program, and (decision DEV-Koordination on SECURITY>PRP-3 KANN 2)
     # everything that names the device/address or decides whether the port works at all - remotely
     # only with the access port protection and rollback (PRIO 17 P3), until then local only.
