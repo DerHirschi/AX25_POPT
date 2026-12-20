@@ -51,6 +51,33 @@ class SlowBackend(FakeBackend):
         time.sleep(self.delay)
         return FakeBackend.read_many(self, pins)
 
+    def setup(self, pin, dir_in, level=None):
+        self.threads.add(threading.current_thread().name)
+        time.sleep(self.delay)
+        return FakeBackend.setup(self, pin, dir_in, level)
+
+    def release(self, pin):
+        self.threads.add(threading.current_thread().name)
+        return FakeBackend.release(self, pin)
+
+
+class HangingBackend(FakeBackend):
+    """ the first write to `pin` hangs until self.go is set (pinctrl that does not return) """
+
+    def __init__(self, pin, **kw):
+        FakeBackend.__init__(self, **kw)
+        self.hang_pin = pin
+        self.go = threading.Event()
+        self.hanging = threading.Event()
+        self._hung = False
+
+    def write(self, pin, level):
+        if pin == self.hang_pin and not self._hung and threading.current_thread().name == 'poptGPIO_hw':
+            self._hung = True
+            self.hanging.set()
+            self.go.wait(10)
+        return FakeBackend.write(self, pin, level)
+
 
 class PortHandlerStub:
     def __init__(self, connections=None):
@@ -218,10 +245,11 @@ class SelectTest(unittest.TestCase):
     def test_first_available(self):
         be, text = gb.select_backend((self._cls('pinctrl', False), self._cls('sysfs', True)))
         self.assertEqual(be.name, 'sysfs')
-        self.assertEqual(text, 'backend=sysfs (gpiod/gpiochip: S2, pinctrl: not available)')
+        self.assertEqual(text, 'backend=sysfs (pinctrl: not available)')
 
     def test_order_pinctrl_first(self):
-        self.assertEqual(gb.BACKENDS, (gb.PinctrlBackend, gb.SysfsBackend))
+        self.assertEqual(gb.BACKENDS, (gb.PinctrlBackend, gb.SysfsBackend))     # the old ways, last (S2)
+        self.assertEqual(gb.default_backends()[-2:], gb.BACKENDS)
         be, _text = gb.select_backend((self._cls('pinctrl', True), self._cls('sysfs', True)))
         self.assertEqual(be.name, 'pinctrl')
 
@@ -251,6 +279,7 @@ class WorkerTest(unittest.TestCase):
         w = self.make(be)
         self.assertTrue(w.setup_pin(17, False, False))
         w.start()
+        be.threads.clear()                               # setup before the start runs in the caller
         t = time.monotonic()
         self.assertTrue(w.write(17, True))
         self.assertLess(time.monotonic() - t, 0.05)
@@ -313,12 +342,21 @@ class WorkerTest(unittest.TestCase):
 
     def test_thread_survives_errors(self):
         be = FakeBackend()
-        be.read_many = MagicMock(side_effect=RuntimeError('bus'))
+        polls = []
+        ten_polls = threading.Event()
+
+        def failing_read(pins):
+            polls.append(1)
+            if len(polls) >= 10:
+                ten_polls.set()
+            raise RuntimeError('bus')
+        be.read_many = failing_read
         w = self.make(be, poll=0.01)
         w.setup_pin(17, False, False)
         with self.assertLogs(logger, level='ERROR') as logs:
             w.start()
-            time.sleep(0.1)                              # ~10 failing polls
+            # wait for an event, not a fixed time (review R19: flaky under load in the full suite)
+            self.assertTrue(ten_polls.wait(10.0), 'hardware thread did not poll 10 times')
         self.assertEqual(len(logs.output), 1)            # throttled: no log flood
         self.assertTrue(w.is_running())
         self.assertTrue(w.write(17, True))
@@ -411,14 +449,184 @@ class MainTest(unittest.TestCase):
         self.assertFalse(gpio._worker.is_running())
         self.assertIn(('release', 17), be.calls)
 
-    def test_reinit_restarts_thread(self):
+    def test_reinit_one_worker(self):
         be = FakeBackend()
         gpio = self.make_gpio(gpio_conf(pin(17)), be)
-        old = gpio._worker
+        worker = gpio._worker
         gpio.reinit_gpio()
-        self.assertFalse(old.is_running())
-        self.assertTrue(gpio._worker.is_running())
+        gpio.gpio_tasker()
+        self.assertIs(gpio._worker, worker)
+        self.assertTrue(worker.is_running())
         self.assertTrue(gpio.set_pin_val(17, True))
+        self.assertTrue(worker.flush())
+        self.assertTrue(be.level[17])
+
+
+class ShutdownTest(unittest.TestCase):
+    """ review R18 S3: the rest values are set for sure, also if the hardware thread hangs """
+
+    def setUp(self):
+        p = patch('poptGPIO.gpio_worker.CMD_TIMEOUT', 0.05)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_rest_value_even_if_thread_hangs(self):
+        be = HangingBackend(17)
+        self.addCleanup(be.go.set)
+        w = GpioWorker(be, poll_interval=60)
+        w.setup_pin(17, False, False)
+        w.setup_pin(18, False, False)
+        w.start()
+        w.write(17, True)                                # this write hangs in the thread
+        self.assertTrue(be.hanging.wait(2))
+        w.write(18, True)                                # queued behind it
+        t = time.monotonic()
+        with self.assertLogs(logger, level='ERROR') as logs:
+            self.assertTrue(w.shutdown({17: False, 18: False}))
+        self.assertLess(time.monotonic() - t, 2.5)
+        self.assertTrue(any('did not end' in line for line in logs.output))
+        self.assertFalse(be.level[17])                   # relay off although the thread hangs
+        self.assertFalse(be.level[18])
+        self.assertEqual(w._pending, {})                 # NIT: no pin blocked from polling
+
+    def test_rest_value_wins_over_queued_writes(self):
+        be = SlowBackend(delay=0.02)
+        w = GpioWorker(be, poll_interval=60)
+        w.setup_pin(17, False, False)
+        w.start()
+        for _ in range(20):
+            w.write(17, True)
+        self.assertTrue(w.shutdown({17: False}))
+        self.assertFalse(be.level[17])
+        self.assertLess(sum(1 for c in be.calls if c[0] == 'write'), 21)    # stale writes dropped
+        self.assertFalse(w.is_running())
+
+    def test_rest_without_thread(self):
+        be = FakeBackend()
+        w = GpioWorker(be)
+        w.setup_pin(17, False, True)
+        self.assertTrue(w.shutdown({17: False}))
+        self.assertFalse(be.level[17])
+
+    def test_rest_not_settable(self):
+        be = FakeBackend()
+        w = GpioWorker(be)
+        w.setup_pin(17, False, True)
+        be.fail.add(17)
+        with self.assertLogs(logger, level='ERROR'):
+            self.assertFalse(w.shutdown({17: False}))
+
+    def test_stop_timeout_covers_queue(self):
+        w = GpioWorker(FakeBackend())
+        th = MagicMock()
+        th.is_alive.return_value = True
+        w._th = th
+        for _ in range(5):
+            w._q.put(('write', 17, True))
+        with self.assertLogs(logger, level='ERROR'):
+            self.assertFalse(w.stop())
+        self.assertGreater(th.join.call_args[0][0], 0.05 * 6)    # > CMD_TIMEOUT x (queue + running)
+
+    def test_close_gpio_pins_with_hanging_thread(self):
+        be = HangingBackend(17)
+        self.addCleanup(be.go.set)
+        cfg = MagicMock()
+        cfg.get_gpio_cfg.return_value = gpio_conf(pin(17, value=False), pin(22, value=False, polarity_high=0))
+        with patch.object(main_mod, 'POPT_CFG', cfg), \
+                patch.object(main_mod, 'select_backend', return_value=(be, 'backend=fake')):
+            gpio = main_mod.poptGPIO_main(PortHandlerStub())
+            gpio.set_pin_val(17, True)
+            gpio.set_pin_val(22, True)
+            self.assertTrue(be.hanging.wait(2))
+            with self.assertLogs(logger, level='ERROR'):
+                self.assertTrue(gpio.close_gpio_pins())
+        self.assertFalse(be.level[17])                   # rest values (22 inverted: high)
+        self.assertTrue(be.level[22])
+
+    def test_call_timeout_not_run_later(self):
+        """ NIT: a call that timed out is not run afterwards """
+        be = HangingBackend(17)
+        w = GpioWorker(be, poll_interval=60)
+        w.setup_pin(17, False, False)
+        w.start()
+        self.addCleanup(w.stop)
+        w.write(17, True)
+        self.assertTrue(be.hanging.wait(2))
+        ran = []
+        with self.assertLogs(logger, level='ERROR'):
+            self.assertIsNone(w.call(lambda: ran.append(1), timeout=0.05))
+        be.go.set()
+        self.assertTrue(w.flush())
+        self.assertEqual(ran, [])
+
+
+class ReinitTest(unittest.TestCase):
+    """ review R18 S4: reinit_gpio (GUI thread) only asks; the core loop swaps without waiting,
+    the hardware part runs in the hardware thread """
+
+    def make(self, conf, backend):
+        self.cfg = MagicMock()
+        self.cfg.get_gpio_cfg.return_value = conf
+        for p in (patch.object(main_mod, 'POPT_CFG', self.cfg),
+                  patch.object(main_mod, 'select_backend', return_value=(backend, 'backend=fake'))):
+            p.start()
+            self.addCleanup(p.stop)
+        gpio = main_mod.poptGPIO_main(PortHandlerStub())
+        self.addCleanup(gpio.close_gpio_pins)
+        return gpio
+
+    def test_no_hardware_in_caller(self):
+        be = SlowBackend(delay=0.1)
+        gpio = self.make(gpio_conf(pin(17, value=False), pin(23, pin_dir_in=True)), be)
+        gpio.set_pin_val(17, True)                       # alarm on, rest value is off
+        self.assertTrue(gpio._worker.flush())
+        be.threads.clear()
+        be.calls.clear()
+        self.cfg.get_gpio_cfg.return_value = gpio_conf(pin(22, value=False, task_name='sysop_alarm'))
+        t = time.monotonic()
+        gpio.reinit_gpio()                               # GUI thread
+        gpio.gpio_tasker()                               # core loop
+        self.assertLess(time.monotonic() - t, 0.05)
+        self.assertTrue(gpio._worker.flush(timeout=5))
+        self.assertEqual(be.threads, {'poptGPIO_hw'})
+        self.assertIn(('write', 17, False), be.calls)    # rest value of the old output
+        self.assertIn(('release', 17), be.calls)
+        self.assertIn(('release', 23), be.calls)         # old input is freed too
+        self.assertEqual(set(gpio.get_pin_conf()), {'pin_22'})
+        self.assertEqual(set(gpio.get_snapshot()), {22})
+        self.assertFalse(be.level[22])
+
+    def test_new_pin_usable_at_once(self):
+        be = SlowBackend(delay=0.05)
+        gpio = self.make(gpio_conf(pin(17)), be)
+        self.cfg.get_gpio_cfg.return_value = gpio_conf(pin(17), pin(22))
+        gpio.reinit_gpio()
+        gpio.gpio_tasker()
+        self.assertTrue(gpio.set_pin_val(22, True))      # queued behind the setup
+        self.assertTrue(gpio.get_pin_val(22))
+        self.assertTrue(gpio._worker.flush(timeout=5))
+        self.assertTrue(be.level[22])
+
+    def test_failed_setup_logged(self):
+        be = FakeBackend()
+        gpio = self.make(gpio_conf(pin(17)), be)
+        be.fail.add(22)
+        self.cfg.get_gpio_cfg.return_value = gpio_conf(pin(22))
+        gpio.reinit_gpio()
+        with self.assertLogs(logger, level='ERROR'):
+            gpio.gpio_tasker()
+            gpio._worker.flush()
+        self.assertIsNone(gpio.get_pin_val(22))
+        self.assertEqual(gpio.get_snapshot(), {})
+
+    def test_close_drops_pending_reinit(self):
+        be = FakeBackend()
+        gpio = self.make(gpio_conf(pin(17)), be)
+        self.cfg.get_gpio_cfg.return_value = gpio_conf(pin(22))
+        gpio.reinit_gpio()
+        gpio.close_gpio_pins()
+        gpio.gpio_tasker()
+        self.assertNotIn(22, be.dir_in)
 
 
 class GuiReadValueTest(unittest.TestCase):
@@ -442,3 +650,99 @@ class GuiReadValueTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class _nullctx:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class ShutdownAfterReinitTest(unittest.TestCase):
+    """ review R19 S-A1: PoPT ends right after a reinit. The 'apply' still waits in the queue and is
+    dropped; the OLD outputs must get their rest value anyway and every pin/FD is released. """
+
+    def test_old_outputs_rest_when_apply_dropped(self):
+        be = HangingBackend(99)
+        self.addCleanup(be.go.set)
+        w = GpioWorker(be, poll_interval=60)
+        w.setup_pin(17, False, False)
+        w.setup_pin(99, False, False)
+        w.start()
+        self.assertTrue(w.write(17, True))
+        self.assertTrue(w.flush())
+        self.assertTrue(be.level[17])                    # relay ON (old config)
+        w.write(99, True)                                # the thread hangs here ...
+        self.assertTrue(be.hanging.wait(2))
+        w.apply({17: False, 99: False}, {22: (False, False)})    # ... so the reinit stays queued
+        drop = w._drop_queued
+
+        def drop_then_go():
+            drop()                                       # the 'apply' is gone now
+            be.go.set()
+        w._drop_queued = drop_then_go
+        self.assertTrue(w.shutdown({22: False}))         # rest of the NEW config only
+        self.assertFalse(be.level[17])                   # old relay off for sure
+        self.assertFalse(be.level[99])
+        self.assertNotIn(('setup', 22), [c[:2] for c in be.calls])   # new pin never set up ...
+        self.assertNotIn(('write', 22, False), be.calls)             # ... and not written
+        self.assertEqual(be.held_pins(), set())          # every pin released
+        self.assertFalse(w.is_running())
+
+    def test_rest_pending_cleared_when_apply_ran(self):
+        be = FakeBackend()
+        w = GpioWorker(be, poll_interval=60)
+        w.setup_pin(17, False, True)
+        w.start()
+        w.apply({17: False}, {17: (False, None)})        # same pin, new config keeps its state
+        self.assertTrue(w.flush())
+        self.assertEqual(w._rest_pending, {})
+        be.calls.clear()
+        self.assertTrue(w.shutdown({}))                  # new config: no rest value (reset_on_close off)
+        self.assertNotIn(('write', 17, False), be.calls)
+        self.assertEqual(be.held_pins(), set())
+
+    def test_apply_ran_just_before_no_false_error(self):
+        """ Pi 2 live finding: the reinit ran right before the end and released the old pin;
+        its rest value is done, no 'not set' error, shutdown is ok """
+        be = FakeBackend()
+        w = GpioWorker(be, poll_interval=60)
+        w.setup_pin(17, False, True)
+        w.start()
+        w.apply({17: False}, {22: (False, False)})
+        self.assertTrue(w.flush())                       # apply done: 17 low and released
+        w._rest_pending[17] = False                      # as if the apply was still pending
+        with self.assertNoLogs(logger, level='ERROR') if hasattr(self, 'assertNoLogs') else _nullctx():
+            self.assertTrue(w.shutdown({22: False}))
+        self.assertFalse(be.level[17])
+        self.assertEqual(be.held_pins(), set())
+
+    def test_no_thread_releases_everything(self):
+        be = FakeBackend()
+        w = GpioWorker(be)
+        w.setup_pin(17, False, True)
+        w.setup_pin(23, True, None)
+        self.assertTrue(w.shutdown({17: False}))
+        self.assertFalse(be.level[17])
+        self.assertEqual(be.held_pins(), set())
+        self.assertIn(('release', 23), be.calls)
+
+    def test_main_reinit_then_close(self):
+        """ end to end: reinit + tasker step + close at once: old output off, all released """
+        be = FakeBackend()
+        conf = dict([getNew_gpio_pin_cfg(17)])
+        cfg = MagicMock()
+        cfg.get_gpio_cfg.return_value = conf
+        with patch.object(main_mod, 'POPT_CFG', cfg), \
+                patch.object(main_mod, 'select_backend', return_value=(be, 'backend=fake')):
+            gpio = main_mod.poptGPIO_main(PortHandlerStub())
+            gpio.set_pin_val(17, True)
+            gpio._worker.flush()
+            cfg.get_gpio_cfg.return_value = dict([getNew_gpio_pin_cfg(22)])
+            gpio.reinit_gpio()
+            gpio.gpio_tasker()                           # queues the apply
+            self.assertTrue(gpio.close_gpio_pins())
+        self.assertFalse(be.level[17])
+        self.assertEqual(be.held_pins(), set())

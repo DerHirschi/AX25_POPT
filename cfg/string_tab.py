@@ -30,6 +30,7 @@ from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
+from cfg.string_tab_automation import STR_TABLE_AUTOMATION
 
 STR_TABLE = {
     #  GER
@@ -6892,6 +6893,8 @@ STR_TABLE.update(STR_TABLE_WIZARD)
 STR_TABLE.update(STR_TABLE_USERDB)
 # DEV-APRS (PRIO 23: statistics provider 'aprs', WX window, monitor), see cfg/string_tab_aprs.py
 STR_TABLE.update(STR_TABLE_APRS)
+# DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
+STR_TABLE.update(STR_TABLE_AUTOMATION)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
