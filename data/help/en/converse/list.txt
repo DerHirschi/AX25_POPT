@@ -1,0 +1,4 @@
+# PoPT converse help (list, en) - /help in the converse, lines <= 79 chars
+@short channels with flags, topic and users (also /who, /users)
+@syntax /list
+Hidden channels (+s, +i) are shown to their members only.

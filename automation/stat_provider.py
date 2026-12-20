@@ -189,7 +189,7 @@ class SensorStatProvider(StatProvider):
         rows = []
         for name in self._store.names():
             rd = self._store.get(name)
-            if rd is None:
+            if rd is None or rd.kind == se.TEXT:       # rule variables (text) are no sensors
                 continue
             value = self._store.value(name)
             age = round(max(0.0, now - rd.time), 1)

@@ -347,12 +347,48 @@ class TestWindow(unittest.TestCase):
         self.assertIs(self.win.visible_tab(), self.win.tabs['events'])
 
     def test_every_tab_fills(self):
-        for key in ('overview', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules'):
+        for key in ('overview', 'notices', 'bans', 'calls', 'events', 'stats', 'traffic', 'audit', 'rules'):
             self.win.show(key)
             self.assertTrue(self.wait(lambda: self.win.visible_tab() is self.win.tabs[key]), key)
         self.win.show('events')
         tab = self.win.tabs['events']
         self.assertTrue(self.wait(lambda: len(tab._tree.tree.get_children()) == 1))
+
+    def test_c2_notice_tab_acknowledge_and_cause(self):
+        nid = self.sec.notice('bbs', 'login_fail', text='3 failed logins of MD1ABC', ref='call:MD1ABC')
+        self.win.show('notices')
+        tab = self.win.tabs['notices']
+        self.assertTrue(self.wait(lambda: tab._tree.tree.exists(str(nid))))
+
+        def title_count():
+            open_n = self.eng.notices.count('open')
+            return self.win._book.tab(tab, 'text').endswith(f' ({open_n})' if open_n else 'Notices')
+
+        self.assertTrue(self.wait(title_count))
+        before = self.eng.notices.count('open')
+        tab._tree.tree.selection_set(str(nid))
+        tab._set('seen')
+        self.assertTrue(self.wait(lambda: self.eng.notices.get(nid)['state'] == 'seen'))
+        self.assertEqual(self.eng.notices.count('open'), before - 1)
+        self.assertTrue(self.wait(title_count))
+        tab._tree.tree.selection_set(str(nid))
+        tab._cause()
+        self.assertIs(self.win.visible_tab(), self.win.tabs['calls'])
+
+    def test_c1_gui_changes_in_the_audit_tab(self):
+        bans = self.win.tabs['bans']
+        self.win.show('bans', target='198.51.100.79', reason='scan')
+        bans._duration.set('30m')
+        bans._ban()
+        self.assertTrue(self.wait(lambda: self.sec.is_banned('198.51.100.79')))
+        self.win.show('audit')
+        tab = self.win.tabs['audit']
+        self.assertTrue(self.wait(lambda: len(tab._tree.tree.get_children()) >= 1))
+        row = tab._tree.tree.item(tab._tree.tree.get_children()[0], 'values')
+        self.assertEqual(row[1:3], ('gui', 'sec_ban'))
+        self.assertIn('198.51.100.79', row[5])
+        tab._search.set('nothing-like-this')
+        self.assertEqual(tab._tree.tree.get_children(), ())
 
     def test_ban_from_form_and_unban(self):
         tab = self.win.tabs['bans']

@@ -9,6 +9,25 @@ from cfg.logger_config import logger
 from datetime import datetime
 import time
 
+_NOT_FOR_IS = ('TCPIP', 'TCPXX', 'NOGATE', 'RFONLY')
+
+
+def is_q_construct(hop) -> bool:
+    """ APRS-IS q construct (qAR, qAO, qAC, ...): 'q' + 'A' + one letter, case as sent """
+    hop = str(hop or '').rstrip('*')
+    return len(hop) == 3 and hop[0] == 'q' and hop[1] == 'A' and hop[2].isalpha()
+
+
+def dupe_key(raw) -> str:
+    """ R20c: source, destination and info only - the same packet heard direct and via a digi (other
+    path) is one packet """
+    raw = str(raw or '')
+    head, sep, info = raw.partition(':')
+    if not sep:
+        return raw
+    src, _, rest = head.partition('>')
+    return f"{src}>{rest.split(',', 1)[0]}:{info}"
+
 
 class APRSiGate:
     def __init__(self, aprs_ais, port_handler):
@@ -99,8 +118,11 @@ class APRSiGate:
         # =========================
         # 1. Internet Müll raus filtern
         # =========================
-        if any(x in via.upper() for x in ['TCPIP', 'TCPXX', 'qAR', 'qAO', 'qAC']):
-            self._why(raw0, 'ig_internet', via)
+        # R20c: q constructs are case sensitive ('qAR') and stand in the path (aprslib), not only in via -
+        # a packet that already passed APRS-IS is never gated again (it would get a second q construct)
+        if any(x in via.upper() for x in ('TCPIP', 'TCPXX')) or is_q_construct(via) \
+                or any(is_q_construct(p) for p in path):
+            self._why(raw0, 'ig_internet', via or ','.join(p for p in path if is_q_construct(p)))
             return None
 
         if any(p.rstrip('*').upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in path):   # N59: also 'TCPIP*'
@@ -114,7 +136,7 @@ class APRSiGate:
             # N59: the usual rule for third party packets - the inner path must not mark it as internet
             # or 'not for the internet' either (before only the outer path was checked)
             inner_path = (aprs_pack.get('subpacket') or {}).get('path') or []
-            if any(str(p).rstrip('*').upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in inner_path):
+            if any(str(p).rstrip('*').upper() in _NOT_FOR_IS or is_q_construct(p) for p in inner_path):
                 self._why(raw0, 'ig_nogate')
                 return None
             aprs_pack = self._unwrap_thirdparty(aprs_pack)
@@ -277,6 +299,7 @@ class APRSiGate:
     def _is_duplicate(self, raw):
         now = time.time()
         self._purge_dupes(now)
+        raw = dupe_key(raw)
         if raw in self._dupe_cache:
             if now - self._dupe_cache[raw] < self._igate_dup_time:
                 return True
@@ -355,8 +378,7 @@ class APRSiGate:
             # Path sauber machen
             original_path = aprs_pack.get('path', [])
             clean_path = [p.strip() for p in original_path
-                          if p.replace('*', '').strip().upper() not in
-                          ('TCPIP', 'TCPXX', 'NOGATE', 'RFONLY', 'qAR', 'qAO', 'qAC')]
+                          if p.replace('*', '').strip().upper() not in _NOT_FOR_IS and not is_q_construct(p.strip())]
 
             # === WICHTIG: Voller TNC2-String ===
             # q_con = "qAR" if self._igate_is_to_rf else "qA????????"

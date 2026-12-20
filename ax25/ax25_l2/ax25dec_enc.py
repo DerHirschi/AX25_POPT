@@ -728,8 +728,10 @@ class AX25Frame:
         return conf
 
     def _get_frame_conf(self):
-
-        return copy.deepcopy(dict(
+        # every value is built fresh here (str/int/bool/bytes/tuple, new lists); only the decoded NET/ROM
+        # dict is shared with the frame and copied deep. Before: deepcopy of the whole dict, the largest
+        # cost per received frame (load test S7, port group: twice per reception)
+        return dict(
             uid=str(self.addr_uid),
             axip_add=(str(self.axip_add[0]), int(self.axip_add[1])),
             from_call=str(self.from_call.call),
@@ -765,10 +767,10 @@ class AX25Frame:
             payload_len=int(self.data_len),
             ax25_raw=bytes(self.data_bytes),
 
-            netrom_cfg=self._netrom_cfg,
+            netrom_cfg=copy.deepcopy(self._netrom_cfg),
 
             rx_time=self.rx_time,
-        ))
+        )
 
     def _build_uid(self, dec=True):
 

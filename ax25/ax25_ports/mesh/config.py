@@ -136,6 +136,18 @@ def normalize_meshcore_cfg(cfg) -> dict:
 BRIDGE_NODES_MAX = 256
 
 
+_HEX = frozenset('0123456789abcdef')
+BROADCAST_NODE = '!ffffffff'        # node number 0xFFFFFFFF = channel broadcast, never one node
+
+
+def is_node_id(text) -> bool:
+    """ '!' + exactly 8 hex digits of ONE node: not the placeholder of anonymous senders, not the broadcast
+    number (review R20b: int('-0000001', 16) would have made '!-0000001' a broadcast). """
+    text = str(text or '').lower()
+    return (len(text) == 9 and text[0] == '!' and set(text[1:]) <= _HEX
+            and text not in (UNKNOWN_NODE, BROADCAST_NODE))
+
+
 def _norm_nodes(value) -> dict:
     """ {'!0000abcd': 'MD1ABC'}: node ids '!' + 8 hex digits (lower case), calls upper case; rest dropped. """
     result = {}
@@ -144,11 +156,7 @@ def _norm_nodes(value) -> dict:
     for node, call in value.items():
         node = str(node or '').strip().lower()
         call = str(call or '').strip().upper()
-        if len(node) != 9 or node[0] != '!' or node == UNKNOWN_NODE or not call or len(call) > 9:
-            continue
-        try:
-            int(node[1:], 16)
-        except ValueError:
+        if not is_node_id(node) or not call or len(call) > 9:
             continue
         result[node] = call
         if len(result) >= BRIDGE_NODES_MAX:

@@ -34,6 +34,7 @@ from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
 from core.statistics.hub import StatisticsHub
+from automation.manager import AutomationManager
 from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path
 
@@ -61,6 +62,9 @@ MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped m
 
 
 class PoPTCore(object):
+    _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
+    _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
+
     def __init__(self, gui_app=True, start_blocked=False):
         """
         gui_app: True = the GUI drives the core tasker and unblocks the ports.
@@ -182,6 +186,12 @@ class PoPTCore(object):
         except Exception as ex:
             logger.error(f"PH: Sensors Init: {ex}")
             self._sensors = None
+        # Rule core (DEV-Automation S4c), ticked by the core tasker; same error rule as above
+        try:
+            self._automation = AutomationManager(get_gpio=self.get_GPIO, get_port_handler=lambda: self)
+        except Exception as ex:
+            logger.error(f"PH: Automation Init: {ex}")
+            self._automation = None
 
         #######################################################
         # Core Tasker
@@ -236,6 +246,10 @@ class PoPTCore(object):
         logger.info("PH: Closing APRS-Client")
         self.api.sysmsg_to_gui("Closing APRS-Client")
         self._close_aprs_ais()
+        # Rule core: no more actions before GPIO sets the rest values
+        automation = getattr(self, '_automation', None)
+        if automation is not None:
+            automation.stop()
         # Sensors (reads the GPIO snapshot: stop before GPIO)
         sensors = getattr(self, '_sensors', None)
         if sensors is not None:
@@ -445,6 +459,22 @@ class PoPTCore(object):
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
         self._cliMon_manager.add_mon_to_buffer(dict(ax25frame_conf))
+        # App monitors (TNC2-EMU): must not block, errors stay here
+        for fnc in self._mon_listeners:
+            try:
+                fnc(dict(ax25frame_conf))
+            except Exception as e:
+                logger.error(f"Monitor listener {fnc!r}: {e!r}")
+
+    def add_monitor_listener(self, fnc):
+        """ fnc(ax25frame_conf) for every monitored frame (port threads; must never block). """
+        with self._mon_listeners_lock:
+            if fnc not in self._mon_listeners:
+                self._mon_listeners = tuple(self._mon_listeners) + (fnc,)     # new tuple: readers need no lock
+
+    def remove_monitor_listener(self, fnc):
+        with self._mon_listeners_lock:
+            self._mon_listeners = tuple(f for f in self._mon_listeners if f != fnc)
 
     def get_monitor_data(self):
         data = self._monitor_buffer.buffer_read_n(MON_BATCH_TO_PROCESS)
@@ -575,6 +605,9 @@ class PoPTCore(object):
 
     def get_sensors(self):
         return self._sensors
+
+    def get_automation(self):
+        return getattr(self, '_automation', None)
 
     def get_loConverse(self):
         return self._local_conv_obj

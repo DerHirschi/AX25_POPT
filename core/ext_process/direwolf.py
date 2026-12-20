@@ -2,7 +2,9 @@
 Dire Wolf profile for the external process manager (DEV-Direwolf, stage 1).
 
 Stage 1 (user decision P-14): the user brings an own direwolf.conf. PoPT only
-starts, stops and shows it, it never changes the file. PoPT reads the conf to
+starts, stops and shows it, it never changes the file (conf_mode 'own', factory value).
+Stage 2 (user N64): conf_mode 'popt' - PoPT writes the conf from cfg['gen']
+(core/ext_process/direwolf_conf.py); a file not made by PoPT is never overwritten. PoPT reads the conf to
   * find the KISS TCP port (KISSPORT, Dire Wolf default 8001) for the
     readiness probe and the KISSTCP port of PoPT,
   * warn about double functions (Dire Wolf digipeats/beacons/igates while
@@ -23,6 +25,8 @@ Instance config (plain dict, later stored by DEV-Config under 'ext_process'):
     restart_max    give up after this many restarts ...
     restart_window ... within this time (s)
     stop_timeout   s, terminate -> kill (1-30)
+    conf_mode    'own' (conf above, only read) or 'popt' (generated, see direwolf_conf.py)
+    gen          values of the generated conf (conf_mode 'popt'), direwolf_conf.GEN_DEFAULTS
 
 Security (PLAN §3.5.4): paths and arguments only from local config/GUI, never
 from remote (PRP/CLI may only start/stop/show status). No shell, no sudo.
@@ -33,6 +37,7 @@ import os
 import re
 from typing import List, Optional, Tuple
 
+from core.ext_process import direwolf_conf as dwc
 from core.ext_process.manager import (ExtProcessSpec, READY_TIMEOUT, RESTART_BACKOFF, RESTART_MAX,
                                       RESTART_WINDOW, STOP_TIMEOUT, check_ready_timeout,
                                       check_restart_params)
@@ -80,6 +85,8 @@ def new_instance_cfg(**kw) -> dict:
         restart_max=RESTART_MAX,
         restart_window=RESTART_WINDOW,
         stop_timeout=STOP_TIMEOUT,
+        conf_mode=dwc.CONF_MODE_OWN,
+        gen=dwc.new_gen(),
     )
     cfg.update(kw)
     return cfg
@@ -202,7 +209,13 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
             errors.append(f"exe: file not found: {exe}")
         elif not os.access(exe, os.X_OK):
             errors.append(f"exe: not executable: {exe}")
-    if not isinstance(conf, str) or not conf:
+    mode = cfg.get('conf_mode', dwc.CONF_MODE_OWN)
+    generated = mode == dwc.CONF_MODE_POPT
+    if mode not in dwc.CONF_MODES:
+        errors.append(f"conf_mode: '{mode}' is not one of {', '.join(dwc.CONF_MODES)}")
+    elif generated:
+        errors.extend(dwc.check_gen(cfg.get('gen'), cfg.get('kiss_port', 0)))
+    elif not isinstance(conf, str) or not conf:
         errors.append("conf: path of the direwolf.conf missing")
     elif not os.path.isabs(conf):
         errors.append("conf: absolute path required")
@@ -228,7 +241,12 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
         errors.append(str(ex))
 
     info = None
-    if check_files and isinstance(conf, str) and conf and os.path.isabs(conf):
+    if generated:
+        if not errors:
+            info = parse_conf(dwc.build_conf(cfg['gen'], cfg['kiss_port']))
+    elif mode not in dwc.CONF_MODES:
+        pass
+    elif check_files and isinstance(conf, str) and conf and os.path.isabs(conf):
         info, err = read_conf(conf)
         if err:
             errors.append(err)
@@ -237,6 +255,23 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
         if isinstance(kiss_port, int) and kiss_port and info.kiss_port and kiss_port != info.kiss_port:
             warnings.append(f"kiss_port {kiss_port} differs from KISSPORT {info.kiss_port} in direwolf.conf")
     return errors, warnings, info
+
+
+def prepare_instance(cfg: dict, data_path: Optional[str] = None) -> Tuple[dict, List[str]]:
+    """ Before build_spec (core takes over a checked config): in conf_mode 'popt' write the
+        generated conf and return a copy with 'conf' set to it and '_conf_key' (content digest).
+        ('own': cfg unchanged.) Errors = not loaded. """
+    if cfg.get('conf_mode', dwc.CONF_MODE_OWN) != dwc.CONF_MODE_POPT:
+        return cfg, []
+    text = dwc.build_conf(cfg['gen'], cfg['kiss_port'])
+    path = dwc.gen_conf_path(cfg['name'], data_path)
+    err = dwc.write_conf(path, text)
+    if err:
+        return cfg, [err]
+    out = dict(cfg)
+    out['conf'] = path
+    out['_conf_key'] = dwc.conf_digest(text)
+    return out, []
 
 
 def build_argv(cfg: dict) -> List[str]:
@@ -270,4 +305,5 @@ def build_spec(cfg: dict, info: Optional[DirewolfConfInfo] = None) -> ExtProcess
         restart_max=cfg.get('restart_max', RESTART_MAX),
         restart_window=cfg.get('restart_window', RESTART_WINDOW),
         stop_timeout=cfg.get('stop_timeout', STOP_TIMEOUT),
+        conf_key=cfg.get('_conf_key', ''),
     )

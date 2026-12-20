@@ -1,13 +1,14 @@
-# PoPT CLI-Hilfe (webcode, de) - Zeilen <= 79, siehe data/help/README.txt
-@short Web-Anmeldung per Funk bestätigen
-@syntax WEBCODE <code>
-@see WEB
-Bestätigt eine Anmeldung im BBS-Web. Die Webseite zeigt nach der Anmeldung
-einen Code; diesen hier eingeben. Bestätigt wird immer das Rufzeichen
-dieser Verbindung (die SSID zählt nicht), nie ein eingetipptes.
-Ist für dein Postfach ein Passwort gesetzt, geht das nur nach dem Login.
-Der Code gilt nur kurze Zeit. Ist die Anmeldung per Funk beim Sysop
-abgeschaltet, kommt ein Hinweis.
-Nicht verwechseln mit WEB: das setzt die Webseite in deinem Eintrag.
-Beispiel:
-  WEBCODE 123456
+# PoPT CLI-Hilfe (webcode, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Web-Anmeldung bestätigen (WEBCODE <Code>)
+@syntax WEBCODE <Code>
+@see ALTER, WEB
+Bestätigt deine Anmeldung im BBS-Web dieser Station. Bei der Anmeldung im
+Browser bekommst du einen Code; schick ihn hier mit WEBCODE <Code>. Damit
+zeigst du, dass dir das Rufzeichen gehört.
+Es zählt immer das Rufzeichen dieser Verbindung (die SSID ist egal), nie ein
+getipptes. Über Telnet geht WEBCODE nur, wenn du dort mit deinem eigenen
+Telnet-Passwort angemeldet bist. Hast du ein BBS-Passwort (ALTER), musst du
+vorher mit ihm angemeldet sein.
+Der Code gilt nur kurz und nur für eine Anmeldung; nach mehreren falschen
+Codes musst du dich im Browser neu anmelden.
+Kurzform: WEBC. Läuft kein BBS-Web, meldet die Box das.

@@ -242,6 +242,23 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   .bat/.cmd werden abgelehnt. Höchstens ein Befehl je Verbindung (sonst reason
   "busy …"), Ausgabe höchstens 64 KB gelesen, Antwort gekürzt; beim Timeout wird
   die ganze Prozessgruppe beendet.
+  Externe Programme (P-11, z. B. Dire Wolf; core/ext_process): neue op-Namen in
+  bestehenden Sub-OPs, keine neue Sub-OP. Ältere Server antworten
+  "op '…' not allowed for …". Alle nur nach Login und mit PRP-Admin-Recht:
+    14 SYS_INFO  {"op":"extproc_list"} -> {"status":"ok","available":bool,
+                 "extproc":[{name, profile, state, own, ready, pid, leftover_pid,
+                 uptime, restarts, next_restart_in, last_rc, note, last_error, busy}]}
+                 (feste Felder, keine Pfade/Argumente/Konfiguration; note und
+                 last_error ohne Pfade, höchstens 80 Zeichen)
+    9 RESTART_POPT {"op":"extproc_start"|"extproc_stop"|"extproc_restart",
+                 "name":"<Instanz>"} -> sofort {"status":"ok","action":"start|stop|
+                 restart","name":…,"result":"started"}; die Aktion läuft im Hintergrund,
+                 das Ergebnis zeigt das nächste extproc_list (busy). Fehler: reason
+                 "unknown" (kein solcher Name; exakt oder eindeutig ohne Groß/klein,
+                 nie ein Pfad), "busy" (Aktion läuft noch), "unavailable" (kein
+                 Programm-Manager), "failed". PoPT selbst wird dabei nie neu gestartet.
+  Fern nie möglich: Pfade, Argumente, Konfiguration, Autostart (ext_process lokal)
+  und "alte Instanz beenden" (nur lokal).
   Schreibende Sub-OPs (ab derselben Version): 1 SET_CONFIG (set, reset) und
   3 SET_USERDB nur nach Login, sonst reason "login required". Per Fernwartung nie
   schreibbar: prp_cfg.admin_run_cmd* (auch nicht als ganzes prp_cfg; dort bleiben die

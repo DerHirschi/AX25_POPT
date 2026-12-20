@@ -121,6 +121,26 @@ class TestPlayer(unittest.TestCase):
             pl.play(self.wav)
         self.assertEqual([p.argv[0] for p in self.procs], ['/usr/bin/aplay', '/usr/bin/aplay'])
 
+    def test_stop_kill_reaps(self):
+        """ F4: player ignores SIGTERM -> kill, then wait again (no zombie) """
+        calls = []
+
+        class _Stubborn(_Proc):
+            def terminate(self):
+                calls.append('terminate')
+
+            def wait(self, timeout=None):
+                calls.append('wait')
+                if self.returncode is None:
+                    raise subprocess.TimeoutExpired('x', timeout)
+                return self.returncode
+
+            def kill(self):
+                calls.append('kill')
+                self.returncode = -9
+        player_mod._ProcHandle(_Stubborn(['x'])).stop()
+        self.assertEqual(calls, ['terminate', 'wait', 'kill', 'wait'])
+
     def test_timeout_kills(self):
         pl = Player(self.root, platform='linux')
         with mock.patch.object(player_mod.shutil, 'which', self._which('aplay')), \

@@ -11,5 +11,15 @@ Prompt FS:/ordner> - die Befehle wie beim OpenBCM-Filesurf:
  NEW [tage]     neue Dateien (Standard 7 Tage)
  QUIT           Dateibereich verlassen  //<befehl>  normaler CLI-Befehl
 FS <befehl> führt einen Befehl ohne den Modus aus, z. B. FS GET liesmich.txt
-Vor YGET den YAPP-Empfang im Terminal starten. Der Bereich ist nur zum Lesen;
-Dateien je Stunde und Dateigröße begrenzt der Sysop.
+Vor YGET den YAPP-Empfang im Terminal starten. Dateien je Stunde und
+Dateigröße begrenzt der Sysop.
+Hochladen (nur nach SYS-Login, wenn der Sysop es erlaubt):
+ PUT [name]     eine Datei senden (YPUT/WYAPP, BPUT/WPRG, DPUT nennen das
+                Protokoll); danach innerhalb von 120 s die Datei senden
+ UPL            eigene Uploads, die auf Freigabe warten
+ UDEL <datei>   eigenen Upload löschen
+Uploads liegen in einer Quarantäne, bis der Sysop sie mit
+RELEASE <call> <datei> in den aktuellen Ordner freigibt.
+YAPP-Server (wenn der Sysop es erlaubt): Ein YAPP-Terminal kann eine Datei
+auch ohne FS anfordern ("Receive Init" mit dem Pfad ab der Wurzel, z. B.
+karten/jo40.png). Es gelten dieselben Grenzen wie bei YGET.

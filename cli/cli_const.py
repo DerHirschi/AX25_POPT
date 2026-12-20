@@ -207,6 +207,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                               'BELL',
                               'FWDINFO',
                               'ALTER',
+                              'WEBCODE',
                               'INFO',
                               'LINFO',
                               'NEWS',
@@ -338,6 +339,8 @@ CLI_GUEST_CMDS = [
     # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
     # L18 fix (first password only with a proven call) - until then the sysop sets it
     'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
+    # confirm the own BBS-Web registration by radio (DEV-Web B-0230; refused over Telnet without password)
+    'WEBCODE',
     # own session and own profile (R2a-2)
     'LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP',
     'GAME', 'POKER',
@@ -364,4 +367,5 @@ CLI_RIGHTS_MIGRATION = (
     (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
     (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
     (5, 'no_login', ['FS']),
+    (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
 )

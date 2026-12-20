@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (beep, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Piepton bei privaten Nachrichten ein/aus (auch /bell)
+@syntax /beep
+Schaltet um. Vor jede private Nachricht an dich kommt ein BEL-Zeichen.

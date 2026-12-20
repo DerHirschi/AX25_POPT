@@ -203,12 +203,15 @@ class TestGiveWay(unittest.TestCase):
         self.db._index_clock = lambda: clock[0]
         waiting, night_writer = threading.Event(), []
 
+        def day_tries():
+            return self.states('idx_aprswx_call_time').count('start')
+
         def progress(p):
             self.events.append(p)
             if p.state == 'waiting':
                 waiting.set()
-            elif p.state == 'running' and clock[0].hour == 12 and len(self.writers) == len(self.events_writers):
-                self.events_writers.append(self.write())
+            elif p.state == 'running' and clock[0].hour == 12 and len(self.events_writers) < day_tries():
+                self.events_writers.append(self.write())                    # one writer per try (GUI>DB-2)
                 self.db._index_yield.wait(10)                               # the build is still running then
             elif p.state == 'running' and clock[0].hour == 4 and not night_writer:
                 night_writer.append(self.write())
@@ -226,6 +229,29 @@ class TestGiveWay(unittest.TestCase):
             thread.join(10)
         self.assertEqual(self.states('idx_aprswx_call_time')[-2:], ['start', 'done'])  # at night: no giving way
         self.assertEqual(index_names(self.db.db.conn), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
+
+    def test_writer_asks_again(self):
+        """ A give-way request that gets lost (made just before the next try clears it) is repeated. """
+        asked = []
+        orig = self.db._write_blocked
+
+        def first_call_lost():
+            asked.append(1)
+            if len(asked) > 1:
+                orig()
+        self.db._write_blocked = first_call_lost
+        started = []
+
+        def during_build(p):
+            if not started:
+                started.append(self.write())
+                self.db._index_yield.wait(10)
+        self.build(during_build)
+        started[0].join(10)
+        self.assertGreaterEqual(len(asked), 2)
+        self.assertEqual(len(self.writers), 1)
+        self.assertLess(self.writers[0], 5)
+        self.assertIn('yielded', self.states('idx_aprswx_call_time'))
 
     def test_stop_while_waiting_for_the_night(self):
         self.db._index_clock = lambda: db_index_build.datetime(2026, 12, 20, 12, 0)
