@@ -22,7 +22,7 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, \
-    CLI_RIGHT_MESH_CONSOLE
+    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
@@ -491,9 +491,10 @@ class DefaultCLI(object):
             # GAME came after POKER: stored right tables only know POKER
             if 'POKER' in allowed and 'GAME' not in allowed:
                 allowed = list(allowed) + ['GAME']
-            allowed = [cmd for cmd in allowed if cmd != 'MESH']     # never from a right level
-            if 'MESH' in self._command_set and self._mesh_console_ok():
-                allowed = list(allowed) + ['MESH']
+            # sysop commands (MESH, EXTPROC): never from a right level, only SYS login / own right
+            allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
+            allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
+                        if cmd in self._command_set and self._sysop_cmd_ok(right)]
             return [cmd for cmd in self._command_set if cmd in allowed]
 
         logger.error("CLI: PRP-Rechte Manager nicht gefunden. AttributeError")
@@ -1087,19 +1088,23 @@ class DefaultCLI(object):
         return None
 
     def _mesh_console_ok(self) -> bool:
-        """ MESH (sysop mesh chat): SYS login, or the right 'mesh_console' of the call - never for a
-            telnet guest (the call is only claimed). Errors: no access. """
+        """ MESH (sysop mesh chat): SYS login, or the right 'mesh_console' (checked by cli_cmd_mesh) """
+        return self._sysop_cmd_ok(CLI_RIGHT_MESH_CONSOLE)
+
+    def _sysop_cmd_ok(self, right: str = '') -> bool:
+        """ Sysop command (CLI_SYSOP_ONLY_CMDS): SYS login, or - if the command has one - its own right
+            of the call; never for a telnet guest (the call is only claimed). Errors: no access. """
         if self.is_sysop_login:
             return True
-        if self.is_unproven_guest():
+        if not right or self.is_unproven_guest():
             return False
         check = getattr(self.rights_manager, 'is_cli_right', None)
         if not callable(check):
             return False
         try:
-            return check(self._connection.to_call_str, CLI_RIGHT_MESH_CONSOLE, False) is True
+            return check(self._connection.to_call_str, right, False) is True
         except Exception as ex:
-            logger.error(f'{self._logTag}mesh right check failed: {ex}')
+            logger.error(f'{self._logTag}sysop right check failed ({right}): {ex}')
             return False
 
     def is_unproven_guest(self) -> bool:
