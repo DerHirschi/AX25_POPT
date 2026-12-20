@@ -218,7 +218,42 @@ class AX25Conn:
     ########################
     # AX25 L3 State CTL
     def change_l3_state(self, state_id: int):
+        old = getattr(getattr(self, '_l3_state_exec', None), 'stat_index', 0)
         self._l3_state_exec = AX25L3_STATE_TAB[state_id][0](self)
+        if getattr(self, 'app_bind', None) is not None:
+            self._emit_state_event(old, self._l3_state_exec.stat_index)
+
+    ########################
+    # Link events for an app binding (TNC2 emulator, DEV-TNC: B-0188/B-0191, TNC>AX25-1)
+    def _emit_event(self, kind: str, info: dict):
+        """ Link event to the bound app: app_bind.on_event(conn, kind, info). Without a binding nothing
+        happens. Never raises (L2 thread of the port).
+        kind / info:
+          'connected'     {'dir': 'fm' (incoming) | 'to' (outgoing)}
+          'disconnected'  {'dir': 'fm' (remote or link ended it) | 'to' (we sent DISC),
+                           'reason': '' | 'busy' (DM on our SABM) | 'failed' (N2 on our SABM)}
+          'reset'         {'dir': 'fm' (SABM from the remote while connected) | 'to' (our SABM, N2)}
+          'frmr'          {'dir': 'fm', 'frmr': bytes (I-field, 3 bytes on modulo 8)}  """
+        binder = getattr(self, 'app_bind', None)
+        if binder is None:
+            return
+        try:
+            binder.on_event(self, kind, dict(info))
+        except Exception as ex:
+            logger.error(f"Conn {getattr(self, 'uid', '?')}: app binding event {kind} failed: {ex!r}")
+
+    def _emit_state_event(self, old: int, new: int):
+        """ Events from a state change: 'connected' once on the first state >= 5, 'reset' on our SABM from
+        a connected state (-> 2), 'disconnected' once when the link ends (-> 1/0 from a state >= 2). """
+        if new >= 5 and not getattr(self, '_app_ev_connected', False):
+            self._app_ev_connected = True
+            self._emit_event('connected', {'dir': 'fm' if self.is_incoming_conn else 'to'})
+        elif new == 2 and old >= 5:
+            self._emit_event('reset', {'dir': 'to'})
+        elif new <= 1 < old and not getattr(self, '_app_ev_ended', False):
+            self._app_ev_ended = True
+            self._emit_event('disconnected', {'dir': 'to' if old == 4 else 'fm',
+                                              'reason': str(getattr(self, 'l2_end_reason', '') or '')})
 
     @property
     def l3_state_id(self):
