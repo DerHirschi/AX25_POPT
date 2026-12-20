@@ -119,6 +119,7 @@ class TcpTransport(BaseTransport):
         if self.bind not in LOCAL_BINDS and not whitelist_active(self.sec):
             raise TransportError(f'bind {self.bind} needs an active security whitelist "{SEC_SERVICE}"')
         family = socket.AF_INET6 if ':' in self.bind else socket.AF_INET
+        server = None
         try:
             server = socket.socket(family, socket.SOCK_STREAM)
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -126,6 +127,8 @@ class TcpTransport(BaseTransport):
             server.listen(1)
             server.setblocking(False)
         except OSError as ex:
+            if server is not None:
+                server.close()
             raise TransportError(f'TCP {self.bind}:{self.port}: {ex}')
         self.server = server
         self.sec.register_service(SEC_SERVICE, proto='tcp', port_id=self.port_id,
