@@ -102,6 +102,8 @@ def connect(engine, conn, dest: str):
         logger.error(f'Local link {user}>{st["call"]}: cannot create session: {ex}', exc_info=True)
         return None, fail
     target._incoming_conn = True
+    from UserDB.rights_manager import fixed_rights_level
+    target.fixed_rights_level = fixed_rights_level(conn)     # L3: a guest stays a guest
     target.via_calls = [here] if here else []
     target.local_chain = chain + (st['call'],)
     target._start_pending = True

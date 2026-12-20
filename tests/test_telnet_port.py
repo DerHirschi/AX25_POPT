@@ -384,6 +384,7 @@ class TestTelnetPort(unittest.TestCase):
         session = self.login(mode='guest')
         conn = self.port.connections[f'{USER}:{NODE}']
         self.assertTrue(self.port.is_guest_user(conn))
+        self.assertEqual(conn.fixed_rights_level, 'telnet_guest')  # TELNET-16: bound to the connection
         allowed = conn.cli.get_allowed_cmds()
         self.assertTrue(allowed)
         self.assertTrue(set(allowed) <= set(CLI_TELNET_GUEST_CMDS), allowed)
@@ -400,6 +401,7 @@ class TestTelnetPort(unittest.TestCase):
         self.login(mode='password')
         conn = self.port.connections[f'{USER}:{NODE}']
         self.assertFalse(self.port.is_guest_user(conn))
+        self.assertFalse(getattr(conn, 'fixed_rights_level', ''))
         self.assertIn('ROUTES', conn.cli.get_allowed_cmds())
         # N54: the telnet password is no SYS login - admin rights (routing sysop) only after SYS
         self.assertFalse(conn.cli.is_sysop_auth)
@@ -527,9 +529,12 @@ class TestTelnetPort(unittest.TestCase):
         mgr = SimpleNamespace(_popt_handler=SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={1: radio})),
                               _mh=lambda: SimpleNamespace(mh_get_data_fm_call=lambda c, p: None,
                                                           get_AXIP_fm_DB_MH=lambda c: ('', 0)))
+        ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', 'MD1CAL', port_id=1, axip_add=('', 0),
+                                                            link_conn=conns['MD1CAL'])
+        self.assertEqual((ok, msg), (False, 'Error: Port 1 not allowed'))
         ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', 'MD9XYZ', port_id=1, axip_add=('', 0),
                                                             link_conn=conns['MD9XYZ'])
-        self.assertEqual((ok, msg), (False, 'Error: Port 1 not allowed'))
+        self.assertEqual((ok, msg), (False, 'Error: Not allowed'))       # guest: never (CLI-55 A, TELNET-20)
         ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', USER, port_id=1, axip_add=('', 0),
                                                             link_conn=conns[USER])
         self.assertNotEqual(msg, 'Error: Port 1 not allowed')
@@ -579,6 +584,7 @@ class TestTelnetPort(unittest.TestCase):
         db = SimpleNamespace(lock=th.RLock(), find_node=lambda d: node, find_alias=lambda d: None,
                              find_best=find_best)
         engine = SimpleNamespace(enabled=True, node_call=NODE, db=db, is_own_call=lambda c: False)
+        self.login()                                    # a known password session, no guest (CLI-55 A)
         conn = SimpleNamespace(own_port=self.port, to_call_str=USER)
         self.port.telnet_cfg['link_ports'] = [1]
         session, err = RoutingEngine.cli_l4_connect(engine, conn, 'ABC')

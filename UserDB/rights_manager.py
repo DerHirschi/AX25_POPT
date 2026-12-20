@@ -22,6 +22,24 @@ _PROTECTED_ERROR = {'minimal': 'error_level_minimal_protected',
                     TELNET_GUEST_LEVEL: 'error_level_telnet_guest_protected'}
 
 
+def fixed_rights_level(conn) -> str:
+    """ L3: rights level bound to a connection instead of its call ('' = the call's rights).
+    A telnet guest gets TELNET_GUEST_LEVEL (TelnetPort sets conn.fixed_rights_level); the level
+    travels with the user over local links (core/routing/local_link.py) and sysop aliases. Fail-safe: a port
+    that knows guests (is_guest_user) but cannot answer gives TELNET_GUEST_LEVEL. """
+    level = getattr(conn, 'fixed_rights_level', '')
+    if isinstance(level, str) and level:
+        return level
+    check = getattr(getattr(conn, 'own_port', None), 'is_guest_user', None)
+    if not callable(check):
+        return ''
+    try:
+        return TELNET_GUEST_LEVEL if check(conn) is True else ''
+    except Exception as ex:
+        logger.error(f'PoPT Rights: guest check failed: {ex}')
+        return TELNET_GUEST_LEVEL
+
+
 def _explicit_rights(entry):
     """ R17 M2: rights the sysop has set on this entry, else None (None, '' and {} = not set). """
     rights = getattr(entry, 'rights', None) if entry is not None else None
@@ -284,11 +302,16 @@ class PRPRightsManager:
             return False
 
         # == User level und Custom CMDs von UserDB holen
-        level, custom = self._get_user_level(call_str)
+        # L3: a telnet guest (also behind a local link) has guest rights and no PRP login
+        fixed = fixed_rights_level(getattr(self._prp_root, 'connection', None))
+        if fixed:
+            level, custom = fixed, None
+        else:
+            level, custom = self._get_user_level(call_str)
         rights = custom or self._level_rights(level)
 
         # == PRP Auth-Check
-        is_logged_in = self._prp_root.prp_auth.is_authenticated(call_str)  # Auth-Check
+        is_logged_in = False if fixed else self._prp_root.prp_auth.is_authenticated(call_str)  # Auth-Check
 
         if function == PRP_ADMIN_FNC:
             # N54: only the level 'admin' or custom rights that name it; no automatic grant with the login

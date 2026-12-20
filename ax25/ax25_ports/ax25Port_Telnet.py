@@ -27,6 +27,7 @@ from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CLOSED
 from cfg.constant import CLI_TYP_NODE
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
+from UserDB.rights_manager import TELNET_GUEST_LEVEL
 
 TICK_SEC = 0.2
 LIMITED_MODES = ('guest', 'call')     # logins without password (T6)
@@ -307,6 +308,10 @@ class TelnetPort(AX25Port):
         if call not in self._stations:
             return True         # only our own virtual stations may connect
         ok = super()._rx_new_conn_handler(ax25_frame, digi_call)
+        if getattr(self._stations[call][1], 'mode', '') == 'guest':
+            for conn in list(self.connections.values()):
+                if getattr(conn, 'to_call_str', '') == call:
+                    conn.fixed_rights_level = TELNET_GUEST_LEVEL   # L3: travels over local links/aliases
         if ok and getattr(self, '_block_incoming_conn', 0):
             LOG_BOOK.info(f'*** Telnet login of {call} while port {self.port_id} is blocked')
         return ok

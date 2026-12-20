@@ -380,6 +380,10 @@ class RoutingEngine:
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         if not self.enabled or not self.node_call:
             return None, 'NET/ROM routing is disabled'
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(conn):       # telnet guest: no circuit under the claimed call (CLI-55 (A))
+            logger.warning(f'L4 connect for unproven guest {getattr(conn, "to_call_str", "")} refused')
+            return None, 'Not allowed'
         port_ok = user_port_filter(conn)
         with read_lock(self.db, 'cli_l4_connect', PORT_WAIT):
             node = self.db.find_node(dest) or self.db.find_alias(dest)
