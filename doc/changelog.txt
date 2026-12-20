@@ -345,6 +345,7 @@ Optimierung/Änderungen:
   Hinweis am Sekundärport ergänzt, neuer Abschnitt Dual-Port Monitor.
 - Handbuch DE/EN/NL: neue Kapitel Sicherheit (IP-Sperren), Gesamtsystem (Systemschema) und
   Statistik; USER im Node-CLI. README: Sicherheit, Hilfeseiten und tests/cli_gen.py.
+- Handbuch DE/EN/NL: Dual Port – Hinweis auf bekannten Fehler G1 (Auto-TX-Modus nach Speichern).
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
