@@ -98,6 +98,8 @@ Fixes:
   "Daten › Alles löschen" bleibt erhalten.
 - Statistik-Fenster: Beim Wechsel der Ansicht werden die Graphen sofort freigegeben; minimiert
   fragt das Fenster keine Daten ab und holt die Aktualisierung beim Wiederherstellen nach.
+- Statistik-Fenster: Kennzahl-Panels innerhalb einer Ansicht (z. B. Multicast › Übersicht) erscheinen
+  als Kacheln mit den Kennzahlen dieser Ansicht statt als leerer Graph.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
