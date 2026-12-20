@@ -40,6 +40,7 @@ PERCENT = 'percent'             # %
 LOAD = 'load'                   # load average
 DURATION = 'duration'           # s
 LEVEL = 'level'                 # 0/1
+TEXT = 'text'                   # text of a rule variable ($Var from automation/manager.py)
 
 # kinds that go into the history (statistics provider 'sensors'); uptime is no curve
 HISTORY_KINDS = (TEMPERATURE, PRESSURE, HUMIDITY, PERCENT, LOAD, LEVEL)
@@ -136,6 +137,8 @@ def display_value(value, kind: str, cfg=None) -> str:
     """ bare number in the display unit (no unit sign); 'n/a' for None """
     if value is None:
         return 'n/a'
+    if kind == TEXT:
+        return str(value)
     try:
         value = float(value)
     except (TypeError, ValueError):
