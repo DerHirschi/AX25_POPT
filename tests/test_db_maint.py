@@ -187,6 +187,33 @@ class TestBackup(_Case):
         self.assertTrue(os.path.exists(os.path.join(self.bak, 'notes.txt')))
         self.assertEqual(len(list_backups(self.bak, 'before_restore')), 1)
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX rights')
+    def test_private_rights(self):
+        """ Review R17 D1: backups 0600, a new backup folder 0700 - also with a permissive umask. """
+        old = os.umask(0o002)
+        try:
+            result = backup_online(self.path, self.bak)
+        finally:
+            os.umask(old)
+        self.assertTrue(result.ok)
+        self.assertEqual(os.stat(result.file).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(self.bak).st_mode & 0o777, 0o700)
+        own = os.path.join(self.dir, 'own')
+        os.makedirs(own)
+        os.chmod(own, 0o755)
+        self.assertTrue(backup_online(self.path, own).ok)
+        self.assertEqual(os.stat(own).st_mode & 0o777, 0o755)        # an existing folder keeps its rights
+
+    def test_rotation_keeps_newest(self):
+        """ Review R17 D2: 0 days / 0 weeks never removes the backup just made. """
+        result = backup_online(self.path, self.bak, keep_daily=0, keep_weekly=0, now=datetime(2026, 12, 20, 3, 30))
+        self.assertTrue(result.ok)
+        self.assertEqual(result.details['removed'], [])
+        self.assertTrue(os.path.exists(result.file))
+        later = backup_online(self.path, self.bak, keep_daily=0, keep_weekly=0, now=datetime(2026, 12, 21, 3, 30))
+        self.assertEqual(later.details['removed'], [result.file])
+        self.assertEqual([p for _, p in list_backups(self.bak)], [later.file])
+
     def test_backup_rotates(self):
         os.makedirs(self.bak)
         old = [datetime(2026, 12, 1) + timedelta(days=d) for d in range(5)]
@@ -235,8 +262,11 @@ class TestOffline(_Case):
         before = result.details['before_restore']
         self.assertEqual(os.path.basename(before), 'popt_db_before_restore_20261220-090000.sqlite')
         self.assertEqual(rows(before), changed)                       # the way back
-        self.assertEqual(rotate_backups(self.bak, 0, 0), [good.file])  # rotation never touches it
-        self.assertTrue(os.path.exists(before))
+        self.assertEqual(rotate_backups(self.bak, 0, 0), [])         # newest daily one stays (R17 D2)
+        self.assertTrue(os.path.exists(good.file))
+        self.assertTrue(os.path.exists(before))                       # rotation never touches it
+        if os.name == 'posix':
+            self.assertEqual(os.stat(before).st_mode & 0o777, 0o600)
 
     def test_restore_refuses_bad_source(self):
         bad = os.path.join(self.dir, 'bad.sqlite')

@@ -39,6 +39,8 @@ _BACKUP_RE = re.compile(r'^' + re.escape(BACKUP_PREFIX) + r'(?:(?P<kind>[a-z_]+)
 PART_SUFFIX = '.part'
 SYNC_EVERY_STEPS = 0            # backup copy: fsync every n steps (0: only at the end)
 SPACE_MARGIN = 1.1              # free space needed: size of the database (+ WAL) + 10 %
+FILE_MODE = 0o600               # backups hold mails and user data: owner only (review R17 D1)
+DIR_MODE = 0o700
 CHECK_MAX_MESSAGES = 20
 VACUUM_MIN_FREE_RATIO = 0.2
 
@@ -101,6 +103,27 @@ def _file_size(path: str) -> int:
 def db_size(path: str) -> int:
     """ Bytes of the database file and its WAL. """
     return _file_size(path) + _file_size(path + '-wal')
+
+
+def _make_private_dir(path: str):
+    """ Creates the folder (0700) if missing; an existing folder keeps its rights. """
+    if os.path.isdir(path):
+        return
+    os.makedirs(path, exist_ok=True)
+    try:
+        os.chmod(path, DIR_MODE)
+    except OSError:
+        pass                                        # e.g. a file system without POSIX rights
+
+
+def _new_private_file(path: str):
+    """ Empty new file with FILE_MODE (independent of the umask); SQLite takes an empty file as a new database. """
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
+    os.close(fd)
+    try:
+        os.chmod(path, FILE_MODE)
+    except OSError:
+        pass
 
 
 def _connect(path: str, read_only: bool, timeout: float = 10.0) -> sqlite3.Connection:
@@ -208,11 +231,12 @@ def list_backups(target_dir: str, kind: str = '') -> list:
 def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, dry_run: bool = False) -> list:
     """
     Keeps the newest backup of each of the last keep_daily days and of each of the last keep_weekly
-    ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). Returns the
-    removed paths (dry_run: the paths that would be removed, nothing is deleted).
+    ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). The newest
+    backup always stays, also with 0/0 (review R17 D2). Returns the removed paths (dry_run: the paths that
+    would be removed, nothing is deleted).
     """
     backups = list_backups(target_dir)
-    keep = set()
+    keep = {backups[0][1]} if backups else set()
     for key, n in ((lambda t: t.date(), keep_daily), (lambda t: t.isocalendar()[:2], keep_weekly)):
         seen = []
         for ts, path in backups:                    # newest first: the first of each day/week stays
@@ -262,6 +286,7 @@ def _fsync_dir(path: str):
 def _copy_paced(src: sqlite3.Connection, part: str, step_pages: int, pause: float, should_stop=None):
     """ src -> new file `part`, step by step with a pause, synced at the end (and every SYNC_EVERY_STEPS steps).
     should_stop() true after a step: _Stopped (raised in the progress callback, which ends Connection.backup). """
+    _new_private_file(part)
     dst = sqlite3.connect(part)
     steps = [0]
 
@@ -297,7 +322,7 @@ def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: flo
     now = now or datetime.now()
     if not os.path.isfile(path):
         return MaintResult(False, 'backup', 'not_found', file=path)
-    os.makedirs(target_dir, exist_ok=True)
+    _make_private_dir(target_dir)
     need = int(db_size(path) * SPACE_MARGIN)
     free = shutil.disk_usage(target_dir).free
     if free < need:
@@ -397,13 +422,14 @@ def restore_offline(path: str, source: str, backup_dir: str, now: Optional[datet
     if not os.path.isfile(path):
         return MaintResult(False, 'restore', 'not_found', file=path)
     need = int(db_size(path) * SPACE_MARGIN)
-    os.makedirs(backup_dir, exist_ok=True)
+    _make_private_dir(backup_dir)
     free = shutil.disk_usage(backup_dir).free
     if free < need:
         return MaintResult(False, 'restore', 'no_space', 0.0, '', {'need_mb': _mb(need), 'free_mb': _mb(free)})
     before = os.path.join(backup_dir, backup_name(now, 'before_restore'))
     try:
         with exclusive_access(path) as conn:
+            _new_private_file(before)
             dst = sqlite3.connect(before)
             try:
                 conn.backup(dst)
