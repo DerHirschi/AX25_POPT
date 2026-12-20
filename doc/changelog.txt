@@ -357,6 +357,8 @@ Neu:
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 Fixes:
+- Multiport-TNC (mehrere TNC-Kanäle über ein KISS-Gerät): Frames auf den Kanälen der Slave-Ports wurden
+  verworfen, nur der Kanal des Master-Ports kam an. Jetzt gibt der Master sie an den Slave-Port des Kanals weiter.
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
 - BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.
