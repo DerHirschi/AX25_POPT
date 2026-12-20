@@ -34,7 +34,8 @@ from core.routing.routing_db import CLI_WAIT, RoutingBusy, read_lock, user_port_
 NRR_WAIT = 120          # s: answer of a route test is still delivered to the user
 
 
-BUSY_TEXT = '\r # NET/ROM routing busy, try again\r'
+# a sysop change is saved and applied even if its list is busy afterwards (admin.run_locked)
+BUSY_TEXT = '\r # NET/ROM routing busy, list not shown (changes are saved), try again\r'
 
 
 def busy_safe(cls):

@@ -122,6 +122,29 @@ class TestFrontend(_Base):
         self.assertIs(conn.cli, prev)
         self.assertIn('none login possible', text(sent))
 
+    def test_host_partner_gets_link_cli(self):
+        """V2b: a configured conversd partner typing 'convers' becomes a host link, not a user"""
+        from cli.cli_frontends.cliConvLink import ConverseLinkCLI
+        lc = LocalConverse(None, hostname='md1nod')
+        lc._host_enabled = True
+        lc._permlinks.configure([{'name': 'md2nod', 'call': 'MD2NOD', 'mode': 'accept', 'port_id': 0}])
+        conn, sent = make_conn(3, 'MD2NOD-1')
+        handler = conn.own_port.popt_handler
+        handler.get_loConverse.return_value = lc
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
+                patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
+            cli = ConverseCLI(conn)
+        self.assertTrue(cli.has_left())
+        self.assertIsInstance(conn.cli, ConverseLinkCLI)
+        self.assertEqual(sent, [])                      # no C-text, no greeting
+        self.assertEqual(lc.get_participant_count(), 0)
+        self.assertEqual([l['state'] for l in lc.engine.link_items()], ['unknown'])
+        conn.cli.cli_exec(b'/\xff\x80HOST md2nod PP-3.14t Admpun\r')
+        self.assertEqual([l['state'] for l in lc.engine.link_items()], ['host'])
+        self.assertTrue(b''.join(sent).startswith(b'/\xff\x80HOST md1nod '))
+        conn.cli.cli_conn_cleanup()
+        self.assertEqual(lc.engine.link_items(), [])
+
     def test_user_rows(self):
         self.a.cli_exec(b'/join 5\r')
         rows = {r['call']: r for r in self.lc.user_rows()}

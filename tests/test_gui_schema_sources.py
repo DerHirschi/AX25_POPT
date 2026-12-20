@@ -165,7 +165,8 @@ class TestCollect(unittest.TestCase):
     def test_aprs_state(self):
         from types import MappingProxyType
         state = MappingProxyType({'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'is_to_rf_locked': True,
-                                  'beacon': 'ok', 'digi': False, 'rx_per_min': 4, 'beacons': ['x'], 'extra': 1})
+                                  'beacon': 'ok', 'digi': False, 'rx_per_min': 4, 'tx_per_min': 2,
+                                  'beacons': ['x'], 'extra': 1})
         core = Core()
         core.get_aprs_ais = lambda: NS(aprs_state=lambda: state)
         inp = collect(core)

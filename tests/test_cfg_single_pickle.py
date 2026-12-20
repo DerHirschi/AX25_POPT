@@ -1,0 +1,110 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""
+KOORDINATION>CONFIG-24 (V1 of DEV-Config/ANALYSE_AUTOSAVE_ZEIT.md): the main config is pickled
+once per autosave and once at shutdown. With GUI the GUI task requests the save after its state
+(K2 part C); then the core does not request it a second time. Without GUI the core saves as before.
+"""
+import inspect
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from cfg import popt_config
+from cfg.constant import CFG_data_path, CFG_MAIN_data_file
+from cfg.popt_config import Main_CFG
+from cfg_tmpdir import TmpDataDirMixin
+from core import popt_core
+from gui.guiMain import guiMain
+
+WAIT = 30
+
+
+def fake_core(gui):
+    mh = SimpleNamespace(**{name: (lambda: None) for name in (
+        'save_mh_data', 'save_PortStat', 'save_conn_hist', 'save_pacman_data', 'save_netplan_data')})
+    return SimpleNamespace(_mh=mh, _gui=gui, _mcast_server=SimpleNamespace(mcast_save_cfgs=lambda: None))
+
+
+def fake_gui(quitting=False, queue=None):
+    gui = SimpleNamespace(
+        _quit=quitting,
+        _GuiTasker=SimpleNamespace(add_tasker_q=lambda fnc, *_a: queue.append(fnc) if queue is not None else None),
+        monFrame=SimpleNamespace(sysMsg_to_monitor_task=lambda _t: None),
+        _save_GUIvars=lambda: None, _save_pw_pos=lambda: None,
+        guiChannels=SimpleNamespace(save_Channel_Vars=lambda: None),
+    )
+    gui.add_save_all_data_task = lambda: guiMain.PoPT_GUI_Main.add_save_all_data_task(gui)
+    gui.save_all_data = lambda save_cfg=True: guiMain.PoPT_GUI_Main.save_all_data(gui, save_cfg)
+    return gui
+
+
+class SavePoptDataTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(popt_core, 'USER_DB', SimpleNamespace(save_data=lambda: None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls = []
+        for module in (popt_core, guiMain):
+            p = mock.patch.object(module.POPT_CFG, 'request_save',
+                                  side_effect=lambda: self.calls.append('save'))
+            p.start()
+            self.addCleanup(p.stop)
+
+    def autosave(self, gui):
+        popt_core.PoPTCore.save_popt_data(fake_core(gui))
+
+    def test_headless_saves(self):
+        self.autosave(None)
+        self.assertEqual(self.calls, ['save'])
+
+    def test_with_gui_pickled_once_after_gui_state(self):
+        queue = []
+        gui = fake_gui(queue=queue)
+        self.autosave(gui)
+        self.assertEqual(self.calls, [])                    # core leaves it to the GUI task
+        self.assertEqual(len(queue), 1)
+        queue[0]()                                          # GUI tasker runs save_all_data
+        self.assertEqual(self.calls, ['save'])
+
+    def test_gui_quitting_core_saves(self):
+        self.autosave(fake_gui(quitting=True))
+        self.assertEqual(self.calls, ['save'])
+
+    def test_older_gui_without_answer_core_saves(self):
+        gui = SimpleNamespace(add_save_all_data_task=lambda: None)
+        self.autosave(gui)
+        self.assertEqual(self.calls, ['save'])
+
+    def test_shutdown_with_gui_once(self):
+        gui = fake_gui()
+        guiMain.PoPT_GUI_Main.save_all_data(gui, save_cfg=False)    # _destroy_win
+        gui._quit = True
+        self.autosave(gui)                                          # close_popt -> save_popt_data
+        self.assertEqual(self.calls, ['save'])
+
+    def test_destroy_win_does_not_request_save(self):
+        src = inspect.getsource(guiMain.PoPT_GUI_Main._destroy_win)
+        self.assertIn('self.save_all_data(save_cfg=False)', src)
+
+
+class ShutdownWritesOnceTest(TmpDataDirMixin, unittest.TestCase):
+    """ Real Main_CFG: autosave request + close_saves() write the main file exactly once. """
+    def test_headless_shutdown_writes_once(self):
+        cfg = Main_CFG()
+        writes = []
+        real = popt_config.write_file_atomic
+
+        def spy(path, fn, *args, **kwargs):
+            if path == CFG_data_path + CFG_MAIN_data_file:
+                writes.append(threading.current_thread().name)
+            return real(path, fn, *args, **kwargs)
+
+        with mock.patch.object(popt_config, 'write_file_atomic', spy):
+            cfg.request_save()                  # save_popt_data() in close_popt()
+            self.assertTrue(cfg.close_saves(timeout=WAIT))
+        self.assertEqual(writes, ['CFG-Writer'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -76,17 +76,25 @@ class CliCmd:
         return self.level != 'sysop' and DENY_ALL not in self.deny and cli_name not in self.deny
 
 
-def resolve_cmd(inp: str, cmds, min_len) -> list:
-    """ Abbreviation matching of DefaultCLI._find_cmd (unchanged behaviour):
+def resolve_cmd(inp: str, cmds, min_len, hidden=None) -> list:
+    """ Abbreviation matching of DefaultCLI._find_cmd:
         cmds     allowed command names in table order
         min_len  function name -> priority short form (0 = none)
+        hidden   optional name -> bool (CliCmd.hidden)
         A command whose priority short form equals the input wins at once; otherwise every
-        command that starts with the input is a hit. Returns the hits (1 = unique). """
-    hits = []
+        command that starts with the input is a hit. Returns the hits (1 = unique).
+        A hidden command (e.g. CONVERS, sent by TNN on link setup) takes part only from its
+        priority length on (whole name if 0) and only if no listed command matches: it never
+        makes a listed command ambiguous and never shows up in an ambiguity list. """
+    hits, hidden_hits = [], []
     for cmd in cmds:
         n = min_len(cmd)
+        if hidden is not None and hidden(cmd):
+            if len(inp) >= (n or len(cmd)) and inp == cmd[:len(inp)]:
+                hidden_hits.append(cmd)
+            continue
         if n and inp == cmd[:n]:
             return [cmd]
         if inp == cmd[:len(inp)]:
             hits.append(cmd)
-    return hits
+    return hits or hidden_hits

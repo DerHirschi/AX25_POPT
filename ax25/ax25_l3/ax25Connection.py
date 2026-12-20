@@ -26,6 +26,12 @@ from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
 from fnc.loc_fnc import locator_distance
 from sound.popt_sound import SOUND
 
+# AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
+# upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
+AXIP_IRTT_MIN    = 500
+AXIP_T2_AUTO_MAX = 0.2
+AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
+
 
 class AX25Conn:
     def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
@@ -560,6 +566,7 @@ class AX25Conn:
             pac = self.tx_buf_unACK[index_list[i]]
             pac.ctl_byte.nr = self.vr
             self.tx_buf_2send.append(pac)
+            self.RTT_Timer.discard(index_list[i])   # Karn: no RTT sample from a repeated frame
 
         self.set_T1()
         # Auto Max-Frame
@@ -1272,8 +1279,18 @@ class AX25Conn:
         self.calc_irtt()
         if auto:
             return self.RTT_Timer.get_rtt_avrg() * 1000
-        else:
-            return self.IRTT
+        if self._is_axip_link():
+            # AXIP: the air-time formula knows nothing of the network and the peer's T2;
+            # take the measured round trip when it is longer (radio ports: unchanged)
+            try:
+                measured = float(self.RTT_Timer.get_rtt_avrg()) * 1000
+            except Exception:
+                measured = 0.0
+            return max(self.IRTT, min(measured, AXIP_SRTT_MAX))
+        return self.IRTT
+
+    def _is_axip_link(self) -> bool:
+        return getattr(getattr(self, 'own_port', None), 'port_typ', '') == 'AXIP'
 
     def calc_irtt(self):
         header_len      = 16 + len(self.via_calls) * 7
@@ -1287,6 +1304,10 @@ class AX25Conn:
                 )
         if self._port_cfg.get('parm_T2_auto', True):
             self._parm_T2   = float(irit / 1000)
+            if self._is_axip_link():
+                # AXIP: no shared channel to wait for; a long T2 only delays every ack
+                # (live test 2026-12-20: 1200 Bd default -> 1.1-1.6 s, the peer repeated each frame)
+                self._parm_T2 = min(self._parm_T2, AXIP_T2_AUTO_MAX)
         else:
             self._parm_T2   = float(self._port_cfg.get('parm_T2', 2888)) / 1000
 
@@ -1295,6 +1316,9 @@ class AX25Conn:
             self.IRTT: float = max((irit * hops), 50)  # TODO seems not right!!!!!!!!!!!!!!!!!!!!
         else:
             self.IRTT: float = max((irit * 2), 50)     # TODO seems not right!!!!!!!!!!!!!!!!!!!!
+        if self._is_axip_link():
+            # AXIP: T1 = 3 x IRTT >= 1.5 s (live test: IRTT 50 ms -> T1 150 ms -> every frame sent 6x)
+            self.IRTT = max(self.IRTT, AXIP_IRTT_MIN)
 
         # print(f"IRIT    : {self.IRTT}")
         # print(f"parm_T2 : {self._parm_T2}")

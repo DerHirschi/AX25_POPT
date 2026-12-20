@@ -27,8 +27,10 @@ from datetime import datetime
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
-from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header
+from bbs.bbs_charset import subject_to_bytes
+from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal
 from bbs.bbs_fwd_connection import BBSConnection
+from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP
@@ -36,7 +38,7 @@ from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
-from fnc.str_fnc import format_number, find_eol
+from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
 class BBS:
@@ -93,6 +95,10 @@ class BBS:
         ####################
         # CTL / CONN / FWD-Q
         self._fwd_connections       = []   # Connects using FWD Port
+        # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
+        self._fwd_stop              = {}
+        # GUI-35 system schema: last forward error kept in memory, (text, time.time())
+        self._last_fwd_error        = None
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
 
         self._fwd_BBS_q             = {}   # BBS FWD Q
@@ -112,6 +118,8 @@ class BBS:
         #####################
         BBS_LOG.info(self._logTag + 'Init Auto Mail Tasks')
         self._init_scheduled_tasks()
+        # J3: clean forward stop at reinit/exit (only if the core offers it)
+        self._register_shutdown_step()
 
         #self._email_server = BBSMailServer(self, use_ssl=False)
         #self._email_server.start()
@@ -202,6 +210,78 @@ class BBS:
             bbs_fwd_next_q    = [],  # ['FWD-ID', ...][:5]
             bbs_fwd_statistic = POPT_CFG.get_fwd_statistics(bbs_call)
         )
+
+    ###################################
+    # J3: clean stop of the forward at port reinit / PoPT exit (core/shutdown_steps.py, 5 s)
+    def _register_shutdown_step(self):
+        get_coord = getattr(self._port_handler, 'get_shutdown_coordinator', None)
+        if not callable(get_coord):
+            BBS_LOG.debug(self._logTag + 'No shutdown coordinator, J3 step not registered')
+            return False
+        try:
+            get_coord().register(BBSFwdShutdownStep(self))
+        except Exception as ex:
+            logger.error(self._logTag + f'Shutdown step not registered: {ex}')
+            return False
+        return True
+
+    def _get_fwd_conns(self, port_id=None, call=''):
+        ret = []
+        for bbs_conn in list(self._fwd_connections):
+            if port_id is not None and bbs_conn.get_port_id() != port_id:
+                continue
+            if call and bbs_conn.get_dest_bbs_call() != str(call).split('-')[0].upper():
+                continue
+            ret.append(bbs_conn)
+        return ret
+
+    def is_fwd_stopping(self, port_id=None) -> bool:
+        if None in self._fwd_stop:
+            return True
+        if port_id is None:
+            return False
+        expiry = self._fwd_stop.get(port_id)
+        if expiry is None:
+            return False
+        if expiry < time.time():
+            del self._fwd_stop[port_id]
+            return False
+        return True
+
+    def stop_fwd(self, port_id=None, call='', deadline_s=FWD_STOP_DEADLINE):
+        """ Non blocking. No new forward on the port (None = all, PoPT exit), running sessions
+        end on their next turn with FQ. Port stops expire, so the port forwards again after reinit. """
+        if not call:
+            if port_id is None:
+                self._fwd_stop[None] = float('inf')
+            else:
+                self._fwd_stop[port_id] = time.time() + float(deadline_s) + FWD_STOP_GRACE
+        conns = self._get_fwd_conns(port_id, call)
+        for bbs_conn in conns:
+            bbs_conn.request_stop()
+        BBS_LOG.info(self._logTag + f'Stop FWD: port {port_id} call {call or "*"}: {len(conns)} session(s)')
+        return len(conns)
+
+    def fwd_active(self, port_id=None) -> bool:
+        return bool(self._get_fwd_conns(port_id))
+
+    def fwd_pending_texts(self, port_id=None) -> list:
+        lang = POPT_CFG.get_guiCFG_language()
+        ret  = []
+        for bbs_conn in self._get_fwd_conns(port_id):
+            key = 'bbs_fwd_sd_msg' if bbs_conn.is_busy_with_msg() else 'bbs_fwd_sd_wait'
+            ret.append(get_strTab(key, lang).format(bbs_conn.get_dest_bbs_call()))
+        return ret
+
+    def force_end_fwd(self, port_id=None):
+        for bbs_conn in self._get_fwd_conns(port_id):
+            try:
+                bbs_conn.force_end()
+            except Exception as ex:
+                logger.error(self._logTag + f'force_end_fwd {bbs_conn.get_dest_bbs_call()}: {ex}')
+                # Make sure it does not block the next run
+                if bbs_conn in self._fwd_connections:
+                    self._fwd_connections.remove(bbs_conn)
 
     def close(self):
         self._save_bbs_statistic()
@@ -628,11 +708,10 @@ class BBS:
         bid_list       = [x[1] for x in db_fwd_q]
         out_msg_list   = self._db.bbs_get_outMsg_by_BID(bid_list)
         if len(db_fwd_q) != len(out_msg_list):
-            BBS_LOG.warning(log_tag + "len(db_fwd_q) != len(out_msg_list)")
-            BBS_LOG.warning(log_tag + f"  db_fwd_q    : {len(db_fwd_q)}")
-            BBS_LOG.warning(log_tag + f"  out_msg_list: {len(out_msg_list)}")
-            BBS_LOG.warning(log_tag + f"  bid_list    : {', '.join(bid_list)}")
-            BBS_LOG.warning(log_tag + f"  out_msg_list: {', '.join([x[0] for x in out_msg_list])}")
+            # Expected while the same BID is queued for several partners (F15)
+            BBS_LOG.debug(log_tag + f"FWD-Q entries ({len(db_fwd_q)}) != out msgs ({len(out_msg_list)})")
+            BBS_LOG.debug(log_tag + f"  bid_list    : {', '.join(bid_list)}")
+            BBS_LOG.debug(log_tag + f"  out_msg_list: {', '.join([x[0] for x in out_msg_list])}")
 
         msg_tab = {}
         for x in out_msg_list:
@@ -689,8 +768,8 @@ class BBS:
 
             bin_mode     = False
             eol = find_eol(msg_header)
-            msg_header   = msg_header.replace(msg_sub.encode('ASCII', 'ignore') + eol, b'')
-            text_msg     = (msg_sub.encode('ASCII', 'ignore') +
+            msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
+            text_msg     = (subject_to_bytes(msg_sub) +
                             CR + LF + msg_header + CR + LF + CR + LF +
                             msg_raw + CNTRL_Z + CR)
 
@@ -722,7 +801,7 @@ class BBS:
             to_bbs      = fwd_task[7]
             to_bbs_call = fwd_task[8]
             typ         = fwd_task[12]
-            fwd_header  = f"{typ} {from_call} {to_bbs_call} {to_call} {bid} {msg_size}"
+            fwd_header  = build_fwd_proposal(typ, from_call, to_bbs, to_bbs_call, to_call, bid, msg_size)
             msg_to_fwd = dict(
                 fwd_id=         fwd_id,
                 bid=            bid,
@@ -1110,7 +1189,7 @@ class BBS:
                 if msg_flag in to_ack_flags:
                     if flag == prio_flag:
                         continue
-                    all_bid_s[bid] = flag
+                    all_bid_s[bid] = msg_flag
 
         for bid, bid_flag in all_bid_s.items():
             BBS_LOG.debug(f"ack_fwd_q> BID: {bid} - Flag: {bid_flag}")
@@ -1123,6 +1202,8 @@ class BBS:
         log_tag = self._logTag + 'Exec FWD-Q> '
 
         for port_id, fwd_port in self._fwd_ports.items():
+            if self.is_fwd_stopping(port_id):
+                continue
             fwd_port_cfg       = self._fwd_port_cfg.get(port_id, getNew_BBS_Port_cfg())
             conn_limit: int    = fwd_port_cfg.get('conn_limit', 1)
             port_tasks: list   = fwd_port.get('block_fwd_tasks', [])
@@ -1163,6 +1244,7 @@ class BBS:
                 self.set_bbs_timeout(to_bbs_call)
                 if not fwd_conn:
                     bbs_fwd_error_c += 1
+                    self.note_fwd_error(to_bbs_call, 'connect failed')
                     BBS_LOG.error(log_tag + f"fwd_conn Error: {to_bbs_call}")
                     continue
                 BBS_LOG.info(log_tag + f"Next Fwd to: {to_bbs_call}")
@@ -1242,6 +1324,9 @@ class BBS:
 
     ###################################
     def init_tx_fwd(self, ax25_conn):
+        if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
+            BBS_LOG.info(self._logTag + f"init_tx_fwd: forward is stopping (J3), no new session")
+            return None
         bbs_conn = BBSConnection(self, ax25_conn, tx=True)
         if bbs_conn.e:
             return None
@@ -1252,6 +1337,9 @@ class BBS:
     ###################################
     # Man. FWD when already connected
     def init_rev_fwd_conn(self, ax25_conn):
+        if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
+            BBS_LOG.info(self._logTag + f"init_rev_fwd_conn: forward is stopping (J3), no new session")
+            return None
         if ax25_conn.cli.stat_identifier is None:
             logger.error("No ax25_conn.cli.stat_identifier")
             return None
@@ -1264,6 +1352,9 @@ class BBS:
         return conn
 
     def init_fwd_conn(self, ax25_conn):
+        if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
+            BBS_LOG.info(self._logTag + f"init_fwd_conn: forward is stopping (J3), no new session")
+            return None
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)
         if conn.e:
@@ -1407,7 +1498,7 @@ class BBS:
         if not recv_bbs_regio:
             BBS_LOG.error(log_tag + f"Msg: {mid} - Regio-Error: {recv_bbs} - {recv_bbs_regio} - Maybe Bulletin as PN ?")
             return ''
-        rej_bbs, rej_call =  self._pms_cfg.get('block_bbs', ''),  self._pms_cfg.get('block_call', '')
+        rej_bbs, rej_call = self._global_block_list('block_bbs'), self._global_block_list('block_call')
         if recv_bbs_call in rej_bbs:
             BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - BBS-Rejected/Blocked: {recv_bbs_call} global")
             return ''
@@ -1445,12 +1536,11 @@ class BBS:
             if recv_bbs_call in bbs_block:
                 BBS_LOG.warning(log_tag + f"Msg: {mid} - Rule - BBS-Rejected/Blocked: {recv_bbs_call} for {fwd_bbs}.")
                 continue
-            # Regio Block H-Route
-            for el in recv_bbs_regio:
-                # Regio Block
-                if any((el in h_block, '#' + el in h_block)):
-                    BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {el} ({recv_bbs_regio}) for {fwd_bbs}.")
-                    continue
+            # Regio Block H-Route (F4: a hit must skip this partner, not only the inner loop)
+            regio_blocked = [el for el in recv_bbs_regio if el in h_block or '#' + el in h_block]
+            if regio_blocked:
+                BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {regio_blocked[0]} ({recv_bbs_regio}) for {fwd_bbs}.")
+                continue
             if fwd_bbs == recv_bbs_call:
                 BBS_LOG.info(log_tag + f"Msg: {mid} - Direct FWD to {fwd_bbs}.")
                 return fwd_bbs
@@ -1565,6 +1655,16 @@ class BBS:
         BBS_LOG.debug(f"_find_most_current_PN_route: Excluded ..: {bbs_address}")
         return None
 
+    def _global_block_list(self, *keys) -> list:
+        """ Global block entries as an upper case list (a str value gave substring matches). """
+        ret = []
+        for key in keys:
+            val = self._pms_cfg.get(key, [])
+            if isinstance(val, str):
+                val = val.split()
+            ret += [str(el).strip().upper() for el in val if str(el).strip()]
+        return ret
+
     # BL #######################################################
     def _get_fwd_bbs_bl(self, msg: dict):
         log_tag             = self._logTag + 'Forward Lookup BL> '
@@ -1573,7 +1673,9 @@ class BBS:
         path                = msg.get('path', [])
         topic               = msg.get('receiver', '')
         distributor         = msg.get('recipient_bbs', '')
-        rej_dist, rej_topic = self._pms_cfg.get('reject_bbs', ''), self._pms_cfg.get('reject_call', '')
+        # F10/B0.9: the GUI writes block_bbs/block_call (default_config), reject_* is only read as legacy
+        rej_dist            = self._global_block_list('block_bbs',  'reject_bbs')
+        rej_topic           = self._global_block_list('block_call', 'reject_call')
         no_route_msg        = True
         BBS_LOG.info(log_tag + f"Msg: {mid} - {topic}@{distributor}")
 
@@ -1938,7 +2040,30 @@ class BBS:
         return self._db.bbs_update_out_msg(msg_struc)
 
     ####################################################################################
+    def note_fwd_error(self, bbs_call: str, text: str):
+        """ Last forward error for fwd_state() (system schema), memory only """
+        self._last_fwd_error = (f"{bbs_call}: {text}"[:80], time.time())
+
+    def fwd_state(self) -> dict:
+        """ GUI-35 system schema: cheap state from memory, no DB access, safe from any thread.
+            queued may lag behind up to one BBS tasker run (<= 30 s); held is only in the DB (None). """
+        queued = 0
+        for q_vars in list(self._fwd_BBS_q.values()):
+            try:
+                queued += len(q_vars.get('bbs_fwd_q', {}))
+            except (AttributeError, TypeError):
+                pass
+        last = self._last_fwd_error
+        return dict(
+            active=len(self._fwd_connections),
+            queued=queued,
+            held=None,
+            last_error=last[0] if last else None,
+            last_error_ts=last[1] if last else None,
+        )
+
     def set_error(self, bbs_call: str):
+        self.note_fwd_error(bbs_call, 'session error')
         try:
             self._fwd_BBS_q[bbs_call]['bbs_fwd_error_c'] += 1
         except Exception as ex:
