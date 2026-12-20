@@ -272,6 +272,15 @@ class TestMeshConsoleRight(unittest.TestCase):
             c = self._cli(sys_login, rights, guest)
             self.assertEqual('MESH' in c.get_allowed_cmds(), allowed, (sys_login, rights, guest))
 
+    def test_extproc_sys_login_only(self):
+        # EXTPROC (DEV-Direwolf): only the SYS login; no own right, no right level, not routing sysop
+        for sys_login, rights, allowed in ((False, ('mesh_console', 'routing_sysop', 'all'), False),
+                                           (True, (), True)):
+            c = self._cli(sys_login, rights)
+            c._command_set['EXTPROC'] = c._command_set['MH']
+            c.rights_manager.get_allowed_cli_commands.return_value = ['MH', 'EXTPROC']
+            self.assertEqual('EXTPROC' in c.get_allowed_cmds(), allowed, (sys_login, rights))
+
     def test_right_check_error_means_no(self):
         c = self._cli(False, ())
         c.rights_manager.is_cli_right.side_effect = RuntimeError('x')
