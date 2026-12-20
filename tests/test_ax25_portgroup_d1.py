@@ -44,7 +44,7 @@ def make_port(pid, typ='KISSTCP', log=None):
     p._parm_digi_TXD = 1600
     p._TXD = p._digi_TXD = 0.0
     p.handled = []
-    p._mh_input = lambda conf, tx: None
+    p._mh_input = lambda conf, tx, copy=False: None
     p._update_monitor = lambda **kw: None
     p.rx_handler = lambda frame, p=p: p.handled.append(bytes(frame.data_bytes))
     p.sent = []

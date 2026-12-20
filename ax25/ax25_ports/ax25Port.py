@@ -851,9 +851,10 @@ class AX25Port(object):
         if result == RX_COPY:
             # DualPort Monitor
             self._dualPort_monitor_input(ax25frame=ax25_frame, tx=False, double=True)
-            # MH / Port-Statistic
+            # Port statistic only: the copy was on this channel, but it is not a new frame for the
+            # MH list (before: packets/bytes counted twice, ent.port = port of the LATER copy, B5)
             ax25frame_conf = ax25_frame.get_frame_conf()
-            self._mh_input(ax25frame_conf, tx=False)
+            self._mh_input(ax25frame_conf, tx=False, copy=True)
             return True
         # Monitor
         self._update_monitor(ax25frame=ax25_frame, tx=False)
@@ -1408,10 +1409,10 @@ class AX25Port(object):
         axframe_conf['port_conf'] = dict(self._port_cfg)
         self._popt_handler.update_monitor(ax25frame_conf=axframe_conf)
 
-    def _mh_input(self, ax25frame_conf, tx: bool):
-        # MH / Port-Statistic
+    def _mh_input(self, ax25frame_conf, tx: bool, copy=False):
+        # MH / Port-Statistic; copy: port group copy of a frame, port statistic only (DEV-Statistik)
         primary_port_id = self.dualPort_cfg.get('primary_port_id', -1)
-        self._mh.mh_input(ax25frame_conf, self.port_id, tx=tx, primary_port_id=primary_port_id)
+        self._mh.mh_input(ax25frame_conf, self.port_id, tx=tx, primary_port_id=primary_port_id, copy=copy)
 
     ###################################################
     # Tasker

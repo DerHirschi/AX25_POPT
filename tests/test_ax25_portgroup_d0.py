@@ -43,7 +43,7 @@ def make_port(pid):
     p._TXD = p._digi_TXD = 0.0
     p.mh = []
     p.handled = []
-    p._mh_input = lambda conf, tx, p=p: p.mh.append(p.port_id)
+    p._mh_input = lambda conf, tx, copy=False, p=p: p.mh.append((p.port_id, copy))
     p._update_monitor = lambda **kw: None
     p.rx_handler = lambda frame, p=p: p.handled.append(bytes(frame.data_bytes))
     return p
@@ -104,6 +104,13 @@ class TestCopyFilter(GroupCase):
         self.rx(self.sec, a, 0.4)
         self.rx(self.sec, b, 0.1)
         self.assertEqual(self.handled, [bytes(a.data_bytes), bytes(b.data_bytes)])
+
+    def test_b5_copy_only_in_port_statistic(self):
+        """ B5: the dropped copy goes to the port statistic only (copy=True), not into the MH list """
+        a = frame('MD1ABC')
+        self.rx(self.prim, a)
+        self.rx(self.sec, a, 0.3)
+        self.assertEqual(self.prim.mh + self.sec.mh, [(1, False), (2, True)])
 
     def test_copy_after_window_is_a_new_frame(self):
         a = frame('MD1ABC')
