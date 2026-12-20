@@ -1,9 +1,9 @@
-import random
 import threading
 from collections import OrderedDict
 
 from cfg.logger_config import logger
 from cli.cli_main.BaycomLogin import get_baycom_pw
+from cli.cli_main.login_pw import baycom_challenge, format_baycom_challenge
 from cli.cli_modulBase import CliModulBase
 from core.security import report_conn
 from core.security.rules import SYS_FAIL_SERIES
@@ -53,9 +53,11 @@ class BaycomLoginServer(CliModulBase):
             return "\r # Error: Login not allowed!\r\r"
         self._text_input = ''
 
-        indices = [str(random.randint(1, len(self._password))) for _ in range(5)]
-        random.shuffle(indices)
-        challenge = ' '.join(indices)
+        # 5 different positions, never a blank (TNN/OpenBCM); repeats only for very short passwords
+        positions = baycom_challenge(self._password)
+        if not positions:
+            return "\r # Error: Login not allowed!\r\r"
+        challenge = format_baycom_challenge(positions)
         self._expected_res = get_baycom_pw(self._password, challenge)
         self._old_cli_statt = int(self._cliMain.state_index)
         self._cliMain.skip_prompt = True
