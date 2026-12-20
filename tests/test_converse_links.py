@@ -460,6 +460,26 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(a.lc.link_rows()[0]['state'], 'idle')
         self.assertEqual([r['state'] for r in self.B.lc.link_rows() if r['name'] == 'md3nod'], ['idle'])
 
+    def test_l4_refused_send_closes_the_link(self):
+        # NETROM>CONVERSE-4: send() is False with more than 16 KiB unacknowledged; a lost line
+        # would break both hosts, so the circuit is closed; its end comes later from the routing
+        from cli.converse_l4 import L4HostLink
+        got, reasons = [], []
+        lc = SimpleNamespace(link_line=lambda c, l: True, link_lost=lambda c: got.append('lost'),
+                             note_close_reason=lambda c, r: reasons.append(r))
+        link = L4HostLink(lc, 'MD2NOD')
+        sent = []
+        handle = SimpleNamespace(send=lambda d: sent.append(d) or len(sent) < 2,
+                                 close=lambda: got.append('closed'))
+        link.attach(handle)
+        link.on_state('connected')
+        self.assertTrue(link.send_data(b'one\r'))
+        self.assertFalse(link.send_data(b'two\r'))
+        self.assertFalse(link.send_data(b'three\r'))                  # nothing after the refusal
+        self.assertEqual((sent, got, reasons), ([b'one\r', b'two\r'], ['closed'], ['send queue full']))
+        link.on_state('disc')                                           # end from the routing
+        self.assertEqual(got, ['closed', 'lost'])
+
     def test_l4_link_buffers_data_before_attach(self):
         from cli.converse_l4 import L4HostLink
         got = []

@@ -331,6 +331,11 @@ class LocalConverse:
             line = line[cut:]
         return self._engine.link_input(connection, line)
 
+    def note_close_reason(self, connection, reason: str):
+        """ Reason for the end of a host link that its transport closes itself (L4HostLink) """
+        with self._plock:
+            self._close_reason.setdefault(connection, str(reason))
+
     def link_lost(self, connection):
         """ The connection of a host link ended (called by the CLI cleanup, maybe more than once) """
         with self._plock:
