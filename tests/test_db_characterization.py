@@ -293,13 +293,6 @@ class TestWrites(unittest.TestCase):
 class TestKnownBugs(unittest.TestCase):
     """ Today's behaviour of known bugs (ids from BERICHT_DB_ANALYSE.md). Each test flips in the round fixing it. """
 
-    def test_b2_port_stat_index_never_created(self):
-        """ B2 (D4): check_tables_exists('port_stat') skips the index ('port_stat' is looked up in the table dict). """
-        db = make_memory_db(with_data=False)
-        db.check_tables_exists('port_stat')
-        idx = db.db.conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='PortStatistic'")
-        self.assertEqual([r[0] for r in idx if not r[0].startswith('sqlite_')], [])
-
     def test_b5_wx_call_missing_comma(self):
         """ B5 (D6, with gui/plots/guiAPRS_wx_plot.py): 'rx_time " "distance' -> 17 columns, rx_time alias
         'rx_time distance' at index 15, the plot reads data[15] as time. """
@@ -429,6 +422,52 @@ class TestLockAndErrors(unittest.TestCase):
             with self.assertRaises(SQLIntegrityError):
                 db._commit_query_bin(self.FWD_DUP, self.FWD_DUP_DATA)
         self.assertFalse(db.db.conn.in_transaction)
+
+
+class TestGroupIndexes(unittest.TestCase):
+    """ B2 fixed (KOORDINATION>DB-7): the PortStatistic index is created on start if missing, logged with time. """
+
+    def indexes(self, db):
+        return [r[0] for r in db.db.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='PortStatistic'")]
+
+    def test_b2_port_stat_index_created_once(self):
+        db = make_memory_db(all_states=True)
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            db.check_tables_exists('port_stat')
+        self.assertEqual(self.indexes(db), ['idx_portstat_port_time'])
+        lines = [line for line in logs.output if 'idx_portstat_port_time' in line]
+        self.assertEqual(len(lines), 2)
+        self.assertIn('missing, creating', lines[0])
+        self.assertRegex(lines[1], r'created in \d+\.\d s')
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            db.check_tables_exists('port_stat')
+        self.assertFalse([line for line in logs.output if 'idx_portstat' in line])
+        self.assertEqual(db.PortStat_get_data_f_port(1)[0][0], 1)
+        plan = db.db.conn.execute("EXPLAIN QUERY PLAN SELECT * FROM PortStatistic WHERE port_id=1 "
+                                  "AND time >= '2026-12-01'").fetchall()
+        self.assertIn('idx_portstat_port_time', str(plan))
+
+    def test_index_failure_does_not_stop_start(self):
+        db = make_memory_db(with_data=False)
+        db.db.conn.execute("DROP TABLE PortStatistic")
+        db.db.conn.execute("CREATE TABLE PortStatistic (ID INTEGER)")       # broken table without the columns
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            db.check_tables_exists('port_stat')
+        self.assertTrue(any('not created' in line for line in logs.output))
+        self.assertTrue(lock_is_free(db))
+
+    def test_mysql_index_ddl(self):
+        db, fake = make_mysql_db(self, result=[(0,)])
+        with self.assertLogs('PoPT', 'INFO'):
+            db.check_tables_exists('port_stat')
+        created = [q for q, _ in fake.queries if q.startswith('CREATE INDEX')]
+        self.assertEqual(created, ["CREATE INDEX idx_portstat_port_time ON PortStatistic(port_id, time);"])
+        self.assertTrue(any('information_schema.statistics' in q for q, _ in fake.queries))
+        db, fake = make_mysql_db(self, result=[(1,)])
+        with self.assertLogs('PoPT', 'WARNING'):          # the stand-in has no tables: "creating" warning
+            db.check_tables_exists('port_stat')
+        self.assertFalse([q for q, _ in fake.queries if q.startswith('CREATE INDEX')])
 
 
 class TestTransaction(unittest.TestCase):

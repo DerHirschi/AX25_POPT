@@ -209,8 +209,9 @@ SQL_CREATE_PORT_STATISTIK_TAB = ("CREATE TABLE `PortStatistic`(\n"
                                  "PRIMARY KEY (`ID`)\n"
                                  ");\n")
 
-PORT_STATISTIK_IDX = "CREATE INDEX IF NOT EXISTS idx_portstat_port_time ON PortStatistic(port_id, time);\n"
-SQLITE_PORT_STATISTIK_IDX = "CREATE INDEX IF NOT EXISTS idx_portstat_port_time ON PortStatistic(port_id, time);\n"
+# Index for the statistic queries by port and time range (B2). Created by check_tables_exists('port_stat')
+# only if it is missing (GROUP_INDEXES below); plain CREATE INDEX works on SQLite and MySQL.
+PORT_STATISTIK_IDX = "CREATE INDEX idx_portstat_port_time ON PortStatistic(port_id, time);"
 
 SQLITE_CREATE_PORT_STATISTIK_TAB = ("CREATE TABLE `PortStatistic`(\n"
                                     "`ID` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
@@ -436,23 +437,23 @@ SQLITE_CREATE_CONN_HIST_TAB = ("CREATE TABLE IF NOT EXISTS ConnHistory (\n"
                     "	`rx_pack_n` int NOT NULL,\n"
                     "	UNIQUE (time, port_id, ch_id, from_call)\n"
                     ");")
-SQLITE_CONN_HIST_IDX = (
-    "CREATE INDEX IF NOT EXISTS idx_connhist_call ON ConnHistory(from_call, ID);",
-    "CREATE INDEX IF NOT EXISTS idx_connhist_port ON ConnHistory(port_id, ID);",
-)
 CONN_HIST_TABLES = {
     "ConnHistory": SQL_CREATE_CONN_HIST_TAB,
 }
 SQLITE_CONN_HIST_TABLES = {
     "ConnHistory": SQLITE_CREATE_CONN_HIST_TAB,
 }
-# Indexes per table group that are created on every start (statements must be repeatable).
-# Only groups listed here; 'port_stat' is still handled by the old branch (B2).
-SQLITE_GROUP_INDEXES = {
-    'conn_hist': SQLITE_CONN_HIST_IDX,
-}
-MYSQL_GROUP_INDEXES = {
-    'conn_hist': (),    # in the CREATE TABLE
+# Indexes per table group: (table, index name, DDL for SQLite, DDL for MySQL or None = part of CREATE TABLE).
+# check_tables_exists creates an index only if it is missing, with a log line before and after (may take a
+# while on a big existing table).
+GROUP_INDEXES = {
+    'port_stat': (
+        ('PortStatistic', 'idx_portstat_port_time', PORT_STATISTIK_IDX, PORT_STATISTIK_IDX),
+    ),
+    'conn_hist': (
+        ('ConnHistory', 'idx_connhist_call', "CREATE INDEX idx_connhist_call ON ConnHistory(from_call, ID);", None),
+        ('ConnHistory', 'idx_connhist_port', "CREATE INDEX idx_connhist_port ON ConnHistory(port_id, ID);", None),
+    ),
 }
 
 ########################################################################

@@ -42,7 +42,7 @@ class TestConnHistSchema(unittest.TestCase):
         self.assertIn('AUTO_INCREMENT', ddl)
         self.assertIn('UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call)', ddl)
         self.assertIn('KEY idx_connhist_call (from_call, ID)', ddl)
-        self.assertEqual(sql_str.MYSQL_GROUP_INDEXES['conn_hist'], ())     # no CREATE INDEX IF NOT EXISTS
+        self.assertEqual({mysql for _, _, _, mysql in sql_str.GROUP_INDEXES['conn_hist']}, {None})   # in the table
         self.assertNotIn('AUTOINCREMENT', ddl)
         self.assertNotIn('REAL', ddl)
 
