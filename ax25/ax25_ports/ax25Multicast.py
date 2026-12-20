@@ -143,6 +143,10 @@ class ax25Multicast:
         self._spoof_limit = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
         self._spoof_last = None
         self.spoof_dropped = 0
+        # counters since start for mcast_snapshot() / statistics provider 'mcast' (M4)
+        self._rx_pkts = 0
+        self._tx_pkts = 0
+        self._notices = 0
         ##########################
         # Channel Init
         self._mcast_member_timeout = {}
@@ -286,6 +290,75 @@ class ax25Multicast:
 
     def get_dup_stats(self) -> dict:
         return dict(window=self._dup.window, dropped=self._dup.dropped, passed=self._dup.passed)
+
+    #################################################################
+    # State for GUI/statistics (M4, contract MULTICAST>GUI-1)
+    def _heard_within_timeout(self, member_call: str, now: float) -> bool:
+        last_seen = self._mcast_member_timeout.get(member_call, 0)
+        return now - last_seen <= self._mcast_conf.get('mcast_member_timeout', 60) * 60
+
+    @_locked
+    def mcast_snapshot(self) -> dict:
+        """ State NOW as a new plain dict: numbers only, no addresses and no calls. Any thread, no DNS/DB,
+            O(members); meant to be polled every 2 s (system schema). Counters run since start; keys may be
+            added, none is removed. """
+        now = time.time()
+        members = self._member_set()
+        channels = {}
+        for ch_id, channel in self._mcast_channels.items():
+            channels[ch_id] = len(channel.get_ch_members())
+        return {
+            'active': bool(self._mcast_server_call) and self._mcast_port is not None,
+            'members': len(members),
+            'members_active': sum(1 for call in members
+                                  if self._mcast_member_add_list.get(call) and self._heard_within_timeout(call, now)),
+            'learned': sum(1 for call in self._mcast_member_add_list if call not in members),
+            'channels': channels,
+            'rx_pkts': int(self._rx_pkts),
+            'tx_pkts': int(self._tx_pkts),
+            'dups': int(self._dup.dropped),
+            'spoofed': int(self.spoof_dropped),
+            'notices': int(self._notices),
+            'ts': now,
+        }
+
+    @_locked
+    def mcast_member_rows(self) -> list:
+        """ Sysop view (statistics provider 'mcast', not public): one dict per channel member with call,
+            channel, seconds since heard (None = never), active, fixed and the MASKED host - never the address. """
+        now = time.time()
+        rows = []
+        for ch_id, channel in self._mcast_channels.items():
+            for call in channel.get_ch_members():
+                add = self._mcast_member_add_list.get(call, ())
+                last_seen = self._mcast_member_timeout.get(call)
+                rows.append({
+                    'call': str(call),
+                    'ch_id': ch_id,
+                    'idle_s': (max(0.0, now - last_seen) if last_seen else None),
+                    'active': bool(add) and self._heard_within_timeout(call, now),
+                    'fixed': call in self._fixed_add,
+                    'host': mask_host(add[0]) if add and add[0] else '',
+                })
+        return rows
+
+    @_locked
+    def mcast_channel_rows(self) -> list:
+        """ [{ch_id, name, private, rx_feed, members, active}] for the statistics provider """
+        now = time.time()
+        rows = []
+        for ch_id, channel in self._mcast_channels.items():
+            members = channel.get_ch_members()
+            rows.append({
+                'ch_id': ch_id,
+                'name': str(channel.get_channel_name() or ''),
+                'private': bool(channel.is_private()),
+                'rx_feed': bool(channel.feeds_own()),
+                'members': len(members),
+                'active': sum(1 for call in members
+                              if self._mcast_member_add_list.get(call) and self._heard_within_timeout(call, now)),
+            })
+        return rows
 
     def get_mcast_port(self):
         return self._mcast_port
@@ -540,6 +613,7 @@ class ax25Multicast:
             return
         self._prefetch_host(ax25frame)
         with self._lock:
+            self._rx_pkts += 1
             if self._check_dup(ax25frame):
                 return
             if self._is_spoofed(ax25frame):
@@ -630,15 +704,22 @@ class ax25Multicast:
         port = self._mcast_port
         if not targets or not hasattr(port, 'tx_multicast'):
             return
-        for member, member_ip in targets:
-            frame_copy = copy.deepcopy(frame)
-            frame_copy.axip_add = member_ip
-            try:
-                port.tx_multicast(frame_copy)
-            except AX25DeviceERROR as ex:
-                logger.error(f"MCast: TX to {member} ({_fmt_add(member_ip)}) failed, multicast stopped: {ex}")
-                self._mcast_port = None
-                return
+        sent = 0
+        try:
+            for member, member_ip in targets:
+                frame_copy = copy.deepcopy(frame)
+                frame_copy.axip_add = member_ip
+                try:
+                    port.tx_multicast(frame_copy)
+                except AX25DeviceERROR as ex:
+                    logger.error(f"MCast: TX to {member} ({_fmt_add(member_ip)}) failed, multicast stopped: {ex}")
+                    self._mcast_port = None
+                    return
+                sent += 1
+        finally:
+            if sent:
+                with self._lock:
+                    self._tx_pkts += sent
 
     def _mcast_tx_to_members(self, frame, member_list: list):
         with self._lock:
@@ -827,7 +908,8 @@ class ax25Multicast:
         text = self._get_welcome_text(member_call)
         if not all((member_call, text)):
             return
-        self._send_UI_to_user(member_call, text)
+        if self._send_UI_to_user(member_call, text):
+            self._notices += 1
 
     def _get_member_ip(self, member_call: str):
         member_call = self._get_member_call(member_call)
@@ -1027,6 +1109,7 @@ class ax25Multicast:
             axip_add=axip_add,
             cmd_poll=(False, True)
         )
+        return True
 
     def _send_UI_to_channel(self, channel_id: int, text: str):
         if not all((

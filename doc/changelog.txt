@@ -9,6 +9,10 @@ Neu:
   ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
   Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
   Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
+- AXIP-MCast-Server: Zustand für Systemschema und Statistik: Mitglieder (davon aktiv), gelernte
+  Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
+  Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
+  Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
 - KISS-TCP/KISS seriell/AGWPE: Kamen zwei Frames in einem TCP-Paket an, wurden sie zu einem
   verschmolzen; ein auf zwei Pakete verteiltes Frame ging verloren. Der Datenstrom wird jetzt
