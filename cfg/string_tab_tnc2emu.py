@@ -85,6 +85,9 @@ _DE_EN = {
     't2e_err_call': ('kein gültiges Rufzeichen: {}', 'not a valid callsign: {}'),
     't2e_err_no_call': ('mindestens ein Rufzeichen nötig', 'at least one callsign needed'),
     't2e_err_call_used': ('{} ist schon eine PoPT-Station (CLI {})', '{} is a PoPT station already (CLI {})'),
+    # T11: port type INTERN (port pair in memory)
+    'pset_intern_peer': ('Gegenport (intern, ohne Funk):', 'Other port (internal, no radio):'),
+    'pset_intern_err_peer': ('Nummer des anderen INTERN-Ports angeben', 'give the number of the other INTERN port'),
     # PRIO 35: TNC terminal window
     't2e_term_title': ('TNC-Terminal', 'TNC terminal'),
     't2e_term_open': ('Terminal öffnen', 'Open terminal'),
