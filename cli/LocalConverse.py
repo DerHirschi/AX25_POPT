@@ -158,10 +158,18 @@ class LocalConverse:
             self._host_ssid = min(max(int(cfg.get('host_ssid', 0)), 0), 15)
         except (TypeError, ValueError):
             self._host_ssid = 0
-        hostname = str(cfg.get('hostname', '') or '').lower()
-        if hostname and len(hostname) <= 9 and not self._fixed_host:
-            self._engine.hostname = hostname
-        entries = cfg.get('host_links', []) if self._host_enabled else []
+        hostname = normalize_hostname(cfg.get('hostname', ''))
+        if not self._fixed_host and hostname != self._engine.hostname:
+            node_name = ConverseEngine.name_of(self._node_call())
+            if (hostname or node_name) == (self._engine.hostname or node_name):
+                pass                                    # same effective name
+            elif self._engine.link_items() or self.open_links():
+                # the name is the identity of the open host links: changed with the next start
+                logger.warning("Converse: new converse name not used while host links are open")
+            else:
+                self._engine.hostname = hostname     # '' = node call (taken when needed)
+        # partners are kept with the master switch off too (shown as 'off', never dialed or accepted)
+        entries = cfg.get('host_links', [])
         with self._plock:
             dropped = self._permlinks.configure(entries if isinstance(entries, list) else [])
         if dropped:
@@ -173,7 +181,8 @@ class LocalConverse:
         master switch off) are closed; a changed partner is dialed again with its new settings """
         with self._plock:
             conns = [c for c, p in self._conn_peer.items()
-                     if self._permlinks.get(p.name) is not p or not p.cfg['enabled']]
+                     if not self._host_enabled or self._permlinks.get(p.name) is not p
+                     or not p.cfg['enabled']]
         for conn in conns:
             self._closer(conn)('link removed')
 
@@ -346,14 +355,22 @@ class LocalConverse:
             return True
 
     def link_rows(self) -> list:
-        """ Configured partners with their state (GUI, /links for the sysop in V2c) """
+        """ Configured partners (GUI, DEV-CLI CONV C). state: idle | connecting | up | off (partner or
+        master switch off); 'enabled' is the stored switch of the partner """
         now = self._engine._clock()
         with self._plock:
             items = self._permlinks.items()
-        return [{'name': p.name, 'call': p.call, 'mode': p.mode, 'port_id': p.cfg['port_id'],
-                 'via': list(p.cfg['via']), 'state': p.state, 'locked': p.locked, 'tries': p.tries,
-                 'next_try': max(0.0, p.retrytime - now) if p.state == 'idle' and p.dials else None,
-                 'loops': p.nlcks, 'reason': p.reason} for p in items]
+        rows = []
+        for p in items:
+            on = self._host_enabled and p.cfg['enabled']
+            state = p.state if on or p.state != 'idle' else 'off'
+            rows.append({'name': p.name, 'call': p.call, 'mode': p.mode, 'port_id': p.cfg['port_id'],
+                         'via': list(p.cfg['via']), 'enabled': p.cfg['enabled'], 'state': state,
+                         'locked': p.locked, 'tries': p.tries,
+                         'next_try': max(0.0, p.retrytime - now) if on and p.state == 'idle' and p.dials
+                         else None,
+                         'loops': p.nlcks, 'reason': p.reason})
+        return rows
 
     def open_links(self, port_id=None) -> list:
         with self._plock:

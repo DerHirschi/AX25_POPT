@@ -478,7 +478,7 @@ class TestSysopInterface(TestTransport):
         self.assertEqual(out.l3_state_id, 0)
         self.tick(20)
         self.assertEqual(len(self.A.dialed), 1)                     # off: not dialed
-        self.assertEqual(self.A.lc.link_rows()[0]['state'], 'idle')
+        self.assertEqual(self.A.lc.link_rows()[0]['state'], 'off')
         self.assertEqual(self.A.lc.set_link({'name': 'md2nod', 'call': 'MD2NOD', 'port_id': 2})[0], True)
         self.assertFalse(self.store['host_links'][0]['enabled'])    # 'enabled' kept on change
         self.assertEqual(self.A.lc.remove_link('MD2NOD-5'), (True, 'md2nod'))     # TNN: by call
@@ -508,6 +508,36 @@ class TestSysopInterface(TestTransport):
         self.assertEqual(lc.set_hostname('-'), (True, 'md1nod'))   # node call again
         self.tick(), self.tick()
         self.assertEqual(lc.set_hostname('other'), (False, 'links open'))
+
+    def test_rows_show_off(self):
+        """ Review CONVERSE-9: a switched off partner is 'off', also with the master switch off """
+        lc = self.A.lc
+        self.assertEqual([(r['state'], r['enabled']) for r in lc.link_rows()], [('idle', True)])
+        lc.enable_link('md2nod', False)
+        row = lc.link_rows()[0]
+        self.assertEqual((row['state'], row['enabled'], row['next_try']), ('off', False, None))
+        lc.enable_link('md2nod', True)
+        lc.set_host_enabled(False)
+        self.assertEqual([(r['name'], r['state'], r['enabled']) for r in lc.link_rows()],
+                         [('md2nod', 'off', True)])
+        self.tick(20)
+        self.assertEqual(self.A.dialed, [])
+        self.assertFalse(lc.accept_host_link(FakeConn(self.wire, 'MD2NOD')))    # master off: a user
+
+    def test_hostname_from_settings(self):
+        """ Review CONVERSE-9: '' in the settings means node call again; no change while links are open """
+        lc = self.A.lc
+        lc.set_hostname('cb0xyz')
+        self.store['hostname'] = ''
+        lc.reload_cfg()
+        self.assertEqual(lc.host_status()['hostname'], 'md1nod')
+        self.connect()
+        self.store['hostname'] = 'other'
+        lc.reload_cfg()
+        self.assertEqual(lc.engine.hostname, 'md1nod')
+        self.store['hostname'] = ''
+        lc.reload_cfg()
+        self.assertEqual(lc.engine.hostname, 'md1nod')
 
     def test_status(self):
         self.connect()
