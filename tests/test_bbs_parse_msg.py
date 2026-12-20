@@ -113,6 +113,9 @@ def _conn(headers):
     stored = []
     c._db = type('D', (), {'bbs_insert_msg_fm_fwd': lambda s, h: stored.append(h) or True})()
     c._rx_msg_header = headers
+    # never write data/bbs/rx_error/ of the working dir (review BBS-23); record instead
+    c.kept_rx_errors = []
+    c._keep_rx_error = lambda msg, bid, reason: c.kept_rx_errors.append((bid, reason))
     return c, stored
 
 
@@ -158,6 +161,7 @@ class TestParseMsg(unittest.TestCase):
         c._parse_msg_safe(b'egal')
         self.assertEqual(['2_MD7BOX'], list(c._rx_msg_header))
         self.assertEqual([], stored)
+        self.assertEqual([('1_MD7BOX', 'parser error: ValueError')], c.kept_rx_errors)
 
 
 if __name__ == '__main__':

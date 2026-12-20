@@ -8,6 +8,8 @@ from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
 from fnc.lzhuf import LZHUF_Comp
+from fnc.sql_fnc import convert_sql_list
+from fnc.str_fnc import find_eol
 
 
 class FBB_LZHUF(LZHUF_Comp):
@@ -18,8 +20,6 @@ class FBB_LZHUF(LZHUF_Comp):
     N        = 2048
     NODE_NIL = N
     TB_SIZE  = N + LZHUF_Comp.F - 1
-from fnc.sql_fnc import convert_sql_list
-from fnc.str_fnc import find_eol
 
 
 def generate_sid(features=("F", "M", "H")):

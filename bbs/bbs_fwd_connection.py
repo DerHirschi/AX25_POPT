@@ -1,3 +1,4 @@
+import threading
 import time
 
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_ERR_OFFSET, \
@@ -11,6 +12,10 @@ from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import find_eol
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
+
+
+# review BBS-23: force_end() runs in another thread than the port loop; only one may close
+_CLOSE_LOCK = threading.Lock()
 
 
 class BBSConnection:
@@ -156,11 +161,18 @@ class BBSConnection:
         self._connection_tx(b'FF\r')
         self._state = next_state
 
+    def _claim_close(self) -> bool:
+        """ True for exactly one caller: sets _closed under a lock """
+        with _CLOSE_LOCK:
+            if self._closed:
+                return False
+            self._closed = True
+            return True
+
     def _close(self, send_fq: bool):
         """ Clean end: no '**', no error count """
-        if self._closed:
+        if not self._claim_close():
             return
-        self._closed = True
         if send_fq:
             try:
                 self._connection_tx(b'FQ\r')
@@ -302,7 +314,7 @@ class BBSConnection:
 
     def end_conn(self):
         # State 21
-        if self._closed:
+        if not self._claim_close():
             return
 
         if self._state in [0, 1, 2, 3, 5, 20]:
@@ -315,7 +327,6 @@ class BBSConnection:
             """ F*** OpenBCM 1.08-6-g5b69 """
             self._connection_tx(b'FQ\r')
 
-        self._closed = True
         self._cleanup_and_disco()
 
     def _cleanup_and_disco(self):
@@ -559,6 +570,12 @@ class BBSConnection:
                 self._bbs.ack_next_fwd_q(fwd_id, 'EE')
             i += 1
             # self._tx_msg_BIDs = self._tx_msg_BIDs[1:]
+        for bid in bids[len(tokens):]:
+            # review BBS-23: no answer for this proposal, handle like '=' (retry next session)
+            fwd_id = self._get_fwd_id(bid)
+            self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
+            self._send_next_time.append(fwd_id)
+            self._bbs.ack_next_fwd_q(fwd_id, 'SW')
         self._tx_msg_header = b''
         self._state = 3
         return True

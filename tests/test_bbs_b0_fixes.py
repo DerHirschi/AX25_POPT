@@ -216,6 +216,55 @@ class TestFsOffset(unittest.TestCase):
                          c._tx_out_msg_by_bid.call_args_list)
         self.assertEqual(3, c._state)
 
+    def test_missing_answers_are_retried_later(self):
+        # review BBS-23: fewer FS answers than proposals, the rest is handled like '='
+        c = self._conn(b'FS +')
+        c._wait_f_accept_msg()
+        c._tx_out_msg_by_bid.assert_called_once_with('1_MD1BBS')
+        self.assertEqual(['2_MD1BBS-MD7BOX', '3_MD1BBS-MD7BOX'], c._send_next_time)
+        self.assertEqual([unittest.mock.call('2_MD1BBS-MD7BOX', 'SW'), unittest.mock.call('3_MD1BBS-MD7BOX', 'SW')],
+                         c._bbs.ack_next_fwd_q.call_args_list)
+        self.assertEqual(3, c._state)
+
+
+class TestCloseOnce(unittest.TestCase):
+    """ review BBS-23: force_end() (other thread) and end_conn() (port loop) clean up only once """
+
+    def _conn(self):
+        c = object.__new__(BBSConnection)
+        c._logTag = 'T '
+        c._dest_bbs_call = 'MD7BOX'
+        c._closed = False
+        c._state = 3
+        c._bbs = MagicMock()
+        c._cleanup_and_disco = MagicMock()
+        c._connection_tx = MagicMock()
+        return c
+
+    def test_threads_race(self):
+        import threading
+        for _ in range(50):
+            c = self._conn()
+            start = threading.Barrier(3)
+
+            def run(fnc):
+                start.wait()
+                fnc()
+            ts = [threading.Thread(target=run, args=(f,)) for f in (c.force_end, c.end_conn, c.force_end)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            self.assertEqual(1, c._cleanup_and_disco.call_count)
+
+    def test_end_conn_after_force_end_sends_nothing(self):
+        c = self._conn()
+        c.force_end()
+        c.end_conn()
+        c._connection_tx.assert_not_called()
+        c._bbs.set_error.assert_not_called()
+        self.assertEqual(1, c._cleanup_and_disco.call_count)
+
 
 class _NoCheck:
     def __enter__(self):
