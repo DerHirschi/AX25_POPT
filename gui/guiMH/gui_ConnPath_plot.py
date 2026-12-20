@@ -3,6 +3,7 @@ from tkinter import ttk
 from datetime import datetime
 
 from gui import (FigureCanvasTkAgg, NavigationToolbar2Tk)
+from gui.guiToplevelBase import theme_mpl_toolbar
 import networkx as nx
 import random
 
@@ -120,6 +121,7 @@ class ConnPathsPlot(ttk.Frame):
         toolbar1 = NavigationToolbar2Tk(self._canvas, g_frame)
         toolbar1.update()
         toolbar1.pack(side=tk.TOP, fill=tk.X)
+        theme_mpl_toolbar(toolbar1)      # GUI-64/66: theme colours, no light island under awdark
         for button in toolbar1.winfo_children():
             if isinstance(button, tk.Button):
                 button.config(width=20, height=20)

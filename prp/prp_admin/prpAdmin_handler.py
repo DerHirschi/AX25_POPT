@@ -619,11 +619,19 @@ class PRPAdminHandler:
             except Exception as e:      # noqa: BLE001 - Thread darf nicht still sterben
                 logger.exception(f"PRP Admin [{self.uid}]: Antwort Seq {seq} nicht kodierbar: {e}")
                 parts = [bytes([ST_ERROR]) + b'encode failed']
+            flag = ADMIN_FLAG_V2 | (sub_op_id & 0x1F)
             with self._out_lock:
                 if seq not in self._encoding:
                     return              # inzwischen CANCEL/Logout/Disconnect
+                if len(parts) > 1:
+                    # In einem Schritt von 'kodiert' nach 'sendet': sonst war sending_parts kurz False
+                    # (Lücke zwischen discard und append), und wer darauf wartet, hielt alles für fertig
+                    self._out_parts.append([seq, sub_op_id, parts])
                 self._encoding.discard(seq)
-            self._queue_response(seq, sub_op_id, parts)
+            if len(parts) > 1:
+                logger.info(f"PRP Admin [{self.uid}]: Antwort Seq {seq} in {len(parts)} Teilen")
+            else:
+                self._send_admin_frame(request=False, data=bytes([flag, seq]) + parts[0])
         threading.Thread(target=_worker, name=f'prp_admin_enc_{seq}', daemon=True).start()
 
     def _queue_response(self, seq, sub_op_id, parts):

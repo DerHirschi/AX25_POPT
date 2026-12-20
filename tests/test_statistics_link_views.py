@@ -24,6 +24,8 @@ class FakeLinkProvider(StatProvider):
     def __init__(self, clock=time.time):
         self._clock = clock
         self.queries = []
+        self.many_events = 0            # > 0: that many extra link_down events of MD1AAA
+        self.zero = False               # rtt_timeouts only zeros
 
     def metrics(self):
         return [MetricDef('rtt_mean', 'stat_m_rtt_mean', 'ms', 'gauge', 'link', resolutions=['hour', 'day']),
@@ -39,7 +41,8 @@ class FakeLinkProvider(StatProvider):
                     PanelDef('timeseries', ['rtt_mean'], {'by_entity': True, 'events': ['link_down', 'rtt_timeout']}),
                     PanelDef('bar', ['rtt_timeouts'])]),
                 ViewDef('profile', 'stat_v_profile', [PanelDef('heatmap', ['rtt_mean'], {'single_entity': True})]),
-                ViewDef('dist', 'stat_v_dist', [PanelDef('histogram', ['rtt_hist'])])]
+                ViewDef('dist', 'stat_v_dist', [PanelDef('histogram', ['rtt_hist'])]),
+                ViewDef('tiles', 'stat_v_tiles', [PanelDef('kpi', ['rtt_timeouts'])])]
 
     def entities(self, entity_type, start, end):
         return [Entity(c, c) for c in LINKS] if entity_type == 'link' else []      # worst first
@@ -66,7 +69,7 @@ class FakeLinkProvider(StatProvider):
                     vals = [self._rtt(idx, b) for b in buckets]
                     out.append(Series(mid, vals, link, vmin=[v * 0.5 for v in vals], vmax=[v * 2 for v in vals]))
                 else:
-                    out.append(Series(mid, [float(idx % 2) for _b in buckets], link))
+                    out.append(Series(mid, [0.0 if self.zero else float(idx % 2) for _b in buckets], link))
         return SeriesSet(res, buckets, out)
 
     def table(self, table_id, start, end, entity_ids=None, limit=200):
@@ -80,6 +83,8 @@ class FakeLinkProvider(StatProvider):
         mid = (start + end) / 2
         evs = [Event(mid, 'link_down', 'stat_e_link_down', {'link': 'MD1AAA'}, 'MD1AAA', 'alarm'),
                Event(mid + 3600, 'rtt_timeout', 'stat_e_rtt_timeout', {'link': 'MD7GGG'}, 'MD7GGG', 'warn')]
+        evs += [Event(start + 600 * (i + 1), 'link_down', 'stat_e_link_down', {}, 'MD1AAA', 'alarm')
+                for i in range(self.many_events)]
         return [e for e in evs if kinds is None or e.kind in kinds]
 
 
@@ -134,6 +139,38 @@ class TestLinkViews(unittest.TestCase):
         self.assertEqual([(k, e) for _pos, k, e in chart.marks], [('link_down', 'MD1AAA')])    # MD7GGG not chosen
         bar = widgets[1]
         self.assertTrue(bar.fig.axes[0].patches)
+
+    def test_many_marks_only_triangles(self):
+        from gui.plots.statistic.panels import MARKS_WITH_LINES
+        self.prov.many_events = MARKS_WITH_LINES + 8
+        ax = self.open('rtt')[0].fig.axes[0]
+        vlines = [ln for ln in ax.get_lines() if list(ln.get_ydata()) == [0, 1]]
+        triangles = [ln for ln in ax.get_lines() if ln.get_marker() == 'v']
+        self.assertEqual(vlines, [])
+        self.assertGreater(len(triangles), MARKS_WITH_LINES)
+
+    def test_few_marks_with_lines(self):
+        ax = self.open('rtt')[0].fig.axes[0]
+        self.assertEqual(len([ln for ln in ax.get_lines() if list(ln.get_ydata()) == [0, 1]]), 1)
+
+    def test_only_zeros_axis_from_zero(self):
+        self.prov.zero = True
+        bar = self.open('rtt')[1]
+        self.assertEqual(tuple(bar.fig.axes[0].get_ylim()), (0.0, 1.0))
+
+    def test_x_labels_fit_the_width(self):
+        chart = self.open('rtt')[0]
+        ax = chart.fig.axes[0]
+        labels = [t.get_text() for t in ax.get_xticklabels()]
+        self.assertLessEqual(len(labels), chart._max_ticks(ax, labels))
+        chart.fig.set_size_inches(2.0, 2.0)
+        self.assertLessEqual(chart._max_ticks(ax, ['13.12.26'] * 30), 3)          # 2 inch: a few labels
+
+    def test_kpi_panel_does_not_ask_for_a_selection(self):
+        self.assertTrue(self.win.model.select('routing', 'tiles'))
+        self.assertIsNone(self.win.model.entity_type())
+        self.assertTrue(self.win.model.select('routing', 'rtt'))
+        self.assertEqual(self.win.model.entity_type(), 'link')
 
     def test_toggle_and_all(self):
         self.open('rtt')

@@ -64,3 +64,9 @@ def test_protocol_handler_crc_raises_encoding_warning():
     except EncodingWarning:
         return
     raise AssertionError('CRC-Fehler nicht erkannt')
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

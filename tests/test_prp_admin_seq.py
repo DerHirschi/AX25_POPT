@@ -106,3 +106,9 @@ def test_request_before_login_then_login_works_end_to_end():
     a.prp.prp_admin.send_admin_request_seq(15, b'{"ts":1}', callback=lambda op, data: got.append(data), v2=True)
     _run(a, b)
     assert len(got) == 2, 'Anfrage nach dem Login nicht beantwortet'
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())
