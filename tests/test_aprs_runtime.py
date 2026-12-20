@@ -320,6 +320,31 @@ class TestRetention(_CoreBase):
         self.assertEqual(set(main.get_node_tab()), {'MD1LST', 'MD2MID'})
         self.assertEqual(set(main.get_igates_tab()), {'MD4IGL'})
 
+    def test_long_pause_not_undone_by_new_packets(self):
+        """ Review R17 A1: after the pause new packets come in; the hourly retention still
+        credits the pause to the old entries; they go only after enough running time """
+        from ax25aprs import aprs_runtime
+        pause = datetime.now() - timedelta(days=35)
+        self.store.node_tab = {
+            'MD1LST': {'node_id': 'MD1LST', 'rx_time': pause},
+            'MD2MID': {'node_id': 'MD2MID', 'rx_time': pause - timedelta(days=20)},
+        }
+        main = self.main()
+        main.aprs_ax25frame_rx(0, ax25_conf('MD5NEW', 'APDR16', ['WIDE1-1'], POS))
+        aprs_runtime.purge_runtime(now=datetime.now() + timedelta(hours=1))
+        self.assertEqual(set(main.get_node_tab()), {'MD1LST', 'MD2MID', 'MD5NEW'})
+        aprs_runtime.purge_runtime(now=datetime.now() + timedelta(days=11))   # 20 + 11 days running
+        self.assertEqual(set(main.get_node_tab()), {'MD1LST', 'MD5NEW'})
+        aprs_runtime.purge_runtime(now=datetime.now() + timedelta(days=31))
+        self.assertEqual(set(main.get_node_tab()), set())
+
+    def test_no_pause_counts_from_now(self):
+        from ax25aprs.aprs_runtime import start_retention
+        self.store.node_tab = {'MD1NOW': {'node_id': 'MD1NOW', 'rx_time': datetime.now()}}
+        main = self.main()
+        self.assertLess(start_retention(), timedelta(seconds=5))
+        self.assertIn('MD1NOW', main.get_node_tab())
+
     def test_reference_never_in_future(self):
         """ A wrong future rx_time (clock jump) does not drop the stations of the last 30 days """
         from ax25aprs.aprs_runtime import purge_old_entries

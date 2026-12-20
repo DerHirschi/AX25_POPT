@@ -237,9 +237,9 @@ Fixes:
   ein Verbindungsabbruch beim Senden an APRS-IS kann keinen AttributeError in anderen Threads mehr auslösen.
 - APRS: Laufzeitdaten (Stationsliste, I-Gate-Liste, Tracer, Nachrichten) liegen jetzt in
   data/aprs_runtime.popt statt in popt_cfg.popt; der Autosave schreibt sie im Hintergrund und nur bei Änderung.
-  Beim ersten Start werden sie einmalig übernommen (mit Sicherung). Stationen, die 30 Tage vor der zuletzt
-  gehörten Station nicht gehört wurden, werden entfernt (Einstellung aprs_node_keep_days, 0 = nie); nach
-  einer langen Pause bleibt die Liste so erhalten.
+  Beim ersten Start werden sie einmalig übernommen (mit Sicherung). Stationen, die 30 Tage Betriebszeit lang nicht
+  gehört wurden, werden entfernt (Einstellung aprs_node_keep_days, 0 = nie); Zeiten, in denen PoPT aus war,
+  zählen nicht mit.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

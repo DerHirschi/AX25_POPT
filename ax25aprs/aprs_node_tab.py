@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from ax25aprs.aprs_dec import get_aprs_software
 from cfg.constant import APRS_MAX_OBJ_TAB
-from ax25aprs.aprs_runtime import aprs_store, purge_runtime
+from ax25aprs.aprs_runtime import aprs_store, purge_runtime, start_retention
 from cfg.logger_config import logger
 
 
@@ -22,6 +22,7 @@ class APRSnodeTab:
                     data[key] = OrderedDict(data.get(key) or {})
             self._node_tab   = data['aprs_node_tab']
             self._igates_tab = data['aprs_IGate_tab']  # I-Gates Status Frames
+        start_retention()
         purge_runtime()
         """
         _igates_tab = {
