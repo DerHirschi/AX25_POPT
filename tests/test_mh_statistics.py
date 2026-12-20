@@ -92,6 +92,18 @@ class TestMHList(_MHTestCase):
         self.assertEqual(b.all_routes, [[]])
         self.assertEqual(list(b.to_calls), ['QST'])
 
+    def test_port_group_copy_counts_channel_not_mh(self):
+        """DEV-AX25 D0/B5: the second copy of a frame in a port group goes to the port statistic only."""
+        frame = _frame('MD1AAA', flag='UI', raw_len=40)
+        with mock.patch.object(self.mh.port_statistic, 'add_frame') as add:
+            self._feed(frame, port=0)
+            self.mh.mh_input(dict(frame), 1, tx=False, copy=True)
+            self.assertTrue(self.mh.mh_task())
+        self.assertEqual([c.args[0] for c in add.call_args_list], [0, 1])       # both channels counted
+        ent = self.mh.mh_get_data_fm_call('MD1AAA')
+        self.assertEqual((ent.pac_n, ent.port_id), (1, 0))                      # MH once, first port kept
+        self.assertEqual(self.mh.get_port_byte_counters()[1][0], 40)             # rx bytes of port 1
+
     def test_first_seen_is_rx_time(self):
         rx = datetime.now() - timedelta(seconds=30)
         self._feed(_frame('AAA', rx_time=rx))

@@ -91,7 +91,7 @@ class PortStatProvider(StatProvider):
                 ColumnDef('header', 'stat_c_header', 'bytes', cli_label='Header'),
                 ColumnDef('n_REJ', 'stat_c_n_rej', 'count', cli_label='REJ'),
                 ColumnDef('busy_pct', 'stat_c_busy', 'percent', cli_label='Load%'),
-            ], default_sort='port'),
+            ], default_sort='port', entity_type='port'),
         ]
 
     def views(self):
@@ -102,12 +102,17 @@ class PortStatProvider(StatProvider):
                 PanelDef('pie', ['types']),
                 PanelDef('table', ['types']),
             ]),
+            ViewDef('ports', 'stat_v_port_compare', [            # ports side by side (selection bar)
+                PanelDef('timeseries', ['frames'], {'by_entity': True}),
+                PanelDef('timeseries', ['busy_pct'], {'by_entity': True}),
+                PanelDef('table', ['ports']),
+            ]),
             ViewDef('load', 'stat_v_port_load', [
-                PanelDef('timeseries', ['busy_pct']),
+                PanelDef('timeseries', ['busy_pct'], {'by_entity': True}),
                 PanelDef('timeseries', ['bytes', 'payload']),
             ]),
             ViewDef('quality', 'stat_v_port_quality', [
-                PanelDef('timeseries', ['rej_ratio']),
+                PanelDef('timeseries', ['rej_ratio'], {'by_entity': True}),
                 PanelDef('bar', ['n_REJ', 'n_SREJ', 'n_RNR', 'n_FRMR']),
             ]),
             ViewDef('profile', 'stat_v_port_profile', [
