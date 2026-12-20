@@ -28,6 +28,8 @@ _DE_EN = {
     'dw_log': ('Ausgabe von Dire Wolf', 'Output of Dire Wolf'),
     'dw_hint_save': ('Programm-Einstellungen gelten nach „Speichern“; der Port und Dire Wolf starten dann neu.',
                      'Program settings apply after "Save"; the port and Dire Wolf restart then.'),
+    'dw_hint_manual': ('Ohne „Mit PoPT starten“ bleibt der Port zu, bis Dire Wolf hier gestartet wird.',
+                       'Without "Start with PoPT" the port stays closed until Dire Wolf is started here.'),
     'dw_hint_local': ('Pfade gibt es nur hier lokal, nie über Fernzugriff. PoPT ändert die direwolf.conf nicht.',
                       'Paths are only set here locally, never remotely. PoPT does not change the direwolf.conf.'),
     'dw_hint_no_conf': ('Keine direwolf.conf gewählt.', 'No direwolf.conf chosen.'),
@@ -61,6 +63,15 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_DIREWOLF = {
+    'dw_hint_manual': ('Zonder "Met PoPT starten" blijft de poort dicht tot Dire Wolf hier gestart wordt.',
+                       'Sans « Démarrer avec PoPT », le port reste fermé jusqu’au démarrage de Dire Wolf ici.',
+                       'Bez „Spustit s PoPT“ zůstane port zavřený, dokud zde nespustíte Dire Wolf.',
+                       'Bez „Uruchamiaj z PoPT” port pozostaje zamknięty, aż Dire Wolf zostanie tu uruchomiony.',
+                       'Sem "Iniciar com o PoPT", a porta fica fechada até o Dire Wolf ser iniciado aqui.',
+                       'Senza "Avvia con PoPT" la porta resta chiusa finché Dire Wolf non viene avviato qui.',
+                       'Без «Запускать с PoPT» порт закрыт, пока Dire Wolf не запущен здесь.',
+                       'Без «Запускати з PoPT» порт закритий, доки Dire Wolf не запущено тут.',
+                       'Sin "Iniciar con PoPT", el puerto queda cerrado hasta iniciar Dire Wolf aquí.'),
     'dw_grp_prog': ('Programma (Dire Wolf)', 'Programme (Dire Wolf)', 'Program (Dire Wolf)', 'Program (Dire Wolf)',
                     'Programa (Dire Wolf)', 'Programma (Dire Wolf)', 'Программа (Dire Wolf)', 'Програма (Dire Wolf)',
                     'Programa (Dire Wolf)'),

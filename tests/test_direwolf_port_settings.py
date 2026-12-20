@@ -4,6 +4,7 @@ changed instance config at port reinit. Paths, calls and ports are invented; Dir
 import os
 import stat
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -295,6 +296,165 @@ class TestTab(_Files):
         self.assertIsNotNone(self.tab._dw_view)
         self.assertTrue(self.tab.set_vars_to_cfg(), self.tab.error_lines())
         self.assertEqual(self.setting['parm_ext_instance'], 'dw-port1')
+
+
+class _FakeInst:
+    def __init__(self):
+        self.snap = dict(name='dw-port1', profile='direwolf', state=m.STATE_STOPPED, own=False, ready=False,
+                         pid=None, uptime=None, last_rc=None, last_error='', restarts=0, restarts_window=0,
+                         next_restart_in=None, ready_port=10095, autostart=False, note='',
+                         restart_max=5, restart_window=600.0)
+        self.fail = None
+        self.lines = ['line 1']
+
+    def snapshot(self):
+        if self.fail is not None:
+            raise self.fail
+        return dict(self.snap)
+
+    def get_log(self, last=None):
+        return list(self.lines)
+
+
+class _FakeMgr:
+    def __init__(self):
+        self.inst = _FakeInst()
+        self.calls = []
+        self.release = threading.Event()
+
+    def get_instance(self, name):
+        return self.inst if name == 'dw-port1' else None
+
+    def _call(self, what, name):
+        self.calls.append((what, name))
+        self.release.wait(5)
+
+    def start(self, name):
+        self._call('start', name)
+
+    def stop(self, name):
+        self._call('stop', name)
+
+    def restart(self, name):
+        self._call('restart', name)
+
+
+class TestView(_Files):
+    """ GUI>DIREWOLF-3 (4): the view alone, with a fake manager """
+    @classmethod
+    def setUpClass(cls):
+        TestTab.setUpClass.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def setUp(self):
+        super().setUp()
+        from tkinter import ttk
+        from gui.settings.port_settings.direwolf_views import DirewolfView
+        from cfg.string_tab import STR_TABLE
+        self.mgr = _FakeMgr()
+        self.reinit = []
+        self.fake_tab = SimpleNamespace(
+            _get=lambda key: STR_TABLE[key][1],
+            set_need_reinit=lambda: self.reinit.append(1),
+            _popt_handler=SimpleNamespace(get_ext_process=lambda: self.mgr),
+            port_setting={'parm_ext_instance': 'dw-port1'},
+        )
+        self.frame = ttk.Frame(self.root)
+        left, right = ttk.Frame(self.frame), ttk.Frame(self.frame)
+        left.grid(row=0, column=0)
+        right.grid(row=0, column=1)
+        form = dm.dw_form(self.inst(conf=''))
+        self.view = DirewolfView(self.fake_tab, left, right, 0, form)
+
+    def tearDown(self):
+        self.mgr.release.set()
+        self.view.stop()
+        self.frame.destroy()
+        super().tearDown()
+
+    def states(self):
+        return {k: str(b.cget('state')) for k, b in self.view._buttons.items()}
+
+    def test_refresh_status_and_buttons(self):
+        self.view._refresh()
+        self.assertTrue(self.view._state_label.cget('text'))
+        self.assertEqual(self.states(), dict(start='normal', stop='disabled', restart='disabled'))
+        self.assertIn('line 1', self.view._log.get('1.0', 'end'))
+        self.mgr.inst.snap['state'] = m.STATE_RUNNING
+        self.view._refresh()
+        self.assertEqual(self.states(), dict(start='disabled', stop='normal', restart='normal'))
+
+    def test_detail_rows_rebuilt_only_on_change(self):
+        self.view._refresh()
+        first = self.view._detail.winfo_children()
+        self.view._refresh()
+        self.assertEqual(self.view._detail.winfo_children(), first)
+        self.mgr.inst.snap['restarts'] = 2
+        self.view._refresh()
+        self.assertNotEqual(self.view._detail.winfo_children(), first)
+
+    def test_stop_ends_loop(self):
+        self.assertIsNotNone(self.view._after)
+        self.view.stop()
+        self.assertIsNone(self.view._after)
+        self.view._refresh()
+        self.assertIsNone(self.view._after)
+
+    def test_error_in_snapshot_keeps_loop(self):
+        self.view.stop()
+        self.view._alive = True
+        self.mgr.inst.fail = RuntimeError('broken')
+        from cfg.logger_config import logger
+        with self.assertLogs(logger, 'ERROR') as cm:
+            self.view._refresh()
+        self.assertTrue(any('broken' in r.getMessage() for r in cm.records))
+        self.assertIsNotNone(self.view._after)
+        self.mgr.inst.fail = None
+        self.view._refresh()
+        self.assertTrue(self.view._state_label.cget('text'))
+
+    def test_double_click_one_thread(self):
+        self.view._refresh()
+        self.view._action('start')
+        self.view._action('start')
+        self.assertEqual(self.states(), dict(start='disabled', stop='disabled', restart='disabled'))
+        self.view._refresh()                             # thread still runs: stays disabled
+        self.assertEqual(self.states(), dict(start='disabled', stop='disabled', restart='disabled'))
+        self.mgr.release.set()
+        self.view._busy.join(5)
+        self.view._refresh()
+        self.assertEqual(self.mgr.calls, [('start', 'dw-port1')])
+        self.assertEqual(self.states()['start'], 'normal')
+
+    def test_action_error_logged_and_released(self):
+        self.mgr.release.set()
+
+        def boom(name):
+            raise RuntimeError('x')
+        self.mgr.stop = boom
+        self.view._action('stop')
+        self.view._busy.join(5)
+        self.view._refresh()
+        self.assertIsNone(self.view._busy)
+
+    def test_conf_typed_by_hand_updates_hints(self):
+        def texts():
+            return ' '.join(w.cget('text') for w in self.view._hint_frame.winfo_children())
+        self.assertNotIn('10095', texts())
+        self.assertTrue(self.view._conf_entry.bind('<FocusOut>'))
+        self.assertTrue(self.view._conf_entry.bind('<Return>'))
+        self.view._vars['conf'].set(self.conf)
+        self.view._show_hints()
+        self.assertIn('10095', texts())
+
+    def test_var_change_needs_reinit(self):
+        self.assertEqual(self.reinit, [])
+        self.view._vars['extra_args'].set('-q d')
+        self.view._vars['restart'].set(False)
+        self.assertEqual(len(self.reinit), 2)
 
 
 if __name__ == '__main__':
