@@ -1608,7 +1608,7 @@ class AX25Conn:
             self.my_call            = str(ax25_conf.get('to_call', ''))
             self.via_calls          = list(ax25_conf.get('via_calls_str', []))
             self.via_calls.reverse()
-            self._requested_call    = ''
+            self._requested_call    = None
         else:
             self._incoming_conn     = False
             self.uid                = str(ax25_conf.get('uid', ''))  # Unique ID for Connection
@@ -1622,13 +1622,13 @@ class AX25Conn:
             self._requested_call    = str(ax25_conf.get('to_call_str', ''))
 
     @property
-    def requested_call(self) -> str:
+    def requested_call(self):
         """
         Destination our side asked for when it built this connection (C command, connect mask, link,
-        program); '' on an incoming connection. A node's '*** connected to X' line changes to_call_str,
+        program; with a digi path the destination after the digis); None on an incoming connection. A node's '*** connected to X' line changes to_call_str,
         never this. The CLI compares both (is_requested_call) before it acts on the new call.
         """
-        return getattr(self, '_requested_call', '')
+        return getattr(self, '_requested_call', None)
 
     def is_requested_call(self, call: str = None) -> bool:
         """ call (default: the current remote call to_call_str) is the destination we asked for.
