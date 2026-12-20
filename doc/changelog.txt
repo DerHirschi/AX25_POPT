@@ -91,6 +91,8 @@ Neu:
   startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
   für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
 Fixes:
+- BW-Plot: Ohne Verkehr auf einem Port blieb die zuletzt gemessene Last stehen, bis wieder ein Frame kam.
+  Jetzt läuft die Kurve mit der Uhr weiter.
 - Port-Statistik: bei mitgehörten EAX.25-Verbindungen (Modulo 128) zählten die Nutzdaten je I-Frame ein
   Byte zu viel.
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
