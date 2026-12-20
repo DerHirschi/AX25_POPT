@@ -196,6 +196,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                               ## User Info
                               'BELL',
                               'FWDINFO',
+                              'ALTER',
                               'INFO',
                               'LINFO',
                               'NEWS',
@@ -319,4 +320,5 @@ CLI_RIGHTS_MIGRATION = (
     (1, 'no_login', ['ALIAS']),     # 5b22a59b, user decision N18
     (2, 'no_login', ['UDB']),       # cb92a36f, user decision N20
     (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
+    (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
 )

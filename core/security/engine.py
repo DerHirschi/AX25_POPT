@@ -23,11 +23,12 @@ import threading
 import time
 from collections import OrderedDict, deque
 
+from cfg.log_helpers import mask_host
 from cfg.logger_config import logger
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
-from core.security.config import normalize_security_cfg, PRIVATE_NETS
-from core.security.detect import probe, describe
+from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
+from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
@@ -42,6 +43,11 @@ MAX_WINDOWS = 10000         # (rule, ip) sliding windows kept (LRU)
 HOURS_KEPT = 48             # hour statistics kept in memory (older ones: archive)
 SAVE_DELAY = 2.0            # debounce of bans.json / call_bans.json
 SNAPSHOT_EVENTS = 300
+SNAPSHOT_AUDIT = 100
+LIVE_AUDIT = 500
+AUDIT_MAX_DETAIL = 16           # detail keys per audit record
+AUDIT_MAX_VALUE = 200           # characters per detail value
+AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp')
 SNAPSHOT_BANS = 2000
 FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
 MAX_QUEUE_PER_PUMP = 5000
@@ -51,7 +57,7 @@ SVC_MINUTES = 61            # minute buckets kept per service (last hour)
 # kinds that are 'failures' (fail2ban log)
 FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe', 'login_fail',
                         'login_fail_series',
-                        'not_whitelisted'))
+                        'not_whitelisted', 'http_bad', 'slow_client'))
 # kinds that never feed a rule window
 NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked', 'mcast_notice_limit'))
 
@@ -77,6 +83,7 @@ class SecurityEngine:
         self.protect = NetSet()
         self._protect_auto = []             # [{'net', 'note'}] from the auto-protect provider
         self._whitelists = {}               # service -> NetSet (only enabled ones)
+        self._proxies = {}                  # service -> NetSet of trusted reverse proxies (A4)
         self.rules = {}
         self.traffic = TrafficMonitor(clock=clock)
         self.store = SecurityStore(data_path, self._cfg['retention_days'])
@@ -87,9 +94,10 @@ class SecurityEngine:
         self._events = deque(maxlen=LIVE_EVENTS)
         self._alerts = deque(maxlen=LIVE_ALERTS)
         self._actions = deque(maxlen=LIVE_ACTIONS)
+        self._audit = deque(maxlen=LIVE_AUDIT)
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
-        self._flood_last = {}               # ip -> ts of the last flood event
+        self._flood_last = {}               # (ip, service) -> ts of the last flood event
         self._banned_hits = {}              # ip -> count (written by port threads)
         self._tx_blocked = {}               # ip -> suppressed sends (written by port threads)
         self._minute_start = minute_floor(clock())
@@ -133,6 +141,12 @@ class SecurityEngine:
             if ent.get('enabled'):
                 whitelists[service] = NetSet(ent.get('nets', []))
         self._whitelists = whitelists
+        self._proxies = {service: NetSet(nets) for service, nets in cfg['trusted_proxies'].items()}
+        for service, nets in cfg['trusted_proxies'].items():
+            for ent in nets:
+                if proxy_net_wide(ent['net']):
+                    logger.warning(f"Security: trusted proxy network {ent['net']} of {service} is wide: every "
+                                   f"address in it may set X-Forwarded-For and is never banned")
         self._rebuild_protect()
 
     def set_auto_protect(self, entries: list):
@@ -148,10 +162,19 @@ class SecurityEngine:
             entries += [{'net': '127.0.0.0/8', 'note': 'localhost'}, {'net': '::1/128', 'note': 'localhost'}]
         if self._cfg['auto_protect']:
             entries += self._protect_auto
+        # trusted proxies always: a ban of the proxy would lock out every visitor behind it (A4)
+        for service, nets in self._cfg['trusted_proxies'].items():
+            entries += [{'net': ent['net'], 'note': f"proxy {service}" + (f" ({ent['note']})" if ent.get('note') else '')}
+                        for ent in nets]
         self.protect.replace(entries)
 
     def is_protected(self, ip: str) -> bool:
         return self.protect.contains(ip)
+
+    def is_trusted_proxy(self, service: str, ip) -> bool:
+        """ Is ip a configured reverse proxy of the service (X-Forwarded-For is believed only then)? """
+        nets = self._proxies.get(service)
+        return bool(ip) and nets is not None and nets.contains(ip)
 
     # ================================================================== hot path
     def allow(self, service: str, ip) -> bool:
@@ -191,6 +214,32 @@ class SecurityEngine:
             return
         self._q.put((self._clock(), str(service), ip or '', str(kind), int(port_id), detail))
 
+    def audit(self, service: str, action: str, call: str = '', ip='', **detail):
+        """ Audit channel (A5): what a user did (web admin, config change, login ...). No rules, no bans,
+            also while the security system is switched off. Own archive audit_YYYY-MM.jsonl (retention_days).
+            Never pass secrets: keys that look like one are dropped, values are cut. """
+        try:
+            ip = hot_ip(ip) or ''
+            ent = {'t': self._clock(), 'service': str(service)[:32], 'action': str(action)[:40],
+                   'call': str(call or '')[:12], 'ip': str(norm_ip(ip) or ip) if ip else ''}
+            clean = {}
+            for key, val in list(detail.items())[:AUDIT_MAX_DETAIL]:
+                key = str(key)[:32]
+                if any(word in key.lower() for word in AUDIT_SECRET_WORDS):
+                    continue
+                if not isinstance(val, (bool, int, float)) and val is not None:
+                    val = str(val)[:AUDIT_MAX_VALUE]
+                clean[key] = val
+            if clean:
+                ent['detail'] = clean
+            self._audit.append(ent)
+            self.store.put('audit', ent)
+            logger.info(f"Security audit: {ent['service']} {ent['action']}"
+                        f"{' by ' + ent['call'] if ent['call'] else ''}{' from ' + mask_host(ip) if ip else ''}")
+        except Exception as ex:          # never break the caller (web handler, CLI)
+            self.errors += 1
+            logger.error(f'Security: audit failed: {ex!r}')
+
     def accept(self, service: str, ip, port_id: int = -1) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
             not on the service whitelist - the latter is reported as 'not_whitelisted').
@@ -216,10 +265,14 @@ class SecurityEngine:
         name = probe(data, expect)
         if not name:
             return True
+        if name in SOFT:
+            # e.g. https:// typed for a plain web port: no attack, no ban; the session cannot go on anyway
+            self.report(service, ip, 'http_bad', port_id, reason=name)
+            return False
         self.report(service, ip, 'protocol_probe', port_id, probe=name, detail=describe(name),
                      head=bytes(data[:32]).hex())
         rule = self.rules.get('protocol_probe')
-        return not (rule is not None and rule.mode == 'ban' and rule.matches(service, 'protocol_probe'))
+        return not (rule is not None and rule.matches(service, 'protocol_probe') and rule.at(service).mode == 'ban')
 
     def count(self, service: str, ip, rx: int = 0, tx: int = 0, port_id: int = -1, packets: int = 1):
         ip = hot_ip(ip)
@@ -319,7 +372,7 @@ class SecurityEngine:
         for rule in rules_for(self.rules, service, kind):
             if rule.mode == 'off':
                 continue
-            key = (rule.rule_id, ip, service if rule.per_service else '')
+            key = (rule.rule_id, ip, service if rule.split else '')
             window = self._windows.get(key)
             if window is None:
                 window = self._windows[key] = deque(maxlen=max(rule.count, 1))
@@ -410,7 +463,7 @@ class SecurityEngine:
                 span = 'permanent' if ban['until'] == PERMANENT else f"{int(ban['until'] - ts)} s"
                 logger.warning(f"Security: banned {ip} ({reason}), {span}, ban #{ban['count']}")
             return
-        akey = (rule.rule_id, ip, service if rule.per_service else '')
+        akey = (rule.rule_id, ip, service if rule.split else '')
         last = self._alerted.get(akey, 0)
         if ts - last < rule.window:
             return
@@ -438,20 +491,31 @@ class SecurityEngine:
         self._actions.append(rec)
         self.store.put('actions', rec)
 
+    def _flood_check(self, rule, now: float):
+        """ Packet rate against the limit of the service (A3, review R18 S1): a service with its own limit
+            (web: one 'packet' per request) is measured on its own, the others together per IP. """
+        checks = []
+        if rule.mode != 'off' and rule.pps:
+            checks.append((rule, None, frozenset(rule.overrides)))
+        for service, view in rule.overrides.items():
+            if view.mode != 'off' and view.pps:
+                checks.append((view, {service}, ()))
+        for view, services, exclude in checks:
+            for ip, rate, service in self.traffic.flood_candidates(view.pps, view.pps_window, services, exclude):
+                key = (ip, service)
+                if now - self._flood_last.get(key, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
+                    continue
+                self._flood_last[key] = now
+                self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
+
     # ------------------------------------------------------------------ once a second
     def tick(self):
         now = self._clock()
         self._last_tick = now
         self.traffic.tick()
         rule = self.rules.get('flood')
-        if rule is not None and rule.mode != 'off' and rule.pps:
-            for ip, rate in self.traffic.flood_candidates(rule.pps, rule.pps_window):
-                if now - self._flood_last.get(ip, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
-                    continue
-                self._flood_last[ip] = now
-                totals = self.traffic.ip_totals(ip) or {}
-                service = (totals.get('services') or ['axip'])[0]
-                self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
+        if rule is not None:
+            self._flood_check(rule, now)
             if len(self._flood_last) > MAX_WINDOWS:
                 self._flood_last = {ip: ts for ip, ts in self._flood_last.items() if now - ts < 3600}
         for attr, kind in (('_banned_hits', 'banned_hit'), ('_tx_blocked', 'tx_blocked')):
@@ -606,6 +670,7 @@ class SecurityEngine:
             'events': events[-SNAPSHOT_EVENTS:],
             'alerts': list(self._alerts)[-100:],
             'actions': list(self._actions)[-100:],
+            'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],

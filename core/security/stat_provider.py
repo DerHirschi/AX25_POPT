@@ -26,7 +26,8 @@ RES = ['hour', 'day']
 GROUP_METRICS = tuple(f'ev_{g}' for g in GROUP_IDS + ('other',))
 HOUR_COUNTERS = ('bans', 'unbans', 'alerts', 'banned_hits', 'tx_blocked')
 SERVICE_LABEL = {'axip': 'AXIP', 'mcast': 'MCast', 'telnet': 'Telnet', 'tnc_emu': 'TNC-EMU', 'pipe': 'Pipe',
-                 'sys_login': 'SYS login', 'prp': 'PRP', 'cli': 'CLI', 'ax25': 'AX.25'}
+                 'sys_login': 'SYS login', 'prp': 'PRP', 'cli': 'CLI', 'ax25': 'AX.25', 'web_bbs': 'BBS web',
+                 'web_sys': 'System web', 'bbs_login': 'BBS login', 'meshtastic': 'Meshtastic'}
 
 
 def _label(service: str) -> str:
