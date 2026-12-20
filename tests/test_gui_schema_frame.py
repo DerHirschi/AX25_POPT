@@ -150,6 +150,28 @@ class TestLayout(unittest.TestCase):
                     self.assertTrue(apart, (width, (x1, y1), (x2, y2)))
 
 
+class TestCompactSideTab(unittest.TestCase):
+    """SY7: the compact view in the side frame opens the full window on any click."""
+    def test_click_opens_the_window(self):
+        from gui.schema.frame import SystemSchemaFrame
+        opened = []
+        root = NS(toplevel_manager=NS(open_window=opened.append))
+        fake = NS(_compact=True, _gui_root=root, _view=None)
+        fake._open_full = lambda: SystemSchemaFrame._open_full(fake)
+        SystemSchemaFrame._on_pick(fake, 'node', 'host')
+        SystemSchemaFrame._on_pick(fake, 'sec', 'port:1|security')
+        self.assertEqual(opened, ['system_schema', 'system_schema'])
+
+    def test_without_a_manager_nothing_happens(self):
+        from gui.schema.frame import SystemSchemaFrame
+        SystemSchemaFrame._open_full(NS(_gui_root=None))
+
+    def test_tab_text(self):
+        from fnc.str_fnc import get_strTab
+        self.assertEqual(get_strTab('sy_side_tab', 0), 'Schema')
+        self.assertEqual(get_strTab('sy_side_tab', 1), 'Schema')
+
+
 class TestNoSharedSegments(unittest.TestCase):
     """GUI-61: no two lines run on the same piece of line (the user could not tell P0-P3 apart)."""
     USER = ('KISSTCP', 'AXIP', 'TNC-EMU-TCP-CL', 'TNC-EMU-TCP-SRV', 'TELNET')

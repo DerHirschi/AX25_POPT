@@ -45,6 +45,12 @@ class MultiChannelTNC:
         return False
 
     def init_multi_channel_slave(self, tnc_channel: int, slave_port):
+        old = self._multi_ch_slave_ports.get(tnc_channel, None)
+        if old is not None and old is not slave_port and (getattr(old, 'ende', False)
+                                                          or not getattr(old, 'device_is_running', True)):
+            # a slave that restarted alone: its old, closed object still held the channel
+            logger.info(self._logTag + f"Slave Channel ({tnc_channel}): closed slave object replaced")
+            del self._multi_ch_slave_ports[tnc_channel]
         if tnc_channel in self._multi_ch_slave_ports:
             logger.error(self._logTag + f"init_multi_channel_slave Channel ({tnc_channel}) already in multi_ch_slave_ports")
             return
@@ -97,11 +103,20 @@ class MultiChannelTNC:
     
     # =========================================
     # Slave Port Management
-    def remove_slave_port(self, port_id: int):
-        if port_id not in self._multi_ch_slave_ports:
-            logger.warning(self._logTag + f"Can't remove Slave Port ({port_id}). Not in _multi_ch_slave_ports.")
+    def remove_slave_port(self, tnc_channel: int):
+        """ Key of _multi_ch_slave_ports is the TNC channel of the slave """
+        if tnc_channel not in self._multi_ch_slave_ports:
+            logger.warning(self._logTag + f"Can't remove Slave Channel ({tnc_channel}). Not in _multi_ch_slave_ports.")
             return
-        del self._multi_ch_slave_ports[port_id]
+        del self._multi_ch_slave_ports[tnc_channel]
+
+    def remove_slave(self, slave_port):
+        """ Called fm the slave's close(): only its own entry (a newer slave object on that channel stays) """
+        for tnc_channel, port in list(self._multi_ch_slave_ports.items()):
+            if port is slave_port:
+                del self._multi_ch_slave_ports[tnc_channel]
+                return True
+        return False
 
     # =========================================
     # Close
@@ -109,8 +124,11 @@ class MultiChannelTNC:
         """ Called fm Slave Port.close() """
         if not self.is_multi_ch_slave:
             return
-        if hasattr(self.multi_ch_master_port, 'remove_slave_port'):
-            self.multi_ch_master_port.remove_slave_port(self._my_port.port_id)
+        # before: master_port.remove_slave_port(port_id) - the port has no such method and the table is
+        # keyed by TNC channel: the entry stayed, a slave restarted alone was refused (DEV-Core CORE>AX25-8)
+        master_tnc = getattr(self.multi_ch_master_port, 'multi_ch_tnc', None)
+        if hasattr(master_tnc, 'remove_slave'):
+            master_tnc.remove_slave(self._my_port)
             return
         logger.error(self._logTag + f"Close Master Port AttributeError")
 

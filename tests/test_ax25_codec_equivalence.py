@@ -64,6 +64,10 @@ def _decode(module, raw):
         frame.decode_ax25frame(raw)
         conf = frame.get_frame_conf()
         conf.pop('rx_time')
+        # PLAN_PROTOKOLL P0: extra keys only when a reserved SSID bit is cleared (passive EAX/DAMA
+        # reading for the monitor); every key the legacy codec has must stay identical
+        conf.pop('eax', None)
+        conf.pop('dama', None)
         return conf
     return _outcome(run)
 
@@ -110,6 +114,10 @@ class TestControlField(unittest.TestCase):
                             cb = module.CByte()
                             cb.flag, cb.pf, cb.nr, cb.ns = flag, pf, nr, ns
                             res.append(_outcome(lambda: (cb.enc_cbyte(), _ctl_state(cb))[1]))
+                        if flag == 'SABME':
+                            # intended change (PLAN_PROTOKOLL P2): the legacy codec could not encode
+                            # SABME at all ('0x0'/'0x10'); now 0x6F/0x7F, everything else equal
+                            res[0][0]['hex'] = hex(0x7F if pf else 0x6F)
                         self.assertEqual(res[0], res[1], (flag, pf, nr, ns))
 
     def test_presets(self):

@@ -14,9 +14,10 @@ class ConverseCLI(DefaultCLI):
     sw_id = 'PoPT-Conv'
     can_sidestop = False
 
-    def __init__(self, connection):
+    def __init__(self, connection, channel=None):
         self._line_buf = b''    # incomplete input line (frames end anywhere)
         self._left     = False  # left the converse (quit, refused login)
+        self._login_ch = self._channel_arg(channel)
         super().__init__(connection)
         self._converse: LocalConverse = self._port_handler.get_loConverse()
         self._current_channel_id      = 0  # Standardkanal
@@ -44,6 +45,17 @@ class ConverseCLI(DefaultCLI):
             'Q': (0, self._cmd_q,               'Quit',                     True),
         }
 
+    @staticmethod
+    def _channel_arg(channel) -> int:
+        """ CONV <channel>: 0..32767, anything else is the default channel 0 (like TNN nxtlong) """
+        if isinstance(channel, bool):
+            return 0
+        try:
+            number = int(channel)
+        except (TypeError, ValueError):
+            return 0
+        return number if 0 <= number <= 32767 else 0
+
     def has_left(self) -> bool:
         """ True after quit or a refused login: no longer the CLI of the connection """
         return self._left
@@ -69,7 +81,7 @@ class ConverseCLI(DefaultCLI):
         except Exception:
             sysop = False
         ok = self._converse.add_participant(self._connection,
-                                            channel=0,
+                                            channel=self._login_ch,
                                             encoding=self.cli_encoding[0],
                                             sysop=sysop)
         if ok is False:

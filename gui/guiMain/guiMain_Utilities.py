@@ -26,6 +26,13 @@ class GuiUtilities:
         self._guiChannels = gui_root_cl.guiChannels
         self._toplevelMng = gui_root_cl.toplevel_manager
 
+    def _open_port_wizard(self):
+        """ Settings > Port assistant (DEV-Wizard W2); imported late, the menu must not break without it. """
+        try:
+            from gui.wizard.port_app import open_port_wizard
+            open_port_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Port wizard: {ex!r}', exc_info=True)
 
     # ===================================
     # Main Menu Bar
@@ -69,6 +76,8 @@ class GuiUtilities:
                              underline=0)
         MenuEdit.add_command(label=self._getTabStr('clean_mon_win'), command=self._clear_monitor_data,
                              underline=0)
+        MenuEdit.add_command(label=self._getTabStr('monf_menu'),                       # GUI-71
+                             command=lambda: self._toplevelMng.open_window('mon_filter'))
 
         MenuEdit.add_separator()
         MenuEdit.add_command(label=self._getTabStr('clean_all_qso_win'), command=self._guiChannels.clear_all_Channel_vars,
@@ -148,6 +157,9 @@ class GuiUtilities:
 
         MenuSettings.add_command(label=self._getTabStr('settings'),
                                  command=lambda: self._toplevelMng.open_settings_window('all_sett'),
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_pw_menu'),
+                                 command=self._open_port_wizard,
                                  underline=0)
         MenuSettings.add_separator()
 

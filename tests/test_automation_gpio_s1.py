@@ -1,0 +1,444 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""
+DEV-Automation S1: GPIO backends and hardware thread (G1, G4, A2), without hardware.
+
+* pinctrl backend: one process per call, no shell, all pins read in ONE call
+* sysfs backend: sysfs number = chip base + BCM number; the SoC chip is found by its label
+* select_backend: pinctrl before sysfs, one log text that says why
+* hardware thread: set_pin_val/get_pin_val never wait for the hardware (measured on a Pi 4
+  before S1: 33 ms per write, 16 ms per read, inside the core loop)
+"""
+import os
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import MagicMock, patch
+
+from cfg.default_config import getNew_gpio_pin_cfg
+from cfg.logger_config import logger
+from poptGPIO import gpio_backend as gb
+from poptGPIO import poptGPIO_main as main_mod
+from poptGPIO.gpio_backend import FakeBackend
+from poptGPIO.gpio_worker import GpioWorker
+
+
+def pin(n, **kw):
+    _name, cfg = getNew_gpio_pin_cfg(n)
+    cfg.update(kw)
+    return cfg
+
+
+def gpio_conf(*pins):
+    return {f"pin_{p['pin']}": p for p in pins}
+
+
+class SlowBackend(FakeBackend):
+    """ hardware access takes `delay` seconds, like pinctrl on a Pi """
+
+    def __init__(self, delay=0.15, **kw):
+        FakeBackend.__init__(self, **kw)
+        self.delay = delay
+        self.threads = set()
+
+    def write(self, pin, level):
+        self.threads.add(threading.current_thread().name)
+        time.sleep(self.delay)
+        return FakeBackend.write(self, pin, level)
+
+    def read_many(self, pins):
+        self.threads.add(threading.current_thread().name)
+        time.sleep(self.delay)
+        return FakeBackend.read_many(self, pins)
+
+
+class PortHandlerStub:
+    def __init__(self, connections=None):
+        self.api = MagicMock()
+        self.api.get_dxAlarm.return_value = False
+        self._conns = connections or {}
+
+    def get_all_connections(self):
+        return self._conns
+
+
+# ------------------------------------------------------------------------------- pinctrl
+class PinctrlBackendTest(unittest.TestCase):
+    def setUp(self):
+        self.cmds = []
+        self.out = ''
+        p = patch.object(gb, '_run', side_effect=self._run)
+        p.start()
+        self.addCleanup(p.stop)
+        self.be = gb.PinctrlBackend()
+
+    def _run(self, args):
+        self.cmds.append(args)
+        return True, self.out
+
+    def test_setup_commands(self):
+        self.assertTrue(self.be.setup(17, False, True))
+        self.assertTrue(self.be.setup(22, False, False))
+        self.assertTrue(self.be.setup(24, False))
+        self.assertTrue(self.be.setup(23, True))
+        self.assertEqual(self.cmds, [['pinctrl', 'set', '17', 'op', 'dh'], ['pinctrl', 'set', '22', 'op', 'dl'],
+                                     ['pinctrl', 'set', '24', 'op'], ['pinctrl', 'set', '23', 'ip']])
+
+    def test_write_only_outputs_one_call(self):
+        self.be.setup(17, False, False)
+        self.be.setup(23, True)
+        self.cmds.clear()
+        self.assertTrue(self.be.write(17, True))
+        self.assertFalse(self.be.write(23, True))        # input: refused without a call
+        self.assertFalse(self.be.write(5, True))         # never set up
+        self.assertEqual(self.cmds, [['pinctrl', 'set', '17', 'dh']])
+
+    def test_read_many_one_call(self):
+        # real output of 'pinctrl get 4,17,23' (Pi 4, Raspberry Pi OS)
+        self.out = (" 4: ip    pn | hi // GPIO4 = input\n"
+                    "17: op -- pd | hi // GPIO17 = output\n"
+                    "23: ip    pd | lo // GPIO23 = input\n")
+        self.assertEqual(self.be.read_many([23, 4, 17, 30]), {4: True, 17: True, 23: False, 30: None})
+        self.assertEqual(self.cmds, [['pinctrl', 'get', '4,17,23,30']])
+
+    def test_read_failed(self):
+        with patch.object(gb, '_run', return_value=(False, '')):
+            self.assertEqual(self.be.read_many([17]), {17: None})
+
+    def test_available(self):
+        with patch.object(gb.shutil, 'which', return_value=None):
+            self.assertFalse(gb.PinctrlBackend.available())
+        self.out = " 0: ip    pu | hi // ID_SDA/GPIO0 = input\n"
+        with patch.object(gb.shutil, 'which', return_value='/usr/bin/pinctrl'):
+            self.assertTrue(gb.PinctrlBackend.available())
+            self.out = 'usage: something else'
+            self.assertFalse(gb.PinctrlBackend.available())
+
+
+
+class RunTest(unittest.TestCase):
+    def test_run_no_shell_and_errors(self):
+        with patch.object(gb.subprocess, 'run', side_effect=OSError('no such file')):
+            with self.assertLogs(logger, level='ERROR'):
+                self.assertEqual(gb._run(['pinctrl', 'get', '0']), (False, ''))
+        proc = MagicMock(returncode=0, stdout='x', stderr='')
+        with patch.object(gb.subprocess, 'run', return_value=proc) as run:
+            self.assertEqual(gb._run(['pinctrl', 'get', '0']), (True, 'x'))
+        self.assertNotIn('shell', run.call_args[1])
+        self.assertIsInstance(run.call_args[0][0], list)
+        proc = MagicMock(returncode=1, stdout='', stderr='bad pin')
+        with patch.object(gb.subprocess, 'run', return_value=proc):
+            with self.assertLogs(logger, level='ERROR'):
+                self.assertEqual(gb._run(['pinctrl', 'get', '99'])[0], False)
+
+
+# ------------------------------------------------------------------------------- sysfs
+class SysfsTest(unittest.TestCase):
+    def _sysfs(self, chips, lines=()):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, (base, label) in chips.items():
+            os.makedirs(os.path.join(tmp.name, name))
+            with open(os.path.join(tmp.name, name, 'base'), 'w') as file:
+                file.write(f"{base}\n")
+            if label is not None:
+                with open(os.path.join(tmp.name, name, 'label'), 'w') as file:
+                    file.write(f"{label}\n")
+        for n in lines:                          # already exported lines
+            os.makedirs(os.path.join(tmp.name, f"gpio{n}"))
+            for f, text in (('direction', 'in'), ('value', '0')):
+                with open(os.path.join(tmp.name, f"gpio{n}", f), 'w') as file:
+                    file.write(text)
+        for f in ('export', 'unexport'):
+            open(os.path.join(tmp.name, f), 'w').close()
+        return tmp.name
+
+    def _read(self, path, *parts):
+        with open(os.path.join(path, *parts)) as file:
+            return file.read()
+
+    def test_soc_chip_pi4_new_kernel(self):        # as found on both test Pis (kernel 6.12)
+        path = self._sysfs({'gpiochip512': (512, 'pinctrl-bcm2711'), 'gpiochip570': (570, 'raspberrypi-exp-gpio')})
+        self.assertEqual(gb.get_sysfs_soc_chip(path), (512, 'pinctrl-bcm2711'))
+
+    def test_soc_chip_pi5_label_wins(self):
+        path = self._sysfs({'gpiochip512': (512, 'gpio-brcmstb@107d508500'), 'gpiochip571': (571, 'pinctrl-rp1')})
+        self.assertEqual(gb.get_sysfs_soc_chip(path), (571, 'pinctrl-rp1'))
+
+    def test_soc_chip_old_kernel_and_no_label(self):
+        path = self._sysfs({'gpiochip0': (0, None), 'gpiochip504': (504, None)})
+        self.assertEqual(gb.get_sysfs_soc_chip(path), (0, ''))
+
+    def test_soc_chip_none(self):
+        self.assertIsNone(gb.get_sysfs_soc_chip(self._sysfs({})))
+        self.assertIsNone(gb.get_sysfs_soc_chip('/nonexistent/popt/gpio'))
+
+    def test_bcm_number_plus_base(self):
+        """ G4: BCM 17 is sysfs 529 on kernel >= 6.6 """
+        path = self._sysfs({'gpiochip512': (512, 'pinctrl-bcm2711')}, lines=(529, 535))
+        be = gb.SysfsBackend(path=path, sleep=lambda s: None)
+        self.assertEqual(be.info(), 'sysfs base 512 (pinctrl-bcm2711)')
+        self.assertTrue(be.setup(17, False, True))
+        self.assertEqual(self._read(path, 'gpio529', 'direction'), 'high')
+        self.assertTrue(be.write(17, False))
+        self.assertEqual(self._read(path, 'gpio529', 'value'), '0')
+        self.assertTrue(be.setup(23, True))
+        self.assertEqual(self._read(path, 'gpio535', 'direction'), 'in')
+        self.assertFalse(be.write(23, True))
+        self.assertEqual(be.read_many([17, 23, 5]), {17: False, 23: False, 5: None})
+        self.assertTrue(be.release(17))                  # not exported by us: no unexport
+        self.assertEqual(self._read(path, 'unexport'), '')
+
+    def test_export_with_base(self):
+        path = self._sysfs({'gpiochip512': (512, 'pinctrl-bcm2711')})
+        be = gb.SysfsBackend(path=path, sleep=lambda s: None)
+        with self.assertLogs(logger, level='ERROR'):
+            self.assertFalse(be.setup(17, True))         # the fake kernel creates no line
+        self.assertEqual(self._read(path, 'export'), '529')
+        self.assertTrue(be.release(17) is not None)
+        self.assertEqual(self._read(path, 'unexport'), '529')
+
+    def test_old_kernel_base_zero(self):
+        path = self._sysfs({'gpiochip0': (0, 'pinctrl-bcm2835')}, lines=(17,))
+        be = gb.SysfsBackend(path=path, sleep=lambda s: None)
+        self.assertTrue(be.setup(17, False, False))
+        self.assertEqual(self._read(path, 'gpio17', 'direction'), 'low')
+
+    def test_available(self):
+        path = self._sysfs({'gpiochip512': (512, 'pinctrl-bcm2711')})
+        self.assertTrue(gb.SysfsBackend.available(path=path))
+        self.assertFalse(gb.SysfsBackend.available(path=self._sysfs({})))
+
+
+# ------------------------------------------------------------------------------- selection
+class SelectTest(unittest.TestCase):
+    def _cls(self, name, ok):
+        return type(name, (FakeBackend,), dict(name=name, available=classmethod(lambda cls: ok)))
+
+    def test_first_available(self):
+        be, text = gb.select_backend((self._cls('pinctrl', False), self._cls('sysfs', True)))
+        self.assertEqual(be.name, 'sysfs')
+        self.assertEqual(text, 'backend=sysfs (gpiod/gpiochip: S2, pinctrl: not available)')
+
+    def test_order_pinctrl_first(self):
+        self.assertEqual(gb.BACKENDS, (gb.PinctrlBackend, gb.SysfsBackend))
+        be, _text = gb.select_backend((self._cls('pinctrl', True), self._cls('sysfs', True)))
+        self.assertEqual(be.name, 'pinctrl')
+
+    def test_none(self):
+        be, text = gb.select_backend((self._cls('pinctrl', False),))
+        self.assertIsNone(be)
+        self.assertIn('no backend', text)
+
+    def test_broken_probe(self):
+        def boom(cls):
+            raise RuntimeError('probe')
+        bad = type('bad', (FakeBackend,), dict(name='bad', available=classmethod(boom)))
+        with self.assertLogs(logger, level='ERROR'):
+            be, _text = gb.select_backend((bad, self._cls('sysfs', True)))
+        self.assertEqual(be.name, 'sysfs')
+
+
+# ------------------------------------------------------------------------------- worker
+class WorkerTest(unittest.TestCase):
+    def make(self, backend, poll=60.0):
+        w = GpioWorker(backend, poll_interval=poll)
+        self.addCleanup(w.stop)
+        return w
+
+    def test_write_does_not_wait(self):
+        be = SlowBackend(delay=0.2)
+        w = self.make(be)
+        self.assertTrue(w.setup_pin(17, False, False))
+        w.start()
+        t = time.monotonic()
+        self.assertTrue(w.write(17, True))
+        self.assertLess(time.monotonic() - t, 0.05)
+        self.assertTrue(w.read(17))                      # snapshot shows it at once
+        self.assertTrue(w.flush())
+        self.assertTrue(be.level[17])
+        self.assertEqual(be.threads, {'poptGPIO_hw'})
+
+    def test_write_refused_for_input(self):
+        w = self.make(FakeBackend())
+        w.setup_pin(23, True)
+        w.start()
+        self.assertFalse(w.write(23, True))
+
+    def test_failed_write_restores_snapshot(self):
+        be = FakeBackend()
+        w = self.make(be)
+        w.setup_pin(17, False, False)
+        w.start()
+        be.fail.add(17)
+        with self.assertLogs(logger, level='ERROR'):
+            w.write(17, True)
+            w.flush()
+        self.assertIsNone(w.read(17))                    # real level unknown, not the wished one
+
+    def test_poll_reads_all_pins_in_one_call(self):
+        be = FakeBackend()
+        w = self.make(be)
+        w.setup_pin(17, False, False)
+        w.setup_pin(23, True)
+        be.calls.clear()
+        be.level[23] = True                              # input changes from outside
+        w.poll()
+        self.assertEqual(be.calls, [('read', (17, 23))])
+        self.assertTrue(w.read(23))
+        self.assertEqual(set(w.snapshot()), {17, 23})
+        self.assertEqual(w.snapshot()[23]['dir_in'], True)
+
+    def test_poll_in_thread(self):
+        be = FakeBackend()
+        w = self.make(be, poll=0.02)
+        w.setup_pin(23, True)
+        w.start()
+        be.level[23] = True
+        deadline = time.monotonic() + 2
+        while not w.read(23) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(w.read(23))
+
+    def test_stop_does_queued_writes(self):
+        be = SlowBackend(delay=0.02)
+        w = self.make(be)
+        w.setup_pin(17, False, False)
+        w.start()
+        for i in range(5):
+            w.write(17, bool(i % 2 == 0))
+        self.assertTrue(w.stop())
+        self.assertFalse(w.is_running())
+        self.assertTrue(be.level[17])                    # last write (i=4) is done
+
+    def test_thread_survives_errors(self):
+        be = FakeBackend()
+        be.read_many = MagicMock(side_effect=RuntimeError('bus'))
+        w = self.make(be, poll=0.01)
+        w.setup_pin(17, False, False)
+        with self.assertLogs(logger, level='ERROR') as logs:
+            w.start()
+            time.sleep(0.1)                              # ~10 failing polls
+        self.assertEqual(len(logs.output), 1)            # throttled: no log flood
+        self.assertTrue(w.is_running())
+        self.assertTrue(w.write(17, True))
+        self.assertTrue(w.flush())
+
+    def test_call_without_thread_runs_directly(self):
+        w = self.make(FakeBackend())
+        self.assertEqual(w.call(lambda a: a + 1, 1), 2)
+
+
+# ------------------------------------------------------------------------------- poptGPIO_main
+class MainTest(unittest.TestCase):
+    def make_gpio(self, conf, backend, port_handler=None):
+        self.hw = backend
+        cfg = MagicMock()
+        cfg.get_gpio_cfg.return_value = conf
+        for p in (patch.object(main_mod, 'POPT_CFG', cfg),
+                  patch.object(main_mod, 'select_backend', return_value=(backend, 'backend=fake (x)'))):
+            p.start()
+            self.addCleanup(p.stop)
+        gpio = main_mod.poptGPIO_main(port_handler or PortHandlerStub())
+        self.addCleanup(gpio.close_gpio_pins)
+        return gpio
+
+    def test_backend_logged_once(self):
+        with self.assertLogs(logger, level='INFO') as logs:
+            gpio = self.make_gpio({}, FakeBackend())
+        self.assertEqual(sum('backend=fake (x)' in line for line in logs.output), 1)
+        self.assertEqual(gpio.get_backend_info(), 'fake')
+        self.assertFalse(gpio.is_pinctrl())
+
+    def test_no_backend(self):
+        cfg = MagicMock()
+        cfg.get_gpio_cfg.return_value = {}
+        with patch.object(main_mod, 'POPT_CFG', cfg), \
+                patch.object(main_mod, 'select_backend', return_value=(None, 'no backend (...)')):
+            with self.assertRaises(IOError):
+                main_mod.poptGPIO_main(PortHandlerStub())
+
+    def test_core_loop_does_not_wait_for_hardware(self):
+        """ G1: blinking alarm on 4 pins, hardware access 0.1 s each: the core tasks stay fast """
+        be = SlowBackend(delay=0.1)
+        conf = gpio_conf(*[pin(n, task_name='conn_alarm', task_timer=0, blink=1) for n in (17, 22, 24, 27)])
+        gpio = self.make_gpio(conf, be, PortHandlerStub(connections={1: object()}))
+        be.threads.clear()          # set up + start level at init run once in the caller (before the thread)
+        t = time.monotonic()
+        for _ in range(3):
+            gpio.gpio_tasker()
+            while gpio.gpio_tasker_q():
+                pass
+        self.assertLess(time.monotonic() - t, 0.1)       # 12 tasks; before S1 each wrote to the hardware
+        self.assertEqual(be.threads - {'poptGPIO_hw'}, set())
+
+    def test_get_pin_val_from_snapshot(self):
+        be = FakeBackend()
+        gpio = self.make_gpio(gpio_conf(pin(17, polarity_high=0), pin(23, pin_dir_in=True)), be)
+        be.calls.clear()
+        self.assertFalse(gpio.get_pin_val(17))           # logical off (inverted: hardware high)
+        self.assertTrue(gpio.get_pin_level(17))
+        self.assertEqual(be.calls, [])                   # no hardware access
+        self.assertTrue(gpio.set_pin_val(17, True))
+        self.assertTrue(gpio.get_pin_val(17))
+        gpio._worker.flush()
+        self.assertFalse(be.level[17])
+        self.assertIsNone(gpio.get_pin_level(5))
+        self.assertEqual(set(gpio.get_snapshot()), {17, 23})
+
+    def test_init_pin_at_runtime(self):
+        """ pin setup window: the new pin can be read right after init_pin """
+        be = FakeBackend()
+        gpio = self.make_gpio({}, be)
+        self.assertTrue(gpio._worker.is_running())
+        self.assertTrue(gpio.init_pin(pin(18, value=True)))
+        self.assertTrue(gpio.get_pin_val(18))
+        self.assertTrue(be.level[18])
+        self.assertFalse(gpio.init_pin(pin(18)))         # already there
+        be.fail.add(19)
+        with self.assertLogs(logger, level='ERROR'):
+            self.assertFalse(gpio.init_pin(pin(19)))
+        self.assertNotIn('pin_19', gpio.get_pin_conf())
+
+    def test_close_after_queued_writes(self):
+        """ G5 with the thread: queued writes first, then the rest value """
+        be = SlowBackend(delay=0.02)
+        gpio = self.make_gpio(gpio_conf(pin(17, value=False)), be)
+        for _ in range(3):
+            gpio.set_pin_val(17, True)
+        gpio.close_gpio_pins()
+        self.assertFalse(be.level[17])
+        self.assertFalse(gpio._worker.is_running())
+        self.assertIn(('release', 17), be.calls)
+
+    def test_reinit_restarts_thread(self):
+        be = FakeBackend()
+        gpio = self.make_gpio(gpio_conf(pin(17)), be)
+        old = gpio._worker
+        gpio.reinit_gpio()
+        self.assertFalse(old.is_running())
+        self.assertTrue(gpio._worker.is_running())
+        self.assertTrue(gpio.set_pin_val(17, True))
+
+
+class GuiReadValueTest(unittest.TestCase):
+    """ the GPIO settings tab shows the snapshot level, no own hardware access """
+
+    def test_snapshot_used(self):
+        from gui.settings.guiGPIO_Settings import GPIOSettings
+        gpio = MagicMock()
+        gpio.get_pin_level.return_value = True
+        tab = MagicMock(_gpio=gpio)
+        tab.read_pin.side_effect = AssertionError('hardware read')
+        self.assertTrue(GPIOSettings._read_value(tab, 17))
+        gpio.get_pin_level.assert_called_once_with(17)
+
+    def test_fallback_without_snapshot(self):
+        from gui.settings.guiGPIO_Settings import GPIOSettings
+        tab = MagicMock(_gpio=object())
+        tab.read_pin.return_value = False
+        self.assertFalse(GPIOSettings._read_value(tab, 17))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -132,7 +132,7 @@ def ais_cfg(**kw):
                be_tracer_interval=5, be_tracer_port=0, be_tracer_station='NOCALL', be_tracer_via=[],
                be_tracer_wide=1, be_tracer_alarm_active=False, be_tracer_alarm_range=50,
                be_auto_tracer_duration=60, be_tracer_traced_packets={}, be_tracer_alarm_hist={},
-               be_tracer_active=False, be_auto_tracer_active=False,
+               be_tracer_active=False, be_auto_tracer_active=False, aprs_node_keep_days=30,
                aprs_msg_pool={'message': [], 'bulletin': []}, aprs_msg_ack_c=0, aprs_beacons={})
     cfg.update(kw)
     return cfg
@@ -164,6 +164,25 @@ class CfgStore:
         self.igate_tab = igate_tab if igate_tab is not None else {}
         self.stations = list(stations if stations is not None else OWN_STATIONS)
         self.beacons = beacons if beacons is not None else {}
+        self._runtime = None
+
+    RUNTIME_SUBKEYS = ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c')
+
+    @property
+    def runtime(self):
+        """ In-memory APRS runtime store (never written), built on first use from node_tab,
+        igate_tab and the runtime sub keys a test put into ais (old layout). """
+        if self._runtime is None:
+            from cfg.default_config import getNew_aprs_runtime
+            from cfg.runtime_store import RuntimeFile
+            self._runtime = RuntimeFile('aprs', 'aprs_runtime_test_never_saved.popt', getNew_aprs_runtime)
+            with self._runtime.locked() as data:
+                data['aprs_node_tab'] = self.node_tab
+                data['aprs_IGate_tab'] = self.igate_tab
+                for key in self.RUNTIME_SUBKEYS:
+                    if key in self.ais:
+                        data[key] = self.ais[key]
+        return self._runtime
 
     def set_ais(self, data):
         self.ais = dict(data)
@@ -179,10 +198,7 @@ def aprs_cfg_patch(store=None):
             set_CFG_aprs_ais=store.set_ais,
             get_CFG_aprs_igate=lambda: dict(store.igate),
             get_CFG_aprs_digi=lambda: dict(store.digi),
-            get_APRS_node_tab=lambda: store.node_tab,
-            set_APRS_node_tab=lambda tab: None,
-            get_APRS_igate_tab=lambda: store.igate_tab,
-            set_APRS_igate_tab=lambda tab: None,
+            runtime_file=lambda name: store.runtime,
             get_stat_CFG_keys=lambda: list(store.stations),
             get_guiCFG_locator=lambda: '',
             get_APRS_beacon_cfg=lambda: {k: dict(v) for k, v in store.beacons.items()},

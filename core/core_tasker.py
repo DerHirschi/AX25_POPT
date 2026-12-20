@@ -159,6 +159,7 @@ class PoPTCoreTasker:
             """"""
             self._add_task_to_q(self._thread_manager().thread_GC_cleanup_task)
             self._add_task_to_q(self._popt_handler.mon_drop_report_task)
+            self._add_task_to_q(self._popt_handler.db_nightjob_task)
             """"""
             self._task_timer_30sec = time.time() + 30
             return True

@@ -5,12 +5,15 @@ doc/specs/logging.txt). Core module: no GUI, no PoPT imports, Python >= 3.8.
     log_throttled(logger, level, key, msg)   same event at most once per interval, then a summary
     Throttle                                 the counter behind it (own instances for own intervals)
     fmt_hex(data, limit)                     raw bytes as short hex for DEBUG lines
-    mask_host(host)                          'host-<hash>' like the routing debug bundle
+    mask_host(host)                          'host-<hmac>' with the key of this installation (also the debug bundle)
     safe_text(value, max_len)                text from the network: printable only, limited length
     log_ctx(port_id, port_name, ch, own, peer, service)  uniform context prefix 'Port 1 (DW) CH 3 A>B:'
 """
 import hashlib
+import hmac
 import logging
+import os
+import secrets
 import threading
 import time
 
@@ -81,12 +84,93 @@ def fmt_hex(data, limit: int = 64) -> str:
     return text
 
 
+# Key of the host mask: random per installation, kept in data/ so a mask stays the same across restarts.
+# A SECRET (with it every IPv4 mask can be reversed in minutes): mode 0600, never exported, never committed.
+HOST_KEY_FILE = os.path.join('data', 'host_mask.key')
+_host_key = None
+_host_key_lock = threading.Lock()
+
+
+def _replace_short_key(path: str) -> bytes:
+    """ Empty/short key file (crash while writing, truncated copy): write a new key in its place (0600,
+        atomic). Masks change once, a WARNING says so; without this every start would get a new key. """
+    key = secrets.token_bytes(32)
+    tmp = f'{path}.{os.getpid()}.tmp'
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'wb') as file:
+            file.write(key)
+        os.replace(tmp, path)
+        logging.getLogger('PoPT').warning('Host mask: key file was empty or too short, new key written '
+                                          '(masked hosts change once)')
+    except OSError as ex:
+        logging.getLogger('PoPT').warning(f'Host mask: key file too short and not writable '
+                                          f'({ex.__class__.__name__}), masks change after a restart')
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return key
+
+
+def _load_host_key(path: str) -> bytes:
+    """ Key from path; created (0600, exclusive) when missing, replaced when empty or too short.
+        Unusable folder: a key for this run only (WARNING). """
+    for _attempt in range(2):
+        try:
+            with open(path, 'rb') as file:
+                key = file.read()
+            if len(key) >= 16:
+                return key
+            return _replace_short_key(path)
+        except FileNotFoundError:
+            pass
+        except OSError as ex:
+            logging.getLogger('PoPT').warning(f'Host mask: key file not readable ({ex.__class__.__name__}), '
+                                              f'masks change after a restart')
+            return secrets.token_bytes(32)
+        key = secrets.token_bytes(32)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue                            # another process/thread was first (or a short file): read again
+        except OSError as ex:
+            logging.getLogger('PoPT').warning(f'Host mask: no key file ({ex.__class__.__name__}), '
+                                              f'masks change after a restart')
+            return key
+        with os.fdopen(fd, 'wb') as file:
+            file.write(key)
+        return key
+    return secrets.token_bytes(32)
+
+
+def set_host_key(key=None, path: str = ''):
+    """ Tests and tools: use this key (bytes), or load it from path; None and no path = load again lazily. """
+    global _host_key
+    with _host_key_lock:
+        _host_key = bytes(key) if key is not None else (_load_host_key(path) if path else None)
+
+
+def _get_host_key() -> bytes:
+    global _host_key
+    key = _host_key
+    if key is None:
+        with _host_key_lock:
+            if _host_key is None:
+                _host_key = _load_host_key(HOST_KEY_FILE)
+            key = _host_key
+    return key
+
+
 def mask_host(host) -> str:
-    """ Same mask as the routing debug bundle (core/routing/debug_bundle.HostMask). """
+    """ 'host-' + 6 hex of HMAC-SHA256(installation key, host). Without the key a mask cannot be traced back
+        (an unkeyed hash of an IPv4 address can: 2^32 tries). Same name in logs, statistics and the routing
+        debug bundle of this installation; masks of two installations do not match on purpose. 6 hex as
+        before: the key gives the protection, the log format stays the same. """
     host = str(host or '').strip()
     if not host:
         return ''
-    return 'host-' + hashlib.sha1(host.encode('utf-8', 'replace')).hexdigest()[:6]
+    return 'host-' + hmac.new(_get_host_key(), host.encode('utf-8', 'replace'), hashlib.sha256).hexdigest()[:6]
 
 
 def safe_text(value, max_len: int = 80) -> str:

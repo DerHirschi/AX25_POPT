@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from core.security.config import parse_net
-from core.security.rules import MODES, RULE_DEFS
+from core.security.rules import MODES, KNOWN_SERVICES
 from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
 from gui.security.model import tr
@@ -51,7 +51,7 @@ class RulesTab(ttk.Frame):
         self._rules = SortableTree(left, [
             ('rule', tr('sec_col_rule'), 200), ('mode', tr('sec_col_mode'), 110),
             ('limit', tr('sec_col_limit'), 170),
-        ], height=7, translate=False)
+        ], height=9, translate=False)
         apply_tags(self._rules.tree, self)
         self._rules.pack(fill=tk.X)
         self._rules.tree.bind('<<TreeviewSelect>>', lambda _e: self._rule_selected())
@@ -73,6 +73,15 @@ class RulesTab(ttk.Frame):
             ent.grid(row=1 + idx // 2, column=(idx % 2) * 2 + 1, sticky='w', padx=(4, 14), pady=2)
             self._rule_entries[key] = (lab, ent)
         ttk.Button(ed, text=tr('sec_btn_apply_rule'), command=self._apply_rule).grid(row=3, column=3, sticky='e')
+        # own values of one service (A3)
+        svc = ttk.Frame(left)
+        svc.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(svc, text=tr('sec_rule_service')).pack(side=tk.LEFT)
+        self._svc = tk.StringVar(self, value='web_sys')
+        ttk.Combobox(svc, textvariable=self._svc, values=KNOWN_SERVICES, width=11).pack(side=tk.LEFT, padx=4)
+        ttk.Button(svc, text=tr('sec_btn_rule_service_add'), command=self._service_add).pack(side=tk.LEFT)
+        ttk.Button(svc, text=tr('sec_btn_rule_service_drop'), command=self._service_drop).pack(side=tk.LEFT, padx=4)
+        Tooltip(svc, tr('sec_rule_service_hint'))
         self._rule_help = ttk.Label(left, text='', wraplength=440, justify=tk.LEFT)
         self._rule_help.pack(anchor='w', pady=(6, 0))
         # ---- ban time
@@ -160,51 +169,82 @@ class RulesTab(ttk.Frame):
         self._wl_show()
         self._state.configure(text=tr('sec_rules_intro'))
 
-    def _show_rules(self):
-        rows = []
-        for rule_id in RULE_DEFS:
-            ent = self._edit['rules'].get(rule_id, {})
-            limit = tr('sec_limit').format(ent.get('count'), ent.get('window'))
-            if 'pps' in ent:
-                limit = tr('sec_limit_pps').format(ent['pps'], ent['pps_window'])
-            mode = ent.get('mode', 'off')
-            tag = {'ban': 'login', 'warn': 'garbage', 'off': 'knock'}[mode]
-            sym = {'ban': '⊘', 'warn': '◐', 'off': '○'}[mode]
-            rows.append((rule_id, (tr(f'sec_rule_{rule_id}'), f'{sym} {tr("sec_mode_" + mode)}', limit), (tag,)))
+    def _show_rules(self, select: str = ''):
+        rows = model.rule_rows(self._edit)
         self._rules.set_rows(rows)
+        if not self._rules._sort[0]:            # new service rows below their rule, not at the end
+            for idx, (iid, _values, _tags) in enumerate(rows):
+                self._rules.tree.move(iid, '', idx)
+        if select and self._rules.tree.exists(select):
+            self._rules.tree.selection_set(select)
+            self._rules.tree.see(select)
+
+    def _selected_rule(self):
+        """ (rule_id, service) of the selected row; service '' for the rule itself. """
+        iid = self._rules.selected() or ''
+        rule_id, _sep, service = iid.partition('@')
+        return rule_id, service
 
     def _show_protect(self):
         if self._edit is not None:
             self._protect.set_rows(model.protect_rows(self._snap, self._edit))
 
     def _rule_selected(self):
-        rule_id = self._rules.selected()
+        rule_id, service = self._selected_rule()
         if not rule_id or self._edit is None:
             return
-        ent = self._edit['rules'][rule_id]
+        ent = model.rule_values(self._edit, rule_id, service)
         self._mode.set(ent.get('mode', 'off'))
+        params = model.rule_params(rule_id)
         for key, var in self._rule_vars.items():
-            var.set(str(ent.get(key, '')))
+            var.set(str(ent.get(key, '')) if key in params else '')
             lab, entry = self._rule_entries[key]
-            state = tk.NORMAL if key in ent else tk.DISABLED
-            entry.configure(state=state)
+            entry.configure(state=tk.NORMAL if key in params else tk.DISABLED)
+        if service:
+            self._svc.set(service)
         self._rule_help.configure(text=tr(f'sec_rule_help_{rule_id}'))
 
     def _apply_rule(self):
-        rule_id = self._rules.selected()
+        rule_id, service = self._selected_rule()
         if not rule_id:
             self._win.set_status(tr('sec_select_rule'), 'knock')
             return
-        ent = self._edit['rules'][rule_id]
         try:
-            for key in model.rule_params(rule_id):
-                if key in ent:
-                    ent[key] = int(self._rule_vars[key].get())
+            values = {key: int(self._rule_vars[key].get()) for key in model.rule_params(rule_id)}
         except ValueError:
             self._win.set_status(tr('sec_err_number'), 'login')
             return
-        ent['mode'] = self._mode.get()
-        self._show_rules()
+        values['mode'] = self._mode.get()
+        ent = self._edit['rules'][rule_id]
+        if service:
+            model.set_rule_service_values(ent, service, values)
+        else:
+            ent.update(values)
+        self._show_rules(select=f'{rule_id}@{service}' if service else rule_id)
+        self._win.set_status(tr('sec_rule_changed'), 'garbage')
+
+    def _service_add(self):
+        rule_id, _service = self._selected_rule()
+        service = self._svc.get().strip().lower()
+        if not rule_id or not service:
+            self._win.set_status(tr('sec_select_rule'), 'knock')
+            return
+        per = self._edit['rules'][rule_id].setdefault('per_service', {})
+        if service in per:
+            self._win.set_status(tr('sec_rule_service_exists'), 'knock')
+        else:
+            per[service] = {}
+            self._win.set_status(tr('sec_rule_changed'), 'garbage')
+        self._show_rules(select=f'{rule_id}@{service}')
+        self._rule_selected()
+
+    def _service_drop(self):
+        rule_id, service = self._selected_rule()
+        if not service:
+            self._win.set_status(tr('sec_rule_service_none'), 'knock')
+            return
+        self._edit['rules'][rule_id].get('per_service', {}).pop(service, None)
+        self._show_rules(select=rule_id)
         self._win.set_status(tr('sec_rule_changed'), 'garbage')
 
     # ---- protection list / whitelist (edit copy)
