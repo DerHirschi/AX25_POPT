@@ -403,6 +403,7 @@ class AX25Conn:
         self._MaxFrameCFG = 0
         self._autoMaxFrameScore = 0
         self.modulo = modulo
+        self.__dict__.pop('_reseq', None)
         self.vs = self.vr = 0
         self._nr = -1
         if self.tx_buf_unACK:
@@ -553,11 +554,39 @@ class AX25Conn:
             self.vr = self.seq_inc(self.vr)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
+            if self.modulo == 128:
+                self._reseq_drain()
             self.delUNACK()  # ACKs verarbeiten
             return True
-        else:
-            # Duplikat oder außerhalb Fenster → stillschweigend ignorieren
-            return False
+        if self.modulo == 128:
+            self._reseq_store()
+        # Duplikat oder außerhalb Fenster → stillschweigend ignorieren (modulo 128: ahead in the window is kept)
+        return False
+
+    # ====== Resequencing (PLAN_PROTOKOLL P3g, PE1CHL; modulo 128 only, P-6)
+    def _reseq_store(self):
+        """ An I frame ahead of V(R) within the window is kept; the REJ still goes out (the state machine
+            sends it), and when the missing frame arrives the kept ones are delivered with it - the peer
+            then only repeats what was really lost. Behind V(R) (duplicate) nothing changes. """
+        dist = self.seq_dist(self.vr, self._ns)
+        if not 0 < dist < K_MAX_MOD128 + 1:
+            return
+        reseq = self.__dict__.setdefault('_reseq', {})
+        for ns in [ns for ns in reseq if not 0 < self.seq_dist(self.vr, ns) < K_MAX_MOD128 + 1]:
+            del reseq[ns]
+        if self._ns not in reseq:
+            reseq[self._ns] = (int(self._rx_pid), bytes(self._frame_payload))
+        self._frame_payload = bytearray()
+        self.delUNACK()     # its N(R) acknowledges our frames all the same
+
+    def _reseq_drain(self):
+        reseq = self.__dict__.get('_reseq')
+        while reseq and self.vr in reseq:
+            pid, payload = reseq.pop(self.vr)
+            self.vr = self.seq_inc(self.vr)
+            self._rx_pid = pid
+            self._process_recv_data(bytearray(payload))
+            self.reseq_count = getattr(self, 'reseq_count', 0) + 1
 
     def _process_recv_data(self, data: bytearray):
         """ Called fm self.process_I_frame() """

@@ -3,7 +3,8 @@ EAX.25 in layer 2 (PLAN_PROTOKOLL P3): sequence numbers per connection modulo 8 
 Two real AX25Conn objects over the simulated channel of test_ax25_l2_two_station_sim. P3a only builds the
 modulus into the link (seq helpers, unACK, RTT, two-stage decoding, encoding of own frames; links set to
 128 by hand); P3c sets it up with SABME/UA, P3d calls with SABME and falls back to SABM (TestEaxSetup);
-P3e limits the window by air time, T1 by the block, sliding window (TestAirtimeWindow).
+P3e limits the window by air time, T1 by the block, sliding window (TestAirtimeWindow);
+P3g keeps I frames ahead of V(R) (TestResequencing).
 """
 import unittest
 import unittest.mock
@@ -342,6 +343,67 @@ class TestAirtimeWindow(unittest.TestCase):
                 elif src == 'B':
                     run = 0
             self.assertLessEqual(longest, 4)
+
+
+class TestResequencing(unittest.TestCase):
+    """ P3g: modulo 128 keeps I frames ahead of V(R) and delivers them with the missing one (PE1CHL) """
+
+    def setUp(self):
+        eax_peers_clear()
+        self.addCleanup(eax_peers_clear)
+
+    def _rx(self, conn, ns, payload):
+        conn._ns, conn._nr = ns, -1
+        conn._frame_payload = bytearray(payload)
+        return conn.process_I_frame()
+
+    def test_store_and_drain(self):
+        with Sim(with_b=False):
+            c = SimConn('MD2BBB', 'MD1AAA', incoming=True)
+            c.set_modulo(128)
+            c.vr = 126
+            self.assertFalse(self._rx(c, 127, b'B'))         # 126 lost: kept
+            self.assertFalse(self._rx(c, 0, b'C'))           # over the wrap
+            self.assertFalse(self._rx(c, 0, b'C'))           # twice: kept once
+            self.assertFalse(self._rx(c, 125, b'old'))       # behind V(R): duplicate, not kept
+            self.assertEqual(sorted(c._reseq), [0, 127])
+            self.assertTrue(self._rx(c, 126, b'A'))
+            self.assertEqual((bytes(c.rx_data), c.vr, c._reseq), (b'ABC', 1, {}))
+
+    def test_mod8_does_not_keep(self):
+        with Sim(with_b=False):
+            c = SimConn('MD2BBB', 'MD1AAA', incoming=True)
+            self.assertFalse(self._rx(c, 1, b'B'))
+            self.assertNotIn('_reseq', c.__dict__)
+            self.assertTrue(self._rx(c, 0, b'A'))
+            self.assertEqual((bytes(c.rx_data), c.vr), (b'A', 1))
+
+    def _transfer(self, reseq: bool):
+        data = _data(128 * 60, 5)
+        sent = [0]
+        lost = {3, 10, 17, 24, 31, 38, 45}      # n-th I frame A puts on air (the channel decodes modulo 8)
+
+        def drop(src, conf, n):
+            if src != 'A' or not conf['ctl_mon_str'].startswith('I'):
+                return False
+            sent[0] += 1
+            return sent[0] in lost
+        with Sim(drop=drop, maxframe=7, baud=9600) as sim:
+            sim.a._port_cfg['parm_eax_mode'] = 'try'
+            _connect(self, sim)
+            if not reseq:
+                sim.b._reseq_store = lambda: None
+            sim.a.tx_raw += data
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK,
+                                          max_ticks=200000))
+            self.assertEqual(bytes(sim.b.rx_data), data)
+            return sum(1 for _t, s, m, _d in sim.chan.log if s == 'A' and m.startswith('I')), sim
+
+    def test_fewer_repeats_with_losses(self):
+        with_reseq, sim = self._transfer(True)
+        without, _sim = self._transfer(False)
+        self.assertGreater(getattr(sim.b, 'reseq_count', 0), 0)
+        self.assertLess(with_reseq, without)
 
 
 if __name__ == '__main__':
