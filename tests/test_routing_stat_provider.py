@@ -81,6 +81,16 @@ class TestRoutingStatProvider(unittest.TestCase):
             self.assertLessEqual(len(m['cli_label']), 12)
         refs = {r for v in desc['views'] for p in v['panels'] for r in p['refs']}
         self.assertTrue(refs <= ids | {t['id'] for t in desc['tables']})
+        # spec statistics_provider.txt section 7
+        panels = {(v['id'], p['type']): p for v in desc['views'] for p in v['panels']}
+        self.assertTrue(panels[('rtt', 'timeseries')]['options']['by_entity'])
+        self.assertEqual(panels[('rtt', 'timeseries')]['options']['events'], ['link_down', 'link_up', 'rtt_timeout'])
+        self.assertTrue(panels[('profile', 'heatmap')]['options']['single_entity'])
+        self.assertEqual(panels[('distribution', 'histogram')]['refs'], ['rtt_classes'])
+        self.assertNotIn('stacked', [p['type'] for v in desc['views'] for p in v['panels']])
+        hist = [t for t in desc['tables'] if t['id'] == 'rtt_classes'][0]
+        self.assertEqual(hist['columns'][0]['unit'], 'text')
+        self.assertEqual(len(hist['columns']), 9)
         json.dumps(desc)
 
     def test_not_available_without_engine(self):
@@ -91,7 +101,11 @@ class TestRoutingStatProvider(unittest.TestCase):
 
     def test_entities_from_links_and_history(self):
         ents = self.prov.entities('link', BASE, BASE + 7200)
+        # highest mean round trip first: MD1AAA 533 ms, MD2BBB 100 ms
         self.assertEqual([(e.id, e.label) for e in ents], [('MD1AAA', 'AAA:MD1AAA'), ('MD2BBB', 'MD2BBB')])
+        self.prov._peers = lambda: [dict(call='MD0ZZZ', alias='ZZZ')]
+        self.assertEqual([e.id for e in self.prov.entities('link', BASE, BASE + 7200)],
+                         ['MD1AAA', 'MD2BBB', 'MD0ZZZ'])        # no data: after the measured links
         self.assertIn('peers', self.engine.wanted)
 
     def test_hour_series(self):
@@ -106,6 +120,9 @@ class TestRoutingStatProvider(unittest.TestCase):
         self.assertEqual(val['rtt_p90'], [1000.0, 2000.0])
         self.assertEqual(val['link_up_pct'], [100.0, 100.0])
         self.assertEqual(val['his_quality_max'], [90.0, None])
+        mean = [x for x in res.series if x.metric_id == 'rtt_mean'][0]
+        self.assertEqual(mean.vmin, [200.0, 1000.0])                # band min..max (spec section 7)
+        self.assertEqual(mean.vmax, [400.0, 1000.0])
         self.assertEqual(val['quality'][0], float(rtt2qual(15)))   # 300 ms round trip -> 15 x 10 ms
         self.assertEqual(res.coverage, [1.0, 1.0])
         json.dumps(res.to_dict())
@@ -157,14 +174,18 @@ class TestRoutingStatProvider(unittest.TestCase):
 
     def test_classes_table(self):
         table = self.prov.table('rtt_classes', BASE, BASE + 7200, ['MD1AAA'])
-        self.assertEqual([r[2] for r in table.rows], [0, 1, 0, 1, 1, 0, 0, 0])
-        self.assertEqual(table.total[2], 3)
+        self.assertEqual(table.rows, [['MD1AAA', 0, 1, 0, 1, 1, 0, 0, 0]])     # one row per link
+        self.assertEqual(table.total, ['Total', 0, 1, 0, 1, 1, 0, 0, 0])
+        self.assertEqual(self.prov.table('rtt_classes', BASE, BASE + 7200, ['MD2BBB']).rows, [])
 
     def test_events(self):
         events = self.prov.events(BASE, BASE + 7200)
         self.assertEqual([(e.kind, e.severity, e.entity_id) for e in events],
-                         [('link', 'alarm', 'MD2BBB'), ('link', 'info', 'MD2BBB'), ('rtt', 'warn', 'MD1AAA')])
-        self.assertEqual([e.kind for e in self.prov.events(BASE, BASE + 7200, kinds=['rtt'])], ['rtt'])
+                         [('link_down', 'alarm', 'MD2BBB'), ('link_up', 'info', 'MD2BBB'),
+                          ('rtt_timeout', 'warn', 'MD1AAA')])
+        self.assertEqual(events[0].args['link'], 'MD2BBB')
+        self.assertEqual([e.kind for e in self.prov.events(BASE, BASE + 7200, kinds=['rtt_timeout'])],
+                         ['rtt_timeout'])
 
     def test_kpis(self):
         kpis = {k.id: k for k in self.prov.kpis(BASE, BASE + 7200)}

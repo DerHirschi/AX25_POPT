@@ -26,6 +26,8 @@ from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, Pan
                                    Snapshot, Table, TableDef, ViewDef)
 
 HOUR_RES = ['hour', 'day']
+EVENT_KINDS = ('link_down', 'link_up', 'rtt_timeout')
+CLASS_LABELS = ('<0.1s', '<0.2s', '<0.5s', '<1s', '<2s', '<5s', '<10s', '>=10s')   # rtt_h classes
 # metric id -> (unit, kind); evaluated per bucket by history_stats.value()
 _HISTORY = {
     'rtt_mean': ('ms', 'gauge'),
@@ -142,25 +144,26 @@ class RoutingStatProvider(StatProvider):
                          [ColumnDef(c, f'stat_c_routing_{c}', _COLUMN_UNITS.get(c, 'ms'), cli_label=_COLUMN_LABELS[c])
                           for c in LINK_COLUMNS],
                          default_sort='rtt_mean', entity_type='link', public=False),
-                TableDef('rtt_classes', 'stat_t_routing_rtt_classes', [
-                    ColumnDef('class', 'stat_c_routing_class', 'text', cli_label='RTT'),
-                    ColumnDef('upto_ms', 'stat_c_routing_upto', 'ms', cli_label='<ms'),
-                    ColumnDef('count', 'stat_c_count', 'count', cli_label='Count'),
-                    ColumnDef('share', 'stat_c_share', 'percent', cli_label='Share%'),
-                ], entity_type='link', public=False)]
+                TableDef('rtt_classes', 'stat_t_routing_rtt_classes',
+                         [ColumnDef('link', 'stat_c_routing_link', 'text', cli_label='Link')] +
+                         [ColumnDef(f'c{i}', f'stat_c_routing_class_{i}', 'count', cli_label=label)
+                          for i, label in enumerate(CLASS_LABELS)],
+                         entity_type='link', public=False)]
 
     def views(self):
+        """Panel options as in doc/specs/statistics_provider.txt section 7 (by_entity, events,
+        single_entity; histogram = table with one row per link and the classes as columns)."""
         return [
             ViewDef('rtt', 'stat_v_routing_rtt', [
-                PanelDef('timeseries', ['rtt_mean'], {'band': ['rtt_min', 'rtt_max'], 'events': ['link', 'rtt']}),
+                PanelDef('timeseries', ['rtt_mean'], {'by_entity': True, 'events': list(EVENT_KINDS)}),
                 PanelDef('table', ['links']),
             ]),
             ViewDef('availability', 'stat_v_routing_availability', [
-                PanelDef('stacked', ['link_up_pct'], {'stack_by': 'entity'}),
-                PanelDef('timeseries', ['rtt_timeouts']),
+                PanelDef('timeseries', ['link_up_pct'], {'by_entity': True, 'events': ['link_down']}),
+                PanelDef('bar', ['rtt_timeouts']),
             ]),
             ViewDef('profile', 'stat_v_routing_profile', [
-                PanelDef('heatmap', ['rtt_mean'], {'x': 'hour', 'y': 'weekday', 'entities': 1}),
+                PanelDef('heatmap', ['rtt_mean'], {'x': 'hour', 'y': 'weekday', 'single_entity': True}),
             ]),
             ViewDef('distribution', 'stat_v_routing_distribution', [
                 PanelDef('histogram', ['rtt_classes']),
@@ -168,6 +171,8 @@ class RoutingStatProvider(StatProvider):
         ]
 
     def entities(self, entity_type='link', start=0.0, end=0.0):
+        """Links of the worker snapshot and of the history in the period, the one with the
+        highest mean round trip first (the window preselects the first 5), then by call."""
         if entity_type != 'link':
             return []
         labels = {}
@@ -175,10 +180,16 @@ class RoutingStatProvider(StatProvider):
             call = peer.get('call', '')
             alias = peer.get('alias', '')
             labels[call] = f'{alias}:{call}' if alias else call
+        means = {}
         if start and end:
-            for link in hs.links_in(self._hours(start, end)['hours']):
+            rec, hours = self._period_record(start, end)
+            for link in hs.links_in(hours):
                 labels.setdefault(link, link)
-        return [Entity(call, labels[call]) for call in sorted(labels)]
+                mean = _value(rec, 'rtt_mean', link) if rec else None
+                if mean is not None:
+                    means[link] = mean
+        order = sorted(labels, key=lambda c: (-means.get(c, -1.0), c))
+        return [Entity(call, labels[call]) for call in order]
 
     # ---------------------------------------------------------------- history
     def coverage(self):
@@ -222,7 +233,12 @@ class RoutingStatProvider(StatProvider):
                 if metric == 'rtt_recent':
                     continue
                 values = [_value(per_bucket.get(b), metric, link) for b in buckets]
-                result.series.append(Series(metric, values, entity_id=link))
+                series = Series(metric, values, entity_id=link)
+                if metric == 'rtt_mean':
+                    # band min..max of the bucket (spec section 7); R2 hours have no min -> None
+                    series.vmin = [_value(per_bucket.get(b), 'rtt_min', link) for b in buckets]
+                    series.vmax = [_value(per_bucket.get(b), 'rtt_max', link) for b in buckets]
+                result.series.append(series)
         result.coverage = [round(min(1.0, per_bucket[b]['_hours'] * 3600.0 / bucket_seconds(b, res)), 4)
                            if b in per_bucket else 0.0 for b in buckets]
         return result
@@ -273,19 +289,19 @@ class RoutingStatProvider(StatProvider):
         return Table('links', rows[:limit])
 
     def _classes_table(self, start, end, entity_ids):
-        """rtt_h of the period added up (R3; R2 hours have no classes), all or the given links."""
+        """rtt_h of the period added up per link (R3; R2 hours have no classes): one row per
+        link [link, n0 .. n7], worst link (highest mean) first."""
         hours = self._hours(start, end)['hours']
-        hists = [h for rec in hours for link, h in rec.get('rtt_h', {}).items()
-                 if not entity_ids or link in entity_ids]
-        total = hs.sum_hists(hists)
-        count = sum(total)
-        bounds = [10.0 * c for c in hs.RTT_CLASSES]
-        rows = []
-        for i, num in enumerate(total):
-            label = f'< {bounds[i] / 1000:g} s' if i < len(bounds) else f'>= {bounds[-1] / 1000:g} s'
-            rows.append([label, bounds[i] if i < len(bounds) else None, num,
-                         round(num / count * 100.0, 2) if count else 0.0])
-        return Table('rtt_classes', rows, total=['', None, count, 100.0 if count else 0.0])
+        per_link = {}
+        for rec in hours:
+            for link, hist in rec.get('rtt_h', {}).items():
+                if not entity_ids or link in entity_ids:
+                    per_link.setdefault(link, []).append(hist)
+        order = [e.id for e in self.entities('link', start, end)]
+        links = sorted(per_link, key=lambda l: (order.index(l) if l in order else len(order), l))
+        rows = [[link] + hs.sum_hists(per_link[link]) for link in links]
+        total = ['Total'] + hs.sum_hists(r[1:] for r in rows) if rows else None
+        return Table('rtt_classes', rows, total=total)
 
     def kpis(self, start, end):
         peers = self._peers()
@@ -302,24 +318,28 @@ class RoutingStatProvider(StatProvider):
         return out
 
     def events(self, start, end, kinds=None):
-        wanted = set(kinds or ('link', 'rtt'))
+        """Link state changes and L3RTT timeouts of the routing change log (events_*.jsonl)."""
+        wanted = set(kinds or EVENT_KINDS)
         out = []
         for item in self._hours(start, end, events=True).get('events', []):
             kind, text = item.get('k', ''), item.get('x', '')
-            if kind not in wanted or kind not in ('link', 'rtt'):
-                continue
             if kind == 'link':
                 words = text.split()
                 if 'down' in words:
-                    severity, title = 'alarm', 'stat_e_routing_link_down'
+                    ev_kind, severity = 'link_down', 'alarm'
                 elif 'up' in words:
-                    severity, title = 'info', 'stat_e_routing_link_up'
+                    ev_kind, severity = 'link_up', 'info'
                 else:
                     continue            # link on demand, ignored ... : no state change
+            elif kind == 'rtt':
+                ev_kind, severity = 'rtt_timeout', 'warn'
             else:
-                severity, title = 'warn', 'stat_e_routing_rtt_timeout'
-            out.append(Event(float(item.get('t', 0)), kind, title, {'text': text},
-                             entity_id=item.get('l') or None, severity=severity))
+                continue
+            if ev_kind not in wanted:
+                continue
+            link = item.get('l') or ''
+            out.append(Event(float(item.get('t', 0)), ev_kind, f'stat_e_routing_{ev_kind}',
+                             {'link': link, 'text': text}, entity_id=link or None, severity=severity))
         return out
 
     # ---------------------------------------------------------------- now
