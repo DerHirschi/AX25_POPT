@@ -17,6 +17,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
+from cfg.db_cfg import getNew_db_cfg, normalize_db_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -97,6 +98,7 @@ class Main_CFG:
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
+            'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
             'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
             ##########################
             # RX-Echo rules, applied when a port starts (cfg/rx_echo_cfg.py)
@@ -319,6 +321,17 @@ class Main_CFG:
     def set_converse_cfg(self, converse_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['converse'] = normalize_converse_cfg(converse_cfg)
+
+    # Database (PLAN_DATEN S1, cfg/db_cfg.py)
+    def get_db_cfg(self) -> dict:
+        """ {'backend', 'host', 'port', 'name', 'user', 'password'}, a normalized copy.
+        Contains the password: log only db_cfg_for_log(). Read once at start (DEV-DB B14). """
+        return normalize_db_cfg(self._config.get('db_cfg', {}))
+
+    @_locked
+    def set_db_cfg(self, db_cfg: dict):
+        """ Normalized and stored; takes effect after a restart of PoPT. """
+        self._config['db_cfg'] = normalize_db_cfg(db_cfg)
 
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:
