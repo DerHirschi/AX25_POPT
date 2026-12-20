@@ -30,7 +30,7 @@ import re
 from collections import OrderedDict, deque
 
 from cfg.cfg_backup import make_backup
-from cfg.cfg_fnc import write_file_atomic
+from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
@@ -412,9 +412,7 @@ def _check_section(name: str, payload):
 
 def _valid_call(call) -> bool:
     # A call becomes a directory name: no path parts, nothing hidden.
-    return (isinstance(call, str) and 0 < len(call) <= 12
-            and re.match(r'^[A-Za-z0-9][A-Za-z0-9-]*$', call) is not None
-            and call.upper() != 'NOCALL')
+    return is_safe_call_dirname(call) and call.upper() != 'NOCALL'
 
 
 # ---------------------------------------------------------------------------
