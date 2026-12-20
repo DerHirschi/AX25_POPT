@@ -168,6 +168,23 @@ Grundregeln
   tx_blocked         Engine                – nur Statistik
   manual             Admin                 – manuelle Sperre/Entsperrung
 
+  Werte je Dienst (A3): cfg['rules'][<regel>]['per_service'] = {dienst: {'mode',
+  'count', 'window'[, 'pps', 'pps_window']}}. Jeder Wert ist optional; was fehlt,
+  kommt von der Regel. Ein Dienst mit eigenen Werten hat ein eigenes Zählfenster.
+  Steht 'per_service' in der gespeicherten Konfig, ersetzt es die Vorgaben ganz
+  (so lässt sich eine Vorgabe löschen); fehlt es, gelten die Vorgaben:
+
+    login_fail   web_sys  3 / 3600 s (ban)   Nutzer N47 F2
+                 web_bbs 10 / 900 s (warn)   NAT bei Klubs und Mobilfunk
+    http_abuse   web_sys 10 / 60 s (warn)    Nutzer N47 F1
+    flood        web_bbs  2 Anfragen/s über 60 s, web_sys 5/s über 60 s
+                 (der Webserver meldet count(packets=1) je Anfrage)
+
+  flood: Jede IP wird an der Grenze ihres Dienstes gemessen (bei mehreren
+  Diensten der erste mit Treffer). Admin: set_rule(..., service=<dienst>),
+  drop_rule_service(regel, dienst). Anzeige: SEC RULES, Reiter „Regeln“
+  (Zeile „nur <Dienst>“ unter der Regel).
+
   Modi je Regel: off | warn (nur Alarm) | ban (sperren).
   Entscheidung 2: Vorgabe ist warn; der Nutzer schaltet auf ban. Ausnahme
   protocol_probe (ban): ein fremdes Protokoll an einem PoPT-Port ist

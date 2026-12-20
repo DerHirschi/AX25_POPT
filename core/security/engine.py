@@ -234,7 +234,7 @@ class SecurityEngine:
         self.report(service, ip, 'protocol_probe', port_id, probe=name, detail=describe(name),
                      head=bytes(data[:32]).hex())
         rule = self.rules.get('protocol_probe')
-        return not (rule is not None and rule.mode == 'ban' and rule.matches(service, 'protocol_probe'))
+        return not (rule is not None and rule.matches(service, 'protocol_probe') and rule.at(service).mode == 'ban')
 
     def count(self, service: str, ip, rx: int = 0, tx: int = 0, port_id: int = -1, packets: int = 1):
         ip = hot_ip(ip)
@@ -334,7 +334,7 @@ class SecurityEngine:
         for rule in rules_for(self.rules, service, kind):
             if rule.mode == 'off':
                 continue
-            key = (rule.rule_id, ip, service if rule.per_service else '')
+            key = (rule.rule_id, ip, service if rule.split else '')
             window = self._windows.get(key)
             if window is None:
                 window = self._windows[key] = deque(maxlen=max(rule.count, 1))
@@ -425,7 +425,7 @@ class SecurityEngine:
                 span = 'permanent' if ban['until'] == PERMANENT else f"{int(ban['until'] - ts)} s"
                 logger.warning(f"Security: banned {ip} ({reason}), {span}, ban #{ban['count']}")
             return
-        akey = (rule.rule_id, ip, service if rule.per_service else '')
+        akey = (rule.rule_id, ip, service if rule.split else '')
         last = self._alerted.get(akey, 0)
         if ts - last < rule.window:
             return
@@ -453,20 +453,32 @@ class SecurityEngine:
         self._actions.append(rec)
         self.store.put('actions', rec)
 
+    def _flood_check(self, rule, now: float):
+        """ Packet rate per IP against the limit of its service (A3: web counts requests, lower limit). """
+        limits = {}          # (pps, seconds) -> the rule values that use it
+        for view in [rule] + list(rule.overrides.values()):
+            if view.mode != 'off' and view.pps:
+                limits.setdefault((view.pps, view.pps_window), []).append(view)
+        for (pps, seconds), views in sorted(limits.items()):
+            for ip, rate in self.traffic.flood_candidates(pps, seconds):
+                if now - self._flood_last.get(ip, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
+                    continue
+                totals = self.traffic.ip_totals(ip) or {}
+                service = next((svc for svc in (totals.get('services') or ['axip'])
+                                if any(rule.at(svc) is view for view in views)), '')
+                if not service:
+                    continue        # above this limit, but its services have a higher one
+                self._flood_last[ip] = now
+                self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
+
     # ------------------------------------------------------------------ once a second
     def tick(self):
         now = self._clock()
         self._last_tick = now
         self.traffic.tick()
         rule = self.rules.get('flood')
-        if rule is not None and rule.mode != 'off' and rule.pps:
-            for ip, rate in self.traffic.flood_candidates(rule.pps, rule.pps_window):
-                if now - self._flood_last.get(ip, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
-                    continue
-                self._flood_last[ip] = now
-                totals = self.traffic.ip_totals(ip) or {}
-                service = (totals.get('services') or ['axip'])[0]
-                self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
+        if rule is not None:
+            self._flood_check(rule, now)
             if len(self._flood_last) > MAX_WINDOWS:
                 self._flood_last = {ip: ts for ip, ts in self._flood_last.items() if now - ts < 3600}
         for attr, kind in (('_banned_hits', 'banned_hit'), ('_tx_blocked', 'tx_blocked')):

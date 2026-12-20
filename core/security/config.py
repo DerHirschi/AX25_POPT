@@ -21,14 +21,16 @@ The config holds only settings; bans, history and statistics live in data/securi
       'whitelist':        {'tnc_emu': {'enabled': False, 'nets': [{'net': ..., 'note': ...}]}},
       'trusted_proxies':  {'web_bbs': [{'net': '127.0.0.1', 'note': 'nginx'}]},   # A4: reverse proxies per
                           # service; X-Forwarded-For only from these; always on the protection list
-      'rules':            {rule_id: {'mode', 'count', 'window'[, 'pps', 'pps_window']}},
+      'rules':            {rule_id: {'mode', 'count', 'window'[, 'pps', 'pps_window'],
+                                     'per_service': {service: {same keys, each optional}}}},
       'cli_rights':       0,         # once: SEC merged into the stored right levels (popt_config)
     }
 """
 import copy
 import ipaddress
 
-from core.security.rules import RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, default_rules_cfg
+from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
+                                 MAX_RULE_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
 SECURITY_CFG_VERSION = 1
 # CLI commands of the security system (cli/cli_cmd_security.py). Defined here, not in cli/cli_const.py:
@@ -137,13 +139,53 @@ def normalize_security_cfg(cfg) -> dict:
             continue
         if ent.get('mode') in MODES:
             rules[rule_id]['mode'] = ent['mode']
-        for key, (low, high) in (('count', COUNT_RANGE), ('window', WINDOW_RANGE),
-                                 ('pps', PPS_RANGE), ('pps_window', (1, 3600))):
-            if key in ent and key in rules[rule_id]:
-                value = _clamp(ent[key], low, high, int)
-                if value is not None:
-                    rules[rule_id][key] = value
+        rules[rule_id].update(_norm_rule_values(rule_id, ent))
+        if isinstance(ent.get('per_service'), dict):        # stored: replaces the defaults (may delete one)
+            per = {}
+            for service, svc_ent in ent['per_service'].items():
+                service = str(service)[:SERVICE_NAME_LEN]
+                if not service or not isinstance(svc_ent, dict) or len(per) >= MAX_RULE_SERVICES:
+                    continue
+                values = _norm_rule_values(rule_id, svc_ent)
+                if svc_ent.get('mode') in MODES:
+                    values['mode'] = svc_ent['mode']
+                per[service] = values
+            rules[rule_id]['per_service'] = per
     return new
+
+
+_PARAM_RANGES = {'count': COUNT_RANGE, 'window': WINDOW_RANGE, 'pps': PPS_RANGE, 'pps_window': PPS_WINDOW_RANGE}
+
+
+def _norm_rule_values(rule_id: str, ent: dict) -> dict:
+    """ The numeric values of a rule (or of one service of it), clamped; unknown keys dropped. """
+    ret = {}
+    for key in rule_keys(rule_id):
+        if key in ent:
+            value = _clamp(ent[key], *_PARAM_RANGES[key], int)
+            if value is not None:
+                ret[key] = value
+    return ret
+
+
+def _rule_value_errors(path: str, rule_id: str, ent: dict) -> list:
+    errors = []
+    if ent.get('mode', 'warn') not in MODES:
+        errors.append((f'{path}.mode', f'one of {MODES}'))
+    for key, (low, high) in _PARAM_RANGES.items():
+        if key not in ent:
+            continue
+        if key not in rule_keys(rule_id):
+            errors.append((f'{path}.{key}', 'not a parameter of this rule'))
+            continue
+        try:
+            value = int(ent[key])
+        except (TypeError, ValueError):
+            errors.append((f'{path}.{key}', 'not a number'))
+            continue
+        if not low <= value <= high:
+            errors.append((f'{path}.{key}', f'out of range {low}..{high}'))
+    return errors
 
 
 def validate_security_cfg(cfg: dict) -> list:
@@ -179,17 +221,24 @@ def validate_security_cfg(cfg: dict) -> list:
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))
             continue
-        if ent.get('mode', 'warn') not in MODES:
-            errors.append((f'rules.{rule_id}.mode', f'one of {MODES}'))
-        for key, (low, high) in (('count', COUNT_RANGE), ('window', WINDOW_RANGE), ('pps', PPS_RANGE)):
-            if key in ent:
-                try:
-                    value = int(ent[key])
-                except (TypeError, ValueError):
-                    errors.append((f'rules.{rule_id}.{key}', 'not a number'))
-                    continue
-                if not low <= value <= high:
-                    errors.append((f'rules.{rule_id}.{key}', f'out of range {low}..{high}'))
+        if not isinstance(ent, dict):
+            errors.append((f'rules.{rule_id}', 'no dict'))
+            continue
+        errors += _rule_value_errors(f'rules.{rule_id}', rule_id, ent)
+        per = ent.get('per_service', {})
+        if not isinstance(per, dict):
+            errors.append((f'rules.{rule_id}.per_service', 'no dict'))
+            continue
+        if len(per) > MAX_RULE_SERVICES:
+            errors.append((f'rules.{rule_id}.per_service', f'more than {MAX_RULE_SERVICES} services'))
+        for service, svc_ent in per.items():
+            path = f'rules.{rule_id}.per_service.{service}'
+            if not service or len(str(service)) > SERVICE_NAME_LEN:
+                errors.append((path, 'invalid service name'))
+            elif not isinstance(svc_ent, dict):
+                errors.append((path, 'no dict'))
+            else:
+                errors += _rule_value_errors(path, rule_id, svc_ent)
     return errors
 
 

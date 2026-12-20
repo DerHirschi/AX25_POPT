@@ -467,6 +467,47 @@ def rule_params(rule_id: str) -> list:
     return base
 
 
+def service_label(service: str, s=tr) -> str:
+    return s(f'sec_svc_{service}') if f'sec_svc_{service}' in STR_TABLE_SECURITY else service.upper()
+
+
+def rule_values(cfg: dict, rule_id: str, service: str = '') -> dict:
+    """ Mode and limits of a rule; with `service` its own values over those of the rule (A3). """
+    ent = ((cfg or {}).get('rules') or {}).get(rule_id) or {}
+    ret = {key: val for key, val in ent.items() if key != 'per_service'}
+    if service:
+        ret.update((ent.get('per_service') or {}).get(service) or {})
+    return ret
+
+
+def set_rule_service_values(ent: dict, service: str, values: dict):
+    """ Store only what differs from the rule, so a later change of the rule still reaches the service. """
+    own = {key: val for key, val in values.items() if ent.get(key) != val}
+    ent.setdefault('per_service', {})[service] = own
+
+
+def rule_rows(cfg: dict, s=tr) -> list:
+    """ [(iid, (rule, mode, limit), tags)] - one row per rule, below it one per service with own values. """
+    rows = []
+    for rule_id in RULE_DEFS:
+        ent = ((cfg or {}).get('rules') or {}).get(rule_id) or {}
+        rows.append((rule_id, _rule_row(rule_values(cfg, rule_id), s(f'sec_rule_{rule_id}'), s)))
+        for service in sorted(ent.get('per_service') or {}):
+            name = s('sec_rule_for_service').format(service_label(service, s))
+            rows.append((f'{rule_id}@{service}', _rule_row(rule_values(cfg, rule_id, service), name, s)))
+    return [(iid, values, tags) for iid, (values, tags) in rows]
+
+
+def _rule_row(ent: dict, name: str, s):
+    limit = s('sec_limit').format(ent.get('count'), ent.get('window'))
+    if 'pps' in ent:
+        limit = s('sec_limit_pps').format(ent['pps'], ent['pps_window'])
+    mode = ent.get('mode', 'off')
+    tag = {'ban': 'login', 'warn': 'garbage', 'off': 'knock'}[mode]
+    sym = {'ban': '⊘', 'warn': '◐', 'off': '○'}[mode]
+    return (name, f'{sym} {s("sec_mode_" + mode)}', limit), (tag,)
+
+
 def merge_cfg(base: dict, edited: dict, current: dict, path: str = ''):
     """ Three-way merge (GUI_LEITFADEN): only what was edited in the window overwrites `current`
         (changes made meanwhile e.g. by the CLI stay). Returns (merged, overwritten_paths). """
@@ -585,7 +626,9 @@ def rules_of_service(service: str, cfg: dict) -> list:
                 continue
         else:
             continue
-        ret.append((rule_id, (modes.get(rule_id) or {}).get('mode', base['mode'])))
+        ent = modes.get(rule_id) or {}
+        own = (ent.get('per_service') or {}).get(service) or {}
+        ret.append((rule_id, own.get('mode', ent.get('mode', base['mode']))))
     return ret
 
 
