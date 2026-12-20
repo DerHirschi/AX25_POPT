@@ -56,6 +56,12 @@ Neu:
   * Nur noch lokal: die Datei einer Bake vom Typ "File", der APRS-IS-Server, die AXIP-Adressen der
     MCast-Teilnehmer und die AXIP-Adresse eines BBS-Forwards. Fehlen solche Felder in einer Änderung
     per Fernwartung, bleibt der lokale Wert erhalten (statt verloren zu gehen).
+  * Den Stationstyp (TYP) eines Benutzers kann die Fernwartung nicht mehr ändern.
+- Baken vom Typ "File" lesen ihre Datei nur noch aus dem Ordner data/beacon/ (wird angelegt); der
+  Dateiname gilt relativ dazu. Pfade mit '..' oder nach außerhalb (auch über Symlinks) werden abgelehnt,
+  die Bake sendet dann nicht (Log). Ältere Einstellungen mit einer Datei woanders im Ordner data/ gehen
+  weiter, mit einem Hinweis im Log je Start: Datei bitte nach data/beacon/ verschieben. Benutzerdatenbank,
+  Konfiguration und Schlüssel werden nie als Bake gesendet.
   * Ports per Fernwartung: Gerät/Adresse, Port-Typ, Baudrate, KISS- und serielle Parameter, eigene
     Rufzeichen, Telnet- und AXIP-Einstellungen nur noch lokal, bis der Schutz des Zugangsports mit
     automatischem Rückfall fertig ist. Name, Farben, T2/T3/N2, PacLen, MaxFrame und TXD gehen weiter.
