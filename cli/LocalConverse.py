@@ -67,11 +67,15 @@ class LocalConverse:
         self._engine = ConverseEngine(hostname=hostname, limits=limits, version=VER, clock=clock)
         self._permlinks    = PermLinks(clock)
         self._engine.partner_rows = self.link_rows
+        self._engine.help_provider = self._help_text
+        self._engine.restart_hook = self.restart_links
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()
         self._conn_peer    = {}     # transport connection -> PermLink (outgoing and incoming)
         self._bridges      = {}     # handle of a text bridge (e.g. Meshtastic) -> name of the bridge
+        self._langs        = {}     # handle of a local user -> language index (for /help)
+        self._help         = None   # ConverseHelp, made at the first /help
         self._opened       = set()  # outgoing connections whose link is open in the engine
         self._host_wait    = {}     # outgoing connection -> time 'convers' was sent (HOST not yet)
         self._close_reason = {}     # connection -> reason of an engine-side disconnect
@@ -91,8 +95,11 @@ class LocalConverse:
         return self._engine
 
     ##########################################
-    def add_participant(self, connection, channel: int = 0, encoding: str = 'UTF-8', sysop: bool = False) -> bool:
-        """ Login of a connection. False: refused (e.g. the call is already logged in) """
+    def add_participant(self, connection, channel: int = 0, encoding: str = 'UTF-8', sysop: bool = False,
+                        lang: int = 1) -> bool:
+        """ Login of a connection. False: refused (e.g. the call is already logged in).
+        lang: language index of the user (LANG_IND), for /help """
+        self._langs[connection] = lang
         def sink(data: bytes, _conn=connection):
             _conn.send_data(data, use_prp=True)
         if not self._engine.hostname:
@@ -107,7 +114,7 @@ class LocalConverse:
 
     # Text bridges (DEV-Meshtastic and others): a user that is no AX.25 connection.
     def bridge_login(self, handle, call: str, sink, channel: int = 0, encoding: str = 'UTF-8',
-                     bridge: str = 'bridge') -> bool:
+                     bridge: str = 'bridge', lang: int = 1) -> bool:
         """ Logs a bridge user in as a local user, never as sysop. handle: any hashable object of
         the bridge, unique per user. sink(bytes) gets the output in the given encoding; it is called
         outside the converse locks, from the thread that caused the output. False: refused
@@ -119,6 +126,7 @@ class LocalConverse:
                                 channel=self._bridge_channel(channel), sysop=False)
         if ok:
             self._bridges[handle] = str(bridge or 'bridge')[:16]
+            self._langs[handle] = lang
         return ok
 
     @staticmethod
@@ -139,6 +147,7 @@ class LocalConverse:
     def bridge_logout(self, handle, reason: str = '/quit'):
         """ Safe to call more than once """
         self._bridges.pop(handle, None)
+        self._langs.pop(handle, None)
         self._engine.logout(handle, reason)
 
     def online_text(self, sysop: bool = False, encoding: str = 'UTF-8') -> bytes:
@@ -148,7 +157,19 @@ class LocalConverse:
 
     def remove_participant(self, connection, reason: str = '/quit'):
         """ Safe to call more than once (conn_cleanup runs on every cron tick in L3 state 0) """
+        self._langs.pop(connection, None)
         self._engine.logout(connection, reason)
+
+    def _help_text(self, arg: str, user) -> str:
+        """ help_provider of the engine: /help from data/help/<lang>/converse/ ('' = built-in) """
+        try:
+            if self._help is None:
+                from cli.converse_help import ConverseHelp
+                self._help = ConverseHelp()
+            return self._help.text(arg, user, self._langs.get(user.handle, 1))
+        except Exception as ex:
+            logger.warning(f"Converse: help not available: {ex}")
+            return ''
 
     def is_participant(self, connection) -> bool:
         return self._engine.is_logged_in(connection)

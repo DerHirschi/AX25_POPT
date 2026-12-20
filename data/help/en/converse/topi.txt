@@ -1,0 +1,5 @@
+# PoPT converse help (topi, en) - /help in the converse, lines <= 79 chars
+@short show or set the topic of the channel
+@syntax /topic [#channel] [text]
+Without a text: the topic. With a text: new topic (with +t operators
+only).

@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (invi, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short jemanden in einen Kanal einladen
+@syntax /invite <name> [kanal]
+Lädt in den aktuellen oder den angegebenen Kanal ein, auch Nutzer
+anderer Hosts. Für private Kanäle (+p) der Weg hinein.

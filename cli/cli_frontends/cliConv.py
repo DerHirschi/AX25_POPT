@@ -89,12 +89,20 @@ class ConverseCLI(DefaultCLI):
         except Exception:
             return False
 
+    def _lang_index(self) -> int:
+        """ Language of the user for the converse /help (User-DB), English if unknown """
+        try:
+            return int(self.cli_lang)
+        except Exception:
+            return 1
+
     def _add_to_converse(self):
         """ Login; refused (e.g. double login) -> back to the previous CLI """
         ok = self._converse.add_participant(self._connection,
                                             channel=self._login_ch,
                                             encoding=self.cli_encoding[0],
-                                            sysop=self._sysop_login())
+                                            sysop=self._sysop_login(),
+                                            lang=self._lang_index())
         if ok is False:
             self._leave_converse(logout=False)
 
