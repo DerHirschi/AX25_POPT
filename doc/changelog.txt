@@ -24,6 +24,9 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- Ports: Gepufferte UI-Frames (z. B. Baken, UI-Pipes) gingen alle in einem Sende-Durchgang raus; „MaxFrame“
+  wirkte darauf nicht. Jetzt gehen höchstens MaxFrame UI-Frames je Durchgang raus, wie beim Digi-Puffer.
+  Verbindungs-Frames können dazwischen gesendet werden.
 - Portgruppe: Fielen zwei Ports einer Gruppe gleichzeitig aus (z. B. derselbe TNC-Rechner), konnten beide
   Port-Threads für immer hängen bleiben. Das Speichern der Gruppen wartet nicht mehr auf einen Port, dessen
   Senden hängt. Kommt der eigentliche Primärport zurück, während über den Ersatz-Port noch Verbindungen laufen,

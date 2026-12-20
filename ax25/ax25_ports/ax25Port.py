@@ -1059,6 +1059,8 @@ class AX25Port(object):
                 self.tx(frame=fr)
             except AX25DeviceFAIL as e:
                 raise e
+            # MaxFrame per TX round, as in _tx_digi_buf (before: n stayed 0, all UI frames in one round)
+            n += 1
         return True
 
     def _tx_digi_buf(self):
