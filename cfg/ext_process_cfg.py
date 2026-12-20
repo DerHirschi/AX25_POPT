@@ -12,6 +12,9 @@ PRP or other remote ways (PLAN_PROTOKOLL §3.5.4).
 import copy
 import math
 
+from core.ext_process.manager import (RESTART_BACKOFF, RESTART_MAX, RESTART_WINDOW, STOP_TIMEOUT,
+                                      check_restart_params)
+
 EXT_PROCESS_KEYS = dict(
     name='',
     profile='direwolf',
@@ -22,6 +25,10 @@ EXT_PROCESS_KEYS = dict(
     autostart=False,
     restart=True,
     ready_timeout=10.0,
+    restart_backoff=list(RESTART_BACKOFF),
+    restart_max=RESTART_MAX,
+    restart_window=RESTART_WINDOW,
+    stop_timeout=STOP_TIMEOUT,
 )
 EXT_PROCESS_MAX = 16
 
@@ -45,6 +52,15 @@ def _norm_one(raw: dict):
         out['ready_timeout'] = rt if math.isfinite(rt) and 1.0 <= rt <= 120.0 else EXT_PROCESS_KEYS['ready_timeout']
     except (TypeError, ValueError):
         pass
+    # restart/stop values one by one: an invalid one falls back to the factory value
+    for key, idx in (('restart_backoff', 0), ('restart_max', 1), ('restart_window', 2), ('stop_timeout', 3)):
+        args = [RESTART_BACKOFF, RESTART_MAX, RESTART_WINDOW, STOP_TIMEOUT]
+        args[idx] = raw.get(key, args[idx])
+        try:
+            val = check_restart_params(*args, min_wait=1.0)[idx]
+            out[key] = list(val) if key == 'restart_backoff' else val
+        except ValueError:
+            pass
     if not out['name']:
         return None
     return out

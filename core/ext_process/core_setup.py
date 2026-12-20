@@ -4,7 +4,9 @@ manager at core start, end own programs at PoPT exit. Never raises into the
 core start/stop.
 """
 from cfg.logger_config import logger
-from core.ext_process.manager import ExtProcessManager, STOP_TIMEOUT
+from typing import Optional
+
+from core.ext_process.manager import ExtProcessManager
 from core.ext_process.profiles import load_instances
 
 
@@ -26,7 +28,7 @@ def create_ext_process(cfg_list) -> ExtProcessManager:
     return manager
 
 
-def shutdown_ext_process(manager, timeout: float = STOP_TIMEOUT):
+def shutdown_ext_process(manager, timeout: Optional[float] = None):
     """ After the ports are closed: end only programs PoPT started (P-15) """
     if manager is None:
         return

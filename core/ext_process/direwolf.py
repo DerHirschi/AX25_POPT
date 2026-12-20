@@ -18,7 +18,11 @@ Instance config (plain dict, later stored by DEV-Config under 'ext_process'):
     kiss_port    0 = from the conf, else the TCP port to probe
     autostart    start with PoPT
     restart      restart after a crash
-    ready_timeout  s, wait for the KISS port
+    ready_timeout  s, wait for the KISS port (1-120)
+    restart_backoff  waits before restart 1, 2, ... (s, 1-8 values, the last repeats)
+    restart_max    give up after this many restarts ...
+    restart_window ... within this time (s)
+    stop_timeout   s, terminate -> kill (1-30)
 
 Security (PLAN §3.5.4): paths and arguments only from local config/GUI, never
 from remote (PRP/CLI may only start/stop/show status). No shell, no sudo.
@@ -29,7 +33,9 @@ import os
 import re
 from typing import List, Optional, Tuple
 
-from core.ext_process.manager import ExtProcessSpec, READY_TIMEOUT, check_ready_timeout
+from core.ext_process.manager import (ExtProcessSpec, READY_TIMEOUT, RESTART_BACKOFF, RESTART_MAX,
+                                      RESTART_WINDOW, STOP_TIMEOUT, check_ready_timeout,
+                                      check_restart_params)
 
 PROFILE = 'direwolf'
 
@@ -70,6 +76,10 @@ def new_instance_cfg(**kw) -> dict:
         autostart=False,
         restart=True,
         ready_timeout=READY_TIMEOUT,
+        restart_backoff=list(RESTART_BACKOFF),
+        restart_max=RESTART_MAX,
+        restart_window=RESTART_WINDOW,
+        stop_timeout=STOP_TIMEOUT,
     )
     cfg.update(kw)
     return cfg
@@ -210,6 +220,12 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
         check_ready_timeout(cfg.get('ready_timeout', READY_TIMEOUT))
     except ValueError as ex:
         errors.append(str(ex))
+    try:
+        check_restart_params(cfg.get('restart_backoff', RESTART_BACKOFF), cfg.get('restart_max', RESTART_MAX),
+                             cfg.get('restart_window', RESTART_WINDOW), cfg.get('stop_timeout', STOP_TIMEOUT),
+                             min_wait=1.0)
+    except ValueError as ex:
+        errors.append(str(ex))
 
     info = None
     if check_files and isinstance(conf, str) and conf and os.path.isabs(conf):
@@ -250,4 +266,8 @@ def build_spec(cfg: dict, info: Optional[DirewolfConfInfo] = None) -> ExtProcess
         ready_timeout=float(cfg.get('ready_timeout', READY_TIMEOUT)),
         autostart=bool(cfg.get('autostart', False)),
         restart=bool(cfg.get('restart', True)),
+        restart_backoff=cfg.get('restart_backoff', RESTART_BACKOFF),
+        restart_max=cfg.get('restart_max', RESTART_MAX),
+        restart_window=cfg.get('restart_window', RESTART_WINDOW),
+        stop_timeout=cfg.get('stop_timeout', STOP_TIMEOUT),
     )

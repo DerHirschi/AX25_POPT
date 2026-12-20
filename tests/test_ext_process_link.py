@@ -26,6 +26,14 @@ class TestNormalize(unittest.TestCase):
         self.assertIs(o['autostart'], True)
         self.assertEqual(o['ready_timeout'], 10.0)
         self.assertEqual(o['profile'], 'direwolf')
+        o = normalize_ext_process_cfg([dict(name='a', restart_backoff=[2, 4], restart_max=9,
+                                             restart_window=120, stop_timeout=3)])[0]
+        self.assertEqual((o['restart_backoff'], o['restart_max'], o['restart_window'], o['stop_timeout']),
+                         ([2.0, 4.0], 9, 120.0, 3.0))
+        o = normalize_ext_process_cfg([dict(name='a', restart_backoff=[0], restart_max=-1,
+                                             restart_window='x', stop_timeout=float('nan'))])[0]
+        self.assertEqual((o['restart_backoff'], o['restart_max'], o['restart_window'], o['stop_timeout']),
+                         ([5.0, 10.0, 30.0, 60.0], 5, 600.0, 5.0))
         for bad in (float('nan'), float('inf'), 0.5, 500):
             self.assertEqual(normalize_ext_process_cfg([dict(name='a', ready_timeout=bad)])[0]['ready_timeout'], 10.0)
 

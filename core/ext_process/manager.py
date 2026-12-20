@@ -68,11 +68,17 @@ ALL_STATES = (STATE_STOPPED, STATE_STARTING, STATE_RUNNING, STATE_STOPPING, STAT
 # States in which PoPT owns a living process (or is about to restart it)
 ACTIVE_STATES = (STATE_STARTING, STATE_RUNNING, STATE_STOPPING, STATE_CRASHED)
 
+# Factory values; every instance may set its own (ExtProcessSpec, user rule B-0141 'all adjustable')
 RESTART_BACKOFF  = (5.0, 10.0, 30.0, 60.0)    # s, index = restarts in the window
 RESTART_MAX      = 5                          # restarts ...
 RESTART_WINDOW   = 600.0                      # ... within 10 min
 READY_TIMEOUT    = 10.0                       # s, wait for the TCP port
 STOP_TIMEOUT     = 5.0                        # s, terminate -> kill (DEV-Core deadline)
+STOP_TIMEOUT_MAX = 30.0
+RESTART_WAIT_MAX = 3600.0
+RESTART_MAX_MAX  = 100
+RESTART_WINDOW_MIN = 10.0
+RESTART_WINDOW_MAX = 86400.0
 LOG_LINES        = 500                        # ring buffer per instance
 PROBE_TIMEOUT    = 0.5                        # s, one TCP connect
 SUPERVISOR_POLL  = 0.5                        # s
@@ -124,6 +130,31 @@ def _signal_group(proc, kill: bool):
         proc.terminate()
 
 
+def _finite(value, name, lo, hi) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"{name}: number required")
+    try:
+        val = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name}: number required")
+    if not math.isfinite(val) or not lo <= val <= hi:
+        raise ValueError(f"{name}: {lo:g}-{hi:g}")
+    return val
+
+
+def check_restart_params(backoff=RESTART_BACKOFF, restart_max=RESTART_MAX, window=RESTART_WINDOW,
+                         stop_timeout=STOP_TIMEOUT, min_wait: float = 0.1):
+    """ Normalized (backoff tuple, max, window, stop_timeout) or ValueError """
+    if isinstance(backoff, (str, bytes)) or not isinstance(backoff, (list, tuple)) or not 1 <= len(backoff) <= 8:
+        raise ValueError("restart_backoff: list of 1-8 waits (s)")
+    waits = tuple(_finite(w, 'restart_backoff', min_wait, RESTART_WAIT_MAX) for w in backoff)
+    if isinstance(restart_max, bool) or not isinstance(restart_max, int) or not 1 <= restart_max <= RESTART_MAX_MAX:
+        raise ValueError(f"restart_max: 1-{RESTART_MAX_MAX}")
+    win = _finite(window, 'restart_window', RESTART_WINDOW_MIN, RESTART_WINDOW_MAX)
+    stop = _finite(stop_timeout, 'stop_timeout', 1.0, STOP_TIMEOUT_MAX)
+    return waits, restart_max, win, stop
+
+
 class ExtProcessSpec:
     """ What to start. Built by a profile (e.g. core/ext_process/direwolf.py) """
     def __init__(self,
@@ -137,6 +168,10 @@ class ExtProcessSpec:
                  autostart: bool = False,
                  restart: bool = True,
                  env: Optional[Dict[str, str]] = None,
+                 restart_backoff=RESTART_BACKOFF,
+                 restart_max: int = RESTART_MAX,
+                 restart_window: float = RESTART_WINDOW,
+                 stop_timeout: float = STOP_TIMEOUT,
                  ):
         if not name or not isinstance(name, str):
             raise ValueError("ExtProcessSpec: name missing")
@@ -152,6 +187,9 @@ class ExtProcessSpec:
         self.autostart     = bool(autostart)
         self.restart       = bool(restart)
         self.env           = dict(env) if env else None
+        (self.restart_backoff, self.restart_max,
+         self.restart_window, self.stop_timeout) = check_restart_params(restart_backoff, restart_max,
+                                                                        restart_window, stop_timeout)
 
 
 class ExtProcessInstance:
@@ -245,6 +283,8 @@ class ExtProcessInstance:
                 ready_port=self.spec.ready_port,
                 autostart=self.spec.autostart,
                 note=self._note,
+                restart_max=self.spec.restart_max,
+                restart_window=self.spec.restart_window,
             )
 
     # == Control
@@ -257,10 +297,10 @@ class ExtProcessInstance:
             self._next_restart_at = None
         return self._spawn()
 
-    def stop(self, timeout: float = STOP_TIMEOUT, sleep=time.sleep) -> str:
-        """ Blocking stop: terminate -> wait timeout -> kill. Foreign programs are never touched. """
+    def stop(self, timeout: Optional[float] = None, sleep=time.sleep) -> str:
+        """ Blocking stop: terminate -> wait timeout (spec.stop_timeout) -> kill. Foreign programs are never touched. """
         self.begin_stop()
-        deadline = self._clock() + float(timeout)
+        deadline = self._clock() + float(self.spec.stop_timeout if timeout is None else timeout)
         while self.pending():
             if self._clock() >= deadline:
                 self.force_stop()
@@ -334,7 +374,7 @@ class ExtProcessInstance:
                 self._handle_exit(proc.returncode)
         return True
 
-    def restart(self, timeout: float = STOP_TIMEOUT, sleep=time.sleep) -> str:
+    def restart(self, timeout: Optional[float] = None, sleep=time.sleep) -> str:
         self.stop(timeout=timeout, sleep=sleep)
         return self.start()
 
@@ -361,7 +401,7 @@ class ExtProcessInstance:
                 self._restart_times.append(now)
                 self._restarts_total += 1
                 logger.info(f"ExtProc {self.name}: automatic restart "
-                            f"({len(self._restart_times)}/{RESTART_MAX} in {int(RESTART_WINDOW)} s)")
+                            f"({len(self._restart_times)}/{self.spec.restart_max} in {int(self.spec.restart_window)} s)")
                 do_spawn = True
         if do_force:
             self.force_stop()
@@ -414,7 +454,7 @@ class ExtProcessInstance:
                 logger.error(f"ExtProc {self.name}: log listener: {ex}")
 
     def _terminate_locked(self):
-        self._stop_deadline = self._clock() + STOP_TIMEOUT
+        self._stop_deadline = self._clock() + self.spec.stop_timeout
         self._set_state(STATE_STOPPING)
         try:
             _signal_group(self._proc, kill=False)
@@ -557,14 +597,15 @@ class ExtProcessInstance:
             self._next_restart_at = None
             return
         now = self._clock()
-        self._restart_times = [t for t in self._restart_times if now - t < RESTART_WINDOW]
-        if len(self._restart_times) >= RESTART_MAX:
-            logger.error(f"ExtProc {self.name}: {RESTART_MAX} restarts in {int(RESTART_WINDOW)} s, given up")
-            self._add_log(f"[PoPT] given up after {RESTART_MAX} restarts")
+        spec = self.spec
+        self._restart_times = [t for t in self._restart_times if now - t < spec.restart_window]
+        if len(self._restart_times) >= spec.restart_max:
+            logger.error(f"ExtProc {self.name}: {spec.restart_max} restarts in {int(spec.restart_window)} s, given up")
+            self._add_log(f"[PoPT] given up after {spec.restart_max} restarts")
             self._next_restart_at = None
             self._set_state(STATE_GIVEN_UP)
             return
-        wait = RESTART_BACKOFF[min(len(self._restart_times), len(RESTART_BACKOFF) - 1)]
+        wait = spec.restart_backoff[min(len(self._restart_times), len(spec.restart_backoff) - 1)]
         self._next_restart_at = now + wait
         self._add_log(f"[PoPT] restart in {wait:.0f} s")
         self._set_state(STATE_CRASHED)
@@ -619,7 +660,7 @@ class ExtProcessManager:
             self._instances[spec.name] = inst
             return inst
 
-    def remove_instance(self, name: str, timeout: float = STOP_TIMEOUT) -> bool:
+    def remove_instance(self, name: str, timeout: Optional[float] = None) -> bool:
         inst = self.get_instance(name)
         if inst is None:
             return False
@@ -645,11 +686,11 @@ class ExtProcessManager:
         inst = self.get_instance(name)
         return inst.start() if inst is not None else None
 
-    def stop(self, name: str, timeout: float = STOP_TIMEOUT) -> Optional[str]:
+    def stop(self, name: str, timeout: Optional[float] = None) -> Optional[str]:
         inst = self.get_instance(name)
         return inst.stop(timeout=timeout) if inst is not None else None
 
-    def restart(self, name: str, timeout: float = STOP_TIMEOUT) -> Optional[str]:
+    def restart(self, name: str, timeout: Optional[float] = None) -> Optional[str]:
         inst = self.get_instance(name)
         return inst.restart(timeout=timeout) if inst is not None else None
 
@@ -718,8 +759,11 @@ class ExtProcessManager:
         for inst, proc in killed:
             inst.reap_after_kill(proc, deadline - self._clock())
 
-    def shutdown(self, timeout: float = STOP_TIMEOUT, sleep=time.sleep):
-        """ Blocking: all own instances parallel, terminate -> timeout -> kill """
+    def shutdown(self, timeout: Optional[float] = None, sleep=time.sleep):
+        """ Blocking: all own instances parallel, terminate -> timeout -> kill.
+            timeout None = the longest stop_timeout of the instances (factory 5 s). """
+        if timeout is None:
+            timeout = max([i.spec.stop_timeout for i in self._all()] or [STOP_TIMEOUT])
         self.begin_shutdown()
         deadline = self._clock() + float(timeout)
         while self.pending_shutdown():

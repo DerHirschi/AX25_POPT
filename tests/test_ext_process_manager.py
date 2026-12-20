@@ -100,6 +100,20 @@ class TestSpec(unittest.TestCase):
                 ExtProcessSpec(name='a', argv=['x'], ready_timeout=bad)
         self.assertEqual(ExtProcessSpec(name='a', argv=['x'], ready_timeout='15').ready_timeout, 15.0)
 
+    def test_restart_params(self):
+        sp = ExtProcessSpec(name='a', argv=['x'], restart_backoff=[1, 2], restart_max=3,
+                            restart_window=60, stop_timeout=2)
+        self.assertEqual((sp.restart_backoff, sp.restart_max, sp.restart_window, sp.stop_timeout),
+                         ((1.0, 2.0), 3, 60.0, 2.0))
+        bad = [dict(restart_backoff=[]), dict(restart_backoff='5'), dict(restart_backoff=[1] * 9),
+               dict(restart_backoff=[float('nan')]), dict(restart_backoff=[5000]),
+               dict(restart_max=0), dict(restart_max=101), dict(restart_max=True), dict(restart_max=2.5),
+               dict(restart_window=1), dict(restart_window=float('inf')),
+               dict(stop_timeout=0), dict(stop_timeout=31), dict(stop_timeout=float('nan'))]
+        for kw in bad:
+            with self.assertRaises(ValueError, msg=kw):
+                ExtProcessSpec(name='a', argv=['x'], **kw)
+
     def test_argv_must_be_list_of_str(self):
         with self.assertRaises(ValueError):
             ExtProcessSpec(name='a', argv='direwolf -c x')
@@ -194,6 +208,31 @@ class TestStateMachine(unittest.TestCase):
         self.popen.last.returncode = 1
         inst.tick()
         self.assertEqual(round(inst.snapshot()['next_restart_in']), 5)
+
+    def test_own_restart_params(self):
+        inst = self.mgr.add_instance(_spec(restart_backoff=[2, 7], restart_max=2, restart_window=60))
+        inst.start()
+        waits = []
+        for _ in range(2):
+            self.popen.last.returncode = 1
+            inst.tick()
+            waits.append(round(inst.snapshot()['next_restart_in']))
+            self.clock.t += waits[-1]
+            inst.tick()
+        self.assertEqual(waits, [2, 7])
+        self.popen.last.returncode = 1
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_GIVEN_UP)
+
+    def test_own_stop_timeout(self):
+        inst = self.mgr.add_instance(_spec(stop_timeout=2))
+        inst.start()
+        p = self.popen.last
+        p.term_ends = False
+        t0 = self.clock.t
+        inst.stop(sleep=self.clock.sleep)
+        self.assertTrue(p.killed)
+        self.assertAlmostEqual(self.clock.t - t0, 2.0, delta=0.1)
 
     def test_restarts_outside_window_do_not_count(self):
         inst = self.mgr.add_instance(_spec())
@@ -558,15 +597,12 @@ class TestRealFakeProgram(unittest.TestCase):
         self.assertEqual(inst.start(), m.STATE_FAILED)
 
     def test_supervisor_thread_restarts(self):
-        inst = self._add('sv', '--exit-after', '0.1', '--rc', '1')
-        old = m.RESTART_BACKOFF
-        m.RESTART_BACKOFF = (0.2, 0.2, 0.2, 0.2)
+        inst = self._add('sv', '--exit-after', '0.1', '--rc', '1', restart_backoff=[0.2])
         try:
             inst.start()
             self.mgr.start_supervisor(interval=0.05)
             self.assertTrue(_wait(lambda: inst.snapshot()['restarts'] >= 2, timeout=15))
         finally:
-            m.RESTART_BACKOFF = old
             self.mgr.stop_supervisor()
 
 

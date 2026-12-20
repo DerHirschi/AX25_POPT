@@ -141,6 +141,7 @@ class TestCheckCfg(_Files):
             dict(ready_timeout=0), dict(ready_timeout='x'), dict(profile='soundmodem'),
             dict(ready_timeout=float('nan')), dict(ready_timeout=float('inf')), dict(ready_timeout=500),
             dict(extra_args=['-c/etc/other.conf']),
+            dict(restart_backoff=[0.5]), dict(restart_max=0), dict(stop_timeout=60),
         ]
         for kw in cases:
             errors, _, _ = dw.check_instance_cfg(self.cfg(**kw))
@@ -173,6 +174,14 @@ class TestSpec(_Files):
         self.assertEqual(spec.cwd, os.path.dirname(self.conf))
         self.assertTrue(spec.autostart)
         self.assertEqual(spec.profile, 'direwolf')
+
+    def test_spec_restart_params(self):
+        spec = dw.build_spec(self.cfg(restart_backoff=[3, 9], restart_max=7, restart_window=120,
+                                      stop_timeout=8), None)
+        self.assertEqual((spec.restart_backoff, spec.restart_max, spec.restart_window, spec.stop_timeout),
+                         ((3.0, 9.0), 7, 120.0, 8.0))
+        spec = dw.build_spec(self.cfg(), None)
+        self.assertEqual(spec.restart_backoff, (5.0, 10.0, 30.0, 60.0))
 
     def test_spec_port_override(self):
         spec = dw.build_spec(self.cfg(kiss_port=10096), None)
