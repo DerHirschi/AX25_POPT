@@ -18,11 +18,14 @@ unknown masters with all criteria). The first master of the list that meets the 
 more preferred one only after it met them for back_s without a break (no flapping, 8.11.2).
 Rejected masters are listed with the reason ("heard, not taken: ...") for the diagnosis.
 """
+import logging
 import threading
 import time
 from collections import deque
 
 from fnc.ax25_fnc import reverse_uid
+
+logger = logging.getLogger(__name__)
 
 DAMA_SLAVE_MODES = ('off', 'fixed', 'auto')
 DAMA_SLAVE_DEFAULTS = dict(
@@ -240,6 +243,12 @@ class DamaSlavePortMixin:
         if dama is None:
             return
         try:
+            self._dama_rx_frame(dama, ax25_frame)
+        except Exception as ex:     # never end the port thread (DEV-AX25 B-0255 review, digi report M1)
+            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA slave RX: {ex!r}")
+
+    def _dama_rx_frame(self, dama, ax25_frame):
+        try:
             ctl = ax25_frame.ctl_byte
             conf = dict(from_call_str=ax25_frame.from_call.call_str, to_call_str=ax25_frame.to_call.call_str,
                         ctl_flag=ctl.flag, ctl_cmd=ctl.cmd, ctl_pf=ctl.pf, dama=bool(getattr(ax25_frame, 'dama_hint', False)))
@@ -252,9 +261,19 @@ class DamaSlavePortMixin:
             self._dama_polled[uid] = now
             self._dama_any_poll = now
 
+    def _dama_blocked(self) -> str:
+        """ reason why the slave stays off although configured, '' if none """
+        if getattr(self, 'port_group', None) is not None:
+            # port group: connection frames go out over the primary, the hold here would be per member
+            # (DEV-AX25, B-0255 review): not released for group members yet
+            return 'port group (not checked yet)'
+        return ''
+
     def _dama_master(self):
         dama = getattr(self, '_dama', None)
-        return dama.master() if dama is not None else None
+        if dama is None or self._dama_blocked():
+            return None
+        return dama.master()
 
     def _dama_may_send(self, conn, frames) -> bool:
         """ True: the frames of this connection may go now. Held back: T1 rests (pushed on), nothing is lost. """
@@ -283,4 +302,5 @@ class DamaSlavePortMixin:
             return None
         snap = dama.snapshot()
         snap['held'] = self._dama_held
+        snap['blocked'] = self._dama_blocked()
         return snap

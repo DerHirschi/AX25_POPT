@@ -102,6 +102,7 @@ Neu:
   UI-Frames, Digi- und Pipe-Frames nur direkt nach einem Poll; T1 ruht. Verbindungsauf- und -abbau (SABM, DISC)
   gehen weiter per CSMA. Hört PoPT den Master 120 s nicht, fällt der Port auf normalen Betrieb oder den nächsten
   Master der Liste zurück; zum bevorzugten Master geht es erst nach 5 min durchgehender Erreichbarkeit zurück.
+  Für Ports in einer Portgruppe ist der DAMA-Slave noch nicht freigegeben (bleibt dort aus).
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer

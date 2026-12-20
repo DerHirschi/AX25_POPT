@@ -201,6 +201,23 @@ class TestPortHooks(unittest.TestCase):
         self.assertTrue(port._dama_may_send(conn, _frames('DISC')))
         self.assertFalse(port._dama_may_send(conn, _frames('DISC', 'I')))
 
+    def test_not_for_port_group_members(self):
+        """ DEV-AX25 (B-0255): DAMA not released for port group members yet: off, shown as blocked """
+        port = self.active_port()
+        port.port_group = object()
+        self.assertIsNone(port._dama_master())
+        self.assertTrue(port._dama_may_send(SimpleNamespace(uid='MD1AAA:MD9DIG', t1=0), _frames('I')))
+        self.assertEqual(port.dama_snapshot()['blocked'], 'port group (not checked yet)')
+
+    def test_rx_error_does_not_end_the_port(self):
+        port = self.active_port()
+
+        def boom(conf):
+            raise ValueError('broken')
+        port._dama.rx_frame = boom
+        with self.assertLogs('ax25.ax25_ports.dama_slave', 'WARNING'):
+            port._dama_rx(_master_frame(0x11))
+
     def test_poll_window_runs_out(self):
         port = self.active_port()
         port._dama_rx(_master_frame(0x11))
