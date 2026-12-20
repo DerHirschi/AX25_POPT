@@ -141,7 +141,10 @@ class TelnetAccessLog:
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout)
+            if thread.is_alive():
+                logger.warning(f'Telnet access log: writer still busy after {timeout} s')
         self._flush(self._drain())      # anything logged after the writer ended
+        self._prune()                   # deterministic: also when the writer did not finish in time
 
     def _drain(self) -> list:
         lines = []
@@ -200,6 +203,8 @@ class TelnetAccessLog:
             if len(month) == 7 and month < limit:
                 try:
                     os.remove(os.path.join(self._dir, name))
+                except FileNotFoundError:
+                    pass                # the writer thread was faster
                 except OSError as ex:
                     logger.warning(f'Telnet access log: cannot delete {name}: {ex}')
 
