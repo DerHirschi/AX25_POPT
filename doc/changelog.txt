@@ -66,6 +66,21 @@ Fixes:
 - Ohne GUI lief der Monitorpuffer der GUI voll (niemand liest ihn). Danach stand jede Minute eine
   WARNING „monitor buffer full“ im Log. Ohne GUI wird er jetzt nicht mehr gefüllt; PRP- und
   CLI-Monitor bekommen die Frames weiter.
+- APRS-Bake: Variablen wie $time wurden nur beim ersten Senden ersetzt. Danach ging immer derselbe Text raus
+  (bis zum nächsten Speichern der Baken-Einstellungen). Jetzt wird bei jedem Senden neu ersetzt.
+- 1-Wire: Die Messwerte stehen nur noch im Speicher und nicht mehr in der Konfiguration. Sie wurden aus einem
+  Thread ohne Sperre hineingeschrieben und landeten im Autosave. Bis zur ersten Messung nach dem Start (ca. 10 s)
+  zeigt $1wire-<n> „n/a“ statt eines alten gespeicherten Werts.
+- GPIO: Die Aufgaben der GPIO-Funktionen stauten sich ohne GUI ab 3 Pins (mit GUI ab 6) in einer
+  Warteschlange ohne Grenze. Folgen waren wachsende Verzögerung und wachsender Speicher. Jetzt wartet je Pin
+  höchstens eine Aufgabe.
+- GPIO: Ein Lese- oder Schreibfehler am Pin erzeugte statt einer Logzeile einen TypeError. Jetzt wird
+  er geloggt und die Funktion des Pins angehalten.
+- GPIO: Beim Beenden gehen Ausgänge auf ihren Ruhewert („aus“ gemäß Polarität). Vorher
+  blieb z. B. ein Alarm-Relais nach dem Programmende an. Die Pin-Option reset_on_close=False behält
+  den letzten Zustand.
+- GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
+  beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

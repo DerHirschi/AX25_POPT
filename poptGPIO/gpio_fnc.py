@@ -20,6 +20,29 @@ def is_gpio_device():
         return False
     return path_exists(GPIO_PATH)
 
+def get_sysfs_gpio_base():
+    """ Base number of the SoC GPIO chip in sysfs (G4), 0 if unknown.
+    Up to kernel 6.5 the Pi chip starts at 0 (sysfs number = BCM number); since 6.6 it mostly
+    starts at 512. Only the chip with the lowest base counts (the SoC GPIO block). """
+    if not is_gpio_device():
+        return 0
+    bases = []
+    try:
+        names = os.listdir(GPIO_PATH)
+    except OSError:
+        return 0
+    for name in names:
+        if not name.startswith('gpiochip'):
+            continue
+        try:
+            with open(os.path.join(GPIO_PATH, name, 'base')) as file:
+                bases.append(int(file.read().strip()))
+        except (OSError, ValueError):
+            continue
+    if not bases:
+        return 0
+    return min(bases)
+
 def is_gpio_init(gpio: int):
     gpio_path = GPIO_PATH + f"/gpio{gpio}"
     return path_exists(gpio_path)
