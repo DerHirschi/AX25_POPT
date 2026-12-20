@@ -1103,6 +1103,33 @@ class AX25Port(object):
             self._popt_handler.port_manager.rx_echo_input(ax_frame=ax25_frame, receiving_port_id=self.port_id)
 
     ##########################################################
+    # Device state
+    @property
+    def device_is_running(self) -> bool:
+        return getattr(self, '_device_is_running', False)
+
+    @device_is_running.setter
+    def device_is_running(self, running):
+        """ All drivers set this when the TNC link (serial device, KISS-TCP socket ...) goes up or
+        down. A port group is told on every change (PortGroup.set_member_up, warning 'down'). """
+        running = bool(running)
+        changed = running != getattr(self, '_device_is_running', None)
+        self._device_is_running = running
+        if changed:
+            self._group_report_up()
+
+    def _group_report_up(self):
+        """ Tell the port group whether our device runs. Never raises (called from every driver). """
+        group = getattr(self, 'port_group', None)
+        hook = getattr(group, 'set_member_up', None)
+        if not callable(hook):
+            return
+        try:
+            hook(self.port_id, self.device_is_running)
+        except Exception as ex:
+            logger.debug(f"Port {getattr(self, 'port_id', '?')}: port group set_member_up: {ex!r}")
+
+    ##########################################################
     # DualPort
     def reset_dualPort(self):
         """ Called fm PortHandler: leave the port group (all members) """
@@ -1167,6 +1194,8 @@ class AX25Port(object):
             port.dualPort_cfg = compat
             port.dualPort_primaryPort = self
             port.dualPort_secondaryPort = secondary
+        for port in ports.values():
+            port._group_report_up()     # the group learns the current device state of each member
         return True
 
     def set_dualPort(self, conf: dict, secondary_port):
