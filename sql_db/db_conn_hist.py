@@ -153,7 +153,7 @@ class ConnHistDBMixin:
         Newest first by (time, ID): [(ID, entry), ...].
         before_id: only entries older than the entry with this ID (keyset: pass the ID of the last row of the
         previous page); an unknown ID gives [].
-        Filters: port_id; call (exact from_call); call_base (the call with every SSID: 'MD1ABC', 'MD1ABC-1' ...);
+        Filters: port_id; call (exact from_call); call_base (the call with every SSID: 'MD1ABC', 'MD1ABC-1' ..., uses the index);
         typ_like (SQL LIKE pattern on typ); since <= time < until (datetime or time text); incoming (bool).
         """
         where, args = [], []
@@ -170,9 +170,10 @@ class ConnHistDBMixin:
             where.append('from_call = %s')
             args.append(str(call))
         if call_base:
+            # base and base-<SSID>; a range instead of LIKE, so the index on from_call is used ('.' follows '-')
             base = str(call_base).split('-')[0]
-            where.append("(from_call = %s OR from_call LIKE %s ESCAPE '!')")
-            args += [base, base.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '-%']
+            where.append("(from_call = %s OR (from_call >= %s AND from_call < %s))")
+            args += [base, base + '-', base + '.']
         if typ_like:
             where.append('typ LIKE %s')
             args.append(str(typ_like))

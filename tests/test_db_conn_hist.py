@@ -157,6 +157,15 @@ class TestConnHistData(unittest.TestCase):
         self.assertEqual({e['from_call'] for _, e in self.db.conn_hist_page(call_base='MD1ABC-3')},
                          {'MD1ABC', 'MD1ABC-7'})
         self.assertEqual({e['from_call'] for _, e in self.db.conn_hist_page(call_base='MD1AB_')}, {'MD1AB_'})
+        with self.assertLogs('PoPT', 'INFO'):
+            self.db.check_tables_exists('conn_hist')                # indexes as at start
+        sent = []
+        real = self.db._send_query_bin
+        with mock.patch.object(self.db, '_send_query_bin', side_effect=lambda q, d: sent.append((q, d)) or real(q, d)):
+            self.db.conn_hist_page(call_base='MD1ABC')
+        query, data = sent[-1]
+        plan = str(self.db.db.conn.execute("EXPLAIN QUERY PLAN " + query.replace('%s', '?'), data).fetchall())
+        self.assertIn('idx_connhist_call', plan)                    # CLEANUP>DB-6: no full scan
         period = self.db.conn_hist_page(since=T0 + timedelta(seconds=10), until=T0 + timedelta(seconds=20))
         self.assertEqual(sorted(e['time'].second for _, e in period), list(range(10, 20)))
         self.assertTrue(all(e['conn_incoming'] for _, e in self.db.conn_hist_page(incoming=True)))
