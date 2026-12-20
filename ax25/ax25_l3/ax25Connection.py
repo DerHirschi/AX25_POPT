@@ -16,7 +16,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25Error import AX25DecodingERROR
-from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set
+from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
@@ -416,6 +416,8 @@ class AX25Conn:
         """ S2: the UA answers what we sent last, SABME (modulo 128) or SABM (8) """
         if self._eax_sent:
             eax_peer_set(self.to_call_str, True, time.time())
+            # P4b (P-5): own XID only on links we set up with SABME; sent from the cron once the link is up
+            self._xid_due = bool(self.eax_cfg()['parm_eax_xid']) and not xid_refused(self.to_call_str, time.time())
         elif self._eax_fallen:
             eax_peer_set(self.to_call_str, False, time.time())     # SABME unanswered, SABM taken: 2.0
         self.set_modulo(128 if self._eax_sent else 8)
@@ -494,6 +496,8 @@ class AX25Conn:
         self._xid_apply(peer)
         if cmd:
             self.send_XID(cmd=False, pf=pf)
+        else:
+            self._xid_pending = False           # answer to our XID (P4b)
 
     def _xid_apply(self, peer: dict):
         """ negotiation (2.2 4.3.3.7): our TX window <= the peer's RX window, our I field <= its N1, N2 the
@@ -510,6 +514,35 @@ class AX25Conn:
             self.parm_N2 = max(int(self.parm_N2), min(int(n2), 50))
         logger.info(f"Conn {self.uid}: XID from {self.to_call_str}: k {self.k_max()}, "
                     f"N1 {self.parm_PacLen}, N2 {self.parm_N2}")
+
+    # P4b: own XID command, TM201 = T1 of the link, NM201 tries
+    XID_NM201 = 3
+
+    def _xid_cron(self):
+        if self.__dict__.get('_xid_due') and self.l3_state_id == 5:
+            self._xid_due = False
+            self._xid_tries = 0
+            self._xid_pending = True
+            self._xid_t = 0.0
+        if not self.__dict__.get('_xid_pending') or time.time() < self._xid_t:
+            return
+        if self._xid_tries >= self.XID_NM201:
+            self._xid_pending = False           # no answer: 2.0 values, the link stays
+            logger.info(f"Conn {self.uid}: no XID answer from {self.to_call_str}, values unchanged")
+            return
+        self._xid_tries += 1
+        self.send_XID(cmd=True, pf=True)
+        self._xid_t = time.time() + max(float(self._get_rtt()) * 3 / 1000, 1.0)
+
+    def _xid_refused_by(self, flag: str) -> bool:
+        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). Not a protocol
+            error of the link (PLAN P4, R2/R3): 2.0 values, the link stays, no XID to this station again. """
+        if not self.__dict__.get('_xid_pending'):
+            return False
+        self._xid_pending = False
+        xid_refused_set(self.to_call_str, time.time())
+        logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
+        return True
 
     def _xid_info(self) -> bytes:
         try:
@@ -592,6 +625,10 @@ class AX25Conn:
                 return
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
+        if (ax25_frame.ctl_byte.flag in ('DM', 'FRMR') and not ax25_frame.ctl_byte.cmd
+                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)):
+            self.set_T3()
+            return
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -878,6 +915,7 @@ class AX25Conn:
         self._app_cron()
         """ Zustandstabelle Crone """
         self._l3_state_exec.cron()
+        self._xid_cron()
         if self.l3_state_id == 0:
             self.conn_cleanup()
             return

@@ -94,6 +94,7 @@ def getNew_port_cfg():
         parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
         parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
         parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
+        parm_eax_xid            = True,     # own XID after UA on links set up with SABME
     )
 
 #######################################

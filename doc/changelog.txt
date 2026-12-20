@@ -67,7 +67,10 @@ Neu:
   XID-Kommando jetzt mit einer XID-Antwort (eigene Werte) und übernimmt die Werte der Gegenstelle: Fenster
   höchstens so groß wie ihr Empfangsfenster, Paketlänge höchstens ihr N1. Vorher blieb XID unbeantwortet und die
   Gegenstelle (z. B. Dire Wolf) wartete bis zu ihrem Zeitablauf. Der Monitor zeigt jetzt das Infofeld von XID-Frames
-  (vorher verworfen).
+  (vorher verworfen). Baut PoPT selbst eine Verbindung mit SABME auf ('try'/'only'), sendet es nach dem UA ein
+  eigenes XID (abschaltbar mit parm_eax_xid); ohne Antwort nach 3 Versuchen bleiben die alten Werte. Antwortet die
+  Gegenstelle mit FRMR oder DM (z. B. TNN mit EAX), bleibt die Verbindung stehen und PoPT schickt dieser Station
+  24 Stunden lang kein XID mehr.
   Digipeater mit Verbindungsführung (verwalteter Digi, Routing-Digi): Ein SABME wird jetzt wie ein SABM
   behandelt, statt ignoriert zu werden. Die Weiterverbindung ruft dann ebenfalls mit SABME (mit Rückfall auf SABM),
   außer der Ausgangsport steht auf 'off'. Jede Seite hat ihren eigenen Modulus.
