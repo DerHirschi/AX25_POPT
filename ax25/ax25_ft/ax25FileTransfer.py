@@ -20,6 +20,10 @@ from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload, ft_ask, ft_history
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
+try:        # statistics window, provider 'filetransfer' (DEV-Statistik, core/statistics/ft_stats.py; R22c ticket)
+    from core.statistics.ft_stats import FT_STATS
+except ImportError:                     # branch without the statistics part
+    FT_STATS = None
 from cfg.ft_cfg import base_call
 from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
 from fnc.crc_fnc import get_crc
@@ -523,7 +527,10 @@ class FileTransport(object):
         ft_ask.close(getattr(self, 'ask_req', None))    # the transfer ended while the question was open
         self.ask_req = None
         if not self.done:
-            trace_end(self, self._trace_result())
+            result = self._trace_result()
+            trace_end(self, result)
+            if FT_STATS is not None and self.history:      # not the RI placeholder (no transfer of its own)
+                FT_STATS.count_end(self, result)
             if self.history:
                 ft_history.record(self)
         self.done = True

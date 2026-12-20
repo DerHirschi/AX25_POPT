@@ -151,6 +151,21 @@ class TestAsk(_Base):
             self.finish(lb)
             self.assertEqual(self.files(), [], proto)
 
+    def test_known_call_never_asked(self):
+        # R22c MUSS-1: a call of rx_allow_calls is accepted at once, also while a front end could ask
+        with ft_env(self.dl, rx_policy='ask', rx_allow_calls=['MD1TX']) as cfg:
+            from cfg.ft_cfg import normalize_ft_cfg
+            n = normalize_ft_cfg(cfg)
+            self.assertEqual(decide_rx(n, 'MD1TX-7', 10), (True, ''))
+            self.assertIsNone(decide_rx(n, 'MD3ABC', 10)[0])            # others are asked
+            self.assertEqual(decide_rx(n, '', 10)[0], None)             # unknown (via a node): asked
+        for proto, name in PROTOS:
+            lb = self.start(proto, rx_allow_calls=['MD1TX'])
+            self.assertEqual(ft_ask.pending(), [], proto)
+            self.finish(lb)
+            self.assertEqual(self.files(), [name], proto)
+            os.remove(os.path.join(self.dl, name))
+
     def test_without_front_end_headless(self):
         ft_ask.set_available(False)
         self.addCleanup(ft_ask.set_available, True)         # setUp's cleanup takes it back down
@@ -169,11 +184,41 @@ class TestAsk(_Base):
         ft_ask.set_available(True)
         self.assertTrue(ft_ask.available())
 
+    def test_remember_call_is_saved(self):
+        # R22c SOLL-1: the answer goes to disk soon (request_save), both lists stay consistent
+        from cfg.popt_config import POPT_CFG
+        stored = {'rx_allow_calls': ['MD2ABC'], 'rx_deny_calls': ['MD1ABC']}
+        saves = []
+        with mock.patch.object(POPT_CFG, 'get_ft_cfg', lambda: dict(stored)), \
+                mock.patch.object(POPT_CFG, 'set_ft_cfg', lambda c: stored.update(c)), \
+                mock.patch.object(POPT_CFG, 'request_save', lambda: saves.append(1) or True):
+            self.assertTrue(ft_ask.remember_call('md1abc-3', True))
+            self.assertEqual((stored['rx_allow_calls'], stored['rx_deny_calls'], saves),
+                             (['MD2ABC', 'MD1ABC'], [], [1]))
+            self.assertFalse(ft_ask.remember_call('no call!', False))
+            self.assertEqual(saves, [1])
+
     def test_limit_of_open_questions(self):
         with mock.patch.object(ft_ask, 'MAX_PENDING', 1):
             r1 = ft_ask.request('MD1A', True, 'a', 1, 'Yapp')
             self.assertIsNotNone(r1)
             self.assertIsNone(ft_ask.request('MD1B', True, 'b', 1, 'Yapp'))
+
+
+class TestStatsHook(_Base):
+    def test_every_end_counted_once(self):
+        # R22c ticket DEV-Statistik: FT_STATS.count_end next to trace_end (result as in the protocol log)
+        from ax25.ax25_ft import ax25FileTransfer as ftm
+        ends, objs = [], []
+        stats = mock.Mock(count_end=lambda ft, result: (ends.append((ft.dir, result)), objs.append(ft)))
+        with mock.patch.object(ftm, 'FT_STATS', stats):
+            ft_ask.set_available(False)
+            self.addCleanup(ft_ask.set_available, True)
+            lb = self.start('AutoBin', rx_policy_headless='always')
+            self.finish(lb)
+            for ft in list(objs):
+                ft.ft_end()                                     # a second end counts nothing
+        self.assertEqual(sorted(ends), [('RX', 'DONE'), ('TX', 'DONE')])
 
 
 if __name__ == '__main__':

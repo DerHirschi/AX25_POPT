@@ -8,7 +8,7 @@ switch is log_cfg['ft_log'] (DEV-Logs); it is read again when saving, so the gen
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from cfg.ft_cfg import RANGES
+from cfg.ft_cfg import FT_CFG_LOCK, RANGES
 from cfg.popt_config import POPT_CFG
 from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
@@ -20,7 +20,7 @@ WRAP = 560
 class FTSettings(SettingsTab):
     def __init__(self, tabctl, settings_win=None):
         SettingsTab.__init__(self, tabctl, settings_win)
-        self._form = fm.form_from_cfg(POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg())
+        self._form = fm.form_from_cfg(POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg())   # start values
         self._vars = {}
         self._choice = {}           # key -> {text: value}
         self._hint = None
@@ -113,21 +113,24 @@ class FTSettings(SettingsTab):
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
-        return fm.has_changes(self._form_now(), POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg())
+        return fm.has_changes(self._form_now(), POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg(), self._form)
 
     def save_config(self) -> bool:
-        old = POPT_CFG.get_ft_cfg()
-        log_cfg = POPT_CFG.get_logging_cfg()
-        new, log_on, self.errors = fm.collect(self._form_now(), old, log_cfg, self._lang)
-        self.show_errors()
-        if self.errors:
-            return False
+        form = self._form_now()
         changed = False
-        if new != old:
-            POPT_CFG.set_ft_cfg(new)
-            changed = True
-        if log_on != bool(log_cfg.get(fm.LOG_KEY, False)):
-            log_cfg[fm.LOG_KEY] = log_on
-            POPT_CFG.set_logging_cfg(log_cfg)
-            changed = True
+        with FT_CFG_LOCK:           # the accept bar may remember a call at the same time (ft_ask.remember_call)
+            old = POPT_CFG.get_ft_cfg()
+            log_cfg = POPT_CFG.get_logging_cfg()
+            new, log_on, self.errors = fm.collect(form, old, log_cfg, self._lang, self._form)
+            if not self.errors:
+                if new != old:
+                    POPT_CFG.set_ft_cfg(new)
+                    changed = True
+                if log_on != bool(log_cfg.get(fm.LOG_KEY, False)):
+                    log_cfg[fm.LOG_KEY] = log_on
+                    POPT_CFG.set_logging_cfg(log_cfg)
+                    changed = True
+        self.show_errors()
+        if not self.errors:
+            self._form = form       # saved: these are the start values now
         return changed

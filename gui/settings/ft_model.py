@@ -3,8 +3,12 @@ Tk-free model of the settings tab "File transfer" (DEV-FileTransfer S6, SKIZZE_F
 
     GROUPS                              sub-tab -> fields (key, type, unit key or choices)
     form_from_cfg(ft_cfg, log_cfg)      start values for the widgets (strings / bools)
-    collect(form, ft_cfg, log_cfg, lang) -> (new ft_cfg, new ft_log flag, errors)
-    has_changes(form, ft_cfg, log_cfg)
+    collect(form, ft_cfg, log_cfg, lang, start) -> (new ft_cfg, new ft_log flag, errors)
+    has_changes(form, ft_cfg, log_cfg, start)
+
+start: the form as the tab showed it first. Only fields the user changed since then are put onto the current
+ft_cfg, so a call remembered meanwhile by the accept bar ('always' / 'never', ft_ask.remember_call) is not
+overwritten by the stale list of an open tab (R22c SOLL-1). Write under cfg.ft_cfg.FT_CFG_LOCK.
 
 Limits come from cfg/ft_cfg.RANGES (one source with normalize_ft_cfg). Errors: (field, string key, args) for
 SettingsTab.show_errors(); the field label is translated here already.
@@ -106,7 +110,7 @@ def _bad_dir(path: str) -> bool:
     return False
 
 
-def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0):
+def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0, start: dict = None):
     """ -> (new ft_cfg, ft_log flag, errors); with errors the caller writes nothing """
     new = dict(normalize_ft_cfg(ft_cfg or {}))
     log_on = bool((log_cfg or {}).get(LOG_KEY, False))
@@ -114,6 +118,8 @@ def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0):
     for key, typ, extra in fields():
         label = get_strTab(label_key(key), lang)
         value = form.get(key)
+        if start is not None and key in start and value == start[key]:
+            continue                        # not touched in the tab: keep the current value
         if key == LOG_KEY:
             log_on = bool(value)
         elif typ == 'bool':
@@ -153,8 +159,8 @@ def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0):
     return normalize_ft_cfg(new), log_on, errors
 
 
-def has_changes(form: dict, ft_cfg: dict, log_cfg: dict) -> bool:
-    new, log_on, errors = collect(form, ft_cfg, log_cfg)
+def has_changes(form: dict, ft_cfg: dict, log_cfg: dict, start: dict = None) -> bool:
+    new, log_on, errors = collect(form, ft_cfg, log_cfg, start=start)
     if errors:
         return True
     return new != normalize_ft_cfg(ft_cfg or {}) or log_on != bool((log_cfg or {}).get(LOG_KEY, False))

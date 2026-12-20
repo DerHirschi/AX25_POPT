@@ -61,6 +61,7 @@ into '<name>.part' and renamed when complete, existing files never overwritten.
 Unknown keys are kept (settings of a newer PoPT); invalid values fall back to the default.
 """
 import re
+import threading
 
 RX_POLICIES = ('always', 'ask', 'known', 'never')
 RX_POLICIES_HEADLESS = ('always', 'known', 'never')
@@ -74,6 +75,10 @@ _CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars
 
 # (min, max) of every number key; normalize_ft_cfg clamps to these, a value outside falls back to the
 # default. The settings tab and cfg/schema/ft.py (DEV-Config) read the limits from here.
+# read-modify-write of ft_cfg from more than one place (accept bar 'always'/'never' in any thread, settings tab):
+# hold this lock around get_ft_cfg() ... set_ft_cfg() so neither loses the other's change (R22c SOLL-1)
+FT_CFG_LOCK = threading.RLock()
+
 RANGES = {
     'rx_ask_timeout_s': (10, 600),
     'history_max': (10, 5000),

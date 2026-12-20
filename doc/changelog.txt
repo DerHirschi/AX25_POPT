@@ -572,23 +572,24 @@ Fixes:
     (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
   - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
     ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
-- Dateiübertragung, Annahme-Rückfrage (Kern): Steht die Annahme auf „Nachfragen“, wartet eine eingehende
-  Datei jetzt auf die Antwort des Bedieners, statt sofort nach der Ersatzregel entschieden zu werden. Die
-  Gegenstelle bekommt so lange keine Zusage (AutoBIN kein #OK#, YAPP keine Antwort auf den Kopf, DIDADIT kein
-  START). Antwortet niemand innerhalb der Frist (rx_ask_timeout_s, Standard 60 s), gilt rx_policy_headless.
-  Gesperrte Rufzeichen und zu große Dateien werden ohne Nachfrage abgelehnt. Die Leiste zum Antworten kommt mit
-  dem GUI-Umbau; bis dahin bleibt alles wie bisher.
+- Dateiübertragung, neuer FT-Manager: Er zeigt alle laufenden und wartenden Übertragungen aller Kanäle mit
+  Fortschritt, Restzeit und Zustand. Darunter stehen die Details der gewählten Übertragung mit Sendepause,
+  Pause/Weiter und Abbrechen. Weitere Reiter: Verlauf und Freigaben (siehe unten).
+- Dateiübertragung, Annahme-Rückfrage: Steht die Annahme auf „Nachfragen“ und ist der FT-Manager offen, wartet
+  eine eingehende Datei auf Ihre Antwort. In den Details erscheint dann eine Leiste: Annehmen, Immer von <Call>
+  annehmen, Ablehnen, Nie von <Call>. „Immer“ und „Nie“ tragen das Rufzeichen sofort in die Liste der bekannten
+  bzw. gesperrten Rufzeichen ein und werden gespeichert. Kam das Rufzeichen über einen Node, ist es nicht
+  geprüft; „Immer“ und „Nie“ sind dann gesperrt. Die Gegenstelle bekommt während der Rückfrage keine Zusage
+  (AutoBIN kein #OK#, YAPP keine Antwort auf den Kopf, DIDADIT kein START). Antwortet niemand innerhalb der
+  Frist (rx_ask_timeout_s, Standard 60 s), gilt die Regel „Wenn niemand antwortet“ (rx_policy_headless).
+  Nie gefragt wird: Bekannte Rufzeichen werden sofort angenommen, gesperrte Rufzeichen und zu große Dateien
+  sofort abgelehnt. Ist der FT-Manager geschlossen, entscheidet wie bisher sofort die Ersatzregel. Die Leiste
+  über dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI.
 - Dateiübertragung, Verlauf: Jede Übertragung bekommt einen Eintrag mit Ergebnis (fertig, abgelehnt mit Grund,
-  abgebrochen, Fehler) in data/ft_history.json, höchstens history_max (200) Einträge und history_days (30)
-  Tage. Die Anzeige kommt mit dem neuen FT-Manager.
-- Dateiübertragung, neue Fenster: Der FT-Manager zeigt alle laufenden und wartenden Übertragungen aller Kanäle
-  mit Fortschritt, Restzeit und Zustand. Darunter stehen die Details der gewählten Übertragung mit Sendepause,
-  Pause/Weiter und Abbrechen. Wartet eine Datei auf Ihre Antwort, erscheint dort die Annahme-Leiste: Annehmen,
-  Immer von <Call> annehmen, Ablehnen, Nie von <Call>. Kam das Rufzeichen über einen Node, ist es nicht geprüft;
-  „Immer“ und „Nie“ sind dann gesperrt. Weitere Reiter: Verlauf (Datei zeigen, abgelehntes Rufzeichen freigeben,
-  Verlauf leeren) und Freigaben (Zustand des Dateibereichs, Uploads in der Quarantäne löschen).
-  Solange der FT-Manager geschlossen ist, entscheidet bei „Nachfragen“ weiter die Ersatzregel. Die Leiste über
-  dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI.
+  abgebrochen, Fehler) in data/ft_history.json, höchstens history_max (200) Einträge und history_days (30) Tage.
+  Der Reiter „Verlauf“ im FT-Manager zeigt ihn: Datei zeigen, abgelehntes Rufzeichen freigeben, Verlauf leeren
+  (die Dateien bleiben). Der Reiter „Freigaben“ zeigt, ob Dateibereich und Uploads an sind, und die Uploads in
+  der Quarantäne (löschen, Ordner öffnen).
 - Datei senden: Mehrere Dateien auf einmal. „Automatisch“ wählt DIDADIT, wenn die Gegenstelle es in ihrer
   Kennung meldet, sonst AutoBIN. Das Fenster zeigt eine grobe Dauer aus der Baudrate des Ports. Die Dateien
   gehen immer an die Verbindung, die beim Öffnen des Fensters gewählt war.

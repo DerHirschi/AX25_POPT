@@ -87,6 +87,11 @@ class TestTab(unittest.TestCase):
             self.assertTrue(tab.save_config())
             self.assertEqual(stored['ft']['rx_policy'], 'known')
             self.assertEqual(stored['log'], {'ft_log': True, 'level': 'INFO'})      # other log keys kept
+            # R22c SOLL-1: a call remembered by the accept bar meanwhile is not overwritten by the open tab
+            stored['ft']['rx_allow_calls'] = ['MD7NEW']
+            tab._vars['rx_part_max'].set('7')
+            self.assertTrue(tab.save_config())
+            self.assertEqual((stored['ft']['rx_allow_calls'], stored['ft']['rx_part_max']), (['MD7NEW'], 7))
             tab._vars['history_days'].set('0')
             self.assertFalse(tab.save_config())
             self.assertIn('1', tab._error_label.cget('text'))

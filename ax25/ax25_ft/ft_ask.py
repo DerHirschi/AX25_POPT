@@ -127,17 +127,19 @@ def clear():
 def remember_call(call: str, allow: bool) -> bool:
     """ put the call (without SSID) on rx_allow_calls or rx_deny_calls and off the other list """
     from cfg.popt_config import POPT_CFG
-    from cfg.ft_cfg import base_call
+    from cfg.ft_cfg import FT_CFG_LOCK, base_call
     base = base_call(call)
     if not base:
         return False
     try:
-        cfg = POPT_CFG.get_ft_cfg()
-        allow_l = [c for c in cfg.get('rx_allow_calls', []) if c != base]
-        deny_l = [c for c in cfg.get('rx_deny_calls', []) if c != base]
-        (allow_l if allow else deny_l).append(base)
-        cfg['rx_allow_calls'], cfg['rx_deny_calls'] = allow_l, deny_l
-        POPT_CFG.set_ft_cfg(cfg)
+        with FT_CFG_LOCK:                   # the settings tab writes ft_cfg too
+            cfg = POPT_CFG.get_ft_cfg()
+            allow_l = [c for c in cfg.get('rx_allow_calls', []) if c != base]
+            deny_l = [c for c in cfg.get('rx_deny_calls', []) if c != base]
+            (allow_l if allow else deny_l).append(base)
+            cfg['rx_allow_calls'], cfg['rx_deny_calls'] = allow_l, deny_l
+            POPT_CFG.set_ft_cfg(cfg)
+        POPT_CFG.request_save()             # on disk soon (writer thread): a crash must not lose the answer
     except Exception as ex:
         logger.warning(f"FT: cannot remember {base!r}: {ex!r}")
         return False
