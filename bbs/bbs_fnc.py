@@ -7,6 +7,16 @@ from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
 from fnc.lzhuf import LZHUF_Comp
+
+
+class FBB_LZHUF(LZHUF_Comp):
+    """ LZHUF with the FBB ring buffer of 2048 bytes (F6FBB lzhuf.c: N 2048).
+        fnc.lzhuf uses 4096 (Okumura). FBB decodes positions modulo 2048, so a match further back
+        than 2047 bytes comes out wrong at the partner: binary mails > ~2 kB were damaged silently
+        (FBB test 2026-12-19). Output of this encoder is also read right by the 4096 decoder. """
+    N        = 2048
+    NODE_NIL = N
+    TB_SIZE  = N + LZHUF_Comp.F - 1
 from fnc.sql_fnc import convert_sql_list
 from fnc.str_fnc import find_eol
 
@@ -572,7 +582,7 @@ def encode_fa_header(mail_content, title, offset="0"):
     # mail_bytes = mail_content.encode('ascii', errors='ignore')
     #BBS_LOG.debug(logTag + "Komprimierung")
     # 2. Komprimierung mit LZHUF (Platzhalter)
-    lzhuf = LZHUF_Comp()
+    lzhuf = FBB_LZHUF()
     compressed_data = lzhuf.encode(mail_content)
     #BBS_LOG.debug(logTag + "Header erstellen")
     # 3. Header erstellen

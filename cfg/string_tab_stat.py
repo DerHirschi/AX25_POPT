@@ -90,6 +90,36 @@ for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', '
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP - filled by DEV-GUI
 _TR_STAT = {}
 
+# DEV-Multicast (M4): statistics provider 'mcast' (ax25/ax25_ports/mcast/stat_provider.py)
+# key: (DE, EN, NL); the other eight languages follow via DEV-GUI, until then English
+_MCAST = {
+    'stat_area_mcast': ('MCast-Server', 'MCast server', 'MCast-server'),
+    'stat_mcast_no_server': ('kein MCast-Server', 'no MCast server', 'geen MCast-server'),
+    'stat_mcast_inactive': ('MCast-Server inaktiv (keine Station mit CLI-Typ MCAST)',
+                            'MCast server inactive (no station with CLI type MCAST)',
+                            'MCast-server inactief (geen station met CLI-type MCAST)'),
+    'stat_v_mcast_overview': ('Übersicht', 'Overview', 'Overzicht'),
+    'stat_v_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_t_mcast_channels': ('Kanäle', 'Channels', 'Kanalen'),
+    'stat_t_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_c_mcast_ch': ('Kanal', 'Channel', 'Kanaal'),
+    'stat_c_mcast_name': ('Name', 'Name', 'Naam'),
+    'stat_c_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_c_mcast_active': ('Aktiv', 'Active', 'Actief'),
+    'stat_c_mcast_private': ('Privat', 'Private', 'Privé'),
+    'stat_c_mcast_rx_feed': ('Eigene Station/RX-Echo', 'Own station/RX echo', 'Eigen station/RX-echo'),
+    'stat_c_mcast_call': ('Rufzeichen', 'Call', 'Roepnaam'),
+    'stat_c_mcast_idle': ('Zuletzt gehört vor', 'Last heard ago', 'Laatst gehoord geleden'),
+    'stat_c_mcast_fixed': ('Feste Adresse', 'Fixed address', 'Vast adres'),
+    'stat_c_mcast_host': ('Host (maskiert)', 'Host (masked)', 'Host (gemaskeerd)'),
+    'stat_k_mcast_members_active': ('Aktive Mitglieder', 'Active members', 'Actieve leden'),
+    'stat_k_mcast_members': ('Mitglieder', 'Members', 'Leden'),
+    'stat_k_mcast_learned': ('Gelernte Stationen', 'Learned stations', 'Geleerde stations'),
+}
+for _key, (_de, _en, _nl) in _MCAST.items():
+    _DE_EN[_key] = (_de, _en)
+    _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
+
 
 def _build() -> dict:
     table = {}

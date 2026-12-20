@@ -48,7 +48,12 @@ Grundregeln
 ══════════════════════════════════════════════════════════════════════════
 
   sec.register_service(service, proto='tcp'|'udp', port_id=-1, local=(ip, port))
-      Beim Öffnen des Sockets. Nur für die Übersicht (GUI/CLI).
+      Beim Öffnen des Sockets. Für die Übersicht (GUI/CLI) und das Systemschema:
+      ohne Registrierung zeichnet das Schema die Leitung erst ab dem ersten
+      Ereignis. Meldungen (report/accept/check_data) müssen dieselbe port_id
+      tragen, sonst entstehen zwei Leitungen. Registriert werden: axip (je
+      Port), mcast (port_id -1, vom AXIP-Port mit Multicast-Server), tnc_emu
+      (TNC-EMU-TCP-SRV, je Port), pipe, telnet (je Port).
   sec.unregister_service(service, port_id=-1)
       Beim Schließen.
 
