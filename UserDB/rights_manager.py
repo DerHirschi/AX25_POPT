@@ -38,13 +38,18 @@ def inherited_rights(user_db, call_str: str):
     return POPT_CFG.global_rights.get('default_level', 'basic'), None
 
 
-def rights_to_store(user_db, call_str: str, chosen):
-    """ R17 M2: the rights tab stores 'not set' (None) when the chosen level is what the entry inherits
-    anyway, so a saved default level never overrides a later change of the base call or default. """
-    if isinstance(chosen, str):
-        level, custom = inherited_rights(user_db, call_str)
-        if custom is None and chosen == level:
-            return None
+def rights_to_store(chosen, shown_inherited=None):
+    """ What the rights tab stores. shown_inherited: the inherited rights the tab showed for an entry without
+    own rights (level name or custom dict), else None. Saved unchanged -> None ('not set', follows the base
+    call / default level). R17b U-S1: any choice the sysop made is stored explicitly - also a level equal to
+    the inherited one, so a later raise of the base call does not raise the SSID silently. """
+    if shown_inherited is None:
+        return chosen
+    if isinstance(chosen, str) and isinstance(shown_inherited, str):
+        return None if chosen == shown_inherited else chosen
+    if isinstance(chosen, dict) and isinstance(shown_inherited, dict):
+        same = all(set(chosen.get(k, [])) == set(shown_inherited.get(k, [])) for k in ('no_login', 'with_login'))
+        return None if same else chosen
     return chosen
 
 

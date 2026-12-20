@@ -188,16 +188,18 @@ class RightsTabStoreTest(unittest.TestCase):
         self.assertEqual(inherited_rights(db, 'MD9NEW-1'), ('basic', None))
 
     def test_rights_to_store(self):
+        # R17b U-S1: only inherited rights saved unchanged stay 'not set'; a choice is stored explicitly
         from UserDB.rights_manager import rights_to_store
-        db = _FakeDB({'MD1ABC': _entry(rights='admin'), 'MD2ABC': _entry(rights={'no_login': ['XYZ']})})
-        self.assertIsNone(rights_to_store(db, 'MD1ABC', 'basic'))           # default level -> not set
-        self.assertEqual(rights_to_store(db, 'MD1ABC', 'admin'), 'admin')
-        self.assertIsNone(rights_to_store(db, 'MD1ABC-7', 'admin'))         # same as the base call
-        self.assertEqual(rights_to_store(db, 'MD1ABC-7', 'basic'), 'basic')  # restriction stays explicit
-        self.assertEqual(rights_to_store(db, 'MD2ABC-1', 'basic'), 'basic')
-        custom = {'no_login': ['QUIT']}
-        self.assertIs(rights_to_store(db, 'MD1ABC', custom), custom)
-
+        self.assertIsNone(rights_to_store('basic', 'basic'))                 # shown default, unchanged
+        self.assertIsNone(rights_to_store('admin', 'admin'))                 # shown base level, unchanged
+        self.assertEqual(rights_to_store('guest', 'admin'), 'guest')         # restriction below the base
+        self.assertEqual(rights_to_store('basic', None), 'basic')            # entry had own rights: explicit
+        custom = {'no_login': ['QUIT', 'NODES'], 'with_login': []}
+        self.assertIsNone(rights_to_store({'no_login': ['NODES', 'QUIT'], 'with_login': []}, custom))
+        changed = {'no_login': ['QUIT'], 'with_login': []}
+        self.assertIs(rights_to_store(changed, custom), changed)
+        self.assertEqual(rights_to_store('basic', custom), 'basic')
+        self.assertIs(rights_to_store(changed, 'basic'), changed)
 
 
 class IsBlockedTest(unittest.TestCase):
