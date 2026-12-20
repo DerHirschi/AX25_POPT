@@ -91,9 +91,10 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.mcast.calls, [('reinit_mcast_cfgs', ())])
         self.assertEqual(self.cfg.get_MCast_CFG()['mcast_default_ch'], 3)
 
-    def test_routing_and_gpio_hooks(self):
-        self.assertEqual(self._set('routing', self.cfg.get_routing_cfg())['apply'], 'live')
-        self.assertEqual(self.routing.calls, [('reload_config', ())])
+    def test_gpio_hook_and_routing_local_only(self):
+        ret = self._set('routing', self.cfg.get_routing_cfg())         # L17: local only
+        self.assertEqual(ret['status'], 'error')
+        self.assertEqual(self.routing.calls, [])
         self.assertEqual(self._set('gpio_cfg', self.cfg.get_gpio_cfg())['apply'], 'live')
         self.assertEqual(self.gpio.calls, [('reinit_gpio', ())])
 

@@ -8,7 +8,7 @@ from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import CFG_data_path, CFG_usertxt_path
 from fnc.ax25_fnc import validate_ax25Call
-from fnc.file_fnc import get_str_fm_file, save_str_to_file
+from fnc.file_fnc import get_str_fm_file
 from .prpAdminMod_Base import PRPAdminModuleBase
 from .. import cfg_apply
 
@@ -40,8 +40,11 @@ _RESETTABLE_KEYS = frozenset({
 # SECURITY>PRP-2/-3: 'security' too - whoever controls the protection layer (enabled, tx_block,
 # protect/trusted networks, rules) does it locally only, like the rights tables.
 # 'web' (N51, SECURITY>PRP-4, WEB>PRP-1): TLS files, host/port, allow_plain, behind_proxy - local only.
+# L17 (DEV-Rechte, KOORDINATION>PRP-24): the port block lists, routing (node, links, L3/L4 rights) and the
+# station configs (own calls, CLI type, texts, passwords) - local only.
 _PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights',
-                                 'ext_process', 'db_cfg', 'db_maint_cfg', 'security', 'web'})
+                                 'ext_process', 'db_cfg', 'db_maint_cfg', 'security', 'web',
+                                 'block_list', 'routing', 'stat_cfgs'})
 
 # Sections a remote admin reads only partly: {key: fields kept per area}. 'web' (WEB>PRP-1): only
 # enabled/port of each area (bbs/sys), no host, TLS paths or proxy settings.
@@ -418,14 +421,6 @@ class AdminConfigModule(PRPAdminModuleBase):
             if not isinstance(value, dict):
                 return self._error("'prp_cfg' expects an object")
             value = keep_local_prp_values(value, current)
-        if top_key == 'stat_cfgs':
-            # Station configs live in their own files (data/userdata/<CALL>/stat<CALL>.popt);
-            # save_MAIN_CFG_to_file() does not write them, so every change goes through
-            # POPT_CFG.set_stat_CFG_fm_conf() (memory + station file).
-            res = json.loads(self._set_stat_cfg(key, value))
-            if res.get('status') == 'ok':
-                res['apply'], res['note'] = cfg_apply.apply_section(self._core(), top_key, POPT_CFG)
-            return json.dumps(res).encode('utf-8')
         # never change the live object: other threads read it
         section = copy.deepcopy(current)
         if len(parts) > 1:
@@ -466,56 +461,6 @@ class AdminConfigModule(PRPAdminModuleBase):
     def _error(reason: str) -> bytes:
         return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
 
-    def _store_station(self, call: str, cfg) -> bool:
-        if not call or not isinstance(cfg, dict) or not _valid_call(call):
-            return False                            # R17b P3-S1: the call names files and folders
-        cfg = dict(cfg)
-        cfg['stat_parm_Call'] = call                # texts are filed under this call
-        cfg = self._save_stat_texts(cfg)
-        return bool(POPT_CFG.set_stat_CFG_fm_conf(cfg))
-
-    def _set_stat_cfg(self, key: str, value) -> bytes:
-        """ SET for 'stat_cfgs', 'stat_cfgs.<CALL>', 'stat_cfgs.<CALL>.<field>[.<sub>…]'.
-        Saves the station file; before, only the main config was saved and the change
-        was lost on the next start. """
-        parts = key.split('.')
-        if len(parts) == 1:
-            # all stations: {call: cfg}; stations that are not listed are kept
-            if not isinstance(value, dict):
-                return self._error("'stat_cfgs' erwartet {CALL: Konfiguration}")
-            for call, cfg in value.items():
-                if not self._store_station(str(call), cfg):
-                    return self._error(f"Station '{call}' nicht gespeichert")
-            return json.dumps({"status": "ok"}).encode('utf-8')
-        call = parts[1]
-        if len(parts) == 2:
-            if not isinstance(value, dict):
-                return self._error(f"'{key}' erwartet die ganze Stationskonfiguration")
-            if not self._store_station(call, value):
-                return self._error(f"Station '{call}' nicht gespeichert")
-            return json.dumps({"status": "ok"}).encode('utf-8')
-        if len(parts) == 3:
-            suffix = self._TEXT_FILE_KEYS.get(parts[2])
-            if suffix:
-                if not POPT_CFG.get_stat_CFG_fm_call(call):
-                    return self._error(f"Station '{call}' nicht gefunden")
-                path = self._stat_text_path(call, suffix)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                save_str_to_file(path, str(value))
-                return json.dumps({"status": "ok"}).encode('utf-8')
-        if parts[2] == 'stat_parm_Call':
-            return self._error("'stat_parm_Call' kann nicht geändert werden")
-        stat_cfg = copy.deepcopy(POPT_CFG.get_stat_CFG_fm_call(call))
-        if not stat_cfg:
-            return self._error(f"Station '{call}' nicht gefunden")
-        try:
-            stat_cfg = cfg_apply.set_path(stat_cfg, parts[2:], value)
-        except (KeyError, ValueError, IndexError) as e:
-            return self._error(f"pfad '{key}': {e}")
-        if not POPT_CFG.set_stat_CFG_fm_conf(stat_cfg):
-            return self._error(f"Station '{call}' nicht gespeichert")
-        return json.dumps({"status": "ok"}).encode('utf-8')
-
     @staticmethod
     def _stat_text_path(call, suffix):
         # R17b P3-S1: the call goes into a path - only a real AX.25 call (no '..', '/', '\\', ...)
@@ -534,21 +479,6 @@ class AdminConfigModule(PRPAdminModuleBase):
                 content = ''
             cfg_dict[field] = content
         return cfg_dict
-
-    def _save_stat_texts(self, cfg_dict):
-        if not isinstance(cfg_dict, dict):
-            return cfg_dict
-        call = cfg_dict.get('stat_parm_Call', '')
-        cleaned = {}
-        for k, v in cfg_dict.items():
-            suffix = self._TEXT_FILE_KEYS.get(k)
-            if suffix and call:
-                path = self._stat_text_path(call, suffix)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                save_str_to_file(path, v)
-            else:
-                cleaned[k] = v
-        return cleaned
 
     def _entry_meta(self, value):
         typ = type(value).__name__

@@ -1,6 +1,6 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """
-DEV-Config (B1): PRP-Admin SET of station and port configs must reach their own files.
+DEV-Config (B1): PRP-Admin SET of port configs must reach their own files (stations: local only, L17).
 Before, only the main config was saved (which never holds stations/ports) and the change
 was lost on the next start.
 """
@@ -42,42 +42,30 @@ class PRPAdminConfigPersistTest(TmpDataDirMixin, unittest.TestCase):
     def _reload(self):
         return Main_CFG()
 
-    def test_station_field_survives_restart(self):
-        self.assertEqual(self._set('stat_cfgs.TEST1.stat_parm_Name', 'Neu')['status'], 'ok')
-        self.assertEqual(self.cfg.get_stat_CFG_fm_call('TEST1')['stat_parm_Name'], 'Neu')
-        self.assertEqual(self._reload().get_stat_CFG_fm_call('TEST1')['stat_parm_Name'], 'Neu')
-
-    def test_whole_station_survives_restart_and_texts_go_to_files(self):
+    def test_stations_not_writable_remotely(self):
+        # L17 (DEV-Rechte, KOORDINATION>PRP-24): station configs (own calls, CLI type, texts) local only.
+        # Before (B1) a remote SET reached the station file; now nothing is written.
         new = station('TEST1', stat_parm_Name='Ganz')
         new['stat_parm_ctext'] = 'Hallo'
-        self.assertEqual(self._set('stat_cfgs.TEST1', new)['status'], 'ok')
-        st = self._reload().get_stat_CFG_fm_call('TEST1')
-        self.assertEqual(st['stat_parm_Name'], 'Ganz')
-        self.assertNotIn('stat_parm_ctext', st)
-        with open(os.path.join('data', 'userdata', 'TEST1', 'TEST1.ctx')) as file:
-            self.assertEqual(file.read(), 'Hallo')
-
-    def test_text_field_goes_to_file(self):
-        self.assertEqual(self._set('stat_cfgs.TEST1.stat_parm_itext', 'Info')['status'], 'ok')
-        with open(os.path.join('data', 'userdata', 'TEST1', 'TEST1.itx')) as file:
-            self.assertEqual(file.read(), 'Info')
-
-    def test_unknown_station_field_set_is_refused(self):
-        ret = self._set('stat_cfgs.TEST9.stat_parm_Name', 'x')
-        self.assertEqual(ret['status'], 'error')
-        self.assertEqual(self.cfg.get_stat_CFG_fm_call('TEST9'), {})
-        self.assertFalse(os.path.exists(os.path.join('data', 'userdata', 'TEST9')))
-
-    def test_call_cannot_be_renamed(self):
-        self.assertEqual(self._set('stat_cfgs.TEST1.stat_parm_Call', 'TEST2')['status'], 'error')
-        self.assertEqual(self.cfg.get_stat_CFG_keys(), ['TEST1'])
-
-    def test_all_stations_at_once(self):
-        ret = self._set('stat_cfgs', {'TEST2': station('TEST2', stat_parm_Name='Zwei')})
-        self.assertEqual(ret['status'], 'ok')
+        for key, value in (('stat_cfgs.TEST1.stat_parm_Name', 'Neu'), ('stat_cfgs.TEST1', new),
+                           ('stat_cfgs.TEST1.stat_parm_itext', 'Info'), ('stat_cfgs.TEST9.stat_parm_Name', 'x'),
+                           ('stat_cfgs', {'TEST2': station('TEST2', stat_parm_Name='Zwei')})):
+            ret = self._set(key, value)
+            self.assertEqual(ret['status'], 'error', key)
+            self.assertIn('not writable remotely', ret['reason'], key)
         cfg = self._reload()
-        self.assertEqual(sorted(cfg.get_stat_CFG_keys()), ['TEST1', 'TEST2'])
-        self.assertEqual(cfg.get_stat_CFG_fm_call('TEST2')['stat_parm_Name'], 'Zwei')
+        self.assertEqual(cfg.get_stat_CFG_keys(), ['TEST1'])
+        self.assertEqual(cfg.get_stat_CFG_fm_call('TEST1')['stat_parm_Name'], 'Alt')
+        self.assertFalse(os.path.exists(os.path.join('data', 'userdata', 'TEST1', 'TEST1.ctx')))
+        self.assertFalse(os.path.exists(os.path.join('data', 'userdata', 'TEST1', 'TEST1.itx')))
+
+    def test_station_text_still_readable(self):
+        os.makedirs(os.path.join('data', 'userdata', 'TEST1'), exist_ok=True)
+        with open(os.path.join('data', 'userdata', 'TEST1', 'TEST1.ctx'), 'w') as file:
+            file.write('Hallo')
+        req = {'op': 'get', 'key': 'stat_cfgs.TEST1.stat_parm_ctext'}
+        ret = json.loads(self.mod.handle(json.dumps(req).encode('utf-8')).decode('utf-8'))
+        self.assertEqual((ret['status'], ret['value']), ('ok', 'Hallo'))
 
     def test_port_change_survives_restart(self):
         port = getNew_port_cfg()

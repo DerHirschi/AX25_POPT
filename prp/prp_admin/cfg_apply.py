@@ -35,7 +35,8 @@ RUNTIME_SUBKEYS = {
 }
 
 # Live because the program reads them on every use (P2 table)
-_LIVE_KEYS = frozenset({'prp_cfg', 'digi_cfg', 'block_list', 'cli_alias', 'unit_cfg', '1wire_cfg'})
+# (block_list, routing, stat_cfgs, security, web ... are not writable remotely: prpAdminMod_config)
+_LIVE_KEYS = frozenset({'prp_cfg', 'digi_cfg', 'cli_alias', 'unit_cfg', '1wire_cfg'})
 
 
 def refused_reason(top_key: str):
@@ -108,8 +109,6 @@ def write_section(cfg, top_key: str, value):
     if top_key == 'port_cfgs':
         for port_id, conf in value.items():
             cfg.set_port_CFG_fm_id(int(port_id), conf)
-    elif top_key == 'routing':
-        cfg.set_routing_cfg(value)
     elif top_key == 'log_cfg':
         cfg.set_logging_cfg(value)           # applies file sizes too
     elif top_key == 'rx_echo_cfg':
@@ -163,7 +162,7 @@ def apply_section(core, top_key: str, cfg):
     """ Runs the apply hook of top_key with the stored config -> (APPLY_*, note) """
     if top_key in _LIVE_KEYS:
         return APPLY_LIVE, ''
-    if top_key in ('stat_cfgs', 'pipe_cfgs'):
+    if top_key == 'pipe_cfgs':
         return APPLY_NEW_CONN, 'open connections keep their settings'
     if top_key == 'port_cfgs':
         # apply_port_cfg (DEV-Core) and the protection of the access port (P3) come together
@@ -182,8 +181,6 @@ def apply_section(core, top_key: str, cfg):
         'aprs_igate':   ('aprs', lambda: _service(core, 'get_aprs_ais').reinit(), True, 'get_aprs_ais'),
         'bbs_main':     ('bbs', lambda: _service(core, 'get_bbs').set_pms_cfg(), False, 'get_bbs'),
         'converse':     ('converse', lambda: _service(core, 'get_loConverse').reload_cfg(), False, 'get_loConverse'),
-        'routing':      ('routing', lambda: _service(core, 'get_routing_engine').reload_config(), False,
-                         'get_routing_engine'),
         'gpio_cfg':     ('gpio', lambda: _service(core, 'get_GPIO').reinit_gpio(), False, 'get_GPIO'),
         'mcast_cfg':    ('mcast', lambda: _service(core, 'get_mcast_server').reinit_mcast_cfgs(), False,
                          'get_mcast_server'),
