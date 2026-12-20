@@ -314,12 +314,14 @@ class RoutingAdmin:
             self._save(popt_cfg)
             routing = popt_cfg.get_routing_cfg()
         engine = self.e
-        with engine.db.lock:
+
+        def apply():
             if engine.ip.load_config(routing) and engine.enabled:
                 # ccpipa(): tell the INP neighbours about our new IP
                 for peer in engine.db.peers:
                     if peer.is_up and peer.typ == INP:
                         engine.l3.send_inp_nodebeacon(peer)
+        engine.run_locked(apply, 'admin ip')
         return result
 
     # ---- route check (Phase 7) ----------------------------------------------------
@@ -338,8 +340,7 @@ class RoutingAdmin:
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
             check = popt_cfg.get_routing_cfg().get('check', {})
-        with self.e.db.lock:
-            self.e.check.configure(check)
+        self.e.run_locked(lambda: self.e.check.configure(check), 'admin check')
         return result
 
     def check_set(self, **values) -> dict:
@@ -436,8 +437,8 @@ class RoutingAdmin:
             routes = self._ip_cfg(routing).setdefault('routes', [])
             routes[:] = [r for r in routes if not (r.get('dest') == dest and int(r.get('bits', 32)) == int(bits))]
         self._change_ip(fnc)
-        with self.e.db.lock:
-            self.e.ip.routes.drop(ip2int(dest), int(bits), automatic=False)
+        self.e.run_locked(lambda: self.e.ip.routes.drop(ip2int(dest), int(bits), automatic=False),
+                          'admin ip route')
 
     def arp_add(self, address: str, iface, call: str, digis: list, mode: int = 0, publish: bool = False):
         def fnc(routing):
@@ -455,8 +456,7 @@ class RoutingAdmin:
             entries = self._ip_cfg(routing).setdefault('arp', [])
             entries[:] = [a for a in entries if not (a.get('ip') == address and str(a.get('iface')) == str(iface))]
         self._change_ip(fnc)
-        with self.e.db.lock:
-            self.e.ip.arp.drop(ip2int(address), iface, automatic=False)
+        self.e.run_locked(lambda: self.e.ip.arp.drop(ip2int(address), iface, automatic=False), 'admin arp')
 
     def kernel_set(self, enabled: bool | None = None, address: str | None = None, bits: int | None = None,
                    dev: str | None = None):

@@ -34,6 +34,7 @@ from core.statistics.types import Query
 DEFAULT_PROVIDERS = (
     'core.statistics.port_provider:make',
     'ax25.ax25_ports.mcast.stat_provider:make',
+    'core.routing.stat_provider:make',
     'core.security.stat_provider:make',
 )
 CACHE_MAX_AGE = 30.0
@@ -152,10 +153,12 @@ class StatisticsHub:
                 out.append((info['id'], kpi))
         return out
 
-    def events(self, start: float, end: float, kinds=None, public_only: bool = False) -> list:
-        """ [(provider id, Event)] of all available providers, oldest first """
+    def events(self, start: float, end: float, kinds=None, public_only: bool = False, provider_id: str = None) -> list:
+        """ [(provider id, Event)] of one or all available providers, oldest first """
         out = []
         for info in self.providers():
+            if provider_id and info['id'] != provider_id:
+                continue
             if not info['available'] or (public_only and not info['public']):
                 continue
             for ev in self._call(self.get_provider(info['id']), 'events', start, end, kinds) or []:
@@ -186,7 +189,8 @@ class StatisticsHub:
         than max_age, a refresh runs in the hub thread and callback(result) is called there.
         kind: 'series' (args: query) | 'table' (table_id, start, end, entity_ids, limit) |
               'kpis' (start, end, public_only) | 'events' (start, end, kinds, public_only) |
-              'snapshot' """
+              'entities' (entity_type, start, end) | 'snapshot'
+        kpis/events: provider_id '' = all providers """
         key = self._cache_key(kind, provider_id, args)
         now = time.monotonic()
         with self._lock:
@@ -224,7 +228,10 @@ class StatisticsHub:
         if kind == 'kpis':
             return self.kpis(args['start'], args['end'], provider_id or None, args.get('public_only', False))
         if kind == 'events':
-            return self.events(args['start'], args['end'], args.get('kinds'), args.get('public_only', False))
+            return self.events(args['start'], args['end'], args.get('kinds'), args.get('public_only', False),
+                               provider_id or None)
+        if kind == 'entities':
+            return self.entities(provider_id, args['entity_type'], args['start'], args['end'])
         if kind == 'snapshot':
             return self.snapshot(provider_id, max_age=0.0)
         raise ValueError(f'unknown kind {kind!r}')

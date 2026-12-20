@@ -328,6 +328,13 @@ class TestTelnetPort(unittest.TestCase):
                 conn.rx_tx_buf_guiData.buffer_read_all()     # the GUI drains this in the real program
             time.sleep(0.002)
 
+    def run_port_until(self, cond, timeout=5.0) -> bool:
+        """ Drives the port until cond() holds (no fixed time: robust under load in the full run). """
+        end = time.time() + timeout
+        while not cond() and time.time() < end:
+            self.run_port(0.02)
+        return bool(cond())
+
     def login(self, call=USER, mode='password'):
         session = FakeSession(call)
         session.mode = mode
@@ -397,14 +404,17 @@ class TestTelnetPort(unittest.TestCase):
 
     def test_relogin_after_bye(self):
         """T1: the UA for PoPT's DISC must reach PoPT, else the connection hangs and a re-login is refused."""
+        prompt = f'{NODE} ('.encode()
         session = self.login()
+        self.assertTrue(self.run_port_until(lambda: prompt in bytes(session.out)))
         self.port.submit_input(session, b'BYE\r')
-        self.run_port(0.6)
+        self.assertTrue(self.run_port_until(lambda: session.end_by is not None and not self.port.connections))
         self.assertEqual(session.end_by, 'popt')
         self.assertEqual(dict(self.port.connections), {})            # PoPT got the UA: link gone
         again = self.login()
+        self.assertTrue(self.run_port_until(lambda: prompt in bytes(again.out) or again.end_by is not None))
         self.assertIsNone(again.end_by)
-        self.assertIn(f'{NODE} ('.encode(), bytes(again.out))         # node prompt again
+        self.assertIn(prompt, bytes(again.out))                       # node prompt again
 
     def test_shutdown_in_port_thread_with_logout(self):
         """T15: close_device from a foreign thread does not touch the stations; T13: the port thread ends
