@@ -61,6 +61,10 @@ Fixes:
   Luftfeuchte, freiem Speicher/Platz, Systemlast und GPIO-Eingängen (je Minute, Stunde, Tag, mit min–max) und
   die aktuellen Werte. PoPT behält den Minutenverlauf 48 Stunden und den Stundenverlauf 400 Tage.
   Gespeichert wird er im Autosave-Takt und beim Beenden in data/automation/sensor_history.json.
+- GPIO/Automation: Die Alarm-Ausgänge der GPIO-Einstellungen (DX, Verbindung, PMS, APRS, //BELL) laufen jetzt
+  im neuen Regel-Kern. Blinken, Halten und Takt verhalten sich wie bisher. Nach dem Beenden schaltet keine Regel
+  einen Pin wieder ein. Eigene Regeln (Auslöser → Bedingung → Aktion) kann der Kern schon ausführen; die Eingabe im
+  GUI folgt. Alles, was auf Funk sendet, läuft über eine Sendebremse, die sich nicht abschalten lässt.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

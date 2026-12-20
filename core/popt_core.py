@@ -32,6 +32,7 @@ from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
 from core.statistics.hub import StatisticsHub
+from automation.manager import AutomationManager
 from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path
 
@@ -154,6 +155,12 @@ class PoPTCore(object):
         except Exception as ex:
             logger.error(f"PH: Sensors Init: {ex}")
             self._sensors = None
+        # Rule core (DEV-Automation S4c), ticked by the core tasker; same error rule as above
+        try:
+            self._automation = AutomationManager(get_gpio=self.get_GPIO, get_port_handler=lambda: self)
+        except Exception as ex:
+            logger.error(f"PH: Automation Init: {ex}")
+            self._automation = None
 
         #######################################################
         # Core Tasker
@@ -208,6 +215,10 @@ class PoPTCore(object):
         logger.info("PH: Closing APRS-Client")
         self.api.sysmsg_to_gui("Closing APRS-Client")
         self._close_aprs_ais()
+        # Rule core: no more actions before GPIO sets the rest values
+        automation = getattr(self, '_automation', None)
+        if automation is not None:
+            automation.stop()
         # Sensors (reads the GPIO snapshot: stop before GPIO)
         sensors = getattr(self, '_sensors', None)
         if sensors is not None:
@@ -536,6 +547,9 @@ class PoPTCore(object):
 
     def get_sensors(self):
         return self._sensors
+
+    def get_automation(self):
+        return getattr(self, '_automation', None)
 
     def get_loConverse(self):
         return self._local_conv_obj
