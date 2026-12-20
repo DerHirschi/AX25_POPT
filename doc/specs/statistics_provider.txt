@@ -114,6 +114,11 @@ Regeln
       (GUI: mit after() übergeben). kind: series(query) | table(table_id,
       start, end, …) | kpis(start, end, public_only) | events(start, end,
       kinds, public_only) | snapshot
+  hub.lookup(kind, id, callback=None, max_age=30, **args) -> (result, queued)
+      Wie cached(), sagt zusätzlich, ob noch etwas kommt: queued True =
+      callback folgt genau einmal (None, wenn der Anbieter scheiterte; nach
+      stop() nicht mehr); False = Ergebnis frisch, kein callback. So braucht
+      ein Fenster keine Fristen für ausstehende Aufträge.
   hub.start() / hub.stop(timeout=2.0)   Thread „StatisticsHub“; stop kommt
                                         innerhalb der Zeitgrenze zurück
   hub.export_csv(fileobj, SeriesSet|Table, dialect, labels)

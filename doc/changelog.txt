@@ -108,6 +108,8 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistik-Hub (für Entwickler): hub.lookup() liefert wie cached() das letzte Ergebnis und dazu, ob noch ein
+  Rückruf kommt; Fenster brauchen dann keine Fristen für ausstehende Aufträge.
 - Die übrigen Diagrammfenster (alter APRS-Wetterplot, Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
   haben jetzt auch die kleine Werkzeugleiste des Statistikfensters statt der großen matplotlib-Leiste.
 - Statistikfenster: Ansichten mit vielen Diagrammen (z. B. Sicherheit › Sperren) rollen jetzt, statt die
