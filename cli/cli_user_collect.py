@@ -4,7 +4,8 @@ copies of the dicts); every source on its own: a missing or broken source leaves
 
 Sources (owners): AX.25 connections of the ports (DEV-AX25/DEV-Core), digipeated links
 (AX25Port.digi_rows(), DEV-AX25), NET/ROM L4 sessions and local links (DEV-NetRom,
-connection_manager.l4_sessions), converse channels (get_loConverse().user_rows(), DEV-Converse),
+connection_manager.l4_sessions, circuit values from engine.user_rows()), converse channels
+(get_loConverse().user_rows(), DEV-Converse),
 telnet sessions (DEV-Telnet, sysop: IP).
 Deliberately NOT ConnectionManager.get_all_connections(): it renumbers channel indexes.
 """
@@ -81,8 +82,40 @@ def _link_target(link, aliases: dict):
     return text, ('setup' if state in STATE_SETUP else 'con')
 
 
+def _path(row: dict, conn) -> list:
+    """ Path tokens for the GUI system schema (DEV-GUI): 'port:<n>', 'digi', 'axip', 'telnet',
+        'netrom', 'local', 'host'. First the hop of the user, then the linked hop. USER ignores them. """
+    out = []
+    if row.get('port') is not None:
+        out.append('port:{}'.format(row['port']))
+    if row.get('digis'):
+        out.append('digi')
+    if str(getattr(getattr(conn, 'own_port', None), 'port_typ', '') or '').upper() == 'AXIP':
+        out.append('axip')
+    if row.get('kind') == 'host':
+        out.append('telnet')
+    if _is_local(conn):
+        out.append('local')
+    elif row.get('kind') == 'l4':
+        out.append('netrom')
+    if row.get('target') == TERMINAL or row.get('state') == 'out':
+        out.append('host')
+    link = getattr(conn, 'LINK_Connection', None)
+    if link is not None:
+        if _is_local(link):
+            out.append('local')
+        elif _is_l4(link):
+            out.append('netrom')
+        elif _port_id(link) is not None:
+            out.append('port:{}'.format(_port_id(link)))
+            if getattr(link, 'via_calls', None):
+                out.append('digi')
+    return out
+
+
 def conn_row(conn, aliases=None, telnet_ips=None) -> dict:
-    """ One USER row for a connection that started here (uplink) or goes out without uplink. """
+    """ One USER row for a connection that started here (uplink) or goes out without uplink.
+        Extra fields for the GUI (USER ignores them): uid, digis, path, bbs. """
     aliases = aliases or {}
     telnet_ips = telnet_ips or {}
     incoming = bool(getattr(conn, 'is_incoming_conn', False))
@@ -120,6 +153,10 @@ def conn_row(conn, aliases=None, telnet_ips=None) -> dict:
         row['calls'] = [call]
         row['sysop_only'] = bool(getattr(conn, 'bbs_connection', None)) or \
             str(getattr(conn, 'cli_type', '')).startswith('Task')
+    row['uid'] = str(getattr(conn, 'uid', '') or '')
+    row['digis'] = [str(c) for c in (getattr(conn, 'via_calls', None) or ())]
+    row['bbs'] = bool(getattr(conn, 'bbs_connection', None))
+    row['path'] = _path(row, conn)
     return row
 
 
@@ -153,6 +190,7 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_cha
         aliases = _local_aliases(popt_handler)
     if conv_channels is None:
         conv_channels = _conv_channels(popt_handler)
+    l4_info = _l4_rows(popt_handler)
     # the outgoing half of a pair: linked to an incoming connection (user, L4 or local target side)
     linked_out = set()
     for conn in conns:
@@ -168,12 +206,46 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_cha
             row['own'] = own_conn is not None and conn is own_conn
             if row.get('target') == CLI_TARGET['CONV'] and id(conn) in conv_channels:
                 row['target'] = 'Conv {}'.format(conv_channels[id(conn)])
+            _add_l4_info(row, conn, l4_info)
             rows.append(row)
         except Exception as ex:
             logger.debug('USER: connection skipped: {}'.format(ex))
     known = {(r.get('up'), r.get('port')) for r in rows}
     rows += [r for r in _digi_rows(popt_handler) if (r['up'], r['port']) not in known]
     return rows
+
+
+def _l4_rows(popt_handler) -> dict:
+    """ id(session) -> row of engine.user_rows() (DEV-NetRom): L4 state, window, counters, RTT. """
+    out = {}
+    try:
+        engine = popt_handler.get_routing_engine()
+        fnc = getattr(engine, 'user_rows', None)
+        for r in (fnc() if callable(fnc) else ()) or ():
+            if r.get('session') is not None:
+                out[id(r['session'])] = r
+    except Exception as ex:
+        logger.debug('USER: L4 rows not readable: {}'.format(ex))
+    return out
+
+
+def _add_l4_info(row: dict, conn, l4_info: dict):
+    """ L4 circuit values for a NET/ROM row and the setup state of a link into a circuit. """
+    if not l4_info:
+        return
+    info = l4_info.get(id(conn))
+    if info is not None and row.get('kind') == 'l4' and info.get('kind') == 'l4':
+        for key in ('st', 'win', 'rx', 'tx', 'rtt'):
+            if info.get(key) is not None:
+                row[key] = info[key]
+        if info.get('node'):
+            row['via'] = str(info['node'])
+        if info.get('st') == 'SET' and row.get('state') == 'con':
+            row['state'] = 'setup'
+    link = getattr(conn, 'LINK_Connection', None)
+    linked = l4_info.get(id(link)) if link is not None else None
+    if linked is not None and linked.get('kind') == 'l4' and linked.get('st') == 'SET':
+        row['state'] = 'setup'
 
 
 def _digi_rows(popt_handler) -> list:
@@ -192,7 +264,8 @@ def _digi_rows(popt_handler) -> list:
                 out.append(dict(kind='l2', digi=True, up=str(d.get('src', '')), dst=str(d.get('dst', '')),
                                 target=str(d.get('dst', '')), port=d.get('port'), st=str(d.get('st', '')),
                                 rx_bytes=d.get('rx_bytes'), tx_bytes=d.get('tx_bytes'), time=d.get('time'),
-                                state='con', calls=[str(d.get('dst', ''))]))
+                                state='con', calls=[str(d.get('dst', ''))], uid='', digis=[],
+                                bbs=False, path=['port:{}'.format(d.get('port')), 'digi']))
         except Exception as ex:
             logger.debug('USER: digi rows not readable: {}'.format(ex))
     return out

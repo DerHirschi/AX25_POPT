@@ -9,13 +9,19 @@ CliCmd(..., deny=...) (cli/cli_help/registry.py). The tool
   * only reports list entries without a command (removing a right is a decision, not a fix),
   * reports a name that is in a list although its declaration denies it,
   * appends one new version to CLI_RIGHTS_MIGRATION with the added commands (stored right levels
-    of existing installations), except commands with level='sysop' (never by default).
+    of existing installations), except commands with level='sysop' (never by default),
+  * creates a help page skeleton data/help/<lang>/<key>.txt (en, de) for every declared command
+    without one. The skeleton holds TODO marks: tests/test_cli_help_files.py fails until they are
+    replaced by real text (existing pages are never touched).
 
-Usage (from the repository root, in a test copy):  python3 tests/cli_gen.py [--check]
---check changes nothing and returns 1 if a list would change.
+Usage (from the repository root, in a test copy):  python3 tests/cli_gen.py [--check] [--baselines]
+--check      changes nothing and returns 1 if a list or a help page would change.
+--baselines  afterwards rewrites the golden files of test_cli_help_baseline.py and
+             test_cli_rights_lists.py (review their diff before the commit).
 """
 import os
 import re
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -107,6 +113,49 @@ def append_migration(src: str, names) -> str:
     return src
 
 
+HELP_DIR = os.path.join(ROOT, 'data', 'help')
+HELP_LANGS = ('en', 'de')
+TODO = 'TODO'
+_HEAD = {'en': '# PoPT CLI help ({key}, en) - lines <= 79 chars, see data/help/README.txt',
+         'de': '# PoPT CLI-Hilfe ({key}, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt'}
+
+
+def help_skeleton(meta, lang: str) -> str:
+    """ Help page skeleton for a CliCmd. Lint-free, but every TODO must be replaced by real text. """
+    short = meta.short if (lang == 'en' and meta.short) else TODO
+    lines = [_HEAD[lang].format(key=meta.key),
+             '@short ' + short[:72],
+             '@syntax {} {}'.format(meta.name, TODO),
+             '{}: {}'.format(TODO, 'what the command does, one example' if lang == 'en'
+                             else 'was der Befehl tut, ein Beispiel')]
+    for sub in meta.subs:
+        lines += ['@sub ' + sub, TODO]
+    return '\n'.join(lines) + '\n'
+
+
+def missing_help() -> list:
+    """ [(path, text)] of the help pages that declared, not hidden commands lack. """
+    out, seen = [], set()
+    for meta in _all_meta().values():
+        if meta.hidden or meta.key in seen:
+            continue
+        seen.add(meta.key)
+        for lang in HELP_LANGS:
+            path = os.path.join(HELP_DIR, lang, meta.key + '.txt')
+            if not os.path.isfile(path):
+                out.append((path, help_skeleton(meta, lang)))
+    return out
+
+
+def write_baselines() -> int:
+    env = dict(os.environ, PYTHONPATH=ROOT + os.pathsep + os.path.join(ROOT, 'tests'))
+    ret = 0
+    for name in ('test_cli_help_baseline.py', 'test_cli_rights_lists.py'):
+        ret |= subprocess.call([sys.executable, os.path.join(ROOT, 'tests', name), '--write'],
+                               cwd=ROOT, env=env)
+    return ret
+
+
 def _all_meta() -> dict:
     from cli_fake import make_cli
     meta = {}
@@ -141,6 +190,18 @@ def main(argv) -> int:
         print('written:', CONST)
     if not changed:
         print('right lists up to date')
+    pages = missing_help()
+    for path, text in pages:
+        print('help page skeleton:', os.path.relpath(path, ROOT))
+        if not check:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text)
+    if pages and not check:
+        print('fill in the TODO marks (tests/test_cli_help_files.py fails until then)')
+    changed = changed or bool(pages)
+    if '--baselines' in argv and not check:
+        if write_baselines():
+            return 2
     return 1 if (check and changed) else 0
 
 

@@ -305,6 +305,47 @@ class TestWindow(unittest.TestCase):
         self.win.open_events('')
         self.assertEqual(tab._service.get(), '')
 
+    def test_tab_order(self):
+        from gui.security.security_window import TAB_ORDER
+        self.assertEqual(TAB_ORDER[:2], ('overview', 'schema'))
+        keys = list(self.win.tabs)
+        self.assertEqual(keys, [k for k in TAB_ORDER if k in keys])
+        self.assertEqual(len(keys), len(TAB_ORDER) - (0 if 'schema' in keys else 1))
+
+    def test_schema_tab_left_out_if_frame_fails(self):
+        from unittest import mock
+        from gui.security import security_window
+        with mock.patch('gui.schema.frame.SystemSchemaFrame', side_effect=TypeError('old signature')):
+            self.assertIsNone(security_window._schema_tab(self.win._book, self.win))
+
+    def test_schema_tab_after_overview(self):
+        from unittest import mock
+        from tkinter import ttk
+        seen = {}
+
+        class FakeSchema(ttk.Frame):
+            def __init__(self, master, gui_root, theme=None, win=None):
+                super().__init__(master)
+                seen.update(gui_root=gui_root, theme=theme, win=win, snaps=0)
+
+            def update_snapshot(self, _snap):
+                seen['snaps'] += 1
+
+        self.win.close()
+        self.wait(lambda: self.win.is_destroyed)
+        self.groot.toplevel_manager.security_win = None
+        from gui.security.security_window import SecurityWindow
+        with mock.patch('gui.schema.frame.SystemSchemaFrame', FakeSchema):
+            self.win = SecurityWindow(self.groot, security=self.sec)
+        self.assertIsInstance(self.win.tabs['schema'], FakeSchema)
+        self.assertEqual(list(self.win.tabs)[:2], ['overview', 'schema'])
+        self.assertEqual(self.win._book.tab(1, 'text'), model.tr('sec_tab_schema'))
+        self.assertEqual((seen['gui_root'], seen['theme'], seen['win']), (self.groot, 'window', self.win))
+        self.win.show('schema')
+        self.assertTrue(self.wait(lambda: seen['snaps'] >= 1))
+        self.win.open_events('axip')
+        self.assertIs(self.win.visible_tab(), self.win.tabs['events'])
+
     def test_every_tab_fills(self):
         for key in ('overview', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules'):
             self.win.show(key)

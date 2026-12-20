@@ -5,6 +5,9 @@ compact, the side frame. Read-only: no sending, disconnecting or blocking from h
 action is the existing RM1 monitor filter "only this call" (N23/6).
 
 source: callable returning the inputs dict of gui/schema/model.py; None = demo mode with simulated data.
+SY4 tab of the security window: SystemSchemaFrame(book, gui_root, theme='window', win=security_window)
+- real sources, the window's security snapshot via update_snapshot(snap), its own 2 s tick while the tab is
+  visible, a click on a security circle opens win.open_events(service).
 The frame works only while it is visible, every TICK seconds (N23/4).
 """
 import time
@@ -18,10 +21,11 @@ from gui.guiMain.mon_filter_model import only_call_config
 from gui.schema import model as m
 from gui.schema.canvas import SchemaCanvas
 from gui.schema.demo import demo_inputs
+from gui.schema.sources import SchemaSources
 
 TICK = 2.0
-CONN_COLUMNS = (('call', 'sy_col_call', 110), ('port', 'Port', 45), ('kind', 'sy_col_kind', 50),
-                ('time', 'sy_col_time', 70))
+CONN_COLUMNS = (('call', 'sy_col_call', 96), ('port', 'Port', 40), ('kind', 'sy_col_kind', 44),
+                ('time', 'sy_col_time', 66))
 
 
 def fmt_duration(sec) -> str:
@@ -68,10 +72,16 @@ def pick_detail(kind: str, ident: str, view: m.SchemaView, tr) -> str:
 
 
 class SystemSchemaFrame(ttk.Frame):
-    def __init__(self, master, gui_root, source: Optional[Callable[[], dict]] = None, style: str = 'dark',
-                 compact: bool = False):
+    def __init__(self, master, gui_root, source: Optional[Callable[..., dict]] = None, style: str = 'dark',
+                 compact: bool = False, theme: Optional[str] = None, win=None):
         super().__init__(master)
         self._gui_root = gui_root
+        self._win = win
+        self._sec_snap: Optional[dict] = None
+        if theme is not None:          # 'dark' | 'theme' | 'window' (ttk colours of the host window)
+            style = 'dark' if theme == 'dark' else 'theme'
+        if source is None and win is not None:
+            source = SchemaSources(gui_root.get_PH_mainGUI(), POPT_CFG).collect
         self._source = source
         self._demo = source is None
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
@@ -84,7 +94,12 @@ class SystemSchemaFrame(ttk.Frame):
         self._style_var = tk.BooleanVar(self, value=(style != 'dark'))
         tr = self._tr
 
-        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick)
+        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick, demo=self._demo)
+        self._closed = False
+        self._loop_id = None
+        if win is not None:          # tab: no manager tasker, own loop
+            self.bind('<Destroy>', self._on_destroy, add='+')
+            self.after(200, self._tab_loop)
         if compact:
             self.canvas.pack(fill='both', expand=True)
             self._tree = None
@@ -108,13 +123,13 @@ class SystemSchemaFrame(ttk.Frame):
         self._tree.bind('<<TreeviewSelect>>', self._on_select)
 
         self._detail_var = tk.StringVar(self, value=tr('sy_select_hint'))
-        ttk.Label(right, textvariable=self._detail_var, justify='left', wraplength=280,
+        ttk.Label(right, textvariable=self._detail_var, justify='left', wraplength=250,
                   font='TkFixedFont').pack(fill='x', pady=6)
         self._mon_btn = ttk.Button(right, text=tr('sy_monitor_btn'), command=self._monitor_only,
                                    state='disabled')
         self._mon_btn.pack(fill='x')
         self._hint_var = tk.StringVar(self, value=tr('sy_demo') if self._demo else '')
-        ttk.Label(right, textvariable=self._hint_var, justify='left', wraplength=280).pack(fill='x', pady=4)
+        ttk.Label(right, textvariable=self._hint_var, justify='left', wraplength=250).pack(fill='x', pady=4)
         ttk.Checkbutton(right, text=tr('sy_theme_follow'), variable=self._style_var,
                         command=self._on_style).pack(anchor='w', pady=4)
 
@@ -138,13 +153,31 @@ class SystemSchemaFrame(ttk.Frame):
             self._step += 1
             inputs = demo_inputs(self._demo_t0 + TICK * self._step, self._step)   # demo clock in 2 s steps
         else:
-            inputs = self._source()
+            inputs = self._source() if self._sec_snap is None else self._source(sec_snap=self._sec_snap)
         self._view = m.build_view(inputs, self._view, self._tr)
         self._fill_conns()
         conn = self._conn()
         self.canvas.show(self._view, conn.path if conn else [])
         if conn is not None:
             self._detail_var.set(conn_detail(conn, self._view, self._tr))
+
+    # ---------------------------------------------------------------- tab of the security window (SY4)
+    def update_snapshot(self, snap: dict):
+        """The security window gives its snapshot (only for the visible tab, only a new one)."""
+        self._sec_snap = snap if isinstance(snap, dict) else None
+
+    def _tab_loop(self):
+        if self._closed:
+            return
+        try:
+            self.tasker()               # draws every TICK s, only while visible
+            self._loop_id = self.after(500, self._tab_loop)
+        except tk.TclError:
+            self._closed = True
+
+    def _on_destroy(self, event):
+        if event.widget is self:
+            self._closed = True
 
     @property
     def view(self) -> Optional[m.SchemaView]:
@@ -185,8 +218,16 @@ class SystemSchemaFrame(ttk.Frame):
         self.canvas.show(self._view, conn.path)
 
     def _on_pick(self, kind: str, ident: str):
-        if self._view is not None:
-            self._detail_var.set(pick_detail(kind, ident, self._view, self._tr))
+        if self._view is None:
+            return
+        if kind == 'sec':
+            a, _, b = ident.partition('|')
+            edge = self._view.edge(a, b)
+            if edge is not None and edge.sec_service and hasattr(self._win, 'open_events'):
+                self._win.open_events(edge.sec_service)       # events of this service in the host window
+                return
+            kind = 'edge'
+        self._detail_var.set(pick_detail(kind, ident, self._view, self._tr))
 
     def _on_style(self):
         self.canvas.set_style('theme' if self._style_var.get() else 'dark')
