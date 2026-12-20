@@ -20,7 +20,8 @@ user decision N35). The port threads call it; all state is under one lock.
 - Timing/health (PLAN_PROTOKOLL P8, remote KISS-TCP TNCs over WLAN): delay of copies and own echoes per
   member, copies/echoes that came AFTER the window (late: they were taken as new frames), a SUGGESTION
   for dedup_ms/echo_ms (never applied by itself), warnings in snapshot()['warn']: member down/silent,
-  late copies/echoes. Measuring only: what the filters do does not change.
+  late copies/echoes. Measuring only: what the filters do does not change. L2 repetitions (T1) are no
+  late copies: same bytes again on a member that had them (review R19e P-S1), or later than LATE_MAX_S.
 - Config: portgroup_cfg_from_dualport() takes over the old dualPort_cfg; validate_groups()
   checks the rules in the core (only radio ports, one group per port, >= 2 members).
 """
@@ -67,6 +68,10 @@ SILENT_S = 900                # member heard nothing this long ...
 SILENT_MIN_FRAMES = 20        # ... while the group got this many new frames -> 'silent' (antenna/WLAN dead?)
 DEDUP_MARGIN_MS = 200
 ECHO_MARGIN_MS = 500
+# review R19e P-S1: a member that heard only the T1 repetition of a frame is no late copy
+LATE_MAX_S = DEDUP_MS_MAX / 1000      # later than this: a repetition (L2 T1), never a late copy/echo
+SUGGEST_DEDUP_MAX_MS = 3000           # suggestion capped (above it: capped=True, look at the link)
+SUGGEST_ECHO_MAX_MS = 8000
 
 WARN_DOWN = 'down'            # port reports its TNC link down (set_member_up)
 WARN_SILENT = 'silent'
@@ -93,7 +98,8 @@ def _ceil100(ms: float) -> int:
 
 def _new_timing():
     return dict(copy=deque(maxlen=TIMING_SAMPLES), echo=deque(maxlen=TIMING_SAMPLES), late_copy=0, late_echo=0,
-                late_copy_max=0.0, late_echo_max=0.0, last_rx=None, new_at_last_rx=0, up=None, down_n=0)
+                late_copy_max=0.0, late_echo_max=0.0, repeat=0, last_rx=None, new_at_last_rx=0, up=None,
+                down_n=0)
 
 
 def default_group_cfg() -> dict:
@@ -396,6 +402,9 @@ class PortGroup:
         self._timing = {p: _new_timing() for p in self.members}
         self._late_seen = OrderedDict()     # raw -> (t_first, {ports}) of frames that left the copy window
         self._late_echo = OrderedDict()     # raw -> estimated end of TX, after the echo window
+        # late copy candidates: raw -> (port, delay, ports that had it). Counted when the frame leaves the
+        # copy window; a member of those ports hearing the same bytes again meanwhile = a repetition (P-S1)
+        self._late_cand = OrderedDict()
         self._new_total = 0                 # new frames of the group (silence check)
 
     def update_cfg(self, cfg: dict):
@@ -422,6 +431,7 @@ class PortGroup:
         while self._seen and now - next(iter(self._seen.values()))[0] > dedup:
             raw, (t_first, ports, _c) = self._seen.popitem(last=False)
             self._seen_done(raw, ports)
+            self._late_cand_done(raw)
             self._late_seen.pop(raw, None)
             self._late_seen[raw] = (t_first, set(ports))
         echo = self.cfg['echo_ms'] / 1000
@@ -432,6 +442,15 @@ class PortGroup:
         for late in (self._late_seen, self._late_echo):
             while late and (len(late) > LATE_MAX or now - self._late_t(late) > LATE_KEEP_S):
                 late.popitem(last=False)
+
+    def _late_cand_done(self, raw: bytes):
+        cand = self._late_cand.pop(raw, None)
+        if cand is None:
+            return
+        tm = self._timing.get(cand[0])
+        if tm is not None:
+            tm['late_copy'] += 1
+            tm['late_copy_max'] = max(tm['late_copy_max'], cand[1])
 
     @staticmethod
     def _late_t(late: OrderedDict) -> float:
@@ -446,22 +465,39 @@ class PortGroup:
         tm['last_rx'] = now
         if result == RX_COPY and ref is not None:
             tm['copy'].append(max(now - ref, 0.0))
+            cand = self._late_cand.get(raw)
+            if cand is not None and port_id in cand[2]:
+                # a member that had the frame hears it again: the sender repeated it (T1), no late copy
+                del self._late_cand[raw]
+                rep_tm = self._timing.get(cand[0])
+                if rep_tm is not None:
+                    rep_tm['repeat'] += 1
         elif result == RX_ECHO and ref is not None:
             tm['echo'].append(max(now - ref, 0.0))
         elif result == RX_NEW:
             self._new_total += 1
             echo_end = self._late_echo.pop(raw, None)
             if echo_end is not None:
-                # own frame heard back after echo_ms: it went in as a received frame
-                tm['late_echo'] += 1
-                tm['late_echo_max'] = max(tm['late_echo_max'], now - echo_end)
+                if now - echo_end > LATE_MAX_S:
+                    tm['repeat'] += 1                   # our own repetition heard back, no late echo
+                else:
+                    # own frame heard back after echo_ms: it went in as a received frame
+                    tm['late_echo'] += 1
+                    tm['late_echo_max'] = max(tm['late_echo_max'], now - echo_end)
             else:
                 old = self._late_seen.get(raw)
                 if old is not None and port_id not in old[1]:
-                    # same bytes on ANOTHER member after the copy window: a late copy, processed twice
+                    # same bytes on ANOTHER member after the copy window: a late copy (processed twice) or
+                    # the repetition of the sender heard only here; decided when it leaves the window
+                    delay = now - old[0]
+                    if delay > LATE_MAX_S:
+                        tm['repeat'] += 1
+                    else:
+                        self._late_cand.pop(raw, None)
+                        self._late_cand[raw] = (port_id, delay, frozenset(old[1]))
+                        while len(self._late_cand) > LATE_MAX:
+                            self._late_cand.popitem(last=False)
                     old[1].add(port_id)
-                    tm['late_copy'] += 1
-                    tm['late_copy_max'] = max(tm['late_copy_max'], now - old[0])
         tm['new_at_last_rx'] = self._new_total
 
     def _seen_done(self, raw, ports):
@@ -740,7 +776,7 @@ class PortGroup:
             copy_p95_ms=None if p95 is None else round(p95),
             jitter_ms=None if p95 is None else round(p95 - p5),
             echo_p95_ms=None if not tm['echo'] else round(_pct([d * 1000 for d in tm['echo']], 0.95)),
-            late_copy=tm['late_copy'], late_echo=tm['late_echo'],
+            late_copy=tm['late_copy'], late_echo=tm['late_echo'], repeat=tm['repeat'],
             last_rx_s=None if tm['last_rx'] is None else max(now - tm['last_rx'], 0.0),
             up=tm['up'], down_n=tm['down_n'],
         )
@@ -764,20 +800,22 @@ class PortGroup:
 
     def _suggest(self) -> dict:
         """ dedup_ms/echo_ms from the measured delays: p95 x 1.5 + margin, at least the latest late copy/
-        echo + 20 %, in 100 ms steps, dedup within DEDUP_MS_MIN..MAX, echo >= dedup. A suggestion only. """
+        echo + 20 %, in 100 ms steps, dedup within DEDUP_MS_MIN..SUGGEST_DEDUP_MAX_MS, echo >= dedup and
+        <= SUGGEST_ECHO_MAX_MS (capped=True: more was needed, a slow link or repetitions). A suggestion only. """
         copies = [d for tm in self._timing.values() for d in tm['copy']]
         echoes = [d for tm in self._timing.values() for d in tm['echo']]
         late_copy = max([tm['late_copy_max'] for tm in self._timing.values()] + [0.0])
         late_echo = max([tm['late_echo_max'] for tm in self._timing.values()] + [0.0])
         cur_dedup, cur_echo = self.cfg['dedup_ms'], self.cfg['echo_ms']
-        dedup = None
+        dedup, capped = None, False
         if len(copies) >= TIMING_MIN_SAMPLES or late_copy:
             need = DEDUP_MS_MIN
             if copies:
                 need = max(need, _pct(copies, 0.95) * 1000 * 1.5 + DEDUP_MARGIN_MS)
             if late_copy:
                 need = max(need, late_copy * 1000 * 1.2 + DEDUP_MARGIN_MS)
-            dedup = min(max(_ceil100(need), DEDUP_MS_MIN), DEDUP_MS_MAX)
+            capped = need > SUGGEST_DEDUP_MAX_MS
+            dedup = min(max(_ceil100(need), DEDUP_MS_MIN), SUGGEST_DEDUP_MAX_MS)
         echo = None
         if len(echoes) >= TIMING_MIN_SAMPLES or late_echo:
             need = 0.0
@@ -785,16 +823,18 @@ class PortGroup:
                 need = _pct(echoes, 0.95) * 1000 * 1.5 + ECHO_MARGIN_MS
             if late_echo:
                 need = max(need, late_echo * 1000 * 1.2 + ECHO_MARGIN_MS)    # measured from the end of TX too
-            echo = _ceil100(need)
+            capped = capped or need > SUGGEST_ECHO_MAX_MS
+            echo = min(_ceil100(need), SUGGEST_ECHO_MAX_MS)
         if echo is not None or dedup is not None:
             echo = max(echo if echo is not None else cur_echo, dedup if dedup is not None else cur_dedup)
-        return dict(dedup_ms=dedup, echo_ms=echo, copies=len(copies), echoes=len(echoes),
+        return dict(dedup_ms=dedup, echo_ms=echo, copies=len(copies), echoes=len(echoes), capped=capped,
                     differs=(dedup is not None and dedup != cur_dedup) or (echo is not None and echo != cur_echo))
 
     def timing(self) -> dict:
         """ P8: per member timing, warnings and the dedup/echo suggestion (GUI status window, CLI) """
         with self._lock:
             now = self._clock()
+            self._prune(now)        # candidates of frames whose copy window ended meanwhile
             return dict(members={p: self._member_timing(p, now) for p in self.members},
                         warn=self._warnings(now), suggest=self._suggest())
 
@@ -804,6 +844,7 @@ class PortGroup:
         with self._lock:
             now = self._clock()
             air = self._air_port if now < self._air_until else None
+            self._prune(now)
             return dict(
                 primary=self.primary,
                 cfg_primary=self.cfg_primary,     # != primary: a member stands in for a primary not running
@@ -828,6 +869,7 @@ class PortGroup:
             for p in self.members:
                 self._timing[p]['up'] = ups.get(p)
             self._new_total = 0
+            self._late_cand.clear()
 
     def station_rows(self) -> list:
         """ One row per station heard by the group, newest first (§2.6): where it is heard, which
