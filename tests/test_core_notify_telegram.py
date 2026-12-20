@@ -79,7 +79,7 @@ class _Case(unittest.TestCase):
         self.addCleanup(self.fake.close)
 
     def target(self, **cfg):
-        base = {'enabled': True, 'token': TOKEN, 'chat_ids': [1001, 1002], 'api_base': self.fake.base,
+        base = {'enabled': True, 'token': TOKEN, 'chat_ids': [1001, 1002], 'api_url': self.fake.base,
                 'commands': False}
         base.update(cfg)
         return tg.TelegramTarget('telegram', base)
@@ -95,11 +95,11 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(tg.parse_chat_ids([5, '6', None]), [5, 6])
         self.assertEqual(tg.parse_chat_ids(None), [])
 
-    def test_api_base(self):
-        self.assertTrue(tg.api_base_ok('https://api.telegram.org'))
-        self.assertTrue(tg.api_base_ok('http://127.0.0.1:10093'))
-        self.assertFalse(tg.api_base_ok('http://192.0.2.10:10093'))
-        self.assertFalse(tg.api_base_ok('ftp://127.0.0.1'))
+    def test_api_url(self):
+        self.assertTrue(tg.api_url_ok('https://api.telegram.org'))
+        self.assertTrue(tg.api_url_ok('http://127.0.0.1:10093'))
+        self.assertFalse(tg.api_url_ok('http://192.0.2.10:10093'))
+        self.assertFalse(tg.api_url_ok('ftp://127.0.0.1'))
 
 
 class TestTarget(_Case):
@@ -107,7 +107,7 @@ class TestTarget(_Case):
     def test_problems(self):
         self.assertEqual(self.target(token='').problem(), 'no valid bot token')
         self.assertEqual(self.target(chat_ids=[]).problem(), 'no chat id')
-        self.assertEqual(self.target(api_base='http://192.0.2.10:10093').problem(), 'api_base must be https')
+        self.assertEqual(self.target(api_url='http://192.0.2.10:10093').problem(), 'api_url must be https')
         self.assertEqual(self.target().problem(), '')
         self.assertFalse(self.target(token='').send('x'))
 
@@ -265,7 +265,7 @@ class TestConsole(_Case):
     def test_notify_test_against_fake_api(self):
         cfg = _Cfg({'enabled': True, 'targets': {'log': {'enabled': False},
                                                  'telegram': {'enabled': True, 'token': TOKEN, 'chat_ids': [1001],
-                                                              'api_base': self.fake.base}}})
+                                                              'api_url': self.fake.base}}})
         with mock.patch('core.notify.station_call', return_value='MD1ABC'), \
                 mock.patch('core.notify.lang', return_value='EN'):
             rc = self.cn.run_notify_test(cfg, out=self.out.append, wait_s=5)
@@ -298,7 +298,7 @@ class TestHubWithTelegram(_Case):
         cfg['enabled'] = True
         cfg['targets'] = {'log': {'enabled': False},
                           'telegram': {'enabled': True, 'token': TOKEN, 'chat_ids': [1001], 'commands': False,
-                                       'api_base': self.fake.base}}
+                                       'api_url': self.fake.base}}
         hub = NotifyHub(lambda: cfg, station_call=lambda: 'MD1ABC', status_fnc=lambda: 'running 00h01m')
         hub._cfg = hub.cfg()
         hub.publish('sysop_bell', 'Sysop bell on channel 3', detail='MD2XYZ: hi', key='3')

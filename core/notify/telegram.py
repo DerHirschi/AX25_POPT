@@ -11,7 +11,7 @@ Target config (POPT_CFG 'notify' -> targets -> 'telegram'):
                 without --with-secrets (key name 'token', cfg/cfg_transfer.py)
     chat_ids    allowed chats (numbers). Messages only go there; commands only from there
     commands    answer /status (long polling), default on
-    api_base    only for tests: http://127.0.0.1:<port>. Anything else must be https://
+    api_url     only for tests: http://127.0.0.1:<port>. Anything else must be https://
 
 Privacy: the hub sends only the short text unless 'details' is on. Telegram bot chats are
 not end-to-end encrypted: Telegram sees every message.
@@ -58,7 +58,7 @@ def parse_chat_ids(value) -> list:
     return ret
 
 
-def api_base_ok(base: str) -> bool:
+def api_url_ok(base: str) -> bool:
     """ https always; plain http only to loopback (tests) """
     try:
         parts = urllib.parse.urlsplit(base)
@@ -77,9 +77,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class TelegramAPI:
     """ The few Bot API calls stage 1 needs. Errors never contain the token """
-    def __init__(self, token: str, api_base: str = '', timeout: float = HTTP_TIMEOUT_S):
+    def __init__(self, token: str, api_url: str = '', timeout: float = HTTP_TIMEOUT_S):
         self._token   = token or ''
-        self._base    = (api_base or API_BASE).rstrip('/')
+        self._base    = (api_url or API_BASE).rstrip('/')
         self._timeout = timeout
         self._opener  = urllib.request.build_opener(
             _NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
@@ -130,8 +130,8 @@ class TelegramTarget(NotifyTarget):
         super().__init__(name, cfg)
         self.token    = str(self.cfg.get('token') or '')
         self.chat_ids = parse_chat_ids(self.cfg.get('chat_ids'))
-        self.api_base = str(self.cfg.get('api_base') or '')
-        self._api     = api or TelegramAPI(self.token, self.api_base)
+        self.api_url  = str(self.cfg.get('api_url') or '')
+        self._api     = api or TelegramAPI(self.token, self.api_url)
         self._done    = (None, set())   # (text, chats that already have it): no double sends on retry
         self._hub     = None
         self._poller  = None
@@ -141,8 +141,8 @@ class TelegramTarget(NotifyTarget):
             return 'no valid bot token'
         if not self.chat_ids:
             return 'no chat id'
-        if self.api_base and not api_base_ok(self.api_base):
-            return 'api_base must be https'
+        if self.api_url and not api_url_ok(self.api_url):
+            return 'api_url must be https'
         return ''
 
     def send(self, text: str) -> bool:
