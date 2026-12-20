@@ -257,3 +257,30 @@ def db_lines(info: dict, dist_txt: str = '') -> list:
     if second:
         lines.append(clip(' ' * (len(call) + 2) + '  '.join(second)))
     return lines
+
+
+# sysop_info keys of the sysop line (DEV-UserDB R1): (key, label); AXIP never (readable over radio)
+SYSOP_KEYS = (('rights_level', 'Rights'), ('connects', 'Conn'), ('last_conn', 'Last'), ('email', 'Mail'),
+              ('sysop_call', 'Sysop'), ('alias', 'Alias'), ('telnet_access', 'Telnet'))
+
+
+SYSOP_LINE_MAX = 79
+
+
+def db_sysop_lines(info: dict) -> list:
+    """ More lines for the sysop: 'BLOCKED  Rights admin  Conn 7  Last ...', 'Mail ...' (wrapped) """
+    if not info:
+        return []
+    parts = ['BLOCKED'] if info.get('blocked') else []
+    parts += ['{} {}'.format(label, info[key]) for key, label in SYSOP_KEYS if info.get(key) not in (None, '')]
+    indent = ' ' * (len(str(info.get('call', '') or '')) + 2)
+    lines, cur = [], ''
+    for part in parts:                       # wrapped, not clipped: a long mail address stays whole
+        if cur and len(indent + cur + '  ' + part) > SYSOP_LINE_MAX:
+            lines.append(clip(indent + cur))
+            cur = part
+        else:
+            cur = cur + '  ' + part if cur else part
+    if cur:
+        lines.append(clip(indent + cur))
+    return lines
