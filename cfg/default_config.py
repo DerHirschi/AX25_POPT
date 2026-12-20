@@ -85,6 +85,9 @@ def getNew_port_cfg():
         parm_mon_clr_bg = DEF_PORT_MON_BG_COL,
         # Telnet port (port type TELNET): ax25/ax25_ports/telnet/config.py
         parm_telnet = {},
+        # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
+        # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
+        parm_ext_instance = '',
     )
 
 #######################################
@@ -282,7 +285,7 @@ def getNew_APRS_IGate_cfg():
     return dict(
         igate_active        = True,
         igate_rf_to_is      = True,
-        igate_is_to_rf      = True,
+        igate_is_to_rf      = False,    # WZ4b: new configs never send to RF; old files keep theirs (cfg_migrate step 3)
         igate_max_distance  = 80,       # km für IS→RF
         igate_local_time    = 60,       # Minuten, wie lange eine Station "lokal" gilt
         igate_ports         = [],       # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
@@ -326,6 +329,9 @@ def getNew_APRS_ais_cfg():
         # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
         # stations not heard for n days are dropped; 0 = never
         'aprs_node_keep_days': 30,
+        # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
+        # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
+        'aprs_wx_keep_days': 365,
 
     }
 
@@ -352,7 +358,7 @@ def getNew_APRS_beacon_cfg():
         be_via              = '',
         be_wide             = 0,
         be_ports            = [],
-        be_enabled          = True,
+        be_enabled          = False,    # WZ4b: a new beacon is off until the user switches it on
     )
 
 #######################################
@@ -366,6 +372,7 @@ def getNew_maniGUI_parm():
         # gui_cfg_pacman_fix          = True,
         gui_cfg_sound               = False,
         gui_cfg_sprech              = False,
+        gui_cfg_sprech_engine       = 'local',     # 'local' (system voice) | 'gtts' (Google, online); PRIO 26 U3
         gui_cfg_beacon              = True,
         gui_cfg_rx_echo             = False,
         gui_cfg_tracer              = False,
@@ -382,8 +389,15 @@ def getNew_maniGUI_parm():
         # Monitor filter (DEV-GUI G4, models in gui/guiMain/mon_filter_model.py)
         gui_cfg_mon_ports_off       = [],       # port IDs (int) with monitor output off
         gui_cfg_mon_filter          = {},       # {} = filter off; normalized by the model
+        gui_cfg_mon_fbar_open       = False,    # GUI-79: monitor quick filter open (floating field)
+        gui_cfg_stat_bar_top        = True,     # GUI-79: channel status bar above the QSO (AX25StatusFrame)
+        gui_cfg_stat_bar_bottom     = True,     # GUI-79: channel status bar below the QSO (ConnStatusBar)
         # Monitor colors per category (DEV-GUI G6b, gui/guiMain/mon_color_model.py); {} = all off
         gui_cfg_mon_cat_colors      = {},
+        # APRS weather window (DEV-APRS G2, gui/aprs/wx_view_model.getNew_wx_gui_cfg); {} = defaults
+        gui_aprs_wx                 = {},
+        # APRS monitor filter (DEV-APRS G3, ax25aprs/aprs_mon_filter.normalize_mon_filter_cfg); {} = off
+        gui_aprs_mon_filter         = {},
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,
@@ -399,6 +413,8 @@ def getNew_maniGUI_parm():
         gui_parm_channel_index      = 1,
         gui_parm_text_size          = int(DEF_TEXTSIZE),
         gui_parm_connect_history    = {},
+        # Map tile cache size in MB, 0 = cache off (DEV-GUI PRIO 27, GUI>CONFIG-11)
+        gui_parm_map_tile_cache_mb  = 500,
         # 'gui_parm__mon_buff': [],
         #################
         # MSG Center
@@ -574,7 +590,7 @@ def getNew_gpio_pin_cfg(pin: int):
 
 def getNew_globalRights():
     return dict(
-        default_level                   = 'basic',  # Default für neue User
+        default_level                   = 'guest',  # N54: unknown stations = guest (TNN read-only commands)
         remote_access_allowed           = True,     #
         login_required_for_extended     = True,     # Erweiterte Rechte nur mit Login?
         block_list                      = [],       # Globale Blockliste
@@ -592,22 +608,32 @@ def getNew_PRP_cfg():
     )
 
 def getNew_RightLevelTab():
-    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL
+    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL, CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS
+    # N54: 'all' in no_login counts only after the SYS/PRP login (UserDB/rights_manager.granted): without
+    # login 'admin' is like 'basic'. PRP admin only for 'admin', never through with_login of another level.
     return {
             'guest': {
-                'no_login': CLI_DEF_CMD_BASIC,  # Minimale Basis
+                'no_login': list(CLI_GUEST_CMDS),   # N54: TNN-like read-only commands (unknown stations)
                 'with_login': []  # Nichts zusätzlich
+            },
+            'minimal': {
+                'no_login': list(CLI_DEF_CMD_BASIC),    # the old 'guest' (quit/help) for restricted stations
+                'with_login': []
+            },
+            'telnet_guest': {
+                'no_login': list(CLI_TELNET_GUEST_CMDS),  # fixed level of the anonymous telnet guest (R-M2)
+                'with_login': []
             },
             'basic': {
                 'no_login': ['cli_esc'] + CLI_DEF_CMD_ALL,
-                'with_login': ['gui_rem_mon', 'prp_admin']
+                'with_login': ['gui_rem_mon']
             },
             'extended': {
                 'no_login': ['gui_rem_mon', 'cli_rem_mon', 'cli_esc'] + CLI_DEF_CMD_ALL,
                 'with_login': ['all']
             },
             'admin': {
-                'no_login': ['all'],  # Alles erlaubt (auch ohne Login – vorsichtig!)
+                'no_login': ['all'],  # N54: without login like 'basic', 'all' only after the login
                 'with_login': ['all']
             }
         }

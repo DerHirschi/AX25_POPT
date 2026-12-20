@@ -30,6 +30,10 @@ DX_HIST_MAX = 500           # DX alarm history entries kept (perma history and m
 DX_NOTIFY_MIN_SEC = 5.0     # flood brake: GUI/tracer are told at most every n s while the alarm is on
 MAX_PORT_ID = MAX_PORTS - 1
 OWN_CALLS_REFRESH_SEC = 60.0
+# EAX.25/DAMA seen on air (PLAN_PROTOKOLL P0; source SSID bits, PE1CHL EXTENDED.txt)
+DAMA_SLAVE_MIN_OBS = 5          # user decision P-13: 'DAMA slave' only as "likely" after >= 5 observations
+DAMA_MASTER_KEEP_S = 24 * 3600  # a station counts as DAMA master this long after its last master frame
+PROTO_KINDS = ('eax', 'dama_master', 'dama_slave')
 
 
 def base_call(call: str) -> str:
@@ -64,6 +68,11 @@ class MyHeard:
     axip_fail  = 0  # Fail Counter
     locator    = ''
     distance   = -1
+    # EAX.25/DAMA (PLAN_PROTOKOLL P0): time of the last frame with the hint, None = never
+    eax_seen          = None    # source SSID bits '01': frame of a modulo-128 connection
+    dama_master_seen  = None    # source SSID bits '10': sent by a DAMA master
+    dama_slave_n      = 0       # frames of this station to a known DAMA master
+    dama_slave_seen   = None
 
     def __init__(self):
         now = datetime.now()
@@ -510,6 +519,9 @@ class MHList:
         ent.h_byte_n += len(ax25_frame.get('ax25_raw', b'')) - payload_len
         if ax25_frame.get('ctl_flag', '') == 'REJ':
             ent.rej_n += 1
+        if not digi:
+            # the hints belong to the SENDER of the frame, not to a digi on the way
+            self._proto_hints(port_db, ent, ax25_frame, rx_time)
         # Routes
         ent.route = []  # Last Route
         last_digi = ''
@@ -551,6 +563,86 @@ class MHList:
             USER_DB.set_typ(call_str=digi, add_new=False, typ=CLI_TYP_DIGI)
         elif last_digi:
             self.process_frame(data, last_digi)
+
+    @staticmethod
+    def _is_dama_master(ent, now: datetime) -> bool:
+        seen = getattr(ent, 'dama_master_seen', None)
+        return bool(seen) and (now - seen).total_seconds() < DAMA_MASTER_KEEP_S
+
+    def _proto_hints(self, port_db: dict, ent, ax25_frame: dict, rx_time: datetime):
+        """ EAX/DAMA from the source SSID hints of the codec (conf keys 'eax'/'dama' exist only when the
+        reserved bits are '01' / '10'; '00' and '11' give none). DAMA slave: a station that is not a master
+        itself sends to a station known as master on this port (P-13: shown as likely from 5 frames). """
+        if 'eax' in ax25_frame:
+            ent.eax_seen = rx_time
+        if ax25_frame.get('dama'):
+            ent.dama_master_seen = rx_time
+            return
+        dest = port_db.get(ax25_frame.get('to_call_str', ''))
+        if dest is not None and dest is not ent and self._is_dama_master(dest, rx_time):
+            ent.dama_slave_n = int(getattr(ent, 'dama_slave_n', 0) or 0) + 1
+            ent.dama_slave_seen = rx_time
+
+    @staticmethod
+    def proto_flags(ent, now: datetime = None) -> dict:
+        """ EAX/DAMA state of one MH entry for GUI columns/CLI/situation picture:
+        eax_seen, dama_master_seen, dama_slave_seen (datetime or None), dama_master (still master:
+        master frame within 24 h), dama_slave_likely (>= DAMA_SLAVE_MIN_OBS frames to a master, not master) """
+        now = now or datetime.now()
+        master = MHList._is_dama_master(ent, now)
+        slave_n = int(getattr(ent, 'dama_slave_n', 0) or 0)
+        return dict(
+            eax_seen=getattr(ent, 'eax_seen', None),
+            dama_master_seen=getattr(ent, 'dama_master_seen', None),
+            dama_slave_seen=getattr(ent, 'dama_slave_seen', None),
+            dama_master=master,
+            dama_slave_n=slave_n,
+            dama_slave_likely=not master and slave_n >= DAMA_SLAVE_MIN_OBS,
+        )
+
+    @staticmethod
+    def proto_label(ent, now: datetime = None) -> str:
+        """ Short text for the MH column 'EAX/DAMA': 'EAX', 'DAMA-M', 'DAMA-S?' (likely slave), '' """
+        f = MHList.proto_flags(ent, now)
+        out = []
+        if f['eax_seen']:
+            out.append('EAX')
+        if f['dama_master']:
+            out.append('DAMA-M')
+        elif f['dama_slave_likely']:
+            out.append('DAMA-S?')
+        return ' '.join(out)
+
+    def get_proto_flags(self, call_str: str, port_id: int = -1):
+        """ proto_flags() of a call (first port that has it if port_id == -1), None if not heard """
+        ent = self.mh_get_data_fm_call(call_str, port_id)
+        return self.proto_flags(ent) if ent else None
+
+    def get_proto_stations(self, kind: str, port_id: int = -1, max_age_s: float = DAMA_MASTER_KEEP_S) -> list:
+        """
+        Situation picture: stations seen with EAX ('eax'), as DAMA master ('dama_master') or as likely
+        DAMA slave ('dama_slave') within max_age_s (None = any age), newest first.
+        Rows: dict(call, port_id, last_seen, distance, locator). Snapshot, safe from any thread.
+        """
+        if kind not in PROTO_KINDS:
+            raise ValueError(f'kind {kind}')
+        now = datetime.now()
+        att = dict(eax='eax_seen', dama_master='dama_master_seen', dama_slave='dama_slave_seen')[kind]
+        ports = [port_id] if port_id != -1 else list(self._MH_db.keys())
+        rows = []
+        for p in ports:
+            for call, ent in list(self._MH_db.get(p, {}).items()):
+                seen = getattr(ent, att, None)
+                if not seen:
+                    continue
+                if max_age_s is not None and (now - seen).total_seconds() > max_age_s:
+                    continue
+                if kind == 'dama_slave' and not self.proto_flags(ent, now)['dama_slave_likely']:
+                    continue
+                rows.append(dict(call=call, port_id=p, last_seen=seen,
+                                 distance=getattr(ent, 'distance', -1), locator=getattr(ent, 'locator', '')))
+        rows.sort(key=lambda r: r['last_seen'], reverse=True)
+        return rows
 
     #########################
     # Queries
@@ -618,6 +710,7 @@ class MHList:
             'dist': lambda e: str(e.distance),
             'pack': lambda e: str(e.pac_n),
             'rej': lambda e: str(e.rej_n),
+            'proto': lambda e: self.proto_label(e),
             'route': lambda e: str(e.route),
             'axip': lambda e: str(e.axip_add),
             'axipfail': lambda e: str(e.axip_fail),

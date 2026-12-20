@@ -20,6 +20,7 @@ OLD_FIELDS = (
     'cli_sidestop', 'last_conn', 'last_edit', 'max_pac', 'pac_len', 'prp_auto_login', 'prp_cli_esc_always',
     'prp_handshake_always', 'rights', 'routes', 'software_str', 'sys_pw', 'sys_pw_autologin', 'sys_pw_parm', 'sys_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
+    'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
 )
 
 
@@ -448,3 +449,36 @@ class UserDBCopySysopDataTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(all(hasattr(Client, f) for f in LOCAL_ONLY_FIELDS))
         for field in ('sys_pw_type', 'bbs_pw', 'bbs_pw_type'):          # BBS login (review R18 S-a)
             self.assertIn(field, LOCAL_ONLY_FIELDS)
+
+
+class UserDBLoginFieldsTest(TmpDataDirMixin, unittest.TestCase):
+    """ GUI/web login fields (DEV-Core §7.8, DEV-Web W1): saved and loaded, old files without them load with
+    the defaults, never public, never copied to other entries. Values invented. """
+
+    def test_saved_loaded_and_defaults(self):
+        db = _new_db()
+        ent = db.get_entry('MD1ABC', add_new=True)
+        old = db.get_entry('MD2ABC', add_new=True)
+        self.assertEqual((old.gui_role, old.web_state, old.web_pw_hash, old.web_pw_set), ('', '', None, ''))
+        ent.gui_role, ent.web_state, ent.web_pw_hash, ent.web_pw_set = 'viewer', 'pending', 'pbkdf2$x', '2026-12-20'
+        db.save_data()
+        db2 = _new_db()
+        ent2 = db2.get_entry('MD1ABC', add_new=False)
+        self.assertEqual((ent2.gui_role, ent2.web_state, ent2.web_pw_hash, ent2.web_pw_set),
+                         ('viewer', 'pending', 'pbkdf2$x', '2026-12-20'))
+
+    def test_private_and_local_only(self):
+        from UserDB.UserDBmain import LOCAL_ONLY_FIELDS
+        db = _new_db()
+        for field in ('gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set'):
+            self.assertIn(field, LOCAL_ONLY_FIELDS)
+            self.assertIn(field, db.not_public_vars)
+        sysop = db.get_entry('MD1ABC', add_new=True)
+        sysop.TYP, sysop.gui_role, sysop.web_pw_hash = 'SYSOP', 'admin', 'pbkdf2$x'
+        node = db.get_entry('MD1NOD', add_new=True)
+        node.TYP = 'NODE'
+        db.update_var_fm_dbentry('MD1ABC', 'MD1NOD')
+        self.assertEqual((node.gui_role, node.web_pw_hash), ('', None))
+        info = db.sysop_info('MD1ABC')
+        self.assertFalse({'gui_role', 'web_state', 'web_pw_hash', 'web_pw_set'} & set(info))
+

@@ -11,7 +11,7 @@ from unittest import mock
 
 from cfg import cfg_migrate
 from cfg import cfg_transfer as T
-from cfg.cfg_migrate import SCHEMA_KEY, migrate_main_cfg
+from cfg.cfg_migrate import SCHEMA_KEY, migrate_main_cfg, CFG_SCHEMA
 from cfg.constant import CFG_MAIN_data_file
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
@@ -88,7 +88,7 @@ class TestOldConfigRoundTrip(TmpDataDirMixin, unittest.TestCase):
     def test_fresh_start(self):
         cfg = Main_CFG()
         self.assertEqual(cfg.get_portGroup_CFG(), {})
-        self.assertEqual(cfg._config[SCHEMA_KEY], 2)
+        self.assertEqual(cfg._config[SCHEMA_KEY], CFG_SCHEMA)
 
     def test_getter_returns_a_copy(self):
         cfg = Main_CFG()
@@ -107,14 +107,14 @@ class TestBrokenEntries(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(config[SCHEMA_KEY], 1)                        # review R16 S5: not marked done
         migrate_main_cfg(config, backup=False)                         # next start: taken over
         self.assertEqual(sorted(config['portGroup_cfg']), [1, 3])
-        self.assertEqual(config[SCHEMA_KEY], 2)
+        self.assertEqual(config[SCHEMA_KEY], CFG_SCHEMA)
 
     def test_one_broken_old_entry_does_not_cost_the_others(self):
         config = {'dualPort_cfg': dict(OLD_DUAL, x=dict(primary_port_id=object())), SCHEMA_KEY: 1}
         with mock.patch('ax25.ax25_ports.port_group._int', side_effect=_int_or_fail):
             migrate_main_cfg(config, backup=False)
         self.assertEqual(sorted(config['portGroup_cfg']), [1, 3])
-        self.assertEqual(config[SCHEMA_KEY], 2)
+        self.assertEqual(config[SCHEMA_KEY], CFG_SCHEMA)
 
     def test_deleted_port_leaves_its_group(self):
         cfg = Main_CFG()

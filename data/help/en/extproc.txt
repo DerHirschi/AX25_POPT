@@ -1,0 +1,11 @@
+# PoPT CLI help (extproc, en) - lines <= 79 chars, see data/help/README.txt
+@short External programs (sysop)
+@syntax EXTPROC
+@syntax EXTPROC <name>
+@syntax EXTPROC START|STOP|RESTART <name>
+Without an argument: the external programs (e.g. Direwolf) with state,
+run time and restarts. With a name: only that program.
+START, STOP and RESTART switch a program by its name. The answer comes at
+once; the next EXTPROC shows the result.
+Paths, arguments and autostart cannot be changed here.
+Only after the sysop login (SYS).

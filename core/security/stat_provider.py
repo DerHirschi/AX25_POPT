@@ -25,8 +25,10 @@ TOP_EVENTS_SECONDS = 0.15   # s: and at most this long, the hub thread must not 
 RES = ['hour', 'day']
 GROUP_METRICS = tuple(f'ev_{g}' for g in GROUP_IDS + ('other',))
 HOUR_COUNTERS = ('bans', 'unbans', 'alerts', 'banned_hits', 'tx_blocked')
+AUDIT_LIMIT = 20000         # audit records read at most per query (the archive keeps 20000 a day at most)
 SERVICE_LABEL = {'axip': 'AXIP', 'mcast': 'MCast', 'telnet': 'Telnet', 'tnc_emu': 'TNC-EMU', 'pipe': 'Pipe',
-                 'sys_login': 'SYS login', 'prp': 'PRP', 'cli': 'CLI', 'ax25': 'AX.25'}
+                 'sys_login': 'SYS login', 'prp': 'PRP', 'cli': 'CLI', 'ax25': 'AX.25', 'web_bbs': 'BBS web',
+                 'web_sys': 'System web', 'bbs_login': 'BBS login', 'meshtastic': 'Meshtastic'}
 
 
 def _label(service: str) -> str:
@@ -94,6 +96,8 @@ class SecurityStatProvider(StatProvider):
                   'tx_blocked': 'TX blocked'}
         mets += [MetricDef(m, f'stat_m_sec_{m}', 'count', 'counter', None, list(RES), cli_label=labels[m],
                            public=False) for m in HOUR_COUNTERS]
+        mets.append(MetricDef('audit', 'stat_m_sec_audit', 'count', 'counter', 'service', list(RES), cli_label='Audit',
+                              public=False))
         return mets
 
     def tables(self):
@@ -130,6 +134,22 @@ class SecurityStatProvider(StatProvider):
                 ColumnDef('tx', 'stat_c_sec_tx', 'bytes', cli_label='TX'),
                 ColumnDef('packets', 'stat_c_sec_packets', 'count', cli_label='Packets'),
             ], default_sort='rx', public=False),
+            # audit channel (A5): what users did in the admin parts (web admin, PRP, CLI sysop). Calls are
+            # shown - it is the sysop's own record; hosts only masked, details never (no secrets in them anyway)
+            TableDef('audit', 'stat_t_sec_audit', [
+                ColumnDef('time', 'stat_c_sec_time', 'text', cli_label='Time'),
+                ColumnDef('service', 'stat_c_sec_service', 'text', cli_label='Service'),
+                ColumnDef('action', 'stat_c_sec_action', 'text', cli_label='Action'),
+                ColumnDef('call', 'stat_c_sec_call', 'text', cli_label='Call'),
+                ColumnDef('host', 'stat_c_sec_host', 'text', cli_label='Host'),
+            ], default_sort='time', entity_type='service', public=False),
+            # calls that wait after failed logins (login_guard, L25) - state now
+            TableDef('login_waits', 'stat_t_sec_login_waits', [
+                ColumnDef('call', 'stat_c_sec_call', 'text', cli_label='Call'),
+                ColumnDef('service', 'stat_c_sec_service', 'text', cli_label='Service'),
+                ColumnDef('fails', 'stat_c_sec_fails', 'count', cli_label='Fails'),
+                ColumnDef('left', 'stat_c_sec_left', 's', cli_label='Left'),
+            ], default_sort='left', public=False),
         ]
 
     def views(self):
@@ -156,6 +176,11 @@ class SecurityStatProvider(StatProvider):
             ViewDef('profile', 'stat_v_sec_profile', [
                 PanelDef('heatmap', ['events'], {'x': 'hour', 'y': 'weekday'}),
             ]),
+            ViewDef('audit', 'stat_v_sec_audit', [
+                PanelDef('bar', ['audit'], {'by_entity': True}),
+                PanelDef('table', ['audit']),
+                PanelDef('table', ['login_waits']),
+            ]),
         ]
 
     # ---------------------------------------------------------------- data
@@ -177,10 +202,20 @@ class SecurityStatProvider(StatProvider):
                     ent[0] += num
         return out
 
+    def _audit(self, start: float, end: float) -> list:
+        """ Audit records in [start, end), oldest first (file read: hub thread only). """
+        sec = self._sec()
+        if sec is None:
+            return []
+        return sec.load_archive('audit', start, end, None, AUDIT_LIMIT)
+
     def entities(self, entity_type='service', start=0.0, end=0.0):
         if entity_type != 'service':
             return []
         counts = self._service_counts(self._hours(start, end or self._clock()))
+        for rec in self._audit(start, end or self._clock()):            # services known only from the audit
+            counts.setdefault(rec.get('service') or '', [0, 0])
+        counts.pop('', None)
         order = sorted(counts.items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0]))
         return [Entity(service, _label(service)) for service, _n in order]
 
@@ -216,11 +251,17 @@ class SecurityStatProvider(StatProvider):
                     add('events', service, idx, num)
             for metric in HOUR_COUNTERS:
                 add(metric, None, idx, hour.get(metric, 0) or 0)
+        if 'audit' in query.metric_ids:
+            for rec in self._audit(query.start, query.end):
+                idx = index.get(bucket_of(datetime.fromtimestamp(rec.get('t', 0)), res))
+                service = rec.get('service') or ''
+                if idx is not None and (not wanted or service in wanted):
+                    add('audit', service, idx, 1)
         # quiet hours are not archived (0); before the oldest archived hour there is no data (None)
         oldest = self.coverage().get('hour')
         known = [oldest is not None and b + bucket_seconds(b, res) > oldest for b in buckets]
         for metric in query.metric_ids:
-            if metric in ('events', 'connects'):
+            if metric in ('events', 'connects', 'audit'):
                 entities = sorted(wanted) if wanted else sorted({e for m, e in sums if m == metric})
                 for entity in entities:
                     vals = sums.get((metric, entity), [0.0] * len(buckets))
@@ -265,6 +306,23 @@ class SecurityStatProvider(StatProvider):
             return Table('services', rows[:limit], total=total)
         if table_id == 'top_hosts':
             return self._top_hosts(start, end, limit)
+        if table_id == 'audit':
+            rows = []
+            for rec in reversed(self._audit(start, end)):                       # newest first
+                service = rec.get('service') or ''
+                if entity_ids and service not in entity_ids:
+                    continue
+                rows.append([datetime.fromtimestamp(rec.get('t', 0)).strftime('%Y-%m-%d %H:%M:%S'), _label(service),
+                             rec.get('action') or '', rec.get('call') or '',
+                             mask_host(rec.get('ip')) if rec.get('ip') else ''])
+            return Table('audit', rows[:limit], total=[f'Total {len(rows)}', '', '', '', ''])
+        if table_id == 'login_waits':
+            if not self._is_now(end):
+                return None
+            rows = [[w.get('call', ''), _label(w.get('service', '')), int(w.get('fails', 0)),
+                     float(w.get('left', 0.0))] for w in self._snap().get('login_waits') or []]
+            rows.sort(key=lambda r: -r[3])
+            return Table('login_waits', rows[:limit], total=[f'Total {len(rows)}', '', sum(r[2] for r in rows), None])
         if table_id == 'ban_rules':
             counts = {}
             for rec in self._actions(start, end, ('ban',)):
@@ -384,6 +442,7 @@ class SecurityStatProvider(StatProvider):
                              if self._split(k)[1] not in NOT_COUNTED),
             'alerts_1h': sum(h.get('alerts', 0) or 0 for h in last),
             'per_service': lines,
+            'login_waits': len(snap.get('login_waits') or []),
         }
         kpis = [Kpi('bans_active', 'stat_k_sec_bans_active', float(bans_active), 'count', cli_label='Bans',
                     public=False)]

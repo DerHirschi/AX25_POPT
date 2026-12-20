@@ -1,3 +1,4 @@
+import socket
 import time
 from collections import deque
 from types import MappingProxyType
@@ -8,6 +9,7 @@ from cfg.log_helpers import mask_host
 from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
+from ax25aprs.aprs_mon_stats import APRSmonStats
 from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
@@ -49,6 +51,10 @@ class APRSmain(object):
         self._i_gate            = APRSiGate(self, port_handler)
         """ DIGI """
         self._digi              = APRSDigiPeater(self)
+        """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
+        self.mon_stats          = APRSmonStats()
+        self._digi.decisions.listener   = lambda code: self.mon_stats.add_decision('digi', code)
+        self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
         self._tx_count          = RateCounter(max_window=60, bucket=5)
@@ -293,15 +299,24 @@ class APRSmain(object):
 
     def ais_close(self):
         logger.info("APRS-IS: close")
-        if self._ais is not None:
+        ais = self._ais     # one read: other threads may set it to None meanwhile
+        if ais is not None:
             self._ais_closing = True
             self.loop_is_running = False
             try:
-                self._ais.sendall(" ")
-            except aprslib.ConnectionError:
+                ais.sendall(" ")
+            except Exception:       # aprslib.ConnectionError or a socket error: closing anyway
                 pass
-            self._ais.close()
-            #self.save_conf_to_file()
+            # The consumer thread (ais_rx_task) waits in aprslib's select() without a timeout;
+            # close() alone does not wake it on Linux (shutdown hang 30 s). shutdown() does:
+            # recv() returns b'', aprslib raises ConnectionDrop and the consumer returns.
+            sock = getattr(ais, 'sock', None)
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            ais.close()
 
     def callback(self, packet):
         """ RX fm APRS-Server"""
@@ -328,7 +343,10 @@ class APRSmain(object):
     # RX
     def aprs_ax25frame_rx(self, port_id, ax25frame_conf):
         """ RX fm AX25Frame (HF/AXIP) """
-        aprs_pack = parse_aprs_fm_ax25frame(ax25frame_conf)
+        aprs_pack = parse_aprs_fm_ax25frame(
+            ax25frame_conf,
+            on_error=lambda raw, err: self.mon_stats.add_parse_error(raw, err, port_id,
+                                                                     pid_hex=ax25frame_conf.get('pid_hex')))
         if not aprs_pack:
             return
         self._rx_count.add()
@@ -359,6 +377,7 @@ class APRSmain(object):
     def _aprs_process_rx(self, aprs_pack):
         if not aprs_pack:
             return False
+        self.mon_stats.add_packet(aprs_pack)
         aprs_pack['locator']  = self._get_loc(aprs_pack)
         aprs_pack['distance'] = self._get_loc_dist(aprs_pack.get('locator', ''))
         self.ais_rx_buff.append(aprs_pack)
@@ -614,6 +633,15 @@ class APRSmain(object):
 
     def get_digi_mon(self):
         return self._digi.get_digi_mon_buf()
+
+    def get_decisions(self, raw: str) -> dict:
+        """ G4 (display only): what the own IGate / digi decided for this RAW, oldest first:
+        {'igate': [(epoch, code, detail), ...], 'digi': [...]} """
+        out = {}
+        for name, obj in (('igate', self._i_gate), ('digi', self._digi)):
+            log = getattr(obj, 'decisions', None)
+            out[name] = log.get(raw) if log is not None else []
+        return out
     ############################################
     # GUI
     def gui_add_igate_mon_pack(self, aprs_pack: dict):

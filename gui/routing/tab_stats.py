@@ -8,16 +8,15 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-import numpy
 from matplotlib.figure import Figure
 
 from cfg.popt_config import POPT_CFG
 from core.routing import history_stats as hs
 from core.routing.history import load_history
 from fnc.str_fnc import get_strTab
-from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
+from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, palette, theme_background, is_dark, fmt_bytes
-from gui.guiToplevelBase import theme_mpl_toolbar
 
 RANGES = (1, 7, 30, 90)
 VIEWS = ('timeline', 'profile', 'heatmap')
@@ -73,9 +72,9 @@ class StatsTab(ttk.Frame):
         self._ax = self._fig.add_subplot(111)
         self._canvas = FigureCanvasTkAgg(self._fig, master=chart)
         self._canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-        self._toolbar = NavigationToolbar2Tk(self._canvas, chart, pack_toolbar=False)
-        self._toolbar.pack(side=tk.BOTTOM, fill=tk.X)
-        theme_mpl_toolbar(self._toolbar)        # GUI-64: tk widgets, not styled by ttk
+        self._toolbar = CompactToolbar(self._canvas, chart, buttons=('home', 'back', 'pan', 'zoom', 'save'),
+                                       save_name='routing')     # PRIO 24: small ttk toolbar
+        self._toolbar.pack(side=tk.BOTTOM, anchor=tk.E)
         self._colorbar = None
         events = ttk.Frame(pane)
         filt = ttk.Frame(events)
@@ -198,7 +197,8 @@ class StatsTab(ttk.Frame):
             ax.set_ylabel(s('rt_stats_mean_per_hour'))
         else:
             days, matrix = hs.heatmap(hours, metric, link)
-            data = numpy.array([[numpy.nan if v is None else v for v in row] for row in matrix], dtype=float)
+            # no numpy needed: imshow masks NaN in a plain list (PRIO 26 U5)
+            data = [[float('nan') if v is None else float(v) for v in row] for row in matrix]
             image = ax.imshow(data, aspect='auto', cmap='magma' if is_dark(self) else 'YlOrRd',
                               interpolation='nearest')
             ax.set_xticks(range(0, 24, 2))

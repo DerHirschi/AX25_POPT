@@ -9,7 +9,7 @@ never ran in the suite. At the end of such a module:
 builds one ``unittest.TestCase`` with a method per ``test_*`` function. Parameters are filled by name:
 
 * ``tmp_path``    – ``pathlib.Path`` of a fresh temporary directory, removed after the test
-* ``monkeypatch`` – ``MonkeyPatch`` (``setattr``), undone after the test
+* ``monkeypatch`` – ``MonkeyPatch`` (``setattr``, ``setitem``, ``setenv``/``delenv``), undone after the test
 * ``request``     – object with ``node.name`` = name of the test function
 * any name in ``fixtures`` – a function (parameters resolved the same way); a generator function is
   set up up to its ``yield`` (the yielded value is passed) and finished after the test.
@@ -18,7 +18,9 @@ builds one ``unittest.TestCase`` with a method per ``test_*`` function. Paramete
 ``unittest.SkipTest``. Plain ``assert`` statements fail the test as usual.
 """
 import functools
+import importlib
 import inspect
+import os
 import pathlib
 import shutil
 import tempfile
@@ -28,26 +30,61 @@ _NOTSET = object()
 
 
 class MonkeyPatch:
-    """ Minimal monkeypatch: setattr with undo (class attributes keep their descriptor, e.g. staticmethod) """
+    """ Minimal monkeypatch with undo: setattr (also 'pkg.mod.attr' form), setitem, setenv/delenv """
 
     def __init__(self):
         self._undo = []
 
-    def setattr(self, target, name, value):
+    def setattr(self, target, name, value=_NOTSET):
+        if isinstance(target, str):                     # setattr('pkg.mod.attr', value)
+            if value is not _NOTSET:
+                raise TypeError('string target: setattr("pkg.mod.attr", value)')
+            value = name
+            mod_name, name = target.rsplit('.', 1)
+            target = _resolve(mod_name)
         if inspect.isclass(target):
-            old = target.__dict__.get(name, _NOTSET)
+            old = target.__dict__.get(name, _NOTSET)     # keeps the descriptor (staticmethod ...)
         else:
-            old = getattr(target, name, _NOTSET)
-        self._undo.append((target, name, old))
+            # Only what the instance itself holds; an inherited (class) attribute is removed again on undo,
+            # not copied into the instance
+            old = vars(target).get(name, _NOTSET) if hasattr(target, '__dict__') else getattr(target, name, _NOTSET)
+        self._undo.append(lambda: delattr(target, name) if old is _NOTSET else setattr(target, name, old))
         setattr(target, name, value)
+
+    def setitem(self, mapping, key, value):
+        old = mapping.get(key, _NOTSET) if hasattr(mapping, 'get') else _NOTSET
+        self._undo.append(lambda: mapping.pop(key, None) if old is _NOTSET else mapping.__setitem__(key, old))
+        mapping[key] = value
+
+    def setenv(self, name, value):
+        self.setitem(os.environ, name, str(value))
+
+    def delenv(self, name, raising=True):
+        if name not in os.environ:
+            if raising:
+                raise KeyError(name)
+            return
+        old = os.environ[name]
+        self._undo.append(lambda: os.environ.__setitem__(name, old))
+        del os.environ[name]
 
     def undo(self):
         while self._undo:
-            target, name, old = self._undo.pop()
-            if old is _NOTSET:
-                delattr(target, name)
-            else:
-                setattr(target, name, old)
+            self._undo.pop()()
+
+
+def _resolve(dotted: str):
+    """ 'pkg.mod' or 'pkg.mod.Class' -> object """
+    parts = dotted.split('.')
+    for i in range(len(parts), 0, -1):
+        try:
+            obj = importlib.import_module('.'.join(parts[:i]))
+        except ImportError:
+            continue
+        for attr in parts[i:]:
+            obj = getattr(obj, attr)
+        return obj
+    raise ImportError(dotted)
 
 
 class _Request:

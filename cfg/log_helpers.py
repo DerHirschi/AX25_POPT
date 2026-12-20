@@ -91,14 +91,38 @@ _host_key = None
 _host_key_lock = threading.Lock()
 
 
+def _replace_short_key(path: str) -> bytes:
+    """ Empty/short key file (crash while writing, truncated copy): write a new key in its place (0600,
+        atomic). Masks change once, a WARNING says so; without this every start would get a new key. """
+    key = secrets.token_bytes(32)
+    tmp = f'{path}.{os.getpid()}.tmp'
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'wb') as file:
+            file.write(key)
+        os.replace(tmp, path)
+        logging.getLogger('PoPT').warning('Host mask: key file was empty or too short, new key written '
+                                          '(masked hosts change once)')
+    except OSError as ex:
+        logging.getLogger('PoPT').warning(f'Host mask: key file too short and not writable '
+                                          f'({ex.__class__.__name__}), masks change after a restart')
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return key
+
+
 def _load_host_key(path: str) -> bytes:
-    """ Key from path; created (0600, exclusive) when missing. Unusable folder: a key for this run only. """
+    """ Key from path; created (0600, exclusive) when missing, replaced when empty or too short.
+        Unusable folder: a key for this run only (WARNING). """
     for _attempt in range(2):
         try:
             with open(path, 'rb') as file:
                 key = file.read()
             if len(key) >= 16:
                 return key
+            return _replace_short_key(path)
         except FileNotFoundError:
             pass
         except OSError as ex:

@@ -74,16 +74,23 @@ class ConverseCLI(DefaultCLI):
     def _cmd_help(self):
         return self._engine_cmd(b'/help')
 
+    def _sysop_login(self) -> bool:
+        """ Converse operator rights only for a node sysop logged in with SYS (TNN issyso()).
+        is_sysop_auth is a property and also covers the routing right (DEV-CLI/DEV-Rechte):
+        not for the converse. is_sysop_login (DEV-CLI) when present, else the SYS login itself. """
+        try:
+            if hasattr(type(self), 'is_sysop_login'):
+                return self.is_sysop_login is True
+            return getattr(self._BaycomAuth_srv, 'is_auth', False) is True
+        except Exception:
+            return False
+
     def _add_to_converse(self):
         """ Login; refused (e.g. double login) -> back to the previous CLI """
-        try:
-            sysop = bool(self.is_sysop_auth())
-        except Exception:
-            sysop = False
         ok = self._converse.add_participant(self._connection,
                                             channel=self._login_ch,
                                             encoding=self.cli_encoding[0],
-                                            sysop=sysop)
+                                            sysop=self._sysop_login())
         if ok is False:
             self._leave_converse(logout=False)
 
@@ -121,15 +128,19 @@ class ConverseCLI(DefaultCLI):
 
     ######################################
     def _s0(self):  # C-Text
+        # ====== Blocked station: out of the converse, state 5 (no input runs), disconnect
+        # (L12, review R19 MUSS 2)
+        if self.is_blocked_incoming():
+            self.change_cli_state(5)
+            self._remove_fm_converse()
+            self._crone_state_index = 100  # Quit State
+            return ''
         #self._state_index = 1
         self.change_cli_state(1)
         #ret = self._send_sw_id()
         ret = "\r*** Looking up Converse-Mode\r"
 
         self.send_output(ret, env_vars=True)
-        # ====== No Remote Access = Disco ....
-        #if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
-        #    self._crone_state_index = 100  # Quit State
         return ''
 
     def _s1(self):

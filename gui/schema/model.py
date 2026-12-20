@@ -19,6 +19,7 @@ inputs = {
   'security_state': (text, 'ok'|'busy'|'off'|'down'),   # system_state() of DEV-Security, optional
   'local': {'stations': int, 'open': int},
   'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)]},   # digi_snapshot() of DEV-AX25, summed
+  'rx_echo': {'on': bool, 'rules': [(src_port, dst_port, calls tuple)]},  # PortManager.rx_echo (PRIO 31)
   'telnet': [{'call', 'since', 'rx', 'tx'}],
   'mcast': mcast_snapshot() dict (DEV-Multicast),
   'aprs': {'igate': 'off'|'connecting'|'up', 'rf_to_is': bool, 'is_to_rf': bool,   # I-Gate directions
@@ -45,6 +46,7 @@ STAGES = {
     'host':     (2, 2),
     'router':   (2, 0),
     'digi':     (1, 0),
+    'rx_echo':  (1, 1),         # PRIO 31: beside the digi, its own lines from source to target port
     'security': (3, 1),
     'local':    (3, 3),
     'bbs':      (1, 4),
@@ -194,7 +196,8 @@ def port_side(typ: str) -> str:
 def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[str], str] = lambda k: k) -> SchemaView:
     ts = float(inputs.get('ts') or 0.0)
     view = SchemaView(ts)
-    for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'digi', 'telnet', 'mcast', 'aprs', 'bbs'):
+    for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'digi', 'rx_echo', 'telnet', 'mcast',
+                'aprs', 'bbs'):
         view.sources[src] = 'none' if inputs.get(src) is None else 'ok'
 
     # ---- stages
@@ -204,6 +207,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _router(view.nodes['router'], inputs.get('router'), tr)
     _local(view.nodes['local'], inputs.get('local'), tr)
     _digi(view.nodes['digi'], inputs.get('digi'), tr)
+    _rx_echo(view.nodes['rx_echo'], inputs.get('rx_echo'), tr)
     _bbs(view.nodes['bbs'], inputs.get('bbs'), tr)
     _aprs(view.nodes['aprs'], inputs.get('aprs'), tr)
 
@@ -262,6 +266,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     for p in ports or []:
         if p.get('digi') and f"port:{p.get('id')}" in view.nodes:
             view.edges.append(SchemaEdge(f"port:{p.get('id')}", 'digi', 'AX.25'))
+    view.edges += rx_echo_edges(inputs.get('rx_echo'), view.nodes)
     for a, b, proto in (('security', 'host', ''), ('router', 'host', 'L3/L4'), ('digi', 'host', ''),
                         ('host', 'local', 'LL'), ('host', 'bbs', 'FWD'), ('host', 'cli', ''), ('host', 'aprs', '')):
         view.edges.append(SchemaEdge(a, b, proto))
@@ -324,6 +329,36 @@ def _digi(node: SchemaNode, d: Optional[dict], tr):
         src_port, dst_port = route[0], route[1]
         node.lines.append(f"P{src_port}→{'?' if dst_port is None else 'P' + str(dst_port)}")
     node.state = ACTIVE if active else OK
+
+
+def _rx_echo(node: SchemaNode, d: Optional[dict], tr):
+    """RX-Echo (PRIO 31): switch, number of rules, the first two rules; every rule with its calls in the
+    detail panel ('all' without a call filter)."""
+    if _nodata(node, d, tr):
+        return
+    rules = list(d.get('rules') or [])
+    node.lines = [tr('sy_on') if d.get('on') else tr('sy_off'), f"{tr('sy_rules')} {len(rules)}"]
+    node.lines += [f"P{src}→P{dst}" for src, dst, _calls in rules[:2]]
+    node.notes = [f"P{src} → P{dst}: {', '.join(calls) if calls else tr('sy_all')}" for src, dst, calls in rules]
+    node.state = OK if d.get('on') else OFF
+
+
+def rx_echo_edges(d: Optional[dict], nodes: Dict[str, SchemaNode]) -> List[SchemaEdge]:
+    """One line per port box that takes part in a rule: source ports point to the echo box, target ports get
+    the arrow from it, a port that is both has arrows both ways. Folded ports ('+n') get no line, and neither
+    do ports on the IP side (AXIP): their line would cross the security box - the rule stays in the box text."""
+    roles: Dict[str, set] = {}
+    for src, dst, _calls in list((d or {}).get('rules') or []):
+        roles.setdefault(f'port:{src}', set()).add('src')
+        roles.setdefault(f'port:{dst}', set()).add('dst')
+    edges = []
+    for nid in sorted(roles):
+        if nid not in nodes or getattr(nodes[nid], 'side', '') != 'radio':
+            continue
+        edge = SchemaEdge(nid, 'rx_echo', '')     # no label: the box says it, the port side is crowded
+        edge.arrow = 'both' if len(roles[nid]) == 2 else ('last' if 'src' in roles[nid] else 'first')
+        edges.append(edge)
+    return edges
 
 
 def _bbs(node: SchemaNode, b: Optional[dict], tr):

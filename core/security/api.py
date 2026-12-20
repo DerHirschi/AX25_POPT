@@ -13,6 +13,8 @@ Service side (port and server threads – all calls are non-blocking):
     sec.check_data('tnc_emu', ip, first_bytes, expect='kiss', port_id=2) -> bool  False = foreign protocol
     sec.report('axip', ip, 'crc_error', port_id=3, detail='...')
     sec.count('axip', ip, rx=123, port_id=3)          # or tx=..., packets=n
+    sec.audit('web_sys', 'cfg_set', call='MD1ABC', ip=ip, path='security.rules')   # audit channel (A5)
+    sec.login_wait('prp', call) -> float   seconds before the next login attempt may be checked (L25)
 
 Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
@@ -55,11 +57,20 @@ class NullSecurity:
     def is_protected(self, ip) -> bool:
         return False
 
+    def is_trusted_proxy(self, service, ip) -> bool:
+        return False
+
     def report(self, *args, **kwargs):
         pass
 
     def count(self, *args, **kwargs):
         pass
+
+    def audit(self, *args, **kwargs):
+        pass
+
+    def login_wait(self, service, call) -> float:
+        return 0.0
 
     def call_state(self, port_id, call) -> int:
         return 0
@@ -97,6 +108,8 @@ class SecurityAPI:
         self.allow_tx = engine.allow_tx
         self.report = engine.report
         self.count = engine.count
+        self.audit = engine.audit
+        self.login_wait = engine.login_wait
         self.is_whitelisted = engine.is_whitelisted
         self.accept = engine.accept
         self.check_data = engine.check_data
@@ -121,6 +134,9 @@ class SecurityAPI:
 
     def is_protected(self, ip) -> bool:
         return self._engine.is_protected(ip)
+
+    def is_trusted_proxy(self, service, ip) -> bool:
+        return self._engine.is_trusted_proxy(service, ip)
 
     def call_state(self, port_id, call) -> int:
         return self._engine.calls.state(port_id, call)

@@ -26,6 +26,13 @@ class GuiUtilities:
         self._guiChannels = gui_root_cl.guiChannels
         self._toplevelMng = gui_root_cl.toplevel_manager
 
+    def _open_port_wizard(self):
+        """ Settings > Port assistant (DEV-Wizard W2); imported late, the menu must not break without it. """
+        try:
+            from gui.wizard.port_app import open_port_wizard
+            open_port_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Port wizard: {ex!r}', exc_info=True)
 
     # ===================================
     # Main Menu Bar
@@ -123,6 +130,8 @@ class GuiUtilities:
         MenuTools.add_command(label='Dual-Port Monitor',
                               command=lambda: self._toplevelMng.open_window('dualPort_monitor'),
                               underline=0)
+        MenuTools.add_command(label=self._getTabStr('mesh_chat'),                     # mesh console (Meshtastic)
+                              command=lambda: self._toplevelMng.open_window('mesh_chat'))
         MenuTools.add_separator()
         MenuTools.add_command(label=self._getTabStr('right_level_editor'),
                               command=lambda: self._toplevelMng.open_window('right_level_editor'),
@@ -150,6 +159,9 @@ class GuiUtilities:
 
         MenuSettings.add_command(label=self._getTabStr('settings'),
                                  command=lambda: self._toplevelMng.open_settings_window('all_sett'),
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_pw_menu'),
+                                 command=self._open_port_wizard,
                                  underline=0)
         MenuSettings.add_separator()
 

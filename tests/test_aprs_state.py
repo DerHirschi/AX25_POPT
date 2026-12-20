@@ -118,18 +118,18 @@ class TestAprsState(unittest.TestCase):
 
     def test_counters(self):
         self.main._ais = FakeIS()
-        # gated RF -> IS (digipeated by another station) and digipeated by us (WIDE1-1)
+        # gated RF -> IS: digipeated by another station, and (N59) the one heard directly; digipeated by us
         self.main.aprs_ax25frame_rx(0, ax25_conf('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], POS))
         self.main.aprs_ax25frame_rx(0, ax25_conf('MD2BBB', 'APDR16', ['WIDE1-1'], POS))
         self.main.callback(aprslib.parse('MD5ZZZ>APRS,TCPIP*,qAC,T2TEST:' + POS))
         state = self.main.aprs_state()
         self.assertEqual(state['rx_per_min'], 3)
-        self.assertEqual((state['rf_to_is_10min'], state['rf_to_is_pkts']), (1, 1))
+        self.assertEqual((state['rf_to_is_10min'], state['rf_to_is_pkts']), (2, 2))
         self.assertEqual((state['is_to_rf_10min'], state['is_to_rf_pkts']), (0, 0))
-        # one line to IS + both frames digipeated on RF (WIDE2-1 after a used digi, WIDE1-1)
-        self.assertEqual(len(self.main._ais.lines), 1)
+        # two lines to IS + both frames digipeated on RF (WIDE2-1 after a used digi, WIDE1-1)
+        self.assertEqual(len(self.main._ais.lines), 2)
         self.assertEqual(len(self.handler.ports[0].sent), 2)
-        self.assertEqual(state['tx_per_min'], 3)
+        self.assertEqual(state['tx_per_min'], 4)                     # 2 lines to IS + 2 frames on RF
 
     def test_failed_is_send_not_counted(self):
         class BrokenIS(FakeIS):
