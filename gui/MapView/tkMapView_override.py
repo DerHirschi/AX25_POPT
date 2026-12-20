@@ -1,4 +1,4 @@
-"""TkinterMapView with own tile threads (OSM user agent, tile cache, pre-cache).
+"""TkinterMapView with own tile threads (OSM user agent, tile cache, pre-cache, disk cache tile_disk_cache.py).
 
 Thread rules (DEV-GUI 2026-12-19):
 * The worker and pre-cache threads only download tiles as PIL images. ImageTk.PhotoImage objects
@@ -12,15 +12,16 @@ import threading
 import time
 from collections import deque
 from tkintermapview import TkinterMapView
-import requests
 from PIL import Image, ImageTk
 from io import BytesIO
 
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
+from gui.MapView.tile_disk_cache import shared_cache
 
 TILE_WORKERS = 15                   # parallel tile downloads (Erhöht auf 15 für bessere Zoom-Performance)
 PRE_CACHE_PAUSE = 0.2               # s between pre-cache rounds
+USER_AGENT = "PoPT/2.x (AX25 Packet Terminal; https://github.com/DerHirschi/AX25_POPT; contact: cb0saw@e-mail.de)"
 
 
 class SafeTkinterMapView(TkinterMapView):
@@ -100,37 +101,30 @@ class SafeTkinterMapView(TkinterMapView):
             except Exception as e:
                 log_throttled(logger, logging.WARNING, 'map_tile_cache', f"Map: tile cache read failed: {e!r}")
 
-        # Online-Request mit korrektem User-Agent
+        # Disk cache, then server (OSM Tile Usage Policy: identifying User-Agent, cache >= 7 days)
         try:
-            url = self.tile_server.replace("{x}", str(x)).replace("{y}", str(y)).replace("{z}", str(zoom))
-
-            headers = {
-                "User-Agent": "PoPT/2.x (AX25 Packet Terminal; https://github.com/DerHirschi/AX25_POPT; contact: cb0saw@e-mail.de)"
-            }
-
-            response = requests.get(url, stream=True, headers=headers, timeout=10)
-            response.raise_for_status()
-
-            image = Image.open(response.raw)
+            cache = shared_cache()
+            data = cache.get(self.tile_server, zoom, x, y, USER_AGENT)
+            if data is None or not self.running:
+                return None
+            image = Image.open(BytesIO(data))
 
             # Overlay falls gesetzt
             if self.overlay_tile_server is not None:
-                overlay_url = self.overlay_tile_server.replace("{x}", str(x)).replace("{y}", str(y)).replace("{z}",
-                                                                                                             str(zoom))
-                overlay_resp = requests.get(overlay_url, stream=True, headers=headers, timeout=10)
-                if overlay_resp.status_code == 200:
-                    image_overlay = Image.open(overlay_resp.raw).convert("RGBA")
+                overlay = cache.get(self.overlay_tile_server, zoom, x, y, USER_AGENT)
+                if overlay is not None:
+                    image_overlay = Image.open(BytesIO(overlay)).convert("RGBA")
                     image = image.convert("RGBA")
                     if image_overlay.size != (self.tile_size, self.tile_size):
                         image_overlay = image_overlay.resize((self.tile_size, self.tile_size), Image.LANCZOS)
                     image.paste(image_overlay, (0, 0), image_overlay)
 
             if self.running:
-                image.load()                    # read the data now (stream), not later in the Tk thread
+                image.load()                    # decode now, not later in the Tk thread
                 return image
 
         except Exception as e:
-            # tile server/network: not our error; many tiles fail at once -> one line per minute
+            # broken tile data: one line per minute
             log_throttled(logger, logging.WARNING, 'map_tile_request', f"Map: tile request failed: {e}")
 
         return None
