@@ -168,6 +168,17 @@ def theme_scrolled_text(text) -> None:
         logger.debug(f"theme_scrolled_text: {ex}")
 
 
+def option_pixels(widget, option: str) -> int:
+    """ A screen distance option (highlightthickness, borderwidth, pady, ...) in pixels.
+    GUI-80: on older Tk (Debian 12, Pi OS) cget() returns a Tcl_Obj there, and int() of it raises a TypeError;
+    winfo_pixels also takes '2p' / '0.5c'. Unreadable values count as 0. """
+    try:
+        value = widget.cget(option)
+        return int(widget.winfo_pixels(str(value))) if str(value).strip() else 0
+    except (tk.TclError, TypeError, ValueError):
+        return 0
+
+
 def theme_mismatches(win) -> list:
     """
     tk containers in ``win`` (and below) whose background differs from the theme, and tk widgets with a
@@ -189,7 +200,7 @@ def theme_mismatches(win) -> list:
         cls = w.winfo_class()
         opts = w.keys()
         own = str(w.cget('background')) if cls in THEMED_CONTAINERS else ''
-        ht = int(w.cget('highlightthickness') or 0) if 'highlightthickness' in opts else 0
+        ht = option_pixels(w, 'highlightthickness') if 'highlightthickness' in opts else 0
         hl_bg = str(w.cget('highlightbackground')) if ht and 'highlightbackground' in opts else ''
         if getattr(w, 'popt_separator', False):
             return
