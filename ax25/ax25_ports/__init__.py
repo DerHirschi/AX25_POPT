@@ -5,6 +5,7 @@ from .ax25Port_AXIP import AXIP
 from .ax25Port_KISS import KissTCP, KISSSerial
 from .ax25Port_TNC_EMU import TNC_EMU_TCP_SRV, TNC_EMU_TCP_CL
 from .ax25Port_Telnet import TelnetPort
+from .ax25Port_Meshtastic import MeshtasticPort
 
 AX25DeviceTAB = {
             'KISSTCP': KissTCP,
@@ -15,6 +16,7 @@ AX25DeviceTAB = {
             'TNC-EMU-TCP-CL': TNC_EMU_TCP_CL,
             'AGWPE-TCP': AGWPE_TCP,
             'TELNET': TelnetPort,
+            'MESHTASTIC': MeshtasticPort,   # optional package 'meshtastic' (DEV-Meshtastic)
         }
 if not is_linux() or is_macos():
     del AX25DeviceTAB['AX25KERNEL']

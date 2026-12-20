@@ -1,0 +1,297 @@
+"""
+Common base of the mesh ports (LoRa mesh networks: Meshtastic, later MeshCore). A backend subclass sets
+the driver, the config key, the packet size and the port numbers; everything else lives here once.
+
+Phase 1 (user decision N46): UI/unproto only.
+    TX  beacons, UI chat, APRS-like UI frames -> one mesh broadcast packet each (codec envelope)
+    RX  mesh packets with our envelope -> RxBuf -> monitor, MH, UI handlers like any other port
+    Connected AX.25 (SABM, I, RR ...), digipeating, NET/ROM NODES and IP over the mesh are refused: the
+    airtime of a shared community mesh is far too small (planung/MESHTASTIC/ANALYSE_MESHTASTIC_DEV.md §3.2).
+
+Threads:
+    tasker_port-<id>   AX25Port._port_loop: _rx() / _tx_device(); only touches the link queues
+    mesh_link-<id>     MeshLink: connect/reconnect, every library call (mesh/link.py)
+    library threads    reader + pubsub callbacks -> MeshLink.on_receive (queue)
+Nothing in the port thread blocks on the device.
+"""
+import logging
+import threading
+import time
+from collections import OrderedDict
+
+from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
+from ax25.ax25_ports.ax25Port import AX25Port
+from ax25.ax25_ports.ax25Port_Classes import RxBuf
+from ax25.ax25_ports.mesh import codec
+from ax25.ax25_ports.mesh.config import BROADCAST_ID, MODE_UI
+from ax25.ax25_ports.mesh.link import MeshLink
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+
+MAX_PACKETS_PER_RX = 20         # mesh packets handled per _rx() call (the rest waits in the link queue)
+NODE_TABLE_MAX = 512            # learned call -> mesh node entries (runtime only)
+BLOCKED_PIDS = {0xCF: 'NET/ROM', 0xCC: 'IP', 0xCD: 'ARP'}
+
+
+def ax25_source_call(raw: bytes) -> str:
+    """ 'MD1ABC-7' from a raw AX.25 frame, '' if malformed. """
+    raw = bytes(raw or b'')
+    if len(raw) < 14:
+        return ''
+    try:
+        call = bytes(b >> 1 for b in raw[7:13]).decode('ascii').strip()
+    except UnicodeDecodeError:
+        return ''
+    if not call.isalnum():
+        return ''
+    ssid = (raw[13] >> 1) & 0x0F
+    return f'{call}-{ssid}' if ssid else call
+
+
+class MeshPortBase(AX25Port):
+    """ Backend independent part of a mesh port. Subclasses set the class attributes and _make_driver(). """
+    is_virtual_port = False         # a real radio, but never a routing/digi port (see BLOCKED_PIDS)
+    is_mesh_port = True
+    port_kind = 'MESH'
+    backend_name = 'Mesh'
+    cfg_key = ''                    # port config key of the backend dict (e.g. 'parm_meshtastic')
+    max_payload = codec.MESHTASTIC_MAX_PAYLOAD
+    fixed_port_params = {}
+
+    def __init__(self, port_id: int, port_handler, driver=None):
+        self.enforce_fixed_params(port_id)
+        super().__init__(port_id, port_handler)
+        self.mesh_cfg = self._normalize_cfg(self._port_cfg.get(self.cfg_key, {}))
+        self._driver = driver
+        self.link = None
+        self._fail_reason = ''
+        self._nodes = OrderedDict()             # call -> {'node': '!..', 'hops': n, 'seen': t}
+        self._nodes_lock = threading.Lock()     # port thread writes, GUI/CLI read
+        self.mesh_stats = dict(rx_ax25=0, rx_text=0, rx_foreign=0, rx_unknown=0, rx_other_channel=0,
+                               tx_ax25=0, tx_dropped=0, tx_refused_conn=0, tx_too_long=0, tx_blocked_pid=0)
+        try:
+            self.init()
+        except AX25DeviceFAIL:
+            log_device_fail(self, self._fail_reason)
+
+    # ------------------------------------------------------------------ backend hooks
+    def _normalize_cfg(self, cfg) -> dict:
+        raise NotImplementedError
+
+    def _library_available(self) -> tuple:
+        return True, ''
+
+    def _make_driver(self):
+        raise NotImplementedError
+
+    def _link_target(self) -> dict:
+        raise NotImplementedError
+
+    def _ax25_portnums(self) -> tuple:
+        """ (rx portnums carrying AX.25, tx portnum) """
+        raise NotImplementedError
+
+    def _is_text_portnum(self, portnum: int) -> bool:
+        return False
+
+    def _want_portnums(self) -> tuple:
+        raise NotImplementedError
+
+    # ------------------------------------------------------------------ config
+    @classmethod
+    def enforce_fixed_params(cls, port_id: int) -> dict:
+        """ Fixed AX.25 parameters of a mesh port in POPT_CFG (AX25Conn and the GUI read them from there). """
+        port_cfg = dict(POPT_CFG.get_port_CFG_fm_id(port_id) or {})
+        if not port_cfg or not cls.fixed_port_params:
+            return port_cfg
+        changed = {key: value for key, value in cls.fixed_port_params.items() if port_cfg.get(key) != value}
+        if changed:
+            port_cfg.update(changed)
+            POPT_CFG.set_port_CFG_fm_id(port_id, port_cfg)
+            logger.info(f'Port {port_id}: {cls.backend_name}: fixed port parameters set {sorted(changed)}')
+        return port_cfg
+
+    def _port_profile(self) -> str:
+        cfg = self._normalize_cfg(self._port_cfg.get(self.cfg_key, {}))
+        return (f"type={self.port_typ}, conn={cfg.get('conn')}, mode={cfg.get('mode')}, "
+                f"channel={cfg.get('channel_index')}, hops={cfg.get('hop_limit')}")
+
+    # ------------------------------------------------------------------ device
+    def init(self):
+        if not self._loop_is_running:
+            return
+        if self._driver is None:
+            ok, reason = self._library_available()
+            if not ok:
+                self._fail_reason = f'{self.backend_name}: {reason} (optional, see requirements.txt)'
+                raise AX25DeviceFAIL
+            self._driver = self._make_driver()
+        target = self._link_target()
+        if not target:
+            self._fail_reason = f'{self.backend_name}: no device configured (host or serial device)'
+            raise AX25DeviceFAIL
+        self.link = MeshLink(self.port_id, target, self.mesh_cfg, driver=self._driver,
+                             want_portnums=self._want_portnums())
+        self.link.start()               # connects in the background, never blocks the port start
+        self.device_is_running = True
+
+    def close_device(self):
+        self._loop_is_running = False
+        link = self.link
+        if link is not None:
+            link.stop()
+        self.device_is_running = False
+
+    # ------------------------------------------------------------------ status (any thread)
+    def mesh_status(self) -> dict:
+        link = self.link
+        result = dict(link.status()) if link is not None else dict(state='stopped')
+        result.update(self.mesh_stats)
+        result['backend'] = self.backend_name
+        result['nodes'] = len(self._nodes)
+        return result
+
+    def mesh_nodes(self) -> list:
+        """ [{'call', 'node', 'hops', 'seen'}] newest first (learned from received frames, runtime only). """
+        with self._nodes_lock:
+            rows = [dict(call=call, **entry) for call, entry in self._nodes.items()]
+        rows.reverse()
+        return rows
+
+    def node_of_call(self, call: str) -> str:
+        with self._nodes_lock:
+            entry = self._nodes.get(str(call or '').upper())
+        return entry['node'] if entry else ''
+
+    # ------------------------------------------------------------------ port thread
+    def _rx(self):
+        link = self.link
+        if link is None:
+            time.sleep(0.05)
+            return None
+        rx_portnums, _tx_portnum = self._ax25_portnums()
+        for _ in range(MAX_PACKETS_PER_RX):
+            pkt = link.receive()
+            if pkt is None:
+                return None
+            if not self._for_us(pkt):
+                self.mesh_stats['rx_other_channel'] += 1
+                continue
+            if pkt.portnum in rx_portnums:
+                kind, ptype, body = codec.classify(pkt.payload)
+                if kind == codec.KIND_POPT and ptype == codec.TYPE_AX25:
+                    self.mesh_stats['rx_ax25'] += 1
+                    self._learn_node(body, pkt)
+                    buf = RxBuf()
+                    buf.raw_data = body
+                    return buf
+                if kind == codec.KIND_POPT_UNKNOWN:
+                    self.mesh_stats['rx_unknown'] += 1
+                    continue
+                if kind == codec.KIND_TEXT and self._is_text_portnum(pkt.portnum):
+                    self._rx_mesh_text(pkt)
+                    continue
+                self.mesh_stats['rx_foreign'] += 1
+                logger.debug(f'Port {self.port_id}: {self.backend_name}: foreign data from {pkt.from_id}, '
+                             f'{len(pkt.payload)} bytes')
+                continue
+            if self._is_text_portnum(pkt.portnum):
+                self._rx_mesh_text(pkt)
+        return None
+
+    def _for_us(self, pkt) -> bool:
+        if pkt.broadcast:
+            return pkt.channel == self.mesh_cfg.get('channel_index', 0)
+        link = self.link
+        return link is not None and pkt.to_id == link.my_node_id
+
+    def _learn_node(self, raw: bytes, pkt):
+        call = ax25_source_call(raw)
+        if not call:
+            return
+        with self._nodes_lock:
+            self._nodes.pop(call, None)
+            self._nodes[call] = dict(node=pkt.from_id, hops=pkt.hops, seen=time.time())
+            while len(self._nodes) > NODE_TABLE_MAX:
+                self._nodes.popitem(last=False)
+
+    def _rx_mesh_text(self, pkt):
+        """ Chat text from the mesh (phone apps). The text bridge (step M5) takes it from here. """
+        self.mesh_stats['rx_text'] += 1
+        logger.debug(f'Port {self.port_id}: {self.backend_name}: text from {pkt.from_id}, {len(pkt.payload)} bytes')
+
+    def tx(self, frame):
+        """ Checked before tx_out(): a refused frame never shows up as sent in the monitor or the MH. """
+        if self._tx_payload(frame) is None:
+            return
+        super().tx(frame)
+
+    def _tx_payload(self, frame):
+        """ Mesh payload of a frame, None (counted, logged) if it must not or cannot go over the mesh. """
+        flag = getattr(getattr(frame, 'ctl_byte', None), 'flag', '')
+        if self.mesh_cfg.get('mode', MODE_UI) == MODE_UI and flag != 'UI':
+            self.mesh_stats['tx_refused_conn'] += 1
+            log_throttled(logger, logging.INFO, ('mesh_tx_conn', self.port_id),
+                          f'Port {self.port_id}: {self.backend_name}: only UI frames in mode UI, {flag} not sent')
+            return None
+        pid = self._pid_of(frame)
+        if pid in BLOCKED_PIDS:
+            self.mesh_stats['tx_blocked_pid'] += 1
+            log_throttled(logger, logging.INFO, ('mesh_tx_pid', self.port_id),
+                          f'Port {self.port_id}: {self.backend_name}: {BLOCKED_PIDS[pid]} frames are not sent '
+                          f'over the mesh')
+            return None
+        try:
+            return codec.encode_ax25(bytes(frame.data_bytes), self.max_payload)
+        except (codec.MeshCodecError, AttributeError, TypeError) as ex:
+            self.mesh_stats['tx_too_long'] += 1
+            log_throttled(logger, logging.WARNING, ('mesh_tx_long', self.port_id),
+                          f'Port {self.port_id}: {self.backend_name}: frame not sent: {ex}')
+            return None
+
+    def _tx_device(self, frame, tnc_channel=0):
+        payload = self._tx_payload(frame)
+        if payload is None:
+            return
+        _rx_portnums, tx_portnum = self._ax25_portnums()
+        link = self.link
+        if link is not None and link.send(payload, tx_portnum, dest=BROADCAST_ID,
+                                          channel=self.mesh_cfg.get('channel_index', 0),
+                                          hop_limit=self.mesh_cfg.get('hop_limit', 3)):
+            self.mesh_stats['tx_ax25'] += 1
+        else:
+            self.mesh_stats['tx_dropped'] += 1
+            log_throttled(logger, logging.WARNING, ('mesh_tx_drop', self.port_id),
+                          f'Port {self.port_id}: {self.backend_name}: frame dropped '
+                          f'(device {getattr(link, "state", "missing")})')
+
+    @staticmethod
+    def _pid_of(frame) -> int:
+        try:
+            return int(frame.pid_byte.hex)
+        except (AttributeError, TypeError, ValueError):
+            return -1
+
+    # ------------------------------------------------------------------ AX25Port overrides (phase 1: UI only)
+    def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
+        logger.warning(f'Port {self.port_id}: {self.backend_name}: connections are not possible in mode UI')
+        return False
+
+    def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
+        log_throttled(logger, logging.INFO, ('mesh_rx_conn', self.port_id),
+                      f'Port {self.port_id}: {self.backend_name}: connect request of '
+                      f'{getattr(ax25_frame.from_call, "call_str", "?")} ignored (mode UI)')
+        return True         # handled: no DM, nothing is sent
+
+    def _rx_digi_handler(self, ax25_frame):
+        return False        # never digipeat into a flooding mesh
+
+    def _rx_UI_handler(self, ax25_frame):
+        if self._pid_of(ax25_frame) in BLOCKED_PIDS:
+            return False    # no NET/ROM or IP over the mesh
+        return super()._rx_UI_handler(ax25_frame)
+
+    def _update_monitor(self, ax25frame, tx: bool = True):
+        if self.mesh_cfg.get('show_monitor', True):
+            super()._update_monitor(ax25frame, tx)
