@@ -273,7 +273,8 @@ class NetRomL4Session:
 
     @property
     def _is_service_connection(self):
-        return False
+        # like AX25Conn: the CLI decides (BOX/NODE: service channel >= 11, SYSOP/CONV: normal channel)
+        return bool(getattr(self.cli, 'service_cli', False))
 
     @property
     def prp(self):

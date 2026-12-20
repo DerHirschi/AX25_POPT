@@ -1184,7 +1184,9 @@ class RoutingEngine:
         cir.session = session
         cm = self.popt.connection_manager
         cm.l4_sessions[session.uid] = session
-        cm.insert_new_connection_PH(new_conn=session, ind=1)
+        # like AX25Conn.insert_new_connection: a service CLI (BOX, NODE ...) gets a service channel;
+        # an incoming BBS forward over L4 must not take channel 1 (BBS>NETROM-9)
+        cm.insert_new_connection_PH(new_conn=session, ind=1, is_service=session._is_service_connection)
         cm.accept_new_connection(session)
         session.start_cli()
 

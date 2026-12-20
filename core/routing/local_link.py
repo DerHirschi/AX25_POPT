@@ -119,7 +119,7 @@ def connect(engine, conn, dest: str):
     uplink.LINK_Connection, uplink.is_link = conn, True
     conn.LINK_Connection, conn.is_link = uplink, True
     cm.l4_sessions[target.uid] = target
-    cm.insert_new_connection_PH(new_conn=target, ind=1)
+    cm.insert_new_connection_PH(new_conn=target, ind=1, is_service=target._is_service_connection)
     cm.accept_new_connection(target)
     logger.info(f'Local link {user}>{st["call"]}: connected from {here}, hop {len(chain)}')
     return uplink, ''
