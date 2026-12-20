@@ -43,6 +43,9 @@ Fixes:
   gewählt. Ein Pin, den schon der Kernel oder ein anderes Programm benutzt (z. B. BCM 4 bei 1-Wire), wird
   abgelehnt statt übernommen; das Log nennt, wer ihn hält. Ist das Python-Modul gpiod installiert (1.x oder
   2.x), dient es als Rückfall für ältere Kernel. Danach wie bisher pinctrl und /sys/class/gpio.
+- GPIO: Das Pin-Fenster fragt nach, bevor PoPT einen neuen Pin übernimmt, der zu einem Bus gehört (I²C 2/3,
+  SPI 7–11, UART 14/15, HAT-EEPROM 0/1), gerade eine andere Funktion hat oder schon belegt ist (z. B. 1-Wire).
+  Vorher schaltete PoPT so einen Pin ohne Rückfrage auf GPIO um und störte den Bus. Standard ist „Nein“.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

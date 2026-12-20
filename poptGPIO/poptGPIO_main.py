@@ -2,6 +2,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from poptGPIO.gpio_backend import select_backend
 from poptGPIO.gpio_worker import GpioWorker
+from poptGPIO.pin_check import pin_warnings
 from poptGPIO.poptGPIO_fnc import PIN_VALUE_DEFAULT
 from poptGPIO.poptGPIO_fnc import GPIO_DXAlarmOUT, GPIO_ConnAlarmOUT, GPIO_PMSAlarmOUT, GPIO_APRS_PMAlarmOUT, \
     GPIO_SYSOP_AlarmOUT
@@ -207,6 +208,13 @@ class poptGPIO_main:
     def get_snapshot(self):
         """ {pin: {'level', 'dir_in', 'time'}} physical levels of all set up pins """
         return self._worker.snapshot()
+
+    def check_pin(self, pin_id: int) -> list:
+        """ [(kind, detail)] why taking this pin may break a bus or a device ('bus', 'alt',
+        'busy'); [] if nothing is known against it. Pin setup window: ask before init_pin.
+        The live part (ALT function, holder) is read in the hardware thread. """
+        state = self._worker.call(self._backend.pin_state, int(pin_id)) or {}
+        return pin_warnings(int(pin_id), state)
 
     def get_backend_info(self):
         return self._backend.info()

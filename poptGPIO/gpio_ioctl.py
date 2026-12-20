@@ -231,3 +231,12 @@ class IoctlBackend(GpioBackend):
 
     def info(self) -> str:
         return f"gpiochip {os.path.basename(self.path)} ({self.label})"
+
+    def pin_state(self, pin: int) -> dict:
+        state = GpioBackend.pin_state(self, pin)
+        if pin in self._fds:
+            return state                        # held by PoPT itself
+        info = self.line_info(pin) or {}
+        if info.get('used'):
+            state['used_by'] = info.get('consumer') or 'kernel'
+        return state

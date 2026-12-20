@@ -22,6 +22,7 @@ import threading
 
 from cfg.constant import GPIO_PATH
 from cfg.logger_config import logger
+from poptGPIO.pin_check import pinctrl_alt
 
 LOG_TAG = 'poptGPIO: '
 CMD_TIMEOUT = 2.0           # s, one pinctrl call normally takes ~3 ms
@@ -71,6 +72,10 @@ class GpioBackend:
 
     def info(self) -> str:
         return self.name
+
+    def pin_state(self, pin: int) -> dict:
+        """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None} """
+        return dict(alt=pinctrl_alt(pin), used_by=None)
 
 
 # ---------------------------------------------------------------------------- pinctrl
@@ -252,6 +257,12 @@ class SysfsBackend(GpioBackend):
 
     def info(self) -> str:
         return f"sysfs base {self.base}" + (f" ({self.label})" if self.label else '')
+
+    def pin_state(self, pin: int) -> dict:
+        state = GpioBackend.pin_state(self, pin)
+        if os.path.isdir(self._line(pin)) and pin not in self._exported:
+            state['used_by'] = 'sysfs export'
+        return state
 
 
 # ---------------------------------------------------------------------------- fake (tests)
