@@ -29,9 +29,27 @@ _DE_EN_NL = {
     'wz_preview_intro': ('Das wird jetzt gespeichert:', 'This will be saved now:', 'Dit wordt nu opgeslagen:'),
     'wz_preview_radio': ('Senden auf Funk – nur wenn du es ankreuzt:', 'Transmitting on air – only if you tick it:',
                          'Zenden via de radio – alleen als je het aanvinkt:'),
-    'wz_preview_no_radio': ('Dieser Assistent schaltet nichts ein, was auf Funk sendet.',
-                            'This assistant switches on nothing that transmits on air.',
-                            'Deze assistent schakelt niets in dat via de radio zendt.'),
+    'wz_preview_no_radio': ('Dieser Assistent schaltet keine Bake, keinen Digipeater und keinen Forward ein.',
+                            'This assistant switches on no beacon, no digipeater and no forward.',
+                            'Deze assistent schakelt geen baken, geen digipeater en geen forward in.'),
+    'wz_note_kiss_init': (
+        'Beim Start von PoPT bekommt der TNC die KISS-Einstellungen (TXD, Persistenz …). '
+        'Manche TNCs schalten dabei kurz den Sender ein.',
+        'When PoPT starts, the TNC gets the KISS settings (TXD, persistence …). '
+        'Some TNCs key the transmitter briefly while doing so.',
+        'Bij het starten van PoPT krijgt de TNC de KISS-instellingen (TXD, persistentie …). '
+        'Sommige TNC\'s schakelen daarbij kort de zender in.'),
+    'wz_note_modem': (
+        'Beim Start von PoPT bekommt das Modem die KISS-Einstellungen. Gesendet wird erst, wenn du eine Verbindung aufbaust.',
+        'When PoPT starts, the modem gets the KISS settings. It transmits only when you connect.',
+        'Bij het starten van PoPT krijgt de modem de KISS-instellingen. Er wordt pas gezonden als je verbinding maakt.'),
+    'wz_note_axip_all': (
+        'UDP-Port {} lauscht auf allen Netzwerk-Schnittstellen (0.0.0.0). Aus dem Internet ist er nur erreichbar, '
+        'wenn dein Router ihn weiterleitet.',
+        'UDP port {} listens on all network interfaces (0.0.0.0). It is reachable from the internet only if '
+        'your router forwards it.',
+        'UDP-poort {} luistert op alle netwerkinterfaces (0.0.0.0). Vanaf het internet is hij alleen bereikbaar '
+        'als je router hem doorstuurt.'),
     'wz_done_ok': ('Geschafft! Alles ist gespeichert.', 'Done! Everything is saved.', 'Gelukt! Alles is opgeslagen.'),
     'wz_done_fail': ('Nicht alles hat geklappt:', 'Not everything worked:', 'Niet alles is gelukt:'),
     'wz_area_general': ('Allgemein', 'General', 'Algemeen'),
@@ -127,9 +145,12 @@ _DE_EN_NL = {
                       'De modem hoeft nu niet te draaien – PoPT verbindt bij het starten.'),
     'wz_fs_axip_title': ('Internet (AXIP)', 'Internet (AXIP)', 'Internet (AXIP)'),
     'wz_fs_axip_help': (
-        'PoPT wartet auf diesem UDP-Port auf AX.25-Pakete. Die Gegenstelle (Knoten) muss deine Adresse kennen.',
-        'PoPT waits for AX.25 packets on this UDP port. The other side (node) must know your address.',
-        'PoPT wacht op deze UDP-poort op AX.25-pakketten. De tegenpartij (knooppunt) moet je adres kennen.'),
+        'PoPT wartet auf diesem UDP-Port auf AX.25-Pakete, auf allen Netzwerk-Schnittstellen. '
+        'Die Gegenstelle (Knoten) muss deine Adresse kennen.',
+        'PoPT waits for AX.25 packets on this UDP port, on all network interfaces. '
+        'The other side (node) must know your address.',
+        'PoPT wacht op deze UDP-poort op AX.25-pakketten, op alle netwerkinterfaces. '
+        'De tegenpartij (knooppunt) moet je adres kennen.'),
     'wz_udp_port': ('UDP-Port', 'UDP port', 'UDP-poort'),
     'wz_axip_port_help': ('Im Router ggf. freigeben', 'Open it in your router if needed',
                           'Zo nodig openzetten in je router'),

@@ -188,10 +188,11 @@ class Wizard:
     """
     plan:  fnc(state) -> [Change]          (preview, pure)
     apply: fnc(state, ctx) -> [ApplyResult] (the only place that writes)
+    notes: fnc(state) -> [Note]            (preview hints, e.g. 'the TNC gets KISS init at start')
     """
 
     def __init__(self, wizard_id: str, title_key: str, steps, plan, apply, help_key: str = '',
-                 icon: str = '', needs_core: bool = False, console: bool = True):
+                 icon: str = '', needs_core: bool = False, console: bool = True, notes=None):
         self.id = wizard_id
         self.title_key = title_key
         self.steps = list(steps)
@@ -201,6 +202,7 @@ class Wizard:
         self.icon = icon
         self.needs_core = needs_core
         self.console = console
+        self.notes = notes
         ids = [s.id for s in self.steps]
         if len(ids) != len(set(ids)):
             raise ValueError(f'wizard {wizard_id}: step ids not unique')
@@ -212,6 +214,18 @@ class Wizard:
         for step in self.steps:
             for field in step.fields:
                 yield field
+
+
+class Note:
+    """ A hint in the preview. icon: 'info' or 'warn'. radio=True: it is about transmitting
+    (shown in the radio block, so the preview never claims 'nothing transmits' next to it). """
+    __slots__ = ('icon', 'text_key', 'args', 'radio')
+
+    def __init__(self, text_key: str, args: tuple = (), icon: str = 'info', radio: bool = False):
+        self.text_key = text_key
+        self.args = tuple(args)
+        self.icon = icon
+        self.radio = radio
 
 
 class ApplyResult:
@@ -406,6 +420,9 @@ class WizardRun:
     def plan(self) -> list:
         changes = list(self.wizard.plan(self.state) or [])
         return changes
+
+    def notes(self) -> list:
+        return list(self.wizard.notes(self.state) or []) if self.wizard.notes is not None else []
 
     def check_all(self) -> dict:
         """ All visible steps; first error per field. Returns {step id: errors}. """

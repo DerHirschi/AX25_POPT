@@ -166,11 +166,30 @@ class TestApply(unittest.TestCase):
         self.assertEqual(cfg.style, 'clam')
         self.assertEqual([r.text_key for r in run.results], ['wz_res_station', 'wz_res_port'])
 
-    def test_station_fail_reported(self):
-        run = _walk(dict(self.STATE, way='later'))
-        run.ctx = _ctx(saver=_Saver(ok=False))
+    def test_station_fail_no_port(self):
+        cfg = _FakeCfg()
+        run = _walk(dict(self.STATE))
+        run.ctx = _ctx(cfg, _Saver(ok=False))
         self.assertFalse(run.finish())
-        self.assertEqual(run.results[0].text_key, 'wz_res_station_fail')
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_station_fail'])
+        self.assertEqual((cfg.ports, cfg.port_saves), ({}, 0))      # review R17 S1: no port without station
+
+    def test_second_run_updates_same_port(self):
+        cfg = _FakeCfg({0: {'parm_PortTyp': 'KISSTCP', 'parm_PortParm': ('127.0.0.1', 8001), 'parm_TXD': 250},
+                        1: {'parm_PortTyp': 'AXIP', 'parm_PortParm': ('0.0.0.0', 10093)}})
+        run = _walk(dict(self.STATE, port_name_m='Direwolf'))
+        run.ctx = _ctx(cfg)
+        self.assertTrue(run.finish())
+        self.assertEqual(sorted(cfg.ports), [0, 1])
+        self.assertEqual(cfg.ports[0]['parm_PortName'], 'Direwolf')
+        self.assertEqual(cfg.ports[0]['parm_TXD'], 250)               # own settings of the port stay
+
+    def test_notes(self):
+        self.assertEqual([n.text_key for n in _walk(dict(self.STATE, way='serial', serial_dev='/dev/ttyUSB0')).notes()],
+                         ['wz_note_kiss_init'])
+        axip = _walk(dict(self.STATE, way='axip')).notes()
+        self.assertEqual((axip[0].text_key, axip[0].args), ('wz_note_axip_all', ('10093',)))
+        self.assertEqual(_walk(dict(self.STATE, way='later')).notes(), [])
 
     def test_cancel_writes_nothing(self):
         cfg, saver = _FakeCfg(), _Saver()
@@ -222,9 +241,11 @@ class TestRealSave(unittest.TestCase):
             out = self._py(REAL_READ, tmp)
             self.assertIn("read True AXIP ('0.0.0.0', 10093) ['MD1ABC'] True JO62QM 0", out)
             self.assertFalse(os.path.isdir(os.path.join(tmp, 'data', 'backup')))     # nothing to back up
-            # second run on the existing config: backup first, the new port gets the next free id
-            out = self._py(REAL_SAVE, tmp, json.dumps(dict(state, way='later')))
-            self.assertIn("finish True ['wz_res_station', 'wz_res_backup']", out)
+            # second run on the existing config: backup first, the same AXIP port is updated, not doubled
+            out = self._py(REAL_SAVE, tmp, json.dumps(state))
+            self.assertIn("finish True ['wz_res_station', 'wz_res_backup', 'wz_res_port']", out)
+            self.assertEqual(sorted(f for f in os.listdir(os.path.join(tmp, 'data')) if f.startswith('port')),
+                             ['port0.popt'])
             backups = os.listdir(os.path.join(tmp, 'data', 'backup'))
             self.assertEqual(len(backups), 1)
             self.assertIn('port0.popt', os.listdir(os.path.join(tmp, 'data', 'backup', backups[0])))

@@ -9,13 +9,14 @@ import ipaddress
 import re
 
 from fnc.ax25_fnc import validate_ax25Call
+from fnc.loc_fnc import clean_locator, is_valid_locator   # shared with the settings (review R17 S4)
 
-# Maidenhead: field AA-RR, square 00-99, subsquare AA-XX, extended 00-99, then AA-XX again
-_LOC_RE = re.compile(r'^[A-R]{2}(?:[0-9]{2}(?:[A-X]{2}(?:[0-9]{2}(?:[A-X]{2})?)?)?)?$')
 PORT_RANGE = (1, 65535)
 
 
 def clean_call(call) -> str:
+    """ Same cleaning as core/console_setup._clean_call (private there; core/console_setup loads the
+    config on import, so it is not imported here). """
     return str(call or '').upper().replace(' ', '').replace('\n', '').strip()
 
 
@@ -35,16 +36,6 @@ def check_call(value, _state=None):
     if not is_valid_call(value):
         return 'wz_err_call', (clean_call(value),)
     return None
-
-
-def clean_locator(loc) -> str:
-    """ 'jo62 qm' -> 'JO62QM' (Maidenhead is case-insensitive, stored upper case like the config) """
-    return re.sub(r'[^A-Z0-9]', '', str(loc or '').upper())
-
-
-def is_valid_locator(loc, min_len: int = 4) -> bool:
-    loc = clean_locator(loc)
-    return len(loc) >= min_len and len(loc) % 2 == 0 and bool(_LOC_RE.match(loc))
 
 
 def check_locator(value, _state=None):

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from cfg.constant import LANG_IND
 from core.wizard import checks
-from core.wizard.model import (ApplyResult, Change, Choice, Field, Step, Wizard, KIND_CALL,
+from core.wizard.model import (ApplyResult, Change, Choice, Field, Note, Step, Wizard, KIND_CALL,
                                KIND_CHOICE, KIND_INFO, KIND_LOCATOR, KIND_TEXT)
 
 WIZARD_ID = 'first_start'
@@ -204,12 +204,35 @@ def _backup_if_config() -> str:
     return make_backup(tag='wizard')
 
 
+def same_port_id(port_cfgs: dict, typ: str, parm: tuple):
+    """ Id of a port with the same type and connection (setup run again): it is updated, not doubled. """
+    for port_id, port_cfg in sorted((port_cfgs or {}).items()):
+        if port_cfg.get('parm_PortTyp') == typ and tuple(port_cfg.get('parm_PortParm', ()) or ()) == tuple(parm):
+            return port_id
+    return None
+
+
+def notes(state: dict) -> list:
+    """ Preview hints (review R17 S2/S3): what the new port does when PoPT starts. """
+    way = _way(state)
+    if way == WAY_SERIAL:
+        return [Note('wz_note_kiss_init', icon='warn', radio=True)]
+    if way == WAY_AXIP:
+        return [Note('wz_note_axip_all', (state.get('axip_port', ''),), icon='warn')]
+    if way == WAY_MODEM:
+        return [Note('wz_note_modem', icon='info', radio=True)]
+    return []
+
+
 def apply(state: dict, ctx=None) -> list:
     """
     ctx: optional dict for tests: cfg (POPT_CFG), save_setup (console_setup.save_setup),
     new_port_cfg (getNew_port_cfg), backup (fnc() -> backup dir or '', None = no backup).
-    A backup of an existing config is made first (cfg/cfg_backup.py, DEV-Config CONFIG>PLAN-WIZARD-1). Order: port into the config and its port file, then save_setup(),
-    which writes the station, sets 'first setup done' and saves the main config file.
+
+    Order (review R17 S1): backup of an existing config (cfg/cfg_backup.py), theme, then the station
+    with save_setup() (writes the main config and sets 'first setup done'); the port only if the
+    station was saved. A port with the same type and connection is updated instead of added again,
+    so a second run never doubles it. Ports live in their own files: save_PORT_CFG_to_file().
     """
     ctx = ctx or {}
     cfg = ctx.get('cfg')
@@ -223,6 +246,7 @@ def apply(state: dict, ctx=None) -> list:
         from cfg.default_config import getNew_port_cfg as new_port_cfg
 
     results = []
+    call = checks.clean_call(state.get('call'))
     backup = ctx.get('backup', _backup_if_config)
     if backup is not None:
         where = backup()
@@ -231,23 +255,26 @@ def apply(state: dict, ctx=None) -> list:
     theme = state.get('theme')
     if theme and hasattr(cfg, 'set_guiCFG_style_name'):
         cfg.set_guiCFG_style_name(str(theme))
-    if port_values(state) is not None:
-        port_id = free_port_id(cfg.get_port_CFGs())
-        if port_id is None:
-            results.append(ApplyResult(False, 'wz_res_no_port_id'))
-        else:
-            port_cfg = build_port_cfg(state, port_id, new_port_cfg())
-            if cfg.set_port_CFG_fm_id(port_id, port_cfg):
-                # ports live in their own files (cfg_fnc.save_all_port_cfg_to_file), not in the main config
-                cfg.save_PORT_CFG_to_file()
-                results.append(ApplyResult(True, 'wz_res_port', (port_id, port_cfg['parm_PortName'])))
-            else:
-                results.append(ApplyResult(False, 'wz_res_port_fail', (port_id,)))
-    ok = save_setup(checks.clean_call(state.get('call')), name=state.get('name', ''),
-                    locator=checks.clean_locator(state.get('locator', '')), qth=state.get('qth', ''),
-                    lang=state.get('lang'))
-    results.insert(0, ApplyResult(bool(ok), 'wz_res_station' if ok else 'wz_res_station_fail',
-                                  (checks.clean_call(state.get('call')),)))
+    ok = save_setup(call, name=state.get('name', ''), locator=checks.clean_locator(state.get('locator', '')),
+                    qth=state.get('qth', ''), lang=state.get('lang'))
+    results.insert(0, ApplyResult(bool(ok), 'wz_res_station' if ok else 'wz_res_station_fail', (call,)))
+    port = port_values(state)
+    if not ok or port is None:
+        return results
+    port_cfgs = cfg.get_port_CFGs()
+    port_id = same_port_id(port_cfgs, port[0], port[1])
+    base = dict(port_cfgs[port_id]) if port_id is not None else new_port_cfg()
+    if port_id is None:
+        port_id = free_port_id(port_cfgs)
+    if port_id is None:
+        results.append(ApplyResult(False, 'wz_res_no_port_id'))
+        return results
+    port_cfg = build_port_cfg(state, port_id, base)
+    if cfg.set_port_CFG_fm_id(port_id, port_cfg):
+        cfg.save_PORT_CFG_to_file()
+        results.append(ApplyResult(True, 'wz_res_port', (port_id, port_cfg['parm_PortName'])))
+    else:
+        results.append(ApplyResult(False, 'wz_res_port_fail', (port_id,)))
     return results
 
 
@@ -256,4 +283,4 @@ def build(themes=(), cur_theme='', cur_lang=None, cur_locator='', cur_qth='') ->
     return Wizard(WIZARD_ID, 'wz_fs_title',
                   build_steps(themes, cur_theme, cur_lang if cur_lang is not None else LANG_IND['EN'],
                               cur_locator, cur_qth),
-                  plan, apply, icon='station')
+                  plan, apply, icon='station', notes=notes)

@@ -297,9 +297,12 @@ class WizardWindow:
         self._show_error(field.key)
         return widget
 
-    @staticmethod
-    def _muted():
-        return '#888888'
+    def _muted(self):
+        """ Colour of hint texts: the theme's disabled text colour, grey if it has none. """
+        try:
+            return ttk.Style(self.win).lookup('TLabel', 'foreground', ['disabled']) or '#888888'
+        except tk.TclError:
+            return '#888888'
 
     def _tiles(self, grid, field, choices, row):
         """ Big selectable tiles with picture for choice fields with icons. """
@@ -391,6 +394,12 @@ class WizardWindow:
             ttk.Label(table, text=new, font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=1, sticky='w',
                                                                                 padx=14)
             row += 1
+        for note in self.run.notes():
+            line = ttk.Frame(self._body)
+            line.pack(fill='x', anchor='w', pady=(4, 0))
+            self._icon(line, note.icon, 22).pack(side='left', anchor='n', padx=(0, 8))
+            ttk.Label(line, text=self._t(note.text_key, *note.args), wraplength=TEXT_W + 60,
+                      justify='left').pack(side='left', anchor='w')
         radio = ttk.Frame(self._body)
         radio.pack(fill='x', anchor='w', pady=(8, 0))
         sends = self.run.sends_fields()
@@ -398,7 +407,8 @@ class WizardWindow:
         inner = ttk.Frame(radio)
         inner.pack(side='left', fill='x')
         if not sends:
-            ttk.Label(inner, text=self._t('wz_preview_no_radio')).pack(anchor='w')
+            ttk.Label(inner, text=self._t('wz_preview_no_radio'), wraplength=TEXT_W + 60,
+                      justify='left').pack(anchor='w')
             return
         ttk.Label(inner, text=self._t('wz_preview_radio')).pack(anchor='w')
         for field in sends:
