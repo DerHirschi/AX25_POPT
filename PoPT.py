@@ -21,6 +21,8 @@ def parse_args(argv=None, nogui_default=None):
                         help=f"run the core without GUI (server). Also: environment {ENV_NOGUI}=1")
     parser.add_argument('--start-blocked', action='store_true',
                         help="without GUI: keep incoming connections blocked after the start")
+    parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
+                        help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI')
     setup.add_argument('--setup', action='store_true', help="run the console setup (also if done before)")
     setup.add_argument('--call', help="sysop call")
@@ -90,7 +92,9 @@ def main(argv=None, nogui=None):
         PoPT_GUI_Main(popt_core)
     else:
         from core.headless import run_core
-        run_core(popt_core, shutdown)
+        from core.headless_status import Heartbeat, HEARTBEAT_DEFAULT_MIN
+        hb_min = HEARTBEAT_DEFAULT_MIN if args.heartbeat is None else args.heartbeat
+        run_core(popt_core, shutdown, heartbeat=Heartbeat(hb_min))
 
     # ========================================
     # Popt Ende

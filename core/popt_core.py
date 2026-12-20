@@ -390,8 +390,9 @@ class PoPTCore(object):
             MON_DECODER.feed(ax25frame_conf)
         except Exception as e:
             logger.warning(f"PRP-Mon decoder: {e}")
-        # GUI Monitor
-        self._monitor_buffer.buffer_write(dict(ax25frame_conf))
+        # GUI Monitor: without GUI nobody reads it (it would only fill up and report drops every minute)
+        if self._gui_app or self._gui is not None:
+            self._monitor_buffer.buffer_write(dict(ax25frame_conf))
         # PRP Monitor
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
