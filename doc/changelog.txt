@@ -1,6 +1,15 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Neuer Port-Typ MESHTASTIC (Phase 1): AX.25-UI-Frames (Baken, Unproto-Chat) über ein
+  Meshtastic-LoRa-Mesh, Gerät per TCP (WLAN/LAN) oder seriell (USB). Verbindungen, Digipeater,
+  NODES und IP gehen nicht ins Mesh. Optional: Textbrücke für den Chat der Mesh-Apps in die
+  lokale Konsole und (Direktnachrichten) in einen Converse-Kanal, nur für Rufzeichen aus der
+  User-DB, mit Zeilenlimits. Braucht das optionale Python-Paket "meshtastic" (nicht
+  mitgeliefert). Ab Werk ist die Brücke aus. Spezifikation: doc/specs/meshtastic_port.txt.
+- Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
+  USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
+  Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer

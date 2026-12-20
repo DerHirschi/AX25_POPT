@@ -4,6 +4,7 @@ aprslib~=0.7.2
 matplotlib>=3.7.1
 gTTS>=2.3.1 # Optional
 # Optional, not installed by default:
+# meshtastic>=2.3  # Optional, port type MESHTASTIC: see requirements-meshtastic.txt (GPL-3.0, never bundle it)
 # mysql-connector-python~=8.1.0
 # paho-mqtt
 networkx~=3.1
