@@ -127,6 +127,8 @@ class RoutingEngine:
         self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
         self.counters = {}
         self._user_rows_errors = set()     # causes already logged by user_rows()
+        self._calls_lock = threading.Lock()
+        self._calls_waiting = 0           # run_locked() changes queued for the worker
         self.trace_buf = deque(maxlen=TRACE_MAX)
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
         self.l3heard = L3Heard()  # TNN L3MHEARD
@@ -486,14 +488,35 @@ class RoutingEngine:
     def run_locked(self, fnc, who: str) -> bool:
         """Any thread (admin changes after a config save): run fnc() under db.lock now; if the
         lock stays busy for CLI_WAIT s, hand it to the worker (runs there as soon as it is
-        free) instead of blocking the caller. True = done now, False = queued."""
+        free) instead of blocking the caller. While an older change still waits in the worker
+        queue, a new one is queued behind it as well: changes always apply in order (the last
+        one saved is the one in effect). True = done now, False = queued."""
+        with self._calls_lock:
+            if self._calls_waiting:
+                self._calls_waiting += 1
+                self._q.put(('call', fnc))
+                return False
         try:
             with read_lock(self.db, who, CLI_WAIT):
-                fnc()
-            return True
+                with self._calls_lock:
+                    queued = self._calls_waiting > 0     # one was queued while we waited
+                if not queued:
+                    fnc()
+                    return True
         except RoutingBusy:
+            pass
+        with self._calls_lock:
+            self._calls_waiting += 1
             self._q.put(('call', fnc))
-            return False
+        return False
+
+    def _run_call(self, fnc):
+        """Worker: a change handed over by run_locked()."""
+        try:
+            fnc()
+        finally:
+            with self._calls_lock:
+                self._calls_waiting = max(0, self._calls_waiting - 1)
 
     def trace(self, direction: str, peer, frame: bytes, size: int | None = None, kind: str = ''):
         """Debug monitor ring buffer (short summary, decoded lazily by the GUI) and traffic
@@ -892,7 +915,7 @@ class RoutingEngine:
         elif kind == 'gui':
             self._gui_action(*event[1:])
         elif kind == 'call':
-            event[1]()
+            self._run_call(event[1])
         elif kind == 'peer_quality':
             self._set_peer_quality(*event[1:])
         elif kind == 'l4_connect':

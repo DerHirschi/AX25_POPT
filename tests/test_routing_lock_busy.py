@@ -120,6 +120,33 @@ class TestEngineReaders(unittest.TestCase):
         eng._handle(event)                              # worker runs it once the lock is free
         self.assertEqual(done, ['now', 'later'])
 
+    def test_admin_changes_keep_their_order(self):
+        """Review NETROM-56: A queued while busy, B with a free lock must not overtake A."""
+        eng = self._engine()
+        done = []
+        holder = _Holder(eng.db.lock)
+        try:
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.assertFalse(eng.run_locked(lambda: done.append('A'), 'admin'))
+        finally:
+            holder.release()
+        self.assertFalse(eng.run_locked(lambda: done.append('B'), 'admin'))    # lock free, A still waits
+        self.assertEqual(done, [])
+        while not eng._q.empty():
+            eng._handle(eng._q.get_nowait())
+        self.assertEqual(done, ['A', 'B'])
+        self.assertEqual(eng._calls_waiting, 0)
+        self.assertTrue(eng.run_locked(lambda: done.append('C'), 'admin'))     # queue empty: at once again
+        self.assertEqual(done, ['A', 'B', 'C'])
+
+    def test_failing_queued_change_does_not_block_later_ones(self):
+        eng = self._engine()
+        eng._calls_waiting = 1
+        eng._q.put(('call', lambda: 1 / 0))
+        with self.assertRaises(ZeroDivisionError):
+            eng._handle(eng._q.get_nowait())
+        self.assertEqual(eng._calls_waiting, 0)
+
     def test_stop_does_not_hang_on_a_held_lock(self):
         eng = self._engine()
         stopped = []
