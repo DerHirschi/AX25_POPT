@@ -221,6 +221,12 @@ def parse_forward_header(header):
 
 
 
+def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
+    """ Header lines + exactly one blank line + text, like FBB (F-A, FBB test 2026-12-20).
+        The stored header may or may not end with CR LF. """
+    return header.rstrip(CR + LF) + CR + LF + CR + LF + text
+
+
 def build_msg_header(msg_struc: dict, fwd_bbs_address: str):
     #print(f"build_fwd_msg_header - BID: {msg_struc.get('bid_mid', '')}")
     #print(msg_struc)
@@ -255,7 +261,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str):
                f'{str(utc.month).rjust(2, "0")}'
                f'{str(utc.day).rjust(2, "0")}/'
                f'{str(utc.hour).rjust(2, "0")}'
-               f'{str(utc.minute).rjust(2, "0")}z '
+               f'{str(utc.minute).rjust(2, "0")}Z '
                f'@:{bbs_address} '  
                f'#:{str(msg_struc["mid"]).rjust(6, "0")} '
                f'$:{msg_struc["bid_mid"]}')

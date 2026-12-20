@@ -13,6 +13,8 @@ Neu:
   Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
+- PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
+  PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
@@ -136,6 +138,9 @@ Fixes:
   (Frames und Belegung je Port, Port-Tabelle), Belegung und REJ-Anteil als eine Linie je Port. Die
   Belegung in % mehrerer Ports wird jetzt gemittelt statt addiert; Stunden ohne Frames zählen bei einem
   aktiven Port als 0 % (Leerlauf) statt als Lücke.
+- Statistikfenster: Bei vielen Ereignissen nur noch Dreiecke statt Linien; eine Reihe aus lauter Nullen
+  hat eine Achse ab 0; die Zeitachse beschriftet nur so viele Daten, wie nebeneinander passen. Die
+  Auswahlleiste erscheint nur, wenn ein Diagramm oder eine Tabelle sie nutzt (nicht für Kacheln).
 - MH/Port-Statistik: Die zweite Kopie eines Frames, das eine Portgruppe (Dual-Port) auf beiden Ports
   empfängt, zählt nur noch in der Kanallast ihres Ports, nicht mehr doppelt in der MH (Pakete/Bytes, letzter
   Port). Der Aufruf kommt von DEV-AX25.
@@ -347,6 +352,8 @@ Optimierung/Änderungen:
 - Handbuch DE/EN/NL: neue Kapitel Sicherheit (IP-Sperren), Gesamtsystem (Systemschema) und
   Statistik; USER im Node-CLI. README: Sicherheit, Hilfeseiten und tests/cli_gen.py.
 - Handbuch DE/EN/NL: Dual Port – Hinweis auf bekannten Fehler G1 (Auto-TX-Modus nach Speichern).
+- Handbuch DE/EN/NL: L2 nach REJ, Timer T1/T2 bei AXIP, Statistik je Port und Laufzeit je Link
+  (Bereich Routing), awdark; Hinweis G1 entfernt (mit D0 behoben); NL: Systemschema-Texte jetzt niederländisch.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.

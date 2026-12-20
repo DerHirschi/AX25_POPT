@@ -272,3 +272,9 @@ def test_cli_esc_falls_back_to_raw_while_raw_cli_waits():
     remote._cli_esc.send_cli_data.assert_not_called()
     remote._connection.tx_buf_rawData.buffer_clear()
     assert remote.prp_tx_esc_cli(b'compressible ' * 20) is True
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())
