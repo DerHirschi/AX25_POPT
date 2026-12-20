@@ -414,6 +414,15 @@ class UserDBRightLevelTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(db.get_calls_by_right_level('friends'), [])
         self.assertEqual(db.rename_right_level('nothing', 'x'), [])
 
+    def test_clear_right_level_on_delete(self):
+        db = _new_db()
+        for call, rights in (('MD1ABC', 'friends'), ('MD1ABC-7', 'friends'), ('MD3ABC', 'basic')):
+            db.get_entry(call, add_new=True, with_ssid=True).rights = rights
+        self.assertEqual(db.clear_right_level('friends'), ['MD1ABC', 'MD1ABC-7'])
+        self.assertIsNone(db.get_entry('MD1ABC', add_new=False).rights)
+        self.assertEqual(db.get_entry('MD3ABC', add_new=False).rights, 'basic')
+        self.assertEqual(db.get_calls_by_right_level('friends'), [])
+
 
 class UserDBCopySysopDataTest(TmpDataDirMixin, unittest.TestCase):
     """ U16: update_var_fm_dbentry (sysop data onto his node/BBS entries) copied private fields too. """

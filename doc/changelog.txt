@@ -645,15 +645,20 @@ Neue Implementierungen / Funktionen:
   Personendaten kommen bei Rufzeichen mit SSID vom Basisrufzeichen. Die Entfernung erscheint nur,
   wenn eigener und fremder Locator plausibel sind. Der Sysop sieht zusätzlich die privaten
   Felder, nie Passwörter. Die Suche UDB <präfix>* zeigt höchstens 20 Treffer.
-- Rechte: Level, Sperre und PRP-Passwort gelten für das Basisrufzeichen samt aller SSIDs. Bisher
-  galt für eine Station, die einmal mit SSID gehört wurde, auf dieser SSID weiter das Standard-
-  Level und keine Sperre. Ein Eintrag der globalen Sperrliste sperrt auch alle SSIDs.
+- Rechte: Eine SSID ohne eigene Rechte bekommt die Rechte des Basisrufzeichens. Bisher galt für
+  eine Station, die einmal mit SSID gehört wurde, auf dieser SSID weiter das Standard-Level, auch
+  wenn der Sysop das Basisrufzeichen beschränkt hatte. Ausdrücklich gesetzte Rechte einer SSID
+  bleiben unverändert. Die Sperre des Basisrufzeichens gilt für alle SSIDs, ebenso ein Eintrag der
+  globalen Sperrliste. Das PRP-Passwort gilt für das Basisrufzeichen. Leere Rechte ('' bzw. {})
+  gelten als nicht gesetzt (bisher: 'guest'). Der Rechte-Reiter speichert das Level, das ein Eintrag
+  ohnehin erben würde (Standard-Level bzw. Level des Basisrufzeichens), als "nicht gesetzt".
 - Rechte-Editor: Das Level 'guest' lässt sich nicht mehr löschen oder umbenennen (danach scheiterte
   jede Rechteprüfung). Fehlt ein Level, gilt 'guest', ohne 'guest' gelten keine Rechte. Beim
   Umbenennen zieht das Standard-Level mit, User-DB und Konfiguration werden sofort gespeichert und
-  die geänderten Einträge angezeigt; beim Löschen zeigt die Rückfrage, wer auf 'guest' zurückfällt.
-- PRP-Admin: SET_USERDB setzt nur noch die Felder, die der Editor liest, mit Typprüfung; Passwörter,
-  Zugangsdaten und Rufzeichen-Felder sind nicht mehr setzbar.
+  die geänderten Einträge angezeigt. Beim Löschen zeigt die Rückfrage die betroffenen Einträge; sie
+  bekommen danach die Rechte des Basisrufzeichens bzw. das Standard-Level.
+- PRP-Admin: SET_USERDB setzt nur noch die Felder, die der Editor liest, mit Typprüfung; Rechte,
+  Passwörter, Zugangsdaten und Rufzeichen-Felder sind nicht mehr fernschreibbar.
 - User-DB: "Sysop-Daten übernehmen" kopiert keine Rechte, Sperre, Passwörter und Zugangsdaten mehr
   auf Node-/BBS-Einträge.
 

@@ -374,7 +374,9 @@ class RightLevelEditor(PoPTToplevel):
 
             POPT_CFG.set_right_level_tab(self._levels)
             self._default_level_combo['values'] = list(self._levels.keys())
-            POPT_CFG.request_save()
+            # R17: the entries lose the name, else a new level of the same name would give them its rights
+            USER_DB.clear_right_level(level_name)
+            self._save_together()
 
     def close(self):
         self._save_glb_rights()

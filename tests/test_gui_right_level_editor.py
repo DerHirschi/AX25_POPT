@@ -99,6 +99,8 @@ class RightLevelEditorTest(_Case):
         self.win._delete_level()
         self.assertIn('MD3ABC', self.msg.askyesno.call_args[0][1])
         self.assertNotIn('friends', self.tab_names())
+        self.user_db.clear_right_level.assert_called_once_with('friends')     # R17: no orphaned level names
+        self.user_db.save_data.assert_called_once()
         self.request_save.assert_called()
 
 

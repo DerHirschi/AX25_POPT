@@ -24,7 +24,8 @@ CFG_user_db_json_bak = CFG_user_db_json + '.bak'
 # Client fields with a mutable default (module level: every class attribute is saved)
 _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 
-# Never copied to other entries, never synchronised or exported (report U16, §6.1): secrets, rights, access
+# Never copied to other entries by update_var_fm_dbentry (U16): secrets, rights, access.
+# Meant for the later sync/export too (report §6.1) - not yet used there.
 LOCAL_ONLY_FIELDS = frozenset((
     'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
@@ -646,6 +647,19 @@ class UserDB:
                 if db_entry.rights == old_level_name:
                     db_entry.rights = new_level_name
                     changed.append(call)
+        return sorted(changed)
+
+    @_locked
+    def clear_right_level(self, level_name: str) -> list:
+        """ A deleted rights level: its entries get 'not set' (base call's rights or the default level).
+        Before, they kept the name and a new level of the same name gave them its rights. -> changed calls """
+        changed = []
+        for call, ent in self.db.items():
+            if isinstance(getattr(ent, 'rights', None), str) and ent.rights == level_name:
+                ent.rights = None
+                changed.append(call)
+        if changed:
+            logger.info(f"UserDB: rights level '{level_name}' deleted, {len(changed)} entries set to default")
         return sorted(changed)
 
     @_locked

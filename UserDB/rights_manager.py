@@ -2,6 +2,7 @@
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from fnc.ax25_fnc import call_tuple_fm_call_str
 from cli.cli_const import CLI_DEF_CMD_SYSOP, CLI_DEF_CMD_NODE, CLI_DEF_CMD_BOX, CLI_DEF_CMD_MCAST, CLI_DEF_CMD_CONV, \
     CLI_DEF_CMD_BASIC
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVERSE, CLI_TYP_MCAST
@@ -13,6 +14,41 @@ PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
 # U17: levels the rights editor must not delete or rename (every fallback ends there)
 PROTECTED_LEVELS = ('guest',)
+
+
+def _explicit_rights(entry):
+    """ R17 M2: rights the sysop has set on this entry, else None (None, '' and {} = not set). """
+    rights = getattr(entry, 'rights', None) if entry is not None else None
+    if isinstance(rights, (str, dict)) and rights:
+        return rights
+    return None
+
+
+def inherited_rights(user_db, call_str: str):
+    """ What an entry gets without own rights: the base call's rights for an SSID entry, else the default
+    level. -> (level name or 'custom', custom dict or None). Shown and compared by the rights tab. """
+    base_call = _base_call_of(call_str)
+    if base_call != str(call_str or '').upper():
+        rights = _explicit_rights(user_db.get_entry(base_call, add_new=False))
+        if isinstance(rights, dict):
+            return 'custom', rights
+        if rights:
+            return rights, None
+    return POPT_CFG.global_rights.get('default_level', 'basic'), None
+
+
+def rights_to_store(user_db, call_str: str, chosen):
+    """ R17 M2: the rights tab stores 'not set' (None) when the chosen level is what the entry inherits
+    anyway, so a saved default level never overrides a later change of the base call or default. """
+    if isinstance(chosen, str):
+        level, custom = inherited_rights(user_db, call_str)
+        if custom is None and chosen == level:
+            return None
+    return chosen
+
+
+def _base_call_of(call_str: str) -> str:
+    return call_tuple_fm_call_str(str(call_str or ''))[0]
 
 
 def level_edit_error(level: str, default_level: str, delete: bool) -> str:
@@ -218,7 +254,8 @@ class PRPRightsManager:
 
     def set_auth_password(self, call_str: str, password: str):
         """Speichert das Passwort in User-DB (gekapselt)"""
-        entry = self._user_db.get_entry(call_str, add_new=True)
+        # R17: stored on the base call, where get_auth_password looks first (like set_telnet_access)
+        entry = self._user_db.get_entry(self._base_call(call_str), add_new=True)
         if entry:
             setattr(entry, 'auth_password', password)  # Neues Feld
             self._user_db.save_data()  # Speichern
@@ -308,7 +345,7 @@ class PRPRightsManager:
 
     @staticmethod
     def _base_call(call_str: str) -> str:
-        return str(call_str or '').upper().split('-')[0]
+        return _base_call_of(call_str)
 
     def _rights_entries(self, call_str: str):
         """ U8 / F6: (entry of the base call, entry found for the call itself). Either may be None;
@@ -323,18 +360,16 @@ class PRPRightsManager:
 
     def _get_user_level(self, call_str: str):
         """Holt Level oder custom Dict aus User-DB (gekapselt).
-        U8 / F6: rights belong to the base call. Before, a station heard once with an SSID kept the default
-        level on that SSID after the sysop restricted the base call. An SSID entry's own rights are only
-        used while the base call has none (old data)."""
+        U8 / F6, R17 M2 variant (a): an entry with rights set by the sysop keeps them (an SSID may be
+        restricted below or raised above the base call). An SSID entry without own rights gets the base
+        call's - before it got the default level even when the sysop had restricted the base call."""
         base, entry = self._rights_entries(call_str)
-        for src in (base, entry):
-            if src is None:
-                continue
-            rights = getattr(src, 'rights', None)  # Neues Feld in DB
-            if isinstance(rights, dict) and rights:
+        for src in (entry, base):
+            rights = _explicit_rights(src)
+            if isinstance(rights, dict):
                 merge_routing_cmds(rights)
                 return 'custom', rights  # Benutzerdefiniert
-            if isinstance(rights, str) and rights:
+            if rights:
                 return rights, None  # Vordefiniertes Level
         return self._global_rights.get('default_level', 'basic'), None
 
