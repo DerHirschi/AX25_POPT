@@ -337,7 +337,9 @@ Neu:
   starten nie von selbst (Autostart aus, Hinweis nach dem Import).
 - PRP-Admin: Externe Programme (z. B. Dire Wolf) aus der Ferne: Zustand ansehen sowie Starten, Stoppen und
   Neu starten nach Namen. Nur für die Stufe „admin“ und nach dem PRP-Login. Pfade, Argumente und
-  Einstellungen sind aus der Ferne weder sichtbar noch änderbar.
+  Einstellungen sind aus der Ferne weder sichtbar noch änderbar. Im PRP-Admin-Fenster neuer Reiter
+  „Programme“ (Strg+9): Zustand, PID, Laufzeit, Neustarts, letzter Fehler; jede Aktion mit Rückfrage
+  (Rufzeichen eintippen), das Ergebnis zeigt „Aktualisieren“.
 - Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
   Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
   nach der Einheiten-Einstellung.
