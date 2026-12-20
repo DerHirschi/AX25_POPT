@@ -797,7 +797,7 @@
 "S05 b cron t1_n2": "build_I_fm_raw_buf n2=0",
 "S05 b cron t1_n2max": "send_RR(cmd_bit=True,pf_bit=True) set_T1 ->7",
 "S05 b cron t1_t2": "build_I_fm_raw_buf",
-"S05 b cron t1_t3": "build_I_fm_raw_buf send_RR(cmd_bit=True,pf_bit=True) set_T1 ->7",
+"S05 b cron t1_t3": "send_RR(cmd_bit=True,pf_bit=True) set_T1 ->7",
 "S05 b cron t3": "send_RR(cmd_bit=True,pf_bit=True) set_T1 ->7 n2=1",
 "S05 b rx DISC pf=0 cmd=0": "send_UA ->1 end_connection(True)",
 "S05 b rx DISC pf=0 cmd=1": "send_UA ->1 end_connection(True)",

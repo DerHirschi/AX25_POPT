@@ -141,17 +141,28 @@ class TestRejSentStateRadio(unittest.TestCase):
             self.assertEqual(a.tx_buf_2send, [])
             self.assertEqual(a.l3_state_id, 6)
 
-    def test_no_poll_before_t2_after_full_ack(self):
-        with Sim() as sim:
-            a = self._s6(sim)
-            a.t1 = 0                               # delUNACK stopped T1 after the peer's RR
-            a.t2 = sim.clock.now + 1.0             # T2 still running (peer may still transmit)
-            a.exec_cron()
-            self.assertEqual((a.tx_buf_ctl, a.l3_state_id), ([], 6))
-            sim.clock.now += 1.1
-            a.exec_cron()
-            self.assertEqual([f.ctl_byte.flag for f in a.tx_buf_ctl], ['RR'])
-            self.assertEqual(a.l3_state_id, 7)
+    def test_no_immediate_poll_after_real_ack(self):
+        """ Review AX25-15: the peer's RR really goes over the channel; delUNACK then stops T1 AND T2.
+        Before: A polled (RR+ command) in the same tick in which the RR arrived. Now T1 restarts as the
+        REJ recovery timer: the poll (if any) comes not before T2, here after T1. """
+        seen = {}
+
+        def watch(sim):
+            log = sim.chan.log
+            echo = max(i for i, (_t, s, m, _d) in enumerate(log) if s == 'A' and m.startswith('I'))
+            for _ in range(300):
+                sim.step()
+            # B's RR that acks A's echo I frame, then A's next frame
+            ack = next(i for i in range(echo + 1, len(log)) if log[i][1] == 'B' and log[i][2].startswith('RR'))
+            nxt = next((i for i in range(ack + 1, len(log)) if log[i][1] == 'A'), None)
+            seen['gap'] = None if nxt is None else log[nxt][0] - (log[ack][0] + DELAY_TICKS)
+            seen['mon'] = [m for _t, s, m, _d in log[ack:]]
+            seen['t2_ticks'] = sim.a._parm_T2 / TICK
+            seen['state'] = sim.a.l3_state_id
+        _echo_delay(3, watch)
+        self.assertIsNotNone(seen['gap'], seen['mon'])
+        self.assertGreaterEqual(seen['gap'], seen['t2_ticks'], seen['mon'])
+        self.assertEqual(seen['state'], 5)
 
     def test_s5_left_over_n2_is_cleared(self):
         with Sim() as sim:

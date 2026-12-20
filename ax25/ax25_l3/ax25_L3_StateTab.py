@@ -486,7 +486,9 @@ class S5Ready(DefaultStat):
                     # n2 left over from an earlier retry, nothing unacknowledged: new data may go
                     # (before: nothing happened until the peer sent RR/poll; live test 2026-12-20)
                     self._ax25conn.n2 = 0
-                    self._ax25conn.build_I_fm_raw_buf()
+                    if not (self._ax25conn.t3 and time.time() > self._ax25conn.t3):
+                        # T3 also ran out: _t3_fail polls in this same cron; data goes after the final
+                        self._ax25conn.build_I_fm_raw_buf()
         else:
             if self._ax25conn.tx_buf_unACK:
                 self._ax25conn.resend_unACK_buf()
@@ -559,8 +561,12 @@ class S6sendREJ(DefaultStat):
             self.tx()
 
     def _t1_fail(self):
-        # like S5: not before T2. S6 now sends I frames; when the peer acks them, delUNACK stops T1
-        # and this would poll at once, into the peer's running transmission on half-duplex radio
+        # S6 now sends I frames. When the peer acks all of them, delUNACK stops T1 and T2 (t1 = t2 = 0);
+        # "T1 stopped" is no timeout here: restart it as the REJ recovery timer (as on entry via
+        # S5._rx_I) instead of polling at once into the peer's running transmission (half-duplex radio)
+        if not self._ax25conn.t1:
+            self._ax25conn.set_T1()
+            return
         if time.time() < self._ax25conn.t2:
             return
         self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
