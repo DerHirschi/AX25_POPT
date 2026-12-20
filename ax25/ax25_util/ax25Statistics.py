@@ -41,8 +41,10 @@ CONN_HIST_ALL         = 10 ** 9  # "no limit" for conn_hist_page
 
 
 def _conn_key(ent: dict) -> tuple:
-    """ Identity of an entry, as the UNIQUE key of table ConnHistory (time, port_id, ch_id, from_call) """
-    return ent.get('time'), int(ent.get('port_id') or 0), int(ent.get('ch_id') or 0), str(ent.get('from_call', ''))[:15]
+    """ Identity of an entry, as the UNIQUE key of table ConnHistory (time, port_id, ch_id, from_call, disco):
+    connect and disconnect of one QSO may share the time. """
+    return (ent.get('time'), int(ent.get('port_id') or 0), int(ent.get('ch_id') or 0),
+            str(ent.get('from_call', ''))[:15], bool(ent.get('disco')))
 
 
 class MH(MHList):

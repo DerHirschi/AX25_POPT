@@ -130,6 +130,12 @@ class TestRuntime(_MHCase):
         self.mh.conn_hist_task()
         self.assertEqual(len(self.mh.get_conn_hist_since(T0 + timedelta(minutes=5))), 6)    # no doubles
 
+    def test_connect_and_disco_at_same_time_are_two_entries(self):
+        self.mh.add_conn_hist(ent(minutes=600, disco=False))
+        self.mh.add_conn_hist(ent(minutes=600, disco=True))
+        got = self.mh.get_conn_hist_since(T0 + timedelta(minutes=600))
+        self.assertEqual([e['disco'] for e in got], [False, True])
+
     def test_since_pages_through_older_than_memory(self):
         # older entries with higher IDs than the ones in memory (IDs not quite in time order)
         self.sql.conn_hist_import([ent(minutes=-m) for m in range(1, 1200)])
