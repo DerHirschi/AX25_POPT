@@ -309,6 +309,15 @@ class PortManager:
             logger.info(f"PortManager: port group {prim} active, ports {cfg['members']}, TX {cfg['tx_mode']}")
         return groups
 
+    def get_port_groups(self) -> dict:
+        """ {primary port id: PortGroup} of the active port groups (read: snapshot(), station_rows()) """
+        ret = {}
+        for port_id, port in dict(self.ax25_ports).items():
+            group = getattr(port, 'port_group', None)
+            if group is not None and group.primary == port_id:
+                ret[port_id] = group
+        return ret
+
     def get_all_dualPorts_primary(self):
         # Get all Primary Dual Ports
         ret = {}

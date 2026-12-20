@@ -114,6 +114,13 @@ class TestManager(GroupWiring):
         self.assertFalse(self.ports[4].is_dualPort())
         self.assertEqual(self.ports[2].dualPort_cfg['primary_port_id'], 1)     # MH / monitor keys
 
+    def test_get_port_groups(self):
+        self.group()
+        pm, _active = manager(self.ports, {1: dict(primary=1, members=[1, 2, 3]), 4: dict(primary=4, members=[4])})
+        groups = pm.get_port_groups()
+        self.assertEqual(list(groups), [1])
+        self.assertEqual(groups[1].snapshot()['primary'], 1)
+
     def test_invalid_group_not_active(self):
         self.ports[3].port_typ = 'TELNET'
         with self.assertLogs(level='WARNING'):
