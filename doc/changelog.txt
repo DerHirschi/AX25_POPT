@@ -378,6 +378,25 @@ Optimierung/Änderungen:
 - Handbuch DE/EN/NL: Dual Port – Hinweis auf bekannten Fehler G1 (Auto-TX-Modus nach Speichern).
 - Handbuch DE/EN/NL: L2 nach REJ, Timer T1/T2 bei AXIP, Statistik je Port und Laufzeit je Link
   (Bereich Routing), awdark; Hinweis G1 entfernt (mit D0 behoben); NL: Systemschema-Texte jetzt niederländisch.
+- Installation (doc/Scripts): Installer verlangt Python 3.10 mit klarer Meldung, bricht als root ab, nutzt einen
+  vorhandenen PoPT-Ordner statt eines zweiten Klons, apt-get update, schlanke Paketliste (ohne Pillow/matplotlib
+  aus apt), start_popt.sh reicht Argumente durch (--nogui), Desktop-Ordner über xdg-user-dir, notify-send
+  bricht über SSH nicht mehr ab, awthemes nur mit passender SHA-256. DE und EN sind eine Logik (nur INST_LANG).
+- update_popt.sh liegt jetzt im Repo (doc/Scripts) und wird bei jedem Update erneuert: zuerst Datensicherung
+  von data/ nach backups/ (die letzten 5), dann git (nur Fast-Forward, Abbruch bei lokalen Änderungen), erst
+  danach das venv (wird nur bei neuer Python-Version neu gebaut); alte venv_backup_* werden entfernt. Menü
+  master / ai-dev, bei ai-dev -> master Warnung.
+- popt.service: venv-Python statt System-Python, eigener Dienstbenutzer, gehärtet (ProtectSystem, NoNewPrivileges
+  u. a.), Hinweise zu dialout, gpio, TUN und Capabilities.
+- exportUserDBtoCSV.py liest data/UserDB.json und exportiert nur freigegebene Felder (Whitelist).
+- requirements.txt: Pillow 12 nur ab Python 3.10, darunter Pillow 10.4–11 (Code bleibt 3.8-fähig); numpy
+  ausdrücklich. .gitignore: venv, Backups, Start-/Update-Skript, data/bbs/, data/popt_cfg.json.
+- popt.service (Review R17): ProtectClock entfernt (sperrte über DeviceAllow KISS-tty, TUN und GPIO), UMask=0077,
+  keine Capabilities (CapabilityBoundingSet= leer), ProtectProc, SystemCallArchitectures; Installation nach
+  /opt/popt und Update-Weg im Kopf beschrieben. Neu: popt-tun.service legt das TUN-Gerät beim Booten an.
+- update_popt.sh bricht ab, wenn PoPT oder der Dienst läuft; Datensicherungen nur für den Besitzer lesbar.
+  Installer warnt, wenn die PoPT-Version noch kein update_popt.sh hat; awthemes-Archive mit Links werden
+  abgelehnt. exportUserDBtoCSV.py schützt vor Formeln in Tabellenkalkulationen.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
