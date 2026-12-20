@@ -93,6 +93,7 @@ class RoutingEngine:
         self.status_text = 'stopped'
         self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
         self.counters = {}
+        self._user_rows_errors = set()     # causes already logged by user_rows()
         self.trace_buf = deque(maxlen=TRACE_MAX)
         self.heard_nodes = {}     # NODES broadcasters that are no configured link (info only)
         self.l3heard = L3Heard()  # TNN L3MHEARD
@@ -402,8 +403,12 @@ class RoutingEngine:
                                  chain=tuple(getattr(target, 'local_chain', ()) or ()),
                                  hidden=bool(st is not None and st['hidden'])))
         except Exception as ex:
-            # a broken local link must not take the circuit list with it
-            logger.error(f'Routing: user_rows local links failed: {ex}', exc_info=True)
+            # a broken local link must not take the circuit list with it; the CLI/GUI may ask
+            # often, so log each cause once (NETROM-32)
+            cause = f'{type(ex).__name__}: {ex}'
+            if cause not in self._user_rows_errors:
+                self._user_rows_errors.add(cause)
+                logger.error(f'Routing: user_rows local links failed: {ex}', exc_info=True)
         return rows
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
