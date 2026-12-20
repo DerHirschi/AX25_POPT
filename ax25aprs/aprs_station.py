@@ -80,20 +80,29 @@ class APRSmain(object):
         now = time.time() if now is None else now
         if now >= self._runtime_sync_timer:
             self._runtime_sync_timer = now + APRS_RUNTIME_SYNC_INTERVAL
-            self._aprs_tracer.save_runtime()
-            self.aprs_sms.save_runtime()
+            for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime):
+                try:
+                    fnc()
+                except Exception as ex:     # never stop the core tasker
+                    logger.exception(f"APRS: runtime sync failed: {ex}")
         if now >= self._runtime_purge_timer:
             self._runtime_purge_timer = now + APRS_RUNTIME_PURGE_INTERVAL
-            purge_runtime()
+            try:
+                purge_runtime()
+            except Exception as ex:
+                logger.exception(f"APRS: retention failed: {ex}")
 
     def save_conf_to_file(self):
+        """ On close: each part on its own, so one error does not stop the others
+        nor the close path in core/popt_core._close_aprs_ais (review S5) """
         logger.info("Save APRS Conf")
-        # Node Tab
-        self._aprs_node_tab.aprs_node_tab_save()
-        # Tracer
-        self._aprs_tracer.save_param()
-        # APRS-SMS
-        self.aprs_sms.aprs_sms_save()
+        for name, fnc in (('node tab', self._aprs_node_tab.aprs_node_tab_save),
+                          ('tracer', self._aprs_tracer.save_param),
+                          ('messages', self.aprs_sms.aprs_sms_save)):
+            try:
+                fnc()
+            except Exception as ex:
+                logger.exception(f"APRS: saving the {name} failed: {ex}")
 
 
     def reinit(self):
@@ -515,7 +524,7 @@ class APRSmain(object):
         return self._aprs_tracer.tracer_tracer_get_active()
 
     def get_be_tracer_alarm_hist(self):
-        return self._aprs_tracer.be_tracer_alarm_hist
+        return self._aprs_tracer.get_alarm_hist()
 
     @property
     def get_be_tracer_active(self):

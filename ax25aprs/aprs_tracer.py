@@ -1,3 +1,4 @@
+import threading
 import time
 from collections import deque
 
@@ -17,6 +18,8 @@ class APRSTracer:
         self._port_handler  = port_handler
 
         self._ais_cfg   = POPT_CFG.get_CFG_aprs_ais()
+        # Guards traced packets and alarm history: RX threads add, tasker/GUI/close read (review S5)
+        self._lock      = threading.RLock()
         # Packet Pool (runtime data: data/aprs_runtime.popt)
         self._be_tracer_traced_packets  = get_runtime('be_tracer_traced_packets', {}) or {}
         self.be_tracer_alarm_hist       = get_runtime('be_tracer_alarm_hist', {}) or {}
@@ -52,8 +55,15 @@ class APRSTracer:
 
     def save_runtime(self):
         """ Traced packets and alarm history into the APRS runtime store (only if changed) """
-        return put_if_changed(be_tracer_traced_packets=dict(self._be_tracer_traced_packets),
-                              be_tracer_alarm_hist=dict(self.be_tracer_alarm_hist))
+        traces, alarm_hist = self._snapshot()
+        return put_if_changed(be_tracer_traced_packets=traces, be_tracer_alarm_hist=alarm_hist)
+
+    def _snapshot(self):
+        """ Copies of traced packets (deques) and alarm history, taken under the tracer lock """
+        with self._lock:
+            traces = {k: deque(v, maxlen=getattr(v, 'maxlen', None) or 100)
+                      for k, v in self._be_tracer_traced_packets.items()}
+            return traces, dict(self.be_tracer_alarm_hist)
 
     # ==========
     def aprs_tracer_tasker(self):
@@ -171,10 +181,11 @@ class APRSTracer:
             pack['distance'] = dist
             pack['locator'] = loc
             pack['tr_alarm'] = self._tracer_check_alarm(pack)
-            if k in self._be_tracer_traced_packets.keys():
-                self._be_tracer_traced_packets[k].append(pack)
-            else:
-                self._be_tracer_traced_packets[k] = deque([pack], maxlen=100)
+            with self._lock:
+                if k in self._be_tracer_traced_packets.keys():
+                    self._be_tracer_traced_packets[k].append(pack)
+                else:
+                    self._be_tracer_traced_packets[k] = deque([pack], maxlen=100)
             # print(f'Tracer RX dict: {self.be_tracer_traced_packets}')
             # self._tracer_check_alarm(pack)
             # self._tracer_update_gui()
@@ -215,13 +226,20 @@ class APRSTracer:
             distance=aprs_pack.get('distance', -1),
             typ='TRACE',
         )
-        self.be_tracer_alarm_hist[str(hist_struc['key'])] = dict(hist_struc)
+        with self._lock:
+            self.be_tracer_alarm_hist[str(hist_struc['key'])] = dict(hist_struc)
 
     def tracer_traces_get(self):
-        return self._be_tracer_traced_packets
+        """ Copy of the traced packets (GUI iterates it while RX threads add) """
+        return self._snapshot()[0]
+
+    def get_alarm_hist(self):
+        """ Copy of the alarm history """
+        return self._snapshot()[1]
 
     def tracer_traces_delete(self):
-        self._be_tracer_traced_packets = {}
+        with self._lock:
+            self._be_tracer_traced_packets = {}
 
     def tracer_auto_tracer_set(self, state=None):
         if self.be_tracer_active:

@@ -9,7 +9,9 @@ be_tracer_traced_packets, be_tracer_alarm_hist, aprs_msg_pool, aprs_msg_ack_c.
 - Tracer and message pool keep their own objects; put_if_changed() copies them into the
   store (periodic sync and on close).
 - Retention: stations not heard for 'aprs_node_keep_days' days (aprs_ais, 0 = never) are dropped
-  at load, every APRS_RUNTIME_PURGE_INTERVAL seconds and before the save on close.
+  at load, every APRS_RUNTIME_PURGE_INTERVAL seconds and before the save on close. The days count
+  back from the newest reception in the table, not from now: after a long pause (PoPT off for
+  weeks) the stations of the last days before the pause stay (review S1).
 
 Core module: no tkinter.
 """
@@ -68,13 +70,18 @@ def _rx_time(entry):
 
 
 def purge_old_entries(tab: dict, keep_days: int, now=None) -> int:
-    """ Drops entries whose last reception is older than keep_days (call under the store lock).
-    Entries without a reception time are kept. keep_days 0: nothing is dropped. """
+    """ Drops entries whose last reception is older than keep_days before the reference time
+    (call under the store lock). Reference: the newest reception in tab, at most now; so a
+    long pause does not empty the table. Entries without a reception time are kept.
+    keep_days 0: nothing is dropped. """
     if not keep_days:
         return 0
-    limit = (now or datetime.now()) - timedelta(days=keep_days)
-    old = [key for key, entry in tab.items()
-           if _rx_time(entry) is not None and _rx_time(entry) < limit]
+    times = {key: _rx_time(entry) for key, entry in tab.items()}
+    known = [t for t in times.values() if t is not None]
+    if not known:
+        return 0
+    limit = min(now or datetime.now(), max(known)) - timedelta(days=keep_days)
+    old = [key for key, rx_time in times.items() if rx_time is not None and rx_time < limit]
     for key in old:
         del tab[key]
     return len(old)
@@ -96,4 +103,22 @@ def purge_runtime(now=None) -> int:
             store.mark_changed()
     if dropped:
         logger.info(f"APRS: {dropped} Stationen älter als {keep_days} Tage entfernt")
+    return dropped
+
+
+def reset_node_tabs() -> int:
+    """ Empties the node and IGate tables (PRP admin reset, review S3). Cleared in place: the
+    running APRSnodeTab holds references to these objects. Returns the number of dropped entries. """
+    store = aprs_store()
+    with store.locked() as data:
+        dropped = 0
+        for key in ('aprs_node_tab', 'aprs_IGate_tab'):
+            tab = data.get(key)
+            if isinstance(tab, dict):
+                dropped += len(tab)
+                tab.clear()
+            else:
+                data[key] = {}
+        store.mark_changed()
+    logger.info(f"APRS: Stationsliste zurückgesetzt ({dropped} Einträge)")
     return dropped

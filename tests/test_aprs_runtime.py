@@ -189,10 +189,81 @@ class TestCoreUsesStore(_CoreBase):
             self.assertEqual(data['aprs_msg_ack_c'], 99)
 
 
+class TestTracerThreads(_CoreBase):
+    """ Review S5: RX threads add traced packets while the tasker syncs and the GUI reads """
+
+    def _rx_traces(self, tracer, n, key_mod=5):
+        tracer._tracer_get_rtt_fm_pack = lambda pack: 1.0
+        for i in range(n):
+            tracer._tracer_add_traced_packet({'from': 'MD9OWN', 'via': f'MD{i % key_mod}DIG',
+                                              'path': [f'MD{i % key_mod}DIG*'], 'port_id': '0', 'comment': 'x',
+                                              'rx_time': datetime.now()})
+
+    def test_sync_and_read_while_rx(self):
+        main = self.main()
+        tracer = main._aprs_tracer
+        tracer._ais_cfg['be_tracer_alarm_active'] = True
+        tracer._ais_cfg['be_tracer_alarm_range'] = 0         # every packet also goes to the alarm history
+        self._rx_traces(tracer, 300)                         # full deques: iteration takes long
+        errors = []
+        stop = threading.Event()
+
+        def rx():
+            try:
+                while not stop.is_set():
+                    self._rx_traces(tracer, 50)
+            except Exception as ex:     # pragma: no cover - the failure case
+                errors.append(ex)
+
+        def sync():
+            try:
+                for _ in range(200):
+                    tracer.save_runtime()
+                    traces = main.tracer_traces_get()
+                    for deq in traces.values():
+                        list(deq)
+                    dict(main.get_be_tracer_alarm_hist())
+            except Exception as ex:     # pragma: no cover - the failure case
+                errors.append(ex)
+        t_rx = threading.Thread(target=rx)
+        t_rx.start()
+        try:
+            sync()
+        finally:
+            stop.set()
+            t_rx.join()
+        self.assertEqual(errors, [])
+
+    def test_getters_are_copies(self):
+        main = self.main()
+        self._rx_traces(main._aprs_tracer, 3, key_mod=1)
+        key = str(['MD0DIG*'])                               # traces are keyed by path
+        traces = main.tracer_traces_get()
+        traces[key].append('x')
+        traces['NEW'] = deque()
+        self.assertEqual(len(main.tracer_traces_get()[key]), 3)
+        self.assertNotIn('NEW', main.tracer_traces_get())
+        self.assertEqual(main.tracer_traces_get()[key].maxlen, 100)
+
+    def test_close_continues_after_error(self):
+        """ one failing part does not stop the others or the caller (popt_core._close_aprs_ais) """
+        main = self.main()
+        main.aprs_sms._ack_counter = 77
+
+        def broken():
+            raise RuntimeError('deque mutated during iteration')
+        main._aprs_tracer.save_param = broken
+        with self.assertLogs('PoPT', level='ERROR'):
+            main.save_conf_to_file()
+        with self.store.runtime.locked() as data:
+            self.assertEqual(data['aprs_msg_ack_c'], 77)
+
+
 class TestRetention(_CoreBase):
 
     def _fill(self, now):
         self.store.node_tab = {
+            'MD0NOW': {'node_id': 'MD0NOW', 'rx_time': now},
             'MD1NEW': {'node_id': 'MD1NEW', 'rx_time': now - timedelta(days=29)},
             'MD2OLD': {'node_id': 'MD2OLD', 'rx_time': now - timedelta(days=31)},
             'MD3NOT': {'node_id': 'MD3NOT'},                                    # no time: kept
@@ -205,19 +276,20 @@ class TestRetention(_CoreBase):
     def test_purge_at_load(self):
         self._fill(datetime.now())
         main = self.main()
-        self.assertEqual(set(main.get_node_tab()), {'MD1NEW', 'MD3NOT'})
+        self.assertEqual(set(main.get_node_tab()), {'MD0NOW', 'MD1NEW', 'MD3NOT'})
         self.assertEqual(set(main.get_igates_tab()), {'MD4IGN'})
 
     def test_keep_days_zero_keeps_all(self):
         self._fill(datetime.now())
         self.store.ais['aprs_node_keep_days'] = 0
         main = self.main()
-        self.assertEqual(set(main.get_node_tab()), {'MD1NEW', 'MD2OLD', 'MD3NOT'})
+        self.assertEqual(set(main.get_node_tab()), {'MD0NOW', 'MD1NEW', 'MD2OLD', 'MD3NOT'})
 
     def test_hourly_purge(self):
         main = self.main()
         rt = self.store.runtime
         with rt.locked() as data:
+            data['aprs_node_tab']['MD0NOW'] = {'node_id': 'MD0NOW', 'rx_time': datetime.now()}
             data['aprs_node_tab']['MD6OLD'] = {'node_id': 'MD6OLD',
                                               'rx_time': datetime.now() - timedelta(days=45)}
         main._runtime_tasks(now=0)
@@ -229,10 +301,49 @@ class TestRetention(_CoreBase):
     def test_purge_before_save_on_close(self):
         main = self.main()
         with self.store.runtime.locked() as data:
+            data['aprs_node_tab']['MD0NOW'] = {'node_id': 'MD0NOW', 'rx_time': datetime.now()}
             data['aprs_node_tab']['MD7OLD'] = {'node_id': 'MD7OLD',
                                               'rx_time': datetime.now() - timedelta(days=31)}
         main.save_conf_to_file()
         self.assertNotIn('MD7OLD', main.get_node_tab())
+
+    def test_long_pause_keeps_last_heard(self):
+        """ Review S1: PoPT off for 5 weeks: the stations of the last 30 days before the pause stay """
+        pause = datetime.now() - timedelta(days=35)
+        self.store.node_tab = {
+            'MD1LST': {'node_id': 'MD1LST', 'rx_time': pause},
+            'MD2MID': {'node_id': 'MD2MID', 'rx_time': pause - timedelta(days=20)},
+            'MD3OLD': {'node_id': 'MD3OLD', 'rx_time': pause - timedelta(days=31)},
+        }
+        self.store.igate_tab = {'MD4IGL': {'last': {'rx_time': pause}, 'history': []}}
+        main = self.main()
+        self.assertEqual(set(main.get_node_tab()), {'MD1LST', 'MD2MID'})
+        self.assertEqual(set(main.get_igates_tab()), {'MD4IGL'})
+
+    def test_reference_never_in_future(self):
+        """ A wrong future rx_time (clock jump) does not drop the stations of the last 30 days """
+        from ax25aprs.aprs_runtime import purge_old_entries
+        now = datetime(2026, 1, 31, 12, 0)
+        tab = {'MD1FUT': {'rx_time': now + timedelta(days=100)},
+               'MD2OK': {'rx_time': now - timedelta(days=10)},
+               'MD3OLD': {'rx_time': now - timedelta(days=31)}}
+        self.assertEqual(purge_old_entries(tab, 30, now), 1)
+        self.assertEqual(set(tab), {'MD1FUT', 'MD2OK'})
+
+    def test_reset_node_tabs_in_place(self):
+        """ Review S3: PRP admin reset empties the tables the running node tab uses """
+        from ax25aprs.aprs_runtime import reset_node_tabs
+        main = self.main()
+        main.aprs_ax25frame_rx(0, ax25_conf('MD1AAA', 'APDR16', ['WIDE1-1'], POS))
+        self.assertIn('MD1AAA', main.get_node_tab())
+        self.store.runtime._changed = False
+        self.assertGreaterEqual(reset_node_tabs(), 1)
+        self.assertTrue(self.store.runtime.changed)
+        self.assertEqual(main.get_node_tab(), {})
+        self.assertEqual(main.get_igates_tab(), {})
+        main.aprs_ax25frame_rx(0, ax25_conf('MD2BBB', 'APDR16', ['WIDE1-1'], POS))
+        with self.store.runtime.locked() as data:           # still the same objects
+            self.assertEqual(set(data['aprs_node_tab']), {'MD2BBB'})
 
     def test_bad_setting_falls_back(self):
         from ax25aprs.aprs_runtime import node_keep_days
