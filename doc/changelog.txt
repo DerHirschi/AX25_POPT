@@ -221,6 +221,9 @@ Neu:
 - Direwolf-Port: Läuft Dire Wolf nach einem Absturz oder einem Neustart von Hand wieder, werden die
   zugehörigen Ports neu initialisiert (vorher blieb die KISS-Verbindung tot). Importierte externe Programme
   starten nie von selbst (Autostart aus, Hinweis nach dem Import).
+- PRP-Admin: Externe Programme (z. B. Dire Wolf) aus der Ferne: Zustand ansehen sowie Starten, Stoppen und
+  Neu starten nach Namen. Nur für die Stufe „admin“ und nach dem PRP-Login. Pfade, Argumente und
+  Einstellungen sind aus der Ferne weder sichtbar noch änderbar.
 - Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
   Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
   nach der Einheiten-Einstellung.
