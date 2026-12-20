@@ -97,7 +97,7 @@ class SecurityEngine:
         self._audit = deque(maxlen=LIVE_AUDIT)
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
-        self._flood_last = {}               # ip -> ts of the last flood event
+        self._flood_last = {}               # (ip, service) -> ts of the last flood event
         self._banned_hits = {}              # ip -> count (written by port threads)
         self._tx_blocked = {}               # ip -> suppressed sends (written by port threads)
         self._minute_start = minute_floor(clock())
@@ -487,21 +487,20 @@ class SecurityEngine:
         self.store.put('actions', rec)
 
     def _flood_check(self, rule, now: float):
-        """ Packet rate per IP against the limit of its service (A3: web counts requests, lower limit). """
-        limits = {}          # (pps, seconds) -> the rule values that use it
-        for view in [rule] + list(rule.overrides.values()):
+        """ Packet rate against the limit of the service (A3, review R18 S1): a service with its own limit
+            (web: one 'packet' per request) is measured on its own, the others together per IP. """
+        checks = []
+        if rule.mode != 'off' and rule.pps:
+            checks.append((rule, None, frozenset(rule.overrides)))
+        for service, view in rule.overrides.items():
             if view.mode != 'off' and view.pps:
-                limits.setdefault((view.pps, view.pps_window), []).append(view)
-        for (pps, seconds), views in sorted(limits.items()):
-            for ip, rate in self.traffic.flood_candidates(pps, seconds):
-                if now - self._flood_last.get(ip, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
+                checks.append((view, {service}, ()))
+        for view, services, exclude in checks:
+            for ip, rate, service in self.traffic.flood_candidates(view.pps, view.pps_window, services, exclude):
+                key = (ip, service)
+                if now - self._flood_last.get(key, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
                     continue
-                totals = self.traffic.ip_totals(ip) or {}
-                service = next((svc for svc in (totals.get('services') or ['axip'])
-                                if any(rule.at(svc) is view for view in views)), '')
-                if not service:
-                    continue        # above this limit, but its services have a higher one
-                self._flood_last[ip] = now
+                self._flood_last[key] = now
                 self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
 
     # ------------------------------------------------------------------ once a second

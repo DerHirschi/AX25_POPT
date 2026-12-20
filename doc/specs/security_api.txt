@@ -194,8 +194,10 @@ Grundregeln
     flood        web_bbs  2 Anfragen/s über 60 s, web_sys 5/s über 60 s
                  (der Webserver meldet count(packets=1) je Anfrage)
 
-  flood: Jede IP wird an der Grenze ihres Dienstes gemessen (bei mehreren
-  Diensten der erste mit Treffer). Admin: set_rule(..., service=<dienst>),
+  flood: Ein Dienst mit eigener Grenze wird je IP für sich gemessen (nur seine
+  Pakete). Die Dienste ohne eigene Grenze zählen je IP zusammen gegen die
+  Regel. Ein AXIP-Partner, der die BBS-Seite öffnet, bleibt so unter der
+  Web-Grenze (Review R18 S1). Admin: set_rule(..., service=<dienst>),
   drop_rule_service(regel, dienst). Anzeige: SEC RULES, Reiter „Regeln“
   (Zeile „nur <Dienst>“ unter der Regel).
 

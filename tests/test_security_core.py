@@ -587,7 +587,7 @@ class TestReviewS8MappedIPv6(unittest.TestCase):
         self.eng.count('axip', self.MAPPED, rx=10)
         self.eng.pump()
         self.assertEqual(self.eng._events[-1]['ip'], self.V4)
-        self.assertIn(self.V4, self.eng.traffic._second)
+        self.assertIn((self.V4, 'axip'), self.eng.traffic._second)     # key (ip, service) since R18 S1
 
     def test_ipv6_canonical_and_invalid(self):
         from core.security.bans import hot_ip

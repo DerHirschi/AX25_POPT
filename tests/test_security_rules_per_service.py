@@ -138,6 +138,37 @@ class TestEngine(unittest.TestCase):
                          [('flood', IP_A, 'web_bbs')])
         self.assertIn('2/s over 60 s', self.eng._alerts[0]['reason'])
 
+    def test_r18_s1_axip_partner_opening_the_bbs_page(self):
+        # review R18 S1: 3 AXIP frames a second plus one web request - the web limit (2/s) must only see
+        # the web requests, the AXIP frames are judged against the rule (50/s)
+        cfg = self.eng.cfg
+        cfg['rules']['flood']['mode'] = 'ban'
+        self.eng.apply_cfg(cfg)
+        self.eng.count('web_bbs', IP_A, rx=400, packets=1)
+        for _ in range(62):
+            for _ in range(3):
+                self.eng.count('axip', IP_A, rx=60, port_id=3)
+            self.clock.add(1)
+            self.eng.tick()
+        self.eng.pump()
+        self.assertFalse(self.eng.bans.is_banned(IP_A))
+        self.assertEqual(list(self.eng._alerts), [])
+
+    def test_flood_sum_of_services_without_own_limit(self):
+        cfg = self.eng.cfg
+        cfg['rules']['flood']['pps'] = 5
+        self.eng.apply_cfg(cfg)
+        for _ in range(12):                         # 3/s axip + 3/s telnet = 6/s over the rule (5/s over 10 s)
+            for _ in range(3):
+                self.eng.count('axip', IP_B, rx=60, port_id=3)
+                self.eng.count('telnet', IP_B, rx=60)
+            self.clock.add(1)
+            self.eng.tick()
+        self.eng.pump()
+        self.assertEqual([(a['rule'], a['ip']) for a in self.eng._alerts], [('flood', IP_B)])
+        self.assertIn(self.eng._alerts[0]['service'], ('axip', 'telnet'))
+        self.assertEqual(self.eng.traffic.rate(IP_B, 1), 6.0)
+
     def test_admin_set_and_drop(self):
         admin = SecurityAdmin(self.eng)
         self.assertEqual(admin.set_rule('login_fail', count=4, service='telnet', save=False), [])
