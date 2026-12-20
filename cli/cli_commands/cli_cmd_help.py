@@ -114,7 +114,7 @@ class CliCmdHelp(CliModulBase):
         sub = ''
         if rest:
             sub = rest[0].upper()
-            if page is None or sub not in page.subs:
+            if sub not in render.visible_subs(page, self._is_sysop()):
                 return render.no_help(f'{name} {rest[0]}')
         return render.detail_page(name, min_len, self._short(name), page, sub=sub,
                                   is_sysop=self._is_sysop(), access=access)
@@ -132,7 +132,7 @@ class CliCmdHelp(CliModulBase):
         if not fallback_en and os.sep + lang_dir(self._lang) + os.sep not in page.path:
             return ''
         sub = str(sub or '').upper()
-        if sub and sub not in page.subs:
+        if sub and sub not in render.visible_subs(page, self._is_sysop()):
             return ''
         meta = self._meta(name)
         return self._out(render.detail_page(name, self._cliMain.command_set[name][0], self._short(name), page,

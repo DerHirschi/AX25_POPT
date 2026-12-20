@@ -4,6 +4,7 @@ from UserDB.rights_manager import PRPRightsManager
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
+from cli.cli_commands.cli_cmd_conv import CliCmdConv
 from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
 from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
@@ -55,7 +56,8 @@ class DefaultCLI(object):
                deny=('BOX', 'MCAST')),
         CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
                deny=('BOX', 'MCAST')),
-        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',)),
+        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',),
+               subs=('C', 'H', 'R', 'S')),
         # TNN sends 'convers' on a converse host link (DEV-Converse V2b): hidden, only from CONVE on
         CliCmd('CONVERS', 5, '_cmd_conv',              short='Converse (TNN host link)', area='conv',
                hidden=True, help_key='conv', deny=('MCAST',)),
@@ -990,6 +992,14 @@ class DefaultCLI(object):
         return f'\r # {self._getTabStr_CLI("cmd_bell_again")}\r'
 
     def _cmd_conv(self):
+        # CONV C/H/R/S: sysop commands of the converse host links (cli_cmd_conv.py)
+        conv_cmds = getattr(self, '_conv_cmds', None)
+        if conv_cmds is None:
+            conv_cmds = self._conv_cmds = CliCmdConv(self)
+        args = conv_cmds._args()
+        sub = conv_cmds.sub_of(args)
+        if sub:
+            return conv_cmds.cmd_sub(sub, args)
         self.cli_conn_cleanup()
         self.skip_prompt = True
         if self._connection.enter_converse_cli() is False:
