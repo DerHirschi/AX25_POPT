@@ -263,7 +263,8 @@ class LocalConverse:
         active = sum(1 for p in items if p.cfg['enabled'])
         name = self._engine.hostname or ConverseEngine.name_of(self._node_call()) or '-'
         own = self._own_call() or '-'
-        logger.info(f"Converse: host links {'on' if self._host_enabled else 'off'}, "
+        switch = 'on' if self._host_enabled else 'off'
+        logger.info(f"Converse: host links {switch}, "
                     f"{active} of {len(items)} partners active, converse name {name}, node call {own}")
         if active and not self._host_enabled:
             logger.warning(f"Converse: {active} host link partner(s) active, but the master switch "
@@ -388,16 +389,24 @@ class LocalConverse:
             reason = self._close_reason.pop(connection, '')
         self._engine.link_close(connection, reason)
         with self._plock:
+            sent_host = connection in self._opened      # outgoing, our /..HOST was sent
             self._opened.discard(connection)
             self._host_wait.pop(connection, None)
             p = self._conn_peer.pop(connection, None)
             if p is None or p.handle is not connection:
                 return
-            if p.state == 'up' or reason == LOOP_REASON:
+            was_up = p.state == 'up'
+            if was_up or reason == LOOP_REASON:
                 self._permlinks.down(p, reason or 'link failure')
             else:
                 self._permlinks.failed(p, reason or 'no link')
         logger.info(f"Converse: host link {p.name} ended ({reason or 'link failure'})")
+        if sent_host and not was_up and reason == 'timeout':
+            # TNN takes a caller that is not in its own partner list (/l) for a user and ignores
+            # the HOST line (TEST01 21.12.): say where to look
+            self._log_once('no-host', p.name, logging.WARNING,
+                           f"Converse: host link {p.name}: no HOST answer from the partner. Is this host "
+                           f"({self._engine.hostname}) set up as a partner there (TNN: /l in its convers)?")
 
     def _l4_service(self):
         """ engine.l4_service_connect of DEV-NetRom, or None while it does not exist """
@@ -504,7 +513,7 @@ class LocalConverse:
                                                   peer=p.name, outgoing=True):
                         self._closer(conn)('refused')
                 elif now - sent_at > float(self._engine.limits['host_timeout']):
-                    logger.info(f"Converse: host link {p.name}: no answer from the partner's convers")
+                    logger.info(f"Converse: host link {p.name}: 'convers' not acknowledged")
                     self._closer(conn)('no link')
                 continue
             if states.get(conn) == 'host' and p.state != 'up':

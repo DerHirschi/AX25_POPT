@@ -425,6 +425,18 @@ class TestTransport(unittest.TestCase):
         a.lc._port_handler.get_routing_engine.return_value = engine
         return a, engine
 
+    def test_partner_without_us_in_its_list_is_explained(self):
+        """ TNN on TEST01 (21.12.): a caller not in its partner list is a user, HOST is ignored """
+        self.B.lc._permlinks.configure([])
+        with self.assertLogs('', 'INFO') as logs:
+            for _ in range(70):
+                self.tick()
+        rows = self.A.lc.link_rows()
+        self.assertEqual((rows[0]['state'], rows[0]['reason']), ('idle', 'timeout'))
+        hints = [line for line in logs.output if 'no HOST answer' in line]
+        self.assertEqual(len(hints), 1)
+        self.assertIn('(md1nod)', hints[0])
+
     def test_l4_faked_partner_call_is_a_user(self):
         """ Review R21: the partner call over a circuit from another node is no host link """
         a, engine = self._l4_station(origin='MD6XYZ')

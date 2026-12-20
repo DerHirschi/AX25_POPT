@@ -127,6 +127,15 @@ Abweichungen stehen in Abschnitt 9.
       Rufzeichen eines Partners bleiben Nutzer. Gesperrte Stationen (L12)
       kommen weder als Nutzer noch als Link hinein.
     - Wartet host_timeout Sekunden auf HOST, sonst Trennung.
+  TNN als Partner (geprüft gegen TEST01, 21.12.): TNN nimmt ebenfalls
+  nur eingetragene Partner als Host an. Fehlt PoPT in seiner Liste, wird
+  'convers' zum normalen Nutzer, und TNN übergeht HOST ohne Antwort; PoPT
+  trennt nach host_timeout ('timeout') und schreibt einen Hinweis ins Log.
+  Eintrag bei TNN im Converse als Sysop: /l <hostname> <port> [via]. Der
+  Hostname ist bei TNN zugleich das Rufzeichen, das TNN anruft; daher
+  passt bei PoPT hostname '' (= Node-Rufzeichen ohne SSID). Umgekehrt muss
+  der Partnername bei PoPT der Converse-Hostname des TNN sein (Kopfzeile
+  "conversd @ <name>"), nicht unbedingt sein Rufzeichen.
   Ablauf: A sendet HOST -> B antwortet HOST + Bestandsliste -> A sendet
   seine Bestandsliste. Eine zweite Verbindung desselben Partners löst
   die alte ab ('link reorg').
