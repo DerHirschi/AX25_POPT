@@ -1349,6 +1349,12 @@ class AX25Conn:
         self._link_cleanup()
         self._bbsFwd_disc()
         self._l3_link_event(up=False)
+        prp_close = getattr(getattr(self, '_prp_remote', None), 'close', None)
+        if callable(prp_close):
+            try:
+                prp_close()     # PRP log stream leaves the log hub (F3)
+            except Exception as ex:
+                logger.error(f"conn_cleanup {self.uid}: PRP close failed: {ex!r}", exc_info=True)
         self.own_port.del_connections(conn=self)
         self._popt_handler.connection_manager.end_connection(self)   # Doppelt ..
         # TODO def is_conn_cleanup(self) -> return"

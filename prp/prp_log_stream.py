@@ -298,6 +298,18 @@ class PRPLogStream:
             # Empfänger verwirft das angefangene Frame
             self._prp_root.prp_tx(opt_id=PRP_OPT_21, tx_flag=False, data=b'', prio=True)
 
+    def close(self):
+        """ Connection is gone (conn_cleanup): leave the hub, drop buffers. No OPT 21 frame - nobody to send it to.
+            Idempotent. """
+        if self._subscribed:
+            self._hub.unsubscribe(self)
+            self._subscribed = False
+        with self._lock:
+            self._buf.clear()
+            self._dropped = 0
+            self._last_sent_key = None
+        self._tx_buffer.del_tx_buff(PRP_OPT_LOG_STREAM)
+
     def _wait(self):
         try:
             return max(LOG_WAIT_RANGE[0], min(LOG_WAIT_RANGE[1], int(self._own('log_wait'))))
