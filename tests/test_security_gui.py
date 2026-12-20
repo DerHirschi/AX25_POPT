@@ -219,7 +219,7 @@ class TestStringTable(unittest.TestCase):
         for key, row in STR_TABLE_SECURITY.items():
             self.assertEqual(len(row), 11, key)
             self.assertIs(STR_TABLE[key], row)
-            count = _DE_EN[key][1].count('{}')
+            count = row[1].count('{}')
             for text in row:
                 self.assertEqual(text.count('{}'), count, (key, text))
 
