@@ -3,6 +3,7 @@ from tkinter import ttk
 import random
 import networkx as nx
 from gui import FigureCanvasTkAgg, NavigationToolbar2Tk
+from gui.guiToplevelBase import theme_mpl_toolbar
 from gui import plt
 
 
@@ -73,6 +74,7 @@ class EnhancedConnPathsPlot(ttk.Frame):
         toolbar = NavigationToolbar2Tk(self._canvas, plot_frame)
         toolbar.update()
         toolbar.pack(side=tk.TOP, fill=tk.X)
+        theme_mpl_toolbar(toolbar)      # GUI-64/66: theme colours, no light island under awdark
 
     def destroy(self):
         plt.close(self._fig)

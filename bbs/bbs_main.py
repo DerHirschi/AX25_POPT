@@ -28,7 +28,8 @@ from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
-from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal
+from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
+    join_fwd_header_text
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
@@ -769,15 +770,15 @@ class BBS:
             bin_mode     = False
             eol = find_eol(msg_header)
             msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
-            text_msg     = (subject_to_bytes(msg_sub) +
-                            CR + LF + msg_header + CR + LF + CR + LF +
-                            msg_raw + CNTRL_Z + CR)
+            mail_content = join_fwd_header_text(msg_header, msg_raw)
+            text_msg     = (subject_to_bytes(msg_sub) + CR + LF +
+                            mail_content + CNTRL_Z + CR)
 
             if self._pms_cfg.get('bin_mode', True):
                 # Bin Mode
                 bin_mode = True
                 # comp_msg = bytes(encode_fa_header(mail_content=msg_raw, title=msg_sub))
-                comp_msg = bytes(encode_fa_header(mail_content=(msg_header + CR + LF + CR + LF + msg_raw), title=msg_sub))
+                comp_msg = bytes(encode_fa_header(mail_content=mail_content, title=msg_sub))
             else:
                 comp_msg = text_msg
             to_send_len = len(comp_msg)

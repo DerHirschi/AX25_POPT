@@ -9,6 +9,7 @@ from cfg.popt_config import POPT_CFG
 #from matplotlib.backends._backend_tk import NavigationToolbar2Tk
 #from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from gui import (NavigationToolbar2Tk, FigureCanvasTkAgg)
+from gui.guiToplevelBase import theme_mpl_toolbar
 from matplotlib.lines import Line2D
 from fnc.gui_fnc import generate_random_hex_color
 from fnc.str_fnc import convert_str_to_datetime
@@ -147,6 +148,7 @@ class FwdGraph(tk.Toplevel):
         toolbar1 = NavigationToolbar2Tk(self._canvas, g_frame)
         toolbar1.update()
         toolbar1.pack(side=tk.TOP, fill=tk.X)
+        theme_mpl_toolbar(toolbar1)      # GUI-64/66: theme colours, no light island under awdark
 
         right_frame = tk.Frame(self)
         right_frame.pack(side=tk.LEFT, fill=tk.Y, expand=False)

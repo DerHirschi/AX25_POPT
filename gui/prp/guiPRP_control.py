@@ -285,11 +285,6 @@ class PRP_ControlFrame(ttk.Frame):
             prp = getattr(conn, 'prp', None)
             admin_win.select_station(str(getattr(prp, 'uid', '') or conn.uid))
 
-    def rx_response(self, response: str):
-        self._pending_cmd_since = None
-        self._change_btn_states(response)
-        self._update_gui_vars_fm_rem_state(sync_vars=True)
-
     def refresh(self, sync_vars=False):
         prp = self._get_prp()
         if prp is None:
