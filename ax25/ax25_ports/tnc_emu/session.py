@@ -31,7 +31,7 @@ MAX_CHANNELS = 27
 LINE_MAX = 256                  # terminal line incl. CR (spec §4.1)
 
 ESC, CR, LF, BS, DEL, BEL, TAB = 0x1B, 0x0D, 0x0A, 0x08, 0x7F, 0x07, 0x09
-CTRL_Q, CTRL_S, CTRL_U, CTRL_X = 0x11, 0x13, 0x15, 0x18
+CTRL_Q, CTRL_R, CTRL_S, CTRL_U, CTRL_X = 0x11, 0x12, 0x13, 0x15, 0x18
 
 
 class TncSession:
@@ -79,6 +79,8 @@ class TncSession:
         self.parser.reset()
         self._line = bytearray()
         self._is_cmd = False
+        self._parked = None             # line put aside by ^R
+        self._held = False              # output stopped by XOFF (Z bit 1)
 
     def _log(self, text: str):
         if self.on_log:
@@ -117,7 +119,12 @@ class TncSession:
             self._put_signon()
 
     # ---------------------------------------------------------------- I/O
+    def _is_held(self) -> bool:
+        return self._held and self.mode == MODE_TERMINAL and bool(self.state.v['Z'] & 2)
+
     def take_output(self) -> bytes:
+        if self._is_held():
+            return b''
         out = bytes(self._out)
         self._out = bytearray()
         return out
@@ -217,7 +224,14 @@ class TncSession:
     def _feed_terminal(self, data: bytes) -> bytes:
         for pos, byte in enumerate(data):
             if byte in (CTRL_Q, CTRL_S):
-                continue                    # [PoPT] flow control Z: step T2
+                if self.state.v['Z'] & 2:   # XON/XOFF output control (spec §4.2)
+                    self._held = byte == CTRL_S
+                continue
+            if byte == CTRL_R:
+                self._redisplay()
+                continue
+            if self._parked is not None:
+                continue                    # input ignored until the next ^R (spec §4.1)
             if byte == CR:
                 self._echo(CRLF)
                 line, is_cmd = bytes(self._line), self._is_cmd
@@ -253,6 +267,21 @@ class TncSession:
         self._terminal_flush()
         return b''
 
+    def _redisplay(self):
+        """ ^R: first one puts the line aside and shows waiting output, the second brings it back. """
+        if self._parked is None:
+            self._parked = (bytes(self._line), self._is_cmd)
+            self._line = bytearray()
+            self._is_cmd = False
+            self._echo(CRLF)
+            return
+        line, is_cmd = self._parked
+        self._parked = None
+        self._line = bytearray(line)
+        self._is_cmd = is_cmd
+        shown = bytes(b if b >= 0x20 or b in (BEL, TAB) else 0x2E for b in line)
+        self._echo((b'*' if is_cmd else b'') + shown)
+
     def _terminal_line(self, line: bytes, is_cmd: bool):
         channel = self.cmds.selected
         if not is_cmd:
@@ -282,7 +311,7 @@ class TncSession:
 
     def _terminal_flush(self):
         """ Terminal mode: put out what is waiting for the selected channel, ch0 status, monitor. """
-        if self.mode != MODE_TERMINAL:
+        if self.mode != MODE_TERMINAL or self._is_held():
             return
         if self.state.v['Z'] & 1 and (self._line or self._is_cmd):
             return                          # Z flow: no output while a line is typed (spec §4.2)
