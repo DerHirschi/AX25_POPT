@@ -36,9 +36,13 @@ class TestRequestedCall(unittest.TestCase):
         self.assertEqual((conn.to_call_str, conn.requested_call), ('MD5NOD', 'MD5NOD'))
         self.assertTrue(conn.is_requested_call())
 
+    def test_ssid_kept(self):
+        conn = conn_from(first_frame('MD1AAA', 'MD2XYZ-1'), rx=False)
+        self.assertEqual(conn.requested_call, 'MD2XYZ-1')
+
     def test_incoming_has_none(self):
         conn = conn_from(first_frame('MD2BBB', 'MD1AAA'), rx=True)
-        self.assertEqual((conn.to_call_str, conn.requested_call), ('MD2BBB', ''))
+        self.assertEqual((conn.to_call_str, conn.requested_call), ('MD2BBB', None))
         self.assertFalse(conn.is_requested_call())
         self.assertFalse(conn.is_requested_call('MD2BBB'))
 
@@ -61,7 +65,7 @@ class TestRequestedCall(unittest.TestCase):
             conn.requested_call = 'MD1SYS'
 
     def test_object_without_init_is_safe(self):
-        self.assertEqual(AX25Conn.__new__(AX25Conn).requested_call, '')
+        self.assertIsNone(AX25Conn.__new__(AX25Conn).requested_call)
 
 
 if __name__ == '__main__':
