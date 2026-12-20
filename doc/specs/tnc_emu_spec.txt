@@ -515,9 +515,15 @@ oder Ergänzungen gegenüber TF.
             ersten Bytes. Die Erkennung ist im Terminalmodus weich: ESC,
             ^Q, ^X und Text sind erwartet.
           - [PoPT] Im Hostmode beginnt jeder Block mit einer Kanalnummer.
-            Manche Blöcke sehen aus wie SOCKS (04 01 …, 05 01 00 …). Beginnt
-            die Sitzung mit einer gültigen Kanalnummer (oder 0xFF), wird
-            darum nicht geprüft. Im KISS-Modus gilt 'kiss', sonst 'any'.
+            Beginnt die Sitzung mit einer gültigen Kanalnummer (oder 0xFF),
+            wird nicht auf fremde Protokolle geprüft. Im KISS-Modus gilt
+            'kiss', sonst 'any'. Grund: Seit e72632ab (DEV-Security) gilt
+            '05 01 00 …' nicht mehr als SOCKS5. Mehrere Blöcke in einem
+            Schreibvorgang, die mit Kanal 4 beginnen, sehen aber weiter wie
+            SOCKS4 aus: z. B. '04 01 00 47 00 01 00 47 00 01 00 47' (Kanal 4 G,
+            Kanal 0 G, Kanal 0 G; das NUL hinter Byte 8 gilt als Ende der
+            User-ID). Die Ausnahme bleibt darum. Ein Browser beginnt immer mit
+            einem Buchstaben und fällt nie unter sie (Review R19f 4.4).
           - [PoPT] Schutz gegen Webseiten (Review R19f): Ein Browser kann per
             POST an 127.0.0.1:<port> senden. Im Terminalmodus würden ESC-
             Zeilen im Body als Befehle laufen. Darum prüft der Emulator
