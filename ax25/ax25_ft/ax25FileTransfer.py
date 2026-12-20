@@ -7,10 +7,11 @@ from cfg.log_helpers import log_ctx, safe_text
 import datetime
 
 from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
-from ax25.ax25_ft.Yapp import Yapp
+from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
-from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH
+from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH, \
+    REASON_SIZE, REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
@@ -792,7 +793,7 @@ class DefaultMODE(object):
             return False
         return True
 
-    def open_file(self, resumable=False):
+    def open_file(self, resumable=False, resume_back=0):
         """
         RX: policy, size and batch limits, safe name, '.part' file. False: self.reject_reason is set.
         resumable: the sender can continue (#BIN# '?'): the partial file goes to the resume store, an
@@ -807,7 +808,7 @@ class DefaultMODE(object):
         trusted, _calls = peer_calls(self.ft_root.connection)
         if resumable and cfg.get('rx_resume') and trusted:
             rx_file = ResumableRxFile(cfg, self.filename, size, trusted, self.ft_root.param_protocol,
-                                      self.ft_root.rx_header_date, self.ft_root.rx_header_crc)
+                                      self.ft_root.rx_header_date, self.ft_root.rx_header_crc, resume_back)
         else:
             rx_file = RxFile(cfg, self.filename, size)
         reason = rx_file.open()
@@ -833,6 +834,18 @@ class DefaultMODE(object):
         self.ft_root.rx_count += len(data)
         self.ft_root.rx_crc = get_crc(data, self.ft_root.rx_crc)
         return True
+
+    def drop_unused_resume(self):
+        """
+        RX: the transfer ends right after our resume offer, before any new byte: the sender did not take
+        it (CRC differs, no resume support). Offering the fragment again would end the same way again and
+        again (spec YAPP example 1, Anhang A1.3) - next time from the start.
+        """
+        rx_file = self.file
+        if rx_file is not None and getattr(rx_file, 'resume_offset', 0) and rx_file.received == rx_file.resume_offset:
+            logger.info(f"{self.ft_root.log_prefix()} file {self._name()}: resume not taken by the peer, "
+                        f"the partial file will not be offered again")
+            rx_file.forget()
 
     def close_file(self):
         """ stop receiving, an incomplete file stays '<name>.part' """
@@ -873,13 +886,7 @@ class DefaultMODE(object):
     def peer_abort(self):
         """ the peer aborted: stop, no '#ABORT#' back (it is gone already); RX keeps the partial file """
         self.ft_root.ft_flush_buff()
-        rx_file = self.file
-        if rx_file is not None and getattr(rx_file, 'resume_offset', 0) and rx_file.received == rx_file.resume_offset:
-            # aborted right after our resume offer: the sender does not accept our bytes (CRC) -
-            # offering them again would abort again and again (Anhang A1.3); next time from the start
-            logger.info(f"{self.ft_root.log_prefix()} file {self._name()}: resume refused by the peer, "
-                        f"the partial file will not be offered again")
-            rx_file.forget()
+        self.drop_unused_resume()
         self.close_file()
         logger.info(f"{self.ft_root.log_prefix()} file {self._name()}: transfer aborted by the peer")
         self.abort = True
@@ -1311,6 +1318,8 @@ class BinMODE(DefaultMODE):
 
 
 class YappMODE(DefaultMODE):
+    """ YAPP / YappC: host of ft_yapp.YappEngine (state tables of the spec, Anhang A2) """
+
     def init_TX(self):
         self.state_tab = {
             0: self.mode_wait_for_free_tx_buf,
@@ -1321,11 +1330,10 @@ class YappMODE(DefaultMODE):
         self.filename = self.filename.replace(' ', '_')
         self.state = 0
         self.e = False
-        self.parm_can_pause = False
-        self.yapp = Yapp(self)
+        self.parm_can_pause = False     # YAPP has no pause for the sender
+        self.yapp = self._new_engine()
 
     def init_RX(self):
-        # TODO
         self.state_tab = {
             0: self.mode_wait_for_free_tx_buf,
             1: self.mode_init_RX,
@@ -1336,7 +1344,12 @@ class YappMODE(DefaultMODE):
         self.state = 0
         self.e = False
         self.parm_can_pause = True
-        self.yapp = Yapp(self)
+        self.yapp = self._new_engine()
+        return self.e
+
+    def _new_engine(self):
+        cfg = load_ft_cfg()
+        return YappEngine(self, timeout_s=cfg.get('yapp_timeout_s', 120), offer_yappc=cfg.get('yappc', True))
 
     def mode_wait_for_free_tx_buf(self):
         self.start = True
@@ -1344,118 +1357,116 @@ class YappMODE(DefaultMODE):
             self.state = 1
 
     def mode_init(self):
-        # self.yapp.file_rawdata = self.ft_root.ft_tx_buf
-        self.yapp.file_name = self.filename
-        if self.connection is not None:
-            self.yapp.param_proto_conn = True
-        if self.yapp.init_tx():
-            if not self.yapp.e:
-                self.state = 2
-                self.e = False
-                self.yapp.e = self.e
-                self.start_ft()
-                # self.yapp.send_init_pack()
-                return True
-        # self.state = 9
-        logger.debug(f"{self.ft_root.log_prefix()} YAPP init failed (mode_init)")     # cause logged by Yapp
-        self.e = True
-        return False
+        if not self.filename:
+            logger.warning(f"{self.ft_root.log_prefix()} YAPP: no file name")
+            self.e = True
+            return False
+        self.yapp.start_tx()
+        self.state = 2
+        self.start_ft()
+        return True
 
     def mode_init_RX(self):
-        if self.connection is not None:
-            self.yapp.param_proto_conn = True
-        if self.yapp.init_rx():
-            if not self.yapp.e:
-                self.state = 2
-                self.e = False
-                self.yapp.e = self.e
-                self.start_ft()
-                # self.yapp.send_init_pack()
-                logger.debug("Yapp Init RX (mode_init)")
-                return True
-            # self.state = 9
-        logger.debug(f"{self.ft_root.log_prefix()} YAPP init failed (mode_init_RX)")
-        self.e = True
-        return False
+        self.yapp.start_rx()
+        self.state = 2
+        self.start_ft()
+        return True
 
     def mode_yapp(self):
-        # print("Yapp (mode_yapp)")
-        if self.yapp.Done:
-            self.state = 9
-            logger.debug("Yapp (mode_yapp) Done !")
-            return
-        if self.yapp.e:
-            logger.debug(f"{self.ft_root.log_prefix()} YAPP stopped after an error (mode_yapp)")
-            self.state = 9
-            return
         if self.ft_root.ft_rx_buf:
-            # inp_len = len(self.ft_root.ft_rx_buf)
-            tmp = bytes(self.ft_root.ft_rx_buf)
+            data = bytes(self.ft_root.ft_rx_buf)
             self.ft_root.ft_rx_buf = b''
-            self.yapp.yapp_rx(tmp)
-            return
-        else:
-            # print("Yapp (mode_yapp) Cron")
-            self.yapp.yapp_cron()
-            return
-
-    def write_to_file(self, data: b'') -> bool:
-        """ False: not open / over the announced size or the limit -> Yapp cancels """
-        return self.write_file(data)
-
-    def can_send(self):
-        # TODO process all Yapp packets at once or just if wait_timer is triggered
-        """
-        if len(self.ft_root.connection.tx_buf_unACK) < self.ft_root.param_MaxFrame:
-            return True
-        """
-        if self.yapp is not None:
-            if self.yapp.state == 'SD':
-                if self.ft_root.ft_can_send():
-                    return True
-                return False
-        return True
+            self.yapp.feed(data)
+        self.yapp.tick()
+        if self.yapp.done:
+            if self.yapp.cancelled or (self.yapp.refused and not self.yapp.files_done):
+                self.abort = True
+            self.close_file()
+            self.state = 9
 
     def send_data(self, data):
         self.ft_root.ft_tx(data=data)
 
     def exec_abort(self):
+        """ GUI/timeout: CN to the peer, then wait for its CA (CW) """
         self.ft_root.ft_flush_buff()
-        self.yapp.exec_abort()
+        self.yapp.abort('Cancelled')
 
     def exec_pause(self):
         """ Just in RX Mode """
         self.ft_root.ft_switch_rnr()
-    """
-    def crone_mode(self):
-        #if self.e:
-        #    return False
-        #if self.state != 2:
-        #    return False
-        #self.yapp.yapp_cron()
-        #return True
-        if not self.e:
-            if self.state in self.state_tab:
-                self.state_tab[self.state]()
-                return True
-        self.e = True
-        return False
-    """
+
+    # -- host interface of ft_yapp.YappEngine
+    def send(self, data: bytes):
+        self.send_data(data)
+
+    def link_idle(self) -> bool:
+        return self.ft_root.ft_can_send()
+
+    def link_busy(self) -> bool:
+        conn = self.ft_root.connection
+        return bool(conn is not None and conn.get_tx_buff_len)
+
+    def max_frame(self) -> int:
+        return int(self.ft_root.param_MaxFrame or 1)
+
+    def pac_len(self) -> int:
+        return int(self.ft_root.param_PacLen or 128)
+
+    def log_prefix(self) -> str:
+        return self.ft_root.log_prefix()
+
+    def peer_text(self, text: str):
+        logger.info(f"{self.ft_root.log_prefix()} YAPP text from the peer: {safe_text(text)!r}")
+
+    def tx_header(self):
+        return self.filename, self.ft_root.raw_data_len, self.ft_root.file_dos_date() or None
+
+    def tx_read(self, n: int) -> bytes:
+        buf = self.ft_root.ft_tx_buf
+        data = bytes(buf[:n])
+        del buf[:n]
+        return data
+
+    def tx_left(self) -> int:
+        return len(self.ft_root.ft_tx_buf)
+
+    def tx_seek(self, offset: int) -> bool:
+        buf = self.ft_root.ft_tx_buf
+        if not 0 <= offset <= self.ft_root.raw_data_len or len(buf) != self.ft_root.raw_data_len:
+            return False
+        del buf[:offset]
+        return True
+
+    def rx_accept(self) -> str:
+        return '' if self.accept_rx(None) else (self.reject_reason or REASON_DENIED)
+
+    def rx_open(self, name: str, size: int, date, resume: bool):
+        root = self.ft_root
+        self.filename = name
+        root.param_filename = name
+        root.raw_data_len = size
+        root.rx_header_date = date
+        root.rx_header_crc = None
+        root.rx_file_mtime = dos_ftime_decode(date) if date else None
+        if not self.open_file(resumable=resume, resume_back=RESUME_BACK):
+            self.e = False                  # the engine ends the transfer after NR
+            return self.reject_reason or REASON_STORE, 0
+        return '', root.rx_count
+
+    def rx_write(self, data: bytes) -> bool:
+        return self.write_file(data)
+
+    def rx_reason(self) -> str:
+        return REASON_SIZE
+
+    def rx_finish(self):
+        self.finish_file()
+
+    def rx_close(self):
+        self.drop_unused_resume()
+        self.close_file()
 
 
 class YappCMODE(YappMODE):
-    def init_TX(self):
-        self.state_tab = {
-            0: self.mode_wait_for_free_tx_buf,
-            1: self.mode_init,
-            2: self.mode_yapp,
-            9: self.ft_root.ft_mode_wait_for_end,
-        }
-        self.filename = self.filename.replace(' ', '_')
-        self.state = 0
-        self.e = False
-        self.parm_can_pause = False
-        self.yapp = Yapp(self)
-        self.yapp.YappC = True
-        self.yapp.ext_header = True
-
+    """ YappC (8-bit checksum per data packet) is chosen by the receiver (RT / RE with 'C'): same as YAPP """

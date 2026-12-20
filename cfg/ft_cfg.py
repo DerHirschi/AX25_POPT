@@ -25,6 +25,9 @@ rx_part_keep_days   '.part' files of aborted transfers older than this are remov
 rx_part_max         at most this many '.part' files are kept (oldest removed first), 0 = no limit
 rx_resume           continue an aborted transfer where it stopped (#BIN# with '?' of the sender; same station,
                     name, size, date and CRC; the partial file waits in <rx_dir>/.popt_ft/)
+                    YAPP: only with the extended header (date), RE 256 bytes before the end (fbb)
+yappc               YAPP receiver: answer RT (YappC, checksum per data packet) to an extended header
+yapp_timeout_s      YAPP Tc (crash timer): no answer for this long in a waiting state -> cancel, 0 = never
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
@@ -67,6 +70,8 @@ def getNew_ft_cfg() -> dict:
         activity_timeout_s=600,
         bin_tx_ok_line='auto',
         rx_resume=True,
+        yapp_timeout_s=120,
+        yappc=True,
     )
 
 
@@ -128,6 +133,8 @@ def normalize_ft_cfg(raw) -> dict:
     ret['bin_tx_ok_line'] = raw.get('bin_tx_ok_line') if raw.get('bin_tx_ok_line') in ('auto', 'on', 'off') \
         else default['bin_tx_ok_line']
     ret['rx_resume'] = raw.get('rx_resume') if isinstance(raw.get('rx_resume'), bool) else default['rx_resume']
+    ret['yappc'] = raw.get('yappc') if isinstance(raw.get('yappc'), bool) else default['yappc']
+    ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], 0, 3600)
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']

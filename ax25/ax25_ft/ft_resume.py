@@ -50,8 +50,10 @@ def resume_key(peer: str, proto: str, name, size, date=None, crc=None) -> str:
 class ResumableRxFile(guard.RxFile):
     """ an RxFile whose partial file lives in the resume store and can be continued """
 
-    def __init__(self, cfg: dict, name, size, peer: str, proto: str, date=None, crc=None):
+    def __init__(self, cfg: dict, name, size, peer: str, proto: str, date=None, crc=None, resume_back=0):
+        """ resume_back: continue that many bytes before the end of the fragment (YAPP: 256, fbb) """
         super().__init__(cfg, name, size)
+        self.resume_back = int(resume_back or 0)
         self.key = resume_key(peer, proto, name, size, date, crc)
         self.meta = dict(peer=base_call(peer or ''), proto=proto, name=self.name, size=self.size,
                          date=date, crc=crc)
@@ -123,6 +125,8 @@ class ResumableRxFile(guard.RxFile):
     def _open_part(self, resume: bool) -> str:
         part = self.part_path
         offset = self._existing(part, self.meta_path) if resume else 0
+        if offset and self.resume_back:
+            offset = max(0, offset - self.resume_back)
         free = guard._free_bytes(self.root)
         if free is None or free - ((self.size or 0) - offset) < guard._min_free(self._cfg):
             logger.warning(f"FT-RX: not enough free space in {self.root} for {self.size} bytes")

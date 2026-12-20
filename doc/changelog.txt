@@ -182,6 +182,17 @@ Fixes:
     - Abschaltbar mit ft_cfg rx_resume.
   - Während PoPT eine Datei per AutoBIN sendet, gehen getippte Zeilen als Chat („SP\-“) zur Gegenstelle. Bisher
     wurden sie verworfen.
+- YAPP neu nach der Spezifikation (mit den TPK/FBB-Erweiterungen):
+  - YappC funktioniert jetzt: eine 8-Bit-Prüfsumme je Datenpaket, ausgehandelt vom Empfänger. Vorher wurde eine
+    falsche Prüfsumme gesendet, und fremde Programme brachen ab.
+  - Das Datum der Datei wird gesendet und beim Empfang übernommen.
+  - Abgebrochene YAPP-Empfänge werden fortgesetzt (die letzten 256 Bytes kommen neu). Bedingungen: dieselbe
+    Station, Name, Größe und Datum.
+  - Senden ist schneller: Es gehen so viele Pakete auf einmal wie Frames im Fenster (MaxFrame), statt eines je
+    Bestätigung.
+  - Antwortet die Gegenstelle nicht, bricht YAPP nach 120 s ab (ft_cfg yapp_timeout_s), statt ewig zu warten.
+  - Abbruch und Ablehnung tragen einen Grund, und der Grund der Gegenstelle erscheint im Log. Textpakete der
+    Gegenstelle werden angezeigt.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
