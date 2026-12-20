@@ -25,7 +25,6 @@ from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
 from fnc.loc_fnc import locator_distance
-from sound.popt_sound import SOUND
 
 # AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
@@ -1634,7 +1633,10 @@ class AX25Conn:
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
                 # TODO
                 speech = ' '.join(self.to_call_str.replace('-', ' '))
-                SOUND.sprech(speech)
+                get_sound = getattr(self._popt_handler, 'get_sound_modul', None)
+                if callable(get_sound):
+                    # prio: interrupts the connect announcement instead of queueing behind it
+                    get_sound().sprech(speech, wait=False)
 
                 gui.add_LivePath_plot(node=str(self.to_call_str),
                                       port_id=int(self.port_id),

@@ -109,7 +109,7 @@ class TestDescribe(StatCase):
         self.assertEqual(metrics['events']['entity_type'], 'service')
         self.assertTrue(all(m['resolutions'] == ['hour', 'day'] for m in metrics.values()))
         self.assertTrue(all(not m['public'] for m in metrics.values()))
-        self.assertEqual([v['id'] for v in desc['views']], ['overview', 'services', 'bans', 'profile'])
+        self.assertEqual([v['id'] for v in desc['views']], ['overview', 'services', 'bans', 'profile', 'audit'])
         known = set(metrics) | {t['id'] for t in desc['tables']} | {'bans_active', 'events', 'alerts'}
         for view in desc['views']:
             for panel in view['panels']:
@@ -286,6 +286,49 @@ class TestTablesKpisEvents(StatCase):
         self.assertEqual(res.series[0].values[1], 3.0)
 
 
+
+class TestAuditAndLoginWaits(StatCase):
+    def setUp(self):
+        super().setUp()
+        self.write('audit', [
+            {'t': H0 - 24 * 3600 + 100, 'service': 'web_sys', 'action': 'login', 'call': 'MD3ADM', 'ip': IP_B},
+            {'t': H0 - 24 * 3600 + 200, 'service': 'web_sys', 'action': 'cfg_change', 'call': 'MD3ADM', 'ip': IP_B,
+             'detail': {'area': 'beacon'}},
+            {'t': H0 - 3600 + 10, 'service': 'cli', 'action': 'login_unlock', 'call': 'MD2PRP',
+             'detail': {'source': 'CLI MD3ADM'}},
+        ])
+        self.sec.snap['login_waits'] = [{'service': 'prp', 'call': 'MD2PRP', 'fails': 6, 'left': 59.0}]
+
+    def test_audit_series_per_service(self):
+        res = self.prov.series(Query(['audit'], H0 - 48 * 3600, NOW, 'day'))
+        by = {s.entity_id: sum(v or 0 for v in s.values) for s in res.series}
+        self.assertEqual(by, {'web_sys': 2, 'cli': 1})
+        res = self.prov.series(Query(['audit'], H0 - 48 * 3600, NOW, 'hour', entity_ids=['cli']))
+        self.assertEqual([s.entity_id for s in res.series], ['cli'])
+        self.assertIn('web_sys', [e.id for e in self.prov.entities('service', H0 - 48 * 3600, NOW)])
+
+    def test_audit_table_newest_first_hosts_masked_no_details(self):
+        table = self.prov.table('audit', H0 - 48 * 3600, NOW)
+        self.assertEqual([r[2] for r in table.rows], ['login_unlock', 'cfg_change', 'login'])
+        self.assertEqual(table.rows[1][3:], ['MD3ADM', mask_host(IP_B)])
+        dump = self.dump(table)
+        self.assertNotIn(IP_B, dump)
+        self.assertNotIn('beacon', dump)
+        only = self.prov.table('audit', H0 - 48 * 3600, NOW, entity_ids=['cli'])
+        self.assertEqual(len(only.rows), 1)
+
+    def test_login_waits_now_only(self):
+        rows = self.prov.table('login_waits', H0 - 3600, NOW).rows
+        self.assertEqual(rows, [['MD2PRP', 'PRP', 6, 59.0]])
+        self.assertIsNone(self.prov.table('login_waits', H0 - 48 * 3600, H0 - 24 * 3600))
+        self.assertEqual(self.prov.snapshot().state['security']['login_waits'], 1)
+
+    def test_audit_view(self):
+        views = {v.id: v for v in self.prov.views()}
+        self.assertEqual([p.refs for p in views['audit'].panels], [['audit'], ['audit'], ['login_waits']])
+        tables = {t.id for t in self.prov.tables()}
+        self.assertTrue({'audit', 'login_waits'} <= tables)
+
 class TestInStatisticsWindow(StatCase):
     """ The real statistics window (DEV-Statistik) loads every view of the provider. """
     def test_every_view_loads(self):
@@ -301,6 +344,9 @@ class TestInStatisticsWindow(StatCase):
         self.clock = time.time                                  # the window asks for periods ending now
         self.sec.snap['hours'] = [hour(hour_floor(time.time()), {'axip:crc_error': 3, 'telnet:tcp_connect': 2})]
         self.write('hours', [hour(hour_floor(time.time()) - 5 * 3600, {'telnet:login_fail': 2}, bans=1)])
+        self.write('audit', [{'t': time.time() - 600, 'service': 'web_sys', 'action': 'login', 'call': 'MD3ADM',
+                              'ip': IP_B}])
+        self.sec.snap['login_waits'] = [{'service': 'prp', 'call': 'MD2PRP', 'fails': 6, 'left': 59.0}]
         hub = StatisticsHub(None, factories=())
         hub.register(self.prov)
         core = SimpleNamespace(get_statistics=lambda: hub)
@@ -309,7 +355,7 @@ class TestInStatisticsWindow(StatCase):
         win = StatWindow(root_win, manager_attr='stat_sec')
         try:
             views = [v['id'] for v in win.model.describe('security')['views']]
-            self.assertEqual(views, ['overview', 'services', 'bans', 'profile'])
+            self.assertEqual(views, ['overview', 'services', 'bans', 'profile', 'audit'])
             for view in views:
                 self.assertTrue(win.model.select('security', view), view)
                 end = time.monotonic() + 5
