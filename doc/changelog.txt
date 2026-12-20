@@ -89,6 +89,7 @@ Neu:
 - Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
   Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
   nach der Einheiten-Einstellung.
+- APRS-Wetterdaten: Werden jetzt nach 365 Tagen gelöscht (einstellbar, 0 = nie); das Löschen läuft im Nachtjob.
 Fixes:
 - APRS-Wettergraph: Fehlende Messwerte wurden entfernt und am Ende mit 0 aufgefüllt; dadurch rutschten die
   übrigen Werte auf falsche Zeitpunkte, und es erschienen erfundene Nullen. Jetzt bleibt eine Lücke an ihrer Stelle,
