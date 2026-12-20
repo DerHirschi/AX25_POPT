@@ -4,6 +4,7 @@ duplicates skipped, repeatable import in one transaction, paging and filters. Al
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 from cfg.default_config import getNew_ConnHistory_struc
@@ -65,6 +66,15 @@ class TestConnHistData(unittest.TestCase):
         self.assertGreater(self.db.conn_hist_insert(entry(1)), 0)
         self.assertEqual(self.db.conn_hist_insert(entry(1)), 0)
         self.assertEqual(self.db.conn_hist_count(), 1)
+
+    def test_import_connection_lost(self):
+        """ Review R17 NIT: the connection drops during the import - 0, never a negative count. """
+        self.db.conn_hist_import([entry(n) for n in range(5)])
+        def drop(query, data):
+            self.db.db = None                   # as _run does after SQLConnectionError
+            return None
+        with mock.patch.object(self.db, '_commit_query_bin', side_effect=drop):
+            self.assertEqual(self.db.conn_hist_import([entry(n) for n in range(5, 10)]), 0)
 
     def test_conn_and_disco_at_same_time(self):
         """ Review S7: disco is part of the key, a DISCO with the time of its CONN is not dropped. """
@@ -147,6 +157,15 @@ class TestConnHistData(unittest.TestCase):
         self.assertEqual({e['from_call'] for _, e in self.db.conn_hist_page(call_base='MD1ABC-3')},
                          {'MD1ABC', 'MD1ABC-7'})
         self.assertEqual({e['from_call'] for _, e in self.db.conn_hist_page(call_base='MD1AB_')}, {'MD1AB_'})
+        with self.assertLogs('PoPT', 'INFO'):
+            self.db.check_tables_exists('conn_hist')                # indexes as at start
+        sent = []
+        real = self.db._send_query_bin
+        with mock.patch.object(self.db, '_send_query_bin', side_effect=lambda q, d: sent.append((q, d)) or real(q, d)):
+            self.db.conn_hist_page(call_base='MD1ABC')
+        query, data = sent[-1]
+        plan = str(self.db.db.conn.execute("EXPLAIN QUERY PLAN " + query.replace('%s', '?'), data).fetchall())
+        self.assertIn('idx_connhist_call', plan)                    # CLEANUP>DB-6: no full scan
         period = self.db.conn_hist_page(since=T0 + timedelta(seconds=10), until=T0 + timedelta(seconds=20))
         self.assertEqual(sorted(e['time'].second for _, e in period), list(range(10, 20)))
         self.assertTrue(all(e['conn_incoming'] for _, e in self.db.conn_hist_page(incoming=True)))
