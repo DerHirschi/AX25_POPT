@@ -337,6 +337,13 @@ Fixes:
 - APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
   jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
   (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
+- Ports im Leerlauf sparsamer: Die Port-Schleife lief auch ohne Verkehr 1000-mal je Sekunde. Nach 50 leeren
+  Runden pausiert sie jetzt 10 ms statt 1 ms, bei Empfang oder Senden sofort wieder 1 ms. Ein AXIP-Port
+  ohne Verkehr braucht damit etwa 1 % statt 6 % CPU. Ein Frame aus der Ruhe heraus geht dadurch höchstens
+  10 ms später auf Sendung (TXD liegt meist bei einigen hundert ms).
+- Empfang schneller: Je empfangenem Frame wurde die Frame-Beschreibung komplett tief kopiert, in der
+  Portgruppe sogar zweimal. Ein Frame kostet jetzt etwa die Hälfte der Rechenzeit, in der Portgruppe mit
+  drei Mitgliedern weniger als die Hälfte (Messung S7: 550 → 240 µs je Frame mit 3 Empfängen).
 - Portgruppe, Funkverhalten geändert: Die Sende-Sperre (nur ein Mitglied sendet) hält jetzt auch auf
   belegtem Kanal. Ein TNC hält Frames zurück, solange er einen Träger hört (DCD), oft weit länger als
   geschätzt; bisher lief die Sperre dann ab und ein zweites Mitglied sendete gleichzeitig (Simulation:
@@ -356,6 +363,16 @@ Fixes:
   panels.py). Auch fehlende, ungültige (NaN/unendlich) oder unpassende Werte bringen kein Diagramm, keine
   Kachel und keine Tabelle mehr zum Absturz; ein Diagramm, das trotzdem scheitert, bleibt leer, das Fenster
   läuft weiter.
+- PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
+  keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
+  mit [EAX].
+- APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
+  Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
+  (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
+  BBS, Node und Sysop auf der Karte zeigen jetzt ihr Icon statt des Ersatz-Icons.
+- APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
+  jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
+  (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
