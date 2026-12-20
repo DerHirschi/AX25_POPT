@@ -18,6 +18,10 @@ Neu:
   beim Umzug wird vorher ein Backup angelegt, alte Konfigurationen laden weiter.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
+- Konfiguration: Datenbank-Art und Zugangsdaten stehen jetzt in der Konfiguration (Schlüssel
+  db_cfg) statt fest im Code. Beim ersten Start werden die bisherigen Werte übernommen, PoPT
+  startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
+  für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
 Fixes:
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in

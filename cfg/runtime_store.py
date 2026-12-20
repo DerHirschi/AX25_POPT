@@ -16,15 +16,19 @@ Only changed data is written.
 Migration (move_keys): keys of an old popt_cfg.popt are copied into the runtime file. The new
 file is written first, the keys leave the main config afterwards (next save of the main config).
 A crash in between keeps them in the old file and the next start repeats the move (idempotent).
-If both exist, they are merged: values of the runtime file win, keys only in the old file are
-added.
+If both exist (V2 -> older PoPT version -> V2), they are merged without losing newer data:
+tables of MERGE_RULES entry by entry by reception time, otherwise dicts key by key, lists and
+deques united without duplicates, counters max(). The backup of the move includes the runtime
+files (cfg/cfg_backup.py).
 
 Core module: no tkinter, Python >= 3.8.
 """
 import contextlib
+import datetime
 import pickle
+import shutil
 import threading
-from collections import namedtuple
+from collections import deque, namedtuple
 
 from cfg.cfg_fnc import write_file_atomic
 from cfg.constant import CFG_data_path
@@ -55,7 +59,10 @@ class RuntimeFile:
         self._factory = factory
         self._lock = threading.RLock()
         self._data = factory()
-        self._changed = False
+        # change counters: changed while _change_gen != _saved_gen (N1: retry after a failed write)
+        self._change_gen = 0
+        self._produced_gen = 0
+        self._saved_gen = 0
         self.loaded = False             # True if the file existed and was read
 
     @property
@@ -72,17 +79,17 @@ class RuntimeFile:
 
     def mark_changed(self):
         with self._lock:
-            self._changed = True
+            self._change_gen += 1
 
     @property
     def changed(self) -> bool:
         with self._lock:
-            return self._changed
+            return self._change_gen != self._saved_gen
 
     def replace(self, data):
         with self._lock:
             self._data = data
-            self._changed = True
+            self._change_gen += 1
 
     # ------------------------------------------------------------------
     # file
@@ -95,31 +102,47 @@ class RuntimeFile:
         except FileNotFoundError:
             data = None
         except Exception as ex:
-            logger.error(f'Runtime data {self.name}: {self.filename} not readable: {ex!r} - starting empty')
+            logger.error(f'Runtime data {self.name}: {self.filename} not readable: {ex!r} - '
+                         f'starting empty, copy: {self._keep_bad_copy()}')
             data = None
         with self._lock:
             self.loaded = isinstance(data, dict)
             if data is not None and not self.loaded:
                 logger.error(f'Runtime data {self.name}: {self.filename} has no dict '
-                             f'({type(data).__name__}) - starting empty')
+                             f'({type(data).__name__}) - starting empty, copy: {self._keep_bad_copy()}')
             base = self._factory()
             if self.loaded and isinstance(base, dict):
                 base.update(data)       # keys of newer defaults are added
             elif self.loaded:
                 base = data
             self._data = base
-            self._changed = False
+            self._change_gen = self._saved_gen = self._produced_gen = 0
         return self.loaded
+
+    def _keep_bad_copy(self) -> str:
+        """ Copy of an unreadable file before the next save replaces it: <file>.bad-<time> """
+        target = '{}.bad-{}'.format(self.path, datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+        try:
+            shutil.copy2(self.path, target)
+        except OSError as ex:
+            return f'not possible ({ex!r})'
+        return target
 
     def _produce(self):
         """ Bytes of the current data if changed, else None. Runs in the writer thread
-        (submit_producer) or in the caller's thread. """
+        (submit_producer) or in the caller's thread. The data counts as changed until
+        written() confirms the write, so a failed write is repeated by the next save. """
         with self._lock:
-            if not self._changed:
+            if self._change_gen == self._saved_gen:
                 return None
             raw = pickle.dumps(self._data, 2)
-            self._changed = False
+            self._produced_gen = self._change_gen
             return raw
+
+    def written(self):
+        """ The bytes of the last _produce() are in the file. """
+        with self._lock:
+            self._saved_gen = max(self._saved_gen, self._produced_gen)
 
     def request_save(self, writer) -> bool:
         """ Hand a save to the background writer if the data changed. Never blocks long. """
@@ -141,11 +164,8 @@ class RuntimeFile:
         raw = self._produce()
         if raw is None:
             return False
-        try:
-            write_file_atomic(self.path, lambda file: file.write(raw))
-        except Exception:
-            self.mark_changed()
-            raise
+        write_file_atomic(self.path, lambda file: file.write(raw))
+        self.written()
         return True
 
 
@@ -169,12 +189,85 @@ def _pop_path(config: dict, path):
         node.pop(path[-1], None)
 
 
-def _merge_value(current, old):
-    """ Runtime file wins; keys only in the old value are added (dicts, one level). """
+def _time_of(entry, paths):
+    for path in paths:
+        node = entry
+        for key in path:
+            node = node.get(key) if isinstance(node, dict) else None
+        if node is not None:
+            return node
+    return None
+
+
+def _newer(t_old, t_cur) -> bool:
+    """ True only if both are datetimes and t_old is later (APRS>CONFIG-4) """
+    return (isinstance(t_old, datetime.datetime) and isinstance(t_cur, datetime.datetime)
+            and t_old > t_cur)
+
+
+def newest_by(*paths, time_fn=None):
+    """ Merge rule for tables {key: entry}: per key the whole entry with the newer time wins
+    (time at the first of the paths found, or time_fn(entry)); entries are never mixed.
+    Without two comparable datetimes the runtime file wins. Keys of one side only are kept. """
+    get_time = time_fn or (lambda entry: _time_of(entry, paths))
+
+    def merge(current, old):
+        if not isinstance(current, dict) or not isinstance(old, dict):
+            return current
+        merged = dict(old)
+        for key, entry in current.items():
+            if key in old and _newer(get_time(old[key]), get_time(entry)):
+                continue
+            merged[key] = entry
+        return merged
+    return merge
+
+
+def union_runtime_wins(current, old):
+    """ Merge rule: dict union, the runtime file wins on equal keys (no recursion) """
+    if not isinstance(current, dict) or not isinstance(old, dict):
+        return current
+    merged = dict(old)
+    merged.update(current)
+    return merged
+
+
+def _last_rx_time(packets):
+    try:
+        return packets[-1].get('rx_time')
+    except (IndexError, AttributeError, TypeError):
+        return None
+
+
+# stored key -> merge(current, old); rules of DEV-APRS (APRS>CONFIG-4). Other keys: _merge_value.
+MERGE_RULES = {
+    'aprs_node_tab': newest_by(('rx_time',)),
+    'aprs_IGate_tab': newest_by(('last', 'rx_time')),
+    'be_tracer_traced_packets': newest_by(time_fn=_last_rx_time),   # deque per path
+    'be_tracer_alarm_hist': union_runtime_wins,
+}
+
+
+def _merge_value(current, old, name=None):
+    """ Merge without losing newer data: MERGE_RULES[name], else dicts key by key (recursive),
+    lists and deques united (items only in the old value appended), numbers max(), otherwise
+    the value of the runtime file. """
+    rule = MERGE_RULES.get(name)
+    if rule is not None:
+        return rule(current, old)
     if isinstance(current, dict) and isinstance(old, dict):
         merged = dict(old)
-        merged.update(current)
+        for key, value in current.items():
+            merged[key] = _merge_value(value, old[key]) if key in old else value
         return merged
+    if isinstance(current, (list, deque)) and isinstance(old, (list, deque)):
+        extra = [item for item in old if item not in current]
+        if isinstance(current, deque):
+            return deque(list(current) + extra, maxlen=current.maxlen)
+        return list(current) + extra
+    if (isinstance(current, (int, float)) and isinstance(old, (int, float))
+            and not isinstance(current, bool) and not isinstance(old, bool)):
+        return max(current, old)
     return current
 
 
@@ -200,7 +293,7 @@ def move_keys(config: dict, store: RuntimeFile, keys, backup=None) -> int:
         for path, value in found:
             name = path[-1]
             if store.loaded and name in data:
-                data[name] = _merge_value(data[name], value)
+                data[name] = _merge_value(data[name], value, name)
             else:
                 data[name] = value
         store.mark_changed()
