@@ -579,7 +579,7 @@ def getNew_gpio_pin_cfg(pin: int):
 
 def getNew_globalRights():
     return dict(
-        default_level                   = 'basic',  # Default für neue User
+        default_level                   = 'guest',  # N54: unknown stations = guest (TNN read-only commands)
         remote_access_allowed           = True,     #
         login_required_for_extended     = True,     # Erweiterte Rechte nur mit Login?
         block_list                      = [],       # Globale Blockliste
@@ -597,22 +597,32 @@ def getNew_PRP_cfg():
     )
 
 def getNew_RightLevelTab():
-    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL
+    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL, CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS
+    # N54: 'all' in no_login counts only after the SYS/PRP login (UserDB/rights_manager.granted): without
+    # login 'admin' is like 'basic'. PRP admin only for 'admin', never through with_login of another level.
     return {
             'guest': {
-                'no_login': list(CLI_DEF_CMD_BASIC),  # Minimale Basis (L22: own list, not the constant)
+                'no_login': list(CLI_GUEST_CMDS),   # N54: TNN-like read-only commands (unknown stations)
                 'with_login': []  # Nichts zusätzlich
+            },
+            'minimal': {
+                'no_login': list(CLI_DEF_CMD_BASIC),    # the old 'guest' (quit/help) for restricted stations
+                'with_login': []
+            },
+            'telnet_guest': {
+                'no_login': list(CLI_TELNET_GUEST_CMDS),  # fixed level of the anonymous telnet guest (R-M2)
+                'with_login': []
             },
             'basic': {
                 'no_login': ['cli_esc'] + CLI_DEF_CMD_ALL,
-                'with_login': ['gui_rem_mon', 'prp_admin']
+                'with_login': ['gui_rem_mon']
             },
             'extended': {
                 'no_login': ['gui_rem_mon', 'cli_rem_mon', 'cli_esc'] + CLI_DEF_CMD_ALL,
                 'with_login': ['all']
             },
             'admin': {
-                'no_login': ['all'],  # Alles erlaubt (auch ohne Login – vorsichtig!)
+                'no_login': ['all'],  # N54: without login like 'basic', 'all' only after the login
                 'with_login': ['all']
             }
         }

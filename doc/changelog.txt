@@ -1,6 +1,30 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
+  Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
+  Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
+  Routing-Sysop. PRP-Admin gibt es nur noch für die Stufe „admin“ (bzw. eigene Rechte mit prp_admin), nicht
+  mehr automatisch für jede PRP-Anmeldung und nicht mehr über andere Stufen.
+- Unbekannte Stationen sind ab jetzt Gast (wie bei TNN): verbinden, alle lesenden Befehle (MH, N, R, L,
+  INFO, USER, Hilfe, Monitor, Converse, Spiele, eigener Name/QTH/Locator); in der Mailbox wie bei FBB
+  Mails lesen und senden (SP, SR, SB). Nicht: C!, AXIP, SETAXIP, SEC, PING, APRS-Chat senden, Mails löschen,
+  Passwort setzen (ALTER, setzt bis auf Weiteres der Sysop) und alles, was die Station ändert.
+  Bekannte Stationen behalten ihre bisherigen Rechte: Beim ersten Start wird ihr bisheriges Standard-Level
+  („basic“) fest eingetragen; vom Sysop auf „guest“ gesetzte Stationen kommen in die neue Stufe „minimal“
+  (nur Beenden/Hilfe). Stationen mit hinterlegtem PRP-Passwort und der Stufe „basic“ oder „extended“
+  bekommen die Stufe „admin“, damit sie PRP-Admin behalten; Stationen, die der Sysop niedriger oder auf eine
+  eigene Stufe gesetzt hat, bleiben, wie sie sind, und verlieren PRP-Admin (beide Listen in
+  data/rights_n54_report.txt; der Sysop kann danach anpassen). Vorher werden Konfiguration und UserDB
+  gesichert (data/backup/, data/UserDB.json.pre_n54), die geänderten Rufzeichen stehen im Log.
+- Telnet-Gäste (Zugang ohne Passwort, Rufzeichen nicht geprüft) haben die eigene, feste Stufe
+  „telnet_guest“: nur Beenden/Hilfe und lesende Knoten-Infos (MH, NODES, ROUTES, INFO …). Kein Connect,
+  kein Monitor, keine Mailbox, kein Converse. Das Telnet-Passwort ist kein SYS-Login: Admin-Rechte gibt es
+  auch über Telnet erst nach SYS.
+- ACHTUNG, geändertes Verhalten (SYS-Auto-Login): Der automatische SYS-Login bei einer Gegenstation läuft nur
+  noch bei direkten ausgehenden AX.25-Verbindungen. Über NET/ROM-L4 und über mehrere Knoten („C Knoten“, dort
+  „C Ziel“, dann „*** connected to Ziel“) gibt es keinen Auto-Login mehr; dort bei Bedarf von Hand anmelden.
+  So erfährt keine fremde oder vorgetäuschte Station Zeichen des eigenen SYS-Passworts.
 - Neuer Port-Typ MESHTASTIC (Phase 1): AX.25-UI-Frames (Baken, Unproto-Chat) über ein
   Meshtastic-LoRa-Mesh, Gerät per TCP (WLAN/LAN) oder seriell (USB). Verbindungen, Digipeater,
   NODES und IP gehen nicht ins Mesh. Optional: Textbrücke für den Chat der Mesh-Apps in die

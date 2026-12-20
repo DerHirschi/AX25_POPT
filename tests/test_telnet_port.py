@@ -19,6 +19,7 @@ from ax25.ax25_ports.telnet.telnet_server import TelnetServer
 from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CONNECTED, CLOSED, WINDOW, DISCONNECTING
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg
 from cfg.popt_config import POPT_CFG
+from cli.cli_const import CLI_TELNET_GUEST_CMDS
 
 USER = 'MD2SAW'
 NODE = 'MD1NOD'
@@ -375,8 +376,9 @@ class TestTelnetPort(unittest.TestCase):
         self.assertTrue(self.port.reserve_call(NODE))            # released again
 
     def test_guest_gets_guest_rights_not_the_calls(self):
-        """L3: a guest login claiming a call with level admin gets the guest command list, not 'all';
-        a password login of the same call keeps its rights."""
+        """L3: a guest login claiming a call with level admin gets the telnet guest command list (R-M2: fixed
+        level 'telnet_guest', no CONNECT/MONITOR/mailbox), not 'all'; a password login of the same call keeps
+        its rights."""
         entry = self.port.popt_handler.userDB.get_entry(USER, add_new=True)
         entry.rights = 'admin'
         session = self.login(mode='guest')
@@ -384,12 +386,14 @@ class TestTelnetPort(unittest.TestCase):
         self.assertTrue(self.port.is_guest_user(conn))
         allowed = conn.cli.get_allowed_cmds()
         self.assertTrue(allowed)
-        self.assertTrue(set(allowed) <= {'QUIT', 'BYE', 'HELP', '?', 'Q'}, allowed)
+        self.assertTrue(set(allowed) <= set(CLI_TELNET_GUEST_CMDS), allowed)
+        for cmd in ('CONNECT', 'MONITOR', 'CONV', 'R', 'SP', 'NAME', 'SEC', 'AXIP'):
+            self.assertNotIn(cmd, allowed)
         self.assertFalse(conn.cli.is_sysop_auth)
         session.out.clear()
         self.port.submit_input(session, b'ROUTES\r')
         self.run_port()
-        self.assertNotIn(b'Routes', bytes(session.out))
+        self.assertNotIn(b'does not know this command', bytes(session.out))  # display yes, changes need SYS
         self.port.submit_input(session, b'BYE\r')
         self.assertTrue(self.run_port_until(lambda: not self.port.connections))
 
@@ -397,7 +401,8 @@ class TestTelnetPort(unittest.TestCase):
         conn = self.port.connections[f'{USER}:{NODE}']
         self.assertFalse(self.port.is_guest_user(conn))
         self.assertIn('ROUTES', conn.cli.get_allowed_cmds())
-        self.assertTrue(conn.cli.is_sysop_auth)
+        # N54: the telnet password is no SYS login - admin rights (routing sysop) only after SYS
+        self.assertFalse(conn.cli.is_sysop_auth)
 
     def test_unknown_connection_counts_as_guest(self):
         self.assertTrue(self.port.is_guest_user(SimpleNamespace(to_call_str='MD9XYZ')))
@@ -533,7 +538,10 @@ class TestTelnetPort(unittest.TestCase):
 
     def test_achat_respects_port_rules(self):
         """T2: ACHAT <call> <port> sends APRS with the user's call: only on allowed ports."""
-        guest = self.login('MD9XYZ', mode='call')     # access 'call': guest ports; a guest has no ACHAT (L3)
+        # N54: the default level is 'guest' (no ACHAT); the sysop gave both stations 'basic'
+        for call in ('MD9XYZ', USER):
+            self.port._popt_handler.userDB.get_entry(call, add_new=True).rights = 'basic'
+        guest = self.login('MD9XYZ', mode='call')     # access 'call': guest ports
         guest.out.clear()
         self.port.submit_input(guest, b'ACHAT ALL 1\r')
         self.run_port()
