@@ -36,6 +36,7 @@ class FakeDriver:
         self.lock = threading.Lock()
         self.sent = []              # (iface, payload, portnum, dest, channel, hop_limit, want_ack, time)
         self.send_hook = None       # callable(iface, payload, portnum, dest, channel, hop_limit, want_ack)
+        self.node_names = {}        # node id -> long name (device node DB)
 
     # LibDriver API -------------------------------------------------
     def open(self, target, timeout):
@@ -64,6 +65,9 @@ class FakeDriver:
 
     def my_node_id(self, iface):
         return iface.my_id
+
+    def node_name(self, iface, node_id):
+        return self.node_names.get(node_id, '')
 
     def send(self, iface, payload, portnum, dest, channel, hop_limit, want_ack):
         if self.send_delay:

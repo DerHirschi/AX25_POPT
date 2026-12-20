@@ -45,3 +45,6 @@ class MeshtasticPort(MeshPortBase):
 
     def _want_portnums(self) -> tuple:
         return PORTNUM_PRIVATE, PORTNUM_TEXT
+
+    def _text_portnum(self) -> int:
+        return PORTNUM_TEXT

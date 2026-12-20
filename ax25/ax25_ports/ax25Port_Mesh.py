@@ -25,6 +25,7 @@ from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.mesh import codec
 from ax25.ax25_ports.mesh.config import BROADCAST_ID, MODE_UI
 from ax25.ax25_ports.mesh.link import MeshLink
+from ax25.ax25_ports.mesh.text_bridge import TextBridge
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -32,6 +33,7 @@ from cfg.popt_config import POPT_CFG
 MAX_PACKETS_PER_RX = 20         # mesh packets handled per _rx() call (the rest waits in the link queue)
 NODE_TABLE_MAX = 512            # learned call -> mesh node entries (runtime only)
 BLOCKED_PIDS = {0xCF: 'NET/ROM', 0xCC: 'IP', 0xCD: 'ARP'}
+BRIDGE_TICK_SEC = 1.0
 
 
 def ax25_source_call(raw: bytes) -> str:
@@ -65,6 +67,8 @@ class MeshPortBase(AX25Port):
         self.mesh_cfg = self._normalize_cfg(self._port_cfg.get(self.cfg_key, {}))
         self._driver = driver
         self.link = None
+        self.bridge = None
+        self._next_bridge_tick = 0.0
         self._fail_reason = ''
         self._nodes = OrderedDict()             # call -> {'node': '!..', 'hops': n, 'seen': t}
         self._nodes_lock = threading.Lock()     # port thread writes, GUI/CLI read
@@ -96,6 +100,10 @@ class MeshPortBase(AX25Port):
         return False
 
     def _want_portnums(self) -> tuple:
+        raise NotImplementedError
+
+    def _text_portnum(self) -> int:
+        """ Port number of chat text (text bridge) """
         raise NotImplementedError
 
     # ------------------------------------------------------------------ config
@@ -134,10 +142,38 @@ class MeshPortBase(AX25Port):
         self.link = MeshLink(self.port_id, target, self.mesh_cfg, driver=self._driver,
                              want_portnums=self._want_portnums())
         self.link.start()               # connects in the background, never blocks the port start
+        if self.mesh_cfg.get('bridge_console') or self.mesh_cfg.get('bridge_converse'):
+            self.bridge = self._make_bridge()
         self.device_is_running = True
+
+    def _make_bridge(self) -> TextBridge:
+        from core.security import get_security
+        handler = self._popt_handler
+        return TextBridge(
+            self.port_id, self.mesh_cfg, self._send_text_packet,
+            user_db=getattr(handler, 'userDB', None),
+            converse_getter=lambda: handler.get_loConverse(),
+            security_getter=get_security,
+            block_getter=lambda: POPT_CFG.get_block_list_by_id(self.port_id),
+            node_call_getter=self.call_of_node,
+        )
+
+    def _send_text_packet(self, payload: bytes, dest: str) -> bool:
+        link = self.link
+        return link is not None and link.send(payload, self._text_portnum(), dest=dest,
+                                              channel=self.mesh_cfg.get('channel_index', 0),
+                                              hop_limit=self.mesh_cfg.get('hop_limit', 3))
+
+    def mesh_send_text(self, text: str, dest: str = BROADCAST_ID) -> bool:
+        """ Sysop console -> mesh chat (any thread). False: bridge off, limit or device not connected. """
+        bridge = self.bridge
+        return bridge is not None and bridge.send_text(text, dest)
 
     def close_device(self):
         self._loop_is_running = False
+        bridge = self.bridge
+        if bridge is not None:
+            bridge.shutdown()           # converse logouts first, while the link may still send
         link = self.link
         if link is not None:
             link.stop()
@@ -150,6 +186,9 @@ class MeshPortBase(AX25Port):
         result.update(self.mesh_stats)
         result['backend'] = self.backend_name
         result['nodes'] = len(self._nodes)
+        bridge = self.bridge
+        if bridge is not None:
+            result.update({f'bridge_{key}': value for key, value in bridge.stats.items()})
         return result
 
     def mesh_nodes(self) -> list:
@@ -164,12 +203,26 @@ class MeshPortBase(AX25Port):
             entry = self._nodes.get(str(call or '').upper())
         return entry['node'] if entry else ''
 
+    def call_of_node(self, node: str) -> str:
+        """ Newest call learned from AX.25 frames of a mesh node ('' if none). """
+        with self._nodes_lock:
+            for call, entry in reversed(self._nodes.items()):
+                if entry['node'] == node:
+                    return call
+        return ''
+
     # ------------------------------------------------------------------ port thread
     def _rx(self):
         link = self.link
         if link is None:
             time.sleep(0.05)
             return None
+        bridge = self.bridge
+        if bridge is not None:
+            now = time.monotonic()
+            if now >= self._next_bridge_tick:
+                self._next_bridge_tick = now + BRIDGE_TICK_SEC
+                bridge.tick()
         rx_portnums, _tx_portnum = self._ax25_portnums()
         for _ in range(MAX_PACKETS_PER_RX):
             pkt = link.receive()
@@ -217,9 +270,15 @@ class MeshPortBase(AX25Port):
                 self._nodes.popitem(last=False)
 
     def _rx_mesh_text(self, pkt):
-        """ Chat text from the mesh (phone apps). The text bridge (step M5) takes it from here. """
+        """ Chat text from the mesh (phone apps) -> text bridge (if on). The text itself is never logged. """
         self.mesh_stats['rx_text'] += 1
         logger.debug(f'Port {self.port_id}: {self.backend_name}: text from {pkt.from_id}, {len(pkt.payload)} bytes')
+        bridge = self.bridge
+        if bridge is not None:
+            try:
+                bridge.on_text(pkt, getattr(pkt, 'sender_name', ''))
+            except Exception as ex:
+                logger.error(f'Port {self.port_id}: {self.backend_name}: text bridge failed: {ex!r}', exc_info=True)
 
     def tx(self, frame):
         """ Checked before tx_out(): a refused frame never shows up as sent in the monitor or the MH. """

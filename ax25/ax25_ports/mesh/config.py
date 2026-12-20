@@ -73,6 +73,7 @@ def getNew_mesh_cfg() -> dict:
         show_monitor=True,              # AX.25 frames of this port in the monitor
         bridge_console=False,           # text bridge to the local console (off by default)
         bridge_converse=False,          # text bridge to a converse channel (off by default)
+        bridge_nodes={},                # manual node -> callsign table of the text bridge {'!0000abcd': 'MD1ABC'}
     ))
     return cfg
 
@@ -103,6 +104,30 @@ def normalize_mesh_cfg(cfg) -> dict:
     result['ax25_portnum'] = portnum if portnum in AX25_PORTNUM else 'private'
     for key in ('show_monitor', 'bridge_console', 'bridge_converse'):
         result[key] = bool(cfg.get(key, result[key]))
+    result['bridge_nodes'] = _norm_nodes(cfg.get('bridge_nodes', {}))
+    return result
+
+
+BRIDGE_NODES_MAX = 256
+
+
+def _norm_nodes(value) -> dict:
+    """ {'!0000abcd': 'MD1ABC'}: node ids '!' + 8 hex digits (lower case), calls upper case; rest dropped. """
+    result = {}
+    if not isinstance(value, dict):
+        return result
+    for node, call in value.items():
+        node = str(node or '').strip().lower()
+        call = str(call or '').strip().upper()
+        if len(node) != 9 or node[0] != '!' or not call or len(call) > 9:
+            continue
+        try:
+            int(node[1:], 16)
+        except ValueError:
+            continue
+        result[node] = call
+        if len(result) >= BRIDGE_NODES_MAX:
+            break
     return result
 
 
