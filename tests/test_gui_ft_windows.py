@@ -35,6 +35,12 @@ class TestFileSend(unittest.TestCase):
         self.assertEqual(queue_files(conn, [SimpleNamespace(e=True), None]), 0)
         self.assertEqual(queue_files(None, [SimpleNamespace(e=False)]), 0)
 
+    def test_connection_of_an_external_program(self):
+        # TNC emulation (conn.app_bind): the program owns the link, PoPT queues no files there
+        conn = SimpleNamespace(ft_queue=[], app_bind=object())
+        self.assertEqual(queue_files(conn, [SimpleNamespace(e=False)]), 0)
+        self.assertEqual(conn.ft_queue, [])
+
     def test_file_size(self):
         self.assertEqual(guiFileTX.file_size(__file__) > 0, True)
         self.assertIsNone(guiFileTX.file_size('/nonexistent/x'))

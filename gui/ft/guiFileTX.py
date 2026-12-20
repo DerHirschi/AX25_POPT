@@ -29,9 +29,14 @@ def file_size(path: str):
         return None
 
 
+def usable(conn) -> bool:
+    """ a connection files can be queued on: not bound to an external program (TNC emulation, app_bind) """
+    return conn is not None and hasattr(conn, 'ft_queue') and getattr(conn, 'app_bind', None) is None
+
+
 def queue_files(conn, ft_objs) -> int:
     """ append to conn.ft_queue what is not in it yet; number appended """
-    if conn is None or not hasattr(conn, 'ft_queue'):
+    if not usable(conn):
         return 0
     added = 0
     for ft in ft_objs:
@@ -102,6 +107,9 @@ class FileSend(PoPTToplevel):
         if self.conn is None:
             show_state(self._msg, 'down', self._getTabStr('ft_send_no_conn'))
             self._add_btn.configure(state='disabled')
+        elif not usable(self.conn):
+            show_state(self._msg, 'down', self._getTabStr('ft_send_app_bind'))
+            self._add_btn.configure(state='disabled')
         self._change_settings()
 
     # ---------------------------------------------------------------- files
@@ -150,7 +158,7 @@ class FileSend(PoPTToplevel):
         if self._files and self.chosen_protocol() == 'Text':
             text += '\n' + self._getTabStr('ft_send_text_warn')
         self._estimate.configure(text=text if self._files else '')
-        self._ok_btn.configure(state='normal' if self._files and self.conn is not None else 'disabled')
+        self._ok_btn.configure(state='normal' if self._files and usable(self.conn) else 'disabled')
 
     # ---------------------------------------------------------------- OK / cancel
     def _new_file_obj(self, path: str):

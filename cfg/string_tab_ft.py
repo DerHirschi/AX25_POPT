@@ -91,6 +91,10 @@ _DE_EN = {
     'ft_send_title': ('Datei senden an {} (CH {})', 'Send file to {} (CH {})'),
     'ft_send_no_conn': ('Kein verbundener Kanal gewählt – erst eine Verbindung aufbauen.',
                         'No connected channel selected – connect first.'),
+    'ft_send_app_bind': ('Diese Verbindung gehört einem externen Programm (TNC-Emulation). Dateien sendet dort '
+                         'dieses Programm.',
+                         'This connection belongs to an external program (TNC emulation). That program sends the '
+                         'files there.'),
     'ft_send_files': ('Dateien', 'Files'),
     'ft_btn_add': ('+ Hinzufügen', '+ Add'),
     'ft_btn_remove': ('✕ Entfernen', '✕ Remove'),
