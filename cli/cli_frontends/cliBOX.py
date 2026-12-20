@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from bbs import bbs_fwd_pw, bbs_user_login
+from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
@@ -127,13 +127,9 @@ class BoxCLI(DefaultCLI):
         )):
             logger.debug(self._logTag + "No CLI-CMD Mode. No C-Text")
 
-            # == Hole Feature Flag's'
-            features_flag = bbs.features_flag
-            if all((pms_cfg.get('bin_mode', True),
-                    pms_cfg.get('fwd_bbs_cfg', {}).get(self._to_call, {}).get('bin_mode', False))):
-                features_flag = ["B"] + features_flag
-            else:
-                features_flag = features_flag
+            # == Hole Feature Flag's' (no F/B for a partner set to W0RLI, KOORDINATION>BBS-39)
+            features_flag = bbs_fwd_w0rli.sid_features(bbs.features_flag, pms_cfg,
+                                                       pms_cfg.get('fwd_bbs_cfg', {}).get(self._to_call, {}))
 
             # == Baue Station Identy STR
             bbs_id_flag = generate_sid(features=features_flag)
