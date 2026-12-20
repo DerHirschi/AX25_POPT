@@ -254,16 +254,18 @@ class UserDB:
 
     def _apply_rights_task(self):
         """ N54 (DEV-Rechte R2a): once after the config migration step 4 - known stations keep their rights.
-        The file as it was before is kept as UserDB.json.pre_n54. """
+        The file as it was before is kept as UserDB.json.pre_n54 - written once: a second run (task set again,
+        e.g. by an older config copied back) must not replace the copy of the original with an N54 state. """
         from cfg.cfg_migrate import N54_USERDB_TASK
         from UserDB.rights_freeze import apply_n54_task
         glb = POPT_CFG.global_rights
         task = glb.get(N54_USERDB_TASK) if isinstance(glb, dict) else None
         if not task or self._save_blocked:
             return
-        if os.path.isfile(CFG_user_db_json):
+        backup = CFG_user_db_json + '.pre_n54'
+        if os.path.isfile(CFG_user_db_json) and not os.path.exists(backup):
             try:
-                shutil.copy2(CFG_user_db_json, CFG_user_db_json + '.pre_n54')
+                shutil.copy2(CFG_user_db_json, backup)
             except OSError as ex:
                 logger.error(f"User-DB: N54 rights: no copy of the user DB, not changed: {ex}")
                 return
