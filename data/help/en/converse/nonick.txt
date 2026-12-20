@@ -1,0 +1,3 @@
+# PoPT converse help (nonick, en) - /help in the converse, lines <= 79 chars
+@short remove the nickname
+@syntax /nonickname

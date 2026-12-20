@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (quer, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short privates Gespräch mit einem Nutzer
+@syntax /query [name]
+Danach geht jeder Text nur an <name>. /query ohne Namen beendet es.

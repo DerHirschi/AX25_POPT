@@ -1,0 +1,218 @@
+══════════════════════════════════════════════════════════════════════════
+              PoPT CONVERSE-HOST-LINKS – Spezifikation
+══════════════════════════════════════════════════════════════════════════
+           Ping-Pong-Protokoll wie TNN (Stand: 20. Dezember 2026)
+══════════════════════════════════════════════════════════════════════════
+
+Zweck: Der Converse (Chat) eines PoPT verbindet sich mit den Convers-
+Hosts anderer Stationen (TheNetNode, andere PoPT) zu einem Verbund.
+Nutzer, Kanäle, Themen und Nachrichten werden zwischen den Hosts
+ausgetauscht. Ziel ist, einen TNN-Converse-Host 1:1 ersetzen zu können.
+
+Ab Werk ist alles aus: Host-Links laufen erst, wenn der Sysop den
+Hauptschalter einschaltet und Partner einträgt.
+
+Vorlage ist das Verhalten von TNN (Quelltext gelesen, nichts übernommen);
+Abweichungen stehen in Abschnitt 9.
+
+
+1. Aufbau
+══════════════════════════════════════════════════════════════════════════
+
+  Nutzer ──> ConverseCLI ──┐
+  Brücke (Meshtastic) ─────┼──> LocalConverse ──> ConverseEngine
+  Partner ─> ConverseLinkCLI ──┘   (Fassade,       (Tk-frei, converse/)
+             L4HostLink            Transport)
+
+  converse/engine.py      ConverseEngine: Nutzer, Kanäle, Verteilung,
+                          Drossel; Mixins für Befehle und Host-Protokoll
+  converse/commands.py    Nutzerbefehle (/join, /msg, /links, ...)
+  converse/hostcmds.py    Host-Protokoll: Handshake, Befehle, PING,
+                          Schleifenprüfung, Grenzen (HOST_LIMITS)
+  converse/hostproto.py   Rahmen und Argumente der Host-Befehle
+  converse/hostlink.py    ein Host-Link und die Nutzer anderer Hosts
+  converse/permlinks.py   eingetragene Partner, Wählplan, Sperren
+  converse/texts.py       Ausgabeformate wie TNN (englisch)
+  cli/LocalConverse.py    Fassade für PoPT: Anmeldung, Wählen über AX.25
+                          und NET/ROM, Annehmen, Einstellungen
+  cli/cli_frontends/cliConvLink.py   Zeilen eines Partners (AX.25)
+  cli/converse_l4.py      Host-Link über eine NET/ROM-L4-Verbindung
+  cli/converse_help.py    /help aus data/help/<lang>/converse/
+  cfg/converse_cfg.py     Einstellungen: Vorgaben, Prüfung
+  gui/settings/guiConverseSettings.py   Reiter "Converse" der
+                          Einstellungen (Modell: converse_model.py)
+
+  Sperren: Engine (_lock, _send_lock) vor Fassade (_plock). Die Engine
+  ruft Rückrufe der Fassade unter ihrem Lock; die Fassade ruft die Engine
+  nie unter _plock. Verbindungen werden außerhalb der Locks getrennt.
+
+
+2. Einstellungen (POPT_CFG converse)
+══════════════════════════════════════════════════════════════════════════
+
+  host_enabled   Hauptschalter, ab Werk False
+  hostname       Name des Hosts, 4..9 Zeichen a-z 0-9 . - (mind. ein
+                 Buchstabe); leer = Node-Rufzeichen klein ohne SSID
+  host_ssid      SSID des Rufzeichens beim Wählen (0..15)
+  host_links     bis zu 10 Partner, je:
+                   name     Hostname des Partners (1..15 Zeichen)
+                   call     Rufzeichen des Partners
+                   mode     'l2'     über AX.25 (port_id, via)
+                            'l4'     über NET/ROM (L4-Verbindung)
+                            'accept' nur annehmen, nie selbst wählen
+                   port_id  Port für 'l2'
+                   via      bis zu 7 Digis
+                   enabled  ein/aus
+  host_limits    Grenzen (Abschnitt 7); fehlende Werte = Vorgabe
+  trace          Protokoll-Mitschnitt in Kanal 32767 (ab Werk aus)
+  rate_lines,    Drossel der Nutzer: Zeilen je Zeitfenster
+  rate_window
+
+  Ungültige Partner werden verworfen, nicht repariert. Unbekannte
+  Schlüssel bleiben erhalten (Einstellungen eines neueren PoPT).
+
+  Bedienung: Reiter "Converse" der Einstellungen, oder am Node-Prompt
+  CONV C / H / R / S (nur mit SYS-Login, Syntax wie TNN, siehe
+  data/help/<lang>/conv.txt). Änderungen gelten sofort (reload_cfg).
+
+
+3. Rahmen
+══════════════════════════════════════════════════════════════════════════
+
+  Host-Befehl:  '/' 0xFF 0x80 NAME [argumente] CR
+  Auf der Leitung ISO-8859-1 (TNN setzt Host-Links nie um); intern str.
+  Eingang: CR oder LF beendet eine Zeile, leere Zeilen fallen weg, BS
+  löscht, ESC fällt weg (LineAssembler). Namen werden klein geschrieben
+  und auf 15 Zeichen gekürzt.
+  Befehlsname: klein geschrieben, Präfix, der erste Eintrag der Tabelle
+  gewinnt (wie TNN). Unbekannte Host-Befehle werden gedrosselt weiter-
+  gereicht (link_fwd_lines, link_fwd_len).
+
+  Kennung: REV 'PoPT-cv2', Merkmale 'Admpun' (wie TNN).
+
+
+4. Verbindungsaufbau
+══════════════════════════════════════════════════════════════════════════
+
+  Wählende Seite (A):
+    1. Verbindung über AX.25 (Port, Digis) oder NET/ROM-L4.
+    2. Sendet 'convers' CR. Ein Prompt des Partner-Nodes davor wird
+       verworfen.
+    3. Erst wenn 'convers' quittiert ist (nie im selben Frame, der
+       Node-Prompt liest nur einen Befehl): HOST <host> <rev> <feat>.
+       Ohne Quittung nach host_timeout: Trennung ('no link').
+  Annehmende Seite (B):
+    - Wer am Node-Prompt CONV/CONVERS eingibt und ein eingetragener,
+      eingeschalteter Partner ist (Rufzeichen ohne SSID), wird Host-Link
+      (accept_host_link); alle anderen sind Nutzer. Telnet-Gäste mit dem
+      Rufzeichen eines Partners bleiben Nutzer. Gesperrte Stationen (L12)
+      kommen weder als Nutzer noch als Link hinein.
+    - Wartet host_timeout Sekunden auf HOST, sonst Trennung.
+  Ablauf: A sendet HOST -> B antwortet HOST + Bestandsliste -> A sendet
+  seine Bestandsliste. Eine zweite Verbindung desselben Partners löst
+  die alte ab ('link reorg').
+
+  Bestandsliste (wie TNN): DEST je bekanntem Ziel, USER/OPER/UADD/AWAY
+  je Nutzer und Kanal (eigene und fremde), TOPI und MODE je Kanal.
+
+  NET/ROM: LocalConverse ruft engine.l4_service_connect(own_call, dest,
+  on_data, on_state) des Routings auf (DEV-NetRom). Rückgabe: ein Handle
+  mit send(bytes), close() und optional tx_pending, oder (None, grund).
+  on_state('up' | 'connected') = Verbindung steht, jeder andere Zustand
+  = Ende. Daten vor dem Anmelden des Links werden gepuffert.
+
+
+5. Host-Befehle
+══════════════════════════════════════════════════════════════════════════
+
+  HOST <host> <rev> <feat>           Handshake
+  USER <name> <host> <zeit> <alt> <neu> [pers]
+                                     An-/Abmelden, Kanalwechsel (-1 = kein)
+  CMSG <von> <kanal> <text>          Text in einen Kanal
+  UMSG <von> <an> <text>             private Nachricht (über den Weg des
+                                     Empfängers)
+  INVI <von> <an> <kanal>            Einladung
+  AWAY <name> <host> <zeit> [text]   abwesend / zurück
+  OPER <von> <kanal> <name>          Kanal-Operator (-1 = global)
+  MODE <kanal> <flags>               Kanal-Flags s p t i m l
+  TOPI <name> <host> <zeit> <kanal> [text]   Thema
+  UDAT, UADD                         Persönlicher Text, Spitzname
+  DEST <host> <rtt> [rev]            Ziel erreichbar (rtt 0 = nicht)
+  PING / PONG <rtt>                  Laufzeit
+  ROUT <ziel> <name> <ttl>           Weg zu einem Host (/hosts <ziel>)
+  LINK <name> <host>                 Link-Tabelle eines Hosts (/links @host)
+
+  Kanäle mit Flag l (lokal) gehen nicht über Host-Links.
+  Jedes Ereignis geht an jeden anderen Link höchstens einmal und nie
+  zurück an seine Quelle.
+
+
+6. Schleifen, Wählplan, PING
+══════════════════════════════════════════════════════════════════════════
+
+  Nur ein Baum ist erlaubt (wie TNN): Meldet ein Link einen Host, der
+  schon über einen anderen Link erreichbar ist, oder den eigenen Namen,
+  wird er getrennt ('loop detect') und der Partner 1 Stunde gesperrt.
+  CONV R oder /restart (Sysop) heben Sperren auf und wählen sofort.
+
+  Wählen: nach Verlust eines Links, der stand, nach 9 s erneut; danach
+  ab 150 s jeweils doppelt so lange, höchstens 3 Stunden.
+
+  PING: erstmals 60 s nach dem Handshake, dann nach der Laufzeit
+  (120 s .. 2 h). Ohne PONG für 7300 s gelten die Ziele über diesen Link
+  als unerreichbar; der Link bleibt bestehen.
+
+  Verlust eines Links: Ziele über ihn -> DEST rtt 0, seine Nutzer werden
+  abgemeldet (Grund 'me<>peer broken', 'loop detect', 'link reorg' oder
+  'link killed').
+
+
+7. Grenzen (host_limits, Vorgabe und Bereich)
+══════════════════════════════════════════════════════════════════════════
+
+  links_max          10       1..10     gleichzeitige Host-Links
+  link_rate_lines    200      0..2000   Zeilen je Link und Fenster
+  link_rate_window   10 s     1..120    (0 Zeilen = aus)
+  link_fwd_lines     20       0..200    unbekannte Befehle je Fenster
+  link_fwd_len       256      16..1024  längster weitergereichter Befehl
+  link_queue         131072   4096..1048576  Ausgabe je Link und
+                                        Lieferung; mehr: Link getrennt
+  remote_users_max   500      10..5000  Nutzer anderer Hosts
+  dests_max          200      10..1000  bekannte Ziele
+  host_timeout       60 s     10..600   Warten auf HOST
+
+  Abfragen anderer Hosts (/hosts <ziel>, /links @host) zählen zur
+  Drossel des Nutzers; ungültige Hostnamen werden abgewiesen.
+
+
+8. Nutzer- und Sysop-Befehle
+══════════════════════════════════════════════════════════════════════════
+
+  Im Converse:
+    /links [@host]      Link-Tabelle wie TNN (Sysops: mit Rufzeichen,
+                        Port, Digis)
+    /hosts [# | ziel]   bekannte Hosts, mit Weg, oder Weg zu einem Ziel
+    /restart            Sysop: Sperren aufheben, neu wählen
+    /help [befehl]      Hilfe in der Sprache des Nutzers (DE, EN, sonst
+                        EN); Texte in data/help/<lang>/converse/, eigene
+                        Texte des Sysops in data/userdata/help/...
+  Am Node-Prompt (SYS-Login): CONV C (Partner), CONV H (Hostname),
+  CONV R (Neustart), CONV S [ON|OFF] (Status, Hauptschalter).
+
+  Sysop im Converse ist nur, wer mit SYS angemeldet ist (TNN issyso()).
+  Andere Hosts sind vertrauenswürdig wie bei TNN (MODE/OPER/TOPI ohne
+  Prüfung) – Partner deshalb nur nach Absprache eintragen.
+
+
+9. Abweichungen von TNN
+══════════════════════════════════════════════════════════════════════════
+
+  - Drossel und Grenzen je Link (TNN: keine); zu volle Links werden
+    getrennt statt den Node zu blockieren.
+  - Protokoll-Mitschnitt (Kanal 32767) ab Werk aus; TNN: an, für jeden
+    lesbar, mit privaten Nachrichten.
+  - CONV H / Hostname nur für Sysops (TNN: Fehler im Rechtecheck).
+  - AWAY eines unbekannten Nutzers wird verworfen (TNN: Absturz).
+  - Kein TCP-Host-Link ('ppconvers'); Partner über AX.25 oder NET/ROM.
+  - Prompt des Partner-Nodes vor dem Handshake wird verworfen.
+  - /prompt wird nicht unterstützt.

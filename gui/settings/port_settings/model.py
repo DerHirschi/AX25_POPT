@@ -16,6 +16,8 @@ import time
 
 from ax25.ax25_ports.telnet.config import FIXED_PORT_PARAMS, TELNET_LIMITS, DEFAULT_BIND, DEFAULT_TCP_PORT, \
     PORT_TYPE as TELNET_TYPE, normalize_telnet_cfg, validate_telnet_cfg
+from ax25.ax25_ports.tnc_emu.config import PORT_TYPE as TNC2EMU_TYPE
+from gui.settings.port_settings import tnc2emu_model
 from cfg.constant import KISSDEVICES, MULTI_CH_TNC_DEV, CLI_TYP_NODE
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings import direwolf_model
@@ -35,6 +37,7 @@ KIND_BY_TYPE = {
     TELNET_TYPE: 'telnet',
     **mesh_model.KIND_BY_TYPE,
     direwolf_model.TYPE_CHOICE: direwolf_model.KIND,
+    TNC2EMU_TYPE: 'tnc2emu',
 }
 
 # kind -> field groups / single fields shown in the tab
@@ -51,6 +54,7 @@ GROUPS = {
     'telnet':  {'conn', 'param2', 'telnet', 'colors'},
     **{kind: mesh_model.GROUPS for kind in mesh_model.KINDS},
     direwolf_model.KIND: direwolf_model.GROUPS,
+    'tnc2emu': {'tnc2emu', 'stations', 'colors'},       # own field groups: tnc2emu_views.py
     'none':    {'ax25', 'stations', 'colors'},
 }
 
@@ -188,6 +192,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         telnet=telnet_form(cfg.get('parm_telnet', {})),
         mesh=mesh_model.mesh_form_of(cfg),
         direwolf=direwolf_model.dw_form_of(cfg),
+        tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
     )
 
 
@@ -296,6 +301,12 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
     if form.get('station_list', True):
         checked = set(form.get('stations', []))
         new['parm_StationCalls'] = [call for call in station_keys if call in checked]
+        # calls put on this port meanwhile by another tab of the same window (TNC2-EMU creates its stations
+        # on the radio port): this tab did not show them, so the user cannot have unchecked them
+        live = (port_cfg_of(cfg.get('parm_PortNr', -1)) or {}) if port_cfg_of else {}
+        known = set(station_keys) | set(cfg.get('parm_StationCalls', []))
+        new['parm_StationCalls'] += [call for call in live.get('parm_StationCalls', [])
+                                     if call not in known and call not in new['parm_StationCalls']]
     else:
         new['parm_StationCalls'] = []
 
@@ -319,6 +330,12 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         direwolf_model.apply_to_cfg(new, form, errors)
     elif 'parm_ext_instance' in new or 'parm_ext_instance' in cfg:
         direwolf_model.leave(new)
+    if kind == 'tnc2emu':
+        tnc_cfg, tnc_errors = tnc2emu_model.collect(form.get('tnc2emu', {}), own_id=cfg.get('parm_PortNr', -1))
+        errors += tnc_errors
+        new['parm_tnc2emu'] = tnc_cfg
+        new['parm_PortParm'] = ('', 0)
+        new['parm_kiss_is_on'] = False
     return new, errors
 
 

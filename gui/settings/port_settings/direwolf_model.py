@@ -265,6 +265,14 @@ def fmt_duration(seconds) -> str:
     return f'{hours}:{minutes:02d}:{secs:02d}'
 
 
+def leftover_pid(snapshot):
+    """ PID of a Dire Wolf left over from an earlier PoPT run (button 'End old instance'), else None """
+    if not snapshot or snapshot.get('state') != em.STATE_FOREIGN:
+        return None
+    pid = snapshot.get('leftover_pid')
+    return pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1 else None
+
+
 def buttons_enabled(snapshot) -> dict:
     """ Which of start / stop / restart make sense now """
     state = (snapshot or {}).get('state')

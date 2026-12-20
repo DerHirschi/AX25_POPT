@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (filt, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Texte bestimmter Nutzer ausblenden
+@syntax /filter [+name -name ...]
++name blendet aus, -name wieder ein, ohne Angabe: die Liste.

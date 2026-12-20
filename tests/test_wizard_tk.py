@@ -128,8 +128,6 @@ class TestIcons(unittest.TestCase):
             root.destroy()
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
@@ -234,3 +232,79 @@ class TestPortWizardWindow(unittest.TestCase):
             self.assertEqual(self.run.current_step().id, 'stations')
         finally:
             sock.close()
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestBeaconWizardWindow(unittest.TestCase):
+    """ W3: calls of the chosen port, text over several lines with a byte counter, the switch-on
+    box only in the preview radio block. """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        from core.wizard import beacon_wizard
+        ports = {0: {'parm_PortName': 'Modem', 'parm_StationCalls': ['MD1ABC', 'MD2NOD']},
+                 1: {'parm_PortName': 'AXIP', 'parm_StationCalls': ['MD2NOD']}}
+        wizard = beacon_wizard.build(ports, ['MD1ABC', 'MD2NOD'])
+        self.applied = []
+        wizard.apply = lambda state, ctx: self.applied.append(dict(state)) or [
+            ApplyResult(True, 'wz_res_bw_saved', ('MD2NOD', 'BEACON', 1))]
+        self.run = WizardRun(wizard)
+        from gui.wizard.tk_wizard import WizardWindow
+        self.win = WizardWindow(self.run, master=self.root, lang=0, lang_key='')
+        self.root.update_idletasks()
+
+    def tearDown(self):
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+
+    def _all(self, widget, cls):
+        out = []
+        for child in widget.winfo_children():
+            if isinstance(child, cls):
+                out.append(child)
+            out += self._all(child, cls)
+        return out
+
+    def test_walk(self):
+        self.assertEqual(self.run.current_step().id, 'port')
+        self.win._vars['port_id'].set('1: AXIP')
+        self.win._choice_set('port_id', 1)
+        self.win._next()
+        self.assertEqual(self.run.current_step().id, 'call')
+        self.assertEqual(self.win._vars['own_call'].get(), 'MD2NOD')
+        self.assertEqual(list(self.win._body.nametowidget(str(self._all(self.win._body, ttk.Combobox)[0]))
+                              .cget('values')), ['MD2NOD'])
+        self.win._next()
+        self.win._next()
+        self.assertEqual(self.run.current_step().id, 'text')
+        memo = self._all(self.win._body, tk.Text)
+        self.assertEqual(len(memo), 1)
+        self.assertEqual(memo[0].get('1.0', 'end-1c'), 'MD2NOD - $ver')
+        memo[0].delete('1.0', 'end')
+        memo[0].insert('1.0', 'MD2NOD\nQTH Testhausen')
+        self.root.update()
+        self.assertEqual(self.run.get('text'), 'MD2NOD\nQTH Testhausen')
+        labels = [str(lbl.cget('text')) for lbl in self._all(self.win._body, ttk.Label)]
+        self.assertIn('21/256', labels)
+        self.win._next()
+        self.assertEqual(self.run.current_step().id, 'interval')
+        self.assertNotIn('enable_now', self.win._vars)      # sends-field: preview only
+        self.win._next()
+        self.assertTrue(self.run.is_preview())
+        radio = self._all(self.win._body, ttk.Checkbutton)
+        self.assertEqual(len(radio), 1)
+        radio[0].invoke()
+        self.assertTrue(self.run.get('enable_now'))
+        self.win._finish()
+        self.assertTrue(self.run.is_done())
+        self.assertEqual(len(self.applied), 1)
+        self.assertEqual((self.applied[0]['port_id'], self.applied[0]['own_call']), (1, 'MD2NOD'))
+
+if __name__ == '__main__':
+    unittest.main()

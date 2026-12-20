@@ -8,7 +8,7 @@ form['mesh'] is a plain dict of what the widgets hold (strings and bools):
     show_monitor, bridge_console, bridge_converse (bool), bridge_nodes (text, one '!0000abcd MD1ABC' per line)
 """
 from ax25.ax25_ports.mesh.config import (
-    MESH_LIMITS, DEFAULT_TCP_PORT, CONN_TCP, CONN_SERIAL, FIXED_PORT_PARAMS, PORT_TYPE,
+    is_node_id, MESH_LIMITS, DEFAULT_TCP_PORT, CONN_TCP, CONN_SERIAL, FIXED_PORT_PARAMS, PORT_TYPE,
     MESHCORE_PORT_TYPE, MESHCORE_CFG_KEY, MESHCORE_TCP_PORT, MESHCORE_FIXED_PORT_PARAMS,
     normalize_mesh_cfg, normalize_meshcore_cfg, validate_mesh_cfg, FLOAT_KEYS,
 )
@@ -61,12 +61,7 @@ def parse_nodes(text: str):
             bad.append(number)
             continue
         node, call = parts[0].lower(), parts[1].upper()
-        if len(node) != 9 or node[0] != '!' or len(call) > 9:
-            bad.append(number)
-            continue
-        try:
-            int(node[1:], 16)
-        except ValueError:
+        if not is_node_id(node) or len(call) > 9:
             bad.append(number)
             continue
         nodes[node] = call

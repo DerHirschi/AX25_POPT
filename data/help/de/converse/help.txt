@@ -1,0 +1,6 @@
+# PoPT-Converse-Hilfe (help, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Hilfe: alle Befehle oder ein Befehl im Einzelnen
+@syntax /help [befehl]
+Ohne Angabe: alle Befehle mit Kurzbeschreibung. Mit Befehl: dessen
+Hilfe, z. B. /help join. Befehle lassen sich abkürzen (/j = /join).
+Text ohne / am Anfang geht an den aktuellen Kanal.

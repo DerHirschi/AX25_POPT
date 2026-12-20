@@ -90,6 +90,8 @@ KILL_WAIT        = 2.0                        # s, wait for the end after kill
 
 FOREIGN_NOTE = ('program not started by PoPT (maybe left over from an earlier PoPT run); '
                 'PoPT uses it but never ends it')
+LEFTOVER_NOTE = ('left over from an earlier PoPT run (PID {pid}); '
+                 'PoPT uses it but never ends it')
 
 
 def tcp_probe(host: str, port: int, timeout: float = PROBE_TIMEOUT) -> bool:
@@ -207,8 +209,12 @@ class ExtProcessInstance:
                  on_log: Optional[Callable[[str, str], None]] = None,
                  on_state: Optional[Callable[[str, str], None]] = None,
                  log_lines: int = LOG_LINES,
+                 on_spawn: Optional[Callable[[str, int, str], None]] = None,
+                 leftover_pid: Optional[int] = None,
                  ):
         self.spec       = spec
+        self._on_spawn  = on_spawn        # (name, pid, argv0) after an own start, called without the lock
+        self._leftover_pid = leftover_pid  # PID file: program of an earlier PoPT run still running
         self._clock     = clock
         self._probe     = probe
         self._popen     = popen
@@ -256,6 +262,12 @@ class ExtProcessInstance:
         with self._lock:
             return self._proc.pid if self._proc is not None else None
 
+    @property
+    def generation(self) -> int:
+        """ Counts the started processes (each spawn, manual or automatic, adds one) """
+        with self._lock:
+            return self._gen
+
     def get_log(self, last: Optional[int] = None) -> List[str]:
         with self._lock:
             lines = list(self._log)
@@ -280,6 +292,7 @@ class ExtProcessInstance:
                 own=self._own,
                 ready=self._ready,
                 pid=self._proc.pid if (self._proc is not None and self._own) else None,
+                leftover_pid=self._leftover_pid if self._state == STATE_FOREIGN else None,
                 uptime=uptime,
                 last_rc=self._last_rc,
                 last_error=self._last_error,
@@ -501,6 +514,7 @@ class ExtProcessInstance:
             self._note = ''
             self._stop_requested = False
         gen = None
+        spawned_pid = None
         try:
             foreign = bool(spec.ready_port) and self._probe(spec.ready_host, spec.ready_port)
             proc, err = None, None
@@ -521,8 +535,9 @@ class ExtProcessInstance:
                     self._own = False
                     self._ready = True
                     self._proc = None
-                    self._note = FOREIGN_NOTE
-                    self._add_log(f"[PoPT] port {spec.ready_port} in use: {FOREIGN_NOTE}")
+                    self._note = (LEFTOVER_NOTE.format(pid=self._leftover_pid) if self._leftover_pid
+                                  else FOREIGN_NOTE)
+                    self._add_log(f"[PoPT] port {spec.ready_port} in use: {self._note}")
                     self._set_state(STATE_FOREIGN)
                     return self._state
                 if err is not None:
@@ -535,6 +550,8 @@ class ExtProcessInstance:
                     return self._state
                 self._proc = proc
                 self._own = True
+                self._leftover_pid = None
+                spawned_pid = proc.pid
                 self._gen += 1
                 gen = self._gen
                 self._started_at = self._clock()
@@ -552,8 +569,33 @@ class ExtProcessInstance:
         finally:
             with self._lock:
                 self._spawning = False
+        if spawned_pid is not None and self._on_spawn is not None:
+            try:
+                self._on_spawn(self.name, spawned_pid, spec.argv[0] if spec.argv else '')
+            except Exception as ex:
+                logger.error(f"ExtProc {self.name}: spawn hook: {ex!r}")
         self._probe_ready(gen)
         return self.state
+
+    def set_leftover_pid(self, pid: Optional[int]):
+        with self._lock:
+            self._leftover_pid = pid
+
+    def leftover_pid(self) -> Optional[int]:
+        """ PID of the program of an earlier PoPT run now serving the port, else None """
+        with self._lock:
+            return self._leftover_pid if self._state == STATE_FOREIGN else None
+
+    def leftover_ended(self, pid: int):
+        """ The sysop ended the leftover: the port is free, nothing runs """
+        with self._lock:
+            if self._state != STATE_FOREIGN or self._leftover_pid != pid:
+                return
+            self._leftover_pid = None
+            self._ready = False
+            self._note = ''
+            self._add_log(f"[PoPT] old instance PID {pid} ended by the sysop (SIGTERM)")
+            self._set_state(STATE_STOPPED)
 
     def _probe_ready(self, gen):
         """ Readiness check of generation gen; the TCP probe runs without the lock (R1) """
@@ -643,7 +685,10 @@ class ExtProcessManager:
     def __init__(self, clock: Callable[[], float] = time.monotonic,
                  probe: Callable[[str, int], bool] = tcp_probe,
                  popen=subprocess.Popen,
-                 log_lines: int = LOG_LINES):
+                 log_lines: int = LOG_LINES,
+                 pid_registry=None):
+        self._pids      = pid_registry    # core/ext_process/pidfile.PidRegistry or None
+        self._leftovers = {}              # name -> PID of a program of an earlier PoPT run
         self._clock     = clock
         self._probe     = probe
         self._popen     = popen
@@ -662,7 +707,8 @@ class ExtProcessManager:
                 raise ValueError(f"ExtProc: instance '{spec.name}' exists")
             inst = ExtProcessInstance(spec, clock=self._clock, probe=self._probe, popen=self._popen,
                                       on_log=self._emit_log, on_state=self._emit_state,
-                                      log_lines=self._log_lines)
+                                      log_lines=self._log_lines, on_spawn=self._emit_spawn,
+                                      leftover_pid=self._leftovers.get(spec.name))
             self._instances[spec.name] = inst
             return inst
 
@@ -690,6 +736,63 @@ class ExtProcessManager:
         if self._supervisor is None and not self._supervisor_stop.is_set():
             self.start_supervisor()
         return True
+
+    # == PID file (leftover programs of an earlier PoPT run)
+    def load_leftovers(self) -> dict:
+        """ Reads the PID file once at core start (before the autostart): name -> PID """
+        if self._pids is None:
+            return {}
+        try:
+            found = self._pids.leftovers()
+        except Exception as ex:
+            logger.error(f"ExtProc: PID file check failed: {ex!r}")
+            found = {}
+        with self._lock:
+            self._leftovers = dict(found)
+            insts = list(self._instances.items())
+        for name, inst in insts:
+            inst.set_leftover_pid(found.get(name))
+        return dict(found)
+
+    def end_leftover(self, name: str) -> str:
+        """ Local GUI only, never remote (KOORDINATION): SIGTERM to the leftover program of
+            instance <name> after checking PID, start time and program name again.
+            Returns 'ended', 'none' (no leftover), 'changed' or 'error'. """
+        inst = self.get_instance(name)
+        pid = inst.leftover_pid() if inst is not None else None
+        if pid is None or self._pids is None:
+            return 'none'
+        try:
+            res = self._pids.end_leftover(name, pid)
+        except Exception as ex:
+            logger.error(f"ExtProc {name}: ending leftover PID {pid} failed: {ex!r}")
+            return 'error'
+        if res == 'ended':
+            with self._lock:
+                self._leftovers.pop(name, None)
+            inst.leftover_ended(pid)
+        return res
+
+    def _emit_spawn(self, name: str, pid: int, argv0: str):
+        with self._lock:
+            self._leftovers.pop(name, None)
+        if self._pids is not None:
+            self._pids.record(name, pid, argv0)
+
+    def _foreign_names(self) -> set:
+        return {i.name for i in self._all() if i.state == STATE_FOREIGN}
+
+    def _forget_pids(self, keep: set):
+        """ After the shutdown: own programs are ended, leftovers (foreign before the shutdown)
+            stay in the file for the next run """
+        if self._pids is None:
+            return
+        try:
+            names = set(self._pids.load()) - keep
+            if names:
+                self._pids.forget(names)
+        except Exception as ex:
+            logger.error(f"ExtProc: PID file update failed: {ex!r}")
 
     def get_instance(self, name: str) -> Optional[ExtProcessInstance]:
         with self._lock:
@@ -786,6 +889,7 @@ class ExtProcessManager:
             timeout None = the longest stop_timeout of the instances (factory 5 s). """
         if timeout is None:
             timeout = max([i.spec.stop_timeout for i in self._all()] or [STOP_TIMEOUT])
+        foreign = self._foreign_names()
         self.begin_shutdown()
         deadline = self._clock() + float(timeout)
         while self.pending_shutdown():
@@ -794,6 +898,7 @@ class ExtProcessManager:
                 break
             sleep(0.05)
         self.stop_supervisor()
+        self._forget_pids(foreign)
 
     # == Listeners
     def add_log_listener(self, cb: Callable[[str, str], None]):

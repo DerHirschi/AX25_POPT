@@ -61,6 +61,9 @@ MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped m
 
 
 class PoPTCore(object):
+    _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
+    _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
+
     def __init__(self, gui_app=True, start_blocked=False):
         """
         gui_app: True = the GUI drives the core tasker and unblocks the ports.
@@ -445,6 +448,22 @@ class PoPTCore(object):
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
         self._cliMon_manager.add_mon_to_buffer(dict(ax25frame_conf))
+        # App monitors (TNC2-EMU): must not block, errors stay here
+        for fnc in self._mon_listeners:
+            try:
+                fnc(dict(ax25frame_conf))
+            except Exception as e:
+                logger.error(f"Monitor listener {fnc!r}: {e!r}")
+
+    def add_monitor_listener(self, fnc):
+        """ fnc(ax25frame_conf) for every monitored frame (port threads; must never block). """
+        with self._mon_listeners_lock:
+            if fnc not in self._mon_listeners:
+                self._mon_listeners = tuple(self._mon_listeners) + (fnc,)     # new tuple: readers need no lock
+
+    def remove_monitor_listener(self, fnc):
+        with self._mon_listeners_lock:
+            self._mon_listeners = tuple(f for f in self._mon_listeners if f != fnc)
 
     def get_monitor_data(self):
         data = self._monitor_buffer.buffer_read_n(MON_BATCH_TO_PROCESS)

@@ -1,0 +1,192 @@
+"""
+'Check the setup' (DEV-Wizard S9, plan §5 'Einrichtung prüfen'). Tk-free, reads only.
+
+check_setup() looks at a copy of the configuration (stations, ports, beacons, locator, APRS) and returns
+findings: what is missing or risky, each with a level, a text key and, where one exists, the wizard
+that fixes it ('port', 'beacon') or 'settings' for the settings window. Nothing is changed, nothing is
+opened, nothing is sent: the display shows the list and offers the fixes.
+
+Typical findings (plan §1.3): station on no port (W5), port without station, two ports on the same
+device / UDP / TCP port, Telnet without node station or open to the network with guest login, beacon
+with an unknown call or port, beacon too often, beacons switched off globally, no or short locator,
+APRS-IS to RF switched on.
+"""
+from __future__ import annotations
+
+from core.wizard import checks
+
+LEVEL_ERROR = 'error'
+LEVEL_WARN = 'warn'
+LEVEL_INFO = 'info'
+LEVELS = (LEVEL_ERROR, LEVEL_WARN, LEVEL_INFO)
+
+FIX_PORT = 'port'           # port wizard (W2)
+FIX_BEACON = 'beacon'       # beacon wizard (W3)
+FIX_SETTINGS = 'settings'   # settings window (stations / ports / beacons)
+
+MIN_BEACON_MINUTES = 10
+LOCAL_BINDS = checks.LOCAL_HOST_NAMES
+NO_STATION_TYPES = ('TELNET',)       # telnet ports carry the node station in parm_telnet
+
+
+class Finding:
+
+    def __init__(self, level: str, text_key: str, args: tuple = (), fix: str = '', area: str = ''):
+        self.level = level
+        self.text_key = text_key
+        self.args = tuple(args)
+        self.fix = fix
+        self.area = area
+
+    def __repr__(self):
+        return f'Finding({self.level}, {self.text_key}, {self.args}, fix={self.fix!r})'
+
+
+def _port_label(port_id, cfg) -> tuple:
+    return port_id, str((cfg or {}).get('parm_PortName', '') or '')
+
+
+def _addr_key(cfg):
+    """ What two ports must not share: (kind, value) or None. """
+    typ = cfg.get('parm_PortTyp', '')
+    parm = tuple(cfg.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
+    if typ in ('AXIP', 'TELNET'):
+        return typ, checks.to_int(parm[1])
+    if typ in ('KISSSER', 'AX25KERNEL'):
+        return typ, str(parm[0])
+    if typ == 'KISSTCP':
+        host = str(parm[0]).strip().lower()
+        return typ, ('localhost' if host in LOCAL_BINDS else host, checks.to_int(parm[1]))
+    return None
+
+
+def _check_ports(ports: dict, calls: set, node_calls: set) -> list:
+    out = []
+    on_port = set()
+    seen = {}
+    for port_id, cfg in sorted(ports.items()):
+        cfg = cfg or {}
+        typ = cfg.get('parm_PortTyp', '')
+        label = _port_label(port_id, cfg)
+        key = _addr_key(cfg)
+        if key is not None and key[1] not in (None, '', 0):
+            if key in seen:
+                out.append(Finding(LEVEL_ERROR, 'wz_ck_port_clash', (seen[key], port_id), FIX_SETTINGS, 'port'))
+            else:
+                seen[key] = port_id
+        if typ == 'TELNET':
+            telnet = cfg.get('parm_telnet') or {}
+            station = checks.clean_call(telnet.get('station', ''))
+            if not station or station not in node_calls:
+                out.append(Finding(LEVEL_ERROR, 'wz_ck_telnet_no_node', label, FIX_SETTINGS, 'port'))
+            else:
+                on_port.add(station)
+            bind = str((tuple(cfg.get('parm_PortParm', ('', 0)) or ('', 0)) + ('',))[0]).strip().lower()
+            if bind not in LOCAL_BINDS:
+                if telnet.get('guest_login'):
+                    out.append(Finding(LEVEL_WARN, 'wz_ck_telnet_open_guest', label, FIX_SETTINGS, 'port'))
+                else:
+                    out.append(Finding(LEVEL_INFO, 'wz_ck_telnet_open', label, '', 'port'))
+            continue
+        port_calls = [checks.clean_call(c) for c in (cfg.get('parm_StationCalls') or []) if c]
+        if not port_calls:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_port_no_station', label, FIX_SETTINGS, 'port'))
+        for call in port_calls:
+            if call in calls:
+                on_port.add(call)
+            else:
+                out.append(Finding(LEVEL_WARN, 'wz_ck_port_unknown_call', label + (call,), FIX_SETTINGS, 'port'))
+    return out, on_port
+
+
+def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool) -> list:
+    out = []
+    any_on = False
+    for i, beacon in enumerate(beacons or []):
+        beacon = beacon or {}
+        call = checks.clean_call(beacon.get('own_call', ''))
+        dest = checks.clean_call(beacon.get('dest_call', ''))
+        port_id = checks.to_int(beacon.get('port_id'))
+        enabled = bool(beacon.get('is_enabled'))
+        name = (call or '?', dest or '?', '-' if port_id is None else port_id)
+        if call in ('', 'NOCALL'):
+            continue        # the beacon settings keep such tabs; they never send
+        any_on = any_on or enabled
+        if call not in calls:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_beacon_call', name, FIX_SETTINGS, 'beacon'))
+        if port_id not in ports:
+            out.append(Finding(LEVEL_ERROR if enabled else LEVEL_WARN, 'wz_ck_beacon_port', name, FIX_SETTINGS,
+                               'beacon'))
+        if not enabled:
+            continue
+        sched = beacon.get('scheduler_cfg') or {}
+        try:
+            minutes = float(sched.get('repeat_min', 0) or 0)
+        except (TypeError, ValueError):
+            minutes = 0
+        if sched.get('set_interval', True) and 0 < minutes < MIN_BEACON_MINUTES:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_beacon_often', name + (int(minutes) or minutes,), FIX_SETTINGS,
+                               'beacon'))
+        if beacon.get('typ', 'Text') == 'Text' and not str(beacon.get('text', '')).strip():
+            out.append(Finding(LEVEL_WARN, 'wz_ck_beacon_empty', name, FIX_SETTINGS, 'beacon'))
+    if any_on and not beacon_switch:
+        out.append(Finding(LEVEL_INFO, 'wz_ck_beacon_switch_off', (), '', 'beacon'))
+    return out
+
+
+def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
+                beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None) -> list:
+    """
+    stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
+    locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None).
+    Returns [Finding], errors first.
+    """
+    stations = dict(stations or {})
+    ports = dict(ports or {})
+    calls = set()
+    node_calls = set()
+    for call, cfg in stations.items():
+        typ = (cfg or {}).get('stat_parm_cli', '')
+        if typ == 'MCAST':
+            continue
+        call = checks.clean_call(call)
+        if call and call != 'NOCALL':
+            calls.add(call)
+            if typ == 'NODE':
+                node_calls.add(call)
+    out = []
+    if not calls:
+        out.append(Finding(LEVEL_ERROR, 'wz_ck_no_station', (), FIX_SETTINGS, 'station'))
+    if not ports:
+        out.append(Finding(LEVEL_ERROR, 'wz_ck_no_port', (), FIX_PORT, 'port'))
+    port_findings, on_port = _check_ports(ports, calls, node_calls)
+    if ports:
+        for call in sorted(calls - on_port):
+            out.append(Finding(LEVEL_WARN, 'wz_ck_station_no_port', (call,), FIX_SETTINGS, 'station'))
+    out += port_findings
+    out += _check_beacons(beacons, ports, calls, beacon_switch)
+    loc = checks.clean_locator(locator)
+    if not loc:
+        out.append(Finding(LEVEL_INFO, 'wz_ck_no_locator', (), FIX_SETTINGS, 'station'))
+    elif checks.check_locator(loc):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_bad_locator', (loc,), FIX_SETTINGS, 'station'))
+    ais, igate = aprs_ais or {}, aprs_igate or {}
+    if ais.get('ais_active') and igate.get('igate_active') and igate.get('igate_is_to_rf'):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_igate_rf', (), '', 'aprs'))
+    order = {lvl: i for i, lvl in enumerate(LEVELS)}
+    return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
+
+
+def check_popt_cfg(cfg=None, beacon_switch=None) -> list:
+    """ check_setup() with the values of POPT_CFG (or a config object with the same getters). """
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG as cfg
+    if beacon_switch is None:
+        beacon_switch = bool(cfg.get_guiPARM_main_param_by_key('gui_cfg_beacon'))
+    try:
+        aprs_ais = cfg.get_CFG_aprs_ais()
+        aprs_igate = cfg.get_CFG_aprs_igate()
+    except Exception:       # older configs without APRS sections
+        aprs_ais, aprs_igate = {}, {}
+    return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
+                       beacon_switch, aprs_ais, aprs_igate)

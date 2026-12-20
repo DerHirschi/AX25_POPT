@@ -21,12 +21,14 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
-from ax25.ax25_ports.tnc_emu.config import normalize_tnc2emu_cfg, PORT_TYPE
+from ax25.ax25_ports.tnc_emu.config import normalize_tnc2emu_cfg, PORT_TYPE, NOT_RADIO_TYPES
 from ax25.ax25_ports.tnc_emu.core_adapter import PoptCoreAdapter
 from ax25.ax25_ports.tnc_emu.kissmode import KissHandler, RawFeed
 from ax25.ax25_ports.tnc_emu.monitor import MonitorFeed
 from ax25.ax25_ports.tnc_emu.session import TncSession
-from ax25.ax25_ports.tnc_emu.transport import make_transport, probe_expect, TransportError, TcpTransport
+from ax25.ax25_ports.tnc_emu.transport import (
+    make_transport, probe_expect, TransportError, TcpTransport, LocalTransport,
+)
 from cfg.constant import VER
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import log_throttled
@@ -54,6 +56,10 @@ class TNC2EMUPort(AX25Port):
         self.bridge_dropped = 0         # client frames not sent (PoPT call as sender, X 0, no TX path)
         self._port_thread = None
         self._torn_down = False
+        self._local = None              # LocalTransport in use (port thread)
+        self._local_req = None          # LocalTransport the window wants (GUI thread sets it)
+        self._local_lock = threading.Lock()
+        self.local_ignored = 0          # external bytes dropped while the window had the port
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -68,6 +74,10 @@ class TNC2EMUPort(AX25Port):
         if radio < 0 or radio == self.port_id:
             logger.error(f'Port {self.port_id}: TNC2-EMU: no radio port configured')
             raise AX25DeviceFAIL
+        radio_typ = (POPT_CFG.get_port_CFG_fm_id(radio) or {}).get('parm_PortTyp', '')
+        if radio_typ in NOT_RADIO_TYPES:
+            logger.error(f'Port {self.port_id}: TNC2-EMU: port {radio} ({radio_typ}) cannot be the radio port')
+            raise AX25DeviceFAIL
         if not cfg['mycalls']:
             logger.warning(f'Port {self.port_id}: TNC2-EMU: no callsigns (mycalls) - the client cannot connect')
         self.adapter = self._adapter_factory(self._popt_handler, radio, cfg['mycalls'])
@@ -81,7 +91,7 @@ class TNC2EMUPort(AX25Port):
         self.session.on_log = self._log
         try:
             self.transport = self._transport_factory(cfg, self.port_id)
-            self.transport.on_client = self._on_client
+            self.transport.on_client = self._on_ext_client
             if isinstance(self.transport, TcpTransport):
                 self.transport.probe = self._probe
             self.transport.open()
@@ -129,6 +139,11 @@ class TNC2EMUPort(AX25Port):
             except Exception as ex:
                 logger.error(f'Port {self.port_id}: TNC2-EMU: reset: {ex!r}')
             self.adapter.unregister()
+        with self._local_lock:
+            local, req = self._local, self._local_req
+            self._local = self._local_req = None
+        for lt in {local, req} - {None}:
+            lt.close()
         if self.transport is not None:
             self.transport.close()
         self.device_is_running = False
@@ -196,19 +211,87 @@ class TNC2EMUPort(AX25Port):
     def _log(self, text: str):
         LOG_BOOK.info(f'TNC2-EMU port {self.port_id}: {text}')
 
+    def _on_ext_client(self, connected: bool, peer: str):
+        if self._local is not None:
+            return          # the window has the session; synced again when it lets go (_sync_local)
+        self._on_client(connected, peer)
+
     def _on_client(self, connected: bool, peer: str):
         LOG_BOOK.info(f'TNC2-EMU port {self.port_id}: client {"connected" if connected else "disconnected"} {peer}')
         if self.session is not None:
             self.session.client_connected(connected)
 
+    # ------------------------------------------------------------------ local terminal window (PRIO 35)
+    def attach_local(self):
+        """ GUI thread. -> (LocalTransport, '') or (None, who has the port / why not).
+        First come, first served: the window never pushes an external client out, and while it has the
+        port no external client gets in. """
+        transport = self.transport
+        if not self.device_is_running or transport is None or self.session is None:
+            return None, 'stopped'
+        with self._local_lock:
+            if self._local_req is not None or self._local is not None:
+                return None, LocalTransport.PEER
+            transport.suspended = True          # first: a TCP client accepted from now on is refused
+            occupant = transport.occupant()
+            if occupant:
+                transport.suspended = False
+                return None, occupant
+            local = LocalTransport(self.port_id)
+            self._local_req = local
+        return local, ''
+
+    def detach_local(self, local):
+        """ GUI thread: the window closes or disconnects. The port thread ends the session client. """
+        with self._local_lock:
+            if self._local_req is local:
+                self._local_req = None
+                if self._local is None and self.transport is not None:
+                    self.transport.suspended = False    # the port thread never took it over
+
+    def occupant(self) -> str:
+        """ Who has the port now: '' free, 'PoPT terminal', 'tcp 127.0.0.1' ... (any thread). """
+        if self._local is not None or self._local_req is not None:
+            return LocalTransport.PEER
+        transport = self.transport
+        return transport.occupant() if transport is not None else ''
+
+    def _sync_local(self):
+        """ Port thread: take the window's request over (client change of the session happens here). """
+        with self._local_lock:
+            req, old = self._local_req, self._local
+            if req is old:
+                return
+            self._local = req
+            if req is None and self.transport is not None:
+                self.transport.suspended = False
+        if old is not None:
+            old.close()
+        if req is not None:
+            req.on_client = self._on_client
+            req.open()
+        elif self.transport is not None and self.transport.connected:
+            self._on_client(True, self.transport.peer)      # e.g. a PTY client that stayed open
+
+    def _client_transport(self):
+        return self._local if self._local is not None else self.transport
+
     # ------------------------------------------------------------------ port thread
     def _rx(self):
         if self._port_thread is None:
             self._port_thread = threading.get_ident()
-        transport, session = self.transport, self.session
-        if transport is None or session is None:
+        if self.transport is None or self.session is None:
             time.sleep(POLL_SEC)
             return None
+        self._sync_local()
+        transport, session = self._client_transport(), self.session
+        if transport is not self.transport:
+            ignored = self.transport.poll(0)            # PTY/serial input while the window has the port
+            if ignored:
+                self.local_ignored += len(ignored)
+                log_throttled(logger, logging.WARNING, f'tnc2emu-local-{self.port_id}',
+                              f'Port {self.port_id}: TNC2-EMU: {self.local_ignored} bytes of the external '
+                              f'client dropped, the PoPT terminal window has the port')
         data = transport.poll(POLL_SEC)
         if data:
             session.feed(data)
@@ -237,9 +320,10 @@ class TNC2EMUPort(AX25Port):
 
     def _tx_device(self, frame, tnc_channel=0):
         """ Only in KISS mode 'virtual': PoPT's frames on this port go to the client. """
-        if self._kiss_mode() != 'virtual' or self.transport is None or not self.transport.connected:
+        transport = self._client_transport()
+        if self._kiss_mode() != 'virtual' or transport is None or not transport.connected:
             return
-        self.transport.write(self.kiss.encode(bytes(frame.data_bytes)))
+        transport.write(self.kiss.encode(bytes(frame.data_bytes)))
 
     # ------------------------------------------------------------------ AX25Port overrides
     def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
