@@ -12,6 +12,7 @@ from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, fetch_c
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.gui_classes.table_models import traces_change_key
+from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
 from gui.routing.common import Tooltip
 from gui.prp.guiPRP_control import PRP_ControlFrame
@@ -103,6 +104,10 @@ class SideTabbedFrame:
         self._routing_status = RoutingStatusView(tab_routing, on_select=self._open_routing, height=12)
         self._routing_status.pack(fill='both', expand=True)
         self._routing_tab_index = self._tabControl.index(tab_routing)
+        # SY7: system schema, compact (boxes and states); a click opens the full window. Last tab as well.
+        self._schema = SystemSchemaFrame(self._tabControl, self._root_class, compact=True, theme='theme')
+        self._tabControl.add(self._schema, text=self._getTabStr('sy_side_tab'))
+        self._schema_tab_index = self._tabControl.index(self._schema)
 
         self._tabControl.pack(expand=1, fill="both")
         ################################################
@@ -864,6 +869,8 @@ class SideTabbedFrame:
                 return self._prp_control.tasker()
             if ind == self._routing_tab_index:
                 return self._update_routing_status()
+            if ind == self._schema_tab_index:
+                return self._schema.tasker()
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
                 return True

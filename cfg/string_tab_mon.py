@@ -32,6 +32,7 @@ _DE_EN = {
     'view_fullscreen': ('Vollbild', 'Full screen'),
     'view_menubar': ('Menüleiste', 'Menu bar'),
     'sy_title': ('PoPT · Gesamtsystem', 'PoPT · Overall system'),
+    'sy_side_tab': ('Schema', 'Schema'),
     'sy_host': ('HOST', 'HOST'),
     'sy_router': ('ROUTER', 'ROUTER'),
     'sy_digi': ('DIGI', 'DIGI'),
@@ -337,6 +338,7 @@ _TR_MON = {
 # NL for the system schema (KOORDINATION>GUI-56); the other eight languages fall back to English for now.
 _NL_SY = {
     'sy_title': 'PoPT · Totaalsysteem',
+    'sy_side_tab': 'Schema',
     'sy_host': 'HOST',
     'sy_router': 'ROUTER',
     'sy_digi': 'DIGI',
