@@ -242,6 +242,14 @@ Fixes:
   - Das Datum der Datei wird übertragen.
   - Die Stationskennung von PoPT trägt das Flag „D“, solange der Dateiempfang an ist. Ein Pfad in der Kopfzeile
     der Gegenstelle wird nicht beachtet; die Datei landet im Download-Ordner.
+  - Sicherheit (Review R19): Beschädigte oder böswillige DIDADIT-Blöcke einer fremden Station können den Port
+    nicht mehr anhalten oder den Speicher füllen. Zahlenfelder werden streng geprüft. Nachforderungen (REQ)
+    sind begrenzt und werden zusammengefasst. Puffer haben feste Obergrenzen. Entpacken und MD5-Prüfung
+    laufen stückweise. Dateien ab 4 GiB lehnt DIDADIT ab, weil das Protokoll nur 32 Bit kennt. Ein
+    interner Fehler bricht nur die Übertragung ab, auch bei YAPP.
+- YAPP-Empfang: Meldet die Gegenstelle das Dateiende, bevor alle angekündigten Bytes da sind, bestätigt PoPT
+  nicht mehr mit „OK“, sondern bricht ab. Die Teildatei bleibt für einen neuen Versuch liegen. Ein Abbruch
+  wegen voller Platte oder Schreibfehler nennt jetzt den richtigen Grund statt „Datei zu groß“.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

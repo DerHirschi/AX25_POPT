@@ -475,5 +475,214 @@ class TestSender(_Base):
         self.assertIn((dd.ABORT, hashlib.md5(DATA).digest(), b''), blocks(out))
 
 
+class TestReviewR19(_Base):
+    """ R19 review (REVIEW_R19B_SEC): M1, M2, S1-S5 """
+
+    def pump_rx(self, lb, n=6):
+        out = b''
+        for _ in range(n):
+            lb.rx._ft_cron()
+            out += bytes(lb.rx.tx_wire)
+            lb.rx.tx_wire = bytearray()
+        return out
+
+    def info_block(self, **tags):
+        base = dict(FILENAME='a.bin', SIZE='100', MD5='0' * 32)
+        base.update(tags)
+        return dd.build_block(dd.INFO, dd.text_block_data(base.items()))
+
+    def test_m1_superscript_digits(self):
+        self.assertIsNone(dd.uint('\u00b2'))
+        self.assertIsNone(dd.uint('12345678901'))
+        self.assertIsNone(dd.uint(str(2 ** 32)))
+        self.assertEqual(dd.uint('4294967295'), 2 ** 32 - 1)
+        for tags in (dict(COMPRESS='gzip,\u00b2'), dict(SIZE='\u00b3'), dict(BLOCKSIZE='\u00b9'),
+                     dict(TIME='\u00b2'), dict(SIZE=str(2 ** 32)), dict(COMPRESS='gzip,' + '9' * 30)):
+            with ft_env(self.dl):
+                lb = FtLoopback()
+                lb.inject_rx(b'\r#DIDADIT#\r' + self.info_block(**tags))
+                self.pump_rx(lb)            # no exception may leave the port thread
+                if lb.rx.ft_obj is not None:
+                    lb.rx.ft_obj.ft_abort()
+                    self.pump_rx(lb)
+
+    def test_m1_engine_error_never_leaves_mode(self):
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            lb.inject_rx(b'\r#DIDADIT#\r' + self.info_block())
+            self.pump_rx(lb)
+            ft = lb.rx.ft_obj
+            with mock.patch.object(ft.class_protocol.engine, '_on_block', side_effect=RuntimeError('boom')):
+                lb.inject_rx(dd.build_block(dd.FIN, md5=bytes(16)))
+                self.pump_rx(lb)            # caught in DidaditMODE.mode_run
+            self.assertIsNone(lb.rx.ft_obj)
+
+    def test_m2_req_bounded(self):
+        path = self.src(DATA)
+        with ft_env(self.dl):
+            lb = FtLoopback(pac_len=256)
+            ft = lb.start_tx(path, 'DIDADIT')
+            pump = TestSender.pump
+            pump(self, lb)
+            lb.tx.rx_frame(dd.OK_LINE + dd.build_block(dd.START, b'OFFSET=0\rBLOCKSIZE=64\r'))
+            pump(self, lb, 4)
+            eng = ft.class_protocol.engine
+            whole = [(0, len(DATA))] * dd.MAX_REQ
+            for _ in range(3):              # the same REQ again and again: never adds up
+                lb.tx.rx_frame(dd.build_block(dd.REQ, dd.pack_req(whole), md5=bytes(16)))
+                pump(self, lb, 1)
+                self.assertEqual(len(eng._queue), 1)
+                self.assertLessEqual(sum(n for _o, n in eng._queue), len(DATA))
+            many = [(i, 1) for i in range(dd.MAX_REQ + 1)]
+            lb.tx.rx_frame(dd.build_block(dd.REQ, dd.pack_req(many), md5=bytes(16)))
+            pump(self, lb, 1)
+            self.assertTrue(eng.done)
+            self.assertEqual(eng.error, 'bad REQ')
+
+    def test_m2_req_rounds_limited(self):
+        path = self.src(DATA)
+        with ft_env(self.dl):
+            lb = FtLoopback(pac_len=256)
+            ft = lb.start_tx(path, 'DIDADIT')
+            TestSender.pump(self, lb)
+            lb.tx.rx_frame(dd.OK_LINE + dd.build_block(dd.START, b'OFFSET=0\r'))
+            eng = ft.class_protocol.engine
+            for _ in range(dd.MAX_REQ_ROUNDS + 1):
+                TestSender.pump(self, lb, 20)
+                lb.tx.rx_frame(dd.build_block(dd.REQ, dd.pack_req([(0, 10)]), md5=bytes(16)))
+            TestSender.pump(self, lb, 1)
+            self.assertTrue(eng.done)
+            self.assertEqual(eng.error, 'REQ rounds')
+
+    def test_s1_parser_bounded(self):
+        p = dd.BlockParser()
+        p.feed(dd.FEND + b'\x01' * (dd.MAX_RAW + 10))
+        self.assertEqual(p.blocks(), [])
+        self.assertLessEqual(len(p.buf), dd.MAX_RAW)
+        p.feed(b'\x02' * 100 + dd.FEND + dd.build_block(dd.CHAT, b'ok'))
+        self.assertEqual(p.blocks(), [(dd.CHAT, None, b'ok')])       # rest of the long one dropped
+        p.feed(b'text without any FEND' * 1000)
+        p.blocks()
+        self.assertEqual(len(p.buf), 0)
+        # many small feeds of one block: linear (no search from the start each time)
+        p = dd.BlockParser()
+        blk = dd.build_block(dd.DATA, dd.pack_data(0, b'z' * 4000), bytes(16))
+        for i in range(0, len(blk) - 1):
+            p.feed(blk[i:i + 1])
+            self.assertEqual(p.blocks(), [])
+        p.feed(blk[-1:])
+        self.assertEqual(len(p.blocks()), 1)
+
+    def test_s1_ok_text_bounded(self):
+        eng = dd.DidaditEngine(mock.Mock(log_prefix=lambda: 'T'))
+        eng.state = 'WAIT_OK'
+        eng.tx = True
+        for _ in range(100):
+            eng.feed(b'x' * 1000)
+        self.assertLessEqual(len(eng._text), dd.MAX_TEXT)
+        self.assertEqual(eng._idle, 0.0)
+
+    def test_s1_bytes_do_not_reset_timer(self):
+        eng = dd.DidaditEngine(mock.Mock(log_prefix=lambda: 'T'))
+        eng.start_rx()
+        eng._idle = 50.0
+        eng.feed(b'junk' * 10)
+        self.assertEqual(eng._idle, 50.0)
+
+    def test_s2_ranges_gaps_limited(self):
+        r = dd.Ranges(10 ** 6)
+        for i in range(dd.MAX_GAPS):
+            self.assertTrue(r.add(i * 10, 1))
+        self.assertFalse(r.add(dd.MAX_GAPS * 10 + 5, 1))
+        self.assertTrue(r.add(1, 9))                    # merging is always possible
+        self.assertEqual(r.have[0], (0, 11))
+
+    def test_s3_req_offsets_32bit(self):
+        self.assertIsNone(dd.merge_ranges([(2 ** 32 - 1, 2)], 2 ** 32 - 1))
+        self.assertIsNone(dd.merge_ranges([(5, 0)], 100))
+        self.assertEqual(dd.merge_ranges([(10, 5), (0, 4), (3, 9)], 100), [(0, 15)])
+
+    def test_s4_gzip_bomb_and_tail(self):
+        data = b'A' * 50000
+        packed = gzip.compress(data, 9, mtime=0)
+        md5 = hashlib.md5(data).digest()
+        for announced, extra, ok in ((len(data), b'', True), (1000, b'', False), (len(data), b'garbage', False)):
+            shutil.rmtree(self.dl)
+            os.makedirs(self.dl)
+            stream = packed + extra
+            with ft_env(self.dl):
+                lb = FtLoopback()
+                tags = dict(FILENAME='bomb.txt', SIZE=announced, MD5=hashlib.md5(data).hexdigest(),
+                            COMPRESS=f"gzip,{len(stream)}")
+                lb.inject_rx(b'\r#DIDADIT#\r' + dd.build_block(dd.INFO, dd.text_block_data(tags.items())))
+                self.pump_rx(lb)
+                for o in range(0, len(stream), 2048):
+                    lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(o, stream[o:o + 2048]), md5))
+                lb.inject_rx(dd.build_block(dd.FIN, md5=md5))
+                ans = [t for t, _m, _d in blocks(self.pump_rx(lb))]
+                self.pump_rx(lb)
+            self.assertEqual(ans, [dd.FINACK] if ok else [dd.ERR], (announced, extra))
+            self.assertEqual(os.path.exists(os.path.join(self.dl, 'bomb.txt')), ok)
+            if ok:
+                self.assertEqual(self.read('bomb.txt'), data)
+
+    def test_fuzz_all_block_types(self):
+        rnd = random.Random(1234)
+        types = list(range(0, 16)) + [0xFFFF]
+        for state_maker in ('rx_info', 'rx_recv', 'tx_wait_start', 'tx_send'):
+            for n in range(60):
+                shutil.rmtree(self.dl)
+                os.makedirs(self.dl)
+                with ft_env(self.dl):
+                    lb = FtLoopback(pac_len=256)
+                    if state_maker.startswith('rx'):
+                        lb.inject_rx(b'\r#DIDADIT#\r' + (self.info_block() if state_maker == 'rx_recv' else b''))
+                        self.pump_rx(lb)
+                        side, feed = lb.rx, lb.inject_rx
+                    else:
+                        ft = lb.start_tx(self.src(DATA[:3000]), 'DIDADIT')
+                        TestSender.pump(self, lb)
+                        if state_maker == 'tx_send':
+                            lb.tx.rx_frame(dd.OK_LINE + dd.build_block(dd.START, b'OFFSET=0\r'))
+                        side, feed = lb.tx, lb.tx.rx_frame
+                    for _ in range(8):
+                        typ = rnd.choice(types)
+                        body = bytes(rnd.getrandbits(8) for _ in range(rnd.choice((0, 1, 6, 8, 16, 40, 300))))
+                        if rnd.random() < 0.3:
+                            body = dd.text_block_data([(rnd.choice(('SIZE', 'OFFSET', 'BLOCKSIZE', 'COMPRESS',
+                                                                    'MD5', 'PARTMD5', 'TIME')),
+                                                        rnd.choice(('\u00b2', '-1', '99999999999', 'gzip,\u00b3',
+                                                                    'x' * 40, '0', '4294967296')))])
+                        md5 = bytes(16) if rnd.random() < 0.7 else None
+                        feed(dd.build_block(typ, body, md5))
+                        if side is lb.rx:
+                            self.pump_rx(lb, 2)
+                        else:
+                            TestSender.pump(self, lb, 2)
+                    if side.ft_obj is not None:
+                        side.ft_obj.ft_abort()
+                        self.pump_rx(lb, 2) if side is lb.rx else TestSender.pump(self, lb, 2)
+
+
+class TestYappEarlyEnd(_Base):
+    """ R19 S5: YAPP EF before all announced bytes -> CN, no AF, the partial file stays """
+
+    def test_early_ef(self):
+        from ax25.ax25_ft.ft_yapp import enc_hd, enc_dt, enc_ack, enc_cn
+        from ft_loopback import yapp_frame
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            out = b''
+            for pkt in (b'\x05\x01', enc_hd('e.bin', 500, None), enc_dt(b'x' * 100, False), b'\x03\x01'):
+                lb.inject_rx(pkt)
+                for _ in range(3):
+                    lb.rx._ft_cron()
+                    out += bytes(lb.rx.tx_wire)
+                    lb.rx.tx_wire = bytearray()
+            self.assertNotIn(enc_ack('AF'), out)
+            self.assertIn(enc_cn('Incomplete file'), out)
+            self.assertFalse(os.path.exists(os.path.join(self.dl, 'e.bin')))
+
+
 if __name__ == '__main__':
     unittest.main()

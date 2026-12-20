@@ -20,7 +20,7 @@ Tk-free, no IO: YappEngine drives the state tables of the spec and talks to a ho
     host.rx_accept() -> str                 '' = may send, else reason for NR (policy)
     host.rx_open(name, size, date, resume) -> (reason, offset)     reason '' = open; offset > 0 = resumed
     host.rx_write(data) -> bool
-    host.rx_finish()                        EF: complete file (size check, rename)
+    host.rx_finish() -> bool                EF: complete file (size check, rename); False: incomplete -> CN
     host.rx_close()                         stop, partial file stays
     host.rx_reason() -> str                 why the last rx_open/rx_write failed (for NR/CN)
 """
@@ -425,7 +425,11 @@ class YappEngine:
                 elif not self.host.rx_write(data):
                     self.abort(self.host.rx_reason() or 'Write error')
             elif code == 'EF':
-                self.host.rx_finish()
+                if self.host.rx_finish() is False:
+                    # EF before all announced bytes: no AF (the file stays a partial file, resume later)
+                    logger.warning(f"{self._tag()} YAPP: end of file before all announced bytes, cancelled")
+                    self.abort('Incomplete file')
+                    return True
                 self.files_done += 1
                 self.parser.yappc = False
                 self._send(enc_ack('AF'))

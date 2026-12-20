@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import zlib
 import os
+import tempfile
 import threading
 import time
 from cfg.logger_config import logger
@@ -15,7 +16,7 @@ from ax25.ax25_ft.ft_didadit import DidaditEngine
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH, \
-    REASON_SIZE, REASON_STORE
+    REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
@@ -104,19 +105,6 @@ def check_autobin(header: bytes):
 
 def is_yapp_SI(header):
     if header == FT_RX_HEADERS[1]:
-        new_ft_obj = FileTransport(
-            filename='',
-            protocol=FT_MODES[3],
-            # connection=None,
-            tx_wait=0,
-            direction='RX'
-        )
-        return new_ft_obj
-    return False
-
-
-def is_yapp_RI(header):
-    if header == FT_RX_HEADERS[2]:
         new_ft_obj = FileTransport(
             filename='',
             protocol=FT_MODES[3],
@@ -1386,11 +1374,15 @@ class YappMODE(DefaultMODE):
         return True
 
     def mode_yapp(self):
-        if self.ft_root.ft_rx_buf:
-            data = bytes(self.ft_root.ft_rx_buf)
-            self.ft_root.ft_rx_buf = b''
-            self.yapp.feed(data)
-        self.yapp.tick()
+        try:
+            if self.ft_root.ft_rx_buf:
+                data = bytes(self.ft_root.ft_rx_buf)
+                self.ft_root.ft_rx_buf = b''
+                self.yapp.feed(data)
+            self.yapp.tick()
+        except Exception:       # data of a foreign station must never end the port thread
+            logger.warning(f"{self.ft_root.log_prefix()} YAPP: internal error, transfer aborted", exc_info=True)
+            _engine_stop(self.yapp)
         if self.yapp.done:
             if self.yapp.cancelled or (self.yapp.refused and not self.yapp.files_done):
                 self.abort = True
@@ -1471,10 +1463,13 @@ class YappMODE(DefaultMODE):
         return self.write_file(data)
 
     def rx_reason(self) -> str:
-        return REASON_SIZE
+        return getattr(self.file, 'error', '') or REASON_STORE
 
-    def rx_finish(self):
+    def rx_finish(self) -> bool:
+        """ EF: False if the file is not complete (fewer bytes than announced): it stays a partial file """
+        rx_file = self.file
         self.finish_file()
+        return rx_file is not None and rx_file.done
 
     def rx_close(self):
         self.drop_unused_resume()
@@ -1483,6 +1478,20 @@ class YappMODE(DefaultMODE):
 
 class YappCMODE(YappMODE):
     """ YappC (8-bit checksum per data packet) is chosen by the receiver (RT / RE with 'C'): same as YAPP """
+
+
+_CHUNK = 64 * 1024
+
+
+def _engine_stop(engine):
+    """ after an internal error: abort the protocol engine (YAPP/DIDADIT), at least mark it done """
+    try:
+        engine.abort('Internal error')
+    except Exception:
+        logger.warning('FT: abort after an internal error failed', exc_info=True)
+    if not engine.done:
+        engine.done = True
+        engine.cancelled = engine.cancelled or 'local: Internal error'
 
 
 class DidaditMODE(DefaultMODE):
@@ -1553,11 +1562,15 @@ class DidaditMODE(DefaultMODE):
         self.start_ft()
 
     def mode_run(self):
-        if self.ft_root.ft_rx_buf:
-            data = bytes(self.ft_root.ft_rx_buf)
-            self.ft_root.ft_rx_buf = b''
-            self.engine.feed(data)
-        self.engine.tick()
+        try:
+            if self.ft_root.ft_rx_buf:
+                data = bytes(self.ft_root.ft_rx_buf)
+                self.ft_root.ft_rx_buf = b''
+                self.engine.feed(data)
+            self.engine.tick()
+        except Exception:       # data of a foreign station must never end the port thread
+            logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: internal error, transfer aborted", exc_info=True)
+            _engine_stop(self.engine)
         if self.engine.done:
             if not self.engine.ok:
                 self.abort = True
@@ -1636,19 +1649,20 @@ class DidaditMODE(DefaultMODE):
         offset = root.rx_count
         return '', offset, self._part_md5(offset) if offset else ''
 
-    def _read_part(self, limit=None) -> bytes:
-        """ the partial file as written so far (our own file; no links) """
-        path = self.file.part_path
-        self.file._fh.flush()
-        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0))
-        with os.fdopen(fd, 'rb') as fh:
-            return fh.read() if limit is None else fh.read(limit)
-
     def _part_md5(self, n: int) -> str:
+        """ MD5 of the first n bytes of the partial file (resume offer), in pieces """
+        md5 = hashlib.md5()
         try:
-            return hashlib.md5(self._read_part(n)).hexdigest()
+            with self._open_part() as fh:
+                while n > 0:
+                    chunk = fh.read(min(_CHUNK, n))
+                    if not chunk:
+                        return ''
+                    md5.update(chunk)
+                    n -= len(chunk)
         except (OSError, ValueError):
             return ''
+        return md5.hexdigest()
 
     def rx_write_at(self, offset: int, data: bytes) -> bool:
         if self.file is None or not self.file.write_at(offset, data):
@@ -1661,39 +1675,81 @@ class DidaditMODE(DefaultMODE):
         return True
 
     def rx_finish(self, info: dict, compressed: bool) -> str:
-        """ all bytes there: unpack (gzip), check the MD5 of the file, rename """
+        """ all bytes there: unpack (gzip), check the MD5 of the file, rename. In pieces: constant RAM. """
         rx_file = self.file
         if rx_file is None:
             return 'no file'
         try:
-            data = self._read_part()
+            if compressed:
+                problem, md5 = self._gunzip_part(rx_file, info['size'])
+            else:
+                problem, md5 = '', self._md5_part()
         except (OSError, ValueError) as e:
-            return f"cannot read the partial file: {e}"
-        if compressed:
-            unpack = zlib.decompressobj(16 + zlib.MAX_WBITS)
-            try:
-                data = unpack.decompress(data, info['size'] + 1)      # never more than announced
-            except zlib.error as e:
-                data = b''
-                logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: gzip data damaged: {e}")
-            if len(data) != info['size'] or unpack.unconsumed_tail:
-                if hasattr(rx_file, 'forget'):
-                    rx_file.forget()
-                return 'unpacked size differs from SIZE'
-        if hashlib.md5(data).hexdigest() != info['md5']:
+            problem, md5 = f"cannot read the partial file: {e}", ''
+        if not problem and md5 != info['md5']:
+            problem = 'MD5 of the received file differs'
+        if problem:
             if hasattr(rx_file, 'forget'):
                 rx_file.forget()        # never continue a damaged partial file
-            return 'MD5 of the received file differs'
-        if compressed:
-            try:
-                rx_file._fh.seek(0)
-                rx_file._fh.truncate(0)
-                rx_file._fh.write(data)
-                rx_file.received = len(data)
-            except (OSError, ValueError) as e:
-                return f"cannot write the unpacked file: {e}"
+            return problem
         self.finish_file()
         return '' if rx_file.done else 'cannot store the file'
+
+    def _open_part(self):
+        """ the partial file for reading (our own file; no links) """
+        self.file._fh.flush()
+        fd = os.open(self.file.part_path, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0))
+        return os.fdopen(fd, 'rb')
+
+    def _md5_part(self) -> str:
+        md5 = hashlib.md5()
+        with self._open_part() as fh:
+            for chunk in iter(lambda: fh.read(_CHUNK), b''):
+                md5.update(chunk)
+        return md5.hexdigest()
+
+    def _gunzip_part(self, rx_file, size: int):
+        """
+        (problem, md5 hex): unpacks the received gzip stream into a temporary file (never more than size
+        bytes: no zip bomb), then writes it back into the partial file. Pieces of _CHUNK bytes.
+        """
+        unpack = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        md5 = hashlib.md5()
+        total = 0
+        with self._open_part() as src, \
+                tempfile.TemporaryFile(dir=os.path.dirname(rx_file.part_path)) as tmp:
+            try:
+                for chunk in iter(lambda: src.read(_CHUNK), b''):
+                    while chunk:
+                        out = unpack.decompress(chunk, _CHUNK)
+                        total += len(out)
+                        if total > size:
+                            return 'unpacked size differs from SIZE', ''
+                        md5.update(out)
+                        tmp.write(out)
+                        chunk = unpack.unconsumed_tail
+                    if unpack.eof:
+                        break
+                out = unpack.flush()
+            except zlib.error as e:
+                logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: gzip data damaged: {e}")
+                return 'gzip data damaged', ''
+            total += len(out)
+            if total > size:
+                return 'unpacked size differs from SIZE', ''
+            md5.update(out)
+            tmp.write(out)
+            if not unpack.eof or unpack.unused_data or src.read(1) or total != size:
+                return 'unpacked size differs from SIZE', ''
+            tmp.seek(0)
+            fh = rx_file._fh
+            fh.seek(0)
+            fh.truncate(0)
+            for chunk in iter(lambda: tmp.read(_CHUNK), b''):
+                fh.write(chunk)
+            fh.flush()
+            rx_file.received = total
+        return '', md5.hexdigest()
 
     def rx_close(self, contiguous: int):
         if self.file is not None and hasattr(self.file, 'truncate_to'):

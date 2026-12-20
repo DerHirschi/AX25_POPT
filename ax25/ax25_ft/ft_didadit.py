@@ -21,6 +21,8 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
     host.rx_finish(info: dict, compressed: bool) -> str      '' = stored, else error text (MD5, unpack)
     host.rx_close(contiguous: int)      stop: the partial file keeps its first <contiguous> bytes
 """
+import bisect
+import collections
 import hashlib
 import struct
 import time
@@ -39,7 +41,12 @@ BLOCKSIZE = 2048                # ours (OpenBCM: 4096); 1200 Bd: about 17 s per 
 MAX_BLOCKSIZE = 8192
 RETRIES = 5                     # spec: repeat the awaited block, after five retries abort
 MAX_PAIR = 512                  # bytes of one TAG=VALUE pair
-MAX_REQ = 64                    # ranges per REQ block
+MAX_REQ = 64                    # ranges per REQ block (more from the peer: error)
+MAX_REQ_ROUNDS = 20             # REQ/FIN rounds of one transfer, then abort
+MAX_GAPS = 512                  # receiver: missing ranges at most (more: ERR 104)
+MAX_SIZE = 0xFFFFFFFF           # offsets and lengths are 32 bit (u32)
+MAX_RAW = 2 * (MAX_BLOCKSIZE + 64) + 2      # a stuffed block is never longer
+MAX_TEXT = 4096                 # sender: text before the START block (#OK# line)
 START_LINE = b'\r#DIDADIT#\r'
 OK_LINE = b'\r#OK#\r'
 ABORT_LINE = b'\r#ABORT#\r'
@@ -85,6 +92,15 @@ def text_block_data(pairs) -> bytes:
     return out
 
 
+def uint(value, hi: int = MAX_SIZE):
+    """ a decimal of ASCII digits 0..hi, else None (never raises: '²'.isdigit() is True, int('²') fails) """
+    value = str(value).strip()
+    if not value or len(value) > 10 or not all('0' <= c <= '9' for c in value):
+        return None
+    val = int(value)
+    return val if val <= hi else None
+
+
 def parse_text(data: bytes) -> dict:
     """ 'TAG=VALUE<CR>...' -> {TAG (upper): value}; lines without '=' are skipped """
     ret = {}
@@ -112,12 +128,28 @@ def unpack_req(data: bytes):
     return [struct.unpack('<II', data[i:i + 8]) for i in range(0, len(data), 8)]
 
 
+def merge_ranges(ranges, size: int):
+    """ (offset, length) list of the peer -> sorted, merged, clipped to 0..size; None if one is outside """
+    out = []
+    for o, n in sorted(ranges):
+        if n <= 0 or o >= size or o + n > size:
+            return None
+        if out and o <= out[-1][0] + out[-1][1]:
+            end = max(out[-1][0] + out[-1][1], o + n)
+            out[-1] = (out[-1][0], end - out[-1][0])
+        else:
+            out.append((o, n))
+    return out
+
+
 class BlockParser:
     """ byte stream -> blocks (type, md5 or None, data); text between blocks is skipped """
 
     def __init__(self):
         self.buf = bytearray()
-        self.bad = 0            # blocks dropped (escape, length, CRC)
+        self.bad = 0            # blocks dropped (escape, length, CRC, too long)
+        self._seen = 1          # buf[1:_seen] holds no FEND (each byte searched once: linear, not quadratic)
+        self._skip = False      # inside an overlong block: drop bytes up to its closing FEND
 
     def feed(self, data: bytes):
         self.buf += data
@@ -126,15 +158,32 @@ class BlockParser:
         out = []
         while True:
             i = self.buf.find(FEND)
+            if self._skip:
+                if i < 0:
+                    del self.buf[:]
+                    break
+                self._skip = False
+                del self.buf[:i + 1]        # the closing FEND of the overlong block
+                self._seen = 1
+                continue
             if i < 0:
-                if len(self.buf) > 4 * MAX_BLOCKSIZE:
-                    del self.buf[:]         # no block start in a lot of bytes: text, not DIDADIT
+                del self.buf[:]             # no block start: text, not DIDADIT
+                self._seen = 1
                 break
             if i:
                 del self.buf[:i]            # text before a block
-            j = self.buf.find(FEND, 1)
+                self._seen = 1
+            j = self.buf.find(FEND, max(1, self._seen))
             if j < 0:
+                if len(self.buf) > MAX_RAW:
+                    self.bad += 1           # longer than any block: bounded buffer
+                    del self.buf[:]
+                    self._skip = True
+                    self._seen = 1
+                else:
+                    self._seen = len(self.buf)
                 break                       # block not complete yet
+            self._seen = 1
             raw = bytes(self.buf[1:j])
             del self.buf[:j]                # the closing FEND may open the next block
             if not raw:
@@ -166,21 +215,29 @@ class BlockParser:
 
 
 class Ranges:
-    """ received byte ranges of a file of <size> bytes """
+    """ received byte ranges [start, end) of a file of <size> bytes, sorted and disjoint """
 
     def __init__(self, size: int, start: int = 0):
         self.size = size
         self.have = [(0, start)] if start else []
 
     def add(self, offset: int, length: int):
+        """ O(log n + merged); returns False if there would be more than MAX_GAPS separate ranges """
         lo, hi = offset, offset + length
-        merged = []
-        for a, b in sorted(self.have + [(lo, hi)]):
-            if merged and a <= merged[-1][1]:
-                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
-            else:
-                merged.append((a, b))
-        self.have = [r for r in merged if r[1] > r[0]]
+        if hi <= lo:
+            return True
+        have = self.have
+        i = bisect.bisect_left(have, (lo, lo))
+        if i and have[i - 1][1] >= lo:
+            i -= 1
+        j = i
+        while j < len(have) and have[j][0] <= hi:
+            lo, hi = min(lo, have[j][0]), max(hi, have[j][1])
+            j += 1
+        if j == i and len(have) >= MAX_GAPS:
+            return False
+        have[i:j] = [(lo, hi)]
+        return True
 
     def missing(self):
         out, pos = [], 0
@@ -221,7 +278,8 @@ class DidaditEngine:
         self._idle = 0.0
         self._last = None
         self._payload = b''             # TX: bytes to send (gzip or file)
-        self._queue = []                # TX: (offset, length) still to send
+        self._queue = collections.deque()   # TX: ranges (offset, length) still to send
+        self._rounds = 0                # REQ/FIN rounds (both sides), at most MAX_REQ_ROUNDS
         self._ranges = None             # RX: received ranges
         self._md5_warned = False
 
@@ -249,12 +307,26 @@ class DidaditEngine:
         """ ERR block; fatal when the second digit is < 5 """
         self._send_block(ERR, f"{code} {text}".encode('latin-1', 'replace')[:80])
 
+    def _fail(self, code: int, text: str, error: str):
+        """ fatal protocol error of the peer: ERR block, stop (the receiver keeps its gap-free start) """
+        logger.warning(f"{self._tag()} DIDADIT: {text}, transfer aborted")
+        self._err(code, text)
+        if self.tx is False and self._ranges is not None:
+            self.host.rx_close(self._ranges.contiguous())
+        self.error = error
+        self._finish()
+
     # -- start
     def start_tx(self):
         self.tx = True
         info = self.host.tx_info()
         self.md5 = bytes.fromhex(info['md5'])
         self._payload = info['payload']
+        if len(self._payload) > MAX_SIZE:
+            logger.warning(f"{self._tag()} DIDADIT: file larger than 4 GiB, not sent")
+            self.error = 'file too large for DIDADIT'
+            self._finish()
+            return
         pairs = [('FILENAME', info['name']), ('SIZE', info['size']), ('MD5', info['md5']),
                  ('TIME', int(info.get('time') or 0)), ('BLOCKSIZE', BLOCKSIZE), ('VERSION', VERSION)]
         if self.chat:
@@ -286,10 +358,12 @@ class DidaditEngine:
 
     # -- input / timer
     def feed(self, data: bytes):
+        """ bytes of the peer; only valid protocol blocks count as an answer (timer), not any byte """
         if data:
-            self._touch()
             if self.state == 'WAIT_OK':
                 self._text += data
+                if len(self._text) > MAX_TEXT:
+                    del self._text[:-MAX_TEXT // 2]     # bounded: no '#OK#' in that much text
                 data = self._take_ok_line()
                 if self.state == 'WAIT_OK' or self.done:
                     return
@@ -311,6 +385,7 @@ class DidaditEngine:
             if word.startswith(b'#OK#'):
                 self.state = 'WAIT_START'
                 self._text = bytearray()
+                self._touch()
                 return head[end:]
             if word.startswith(b'#ABORT#') or word.startswith(b'#NO#'):
                 self.refused = 'not accepted'
@@ -375,6 +450,7 @@ class DidaditEngine:
             self.error = text or 'ERR'
             self._finish()
             return
+        self._touch()                   # a protocol block (not CHAT/ECHO): the peer answers
         if self.tx:
             self._tx_block(typ, md5, data)
         else:
@@ -399,28 +475,28 @@ class DidaditEngine:
             self._finish()
         elif st in ('WAIT_FIN', 'SEND') and typ == REQ:
             ranges = unpack_req(data)
-            size = len(self._payload)
-            if ranges is None or any(o + n > size or n <= 0 for o, n in ranges):
-                logger.warning(f"{self._tag()} DIDADIT: bad REQ block, transfer aborted")
-                self._err(101, 'REQ block with data out of range')
-                self.error = 'bad REQ'
-                self._finish()
+            if ranges is None or not 0 < len(ranges) <= MAX_REQ:
+                self._fail(101, 'REQ block format error', 'bad REQ')
                 return
-            for o, n in ranges:
-                for p in range(o, o + n, self.blocksize):
-                    self._queue.append((p, min(self.blocksize, o + n - p)))
+            ranges = merge_ranges(ranges, len(self._payload))
+            if ranges is None:
+                self._fail(101, 'REQ block with data out of range', 'bad REQ')
+                return
+            self._rounds += 1
+            if self._rounds > MAX_REQ_ROUNDS:
+                self._fail(105, 'Too many REQ rounds', 'REQ rounds')
+                return
+            # replaces what is still queued (a repeated REQ never adds up): at most the payload size
+            self._queue = collections.deque(ranges)
             self.state = 'SEND'
         else:
             self._unexpected(typ)
 
     def _on_start(self, tags: dict):
-        try:
-            offset = int(tags.get('OFFSET', '0') or 0)
-            size = int(tags.get('BLOCKSIZE', '0') or 0)
-        except ValueError:
-            self._err(201, 'Illegal line in START block')
-            self.error = 'bad START'
-            self._finish()
+        offset = uint(tags.get('OFFSET', '0') or '0')
+        size = uint(tags.get('BLOCKSIZE', '0') or '0', MAX_BLOCKSIZE * 1024)
+        if offset is None or size is None:
+            self._fail(201, 'Illegal line in START block', 'bad START')
             return
         if size:
             self.blocksize = max(64, min(size, BLOCKSIZE, MAX_BLOCKSIZE))
@@ -449,16 +525,21 @@ class DidaditEngine:
                 offset = 0
         if offset:
             logger.info(f"{self._tag()} DIDADIT: continued at byte {offset} (resume)")
-        self._queue = [(p, min(self.blocksize, total - p)) for p in range(offset, total, self.blocksize)]
+        self._queue = collections.deque([(offset, total - offset)] if total > offset else [])
         self.state = 'SEND'
         self._send_data()
 
     def _send_data(self):
-        """ next DATA block when the link has room; FIN after the last one """
+        """ next DATA block (at most blocksize of the first queued range) when the link has room; FIN at the end """
         if self._queue:
             if not self.host.link_room():
                 return
-            offset, length = self._queue.pop(0)
+            offset, rest = self._queue[0]
+            length = min(self.blocksize, rest)
+            if length < rest:
+                self._queue[0] = (offset + length, rest - length)
+            else:
+                self._queue.popleft()
             self._send_block(DATA, pack_data(offset, self._payload[offset:offset + length]))
             if hasattr(self.host, 'tx_sent'):
                 self.host.tx_sent(length)
@@ -485,17 +566,13 @@ class DidaditEngine:
     def _on_info(self, tags: dict):
         name = tags.get('FILENAME', '')
         md5 = tags.get('MD5', '').strip().lower()
-        try:
-            size = int(tags.get('SIZE', '') or -1)
-            blocksize = int(tags.get('BLOCKSIZE', '') or BLOCKSIZE)
-            ftime = int(tags.get('TIME', '') or 0)
-        except ValueError:
-            size = -1
-            blocksize = ftime = 0
+        size = uint(tags.get('SIZE', ''))                       # None: missing, not a number or >= 4 GiB
+        blocksize = uint(tags.get('BLOCKSIZE', '') or BLOCKSIZE, MAX_BLOCKSIZE * 1024) or BLOCKSIZE
+        ftime = uint(tags.get('TIME', '') or '0', 2 ** 40) or 0
         problem = ''
         if not name:
             problem = '205 INFO block without FILENAME info'
-        elif size < 0:
+        elif size is None:
             problem = '203 Empty file or missing size info in INFO block'
         elif len(md5) != 32 or any(c not in '0123456789abcdef' for c in md5):
             problem = '202 INFO block without MD5 info'
@@ -510,9 +587,9 @@ class DidaditEngine:
         comp = tags.get('COMPRESS', '')
         gz_len = None
         offers = [x.strip() for x in comp.split(',')]
-        for i in range(0, len(offers) - 1, 2):
-            if offers[i].lower() == 'gzip' and offers[i + 1].isdigit():
-                gz_len = int(offers[i + 1])
+        for i in range(0, min(len(offers), 16) - 1, 2):
+            if offers[i].lower() == 'gzip' and uint(offers[i + 1]) is not None:
+                gz_len = uint(offers[i + 1])
         self.compressed = bool(self.compress and gz_len is not None and gz_len < size)
         self.info = dict(name=name, size=size, md5=md5, time=ftime, stream=gz_len if self.compressed else size)
         self.md5 = bytes.fromhex(md5)
@@ -560,12 +637,18 @@ class DidaditEngine:
             self.error = 'write'
             self._finish()
             return
-        self._ranges.add(offset, length)
+        if not self._ranges.add(offset, length):
+            self._fail(104, 'Invalid offset/blocksize (too many gaps)', 'gaps')
+            return
         self._last_block = b''          # data flows: nothing to repeat
 
     def _on_fin(self):
         missing = self._ranges.missing()
         if missing:
+            self._rounds += 1
+            if self._rounds > MAX_REQ_ROUNDS:
+                self._fail(105, 'Too many REQ rounds', 'REQ rounds')
+                return
             self._send_block(REQ, pack_req(missing[:MAX_REQ]), awaited=True)
             return
         problem = self.host.rx_finish(self.info, self.compressed)

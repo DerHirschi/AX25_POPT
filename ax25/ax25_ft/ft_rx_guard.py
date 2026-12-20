@@ -303,6 +303,7 @@ class RxFile:
         self._fh = None
         self._next_free_check = FREE_CHECK_STEP
         self.done = False
+        self.error = ''             # why the last write failed (REASON_SIZE / REASON_SPACE / REASON_STORE)
 
     # -- naming
     def _candidates(self):
@@ -372,17 +373,20 @@ class RxFile:
         if (self.size is not None and new_len > self.size) or (self.max_bytes and new_len > self.max_bytes):
             logger.warning(f"FT-RX: {self.name!r}: {new_len} bytes exceed the announced "
                            f"{self.size} / limit {self.max_bytes} bytes")
+            self.error = REASON_SIZE
             return False
         if new_len >= self._next_free_check:
             self._next_free_check = new_len + FREE_CHECK_STEP
             free = _free_bytes(self.root)
             if free is None or free - len(data) < _min_free(self._cfg):
                 logger.warning(f"FT-RX: {self.name!r}: disk almost full ({free} bytes free), stopped")
+                self.error = REASON_SPACE
                 return False
         try:
             self._fh.write(data)
         except (OSError, ValueError) as e:
             logger.warning(f"FT-RX: write to {self.part_path!r} failed: {e}")
+            self.error = REASON_STORE
             return False
         self.received = new_len
         return True
@@ -397,10 +401,12 @@ class RxFile:
         if (self.size is not None and end > self.size) or (self.max_bytes and end > self.max_bytes):
             logger.warning(f"FT-RX: {self.name!r}: block {offset}+{len(data)} outside the announced "
                            f"{self.size} / limit {self.max_bytes} bytes")
+            self.error = REASON_SIZE
             return False
         free = _free_bytes(self.root)
         if free is None or free - max(0, end - self.received) < _min_free(self._cfg):
             logger.warning(f"FT-RX: {self.name!r}: disk almost full ({free} bytes free), stopped")
+            self.error = REASON_SPACE
             return False
         try:
             self._fh.seek(offset)
@@ -408,6 +414,7 @@ class RxFile:
             self._fh.seek(0, os.SEEK_END)
         except (OSError, ValueError) as e:
             logger.warning(f"FT-RX: write to {self.part_path!r} failed: {e}")
+            self.error = REASON_STORE
             return False
         self.received = max(self.received, end)
         return True
