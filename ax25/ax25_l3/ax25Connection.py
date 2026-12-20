@@ -1516,6 +1516,11 @@ class AX25Conn:
 
     # ======= Interconnect Lookup
     def _set_dest_call_fm_data_inp(self, raw_data: b''):
+        # Only on a connection WE built: a node reports the next hop with this line. On an incoming
+        # connection the remote station writes it and would take over the call, the CLI rights, the
+        # user DB entry and the SYS auto login of any other call (finding R17b).
+        if self.is_incoming_conn:
+            return False
         # TODO AGAIN !!
         data = self.rx_buf_last_data + raw_data
         # tmp_raw = bytes(raw_data)

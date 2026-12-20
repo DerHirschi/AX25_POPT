@@ -1,6 +1,21 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
+  Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
+  eine eigene Whitelist.
+- Sicherheit: Prüfmodus für Webserver. HTTP gilt dort als erwartet; wer https:// vor den Klartext-Port
+  schreibt, wird nicht gesperrt, sondern nur als fehlerhafte Web-Anfrage gezählt (neue Regel „Fehlerhafte
+  Web-Anfragen“, ab Werk nur melden). Proxy-Tests (CONNECT), SSH, RDP usw. gelten weiter als Scanner.
+- Sicherheit: vertrauenswürdige Reverse-Proxys je Dienst (Konfig security.trusted_proxies). Nur von ihnen
+  wird X-Forwarded-For geglaubt, und zwar der rechte, von den eigenen Proxys geschriebene Teil; sie stehen
+  automatisch auf der Schutzliste.
+- Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
+  Ab Werk: Fehllogins im System-Web sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
+  15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Sicherheit: Audit-Kanal für Verwaltungsaktionen (z. B. aus dem Webinterface). Eigenes Archiv
+  data/security/audit_JJJJ-MM.jsonl mit der Aufbewahrungszeit des Sicherheitsarchivs; Passwörter und ähnliche
+  Felder werden nie gespeichert.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
@@ -16,6 +31,12 @@ Neu:
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
+- Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
+  aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.
+- Datenschutz: Maskierte Adressen (host-…) in Logs, Statistik und Routing-Debug-Paket nutzen jetzt einen
+  geheimen Schlüssel je Installation (data/host_mask.key, wird beim ersten Start angelegt). Die alte Maske
+  ließ sich bei IPv4-Adressen leicht zurückrechnen. Die Masken unterscheiden sich deshalb von denen in
+  älteren Logs. Die Datei nicht weitergeben.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
@@ -473,7 +494,9 @@ Neue Implementierungen / Funktionen:
   (ab Werk nur melden).
 - Statistik: neuer Bereich "Sicherheit" im Statistikfenster – Ereignisse je Gruppe und je Dienst,
   Verbindungen, Sperren, Alarme, Tagesprofil, Tabellen (Ereignisarten, Dienste, Sperren je Regel,
-  häufigste Hosts nur maskiert, Traffic). Nur für den Sysop.
+  häufigste Hosts nur maskiert, Traffic). Nur für den Sysop. Sperren als Balken; die Hosttabelle
+  zählt die neuesten Ereignisse (bei sehr vielen begrenzt, die Summenzeile sagt es), "jetzt gesperrt"
+  berücksichtigt auch Netzsperren; die Zahl aktiver Sperren ist auch über 2000 richtig.
 - Sicherheit: Der MCast-Server meldet sich beim Sicherheitssystem an; das Systemschema zeigt seine
   Schutzleitung auch ohne Ereignisse.
 - Sicherheit: Reiter "Schema" im Sicherheitsfenster (nach "Übersicht"): Systemschema mit den

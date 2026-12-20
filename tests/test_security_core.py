@@ -367,6 +367,26 @@ class TestReview20261219(EngineBase):
             self.assertIn(ip, [e['ip'] for e in self.eng._events if e['kind'] == 'protocol_probe'], mode)
         self.assertEqual(make_engine(Clock(), self.dir).rules['protocol_probe'].mode, 'ban')   # default
 
+    def test_a2_http_mode(self):
+        # A2: the web server expects HTTP; https:// typed for the plain port must not ban the visitor
+        self.assertEqual(probe(b'GET / HTTP/1.1\r\nHost: x\r\n', 'http'), '')
+        self.assertEqual(probe(b'POST /api/login HTTP/1.1\r\n', 'http'), '')
+        self.assertEqual(probe(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n', 'http'), '')
+        self.assertEqual(probe(b'\x16\x03\x01\x02\x00\x01\x00', 'http'), 'tls_on_plain')
+        self.assertEqual(probe(b'CONNECT example.net:443 HTTP/1.1\r\n', 'http'), 'http_connect')
+        self.assertEqual(probe(b'SSH-2.0-OpenSSH_9.6\r\n', 'http'), 'ssh')
+        self.assertEqual(probe(b'GET / HTTP/1.1\r\n', 'any'), 'http')                 # other modes unchanged
+        tls = b'\x16\x03\x01\x02\x00\x01\x00'
+        self.assertFalse(self.eng.check_data('web_bbs', IP_A, tls, 'http', -1))       # closed, but no ban
+        self.assertTrue(self.eng.check_data('web_bbs', IP_A, b'GET / HTTP/1.1\r\n', 'http', -1))
+        self.assertFalse(self.eng.check_data('web_bbs', IP_B, b'CONNECT x:443 HTTP/1.1\r\n', 'http', -1))
+        self.eng.pump()
+        self.assertFalse(self.eng.bans.is_banned(IP_A))
+        self.assertTrue(self.eng.bans.is_banned(IP_B))                                 # protocol_probe: ban
+        bad = [e for e in self.eng._events if e['kind'] == 'http_bad']
+        self.assertEqual([(e['ip'], e['service']) for e in bad], [(IP_A, 'web_bbs')])
+        self.assertEqual(self.eng.rules['http_abuse'].mode, 'warn')                    # user N47 F1
+
     def test_s3_manual_ban_while_worker_appends(self):
         eng = self.eng
 
