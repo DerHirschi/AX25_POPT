@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Callable, Optional
 
 ROUTING_PARTS = ('status', 'peers')
-SEC_FIELDS = ('service', 'port_id', 'level', 'alarm', 'sentence')
+SEC_FIELDS = ('service', 'port_id', 'proto', 'level', 'alarm', 'sentence')
 APRS_FIELDS = ('igate', 'rf_to_is', 'is_to_rf', 'is_to_rf_locked', 'rf_to_is_pkts', 'is_to_rf_pkts', 'beacon',
                'digi', 'rx_per_min')
 LINK_UP = ('up', 'static')

@@ -58,6 +58,39 @@ class TestSecurityClick(unittest.TestCase):
         self.assertIn('AXIP Port 3', shown[0])
 
 
+class TestTabLoop(unittest.TestCase):
+    """GUI-47: the tab loop is planned again after any error and cancelled with the frame."""
+    def _fake(self, tasker):
+        from types import SimpleNamespace as NS
+        calls = {'after': [], 'cancel': []}
+        fake = NS(_closed=False, _loop_id=None, tasker=tasker, _tab_loop=lambda: None,
+                  after=lambda ms, fnc: calls['after'].append(ms) or 'id-1',
+                  after_cancel=lambda i: calls['cancel'].append(i))
+        return fake, calls
+
+    def test_other_error_keeps_the_loop(self):
+        from gui.schema.frame import SystemSchemaFrame
+
+        def boom():
+            raise ValueError('source')
+        fake, calls = self._fake(boom)
+        with self.assertRaises(ValueError):                 # reported by Tk, not swallowed
+            SystemSchemaFrame._tab_loop(fake)
+        self.assertEqual(calls['after'], [500])
+        self.assertEqual(fake._loop_id, 'id-1')
+
+    def test_destroy_cancels(self):
+        from types import SimpleNamespace as NS
+        from gui.schema.frame import SystemSchemaFrame
+        fake, calls = self._fake(lambda: True)
+        SystemSchemaFrame._tab_loop(fake)
+        SystemSchemaFrame._on_destroy(fake, NS(widget=fake))
+        self.assertEqual(calls['cancel'], ['id-1'])
+        self.assertTrue(fake._closed)
+        SystemSchemaFrame._tab_loop(fake)                  # closed: not planned again
+        self.assertEqual(calls['after'], [500])
+
+
 class TestDigiBox(unittest.TestCase):
     def test_digi_from_snapshot(self):
         v = view()
