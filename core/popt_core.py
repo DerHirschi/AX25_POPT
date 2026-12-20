@@ -81,8 +81,9 @@ class PoPTCore(object):
         self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
         # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
         self._shutdown                  = ShutdownCoordinator()
-        # Nightly DB backup/quick_check (data plan S4), worker thread, SQLite only
-        self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False))
+        # Nightly APRS-WX retention, DB backup/quick_check (data plan S4, PRIO 23 F2), worker thread
+        self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False),
+                                                     get_db=self.get_database)
         self._shutdown.register(self._db_nightjob.shutdown_step)
         #######################################################
         # Init UserDB
