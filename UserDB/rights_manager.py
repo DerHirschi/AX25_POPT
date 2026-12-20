@@ -130,20 +130,22 @@ class PRPRightsManager:
         # Vordefinierte Levels (erweiterbar)
         self._predefined_levels = POPT_CFG.right_level_tab
 
-        # prp_admin in alle Levels mergen (auch für bestehende Configs)
-        self._ensure_prp_admin_rights()
+        # L6: prp_admin is no longer written into every level (it was, guest included)
+        self._drop_auto_prp_admin()
 
         # Globale Defaults aus POPT_CFG (erweitere dein POPT_CFG-Dict damit)
         self._global_rights     = POPT_CFG.global_rights
 
-    def _ensure_prp_admin_rights(self):
-        """Stellt sicher dass prp_admin in with_login aller Levels vorhanden ist"""
-        for level, rights in self._predefined_levels.items():
-            if not isinstance(rights, dict):
-                continue
-            items = rights.get('with_login')
-            if isinstance(items, list) and PRP_ADMIN_FNC not in items:
-                items.append(PRP_ADMIN_FNC)
+    def _drop_auto_prp_admin(self):
+        """ L6 (DEV-Rechte, H6: admin functions only for the admin role): every start used to append
+        prp_admin to with_login of ALL levels, guest included, and the config kept it. 'guest' never had it
+        by default and is the fallback of every check - take the auto-grant back there. Other levels keep
+        what they have (the sysop may have chosen it, the rights editor shows it). """
+        guest = self._predefined_levels.get('guest') if isinstance(self._predefined_levels, dict) else None
+        items = guest.get('with_login') if isinstance(guest, dict) else None
+        if isinstance(items, list) and PRP_ADMIN_FNC in items:
+            guest['with_login'] = [item for item in items if item != PRP_ADMIN_FNC]
+            logger.info("PoPT Rights: prp_admin removed from level 'guest' (was granted automatically)")
 
     # ===================================================================
     # Öffentliche API
@@ -206,10 +208,7 @@ class PRPRightsManager:
             # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
             predefined = self._level_rights(level)
             allowed = _check_rights(predefined)
-        if not allowed:
-            # == Automatischer Admin-Zugriff für eingeloggte User
-            if function == PRP_ADMIN_FNC and is_logged_in:
-                allowed = True
+        # L6: no automatic prp_admin for every logged-in station any more - the level has to grant it
         if not allowed:
             msg = f"Function <{function}> not allowed for your access level"
             self._send_denied_response(msg)

@@ -233,5 +233,54 @@ class IsBlockedTest(unittest.TestCase):
         self.assertFalse(rm.is_blocked('MD6ABC'))
 
 
+
+class PrpAdminGrantTest(unittest.TestCase):
+    """ L6 (DEV-Rechte BESTAND_RECHTE §3): every PRP-logged-in station got prp_admin, whatever its level
+    (guest too), and every start wrote prp_admin into with_login of all levels. """
+
+    def setUp(self):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        self.cfg = p.start()
+        self.addCleanup(p.stop)
+        self.cfg.right_level_tab = LEVELS
+
+    def _prp_manager(self, entries, logged_in):
+        rm = _manager(entries)
+        rm._prp_root = SimpleNamespace(prp_auth=SimpleNamespace(is_authenticated=lambda call: logged_in))
+        rm._send_denied_response = lambda msg: None
+        return rm
+
+    def test_guest_gets_no_prp_admin_after_login(self):
+        rm = self._prp_manager({'MD1ABC': _entry(rights='guest')}, logged_in=True)
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+
+    def test_custom_rights_without_prp_admin(self):
+        rm = self._prp_manager({'MD1ABC': _entry(rights={'no_login': ['QUIT'], 'with_login': ['NODES'],
+                                                         'cli_rights': 2})}, logged_in=True)
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+
+    def test_level_with_prp_admin_needs_login(self):
+        levels = dict(LEVELS, basic={'no_login': ['QUIT'], 'with_login': ['prp_admin']})
+        self.cfg.right_level_tab = levels
+        rm = self._prp_manager({'MD1ABC': _entry(rights='basic')}, logged_in=True)
+        rm._predefined_levels = levels
+        self.assertTrue(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+        rm = self._prp_manager({'MD1ABC': _entry(rights='basic')}, logged_in=False)
+        rm._predefined_levels = levels
+        self.assertFalse(rm.is_function_allowed('MD1ABC', 'prp_admin'))
+
+    def test_start_no_longer_grants_prp_admin_to_all_levels(self):
+        from UserDB.rights_manager import PRPRightsManager
+        levels = {'guest': {'no_login': ['QUIT'], 'with_login': ['prp_admin']},       # old auto-grant
+                  'basic': {'no_login': ['QUIT'], 'with_login': ['prp_admin']},
+                  'friends': {'no_login': ['QUIT'], 'with_login': ['NODES']}}
+        self.cfg.right_level_tab = levels
+        self.cfg.global_rights = {'default_level': 'basic'}
+        PRPRightsManager(SimpleNamespace(userDB=_FakeDB({})))
+        self.assertEqual(levels['guest']['with_login'], [])
+        self.assertEqual(levels['basic']['with_login'], ['prp_admin'])       # the sysop's choice stays
+        self.assertEqual(levels['friends']['with_login'], ['NODES'])         # nothing added
+
+
 if __name__ == '__main__':
     unittest.main()
