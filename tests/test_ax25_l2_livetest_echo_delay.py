@@ -119,6 +119,49 @@ class TestStuckN2WithoutUnacked(unittest.TestCase):
             self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data).endswith(b'late'), max_ticks=sim.tick + 50))
 
 
+
+class TestRejSentStateRadio(unittest.TestCase):
+    """ Review KOORDINATION>AX25-14: S6 sends I frames now, it must not poll at once after their ack """
+
+    def _s6(self, sim):
+        _connect_and_idle(sim)
+        sim.a.change_l3_state(6)
+        sim.a.tx_buf_ctl, sim.a.tx_buf_2send = [], []
+        return sim.a
+
+    def test_s6_with_unacked_sends_no_new_i(self):
+        with Sim() as sim:
+            a = self._s6(sim)
+            a.tx_raw += b'new data'
+            a._send_I(False)                       # one frame outstanding
+            a.tx_buf_2send = []
+            a.t2 = 0
+            a.t1 = sim.clock.now + 30
+            a.exec_cron()
+            self.assertEqual(a.tx_buf_2send, [])
+            self.assertEqual(a.l3_state_id, 6)
+
+    def test_no_poll_before_t2_after_full_ack(self):
+        with Sim() as sim:
+            a = self._s6(sim)
+            a.t1 = 0                               # delUNACK stopped T1 after the peer's RR
+            a.t2 = sim.clock.now + 1.0             # T2 still running (peer may still transmit)
+            a.exec_cron()
+            self.assertEqual((a.tx_buf_ctl, a.l3_state_id), ([], 6))
+            sim.clock.now += 1.1
+            a.exec_cron()
+            self.assertEqual([f.ctl_byte.flag for f in a.tx_buf_ctl], ['RR'])
+            self.assertEqual(a.l3_state_id, 7)
+
+    def test_s5_left_over_n2_is_cleared(self):
+        with Sim() as sim:
+            _connect_and_idle(sim)
+            sim.a.n2, sim.a.t1, sim.a.t2 = 2, 0, 0
+            sim.a.tx_raw += b'x'
+            sim.a.exec_cron()
+            self.assertEqual(sim.a.n2, 0)
+
+
 class TestAxipTimers(unittest.TestCase):
     def _conn(self, typ, baud=1200, t2_auto=True):
         conn = SimConn('MD1AAA', 'MD2BBB', incoming=False, baud=baud)
@@ -153,11 +196,22 @@ class TestAxipTimers(unittest.TestCase):
         conn.RTT_Timer.rtt_best = 2.0
         conn.RTT_Timer._calc_rtt_vars = lambda: None
         self.assertGreaterEqual(conn._get_rtt(), 2000)
+        conn.RTT_Timer.rtt_average = conn.RTT_Timer.rtt_best = 60.0     # one bad sample: T1 capped
+        self.assertEqual(conn._get_rtt(), 10000)
         radio = self._conn('KISSSER', baud=9600)
         radio.RTT_Timer.rtt_average = radio.RTT_Timer.rtt_best = 9.0
         radio.RTT_Timer._calc_rtt_vars = lambda: None
         self.assertEqual(radio._get_rtt(), radio.IRTT)     # radio ports: unchanged (IRTT only)
 
+
+
+    def test_karn_repeated_frame_gives_no_sample(self):
+        conn = self._conn('AXIP')
+        conn.tx_raw += b'abc'
+        conn._send_I(False)
+        self.assertTrue(conn.RTT_Timer.rtt_dict[0]['timer'])
+        conn.resend_unACK_buf()
+        self.assertEqual(conn.RTT_Timer.rtt_dict[0]['timer'], 0.0)
 
 
 class TestAxipLinkLiveParameters(unittest.TestCase):

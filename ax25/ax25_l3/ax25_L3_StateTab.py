@@ -485,6 +485,7 @@ class S5Ready(DefaultStat):
                 else:
                     # n2 left over from an earlier retry, nothing unacknowledged: new data may go
                     # (before: nothing happened until the peer sent RR/poll; live test 2026-12-20)
+                    self._ax25conn.n2 = 0
                     self._ax25conn.build_I_fm_raw_buf()
         else:
             if self._ax25conn.tx_buf_unACK:
@@ -558,6 +559,10 @@ class S6sendREJ(DefaultStat):
             self.tx()
 
     def _t1_fail(self):
+        # like S5: not before T2. S6 now sends I frames; when the peer acks them, delUNACK stops T1
+        # and this would poll at once, into the peer's running transmission on half-duplex radio
+        if time.time() < self._ax25conn.t2:
+            return
         self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()

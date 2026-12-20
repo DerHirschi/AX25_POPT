@@ -30,6 +30,7 @@ from sound.popt_sound import SOUND
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
 AXIP_IRTT_MIN    = 500
 AXIP_T2_AUTO_MAX = 0.2
+AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
 
 
 class AX25Conn:
@@ -565,6 +566,7 @@ class AX25Conn:
             pac = self.tx_buf_unACK[index_list[i]]
             pac.ctl_byte.nr = self.vr
             self.tx_buf_2send.append(pac)
+            self.RTT_Timer.discard(index_list[i])   # Karn: no RTT sample from a repeated frame
 
         self.set_T1()
         # Auto Max-Frame
@@ -1284,7 +1286,7 @@ class AX25Conn:
                 measured = float(self.RTT_Timer.get_rtt_avrg()) * 1000
             except Exception:
                 measured = 0.0
-            return max(self.IRTT, measured)
+            return max(self.IRTT, min(measured, AXIP_SRTT_MAX))
         return self.IRTT
 
     def _is_axip_link(self) -> bool:
