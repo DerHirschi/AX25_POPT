@@ -3,7 +3,9 @@ Direction of NET/ROM L4 and local link sessions (review R18, BBS login): the dir
 set before the CLI is built. An incoming session that looks outgoing while its CLI is created
 would run the BBS auto sys login (BayCom/MD5) for any caller.
 The sessions are created over the real paths: engine._new_incoming_session(),
-engine.start_downlink() and core.routing.local_link.connect().
+engine.start_downlink(), engine.l2_uplink_to_l4() and core.routing.local_link.connect().
+requested_call (review R19 MUSS 1, like AX25Conn): the destination our side chose on an outgoing
+session, '' on an incoming one; DEV-CLI's auto login compares it with to_call_str.
 """
 import unittest
 from types import SimpleNamespace
@@ -127,6 +129,50 @@ class TestConstructor(DirectionBase):
         s.start_cli()
         self.assertEqual(s.cli.states, [1, 0])
         self.assert_incoming(s)
+
+
+class TestRequestedCall(DirectionBase):
+    def test_incoming_paths_have_none(self):
+        cir = SimpleNamespace(user_call=USER, local_call='MD1NOD', l3node='MD3NBR', origin_node='MD3NBR')
+        RoutingEngine._new_incoming_session(self.eng, cir)
+        s = self.only_session()
+        self.assertEqual(s.requested_call, '')
+        self.assertFalse(s.is_requested_call())
+        self.assertFalse(s.is_requested_call(USER))
+
+    def test_downlink_has_none(self):
+        cir = SimpleNamespace(state=LINK_SETUP, downlink=True, user_call=USER, index=1)
+        with mock.patch.object(NetRomL4Session, 'start_downlink'):
+            RoutingEngine.start_downlink(self.eng, cir, 'MD5LOC', [], 0, ('', 0))
+        self.assertEqual(self.only_session().requested_call, '')
+
+    def test_l2_uplink_keeps_the_chosen_node(self):
+        queued = []
+        self.eng._q = SimpleNamespace(put=queued.append)
+        conn = SimpleNamespace(to_call_str=USER, port_id=0, LINK_Connection=None, is_link=False)
+        RoutingEngine.l2_uplink_to_l4(self.eng, conn, 'md4dst', [])
+        s = self.only_session()
+        self.assertEqual(s.requested_call, 'MD4DST')
+        self.assertTrue(s.is_requested_call())
+        self.assertEqual(queued[0][0], 'l4_connect')
+
+    def test_local_link(self):
+        user = SimpleNamespace(my_call_str='MD1NOD', to_call_str=USER, port_id=0, is_link=False,
+                               LINK_Connection=None, cli=None)
+        uplink, _err = local_link.connect(self.eng, user, 'BBS')
+        self.assertEqual(uplink.requested_call, 'MD2BOX')      # outgoing side: the station chosen
+        self.assertEqual(uplink._wire.requested_call, '')       # target side: incoming
+
+    def test_compare_rules(self):
+        s = NetRomL4Session(self.popt, 'md2bbb', 'MD1NOD', port_id=0)
+        self.assertEqual(s.requested_call, 'MD2BBB')
+        self.assertTrue(s.is_requested_call())
+        self.assertTrue(s.is_requested_call('md2bbb-0 '))
+        self.assertFalse(s.is_requested_call('MD2BBB-1'))
+        self.assertFalse(s.is_requested_call('MD3XXX'))
+        s7 = NetRomL4Session(self.popt, 'MD2BBB-7', 'MD1NOD', port_id=0)
+        self.assertFalse(s7.is_requested_call('MD2BBB'))
+        self.assertFalse(NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0, incoming=True).is_requested_call())
 
 
 if __name__ == '__main__':
