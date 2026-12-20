@@ -292,3 +292,9 @@ def test_version_gate():
     assert not remote_supports_log_stream(ident('BPQ', '6.0.24'))
     assert not remote_supports_log_stream(ident('PoPT', 'dev'))
     assert not remote_supports_log_stream(None)
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

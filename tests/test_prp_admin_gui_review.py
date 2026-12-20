@@ -84,3 +84,9 @@ def test_files_switch_does_not_cancel(setup):
     s.win._select(None)
     assert job.is_final                # Gegenstation bekommt CANCEL, Auftrag ist zu
     assert job.seq not in s.a.prp.prp_admin._pending_requests
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals(), fixtures={'setup': setup})
