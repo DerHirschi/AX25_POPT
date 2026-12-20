@@ -24,6 +24,7 @@ from cfg.string_tab_security import STR_TABLE_SECURITY
 from cfg.string_tab_config import STR_TABLE_CONFIG
 from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_stat import STR_TABLE_STAT
+from cfg.string_tab_bbs import STR_TABLE_BBS
 
 STR_TABLE = {
     #  GER
@@ -6863,6 +6864,8 @@ STR_TABLE.update(STR_TABLE_CONFIG)
 STR_TABLE.update(STR_TABLE_MON)
 # DEV-Statistik statistics window (S4): complete rows incl. ESP, see cfg/string_tab_stat.py
 STR_TABLE.update(STR_TABLE_STAT)
+# DEV-BBS (J3 forward stop texts): complete rows incl. ESP, see cfg/string_tab_bbs.py
+STR_TABLE.update(STR_TABLE_BBS)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
