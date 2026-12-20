@@ -198,19 +198,38 @@ class BoxCLI(DefaultCLI):
     # BBS login with BayCom/MD5 password (PLAN_BBS_LOGIN S3)
     _USER_LOGIN_STATE = 15
 
-    def _is_local_way(self) -> bool:
-        """ Loopback inside PoPT (local link node <-> BBS), never over a port. """
-        check = getattr(self._connection, 'is_local_link', None)
+    @staticmethod
+    def _is_local_link(conn) -> bool:
+        check = getattr(conn, 'is_local_link', None)
         try:
             return bool(callable(check) and check() is True)
         except Exception:
             return False
 
+    def _origin_conn(self):
+        """ The connection the user came in on. A local link (NODE -> BBS) proves nothing: any remote
+            user opens it, so follow it back to the user's own connection (review R19, L18). """
+        conn = self._connection
+        for _ in range(8):
+            if not self._is_local_link(conn):
+                return conn
+            wire = getattr(conn, '_wire', None)
+            prev = getattr(wire, 'LINK_Connection', None)
+            if prev is None or prev is conn:
+                return None                     # unknown origin: trust nothing
+            conn = prev
+        return None
+
+    def _origin_kind(self) -> str:
+        conn = self._origin_conn()
+        if conn is None:
+            return ''
+        return getattr(getattr(conn, 'own_port', None), 'port_kind', '') or 'PORT'
+
     def _is_own_station(self) -> bool:
-        """ Sysop at the terminal: one of our own station calls on the local way (loopback) is
-            never asked. Over a port the own call is asked like any other (review R17b S1). """
-        if not self._is_local_way():
-            return False
+        """ One of our own station calls. Over radio (also behind a local link) it can be faked, so it
+            is asked like any other call; it is only never locked (user decision BBS-28). The sysop at
+            the device uses the BBS GUI, not a connection. """
         try:
             own = {bbs_user_login.base_call(call) for call in POPT_CFG.get_stat_CFG_keys()}
         except Exception:
@@ -238,10 +257,12 @@ class BoxCLI(DefaultCLI):
         return False
 
     def _use_call_lock(self) -> bool:
-        """ The per call lock is for radio, where the call is all we know. Over Telnet the security
-            system counts per IP; a faked call must not lock out the real user there (review S2). """
-        port = getattr(self._connection, 'own_port', None)
-        return getattr(port, 'port_kind', '') != 'TELNET'
+        """ The per call lock is for radio, where the call is all we know. Over Telnet (also behind a
+            local link) the security system counts per IP; a faked call must not lock out the real
+            user there (review S2). Own station calls are never locked (user decision BBS-28). """
+        if self._is_own_station():
+            return False
+        return self._origin_kind() != 'TELNET'
 
     def _login_gate(self) -> bool:
         """ Central lock: True while the BBS login of this connection is not passed (challenge sent
@@ -266,8 +287,6 @@ class BoxCLI(DefaultCLI):
         """ True: the challenge went out, the answer comes in _s_user_login.
             False: no password (or own station); with _crone_state_index 100 the call is locked. """
         self._user_login_done = True
-        if self._is_own_station():
-            return False
         pw_type, password = bbs_user_login.user_pw_cfg(self._user_db, self._to_call)
         if not password:
             return False
@@ -1283,12 +1302,14 @@ class BoxCLI(DefaultCLI):
 
     def _first_pw_allowed(self) -> bool:
         """ Rights review L18: the FIRST BBS password (none stored yet) is only set where the call is
-            proven: Telnet with the user's own telnet password, or the sysop on the local link. Over
+            proven: the user came in over Telnet with his own telnet password (also when he then went
+            NODE -> BBS over the local link). Otherwise the sysop sets it in the UserDB editor. Over
             radio (or Telnet by call only / guest) a faked call could set it first and lock out the
             owner. Changing a stored password needs the BBS login before (login gate). """
-        if self._is_local_way():
-            return True
-        if getattr(getattr(self._connection, 'own_port', None), 'port_kind', '') != 'TELNET':
+        origin = self._origin_conn()
+        if origin is None or self._origin_kind() != 'TELNET':
+            return False
+        if bbs_user_login.base_call(getattr(origin, 'to_call_str', '')) != bbs_user_login.base_call(self._to_call):
             return False
         try:
             from ax25.ax25_ports.telnet import telnet_auth
@@ -1319,7 +1340,7 @@ class BoxCLI(DefaultCLI):
         ret = self._getTabStr_CLI('bbs_alter_pw_stored').format(len(new_pw))
         if lp.norm_pw_type(getattr(ent, 'bbs_pw_type', '')) == lp.PW_TYPE_OFF:
             ret += self._getTabStr_CLI('bbs_alter_lo_hint')
-        if getattr(getattr(self._connection, 'own_port', None), 'port_kind', '') != 'TELNET':
+        if self._origin_kind() != 'TELNET':
             ret += self._getTabStr_CLI('bbs_alter_pw_radio')
         return ret
 

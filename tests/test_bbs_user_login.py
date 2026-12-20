@@ -185,17 +185,20 @@ class TestBoxLogin(unittest.TestCase):
         self.assertNotIn('MD1BBS>', self.out(sent))            # no question while locked
         self.assertEqual(c._crone_state_index, 100)
 
-    def test_own_station_is_never_asked_on_the_local_way(self):
-        c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
-        c._connection.is_local_link = lambda: True
-        c._s0()
-        self.assertIn('Welcome C-TEXT', self.out(sent))
+    def test_own_station_is_asked_but_never_locked(self):
+        """ Review R19: the local link proves nothing (any remote user opens NODE -> BBS); own calls
+            are asked like others, but never locked (user decision BBS-28). """
         for _ in range(6):
-            ul.note_fail('MD1NODE')
+            c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
+            c._connection.is_local_link = lambda: True
+            c._s0()
+            self.assertEqual(c.state_index, 15)
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.feed(c, 'wrong\r')
+        self.assertFalse(ul.is_locked('MD1NODE'))
         c, sent = self.box(call='MD1NODE', entries={'MD1NODE': ent()})
-        c._connection.is_local_link = lambda: True
         c._s0()
-        self.assertIn('Welcome C-TEXT', self.out(sent))       # never locked
+        self.assertNotIn('Login locked', self.out(sent))
 
     def test_own_call_over_a_port_is_asked(self):
         """ Review R17b S1: over radio the own call can be faked. """
@@ -346,9 +349,32 @@ class TestAlter(unittest.TestCase):
                 c, _ = self.box(entries=entries, telnet=telnet)
                 self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
                 self.assertEqual(getattr(self.db.entries.get('MD3USR'), 'bbs_pw', ''), '')
-        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='', bbs_pw_type='OFF')}, telnet=False)
-        c._connection.is_local_link = lambda: True                             # sysop on the local link
+
+    def local_link(self, c, origin_kind, origin_call='MD3USR-2'):
+        """ c._connection becomes the BBS side of a local link NODE -> BBS (like core/routing/local_link). """
+        origin = SimpleNamespace(to_call_str=origin_call, own_port=SimpleNamespace(port_kind=origin_kind),
+                                 is_local_link=None)
+        uplink = SimpleNamespace(LINK_Connection=origin)
+        c._connection.is_local_link = lambda: True
+        c._connection._wire = uplink
+        c._connection.own_port.port_kind = ''
+        return origin
+
+    def test_local_link_proves_nothing(self):
+        """ Review R19 (L18): NODE -> BBS over the local link counts as the way the user came in on. """
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        self.local_link(c, 'KISS')                                              # radio user via node
+        self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        self.local_link(c, 'TELNET')                                            # telnet user via node
         self.assertIn('stored', self.alter(c, 'PW k3x9qZt7'))
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        self.local_link(c, 'TELNET', origin_call='MD9EVL')                      # other call at the origin
+        self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        c._connection.is_local_link = lambda: True                              # unknown origin
+        c._connection._wire = None
+        self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
 
     def test_delete(self):
         for line in ('PW OFF', 'PW'):
