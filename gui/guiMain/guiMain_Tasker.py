@@ -102,9 +102,9 @@ class GuiTasker:
         if th_name:
             log_throttled(logger, logging.INFO, 'gui_quit_wait',
                           self._logTag + f"closing, waiting for {len(th_name)} threads: {', '.join(th_name)}")
-            splash = getattr(self._gui_root, 'splash', None)       # GUI-71
-            if splash is not None:
-                splash.add_line(get_strTab('splash_threads', POPT_CFG.get_guiCFG_language()).format(len(th_name)))
+            if hasattr(self._gui_root, 'splash_line'):              # GUI-71, never raises
+                self._gui_root.splash_line(
+                    get_strTab('splash_threads', POPT_CFG.get_guiCFG_language()).format(len(th_name)))
             return False
         self._gui_main_win.quit()
         try:

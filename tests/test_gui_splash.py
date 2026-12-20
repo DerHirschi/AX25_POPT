@@ -166,5 +166,78 @@ class TestSplashWindows(unittest.TestCase):
         self.root.deiconify()
 
 
+
+class TestSplashNeverStopsClosing(unittest.TestCase):
+    """Review R17b: a splash error must never keep PoPT from closing (close_popt) or hide the main window."""
+
+    def test_exit_start_and_lines_swallow_any_error(self):
+        from types import SimpleNamespace
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+
+        def boom(*_a):
+            raise RuntimeError('splash broken')
+        fake = SimpleNamespace(splash=SimpleNamespace(start_exit=boom, add_line=boom), _logTag='GUI-Main: ',
+                               _getTabStr=lambda k: k)
+        with self.assertLogs('PoPT', level='ERROR'):
+            PoPT_GUI_Main._splash_exit_start(fake)           # no exception: _destroy_win goes on to close_popt
+        with self.assertLogs('PoPT', level='ERROR'):
+            PoPT_GUI_Main.splash_line(fake, 'Closing BBS')
+
+    def test_controller_methods_never_raise(self):
+        from gui import guiSplash
+        ctl = guiSplash.SplashController.__new__(guiSplash.SplashController)     # nothing set up: every call fails
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(ctl.start_exit())
+        with self.assertLogs('PoPT', level='ERROR'):
+            ctl.on_event({'phase': 'begin', 'scope': 1})
+        ctl.exit_state = 'not a state'
+        with self.assertLogs('PoPT', level='ERROR'):
+            ctl.add_line('x')
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestSplashErrorsWithDisplay(unittest.TestCase):
+    def test_reinit_watch_survives_an_error(self):
+        from gui import guiSplash
+        root = tk.Tk()
+        try:
+            ctl = guiSplash.SplashController(root, None)
+            calls = []
+
+            def bad_once():
+                calls.append(1)
+                if len(calls) == 1:
+                    raise RuntimeError('first round fails')
+            ctl._watch_once = bad_once
+            with self.assertLogs('PoPT', level='ERROR'):
+                ctl._watch()
+            self.assertIsNotNone(ctl._watch_after)                   # rescheduled
+            ctl._watch()
+            self.assertEqual(len(calls), 2)
+            ctl.close()
+        finally:
+            root.destroy()
+
+    def test_main_window_shows_again_after_an_init_error(self):
+        from gui import guiSplash
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        holder = {}
+
+        class Broken(PoPT_GUI_Main):
+            def _init_and_run(self, popt_handler):
+                self.main_win = holder['win'] = tk.Tk()
+                self.main_win.withdraw()
+                self._start_splash = guiSplash.StartSplash(self.main_win, 'Version 0')
+                raise ValueError('init failed')
+        with self.assertRaises(ValueError):
+            Broken(None)
+        win = holder['win']
+        try:
+            self.assertEqual(win.state(), 'normal')
+            self.assertEqual([w for w in win.winfo_children() if isinstance(w, tk.Toplevel)], [])   # splash closed
+        finally:
+            win.destroy()
+
+
 if __name__ == '__main__':
     unittest.main()

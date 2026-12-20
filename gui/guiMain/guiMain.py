@@ -41,6 +41,20 @@ from gui.plots.guiLiveConnPath import LiveConnPath
 
 class PoPT_GUI_Main(GuiAlarmMixin):
     def __init__(self, popt_handler: PoPTCore):
+        try:
+            self._init_and_run(popt_handler)
+        except BaseException:
+            self._show_main_win_after_error()      # GUI-71 / review R17b: never leave the main window hidden
+            raise
+
+    def _show_main_win_after_error(self):
+        for fn in (lambda: self._start_splash.close(), lambda: self.main_win.deiconify()):
+            try:
+                fn()
+            except Exception as ex:
+                logger.debug(f"GUI-Main: show main window after error: {ex!r}")
+
+    def _init_and_run(self, popt_handler: PoPTCore):
         ######################################
         # GUI Stuff
         self._logTag = 'GUI-Main: '
@@ -343,9 +357,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._popt_handler.connection_manager.disco_all_Conn()
         self._quit = True
         self._GuiTasker.quit = True
-        if getattr(self, 'splash', None) is not None:
-            self.splash.start_exit()           # GUI-71
-            self.splash.add_line(self._getTabStr('mon_end_msg1'))
+        self._splash_exit_start()               # GUI-71, never raises
         self._popt_handler.close_sound_PH()
         self.add_thread_gc(SOUND.get_sound_thread())
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
@@ -738,9 +750,25 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     ###############################################################
     # Monitor WIN
+    def _splash_exit_start(self):
+        """ Review R17b: the splash must never keep PoPT from closing (close_popt must run) """
+        try:
+            if getattr(self, 'splash', None) is not None:
+                self.splash.start_exit()
+                self.splash.add_line(self._getTabStr('mon_end_msg1'))
+        except Exception as ex:
+            logger.error(self._logTag + f"exit splash failed: {ex!r}", exc_info=True)
+
+    def splash_line(self, text: str):
+        """ A line for the exit splash (any thread); never raises """
+        try:
+            if getattr(self, 'splash', None) is not None:
+                self.splash.add_line(text)
+        except Exception as ex:
+            logger.error(self._logTag + f"splash line failed: {ex!r}", exc_info=True)
+
     def sysMsg_to_monitor(self, var: str):
-        if getattr(self, 'splash', None) is not None:
-            self.splash.add_line(var)          # GUI-71: shown while the exit splash is open
+        self.splash_line(var)                   # GUI-71: shown while the exit splash is open
         self._GuiTasker.add_tasker_q(self.monFrame.sysMsg_to_monitor_task, var)
 
     # END Monitor WIN

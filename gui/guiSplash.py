@@ -10,6 +10,7 @@ the Tk thread (thread rule, AGENTS/wissen/GUI_LEITFADEN.md).
 * Port reinit: a small window opens only while a service makes the reinit wait (e.g. a BBS forward), and closes
   itself shortly after.
 """
+import functools
 import tkinter as tk
 from tkinter import ttk
 
@@ -21,6 +22,19 @@ from gui.splash_model import SplashState, ReinitWatch
 POLL_MS = 200
 WATCH_MS = 500
 WRAP = 420
+
+
+def never_raises(fn):
+    """Review R17b: the splash must never stop PoPT from closing or starting. Any error is logged, the caller goes
+    on (default result None)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as ex:
+            logger.error(f"Splash: {fn.__qualname__} failed: {ex!r}", exc_info=True)
+            return None
+    return wrapper
 
 
 def _tr(key: str) -> str:
@@ -121,6 +135,7 @@ class StartSplash:
     this small window says what happens. Built before the main loop runs, so it is drawn with
     update_idletasks() only (no events are processed during the init)."""
 
+    @never_raises
     def __init__(self, main_win, version: str = ''):
         self._win = None
         self._step_var = None
@@ -150,12 +165,14 @@ class StartSplash:
         except (tk.TclError, AttributeError):
             pass
 
+    @never_raises
     def step(self, text_key: str):
         if self._win is None:
             return
         self._step_var.set(_tr(text_key))
         self._draw()
 
+    @never_raises
     def close(self):
         if self._win is not None:
             try:
@@ -181,6 +198,7 @@ class SplashController:
         self._watch_after = main_win.after(WATCH_MS, self._watch)
 
     # ---- any thread
+    @never_raises
     def on_event(self, event):
         """ShutdownCoordinator listener: only writes into the models."""
         state = self.exit_state
@@ -188,6 +206,7 @@ class SplashController:
             return
         self._reinit.on_event(event)
 
+    @never_raises
     def add_line(self, text):
         """A system line (sysmsg_to_gui); shown only while the exit window is open."""
         state = self.exit_state
@@ -195,12 +214,13 @@ class SplashController:
             state.add_line(text)
 
     # ---- Tk thread
+    @never_raises
     def start_exit(self):
         if self.exit_state is not None:
             return
         self.exit_state = SplashState(scope=None)
         for win in list(self._reinit_wins.values()):
-            win.destroy()
+            self._destroy_win(win)
         self._reinit_wins.clear()
         try:
             self._exit_win = SplashWin(self._main_win, _tr('splash_exit_title'), self.exit_state)
@@ -212,23 +232,37 @@ class SplashController:
         if self.exit_state is not None:
             return                                  # exit: only the exit window
         try:
-            wanted = set(self._reinit.wanted())
-            for port_id in [p for p in self._reinit_wins if p not in wanted]:
-                self._reinit_wins.pop(port_id).destroy()
-            for port_id in wanted:
-                state = self._reinit.state(port_id)
-                win = self._reinit_wins.get(port_id)
-                if win is not None and win.state is not state:      # a new reinit of the same port
-                    self._reinit_wins.pop(port_id).destroy()
-                if port_id not in self._reinit_wins:
-                    if state is not None:
-                        self._reinit_wins[port_id] = SplashWin(
-                            self._main_win, _tr('splash_reinit_title').format(port_id), state)
-            self._reinit.forget_done()
-            self._watch_after = self._main_win.after(WATCH_MS, self._watch)
+            self._watch_once()
+        except Exception as ex:                     # never stop watching for one bad round (review R17b)
+            logger.error(f"Splash: reinit watch failed: {ex!r}", exc_info=True)
+        try:
+            if self._main_win.winfo_exists():
+                self._watch_after = self._main_win.after(WATCH_MS, self._watch)
         except tk.TclError:
             pass                                    # main window is gone
 
+    def _watch_once(self):
+        wanted = set(self._reinit.wanted())
+        for port_id in [p for p in self._reinit_wins if p not in wanted]:
+            self._destroy_win(self._reinit_wins.pop(port_id))
+        for port_id in wanted:
+            state = self._reinit.state(port_id)
+            win = self._reinit_wins.get(port_id)
+            if win is not None and win.state is not state:          # a new reinit of the same port
+                self._destroy_win(self._reinit_wins.pop(port_id))
+            if port_id not in self._reinit_wins and state is not None:
+                self._reinit_wins[port_id] = SplashWin(
+                    self._main_win, _tr('splash_reinit_title').format(port_id), state)
+        self._reinit.forget_done()
+
+    @staticmethod
+    def _destroy_win(win):
+        try:
+            win.destroy()
+        except tk.TclError:
+            pass
+
+    @never_raises
     def close(self):
         if self._coordinator is not None and hasattr(self._coordinator, 'remove_listener'):
             self._coordinator.remove_listener(self.on_event)
