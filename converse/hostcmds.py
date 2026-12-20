@@ -323,6 +323,11 @@ class ConverseHost:
         if self._is_looped(link, host):
             self._link_drop(link, 'loop detect')
             return
+        if link.peer and host != link.peer:
+            # only configured partners become hosts, under their configured name
+            logger.warning(f"Converse: host link {link.peer} announced another host name, refused")
+            self._link_drop(link, 'wrong host')
+            return
         for other in list(self._links.values()):
             if other is link:
                 continue
@@ -334,6 +339,7 @@ class ConverseHost:
         link.rev       = rev
         link.features  = features
         link.statetime = now
+        link.test_wait = now
         link.test_next = now + PING_FIRST
         if not link.outgoing:
             self._lsend(link, self._host_line_out())
@@ -480,7 +486,7 @@ class ConverseHost:
         text = hp.clean(a.all(), hp.TEXT_LEN)
         if when <= 32767:
             return                      # old style (spec), ignored like TNN
-        ru = self._remote_find(name, host)
+        ru = self._remote_find(name, host, link_id=link.link_id)
         if ru is None or ru.away == text:
             return                      # TNN would crash on an unknown user (cmds:3323)
         ru.away = text
@@ -548,7 +554,9 @@ class ConverseHost:
                 for name in names:
                     name = hp.cut_name(name.lower())
                     self._set_chanop(name, number, sign == '+')
-                    self._lflood(hp.fmt('oper', link.host, number, name), exclude=link)
+                    if sign == '+':
+                        # OPER only grants; a '-o' is not carried by the MODE line either (TNN)
+                        self._lflood(hp.fmt('oper', link.host, number, name), exclude=link)
             elif c in 'sptiml':
                 if sign == '+':
                     ch.flags.add(c)

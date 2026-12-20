@@ -63,6 +63,180 @@ def demo_colors(c: dict) -> dict:
     return out
 
 
+OUTER_PREFIX = ('port:', 'mcast', 'aprsis', 'more:')
+LANE_FIRST, LANE_MAX, LANE_MIN = 26.0, 12.0, 10.0   # px: first lane beside a box, lane spacing max/min (GUI-62)
+SEC_GAP = 16.0                                      # px more between the AX.25 lanes and the security lanes
+INNER_STEP = 6.0                                    # px between lines that share a middle between columns
+
+
+def lane_weights(view: m.SchemaView, width: float) -> list:
+    """Column weights with room for the lanes (GUI-62): the gaps beside the port columns grow until every
+    line leaving that column has LANE_MAX px (plus SEC_GAP before the security lines); the other columns
+    get a little narrower for it."""
+    weights = list(COL_WEIGHTS)
+    col_of = {n.id: n.slot[0] for n in view.nodes.values()}
+    for col, gap_i in ((0, 1), (4, 5)):
+        lines = [e for e in view.edges if col_of.get(e.a) == col and e.a.startswith(OUTER_PREFIX)]
+        if not lines:
+            continue
+        secured = any(e.b == 'security' for e in lines) and any(e.b != 'security' for e in lines)
+        need = LANE_FIRST + LANE_MAX * len(lines) + (SEC_GAP if secured else 0.0) + 12.0
+        for _ in range(3):              # the unit changes with the weights: a few rounds are enough
+            unit = width / sum(weights)
+            box_w = min(190.0, (unit - 10) * BOX_SCALE)
+            room = weights[gap_i] * unit + (unit - box_w)        # gap column + the margins of both boxes
+            if room >= need:
+                break
+            weights[gap_i] += (need - room) / unit
+    return weights
+
+
+def box_sides(a, b):
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    if ax + aw < bx:
+        return 'r', 'l'
+    if bx + bw < ax:
+        return 'l', 'r'
+    return ('b', 't') if ay < by else ('t', 'b')
+
+
+def box_anchor(box, side: str, k: int = 0, n: int = 1):
+    x, y, w, h = box
+    frac = (k + 1) / (n + 1)
+    if side == 'l':
+        return x, y + h * frac
+    if side == 'r':
+        return x + w, y + h * frac
+    if side == 't':
+        return x + w * frac, y
+    return x + w * frac, y + h
+
+
+def _below_security(e, boxes, side: str) -> bool:
+    """Security line of a radio-side port below the security box (TNC-EMU server, GUI-48): it runs through
+    the gap above the port's own row and enters the security box from below."""
+    if e.b != 'security' or side != 'r' or not e.a.startswith('port:') or 'security' not in boxes:
+        return False
+    sx, sy, sw, sh = boxes['security']
+    return boxes[e.a][1] > sy + sh
+
+
+def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
+    """Polyline of every edge (Tk-free): [(edge, pts, mid, side, k)] - k is the index of the line among the
+    lines on that side of its first box (labels). GUI-61: no two lines share a segment. Lines that leave a
+    column of boxes on one side get a lane each (not one per box), security lines in the outer lanes, so
+    they stay apart from the direct AX.25 lines; lines between two columns and lines over/under boxes get
+    their own offset where they would share a middle."""
+    ends: Dict[tuple, list] = {}
+    geo = []
+    for e in view.edges:
+        if e.a not in boxes or e.b not in boxes:
+            continue
+        sa, sb = box_sides(boxes[e.a], boxes[e.b])
+        ends.setdefault((e.a, sa), []).append(e)
+        ends.setdefault((e.b, sb), []).append(e)
+        geo.append((e, sa, sb))
+    for (nid, side), lst in ends.items():
+        if side in 'lr':
+            lst.sort(key=lambda ed, n=nid: boxes[ed.b if ed.a == n else ed.a][1])
+        else:
+            lst.sort(key=lambda ed, n=nid: boxes[ed.b if ed.a == n else ed.a][0])
+    items = []
+    for e, sa, sb in geo:
+        la, lb = ends[(e.a, sa)], ends[(e.b, sb)]
+        k = la.index(e)
+        p1 = box_anchor(boxes[e.a], sa, k, len(la))
+        p2 = box_anchor(boxes[e.b], sb, lb.index(e), len(lb))
+        items.append({'e': e, 'side': sa, 'k': k, 'p1': p1, 'p2': p2,
+                      'outer': e.a.startswith(OUTER_PREFIX) and sa in 'lr',
+                      'detour': _below_security(e, boxes, sa)})
+    # lanes of the outer lines: one per line and column side
+    groups: Dict[tuple, list] = {}
+    for it in items:
+        if it['outer']:
+            groups.setdefault((round(it['p1'][0]), it['side']), []).append(it)
+    lefts = sorted(b[0] for b in boxes.values())
+    rights = sorted(b[0] + b[2] for b in boxes.values())
+    for (x1, side), lst in groups.items():
+        lst.sort(key=lambda it: (it['e'].b == 'security', it['detour'], it['p1'][1], it['p2'][1]))
+        if side == 'r':
+            room = min([x - x1 for x in lefts if x > x1 + 1] or [80.0])
+        else:
+            room = min([x1 - x for x in rights if x < x1 - 1] or [80.0])
+        mixed = any(it['e'].b == 'security' for it in lst) and any(it['e'].b != 'security' for it in lst)
+        gap = SEC_GAP if mixed else 0.0
+        step = max(LANE_MIN, min(LANE_MAX, (room - LANE_FIRST - gap - 8) / max(1, len(lst))))
+        sign = 1 if side == 'r' else -1
+        for n, it in enumerate(lst):        # security lines: a group of their own, clearly apart (GUI-62)
+            extra = gap if it['e'].b == 'security' else 0.0
+            it['lane_x'] = x1 + sign * (LANE_FIRST + step * n + extra)
+    detours = sorted((it for it in items if it['detour']), key=lambda it: it['p1'][1])
+    for n, it in enumerate(detours):
+        it['detour_n'] = n
+    # inner lines between two columns: lines with the same middle get an offset each
+    mids: Dict[int, list] = {}
+    for it in items:
+        if not it['outer'] and it['side'] in 'lr':
+            mids.setdefault(round((it['p1'][0] + it['p2'][0]) / 2), []).append(it)
+        elif not it['outer']:
+            mids.setdefault(10 ** 6 + round((it['p1'][1] + it['p2'][1]) / 2), []).append(it)
+    for lst in mids.values():
+        lst.sort(key=lambda it: (it['p1'][1], it['p1'][0]))
+        for n, it in enumerate(lst):
+            it['shift'] = (n - (len(lst) - 1) / 2) * INNER_STEP
+    out = []
+    for it in items:
+        e, side = it['e'], it['side']
+        (x1, y1), (x2, y2) = it['p1'], it['p2']
+        if it['detour']:
+            sx, sy, sw, sh = boxes['security']
+            xm = it['lane_x']
+            gap_y = boxes[e.a][1] - 6
+            xs = sx + sw / 2 + 8 * it['detour_n']
+            pts = (x1, y1, xm, y1, xm, gap_y, xs, gap_y, xs, sy + sh)
+            mid = (x1 + 14, y1)
+        elif it['outer']:
+            # own lane beside the column, the security circle on the stub before it
+            xm = it['lane_x']
+            pts = (x1, y1, xm, y1, xm, y2, x2, y2)
+            mid = (x1 + (14 if side == 'r' else -14), y1)
+        elif side in 'lr':
+            xm = (x1 + x2) / 2 + it['shift']
+            pts = (x1, y1, xm, y1, xm, y2, x2, y2)
+            mid = (xm, (y1 + y2) / 2)
+        else:
+            ym = (y1 + y2) / 2 + it['shift']
+            pts = (x1, y1, x1, ym, x2, ym, x2, y2)
+            mid = ((x1 + x2) / 2, ym)
+        out.append((e, pts, mid, side, it['k']))
+    return out
+
+
+def segments(pts) -> list:
+    """Axis-parallel pieces of a polyline: [((x1, y1), (x2, y2))]."""
+    return [((pts[i], pts[i + 1]), (pts[i + 2], pts[i + 3])) for i in range(0, len(pts) - 2, 2)]
+
+
+def overlaps(routes, tol: float = 0.5) -> list:
+    """Pairs of different edges sharing a piece of a line (collinear and overlapping by more than 1 px)."""
+    found = []
+    segs = [(e, seg) for e, pts, _mid, _side, _k in routes for seg in segments(pts)]
+    for i, (e1, ((ax1, ay1), (ax2, ay2))) in enumerate(segs):
+        for e2, ((bx1, by1), (bx2, by2)) in segs[i + 1:]:
+            if e1 is e2:
+                continue
+            if abs(ax1 - ax2) < tol and abs(bx1 - bx2) < tol and abs(ax1 - bx1) < tol:        # vertical
+                lo, hi = max(min(ay1, ay2), min(by1, by2)), min(max(ay1, ay2), max(by1, by2))
+            elif abs(ay1 - ay2) < tol and abs(by1 - by2) < tol and abs(ay1 - by1) < tol:      # horizontal
+                lo, hi = max(min(ax1, ax2), min(bx1, bx2)), min(max(ax1, ax2), max(bx1, bx2))
+            else:
+                continue
+            if hi - lo > 1:
+                found.append((f'{e1.a}-{e1.b}', f'{e2.a}-{e2.b}'))
+    return found
+
+
 class SchemaCanvas(tk.Canvas):
     def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
                  on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False):
@@ -112,14 +286,16 @@ class SchemaCanvas(tk.Canvas):
         if sig == self._sig and not force:
             self._update_texts(view)
             return
-        self._sig = sig
+        self._sig = None                # set only after a complete drawing: an error is retried, not frozen
         self._draw(view, width, height)
+        self._sig = sig
 
     # ---------------------------------------------------------------- layout
     def _layout(self, view: m.SchemaView, width: int, height: int, line_h: int = 15) -> Dict[str, tuple]:
         rows = max([5] + [n.slot[1] + 1 for n in view.nodes.values()])
-        unit = width / sum(COL_WEIGHTS)
-        starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
+        weights = lane_weights(view, width)
+        unit = width / sum(weights)
+        starts = [sum(weights[:i]) * unit for i in range(len(weights))]
         row_h = (height - HEADER_H - LEGEND_H) / rows
         compact = width < COMPACT_W or height < COMPACT_H
         box_w = min(190.0, (unit - 10) * BOX_SCALE)
@@ -132,27 +308,6 @@ class SchemaCanvas(tk.Canvas):
             y = HEADER_H + row * row_h + (row_h - box_h) / 2
             boxes[node.id] = (x, y, box_w, box_h)
         return boxes
-
-    @staticmethod
-    def _anchor(box, side: str, k: int = 0, n: int = 1):
-        x, y, w, h = box
-        frac = (k + 1) / (n + 1)
-        if side == 'l':
-            return x, y + h * frac
-        if side == 'r':
-            return x + w, y + h * frac
-        if side == 't':
-            return x + w * frac, y
-        return x + w * frac, y + h
-
-    def _sides(self, a, b):
-        ax, ay, aw, ah = a
-        bx, by, bw, bh = b
-        if ax + aw < bx:
-            return 'r', 'l'
-        if bx + bw < ax:
-            return 'l', 'r'
-        return ('b', 't') if ay < by else ('t', 'b')
 
     # ---------------------------------------------------------------- draw
     def _draw(self, view: m.SchemaView, width: int, height: int):
@@ -172,26 +327,8 @@ class SchemaCanvas(tk.Canvas):
         boxes = self._boxes = self._layout(view, width, height, self._line_h)
         compact = width < COMPACT_W or height < COMPACT_H
         on_path = set(zip(self._path, self._path[1:])) | set(zip(self._path[1:], self._path))
-        # spread the ends of several lines on one side of a box
-        ends: Dict[tuple, list] = {}
-        geo = []
-        for e in view.edges:
-            if e.a not in boxes or e.b not in boxes:
-                continue
-            sa, sb = self._sides(boxes[e.a], boxes[e.b])
-            ends.setdefault((e.a, sa), []).append(e)
-            ends.setdefault((e.b, sb), []).append(e)
-            geo.append((e, sa, sb))
-        for (nid, side), lst in ends.items():
-            key = (lambda ed: boxes[ed.b if ed.a == nid else ed.a][1]) if side in 'lr' else \
-                (lambda ed: boxes[ed.b if ed.a == nid else ed.a][0])
-            lst.sort(key=key)
-        for e, sa, sb in geo:
-            la, lb = ends[(e.a, sa)], ends[(e.b, sb)]
-            p1 = self._anchor(boxes[e.a], sa, la.index(e), len(la))
-            p2 = self._anchor(boxes[e.b], sb, lb.index(e), len(lb))
-            detour = self._detour(e, boxes, la.index(e), sa)
-            self._draw_edge(e, p1, p2, sa, c, (e.a, e.b) in on_path, la.index(e), detour)
+        for e, pts, mid, side, k in edge_routes(view, boxes):
+            self._draw_edge(e, pts, mid, side, c, (e.a, e.b) in on_path, k)
         for node in view.nodes.values():
             self._draw_node(node, boxes[node.id], c, node.id in self._path, compact)
         self._draw_header(view, width, c)
@@ -200,42 +337,9 @@ class SchemaCanvas(tk.Canvas):
             self.create_text(width / 2, height / 2, text=self._tr('sy_demo_mark'), angle=18, fill=c['dim'],
                              font=self._f_mark)
 
-    @staticmethod
-    def _detour(e: m.SchemaEdge, boxes: dict, lane: int, side: str):
-        """Security line of a radio-side port (TNC-EMU server, GUI-48): through the gap above the port's own
-        row and into the security box from below - a straight run would start beside another port box."""
-        if e.b != 'security' or side != 'r' or not e.a.startswith('port:'):
-            return None
-        ax, ay, _aw, _ah = boxes[e.a]
-        sx, sy, sw, sh = boxes['security']
-        if ay <= sy + sh:               # port not below the security box: the normal route is clear
-            return None
-        return ay - 6, sx + sw / 2 + 8 * lane, sy + sh
-
-    def _draw_edge(self, e: m.SchemaEdge, p1, p2, side: str, c: dict, selected: bool, lane: int = 0,
-                   detour=None):
-        (x1, y1), (x2, y2) = p1, p2
-        outer = e.a.startswith(('port:', 'mcast', 'aprsis', 'more:'))
-        if detour is not None:
-            gap_y, xs, ys = detour
-            xm = x1 + 30 + 6 * lane
-            pts = (x1, y1, xm, y1, xm, gap_y, xs, gap_y, xs, ys)
-            mid = (x1 + 14, y1)
-        elif side in 'lr' and outer:
-            # outer lines: own lane right next to their port box, the security circle on the stub before it,
-            # so lines of several ports neither cross the stage boxes nor hide each other's circles
-            sign = 1 if side == 'r' else -1
-            xm = x1 + sign * (30 + 6 * lane)
-            pts = (x1, y1, xm, y1, xm, y2, x2, y2)
-            mid = (x1 + sign * 14, y1)
-        elif side in 'lr':
-            xm = (x1 + x2) / 2
-            pts = (x1, y1, xm, y1, xm, y2, x2, y2)
-            mid = (xm, (y1 + y2) / 2)
-        else:
-            ym = (y1 + y2) / 2
-            pts = (x1, y1, x1, ym, x2, ym, x2, y2)
-            mid = ((x1 + x2) / 2, ym)
+    def _draw_edge(self, e: m.SchemaEdge, pts, mid, side: str, c: dict, selected: bool, lane: int = 0):
+        x1, y1 = pts[0], pts[1]
+        outer = e.a.startswith(OUTER_PREFIX)
         col = c.get(e.state, c[m.OK])
         width = {1: 1, 2: 2, 3: 4}[e.width]
         dash = (4, 4) if e.state in (m.OFF, m.NODATA) else None

@@ -15,12 +15,13 @@ from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
 from gui.guiToplevelBase import PoPTToplevel
-from gui.plots.statistic.model import COMPARE_MODES, OVERVIEW, PERIOD_NAMES, RESOLUTIONS, StatViewModel
+from gui.plots.statistic.model import COMPARE_MODES, ENTITY_PANEL, OVERVIEW, PERIOD_NAMES, RESOLUTIONS, StatViewModel
 from gui.plots.statistic.panels import ChartPanel, EventsPanel, KpiTiles, TablePanel
 from gui.routing.common import palette
 
 REFRESH_MS = 30000          # preset periods follow the clock
 POLL_MS = 100               # results from the hub thread
+DEFAULT_ENTITIES = 5        # more entities than this and none chosen: the provider's first ones are preselected
 ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
 TIME_FMT = '%d.%m.%Y %H:%M'
 
@@ -43,6 +44,11 @@ class StatWindow(PoPTToplevel):
         self.title(self._getTabStr('stat_win_title'))
         self._gen = 0                       # request generation: older results are dropped
         self._results = {}                  # (panel, compare) -> result
+        self._note = ''                     # status hint kept until the next navigation (area not available)
+        self._entity_list = []              # [Entity] of the open view (provider order)
+        self._ent_bar = None
+        self._ent_vars = {}
+        self._ent_defaulted = set()         # views whose default selection was set once
         self._pending = 0
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
@@ -70,7 +76,11 @@ class StatWindow(PoPTToplevel):
         data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
         menubar.add_cascade(label=s('data'), menu=data_menu, underline=0)
         self.config(menu=menubar)
-        bar = ttk.Frame(self)
+        # one ttk frame over the whole window: the paddings below show the theme background, not the
+        # unthemed tk.Toplevel one (white stripes under awdark, KOORDINATION>STATISTIK-22)
+        root = self.content = ttk.Frame(self)
+        root.pack(fill=tk.BOTH, expand=True)
+        bar = ttk.Frame(root)
         bar.pack(fill=tk.X, padx=4, pady=(4, 0))
         self._period_btn = {}
         for name in PERIOD_NAMES:
@@ -87,7 +97,7 @@ class StatWindow(PoPTToplevel):
         self._back_btn.pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT, padx=(4, 0))
 
-        bar2 = ttk.Frame(self)
+        bar2 = ttk.Frame(root)
         bar2.pack(fill=tk.X, padx=4, pady=(2, 4))
         ttk.Label(bar2, text=s('stat_win_resolution')).pack(side=tk.LEFT)
         self._res_var = tk.StringVar(self, value='auto')
@@ -103,7 +113,7 @@ class StatWindow(PoPTToplevel):
         self._cmp.bind('<<ComboboxSelected>>',
                        lambda _e: self._call(self.model.set_compare, COMPARE_MODES[self._cmp.current()]))
 
-        pane = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
+        pane = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
         nav_frame = ttk.Frame(pane)
         self._nav = ttk.Treeview(nav_frame, show='tree', selectmode='browse')
@@ -115,7 +125,7 @@ class StatWindow(PoPTToplevel):
         self.body = ttk.Frame(pane)
         pane.add(self.body, weight=5)
 
-        self._status = ttk.Label(self, text='', anchor=tk.W)
+        self._status = ttk.Label(root, text='', anchor=tk.W)
         self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
 
     def _reset_port_stat(self):
@@ -159,9 +169,12 @@ class StatWindow(PoPTToplevel):
             return
         area, _sep, view_id = sel[0].partition(':')
         if area in self._reasons:
-            self._status.configure(text=self._getTabStr('stat_win_not_available').format(
-                self._getTabStr(self._reasons[area] or 'stat_not_available')))
+            # kept until the next navigation: a late hub result must not overwrite it (_update_status)
+            self._note = self._getTabStr('stat_win_not_available').format(
+                self._getTabStr(self._reasons[area] or 'stat_not_available'))
+            self._update_status()
             return
+        self._note = ''
         if not self.model.select(area, view_id) or (area != OVERVIEW and not view_id):
             self._sync_nav()                    # area row: show its first view as selected
 
@@ -178,6 +191,7 @@ class StatWindow(PoPTToplevel):
 
     def _model_changed(self, what):
         if what == 'view':
+            self._note = ''
             self._sync_nav()
         self._sync_bar()
         self._reload()
@@ -263,10 +277,9 @@ class StatWindow(PoPTToplevel):
 
     def _update_status(self):
         s = self._getTabStr
-        if self._pending:
-            self._status.configure(text=s('stat_win_loading'))
-        else:
-            self._status.configure(text=s('stat_win_ready').format(len(self._results)))
+        text = s('stat_win_loading') if self._pending else s('stat_win_ready').format(len(self._results))
+        note = getattr(self, '_note', '')
+        self._status.configure(text=f'{note}  ·  {text}' if note else text)
 
     # ================================================================ panel area
     def show_requests(self, requests):
@@ -294,6 +307,10 @@ class StatWindow(PoPTToplevel):
         if not panels:
             ttk.Label(self.body, text=tr('stat_win_no_view')).pack(padx=8, pady=8)
             return
+        self._entity_list, self._ent_vars, self._ent_bar = [], {}, None
+        if self.model.entity_type():
+            self._ent_bar = ttk.Frame(self.body)
+            self._ent_bar.pack(fill=tk.X, padx=4, pady=(2, 0))
         desc = self.model.describe(self.model.area)
         metrics = {m['id']: m for m in desc.get('metrics', [])}
         tables = {t['id']: t for t in desc.get('tables', [])}
@@ -350,8 +367,16 @@ class StatWindow(PoPTToplevel):
             elif req.kind == 'events':
                 self._events.set_data(result or [], self._area_titles)
             return
+        if req.kind == 'entities' and req.panel == ENTITY_PANEL:
+            self._show_entities(list(result or []))
+            return
         widget = self._widgets.get(req.panel)
         if widget is None:
+            return
+        if req.kind == 'events':
+            if isinstance(widget, ChartPanel):
+                widget.events = list(result or [])
+                widget.set_data(keep=True)
             return
         if isinstance(widget, KpiTiles):
             refs = getattr(widget, 'refs', None)
@@ -372,6 +397,54 @@ class StatWindow(PoPTToplevel):
                 widget.set_data(keep=True)
         else:
             widget.set_data(result)
+
+    # ================================================================ entity selection
+    def _selected_entities(self) -> list:
+        """ selected entity ids in the provider's order (all when nothing is chosen) """
+        sel = self.model.entities()
+        return [e.id for e in self._entity_list if sel is None or e.id in sel]
+
+    def _show_entities(self, entities):
+        self._entity_list = entities
+        layout = (self.model.area, self.model.view_id)
+        if (self.model.entities() is None and len(entities) > DEFAULT_ENTITIES
+                and layout not in self._ent_defaulted):
+            self._ent_defaulted.add(layout)
+            self._call(self.model.set_entities, [e.id for e in entities[:DEFAULT_ENTITIES]])
+        self._fill_entity_bar()
+        labels = {e.id: e.label for e in entities}
+        order = self._selected_entities() if self.model.entities() is not None else None
+        for widget in self._widgets.values():
+            if isinstance(widget, ChartPanel):
+                widget.entity_labels = labels
+                widget.entity_order = order
+                if widget.result is not None:
+                    widget.set_data(keep=True)
+
+    def _fill_entity_bar(self):
+        bar = self._ent_bar
+        if bar is None:
+            return
+        for child in bar.winfo_children():
+            child.destroy()
+        s = self._getTabStr
+        ttk.Label(bar, text=s('stat_win_entities')).pack(side=tk.LEFT, padx=(2, 6))
+        chosen = set(self._selected_entities())
+        self._ent_vars = {}
+        for ent in self._entity_list:
+            var = tk.BooleanVar(bar, value=ent.id in chosen)
+            ttk.Checkbutton(bar, text=ent.label, variable=var, command=self._entities_toggled).pack(
+                side=tk.LEFT, padx=2)
+            self._ent_vars[ent.id] = var
+        ttk.Button(bar, text=s('stat_win_all_entities'),
+                   command=lambda: self._call(self.model.set_entities, None)).pack(side=tk.LEFT, padx=(8, 0))
+
+    def _entities_toggled(self):
+        ids = [eid for eid, var in self._ent_vars.items() if var.get()]
+        if not ids or len(ids) == len(self._entity_list):
+            self._call(self.model.set_entities, None)
+        else:
+            self._call(self.model.set_entities, ids)
 
     # ================================================================ close
     def destroy_win(self):
