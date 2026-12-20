@@ -271,6 +271,15 @@ class TestHub(_HubCase):
         hub.process()
         self.assertEqual(self.texts(), ['Security alert conn_flood (telnet)'])     # no IP without details
 
+    def test_security_ban(self):
+        hub = self.make()
+        hub.on_security_action({'action': 'ban', 'source': 'auto', 'key': '203.0.113.7', 'rule': 'login_fail',
+                                'service': 'telnet', 'reason': '5x login_fail in 300 s'})
+        hub.on_security_action({'action': 'ban', 'source': 'manual', 'key': '203.0.113.8'})
+        hub.on_security_action({'action': 'unban', 'source': 'auto', 'key': '203.0.113.7'})
+        hub.process()
+        self.assertEqual(self.texts(), ['Security: IP banned (login_fail, telnet)'])
+
     def test_target_change_and_disable(self):
         hub = self.make()
         hub.process()
@@ -372,6 +381,9 @@ class TestModule(unittest.TestCase):
         popt_cfg.get_notify_cfg.return_value = getNew_notify_cfg()
         hub = notify.create_notify(popt_cfg, popt_core=None, security=security)
         engine.add_alert_callback.assert_called_once_with(hub.on_security_alert)
+        engine.add_action_callback.assert_called_once_with(hub.on_security_action)
+        hub = notify.create_notify(popt_cfg, security=mock.Mock(engine=mock.Mock(spec=['add_alert_callback'])))
+        self.assertIsNotNone(hub)
 
     def test_port_states(self):
         core = mock.Mock()

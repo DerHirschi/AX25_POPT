@@ -169,6 +169,17 @@ class NotifyHub:
             line = ''
         return ' '.join(x for x in (f'PoPT {call}'.strip(), line or 'running') if x)
 
+    def on_security_action(self, rec: dict):
+        """ engine.add_action_callback() (DEV-Security, asked for): automatic bans only """
+        if rec.get('action') != 'ban' or rec.get('source', 'auto') != 'auto':
+            return
+        lang = self._lang()
+        rule = str(rec.get('rule', ''))
+        service = str(rec.get('service', ''))
+        detail = f"{rec.get('key', '')}: {rec.get('reason', '')}"
+        self.publish('security', _text('security_ban', lang, rule=rule, service=service), detail,
+                     key=f'ban/{rule}/{service}')
+
     def send_test(self) -> bool:
         """ Test message to every enabled target (settings window / console), ignores categories """
         cfg = self.cfg()
