@@ -24,6 +24,10 @@ Neu:
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).
   Einstellung: im Feld „Gegenport“ die Nummer des anderen INTERN-Ports.
+  TNC2-Emulator ohne Funk: In den Emulator-Einstellungen gibt es beim Funkport die Wahl „intern (ohne Funk)“.
+  Beim Speichern legt PoPT ein INTERN-Paar an: Die TNC-Seite wird Funkport des Emulators, mit der Client-Station
+  (Vorgabe TNC2). Auf der PoPT-Seite stehen die PoPT-Stationen; über diesen Port connectet PoPT TNC2 und landet
+  im angeschlossenen Programm. Umgekehrt connectet das Programm PoPT-Stationen.
 - ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
   Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und

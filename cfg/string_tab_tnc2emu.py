@@ -86,6 +86,14 @@ _DE_EN = {
     't2e_err_no_call': ('mindestens ein Rufzeichen nötig', 'at least one callsign needed'),
     't2e_err_call_used': ('{} ist schon eine PoPT-Station (CLI {})', '{} is a PoPT station already (CLI {})'),
     # T11: port type INTERN (port pair in memory)
+    't2e_radio_intern': ('intern (ohne Funk)', 'internal (no radio)'),
+    't2e_err_no_free_port': ('für „intern“ fehlen zwei freie Port-Nummern', 'two free port numbers are needed for "internal"'),
+    't2e_intern_name_a': ('TNC {} intern (PoPT)', 'TNC {} internal (PoPT)'),
+    't2e_intern_name_b': ('TNC {} intern (TNC)', 'TNC {} internal (TNC)'),
+    't2e_intern_done': ('Port {} (TNC {} intern): Neue Ports {} (PoPT-Seite) und {} (TNC-Seite) angelegt. '
+                        'PoPT connectet {} über Port {}.',
+                        'Port {} (TNC {} internal): new ports {} (PoPT side) and {} (TNC side) created. '
+                        'PoPT connects {} over port {}.'),
     'pset_intern_peer': ('Gegenport (intern, ohne Funk):', 'Other port (internal, no radio):'),
     'pset_intern_err_peer': ('Nummer des anderen INTERN-Ports angeben', 'give the number of the other INTERN port'),
     # PRIO 35: TNC terminal window

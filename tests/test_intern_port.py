@@ -70,6 +70,10 @@ class TestWire(InternBase):
         self.assertIs(AX25DeviceTAB['INTERN'], InternPort)
         self.assertTrue(InternPort.is_virtual_port)
 
+    def test_peer_key_is_a_port_default(self):
+        """ the config loader keeps only known keys: without a default the pair was lost after a restart """
+        self.assertEqual(getNew_port_cfg()['parm_intern_peer'], -1)
+
     def test_no_peer_does_not_start(self):
         POPT_CFG._config['port_cfgs'][A] = port_cfg(A, -1, [POPT_CALL])
         self.assertFalse(self.make(A).device_is_running)
@@ -178,6 +182,77 @@ class TestSettingsModel(unittest.TestCase):
         self.assertIn('INTERN', radio_ports.VIRTUAL_PORT_TYPES)
         self.assertNotIn('INTERN', NOT_RADIO_TYPES)          # the emulator may use B as its radio port
 
+
+
+class TestEmulatorChoice(unittest.TestCase):
+    """ T11b: 'internal (no radio)' in the radio port list of the TNC2-EMU dialog """
+    def setUp(self):
+        from gui.settings.port_settings import tnc2emu_model as tm
+        self.tm = tm
+
+    def test_choice_parse_and_hints(self):
+        tm = self.tm
+        choices = tm.radio_port_choices({1: dict(parm_PortTyp='KISSTCP', parm_PortName='HF')}, 5, 'intern (ohne Funk)')
+        self.assertEqual(choices, ['1: HF', 'INTERN: intern (ohne Funk)'])
+        self.assertEqual(tm.parse_radio_choice(choices[-1]), tm.INTERN_RADIO)
+        self.assertEqual(tm.match_choice(choices[-1], choices), choices[-1])
+        only_intern = tm.radio_port_choices({}, 5, 'intern')
+        self.assertEqual(tm.radio_hint(only_intern)[1], 't2e_hint_no_radio')
+        self.assertEqual(tm.radio_hint(choices)[1], 't2e_hint_radio')
+
+    def test_collect_intern_gives_default_call(self):
+        tm = self.tm
+        form = dict(transport='tcp', tcp_bind='127.0.0.1', tcp_port='10096', channels='4', mycalls='',
+                    radio_port='INTERN: intern', resync_timeout='0')
+        cfg, errors = tm.collect(form, port_ids=(1,), own_id=5, whitelist_active=False)
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg['radio_port'], cfg['mycalls']), (tm.INTERN_RADIO, ['TNC2']))
+
+    def test_create_pair(self):
+        tm = self.tm
+        store = FakeStore({0: dict(parm_PortTyp='KISSTCP'), 5: dict(parm_PortTyp='TNC2-EMU')},
+                          {'MD1POP': dict(stat_parm_cli='NODE'), 'TNC2': dict(stat_parm_cli='TNC')})
+        parm = dict(radio_port=tm.INTERN_RADIO, mycalls=['TNC2'])
+        self.assertEqual(tm.apply_mycalls(store, parm, getNew_station_cfg, dry_run=True), [])
+        ids = tm.create_intern_pair(store, parm, 5, getNew_port_cfg, ('A', 'B'))
+        self.assertEqual(ids, (1, 2))
+        a, b = store.ports[1], store.ports[2]
+        self.assertEqual((a['parm_PortTyp'], a['parm_intern_peer'], a['parm_StationCalls'], a['parm_PortName']),
+                         ('INTERN', 2, ['MD1POP'], 'A'))
+        self.assertEqual((b['parm_intern_peer'], b['parm_StationCalls']), (1, []))
+        self.assertEqual(parm['radio_port'], 2)
+        self.assertEqual(tm.apply_mycalls(store, parm, getNew_station_cfg), [])
+        self.assertEqual(store.ports[2]['parm_StationCalls'], ['TNC2'])
+
+    def test_no_free_ports(self):
+        tm = self.tm
+        store = FakeStore({i: dict(parm_PortTyp='AXIP') for i in range(9)}, {})
+        parm = dict(radio_port=tm.INTERN_RADIO, mycalls=['TNC2'])
+        self.assertEqual(tm.apply_mycalls(store, parm, getNew_station_cfg, dry_run=True),
+                         [('radio_port', 't2e_err_no_free_port', ())])
+        self.assertIsNone(tm.create_intern_pair(store, parm, 5, getNew_port_cfg))
+
+
+class FakeStore:
+    def __init__(self, ports, stats):
+        self.ports, self.stats = dict(ports), dict(stats)
+
+    def get_port_CFGs(self):
+        return dict(self.ports)
+
+    def get_port_CFG_fm_id(self, port_id):
+        return dict(self.ports.get(port_id, {}))
+
+    def set_port_CFG_fm_id(self, port_id, cfg):
+        self.ports[port_id] = dict(cfg)
+        return True
+
+    def get_stat_CFGs(self):
+        return dict(self.stats)
+
+    def set_stat_CFG_fm_conf(self, cfg):
+        self.stats[cfg['stat_parm_Call']] = dict(cfg)
+        return True
 
 if __name__ == '__main__':
     unittest.main()

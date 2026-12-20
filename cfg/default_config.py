@@ -90,6 +90,8 @@ def getNew_port_cfg():
         parm_ext_instance = '',
         # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py
         parm_tnc2emu = {},
+        # INTERN port pair (port type INTERN, no radio): number of the other port, -1 = none (T11)
+        parm_intern_peer = -1,
         # EAX.25 (modulo 128), ax25/ax25_l3/eax_config.py: 'off' | 'accept' | 'try' | 'only'
         parm_eax_mode           = 'accept',
         parm_eax_maxframe       = 32,       # window at modulo 128, 1..63
