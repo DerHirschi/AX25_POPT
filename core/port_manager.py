@@ -126,6 +126,16 @@ class PortManager:
           stores new_cfg itself; same content again changes nothing)
         - else -> 'reinit' (the caller starts reinit_port(); not started here, the GUI asks first)
         No port running (new or failed port) or port disabled -> 'reinit'.
+        A 'live' answer makes the settings window redraw text tags, port names and its tabs
+        (guiPortSettings.save_config -> guiSettingsMain._save_cfg), without a port restart.
+
+        Driver contract for port.reconfigure(new_cfg) -> 'live' | 'reopen' | 'new_object':
+        - it is called in the Tk main thread (settings window), so it must not block
+          (no socket/serial open, no waiting on the port loop, no sleep);
+        - the port loop runs in its own thread at the same time, so taking over the values
+          must be thread-safe (assign whole values / swap the cfg dict, or use the port's lock);
+        - if the change needs blocking work (rebind, reopen device) answer 'reopen' or
+          'new_object' and change nothing: the caller then restarts the port via reinit_port().
         """
         port = self.ax25_ports.get(port_id, None)
         new_cfg = POPT_CFG.get_port_CFG_fm_id(port_id=port_id)

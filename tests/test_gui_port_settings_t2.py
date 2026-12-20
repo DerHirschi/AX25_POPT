@@ -51,14 +51,24 @@ def _win(pm, tabs):
 
 class TestSaveConfigT2(unittest.TestCase):
 
-    def test_live_and_none_no_restart(self):
+    def test_live_no_restart_but_gui_refresh(self):
+        # CORE-9: a live change (name, monitor colours) must make _save_cfg redraw the GUI
         pm = _PM({0: 'live', 1: 'none'})
         win, handler = _win(pm, {0: _Tab(), 1: _Tab()})
         with mock.patch.object(gps, 'messagebox') as box:
-            self.assertFalse(gps.PortSettingsWin.save_config(win))
+            self.assertTrue(gps.PortSettingsWin.save_config(win))
         self.assertEqual(pm.reinit, [])
+        self.assertEqual(pm.unblocked, 0)
+        self.assertFalse(win._need_GUI_reinit)
         box.showinfo.assert_not_called()
         handler.connection_manager.disco_all_Conn.assert_not_called()
+
+    def test_none_only_no_refresh(self):
+        pm = _PM({0: 'none'})
+        win, _h = _win(pm, {0: _Tab()})
+        with mock.patch.object(gps, 'messagebox'):
+            self.assertFalse(gps.PortSettingsWin.save_config(win))
+        self.assertEqual(pm.reinit, [])
 
     def test_restart_only_this_port(self):
         pm = _PM({0: 'live', 1: 'reinit'}, conns={1: {'x': object()}})
@@ -83,6 +93,31 @@ class TestSaveConfigT2(unittest.TestCase):
         with mock.patch.object(gps, 'messagebox'):
             gps.PortSettingsWin.save_config(win)
         self.assertEqual(pm.reinit, [])
+
+
+class TestSaveCfgRefresh(unittest.TestCase):
+    """ CORE-9: a live port change makes the settings window redraw tags and port names. """
+
+    def test_port_tab_true_redraws(self):
+        from gui.settings import guiSettingsMain as gsm
+        root = mock.Mock()
+        win = types.SimpleNamespace(
+            _tab_list={'port': types.SimpleNamespace(save_config=lambda: True, errors=None)},
+            _root_win=root, _lang=0, _reinit_tabs=mock.Mock())
+        self.assertEqual(gsm.SettingsMain._save_cfg(win), '')
+        win._reinit_tabs.assert_called_once_with()
+        root.tabbed_sideFrame.update_mon_port_id.assert_called_once_with()
+        root.set_text_tags.assert_called_once_with()
+
+    def test_port_tab_false_no_redraw(self):
+        from gui.settings import guiSettingsMain as gsm
+        root = mock.Mock()
+        win = types.SimpleNamespace(
+            _tab_list={'port': types.SimpleNamespace(save_config=lambda: False, errors=None)},
+            _root_win=root, _lang=0, _reinit_tabs=mock.Mock())
+        gsm.SettingsMain._save_cfg(win)
+        win._reinit_tabs.assert_not_called()
+        root.set_text_tags.assert_not_called()
 
 
 if __name__ == '__main__':

@@ -126,6 +126,7 @@ class PortSettingsWin(ttk.Frame):
     def save_config(self):
         # old_cfg = self._get_config()
         error_lines = []
+        need_refresh = False    # T2: port took the change live, GUI must still redraw name/colours
         for port_id in self._tab_list.keys():
             if self._tab_list[port_id].set_vars_to_cfg() is False:
                 # invalid input: this port keeps its old configuration and is not restarted
@@ -135,7 +136,12 @@ class PortSettingsWin(ttk.Frame):
             if self._tab_list[port_id].need_reinit():
                 # T2: take over live what the running port can, restart only this port if needed
                 port_manager = self._popt_handler.port_manager
-                if port_manager.apply_port_cfg(port_id) != 'reinit':
+                result = port_manager.apply_port_cfg(port_id)
+                if result == 'live':
+                    # no restart, but monitor tags, port names and settings tabs must be refreshed
+                    need_refresh = True
+                    continue
+                if result != 'reinit':
                     continue
                 port = port_manager.get_port_by_id(port_id)
                 if getattr(port, 'connections', None):
@@ -154,4 +160,5 @@ class PortSettingsWin(ttk.Frame):
             messagebox.showerror(get_strTab('pset_err_title', self._lang),
                                  '\n'.join(error_lines + ['', get_strTab('pset_err_hint', self._lang)]),
                                  parent=self)
-        return self._need_GUI_reinit
+        # True: caller (_save_cfg) redraws text tags, port names and the settings tabs
+        return bool(self._need_GUI_reinit or need_refresh)

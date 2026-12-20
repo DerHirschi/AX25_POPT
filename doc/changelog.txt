@@ -341,7 +341,8 @@ Optimierung/Änderungen:
 - Port-Einstellungen: Ein Port startet beim Speichern nur noch neu, wenn es nötig ist. Name und
   Monitorfarben gelten sofort; Ports, die Werte live übernehmen können (zuerst Telnet), bleiben
   mit ihren Verbindungen bestehen. Muss ein Port neu starten, werden nur seine eigenen
-  Verbindungen getrennt, nicht mehr die aller Ports.
+  Verbindungen getrennt, nicht mehr die aller Ports. Neuer Name und neue Monitorfarben werden
+  nach dem Speichern sofort angezeigt.
 - CLI-Rechte: Neue CLI-Befehle kommen bei bestehenden Installationen automatisch in die
   gespeicherten Rechtestufen 'basic' und 'extended' (einmal je Version, Hinweis im Log).
   Befehle, die der Sysop dort entfernt hat, bleiben entfernt.
