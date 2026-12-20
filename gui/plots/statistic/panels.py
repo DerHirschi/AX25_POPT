@@ -85,6 +85,8 @@ class ChartPanel(ttk.Frame, _Themed):
                                       tr=tr)
         self.toolbar.pack(side=tk.TOP, anchor=tk.E)
         self._view_key = None               # chart layout of the last draw: zoom is kept while it is the same
+        self._tick_labels = None            # time chart: (axes, x positions, labels) for _place_ticks
+        self.canvas.mpl_connect('resize_event', self._resized)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.result = None
         self.compare = None
@@ -164,6 +166,7 @@ class ChartPanel(ttk.Frame, _Themed):
 
     def draw(self):
         views = self.toolbar.keep_view()            # the user's zoom survives a refresh of the same period
+        self._tick_labels = None
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         self._style(ax)
@@ -291,11 +294,10 @@ class ChartPanel(ttk.Frame, _Themed):
             ax.set_ylim(0, 1)               # only zeros: no axis around 0 with negative values
         if self._opt('events'):
             self._draw_events(ax)
-        labels = fmt.bucket_labels(self._buckets, result.resolution)
-        step = max(1, n // 6, -(-n // self._max_ticks(ax, labels)))
-        ax.set_xticks(xs[::step])
-        ax.set_xticklabels(labels[::step], fontsize=7)
+        self._tick_labels = (ax, list(xs), fmt.bucket_labels(self._buckets, result.resolution))
         ax.set_xlim(-0.5, n - 0.5)
+        self._place_ticks()
+        ax.callbacks.connect('xlim_changed', lambda _ax: self._place_ticks())     # toolbar zoom/pan
         suffix = fmt.axis_unit(unit, self._unit_cfg)
         if suffix:
             ax.set_ylabel(suffix, color=self.fg, fontsize=8)
@@ -307,6 +309,25 @@ class ChartPanel(ttk.Frame, _Themed):
         if self._on_zoom and n > 2:
             self._selector = SpanSelector(ax, self._zoomed, 'horizontal', useblit=False, minspan=1.0,
                                           props={'alpha': 0.2, 'facecolor': self.colors[0]})
+
+    def _place_ticks(self, _event=None):
+        """ x labels of a time chart: as many as fit next to each other in the visible part (after drawing,
+        resizing the window and toolbar zoom/pan) """
+        if not self._tick_labels:
+            return
+        ax, xs, labels = self._tick_labels
+        lo, hi = ax.get_xlim()
+        shown = [i for i, x in enumerate(xs) if lo <= x <= hi] or list(range(len(xs)))
+        first, last, n = shown[0], shown[-1] + 1, len(shown)
+        step = max(1, n // 6, -(-n // self._max_ticks(ax, labels)))
+        ax.set_xticks(xs[first:last:step])
+        ax.set_xticklabels(labels[first:last:step], fontsize=7)
+        ax.set_xlim(lo, hi, emit=False)             # set_xticks may widen the view; no new xlim_changed
+
+    def _resized(self, _event=None):
+        if self._tick_labels:
+            self._place_ticks()
+            self.canvas.draw_idle()
 
     def _max_ticks(self, ax, labels) -> int:
         """ how many x labels fit next to each other (font size 7, about 5 px per character) """

@@ -252,5 +252,28 @@ class TestChartPanelToolbar(_Base):
         panel.dispose()
 
 
+    def test_x_labels_follow_resize_and_zoom(self):
+        """ review R16 nit: the number of x labels follows the chart width and the toolbar zoom """
+        panel = self._panel()
+        panel.result = self._result(168)                # 7 days in hours
+        panel.draw()
+        ax = panel.fig.get_axes()[0]
+
+        def ticks():
+            return [t for t in ax.get_xticks() if ax.get_xlim()[0] <= t <= ax.get_xlim()[1]]
+        panel.fig.set_size_inches(2.0, 2.0)
+        panel._resized()
+        narrow = len(ticks())
+        panel.fig.set_size_inches(9.0, 2.0)
+        panel._resized()
+        wide = len(ticks())
+        self.assertGreater(wide, narrow)
+        ax.set_xlim(100, 112)                           # what a toolbar zoom does
+        zoomed = ticks()
+        self.assertGreaterEqual(len(zoomed), 3)         # labels inside the zoomed part, not 1 or none
+        self.assertTrue(all(100 <= t <= 112 for t in zoomed))
+        panel.update_idletasks()
+        panel.dispose()
+
 if __name__ == '__main__':
     unittest.main()
