@@ -1085,6 +1085,8 @@ Optimierung/Änderungen:
   EAX/DAMA.
 - Handbuch (DE/EN/NL): neue Kapitel „Converse“ (Befehle, Host-Links mit CONV C/H/R/S) und „Logdateien“ (Dateien,
   Aufbau einer Zeile, Stufen, Datenschutz, Einstellungen); Abschnitt „Telnet-Port“ mit drei Bildern.
+- Handbuch (DE/EN/NL) auf 2.127.37: APRS-Monitor mit den Reitern Details und Analyse, Overlay-Symbole, IGate-Regel;
+  Statistik-Bereich Sicherheit mit „Protokoll“; Werkzeugleiste in allen Diagrammfenstern; Konsolenbefehl MESH; Ton ohne GUI.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
