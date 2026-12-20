@@ -11,7 +11,7 @@ import unittest
 from cfg import cfg_transfer, web_cfg
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.popt_config import Main_CFG
-from cfg.schema import TYPES
+from cfg.schema import LOCAL_ONLY_SECTIONS, P, TYPES, remote_write_refused
 from cfg.schema.web import ENTRIES, GROUPS
 from cfg_tmpdir import TmpDataDirMixin
 
@@ -100,6 +100,13 @@ class MainCfgWebTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(again['bbs']['enabled'])
         self.assertEqual(again['bbs']['port'], TEST_PORT)
 
+    def test_local_only_sections_are_config_keys(self):
+        cfg = Main_CFG()
+        for section in ('web', 'security', 'right_level_tab', 'glb_rights', 'db_cfg', 'routing'):
+            with self.subTest(section=section):
+                self.assertIn(section, LOCAL_ONLY_SECTIONS)
+                self.assertIsNotNone(cfg.get_default_CFG_by_key(section))
+
     def test_get_is_a_copy(self):
         cfg = Main_CFG()
         cfg.get_web_cfg()['sys']['enabled'] = True
@@ -186,6 +193,27 @@ class WebSchemaTest(unittest.TestCase):
                     self.assertIsInstance(value, bool)
                 if entry['type'] == 'list':
                     self.assertIsInstance(value, list)
+
+    def test_web_and_security_local_only(self):
+        # KOORDINATION>CONFIG-31: the central list the remote admin (PRP SET_CONFIG) checks
+        for path in ('web', 'web.sys.allow_plain', 'web.bbs.host', ' web.bbs.enabled', 'security',
+                     'security.enabled', 'security.trusted_proxies'):
+            with self.subTest(path=path):
+                self.assertTrue(remote_write_refused(path))
+        for path in ('mh_cfg', 'mcast_cfg.mcast_welcome_cooldown', 'webx', 'security_x.a', ''):
+            with self.subTest(path=path):
+                self.assertEqual(remote_write_refused(path), '')
+        for entry in ENTRIES:
+            self.assertIn(entry['path'].split('.')[0], LOCAL_ONLY_SECTIONS)
+
+    def test_schema_never_remote_in_local_only_section(self):
+        with self.assertRaises(ValueError):
+            P('web.sys.allow_plain', 'web.sys', ('a', 'a'), ('b', 'b'), 'bool', remote=True)
+        with self.assertRaises(ValueError):
+            P('security.enabled', 'security', ('a', 'a'), ('b', 'b'), 'bool', remote=True)
+        with self.assertRaises(ValueError):
+            P('mh_cfg.x', 'mh', ('a', 'a'), ('b', 'b'), 'str', secret=True, remote=True)
+        self.assertTrue(P('mh_cfg.x', 'mh', ('a', 'a'), ('b', 'b'), 'int', remote=True)['remote'])
 
     def test_allow_plain_warns(self):
         sys_help = [e for e in ENTRIES if e['path'] == 'web.sys.allow_plain'][0]['help']

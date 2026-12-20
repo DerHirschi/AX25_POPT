@@ -316,6 +316,18 @@ class StationPortTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(cfg2.get_stat_CFG_fm_call('TEST1'), st)
         self.assertEqual(cfg2.get_stat_CFG_keys(), ['TEST1'])
 
+    def test_station_call_must_be_a_safe_dirname(self):
+        # PRP>CONFIG-2: the call becomes data/userdata/<CALL>/: no path parts, nothing hidden
+        cfg = Main_CFG()
+        for call in ('../MD1ABC', 'MD1/ABC', '.MD1', '-MD1', 'MD1 ABC', 'A' * 13, '', None, 5):
+            with self.subTest(call=call):
+                self.assertFalse(cfg.set_stat_CFG_fm_conf(station(call)))
+        self.assertEqual(cfg.get_stat_CFG_keys(), [])
+        self.assertFalse(os.path.exists('data/MD1ABC'))
+        self.assertFalse(os.path.exists('data/userdata/.MD1'))
+        self.assertTrue(cfg.set_stat_CFG_fm_conf(station('MD1ABC-15')))
+        self.assertEqual(cfg.get_stat_CFG_keys(), ['MD1ABC-15'])
+
     def test_old_station_file_gets_new_keys_and_loses_unknown(self):
         os.makedirs('data/userdata/TEST1')
         old = {'stat_parm_Call': 'TEST1', 'stat_parm_Name': 'Name', 'gone_key': 1}

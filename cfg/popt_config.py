@@ -13,7 +13,7 @@ from core.security.config import getNew_security_cfg, normalize_security_cfg, SE
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
-    save_station_CFG_to_file, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
+    save_station_CFG_to_file, is_safe_call_dirname, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
@@ -999,8 +999,8 @@ class Main_CFG:
         if not conf:
             return False
         stat_call = conf.get('stat_parm_Call', '')
-        if not stat_call:
-            return False
+        if not is_safe_call_dirname(stat_call):
+            return False        # the call becomes a directory name: nothing outside data/userdata/
         self._config['stat_cfgs'][stat_call] = dict(conf)
         save_station_CFG_to_file(dict(conf))
         return True
