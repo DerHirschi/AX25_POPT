@@ -114,6 +114,10 @@ Neu:
 - Statistikfenster: neuer Bereich „Dateiübertragung“: Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP,
   DIDADIT …) und Richtung, fertig/abgebrochen/Fehler, Bytes, je Stunde und seit Start, dazu die Gründe für
   Abbrüche und Ablehnungen. Keine Dateinamen. Zählt, sobald die Dateiübertragung ihr Ende meldet.
+- Statistikfenster: neuer Bereich „Mailbox-Forward“ je Partner-BBS: Mails gesendet und empfangen (PN,
+  Bulletins), NO, REJ, Hold, Fehler, Sitzungen, Abbrüche, Bytes, Warteschlange und ob gerade ein Forward
+  läuft. Zählt seit dem letzten Zurücksetzen der Forward-Statistik. Verlauf je Stunde, Forward-Art (FBB oder
+  W0RLI), NO und fehlgeschlagene Verbindungen, sobald die Mailbox sie zählt.
 - Statistikfenster: neuer Bereich „TNC-Emulator“ für TNC2-EMU-Ports: Client verbunden, Modus, belegte Kanäle,
   Frames und Bytes zum/vom Client, verworfene und abgewiesene. Verlauf je Stunde, sobald der Port Stundenzähler
   führt. Nichts vom Client selbst (keine Adresse).

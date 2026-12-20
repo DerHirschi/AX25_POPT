@@ -210,6 +210,28 @@ Anbieter 'meshtastic' (core/statistics/mesh_provider.py, order 45)
   rx_text (aus dem Ring, sonst „seit Start“). Ansichten: Nachrichten, Knoten.
   public = False (Knotentabelle mit Rufzeichen und Knoten-IDs).
 
+Anbieter 'bbs' (core/statistics/bbs_provider.py, order 35)
+  Mail-Forward je Partner-BBS (DEV-BBS, bbs/bbs_main.BBS), über deren
+  öffentliche Getter:
+    get_bbsQ_vars()      {Partner: {bbs_fwd_statistic, bbs_fwd_q,
+                         bbs_fwd_error_c}}; bbs_fwd_statistic ist der Zähler
+                         seit dem letzten Zurücksetzen (in der Konfig, übersteht
+                         einen Neustart; cfg/default_config.getNew_fwdStatistic_cfg)
+    get_fwdCfg(Partner)  optional 'fwd_mode' auto/fbb/w0rli
+    get_fwd_connections() laufende Forward-Sitzungen (get_dest_bbs_call())
+    bbs.fwd_hourly       optional HourlyCounters, von set_bbs_statistic mit
+                         '<Schlüssel>:<Partner>' gefüllt (Zählpatch DEV-BBS)
+  Neue Zähler aus dem Zählpatch, alle optional: mail_rx_no/mail_tx_no (NO
+  gegeben/erhalten), connect_fail (keine Verbindung zustande), sessions_fbb,
+  sessions_w0rli (Forward-Art je Sitzung). Abbrüche = connect_e (Sitzung mit
+  Fehler beendet).
+  Metriken (Stunde/Tag, Entität partner): mails_tx, mails_rx (PN + Bulletin),
+  no, rej, hold, errors (je Summe beider Richtungen), sessions, aborts,
+  connect_fail, bytes_tx, bytes_rx. Tabellen (nur jetzt, seit Zurücksetzen):
+  mails, links (Forward-Art, Zustand als 'key', Warteschlange, Sitzungen,
+  Abbrüche, Verbindungsfehler, Bytes). KPIs partners, queued, active, mails,
+  aborts (Ring, sonst „seit Zurücksetzen“). public = False.
+
 Anbieter 'tnc_emu' (core/statistics/tnc_provider.py, order 48)
   Clients, Kanäle und Frames der TNC2-EMU-Ports (DEV-TNC,
   ax25/ax25_ports/ax25Port_TNC2EMU.TNC2EMUPort, port_kind 'TNC2-EMU'). Liest
