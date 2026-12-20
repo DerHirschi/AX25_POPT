@@ -188,31 +188,52 @@ def _time_of(entry, paths):
     return None
 
 
-def newest_by(*paths):
-    """ Merge rule for tables {key: entry}: per key the entry with the newer time at one of the
-    paths wins (first path found). Without a comparable time the runtime file wins. """
+def _newer(t_old, t_cur) -> bool:
+    """ True only if both are datetimes and t_old is later (APRS>CONFIG-4) """
+    return (isinstance(t_old, datetime.datetime) and isinstance(t_cur, datetime.datetime)
+            and t_old > t_cur)
+
+
+def newest_by(*paths, time_fn=None):
+    """ Merge rule for tables {key: entry}: per key the whole entry with the newer time wins
+    (time at the first of the paths found, or time_fn(entry)); entries are never mixed.
+    Without two comparable datetimes the runtime file wins. Keys of one side only are kept. """
+    get_time = time_fn or (lambda entry: _time_of(entry, paths))
+
     def merge(current, old):
         if not isinstance(current, dict) or not isinstance(old, dict):
-            return _merge_value(current, old)
+            return current
         merged = dict(old)
         for key, entry in current.items():
-            if key in old:
-                t_cur, t_old = _time_of(entry, paths), _time_of(old[key], paths)
-                try:
-                    old_newer = t_old is not None and (t_cur is None or t_old > t_cur)
-                except TypeError:
-                    old_newer = False
-                if old_newer:
-                    continue
+            if key in old and _newer(get_time(old[key]), get_time(entry)):
+                continue
             merged[key] = entry
         return merged
     return merge
 
 
-# stored key -> merge(current, old) for tables whose entries must not be mixed field by field
+def union_runtime_wins(current, old):
+    """ Merge rule: dict union, the runtime file wins on equal keys (no recursion) """
+    if not isinstance(current, dict) or not isinstance(old, dict):
+        return current
+    merged = dict(old)
+    merged.update(current)
+    return merged
+
+
+def _last_rx_time(packets):
+    try:
+        return packets[-1].get('rx_time')
+    except (IndexError, AttributeError, TypeError):
+        return None
+
+
+# stored key -> merge(current, old); rules of DEV-APRS (APRS>CONFIG-4). Other keys: _merge_value.
 MERGE_RULES = {
     'aprs_node_tab': newest_by(('rx_time',)),
-    'aprs_IGate_tab': newest_by(('rx_time',), ('last', 'rx_time')),
+    'aprs_IGate_tab': newest_by(('last', 'rx_time')),
+    'be_tracer_traced_packets': newest_by(time_fn=_last_rx_time),   # deque per path
+    'be_tracer_alarm_hist': union_runtime_wins,
 }
 
 

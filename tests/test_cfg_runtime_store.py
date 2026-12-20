@@ -222,7 +222,9 @@ class MoveKeysTest(TmpDataDirMixin, unittest.TestCase):
             'aprs_IGate_tab': {'MD5ABC': {'last': {'rx_time': day}, 'v': 'runtime'}},
             'aprs_msg_pool': {'message': [{'id': 1}, {'id': 2}], 'bulletin': []},
             'aprs_msg_ack_c': 7,
-            'be_tracer_traced_packets': {'k': deque([1, 2], maxlen=3)},
+            'be_tracer_traced_packets': {'k': deque([{'rx_time': day}], maxlen=3),
+                                         'm': deque([{'rx_time': day}])},
+            'be_tracer_alarm_hist': {'a': {'v': 'runtime', 'x': 1}},
         })
         store.save_now()
         store.load()
@@ -233,10 +235,15 @@ class MoveKeysTest(TmpDataDirMixin, unittest.TestCase):
             'aprs_IGate_tab': {'MD5ABC': {'last': {'rx_time': day + datetime.timedelta(days=1)}, 'v': 'old'}},
             'aprs_ais': {'aprs_msg_pool': {'message': [{'id': 2}, {'id': 3}], 'bulletin': [{'id': 9}]},
                          'aprs_msg_ack_c': 12,
-                         'be_tracer_traced_packets': {'k': deque([2, 3, 4], maxlen=3), 'n': deque([5])}},
+                         'be_tracer_traced_packets': {
+                             'k': deque([{'rx_time': day + datetime.timedelta(days=2)}], maxlen=3),
+                             'm': deque([{'rx_time': day - datetime.timedelta(days=2)}]),
+                             'n': deque([{'rx_time': day}])},
+                         'be_tracer_alarm_hist': {'a': {'v': 'old', 'y': 2}, 'b': {'v': 'old'}}},
         }
         keys = (('aprs_node_tab',), ('aprs_IGate_tab',), ('aprs_ais', 'aprs_msg_pool'),
-                ('aprs_ais', 'aprs_msg_ack_c'), ('aprs_ais', 'be_tracer_traced_packets'))
+                ('aprs_ais', 'aprs_msg_ack_c'), ('aprs_ais', 'be_tracer_traced_packets'),
+                ('aprs_ais', 'be_tracer_alarm_hist'))
         move_keys(config, store, keys)
         data = read_pickle(store.path)
         nodes = data['aprs_node_tab']
@@ -246,13 +253,18 @@ class MoveKeysTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(data['aprs_msg_pool'], {'message': [{'id': 1}, {'id': 2}, {'id': 3}],
                                                  'bulletin': [{'id': 9}]})
         self.assertEqual(data['aprs_msg_ack_c'], 12)
-        self.assertEqual(list(data['be_tracer_traced_packets']['k']), [2, 3, 4])   # maxlen kept
-        self.assertEqual(list(data['be_tracer_traced_packets']['n']), [5])
+        tracer = data['be_tracer_traced_packets']
+        self.assertEqual(tracer['k'][-1]['rx_time'], day + datetime.timedelta(days=2))   # old newer
+        self.assertEqual(tracer['k'].maxlen, 3)
+        self.assertEqual(tracer['m'][-1]['rx_time'], day)                                # runtime newer
+        self.assertIn('n', tracer)
+        self.assertEqual(data['be_tracer_alarm_hist'], {'a': {'v': 'runtime', 'x': 1}, 'b': {'v': 'old'}})
 
     def test_merge_without_time_runtime_wins(self):
         merge = runtime_store.MERGE_RULES['aprs_node_tab']
-        self.assertEqual(merge({'A': {'v': 1}}, {'A': {'v': 2, 'rx_time': None}, 'B': {'v': 3}}),
-                         {'A': {'v': 1}, 'B': {'v': 3}})
+        now = datetime.datetime(2026, 12, 1)
+        self.assertEqual(merge({'A': {'v': 1}}, {'A': {'v': 2, 'rx_time': now}, 'B': {'v': 3}}),
+                         {'A': {'v': 1}, 'B': {'v': 3}})        # runtime without time: runtime wins
         self.assertEqual(merge({'A': {'rx_time': 'x'}}, {'A': {'rx_time': 5}}), {'A': {'rx_time': 'x'}})
 
     def test_crash_before_main_saved_is_idempotent(self):
