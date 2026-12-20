@@ -179,6 +179,24 @@ class TestFrontend(_Base):
         with patch.object(DefaultCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
             self.assertFalse(d._sysop_login())     # the routing right alone is no converse operator
 
+    def test_blocked_station_never_logged_in(self):
+        """ CLI>CONVERSE-10 (2): _s0 removed a blocked station before the login, which came after it """
+        conn, sent = make_conn(5, 'MD9BAD')
+        conn.is_incoming_conn = True
+        handler = conn.own_port.popt_handler
+        handler.get_loConverse.return_value = self.lc
+        handler.get_routing_engine.return_value = None
+        handler.userDB.get_entry.return_value = None
+        before = len(self.lc.user_rows())
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
+                patch('UserDB.rights_manager.PRPRightsManager.is_blocked', return_value=True), \
+                patch.object(self.lc, 'accept_host_link', side_effect=AssertionError('no host link')):
+            cli = ConverseCLI(conn)
+        self.assertEqual(len(self.lc.user_rows()), before)
+        self.assertNotIn('MD9BAD', [r['call'].upper() for r in self.lc.user_rows()])
+        self.assertEqual(cli._crone_state_index, 100)                   # disconnect
+        self.assertNotIn('joined', text(self.sent_a))
+
     def test_text_bridge(self):
         """ Bridge API for DEV-Meshtastic: a user without AX.25 connection """
         got = []

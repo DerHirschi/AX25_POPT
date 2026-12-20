@@ -23,8 +23,11 @@ class ConverseCLI(DefaultCLI):
         self._current_channel_id      = 0  # Standardkanal
         ##########
         self._prev_cli = connection.cli
+        # A blocked station (L12) never gets into the converse, not as user and not as host link:
+        # _s0 disconnects it; checked before the login (review hint CLI>CONVERSE-10)
+        self._blocked = self.is_blocked_incoming()
         # A configured host partner (Ping-Pong link) gets the link CLI instead: no C-text, no login
-        if self._converse.accept_host_link(connection):
+        if not self._blocked and self._converse.accept_host_link(connection):
             self._left = True
             return
         self._connection.cli_type = str(self.cli_name)
@@ -32,7 +35,8 @@ class ConverseCLI(DefaultCLI):
 
         # C-Text
         self._s0()
-        self._add_to_converse()
+        if not self._blocked:
+            self._add_to_converse()
 
     def init(self):
         """ Input is resolved by the converse engine (TNN names and abbreviations).
@@ -130,7 +134,8 @@ class ConverseCLI(DefaultCLI):
     def _s0(self):  # C-Text
         # ====== Blocked station: out of the converse, state 5 (no input runs), disconnect
         # (L12, review R19 MUSS 2)
-        if self.is_blocked_incoming():
+        if getattr(self, '_blocked', False) or self.is_blocked_incoming():
+            self._blocked = True
             self.change_cli_state(5)
             self._remove_fm_converse()
             self._crone_state_index = 100  # Quit State
