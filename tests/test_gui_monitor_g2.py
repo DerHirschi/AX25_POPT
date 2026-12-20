@@ -87,6 +87,23 @@ class TestMonitorTree(TkCase):
                                                          frame(port=0)])
         self.assertEqual(self.calls_in_tree(tree), ['MD2TES'])
 
+    def test_eax_frame_shows_the_modulo_128_reading(self):
+        fake, tree, _q = self.fake_tree_frame()
+        eax = frame(fm='MD2TES')
+        eax.update(ctl_flag='I', ctl_nr=2, ctl_ns=1, ctl_pf=False, payload=b'ab',
+                   eax=dict(mon_str='I', ctl_hex='0x0', nr=100, ns=99, pf=True, pid_hex='0xf0', pid_flag='Text',
+                            payload=b'abc', payload_len=3, netrom_cfg={}))
+        plain = frame(fm='MD1TES')
+        plain.update(ctl_flag='RR', ctl_nr=3, ctl_ns=-1)
+        MonitorTreeFrame.monitor_tree_update_task(fake, [plain, eax])
+        rows = {tree.item(i, 'values')[2]: tree.item(i, 'values') for i in tree.get_children()}
+        self.assertEqual(rows['MD2TES'][5], 'I [EAX]')
+        self.assertEqual(rows['MD2TES'][7], '100/99')
+        self.assertEqual(rows['MD2TES'][8][-1], '+')                 # P/F of the modulo-128 reading
+        self.assertEqual((rows['MD2TES'][9], rows['MD2TES'][10]), ('3', 'abc'))
+        self.assertEqual((rows['MD1TES'][5], rows['MD1TES'][7]), ('RR', '3/'))
+        self.assertEqual(eax['ctl_nr'], 2)                          # the frame itself is unchanged
+
     def test_m2_rebuild_skips_ports_switched_off(self):
         fake, tree, queued = self.fake_tree_frame(ports_on={0: True, 1: False})
         fake.mon_pack_buff = [frame(port=0), frame(port=1, fm='MD2TES'), frame(port=7, fm='MD3TES'),
@@ -207,19 +224,89 @@ class TestDualPortLimits(TkCase):
         self.assertEqual(port.dualPort_monitor_buf, [])
         self.assertEqual(fake._port_mon_buf, list(range(20, 50)))
 
+    @staticmethod
+    def _tab(port, buf=None):
+        from gui import guiDualPortMon as dp
+        fake = SimpleNamespace(_port=port, _port_mon_buf=list(buf or []), _restore=[],
+                               _primPort_text=mock.MagicMock(), _secPort_text=mock.MagicMock())
+        fake._takes = lambda: dp.DP_MonitorTab._takes(fake)
+        return dp, fake
+
+    @staticmethod
+    def _port(calls, entries):
+        return SimpleNamespace(port_id=7, check_dualPort=lambda: True, dualPort_monitor_buf=['never touched'],
+                               dualPort_monitor_take=lambda: calls.append('take') or list(entries),
+                               dualPort_monitor_clear=lambda: calls.append('clear'))
+
     def test_m6_takes_from_a_locked_port_buffer(self):
         # port group D1-5 (DEV-AX25): take()/clear() instead of re-assigning the port's list
-        from gui import guiDualPortMon as dp
         calls = []
-        port = SimpleNamespace(check_dualPort=lambda: True, dualPort_monitor_buf=['never touched'],
-                               dualPort_monitor_take=lambda: calls.append('take') or [1, 2, 3],
-                               dualPort_monitor_clear=lambda: calls.append('clear'))
-        fake = SimpleNamespace(_port=port, _port_mon_buf=[0])
+        port = self._port(calls, [1, 2, 3])
+        dp, fake = self._tab(port, [0])
         self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [1, 2, 3])
         self.assertEqual(fake._port_mon_buf, [0, 1, 2, 3])
         dp.DP_MonitorTab.close_tab(fake)
         self.assertEqual(port.dualPort_monitor_buf, ['never touched'])
         self.assertEqual(calls, ['take'])
+        dp._HISTORY.clear()
+
+    def test_history_comes_back_after_reopening(self):
+        # KOORDINATION>GUI-67: closing and opening the monitor again keeps what was shown
+        calls = []
+        port = self._port(calls, ['b'])
+        dp, first = self._tab(port, ['a'])
+        dp.DP_MonitorTab.close_tab(first)
+        self.assertEqual(list(dp._HISTORY), [7])
+        _dp, second = self._tab(port)
+        second._restore = dp.take_history(port)
+        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['a', 'b'])
+        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['b'])        # the history only once
+        self.assertEqual(second._port_mon_buf, ['a', 'b', 'b'])
+        dp._HISTORY.clear()
+
+    def test_history_not_for_a_new_port_with_the_same_number(self):
+        # review R17: a port created anew (reinit, new config) under the same number starts empty
+        calls = []
+        old_port = self._port(calls, [])
+        dp, tab = self._tab(old_port, ['a'])
+        dp.DP_MonitorTab.close_tab(tab)
+        new_port = self._port(calls, [])
+        self.assertEqual(dp.take_history(new_port), [])
+        self.assertEqual(dp._HISTORY, {})                     # dropped, not kept for later
+        dp.keep_history(old_port, ['a'])
+        self.assertEqual(dp.take_history(old_port), ['a'])
+        self.assertEqual(dp.take_history(old_port), [])       # once
+
+    def test_history_without_weak_references(self):
+        from gui import guiDualPortMon as dp
+
+        class Slotted:
+            __slots__ = ('port_id',)
+
+            def __init__(self):
+                self.port_id = 3
+        port = Slotted()
+        dp.keep_history(port, ['x'])
+        self.assertEqual(dp.take_history(Slotted()), [])
+        dp.keep_history(port, ['x'])
+        self.assertEqual(dp.take_history(port), ['x'])
+
+    def test_clear_empties_port_and_history(self):
+        calls = []
+        port = self._port(calls, [])
+        dp, fake = self._tab(port, ['x'])
+        dp.keep_history(port, ['old'])
+        fake._restore = ['old']
+        dp.DP_MonitorTab.del_mon_buf(fake)
+        self.assertEqual(calls, ['clear'])
+        self.assertEqual((fake._port_mon_buf, fake._restore, dp._HISTORY), ([], [], {}))
+        self.assertEqual(port.dualPort_monitor_buf, ['never touched'])
+
+    def test_clear_on_an_old_port_resets_its_list(self):
+        port = SimpleNamespace(port_id=8, check_dualPort=lambda: True, dualPort_monitor_buf=[1, 2])
+        dp, fake = self._tab(port, ['x'])
+        dp.DP_MonitorTab.del_mon_buf(fake)
+        self.assertEqual((port.dualPort_monitor_buf, fake._port_mon_buf), ([], []))
 
 
 class TestMhCompare(unittest.TestCase):

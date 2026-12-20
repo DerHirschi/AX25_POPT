@@ -27,6 +27,7 @@ class TestMonitorTreeUpdatesQueued(unittest.TestCase):
         self.mon._quit = False
         self.mon._withdrawn = False
         self.mon._10_sec_task_timer = float('inf')
+        self.mon._1_sec_task_timer = float('inf')
         self.mon._map_widget = None
         self.mon._igate_mon_cl = _Tab()
         self.mon._digi_mon_cl = _Tab()

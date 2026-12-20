@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timedelta
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
 from cfg.logger_config import logger
@@ -9,6 +10,41 @@ from cfg.logger_config import logger
 # never in the comment.
 _WX_FIX_HUM   = re.compile(r'(?<=\d)h100(?=b\d)')
 _WX_FIX_PRESS = re.compile(r'(?<=\d)b(9\d{3})(?!\d)')
+
+WX_KEEP_DAYS_DEFAULT = 365      # PRIO 23 F2; 0 = keep forever
+
+
+def wx_keep_days(aprs_cfg=None) -> int:
+    """ Days a WX packet stays in the DB (POPT_CFG aprs_ais 'aprs_wx_keep_days'); 0 = forever """
+    if aprs_cfg is None:
+        from cfg.popt_config import POPT_CFG
+        aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
+    try:
+        days = int(aprs_cfg.get('aprs_wx_keep_days', WX_KEEP_DAYS_DEFAULT))
+    except (AttributeError, TypeError, ValueError):
+        return WX_KEEP_DAYS_DEFAULT
+    return max(0, days)
+
+
+def wx_purge_cutoff(keep_days: int, now: datetime = None):
+    """ Oldest rx_time that is kept; None = delete nothing (keep_days 0) """
+    if keep_days <= 0:
+        return None
+    return (now or datetime.now()) - timedelta(days=keep_days)
+
+
+def wx_purge_old(db, keep_days: int = None, now: datetime = None, should_stop=None) -> int:
+    """ Delete WX packets older than the retention (nightly job, never the Tk thread).
+    db: SQL DB with aprsWX_delete_older (DEV-DB, batch-wise); returns the number of rows deleted. """
+    if keep_days is None:
+        keep_days = wx_keep_days()
+    cutoff = wx_purge_cutoff(keep_days, now)
+    if cutoff is None or not hasattr(db, 'aprsWX_delete_older'):
+        return 0
+    deleted = db.aprsWX_delete_older(cutoff, should_stop=should_stop) or 0
+    if deleted:
+        logger.debug(f"APRS-WX: {deleted} packets older than {keep_days} days deleted")   # DB-Nightjob logs INFO
+    return deleted
 
 
 class APRSwx:

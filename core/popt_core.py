@@ -1,4 +1,5 @@
 from datetime import datetime
+import os
 import threading
 import time
 
@@ -9,6 +10,7 @@ from core.routing.engine import RoutingEngine
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_old_logs
 from core.connection_manager import ConnectionManager
+from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
 from core.core_api import CoreAPI
 from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
@@ -19,8 +21,9 @@ from core.shutdown_steps import ShutdownCoordinator
 from core.thread_manager import ThreadManager
 from poptGPIO.poptGPIO_main import poptGPIO_main
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
-from sound.popt_sound import SOUND
+from sound.null_sound import NullSound
 from sql_db.db_main import SQL_Database
+from core.db_nightjob import DbNightJob
 from UserDB.UserDBmain import USER_DB
 from ax25.ax25_util.ax25Statistics import MH
 from ax25aprs.aprs_station import APRSmain
@@ -31,7 +34,24 @@ from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
 from core.statistics.hub import StatisticsHub
+from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path
+
+
+def _load_sound(gui_app: bool):
+    """
+    Sound module for the core (PRIO 26, S3): the real one only with GUI, loaded late.
+    Without GUI, or when loading fails, a silent NullSound - the core never depends on it.
+    """
+    if not gui_app:
+        logger.info("PH: Sound off (no GUI)")
+        return NullSound()
+    try:
+        from sound.popt_sound import SOUND
+    except Exception:
+        logger.warning("PH: Sound module not loaded, sound off", exc_info=True)
+        return NullSound()
+    return SOUND
 
 # Monitor buffers are only drained by a consumer (GUI, remote monitor):
 # limit them, so the core runs without GUI for a long time (newest frames are kept)
@@ -41,6 +61,9 @@ MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped m
 
 
 class PoPTCore(object):
+    _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
+    _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
+
     def __init__(self, gui_app=True, start_blocked=False):
         """
         gui_app: True = the GUI drives the core tasker and unblocks the ports.
@@ -80,6 +103,10 @@ class PoPTCore(object):
         self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
         # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
         self._shutdown                  = ShutdownCoordinator()
+        # Nightly APRS-WX retention, DB backup/quick_check (data plan S4, PRIO 23 F2), worker thread
+        self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False),
+                                                     get_db=self.get_database)
+        self._shutdown.register(self._db_nightjob.shutdown_step)
         #######################################################
         # Init UserDB
         self._userDB        = USER_DB
@@ -88,7 +115,7 @@ class PoPTCore(object):
         self._mh            = MH(self)
         self._mh.set_DB(self._db)
         #######################################################
-        self._sound             = SOUND
+        self._sound             = _load_sound(self._gui_app)
         self._thread_manager    = ThreadManager(self)   # Thread GC
         self.port_manager       = PortManager(self)
         # Central API: before the ports, they report through it (sysmsg_to_gui)
@@ -110,11 +137,17 @@ class PoPTCore(object):
         install_security(self._security)
         self._security.start()
         #######################################################
+        # Managed programs (Direwolf ...) - before the ports: a KISSTCP port waits for its instance
+        logger.info("PH: External programs Init")
+        self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
+        #######################################################
         # Init Ports/Devices with Config and running as Thread
         logger.info(f"PH: Port Init Max-Ports {MAX_PORTS}")
         for port_id in range(MAX_PORTS):  # Max Ports
             self.port_manager.init_port(port_id=port_id)
         logger.info(f"PH: Port Init complete...")
+        # Direwolf-Ports: reinit a port when its instance comes back (after the port init)
+        self._ext_relink = start_port_relink(self._ext_process, self)
 
         #######################################################
         # Dual Port Init
@@ -140,6 +173,18 @@ class PoPTCore(object):
             self._gpio = poptGPIO_main(self)
         except IOError as e:
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
+
+        #######################################################
+        # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire
+        # (review DEV-Core: an error here must not stop the core start; then no sensors)
+        try:
+            self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path),
+                                          history_path=os.path.join(CFG_data_path, 'automation',
+                                                                    'sensor_history.json'))
+            self._sensors.start()
+        except Exception as ex:
+            logger.error(f"PH: Sensors Init: {ex}")
+            self._sensors = None
 
         #######################################################
         # Core Tasker
@@ -194,6 +239,10 @@ class PoPTCore(object):
         logger.info("PH: Closing APRS-Client")
         self.api.sysmsg_to_gui("Closing APRS-Client")
         self._close_aprs_ais()
+        # Sensors (reads the GPIO snapshot: stop before GPIO)
+        sensors = getattr(self, '_sensors', None)
+        if sensors is not None:
+            sensors.stop()
         # GPIO
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
@@ -204,6 +253,8 @@ class PoPTCore(object):
         self.pipe_manager.close_all_pipes()
         # Ports
         self.port_manager.close_all_ports()
+        # Managed programs after the ports (KISS ports end cleanly first); only own ones (P-15)
+        shutdown_ext_process(getattr(self, '_ext_process', None), relinker=getattr(self, '_ext_relink', None))
         # Security (after the ports: saves bans and statistics)
         logger.info("PH: Closing Security")
         self._security.stop()
@@ -390,12 +441,29 @@ class PoPTCore(object):
             MON_DECODER.feed(ax25frame_conf)
         except Exception as e:
             logger.warning(f"PRP-Mon decoder: {e}")
-        # GUI Monitor
-        self._monitor_buffer.buffer_write(dict(ax25frame_conf))
+        # GUI Monitor: without GUI nobody reads it (it would only fill up and report drops every minute)
+        if self._gui_app or self._gui is not None:
+            self._monitor_buffer.buffer_write(dict(ax25frame_conf))
         # PRP Monitor
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
         self._cliMon_manager.add_mon_to_buffer(dict(ax25frame_conf))
+        # App monitors (TNC2-EMU): must not block, errors stay here
+        for fnc in self._mon_listeners:
+            try:
+                fnc(dict(ax25frame_conf))
+            except Exception as e:
+                logger.error(f"Monitor listener {fnc!r}: {e!r}")
+
+    def add_monitor_listener(self, fnc):
+        """ fnc(ax25frame_conf) for every monitored frame (port threads; must never block). """
+        with self._mon_listeners_lock:
+            if fnc not in self._mon_listeners:
+                self._mon_listeners = tuple(self._mon_listeners) + (fnc,)     # new tuple: readers need no lock
+
+    def remove_monitor_listener(self, fnc):
+        with self._mon_listeners_lock:
+            self._mon_listeners = tuple(f for f in self._mon_listeners if f != fnc)
 
     def get_monitor_data(self):
         data = self._monitor_buffer.buffer_read_n(MON_BATCH_TO_PROCESS)
@@ -445,6 +513,14 @@ class PoPTCore(object):
             dropped = buf.get_dropped(reset=True)
             if dropped:
                 logger.warning(f"PH: {name} buffer full (max {buf.maxlen}), {dropped} frames dropped")
+
+    def db_nightjob_task(self):
+        """ 30 Sec Task: starts the nightly DB backup/check when due (worker thread) """
+        self._db_nightjob.task()
+
+    def get_db_nightjob(self):
+        """ get_status(), add_listener(cb) - see core/db_nightjob.py """
+        return self._db_nightjob
 
     def get_shutdown_coordinator(self):
         """ register(ShutdownStep), add_listener(cb) - see core/shutdown_steps.py """
@@ -516,6 +592,9 @@ class PoPTCore(object):
     def get_GPIO(self):
         return self._gpio
 
+    def get_sensors(self):
+        return self._sensors
+
     def get_loConverse(self):
         return self._local_conv_obj
 
@@ -529,6 +608,10 @@ class PoPTCore(object):
 
     def get_security(self):
         return self._security
+
+    def get_ext_process(self):
+        """ ExtProcessManager (core/ext_process): snapshot(), get_log(), start/stop/restart by name """
+        return getattr(self, '_ext_process', None)
 
     def get_routing_engine(self):
         return self._routing_engine

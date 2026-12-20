@@ -1,0 +1,6 @@
+# PoPT converse help (help, en) - /help in the converse, lines <= 79 chars
+@short help: all commands or one in detail
+@syntax /help [command]
+Without a word: all commands with a short description. With a command:
+its help, e.g. /help join. Commands may be abbreviated (/j = /join).
+Text without / at the start goes to the current channel.

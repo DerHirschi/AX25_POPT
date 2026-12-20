@@ -47,6 +47,14 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self._links     = {}    # link_id -> HostLink
         self._remote    = {}    # (link_id, name, host) -> RemoteUser
         self._dests     = {}    # host name -> Destination
+        # callable -> configured partners (LocalConverse.link_rows), for the /links table; None: none.
+        # Called under the engine lock: lock order engine -> facade (_plock). The facade must
+        # never call the engine while holding its own lock, or the two can deadlock.
+        self.partner_rows = None
+        # callable() -> (ok, text): /restart of a sysop (LocalConverse.restart_links); None: no links
+        self.restart_hook = None
+        # callable(arg, user) -> str: /help from help files (LocalConverse); '' or None: built-in list
+        self.help_provider = None
         self._closed    = False
         self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0}
 
@@ -287,6 +295,13 @@ class ConverseEngine(ConverseCommands, ConverseHost):
 
     ##########################################################
     # Output
+    def online_text(self, sysop: bool = False) -> str:
+        """ The /who list for someone outside the converse (TNN 'CONVERS O' at the node prompt):
+        hidden (+s, +i) channels only for a sysop """
+        with self._lock:
+            viewer = LocalUser(None, '', '', self.hostname, None, 'UTF-8', sysop, self._clock())
+            return self._list_text(viewer)
+
     def _emit(self, user, text: str):
         self._out.append((user, text))
 

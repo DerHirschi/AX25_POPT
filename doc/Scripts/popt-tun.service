@@ -1,0 +1,30 @@
+# Example systemd unit: TUN device for IP over NET/ROM (KERNELIF), created at boot for the PoPT user.
+#
+# PoPT does not need root for TUN: it attaches to a persistent device that belongs to its user
+# (core/routing/ip/ip_kernel.py). The device is gone after a reboot; this oneshot unit creates it again,
+# as root, before popt.service starts. PoPT itself keeps running without root and without CAP_NET_ADMIN.
+#
+# Adjust: device name (popt0), user (popt), address and prefix (example 192.0.2.1/24), then:
+#   sudo cp popt-tun.service /etc/systemd/system/popt-tun.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable popt-tun.service
+# and enable "Wants=popt-tun.service" / "After=popt-tun.service" in popt.service.
+# MTU 236 = NET/ROM MTU (avoids IP fragmentation by PoPT).
+
+[Unit]
+Description=TUN device popt0 for PoPT (IP over NET/ROM)
+Before=popt.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# remove a leftover device first ('-' = an error is fine), so the unit also works after a stop/start
+ExecStartPre=-/usr/sbin/ip link delete popt0
+ExecStart=/usr/sbin/ip tuntap add dev popt0 mode tun user popt
+ExecStart=/usr/sbin/ip addr add 192.0.2.1/24 dev popt0
+ExecStart=/usr/sbin/ip link set popt0 mtu 236 up
+ExecStop=/usr/sbin/ip link delete popt0
+
+[Install]
+WantedBy=multi-user.target

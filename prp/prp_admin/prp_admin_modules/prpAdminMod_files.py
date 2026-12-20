@@ -1,6 +1,7 @@
 import os
 import json
 import base64
+import fnmatch
 import zlib
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.constant import CFG_data_path
@@ -11,6 +12,18 @@ logger = PRP_ADMIN_LOG
 CHUNK_SIZE = 2000
 LIST_MAX_ENTRIES = 200      # mehr Einträge kosten auf 1200 Bd Minuten; Rest wird als 'truncated' gemeldet
 RANGE_MAX = 16 * 1024       # v2: max. Bytes pro Bereichs-Request (geht in Teilen, abbrechbar)
+
+# R17 Nachprüfung P2-M1: never readable remotely, even after login (checked for every path part, case
+# ignored, also for the target of a symlink): the user DB (passwords), pickled configs (*.popt, bypass the
+# masking of GET_CONFIG), keys, locks, backups and the security store. Not shown in the file list either.
+DENIED_NAMES = (
+    'userdb*', 'popt_cfg*', '*.popt', '*.key', '*.pem', '*.lock', '*.bak', '*backup*', '*.tmp', 'security',
+)
+
+
+def is_denied(rel_path) -> bool:
+    parts = [p for p in str(rel_path).replace('\\', '/').lower().split('/') if p not in ('', '.')]
+    return any(fnmatch.fnmatchcase(part, pat) for part in parts for pat in DENIED_NAMES)
 
 
 class AdminFileModule(PRPAdminModuleBase):
@@ -23,6 +36,10 @@ class AdminFileModule(PRPAdminModuleBase):
         if not self.has_admin_rights:
             self.send_nack()
             return b""
+        # P2-M1: files only after PRP login (sender calls are not authenticated in AX.25)
+        refusal = self.login_refusal()
+        if refusal:
+            return refusal
         try:
             req = json.loads(payload.decode('utf-8'))
             op = req.get('op', 'info')
@@ -62,6 +79,10 @@ class AdminFileModule(PRPAdminModuleBase):
         full_path = os.path.realpath(os.path.join(data_root, norm))
         if full_path != data_root and not full_path.startswith(data_root + os.sep):
             return None
+        # gesperrte Namen: angefragter Pfad und (bei Symlinks) das Ziel
+        if is_denied(norm) or is_denied(os.path.relpath(full_path, data_root)):
+            logger.warning(f"AdminFile: access to '{norm}' refused (protected file)")
+            return None
         return full_path
 
     @staticmethod
@@ -90,6 +111,8 @@ class AdminFileModule(PRPAdminModuleBase):
         try:
             with os.scandir(full_dir) as it:
                 for entry in it:
+                    if is_denied(entry.name):
+                        continue
                     try:
                         is_dir = entry.is_dir()
                         st = entry.stat()

@@ -6,23 +6,21 @@ import tkinter as tk
 
 from tkinter import ttk, messagebox
 from tkinter.scrolledtext import ScrolledText
+from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
 from cfg.constant import FONT, APRS_MAX_TREE_ITEMS
-from ax25aprs.aprs_constant import APRS_INET_PORT_ID
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
-from gui.aprs.guiAPRS_Monitor.guiAPRSmon_BL_Tab import APRSmonBLTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_IGate_Tab import IGateTab
-from gui.aprs.guiAPRS_Monitor.guiAPRSmon_Msg_Tab import APRSmonMSGTree
-from gui.aprs.guiAPRS_Monitor.guiAPRSmon_Node_Tab import APRSmonNodeTree
-from gui.aprs.guiAPRS_Monitor.guiAPRSmon_Obj_Tab import APRSmonObjTree
-from gui.aprs.guiAPRS_Monitor.guiAPRSmon_Pack_Tab import APRSmonPackTree
-from gui.aprs.guiAPRS_Monitor.guiAPRSmon_WX_Tab import APRSmonWXTree
+from gui.aprs.guiAPRS_Monitor.mon_stats_tab import MonStatsFrame
+from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonDetailFrame, MonFilterBar, load_filter_cfg, \
+    make_table, save_filter_cfg, table_add
+from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
 from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
 
@@ -33,7 +31,7 @@ class AISmonitor(tk.Toplevel):
         self._root_cl       = root_win
         self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._text_size     = int(self._root_cl.text_size)
-        self._win_height    = 600
+        self._win_height    = 680
         self._win_width     = 1200
         # self.style = self._root_cl.style
         self.title(self._getTabStr('aprs_mon'))
@@ -58,7 +56,6 @@ class AISmonitor(tk.Toplevel):
         self._ais_obj                = self._popt_handler.get_aprs_ais()
         self._aprs_icon_tab_16       = root_win.guiIcon.get_aprs_icon_tab_16()
         self._aprs_icon_tab_24       = root_win.guiIcon.get_aprs_icon_tab_24()
-        self.call_filter_list        = []
         ####
         # Bounded: while the window is hidden nothing is processed (W6). The trees keep at most
         # APRS_MAX_TREE_ITEMS rows, older queued updates would scroll out anyway.
@@ -67,6 +64,7 @@ class AISmonitor(tk.Toplevel):
         self._tasker_q_dropped       = 0
         self._tasker_q_drop_log_time = 0.0
         self._10_sec_task_timer      = time.time() + 10
+        self._1_sec_task_timer       = 0.0
         ####
         self._marker_timeout         = 30  # Minuten, bis Marker gelöscht wird (anpassen nach Bedarf)
         self._markers                = {}  # {call: {'marker': MarkerObj, 'lat': float, 'lon': float}}
@@ -78,12 +76,18 @@ class AISmonitor(tk.Toplevel):
         self.is_destroyed            = False
         ##############################################
         self._autoscroll_var        = tk.BooleanVar(self, value=True)
-        self._call_filter           = tk.BooleanVar(self, value=False)
-        self.call_filter_calls_var  = tk.StringVar(self)
-        self.port_filter_var        = tk.StringVar(self,  value='')
+        # IGate/Digi tabs read the port of the monitor filter from here
+        self.port_filter_var        = tk.StringVar(self, value='')
+        self._paused                = False
         ##############################################
         main_f = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
+        # G3: one filter for the tables and the text monitor (SKIZZE_APRS_GUI §3.2)
+        self._filter_bar = MonFilterBar(main_f, load_filter_cfg(), list(POPT_CFG.get_port_CFGs().keys()),
+                                        on_apply=self._filter_applied, on_pause=self._set_paused)
+        self._filter_bar.pack(fill='x', expand=False, pady=(2, 4))
+        self._mon_filter = self._filter_bar.filter
+        self.port_filter_var.set(self._mon_filter.cfg['port'])
         ##############################################
         pw      = ttk.PanedWindow(main_f, orient='horizontal')
         pw.pack(fill='both', expand=True)
@@ -94,40 +98,32 @@ class AISmonitor(tk.Toplevel):
         ##############################################
         tab = ttk.Notebook(tree_f)
         tab.pack(fill='both', expand=True)
+        self._table_nb = tab
         ##############################################
         igate_list_f = ttk.Frame(tab)
-        self._pack_tree_cl  = APRSmonPackTree(tab, self)
+        self._tables        = {table_id: make_table(tab, table_id, icons=self._aprs_icon_tab_16,
+                                                    max_rows=APRS_MAX_TREE_ITEMS)
+                               for table_id in TABLES}
         self._igate_tab     = IGateTab(self, igate_list_f)
-        self._node_tree_cl  = APRSmonNodeTree(tab, self, self._popt_handler)
-        self._obj_tree_cl   = APRSmonObjTree(tab, self, self._popt_handler)
-        self._wx_tree_cl    = APRSmonWXTree(  tab, self)
-        self._msg_tree_cl   = APRSmonMSGTree( tab, self)
-        self._bl_tree_cl    = APRSmonBLTree(  tab, self)
         self._igate_mon_cl  = APRSmonIGateMonTree(tab, self, self._popt_handler)
         self._digi_mon_cl   = APRSmonDIGIMonTree(tab, self, self._popt_handler)
         igate_list_f.pack(fill='both', expand=True)
         ##############################################
-        tab.add(self._node_tree_cl, text="Node-List")
-        tab.add(igate_list_f,       text="IGate Status")
-        tab.add(self._obj_tree_cl,  text="Objects")
-        tab.add(self._wx_tree_cl,   text="WX")
-        tab.add(self._msg_tree_cl,  text="Msg")
-        tab.add(self._bl_tree_cl,   text="Bulletin")
-        tab.add(self._pack_tree_cl, text="Packet-Monitor")
-        tab.add(self._igate_mon_cl, text="IGate-Monitor")
-        tab.add(self._digi_mon_cl,  text="DIGI-Monitor")
-        ##############################################
-        ttk.Label(tree_f, text='Port-Filter:').pack(side='left', anchor='w', padx=10)
-        opt = [
-                  "",
-                  "",
-                  APRS_INET_PORT_ID,
-              ] + [str(el) for el in list(POPT_CFG.get_port_CFGs().keys())]
-        port_filter_m = ttk.OptionMenu(tree_f,
-                                       self.port_filter_var,
-                                       *opt,
-                                       command=lambda e: self._chk_port_filter())
-        port_filter_m.pack(side='left', padx=0)
+        tab.add(self._tables['nodes'],    text=self._getTabStr('aprs_mon_tab_nodes'))
+        tab.add(igate_list_f,             text="IGate Status")
+        for table_id in ('objects', 'wx', 'msg', 'bulletin', 'packets'):
+            tab.add(self._tables[table_id], text=self._getTabStr(TABLES[table_id][4]))
+        tab.add(self._igate_mon_cl,       text="IGate-Monitor")
+        tab.add(self._digi_mon_cl,        text="DIGI-Monitor")
+        for table in self._tables.values():
+            table.set_filter(self._mon_filter)
+            table.row_menu([
+                ('copy_rows', 'rm_copy_rows'),
+                ('action', 'aprs_mon_m_copy_raw', lambda iid, t=table: self._copy_raw(t, iid), '#iid'),
+                ('sep',),
+                ('action', 'aprs_mon_m_filter_call', lambda iid, t=table: self._filter_on_row(t, iid), '#iid'),
+            ])
+            table.tree.bind('<<TreeviewSelect>>', lambda e, t=table: self._row_selected(e, t))
         ##############################################
         # Frame für den linken Bereich
         ##############################################
@@ -135,6 +131,10 @@ class AISmonitor(tk.Toplevel):
         tab2 = ttk.Notebook(mon_f)
         tab2.pack(fill='both', expand=True)
         ##############################################
+        # G4: details of the chosen packet, first tab on the right (SKIZZE_APRS_GUI §3.4)
+        self._detail = MonDetailFrame(tab2, get_buffer=lambda: self._ais_obj.ais_rx_buff,
+                                      get_decisions=self._get_decisions,
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call))
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
         sms_tab_f = APRSChatFrame(tab2, self._popt_handler)
@@ -143,6 +143,11 @@ class AISmonitor(tk.Toplevel):
         map_tab_f.pack(fill='both', expand=True)
         sms_tab_f.pack(fill='both', expand=True)
 
+        tab2.add(self._detail, text=self._getTabStr('aprs_mon_tab_details'))
+        # G5: analysis (SKIZZE_APRS_GUI §3.5), counters from the core, refreshed once a second while visible
+        self._right_tabs = tab2
+        self._stats_tab  = MonStatsFrame(tab2, get_stats=lambda: getattr(self._ais_obj, 'mon_stats', None))
+        tab2.add(self._stats_tab, text=self._getTabStr('aprs_mon_tab_analysis'))
         tab2.add(mon_tab_f, text="Monitor")
         tab2.add(map_tab_f, text="Map")
         tab2.add(sms_tab_f, text="SMS")
@@ -150,11 +155,9 @@ class AISmonitor(tk.Toplevel):
         # Monitor
         left_frame  = ttk.Frame(mon_tab_f)
         l1_frame    = ttk.Frame(mon_tab_f)
-        l2_frame    = ttk.Frame(mon_tab_f)
 
         left_frame.pack( padx=5, pady=5, fill='both', expand=True)
         l1_frame   .pack(padx=5,         fill='x',    expand=False)
-        l2_frame   .pack(padx=5,         fill='x',    expand=False)
 
         self.text_widget = ScrolledText(left_frame,
                                         background='black',
@@ -163,31 +166,13 @@ class AISmonitor(tk.Toplevel):
                                         )
         self.text_widget.configure(font=(FONT, self._text_size))
         self.text_widget.pack(fill='both', expand=True)
+        theme_scrolled_text(self.text_widget)     # GUI-66: no light scroll bar under awdark
 
-        # Frame für den rechten Bereich
         ttk.Checkbutton(l1_frame   ,
                        variable=self._autoscroll_var,
                        text="Autoscroll  ",
                        command=self._scroll_to_end).pack(side='left', padx=2)
-
-        ttk.Checkbutton(l1_frame   ,
-                       variable=self._call_filter,
-                       text="Call-Filter  ",
-                       command=self._chk_call_filter
-                       ).pack(side='left', padx=2)
-
-        ttk.Label(l2_frame   , text="Call-Filter:").pack(side='left', padx=2)
-        ttk.Entry(l2_frame,
-                  textvariable=self.call_filter_calls_var,
-                  width=20
-                  ).pack(side='left', padx=2)
-        ##########
-        ttk.Button(l2_frame,
-                   text="Reset",
-                   command=self._reset_filter
-                   ).pack(side='left', padx=50)
-
-        ttk.Button(l2_frame   ,
+        ttk.Button(l1_frame   ,
                   text=self._getTabStr('delete'),
                   command=self._del_buffer
                   ).pack(side='left', padx=10)
@@ -219,21 +204,7 @@ class AISmonitor(tk.Toplevel):
         self.bind('<Control-plus>', lambda event: self._increase_textsize())
         self.bind('<Control-minus>', lambda event: self._decrease_textsize())
         ########################################################
-        self._bl_tree_cl.bl_tree.bind(    '<<TreeviewSelect>>', lambda e: self._draw_connection(e, self._bl_tree_cl.bl_tree))
-        self._msg_tree_cl.msg_tree.bind(  '<<TreeviewSelect>>', lambda e: self._draw_connection(e, self._msg_tree_cl.msg_tree))
-        self._obj_tree_cl.obj_tree.bind(  '<<TreeviewSelect>>', lambda e: self._draw_connection(e, self._obj_tree_cl.obj_tree))
-        self._pack_tree_cl.mon_tree.bind( '<<TreeviewSelect>>', lambda e: self._draw_connection(e, self._pack_tree_cl.mon_tree))
-        self._node_tree_cl.node_tree.bind('<<TreeviewSelect>>', lambda e: self._draw_connection(e, self._node_tree_cl.node_tree))
-
-        if self._ais_obj is not None:
-            own_call = POPT_CFG.get_CFG_aprs_ais().get('ais_call', '')
-            if own_call:
-                self.call_filter_list.append(own_call)
-                self.call_filter_calls_var.set(own_call)
-
-        #self._node_tree_init()
-        self._node_tree_cl.node_tree_init()
-        self._obj_tree_cl.obj_tree_init()
+        self._init_station_tables()
         self._igate_tab.init_tree()
         self.init_ais_mon()
         self._igate_mon_cl.init_tree()
@@ -247,6 +218,7 @@ class AISmonitor(tk.Toplevel):
         self._add_tasker_q("_add_to_tree", (tree_data, tree, add_to_end, auto_scroll, replace_ent), prio=prio)
 
     def _add_to_tree_task(self, tree_data: tuple, tree, add_to_end=True, auto_scroll=True, replace_ent=False):
+        """ IGate/Digi tabs (plain Treeviews); the other tables are MonTables (mon_tabs.py) """
         is_scrolled_to_top = tree.yview()[0] == 0.0
         image              = self._aprs_icon_tab_16.get(tree_data[-1], None)
         if replace_ent:
@@ -284,37 +256,117 @@ class AISmonitor(tk.Toplevel):
                 tree.yview_scroll(1, "units")
             except tk.TclError:
                 pass
-            except Exception as e:
-                null = e
-                # logger.warning(e)
-                pass
 
-    @staticmethod
-    def _get_treedata_fm_pack(aprs_pack: dict):
-        text = aprs_pack.get('text', '')
-        if not text and aprs_pack.get('comment', ''):
-            text = aprs_pack.get('comment', '')
-        if not text and aprs_pack.get('status', ''):
-            text = aprs_pack.get('status', '')
+    # ---------------------------------------------------------------- MonTables (G3)
+    def _table_add(self, table_id: str, entry: dict):
+        table = self._tables.get(table_id)
+        if table is None:
+            return
+        symbol = None
+        if table_id in ('wx', 'msg', 'bulletin'):
+            symbol = self.get_symbol_fm_node_tab(entry.get('from', ''))
+        try:
+            table_add(table, entry, symbol=symbol)
+        except tk.TclError as ex:
+            logger.warning(f"APRS-Monitor: table {table_id}: {ex}")
 
-        msg_typ = aprs_pack.get('format', '')
-        if aprs_pack.get('subpacket', ''):
-            msg_typ = 'subpacket'
-        if aprs_pack.get('weather', ''):
-            msg_typ = 'weather'
-        return (
-                aprs_pack.get('from', ''),
-                aprs_pack.get('to', ''),
-                aprs_pack.get('port_id', ''),
-                aprs_pack.get('via', ''),
-                '>'.join(aprs_pack.get('path', [])),
-                f"{aprs_pack.get('locator', '')}({round(aprs_pack.get('distance', -1))} km)",
-                msg_typ,
-                aprs_pack.get('rx_time', datetime.datetime.now()).strftime('%H:%M:%S'),
-                text,
-                aprs_pack.get('raw', ''),
-                (aprs_pack.get('symbol_table', ''), aprs_pack.get('symbol', ''))
-            )
+    def _pack_to_tables(self, pack: dict, queued=False):
+        """ a received packet into the packet table and, by type, WX/message/bulletin """
+        targets = ['packets']
+        if pack.get('weather'):
+            targets.append('wx')
+        elif pack.get('format', '') == 'message':
+            targets.append('msg')
+        elif pack.get('format', '') == 'bulletin':
+            targets.append('bulletin')
+        for table_id in targets:
+            if queued:
+                self._add_tasker_q('table_add', (table_id, pack), prio=False)
+            else:
+                self._table_add(table_id, pack)
+
+    def _init_station_tables(self):
+        if hasattr(self._ais_obj, 'get_node_tab'):
+            for ent in list(dict(self._ais_obj.get_node_tab()).values()):
+                if ent.get('node_id'):
+                    self._add_tasker_q('table_add', ('nodes', ent), prio=False)
+        if hasattr(self._ais_obj, 'get_obj_tab'):
+            for ent in list(dict(self._ais_obj.get_obj_tab()).values())[:APRS_MAX_TREE_ITEMS]:
+                if ent.get('node_id'):
+                    self._add_tasker_q('table_add', ('objects', ent), prio=False)
+
+    def _filter_applied(self, flt):
+        """ filter bar: the tables re-decide every row, the text monitor is rebuilt from the buffer (M1) """
+        old_port = self.port_filter_var.get()
+        self._mon_filter = flt
+        self.port_filter_var.set(flt.cfg['port'])
+        save_filter_cfg(flt.cfg)
+        for table in self._tables.values():
+            table.set_filter(flt)
+        self.text_widget.delete(0.0, tk.END)
+        self.init_ais_mon(init_tree=False)
+        if old_port != flt.cfg['port']:
+            delete_tree(tree=self._igate_mon_cl.own_igate_tree)
+            delete_tree(tree=self._digi_mon_cl.digi_tree)
+            self._igate_mon_cl.init_tree()
+            self._digi_mon_cl.init_tree()
+        self._update_counts()
+
+    def _set_paused(self, paused: bool):
+        """ pause: nothing new is shown, the packets wait in the (bounded) queue; resume catches up """
+        self._paused = bool(paused)
+        if not self._paused and self._tasker_q_dropped:
+            logger.info(f"APRS-Monitor: während der Pause wurden {self._tasker_q_dropped} ältere "
+                        f"Aktualisierungen verworfen (Warteschlange voll)")
+            self._tasker_q_dropped = 0
+
+    def _refresh_stats_tab(self):
+        stats_tab = getattr(self, '_stats_tab', None)
+        if stats_tab is None:
+            return
+        try:
+            if self._right_tabs.select() != str(stats_tab):
+                return
+        except tk.TclError:
+            return
+        stats_tab.refresh()
+
+    def _update_counts(self):
+        table = self._tables.get('nodes')
+        if table is None:
+            return
+        try:
+            self._table_nb.tab(table, text=f"{self._getTabStr('aprs_mon_tab_nodes')} ({table.shown_count()})")
+        except tk.TclError:
+            pass
+
+    def _get_decisions(self, raw):
+        if hasattr(self._ais_obj, 'get_decisions'):
+            return self._ais_obj.get_decisions(raw)
+        return {}
+
+    def _row_selected(self, event, table):
+        selected = table.tree.selection()
+        if selected:
+            pack = table.row_pack(selected[0]) or {}
+            if not pack.get('raw'):                     # station/object row: its newest packet
+                call = table.row_key(selected[0]) or pack.get('node_id', '')
+                pack = newest_packet_of(call, getattr(self._ais_obj, 'ais_rx_buff', ())) or pack
+            self._detail.show(pack)
+        self._draw_connection(event, table)
+
+    def _copy_raw(self, table, iid):
+        pack = table.row_pack(iid) or {}
+        raw = pack.get('raw', '')
+        if raw:
+            self.clipboard_clear()
+            self.clipboard_append(raw)
+
+    def _filter_on_row(self, table, iid):
+        pack = table.row_pack(iid) or {}
+        call = table.row_key(iid) or pack.get('from', '') or pack.get('node_id', '')
+        if call:
+            self._filter_bar.filter_call(call)
 
     #############################################################
     # IGate Tree
@@ -330,71 +382,27 @@ class AISmonitor(tk.Toplevel):
 
     #############################################################
     # Obj Tree
-    def obj_tree_update(self, object_ent: dict):
-        self._obj_tree_cl.obj_tree_update(object_ent)
-
     #############################################################
     def init_ais_mon(self, init_tree=True):
         if not self._ais_obj:
             self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
             logger.error("*** ERROR: No AIS found ***")
             return
-        tr              = False
-        call_filter_var = self._call_filter.get()
-        port_filter     = self.port_filter_var.get()
+        tr          = False
+        flt         = self._mon_filter
+        mon_filter  = flt.applies_to_monitor()
         for el in list(self._ais_obj.ais_rx_buff):
             if not el:
                 continue
             el: dict
-            # Tree
-            if port_filter and port_filter != el.get('port_id', ''):
-                continue
             if init_tree:
-                tree_data = self._get_treedata_fm_pack(el)
-                if tree_data:
-                    self.add_to_tree(tree_data=tree_data,
-                                      tree=self._pack_tree_cl.mon_tree,
-                                      add_to_end=False,
-                                      replace_ent=False,
-                                      prio=False)
-                if el.get('weather', {}):
-                    wx_tree_data = self._wx_tree_cl.get_treedata_fm_wx_pack(el)
-                    if wx_tree_data:
-                        self.add_to_tree(tree_data=wx_tree_data,
-                                          tree=self._wx_tree_cl.wx_tree,
-                                          add_to_end=False,
-                                          replace_ent=True)
-                elif el.get('format', '') == 'message':
-                    msg_tree_data = self._msg_tree_cl.get_treedata_fm_msg_pack(el)
-                    if msg_tree_data:
-                        self.add_to_tree(tree_data=msg_tree_data,
-                                          tree=self._msg_tree_cl.msg_tree,
-                                          add_to_end=False,
-                                          replace_ent=False)
-                elif el.get('format', '') == 'bulletin':
-                    bl_tree_data = self._bl_tree_cl.get_treedata_fm_bl_pack(el)
-                    if bl_tree_data:
-                        self.add_to_tree(tree_data=bl_tree_data,
-                                          tree=self._bl_tree_cl.bl_tree,
-                                          add_to_end=False,
-                                          replace_ent=False)
-            # self._add_treedata(tree_data)
-            # Monitor
-
-            if call_filter_var:
-                if el.get('from', '') in self.call_filter_list:
-                    tr = True
-                    tmp = format_aprs_f_aprs_mon(el, self._ais_obj.ais_loc)
-                    self.text_widget.insert(tk.END, tmp)
-            else:
-                tr = True
-                tmp = format_aprs_f_aprs_mon(el, self._ais_obj.ais_loc)
-                self.text_widget.insert(tk.END, tmp)
+                self._pack_to_tables(el, queued=True)
+            if mon_filter and not flt.matches(el):
+                continue
+            tr = True
+            self.text_widget.insert(tk.END, tk_filter_bad_chars(format_aprs_f_aprs_mon(el, self._ais_obj.ais_loc)))
         if tr:
             self._scroll_to_end()
-
-        #print(f"e_t Total: {time.time() - tt} s")
-        #print(f"buf_len  : {buf_len} ")
 
     ###########################################################
     def tasker(self):
@@ -409,9 +417,13 @@ class AISmonitor(tk.Toplevel):
         if self._withdrawn:
             return False
         ret = False
+        if time.time() > self._1_sec_task_timer:
+            self._1_sec_task_timer = time.time() + 1
+            self._refresh_stats_tab()
         if time.time() > self._10_sec_task_timer:
             self._10_sec_task_timer = time.time() + 10
             self._check_map_timeouts()
+            self._update_counts()
             ret = True
 
         if hasattr(self._map_widget, 'tasker'):
@@ -419,6 +431,8 @@ class AISmonitor(tk.Toplevel):
 
         if not self._tasker_q and not self._tasker_q_prio:
             return ret
+        if getattr(self, '_paused', False):
+            return ret                      # pause: the queue keeps the packets (bounded), resume catches up
 
         tasker_n = 20
 
@@ -436,6 +450,8 @@ class AISmonitor(tk.Toplevel):
             elif task == '_add_to_tree':
                 tree_data, tree, add_to_end, auto_scroll, replace_ent = arg
                 self._add_to_tree_task(tree_data, tree, add_to_end, auto_scroll, replace_ent)
+            elif task == 'table_add':
+                self._table_add(*arg)
             elif task == 'update_igate_tab':
                 self._update_igate_tab_task(arg)
             elif task == 'igate_tree_update':
@@ -457,6 +473,8 @@ class AISmonitor(tk.Toplevel):
 
     def _log_tasker_q_drop(self):
         self._tasker_q_dropped += 1
+        if getattr(self, '_paused', False):
+            return                  # the user paused: counted, reported once on resume (_set_paused)
         now = time.time()
         if now < self._tasker_q_drop_log_time:
             return
@@ -469,31 +487,11 @@ class AISmonitor(tk.Toplevel):
         self._add_tasker_q("pack_to_mon", pack)
 
     def _pack_to_mon_task(self, pack):
-        port_filter = self.port_filter_var.get()
-        if port_filter and port_filter != pack.get('port_id', ''):
-            return
-        tr = False
-        tree_data = self._get_treedata_fm_pack(pack)
-        #self._add_treedata(tree_data)
-        self.add_to_tree(tree_data, tree=self._pack_tree_cl.mon_tree, add_to_end=False, replace_ent=False, prio=False)
-        if self._call_filter.get():
-            if pack['from'] in self.call_filter_list:
-                tr = True
-                tmp = format_aprs_f_aprs_mon(pack, self._ais_obj.ais_loc)
-                tmp = tk_filter_bad_chars(tmp)
-                self.text_widget.insert(tk.END, tmp)
-                self._wx_tree_cl.wx_tree_update(pack)
-                self._msg_tree_cl.msg_tree_update(pack)
-                self._bl_tree_cl.bl_tree_update(pack)
-        else:
-            tr = True
+        self._pack_to_tables(pack)
+        flt = self._mon_filter
+        if not flt.applies_to_monitor() or flt.matches(pack):
             tmp = format_aprs_f_aprs_mon(pack, self._ais_obj.ais_loc)
-            tmp = tk_filter_bad_chars(tmp)
-            self.text_widget.insert(tk.END, tmp)
-            self._wx_tree_cl.wx_tree_update(pack)
-            self._msg_tree_cl.msg_tree_update(pack)
-            self._bl_tree_cl.bl_tree_update(pack)
-        if tr:
+            self.text_widget.insert(tk.END, tk_filter_bad_chars(tmp))
             self._scroll_to_end()
 
         # Marker aktualisieren/hinzufügen
@@ -514,7 +512,10 @@ class AISmonitor(tk.Toplevel):
 
     def _update_node_tab_task(self, arg: tuple):
         node_tab_ent, object_ent = arg
-        self._node_tree_cl.node_tree_update(node_tab_ent, object_ent)
+        if node_tab_ent and node_tab_ent.get('node_id'):
+            self._table_add('nodes', node_tab_ent)
+        if object_ent:
+            self._table_add('objects', object_ent)
 
     def update_igate_tab(self, call: str):
         self._add_tasker_q("update_igate_tab", call)
@@ -549,17 +550,13 @@ class AISmonitor(tk.Toplevel):
             return icon_map.get(stat_typ, default_icon)
         return default_icon
 
-    def _draw_connection(self, event, tree):
-        # By Grok-AK
-        selected = tree.selection()
-
+    def _draw_connection(self, event, table):
+        """ line from the own position to the station of the chosen row (map tab) """
+        selected = table.tree.selection()
         if not selected:
             return
-
-        item = tree.item(selected[0])
-        values = item['values']
-        if not values:
-            return
+        pack = table.row_pack(selected[0]) or {}
+        call = str(table.row_key(selected[0]) or pack.get('from', '') or '').strip()
 
         # Alten Pfad löschen, falls vorhanden
         if self._current_path:
@@ -569,12 +566,6 @@ class AISmonitor(tk.Toplevel):
             lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
             self._map_widget.set_position(lat, lon)
             self._map_widget.set_zoom(8)
-
-        # Bestimme Indizes je nach Treeview
-        if tree == self._node_tree_cl.node_tree:
-            self._node_tree_cl.node_entry_selected()
-        call_index = 0  # node_id
-        call = values[call_index].strip()
         if not call:
             return
 
@@ -716,49 +707,6 @@ class AISmonitor(tk.Toplevel):
         self._text_size = max(self._text_size, 3)
         self.text_widget.configure(font=(FONT, self._text_size))
 
-    def _chk_call_filter(self):
-        self.call_filter_list = []
-        if self._ais_obj is not None:
-            own_call = POPT_CFG.get_CFG_aprs_ais().get('ais_call', '')
-            if own_call:
-                self.call_filter_list.append(own_call)
-
-        calls = self.call_filter_calls_var.get()
-        calls = calls.split(' ')
-        tmp = []
-        for el in list(calls):
-            if el:
-                tmp.append(el.upper())
-        calls = tmp
-        self.call_filter_list = self.call_filter_list + calls
-
-    def _chk_port_filter(self):
-        self.text_widget.delete(0.0, tk.END)
-        delete_tree(tree=self._pack_tree_cl.mon_tree)
-        delete_tree(tree=self._node_tree_cl.node_tree)
-        delete_tree(tree=self._obj_tree_cl.obj_tree)
-        delete_tree(tree=self._wx_tree_cl.wx_tree)
-        self.init_ais_mon()
-        self._node_tree_cl.node_tree_init()
-        self._obj_tree_cl.obj_tree_init()
-
-    def _reset_filter(self):
-        self.call_filter_list = []
-        self._call_filter.set(False)
-        self.call_filter_calls_var.set('')
-        self.text_widget.delete(0.0, tk.END)
-        delete_tree(tree=self._pack_tree_cl.mon_tree)
-        delete_tree(tree=self._node_tree_cl.node_tree)
-        delete_tree(tree=self._obj_tree_cl.obj_tree)
-        delete_tree(tree=self._wx_tree_cl.wx_tree)
-        delete_tree(tree=self._igate_mon_cl.own_igate_tree)
-        delete_tree(tree=self._digi_mon_cl.digi_tree)
-        self.init_ais_mon()
-        self._node_tree_cl.node_tree_init()
-        self._obj_tree_cl.obj_tree_init()
-        self._igate_mon_cl.init_tree()
-        self._digi_mon_cl.init_tree()
-
     def _del_buffer(self):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
                                   message=self._getTabStr('msg_box_delete_data_msg'),
@@ -766,10 +714,8 @@ class AISmonitor(tk.Toplevel):
             if hasattr(self._ais_obj, 'del_ais_rx_buff'):
                 self._ais_obj.del_ais_rx_buff()
             self.text_widget.delete(0.0, tk.END)
-            delete_tree(tree=self._pack_tree_cl.mon_tree)
-            delete_tree(tree=self._node_tree_cl.node_tree)
-            delete_tree(tree=self._obj_tree_cl.obj_tree)
-            delete_tree(tree=self._wx_tree_cl.wx_tree)
+            for table in self._tables.values():
+                table.clear()
 
     def _scroll_to_end(self):
         if self._autoscroll_var.get():
@@ -809,12 +755,9 @@ class AISmonitor(tk.Toplevel):
             except ValueError:
                 pass
 
-        self._pack_tree_cl.destroy()
-        self._node_tree_cl.destroy()
-        self._obj_tree_cl.destroy()
-        self._wx_tree_cl.destroy()
-        self._msg_tree_cl.destroy()
-        self._bl_tree_cl.destroy()
+        save_filter_cfg(self._mon_filter.cfg)
+        for table in self._tables.values():
+            table.destroy()
         self._igate_mon_cl.destroy()
         self._digi_mon_cl.destroy()
 

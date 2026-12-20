@@ -14,6 +14,7 @@ The config holds only settings; bans, history and statistics live in data/securi
       'ban_forget_days':  30,
       'ban_permanent_after': 0,      # n-th ban becomes permanent (0 = never)
       'retention_days':   360,       # decision 10: event/statistics archive
+      'notice_keep_days': 30,        # acknowledged notices are forgotten after this (Security Center C2)
       'f2b_log':          False,     # decision 8: fail2ban compatible log data/logs/security.log
       'auto_protect':     True,      # decision 3: known partners on the protection list
       'protect_private':  True,      # private/loopback networks on the protection list
@@ -48,6 +49,7 @@ _RANGES = {
     'ban_forget_days': (0, 3650),
     'ban_permanent_after': (0, 1000),
     'retention_days': (1, 3650),
+    'notice_keep_days': (1, 3650),
     'cli_rights': (0, 100),
 }
 
@@ -63,6 +65,7 @@ def getNew_security_cfg() -> dict:
         'ban_forget_days': 30,
         'ban_permanent_after': 0,
         'retention_days': 360,
+        'notice_keep_days': 30,
         'f2b_log': False,
         'auto_protect': True,
         'protect_private': True,
@@ -80,6 +83,28 @@ def parse_net(text):
         return ipaddress.ip_network(str(text).strip(), strict=False)
     except (ValueError, TypeError):
         return None
+
+
+# Trusted reverse proxies (review R18 S2): a proxy is a few hosts, never a whole provider. Wider networks
+# would make any address of it a 'proxy' (believed X-Forwarded-For, protection list): refused. Wider than
+# PROXY_WARN_PREFIX is allowed but logged.
+PROXY_MIN_PREFIX = {4: 16, 6: 48}
+PROXY_WARN_PREFIX = {4: 24, 6: 64}
+
+
+def proxy_net_problem(net) -> str:
+    """ '' if the network may be a trusted proxy, else the reason. """
+    net = parse_net(net)
+    if net is None:
+        return 'invalid network'
+    if net.prefixlen < PROXY_MIN_PREFIX[net.version]:
+        return f'too wide for a proxy (at least /{PROXY_MIN_PREFIX[net.version]})'
+    return ''
+
+
+def proxy_net_wide(net) -> bool:
+    net = parse_net(net)
+    return net is not None and net.prefixlen < PROXY_WARN_PREFIX[net.version]
 
 
 def _norm_net_list(entries) -> list:
@@ -129,7 +154,7 @@ def normalize_security_cfg(cfg) -> dict:
     new['whitelist'] = whitelist
     proxies = {}
     for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
-        nets = _norm_net_list(nets)
+        nets = [ent for ent in _norm_net_list(nets) if not proxy_net_problem(ent['net'])]
         if nets:
             proxies[str(service)] = nets
     new['trusted_proxies'] = proxies
@@ -215,8 +240,9 @@ def validate_security_cfg(cfg: dict) -> list:
     for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
         for idx, net_ent in enumerate(nets or []):
             net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
-            if parse_net(net) is None:
-                errors.append((f'trusted_proxies.{service}[{idx}]', f'invalid network {net!r}'))
+            problem = proxy_net_problem(net)
+            if problem:
+                errors.append((f'trusted_proxies.{service}[{idx}]', f'{problem}: {net!r}'))
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))

@@ -110,8 +110,18 @@ Grundregeln
       eingetragener Proxy des Dienstes ist (Konfig 'trusted_proxies':
       {service: [{'net', 'note'}]}). Dann gilt der RECHTESTE Eintrag, der
       kein eigener Proxy ist – links davon schreibt der Client und kann
-      fälschen. Kaputter Eintrag: Abbruch, letzte sichere Adresse gilt.
+      fälschen. Kaputter Eintrag: Abbruch, letzte sichere Adresse gilt
+      (WARNING im Log, höchstens alle 10 min je Dienst).
       Eingetragene Proxys stehen immer auf der Schutzliste (nie gesperrt).
+      PFLICHT für den Betreiber (Review R18 S3): Der Proxy muss die Adresse,
+      die er sieht, ANHÄNGEN (nginx: proxy_set_header X-Forwarded-For
+      $proxy_add_x_forwarded_for; HAProxy: option forwardfor; Apache
+      mod_proxy macht es von selbst). Reicht er den Kopf des Clients
+      unverändert durch, wählt der Client seine Adresse selbst; schreibt er
+      Unsinn, zählt jede Anfrage für den Proxy – niemand wird gesperrt.
+      Netze (R18 S2): IPv4 mindestens /16, IPv6 mindestens /48, sonst
+      Fehler (validate) bzw. verworfen (normalize). Weiter als /24 bzw. /64:
+      WARNING beim Übernehmen. Ein Proxy ist ein Rechner, kein Netz.
       accept() bekommt die Socket-Adresse (den Proxy), allow()/count()/
       report() je Anfrage die Client-Adresse.
   sec.is_trusted_proxy(service, ip) -> bool
@@ -126,6 +136,18 @@ Grundregeln
       detail: nur kurze, JSON-fähige Werte (str, int, float, bool).
       Übliche Schlüssel: call, attempt, size, probe, reason.
 
+  sec.login_wait(service, call) -> float          (Review L25)
+      Sekunden, bis der nächste Login-Versuch von call geprüft werden darf
+      (0.0 = jetzt). Gespeist aus report(…, 'login_fail'|'login_ok',
+      call=…) – report_conn tut das –, je (Dienst, Grundrufzeichen ohne SSID;
+      alle SSIDs teilen eine Wartezeit), auch ohne IP
+      (Funk). Nach 5 Fehlversuchen 30 s, je weiterer Fehlversuch doppelt,
+      höchstens 15 min; nach 1 h ohne Fehlversuch vergessen. Wartezeit statt
+      harter Sperre (Rufzeichen sind fälschbar, N43f). Während der Wartezeit
+      den Versuch NICHT prüfen und NICHT als login_fail melden (die Wartezeit
+      würde sonst nie enden). Sysop: snapshot()['login_waits'],
+      admin.login_unlock(service, call) (mit Audit). 0.0, wenn das System aus ist.
+
   sec.audit(service, action, call='', ip='', **detail)
       Audit-Kanal (A5): was ein Benutzer in einem Dienst getan hat, z. B.
       audit('web_sys', 'cfg_set', call=…, ip=…, path='security.rules').
@@ -139,6 +161,58 @@ Grundregeln
       token, cookie, key, hash, salt oder otp werden verworfen – trotzdem nie
       Geheimnisse übergeben. Löst nie eine Ausnahme beim Aufrufer aus.
       Lesen: load_archive('audit', …) / iter_archive_newest('audit', …).
+      C1 (Security Center): Jede Änderung durch eine Person über admin/API
+      schreibt selbst ein Audit. Die Funktionen nehmen who= ('GUI',
+      'CLI <call>', 'PRP <call>', 'WEB <call>'; erstes Wort = Herkunft, wird
+      service, der Rest = call; ohne who: 'api'):
+        sec.ban / unban / block_call / unblock_call(…, who='')
+        admin.set_cfg / update / set_rule / drop_rule_service / protect_add /
+        protect_remove / set_whitelist / reset_history / set_ban_note(…, who='')
+      Aktionen: sec_cfg, sec_rule, sec_protect, sec_whitelist, sec_ban,
+      sec_unban, sec_call_block, sec_call_unblock, sec_reset_history,
+      sec_ban_note, login_unlock. Konfig-Änderungen: detail changed=<Anzahl>,
+      c1…c12 = 'pfad: alt -> neu', more=<Rest>. Nichts geändert oder Fehler:
+      kein Satz. Automatische Sperren der Regeln stehen weiter nur in actions.
+      Wer fremde Dienste ändert (PRP-Admin, Web), gibt who mit.
+
+  sec.notice(area, kind, text='', text_key='', args=None, severity='warn',
+             ref='', key='') -> id                       (Security Center C2)
+      Meldung für den Sysop, die stehen bleibt, bis jemand sie quittiert.
+      area: Bereich ('bbs', 'cli', 'userdb' …), kind: Art. text: fertiger Text
+      (CLI zeigt nur ihn), text_key/args: übersetzter Text in der GUI (Schlüssel
+      aus den String-Tabellen, args als {name}). severity info|warn|alarm.
+      ref: Sprungziel 'ip:…', 'call:…', 'rule:…', 'service:…'. key: gleiche
+      Meldung (Vorgabe area|kind|text_key|ref) wird gezählt statt verdoppelt;
+      war sie gesehen/erledigt, ist sie wieder offen. Höchstens 500 Meldungen,
+      quittierte werden nach 30 Tagen vergessen. Datei data/security/notices.json.
+      Auch bei ausgeschaltetem System; wirft nie; NullSecurity: 0. Nie
+      Geheimnisse übergeben. Alarme der Regeln werden selbst zu Meldungen.
+      Sysop: snapshot()['notices'] (200, neueste zuerst), status notices_open,
+      admin.notice_state(ids, 'seen'|'done'|'open', who=…) (mit Audit),
+      GUI-Reiter Meldungen, CLI SEC NOTICES / SEC ACK <id>|ALL.
+
+  sec.state() -> dict / sec.is_active() -> bool        (Status-Icon, DEV-GUI)
+      Günstig, aus jedem Thread, wirft nie. {'enabled', 'level', 'notices_open',
+      'notices_alarm', 'bans', 'generation'}; level 'off' (ausgeschaltet),
+      'alarm' (offene Alarm-Meldung), 'warn' (andere offene Meldung), 'ok',
+      'none' (NullSecurity). generation ändert sich mit jeder Meldung: z. B.
+      jede Sekunde abfragen, nur bei Änderung neu zeichnen. Aufbewahrung
+      quittierter Meldungen: Konfig notice_keep_days (Vorgabe 30, 1…3650).
+
+  sec.register_check(name, fnc)                          (Security Center C3)
+      Einrichtungsprüfung: einmal je Stunde im Worker (die erste eine Minute
+      nach dem Start) und auf Knopfdruck (admin.run_checks). Eigene Prüfungen:
+      fnc() -> [core.security.setup_check.hint(check, obj, text, text_key='',
+      severity='warn', ref='', **args)], schnell, im Worker-Thread; Fehler
+      werden gezählt. Ein Hinweis wird zur Meldung im Bereich 'setup' mit dem
+      Schlüssel 'setup|<check>|<obj>'; findet die Prüfung ihn nicht mehr, ist
+      die Meldung erledigt ('setup check'). text_key: Vorgabe sec_hint_<check>
+      (fehlt er in den Tabellen, gilt text). Eigene Prüfungen heute: System aus,
+      Regel warnt trotz Alarmen, TNC-EMU/Pipe auf allen Adressen ohne
+      Whitelist, weite Proxy-Netze, leere Schutzliste, dauerhafte Sperren
+      > 180 Tage, fail2ban-Ordner nicht beschreibbar, host_mask.key für andere
+      lesbar. Ein-Klick-Lösung nur nach Bestätigung (admin.fix_hint, Audit):
+      'off' (einschalten), 'host_key' (Rechte 0600).
 
   Hilfen für AX.25-Verbindungen:
       from core.security import report_conn, conn_ip
@@ -189,13 +263,16 @@ Grundregeln
   (so lässt sich eine Vorgabe löschen); fehlt es, gelten die Vorgaben:
 
     login_fail   web_sys  3 / 3600 s (ban)   Nutzer N47 F2
+                 prp      3 / 3600 s (ban)   wie web_sys (Admin-Zugriff; nur mit IP)
                  web_bbs 10 / 900 s (warn)   NAT bei Klubs und Mobilfunk
     http_abuse   web_sys 10 / 60 s (warn)    Nutzer N47 F1
     flood        web_bbs  2 Anfragen/s über 60 s, web_sys 5/s über 60 s
                  (der Webserver meldet count(packets=1) je Anfrage)
 
-  flood: Jede IP wird an der Grenze ihres Dienstes gemessen (bei mehreren
-  Diensten der erste mit Treffer). Admin: set_rule(..., service=<dienst>),
+  flood: Ein Dienst mit eigener Grenze wird je IP für sich gemessen (nur seine
+  Pakete). Die Dienste ohne eigene Grenze zählen je IP zusammen gegen die
+  Regel. Ein AXIP-Partner, der die BBS-Seite öffnet, bleibt so unter der
+  Web-Grenze (Review R18 S1). Admin: set_rule(..., service=<dienst>),
   drop_rule_service(regel, dienst). Anzeige: SEC RULES, Reiter „Regeln“
   (Zeile „nur <Dienst>“ unter der Regel).
 

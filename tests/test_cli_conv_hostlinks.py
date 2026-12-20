@@ -155,6 +155,41 @@ class TestConvHostCommands(unittest.TestCase):
         c = self._cli(conv=Broken())
         self.assertIn('Error', self.run_cmd(c, 'C', 'a', 'MD1ABC', '0'))
 
+    def test_conv_channel(self):
+        # CONV <number> -> enter_converse_cli(channel=<int>); LocalConverse checks 0..32767 (3f20d614)
+        c = self._cli(sysop=False)
+        enter = c._connection.enter_converse_cli
+        enter.return_value = True
+        for word, kw in (('5', {'channel': 5}), ('0', {'channel': 0}), ('32768', {'channel': 32768}),
+                         ('Hallo', {}), ('-1', {})):
+            enter.reset_mock()
+            self.assertEqual(self.run_cmd(c, word), '', word)
+            enter.assert_called_once_with(**kw)
+        enter.reset_mock()
+        self.run_cmd(c)
+        enter.assert_called_once_with()
+        self.assertEqual(CliCmdConv.channel_of(['12']), 12)
+        self.assertIsNone(CliCmdConv.channel_of(['x12']))
+
+    def test_conv_o_lists_without_login(self):
+        # CONV O -> LocalConverse.online_text(sysop, encoding) bytes, no converse entry, prompt follows
+        calls = []
+
+        class Online(MockConverse):
+            def online_text(self, sysop=False, encoding='UTF-8'):
+                calls.append((sysop, encoding))
+                return 'Kanal 0: MD1ABC MD1DEF\r\nKanal 7: MD2XYZ\r\n'.encode(encoding)
+        for sysop in (False, True):
+            c = self._cli(sysop=sysop, conv=Online())
+            out = self.run_cmd(c, 'o')
+            self.assertEqual(out, '\rKanal 0: MD1ABC MD1DEF\rKanal 7: MD2XYZ\r')
+            self.assertEqual(c._connection.enter_converse_cli.call_count, 0)
+            self.assertFalse(c.skip_prompt)
+            self.assertEqual(calls[-1], (sysop, c.cli_encoding[0]))
+        c = self._cli(sysop=False)                                         # converse without online_text
+        self.assertIn('not available', self.run_cmd(c, 'O'))
+        self.assertEqual(c._connection.enter_converse_cli.call_count, 0)
+
     def test_plain_conv_unchanged(self):
         c = self._cli()
         c._connection.enter_converse_cli.return_value = True
@@ -182,7 +217,8 @@ class TestConversRestOfFrame(unittest.TestCase):
         self.link = FakeLinkCLI()
         conn = cli_obj._connection
 
-        def enter():
+        def enter(channel=None):
+            self.channel = channel
             conn.cli = self.link
         conn.enter_converse_cli.side_effect = enter
         conn.cli = cli_obj
@@ -218,16 +254,18 @@ class TestConversRestOfFrame(unittest.TestCase):
 
     def test_other_commands_exactly_as_before(self):
         # KOORDINATION>CLI-41: two commands or pasted lines in one frame behave exactly as before
-        # 80f2c640 (whole input split at blanks only, no carry-over); only CONV/CONVERS take the first line
+        # 80f2c640 (whole input split at blanks only, no carry-over); only CONV/CONVERS take the first line.
+        # Since PRIO 25 the NODE CLI runs such frames line by line (test_cli_frame_lines.py); BOX and
+        # MCAST keep this old behaviour until their owners agree.
         def old_parse(inp):
             parts = (b'\r' + inp).split(b' ')
             return parts[0].upper().replace(b'\r', b'').replace(b'//', b''), [x.strip() for x in parts[1:]]
 
         frames = (b'MH\rPORT\r', b'ECHO a\rb\r', b'C MD1ABC\rhello there\r', b'ECHO x\r\nMH\r',
                   b'MH 1\r', b'\rMH\r', b'HELP\r\rHELP\r', b'CONNECT\rCONV\r', b'MH\rCONV\r')
-        for frame in frames:
-            with self.subTest(frame=frame):
-                c, sent = self._cli()
+        for typ, frame in [(t, f) for t in ('BOX', 'MCAST') for f in frames]:
+            with self.subTest(typ=typ, frame=frame):
+                c, sent = self._cli(typ)
                 seen = {}
                 fake = (lambda: (seen.setdefault('x', (c._cmd, list(c._parameter))), 'OUT\r')[1])
                 c._command_set = {k: (v[0], fake, v[2], v[3]) for k, v in c._command_set.items()}
@@ -247,6 +285,7 @@ class TestConversRestOfFrame(unittest.TestCase):
         c, sent = self._cli()
         c.cli_exec(b'conv 5\rhello\r')
         self.assertEqual(self.link.got, [b'hello\r'])
+        self.assertEqual(self.channel, 5)
 
 if __name__ == '__main__':
     unittest.main()

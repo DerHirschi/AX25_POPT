@@ -1,0 +1,6 @@
+# PoPT converse help (dest, en) - /help in the converse, lines <= 79 chars
+@short known converse hosts in the network (also /dest)
+@syntax /hosts [# | host]
+/hosts        all hosts reachable over host links
+/hosts #      with the way (over which neighbour)
+/hosts <host> asks for the route to that host

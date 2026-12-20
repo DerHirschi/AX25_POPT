@@ -109,6 +109,23 @@ SUB_OP_OPS = {
     17: ('cancel',         ('cancel',)),                # CANCEL
 }
 
+# R17b P3-M1: allowed WITHOUT PRP login only these (sub-op, op) pairs - reading only, no state
+# change. Everything else (also every new sub-op/op) needs a login on this connection, whatever the
+# rights level says (no_login levels included). The modules keep their own checks as a second line.
+NO_LOGIN_OPS = frozenset({
+    (0, 'get'), (0, 'list'), (0, 'info'),       # GET_CONFIG (secrets masked)
+    (4, 'get'), (4, 'list'),                    # GET_STATS
+    # not GET_USERDB / GET_LOGS: data of third parties (calls, locations, partly IPs), decision
+    # DEV-Koordination on SECURITY>PRP-3 KANN 2: only after login
+    (14, 'sysinfo'),                            # SYS_INFO
+    (15, 'ping'),                               # PING
+})
+
+
+def needs_login(sub_op_id: int, op: str) -> bool:
+    return (sub_op_id, op) not in NO_LOGIN_OPS
+
+
 # Max. Wartezeit (s), bis eine verzögerte Aktion (Restart/Reboot/Shutdown) auch ohne
 # bestätigte Antwort ausgeführt wird. Bei 1200 Bd + Halbduplex großzügig bemessen.
 ADMIN_DEFERRED_ACTION_TIMEOUT = 300
@@ -151,9 +168,11 @@ class PRPAdminHandler:
 
         # Verzögerte Aktionen (Server-Seite), z.B. Restart nach gesendeter Antwort
         self._deferred_actions = []
+        self._deferred_lock    = threading.Lock()   # O17: Planen auch aus Hilfsthreads
 
         # v2 (Server): Requests, die v2 verstehen: seq -> {'h': Hash des Clients oder None}
         self._v2_req = {}
+        self._req_signed = False      # laufende Anfrage signiert (N41)
         # v2 (Server): Antworten in Teilen, werden einzeln über die Stream-Queue gesendet
         self._out_parts = deque()            # [seq, sub_op_id, [teil, ...]]
         self._out_lock = threading.Lock()
@@ -213,6 +232,17 @@ class PRPAdminHandler:
         return str(self._prp_root.to_call_str)
 
     @property
+    def remote_logged_in(self) -> bool:
+        """ Server: die Gegenstation hat sich auf dieser Verbindung angemeldet (Challenge/Response) """
+        sm = getattr(self._prp_root, 'prp_state_manager', None)
+        if sm is None:
+            return False
+        try:
+            return bool(sm.get_own('login_ok'))
+        except (AttributeError, KeyError):
+            return False
+
+    @property
     def has_admin_access(self):
         if self._init_client_call != self._prp_root.to_call_str:
             logger.error(
@@ -257,7 +287,12 @@ class PRPAdminHandler:
                 self.send_nack(seq=seq, sub_op_id=sub_op_id)
                 self._processor.consume(self.remote_key, seq)   # Seq verbraucht, sonst blockiert die Folge
                 return
-            self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
+            # Signiert? (N41: RUN_COMMAND nur signiert) - process_request ruft execute_sub_op synchron auf
+            self._req_signed = bool(decoded.get('signed'))
+            try:
+                self._processor.process_request(self.remote_key, decoded['sub_op_id'], seq, data)
+            finally:
+                self._req_signed = False
         else:
             self._handle_response(seq, sub_op_id, data, nack=decoded.get('nack', False), v2=decoded.get('v2', False))
 
@@ -335,7 +370,10 @@ class PRPAdminHandler:
     # ===================================================================
     # Server: Sub-OP ausfuehren
     # ===================================================================
-    def execute_sub_op(self, uid, sub_op_id, payload, request_seq=0):
+    def execute_sub_op(self, uid, sub_op_id, payload, request_seq=0, signed=None):
+        """ signed: Anfrage war signiert (None = laut laufendem handle_admin_frame) """
+        if signed is None:
+            signed = self._req_signed
         if sub_op_id == SUB_OP_CANCEL:
             self._v2_req.pop(request_seq, None)
             self._handle_cancel(uid, payload)
@@ -354,18 +392,38 @@ class PRPAdminHandler:
         payload = self._normalize_request(uid, sub_op_id, payload, request_seq)
         if payload is None:
             return
+        op = json.loads(payload.decode('utf-8')).get('op')
+        if needs_login(sub_op_id, op) and not self.remote_logged_in:
+            logger.warning(f"PRP Admin [{uid}]: {SUB_OP_NAME.get(sub_op_id, sub_op_id)} '{op}' "
+                           f"refused: login required")
+            self._report_denied(sub_op_id)
+            self.send_response(json.dumps({"status": "error", "reason": "login required"},
+                                          separators=(',', ':')).encode('utf-8'),
+                               sub_op_id=sub_op_id, seq=request_seq)
+            return
 
         try:
             module._response_sent = False
             module._request_seq   = request_seq
             module._sub_op_id     = sub_op_id
             module._v2            = request_seq in self._v2_req
+            module._signed        = bool(signed)
             response = module.handle(payload)
             if not module._response_sent:
                 self.send_response(response or b'', sub_op_id=sub_op_id, seq=request_seq)
         except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"PRP Admin [{uid}]: Sub-OP Fehler {sub_op_id}: {e}")
             self.send_nack(seq=request_seq, sub_op_id=sub_op_id)
+
+    def _report_denied(self, sub_op_id):
+        """ SECURITY>PRP-3 KANN 1: refused for missing login -> security event (rule cmd_probe counts it,
+        the sysop sees probing in the security window). Never blocks, never raises. """
+        try:
+            from core.security import report_conn
+            conn = getattr(self._prp_root, 'connection', None) or self._prp_root
+            report_conn(conn, 'prp', 'cmd_denied', cmd=SUB_OP_NAME.get(sub_op_id, str(sub_op_id)))
+        except Exception as ex:      # the security layer must never break the admin protocol
+            logger.debug(f"PRP Admin: security report failed: {ex!r}")
 
     def _normalize_request(self, uid, sub_op_id, payload, request_seq):
         """
@@ -434,8 +492,9 @@ class PRPAdminHandler:
         Gegenstelle bestätigt ist (PRP-TX-Buffer leer, L2 ohne unbestätigte I-Frames),
         spätestens aber nach timeout Sekunden. Kein sleep im Port-Thread.
         """
-        self._deferred_actions.append({'name': name, 'action': action,
-                                       'deadline': datetime.now().timestamp() + timeout})
+        with self._deferred_lock:
+            self._deferred_actions.append({'name': name, 'action': action,
+                                           'deadline': datetime.now().timestamp() + timeout})
         logger.info(f"PRP Admin [{self.uid}]: {name} geplant (nach TX, max. {timeout}s)")
 
     def _is_tx_done(self):
@@ -460,10 +519,11 @@ class PRPAdminHandler:
             return
         now = datetime.now().timestamp()
         tx_done = self._is_tx_done()
-        due = [a for a in self._deferred_actions if tx_done or now >= a['deadline']]
-        if not due:
-            return
-        self._deferred_actions = [a for a in self._deferred_actions if a not in due]
+        with self._deferred_lock:
+            due = [a for a in self._deferred_actions if tx_done or now >= a['deadline']]
+            if not due:
+                return
+            self._deferred_actions = [a for a in self._deferred_actions if a not in due]
         for a in due:
             logger.warning(f"PRP Admin [{self.uid}]: Führe {a['name']} aus "
                            f"({'TX fertig' if tx_done else 'Timeout'})")
@@ -706,7 +766,9 @@ class PRPAdminHandler:
         if not decoded['signed']:
             # Nur angemeldete Gegenstationen haben einen Schlüssel und müssen signieren. Ohne Login
             # (Rechtestufe mit no_login) bleibt es wie vor der Signatur: Rechte entscheiden allein.
-            if signer is not None and self._remote_signs and signer.has_rx_key:
+            # L16: the requirement is sticky (fixed at login / after the first signed request); a later
+            # claimed older version (handshake text) no longer lowers it
+            if signer is not None and signer.has_rx_key and (signer.rx_sig_required or self._remote_signs):
                 logger.warning(f"PRP-Admin [{self.uid}]: Unsignierte Anfrage von signierfähiger Station abgelehnt")
                 self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
                 self._processor.consume(self.remote_key, decoded['seq'])   # Seq verbraucht, sonst blockiert die Folge

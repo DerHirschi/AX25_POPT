@@ -153,10 +153,14 @@ class CliCmdMyHeard(CliModulBase):
 
         # Nur abgeschlossene Verbindungen zu unserer eigenen Station
         own_call_base = self._my_call_str.split('-')[0].upper()
-        conn_hist = mh.get_conn_hist()
 
         now = datetime.now()
         start_time = now - timedelta(days=30)
+        # Autosave V2: memory holds only the newest entries, the period comes from the database
+        if hasattr(mh, 'get_conn_hist_since'):
+            conn_hist = mh.get_conn_hist_since(start_time)
+        else:
+            conn_hist = mh.get_conn_hist()
 
         entries = []
         for e in conn_hist:
@@ -267,7 +271,7 @@ class CliCmdMyHeard(CliModulBase):
     SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
 
     def _dx_alarm_reset(self):
-        if not getattr(self._cliMain, 'is_sysop_auth', False):
+        if not getattr(self._cliMain, 'is_sysop_login', False):          # SYS only (L13)
             return self.SYSOP_REQUIRED
         ack = getattr(self._mh, 'acknowledge_dx_alarm', None)
         if not callable(ack):

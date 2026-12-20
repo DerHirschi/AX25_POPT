@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (excl, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Text an den Kanal, aber nicht an <name>
+@syntax /imsg <name> <text>
+Alle im aktuellen Kanal außer <name> sehen den Text (auch /exclude,
+/iwrite).

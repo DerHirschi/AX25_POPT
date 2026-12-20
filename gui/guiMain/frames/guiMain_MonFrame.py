@@ -10,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
+from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 
 
@@ -59,6 +60,9 @@ class MonitorFrame(ttk.Frame):
         )
         self.mon_txt.pack(side='left', fill='both', expand=True)
         mon_scrollbar.pack(side='left', fill='y', expand=False)
+        # GUI-71 quick filter, placed by a host (GUI-79: variant B, floating over the text; never resizes it)
+        self.filter_host = FloatFilterHost(self, self.mon_txt, self._gui_root)
+        self.filter_bar = self.filter_host.bar
         # G5: follow while the end is visible; "Auto scrolling" (mon_scroll_var) = always jump to the end
         self._scroller = AutoScroll([self.mon_txt], always=self._mon_scroll_var.get,
                                     hint_text=lambda n: self._getTabStr('asc_new_lines').format(n))

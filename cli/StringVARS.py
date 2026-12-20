@@ -3,6 +3,8 @@ import datetime
 from cfg.constant import VER
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from fnc.one_wire_fnc import get_1wire_value
+from automation.sensors import replace_vars, sensor_lookup
 from fnc.str_fnc import get_timedelta_CLIstr, str_to_datetime
 
 """
@@ -249,25 +251,22 @@ def replace_StringVARS(input_string: str,
     if port_handler and not user_db:
         user_db = port_handler.get_userDB()
 
-    # PoPT System
-    for key, fnc in STRING_VARS.items():
-        if not key in input_string:
-            continue
-        if not callable(fnc):
-            continue
-        input_string = input_string.replace(key, fnc(port=port,
-                                                     port_handler=port_handler,
-                                                     connection=connection,
-                                                     user_db=user_db))
-    # 1-Wire
+    # ONE pass over the text (review R19 S-A2): whole variable names only, so '$gpio1' does not eat
+    # '$gpio17', '$1wire-1' not '$1wire-10' and '$load' not '$loadavg'; a value is not scanned again.
+    sensors = sensor_lookup()
     wire_cfg = POPT_CFG.get_1wire_sensor_cfg()
-    for key, device_cfg in wire_cfg.items():
-        device_cfg: dict
-        if not key in input_string:
-            continue
-        val = device_cfg.get('device_value', 'n/a')
-        if val is None:
-            val = 'n/a'
-        input_string = input_string.replace(key, val)
 
+    def _lookup(name):
+        key = '$' + name
+        fnc = STRING_VARS.get(key)
+        if callable(fnc):
+            return str(fnc(port=port, port_handler=port_handler, connection=connection, user_db=user_db))
+        val = sensors(name)                 # sensor store (DEV-Automation S3)
+        if val is not None:
+            return val
+        if key in wire_cfg:                 # 1-Wire before the first reading of the sensor thread
+            val = get_1wire_value(key)
+            return 'n/a' if val is None else val
+        return None
+    input_string = replace_vars(input_string, _lookup)
     return input_string

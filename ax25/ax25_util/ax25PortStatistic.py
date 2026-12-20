@@ -12,6 +12,7 @@
       * get_*()              GUI / CLI / routing threads
 """
 import threading
+import time
 from collections import deque
 from datetime import datetime
 
@@ -43,6 +44,8 @@ class PortStatistic:
         self._stat_minute       = datetime.now().replace(second=0, microsecond=0)
         self._bandwidth         = {}        # port_id -> deque of bytes per 10 s bucket
         self._bw_bucket         = None      # index of the current 10 s bucket
+        self._bw_gen            = 0         # +1 at every new frame or bucket change (GUI: redraw only then)
+        self._clock             = time.time
         self._port_bytes_lock   = threading.Lock()
         self._port_bytes        = {}        # port_id -> [rx_bytes, tx_bytes, rx_frames, tx_frames]
 
@@ -83,23 +86,38 @@ class PortStatistic:
             stat[f'n_{flag}'] += 1
         stat['N_pack'] += 1
         stat['DATA_W_HEADER'] += raw_len
-        stat['DATA'] += ax_frame.get('payload_len', 0)
+        view = ax_frame.get('eax')     # EAX frame of other stations: modulo-128 reading (P0); counts stay
+        stat['DATA'] += (view or ax_frame).get('payload_len', 0)
 
     def _add_to_bandwidth(self, port_id: int, ax_frame: dict):
         rx_time = ax_frame.get('rx_time') or datetime.now()
         bucket = int(rx_time.timestamp() // BW_BUCKET_SEC)
         if port_id not in self._bandwidth:
             self._bandwidth[port_id] = deque([0] * BW_BUCKETS, maxlen=BW_BUCKETS)
+        self._advance_bw(bucket)
+        # frames from an older bucket (clock jump, delayed RX) count to the current one
+        self._bandwidth[port_id][-1] += len(ax_frame.get('ax25_raw', b''))
+        self._bw_gen += 1
+
+    def _advance_bw(self, bucket: int):
+        """ (lock held) move all ports on to bucket; at most one full history of empty buckets """
         if self._bw_bucket is None:
             self._bw_bucket = bucket
         elif bucket > self._bw_bucket:
-            # advance all ports; at most one full history of empty buckets
             new_buckets = min(bucket - self._bw_bucket, BW_BUCKETS)
             for history in self._bandwidth.values():
                 history.extend([0] * new_buckets)
             self._bw_bucket = bucket
-        # frames from an older bucket (clock jump, delayed RX) count to the current one
-        self._bandwidth[port_id][-1] += len(ax_frame.get('ax25_raw', b''))
+            self._bw_gen += 1
+
+    def _bw_raw(self, port_id) -> list:
+        """ (lock held) bytes per bucket, oldest first, up to now: without traffic the buckets move on as
+        well (the plot showed the last load for ever, PRIO 30 B1) """
+        if self._bw_bucket is not None:
+            self._advance_bw(int(self._clock() // BW_BUCKET_SEC))
+        history = self._bandwidth.get(port_id)
+        raw = list(history)[-BW_BUCKETS:] if history is not None else []
+        return [0] * (BW_BUCKETS - len(raw)) + raw
 
     def count_port_bytes(self, port_id: int, size: int, tx: bool):
         """Port threads: AX.25 frame bytes on a port (RX from mh_input, TX from ax25Port.tx_out)."""
@@ -114,19 +132,27 @@ class PortStatistic:
         with self._port_bytes_lock:
             return {port_id: tuple(values) for port_id, values in self._port_bytes.items()}
 
-    def get_bandwidth(self, port_id, baud=1200):
-        """ Load in % per 10 s bucket, newest first (60 values). """
-        with self._lock:
-            history = self._bandwidth.get(port_id)
-            raw = list(history) if history is not None else []
-        if not raw:
-            return [0.0] * BW_BUCKETS
-        raw = raw[-BW_BUCKETS:]
-        raw += [0] * (BW_BUCKETS - len(raw))
-        max_bytes_10s = (baud / 8.0) * BW_BUCKET_SEC
+    @staticmethod
+    def _percent(raw: list, baud) -> list:
+        max_bytes_10s = (float(baud or 0) / 8.0) * BW_BUCKET_SEC
         if max_bytes_10s <= 0:
-            return [0.0] * BW_BUCKETS
-        return list(reversed([min((b / max_bytes_10s) * 100.0, 100.0) for b in raw]))
+            return [0.0] * len(raw)
+        return [min((b / max_bytes_10s) * 100.0, 100.0) for b in raw]
+
+    def get_bandwidth(self, port_id, baud=1200):
+        """ Load in % per 10 s bucket up to now, newest first (60 values). """
+        with self._lock:
+            raw = self._bw_raw(port_id)
+        return list(reversed(self._percent(raw, baud)))
+
+    def get_bandwidth_all(self, bauds: dict) -> tuple:
+        """ GUI plot: (generation, {port_id: load in % per 10 s bucket, oldest first, up to now}) for the
+        ports in bauds {port_id: baud}. The generation changes with every new frame and bucket: the same
+        generation means the same data. """
+        with self._lock:
+            raws = {port_id: self._bw_raw(port_id) for port_id in bauds}
+            gen = self._bw_gen
+        return gen, {port_id: self._percent(raw, bauds[port_id]) for port_id, raw in raws.items()}
 
     # ---- DB access ------------------------------------------------------------
     def save(self):

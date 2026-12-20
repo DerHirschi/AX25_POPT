@@ -131,5 +131,55 @@ class TestCtlAndPid(unittest.TestCase):
         self.assertEqual(s['pid'], ('show', ['NET/ROM', '0x42']))
 
 
+
+class TestQuickBar(unittest.TestCase):
+    """GUI-71: rules of the quick filter bar above the monitor."""
+
+    def test_calls_show_and_hide(self):
+        from gui.guiMain.mon_filter_model import quick_config, quick_calls_text
+        cfg = quick_config({}, calls_text='md1*, test01  ,###')
+        self.assertTrue(cfg['enabled'])
+        self.assertEqual(cfg['calls'], {'mode': 'show', 'patterns': ['MD1*', 'TEST01'], 'fields': ['from', 'to', 'via']})
+        self.assertEqual(quick_calls_text(cfg), 'MD1*, TEST01')
+        cfg = quick_config(cfg, calls_text='-md1*')
+        self.assertEqual(cfg['calls']['mode'], 'hide')
+        self.assertEqual(quick_calls_text(cfg), '-MD1*')
+        flt = MonitorFilter(cfg)
+        self.assertFalse(flt.match({'from_call_str': 'MD1TES-7', 'to_call_str': 'TEST01', 'ctl_flag': 'I'}))
+        self.assertTrue(flt.match({'from_call_str': 'MD2XYZ', 'to_call_str': 'TEST01', 'ctl_flag': 'I'}))
+
+    def test_presets_round_trip(self):
+        from gui.guiMain.mon_filter_model import QUICK_ORDER, quick_config, quick_preset
+        for name in QUICK_ORDER:
+            cfg = quick_config({}, preset=name)
+            self.assertEqual(quick_preset(cfg), name)
+            self.assertEqual(cfg['enabled'], name != 'all')
+        ui = MonitorFilter(quick_config({}, preset='no_su'))
+        self.assertTrue(ui.match({'ctl_flag': 'UI'}))
+        self.assertTrue(ui.match({'ctl_flag': 'I'}))
+        self.assertFalse(ui.match({'ctl_flag': 'RR'}))
+        self.assertFalse(ui.match({'ctl_flag': 'SABM'}))
+
+    def test_dialog_choice_is_custom_and_kept(self):
+        from gui.guiMain.mon_filter_model import QUICK_CUSTOM, quick_config, quick_preset
+        cfg = {'enabled': True, 'ctl': {'mode': 'show', 'types': ['RR', 'REJ']},
+               'calls': {'mode': 'show', 'patterns': ['MD1*'], 'fields': ['from']},
+               'pid': {'mode': 'hide', 'pids': ['0xcf']}}
+        self.assertEqual(quick_preset(cfg), QUICK_CUSTOM)
+        out = quick_config(cfg, calls_text='TEST01', preset=QUICK_CUSTOM)
+        self.assertEqual(out['ctl'], {'mode': 'show', 'types': ['RR', 'REJ']})    # kept
+        self.assertEqual(out['calls']['fields'], ['from'])                        # dialog's fields kept
+        self.assertEqual(out['pid'], {'mode': 'hide', 'pids': ['0xcf']})
+
+    def test_nothing_left_switches_off(self):
+        from gui.guiMain.mon_filter_model import quick_config
+        cfg = quick_config({}, calls_text='MD1*', preset='ui')
+        self.assertTrue(cfg['enabled'])
+        self.assertFalse(quick_config(cfg, calls_text='', preset='all')['enabled'])
+        self.assertTrue(quick_config(cfg, calls_text='')['enabled'])        # UI preset still filters
+        kept = quick_config(dict(cfg, enabled=False))                       # no input: no change
+        self.assertFalse(kept['enabled'])
+
+
 if __name__ == '__main__':
     unittest.main()

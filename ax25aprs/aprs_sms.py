@@ -6,10 +6,32 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, extract_ack, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID
+from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import LockedDict
 from fnc.str_fnc import zeilenumbruch_lines, convert_umlaute_to_ascii
+
+
+def clean_tx_path(path) -> list:
+    """ path for sending (PRIO 32 S3): without '*' (it would set the H-bit, the digi would not repeat),
+    without TCPIP/TCPXX and without q-constructs plus the IGate/server call that follows them """
+    out = []
+    skip_next = False
+    for elm in path or []:
+        call = str(elm or '').strip().replace('*', '')
+        if not call:
+            continue
+        if skip_next:
+            skip_next = False
+            continue
+        if len(call) == 3 and call.startswith('qA'):
+            skip_next = True
+            continue
+        if call.upper() in ('TCPIP', 'TCPXX'):
+            continue
+        out.append(call)
+    return out
 
 
 class APRSsms:
@@ -19,17 +41,14 @@ class APRSsms:
         self._port_handler = port_handler
 
         """ """
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         self._spooler_buffer    = {}
         self._del_spooler_tr    = False
-        self._ack_counter       = ais_cfg.get('aprs_msg_ack_c', 0)
+        # runtime data (message pool, ack counter): data/aprs_runtime.popt
+        self._ack_counter       = get_runtime('aprs_msg_ack_c', 0) or 0
         self._parm_max_n        = 3
         self._parm_resend       = 60
         self.aprs_msg_pool      = LockedDict()
-        arps_pool_load = ais_cfg.get('aprs_msg_pool', {
-             "message":  [],
-             "bulletin": [],
-         })
+        arps_pool_load = get_runtime('aprs_msg_pool', {}) or {}
 
         self.aprs_msg_pool.add("message",  arps_pool_load.get("message",  []))
         self.aprs_msg_pool.add("bulletin", arps_pool_load.get("bulletin", []))
@@ -92,11 +111,12 @@ class APRSsms:
     def aprs_sms_save(self):
         logger.info("APRS-SMS: Save Conf")
 
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-        # APRS-Message
-        ais_cfg['aprs_msg_pool']  = dict(self.aprs_msg_pool)
-        ais_cfg['aprs_msg_ack_c'] = int(self._ack_counter)
-        POPT_CFG.set_CFG_aprs_ais(ais_cfg)
+        self.save_runtime()
+
+    def save_runtime(self):
+        """ Message pool and ack counter into the APRS runtime store (only if changed) """
+        pool = {key: list(self.aprs_msg_pool[key]) for key in self.aprs_msg_pool}
+        return put_if_changed(aprs_msg_pool=pool, aprs_msg_ack_c=int(self._ack_counter))
 
     # ====================
     def aprs_sms_tasker(self):
@@ -237,6 +257,7 @@ class APRSsms:
         return False
 
     def send_pn_msg(self, pack, msg, with_ack=False, digi=False):
+        pack['path'] = clean_tx_path(pack.get('path', []))
         msg = convert_umlaute_to_ascii(msg)
         msg = zeilenumbruch_lines(msg, max_zeichen=67)
         msg_list = msg.split('\n')
@@ -327,7 +348,7 @@ class APRSsms:
             pack        = dict(pack_to_resp)
             from_call   = pack.get('addresse', '')
             to_call     = pack.get('from', '')
-            path        = pack.get('path', [])
+            path        = clean_tx_path(pack.get('path', []))
             for call in list(path):
                 if call.startswith('WIDE'):
                     path.remove(call)

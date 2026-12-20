@@ -16,9 +16,11 @@ from cfg.logger_config import logger
 from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, base_call, MAX_HOST_LINKS
 from converse.permlinks import PermLinks, LOOP_REASON
+from converse.hostproto import PREFIX as _HOST_PREFIX
 from core.shutdown_steps import ShutdownStep
 
 # Settings of converse_cfg that go into the engine limits
+_HOST_PREFIX_BYTES = _HOST_PREFIX.encode('latin-1')
 _ENGINE_KEYS = ('rate_lines', 'rate_window', 'trace')
 _HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max')
 
@@ -64,10 +66,16 @@ class LocalConverse:
         self._fixed_host   = hostname
         self._engine = ConverseEngine(hostname=hostname, limits=limits, version=VER, clock=clock)
         self._permlinks    = PermLinks(clock)
+        self._engine.partner_rows = self.link_rows
+        self._engine.help_provider = self._help_text
+        self._engine.restart_hook = self.restart_links
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()
         self._conn_peer    = {}     # transport connection -> PermLink (outgoing and incoming)
+        self._bridges      = {}     # handle of a text bridge (e.g. Meshtastic) -> name of the bridge
+        self._langs        = {}     # handle of a local user -> language index (for /help)
+        self._help         = None   # ConverseHelp, made at the first /help
         self._opened       = set()  # outgoing connections whose link is open in the engine
         self._host_wait    = {}     # outgoing connection -> time 'convers' was sent (HOST not yet)
         self._close_reason = {}     # connection -> reason of an engine-side disconnect
@@ -87,8 +95,11 @@ class LocalConverse:
         return self._engine
 
     ##########################################
-    def add_participant(self, connection, channel: int = 0, encoding: str = 'UTF-8', sysop: bool = False) -> bool:
-        """ Login of a connection. False: refused (e.g. the call is already logged in) """
+    def add_participant(self, connection, channel: int = 0, encoding: str = 'UTF-8', sysop: bool = False,
+                        lang: int = 1) -> bool:
+        """ Login of a connection. False: refused (e.g. the call is already logged in).
+        lang: language index of the user (LANG_IND), for /help """
+        self._langs[connection] = lang
         def sink(data: bytes, _conn=connection):
             _conn.send_data(data, use_prp=True)
         if not self._engine.hostname:
@@ -101,9 +112,64 @@ class LocalConverse:
                                   sysop=sysop,
                                   host=str(getattr(connection, 'my_call_str', '') or ''))
 
+    # Text bridges (DEV-Meshtastic and others): a user that is no AX.25 connection.
+    def bridge_login(self, handle, call: str, sink, channel: int = 0, encoding: str = 'UTF-8',
+                     bridge: str = 'bridge', lang: int = 1) -> bool:
+        """ Logs a bridge user in as a local user, never as sysop. handle: any hashable object of
+        the bridge, unique per user. sink(bytes) gets the output in the given encoding; it is called
+        outside the converse locks, from the thread that caused the output. False: refused
+        (double login in the network, closed). """
+        self._ensure_hostname()
+        if handle is None or not callable(sink):
+            return False
+        ok = self._engine.login(handle, str(call), sink, encoding=encoding,
+                                channel=self._bridge_channel(channel), sysop=False)
+        if ok:
+            self._bridges[handle] = str(bridge or 'bridge')[:16]
+            self._langs[handle] = lang
+        return ok
+
+    @staticmethod
+    def _bridge_channel(channel) -> int:
+        if isinstance(channel, bool) or not isinstance(channel, int) or not 0 <= channel <= 32767:
+            return 0
+        return channel
+
+    def bridge_input(self, handle, line: bytes) -> bool:
+        """ One line of a bridge user (without CR). False: not logged in (any more) """
+        if handle not in self._bridges:
+            return False
+        if not self._engine.on_line(handle, bytes(line)):
+            self._bridges.pop(handle, None)
+            return False
+        return True
+
+    def bridge_logout(self, handle, reason: str = '/quit'):
+        """ Safe to call more than once """
+        self._bridges.pop(handle, None)
+        self._langs.pop(handle, None)
+        self._engine.logout(handle, reason)
+
+    def online_text(self, sysop: bool = False, encoding: str = 'UTF-8') -> bytes:
+        """ CONV O at the node prompt (DEV-CLI): who is in which channel, without logging in """
+        text = self._engine.online_text(sysop=sysop)
+        return text.encode(encoding or 'UTF-8', 'replace')
+
     def remove_participant(self, connection, reason: str = '/quit'):
         """ Safe to call more than once (conn_cleanup runs on every cron tick in L3 state 0) """
+        self._langs.pop(connection, None)
         self._engine.logout(connection, reason)
+
+    def _help_text(self, arg: str, user) -> str:
+        """ help_provider of the engine: /help from data/help/<lang>/converse/ ('' = built-in) """
+        try:
+            if self._help is None:
+                from cli.converse_help import ConverseHelp
+                self._help = ConverseHelp()
+            return self._help.text(arg, user, self._langs.get(user.handle, 1))
+        except Exception as ex:
+            logger.warning(f"Converse: help not available: {ex}")
+            return ''
 
     def is_participant(self, connection) -> bool:
         return self._engine.is_logged_in(connection)
@@ -198,6 +264,9 @@ class LocalConverse:
         return f"{base}-{self._host_ssid}" if base and self._host_ssid else base
 
     def is_host_partner(self, connection) -> bool:
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(connection):
+            return False        # L3: never for a telnet guest
         return self._host_enabled and \
             self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', ''))) is not None
 
@@ -206,6 +275,9 @@ class LocalConverse:
         (waits for /..HOST), anyone else is a user (False) """
         if not self._host_enabled:
             return False
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(connection):
+            return False        # L3: a telnet guest claiming a partner's call is a user
         with self._plock:
             p = self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', '')))
         if p is None:
@@ -249,11 +321,20 @@ class LocalConverse:
             waiting = connection in self._host_wait
         if waiting:
             # before our /..HOST: node texts of the partner are ignored, TNN refuses a locked link
-            if line.strip() == b'Locked!':
+            if line.strip().endswith(b'Locked!'):
                 self._closer(connection)('locked by partner')
                 return False
             return True
+        cut = line.find(_HOST_PREFIX_BYTES)
+        if cut > 0 and self._engine.link_state(connection) == 'unknown':
+            # before the handshake: a node prompt of the partner (no CR) in front of /..HOST
+            line = line[cut:]
         return self._engine.link_input(connection, line)
+
+    def note_close_reason(self, connection, reason: str):
+        """ Reason for the end of a host link that its transport closes itself (L4HostLink) """
+        with self._plock:
+            self._close_reason.setdefault(connection, str(reason))
 
     def link_lost(self, connection):
         """ The connection of a host link ended (called by the CLI cleanup, maybe more than once) """
@@ -272,16 +353,52 @@ class LocalConverse:
                 self._permlinks.failed(p, reason or 'no link')
         logger.info(f"Converse: host link {p.name} ended ({reason or 'link failure'})")
 
-    def _dial(self, p):
-        if p.mode == 'l4':
-            # NET/ROM service circuits follow with DEV-NetRom (l4_service_connect)
+    def _l4_service(self):
+        """ engine.l4_service_connect of DEV-NetRom, or None while it does not exist """
+        try:
+            engine = self._port_handler.get_routing_engine()
+        except Exception:
+            return None
+        svc = getattr(engine, 'l4_service_connect', None)
+        return svc if callable(svc) else None
+
+    def _dial_l4(self, p, own: str):
+        """ NET/ROM: a service circuit to the partner node, then the same handshake as over AX.25 """
+        svc = self._l4_service()
+        if svc is None:
             if p.name not in self._l4_warned:
                 logger.warning(f"Converse: host link {p.name} over NET/ROM is not available yet")
                 self._l4_warned.add(p.name)
             with self._plock:
                 self._permlinks.failed(p, 'NET/ROM not available')
             return
+        from cli.converse_l4 import L4HostLink
+        link = L4HostLink(self, p.call)
+        with self._plock:
+            # registered first: the circuit may report its end before l4_service_connect returns
+            self._conn_peer[link] = p
+            self._permlinks.connecting(p, link)
+        try:
+            res = svc(own, p.call, link.on_data, link.on_state)
+        except Exception as ex:
+            logger.error(f"Converse: dialing host link {p.name} over NET/ROM failed: {ex}", exc_info=True)
+            res = None
+        handle = res[0] if isinstance(res, tuple) else res
+        if handle is None:
+            text = str(res[1]) if isinstance(res, tuple) and len(res) > 1 and res[1] else 'no route'
+            with self._plock:
+                self._close_reason[link] = text
+            link.conn_disco()               # -> link_lost: partner failed, dialed again later
+            logger.info(f"Converse: host link {p.name} not dialed over NET/ROM: {text}")
+            return
+        link.attach(handle)
+        logger.info(f"Converse: dialing host link {p.name} over NET/ROM")
+
+    def _dial(self, p):
         own = self._own_call()
+        if p.mode == 'l4' and own:
+            self._dial_l4(p, own)
+            return
         cm = getattr(self._port_handler, 'connection_manager', None)
         if not own or cm is None:
             with self._plock:
@@ -328,6 +445,10 @@ class LocalConverse:
                     conn.send_data(b'convers\r', use_prp=False)
                 elif self._tx_idle(conn) and now > sent_at:
                     self._ensure_hostname()
+                    # what came before our /..HOST is node text; its last line has no CR (prompt)
+                    reset = getattr(getattr(conn, 'cli', None), 'reset_input', None)
+                    if callable(reset):
+                        reset()
                     with self._plock:
                         self._host_wait.pop(conn, None)
                         self._opened.add(conn)
@@ -370,7 +491,7 @@ class LocalConverse:
                          'locked': p.locked, 'tries': p.tries,
                          'next_try': max(0.0, p.retrytime - now) if on and p.state == 'idle' and p.dials
                          else None,
-                         'loops': p.nlcks, 'reason': p.reason})
+                         'loops': p.nlcks, 'reason': p.reason, 'since': p.statetime})
         return rows
 
     def open_links(self, port_id=None) -> list:
@@ -522,7 +643,12 @@ class LocalConverse:
     def user_rows(self) -> list:
         """ Read only (USER command, DEV-CLI): one row per local participant """
         rows = []
+        bridges = dict(self._bridges)
         for handle, user in self._engine.user_items():
+            if handle in bridges:
+                rows.append({'call': user['call'], 'channel': user['channel'], 'conn': None,
+                             'since': user['since'], 'via': bridges[handle]})
+                continue
             rows.append({'call': user['call'], 'channel': user['channel'], 'conn': handle,
                          'since': user['since'], 'via': 'local'})
         return rows

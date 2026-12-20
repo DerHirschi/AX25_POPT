@@ -1,32 +1,94 @@
-# Example systemd unit: PoPT without GUI (server, 24/7)
+# Example systemd unit: PoPT without GUI (server, 24/7), hardened.
 #
-# Install (adjust User and paths; PoPT keeps its data/ in WorkingDirectory):
-#   sudo cp popt.service /etc/systemd/system/popt.service
+# Layout: PoPT in /opt/popt (git clone + venv), owned by the system user "popt". Adjust if yours differs.
+#
+# Install (once; install_popt.sh is for desktop users and refuses root, so the server way is by hand):
+#   sudo useradd --system --home /opt/popt --shell /usr/sbin/nologin popt
+#   sudo install -d -o popt -g popt -m 750 /opt/popt
+#   sudo -u popt git clone https://github.com/DerHirschi/AX25_POPT.git /opt/popt
+#   sudo -u popt python3 -m venv /opt/popt/venv
+#   sudo -u popt /opt/popt/venv/bin/python -m pip install -r /opt/popt/requirements.txt
+#   sudo -u popt cp /opt/popt/doc/Scripts/update_popt.sh /opt/popt/update_popt.sh
+#   sudo -u popt sh -c 'cd /opt/popt && ./venv/bin/python PoPT.py --nogui --setup'      (asks on the console)
+#   (/opt/popt is mode 750: an admin cannot cd into it, so every step inside runs as popt)
+#   sudo cp /opt/popt/doc/Scripts/popt.service /etc/systemd/system/popt.service
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now popt.service
-# First setup without GUI, once, before enabling (as the same user, in the same directory):
-#   python3 PoPT.py --nogui --setup        (asks on the console)
-# Log: journalctl -u popt (console output) and data/logs/ in WorkingDirectory
+# Update (as popt, with the service stopped; the script backs up data/ first):
+#   sudo systemctl stop popt
+#   sudo -u popt /opt/popt/update_popt.sh master          (or ai-dev)
+#   sudo systemctl start popt
+# Check the hardening:  systemd-analyze security popt
+# Log: journalctl -u popt (console output) and /opt/popt/data/logs/
+# Stop: systemctl stop popt sends SIGTERM -> PoPT saves its data (also the security store) and closes the ports.
 #
-# Stop: systemctl stop popt sends SIGTERM -> PoPT saves its data and closes the ports.
+# Rights:
+#   * KISS TNC on a serial port: group dialout (set below).
+#   * Raspberry Pi GPIO (sysfs): add gpio to SupplementaryGroups.
+#   * Port type AX25-Kernel (raw AF_PACKET) or TCP ports below 1024: replace the empty CapabilityBoundingSet=
+#     below by the two commented capability lines.
+#   * IP over NET/ROM (TUN): the device must exist before PoPT starts and belong to popt. It is gone after a
+#     reboot, so use the companion unit doc/Scripts/popt-tun.service (runs as root once, PoPT itself stays
+#     without root) and enable the Wants=/After= lines below. PoPT needs no CAP_NET_ADMIN.
+#   * PRP reboot/shutdown via sudo cannot work here (NoNewPrivileges); PoPT answers with an error.
+#   * PoPT below /home: set ProtectHome=read-only and add the folder to ReadWritePaths.
+# Not set on purpose:
+#   ProtectClock (implies DeviceAllow=char-rtc and so blocks KISS tty, /dev/net/tun, /dev/gpiomem),
+#   PrivateDevices (same devices), DeviceAllow/DevicePolicy, ProtectKernelTunables (sysfs GPIO writes),
+#   PrivateNetwork, PrivateUsers (breaks dialout/gpio), MemoryDenyWriteExecute and SystemCallFilter (untested
+#   with numpy/matplotlib).
+# Stricter (optional, untested): code and venv owned by root and read-only for popt, only data/ writable:
+#   ReadWritePaths=/opt/popt/data  – updates then run as root (sudo /opt/popt/update_popt.sh needs a change of
+#   the root check) and every path PoPT writes outside data/ must be listed. Not the default yet.
+# Test the hardening on the real hardware (KISS, GPIO, AX25-Kernel port, TUN) before relying on it.
 
 [Unit]
 Description=PoPT AX.25 packet radio node (no GUI)
 After=network-online.target
 Wants=network-online.target
+# IP over NET/ROM (TUN), see popt-tun.service:
+# Wants=popt-tun.service
+# After=popt-tun.service
 
 [Service]
 Type=simple
 User=popt
+Group=popt
+SupplementaryGroups=dialout
+# Raspberry Pi GPIO (sysfs):
+# SupplementaryGroups=dialout gpio
 WorkingDirectory=/opt/popt
-ExecStart=/usr/bin/python3 /opt/popt/PoPT_core.py
+ExecStart=/opt/popt/venv/bin/python /opt/popt/PoPT_core.py
+Environment=PYTHONUNBUFFERED=1
+# data/ holds passwords (sysop, telnet, PRP): new files only for popt
+UMask=0077
 # PoPT closes ports and saves data on SIGTERM; give it time before SIGKILL
 TimeoutStopSec=60
 KillMode=mixed
 Restart=on-failure
 RestartSec=10
-# serial ports (KISS TNC): the user needs the dialout group
-# SupplementaryGroups=dialout
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/popt
+ProtectHome=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_PACKET AF_NETLINK
+# No capabilities at all. Only for AX25-Kernel ports (raw AF_PACKET) or ports below 1024 replace by:
+# CapabilityBoundingSet=CAP_NET_RAW CAP_NET_BIND_SERVICE
+# AmbientCapabilities=CAP_NET_RAW CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target

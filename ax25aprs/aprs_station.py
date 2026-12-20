@@ -1,3 +1,4 @@
+import socket
 import time
 from collections import deque
 from types import MappingProxyType
@@ -8,8 +9,11 @@ from cfg.log_helpers import mask_host
 from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
+from ax25aprs.aprs_mon_stats import APRSmonStats
 from cfg.constant import APRS_MAX_BUFFER
-from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT
+from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
+    APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
+from .aprs_runtime import purge_runtime
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from .aprs_digi import APRSDigiPeater
@@ -47,6 +51,10 @@ class APRSmain(object):
         self._i_gate            = APRSiGate(self, port_handler)
         """ DIGI """
         self._digi              = APRSDigiPeater(self)
+        """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
+        self.mon_stats          = APRSmonStats()
+        self._digi.decisions.listener   = lambda code: self.mon_stats.add_decision('digi', code)
+        self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
         self._tx_count          = RateCounter(max_window=60, bucket=5)
@@ -56,6 +64,8 @@ class APRSmain(object):
         self.loop_is_running            = False
         self._ais_closing               = False     # own close(): socket errors that follow are expected
         self._non_prio_task_timer       = time.time()
+        self._runtime_sync_timer        = time.time() + APRS_RUNTIME_SYNC_INTERVAL
+        self._runtime_purge_timer       = time.time() + APRS_RUNTIME_PURGE_INTERVAL
         self._parm_non_prio_task_timer  = 1
         """ Watchdog """
         self._parm_watchdog = 60  # Sec.
@@ -71,14 +81,34 @@ class APRSmain(object):
     def del_ais_rx_buff(self):
         self.ais_rx_buff = deque([] * APRS_MAX_BUFFER, maxlen=APRS_MAX_BUFFER)
 
+    def _runtime_tasks(self, now=None):
+        """ Runtime store (data/aprs_runtime.popt): copy tracer/messages, retention """
+        now = time.time() if now is None else now
+        if now >= self._runtime_sync_timer:
+            self._runtime_sync_timer = now + APRS_RUNTIME_SYNC_INTERVAL
+            for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime):
+                try:
+                    fnc()
+                except Exception as ex:     # never stop the core tasker
+                    logger.exception(f"APRS: runtime sync failed: {ex}")
+        if now >= self._runtime_purge_timer:
+            self._runtime_purge_timer = now + APRS_RUNTIME_PURGE_INTERVAL
+            try:
+                purge_runtime()
+            except Exception as ex:
+                logger.exception(f"APRS: retention failed: {ex}")
+
     def save_conf_to_file(self):
+        """ On close: each part on its own, so one error does not stop the others
+        nor the close path in core/popt_core._close_aprs_ais (review S5) """
         logger.info("Save APRS Conf")
-        # Node Tab
-        self._aprs_node_tab.aprs_node_tab_save()
-        # Tracer
-        self._aprs_tracer.save_param()
-        # APRS-SMS
-        self.aprs_sms.aprs_sms_save()
+        for name, fnc in (('node tab', self._aprs_node_tab.aprs_node_tab_save),
+                          ('tracer', self._aprs_tracer.save_param),
+                          ('messages', self.aprs_sms.aprs_sms_save)):
+            try:
+                fnc()
+            except Exception as ex:
+                logger.exception(f"APRS: saving the {name} failed: {ex}")
 
 
     def reinit(self):
@@ -208,6 +238,8 @@ class APRSmain(object):
             self.aprs_sms.aprs_sms_tasker()
             # Tracer
             self._aprs_tracer.aprs_tracer_tasker()
+            # Runtime store
+            self._runtime_tasks()
 
             self._non_prio_task_timer = time.time() + self._parm_non_prio_task_timer
             return True
@@ -267,15 +299,24 @@ class APRSmain(object):
 
     def ais_close(self):
         logger.info("APRS-IS: close")
-        if self._ais is not None:
+        ais = self._ais     # one read: other threads may set it to None meanwhile
+        if ais is not None:
             self._ais_closing = True
             self.loop_is_running = False
             try:
-                self._ais.sendall(" ")
-            except aprslib.ConnectionError:
+                ais.sendall(" ")
+            except Exception:       # aprslib.ConnectionError or a socket error: closing anyway
                 pass
-            self._ais.close()
-            #self.save_conf_to_file()
+            # The consumer thread (ais_rx_task) waits in aprslib's select() without a timeout;
+            # close() alone does not wake it on Linux (shutdown hang 30 s). shutdown() does:
+            # recv() returns b'', aprslib raises ConnectionDrop and the consumer returns.
+            sock = getattr(ais, 'sock', None)
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            ais.close()
 
     def callback(self, packet):
         """ RX fm APRS-Server"""
@@ -302,7 +343,10 @@ class APRSmain(object):
     # RX
     def aprs_ax25frame_rx(self, port_id, ax25frame_conf):
         """ RX fm AX25Frame (HF/AXIP) """
-        aprs_pack = parse_aprs_fm_ax25frame(ax25frame_conf)
+        aprs_pack = parse_aprs_fm_ax25frame(
+            ax25frame_conf,
+            on_error=lambda raw, err: self.mon_stats.add_parse_error(raw, err, port_id,
+                                                                     pid_hex=ax25frame_conf.get('pid_hex')))
         if not aprs_pack:
             return
         self._rx_count.add()
@@ -333,6 +377,7 @@ class APRSmain(object):
     def _aprs_process_rx(self, aprs_pack):
         if not aprs_pack:
             return False
+        self.mon_stats.add_packet(aprs_pack)
         aprs_pack['locator']  = self._get_loc(aprs_pack)
         aprs_pack['distance'] = self._get_loc_dist(aprs_pack.get('locator', ''))
         self.ais_rx_buff.append(aprs_pack)
@@ -498,7 +543,7 @@ class APRSmain(object):
         return self._aprs_tracer.tracer_tracer_get_active()
 
     def get_be_tracer_alarm_hist(self):
-        return self._aprs_tracer.be_tracer_alarm_hist
+        return self._aprs_tracer.get_alarm_hist()
 
     @property
     def get_be_tracer_active(self):
@@ -510,7 +555,12 @@ class APRSmain(object):
     ############################################
     # Node Tab
     def get_node_tab(self):
+        """ Snapshot of the node table (copy) """
         return self._aprs_node_tab.get_node_tab()
+
+    def get_node(self, node_id: str) -> dict:
+        """ Copy of one node entry ({} if unknown) """
+        return self._aprs_node_tab.get_node(node_id)
 
     def get_symbol_fm_node_tab(self, node_id: str):
         return self._aprs_node_tab.get_symbol_fm_node_tab(node_id)
@@ -583,6 +633,15 @@ class APRSmain(object):
 
     def get_digi_mon(self):
         return self._digi.get_digi_mon_buf()
+
+    def get_decisions(self, raw: str) -> dict:
+        """ G4 (display only): what the own IGate / digi decided for this RAW, oldest first:
+        {'igate': [(epoch, code, detail), ...], 'digi': [...]} """
+        out = {}
+        for name, obj in (('igate', self._i_gate), ('digi', self._digi)):
+            log = getattr(obj, 'decisions', None)
+            out[name] = log.get(raw) if log is not None else []
+        return out
     ############################################
     # GUI
     def gui_add_igate_mon_pack(self, aprs_pack: dict):

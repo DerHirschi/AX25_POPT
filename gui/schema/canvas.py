@@ -122,6 +122,29 @@ def _below_security(e, boxes, side: str) -> bool:
     return boxes[e.a][1] > sy + sh
 
 
+END_SHIFT = 7.0       # px: an outer line's end moved off the height of another line's stub (PRIO 31)
+
+
+def _free_outer_ends(items: list, boxes: Dict[str, tuple]):
+    """A port box and a stage box in the same row have the same height: an outer line that ends at the stage
+    on exactly the height where another line leaves a port would share that piece (e.g. port 0 with digi,
+    RX-Echo and host: 2/4 = 1/2 of the digi). Such an end moves up/down by END_SHIFT inside its box; ends
+    that are free stay where they are (no change to the other layouts)."""
+    stubs = [it['p1'][1] for it in items if it['outer']]
+    used: list = []
+    for it in sorted((it for it in items if it['outer'] and not it['detour']), key=lambda it: it['p2'][1]):
+        x2, y2 = it['p2']
+        _bx, by, _bw, bh = boxes[it['e'].b]
+        for shift in (0.0, END_SHIFT, -END_SHIFT, 2 * END_SHIFT, -2 * END_SHIFT):
+            y = y2 + shift
+            if not by + 3 <= y <= by + bh - 3:
+                continue
+            if all(abs(y - other) > 2.0 for other in stubs + used):
+                it['p2'] = (x2, y)
+                break
+        used.append(it['p2'][1])
+
+
 def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
     """Polyline of every edge (Tk-free): [(edge, pts, mid, side, k)] - k is the index of the line among the
     lines on that side of its first box (labels). GUI-61: no two lines share a segment. Lines that leave a
@@ -151,6 +174,7 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
         items.append({'e': e, 'side': sa, 'k': k, 'p1': p1, 'p2': p2,
                       'outer': e.a.startswith(OUTER_PREFIX) and sa in 'lr',
                       'detour': _below_security(e, boxes, sa)})
+    _free_outer_ends(items, boxes)
     # lanes of the outer lines: one per line and column side
     groups: Dict[tuple, list] = {}
     for it in items:
@@ -256,6 +280,7 @@ class SchemaCanvas(tk.Canvas):
         self._line_h = 15
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
+        self._compact_now = False               # compact drawing: no protocol labels (SY7, side tab)
         base = tkfont.nametofont('TkFixedFont')
         small = smaller_size(int(base.actual('size')))       # GUI-49: one step smaller, more room for lines
         self._f_text = base.copy()
@@ -325,7 +350,7 @@ class SchemaCanvas(tk.Canvas):
             return
         self._line_h = max(1, int(self._f_text.metrics('linespace')))
         boxes = self._boxes = self._layout(view, width, height, self._line_h)
-        compact = width < COMPACT_W or height < COMPACT_H
+        compact = self._compact_now = width < COMPACT_W or height < COMPACT_H
         on_path = set(zip(self._path, self._path[1:])) | set(zip(self._path[1:], self._path))
         for e, pts, mid, side, k in edge_routes(view, boxes):
             self._draw_edge(e, pts, mid, side, c, (e.a, e.b) in on_path, k)
@@ -348,7 +373,7 @@ class SchemaCanvas(tk.Canvas):
             self.create_line(*pts, fill=c['sel'], width=width + 7, tags=tag)
         arrow = None if e.state in (m.OFF, m.NODATA) or e.arrow == 'none' else e.arrow
         self.create_line(*pts, fill=col, width=width, dash=dash, arrow=arrow, arrowshape=(8, 10, 3), tags=tag)
-        if e.proto and (not outer or e.proto not in self._labels.setdefault((e.a, side), [])):
+        if e.proto and not self._compact_now and (not outer or e.proto not in self._labels.setdefault((e.a, side), [])):
             if outer:       # each protocol once per port side: above the top stub, below any lower one
                 below = lane > 0
                 self._labels[(e.a, side)].append(e.proto)

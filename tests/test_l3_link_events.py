@@ -65,6 +65,7 @@ class TestRoutingDigiFilter(unittest.TestCase):
             _popt_handler=SimpleNamespace(get_routing_engine=lambda: self.engine),
             _digi_connections={}, connections={}, port_id=1, _block_incoming_conn=False, _logTag='test: ')
         self.port._rx_routing_l4 = lambda *a: ax25Port.AX25Port._rx_routing_l4(self.port, *a)
+        self.port._routing_call_blocked = lambda *a, **kw: False    # block lists: test_routing_l4_blocked
         patcher = mock.patch.object(ax25Port.POPT_CFG, 'get_digi_is_enabled', return_value=False)
         self.digi_enabled = patcher.start()
         self.addCleanup(patcher.stop)

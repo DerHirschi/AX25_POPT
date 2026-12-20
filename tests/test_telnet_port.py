@@ -19,6 +19,7 @@ from ax25.ax25_ports.telnet.telnet_server import TelnetServer
 from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CONNECTED, CLOSED, WINDOW, DISCONNECTING
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg
 from cfg.popt_config import POPT_CFG
+from cli.cli_const import CLI_TELNET_GUEST_CMDS
 
 USER = 'MD2SAW'
 NODE = 'MD1NOD'
@@ -362,6 +363,52 @@ class TestTelnetPort(unittest.TestCase):
         self.assertIn(b'ROUTES', bytes(session.out))                 # node CLI command list
         self.assertEqual(self.port.get_telnet_sessions()[0]['call'], USER)
 
+    def test_own_call_never_opened(self):
+        """L4: even if a session with our own call reaches the port, no station with our call is made."""
+        session = FakeSession(NODE)
+        session.mode = 'call'
+        self.assertTrue(self.port.reserve_call(NODE))
+        self.port.submit_session(session)
+        self.run_port()
+        self.assertEqual(session.end_by, 'refused')
+        self.assertEqual(self.port.connections, {})
+        self.assertEqual(self.port._stations, {})
+        self.assertTrue(self.port.reserve_call(NODE))            # released again
+
+    def test_guest_gets_guest_rights_not_the_calls(self):
+        """L3: a guest login claiming a call with level admin gets the telnet guest command list (R-M2: fixed
+        level 'telnet_guest', no CONNECT/MONITOR/mailbox), not 'all'; a password login of the same call keeps
+        its rights."""
+        entry = self.port.popt_handler.userDB.get_entry(USER, add_new=True)
+        entry.rights = 'admin'
+        session = self.login(mode='guest')
+        conn = self.port.connections[f'{USER}:{NODE}']
+        self.assertTrue(self.port.is_guest_user(conn))
+        self.assertEqual(conn.fixed_rights_level, 'telnet_guest')  # TELNET-16: bound to the connection
+        allowed = conn.cli.get_allowed_cmds()
+        self.assertTrue(allowed)
+        self.assertTrue(set(allowed) <= set(CLI_TELNET_GUEST_CMDS), allowed)
+        for cmd in ('CONNECT', 'MONITOR', 'CONV', 'R', 'SP', 'NAME', 'SEC', 'AXIP'):
+            self.assertNotIn(cmd, allowed)
+        self.assertFalse(conn.cli.is_sysop_auth)
+        session.out.clear()
+        self.port.submit_input(session, b'ROUTES\r')
+        self.run_port()
+        self.assertNotIn(b'does not know this command', bytes(session.out))  # display yes, changes need SYS
+        self.port.submit_input(session, b'BYE\r')
+        self.assertTrue(self.run_port_until(lambda: not self.port.connections))
+
+        self.login(mode='password')
+        conn = self.port.connections[f'{USER}:{NODE}']
+        self.assertFalse(self.port.is_guest_user(conn))
+        self.assertFalse(getattr(conn, 'fixed_rights_level', ''))
+        self.assertIn('ROUTES', conn.cli.get_allowed_cmds())
+        # N54: the telnet password is no SYS login - admin rights (routing sysop) only after SYS
+        self.assertFalse(conn.cli.is_sysop_auth)
+
+    def test_unknown_connection_counts_as_guest(self):
+        self.assertTrue(self.port.is_guest_user(SimpleNamespace(to_call_str='MD9XYZ')))
+
     def test_tnlog_sysop_only(self):
         from unittest.mock import patch, PropertyMock
         from cli.cli_frontends.cliNODE import NodeCLI
@@ -374,7 +421,7 @@ class TestTelnetPort(unittest.TestCase):
         self.port.submit_input(session, b'TNLOG S\r')
         self.run_port()
         self.assertNotIn(b'192.0.2.5', bytes(session.out))         # normal user: unknown command
-        with patch.object(NodeCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
+        with patch.object(NodeCLI, 'is_sysop_login', new_callable=PropertyMock, return_value=True):
             session.out.clear()
             self.port.submit_input(session, b'TNLOG S\r')
             self.run_port()
@@ -482,9 +529,12 @@ class TestTelnetPort(unittest.TestCase):
         mgr = SimpleNamespace(_popt_handler=SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={1: radio})),
                               _mh=lambda: SimpleNamespace(mh_get_data_fm_call=lambda c, p: None,
                                                           get_AXIP_fm_DB_MH=lambda c: ('', 0)))
+        ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', 'MD1CAL', port_id=1, axip_add=('', 0),
+                                                            link_conn=conns['MD1CAL'])
+        self.assertEqual((ok, msg), (False, 'Error: Port 1 not allowed'))
         ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', 'MD9XYZ', port_id=1, axip_add=('', 0),
                                                             link_conn=conns['MD9XYZ'])
-        self.assertEqual((ok, msg), (False, 'Error: Port 1 not allowed'))
+        self.assertEqual((ok, msg), (False, 'Error: Not allowed'))       # guest: never (CLI-55 A, TELNET-20)
         ok, msg = ConnectionManager.new_outgoing_connection(mgr, 'MD0ABC', USER, port_id=1, axip_add=('', 0),
                                                             link_conn=conns[USER])
         self.assertNotEqual(msg, 'Error: Port 1 not allowed')
@@ -493,7 +543,10 @@ class TestTelnetPort(unittest.TestCase):
 
     def test_achat_respects_port_rules(self):
         """T2: ACHAT <call> <port> sends APRS with the user's call: only on allowed ports."""
-        guest = self.login('MD9XYZ', mode='guest')
+        # N54: the default level is 'guest' (no ACHAT); the sysop gave both stations 'basic'
+        for call in ('MD9XYZ', USER):
+            self.port._popt_handler.userDB.get_entry(call, add_new=True).rights = 'basic'
+        guest = self.login('MD9XYZ', mode='call')     # access 'call': guest ports
         guest.out.clear()
         self.port.submit_input(guest, b'ACHAT ALL 1\r')
         self.run_port()
@@ -531,6 +584,7 @@ class TestTelnetPort(unittest.TestCase):
         db = SimpleNamespace(lock=th.RLock(), find_node=lambda d: node, find_alias=lambda d: None,
                              find_best=find_best)
         engine = SimpleNamespace(enabled=True, node_call=NODE, db=db, is_own_call=lambda c: False)
+        self.login()                                    # a known password session, no guest (CLI-55 A)
         conn = SimpleNamespace(own_port=self.port, to_call_str=USER)
         self.port.telnet_cfg['link_ports'] = [1]
         session, err = RoutingEngine.cli_l4_connect(engine, conn, 'ABC')
@@ -802,6 +856,73 @@ class TestTelnetServer(unittest.TestCase):
         c.send(b'MD9XYZ\r\n')
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
         self.assertIn('login_ok:guest', self.kinds())
+
+    def test_own_calls_refused_like_unknown(self):
+        """L4: node call and our other station calls never log in - not as guest, not with access 'call'
+        the sysop may have given them; same answer as an unknown call."""
+        from unittest.mock import patch
+        self.start(guest_login=True, max_attempts=5, fail_lock_count=10)
+        self.server.auth._user_db.db[NODE] = SimpleNamespace(telnet_access='call', blocked=False,
+                                                             telnet_pw_hash=None)
+        with patch('ax25.ax25_ports.telnet.own_calls.own_station_calls', return_value={NODE, 'MD1OWN-2'}):
+            self.assertEqual(self.server.auth.mode_of(NODE), 'reserved')
+            self.assertEqual(self.server.auth.mode_of('MD1OWN-2'), 'reserved')
+            self.assertEqual(self.server.auth.mode_of('MD1OWN-3'), 'reserved')  # guest: base call is ours (L3)
+            c = self.client()
+            for call in (NODE.encode(), b'md1own-2'):
+                c.read_until(b'Call: ')
+                c.send(call + b'\r\n')
+                self.assertIsNotNone(c.read_until(b'Password: '), call)
+                c.send(b'x\r\n')
+                self.assertIsNotNone(c.read_until(b'Login incorrect.'), call)
+        self.assertEqual([k for k in self.kinds() if k.startswith('login_fail')],
+                         ['login_fail:reserved', 'login_fail:reserved'])
+        self.assertEqual(self.port.sessions, [])
+
+    def test_guest_refused_for_privileged_calls(self):
+        """L3: no guest login for the base call of our stations, the BBS sysop, BBS forward partners
+        and calls with sysop rights; same answer as an unknown call."""
+        from unittest.mock import patch
+        bbs = {'sysop': 'MD1SYS', 'fwd_bbs_cfg': {'MD1BOX-8': {}}}
+        self.port = FakePort(guest_login=True)
+        self.server = TelnetServer(self.port, user_db=FakeUserDB(), access_log=self.log,
+                                   security=TelnetSecurity(9, self.port.telnet_cfg, get_security=lambda: None,
+                                                           probe=fallback_probe),
+                                   sysop_rights=lambda call: call.split('-')[0] == 'MD1ADM')
+        self.server.start()
+        with patch('ax25.ax25_ports.telnet.own_calls.own_station_calls', return_value={NODE, 'MD1OWN-2'}), \
+                patch.object(POPT_CFG, 'get_BBS_cfg', return_value=bbs):
+            for call in ('MD1NOD-7', 'MD1OWN', 'MD1SYS-1', 'MD1BOX', 'MD1ADM-3'):
+                self.assertEqual(self.server.auth.mode_of(call), 'reserved', call)
+            self.assertEqual(self.server.auth.mode_of('MD9XYZ'), 'guest')
+            self.assertEqual(self.server.auth.mode_of('MD1CAL'), 'call')     # sysop's own choice stays
+            c = self.client()
+            c.read_until(b'Call: ')
+            c.send(b'MD1ADM-3\r\n')
+            self.assertIsNotNone(c.read_until(b'Password: '))
+            c.send(b'x\r\n')
+            self.assertIsNotNone(c.read_until(b'Login incorrect.'))
+        self.assertIn('login_fail:reserved', self.kinds())
+        self.assertEqual(self.port.sessions, [])
+
+    def test_guest_check_fail_safe(self):
+        from unittest.mock import patch
+        from ax25.ax25_ports.telnet import own_calls
+        self.assertTrue(own_calls.guest_refused('MD9XYZ', lambda call: 1 / 0))
+        with patch('ax25.ax25_ports.telnet.own_calls.own_station_calls', return_value=set()), \
+                patch.object(POPT_CFG, 'get_BBS_cfg', return_value={}):
+            self.assertFalse(own_calls.guest_refused('MD9XYZ', lambda call: False))
+            self.assertFalse(own_calls.guest_refused('MD9XYZ'))
+        self.assertTrue(own_calls.guest_refused(''))
+
+    def test_own_calls_unreadable_refuses(self):
+        """L4 fail-safe: config not readable -> refused."""
+        from unittest.mock import patch
+        from ax25.ax25_ports.telnet import own_calls
+        with patch('ax25.ax25_ports.telnet.own_calls.own_station_calls', side_effect=RuntimeError('x')):
+            self.assertTrue(own_calls.own_call('MD9XYZ'))
+        self.assertTrue(own_calls.own_call('md1nod', 'MD1NOD'))
+        self.assertFalse(own_calls.own_call(''))
 
     def test_guest_login_again_after_auto_entry(self):
         """T4: the first guest connect creates a user DB entry (AX25Conn); the guest must get in again.
