@@ -1,0 +1,133 @@
+"""
+Tk-free model of the settings tab "Converse" (gui/settings/guiConverseSettings.py, DEV-Converse).
+
+The tab edits POPT_CFG['converse'] (cfg/converse_cfg.py): the flood limit of the local converse
+and the conversd host links (TNN permlinks, PRIO 9). Checks use the same rules as the config
+(normalize_*), so what the tab accepts is what the config keeps.
+
+    form = form_from_cfg(cfg)
+    entry, errors = parse_partner(name, call, mode, port_text, via_text, enabled, port_ids)
+    links, errors = set_partner(links, entry, old_name)
+    values, errors = parse_main(texts)
+    cfg = build_cfg(old_cfg, values, links)       # unknown keys and host_limits kept
+
+An error is (field, string key, format args), as in gui/settings/settings_base.py.
+"""
+import re
+
+from cfg.converse_cfg import (LIMITS, LINK_MODES, MAX_HOST_LINKS, base_call, normalize_converse_cfg,
+                              normalize_host_link, normalize_hostname)
+
+_SPLIT = re.compile(r'[\s,;]+')
+MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'trace')
+
+
+def form_from_cfg(cfg) -> dict:
+    """ Normalized copy: {'rate_lines', ..., 'links': [entries]} """
+    clean = normalize_converse_cfg(cfg)
+    form = {k: clean[k] for k in MAIN_KEYS}
+    form['links'] = [dict(link, via=list(link['via'])) for link in clean['host_links']]
+    return form
+
+
+def _int_text(text, key: str, field: str, errors: list):
+    low, high = LIMITS[key]
+    try:
+        number = int(str(text).strip())
+    except (TypeError, ValueError):
+        number = None
+    if number is None or not low <= number <= high:
+        errors.append((field, 'cv_err_range', (low, high)))
+        return None
+    return number
+
+
+def parse_main(texts: dict):
+    """ Texts/bools of the main fields -> (values, errors). Hostname '' = node call. """
+    errors = []
+    values = {
+        'rate_lines':   _int_text(texts.get('rate_lines', ''), 'rate_lines', 'rate_lines', errors),
+        'rate_window':  _int_text(texts.get('rate_window', ''), 'rate_window', 'rate_window', errors),
+        'host_ssid':    _int_text(texts.get('host_ssid', ''), 'host_ssid', 'host_ssid', errors),
+        'host_enabled': texts.get('host_enabled') is True,
+        'trace':        texts.get('trace') is True,
+    }
+    hostname = str(texts.get('hostname', '') or '').strip().lower()
+    if hostname and not normalize_hostname(hostname):
+        errors.append(('hostname', 'cv_err_hostname', ()))
+    values['hostname'] = hostname
+    return values, errors
+
+
+def parse_via(text: str) -> list:
+    return [part.upper() for part in _SPLIT.split(str(text or '').strip()) if part]
+
+
+def parse_partner(name: str, call: str, mode: str, port_id, via_text: str, enabled: bool, port_ids):
+    """ Editor fields -> (entry, errors). port_id None = no port chosen. """
+    errors = []
+    call = str(call or '').strip().upper()
+    name = str(name or '').strip().lower() or base_call(call).lower()
+    via = parse_via(via_text)
+    if mode not in LINK_MODES:
+        errors.append(('mode', 'cv_err_mode', ()))
+    probe = {'name': 'x', 'call': call, 'mode': 'accept', 'port_id': -1, 'via': []}
+    if normalize_host_link(probe) is None:
+        errors.append(('call', 'cv_err_call', ()))
+    elif normalize_host_link(dict(probe, name=name)) is None:
+        errors.append(('name', 'cv_err_name', ()))
+    if normalize_host_link(dict(probe, call='MD1AAA', via=via)) is None:
+        errors.append(('via', 'cv_err_via', ()))
+    if mode == 'l2' and port_id not in port_ids:
+        errors.append(('port', 'cv_err_port', ()))
+    if errors:
+        return None, errors
+    entry = normalize_host_link({'name': name, 'call': call, 'mode': mode,
+                                 'port_id': port_id if port_id is not None else -1,
+                                 'via': via if mode == 'l2' else [], 'enabled': enabled is not False})
+    if entry is None:                       # not reached: every rule is checked above
+        return None, [('call', 'cv_err_call', ())]
+    return entry, []
+
+
+def set_partner(links: list, entry: dict, old_name: str = None):
+    """ Add entry or replace the partner old_name (or the one with the same name). (links, errors) """
+    links = [dict(link) for link in links]
+    names = [link['name'] for link in links]
+    if old_name in names and old_name != entry['name'] and entry['name'] in names:
+        return links, [('name', 'cv_err_name_used', (entry['name'],))]
+    if old_name in names:
+        links[names.index(old_name)] = dict(entry)
+    elif entry['name'] in names:
+        links[names.index(entry['name'])] = dict(entry)
+    elif len(links) >= MAX_HOST_LINKS:
+        return links, [('name', 'cv_err_too_many', (MAX_HOST_LINKS,))]
+    else:
+        links.append(dict(entry))
+    return links, []
+
+
+def remove_partner(links: list, name: str) -> list:
+    return [dict(link) for link in links if link['name'] != name]
+
+
+def build_cfg(old_cfg, values: dict, links: list) -> dict:
+    """ New converse config: old one (unknown keys, host_limits) with the form values """
+    cfg = dict(old_cfg) if isinstance(old_cfg, dict) else {}
+    cfg.update({k: values[k] for k in MAIN_KEYS if k in values})
+    cfg['host_links'] = [dict(link, via=list(link['via'])) for link in links]
+    return normalize_converse_cfg(cfg)
+
+
+def same_cfg(a, b) -> bool:
+    return normalize_converse_cfg(a) == normalize_converse_cfg(b)
+
+
+def state_key(row) -> str:
+    """ Row of LocalConverse.link_rows -> string key of its state for the list """
+    if not row:
+        return 'cv_state_new'
+    if row.get('locked'):
+        return 'cv_state_locked'
+    return {'up': 'cv_state_up', 'connecting': 'cv_state_connecting',
+            'off': 'cv_state_off'}.get(row.get('state'), 'cv_state_idle')

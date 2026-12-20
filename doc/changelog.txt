@@ -152,7 +152,15 @@ Neu:
   (ab Werk Node-Rufzeichen ohne SSID). Ab Werk aus (Hauptschalter, nur Sysop). Neu im Converse:
   /hosts # (alle Ziele mit Weg), /hosts <ziel> (Route), /links @host (Linkliste eines anderen
   Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. NET/ROM als Weg
-  folgt später.
+  ist vorbereitet und folgt mit der Routing-Engine.
+- Einstellungen: neues Tab "Converse" mit Flutschutz, Hauptschalter der Host-Links, Hostname,
+  SSID beim Anruf, Protokoll-Mitschnitt und Partnerliste (Rufzeichen, Name, Art, Port, Digis,
+  aktiv) mit laufend aktualisiertem Zustand. Gilt mit Speichern/OK. Telnet-Ports werden für
+  Host-Links nicht angeboten. Texte in allen elf Sprachen.
+- Converse: /help zeigt alle Befehle mit Kurzbeschreibung, /help <befehl> die Hilfe zu einem
+  Befehl, in der Sprache des Nutzers (Deutsch, Englisch; sonst Englisch). Eigene Texte des
+  Sysops unter data/userdata/help/<sprache>/converse/. /restart (Sysop) baut die Host-Links
+  neu auf und hebt Sperren auf.
 - BW-Plot im Seitenframe überarbeitet: Farben wie das Theme (hell/dunkel) und wie die Statistik-Diagramme,
   „jetzt“ rechts, y-Achse passt sich an (10/25/50/100 %), Legende über dem Plot mit dem Mittel der letzten
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die

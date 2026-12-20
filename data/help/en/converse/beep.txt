@@ -1,0 +1,4 @@
+# PoPT converse help (beep, en) - /help in the converse, lines <= 79 chars
+@short beep on private messages on/off (also /bell)
+@syntax /beep
+Toggles. A BEL character comes before every private message to you.

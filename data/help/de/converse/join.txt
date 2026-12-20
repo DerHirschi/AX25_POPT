@@ -1,0 +1,6 @@
+# PoPT-Converse-Hilfe (join, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Kanal betreten oder wechseln (auch /channel)
+@syntax /join [kanal]
+Kanal 0..32767. Du bleibst in den bisherigen Kanälen, geschrieben wird
+in den zuletzt betretenen. Ohne Angabe: aktueller Kanal und Thema.
+/leave verlässt einen Kanal.

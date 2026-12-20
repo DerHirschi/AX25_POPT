@@ -1,0 +1,4 @@
+# PoPT converse help (prom, en) - /help in the converse, lines <= 79 chars
+@short not supported
+@syntax /prompt
+PoPT-Converse sends no prompts.

@@ -1,0 +1,9 @@
+# PoPT-Converse-Hilfe (link, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Host-Links dieses oder eines anderen Hosts
+@syntax /links [@host]
+Tabelle wie bei TNN: Host, Zustand, Qualität, Version, seit, nächster
+Versuch, Versuche, Warteschlange, RX, TX. /links @host fragt die
+Tabelle eines anderen Hosts ab.
+@sysop
+Sysops sehen dazu Rufzeichen, Port und Digis. Partner werden am
+Node-Prompt mit CONV C eingetragen.

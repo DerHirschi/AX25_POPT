@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (all, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Text an alle Kanäle schicken, in denen du bist
+@syntax /all <text>
+Wie normaler Text, aber in jeden deiner Kanäle.

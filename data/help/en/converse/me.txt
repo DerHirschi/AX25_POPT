@@ -1,0 +1,4 @@
+# PoPT converse help (me, en) - /help in the converse, lines <= 79 chars
+@short write an action to the channel (also /action)
+@syntax /me <text>
+Shows "*** <name> <text>", e.g. /me gets coffee.

@@ -4,6 +4,7 @@ Command recognition like TNN: lower case, the first table entry that starts with
 typed word wins (/q = quit, /l = links, /lis = list, /m = msg, /w = who, /n = nickname).
 Host commands (/\\377\\200...) from users are ignored, as in TNN (host links: hostcmds.py).
 """
+from cfg.logger_config import logger
 from converse import hostproto as hp
 from converse import texts
 from converse.hostlink import RemoteUser
@@ -549,7 +550,18 @@ class ConverseCommands:
         self._emit(user, f"{ts}Starting private conversation with {name}.\r")
 
     def _c_restart(self, user, arg):
-        self._emit(user, "*** No host links.\r")
+        """ TNN /restart (sysop): unlock the partners and dial again """
+        hook = getattr(self, 'restart_hook', None)
+        if not callable(hook):
+            self._emit(user, "*** No host links.\r")
+            return
+        try:
+            hook()              # lock order engine -> facade, allowed (see engine.partner_rows)
+        except Exception as ex:
+            logger.warning(f"Converse: /restart failed: {ex}")
+            self._emit(user, "*** Restart failed.\r")
+            return
+        self._emit(user, "*** Host links restarted.\r")
 
     def _c_topic(self, user, arg):
         ts = self._ts()
