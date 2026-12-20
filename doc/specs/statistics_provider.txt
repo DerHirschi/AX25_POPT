@@ -155,6 +155,14 @@ ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil
 rx_bytes, tx_bytes, rx_frames, tx_frames (seit Start), busy_pct_10min,
 busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
 
+Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
+Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
+Eigentümer):
+  routing   core/routing/stat_provider.py        DEV-NetRom   order 30
+  mcast     ax25/ax25_ports/mcast/stat_provider.py DEV-Multicast order 60
+  security  core/security/stat_provider.py       DEV-Security order 70
+            (doc/specs/security_api.txt)
+
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
 ══════════════════════════════════════════════════════════════════════════
@@ -163,7 +171,7 @@ Für Ansichten „je Link/Port/…“ (erster Nutzer: Routing › Laufzeiten,
 SKIZZE_LINK_LAUFZEIT.md). Was das Fenster aus den Anbieterdaten macht:
 
 Auswahl der Entitäten
-  Hat eine Metrik der Ansicht einen entity_type, zeigt das Fenster über den
+  Hat eine Metrik der Ansicht (außer in kpi-Panels) einen entity_type, zeigt das Fenster über den
   Panels eine Leiste zum Anhaken. Die Liste liefert entities(entity_type,
   start, end) als [Entity] in der Reihenfolge des Anbieters (wichtigste
   zuerst, z. B. Link mit der höchsten Ø-Laufzeit). Ist nichts gewählt und
@@ -175,7 +183,8 @@ PanelDef.options
                       Summe; Legende = Entity.label
   events: [kind, …]   senkrechte Marken der Ereignisse dieser Arten im
                       Zeitraum (hub.events des Anbieters, nur gewählte
-                      Entitäten); severity alarm = rot, warn = gelb
+                      Entitäten); severity alarm = rot, warn = gelb;
+                      mehr als 12 Marken: nur Dreiecke oben, keine Linien
   single_entity: True heatmap/profile: nur die erste gewählte Entität
                       (Titel nennt sie)
 
