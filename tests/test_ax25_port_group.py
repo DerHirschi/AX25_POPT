@@ -8,7 +8,7 @@ import threading
 import unittest
 
 from ax25.ax25_ports.port_group import (PortGroup, portgroup_cfg_from_dualport, validate_groups,
-                                        normalize_group_cfg, estimate_airtime, RX_NEW, RX_COPY, RX_ECHO,
+                                        normalize_group_cfg, estimate_airtime, RX_NEW, RX_COPY, RX_ECHO, RX_FOREIGN,
                                         TX_GUARD_S)
 
 
@@ -90,6 +90,16 @@ class TestFilters(unittest.TestCase):
             self.assertEqual(self.g.rx_in(b'own', member), RX_ECHO)
         self.clock.now += 4.0
         self.assertEqual(self.g.rx_in(b'own', 1), RX_NEW)
+
+    def test_non_member_dropped(self):
+        with self.assertLogs('ax25.ax25_ports.port_group', 'WARNING'):
+            self.assertEqual(self.g.rx_in(b'a', 9), RX_FOREIGN)
+        self.assertEqual(self.g.rx_in(b'a', 1), RX_NEW)
+
+    def test_monotonic_clock_by_default(self):
+        """ review AX25-18: a wall clock step back (NTP) must not lock the group, so no time.time """
+        import time
+        self.assertIs(PortGroup(dict(primary=1, members=[1, 2]))._clock, time.monotonic)
 
     def test_counters(self):
         self.g.rx_in(b'a', 1)

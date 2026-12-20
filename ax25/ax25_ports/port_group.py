@@ -15,9 +15,12 @@ user decision N35). The port threads call it; all state is under one lock.
 - Config: portgroup_cfg_from_dualport() takes over the old dualPort_cfg; validate_groups()
   checks the rules in the core (only radio ports, one group per port, >= 2 members).
 """
+import logging
 import threading
 import time
 from collections import OrderedDict
+
+logger = logging.getLogger(__name__)
 
 PORTGROUP_RADIO_TYPES = ('KISSSER', 'KISSTCP', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
 PORTGROUP_TX_MODES = ('primary', 'fixed', 'first_rx', 'last_rx', 'best')
@@ -34,6 +37,7 @@ TX_WAIT_KEEP_S = 2.0    # a refused member keeps its turn this long (it asks aga
 RX_NEW = 'new'
 RX_COPY = 'copy'
 RX_ECHO = 'echo'
+RX_FOREIGN = 'foreign'     # from a port that is not a member: dropped
 
 
 def default_group_cfg() -> dict:
@@ -145,7 +149,9 @@ def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float
 
 
 class PortGroup:
-    def __init__(self, cfg: dict, clock=time.time):
+    def __init__(self, cfg: dict, clock=time.monotonic):
+        # monotonic: a wall clock step back (NTP) would push _air_until far into the future
+        # and lock the whole group (review AX25-18)
         self.cfg = normalize_group_cfg(cfg)
         self.primary = self.cfg['primary']
         self.members = list(self.cfg['members'])
@@ -169,12 +175,15 @@ class PortGroup:
             self._echo.popitem(last=False)
 
     def rx_in(self, raw: bytes, port_id: int) -> str:
-        """ Member port_id received raw: RX_NEW (process it once), RX_COPY or RX_ECHO (drop) """
+        """ Member port_id received raw: RX_NEW (process it once), RX_COPY, RX_ECHO or RX_FOREIGN (drop) """
         raw = bytes(raw)
+        if port_id not in self.members:
+            logger.warning(f"Portgruppe {self.primary}: Frame von Port {port_id}, der kein Mitglied ist - verworfen")
+            return RX_FOREIGN
         with self._lock:
             now = self._clock()
             self._prune(now)
-            cnt = self.counters.setdefault(port_id, dict(rx=0, first=0, dup=0, echo=0, tx=0, tx_wait=0))
+            cnt = self.counters[port_id]
             cnt['rx'] += 1
             if raw in self._echo:
                 cnt['echo'] += 1
