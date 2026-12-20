@@ -50,6 +50,7 @@ class BBSConnection:
         self._is_bin_mode    = False
         self._logTag         = f"BBS-Conn ({self._dest_bbs_call}): "
         self._conn_to_timer  = time.time()
+        self._created        = time.time()
         ################################
         self._rx_buff        = b''
         self._rx_msg_header  = {}
@@ -150,6 +151,28 @@ class BBSConnection:
 
     def is_closed(self) -> bool:
         return self._closed
+
+    DEAD_GRACE = 10     # s: the link sets bbs_connection right after bbs_main returned the session
+
+    def is_dead(self, now=None) -> bool:
+        """ Closed, or the link no longer runs this session (no cron, no RX will reach it). """
+        if self._closed:
+            return True
+        if (time.time() if now is None else now) - self._created < self.DEAD_GRACE:
+            return False
+        return getattr(self._ax25_conn, 'bbs_connection', None) is not self
+
+    def abandon(self):
+        """ Leave without touching the link (bbs_main removes dead sessions): only release the
+            mails reserved for this session. bbs_main removes it from its list. """
+        if not self._claim_close():
+            return
+        self._state = 21
+        try:
+            self._db.bbs_outMsg_release_wait_by_list(list(self._send_next_time))
+        except Exception as ex:
+            logger.error(self._logTag + f'release wait: {ex!r}')
+        self._send_next_time = []
 
     def force_end(self):
         """ Deadline reached: end without error count. Unacked out mails stay in the FWD-Q
