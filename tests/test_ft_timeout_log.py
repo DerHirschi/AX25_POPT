@@ -69,7 +69,7 @@ class TestActivityTimeout(_Base):
         self.assertIn(b'#ABORT#', ans)
         self.assertIn('no progress for 600 s', '\n'.join(log.output))
         self.assertIsNone(lb.rx.ft_obj)
-        self.assertEqual(os.listdir(self.dl), ['X.BIN.part'])
+        self.assertEqual(os.listdir(self.dl), ['X.BIN.popt-part'])
 
     def test_data_keeps_it_alive(self):
         with ft_env(self.dl, activity_timeout_s=600):
@@ -82,7 +82,7 @@ class TestActivityTimeout(_Base):
             lb.inject_rx(DATA[4000:])
             self.pump_rx(lb, 6)
         self.assertIsNone(lb.rx.ft_obj)
-        self.assertEqual(os.listdir(self.dl), ['X.BIN.part'])      # crc 0 in the header: kept as .part
+        self.assertEqual(os.listdir(self.dl), ['X.BIN.popt-part'])      # crc 0 in the header: kept as .part
 
     def test_zero_is_never(self):
         with ft_env(self.dl, activity_timeout_s=0):
@@ -153,7 +153,7 @@ class TestAutobinCrc(_Base):
                     lb.inject_rx(DATA[i:i + 200])
                     self.pump_rx(lb, 1)
                 self.pump_rx(lb, 6)
-        self.assertEqual(os.listdir(self.dl), ['X.BIN.part'])
+        self.assertEqual(os.listdir(self.dl), ['X.BIN.popt-part'])
         self.assertIn('CRC mismatch', '\n'.join(log.output))
 
 

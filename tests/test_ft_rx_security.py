@@ -83,6 +83,9 @@ class TestSanitizeFilename(unittest.TestCase):
 
     def test_part_extension_is_not_kept(self):
         self.assertEqual(sanitize_filename('x.part'), 'x_part')
+        # a peer cannot create a file that looks like PoPT's own partial file (R17b F-S1)
+        self.assertEqual(sanitize_filename('x' + guard.PART_EXT), 'x_' + guard.PART_EXT[1:])
+        self.assertEqual(sanitize_filename('X' + guard.PART_EXT.upper()), 'X_' + guard.PART_EXT[1:].upper())
 
 
 class _DirBase(unittest.TestCase):
@@ -106,7 +109,7 @@ class TestRxFile(_DirBase):
     def test_part_then_rename(self):
         f = RxFile(self.cfg, 'a.bin', len(DATA))
         self.assertEqual(f.open(), '')
-        self.assertEqual(os.listdir(self.dl), ['a.bin.part'])
+        self.assertEqual(os.listdir(self.dl), ['a.bin.popt-part'])
         f.write(DATA)
         self.assertEqual(f.finalize(), os.path.join(os.path.realpath(self.dl), 'a.bin'))
         self.assertEqual(os.listdir(self.dl), ['a.bin'])
@@ -129,10 +132,10 @@ class TestRxFile(_DirBase):
             self.assertEqual(fh.read(), b'other')
 
     def test_leftover_part_not_reused(self):
-        with open(os.path.join(self.dl, 'a.bin.part'), 'wb') as fh:
+        with open(os.path.join(self.dl, 'a.bin.popt-part'), 'wb') as fh:
             fh.write(b'half')
         self.rx('a.bin').finalize()
-        self.assertEqual(sorted(os.listdir(self.dl)), ['a.bin.part', 'a_1.bin'])
+        self.assertEqual(sorted(os.listdir(self.dl)), ['a.bin.popt-part', 'a_1.bin'])
 
     @unittest.skipUnless(hasattr(os, 'symlink'), 'no symlinks')
     def test_symlink_in_target_dir_not_followed(self):
@@ -154,7 +157,7 @@ class TestRxFile(_DirBase):
         outside = os.path.join(self.base, 'outside.txt')
         with open(outside, 'wb') as fh:
             fh.write(b'keep')
-        os.symlink(outside, os.path.join(self.dl, 'p.txt.part'))
+        os.symlink(outside, os.path.join(self.dl, 'p.txt.popt-part'))
         self.rx('p.txt').finalize()
         with open(outside, 'rb') as fh:
             self.assertEqual(fh.read(), b'keep')
@@ -172,7 +175,7 @@ class TestRxFile(_DirBase):
         f.open()
         f.write(b'half')
         self.assertEqual(f.finalize(), '')
-        self.assertEqual(os.listdir(self.dl), ['a.bin.part'])
+        self.assertEqual(os.listdir(self.dl), ['a.bin.popt-part'])
 
     def test_size_limit(self):
         cfg = dict(self.cfg, rx_max_size_kb=1)
@@ -277,7 +280,21 @@ class TestPartCleanup(_DirBase):
         with open(os.path.join(self.dl, 'done.bin'), 'wb') as fh:
             fh.write(b'keep')
         self.assertEqual(cleanup_parts(self.dl, cfg), 3)
-        self.assertEqual(sorted(os.listdir(self.dl)), ['done.bin', 'n2.part', 'n3.part', 'n4.part'])
+        self.assertEqual(sorted(os.listdir(self.dl)), ['done.bin', 'n2.popt-part', 'n3.popt-part', 'n4.popt-part'])
+
+    def test_foreign_part_files_stay(self):
+        # R17b F-S1: rx_dir may be shared (e.g. with a browser or another program)
+        cfg = dict(self.cfg, rx_part_keep_days=1, rx_part_max=1)
+        foreign = []
+        for i in range(3):
+            path = os.path.join(self.dl, f'download{i}.part')
+            with open(path, 'wb') as fh:
+                fh.write(b'x')
+            os.utime(path, (1, 1))
+            foreign.append(path)
+        self.make_part('own', 30)
+        self.assertEqual(cleanup_parts(self.dl, cfg), 1)
+        self.assertTrue(all(os.path.exists(p) for p in foreign))
 
     def test_zero_keeps_all(self):
         cfg = dict(self.cfg, rx_part_keep_days=0, rx_part_max=0)
@@ -289,14 +306,14 @@ class TestPartCleanup(_DirBase):
         outside = os.path.join(self.base, 'outside')
         with open(outside, 'wb') as fh:
             fh.write(b'x')
-        os.symlink(outside, os.path.join(self.dl, 'link.part'))
+        os.symlink(outside, os.path.join(self.dl, 'link.popt-part'))
         active = RxFile(cfg, 'busy', 10)
         self.assertEqual(active.open(), '')
         os.utime(active.part_path, (1, 1))          # stalled, very old
         self.make_part('old', 5)
         self.assertEqual(cleanup_parts(self.dl, cfg), 1)
         self.assertTrue(os.path.exists(active.part_path))
-        self.assertTrue(os.path.lexists(os.path.join(self.dl, 'link.part')))
+        self.assertTrue(os.path.lexists(os.path.join(self.dl, 'link.popt-part')))
         self.assertTrue(os.path.exists(outside))
         active.close()
 
@@ -460,7 +477,7 @@ class TestRxProtocols(_LoopBase):
             files = self.written()
             self.assertEqual(len(files), i + 1, (name, files))
             self.assertTrue(all(f.startswith(os.path.join('a', 'dl') + os.sep) for f in files), files)
-            self.assertFalse(any(f.endswith('.part') for f in files), files)
+            self.assertFalse(any(f.endswith(guard.PART_EXT) for f in files), files)
 
     def test_autobin_traversal_names(self):
         for name in (b'../EVIL.TXT', b'..\\..\\EVIL.TXT', b'C:\\EVIL.TXT', b'..'):
@@ -501,8 +518,8 @@ class TestRxProtocols(_LoopBase):
             lb = FtLoopback()
             ans = yapp_raw_send(lb, b'x.bin', DATA, size=100)
         self.assertIn(b'\x18', ans)                                 # CN
-        self.assertEqual(self.written(), [os.path.join('a', 'dl', 'x.bin.part')])
-        with open(os.path.join(self.dl, 'x.bin.part'), 'rb') as fh:
+        self.assertEqual(self.written(), [os.path.join('a', 'dl', 'x.bin.popt-part')])
+        with open(os.path.join(self.dl, 'x.bin.popt-part'), 'rb') as fh:
             self.assertLessEqual(len(fh.read()), 100)
         self.assertIsNone(lb.rx.ft_obj)
 
@@ -562,8 +579,8 @@ class TestRxProtocols(_LoopBase):
             lb = FtLoopback()
             ans = yapp_raw_send(lb, b'zero.bin', b'x' * 3000, size=0)
         self.assertIn(b'\x18', ans)                                 # CN
-        self.assertEqual(self.written(), [os.path.join('a', 'dl', 'zero.bin.part')])
-        self.assertEqual(os.path.getsize(os.path.join(self.dl, 'zero.bin.part')), 0)
+        self.assertEqual(self.written(), [os.path.join('a', 'dl', 'zero.bin.popt-part')])
+        self.assertEqual(os.path.getsize(os.path.join(self.dl, 'zero.bin.popt-part')), 0)
         with ft_env(self.dl):
             yapp_raw_send(FtLoopback(), b'empty.bin', b'', size=0)
         self.assertEqual(os.path.getsize(os.path.join(self.dl, 'empty.bin')), 0)
@@ -663,7 +680,7 @@ class TestRxProtocols(_LoopBase):
             lb.inject_rx(DATA[:100])
             lb.rx._ft_cron()
             lb.rx.ft_obj.ft_abort()                                 # e.g. disconnect
-        self.assertEqual(self.written(), [os.path.join('a', 'dl', 'A.BIN.part')])
+        self.assertEqual(self.written(), [os.path.join('a', 'dl', 'A.BIN.popt-part')])
         self.assertIsNone(lb.rx.ft_obj.class_protocol.file)        # closed, no handle left
 
     def test_popt_to_popt_still_works(self):

@@ -7,13 +7,13 @@ review R17). Tk-free. Used by the protocol classes in ax25FileTransfer.py / Yapp
     rx = RxFile(cfg, name_from_peer, size)              # size: announced bytes (exact), None = unknown
     err = rx.open()                                     # '' or a reason for the peer
     rx.write(data) -> bool                              # False: over size / limit / free space, not open
-    rx.finalize()                                       # complete: '<name>.part' -> '<name>'
-    rx.close()                                          # incomplete: '.part' stays (later: resume)
+    rx.finalize()                                       # complete: '<name>.popt-part' -> '<name>'
+    rx.close()                                          # incomplete: '.popt-part' stays (later: resume)
 
 Names from the peer are foreign input: only a sanitized base name is used, the target is
 checked with realpath against the target directory, files are created exclusively
 (O_EXCL, no symlink followed) and never overwritten (collision -> '<stem>_<n><ext>').
-Old '.part' files are removed by age and count when a new file is opened.
+Old partial files ('.popt-part', only PoPT's own) are removed by age and count when a new file is opened.
 Reasons are short ASCII texts for '#NO#<reason>' / YAPP NR; they must not start with 'R'
 (a YAPP NR whose text starts with 'R' is read as Resume by the peer).
 
@@ -30,11 +30,15 @@ from cfg.constant import CFG_ft_downloads
 from cfg.ft_cfg import normalize_ft_cfg, base_call
 from cfg.logger_config import logger
 
-MAX_NAME_BYTES = 200        # UTF-8 bytes of the stored name (NAME_MAX 255 incl. '_<n>' and '.part')
+MAX_NAME_BYTES = 200        # UTF-8 bytes of the stored name (NAME_MAX 255 incl. '_<n>' and PART_EXT)
 MAX_COLLISIONS = 999
 MIN_FREE_FLOOR_MB = 10      # always kept free on the target disk, whatever rx_min_free_mb says
 FREE_CHECK_STEP = 64 * 1024     # check the free space again after this many written bytes
-PART_EXT = '.part'
+# '.popt-part': only PoPT names files like this (a peer's name ending in it is changed by
+# sanitize_filename), so cleanup_parts never removes '.part' files of other programs in a
+# shared rx_dir (review R17b F-S1)
+PART_EXT = '.popt-part'
+_PART_LIKE = (PART_EXT, '.part')
 _BAD_CHARS = set('<>:"/\\|?*')
 # look like a slash/backslash in a listing, are no separators: shown as '_' (review R17 NIT-5)
 _SLASH_LOOKALIKES = set('∕⁄⧸⧵⧹╱╲〳〵')
@@ -103,8 +107,10 @@ def sanitize_filename(name) -> str:
         if len(ext.encode('utf-8')) > 16:
             ext = ''
         name = _cut_utf8(stem, MAX_NAME_BYTES - len(ext.encode('utf-8'))).rstrip(' .') + ext
-    if name.lower().endswith(PART_EXT):
-        name = name[:-len(PART_EXT)] + '_part'
+    for ext in _PART_LIKE:
+        if name.lower().endswith(ext):
+            name = name[:-len(ext)] + '_' + name[-len(ext) + 1:]     # keeps the case
+            break
     return name
 
 
@@ -207,8 +213,9 @@ def _inside(root: str, path: str) -> bool:
 
 def cleanup_parts(root: str, cfg: dict, now=None) -> int:
     """
-    Removes '.part' files (regular files only, no links) older than rx_part_keep_days and,
-    beyond rx_part_max, the oldest ones. Returns the number removed.
+    Removes PoPT's own partial files ('<name>.popt-part'; regular files only, no links, none
+    being written) older than rx_part_keep_days and, beyond rx_part_max, the oldest ones.
+    Other files in rx_dir (also '.part' of other programs) are never touched. Returns the number removed.
     """
     keep_days = int(cfg.get('rx_part_keep_days', 0) or 0)
     max_parts = int(cfg.get('rx_part_max', 0) or 0)
@@ -248,7 +255,7 @@ def cleanup_parts(root: str, cfg: dict, now=None) -> int:
 
 
 class RxFile:
-    """ one received file: '<name>.part' while receiving, '<name>' when complete """
+    """ one received file: '<name>.popt-part' while receiving, '<name>' when complete """
 
     def __init__(self, cfg: dict, name, size=None):
         self._cfg = normalize_ft_cfg(cfg)
@@ -349,7 +356,7 @@ class RxFile:
         return True
 
     def close(self):
-        """ stop without renaming ('.part' stays) """
+        """ stop without renaming ('.popt-part' stays) """
         if self._fh is not None:
             try:
                 self._fh.close()
@@ -388,7 +395,7 @@ class RxFile:
             raise
 
     def finalize(self) -> str:
-        """ complete file: rename '.part' without overwriting; returns the final path or '' """
+        """ complete file: rename the partial file without overwriting; returns the final path or '' """
         self.close()
         if not self.part_path or self.done:
             return self.final_path if self.done else ''

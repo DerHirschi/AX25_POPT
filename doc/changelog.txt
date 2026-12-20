@@ -20,9 +20,10 @@ Fixes:
   außerhalb des Download-Ordners schreiben (Dateiname „../x“, „..\x“, „C:\x“). Empfangene Dateinamen werden
   jetzt auf einen sicheren Basisnamen reduziert (keine Pfade, Steuerzeichen, reservierten Windows-Namen,
   höchstens 200 Byte); das Ziel wird gegen den Download-Ordner geprüft, Verknüpfungen werden nicht verfolgt.
-  Empfang in „<name>.part“, umbenannt erst bei vollständiger Datei; bestehende Dateien werden nie überschrieben
+  Empfang in „<name>.popt-part“, umbenannt erst bei vollständiger Datei; bestehende Dateien werden nie überschrieben
   (sonst „<name>_1.ext“). Leerer YAPP-Dateiname brachte den Port-Thread zum Absturz (IndexError).
-  Reste abgebrochener Übertragungen („.part“) werden nach 14 Tagen bzw. ab 50 Stück aufgeräumt.
+  Reste abgebrochener Übertragungen („.popt-part“) werden nach 14 Tagen bzw. ab 50 Stück aufgeräumt; andere
+  Dateien im Download-Ordner (auch „.part“ anderer Programme) bleiben unberührt.
 - Dateiempfang: neue Annahme-Richtlinie und Größenlimit (Konfigurationsschlüssel ft_cfg, noch ohne
   Einstellungsdialog). Ab Werk: höchstens 1024 KiB, mindestens 50 MB müssen frei bleiben, Annahme nur von
   Rufzeichen in der Freigabeliste („Rückfrage“; bis der Rückfrage-Dialog kommt, gilt „nur bekannte Calls“).
@@ -50,7 +51,7 @@ Fixes:
   activity_timeout_s, 0 = nie). Als Fortschritt zählt auch, wenn der Sendepuffer auf einer langsamen Strecke
   kleiner wird. Pausierte Übertragungen laufen nicht ab.
 - Dateiempfang AutoBIN: Die Prüfsumme aus der Kopfzeile wird jetzt verglichen. Passt sie nicht, bleibt die Datei
-  als „<name>.part“ liegen und es gibt einen Log-Eintrag (vorher bekam eine beschädigte Datei den endgültigen Namen).
+  als „<name>.popt-part“ liegen und es gibt einen Log-Eintrag (vorher bekam eine beschädigte Datei den endgültigen Namen).
 - Dateiübertragung: Statt Konsolenausgaben schreibt YAPP/AutoBIN jetzt Log-Zeilen mit Port, Kanal und
   Rufzeichen. Protokollfehler der Gegenstation erscheinen als Warnung statt als Fehler.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
