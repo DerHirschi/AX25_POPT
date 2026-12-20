@@ -238,6 +238,11 @@ Neu:
   verschwanden bisher still; die letzten 100 lassen sich jetzt mit RAW und Fehlertext anzeigen und kopieren.
   Im Statistikfenster zeigt der Bereich APRS zusätzlich die Pakete der letzten 10 Minuten.
 Fixes:
+- APRS-Nachrichten: Der Chat-Tab im APRS-Monitor bot als Pfad WIDE1-1 bis WIDE7-7 an, die Vorauswahl war
+  zufällig (auch WIDE7-7 war möglich). Jetzt gibt es eine feste Auswahl (WIDE1-1,WIDE2-1 vorausgewählt; WIDE1-1;
+  WIDE2-1; WIDE2-2) plus die Wege früherer Nachrichten. Beim Senden von Nachrichten und Acks wird der Pfad
+  bereinigt: Ein „*“ aus einem übernommenen Empfangspfad setzte das H-Bit, der Digi wiederholte dann nicht;
+  APRS-IS-Teile (TCPIP, q-Konstrukt mit IGate) fliegen raus.
 - APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
   Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
   (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
