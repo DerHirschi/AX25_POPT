@@ -1,14 +1,30 @@
-# Example systemd unit: PoPT without GUI (server, 24/7)
+# Example systemd unit: PoPT without GUI (server, 24/7), hardened.
 #
-# Install (adjust User and paths; PoPT keeps its data/ in WorkingDirectory):
+# Assumes PoPT in /opt/popt, installed with doc/Scripts/install_popt.sh (venv in /opt/popt/venv),
+# running as the system user "popt". Adjust paths and user if yours differ.
+#
+# Setup (once):
+#   sudo useradd --system --home /opt/popt --shell /usr/sbin/nologin popt
+#   sudo chown -R popt:popt /opt/popt
+#   sudo -u popt /opt/popt/venv/bin/python /opt/popt/PoPT.py --nogui --setup     (asks on the console)
 #   sudo cp popt.service /etc/systemd/system/popt.service
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now popt.service
-# First setup without GUI, once, before enabling (as the same user, in the same directory):
-#   python3 PoPT.py --nogui --setup        (asks on the console)
-# Log: journalctl -u popt (console output) and data/logs/ in WorkingDirectory
-#
+# Check the hardening:  systemd-analyze security popt
+# Log: journalctl -u popt (console output) and /opt/popt/data/logs/
 # Stop: systemctl stop popt sends SIGTERM -> PoPT saves its data and closes the ports.
+#
+# Rights:
+#   * KISS TNC on a serial port: group dialout (set below).
+#   * Raspberry Pi GPIO (sysfs): add gpio to SupplementaryGroups.
+#   * Port type AX25-Kernel (raw AF_PACKET) or TCP ports below 1024: enable the two capability lines below.
+#   * IP over NET/ROM (TUN): create the device once as root, owned by popt, e.g.
+#       ip tuntap add dev popt0 mode tun user popt
+#     then PoPT needs no CAP_NET_ADMIN.
+#   * PoPT below /home: set ProtectHome=read-only and add the folder to ReadWritePaths.
+# Not set on purpose: PrivateDevices (KISS tty, /dev/net/tun), ProtectKernelTunables (sysfs GPIO writes),
+#   PrivateNetwork, MemoryDenyWriteExecute (untested with numpy/matplotlib).
+# Test the hardening on the real hardware (KISS, GPIO, AX25-Kernel port) before relying on it.
 
 [Unit]
 Description=PoPT AX.25 packet radio node (no GUI)
@@ -18,15 +34,38 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=popt
+Group=popt
+SupplementaryGroups=dialout
+# Raspberry Pi GPIO (sysfs):
+# SupplementaryGroups=dialout gpio
 WorkingDirectory=/opt/popt
-ExecStart=/usr/bin/python3 /opt/popt/PoPT_core.py
+ExecStart=/opt/popt/venv/bin/python /opt/popt/PoPT_core.py
+Environment=PYTHONUNBUFFERED=1
 # PoPT closes ports and saves data on SIGTERM; give it time before SIGKILL
 TimeoutStopSec=60
 KillMode=mixed
 Restart=on-failure
 RestartSec=10
-# serial ports (KISS TNC): the user needs the dialout group
-# SupplementaryGroups=dialout
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/popt
+ProtectHome=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_PACKET AF_NETLINK
+# Only for AX25-Kernel ports (raw AF_PACKET) or ports below 1024:
+# AmbientCapabilities=CAP_NET_RAW CAP_NET_BIND_SERVICE
+# CapabilityBoundingSet=CAP_NET_RAW CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target
