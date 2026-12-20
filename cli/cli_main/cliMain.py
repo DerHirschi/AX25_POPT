@@ -1170,12 +1170,15 @@ class DefaultCLI(object):
         ret = self._get_own_identy_str() + '\r'
         ret += self._c_text
 
-        self.change_cli_state(1)
-        # ====== Blocked station (global block list or User-DB): no C-text, disconnect (L12)
+        # ====== Blocked station (global block list or User-DB): no C-text, disconnect (L12).
+        # State 5 (nothing) first: until the send buffer is empty and the link is down, no input
+        # of the station runs (review R19 MUSS 2).
         if self.is_blocked_incoming():
+            self.change_cli_state(5)
             self.send_output(BLOCKED_TEXT, env_vars=False)
             self._crone_state_index = 100  # Quit State
             return ''
+        self.change_cli_state(1)
 
         ret += self._aprs_chat_cmds.aprs_cText_noty()
         if self.cli_name != CLI_TYP_SYSOP:

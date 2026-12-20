@@ -95,6 +95,25 @@ class TestL12BlockedStations(unittest.TestCase):
                 self.assertEqual(b''.join(sent), b'\r # No access\r', typ)     # no C-text, no prompt
             c.rights_manager.is_blocked.assert_called_with('MD1BAD')
 
+    def test_blocked_runs_no_command_before_disconnect(self):
+        # review R19 MUSS 2: until the send buffer is empty and the link is down, input still comes;
+        # none of it may run (NODE would answer MH, converse would send the text to the channel)
+        for typ in ('SYSOP', 'NODE'):
+            c, sent = self._cli(typ, True)
+            c._find_cmd = MagicMock(return_value='EXECUTED')
+            c._s0()
+            for line in (b'MH\r', b'C MD2BOX\r', b'SYS\r', b'BBS\r'):
+                c.cli_exec(line)
+            c._find_cmd.assert_not_called()
+            self.assertEqual(b''.join(sent), b'\r # No access\r', typ)
+            self.assertEqual(c._crone_state_index, 100)
+        c, sent = self._cli('CONV', True)
+        c._engine_cmd = MagicMock()
+        c._s0()
+        c.cli_exec(b'hallo\r/who\r')
+        c._engine_cmd.assert_not_called()
+        self.assertNotIn(b'Converse-Mode', b''.join(sent))
+
     def test_not_blocked_or_outgoing_unchanged(self):
         for typ in ('SYSOP', 'NODE', 'CONV'):
             for blocked, incoming in ((False, True), (True, False)):
