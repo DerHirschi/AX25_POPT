@@ -290,6 +290,19 @@ class DefaultCLI(object):
     def command_set(self):
         return self._command_set
 
+    CONV_CMDS = ('CONV', 'CONVERS')
+
+    def _is_conv_line(self, line: bytes) -> bool:
+        """ True if the first word of the line is an allowed CONV/CONVERS (split_cmd_line case) """
+        word = line.split(b' ')[0].replace(b'//', b'').upper().decode('ASCII', 'ignore')
+        if not word:
+            return False
+        try:
+            hits = self.resolve(word, self.get_allowed_cmds())
+        except Exception:
+            return False
+        return len(hits) == 1 and hits[0] in self.CONV_CMDS
+
     def resolve(self, inp: str, cmds) -> list:
         """ Commands matching the input (registry.resolve_cmd, hidden commands only in full). """
         return resolve_cmd(inp, cmds, lambda c: self._command_set[c][0],
@@ -501,9 +514,12 @@ class DefaultCLI(object):
         if not self.prefix:
             # Handle case where there is no prefix
             self._parameter = []
-            # the command is the first line only; the rest of the frame (e.g. the /..HOST line a TNN
-            # partner sends right after 'convers') is kept unchanged for a CLI the command switches to
+            # CONV/CONVERS: the command is the first line only; the rest of the frame (the /..HOST line
+            # a TNN partner sends right after 'convers') is kept unchanged for the converse CLI.
+            # Every other command: input as before (split at blanks only), nothing changes.
             line, self._cmd_rest = split_cmd_line(self._input)
+            if not self._is_conv_line(line):
+                line, self._cmd_rest = self._input, b''
             cmd_parts = line.split(b' ')
             self._input = cmd_parts[1:] if len(cmd_parts) > 1 else b''
             self._parameter = [x.strip() for x in cmd_parts[1:]]

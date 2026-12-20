@@ -198,13 +198,37 @@ class TestConversRestOfFrame(unittest.TestCase):
         c.cli_exec(b'convers\r/\xff\x80HO')                    # line cut by the frame: link CLI assembles
         self.assertEqual(self.link.got, [b'/\xff\x80HO'])
 
-    def test_other_commands_use_first_line_only(self):
-        c, sent = self._cli()
-        c._command_set['MH'] = (0, lambda: 'MH-OUT\r', 'MH', False)
-        c.cli_exec(b'MH\rPORT\r')
-        self.assertTrue(any(b'MH-OUT' in s for s in sent))
-        self.assertEqual(self.link.got, [])
+    def test_other_commands_exactly_as_before(self):
+        # KOORDINATION>CLI-41: two commands or pasted lines in one frame behave exactly as before
+        # 80f2c640 (whole input split at blanks only, no carry-over); only CONV/CONVERS take the first line
+        def old_parse(inp):
+            parts = (b'\r' + inp).split(b' ')
+            return parts[0].upper().replace(b'\r', b'').replace(b'//', b''), [x.strip() for x in parts[1:]]
 
+        frames = (b'MH\rPORT\r', b'ECHO a\rb\r', b'C MD1ABC\rhello there\r', b'ECHO x\r\nMH\r',
+                  b'MH 1\r', b'\rMH\r', b'HELP\r\rHELP\r', b'CONNECT\rCONV\r', b'MH\rCONV\r')
+        for frame in frames:
+            with self.subTest(frame=frame):
+                c, sent = self._cli()
+                seen = {}
+                fake = (lambda: (seen.setdefault('x', (c._cmd, list(c._parameter))), 'OUT\r')[1])
+                c._command_set = {k: (v[0], fake, v[2], v[3]) for k, v in c._command_set.items()}
+                c.cli_exec(frame)
+                cmd, params = old_parse(frame)
+                if 'x' in seen:
+                    self.assertEqual(seen['x'][1], params)
+                else:                                   # unknown / ambiguous: same answer as before
+                    self.assertTrue(any(b'not know' in s for s in sent), sent)
+                    self.assertNotIn(b'\r', cmd[:-1] if cmd.endswith(b'\r') else cmd)
+                self.assertEqual(self.link.got, [])
+                self.assertEqual(c._cmd_rest, b'')
+                self.assertEqual(c._last_line, b'')    # nothing carried into the next pass, as before
+                self.assertEqual(c._connection.enter_converse_cli.call_count, 0)
+
+    def test_conv_with_channel_gives_rest_to_converse(self):
+        c, sent = self._cli()
+        c.cli_exec(b'conv 5\rhello\r')
+        self.assertEqual(self.link.got, [b'hello\r'])
 
 if __name__ == '__main__':
     unittest.main()
