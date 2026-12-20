@@ -39,6 +39,10 @@ Fixes:
 - GPIO: Beim Beenden werden die Ruhewerte jetzt sicher gesetzt, auch wenn ein Schaltbefehl hängt. Vorher
   konnte ein Alarm-Relais an bleiben. Übernehmen der GPIO-Einstellungen hält die Oberfläche nicht mehr an,
   das Umstellen der Pins macht der GPIO-Thread.
+- GPIO: Neues Zugriffsverfahren über /dev/gpiochip (Kernel-Schnittstelle, ohne Zusatzprogramm), wird zuerst
+  gewählt. Ein Pin, den schon der Kernel oder ein anderes Programm benutzt (z. B. BCM 4 bei 1-Wire), wird
+  abgelehnt statt übernommen; das Log nennt, wer ihn hält. Ist das Python-Modul gpiod installiert (1.x oder
+  2.x), dient es als Rückfall für ältere Kernel. Danach wie bisher pinctrl und /sys/class/gpio.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

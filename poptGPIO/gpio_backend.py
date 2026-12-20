@@ -11,8 +11,8 @@ One backend does the hardware access for all pins. Levels here are PHYSICAL leve
     info() -> str                            for the log / GUI
 
 select_backend() picks the first available one (A2: the method depends on the OS):
-pinctrl (Raspberry Pi OS), then sysfs with the chip base (G4). gpiod and /dev/gpiochip
-(ioctl) follow in S2. Pin numbers are always BCM numbers.
+own ioctl on /dev/gpiochip (gpio_ioctl.py, S2), gpiod if installed (gpio_gpiod.py), pinctrl
+(Raspberry Pi OS), then sysfs with the chip base (G4). Pin numbers are always BCM numbers.
 """
 import os
 import re
@@ -298,21 +298,31 @@ class FakeBackend(GpioBackend):
 
 
 # ---------------------------------------------------------------------------- selection
-BACKENDS = (PinctrlBackend, SysfsBackend)
+BACKENDS = (PinctrlBackend, SysfsBackend)       # the old ways (shell tools / sysfs)
 
 
-def select_backend(backends=BACKENDS):
+def default_backends():
+    """ A2 + S2: own ioctl backend (uAPI v2) first, then gpiod (only if installed; the fallback
+    for kernels < 5.10), then pinctrl, then sysfs with chip base """
+    from poptGPIO.gpio_ioctl import IoctlBackend
+    from poptGPIO.gpio_gpiod import GpiodBackend
+    return (IoctlBackend, GpiodBackend) + BACKENDS
+
+
+def select_backend(backends=None):
     """ (backend or None, text for the log). The text names the chosen one and why the
     ones before it were not taken. """
-    skipped = ['gpiod/gpiochip: S2']
+    if backends is None:
+        backends = default_backends()
+    skipped = []
     for cls in backends:
         try:
-            ok = cls.available()
+            backend = cls() if cls.available() else None
         except Exception as e:      # a broken probe must not stop the start of PoPT
             logger.error(LOG_TAG + f"probe {cls.name}: {e}")
-            ok = False
-        if ok:
-            backend = cls()
-            return backend, f"backend={backend.info()} ({', '.join(skipped)})"
+            backend = None
+        if backend is not None:
+            why = f" ({', '.join(skipped)})" if skipped else ''
+            return backend, f"backend={backend.info()}{why}"
         skipped.append(f"{cls.name}: not available")
     return None, f"no backend ({', '.join(skipped)})"

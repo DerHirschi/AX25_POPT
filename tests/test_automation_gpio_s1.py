@@ -245,10 +245,11 @@ class SelectTest(unittest.TestCase):
     def test_first_available(self):
         be, text = gb.select_backend((self._cls('pinctrl', False), self._cls('sysfs', True)))
         self.assertEqual(be.name, 'sysfs')
-        self.assertEqual(text, 'backend=sysfs (gpiod/gpiochip: S2, pinctrl: not available)')
+        self.assertEqual(text, 'backend=sysfs (pinctrl: not available)')
 
     def test_order_pinctrl_first(self):
-        self.assertEqual(gb.BACKENDS, (gb.PinctrlBackend, gb.SysfsBackend))
+        self.assertEqual(gb.BACKENDS, (gb.PinctrlBackend, gb.SysfsBackend))     # the old ways, last (S2)
+        self.assertEqual(gb.default_backends()[-2:], gb.BACKENDS)
         be, _text = gb.select_backend((self._cls('pinctrl', True), self._cls('sysfs', True)))
         self.assertEqual(be.name, 'pinctrl')
 
