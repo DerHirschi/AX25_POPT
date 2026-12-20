@@ -69,7 +69,7 @@ class DefaultCLI(object):
         CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
                deny=('BOX', 'MCAST')),
         CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',),
-               subs=('C', 'H', 'R', 'S')),
+               subs=('O', 'C', 'H', 'R', 'S')),
         # TNN sends 'convers' on a converse host link (DEV-Converse V2b): hidden, only from CONVE on
         CliCmd('CONVERS', 5, '_cmd_conv',              short='Converse (TNN host link)', area='conv',
                hidden=True, help_key='conv', deny=('MCAST',)),
@@ -1041,10 +1041,16 @@ class DefaultCLI(object):
         sub = conv_cmds.sub_of(args)
         if sub:
             return conv_cmds.cmd_sub(sub, args)
+        if conv_cmds.is_online(args):
+            return conv_cmds.online()
+        channel = conv_cmds.channel_of(args)
         self.cli_conn_cleanup()
         self.skip_prompt = True
         rest, self._cmd_rest = self._cmd_rest, b''
-        if self._connection.enter_converse_cli() is False:
+        # channel None = default; LocalConverse checks 0..32767, else 0 like TNN (DEV-Converse 3f20d614)
+        entered = self._connection.enter_converse_cli() if channel is None else \
+            self._connection.enter_converse_cli(channel=channel)
+        if entered is False:
             # e.g. NET/ROM L4 sessions: no converse there (yet) - say so instead of silence
             self.skip_prompt = False
             return '\r # Converse is not available on this connection\r'

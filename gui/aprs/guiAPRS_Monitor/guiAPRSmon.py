@@ -6,6 +6,7 @@ import tkinter as tk
 
 from tkinter import ttk, messagebox
 from tkinter.scrolledtext import ScrolledText
+from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
 from cfg.constant import FONT, APRS_MAX_TREE_ITEMS
@@ -163,6 +164,7 @@ class AISmonitor(tk.Toplevel):
                                         )
         self.text_widget.configure(font=(FONT, self._text_size))
         self.text_widget.pack(fill='both', expand=True)
+        theme_scrolled_text(self.text_widget)     # GUI-66: no light scroll bar under awdark
 
         # Frame für den rechten Bereich
         ttk.Checkbutton(l1_frame   ,

@@ -304,8 +304,9 @@ class AX25Conn:
 
     ###################################################################
     # Converse Interconnect
-    def enter_converse_cli(self):
-        cli = ConverseCLI(self)
+    def enter_converse_cli(self, channel=None):
+        """ channel: join this converse channel instead of 0 (CONV <channel>, DEV-CLI) """
+        cli = ConverseCLI(self, channel=channel)
         # A refused login (call already in the converse) has switched back to the previous CLI
         if not cli.has_left():
             self.cli = cli
@@ -1516,6 +1517,11 @@ class AX25Conn:
 
     # ======= Interconnect Lookup
     def _set_dest_call_fm_data_inp(self, raw_data: b''):
+        # Only on a connection WE built: a node reports the next hop with this line. On an incoming
+        # connection the remote station writes it and would take over the call, the CLI rights, the
+        # user DB entry and the SYS auto login of any other call (finding R17b).
+        if self.is_incoming_conn:
+            return False
         # TODO AGAIN !!
         data = self.rx_buf_last_data + raw_data
         # tmp_raw = bytes(raw_data)

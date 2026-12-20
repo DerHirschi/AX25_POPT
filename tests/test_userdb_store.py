@@ -303,3 +303,146 @@ class _NoCtx:
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UserDBViewTest(TmpDataDirMixin, unittest.TestCase):
+    """ R1 / N10 F6/F7: public_info, sysop_info and search for the CLI (USER <call>, UDB). """
+
+    def setUp(self):
+        super().setUp()
+        from unittest.mock import patch
+        from userdb_fixtures import write_userdb_fixture, OWN_LOCATOR
+        write_userdb_fixture()
+        self.db = _new_db()
+        patcher = patch('UserDB.UserDBmain.POPT_CFG.get_guiCFG_locator', return_value=OWN_LOCATOR)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_public_info_free_list(self):
+        info = self.db.public_info('md1abc')
+        self.assertEqual(info, {'call': 'MD1ABC', 'name': 'Max', 'qth': 'Musterstadt', 'loc': 'JO40AB',
+                                'zip': '12345', 'land': 'DL', 'home_bbs': 'MD1ABC@MD1BBS.#XX.YYY.DEU.EU',
+                                'http': 'www.example.org', 'typ': 'SYSOP', 'software': 'PoPT-2.127',
+                                'distance': info['distance']})
+        self.assertIsInstance(info['distance'], float)
+        self.assertGreater(info['distance'], 0)
+
+    def test_public_info_never_contains_secrets(self):
+        from userdb_fixtures import USERDB_FIXTURE, SECRETS
+        for call in USERDB_FIXTURE:
+            text = repr(self.db.public_info(call))
+            for secret in SECRETS:
+                self.assertNotIn(secret, text, call)
+
+    def test_ssid_takes_personal_data_from_base_call(self):
+        info = self.db.public_info('MD1ABC-7')
+        self.assertEqual((info['call'], info['name'], info['typ'], info['software']),
+                         ('MD1ABC-7', 'Max', 'NODE', 'PoPT-Node'))
+
+    def test_unknown_ssid_falls_back_to_base_entry(self):
+        info = self.db.public_info('MD1ABC-9')
+        self.assertEqual((info['call'], info['name'], info['typ']), ('MD1ABC-9', 'Max', 'SYSOP'))
+
+    def test_ssid_entry_without_base_entry(self):
+        info = self.db.public_info('MD2XYZ-3')
+        self.assertEqual((info['name'], info['loc']), ('Anna', 'JO41'))
+
+    def test_empty_and_unknown(self):
+        self.assertEqual(self.db.public_info('MD3EMP'), {'call': 'MD3EMP'})
+        self.assertIsNone(self.db.public_info('MD9NOT'))
+        self.assertIsNone(self.db.public_info('ALL'))
+        self.assertIsNone(self.db.public_info(''))
+        self.assertNotIn('MD9NOT', self.db.db)          # a lookup never creates an entry
+
+    def test_bad_values_are_cleaned(self):
+        info = self.db.public_info('MD4BAD')
+        self.assertEqual(info['name'], 'Ev il Name-that-is-f')
+        self.assertEqual(info['qth'], 'A B')
+        self.assertNotIn('loc', info)                   # ZZ99ZZ is no locator
+        self.assertNotIn('distance', info)              # no stale Distance value
+        self.assertNotIn('software', info)              # a list is no text
+
+    def test_no_distance_without_own_locator(self):
+        from unittest.mock import patch
+        with patch('UserDB.UserDBmain.POPT_CFG.get_guiCFG_locator', return_value=''):
+            self.assertNotIn('distance', self.db.public_info('MD1ABC'))
+
+    def test_sysop_info_adds_private_fields_but_no_passwords(self):
+        info = self.db.sysop_info('MD1ABC')
+        for key in ('email', 'info', 'axip', 'lat', 'lon', 'rights_level', 'connects', 'node', 'bbs',
+                    'telnet_access', 'sysop_call'):
+            self.assertIn(key, info)
+        self.assertEqual(info['axip'], '192.0.2.17:10093')
+        self.assertEqual(info['rights_level'], 'admin')
+        self.assertEqual(info['entry'], 'MD1ABC')
+        text = repr(info)
+        for secret in ('secret-pw', 'auth-secret', 'hash$abc'):
+            self.assertNotIn(secret, text)
+        info = self.db.sysop_info('MD5SYS')
+        self.assertEqual((info['rights_level'], info['blocked']), ('custom', True))
+        self.assertIsNone(self.db.sysop_info('MD9NOT'))
+
+    def test_search(self):
+        self.assertEqual(self.db.search('md1*'), (['MD1ABC', 'MD1ABC-7'], 2))
+        self.assertEqual(self.db.search('MD', 2), (['MD1ABC', 'MD1ABC-7'], 6))
+        self.assertEqual(self.db.search('XX'), ([], 0))
+        calls, total = self.db.search('')
+        self.assertNotIn('ALL', calls)
+        self.assertEqual(total, 6)
+        self.assertEqual(self.db.search('MD', 0), ([], 6))
+
+    def test_saved_file_unchanged_by_views(self):
+        self.db.save_data()
+        before = self.read_bytes('data/UserDB.json')
+        self.db.public_info('MD1ABC-9')
+        self.db.sysop_info('MD1ABC')
+        self.db.search('MD')
+        self.db.save_data()
+        self.assertEqual(self.read_bytes('data/UserDB.json'), before)
+
+
+class UserDBRightLevelTest(TmpDataDirMixin, unittest.TestCase):
+    """ U18: the rights editor shows which entries a rename/delete touches. """
+
+    def test_rename_returns_changed_calls_and_lists_by_level(self):
+        db = _new_db()
+        for call, rights in (('MD1ABC', 'friends'), ('MD2ABC', 'friends'), ('MD3ABC', 'basic'),
+                             ('MD4ABC', {'no_login': []})):
+            db.get_entry(call, add_new=True).rights = rights
+        self.assertEqual(db.get_calls_by_right_level('friends'), ['MD1ABC', 'MD2ABC'])
+        self.assertEqual(db.rename_right_level('friends', 'pals'), ['MD1ABC', 'MD2ABC'])
+        self.assertEqual(db.get_calls_by_right_level('pals'), ['MD1ABC', 'MD2ABC'])
+        self.assertEqual(db.get_calls_by_right_level('friends'), [])
+        self.assertEqual(db.rename_right_level('nothing', 'x'), [])
+
+    def test_clear_right_level_on_delete(self):
+        db = _new_db()
+        for call, rights in (('MD1ABC', 'friends'), ('MD1ABC-7', 'friends'), ('MD3ABC', 'basic')):
+            db.get_entry(call, add_new=True, with_ssid=True).rights = rights
+        self.assertEqual(db.clear_right_level('friends'), ['MD1ABC', 'MD1ABC-7'])
+        self.assertIsNone(db.get_entry('MD1ABC', add_new=False).rights)
+        self.assertEqual(db.get_entry('MD3ABC', add_new=False).rights, 'basic')
+        self.assertEqual(db.get_calls_by_right_level('friends'), [])
+
+
+class UserDBCopySysopDataTest(TmpDataDirMixin, unittest.TestCase):
+    """ U16: update_var_fm_dbentry (sysop data onto his node/BBS entries) copied private fields too. """
+
+    def test_private_fields_are_not_copied(self):
+        db = _new_db()
+        sysop = db.get_entry('MD1ABC', add_new=True)
+        sysop.TYP, sysop.Name, sysop.QTH = 'SYSOP', 'Max', 'Musterstadt'
+        sysop.rights, sysop.blocked, sysop.auth_password = 'admin', True, 'pw-secret'
+        sysop.telnet_access, sysop.telnet_pw_hash, sysop.prp_auto_login = 'password', 'hash$x', True
+        node = db.get_entry('MD1NOD', add_new=True)
+        node.TYP = 'NODE'
+        db.update_var_fm_dbentry('MD1ABC', 'MD1NOD')
+        self.assertEqual((node.Name, node.QTH), ('NODE-Max', 'Musterstadt'))     # public data as before
+        self.assertIsNone(node.rights)
+        self.assertFalse(node.blocked)
+        self.assertIsNone(node.auth_password)
+        self.assertEqual((node.telnet_access, node.telnet_pw_hash, node.prp_auto_login), ('', None, False))
+
+    def test_local_only_fields_are_client_fields(self):
+        from UserDB.UserDBmain import LOCAL_ONLY_FIELDS, Client
+        self.assertTrue(all(hasattr(Client, f) for f in LOCAL_ONLY_FIELDS))

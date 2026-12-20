@@ -1,0 +1,191 @@
+#!/bin/bash
+# AX25_PoPT update script (DE/EN).
+#
+# install_popt.sh copies this file to update_popt.sh in the PoPT folder. After every successful update the copy
+# is refreshed from doc/Scripts/update_popt.sh, so fixes reach existing installations.
+#
+# Usage:  ./update_popt.sh [master|ai-dev]      (without an argument it asks)
+#
+# Order (nothing is changed before git has succeeded):
+#   1. checks (PoPT not running, git repository, no local changes in tracked files, Python >= 3.10)
+#   2. backup of the user data in data/ -> backups/popt_data_<time>.tgz (mode 600, the last 5 are kept);
+#      data/help, data/image and data/sound come from git and are not in it (own files there neither,
+#      git does not delete them)
+#   3. git fetch + switch + merge --ff-only           -> on any error: stop, venv untouched
+#   4. Python packages into the existing venv          (new venv only if the Python version changed)
+#   5. clean up old venv_backup_* folders of the former update script, refresh menu entry and this copy
+#
+# The whole script runs inside main(): bash reads it completely before git may replace this file.
+
+DEFAULT_LANG=en    # set to de by install_popt_de.sh
+
+main() {
+    set -euo pipefail
+
+    local lang="${POPT_LANG:-$DEFAULT_LANG}"
+    t() {   # t <english> <german>
+        if [ "$lang" = de ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi
+    }
+    ask() {     # ask <prompt>  -> REPLY (also works when started through a pipe)
+        REPLY=""
+        if [ -t 0 ]; then read -r -p "$1" REPLY || true
+        elif [ -r /dev/tty ]; then read -r -p "$1" REPLY </dev/tty || true
+        fi
+    }
+
+    local dir
+    dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+    cd "$dir"
+    # started as doc/Scripts/update_popt.sh: work in the PoPT folder two levels up
+    if [ ! -f PoPT.py ] && [ -f ../../PoPT.py ]; then cd ../..; dir="$(pwd)"; fi
+
+    if [ "$(id -u)" -eq 0 ]; then
+        t "❌ Please do not run as root (the files would then belong to root)." \
+          "❌ Bitte nicht als root starten (die Dateien gehörten dann root)."
+        exit 1
+    fi
+    if [ ! -f PoPT.py ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        t "❌ $dir is not a PoPT git folder." "❌ $dir ist kein PoPT-Git-Ordner."
+        exit 1
+    fi
+
+    t "🔄 Updating AX25_PoPT in $dir" "🔄 Aktualisiere AX25_PoPT in $dir"
+    local current
+    current="$(git branch --show-current)"
+    t "Current branch: ${current:-?}" "Aktueller Branch: ${current:-?}"
+
+    # 1. checks ------------------------------------------------------------------------------------
+    # a running PoPT would get an inconsistent backup (SQLite) and could lose its venv
+    if pgrep -f 'PoPT(_core)?\.py( |$)' >/dev/null 2>&1 \
+        || systemctl is-active --quiet popt.service 2>/dev/null; then
+        t "❌ PoPT is running. Please close it first (service: sudo systemctl stop popt) – nothing was changed." \
+          "❌ PoPT läuft. Bitte erst beenden (Dienst: sudo systemctl stop popt) – es wurde nichts geändert."
+        exit 1
+    fi
+    if ! git diff --quiet || ! git diff --cached --quiet; then
+        t "❌ Local changes in tracked files – nothing was changed. Save or undo them first:" \
+          "❌ Lokale Änderungen an versionierten Dateien – es wurde nichts geändert. Bitte erst sichern oder verwerfen:"
+        git status --short --untracked-files=no
+        exit 1
+    fi
+    if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+        t "❌ Python 3.10 or newer is required (found: $(python3 -V 2>&1 || echo none))." \
+          "❌ Python 3.10 oder neuer wird benötigt (gefunden: $(python3 -V 2>&1 || echo keins))."
+        exit 1
+    fi
+
+    local branch="${1:-}"
+    if [ -z "$branch" ]; then
+        echo ""
+        t "Which branch would you like to update to?" "Auf welchen Branch soll aktualisiert werden?"
+        t "   1) master  (stable)" "   1) master  (stabil)"
+        t "   2) ai-dev  (development)" "   2) ai-dev  (Entwicklung)"
+        ask "   [1/2]: "
+        case "$REPLY" in
+            1) branch=master ;;
+            2) branch=ai-dev ;;
+            *) t "❌ Invalid choice – nothing was changed." "❌ Ungültige Auswahl – es wurde nichts geändert."
+               exit 1 ;;
+        esac
+    fi
+    case "$branch" in
+        master|ai-dev) ;;
+        *) t "❌ Unknown branch '$branch' (master or ai-dev)." "❌ Unbekannter Branch '$branch' (master oder ai-dev)."
+           exit 1 ;;
+    esac
+    if [ "$current" = ai-dev ] && [ "$branch" = master ]; then
+        t "⚠️ ai-dev -> master is a downgrade. Newer data formats may not be readable by master;" \
+          "⚠️ ai-dev -> master ist ein Downgrade. Neuere Datenformate kann master evtl. nicht lesen;"
+        t "   the data backup below is the way back." "   die folgende Datensicherung ist der Weg zurück."
+        ask "   Continue? [y/N]: "
+        [[ "$REPLY" =~ ^[JjYy]$ ]] || { t "Cancelled." "Abgebrochen."; exit 1; }
+    fi
+
+    # 2. backup of the user data ---------------------------------------------------------------------
+    local ts backup
+    ts="$(date +%Y%m%d_%H%M%S)"
+    umask 077          # the backup holds passwords (UserDB, configuration)
+    mkdir -p backups
+    backup="backups/popt_data_${ts}.tgz"
+    if [ -d data ]; then
+        # data/help, data/image and data/sound come from git
+        tar czf "$backup" --exclude='data/help' --exclude='data/image' --exclude='data/sound' data
+        t "💾 Data backup: $dir/$backup" "💾 Datensicherung: $dir/$backup"
+        # keep the last 5
+        ls -1t backups/popt_data_*.tgz 2>/dev/null | tail -n +6 | while read -r old; do rm -f -- "$old"; done
+    fi
+
+    # 3. git -----------------------------------------------------------------------------------------
+    t "⬇️ Fetching $branch ..." "⬇️ Hole $branch ..."
+    if ! git fetch origin "$branch"; then
+        t "❌ git fetch failed (network? branch?) – code and venv unchanged." \
+          "❌ git fetch fehlgeschlagen (Netz? Branch?) – Code und venv unverändert."
+        exit 1
+    fi
+    if [ "$current" != "$branch" ]; then
+        if git show-ref --verify --quiet "refs/heads/$branch"; then
+            git switch "$branch"
+        else
+            git switch --track "origin/$branch"
+        fi
+    fi
+    if ! git merge --ff-only "origin/$branch"; then
+        t "❌ No fast-forward possible (local commits on $branch?) – venv unchanged." \
+          "❌ Kein Fast-Forward möglich (lokale Commits auf $branch?) – venv unverändert."
+        exit 1
+    fi
+    t "✅ Code is up to date ($branch, $(git rev-parse --short HEAD))." \
+      "✅ Code ist aktuell ($branch, $(git rev-parse --short HEAD))."
+
+    # 4. Python packages -----------------------------------------------------------------------------
+    local sys_ver venv_ver=""
+    sys_ver="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+    if [ -x venv/bin/python ]; then
+        venv_ver="$(venv/bin/python -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true)"
+    fi
+    if [ "$venv_ver" = "$sys_ver" ]; then
+        t "📦 Updating the Python packages in venv ..." "📦 Aktualisiere die Python-Pakete im venv ..."
+        venv/bin/python -m pip install --upgrade pip
+        venv/bin/python -m pip install --upgrade -r requirements.txt
+    else
+        t "📦 Building a new venv (Python ${venv_ver:-none} -> $sys_ver) ..." \
+          "📦 Baue ein neues venv (Python ${venv_ver:-keins} -> $sys_ver) ..."
+        rm -rf venv.new
+        python3 -m venv venv.new
+        venv.new/bin/python -m pip install --upgrade pip
+        venv.new/bin/python -m pip install -r requirements.txt
+        rm -rf venv
+        mv venv.new venv
+    fi
+
+    # 5. clean up, menu entry, refresh this copy ------------------------------------------------------
+    local old
+    for old in venv_backup_*; do
+        [ -d "$old" ] || continue
+        rm -rf -- "$old"
+        t "🧹 Removed old $old" "🧹 Altes $old entfernt"
+    done
+
+    local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications/ax25-popt.desktop"
+    if [ -f "$apps" ]; then
+        local sdir
+        sdir="$(printf '%s' "$dir" | sed 's/[\\|&]/\\&/g')"     # escape \ | & for sed
+        sed -i "s|^Exec=.*|Exec=\"$sdir/start_popt.sh\"|" "$apps"
+        if [ -f popt.png ]; then sed -i "s|^Icon=.*|Icon=$sdir/popt.png|" "$apps"; fi
+        update-desktop-database "$(dirname "$apps")" 2>/dev/null || true
+    fi
+
+    if [ -f doc/Scripts/update_popt.sh ] && [ "$(readlink -f "${BASH_SOURCE[0]}")" != "$dir/doc/Scripts/update_popt.sh" ]; then
+        local tmp
+        tmp="$(mktemp "$dir/.update_popt.XXXXXX")"
+        sed "s/^DEFAULT_LANG=.*/DEFAULT_LANG=$lang/" doc/Scripts/update_popt.sh > "$tmp"
+        chmod +x "$tmp"
+        mv -f "$tmp" "$dir/update_popt.sh"      # new file (new inode): the running copy is not touched
+    fi
+
+    echo ""
+    t "🎉 Update complete! Start with ./start_popt.sh" "🎉 Update fertig! Start mit ./start_popt.sh"
+    t "💡 Data backups: $dir/backups/ (the last 5 are kept)" "💡 Datensicherungen: $dir/backups/ (die letzten 5 bleiben)"
+}
+
+main "$@"; exit

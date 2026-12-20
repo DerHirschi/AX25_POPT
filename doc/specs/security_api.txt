@@ -185,6 +185,9 @@ Grundregeln
           nur für Zeiträume, die jetzt enden. Abstimmung mit DEV-Statistik.
       sec.load_archive(name, since, until=None, match=None)   blockiert! nur
           im Hintergrund-Thread; name = 'events' | 'hours' | 'actions'
+      sec.iter_archive_newest(name, since, until=None, match=None)   Generator,
+          neueste Datei/Zeile zuerst; der Aufrufer bricht nach seinem Budget ab
+          (Statistik: höchstens 50000 Sätze bzw. 0,15 s für die Hosttabelle)
       sec.admin   → Konfiguration, Regeln, Schutzliste, Whitelists
 
 
