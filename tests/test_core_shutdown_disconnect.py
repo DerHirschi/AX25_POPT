@@ -225,5 +225,98 @@ class TestWithL4(unittest.TestCase):
         self.assertEqual(a.discos, 1)
 
 
+class _QPort(_Port):
+    """ Port with request_disco (DEV-AX25): requests are queued and done by the port loop (tick) """
+
+    def __init__(self, clock):
+        super().__init__(clock)
+        self.requests = []
+        self.queue = []
+        self.fail = set()
+
+    def request_disco(self, conn, hard=False):
+        if conn.to_call_str in self.fail:
+            raise RuntimeError('boom')
+        self.requests.append((conn.to_call_str, hard))
+        self.queue.append((conn, hard))
+
+    def tick(self):
+        while self.queue:
+            conn, hard = self.queue.pop(0)
+            if hard:
+                conn.discos += 1
+                self.connections.pop(conn.to_call_str, None)
+            else:
+                conn.conn_disco()
+        super().tick()
+
+
+class TestRequestDisco(unittest.TestCase):
+    """ L2 disconnects go through port.request_disco when the port has it (port thread) """
+
+    def _env(self, timeout=10):
+        env = _Env(timeout=timeout, n_ports=0)
+        env.ports = {0: _QPort(env.clock), 1: _QPort(env.clock)}
+        return env
+
+    def test_soft_via_request_disco(self):
+        env = self._env()
+        a = env.ports[0].add('MD1AAA', soft_s=1.0)
+        env.ports[1].add('MD1BBB', soft_s=1.0)
+        env.step.begin(None)
+        self.assertEqual(a.discos, 0)       # nothing from the shutdown thread itself
+        self.assertEqual(env.ports[0].requests, [('MD1AAA', False)])
+        env.ports[0].requests, env.ports[1].requests = [], []
+        env.ports[0].queue, env.ports[1].queue = [], []
+        a.discos = 0
+        self.assertEqual(env.coord.run()['done'], ['disconnect_all'])
+        self.assertEqual(env.ports[0].requests, [('MD1AAA', False)])     # once only
+        self.assertEqual(env.ports[1].requests, [('MD1BBB', False)])
+
+    def test_force_hard_once(self):
+        env = self._env(timeout=3)
+        env.ports[0].add('MD1AAA', soft_s=None)                          # never answers
+        result = env.coord.run()
+        self.assertEqual(result['forced'], ['disconnect_all'])
+        self.assertEqual(env.ports[0].requests, [('MD1AAA', False), ('MD1AAA', True)])
+        env._sleep(0.5)
+        self.assertEqual(env.ports[0].connections, {})
+
+    def test_timeout_zero_only_hard(self):
+        env = self._env(timeout=0)
+        env.ports[0].add('MD1AAA')
+        env.step.begin(None)
+        self.assertEqual(env.ports[0].requests, [('MD1AAA', True)])
+        self.assertEqual(env.ports[0].block, sd.BLOCK_REJECT)
+
+    def test_carrier_waits_then_request(self):
+        env = self._env()
+        carrier = env.ports[0].add('MD1NOD', soft_s=0.5)
+        env.engine = _Engine(env.clock, {'MD1USR>MD1CCC': (0, carrier)}, l4_s=2.0)
+        env.step.begin(None)
+        self.assertEqual(env.ports[0].requests, [])
+        env._sleep(2.0)
+        env.step.pending(None)
+        self.assertEqual(env.ports[0].requests, [('MD1NOD', False)])
+
+    def test_failing_request_others_continue(self):
+        env = self._env()
+        env.ports[0].add('MD1AAA')
+        env.ports[0].add('MD1BBB')
+        env.ports[0].fail.add('MD1AAA')
+        with self.assertLogs(sd.logger, level='ERROR'):
+            env.step.begin(None)
+        self.assertEqual(env.ports[0].requests, [('MD1BBB', False)])
+
+    def test_exit_sets_cleanup_force_reinit_not(self):
+        env = self._env()
+        a = env.ports[0].add('MD1AAA')
+        b = env.ports[1].add('MD1BBB')
+        env.step.begin(1)                                                 # port reinit
+        self.assertFalse(getattr(b, 'cleanup_force', False))
+        env.step.begin(None)                                              # PoPT exit
+        self.assertTrue(a.cleanup_force)
+
+
 if __name__ == '__main__':
     unittest.main()

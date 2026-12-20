@@ -7,12 +7,19 @@ data still in the TX buffer goes out within the limit; no goodbye text.
 begin(port_id)   port_id None = PoPT exit (all ports), else only that port (reinit)
   1. incoming connections rejected (DM): port.set_block_incoming_conn(BLOCK_REJECT)
   2. NET/ROM circuits first (DISREQ): engine.l4_shutdown_begin(port_id)
-  3. every other L2 connection once conn_disco() = soft (TX buffer, DISC, wait for UA);
+  3. every other L2 connection soft: port.request_disco(conn) (TX buffer, DISC, wait for UA);
      an L2 link that still carries L4 circuits (engine.l4_carrier_busy) waits for them
 pending(port_id) open circuits/connections as short texts; carriers whose circuits are gone
                  get their soft disconnect here
 force(port_id)   after the limit: engine.l4_shutdown_force(), every remaining L2 connection
-                 conn_disco() again = hard (one DISC, no waiting)
+                 port.request_disco(conn, hard=True) (one DISC, no waiting)
+
+L2 disconnects go through port.request_disco (DEV-AX25): it runs them in the port thread, so
+they do not race the port loop. A port without it (other drivers, older ports) gets
+conn.conn_disco() directly: once = soft, a second time = hard.
+At PoPT exit (port_id None) every connection gets conn.cleanup_force before its disconnect: the
+GUI no longer empties the QSO window buffer, and conn_cleanup would otherwise keep a link that
+got its UA until the time limit. Not at port reinit: there the GUI still shows the last lines.
 
 A connection is done when it is no longer in port.connections. The engine methods are optional
 (DEV-NetRom); without them L4 is skipped and no link counts as carrier.
@@ -58,6 +65,7 @@ class DisconnectAllStep(ShutdownStep):
         self._get_engine = get_engine or (lambda: None)
         self._get_cfg    = get_cfg or _cfg_from_popt
         self._soft       = set()    # id() of connections that got their soft conn_disco()
+        self._exit       = False    # True while the run is the PoPT exit (port_id None)
 
     # == Time limit (read by the coordinator once per run)
     @property
@@ -71,6 +79,7 @@ class DisconnectAllStep(ShutdownStep):
     # == ShutdownStep
     def begin(self, port_id=None):
         self._soft = set()
+        self._exit = port_id is None
         ports = self._ports(port_id)
         for pid, port in ports.items():
             self._try(f"block port {pid}", getattr(port, 'set_block_incoming_conn', None), BLOCK_REJECT)
@@ -86,16 +95,14 @@ class DisconnectAllStep(ShutdownStep):
     def pending(self, port_id=None):
         texts = list(self._engine_call('l4_shutdown_pending', port_id) or [])
         self._soft_disconnect(port_id)          # carriers whose circuits are gone now
-        for pid, conn in self._connections(port_id):
+        for pid, _port, conn in self._connections(port_id):
             texts.append(f"L2 {self._call_of(conn)} (Port {pid})")
         return texts
 
     def force(self, port_id=None):
         self._engine_call('l4_shutdown_force', port_id)
-        for pid, conn in self._connections(port_id):
-            if id(conn) not in self._soft:
-                self._disco(pid, conn)          # first call: soft
-            self._disco(pid, conn)              # second call: hard
+        for pid, port, conn in self._connections(port_id):
+            self._disco(pid, port, conn, hard=True)
         self._soft = set()
 
     # == Internal
@@ -115,17 +122,17 @@ class DisconnectAllStep(ShutdownStep):
         return {port_id: port} if port else {}
 
     def _connections(self, port_id) -> list:
-        """ [(port_id, conn)] still open """
+        """ [(port_id, port, conn)] still open """
         out = []
         for pid, port in self._ports(port_id).items():
             conns = getattr(port, 'connections', None) or {}
-            out.extend((pid, conn) for conn in list(conns.values()) if conn)
+            out.extend((pid, port, conn) for conn in list(conns.values()) if conn)
         return out
 
     def _soft_disconnect(self, port_id):
         engine = self._get_engine()
         busy = getattr(engine, 'l4_carrier_busy', None) if engine is not None else None
-        for pid, conn in self._connections(port_id):
+        for pid, port, conn in self._connections(port_id):
             if id(conn) in self._soft:
                 continue
             if callable(busy):
@@ -135,10 +142,25 @@ class DisconnectAllStep(ShutdownStep):
                 except Exception as ex:
                     logger.error(f"Shutdown disconnect_all: l4_carrier_busy: {ex!r}")
             self._soft.add(id(conn))
-            self._disco(pid, conn)
+            self._disco(pid, port, conn)
 
-    def _disco(self, pid, conn):
-        self._try(f"disconnect {self._call_of(conn)} on port {pid}", getattr(conn, 'conn_disco', None))
+    def _disco(self, pid, port, conn, hard=False):
+        what = f"{'hard ' if hard else ''}disconnect {self._call_of(conn)} on port {pid}"
+        if self._exit:
+            try:
+                conn.cleanup_force = True       # nobody empties the QSO window buffer any more
+            except Exception as ex:
+                logger.error(f"Shutdown disconnect_all: cleanup_force: {ex!r}")
+        request = getattr(port, 'request_disco', None)
+        if callable(request):
+            # port thread does it (soft: once; hard: DISC without waiting, also without soft before)
+            self._try(what, request, conn, hard)
+            return
+        disco = getattr(conn, 'conn_disco', None)
+        if not hard or id(conn) not in self._soft:
+            self._try(what, disco)              # first call: soft
+        if hard:
+            self._try(what, disco)              # second call: hard
 
     def _engine_call(self, method, port_id):
         engine = self._get_engine()
