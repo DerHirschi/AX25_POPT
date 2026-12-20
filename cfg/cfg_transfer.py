@@ -74,6 +74,7 @@ RUNTIME_KEYS = frozenset((
 RUNTIME_SUBKEYS = {
     'aprs_ais': ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
     'gui_main_parm': ('gui_parm_connect_history',),
+    'ft_cfg': ('rx_dir',),      # machine-local path: an imported config must not redirect received files
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing'))

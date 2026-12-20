@@ -5,7 +5,7 @@ import datetime
 
 from cfg.constant import FT_MODES, FT_RX_HEADERS
 from ax25.ax25_ft.Yapp import Yapp
-from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg
+from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
 
@@ -20,8 +20,6 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
     Returns a FileTransport (rx_header = the header line, rx_start = the bytes of `data`
     the protocol reads first) or False.
     """
-    if not load_ft_cfg().get('rx_enabled', True):
-        return False        # reception off: headers stay QSO text
     last_pack = bytes(last_pack or b'')
     data = bytes(data or b'')
     combined = last_pack + data
@@ -45,6 +43,8 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
                 ret = is_yapp_SI(line)
                 start = line_start                            # YAPP parses SI itself
             if ret:
+                if not load_ft_cfg().get('rx_enabled', True):
+                    return False        # reception off: headers stay QSO text (cfg read only here)
                 ret.rx_header = line
                 ret.rx_start = combined[max(start, len(last_pack)):]
                 ret.rx_frame = data
@@ -198,6 +198,8 @@ class FileTransport(object):
         self.raw_data_crc = 0
         self.rx_count = 0           # RX: bytes written to the file
         self.rx_crc = 0             # RX: CRC of the written bytes (get_crc, block-wise)
+        self.rx_batch_files = 0     # RX: files accepted in this transfer (YAPP sends several after one SI)
+        self.rx_batch_bytes = 0     # RX: announced bytes of these files
         self.ft_tx_buf = bytearray()    # TX: not yet sent; consumed with del (no O(n^2) copies)
         self.ft_rx_buf = b''
         self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
@@ -560,35 +562,70 @@ class DefaultMODE(object):
         return False
 
     def peer_call(self):
-        conn = self.ft_root.connection
-        return getattr(conn, 'to_call_str', '') if conn is not None else ''
+        """ the peer for log lines: the trusted L2 call, or the unverified text call """
+        trusted, calls = peer_calls(self.ft_root.connection)
+        if trusted:
+            return trusted
+        return f"{'/'.join(calls) or '?'} (unverified)"
 
-    def accept_rx(self, size=None):
+    def _log_refused(self, size, reason):
+        proto = self.ft_root.param_protocol
+        who = self.peer_call()
+        what = 'transfer' if size is None and not self.filename else f"file {self.filename!r} ({size} bytes)"
+        if reason == REASON_DENIED:
+            logger.warning(f"FT-RX {proto}: {what} from {who} refused "
+                           f"(policy). To allow: rx_policy='always' (PRP-Admin key ft_cfg.rx_policy) "
+                           f"or add the call to ft_cfg rx_allow_calls (only the L2 call of a direct "
+                           f"connection counts; 'known' is a convenience filter, no authentication)")
+        else:
+            logger.warning(f"FT-RX {proto}: {what} from {who} refused: {reason}")
+
+    def accept_rx(self, size=None, cfg=None):
         """ RX policy for the peer (and the announced size). False: self.reject_reason is set. """
-        accept, reason = decide_rx(load_ft_cfg(), self.peer_call(), size)
+        cfg = load_ft_cfg() if cfg is None else cfg
+        trusted, calls = peer_calls(self.ft_root.connection)
+        accept, reason = decide_rx(cfg, trusted, size, calls)
         if not accept:
             self.reject_reason = reason
-            logger.warning(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
-                           f"{self.filename!r} ({size} bytes) refused: {reason}")
+            self._log_refused(size, reason)
         return accept
 
-    def open_file(self):
-        """ RX: policy, size limit, safe name, '.part' file. False: self.reject_reason is set. """
-        self.e = True
-        if not self.accept_rx(self.ft_root.raw_data_len):
+    def _batch_ok(self, cfg, size) -> bool:
+        """ limits per transfer: number of files and announced bytes (YAPP batch) """
+        root = self.ft_root
+        max_files = cfg.get('rx_batch_max_files', 0)
+        max_kb = cfg.get('rx_batch_max_kb', 0)
+        if (max_files and root.rx_batch_files >= max_files) or \
+                (max_kb and root.rx_batch_bytes + max(size, 0) > max_kb * 1024):
+            self.reject_reason = REASON_BATCH
+            self._log_refused(size, f"{REASON_BATCH} ({root.rx_batch_files} files, "
+                                    f"{root.rx_batch_bytes} bytes in this transfer)")
             return False
-        rx_file = RxFile(load_ft_cfg(), self.filename, self.ft_root.raw_data_len)
+        return True
+
+    def open_file(self):
+        """ RX: policy, size and batch limits, safe name, '.part' file. False: self.reject_reason is set. """
+        self.e = True
+        self.close_file()
+        cfg = load_ft_cfg()
+        size = self.ft_root.raw_data_len        # announced by the header: exact (0 = empty file)
+        if not self.accept_rx(size, cfg) or not self._batch_ok(cfg, size):
+            return False
+        rx_file = RxFile(cfg, self.filename, size)
         reason = rx_file.open()
         if reason:
             self.reject_reason = reason
-            logger.warning(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
-                           f"{self.filename!r} refused: {reason}")
+            self._log_refused(size, reason)
             return False
         self.file = rx_file
         self.filename = rx_file.name
+        self.ft_root.rx_count = 0
+        self.ft_root.rx_crc = 0
+        self.ft_root.rx_batch_files += 1
+        self.ft_root.rx_batch_bytes += size
         self.e = False
         logger.info(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
-                    f"receiving {rx_file.name!r} ({self.ft_root.raw_data_len} bytes)")
+                    f"receiving {rx_file.name!r} ({size} bytes)")
         return True
 
     def write_file(self, data: bytes) -> bool:

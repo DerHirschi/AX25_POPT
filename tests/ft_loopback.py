@@ -22,7 +22,9 @@ from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
 
 class FakeFtConn:
     def __init__(self, call: str, pac_len=128, max_frame=3):
-        self.to_call_str = ''
+        self.to_call_str = ''           # text call, ax25Connection overwrites it on '*** connected to'
+        self.to_call_str_add = ''       # L2 call of the peer (fixed)
+        self.is_incoming_conn = False
         self.my_call_str = call
         self.parm_PacLen = pac_len
         self.parm_MaxFrame = max_frame
@@ -113,6 +115,8 @@ class FtLoopback:
         self.tx = FakeFtConn('MD1TX', pac_len, max_frame)
         self.rx = FakeFtConn('MD2RX', pac_len, max_frame)
         self.tx.to_call_str, self.rx.to_call_str = 'MD2RX', 'MD1TX'
+        self.tx.to_call_str_add, self.rx.to_call_str_add = 'MD2RX', 'MD1TX'
+        self.rx.is_incoming_conn = True     # MD1TX connected to us (MD2RX)
         self.tx.peer, self.rx.peer = self.rx, self.tx
         self.frame_cut = frame_cut or pac_len
         self.wire_log = []              # (from_call, frame)
@@ -177,6 +181,14 @@ def yapp_raw_send(lb: FtLoopback, name: bytes, data: bytes, size=None, steps=4):
     Plays a foreign YAPP sender against lb.rx: SI, HD, DT..., EF, ET.
     Returns what lb.rx answered (bytes, in order).
     """
+    return yapp_raw_send_batch(lb, [(name, data, size)], steps)
+
+
+def yapp_raw_send_batch(lb: FtLoopback, files, steps=4):
+    """
+    A foreign YAPP sender with several files after one SI (batch): SI, then HD/DT.../EF per file
+    (files: (name, data, size or None)), ET. Returns what lb.rx answered.
+    """
     answers = b''
 
     def pump(n=steps):
@@ -189,13 +201,14 @@ def yapp_raw_send(lb: FtLoopback, name: bytes, data: bytes, size=None, steps=4):
 
     lb.inject_rx(b'\x05\x01')                       # SI
     pump()
-    lb.inject_rx(yapp_hd(name, len(data) if size is None else size))
-    pump()
-    for i in range(0, len(data), 200):
-        lb.inject_rx(yapp_frame(0x02, data[i:i + 200]))
-        pump(1)
-    lb.inject_rx(b'\x03\x01')                       # EF
-    pump()
+    for name, data, size in files:
+        lb.inject_rx(yapp_hd(name, len(data) if size is None else size))
+        pump()
+        for i in range(0, len(data), 200):
+            lb.inject_rx(yapp_frame(0x02, data[i:i + 200]))
+            pump(1)
+        lb.inject_rx(b'\x03\x01')                   # EF
+        pump()
     lb.inject_rx(b'\x04\x01')                       # ET
     pump(10)
     return answers
@@ -227,7 +240,7 @@ def autobin_raw_send(lb: FtLoopback, name: bytes, data: bytes, size=None, crc=0,
 def ft_env(dl_dir: str, **cfg):
     """
     Context manager: the FT core reads this configuration instead of POPT_CFG ft_cfg.
-    Default for tests: receive into dl_dir, policy 'always', no free-space check;
+    Default for tests: receive into dl_dir, policy 'always', free space: only the fixed floor;
     keyword arguments override single keys (e.g. rx_policy='ask', rx_max_size_kb=1).
     """
     import contextlib

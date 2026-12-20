@@ -1,22 +1,28 @@
 """
-Safe reception of files (DEV-FileTransfer S1, BERICHT_FT_ANALYSE.md R1, PLAN_DATEI.md R-S1/R-S3).
-Tk-free. Used by the protocol classes in ax25FileTransfer.py / Yapp.py:
+Safe reception of files (DEV-FileTransfer S1, BERICHT_FT_ANALYSE.md R1, PLAN_DATEI.md R-S1/R-S3,
+review R17). Tk-free. Used by the protocol classes in ax25FileTransfer.py / Yapp.py:
 
-    accept, reason = decide_rx(cfg, call, size)        # policy, deny list, size limit
-    rx = RxFile(cfg, name_from_peer, size)
+    trusted, calls = peer_calls(connection)             # L2 call (not the '*** connected to' text)
+    accept, reason = decide_rx(cfg, trusted, size, calls)   # policy, deny list, size limit
+    rx = RxFile(cfg, name_from_peer, size)              # size: announced bytes (exact), None = unknown
     err = rx.open()                                     # '' or a reason for the peer
-    rx.write(data) -> bool                              # False: over the size limit / not open
+    rx.write(data) -> bool                              # False: over size / limit / free space, not open
     rx.finalize()                                       # complete: '<name>.part' -> '<name>'
     rx.close()                                          # incomplete: '.part' stays (later: resume)
 
 Names from the peer are foreign input: only a sanitized base name is used, the target is
 checked with realpath against the target directory, files are created exclusively
 (O_EXCL, no symlink followed) and never overwritten (collision -> '<stem>_<n><ext>').
+Old '.part' files are removed by age and count when a new file is opened.
 Reasons are short ASCII texts for '#NO#<reason>' / YAPP NR; they must not start with 'R'
 (a YAPP NR whose text starts with 'R' is read as Resume by the peer).
+
+'known' (rx_allow_calls) is a convenience filter, not an authentication: AX.25 calls can be
+spoofed on L2. What it does prevent: a peer naming another call in the data stream.
 """
 import os
 import shutil
+import threading
 import time
 import unicodedata
 
@@ -24,10 +30,14 @@ from cfg.constant import CFG_ft_downloads
 from cfg.ft_cfg import normalize_ft_cfg, base_call
 from cfg.logger_config import logger
 
-MAX_NAME_LEN = 100          # characters of the stored name (without .part / collision suffix)
+MAX_NAME_BYTES = 200        # UTF-8 bytes of the stored name (NAME_MAX 255 incl. '_<n>' and '.part')
 MAX_COLLISIONS = 999
+MIN_FREE_FLOOR_MB = 10      # always kept free on the target disk, whatever rx_min_free_mb says
+FREE_CHECK_STEP = 64 * 1024     # check the free space again after this many written bytes
 PART_EXT = '.part'
 _BAD_CHARS = set('<>:"/\\|?*')
+# look like a slash/backslash in a listing, are no separators: shown as '_' (review R17 NIT-5)
+_SLASH_LOOKALIKES = set('∕⁄⧸⧵⧹╱╲〳〵')
 _BAD_CATEGORIES = ('Cc', 'Cf', 'Cs', 'Co', 'Cn', 'Zl', 'Zp')
 _WIN_RESERVED = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'} \
     | {'COM%d' % i for i in range(10)} | {'LPT%d' % i for i in range(10)}
@@ -38,6 +48,11 @@ REASON_SIZE = 'File too large'
 REASON_SPACE = 'Not enough space'
 REASON_STORE = 'Cannot store file'
 REASON_HEADER = 'Bad header'
+REASON_BATCH = 'Too many files'
+
+_active_parts = set()       # '.part' paths being written right now (never removed by cleanup_parts)
+_active_lock = threading.Lock()
+_warned_roots = set()       # target directories outside the PoPT directory, warned once
 
 
 def load_ft_cfg() -> dict:
@@ -46,13 +61,21 @@ def load_ft_cfg() -> dict:
     return POPT_CFG.get_ft_cfg()
 
 
+def _cut_utf8(text: str, max_bytes: int) -> str:
+    raw = text.encode('utf-8')
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode('utf-8', 'ignore')
+
+
 def sanitize_filename(name) -> str:
     """
     A file name from a peer -> a safe base name, '' if nothing usable is left.
     Rules: last path element (/, \\ and drive ':' are separators), NFKC (fullwidth '／' -> '/'),
-    no control/format/unassigned characters, none of <>:"/\\|?*, no leading/trailing
-    dots or blanks, Windows reserved names prefixed with '_', at most MAX_NAME_LEN characters
-    (the extension is kept).
+    no control/format/unassigned characters, none of <>:"/\\|?* (and slash look-alikes),
+    no leading/trailing dots or blanks, Windows reserved names prefixed with '_',
+    at most MAX_NAME_BYTES UTF-8 bytes (the extension is kept).
+    Note: 'unassigned' depends on the Unicode version of the Python in use.
     """
     if isinstance(name, (bytes, bytearray)):
         name = bytes(name).decode('utf-8', 'replace')
@@ -64,7 +87,7 @@ def sanitize_filename(name) -> str:
     name = name.split('/')[-1]
     out = []
     for char in name:
-        if char in _BAD_CHARS or char == '�':
+        if char in _BAD_CHARS or char in _SLASH_LOOKALIKES or char == '�':
             out.append('_')
         elif unicodedata.category(char) in _BAD_CATEGORIES:
             continue
@@ -75,11 +98,11 @@ def sanitize_filename(name) -> str:
         return ''
     if name.split('.')[0].upper().rstrip(' ') in _WIN_RESERVED:
         name = '_' + name
-    if len(name) > MAX_NAME_LEN:
+    if len(name.encode('utf-8')) > MAX_NAME_BYTES:
         stem, ext = os.path.splitext(name)
-        if len(ext) > 16:
+        if len(ext.encode('utf-8')) > 16:
             ext = ''
-        name = stem[:MAX_NAME_LEN - len(ext)].rstrip(' .') + ext
+        name = _cut_utf8(stem, MAX_NAME_BYTES - len(ext.encode('utf-8'))).rstrip(' .') + ext
     if name.lower().endswith(PART_EXT):
         name = name[:-len(PART_EXT)] + '_part'
     return name
@@ -87,6 +110,30 @@ def sanitize_filename(name) -> str:
 
 def fallback_name() -> str:
     return time.strftime('ft_%Y%m%d_%H%M%S') + '.dat'
+
+
+def peer_calls(connection):
+    """
+    (trusted call, all calls) of the peer of an AX.25 connection.
+    The L2 call (to_call_str_add) cannot be changed by data; to_call_str is replaced by a
+    '*** connected to <call>' line in the data stream (node/digi connects, ax25Connection).
+    Incoming connection: trusted = L2 call. Outgoing: the L2 call only if the text names the
+    same station, else '' (unknown: we cannot tell who is behind a node). The deny list is
+    checked against all calls.
+    """
+    if connection is None:
+        return '', ()
+    text = str(getattr(connection, 'to_call_str', '') or '')
+    l2 = getattr(connection, 'to_call_str_add', None)
+    if l2 is None:      # no L2 address known (e.g. other transport): treat the text as unknown
+        return '', (text,)
+    l2 = str(l2)
+    calls = tuple(c for c in (l2, text) if c)
+    if getattr(connection, 'is_incoming_conn', False):
+        return l2, calls
+    if base_call(l2) and base_call(l2) == base_call(text):
+        return l2, calls
+    return '', calls
 
 
 def rx_root(cfg: dict) -> str:
@@ -100,26 +147,40 @@ def rx_root(cfg: dict) -> str:
         return ''
     if not os.path.isdir(root):
         return ''
+    home = os.path.realpath(os.getcwd())
+    try:
+        outside = os.path.commonpath([home, root]) != home
+    except ValueError:      # other drive (Windows)
+        outside = True
+    if outside and root not in _warned_roots:
+        _warned_roots.add(root)
+        logger.warning(f"FT-RX: target directory {root} is outside the PoPT directory {home} "
+                       f"(ft_cfg rx_dir) - received files land there")
     return root
 
 
-def decide_rx(cfg: dict, call: str, size=None):
+def decide_rx(cfg: dict, call: str, size=None, other_calls=()):
     """
-    (True, '') or (False, reason). size: announced bytes, None if not known yet.
+    (True, '') or (False, reason).
+    call:        trusted call of the peer (peer_calls), '' = unknown
+    size:        announced bytes, None if not known yet
+    other_calls: further calls of the peer (checked against the deny list only)
     'ask' falls back to rx_policy_headless until an accept dialog exists (step S6).
     """
-    call = base_call(call)
+    trusted = base_call(call)
     if not cfg.get('rx_enabled', True):
         return False, REASON_DENIED
-    if call and call in cfg.get('rx_deny_calls', []):
-        return False, REASON_DENIED
+    deny = cfg.get('rx_deny_calls', [])
+    for c in (call,) + tuple(other_calls or ()):
+        if base_call(c) and base_call(c) in deny:
+            return False, REASON_DENIED
     policy = cfg.get('rx_policy', 'ask')
     if policy == 'ask':
         policy = cfg.get('rx_policy_headless', 'known')
     if policy == 'never':
         return False, REASON_DENIED
     if policy != 'always':          # 'known' and anything unknown
-        if not call or call not in cfg.get('rx_allow_calls', []):
+        if not trusted or trusted not in cfg.get('rx_allow_calls', []):
             return False, REASON_DENIED
     if size is not None:
         max_kb = int(cfg.get('rx_max_size_kb', 0) or 0)
@@ -128,15 +189,15 @@ def decide_rx(cfg: dict, call: str, size=None):
     return True, ''
 
 
-def _free_ok(root: str, size: int, cfg: dict) -> bool:
-    min_free = int(cfg.get('rx_min_free_mb', 0) or 0) * 1024 * 1024
-    if not min_free:
-        return True
+def _free_bytes(root: str):
     try:
-        free = shutil.disk_usage(root).free
+        return shutil.disk_usage(root).free
     except OSError:
-        return False
-    return free - max(size, 0) >= min_free
+        return None
+
+
+def _min_free(cfg: dict) -> int:
+    return max(int(cfg.get('rx_min_free_mb', 0) or 0), MIN_FREE_FLOOR_MB) * 1024 * 1024
 
 
 def _inside(root: str, path: str) -> bool:
@@ -144,14 +205,56 @@ def _inside(root: str, path: str) -> bool:
     return parent == root and os.path.basename(path) not in ('', '.', '..')
 
 
+def cleanup_parts(root: str, cfg: dict, now=None) -> int:
+    """
+    Removes '.part' files (regular files only, no links) older than rx_part_keep_days and,
+    beyond rx_part_max, the oldest ones. Returns the number removed.
+    """
+    keep_days = int(cfg.get('rx_part_keep_days', 0) or 0)
+    max_parts = int(cfg.get('rx_part_max', 0) or 0)
+    now = time.time() if now is None else now
+    parts = []
+    try:
+        with os.scandir(root) as it:
+            for entry in it:
+                if not entry.name.endswith(PART_EXT) or not entry.is_file(follow_symlinks=False):
+                    continue
+                with _active_lock:
+                    if entry.path in _active_parts:
+                        continue        # another connection is receiving into it
+                try:
+                    parts.append((entry.stat(follow_symlinks=False).st_mtime, entry.path))
+                except OSError:
+                    continue
+    except OSError:
+        return 0
+    parts.sort()
+    remove = []
+    if keep_days:
+        remove = [p for t, p in parts if now - t > keep_days * 86400]
+    rest = [p for t, p in parts if p not in remove]
+    if max_parts and len(rest) > max_parts:
+        remove += rest[:len(rest) - max_parts]
+    n = 0
+    for path in remove:
+        try:
+            os.unlink(path)
+            n += 1
+        except OSError:
+            pass
+    if n:
+        logger.info(f"FT-RX: removed {n} old '{PART_EXT}' file(s) in {root}")
+    return n
+
+
 class RxFile:
     """ one received file: '<name>.part' while receiving, '<name>' when complete """
 
-    def __init__(self, cfg: dict, name, size=0):
+    def __init__(self, cfg: dict, name, size=None):
         self._cfg = normalize_ft_cfg(cfg)
         self.peer_name = name
         self.name = sanitize_filename(name) or fallback_name()
-        self.size = int(size or 0)            # announced size, 0 = unknown
+        self.size = None if size is None else int(size)     # announced size (exact); None = unknown
         max_kb = self._cfg.get('rx_max_size_kb', 0)
         self.max_bytes = max_kb * 1024 if max_kb else 0
         self.root = ''
@@ -159,6 +262,7 @@ class RxFile:
         self.final_path = ''
         self.received = 0
         self._fh = None
+        self._next_free_check = FREE_CHECK_STEP
         self.done = False
 
     # -- naming
@@ -167,6 +271,9 @@ class RxFile:
         yield self.name
         for n in range(1, MAX_COLLISIONS + 1):
             yield f"{stem}_{n}{ext}"
+        # all taken (e.g. many aborted transfers of one name): no lock-out, a unique name
+        for _ in range(5):
+            yield f"{stem}_{os.urandom(4).hex()}{ext}"
 
     def _free_name(self):
         for cand in self._candidates():
@@ -180,12 +287,14 @@ class RxFile:
     # -- life cycle
     def open(self) -> str:
         """ '' when open, else a reason for the peer """
-        if self.max_bytes and self.size > self.max_bytes:
+        if self.size is not None and (self.size < 0 or (self.max_bytes and self.size > self.max_bytes)):
             return REASON_SIZE
         self.root = rx_root(self._cfg)
         if not self.root:
             return REASON_STORE
-        if not _free_ok(self.root, self.size, self._cfg):
+        cleanup_parts(self.root, self._cfg)
+        free = _free_bytes(self.root)
+        if free is None or free - (self.size or 0) < _min_free(self._cfg):
             logger.warning(f"FT-RX: not enough free space in {self.root} for {self.size} bytes")
             return REASON_SPACE
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
@@ -202,6 +311,8 @@ class RxFile:
                 logger.warning(f"FT-RX: cannot create {part!r}: {e}")
                 return REASON_STORE
             self._fh = os.fdopen(fd, 'wb')
+            with _active_lock:
+                _active_parts.add(part)
             self.name = name
             self.part_path = part
             self.final_path = os.path.join(self.root, name)
@@ -215,14 +326,20 @@ class RxFile:
         return self._fh is not None
 
     def write(self, data: bytes) -> bool:
-        """ False (nothing written) if the file is not open or the data would exceed the size limit """
+        """ False (nothing written): not open, more than announced, over the size limit or the disk is full """
         if self._fh is None:
             return False
         new_len = self.received + len(data)
-        if (self.size and new_len > self.size) or (self.max_bytes and new_len > self.max_bytes):
+        if (self.size is not None and new_len > self.size) or (self.max_bytes and new_len > self.max_bytes):
             logger.warning(f"FT-RX: {self.name!r}: {new_len} bytes exceed the announced "
                            f"{self.size} / limit {self.max_bytes} bytes")
             return False
+        if new_len >= self._next_free_check:
+            self._next_free_check = new_len + FREE_CHECK_STEP
+            free = _free_bytes(self.root)
+            if free is None or free - len(data) < _min_free(self._cfg):
+                logger.warning(f"FT-RX: {self.name!r}: disk almost full ({free} bytes free), stopped")
+                return False
         try:
             self._fh.write(data)
         except (OSError, ValueError) as e:
@@ -239,36 +356,58 @@ class RxFile:
             except OSError:
                 pass
             self._fh = None
+            with _active_lock:
+                _active_parts.discard(self.part_path)
+
+    def _rename(self, final: str) -> bool:
+        """ '.part' -> final without replacing anything; False if final is taken """
+        try:
+            # hard link + unlink: never replaces an existing file (os.rename would on POSIX)
+            os.link(self.part_path, final)
+            os.unlink(self.part_path)
+            return True
+        except FileExistsError:
+            return False
+        except OSError:
+            pass
+        # no hard links (e.g. FAT): reserve the name exclusively, then replace our own placeholder
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        try:
+            os.close(os.open(final, flags, 0o644))
+        except FileExistsError:
+            return False
+        try:
+            os.replace(self.part_path, final)
+            return True
+        except OSError as e:
+            logger.warning(f"FT-RX: cannot rename {self.part_path!r}: {e}")
+            try:
+                os.unlink(final)
+            except OSError:
+                pass
+            raise
 
     def finalize(self) -> str:
         """ complete file: rename '.part' without overwriting; returns the final path or '' """
         self.close()
         if not self.part_path or self.done:
             return self.final_path if self.done else ''
-        if self.size and self.received != self.size:
+        if self.size is not None and self.received != self.size:
             logger.warning(f"FT-RX: {self.name!r} incomplete ({self.received}/{self.size} bytes), "
                            f"kept as {os.path.basename(self.part_path)!r}")
             return ''
         stem, ext = os.path.splitext(self.name)
-        targets = [self.name] + [f"{stem}_{n}{ext}" for n in range(1, MAX_COLLISIONS + 1)]
+        targets = [self.name] + [f"{stem}_{n}{ext}" for n in range(1, MAX_COLLISIONS + 1)] \
+            + [f"{stem}_{os.urandom(4).hex()}{ext}" for _ in range(5)]
         for cand in targets:
             final = os.path.join(self.root, cand)
             if not _inside(self.root, final) or os.path.lexists(final):
                 continue
             try:
-                # hard link + unlink: never replaces an existing file (os.rename would on POSIX)
-                os.link(self.part_path, final)
-                os.unlink(self.part_path)
-            except FileExistsError:
-                continue
+                if not self._rename(final):
+                    continue
             except OSError:
-                try:
-                    if os.path.lexists(final):
-                        continue
-                    os.rename(self.part_path, final)    # no hard links (e.g. FAT); Windows never replaces
-                except OSError as e:
-                    logger.warning(f"FT-RX: cannot rename {self.part_path!r}: {e}")
-                    return ''
+                return ''
             self.final_path = final
             self.name = cand
             self.done = True

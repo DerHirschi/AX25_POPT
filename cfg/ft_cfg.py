@@ -11,11 +11,23 @@ rx_policy           'always' | 'ask' | 'known' | 'never'
                     rx_policy_headless applies
 rx_policy_headless  policy when 'ask' cannot be asked: 'always' | 'known' | 'never'
 rx_allow_calls      calls (without SSID) accepted by 'known' (and by 'ask' without a handler
-                    if rx_policy_headless is 'known'); at most MAX_CALLS
-rx_deny_calls       calls (without SSID) never accepted, before every policy
+                    if rx_policy_headless is 'known'); at most MAX_CALLS. Checked against the L2
+                    call of the connection; via a node the peer is 'unknown'. A convenience filter,
+                    no authentication (AX.25 calls can be spoofed).
+rx_deny_calls       calls (without SSID) never accepted, before every policy (L2 call and the call
+                    named by '*** connected to')
 rx_max_size_kb      largest announced/received file in KiB, 0 = no limit (1..MAX_SIZE_KB)
-rx_min_free_mb      reject when less than this would stay free on the target disk, 0 = no check
-rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory)
+rx_min_free_mb      reject/stop when less than this would stay free on the target disk
+                    (at least 10 MB are always kept free, ft_rx_guard.MIN_FREE_FLOOR_MB)
+rx_batch_max_files  files per transfer session (YAPP sends several files after one SI), 1..1000
+rx_batch_max_kb     KiB per transfer session, 0 = no limit besides rx_max_size_kb per file
+rx_part_keep_days   '.part' files of aborted transfers older than this are removed, 0 = keep
+rx_part_max         at most this many '.part' files are kept (oldest removed first), 0 = no limit
+rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
+                    Machine-local: not part of the config export/import (cfg_transfer RUNTIME_SUBKEYS)
+
+Allow everything (user decision N48), e.g. via PRP-Admin: set ft_cfg.rx_policy = 'always'
+(size limit, safe names and no overwriting still apply).
 
 Always active, not an option: file names reduced to a safe base name, files received
 into '<name>.part' and renamed when complete, existing files never overwritten.
@@ -28,7 +40,7 @@ RX_POLICIES_HEADLESS = ('always', 'known', 'never')
 MAX_CALLS = 500
 MAX_SIZE_KB = 4 * 1024 * 1024       # 4 GiB
 MAX_FREE_MB = 1024 * 1024
-_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$')    # amateur call: letters and a digit
+_CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
 
 
 def getNew_ft_cfg() -> dict:
@@ -40,6 +52,10 @@ def getNew_ft_cfg() -> dict:
         rx_deny_calls=[],
         rx_max_size_kb=1024,
         rx_min_free_mb=50,
+        rx_batch_max_files=20,
+        rx_batch_max_kb=4096,
+        rx_part_keep_days=14,
+        rx_part_max=50,
         rx_dir='',
     )
 
@@ -95,6 +111,10 @@ def normalize_ft_cfg(raw) -> dict:
     ret['rx_deny_calls'] = _calls(raw.get('rx_deny_calls'))
     ret['rx_max_size_kb'] = _int(raw.get('rx_max_size_kb'), default['rx_max_size_kb'], 0, MAX_SIZE_KB)
     ret['rx_min_free_mb'] = _int(raw.get('rx_min_free_mb'), default['rx_min_free_mb'], 0, MAX_FREE_MB)
+    ret['rx_batch_max_files'] = _int(raw.get('rx_batch_max_files'), default['rx_batch_max_files'], 1, 1000)
+    ret['rx_batch_max_kb'] = _int(raw.get('rx_batch_max_kb'), default['rx_batch_max_kb'], 0, MAX_SIZE_KB)
+    ret['rx_part_keep_days'] = _int(raw.get('rx_part_keep_days'), default['rx_part_keep_days'], 0, 3650)
+    ret['rx_part_max'] = _int(raw.get('rx_part_max'), default['rx_part_max'], 0, 10000)
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']
     return ret
