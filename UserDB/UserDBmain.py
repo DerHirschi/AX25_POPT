@@ -24,6 +24,13 @@ CFG_user_db_json_bak = CFG_user_db_json + '.bak'
 # Client fields with a mutable default (module level: every class attribute is saved)
 _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 
+# Never copied to other entries, never synchronised or exported (report U16, §6.1): secrets, rights, access
+LOCAL_ONLY_FIELDS = frozenset((
+    'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin',
+    'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
+    'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
+))
+
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
 # Personal fields belong to the base call (F6); the technical ones come from the exact entry.
 PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 8), ('zip', 'ZIP', 10),
@@ -448,7 +455,8 @@ class UserDB:
         # new_obj = Client(to_key)
         # print(self.db[to_key])
         for att in list(dir(self.db[to_key])):
-            if '__' not in att:
+            # U16: rights, block, passwords and access data of the sysop never go to his node/BBS entries
+            if '__' not in att and att not in LOCAL_ONLY_FIELDS:
                 if not getattr(self.db[to_key], att) and att not in [
                     'software_str',
                     'Software',

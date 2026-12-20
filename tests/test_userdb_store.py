@@ -413,3 +413,26 @@ class UserDBRightLevelTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(db.get_calls_by_right_level('pals'), ['MD1ABC', 'MD2ABC'])
         self.assertEqual(db.get_calls_by_right_level('friends'), [])
         self.assertEqual(db.rename_right_level('nothing', 'x'), [])
+
+
+class UserDBCopySysopDataTest(TmpDataDirMixin, unittest.TestCase):
+    """ U16: update_var_fm_dbentry (sysop data onto his node/BBS entries) copied private fields too. """
+
+    def test_private_fields_are_not_copied(self):
+        db = _new_db()
+        sysop = db.get_entry('MD1ABC', add_new=True)
+        sysop.TYP, sysop.Name, sysop.QTH = 'SYSOP', 'Max', 'Musterstadt'
+        sysop.rights, sysop.blocked, sysop.auth_password = 'admin', True, 'pw-secret'
+        sysop.telnet_access, sysop.telnet_pw_hash, sysop.prp_auto_login = 'password', 'hash$x', True
+        node = db.get_entry('MD1NOD', add_new=True)
+        node.TYP = 'NODE'
+        db.update_var_fm_dbentry('MD1ABC', 'MD1NOD')
+        self.assertEqual((node.Name, node.QTH), ('NODE-Max', 'Musterstadt'))     # public data as before
+        self.assertIsNone(node.rights)
+        self.assertFalse(node.blocked)
+        self.assertIsNone(node.auth_password)
+        self.assertEqual((node.telnet_access, node.telnet_pw_hash, node.prp_auto_login), ('', None, False))
+
+    def test_local_only_fields_are_client_fields(self):
+        from UserDB.UserDBmain import LOCAL_ONLY_FIELDS, Client
+        self.assertTrue(all(hasattr(Client, f) for f in LOCAL_ONLY_FIELDS))
