@@ -301,7 +301,7 @@ def _router(node: SchemaNode, r: Optional[dict], tr):
         node.state, node.lines = OFF, [tr('sy_off')]
         return
     up, links = _as_int(r.get('links_up')), _as_int(r.get('links'))
-    node.lines = [f"{tr('sy_links')} {up}/{links}  {tr('sy_nodes')} {r.get('nodes', 0)}",
+    node.lines = [f"{tr('sy_links')} {up}/{links}", f"{tr('sy_nodes')} {r.get('nodes', 0)}",
                   f"{tr('sy_circuits')} {r.get('circuits', 0)}"]
     node.state = WARN if links and up < links else (ACTIVE if r.get('circuits') else OK)
 
@@ -370,12 +370,13 @@ def _port(view: SchemaView, p: dict, slot, side: str, prev, tr):
     if rrx is not None:
         view.rates[node.id] = (rrx, rtx)
     dec = decimal_sep(tr)
-    node.lines = [str(p.get('name', ''))[:22], f'▲ {fmt_rate(rtx, dec)}  ▼ {fmt_rate(rrx, dec)}']
+    # one value per line: the boxes are narrow (GUI-49), a cut rate would be worse than a taller box
+    node.lines = [str(p.get('name', ''))[:22], f'▲ {fmt_rate(rtx, dec)}', f'▼ {fmt_rate(rrx, dec)}']
     if str(p.get('typ', '')) in OUTGOING_TYPES:     # TCP client: no security line by design (GUI-48)
         node.lines.append(tr('sy_outgoing'))
     if not p.get('running', True):
         node.state = OFF
-        node.lines[1] = tr('sy_off')
+        node.lines[1:] = [tr('sy_off')]
     else:
         node.state = ACTIVE if (rrx or rtx) else OK
     view.nodes[node.id] = node
@@ -402,7 +403,7 @@ def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
     igate = a.get('igate', 'off')
     node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
     if igate == 'up':           # user (GUI-43): each direction on its own, readable without colour
-        node.lines.append('  '.join(f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS))
+        node.lines += [f"{label} {_igate_dir(a, key, tr)}" for key, label in IGATE_DIRS]   # one per line
     if a.get('rx_per_min') is not None:
         node.lines.append(f"RX {a.get('rx_per_min')}/min")
     node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)

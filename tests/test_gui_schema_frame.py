@@ -5,7 +5,7 @@ import unittest
 from gui.schema import model as m
 from gui.schema.demo import demo_inputs
 from gui.schema.frame import conn_detail, fmt_duration, pick_detail
-from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas, clip_lines
+from gui.schema.canvas import COL_INDEX, COL_WEIGHTS, SchemaCanvas, clip_lines, smaller_size
 
 
 def view():
@@ -113,6 +113,10 @@ class TestBoxText(unittest.TestCase):
     def test_clip_lines(self):
         self.assertEqual(clip_lines(['Links 3/4  Knoten 57', 'kurz'], 10), 'Links 3/4…\nkurz')
         self.assertEqual(clip_lines(['abc'], 1), 'abc')               # never below 4 characters
+
+    def test_smaller_font(self):
+        self.assertEqual((smaller_size(9), smaller_size(7), smaller_size(-12), smaller_size(-9), smaller_size(0)),
+                         (8, 7, -11, -9, 8))
 
     def test_first_sentence(self):
         self.assertEqual(m.first_sentence('Schutz aktiv. Ruhig: 0 Ereignisse in 1 h.'), 'Schutz aktiv.')

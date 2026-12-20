@@ -25,7 +25,17 @@ COL_INDEX = {0: 0, 1: 2, 2: 3, 3: 4, 4: 6}
 HEADER_H, LEGEND_H = 34, 30
 MIN_W, MIN_H = 900, 520     # requested size of the canvas
 COMPACT_W, COMPACT_H = 640, 400     # below: compact boxes (title and state only)
-TEXT_Y = 23                          # first text line below the box title
+TEXT_Y = 21                          # first text line below the box title
+BOX_SCALE = 0.90                     # GUI-49: boxes ~10 % narrower than their column, wider gaps for the lines
+
+
+def smaller_size(size: int) -> int:
+    """One step smaller font: points (> 0) minus 1, pixels (< 0) one pixel less; never below 7 pt / 9 px."""
+    if size > 0:
+        return max(7, size - 1)
+    if size < 0:
+        return min(-9, size + 1)
+    return 8
 
 
 def clip_lines(lines, max_chars: int) -> str:
@@ -68,13 +78,16 @@ class SchemaCanvas(tk.Canvas):
         self._chars: Dict[str, int] = {}        # node id -> characters that fit in one line of its box
         self._rows: Dict[str, int] = {}         # node id -> text lines that fit in its box
         self._labels: Dict[tuple, list] = {}
+        self._widths: Dict[str, float] = {}     # node id -> pixels for one text line
         self._line_h = 15
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
         base = tkfont.nametofont('TkFixedFont')
+        small = smaller_size(int(base.actual('size')))       # GUI-49: one step smaller, more room for lines
         self._f_text = base.copy()
+        self._f_text.configure(size=small)
         self._f_title = base.copy()
-        self._f_title.configure(weight='bold')
+        self._f_title.configure(size=small, weight='bold')
         self._f_mark = base.copy()
         self._f_mark.configure(size=30, weight='bold')
         self.bind('<Configure>', lambda _e: self.redraw(force=True))
@@ -109,7 +122,7 @@ class SchemaCanvas(tk.Canvas):
         starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
         row_h = (height - HEADER_H - LEGEND_H) / rows
         compact = width < COMPACT_W or height < COMPACT_H
-        box_w = min(220.0, unit - 10)
+        box_w = min(190.0, (unit - 10) * BOX_SCALE)
         most = max([1] + [len(n.lines) for n in view.nodes.values()])
         box_h = min(row_h - 12, 40.0 if compact else TEXT_Y + most * line_h + 6)   # room for every line
         boxes = {}
@@ -147,6 +160,7 @@ class SchemaCanvas(tk.Canvas):
         self._texts.clear()
         self._chars.clear()
         self._rows.clear()
+        self._widths.clear()
         self._labels = {}               # (port id, side) -> protocols already written beside it
         c = colors(self, self._style)
         if self._demo:
@@ -270,14 +284,24 @@ class SchemaCanvas(tk.Canvas):
                          tags=tag)
         if not compact:
             self._chars[node.id] = int((w - 12) / max(1, self._f_text.measure('0')))
+            self._widths[node.id] = w - 12
             self._rows[node.id] = int((h - TEXT_Y - 2) / self._line_h)
             self._texts[node.id] = self.create_text(x + 7, y + TEXT_Y, text=self._box_text(node),
                                                     anchor='nw',
                                                     fill=c['fg'], font=self._f_text, tags=tag)
 
     def _box_text(self, node: m.SchemaNode) -> str:
-        # only the lines that fit inside the frame (a small window drops the last ones, never overlaps)
-        return clip_lines(node.lines[:max(1, self._rows.get(node.id, 4))], self._chars.get(node.id, 40))
+        # only the lines that fit inside the frame (a small window drops the last ones, never overlaps);
+        # each line cut by its real width in pixels, '…' only when it really does not fit
+        room = self._widths.get(node.id, 400)
+        out = []
+        for line in node.lines[:max(1, self._rows.get(node.id, 4))]:
+            if self._f_text.measure(line) > room:
+                while len(line) > 1 and self._f_text.measure(line + '…') > room:
+                    line = line[:-1]
+                line += '…'
+            out.append(line)
+        return '\n'.join(out)
 
     def _header_text(self, view: m.SchemaView) -> str:
         h = view.header
