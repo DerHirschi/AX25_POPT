@@ -559,6 +559,8 @@ SERVICE_EVENTS = {
     'sys_login': ('login_fail', 'login_fail_series'),
     'prp': ('login_fail',),
     'bbs_login': ('login_fail',),
+    'web_bbs': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
+    'web_sys': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
     'cli': ('cmd_unknown', 'cmd_denied'),
     'ax25': (),
 }

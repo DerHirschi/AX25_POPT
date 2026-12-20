@@ -81,7 +81,7 @@ Grundregeln
         not_whitelisted  Client nicht auf der Whitelist
       Gesperrte IPs werden nicht gemeldet, nur gezählt.
 
-  sec.check_data(service, ip, data, expect='any'|'kiss'|'text', port_id=-1) -> bool
+  sec.check_data(service, ip, data, expect='any'|'kiss'|'text'|'http', port_id=-1) -> bool
       Die ersten Bytes einer TCP-Sitzung (8–256 Byte). Ein fremdes
       Protokoll (HTTP, TLS, SSH, SIP, RTSP, Redis, RDP, SMB, MQTT, SOCKS;
       bei expect='kiss' auch Klartext) wird immer als protocol_probe
@@ -94,6 +94,14 @@ Grundregeln
       Packet-Radio-Klartext wie „connect DB0XYZ“, „Get datei“ oder
       „OPTIONS“ allein ist nie ein Treffer.
       Nur einmal je Sitzung aufrufen.
+      expect='http' (Webserver, A2): HTTP-Anfragezeilen und PRI * HTTP/2 sind
+      erwartet, nie ein Treffer. Ein TLS-ClientHello auf einem Klartext-
+      Listener (Besucher tippt https://) ist KEIN protocol_probe: gemeldet
+      als http_bad (reason='tls_on_plain', Regel http_abuse, keine Sperre),
+      Rückgabe False (Sitzung schließen). CONNECT host:port HTTP/1.x ist
+      protocol_probe 'http_connect' (Test auf offenen Proxy). SSH, SIP, RDP,
+      SMB, Redis, MQTT, SOCKS bleiben Treffer. Auf TLS-Listenern mit den
+      entschlüsselten ersten Bytes nach dem Handshake aufrufen.
 
   sec.count(service, ip, rx=0, tx=0, port_id=-1, packets=1)
       Traffic in Bytes. Je Paket/Frame einmal, getrennt nach rx und tx.
@@ -130,6 +138,10 @@ Grundregeln
   login_fail_series  SYS (Baycom)          login_fail_series 1 / 3600 s (warn)
                                              (> 20 Fehlversuche am Stück)
   not_whitelisted    accept()              not_whitelisted 10 / 60 s (warn)
+  http_bad           Webserver, check_data http_abuse     30 / 60 s (warn), nur web_bbs/web_sys
+                                           detail reason: tls_on_plain, bad_request,
+                                           too_large, host, csrf, origin, session …
+  slow_client        Webserver             http_abuse (Kopf nicht in der Gesamtfrist)
   mcast_new_member   MCast                 mcast_new_member 5 / 600 s (aus)
   ip_change          MCast                 – nur Statistik/Hinweis
   call_blocked       ax25Port              – Rufzeichen-Sperrliste, Statistik

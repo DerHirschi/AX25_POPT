@@ -27,7 +27,7 @@ from cfg.logger_config import logger
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, PRIVATE_NETS
-from core.security.detect import probe, describe
+from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
@@ -51,7 +51,7 @@ SVC_MINUTES = 61            # minute buckets kept per service (last hour)
 # kinds that are 'failures' (fail2ban log)
 FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe', 'login_fail',
                         'login_fail_series',
-                        'not_whitelisted'))
+                        'not_whitelisted', 'http_bad', 'slow_client'))
 # kinds that never feed a rule window
 NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked', 'mcast_notice_limit'))
 
@@ -216,6 +216,10 @@ class SecurityEngine:
         name = probe(data, expect)
         if not name:
             return True
+        if name in SOFT:
+            # e.g. https:// typed for a plain web port: no attack, no ban; the session cannot go on anyway
+            self.report(service, ip, 'http_bad', port_id, reason=name)
+            return False
         self.report(service, ip, 'protocol_probe', port_id, probe=name, detail=describe(name),
                      head=bytes(data[:32]).hex())
         rule = self.rules.get('protocol_probe')

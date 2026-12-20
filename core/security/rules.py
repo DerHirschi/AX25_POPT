@@ -38,7 +38,7 @@ ANY = '*'
 
 EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 'protocol_probe',
                'login_fail', 'login_ok', 'login_fail_series', 'mcast_new_member', 'mcast_notice_limit', 'ip_change',
-               'not_whitelisted',
+               'not_whitelisted', 'http_bad', 'slow_client',
                'call_blocked', 'cmd_unknown', 'cmd_denied', 'banned_hit', 'tx_blocked', 'manual')
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
@@ -91,6 +91,11 @@ RULE_DEFS = {
         'events': ('cmd_unknown', 'cmd_denied'),
         'services': (ANY,),
         'count': 20, 'window': 600, 'mode': 'warn',
+    },
+    'http_abuse': {                          # web (A6): malformed requests, wrong Host, CSRF/Origin, slow
+        'events': ('http_bad', 'slow_client'),  # head; user N47 (F1): warn, also for web_sys
+        'services': ('web_bbs', 'web_sys'),
+        'count': 30, 'window': 60, 'mode': 'warn',
     },
     'mcast_new_member': {                    # decision 6: optional, default off
         'events': ('mcast_new_member',),

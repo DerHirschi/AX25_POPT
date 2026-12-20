@@ -4,6 +4,9 @@ Neu:
 - Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
   Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
   eine eigene Whitelist.
+- Sicherheit: Prüfmodus für Webserver. HTTP gilt dort als erwartet; wer https:// vor den Klartext-Port
+  schreibt, wird nicht gesperrt, sondern nur als fehlerhafte Web-Anfrage gezählt (neue Regel „Fehlerhafte
+  Web-Anfragen“, ab Werk nur melden). Proxy-Tests (CONNECT), SSH, RDP usw. gelten weiter als Scanner.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,

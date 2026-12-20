@@ -84,6 +84,8 @@ _DE_EN = {
     'sec_kind_banned_hit': ('Gesperrte IP abgewiesen', 'Banned IP refused'),
     'sec_kind_tx_blocked': ('Senden unterdrückt', 'Sending suppressed'),
     'sec_kind_manual': ('Manuell', 'Manual'),
+    'sec_kind_http_bad': ('Fehlerhafte Web-Anfrage', 'Bad web request'),
+    'sec_kind_slow_client': ('Zu langsamer Web-Client', 'Web client too slow'),
     # ---- rules
     'sec_rule_axip_garbage': ('Datenmüll am AXIP-Port', 'Garbage at the AXIP port'),
     'sec_rule_flood': ('Paketflut', 'Packet flood'),
@@ -94,6 +96,7 @@ _DE_EN = {
     'sec_rule_cmd_probe': ('Befehle ausprobieren (Konsole)', 'Command probing (console)'),
     'sec_rule_not_whitelisted': ('Zugriffe außerhalb der Whitelist', 'Access outside the whitelist'),
     'sec_rule_mcast_new_member': ('Neue MCast-Mitglieder', 'New MCast members'),
+    'sec_rule_http_abuse': ('Fehlerhafte Web-Anfragen', 'Bad web requests'),
     'sec_rule_help_axip_garbage': (
         'Zählt CRC-Fehler, nicht dekodierbare und zu große Pakete einer IP am AXIP-Port.',
         'Counts CRC errors, undecodable and oversized packets of one IP at the AXIP port.'),
@@ -120,6 +123,11 @@ _DE_EN = {
     'sec_rule_help_not_whitelisted': (
         'Verbindungsversuche von Adressen, die nicht in der Whitelist des Dienstes stehen.',
         'Connection attempts from addresses not in the whitelist of the service.'),
+    'sec_rule_help_http_abuse': (
+        ('Webinterface: kaputte oder zu große Anfragen, falscher Host, CSRF-/Origin-Fehler, zu langsame Clients, '
+         'https:// auf dem Klartext-Port. Scanner fallen auf, einzelne Tippfehler nicht.'),
+        ('Web interface: broken or oversized requests, wrong host, CSRF/origin errors, too slow clients, '
+         'https:// on the plain port. Scanners stand out, single typos do not.')),
     'sec_rule_help_mcast_new_member': (
         'Neue Mitglieder im AXIP-Multicast. Optional, ab Werk aus.',
         'New members in the AXIP multicast. Optional, off by default.'),
@@ -368,6 +376,26 @@ _OTHER = {
     'sec_svc_bbs_login': ('BBS-login', 'Connexion BBS', 'BBS přihlášení', 'Logowanie BBS', 'Login BBS',
                           'Accesso BBS', 'Вход BBS', 'Вхід BBS', 'Inicio de sesión BBS'),
     'sec_svc_meshtastic': ('Meshtastic',) * 9,
+    'sec_kind_http_bad': ('Foute webaanvraag', 'Requête web invalide', 'Chybný webový požadavek',
+                          'Błędne żądanie web', 'Pedido web inválido', 'Richiesta web errata', 'Ошибочный веб-запрос',
+                          'Помилковий веб-запит', 'Petición web errónea'),
+    'sec_kind_slow_client': ('Te trage webclient', 'Client web trop lent', 'Příliš pomalý webový klient',
+                             'Zbyt wolny klient web', 'Cliente web demasiado lento', 'Client web troppo lento',
+                             'Слишком медленный веб-клиент', 'Надто повільний веб-клієнт',
+                             'Cliente web demasiado lento'),
+    'sec_rule_http_abuse': ('Foute webaanvragen', 'Requêtes web invalides', 'Chybné webové požadavky',
+                            'Błędne żądania web', 'Pedidos web inválidos', 'Richieste web errate',
+                            'Ошибочные веб-запросы', 'Помилкові веб-запити', 'Peticiones web erróneas'),
+    'sec_rule_help_http_abuse': (
+        'Webinterface: kapotte of te grote aanvragen, verkeerde host, CSRF/Origin-fouten, te trage clients, https:// op de platte poort.',
+        'Interface web : requêtes cassées ou trop grandes, mauvais hôte, erreurs CSRF/Origin, clients trop lents, https:// sur le port en clair.',
+        'Webové rozhraní: vadné nebo příliš velké požadavky, špatný host, chyby CSRF/Origin, pomalí klienti, https:// na nešifrovaném portu.',
+        'Interfejs web: uszkodzone lub zbyt duże żądania, zły host, błędy CSRF/Origin, zbyt wolni klienci, https:// na porcie bez szyfrowania.',
+        'Interface web: pedidos inválidos ou grandes demais, host errado, erros CSRF/Origin, clientes lentos, https:// na porta sem cifra.',
+        'Interfaccia web: richieste rotte o troppo grandi, host errato, errori CSRF/Origin, client troppo lenti, https:// sulla porta in chiaro.',
+        'Веб-интерфейс: битые или слишком большие запросы, неверный хост, ошибки CSRF/Origin, медленные клиенты, https:// на открытом порту.',
+        'Веб-інтерфейс: зламані або завеликі запити, хибний хост, помилки CSRF/Origin, повільні клієнти, https:// на відкритому порту.',
+        'Interfaz web: peticiones rotas o demasiado grandes, host erróneo, errores CSRF/Origin, clientes lentos, https:// en el puerto sin cifrar.'),
     'sec_svc_tnc_emu_cl': (
         'TNC-EMU-client',
         'Client TNC-EMU',
