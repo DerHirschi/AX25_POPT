@@ -40,7 +40,9 @@ class MHWin(PoPTToplevel):
         self._conn_hist_feed         = ConnHistFeed(MH_MAX_ROWS)   # G3: display limit, reset detection
         self._old_alarm_his_len      = None  # (count, newest key) of the shown DX history
         self._old_mh_data            = {}
-        self._rev_ent                = False
+        self._rev_ent                = True    # next head click: reverse (default view is 'last' ascending)
+        self._mh_sort                = ('last', False)   # PRIO 28: (flag, reverse) of the shown MH table
+        self._jitter                 = {}  # call: (dlat, dlon), fixed per call so markers do not jump
         self._rev_conn_his           = False
         self._tree_data              = []
         self._alarm_tree_data        = []
@@ -542,14 +544,13 @@ class MHWin(PoPTToplevel):
         #################################
         # Tasker
         self._tasker_dict = {
-            #0: self._update_mh,
+            0: self._refresh_mh,            # PRIO 28: the MH table follows the MH list (was never refreshed)
             1: self._update_dx_his,         # GUI-27: new alarms appear while the tab is open
             3: self._update_conn_his,
         }
         #################################
         self._root_win.toplevel_manager.mh_window = self
-        self._sort_entry('last')
-        self._update_mh()
+        self._refresh_mh()
         self._update_dx_his()
         self._update_conn_his()
 
@@ -625,8 +626,7 @@ class MHWin(PoPTToplevel):
         return False
 
     def _on_port_filter_select(self):
-        self._rev_ent = not self._rev_ent
-        self._update_mh()
+        self._refresh_mh()          # PRIO 28: re-filter the MH table; the sort direction stays
         self._update_dx_his(True)
         self._on_filter_select()
 
@@ -839,6 +839,9 @@ class MHWin(PoPTToplevel):
         self._update_map()
 
     def _update_tree(self):
+        # PRIO 28: refreshed every 2 s while shown -> keep the chosen rows (by call) and the scroll position
+        chosen = {self._tree.set(i, 'mh_call') for i in self._tree.selection()}
+        top = self._tree.yview()[0]
         for i in self._tree.get_children():
             self._tree.delete(i)
 
@@ -850,18 +853,26 @@ class MHWin(PoPTToplevel):
             image   = self._aprs_icon_tab_16.get(symbol, None)
 
             if image:
-                self._tree.insert('', 'end', values=ret_ent[0], tags=tag, image=image)
+                iid = self._tree.insert('', 'end', values=ret_ent[0], tags=tag, image=image)
             else:
-                self._tree.insert('', 'end', values=ret_ent[0], tags=tag)
+                iid = self._tree.insert('', 'end', values=ret_ent[0], tags=tag)
+            if call in chosen:
+                self._tree.selection_add(iid)
+        self._tree.yview_moveto(top)
 
     def _sort_entry(self, flag: str):
+        """ Click on a column head: sort by flag; every click turns the direction. """
+        self._mh_sort = (flag, self._rev_ent)
+        self._rev_ent = not self._rev_ent
+        self._refresh_mh()
+
+    def _refresh_mh(self):
+        """ PRIO 28: current MH list with the shown sort and port filter; the tree is rebuilt only on a change. """
         mh = self.get_mh()
-        sort_date = mh.get_sort_mh_entry(flag_str=flag, reverse=self._rev_ent)
-        if self._rev_ent:
-            self._rev_ent = False
-        else:
-            self._rev_ent = True
-        self._format_tree_ent(sort_date)
+        if mh is None:
+            return
+        flag, reverse = self._mh_sort
+        self._format_tree_ent(mh.get_sort_mh_entry(flag_str=flag, reverse=reverse))
         self._update_mh()
 
     def _format_tree_ent(self, mh_list: dict):
@@ -872,6 +883,8 @@ class MHWin(PoPTToplevel):
 
             if self._port_filter_var.get() != str(ent.port_id) and self._port_filter_var.get():
                 continue
+            if len(self._tree_data) >= MH_MAX_ROWS:      # PRIO 28: display limit like the other tabs
+                break
             if ent.axip_add[1]:
                 axip_str = '{} - {}'.format(ent.axip_add[0], ent.axip_add[1])
             else:
@@ -948,8 +961,11 @@ class MHWin(PoPTToplevel):
             if self._port_filter_var.get() != str(ent.port_id) and self._port_filter_var.get():
                 continue
             offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
-            lat += random.uniform(-offset_range, offset_range)
-            lon += random.uniform(-offset_range, offset_range)
+            # PRIO 28: the same offset for a call every time, so refreshed markers do not jump
+            dlat, dlon = self._jitter.setdefault(ent.own_call, (random.uniform(-offset_range, offset_range),
+                                                                random.uniform(-offset_range, offset_range)))
+            lat += dlat
+            lon += dlon
             icon = self._get_station_icon(ent.own_call)
             # Marker für die Station setzen
             marker = self._map_widget.set_marker(lat, lon, text=ent.own_call, icon=icon)
@@ -1075,9 +1091,9 @@ class MHWin(PoPTToplevel):
                                   message=self._getTabStr('msg_box_mh_delete_msg'), parent=self):
             mh = self.get_mh()
             mh.reset_mainMH()
-            self._old_mh_data = {}
+            self._old_mh_data = None
             delete_tree(self._tree)
-            self._update_mh()
+            self._refresh_mh()          # PRIO 28: was _update_mh() with the old rows -> they came back
 
     def _reset_dx_history(self):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
@@ -1154,10 +1170,9 @@ class MHWin(PoPTToplevel):
 
     def lift(self):
         self._withdrawn = False
-        self._update_mh()
+        self._refresh_mh()                  # PRIO 28: the MH table was the state of the first opening
         self._update_conn_his()
         self._update_dx_his(force_update=True)
-        self._update_alarm_tree()
         self.deiconify()
         super().lift()
 
