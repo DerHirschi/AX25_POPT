@@ -190,11 +190,11 @@ def list_backups(target_dir: str, kind: str = '') -> list:
     return sorted(out, reverse=True)
 
 
-def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2) -> list:
+def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, dry_run: bool = False) -> list:
     """
     Keeps the newest backup of each of the last keep_daily days and of each of the last keep_weekly
     ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). Returns the
-    removed paths.
+    removed paths (dry_run: the paths that would be removed, nothing is deleted).
     """
     backups = list_backups(target_dir)
     keep = set()
@@ -208,14 +208,16 @@ def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2) -
                 break
             seen.append(k)
             keep.add(path)
+    victims = [path for _ts, path in backups if path not in keep]
+    if dry_run:
+        return victims
     removed = []
-    for _ts, path in backups:
-        if path not in keep:
-            try:
-                os.remove(path)
-                removed.append(path)
-            except OSError:
-                pass
+    for path in victims:
+        try:
+            os.remove(path)
+            removed.append(path)
+        except OSError:
+            pass
     return removed
 
 
