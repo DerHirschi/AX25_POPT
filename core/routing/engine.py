@@ -136,6 +136,7 @@ class RoutingEngine:
         self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
         self.counters = {}
         self._user_rows_errors = set()     # causes already logged by user_rows()
+        self.services = {}                 # uid -> ServiceLink (L4 service circuits, core/routing/l4_service.py)
         self._calls_lock = threading.Lock()
         self._calls_waiting = 0           # run_locked() changes queued for the worker
         self.trace_buf = deque(maxlen=TRACE_MAX)
@@ -682,6 +683,10 @@ class RoutingEngine:
     # ================================================================ core thread
     def core_task(self):
         self.links.core_task()
+        for uid, service in list(self.services.items()):
+            service.dispatch()              # owner callbacks: core thread, never under db.lock
+            if service.ended:
+                self.services.pop(uid, None)
         cm = getattr(self.popt, 'connection_manager', None)
         for session in list(getattr(cm, 'l4_sessions', {}).values()):
             if session.is_disco():
@@ -1237,6 +1242,37 @@ class RoutingEngine:
         msg = f'*** NET/ROM link setup to {node.call}{":" + node.alias if node.alias else ""} via {peer.call}'
         session.send_sys_Msg_to_gui('\r' + msg + '\r')
         return session, msg
+
+    @_busy(lambda: (None, 'NET/ROM routing busy, try again'))
+    def l4_service_connect(self, own_call: str, dest: str, on_data, on_state):
+        """Any thread (Converse host links, TNN conversd port 255 over L4): open an L4 service
+        circuit from `own_call` (the node call, any SSID) to the node `dest` (call or alias). No
+        channel and no CLI; on_data(bytes) and on_state('connected'|'disc'|'busy'|'failure') are
+        called from the core thread, never under db.lock (core/routing/l4_service.py).
+        Returns (handle, '') or (None, reason)."""
+        from core.routing.l4_service import MAX_SERVICES, ServiceLink
+        if not self.enabled or not self.node_call:
+            return None, 'NET/ROM routing is disabled'
+        own, want = norm_call(own_call), norm_call(dest)
+        if not codec.is_valid_call(own) or split_call(own)[0] != split_call(self.node_call)[0]:
+            return None, f'NET/ROM: {own or "?"} is not a call of this node'
+        if not callable(on_data) or not callable(on_state):
+            return None, 'NET/ROM: callbacks missing'
+        if len([s for s in list(self.services.values()) if not s.ended]) >= MAX_SERVICES:
+            return None, f'NET/ROM: more than {MAX_SERVICES} service circuits'
+        with read_lock(self.db, 'l4_service_connect', CLI_WAIT):
+            node = self.db.find_node(want) or self.db.find_alias(want)
+            if node is None:
+                return None, f'NET/ROM: {want} unknown'
+            _q, peer = self.db.find_best(node.call)
+            if peer is None:
+                return None, f'NET/ROM: no route to {node.call}'
+            via = peer.call
+        handle = ServiceLink(self, own, node.call, on_data, on_state)
+        self.services[handle.uid] = handle
+        self._q.put(('l4_connect', handle, node.call, own))
+        logger.info(f'Routing: L4 service {handle.uid} {own} > {node.call} via {via}')
+        return handle, ''
 
     def l4_send(self, cir, data: bytes) -> bool:
         ok = self.l4.queue_user_data(cir, data)
