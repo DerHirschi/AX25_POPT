@@ -342,10 +342,13 @@ Optimierung/Änderungen:
   Monitorfarben gelten sofort; Ports, die Werte live übernehmen können (zuerst Telnet), bleiben
   mit ihren Verbindungen bestehen. Muss ein Port neu starten, werden nur seine eigenen
   Verbindungen getrennt, nicht mehr die aller Ports. Neuer Name und neue Monitorfarben werden
-  nach dem Speichern sofort angezeigt.
-- Datenbank (SQLite): Nachtjob für Sicherung und Prüfung. Einmal täglich zur eingestellten Zeit
-  (Vorgabe 03:30) eine Sicherung im laufenden Betrieb mit Rotation (3 tägliche, 2 wöchentliche),
-  einmal wöchentlich (Vorgabe Sonntag) ein quick_check. Ab Werk ist nur die Prüfung an, die
+  nach dem Speichern sofort angezeigt (auch wenn nur eine Farbe geändert wurde). Startet ein
+  Multi-CH-TNC-Master neu, werden seine Slave-Ports vorher geschlossen und danach wieder gestartet
+  (vorher blieben sie ohne Gerät). Port-Neustarts laufen nacheinander.
+- Datenbank (SQLite): Nachtjob für Sicherung und Prüfung. Im Nachtfenster ab der eingestellten
+  Zeit (Vorgabe 03:30, 4 Stunden lang) einmal täglich eine Sicherung im laufenden Betrieb mit
+  Rotation (3 tägliche, 2 wöchentliche, mindestens 1), einmal wöchentlich (Vorgabe Sonntag) ein
+  quick_check. Außerhalb des Fensters wird nichts nachgeholt. Ab Werk ist nur die Prüfung an, die
   Sicherung aus. Nicht in den ersten 10 Minuten nach dem Start; je Ergebnis eine Log-Zeile,
   Fehler einmal als ERROR. Bei MySQL läuft nichts.
 - CLI-Rechte: Neue CLI-Befehle kommen bei bestehenden Installationen automatisch in die

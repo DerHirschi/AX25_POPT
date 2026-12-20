@@ -21,6 +21,17 @@ PORT_CFG_LIVE   = 'live'      # taken over by the running port
 PORT_CFG_REINIT = 'reinit'    # the port must be restarted
 
 
+def multi_ch_slave_ids(port_cfgs: dict, master_id: int) -> list:
+    """ Ids of the Multi-CH TNC slave ports of master_id from the port configs, sorted """
+    out = []
+    for port_id, cfg in (port_cfgs or {}).items():
+        if not isinstance(cfg, dict) or port_id == master_id:
+            continue
+        if cfg.get('parm_kiss_multi_ch', False) and cfg.get('parm_kiss_multi_master', -1) == master_id:
+            out.append(port_id)
+    return sorted(out)
+
+
 def changed_port_keys(old_cfg: dict, new_cfg: dict) -> set:
     """ Keys whose value differs (missing on one side counts as changed) """
     old_cfg = old_cfg or {}
@@ -47,6 +58,8 @@ class PortManager:
         self._glb_port_blocking = 1
         """ Thread Garbage Collector """
         self._thread_manager    = popt_handler.thread_manager
+        # one port reinit at a time: a Multi-CH master takes its slaves along (R17 C4)
+        self._reinit_lock       = threading.RLock()
 
     #@property
     #def _is_running(self):
@@ -186,14 +199,36 @@ class PortManager:
         self._popt_handler.api.set_diesel()
 
     def _reinit_port_th(self, port_id: int):
+        with self._reinit_lock:
+            self._reinit_port(port_id)
+
+    def _reinit_port(self, port_id: int):
         if hasattr(self._popt_handler, 'api'):
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_reinit', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Reinit Port {port_id}")
         #self.disco_conn_fm_port(port_id)
+        # Multi-CH TNC: the slaves use the device of the master -> close them first (their DISC still
+        # goes out over the old device), start them again after the new master (R17 C4)
+        slaves = multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), port_id)
+        for slave_id in slaves:
+            if slave_id in self.ax25_ports:
+                logger.info(f"PortManager: Reinit Port {port_id}: closing Multi-CH slave port {slave_id}")
+                self._run_shutdown_steps(slave_id)
+                self.close_port(slave_id)
         self._run_shutdown_steps(port_id)
         self.close_port(port_id)
         time.sleep(1)  # Cooldown for Device
         if not self.init_port(port_id=port_id):
+            return
+        self._start_reinit_port(port_id)
+        for slave_id in slaves:
+            if slave_id not in self.ax25_ports:
+                logger.info(f"PortManager: Reinit Port {port_id}: starting Multi-CH slave port {slave_id}")
+                self._start_reinit_port(slave_id)
+
+    def _start_reinit_port(self, port_id: int):
+        """ After init_port() of a reinit: incoming connections on, pipes (also for Multi-CH slaves) """
+        if port_id not in self.ax25_ports and not self.init_port(port_id=port_id):
             return
         try:
             port = self.ax25_ports[port_id]

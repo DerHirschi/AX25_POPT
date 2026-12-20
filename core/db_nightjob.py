@@ -1,8 +1,9 @@
 """
 Nightly database job (data plan S4, planung/DATEN/PLAN_DATEN.md).
 
-Once a day at a set time: online backup of the SQLite database with rotation; once a week:
-quick_check of the database. The work itself is done by DEV-DB (sql_db/db_maint.py); this module
+Inside the night window [time, time + 4 h): online backup of the SQLite database with rotation
+once a day, quick_check once per ISO week on the set weekday. Outside the window nothing runs, so a
+start in the evening does not copy the database in the middle of the day (no catching up). The work itself is done by DEV-DB (sql_db/db_maint.py); this module
 only decides WHEN, runs it in a worker thread (never in the tasker loop), logs one line per result
 and hands the result to listeners as an event (level info | warn | alarm).
 
@@ -10,8 +11,9 @@ Settings: POPT_CFG key 'db_maint_cfg' (dict), missing keys from DB_MAINT_DEFAULT
 Factory default is safe: backup OFF (user question 5: on only after WX retention), weekly
 quick_check ON (read only). MySQL: nothing runs (no backup API, plan S7).
 
-Days already done are remembered in memory; the backup day also from the newest backup file, so a
-restart on the same day does not copy the database again. A failed run counts as done for that day
+Days/weeks already done are remembered in memory; the backup day also from the newest backup file, so
+a restart on the same day does not copy the database again. PoPT off in the window of the check
+weekday -> no check that week (next week again). A failed run counts as done for that day
 (no retry every 30 s); its error is logged once as ERROR, repeats are throttled.
 
 No Tk, stdlib only (Python >= 3.8).
@@ -20,7 +22,7 @@ import inspect
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
@@ -37,6 +39,8 @@ DB_MAINT_DEFAULTS = {
     'check_weekday': 6,         # 0 = Monday ... 6 = Sunday
 }
 STARTUP_GRACE_S = 600           # no job in the first 10 min after start (start already loads the disk)
+WINDOW_S        = 4 * 3600      # jobs start only within [time, time + 4 h), same as DEV-DB's DbMaintJob
+KEEP_MAX        = 366
 
 LEVEL_INFO  = 'info'
 LEVEL_WARN  = 'warn'
@@ -56,14 +60,45 @@ def parse_hhmm(text, default=(3, 30)):
     return default
 
 
+def _int_in(value, low, high, default):
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return default
+    return min(max(value, low), high)
+
+
 def merged_cfg(cfg) -> dict:
+    """ Settings with defaults for missing keys and values clamped (config file/import may hold anything) """
     out = dict(DB_MAINT_DEFAULTS)
     if isinstance(cfg, dict):
         out.update({k: v for k, v in cfg.items() if k in DB_MAINT_DEFAULTS})
+    out['backup_on'] = bool(out['backup_on'])
+    out['check_on'] = bool(out['check_on'])
+    out['time'] = '%02d:%02d' % parse_hhmm(out['time'])
+    # keep at least 1: 0 would rotate away the backup just made and still report ok (R17 C3)
+    out['keep_daily'] = _int_in(out['keep_daily'], 1, KEEP_MAX, DB_MAINT_DEFAULTS['keep_daily'])
+    out['keep_weekly'] = _int_in(out['keep_weekly'], 1, KEEP_MAX, DB_MAINT_DEFAULTS['keep_weekly'])
+    out['check_weekday'] = _int_in(out['check_weekday'], 0, 6, DB_MAINT_DEFAULTS['check_weekday'])
+    if not isinstance(out['backup_dir'], str):
+        out['backup_dir'] = ''
     return out
 
 
+def window_start(now: datetime, hhmm: str):
+    """ Start of the window now is in, or None. The window may run past midnight (22:00 + 4 h -> 02:00);
+    its day is the day it started on. """
+    h, m = parse_hhmm(hhmm)
+    start = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    if now < start:
+        start -= timedelta(days=1)
+    return start if (now - start).total_seconds() < WINDOW_S else None
+
+
 def result_level(result) -> str:
+    level = getattr(result, 'level', None)          # db_maint.MaintResult.level (one place for the rule)
+    if level in (LEVEL_INFO, LEVEL_WARN, LEVEL_ALARM):
+        return level
     if getattr(result, 'ok', False):
         return LEVEL_INFO
     if getattr(result, 'reason', '') in _WARN_REASONS:
@@ -135,13 +170,12 @@ class DbNightJob:
         self._clock     = clock
         self._async     = run_async
         self._start_t   = clock()
-        self._lock      = threading.Lock()
         self._thread    = None
         self._stop      = threading.Event()
         self._disabled  = ''        # reason when the job can never run (MySQL, module missing)
         self._backup_day = None     # date of the last backup (file or run)
         self._backup_day_read = False
-        self._check_day  = None
+        self._check_week = None     # (ISO year, ISO week) of the last check
         self._listeners  = []
         self._last       = {}       # action -> event dict
         self.shutdown_step = _NightJobShutdownStep(self)
@@ -189,22 +223,23 @@ class DbNightJob:
         if not (cfg['backup_on'] or cfg['check_on']):
             return
         now = self._now()
-        h, m = parse_hhmm(cfg['time'])
-        if (now.hour, now.minute) < (h, m):
+        start = window_start(now, cfg['time'])
+        if start is None:
             return
         if not self._load_jobs():
             return
-        today = now.date()
-        do_backup = bool(cfg['backup_on']) and self._backup_due(cfg, today)
-        do_check = (bool(cfg['check_on']) and now.weekday() == int(cfg['check_weekday'])
-                    and self._check_day != today)
+        today = start.date()
+        week = start.isocalendar()[:2]
+        do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
+        do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
+                    and self._check_week != week)
         if not (do_backup or do_check):
             return
-        # count as done for today before the run: a failure is not retried every 30 s
+        # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_backup:
             self._backup_day = today
         if do_check:
-            self._check_day = today
+            self._check_week = week
         if self._async:
             self._thread = threading.Thread(target=self._run, args=(cfg, now, do_backup, do_check),
                                             name='DB-Nightjob', daemon=True)

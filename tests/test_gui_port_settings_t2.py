@@ -95,6 +95,36 @@ class TestSaveConfigT2(unittest.TestCase):
         self.assertEqual(pm.reinit, [])
 
 
+class TestColourOnly(unittest.TestCase):
+    """ R17 C1: only a monitor colour chosen -> port marked changed -> 'live' -> GUI refresh. """
+
+    def _tab(self, colour):
+        from gui.settings.port_settings import tab as tab_mod
+        t = types.SimpleNamespace(port_setting={'parm_mon_clr_tx': '#000000'}, _main_cl=None,
+                                  _need_reinit=False, _show_colors=lambda: None, _get=lambda k: k)
+        t.set_need_reinit = lambda event=None: tab_mod.PortSetTab.set_need_reinit(t)
+        t.need_reinit = lambda: tab_mod.PortSetTab.need_reinit(t)
+        t.set_vars_to_cfg = lambda: True
+        t.error_lines = lambda: []
+        with mock.patch.object(tab_mod, 'askcolor', return_value=((1, 2, 3), colour)):
+            tab_mod.PortSetTab._choose_color(t, 'TX')
+        return t
+
+    def test_colour_marks_change_and_refreshes(self):
+        t = self._tab('#ff0000')
+        self.assertTrue(t.need_reinit())
+        self.assertEqual(t.port_setting['parm_mon_clr_tx'], '#ff0000')
+        pm = _PM({0: 'live'})
+        win, _h = _win(pm, {0: t})
+        with mock.patch.object(gps, 'messagebox'):
+            self.assertTrue(gps.PortSettingsWin.save_config(win))
+        self.assertEqual(pm.reinit, [])
+
+    def test_same_colour_or_cancel_no_change(self):
+        self.assertFalse(self._tab('#000000').need_reinit())
+        self.assertFalse(self._tab(None).need_reinit())
+
+
 class TestSaveCfgRefresh(unittest.TestCase):
     """ CORE-9: a live port change makes the settings window redraw tags and port names. """
 

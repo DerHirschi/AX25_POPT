@@ -74,6 +74,17 @@ class TestDefaults(unittest.TestCase):
         self.assertTrue(cfg['backup_on'])
         self.assertNotIn('evil', cfg)
 
+    def test_clamped_values(self):
+        # R17 C3: keep 0 would rotate away the new backup; import may hold anything
+        cfg = nj.merged_cfg({'keep_daily': 0, 'keep_weekly': -3, 'check_weekday': 9, 'time': 'x',
+                             'backup_dir': None, 'backup_on': 1})
+        self.assertEqual((cfg['keep_daily'], cfg['keep_weekly']), (1, 1))
+        self.assertEqual(cfg['check_weekday'], 6)
+        self.assertEqual(cfg['time'], '03:30')
+        self.assertEqual(cfg['backup_dir'], '')
+        self.assertIs(cfg['backup_on'], True)
+        self.assertEqual(nj.merged_cfg({'keep_daily': 'abc'})['keep_daily'], 3)
+
     def test_parse_hhmm(self):
         self.assertEqual(nj.parse_hhmm('04:05'), (4, 5))
         self.assertEqual(nj.parse_hhmm('25:00'), (3, 30))
@@ -143,6 +154,42 @@ class TestSchedule(unittest.TestCase):
         self.assertEqual(now, SUNDAY_0331)
         self.assertFalse(stopped)
 
+    def test_no_catch_up_outside_window(self):
+        # R17 C2: start in the evening -> nothing during the day, next night in the window
+        jobs = _Jobs()
+        now = _Now(datetime(2026, 12, 20, 18, 0))
+        job, _c = _job({'backup_on': True}, jobs, now)
+        job.task()
+        now.dt = datetime(2026, 12, 20, 7, 31)          # window 03:30-07:30 is over
+        job.task()
+        self.assertEqual((jobs.backups, jobs.checks), ([], 0))
+        now.dt = datetime(2026, 12, 21, 7, 29)
+        job.task()
+        self.assertEqual(len(jobs.backups), 1)
+
+    def test_window_past_midnight_counts_for_start_day(self):
+        jobs = _Jobs()
+        now = _Now(datetime(2026, 12, 20, 22, 30))
+        job, _c = _job({'backup_on': True, 'check_on': False, 'time': '22:00'}, jobs, now)
+        job.task()
+        now.dt = datetime(2026, 12, 21, 1, 30)          # same window, next calendar day
+        job.task()
+        self.assertEqual(len(jobs.backups), 1)
+        now.dt = datetime(2026, 12, 21, 2, 1)           # window over
+        job.task()
+        now.dt = datetime(2026, 12, 21, 22, 0)
+        job.task()
+        self.assertEqual(len(jobs.backups), 2)
+
+    def test_check_once_per_iso_week(self):
+        jobs = _Jobs()
+        now = _Now(SUNDAY_0331)
+        job, _c = _job({'check_on': True}, jobs, now)
+        job.task()
+        now.dt = SUNDAY_0331 + timedelta(hours=2)
+        job.task()
+        self.assertEqual(jobs.checks, 1)
+
     def test_mysql_never_runs(self):
         jobs = _Jobs()
         job, _c = _job({'backup_on': True}, jobs, _Now(SUNDAY_0331), mysql=True)
@@ -171,6 +218,9 @@ class TestSchedule(unittest.TestCase):
 class TestResults(unittest.TestCase):
 
     def test_event_levels(self):
+        stopped = _res(False, 'stopped')
+        stopped.level = 'info'                           # MaintResult.level wins (one place for the rule)
+        self.assertEqual(nj.result_level(stopped), nj.LEVEL_INFO)
         self.assertEqual(nj.result_level(_res()), nj.LEVEL_INFO)
         self.assertEqual(nj.result_level(_res(False, 'no_space')), nj.LEVEL_WARN)
         self.assertEqual(nj.result_level(_res(False, 'check_failed')), nj.LEVEL_ALARM)
