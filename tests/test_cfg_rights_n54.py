@@ -8,7 +8,7 @@ import unittest
 from cfg import cfg_migrate
 from cfg.cfg_migrate import SCHEMA_KEY, migrate_main_cfg, N54_USERDB_TASK
 from cfg.default_config import getNew_RightLevelTab, getNew_globalRights
-from cli.cli_const import CLI_GUEST_CMDS, CLI_DEF_CMD_ALL
+from cli.cli_const import CLI_GUEST_CMDS, CLI_DEF_CMD_ALL, CLI_TELNET_GUEST_CMDS
 
 OLD_GUEST = ['QUIT', 'BYE', 'HELP', '?', 'Q']
 
@@ -41,6 +41,7 @@ class Step4Test(unittest.TestCase):
         self.assertEqual(glb['block_list'], ['MD9BAD'])
         self.assertEqual(levels['guest']['no_login'], CLI_GUEST_CMDS)
         self.assertEqual(levels['minimal'], {'no_login': OLD_GUEST, 'with_login': []})
+        self.assertEqual(levels['telnet_guest'], {'no_login': CLI_TELNET_GUEST_CMDS, 'with_login': []})
         for name in ('guest', 'basic', 'extended', 'friends'):
             self.assertNotIn('prp_admin', levels[name]['with_login'], name)
         self.assertIn('prp_admin', levels['admin']['with_login'])

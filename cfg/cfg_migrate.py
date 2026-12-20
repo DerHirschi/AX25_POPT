@@ -94,7 +94,7 @@ def _step_4_rights_n54(config: dict):
     only after the login, PRP admin only for 'admin'. Known stations keep their rights (R2a-3).
     Here only the config tables; the entries of the user DB are done by the UserDB on load (task key).
     Idempotent: a second run finds 'guest' as default and the new tables and changes nothing. """
-    from cli.cli_const import CLI_GUEST_CMDS
+    from cli.cli_const import CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS
     glb = config.get('glb_rights')
     if not isinstance(glb, dict):
         # a file without rights settings: its stations had the old factory default 'basic'
@@ -122,6 +122,9 @@ def _step_4_rights_n54(config: dict):
     if levels is not None:
         if not isinstance(levels.get('minimal'), dict):
             levels['minimal'] = {'no_login': list(_OLD_GUEST), 'with_login': []}
+        if not isinstance(levels.get('telnet_guest'), dict):
+            # R-M2: the anonymous telnet guest had the fixed level 'guest' (L3), now a level of its own
+            levels['telnet_guest'] = {'no_login': list(CLI_TELNET_GUEST_CMDS), 'with_login': []}
         for name, rights in levels.items():
             if not isinstance(rights, dict):
                 continue

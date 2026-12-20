@@ -14,7 +14,12 @@ PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
 CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
 # U17: levels the rights editor must not delete or rename (every fallback ends there)
-PROTECTED_LEVELS = ('guest', 'minimal')   # N54: 'minimal' holds stations the sysop restricted (old 'guest')
+# R-M2: the anonymous telnet guest has a fixed level of its own (cliMain._fixed_rights_level)
+TELNET_GUEST_LEVEL = 'telnet_guest'
+# N54: 'minimal' holds stations the sysop restricted (old 'guest'); 'telnet_guest' is the fixed level above
+PROTECTED_LEVELS = ('guest', 'minimal', TELNET_GUEST_LEVEL)
+_PROTECTED_ERROR = {'minimal': 'error_level_minimal_protected',
+                    TELNET_GUEST_LEVEL: 'error_level_telnet_guest_protected'}
 
 
 def _explicit_rights(entry):
@@ -158,7 +163,7 @@ def _base_call_of(call_str: str) -> str:
 def level_edit_error(level: str, default_level: str, delete: bool) -> str:
     """ Why a level must not be renamed/deleted in the rights editor: string-tab key, '' = allowed. """
     if level in PROTECTED_LEVELS:
-        return 'error_level_minimal_protected' if level == 'minimal' else 'error_level_guest_protected'
+        return _PROTECTED_ERROR.get(level, 'error_level_guest_protected')
     if delete and level == default_level:
         return 'error_delete_standard_level'
     return ''
@@ -483,21 +488,22 @@ class PRPRightsManager:
     # Interne Helfer (gekapselt)
     # ===================================================================
     def _level_rights(self, level: str) -> dict:
-        """ U17: rights of a level. A missing level falls back to 'guest'; if 'guest' is missing too
-        (deleted/renamed in the editor), to no rights at all - never a KeyError for every station. """
+        """ U17: rights of a level. A missing level falls back to 'minimal' (N54: the old 'guest' - the new
+        'guest' has CONNECT and more, a missing level must not gain that), then 'guest'; if both are missing,
+        to no rights at all - never a KeyError for every station. """
         levels = self._predefined_levels if isinstance(self._predefined_levels, dict) else {}
         rights = levels.get(level)
         if isinstance(rights, dict):
             return rights
-        guest = levels.get('guest')
-        if isinstance(guest, dict):
-            return guest
+        for name in ('minimal', 'guest'):
+            if isinstance(levels.get(name), dict):
+                return levels[name]
         warned = getattr(self, '_missing_level_warned', None)
         if warned is None:
             warned = self._missing_level_warned = set()
         if level not in warned:
             warned.add(level)
-            logger.warning(f"PoPT Rights: rights level '{level}' and level 'guest' are missing - no rights")
+            logger.warning(f"PoPT Rights: rights level '{level}' and levels 'minimal'/'guest' are missing - no rights")
         return {}
 
     def _custom_base_rights(self) -> dict:

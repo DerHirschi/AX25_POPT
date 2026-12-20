@@ -250,5 +250,49 @@ class N54FactoryValuesTest(RightsCase):
         self.assertNotIn('prp_admin', getNew_RightLevelTab()['basic']['with_login'])
 
 
+class TelnetGuestLevelTest(RightsCase):
+    """ KOORDINATION>RECHTE-7 R-M2 / CLI-55 (A): the anonymous telnet guest (internet, call not proven) has a
+    fixed level of its own: no CONNECT onto the air, no monitor, no mailbox, no profile of the claimed call. """
+    default_level = 'guest'
+
+    def telnet_cmds(self, rm, call, login=False, typ=CLI_TYP_NODE):
+        from UserDB.rights_manager import TELNET_GUEST_LEVEL
+        return set(rm.get_allowed_cli_commands(call, typ, is_auth=login, level=TELNET_GUEST_LEVEL))
+
+    def test_read_only_without_connect(self):
+        rm = self.manager({'MD1ADM': entry(rights='admin')})
+        for login in (False, True):
+            cmds = self.telnet_cmds(rm, 'MD1ADM', login=login)
+            for cmd in ('QUIT', 'HELP', 'MH', 'NODES', 'ROUTES', 'INFO'):
+                self.assertIn(cmd, cmds)
+            for cmd in ('CONNECT', 'C!', 'MONITOR', 'CONV', 'CONVERS', 'CH', 'ALIAS', 'BELL', 'R', 'LB', 'SP',
+                        'NAME', 'QTH', 'GAME', 'AXIP', 'SEC', 'PING', 'ACHAT', 'UDB', 'SYS'):
+                self.assertNotIn(cmd, cmds)
+            self.assertFalse(rm.is_cli_right('MD1ADM', 'routing_sysop', login, level='telnet_guest'))
+
+    def test_nothing_in_the_mailbox(self):
+        cmds = self.telnet_cmds(self.manager({}), 'MD9NEW', typ=CLI_TYP_BOX)
+        for cmd in ('LB', 'LN', 'LM', 'LL', 'R', 'FWDINFO', 'SP', 'SB', 'SR', 'K', 'ALTER'):
+            self.assertNotIn(cmd, cmds)
+
+    def test_list_is_a_subset_of_the_guest_list(self):
+        from cli.cli_const import CLI_TELNET_GUEST_CMDS, CLI_GUEST_CMDS
+        self.assertLessEqual(set(CLI_TELNET_GUEST_CMDS), set(CLI_GUEST_CMDS))
+        self.assertEqual(len(CLI_TELNET_GUEST_CMDS), len(set(CLI_TELNET_GUEST_CMDS)))
+        self.assertEqual(self.levels['telnet_guest'], {'no_login': CLI_TELNET_GUEST_CMDS, 'with_login': []})
+
+    def test_missing_level_falls_back_to_minimal(self):
+        """ a config without the level (or a level deleted by hand) must not gain the guest list """
+        self.levels.pop('telnet_guest')
+        rm = self.manager({'MD1OLD': entry(rights='gone')})
+        self.assertEqual(self.telnet_cmds(rm, 'MD9NEW'), {'QUIT', 'BYE', 'HELP', '?'})
+        self.assertEqual(self.cmds(rm, 'MD1OLD'), {'QUIT', 'BYE', 'HELP', '?'})
+
+    def test_protected_in_the_editor(self):
+        from UserDB.rights_manager import level_edit_error
+        self.assertEqual(level_edit_error('telnet_guest', 'guest', True), 'error_level_telnet_guest_protected')
+        self.assertEqual(level_edit_error('telnet_guest', 'guest', False), 'error_level_telnet_guest_protected')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -591,7 +591,7 @@ def getNew_PRP_cfg():
     )
 
 def getNew_RightLevelTab():
-    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL, CLI_GUEST_CMDS
+    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL, CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS
     # N54: 'all' in no_login counts only after the SYS/PRP login (UserDB/rights_manager.granted): without
     # login 'admin' is like 'basic'. PRP admin only for 'admin', never through with_login of another level.
     return {
@@ -601,6 +601,10 @@ def getNew_RightLevelTab():
             },
             'minimal': {
                 'no_login': list(CLI_DEF_CMD_BASIC),    # the old 'guest' (quit/help) for restricted stations
+                'with_login': []
+            },
+            'telnet_guest': {
+                'no_login': list(CLI_TELNET_GUEST_CMDS),  # fixed level of the anonymous telnet guest (R-M2)
                 'with_login': []
             },
             'basic': {

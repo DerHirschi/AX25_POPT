@@ -333,6 +333,16 @@ CLI_GUEST_CMDS = [
     'GAME', 'POKER',
 ]
 
+# Anonymous telnet guest (internet, call not proven; telnet mode 'guest'/'call', L3, KOORDINATION>RECHTE-7
+# R-M2, KOORDINATION>CLI-55 (A)): minimal plus the read-only node information. No CONNECT (no way onto the
+# air), no MONITOR, no mailbox, no converse/channels, nothing that stores a profile for the claimed call.
+CLI_TELNET_GUEST_CMDS = [
+    'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
+    'INFO', 'LINFO', 'NEWS', 'PORT', 'PSTAT', 'BWSTAT', 'MH', 'LMH', 'DXLIST', 'WX',
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
+]
+
 
 # New commands for the STORED right levels 'basic' and 'extended' (cfg/popt_config.py
 # _migrate_cli_rights, DEV-Config): (version, 'no_login'|'with_login', [commands]).
