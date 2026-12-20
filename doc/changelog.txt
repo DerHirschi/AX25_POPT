@@ -288,9 +288,16 @@ Neu:
     '..' im Rufzeichen eine beliebige .ctx-/.btx-Datei lesen und schreiben.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
-- Konfiguration: Grundlage, um große Laufzeitdaten (APRS-Knoten, Verbindungs-Historie) aus
-  popt_cfg.popt in eigene Dateien auszulagern (Autosave V2, Schritt 1). Noch zieht nichts um;
-  beim Umzug wird vorher ein Backup angelegt, alte Konfigurationen laden weiter.
+- Autosave deutlich schneller: APRS-Knoten, IGate-Tabelle, APRS-Nachrichten und Tracer-Verlauf liegen jetzt in
+  data/aprs_runtime.popt, die Verbindungs-Historie in der Datenbank (siehe dort). Der Autosave hält PoPT
+  dadurch nur noch wenige Millisekunden auf statt 0,3 bis 0,5 s (gemessen mit 13 800 APRS-Knoten und
+  21 000 Historie-Einträgen).
+  Die APRS-Datei wird im Hintergrund und nur nach Änderungen geschrieben. Vor dem ersten Umzug sichert
+  PoPT die Konfigurationsdateien nach data/backup/<Zeit>-runtime/. Achtung beim Zurückgehen auf eine
+  ältere Version: Sie startet normal, aber ohne diese APRS-Daten (die Sicherung enthält sie noch).
+- Konfiguration: Grundlage für eine übersichtliche Fern-Konfiguration. Einstellungen sind mit Klartext-Namen,
+  Hilfe (deutsch/englisch), Einheit und Grenzen beschrieben (bisher Allgemein, GUI, MH-Alarm, MCast-Server,
+  Datenbank, Web, Dateiübertragung); Eingaben werden danach geprüft, Passwörter nie angezeigt.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 - Konfiguration: Datenbank-Art und Zugangsdaten stehen jetzt in der Konfiguration (Schlüssel
@@ -382,6 +389,15 @@ Fixes:
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
 - BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.
+- Konfiguration importieren, „zusammenführen“: Die eigenen Converse-Host-Links gingen verloren, wenn die Datei
+  welche enthielt. Jetzt werden sie je Name zusammengeführt (gleicher Name: die Datei gilt).
+- Konfiguration importieren, Sicherheit: Ein Import schaltet Converse-Host-Links und ihren Hauptschalter nie
+  ein. Eingeschaltet bleibt nur, was vorher schon eingeschaltet und unverändert war; abschalten darf die Datei.
+  Bei Benachrichtigungen übernimmt ein Import nie Server-Adresse (api_url) und Chat-IDs; es bleiben die
+  eigenen, damit eine fremde Datei den eigenen Bot-Token nicht umleiten kann.
+- Konfiguration exportieren ohne Adressen: Die Lausch-Adresse des TNC2-Emulators (tcp_bind) wird jetzt wie
+  andere Adressen weggelassen; das Gerät eines 6PACK-Ports gilt als serielle Schnittstelle, nicht als Adresse.
+- PRP-Admin: Die Einstellungen der Benachrichtigungen (notify) lassen sich aus der Ferne nicht ändern.
 - PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
   keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
   mit [EAX].

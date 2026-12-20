@@ -64,7 +64,8 @@ SECTIONS = OrderedDict([
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg')),
+    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
+                  'shutdown_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Config keys that hold runtime data or state, never configuration.
@@ -93,9 +94,11 @@ STATION_TEXT_FILES = OrderedDict([
 # Keys holding a secret; matched against every dict key of an exported section.
 SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
 # Keys holding a host, IP or address; dropped with strip_addresses=True.
-ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port)($|_)', re.I)
+# 'bind': listen address, e.g. tcp_bind of the TNC2-EMU port (DEV-TNC, B-0208)
+ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port|bind)($|_)', re.I)
 ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes', 'allowed_hosts'))
-LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL'))    # parm_PortParm is a device, no address
+# parm_PortParm is a device, no address ('6PACK': serial device + baud, DEV-Plan-Protokoll B-0222)
+LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL', '6PACK'))
 
 
 class TransferError(ValueError):
@@ -486,6 +489,50 @@ def _keep_local_allow_plain(old, new):
         area_cfg['allow_plain'] = old_area.get('allow_plain') is True if isinstance(old_area, dict) else False
 
 
+# Config key -> key names that an import never takes from the file, at any depth: the local value
+# stays (missing locally: the key is left out, the default applies). notify (Headless, R22b): a
+# foreign file must not point the local bot token at another server (api_url) or other chats.
+IMPORT_LOCAL_KEYS = {
+    'notify': frozenset(('api_url', 'chat_ids')),
+}
+
+
+def _keep_local_keys(old, new, names):
+    """ new with the keys in names (at any depth) set back to their value in old """
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    for key in list(new):
+        if key in names:
+            if key in old:
+                new[key] = copy.deepcopy(old[key])
+            else:
+                del new[key]
+        else:
+            _keep_local_keys(old.get(key), new[key], names)
+    for key in names:
+        if key in old and key not in new:
+            new[key] = copy.deepcopy(old[key])
+
+
+_LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
+
+
+def _converse_links_never_switched_on(old, new):
+    """ An import never switches conversd host links on (review R21c): the master switch host_enabled
+    and each link keep 'off' unless they were on locally already (a link: same name, call, mode, port
+    and path). The file may switch them off. """
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    new['host_enabled'] = old.get('host_enabled') is True and new.get('host_enabled') is True
+    local_on = {tuple(repr(link.get(k)) for k in _LINK_ID)
+                for link in old.get('host_links') or [] if isinstance(link, dict) and link.get('enabled') is True}
+    for link in new.get('host_links') or []:
+        if isinstance(link, dict):
+            link['enabled'] = link.get('enabled') is True and tuple(repr(link.get(k)) for k in _LINK_ID) in local_on
+
+
 def _ext_process_no_autostart(imported) -> list:
     """ Copy of imported program instances with autostart switched off """
     result = copy.deepcopy(imported) if isinstance(imported, list) else []
@@ -543,6 +590,12 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
             # Imported instances never start by themselves: paths from a foreign file are checked first.
             imported = _ext_process_no_autostart(imported)
             new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else imported
+        elif key == 'converse' and mode == MODE_MERGE and isinstance(imported, dict):
+            # host links (conversd partners) by name: the file wins, local partners stay
+            value = _merge(old[key], imported)
+            if 'host_links' in imported:
+                value['host_links'] = _merge_by_name(old[key].get('host_links'), imported['host_links'])
+            new[key] = _with_defaults(cfg.get_default_CFG_by_key(key), value)
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):
@@ -554,6 +607,11 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
             new[key] = copy.deepcopy(imported)
     if name == 'web':
         _keep_local_allow_plain(old['web'], new['web'])
+    for key, names in IMPORT_LOCAL_KEYS.items():
+        if key in new and key in payload:
+            _keep_local_keys(old.get(key), new[key], names)
+    if 'converse' in new and 'converse' in payload:
+        _converse_links_never_switched_on(old.get('converse'), new['converse'])
     if name == 'stations':
         texts = copy.deepcopy(old.get('texts', {}))
         for call, call_texts in payload.get('texts', {}).items():

@@ -30,6 +30,9 @@ Per area:
     max_body        bytes of a request body
     idle_minutes    session idle timeout
     abs_hours       absolute session lifetime
+Only 'bbs' (B-0230, DEV-Web W2):
+    reg_radio       accounts by radio confirmation (WEBCODE <code> in the BOX); off = only the sysop sets up accounts
+    reg_approve     new accounts stay 'limited' (read only) until the sysop approves them (Q5)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -40,7 +43,7 @@ LOOPBACK_HOST = '127.0.0.1'
 MAX_ALLOWED_HOSTS = 64
 
 _AREA_DEFAULTS = {
-    'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60),
+    'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60, reg_radio=True, reg_approve=True),
     'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15),
 }
 
