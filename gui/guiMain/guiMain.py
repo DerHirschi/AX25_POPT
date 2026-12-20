@@ -43,6 +43,15 @@ from gui.plots.guiLiveConnPath import LiveConnPath
 
 
 
+def _has_shutdown_disconnect() -> bool:
+    """ True when the core ends connections itself at exit (ShutdownStep 'disconnect_all', PRIO 34). """
+    try:
+        import importlib.util
+        return importlib.util.find_spec('core.shutdown_disconnect') is not None
+    except (ImportError, ValueError):
+        return False
+
+
 class PoPT_GUI_Main(GuiAlarmMixin):
     def __init__(self, popt_handler: PoPTCore):
         try:
@@ -369,14 +378,20 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if self._quit:
             return
         self.set_port_blocking(1)
-        self._popt_handler.connection_manager.disco_all_Conn()
+        # PRIO 34: no disconnect here - close_popt() runs the shutdown step 'disconnect_all'
+        # (soft disconnect within the time limit, then hard); the exit splash shows its progress.
+        # Only a core without that step (before DEV-Core 43fbbbb2) still gets the old hard disconnect.
+        legacy_disco = not _has_shutdown_disconnect()
+        if legacy_disco:
+            self._popt_handler.connection_manager.disco_all_Conn()
         self._quit = True
         self._GuiTasker.quit = True
         self._splash_exit_start()               # GUI-71, never raises
         self._popt_handler.close_sound_PH()
         self.add_thread_gc(SOUND.get_sound_thread())
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
-        self._popt_handler.connection_manager.disco_all_Conn()
+        if legacy_disco:
+            self._popt_handler.connection_manager.disco_all_Conn()
         """"""
         self.toplevel_manager.destroy_win()
         """"""
