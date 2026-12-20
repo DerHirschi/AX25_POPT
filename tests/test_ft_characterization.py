@@ -106,9 +106,8 @@ class TestFtLoopbackPoPT(_FtBase):
         self._roundtrip('YappC')
         self.assertEqual(self.read_dl('test_file.bin'), DATA)
 
-    @unittest.expectedFailure
     def test_bin_header_and_data_in_one_frame(self):
-        """ R2/F1.5: follow bytes in the header frame are not handed to the receiver """
+        """ R2/F1.5 (fixed): follow bytes in the header frame go to the receiver """
         self._roundtrip('Bin')
         self.assertEqual(self.read_dl('TEST_FILE.BIN'), DATA)
 

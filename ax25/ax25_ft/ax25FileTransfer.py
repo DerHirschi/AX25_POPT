@@ -11,21 +11,44 @@ from fnc.str_fnc import calculate_time_remaining, calculate_percentage
 
 
 def ft_rx_header_lookup(data: b'', last_pack: b''):
+    """
+    Looks for the start of an incoming transfer in the frame `data` (with the end of the
+    previous frame `last_pack`, a header line may span two frames).
+    AutoBIN/BIN: a complete line '#BIN#...<CR>' (a header without its CR is not complete yet,
+    e.g. '#BIN#12' of '#BIN#123'). YAPP: SI (05 01) on its own line part.
+    Only headers that end in `data` count (a header of the previous frame was handled there).
+    Returns a FileTransport (rx_header = the header line, rx_start = the bytes of `data`
+    the protocol reads first) or False.
+    """
     if not load_ft_cfg().get('rx_enabled', True):
         return False        # reception off: headers stay QSO text
-    data = last_pack + data
-    lines = data.split(b'\r')
-    for line in lines:
+    last_pack = bytes(last_pack or b'')
+    data = bytes(data or b'')
+    combined = last_pack + data
+    pos = 0
+    for line in combined.split(b'\r'):
+        line_start, line_end = pos, pos + len(line)       # line_end: index of its CR (or the end)
+        pos = line_end + 1
+        terminated = line_end < len(combined)
         for mode in FT_RX_HEADERS:
-            if line.startswith(mode):
-                ret = {
-                    FT_RX_HEADERS[0]: is_autobin(line[line.index(mode):]),
-                    FT_RX_HEADERS[1]: is_yapp_SI(line[line.index(mode):]),  # SI
-                    # FT_RX_HEADERS[2]: is_yapp_RI(data[data.index(FT_RX_HEADERS[2]):]),  # RI - Server Mode
-                }[mode]
-                if ret:
-                    return ret
-
+            idx = line.find(mode)
+            if idx != 0:
+                continue
+            if mode == FT_RX_HEADERS[0]:
+                if not terminated or line_end < len(last_pack):
+                    continue
+                ret = is_autobin(line)
+                start = line_end + 1                          # first byte after the CR
+            else:
+                if line_start + len(mode) <= len(last_pack):
+                    continue
+                ret = is_yapp_SI(line)
+                start = line_start                            # YAPP parses SI itself
+            if ret:
+                ret.rx_header = line
+                ret.rx_start = combined[max(start, len(last_pack)):]
+                ret.rx_frame = data
+                return ret
     return False
 
 
@@ -175,6 +198,9 @@ class FileTransport(object):
         self.raw_data_crc = 0
         self.ft_tx_buf = b''
         self.ft_rx_buf = b''
+        self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
+        self.rx_start = b''         # RX: bytes of the header frame the protocol reads first
+        self.rx_frame = None        # RX: the header frame (ft_rx replaces it by rx_start)
         self.e = False
         self.done = False
         self.abort = False
@@ -394,6 +420,13 @@ class FileTransport(object):
                     self.last_tx = time.time()
 
     def ft_rx(self, data: b''):
+        if self.rx_frame is not None:
+            # first frame (the one with the header): only the bytes after the header line
+            # (AutoBIN) or from SI on (YAPP); text before the header is not file data
+            if bytes(data) == self.rx_frame:
+                data = self.rx_start
+            self.rx_frame = None
+            self.rx_start = b''
         self.ft_rx_buf += data
         return True
         # TODO Pause State (Auswertung der Pakete)
@@ -577,6 +610,19 @@ class DefaultMODE(object):
                             f"{os.path.basename(final)!r} complete ({self.file.received} bytes)")
             self.file = None
 
+    def header_line(self):
+        """
+        RX: the header line of the transfer. From ft_rx_header_lookup (the buffer then holds only
+        the bytes after it); otherwise the first buffered data is taken as the header (old way).
+        None: nothing received yet.
+        """
+        if self.ft_root.rx_header:
+            return self.ft_root.rx_header
+        if not self.ft_root.ft_rx_buf:
+            return None
+        header, self.ft_root.ft_rx_buf = self.ft_root.ft_rx_buf, b''
+        return header
+
     def reject_rx(self):
         """ AutoBIN/BIN negative answer (#NO#<reason>, DK4NB #BIN# protocol 2.1), transfer ends """
         self.e = False
@@ -711,20 +757,20 @@ class AutoBinMODE(DefaultMODE):
         self.state = 2
 
     def _mode_init_rx(self):
-        if self.ft_root.ft_rx_buf:
-            # print(f'_mode_init_rx - {self.ft_root.ft_rx_buf}')
-            if check_autobin(self.ft_root.ft_rx_buf):
-                self.start = True
-                self.ft_root.ft_rx_buf = b''
-                if not self.open_file():
-                    self.reject_rx()
-                    return
-                self.state = 1
-                self.send_data(b'#OK#\r')
-                self.start_ft()
-            else:
-                self.e = True
-                self.state = 9
+        header = self.header_line()
+        if header is None:
+            return
+        if check_autobin(header):
+            self.start = True
+            if not self.open_file():
+                self.reject_rx()
+                return
+            self.state = 1
+            self.send_data(b'#OK#\r')
+            self.start_ft()
+        else:
+            self.e = True
+            self.state = 9
 
     def _mode_rx_data(self):
         if not self.check_abort():
@@ -882,19 +928,20 @@ class BinMODE(DefaultMODE):
         self.start_ft()
 
     def mode_init_rx(self):
-        if self.ft_root.ft_rx_buf:
-            if check_autobin(self.ft_root.ft_rx_buf):
-                self.start = True
-                self.ft_root.ft_rx_buf = b''
-                if not self.open_file():
-                    self.reject_rx()
-                    return
-                self.state = 1
-                self.send_data(b'#OK#')
-                self.start_ft()
-            else:
-                self.e = True
-                self.state = 9
+        header = self.header_line()
+        if header is None:
+            return
+        if check_autobin(header):
+            self.start = True
+            if not self.open_file():
+                self.reject_rx()
+                return
+            self.state = 1
+            self.send_data(b'#OK#')
+            self.start_ft()
+        else:
+            self.e = True
+            self.state = 9
 
     def mode_rx_data(self):
         if not self.check_abort():
