@@ -102,13 +102,18 @@ class ShutdownRequest:
             logger.warning(f"Headless: SetConsoleCtrlHandler: {ex}")
 
 
-def run_core(popt_core, shutdown: ShutdownRequest, poll=0.5):
-    """ Blocks until a stop is requested or the core stops, then closes the core """
+def run_core(popt_core, shutdown: ShutdownRequest, poll=0.5, heartbeat=None):
+    """
+    Blocks until a stop is requested or the core stops, then closes the core.
+    heartbeat: core.headless_status.Heartbeat (sign of life in the log) or None
+    """
     t_start = time.monotonic()
     try:
         while not shutdown.is_set() and popt_core.is_running:
             # short timeout: on Windows the main thread only sees Ctrl+C between waits
             shutdown.event.wait(poll)
+            if heartbeat is not None:
+                heartbeat.tick(popt_core)
     except KeyboardInterrupt:
         shutdown.request('KeyboardInterrupt')
     logger.info(f"Headless: ran {round(time.monotonic() - t_start)} s")

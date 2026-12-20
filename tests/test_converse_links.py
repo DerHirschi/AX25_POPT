@@ -145,6 +145,8 @@ class Station:
         inc.cli = NodeCLI(inc, other.lc)
         out.l3_state_id = inc.l3_state_id = 5
         other.incoming.append(inc)
+        # like the PoPT/TNN node: greeting and a prompt WITHOUT CR right after the connect
+        inc.send_data(b'{PoPTNode-9.9}\r\rMD2NOD (12:00)>')
         return out, 'ok'
 
 
@@ -384,6 +386,24 @@ class TestTransport(unittest.TestCase):
         self.assertEqual([l['state'] for l in self.B.lc.engine.link_items()], ['host'])
         self.assertTrue(tnn.cli is not None)
 
+    def test_partner_prompt_is_not_part_of_host_line(self):
+        """ Local AXIP test 2026-12-20: the node prompt (no CR) was glued to the HOST answer.
+        connect() goes through it (the fake node sends a prompt); afterwards lines are not cut """
+        self.connect()
+        self.assertEqual([l['state'] for l in self.A.lc.engine.link_items()], ['host'])
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.assertTrue(out.cli.cli_exec(b'MD2NOD (12:01)>/\xff\x80PING 5\r') == '')
+        self.wire.pump()
+        self.assertFalse(any(f.startswith(b'/\xff\x80PONG ') for f in out.frames))   # after the handshake:
+        # a line is taken as it is (review R17 NIT); only before /..HOST is a prompt cut off
+
+    def test_prompt_before_host_on_the_accepting_side(self):
+        conn = FakeConn(self.wire, 'MD1NOD')
+        conn.l3_state_id = 5
+        self.assertTrue(self.B.lc.accept_host_link(conn))
+        conn.cli.cli_exec(b'MD1NOD (12:00)>/\xff\x80HOST md1nod 3.14t Admpun\r')
+        self.assertEqual([l['state'] for l in self.B.lc.engine.link_items()], ['host'])
+
     def test_partner_says_locked(self):
         self.tick(), self.tick()
         out = self.A.lc._permlinks.get('md2nod').handle
@@ -417,6 +437,27 @@ class TestTransport(unittest.TestCase):
         self.wire.pump()
         self.assertEqual(conn.l3_state_id, 0)
         self.assertEqual(step.pending(None), [])
+
+    def _links_table(self, lc, sysop, call='MD1VVV'):
+        out = []
+        lc._ensure_hostname()           # as add_participant does before a login
+        lc.engine.login('viewer', call, out.append, sysop=sysop)
+        self.wire.pump()
+        out.clear()
+        lc.engine.on_line('viewer', b'/links')
+        return b''.join(out).decode('latin-1')
+
+    def test_links_table_with_partners(self):
+        """ V2c: /links like TNN disp_links, from the partner table; the way only for a sysop """
+        out = self._links_table(self.A.lc, sysop=True)
+        self.assertIn('Host      State        Quality Revision  Since NextTry Tries Queue    RX    TX\r', out)
+        self.assertRegex(out, r'md2nod +Disconnected   ---  ')
+        self.assertIn('(MD2NOD on port 1 via MD5DIG)\r', out)
+        self.connect()
+        out = self._links_table(self.A.lc, sysop=False)
+        self.assertRegex(out, r'md2nod +Connected .* +0 +0K +0K\r')
+        self.assertNotIn('MD5DIG', out)
+        self.assertIn('(MD1NOD, accept only)', self._links_table(self.B.lc, sysop=True, call='MD2WWW'))
 
     def test_own_call_with_ssid(self):
         s = station('md3nod', self.wire, self.clock,
@@ -530,7 +571,7 @@ class TestSysopInterface(TestTransport):
         lc.set_hostname('cb0xyz')
         self.store['hostname'] = ''
         lc.reload_cfg()
-        self.assertEqual(lc.host_status()['hostname'], 'md1nod')
+        self.assertEqual(lc.engine.hostname, 'md1nod')         # Review CONVERSE-10: never empty
         self.connect()
         self.store['hostname'] = 'other'
         lc.reload_cfg()

@@ -1,3 +1,4 @@
+import weakref
 import tkinter as tk
 from tkinter import ttk, TclError, Menu
 
@@ -11,6 +12,34 @@ from gui.guiToplevelBase import PoPTToplevel
 
 DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monitor)
 DP_MAX_BUF = 2000                   # frame pairs kept for redrawing after the tab was closed
+# With take() (port group D1-5) the port no longer keeps what the window has read: the frame pairs of a closed
+# tab wait here (GUI side, per primary port) and come back when the monitor is opened again (KOORDINATION>GUI-67).
+# Stored with a reference to the port object: a port created anew under the same number (reinit, new config)
+# does not get the old port's frames (review R17).
+_HISTORY: dict = {}         # port_id -> (port reference, frame pairs)
+
+
+def _port_ref(port):
+    try:
+        return weakref.ref(port)
+    except TypeError:
+        return id(port)
+
+
+def _same_port(ref, port) -> bool:
+    if isinstance(ref, weakref.ref):
+        return ref() is port
+    return ref == id(port)
+
+
+def keep_history(port, entries: list):
+    _HISTORY[getattr(port, 'port_id', None)] = (_port_ref(port), list(entries))
+
+
+def take_history(port) -> list:
+    """ The kept frame pairs of this very port object (once); [] for a new port under the same number """
+    ref, entries = _HISTORY.pop(getattr(port, 'port_id', None), (None, []))
+    return list(entries) if ref is not None and _same_port(ref, port) else []
 
 
 class DP_MonitorTab(ttk.Frame):
@@ -20,6 +49,7 @@ class DP_MonitorTab(ttk.Frame):
         self._text_size     = POPT_CFG.get_guiCFG_text_size()
         self._port          = port
         self._port_mon_buf  = []
+        self._restore       = take_history(port) if self._takes() else []
         #################################################
         upper_frame = ttk.Frame(self, height=15)
         upper_frame.pack(side=tk.TOP, fill=tk.X, expand=False)
@@ -118,15 +148,26 @@ class DP_MonitorTab(ttk.Frame):
     def _get_mon_buf(self):
         if not self._port.check_dualPort():
             return []
-        tmp = list(self._port.dualPort_monitor_buf)
+        take = getattr(self._port, 'dualPort_monitor_take', None)
+        if callable(take):      # port group D1-5: thread-safe, nothing lost between read and reset
+            tmp = self._restore + list(take())
+            self._restore = []
+        else:                   # older port without the lock
+            tmp = list(self._port.dualPort_monitor_buf)
+            self._port.dualPort_monitor_buf = self._port.dualPort_monitor_buf[len(tmp):]
         self._port_mon_buf += tmp
         if len(self._port_mon_buf) > DP_MAX_BUF:
             del self._port_mon_buf[:-DP_MAX_BUF]
-        self._port.dualPort_monitor_buf = self._port.dualPort_monitor_buf[len(tmp):]
         return tmp
 
     def del_mon_buf(self):
-        self._port.dualPort_monitor_buf = []
+        clear = getattr(self._port, 'dualPort_monitor_clear', None)
+        if callable(clear):
+            clear()
+            self._restore = []
+            _HISTORY.pop(getattr(self._port, 'port_id', None), None)
+        else:
+            self._port.dualPort_monitor_buf = []
         self._port_mon_buf = []
         self._primPort_text.configure(state='normal')
         self._primPort_text.delete('1.0', tk.END)
@@ -230,7 +271,13 @@ class DP_MonitorTab(ttk.Frame):
                                       selectforeground='#000068',
                                       )
 
+    def _takes(self) -> bool:
+        return callable(getattr(self._port, 'dualPort_monitor_take', None))
+
     def close_tab(self):
+        if self._takes():       # never write the port's list from the GUI thread (D1-5): keep the history here
+            keep_history(self._port, self._port_mon_buf[-DP_MAX_BUF:])
+            return
         self._port.dualPort_monitor_buf = self._port_mon_buf + self._port.dualPort_monitor_buf
 
     def tab_tasker(self):

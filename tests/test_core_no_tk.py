@@ -34,6 +34,10 @@ MODULES = (
     'core.console_setup',
     'core.core_buffers',
     'core.qso_store',
+    'core.headless_status',
+    'core.console_cfg',
+    'core.console_access',
+    'core.console_port',
 )
 
 
@@ -71,11 +75,23 @@ class TestCoreNoTk(unittest.TestCase):
     @unittest.skipIf(sys.platform.startswith('win'), "SIGTERM test on POSIX only")
     def test_start_and_sigterm(self):
         # first start: console setup from the arguments, no ports configured,
-        # SIGTERM after the start -> clean shutdown, exit code 0
+        # SIGTERM once the core runs -> clean shutdown, exit code 0.
+        # Wait for the event "run_core entered" (signal handler is installed by then),
+        # not for a fixed time: under load the start can take longer (returncode -15).
         code = BLOCKER + (
             "import os, signal, threading\n"
             "import PoPT\n"
-            "threading.Timer(3.0, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()\n"
+            "import core.headless as hl\n"
+            "started = threading.Event()\n"
+            "_orig_run_core = hl.run_core\n"
+            "def _run_core(*args, **kwargs):\n"
+            "    started.set()\n"
+            "    return _orig_run_core(*args, **kwargs)\n"
+            "hl.run_core = _run_core\n"
+            "def _stopper():\n"
+            "    if started.wait(150):\n"
+            "        os.kill(os.getpid(), signal.SIGTERM)\n"
+            "threading.Thread(target=_stopper, daemon=True).start()\n"
             "rc = PoPT.main(['--nogui', '--call', 'MD1ABC', '--name', 'Test', '--lang', 'EN'])\n"
             "from cfg.popt_config import POPT_CFG\n"
             "assert POPT_CFG.get_first_setup()\n"
@@ -86,7 +102,7 @@ class TestCoreNoTk(unittest.TestCase):
             "print('RC', rc)\n"
             "sys.exit(rc)\n"
         )
-        res = _run(code, timeout=180)
+        res = _run(code, timeout=240)
         out = res.stdout + res.stderr
         self.assertEqual(res.returncode, 0, out)
         self.assertIn('RC 0', out)

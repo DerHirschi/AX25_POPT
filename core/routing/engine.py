@@ -48,15 +48,18 @@ from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
 from core.routing.history import RoutingHistory
+from core.routing.locks import LockSeen, build as build_locks
+from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
 
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
-              'traffic', 'check', 'auto')
+              'traffic', 'check', 'auto', 'locks')
 SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STOP_WAIT = 3.0           # s: stop() waits at most this long for db.lock
+INVENTORY_IDLE = 600.0    # s: the inventory feed stops when nobody took a batch for this long
 PORT_WAIT = 1.0           # s: port threads wait at most this long for db.lock
 WATCHDOG_EVERY = 1.0      # s: watchdog thread interval
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
@@ -120,6 +123,10 @@ class RoutingEngine:
         self.nrr = NetRomNRR(self)
         self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
+        self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
+        self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
+        self._guard_errors = set()       # (step, error) already logged by _guarded()
+        self._inventory_wanted = None    # monotonic time of the last take_inventory()
         # data/routing history (Phase 7): written only with a PoPT core (not in tests)
         self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
         self.db.change_hook = self.history.on_change
@@ -159,6 +166,8 @@ class RoutingEngine:
         if self.popt is not None:
             DEBUG_LOG.start()
         self.load_config()
+        with self.db.lock:
+            self._guarded('locks', self._locks)    # locks of the config: 'since start', later ones timed
         self._running = True
         self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
         self._thread.start()
@@ -754,6 +763,7 @@ class RoutingEngine:
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
+            self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)
         if second % 60 == 0:
             if THENETMOD:
                 self.l3.broadcast_bake()
@@ -764,6 +774,8 @@ class RoutingEngine:
                 self.ip.node_removed(call)
             self.ip.minute_tick()
             self.traffic.minute_tick()
+            if self._inventory_wanted is not None and time.monotonic() - self._inventory_wanted < INVENTORY_IDLE:
+                self._guarded('inventory', self.inventory.update, self)   # only while a taker collects
             self.history.hour.nodes(len(self.db.nodes))
             for peer in self.db.peers:
                 self.history.hour.link_minute(peer.call, peer.is_up)
@@ -1256,9 +1268,35 @@ class RoutingEngine:
             snap['check'] = self.check.snapshot()
         if 'auto' in parts:
             snap['auto'] = self.auto.snapshot()
+        if 'locks' in parts:
+            snap['locks'] = self._locks()
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap
+
+    def _locks(self) -> dict:
+        """Worker (holds db.lock; updates lock_seen): all export, transit and route locks with
+        source and time (core/routing/locks.py), plain data. Readers: snapshot part 'locks'."""
+        return build_locks(self.db.peers, self.check, self.db, self.lock_seen)
+
+    def _guarded(self, name: str, fnc, *args):
+        """Worker: an optional step of the second tick; its error must not stop the steps after
+        it (minute tick, history, status). Each different error is logged once."""
+        try:
+            return fnc(*args)
+        except Exception as ex:
+            key = (name, repr(ex))
+            if key not in self._guard_errors:
+                if len(self._guard_errors) < 50:
+                    self._guard_errors.add(key)
+                WLOG.error(f'{name} step failed: {ex!r}', exc_info=True)
+            return None
+
+    def take_inventory(self) -> list:
+        """Any thread, no lock: batches for the network inventory (core/routing/inventory_feed.py),
+        oldest first. Calling it regularly (< INVENTORY_IDLE) keeps the feed running."""
+        self._inventory_wanted = time.monotonic()
+        return self.inventory.take()
 
     def want_snapshot(self, *parts):
         """Any thread (no lock): a reader needs these parts in the published snapshot."""

@@ -9,7 +9,9 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
 from cfg.constant import APRS_MAX_BUFFER
-from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT
+from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
+    APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
+from .aprs_runtime import purge_runtime
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from .aprs_digi import APRSDigiPeater
@@ -56,6 +58,8 @@ class APRSmain(object):
         self.loop_is_running            = False
         self._ais_closing               = False     # own close(): socket errors that follow are expected
         self._non_prio_task_timer       = time.time()
+        self._runtime_sync_timer        = time.time() + APRS_RUNTIME_SYNC_INTERVAL
+        self._runtime_purge_timer       = time.time() + APRS_RUNTIME_PURGE_INTERVAL
         self._parm_non_prio_task_timer  = 1
         """ Watchdog """
         self._parm_watchdog = 60  # Sec.
@@ -71,14 +75,34 @@ class APRSmain(object):
     def del_ais_rx_buff(self):
         self.ais_rx_buff = deque([] * APRS_MAX_BUFFER, maxlen=APRS_MAX_BUFFER)
 
+    def _runtime_tasks(self, now=None):
+        """ Runtime store (data/aprs_runtime.popt): copy tracer/messages, retention """
+        now = time.time() if now is None else now
+        if now >= self._runtime_sync_timer:
+            self._runtime_sync_timer = now + APRS_RUNTIME_SYNC_INTERVAL
+            for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime):
+                try:
+                    fnc()
+                except Exception as ex:     # never stop the core tasker
+                    logger.exception(f"APRS: runtime sync failed: {ex}")
+        if now >= self._runtime_purge_timer:
+            self._runtime_purge_timer = now + APRS_RUNTIME_PURGE_INTERVAL
+            try:
+                purge_runtime()
+            except Exception as ex:
+                logger.exception(f"APRS: retention failed: {ex}")
+
     def save_conf_to_file(self):
+        """ On close: each part on its own, so one error does not stop the others
+        nor the close path in core/popt_core._close_aprs_ais (review S5) """
         logger.info("Save APRS Conf")
-        # Node Tab
-        self._aprs_node_tab.aprs_node_tab_save()
-        # Tracer
-        self._aprs_tracer.save_param()
-        # APRS-SMS
-        self.aprs_sms.aprs_sms_save()
+        for name, fnc in (('node tab', self._aprs_node_tab.aprs_node_tab_save),
+                          ('tracer', self._aprs_tracer.save_param),
+                          ('messages', self.aprs_sms.aprs_sms_save)):
+            try:
+                fnc()
+            except Exception as ex:
+                logger.exception(f"APRS: saving the {name} failed: {ex}")
 
 
     def reinit(self):
@@ -208,6 +232,8 @@ class APRSmain(object):
             self.aprs_sms.aprs_sms_tasker()
             # Tracer
             self._aprs_tracer.aprs_tracer_tasker()
+            # Runtime store
+            self._runtime_tasks()
 
             self._non_prio_task_timer = time.time() + self._parm_non_prio_task_timer
             return True
@@ -498,7 +524,7 @@ class APRSmain(object):
         return self._aprs_tracer.tracer_tracer_get_active()
 
     def get_be_tracer_alarm_hist(self):
-        return self._aprs_tracer.be_tracer_alarm_hist
+        return self._aprs_tracer.get_alarm_hist()
 
     @property
     def get_be_tracer_active(self):
@@ -510,7 +536,12 @@ class APRSmain(object):
     ############################################
     # Node Tab
     def get_node_tab(self):
+        """ Snapshot of the node table (copy) """
         return self._aprs_node_tab.get_node_tab()
+
+    def get_node(self, node_id: str) -> dict:
+        """ Copy of one node entry ({} if unknown) """
+        return self._aprs_node_tab.get_node(node_id)
 
     def get_symbol_fm_node_tab(self, node_id: str):
         return self._aprs_node_tab.get_symbol_fm_node_tab(node_id)

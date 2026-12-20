@@ -179,9 +179,13 @@ class TestCstat(unittest.TestCase):
 
     def run_cstat(self, hist):
         cli_main = _cli_main()
-        cli_main.popt_handler.get_MH.get_conn_hist.return_value = hist
+        mh = cli_main.popt_handler.get_MH
+        mh.get_conn_hist.return_value = hist
+        mh.get_conn_hist_since.return_value = hist     # Autosave V2: period from the database
         with patch.object(cli_cmd_statistics, 'datetime', make_clock(NOW)):
-            return CliCmdStatistics(cli_main).cmd_cstats()
+            out = CliCmdStatistics(cli_main).cmd_cstats()
+        mh.get_conn_hist_since.assert_called_once_with(NOW - timedelta(days=7))
+        return out
 
     def test_counts_finished_connections_to_own_call_of_last_7_days(self):
         hist = [

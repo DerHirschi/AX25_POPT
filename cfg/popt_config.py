@@ -17,9 +17,16 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
+from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
+from cfg.cfg_backup import make_backup
+from cfg.runtime_store import RUNTIME_FILES, RuntimeFile, move_keys
+
+# Entries of conn_history kept in popt_cfg.popt; 0 = all. Autosave V2 S3 (history in the SQL DB)
+# keeps the newest 500 here for older PoPT versions.
+CONN_HIST_KEEP = 0
 
 
 def _valid_port_id(port_id) -> bool:
@@ -79,6 +86,7 @@ class Main_CFG:
         self._bg_gen = 0                        # number of the newest snapshot given to the writer
         self._writer = None                     # BackgroundFileWriter, created by the first request_save()
         self._writer_closed = False             # after close_saves() every save is synchronous
+        self._runtime = {}                      # name -> RuntimeFile (Autosave V2, cfg/runtime_store.py)
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
@@ -90,6 +98,8 @@ class Main_CFG:
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
+            'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
+            'db_maint_cfg': getNew_db_maint_cfg,   # nightly DB backup/check (core/db_nightjob.py)
             'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
             ##########################
             # RX-Echo rules, applied when a port starts (cfg/rx_echo_cfg.py)
@@ -103,9 +113,7 @@ class Main_CFG:
             # -- MH
             'mh_cfg': getNew_MH_cfg,
             ##########################
-            # -- APRS
-            'aprs_node_tab':  {},
-            'aprs_IGate_tab': {},
+            # -- APRS (node/IGate tables, tracer, message pool: data/aprs_runtime.popt, Autosave V2 S2)
             'aprs_ais':   getNew_APRS_ais_cfg,
             'aprs_igate': getNew_APRS_IGate_cfg,
             'aprs_digi':  getNew_APRS_DIGI_cfg,
@@ -165,6 +173,7 @@ class Main_CFG:
         """ Main CFGs """
         self._load_CFG_fm_file()        # Other Configs
         migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
+        runtime_moved = self._init_runtime_files()  # runtime data in own files (Autosave V2)
         self._set_all_default_CFGs()
         self._clean_old_CFGs()
         self._update_old_CFGs()
@@ -187,6 +196,10 @@ class Main_CFG:
             print('------------------------')
         """
 
+        if runtime_moved:
+            # the moved keys leave the file now, not only at the first autosave (else every
+            # start until then would move and back up again)
+            self.save_MAIN_CFG_to_file()
         logger.debug(f"Main CFG: sections {_cfg_sizes(self._config)}")
         logger.info(f"Main CFG: Init complete, {len(self._config)} sections, "
                     f"{len(self._config.get('stat_cfgs', {}))} stations, {len(self._config.get('port_cfgs', {}))} ports")
@@ -309,6 +322,25 @@ class Main_CFG:
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['converse'] = normalize_converse_cfg(converse_cfg)
 
+    # Database (PLAN_DATEN S1, cfg/db_cfg.py)
+    def get_db_cfg(self) -> dict:
+        """ {'backend', 'host', 'port', 'name', 'user', 'password'}, a normalized copy.
+        Contains the password: log only db_cfg_for_log(). Read once at start (DEV-DB B14). """
+        return normalize_db_cfg(self._config.get('db_cfg', {}))
+
+    @_locked
+    def set_db_cfg(self, db_cfg: dict):
+        """ Normalized and stored; takes effect after a restart of PoPT. """
+        self._config['db_cfg'] = normalize_db_cfg(db_cfg)
+
+    def get_db_maint_cfg(self) -> dict:
+        """ Nightly DB job (core/db_nightjob.py), a normalized copy """
+        return normalize_db_maint_cfg(self._config.get('db_maint_cfg', {}))
+
+    @_locked
+    def set_db_maint_cfg(self, maint_cfg: dict):
+        self._config['db_maint_cfg'] = normalize_db_maint_cfg(maint_cfg)
+
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:
         """ {CLI type: {ALIAS: command line}}, a normalized copy """
@@ -394,6 +426,53 @@ class Main_CFG:
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} ({round((time.monotonic() - t_start) * 1000)} ms)')
 
     # ------------------------------------------------------------------
+    # Runtime data files (Autosave V2 S1, cfg/runtime_store.py)
+    def _init_runtime_files(self, specs=None):
+        """ Load the runtime files of RUNTIME_FILES; move their keys out of an old main config.
+        If a runtime file cannot be written, its keys stay in the main config (next start again). """
+        backup_done = []
+        moved = 0
+
+        def backup():
+            if not backup_done:
+                backup_done.append(make_backup(tag='runtime'))
+                logger.info(f'Main CFG: runtime data leaves {CFG_MAIN_data_file}, '
+                            f'backup of the config files: {backup_done[0]}')
+
+        for name, spec in (RUNTIME_FILES if specs is None else specs).items():
+            store = RuntimeFile(name, spec.filename, spec.factory)
+            store.load()
+            self._runtime[name] = store
+            try:
+                moved += move_keys(self._config, store, spec.keys, backup=backup)
+            except Exception as ex:
+                logger.error(f'Main CFG: runtime data {name} not moved to {spec.filename}: {ex!r} '
+                             f'- stays in {CFG_MAIN_data_file}', exc_info=True)
+        return moved
+
+    def runtime_file(self, name: str) -> RuntimeFile:
+        """ Runtime data file of RUNTIME_FILES (KeyError if unknown). Access: see cfg/runtime_store.py """
+        return self._runtime[name]
+
+    def _request_runtime_saves(self, writer):
+        for store in list(self._runtime.values()):
+            try:
+                store.request_save(writer)
+            except Exception as ex:
+                logger.error(f'Runtime data {store.name}: save not requested: {ex!r}', exc_info=True)
+
+    def _save_runtime_now(self) -> bool:
+        ok = True
+        for store in list(self._runtime.values()):
+            try:
+                store.save_now()
+            except Exception as ex:
+                ok = False
+                logger.error(f'Runtime data {store.name}: {store.filename} not written: {ex!r} '
+                             f'- old file kept', exc_info=True)
+        return ok
+
+    # ------------------------------------------------------------------
     # Background saving (K2, DEV-Config; writer: cfg/cfg_writer.py, Cleanup AP-12a)
     def request_save(self) -> bool:
         """ Save the main config soon, without blocking: the snapshot is taken here (under the
@@ -401,6 +480,7 @@ class Main_CFG:
         After close_saves() it saves synchronously. Returns False if no snapshot was possible. """
         if self._writer_closed:
             self.save_MAIN_CFG_to_file()
+            self._save_runtime_now()
             return True
         try:
             gen, raw = self._dump_snapshot()
@@ -417,15 +497,28 @@ class Main_CFG:
                 if self._writer is None:
                     self._writer = BackgroundFileWriter('CFG-Writer', write_fn=self._write_from_writer)
                 self._writer.submit(CFG_data_path + CFG_MAIN_data_file, raw, priority=True)
-                return True
+                writer = self._writer
+        if writer is not None:
+            self._request_runtime_saves(writer)     # only changed files, after the main config
+            return True
         # closed between the checks: write it here
         self._write_snapshot(gen, raw)
+        self._save_runtime_now()
         return True
 
     def _write_from_writer(self, path: str, write):
         """ write_fn of the writer thread. The writer keeps only the newest bytes, so they belong
         to the newest submitted snapshot (or an older one that is replaced right after). An older
         state never replaces a newer, synchronously saved one (_saved_gen). """
+        if path != CFG_data_path + CFG_MAIN_data_file:
+            # runtime data file (Autosave V2): bytes made by the producer in this thread just before
+            # (S0); an older state never replaces a newer synchronous save (G1, review R17)
+            for store in list(self._runtime.values()):
+                if store.path == path:
+                    store.write_file(lambda: write_file_atomic(path, write), store.take_thread_gen())
+                    return
+            write_file_atomic(path, write)
+            return
         t_start = time.monotonic()
         with self._save_lock:
             gen = self._bg_gen
@@ -450,11 +543,12 @@ class Main_CFG:
             self._writer_closed = True
             writer = self._writer
         if writer is None:
-            return True
+            return self._save_runtime_now()
         done = writer.stop(timeout)
         still = writer.write_failed_now() if done else ['timeout']
+        runtime_ok = self._save_runtime_now()       # changed after the last request, or no S0 writer
         if not still:
-            return True
+            return runtime_ok
         logger.warning(f'Main CFG: background save not finished ({", ".join(still)}) - saving now')
         self.save_MAIN_CFG_to_file()
         return False
@@ -581,20 +675,6 @@ class Main_CFG:
     @_locked
     def set_CFG_aprs_ais(self, data: dict):
         self._config['aprs_ais'] = copy.deepcopy(data)
-
-    def get_APRS_node_tab(self):
-        return self._config['aprs_node_tab']
-
-    @_locked
-    def set_APRS_node_tab(self, node_tab: dict):
-        self._config['aprs_node_tab'] = node_tab
-
-    def get_APRS_igate_tab(self):
-        return self._config['aprs_IGate_tab']
-
-    @_locked
-    def set_APRS_igate_tab(self, igate_tab: dict):
-        self._config['aprs_IGate_tab'] = igate_tab
 
     def get_APRS_beacon_cfg(self):
         return copy.deepcopy(self._config.get('aprs_ais', getNew_APRS_ais_cfg()).get('aprs_beacons', {}))
@@ -1078,8 +1158,9 @@ class Main_CFG:
     @_locked
     def set_conn_hist(self, conn_hist: list):
         conn_hist = list(conn_hist)
-        #conn_hist.reverse()
-        self._config['conn_history'] = list(conn_hist)
+        if CONN_HIST_KEEP and len(conn_hist) > CONN_HIST_KEEP:
+            conn_hist = conn_hist[-CONN_HIST_KEEP:]     # newest at the end (ax25Statistics appends)
+        self._config['conn_history'] = conn_hist
 
     def get_conn_hist(self):
         return list(self._config.get('conn_history', []))

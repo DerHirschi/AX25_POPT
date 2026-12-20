@@ -31,7 +31,7 @@ def make_conn(ch_index, call):
     return conn, sent
 
 
-def make_conv_cli(lc, ch_index, call, user_name='Max'):
+def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None):
     """ConverseCLI on a real LocalConverse. Returns (cli, conn, sent)."""
     conn, sent = make_conn(ch_index, call)
     handler = conn.own_port.popt_handler
@@ -40,7 +40,7 @@ def make_conv_cli(lc, ch_index, call, user_name='Max'):
     handler.userDB.get_entry.return_value = SimpleNamespace(Name=user_name) if user_name else None
     with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
             patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
-        cli = ConverseCLI(conn)
+        cli = ConverseCLI(conn, channel=channel)
     cli._encoding = ('UTF-8', 'ignore')
     cli.rights_manager = MagicMock()
     cli.rights_manager.get_allowed_cli_commands.return_value = list(CLI_DEF_CMD_CONV)
@@ -152,6 +152,26 @@ class TestFrontend(_Base):
         self.assertIs(rows['MD2BBB']['conn'], self.conn_b)
         self.assertEqual(rows['MD2BBB']['via'], 'local')
         self.assertIsInstance(rows['MD2BBB']['since'], float)
+
+    def test_conv_with_channel(self):
+        """V2c: CONV <channel> at the node prompt joins that channel (DEV-CLI)"""
+        c, _, _ = make_conv_cli(self.lc, 7, 'MD3CCC', channel=42)
+        rows = {r['call']: r['channel'] for r in self.lc.user_rows()}
+        self.assertEqual(rows['MD3CCC'], 42)
+        for bad in ('x', -1, 32768, True, None):
+            self.assertEqual(ConverseCLI._channel_arg(bad), 0)
+        self.assertEqual(ConverseCLI._channel_arg('32767'), 32767)
+
+    def test_online_text_without_login(self):
+        """V2c: CONV O shows who is in which channel; hidden channels only for a sysop"""
+        self.a.cli_exec(b'/join 5\r/mode 5 +s\r')
+        before = len(self.lc.user_rows())
+        out = self.lc.online_text().decode()
+        self.assertTrue(out.startswith('Channel Flags  Topic\r'))
+        self.assertIn('md2bbb', out)
+        self.assertIn('-------', out)                       # +s: number hidden for others
+        self.assertIn('      5', self.lc.online_text(sysop=True).decode())
+        self.assertEqual(len(self.lc.user_rows()), before)  # nobody logged in
 
     def test_hostname_from_node_call(self):
         handler = MagicMock()

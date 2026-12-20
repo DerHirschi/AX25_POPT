@@ -127,3 +127,9 @@ def test_remote_monitor_packets_reach_admin_tab_for_incoming_side():
     win._prp = None
     aw.PRPAdminWindow.rem_mon_update(win, {'n': 4}, 'MD2SAW-1:MD1TES')   # keine Station gewählt
     assert got == [{'n': 1}]
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

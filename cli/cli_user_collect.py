@@ -171,9 +171,14 @@ def _is_uplink(conn, linked_out: set) -> bool:
     return True
 
 
-def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_channels=None) -> list:
+L4_WAIT = 0.2       # s: like core.routing.routing_db.READ_WAIT (USER in a port thread)
+
+
+def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_channels=None,
+            l4_timeout: float = L4_WAIT) -> list:
     """ All USER rows of this node; own_conn: connection of the asking user ('>').
-        telnet_ips / aliases given for tests; otherwise read here. """
+        telnet_ips / aliases given for tests; otherwise read here.
+        l4_timeout: s to wait for the routing db.lock (engine.user_rows); 0 = do not wait. """
     conns = []
     try:
         for port in list((getattr(popt_handler.port_manager, 'ax25_ports', {}) or {}).values()):
@@ -191,7 +196,7 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_cha
         aliases = _local_aliases(popt_handler)
     if conv_channels is None:
         conv_channels = _conv_channels(popt_handler)
-    l4_info = _l4_rows(popt_handler)
+    l4_info = _l4_rows(popt_handler, l4_timeout)
     # the outgoing half of a pair: linked to an incoming connection (user, L4 or local target side)
     linked_out = set()
     for conn in conns:
@@ -216,18 +221,18 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_cha
     return rows
 
 
-def _l4_rows(popt_handler) -> dict:
-    """ id(session) -> row of engine.user_rows() (DEV-NetRom): L4 state, window, counters, RTT.
-        Not in the Tk main thread (GUI system schema): user_rows() waits for the routing db.lock,
-        which the routing worker holds for long -> the GUI froze (KOORDINATION>CLI-43, hotfix).
-        The rows then show L4 without these values. """
+def _l4_rows(popt_handler, timeout: float = L4_WAIT) -> dict:
+    """ id(session) -> row of engine.user_rows(timeout) (DEV-NetRom): L4 state, window, counters, RTT.
+        user_rows waits at most timeout for the routing db.lock and gives None if it stayed busy;
+        the rows then show L4 without these values. The Tk main thread never waits (timeout 0):
+        the routing worker holds db.lock for long (KOORDINATION>CLI-43, NETROM>CLI-12). """
     out = {}
     if threading.current_thread() is threading.main_thread():
-        return out
+        timeout = 0
     try:
         engine = popt_handler.get_routing_engine()
         fnc = getattr(engine, 'user_rows', None)
-        for r in (fnc() if callable(fnc) else ()) or ():
+        for r in (fnc(timeout=timeout) if callable(fnc) else ()) or ():
             if r.get('session') is not None:
                 out[id(r['session'])] = r
     except Exception as ex:

@@ -69,6 +69,8 @@ class GuiUtilities:
                              underline=0)
         MenuEdit.add_command(label=self._getTabStr('clean_mon_win'), command=self._clear_monitor_data,
                              underline=0)
+        MenuEdit.add_command(label=self._getTabStr('monf_menu'),                       # GUI-71
+                             command=lambda: self._toplevelMng.open_window('mon_filter'))
 
         MenuEdit.add_separator()
         MenuEdit.add_command(label=self._getTabStr('clean_all_qso_win'), command=self._guiChannels.clear_all_Channel_vars,
@@ -115,10 +117,6 @@ class GuiUtilities:
                               command=lambda: self._toplevelMng.open_settings_window('priv_win'),
                               underline=0)
         MenuTools.add_separator()
-        # FIXME: PRP-Remote Disabled
-        MenuTools.add_command(label='Remote Monitor',
-                              command=lambda: self._toplevelMng.open_window('remote_monitor'),
-                              underline=0)
         MenuTools.add_command(label='PRP-Admin',
                               command=lambda: self._toplevelMng.open_window('prp_admin'),
                               underline=0)

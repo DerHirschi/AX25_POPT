@@ -40,7 +40,8 @@ PUBLIC_METHODS = [
     'bbs_outMsg_release_all_wait', 'bbs_outMsg_release_wait_by_list', 'bbs_outMsg_wait_by_FWD_ID',
     'bbs_set_all_bl_msg_notNew', 'bbs_set_all_pn_msg_notNew', 'bbs_set_all_pn_msg_notNew_for_call',
     'bbs_set_fwd_q_fwdActive', 'bbs_set_in_msg_notNew', 'bbs_trash_in_msg_by_MID', 'bbs_trash_out_msg_by_MID',
-    'bbs_unhold_msg_by_BID', 'bbs_update_out_msg', 'check_tables_exists', 'close_db', 'create_db_tables', 'db_commit',
+    'bbs_unhold_msg_by_BID', 'bbs_update_out_msg', 'check_tables_exists', 'close_db', 'conn_hist_count',
+    'conn_hist_delete_all', 'conn_hist_import', 'conn_hist_insert', 'conn_hist_page', 'create_db_tables', 'db_commit',
     'fwd_node_get', 'pms_copy_outMsg_by_MID', 'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid',
     'pms_save_outMsg_by_MID', 'pms_setFlag_fwdQ_by_MID', 'pms_setFlag_outMsg_by_MID', 'pms_set_bid',
     'transaction', 'update_db_tables',
@@ -127,6 +128,7 @@ class TestSchemaParity(unittest.TestCase):
         (sql_str.SQL_BBS_TABLES, sql_str.SQLITE_BBS_TABLES),
         (sql_str.APRS_TABLES, sql_str.SQLITE_APRS_TABLES),
         (sql_str.PORT_STATISTIK_TAB, sql_str.SQLITE_PORT_STATISTIK_TAB),
+        (sql_str.CONN_HIST_TABLES, sql_str.SQLITE_CONN_HIST_TABLES),
     ]
 
     def test_same_tables_and_columns(self):
@@ -227,6 +229,19 @@ class TestWrites(unittest.TestCase):
         self.db.bbs_set_all_bl_msg_notNew()
         self.assertEqual(self.one("SELECT SUM(new) FROM pms_in_msg")[0], 0)
 
+    def test_ack_out_msg_partner_hold(self):
+        """ BBS>DB-7: a partner's 'H' only marks our out mail; the incoming copy with the same BID keeps its flag. """
+        self.conn.execute("UPDATE pms_in_msg SET BID='O1' WHERE MSGID=3")
+        self.conn.commit()
+        self.db.bbs_ack_outMsg_by_BID('O1', 'H')
+        self.assertEqual(self.one("SELECT flag FROM pms_out_msg WHERE BID='O1'")[0], 'H')
+        self.assertEqual(self.one("SELECT flag FROM pms_in_msg WHERE BID='O1'")[0], 'E')
+        self.assertEqual([r[0] for r in self.db.bbs_get_hold_Tab_for_BBS_gui()], [7])
+        self.db.bbs_ack_outMsg_by_BID('O1', 'S+')
+        self.assertEqual(self.one("SELECT flag FROM pms_out_msg WHERE BID='O1'")[0], 'S+')
+        self.assertEqual(self.one("SELECT flag FROM pms_in_msg WHERE BID='O1'")[0], 'S+')
+        self.assertFalse(self.conn.in_transaction)
+
     def test_fwd_check_resets_flag(self):
         self.assertEqual([r[0] for r in self.db.bbs_get_msg_fwd_check()], [8])
         self.assertEqual(self.one("SELECT flag FROM pms_in_msg WHERE MSGID=8")[0], 'F')
@@ -277,13 +292,6 @@ class TestWrites(unittest.TestCase):
 
 class TestKnownBugs(unittest.TestCase):
     """ Today's behaviour of known bugs (ids from BERICHT_DB_ANALYSE.md). Each test flips in the round fixing it. """
-
-    def test_b2_port_stat_index_never_created(self):
-        """ B2 (D4): check_tables_exists('port_stat') skips the index ('port_stat' is looked up in the table dict). """
-        db = make_memory_db(with_data=False)
-        db.check_tables_exists('port_stat')
-        idx = db.db.conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='PortStatistic'")
-        self.assertEqual([r[0] for r in idx if not r[0].startswith('sqlite_')], [])
 
     def test_b5_wx_call_missing_comma(self):
         """ B5 (D6, with gui/plots/guiAPRS_wx_plot.py): 'rx_time " "distance' -> 17 columns, rx_time alias
@@ -414,6 +422,52 @@ class TestLockAndErrors(unittest.TestCase):
             with self.assertRaises(SQLIntegrityError):
                 db._commit_query_bin(self.FWD_DUP, self.FWD_DUP_DATA)
         self.assertFalse(db.db.conn.in_transaction)
+
+
+class TestGroupIndexes(unittest.TestCase):
+    """ B2 fixed (KOORDINATION>DB-7): the PortStatistic index is created on start if missing, logged with time. """
+
+    def indexes(self, db):
+        return [r[0] for r in db.db.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='PortStatistic'")]
+
+    def test_b2_port_stat_index_created_once(self):
+        db = make_memory_db(all_states=True)
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            db.check_tables_exists('port_stat')
+        self.assertEqual(self.indexes(db), ['idx_portstat_port_time'])
+        lines = [line for line in logs.output if 'idx_portstat_port_time' in line]
+        self.assertEqual(len(lines), 2)
+        self.assertIn('missing, creating', lines[0])
+        self.assertRegex(lines[1], r'created in \d+\.\d s')
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            db.check_tables_exists('port_stat')
+        self.assertFalse([line for line in logs.output if 'idx_portstat' in line])
+        self.assertEqual(db.PortStat_get_data_f_port(1)[0][0], 1)
+        plan = db.db.conn.execute("EXPLAIN QUERY PLAN SELECT * FROM PortStatistic WHERE port_id=1 "
+                                  "AND time >= '2026-12-01'").fetchall()
+        self.assertIn('idx_portstat_port_time', str(plan))
+
+    def test_index_failure_does_not_stop_start(self):
+        db = make_memory_db(with_data=False)
+        db.db.conn.execute("DROP TABLE PortStatistic")
+        db.db.conn.execute("CREATE TABLE PortStatistic (ID INTEGER)")       # broken table without the columns
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            db.check_tables_exists('port_stat')
+        self.assertTrue(any('not created' in line for line in logs.output))
+        self.assertTrue(lock_is_free(db))
+
+    def test_mysql_index_ddl(self):
+        db, fake = make_mysql_db(self, result=[(0,)])
+        with self.assertLogs('PoPT', 'INFO'):
+            db.check_tables_exists('port_stat')
+        created = [q for q, _ in fake.queries if q.startswith('CREATE INDEX')]
+        self.assertEqual(created, ["CREATE INDEX idx_portstat_port_time ON PortStatistic(port_id, time);"])
+        self.assertTrue(any('information_schema.statistics' in q for q, _ in fake.queries))
+        db, fake = make_mysql_db(self, result=[(1,)])
+        with self.assertLogs('PoPT', 'WARNING'):          # the stand-in has no tables: "creating" warning
+            db.check_tables_exists('port_stat')
+        self.assertFalse([q for q, _ in fake.queries if q.startswith('CREATE INDEX')])
 
 
 class TestTransaction(unittest.TestCase):
