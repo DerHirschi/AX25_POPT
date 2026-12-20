@@ -226,6 +226,7 @@ def test_log_filter_keeps_continuation_lines():
 
 def test_file_range_binary_and_old_chunk_path(tmp_path, monkeypatch):
     monkeypatch.setattr(prpAdminMod_files, 'CFG_data_path', str(tmp_path) + '/')
+    monkeypatch.setattr(prpAdmin_handler.PRPAdminHandler, 'remote_logged_in', property(lambda s: True))  # P2-M1
     blob = os.urandom(5000)
     (tmp_path / 'blob.bin').write_bytes(blob)
     client, cl, sv = _pair()

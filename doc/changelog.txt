@@ -29,6 +29,9 @@ Neu:
     (Sperren/Entsperren geht weiter).
   * Ein Eintrag in Anführungszeichen wie "df -h" erlaubt nur genau diese Befehlszeile; sonst sind die
     Argumente frei. .bat/.cmd werden abgelehnt.
+  * Dateien per Fernwartung (Dateimanager, Download) nur noch nach PRP-Anmeldung. Nie lesbar und nicht
+    mehr aufgelistet: die User-DB (Passwörter), Konfigurationsdateien (*.popt), Schlüssel (*.key, *.pem),
+    Sperrdateien, Sicherungen und der Ordner security. Logs und andere Dateien bleiben abrufbar.
   * Lesen der Konfiguration per Fernwartung schickt keine Geheimnisse mehr über Funk (z. B. APRS-IS-Passcode,
     Zugangsdaten): Sie erscheinen als '********'. Wird der Wert unverändert zurückgeschickt, bleibt das
     gespeicherte Geheimnis erhalten; ein neu eingegebener Wert wird gesetzt.
