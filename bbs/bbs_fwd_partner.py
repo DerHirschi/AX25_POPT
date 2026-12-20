@@ -8,7 +8,8 @@ NET/ROM L4, AXIP) got a forward session, skipped the BBS login and could feed in
 Rules for an INCOMING connection (our own outgoing forward is not checked here):
 - call with SSID exactly as dest_call (no SSID = SSID 0);
 - radio port: the configured port_id;
-- AXIP: the configured port_id and, if one is configured, the same IP;
+- AXIP: the configured port_id and the configured address (an AXIP partner without address is
+  refused: any IP could claim the call);
 - NET/ROM L4 circuit: only if the partner config allows it (fwd_in_l4, off by default);
 - Telnet and the local link: never.
 Pure module, no Tk.
@@ -31,6 +32,33 @@ def base_call(call) -> str:
     return norm_call(call).split('-')[0]
 
 
+def _is_l4_session(conn) -> bool:
+    for cls in type(conn).__mro__:
+        if cls.__name__ in ('NetRomL4Session', 'LocalLinkSession'):
+            return True
+    return False
+
+
+def _same_host(cfg_host: str, conn_host: str) -> bool:
+    """ The configured AXIP address (IP or host name) against the IP of the connection. """
+    if not cfg_host or not conn_host:
+        return False
+    if cfg_host == conn_host:
+        return True
+    import ipaddress
+    try:
+        ipaddress.ip_address(cfg_host)
+        return False                    # an IP that differs
+    except ValueError:
+        pass
+    import socket
+    try:
+        infos = socket.getaddrinfo(cfg_host, None)
+    except (OSError, UnicodeError):
+        return False
+    return conn_host in {info[4][0] for info in infos}
+
+
 def conn_way(conn) -> str:
     check = getattr(conn, 'is_local_link', None)
     try:
@@ -38,7 +66,8 @@ def conn_way(conn) -> str:
             return WAY_LOCAL
     except Exception:
         pass
-    if getattr(conn, 'circuit', None) is not None:
+    # NET/ROM L4: not only by the circuit (it can still be missing while the session is built)
+    if getattr(conn, 'circuit', None) is not None or _is_l4_session(conn):
         return WAY_L4
     port = getattr(conn, 'own_port', None)
     if getattr(port, 'port_kind', '') == 'TELNET':
@@ -75,7 +104,9 @@ def why_not_partner(cfg: dict, conn) -> str:
     if way == WAY_AXIP:
         host = str((cfg.get('axip_add') or ('', 0))[0] or '')
         conn_host = str((getattr(conn, 'axip_add', None) or ('', 0))[0] or '')
-        if host and conn_host != host:
+        if not host:
+            return 'AXIP partner without address'
+        if not _same_host(host, conn_host):
             return 'AXIP address'
     return ''
 
