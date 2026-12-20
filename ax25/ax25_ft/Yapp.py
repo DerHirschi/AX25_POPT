@@ -1,5 +1,6 @@
 from cfg.logger_config import logger
 from fnc.crc_fnc import get_crc
+from ax25.ax25_ft.ft_rx_guard import REASON_HEADER, REASON_SIZE
 
 
 NUL = b'\x00'
@@ -141,14 +142,14 @@ class Yapp(object):
         self.rx_state_table = {
             'R': {      # REC
                 # On:      (Resp, State)
-                'SI':      self.resp_R_SI(),
+                'SI':      self.resp_R_SI,         # evaluated on each SI (policy)
                 'NR':      ('', 'Start/Done'),
                 'CN':      ('CA', 'Start/Done'),
                 'Other':   ('CN', 'CW'),
                 'Timeout': ('CN', 'CW')
             },
             'RH': {
-                'HD':      self.resp_R_HD(),
+                'HD':      self.resp_R_HD,         # evaluated on each HD (file opened?)
                 'SI':      ('', 'RH'),
                 'ET':      ('AT', 'Start/Done'),
                 'CN':      ('CA', 'Start/Done'),
@@ -295,6 +296,9 @@ class Yapp(object):
         return False
 
     def yapp_rx(self, data_in: b''):
+        if self.Done and not self.TX:
+            self.rx_pack_buff = b''         # transfer over (e.g. cancelled), rest is not parsed
+            return
         if data_in:
             self.rx_pack_buff += data_in
         if 1 < len(self.rx_pack_buff) != self.rx_pac_len:
@@ -361,24 +365,35 @@ class Yapp(object):
                 return False
             #print(f"YAPP RX self.rx_pac_type: {self.rx_pac_type}")
             # resp, self.state = self.rx_state_table[self.state].get(self.rx_pac_type, ('CN', 'CW'))
-            resp, self.state = self.rx_state_table[self.state].get(self.rx_pac_type, ('', self.state))
+            entry = self.rx_state_table[self.state].get(self.rx_pac_type, ('', self.state))
+            resp, self.state = entry() if callable(entry) else entry
             #print(f"YAPP RX STATE: {self.state}")
         if resp:
             self.yapp_tx(resp)
+        if not self.TX and self.state == 'Start/Done' and not self.Done:
+            self.done()             # NR/AT/CA sent: transfer ends (not only on a later cron)
         return True
 
-    @staticmethod
-    def resp_R_SI():
+    def cancel_rx(self, reason: str):
+        """ receiver stops on its own (size exceeded, write error): CN with reason, '.part' stays """
+        if self.Done:
+            return
+        logger.warning(f"Yapp RX cancelled: {reason}")
+        self.ft_class.close_file()
+        self.ft_class.send_data(self.build_frame(pack_typ=b'\x18', data=reason.encode('ASCII', 'replace')))
+        self.ft_class.abort = True
+        self.Done = True
+        self.state = 'Start/Done'
+
+    def resp_R_SI(self):
         """
         R (Rec)     SI (ready)                       RR              RH
                     SI (opt)*       open file        RF              RD
                     SI (not ready)                   NR              Start/Done
         :return: Send Pkt, Next State
         """
-        """
-        if not open_file:
+        if not self.ft_class.accept_rx(None):
             return 'NR', 'Start/Done'
-        """
         return 'RR', 'RH'
 
     def resp_R_HD(self):
@@ -399,7 +414,8 @@ class Yapp(object):
         :return: Send Pkt, Next State
         """
         # return 'RF', 'RD'
-        if self.ft_class.e:
+        if self.ft_class.reject_reason or self.ft_class.file is None:
+            self.ft_class.e = False         # let mode_yapp end the transfer after NR
             return 'NR', 'Start/Done'
         return 'RF', 'RD'
 
@@ -533,38 +549,31 @@ class Yapp(object):
         self.rx_pac_len = pac_len + 2
 
         if pac_len > 0:
+            # name and size from the peer are foreign input: the name is sanitized by
+            # ft_rx_guard.RxFile (open_file), a missing/bad size answers NR (resp_R_HD)
             data = self.rx_pack_buff[2:self.rx_pac_len]
-            print(f"YAPP dec_HD data : {data}")
+            logger.debug(f"YAPP dec_HD data: {data!r}")
             data_parts = data.split(NUL)
-            tmp = []
-            for el in data_parts:
-                if el:
-                    tmp.append(el)
-            data_parts = tmp
-            print(f"YAPP dec_HD data_parts : {data_parts}")
+            raw_name = data_parts[0]
             try:
-                file_name = data_parts[0].decode('ASCII')
+                file_name = raw_name.decode('utf-8')
             except UnicodeDecodeError:
-                self.rx_pac_len = 0
-                return False
-            try:
-                size = int(data_parts[1])
-            except ValueError:
-                self.rx_pac_len = 0
-                return False
-            if len(data_parts) > 2:
+                file_name = raw_name.decode('latin-1')
+            raw_size = data_parts[1].strip() if len(data_parts) > 1 else b''
+            if len(data_parts) > 2 and data_parts[2]:
                 self.ext_header = True
                 # self.YappC = True
 
             self.ft_class.filename = file_name
             self.ft_class.ft_root.param_filename = file_name
+            if not raw_size.isdigit():
+                self.ft_class.reject_reason = REASON_HEADER
+                logger.warning(f"YAPP RX: bad header {data!r}")
+                return 'HD'
+            size = int(raw_size)
             self.ft_class.ft_root.raw_data_len = size
             self.ft_class.open_file()
-            if self.ft_class.e:
-                self.ft_class.e = False
-                self.exec_abort()
-            print(f"YAPP dec_HD size : {size}")
-            print(f"YAPP dec_HD self.ft_class.e : {self.ft_class.e}")
+            logger.debug(f"YAPP dec_HD size: {size}, open: {not self.ft_class.e}")
             # return 'RF', 'RD'
             return 'HD'
         return False
@@ -611,7 +620,8 @@ class Yapp(object):
                 chk_sum = self.rx_pack_buff[pac_len: self.rx_pac_len]
                 calc_chk_sum = get_crc(data)
                 if chk_sum == calc_chk_sum:     # TODO Maybe Checksum is not right (8 bit like x-modem ?)
-                    self.ft_class.write_to_file(data)
+                    if not self.ft_class.write_to_file(data):
+                        self.cancel_rx(REASON_SIZE)
                     # print(f"Yapp get data: {data}")
                     return 'DT'
                 else:
@@ -619,10 +629,12 @@ class Yapp(object):
                     print(f"Yapp CRC-Error: chk_sum: {chk_sum} | calc_chk_sum: {calc_chk_sum}")
                     logger.error(f"Yapp CRC-Error: self.rx_pack_buff {self.rx_pack_buff} | hex: {self.rx_pack_buff.hex()}")
                     print(f"Yapp CRC-Error: self.rx_pack_buff {self.rx_pack_buff} | hex: {self.rx_pack_buff.hex()}")
-                    self.ft_class.write_to_file(data)
+                    if not self.ft_class.write_to_file(data):
+                        self.cancel_rx(REASON_SIZE)
                     return 'DT'    # ABORT ?
             else:
-                self.ft_class.write_to_file(data)
+                if not self.ft_class.write_to_file(data):
+                    self.cancel_rx(REASON_SIZE)
                 return 'DT'
         elif pac_len < 0:
             return 'DT'
@@ -644,7 +656,7 @@ class Yapp(object):
             if bytes([self.rx_pack_buff[1]]) == b'\x01':
                 print(f"YAPP EOF !!")
                 self.rx_pac_len = 2
-                self.ft_class.close_file()
+                self.ft_class.finish_file()     # '.part' -> name (only if the size matches)
                 return 'EF'
         self.rx_pac_len = 0
         return False
@@ -665,19 +677,25 @@ class Yapp(object):
         self.rx_pac_len = 0
         return False
 
-    @staticmethod
-    def enc_NR():
+    def enc_NR(self):
         """ Not_Rdy """
-        # NAK  len  (Optional Reason in ASCII)
-        ret = b'\x15' + NUL
-        return ret
+        # NAK  len  (Optional Reason in ASCII); the reason must not start with 'R' (read as RE)
+        reason = getattr(self.ft_class, 'reject_reason', '') or ''
+        if reason[:1] in ('R', 'r'):
+            reason = ' ' + reason
+        return self.build_frame(pack_typ=b'\x15', data=reason.encode('ASCII', 'replace')[:255])
 
     def dec_NR(self):
         """ Not_Rdy """
-        if self.state != 'R':
+        # sender: NR answers SI or HD (receiver refuses, e.g. policy/size); 'R' kept from before
+        if self.state not in ('R', 'S', 'SH'):
             return False
         # NAK  len  (Optional Reason in ASCII)
-        self.rx_pac_len = 2 # TODO !!!
+        if len(self.rx_pack_buff) < 2:
+            return False
+        self.rx_pac_len = 2 + self.rx_pack_buff[1]
+        reason = self.rx_pack_buff[2:self.rx_pac_len].decode('ASCII', 'replace')
+        logger.warning(f"Yapp: peer not ready (NR) in state {self.state}: {reason!r}")
         return 'NR'
 
     def enc_RE(self, received_length=0):

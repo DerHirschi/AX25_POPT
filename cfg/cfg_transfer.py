@@ -61,7 +61,7 @@ SECTIONS = OrderedDict([
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
     ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
+    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg')),
 ])
 # Config keys that hold runtime data or state, never configuration.
 RUNTIME_KEYS = frozenset((
@@ -580,6 +580,8 @@ def _write_section(cfg, name, new):
             cfg.set_rx_echo_cfg(value)          # normalized: one rule per port pair after a merge
         elif key == 'converse':
             cfg.set_converse_cfg(value)         # normalized (cfg/converse_cfg.py)
+        elif key == 'ft_cfg':
+            cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
         else:

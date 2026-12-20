@@ -17,6 +17,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
+from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -90,6 +91,7 @@ class Main_CFG:
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
+            'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
             ##########################
             # RX-Echo rules, applied when a port starts (cfg/rx_echo_cfg.py)
@@ -307,6 +309,16 @@ class Main_CFG:
     def set_converse_cfg(self, converse_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['converse'] = normalize_converse_cfg(converse_cfg)
+
+    # File transfer (DEV-FileTransfer; cfg/ft_cfg.py)
+    def get_ft_cfg(self) -> dict:
+        """ {'rx_policy': 'ask', 'rx_max_size_kb': 1024, ...}, a normalized copy """
+        return normalize_ft_cfg(self._config.get('ft_cfg', {}))
+
+    @_locked
+    def set_ft_cfg(self, ft_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['ft_cfg'] = normalize_ft_cfg(ft_cfg)
 
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:

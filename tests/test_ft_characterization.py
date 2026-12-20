@@ -1,5 +1,6 @@
 """
 Characterization of the file transfer core (DEV-FileTransfer S0 / F0.2, F0.3).
+Since S1 the loopback receives with policy 'always' (tests/ft_loopback.py ft_env).
 
 Runs two FT endpoints in a loopback (tests/ft_loopback.py): no Tk, no port, no
 ft_downloads/ of the working directory. Known faults of the current code are
@@ -132,39 +133,34 @@ class TestFtRxForeign(_FtBase):
         yapp_raw_send(FtLoopback(), b'plain.txt', DATA)
         self.assertEqual(self.read_dl('plain.txt'), b'old')
 
-    # -- R1: path traversal / unsafe names (fixed in S1)
-    @unittest.expectedFailure
+    # -- R1: path traversal / unsafe names (were open until S1, details in test_ft_rx_security)
     def test_yapp_dotdot_slash_stays_in_dir(self):
-        """ today: written to a/evil.txt, outside the download directory """
+        """ before S1: written to a/evil.txt, outside the download directory """
         yapp_raw_send(FtLoopback(), b'../../evil.txt', DATA)
         self.assertEqual([os.path.dirname(f) for f in self.written()],
                          [os.path.join('a', 'b', 'dl')] * len(self.written()))
         self.assertFalse(os.path.exists(os.path.join(self.base, 'evil.txt')))
         self.assertEqual(len(self.written()), 1)
 
-    @unittest.expectedFailure
     def test_yapp_dotdot_name_received_under_safe_name(self):
-        """ name '..' -> 'dl/..' exists -> transfer aborted (CA) today """
+        """ before S1: 'dl/..' exists -> transfer aborted (CA) """
         yapp_raw_send(FtLoopback(), b'..', DATA)
         self.assertEqual(len(self.written()), 1)
 
-    @unittest.expectedFailure
     def test_yapp_empty_name_received_under_safe_name(self):
-        """ empty name -> IndexError in Yapp.dec_HD (port thread) today """
+        """ before S1: IndexError in Yapp.dec_HD (port thread) """
         yapp_raw_send(FtLoopback(), b'', DATA)
         self.assertEqual(len(self.written()), 1)
 
-    @unittest.expectedFailure
     def test_autobin_backslash_name_has_no_separator(self):
-        """ '..\\x' is a plain name on Linux but a way out on Windows """
+        """ '..\\x' is a plain name on Linux but a way out on Windows (stored as is before S1) """
         autobin_raw_send(FtLoopback(), b'..\\..\\EVIL.TXT', DATA)
         names = os.listdir(self.dl)
         self.assertEqual(len(names), 1)
         self.assertNotIn('\\', names[0])
         self.assertFalse(names[0].startswith('.'))
 
-    # -- R-S3: no size limit (fixed in S1)
-    @unittest.expectedFailure
+    # -- R-S3: no size limit before S1 (default now 1024 KiB)
     def test_yapp_announced_size_over_limit_rejected(self):
         ans = yapp_raw_send(FtLoopback(), b'big.bin', DATA, size=500 * 1024 * 1024)
         self.assertNotIn(b'\x06\x02', ans)      # no RF

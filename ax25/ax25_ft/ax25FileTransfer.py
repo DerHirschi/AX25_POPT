@@ -1,15 +1,18 @@
+import os
 import time
 from cfg.logger_config import logger
 import datetime
 
-from cfg.constant import FT_MODES, FT_RX_HEADERS, CFG_ft_downloads
+from cfg.constant import FT_MODES, FT_RX_HEADERS
 from ax25.ax25_ft.Yapp import Yapp
+from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg
 from fnc.crc_fnc import get_crc
-from fnc.os_fnc import path_exists
-from fnc.str_fnc import calculate_time_remaining, calculate_percentage, get_file_timestamp
+from fnc.str_fnc import calculate_time_remaining, calculate_percentage
 
 
 def ft_rx_header_lookup(data: b'', last_pack: b''):
+    if not load_ft_cfg().get('rx_enabled', True):
+        return False        # reception off: headers stay QSO text
     data = last_pack + data
     lines = data.split(b'\r')
     for line in lines:
@@ -282,6 +285,8 @@ class FileTransport(object):
 
     def ft_end(self):
         # self.debug_find_missing_data()
+        if self.class_protocol is not None:
+            self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         self.done = True
 
     def ft_abort(self):
@@ -292,6 +297,7 @@ class FileTransport(object):
         self.abort = True
         if self.time_start:
             self.class_protocol.exec_abort()
+            self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         else:
             self.ft_end()
 
@@ -509,7 +515,8 @@ class DefaultMODE(object):
         self.abort = False
         self.parm_can_pause = False
         self.yapp = None
-        self.file = None
+        self.file = None            # RX: ft_rx_guard.RxFile
+        self.reject_reason = ''     # RX: why the transfer was refused ('' = not refused)
 
     def init_TX(self):
         pass
@@ -517,23 +524,66 @@ class DefaultMODE(object):
     def init_RX(self):
         return False
 
+    def peer_call(self):
+        conn = self.ft_root.connection
+        return getattr(conn, 'to_call_str', '') if conn is not None else ''
+
+    def accept_rx(self, size=None):
+        """ RX policy for the peer (and the announced size). False: self.reject_reason is set. """
+        accept, reason = decide_rx(load_ft_cfg(), self.peer_call(), size)
+        if not accept:
+            self.reject_reason = reason
+            logger.warning(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
+                           f"{self.filename!r} ({size} bytes) refused: {reason}")
+        return accept
+
     def open_file(self):
+        """ RX: policy, size limit, safe name, '.part' file. False: self.reject_reason is set. """
         self.e = True
-        if not self.filename:
-            self.filename = get_file_timestamp() + '.dat'
-        if not path_exists(CFG_ft_downloads + self.filename):
-            try:
-                self.file = open(CFG_ft_downloads + self.filename, 'wb')
-                self.e = False
-                return True
-            except (PermissionError, ValueError, FileNotFoundError):
-                return False
-        return False
+        if not self.accept_rx(self.ft_root.raw_data_len):
+            return False
+        rx_file = RxFile(load_ft_cfg(), self.filename, self.ft_root.raw_data_len)
+        reason = rx_file.open()
+        if reason:
+            self.reject_reason = reason
+            logger.warning(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
+                           f"{self.filename!r} refused: {reason}")
+            return False
+        self.file = rx_file
+        self.filename = rx_file.name
+        self.e = False
+        logger.info(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
+                    f"receiving {rx_file.name!r} ({self.ft_root.raw_data_len} bytes)")
+        return True
+
+    def write_file(self, data: bytes) -> bool:
+        if self.file is None or not self.file.write(data):
+            return False
+        self.ft_root.raw_data += data
+        return True
 
     def close_file(self):
+        """ stop receiving, an incomplete file stays '<name>.part' """
         if self.file is not None:
             self.file.close()
             self.file = None
+
+    def finish_file(self):
+        """ complete: '<name>.part' -> '<name>' (never overwrites) """
+        if self.file is not None:
+            final = self.file.finalize()
+            if final:
+                logger.info(f"FT-RX {self.ft_root.param_protocol} from {self.peer_call()}: "
+                            f"{os.path.basename(final)!r} complete ({self.file.received} bytes)")
+            self.file = None
+
+    def reject_rx(self):
+        """ AutoBIN/BIN negative answer (#NO#<reason>, DK4NB #BIN# protocol 2.1), transfer ends """
+        self.e = False
+        self.abort = True
+        self.ft_root.ft_rx_buf = b''
+        self.send_data(f'#NO#{self.reject_reason or "Not accepted"}\r'.encode('ASCII', 'replace'))
+        self.state = 9
 
     def crone_mode(self):
         if not self.e:
@@ -639,6 +689,7 @@ class AutoBinMODE(DefaultMODE):
         self.parm_can_pause = True
 
     def init_RX(self):
+        # the file is opened after the policy check in _mode_init_rx (connection known there)
         self.state_tab = {
             0: self._mode_init_rx,
             1: self._mode_rx_data,
@@ -648,12 +699,6 @@ class AutoBinMODE(DefaultMODE):
         self.state = 0
         self.e = False
         self.parm_can_pause = True
-        self.open_file()
-        if self.e:
-
-            self.state = 8
-            self.e = False
-            # self.exec_abort()
         return self.e
 
     def mode_wait_for_free_tx_buf(self):
@@ -671,6 +716,9 @@ class AutoBinMODE(DefaultMODE):
             if check_autobin(self.ft_root.ft_rx_buf):
                 self.start = True
                 self.ft_root.ft_rx_buf = b''
+                if not self.open_file():
+                    self.reject_rx()
+                    return
                 self.state = 1
                 self.send_data(b'#OK#\r')
                 self.start_ft()
@@ -685,8 +733,9 @@ class AutoBinMODE(DefaultMODE):
                 length = min(
                     self.ft_root.raw_data_len - len(self.ft_root.raw_data),
                     len(self.ft_root.ft_rx_buf))
-                self.file.write(self.ft_root.ft_rx_buf[:length])
-                self.ft_root.raw_data += self.ft_root.ft_rx_buf[:length]
+                if not self.write_file(self.ft_root.ft_rx_buf[:length]):
+                    self.exec_abort()
+                    return
                 self.ft_root.ft_rx_buf = self.ft_root.ft_rx_buf[length:]
                 if len(self.ft_root.raw_data) == self.ft_root.raw_data_len:
                     """ END """
@@ -694,7 +743,7 @@ class AutoBinMODE(DefaultMODE):
                     crc = get_crc(self.ft_root.raw_data)
                     # print(f"AutoBIN RX ENDE {crc}")
                     # print(f"AutoBIN RX ENDE rest: {self.ft_root.ft_rx_buf}")
-                    self.file.close()
+                    self.finish_file()
                     self.state = 9
                     self.ft_root.can_rnr = False
 
@@ -712,6 +761,12 @@ class AutoBinMODE(DefaultMODE):
                     self.start_ft()
                 elif b'#ABORT#' in lines:
                     self.exec_abort()
+                elif lines[-1].startswith(b'#NO#'):
+                    # receiver refuses (DK4NB #BIN# protocol 2.1): end without #ABORT#
+                    logger.warning(f"AutoBIN TX {self.filename!r}: refused by the peer: "
+                                   f"{lines[-1][4:].decode('ASCII', 'replace')!r}")
+                    self.abort = True
+                    self.state = 9
 
     def mode_tx_data(self):
         if not self.check_abort():
@@ -810,10 +865,6 @@ class BinMODE(DefaultMODE):
         self.state = 0
         self.e = False
         self.parm_can_pause = True
-        self.open_file()
-        if self.e:
-            self.state = 8
-            self.e = False
         return self.e
 
     def mode_wait_for_free_tx_buf(self):
@@ -835,6 +886,9 @@ class BinMODE(DefaultMODE):
             if check_autobin(self.ft_root.ft_rx_buf):
                 self.start = True
                 self.ft_root.ft_rx_buf = b''
+                if not self.open_file():
+                    self.reject_rx()
+                    return
                 self.state = 1
                 self.send_data(b'#OK#')
                 self.start_ft()
@@ -849,9 +903,9 @@ class BinMODE(DefaultMODE):
                 length = min(
                     self.ft_root.raw_data_len - len(self.ft_root.raw_data),
                     len(self.ft_root.ft_rx_buf))
-
-                self.file.write(self.ft_root.ft_rx_buf[:length])
-                self.ft_root.raw_data += self.ft_root.ft_rx_buf[:length]
+                if not self.write_file(self.ft_root.ft_rx_buf[:length]):
+                    self.exec_abort()
+                    return
                 self.ft_root.ft_rx_buf = self.ft_root.ft_rx_buf[length:]
                 if len(self.ft_root.raw_data) == self.ft_root.raw_data_len:
                     """ END """
@@ -861,7 +915,7 @@ class BinMODE(DefaultMODE):
                     if crc == self.ft_root.raw_data_crc:
                         print(f"CRC OK")
                     print(f"AutoBIN RX ENDE rest: {self.ft_root.ft_rx_buf}")
-                    self.file.close()
+                    self.finish_file()
                     self.state = 9
                     self.ft_root.can_rnr = False
 
@@ -1011,9 +1065,9 @@ class YappMODE(DefaultMODE):
             self.yapp.yapp_cron()
             return
 
-    def write_to_file(self, data: b''):
-        self.file.write(data)
-        self.ft_root.raw_data += data
+    def write_to_file(self, data: b'') -> bool:
+        """ False: not open / over the announced size or the limit -> Yapp cancels """
+        return self.write_file(data)
 
     def can_send(self):
         # TODO process all Yapp packets at once or just if wait_timer is triggered

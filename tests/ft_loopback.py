@@ -224,14 +224,30 @@ def autobin_raw_send(lb: FtLoopback, name: bytes, data: bytes, size=None, crc=0,
     return answers
 
 
-def ft_env(dl_dir: str):
+def ft_env(dl_dir: str, **cfg):
     """
-    Context manager: receive into dl_dir instead of ft_downloads/ of the working dir.
-    (S0: patches the constant used by the core.)
+    Context manager: the FT core reads this configuration instead of POPT_CFG ft_cfg.
+    Default for tests: receive into dl_dir, policy 'always', no free-space check;
+    keyword arguments override single keys (e.g. rx_policy='ask', rx_max_size_kb=1).
     """
+    import contextlib
     from unittest import mock
     import ax25.ax25_ft.ax25FileTransfer as ft_mod
-    return mock.patch.object(ft_mod, 'CFG_ft_downloads', dl_dir.rstrip('/') + '/')
+    import ax25.ax25_ft.ft_rx_guard as guard_mod
+    from cfg.ft_cfg import normalize_ft_cfg
+    raw = dict(rx_dir=dl_dir, rx_policy='always', rx_min_free_mb=0)
+    raw.update(cfg)
+
+    def load():
+        return normalize_ft_cfg(raw)
+
+    @contextlib.contextmanager
+    def env():
+        with mock.patch.object(ft_mod, 'load_ft_cfg', load), \
+                mock.patch.object(guard_mod, 'load_ft_cfg', load):
+            yield raw
+
+    return env()
 
 
 def tree_files(root: str):
