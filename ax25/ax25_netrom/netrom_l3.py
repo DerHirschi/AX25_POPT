@@ -261,6 +261,7 @@ class NetRomL3:
             peer.maxtime = int(rtt['maxtime'] or 0)
         if rtt['srtt'] >= 5:
             self.db.update_peer_quality(peer, DONT_CHANGE_QUAL, rtt['srtt'])
+            self.e.history.his_quality(peer.call, peer.his_quality)
         if self.db.add_route(peer, peer.call, 1) is not None:
             self.db.update_lt(peer, peer.call, 1)
             node = self.db.nodes.get(peer.call)

@@ -205,7 +205,9 @@ class TestDualPortStations(unittest.TestCase):
 
     def ports(self):
         from ax25.ax25_ports.ax25Port import AX25Port
-        primary = MagicMock(dualPort_echoFilter=[], dualPort_lastRX=b'')
+        primary = MagicMock()
+        primary.dualPort_is_copy.return_value = False      # filters: tests/test_ax25_portgroup_d0.py
+        primary.dualPort_is_echo.return_value = False
         secondary = MagicMock(dualPort_cfg={'primary_port': 0, 'secondary_port': 1},
                               dualPort_primaryPort=primary, dualPort_secondaryPort=MagicMock())
         rx = lambda frame: AX25Port._rx_dualPort_handler(secondary, frame)
@@ -224,9 +226,10 @@ class TestDualPortStations(unittest.TestCase):
 
     def test_double_rx_and_echo_filtered(self):
         primary, _secondary, rx = self.ports()
-        primary.dualPort_lastRX = b'heard on both'
+        primary.dualPort_is_copy.return_value = True
         self.assertTrue(rx(self.frame(b'heard on both')))       # already received by the primary
-        primary.dualPort_echoFilter.append(b'own tx')
+        primary.dualPort_is_copy.return_value = False
+        primary.dualPort_is_echo.return_value = True
         self.assertTrue(rx(self.frame(b'own tx')))              # RX echo of our own TX
         primary.rx_handler.assert_not_called()
 
