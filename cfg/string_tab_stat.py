@@ -131,6 +131,54 @@ for _key, (_de, _en, _nl) in _MCAST.items():
     _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
 
 
+# DEV-NetRom: statistics provider 'routing' (core/routing/stat_provider.py, link round trip graph)
+# key: (DE, EN, NL); the other eight languages follow via DEV-GUI, until then English
+_ROUTING = {
+    'stat_area_routing': ('Routing', 'Routing', 'Routing'),
+    'stat_no_routing': ('Routing nicht aktiv', 'routing not active', 'routing niet actief'),
+    'stat_no_routing_history': ('Routing-Verlauf ausgeschaltet', 'routing history switched off',
+                                'routing-geschiedenis uitgeschakeld'),
+    'stat_v_routing_rtt': ('Laufzeiten', 'Round trip times', 'Looptijden'),
+    'stat_v_routing_availability': ('Verfügbarkeit', 'Availability', 'Beschikbaarheid'),
+    'stat_v_routing_profile': ('Tagesprofil', 'Daily profile', 'Dagprofiel'),
+    'stat_v_routing_distribution': ('Verteilung', 'Distribution', 'Verdeling'),
+    'stat_m_routing_rtt_mean': ('Laufzeit Ø', 'Round trip avg', 'Looptijd gem.'),
+    'stat_m_routing_rtt_max': ('Laufzeit max.', 'Round trip max', 'Looptijd max.'),
+    'stat_m_routing_rtt_min': ('Laufzeit min.', 'Round trip min', 'Looptijd min.'),
+    'stat_m_routing_rtt_p90': ('Laufzeit 90 %', 'Round trip 90 %', 'Looptijd 90 %'),
+    'stat_m_routing_link_up_pct': ('Link verfügbar', 'Link available', 'Link beschikbaar'),
+    'stat_m_routing_rtt_timeouts': ('Laufzeit-Timeouts', 'Round trip timeouts', 'Looptijd-time-outs'),
+    'stat_m_routing_flaps': ('Flaps', 'Flaps', 'Flaps'),
+    'stat_m_routing_quality': ('Qualität', 'Quality', 'Kwaliteit'),
+    'stat_m_routing_his_quality_min': ('Gemeldet min.', 'Reported min', 'Gemeld min.'),
+    'stat_m_routing_his_quality_max': ('Gemeldet max.', 'Reported max', 'Gemeld max.'),
+    'stat_m_routing_rtt_recent': ('Laufzeit (Einzelmessung)', 'Round trip (single)', 'Looptijd (enkel)'),
+    'stat_t_routing_links': ('Links', 'Links', 'Links'),
+    'stat_t_routing_rtt_classes': ('Laufzeit-Klassen', 'Round trip classes', 'Looptijdklassen'),
+    'stat_c_routing_link': ('Link', 'Link', 'Link'),
+    'stat_c_routing_typ': ('Typ', 'Type', 'Type'),
+    'stat_c_routing_port': ('Port', 'Port', 'Poort'),
+    'stat_c_routing_rtt_now': ('jetzt', 'now', 'nu'),
+    'stat_c_routing_rtt_mean': ('Ø', 'avg', 'gem.'),
+    'stat_c_routing_rtt_p90': ('90 %', '90 %', '90 %'),
+    'stat_c_routing_rtt_max': ('max.', 'max', 'max.'),
+    'stat_c_routing_up_pct': ('Verfügbar %', 'Up %', 'Beschikbaar %'),
+    'stat_c_routing_timeouts': ('Timeouts', 'Timeouts', 'Time-outs'),
+    'stat_c_routing_flaps': ('Flaps', 'Flaps', 'Flaps'),
+    'stat_c_routing_trend_pct': ('Trend %', 'Trend %', 'Trend %'),
+    'stat_k_routing_links_up': ('Links aktiv', 'Links up', 'Links actief'),
+    'stat_k_routing_worst_rtt': ('Schlechtester Link Ø', 'Worst link avg', 'Slechtste link gem.'),
+    'stat_k_routing_availability': ('Verfügbarkeit gesamt', 'Total availability', 'Totale beschikbaarheid'),
+    'stat_e_routing_link_down': ('Link ab', 'Link down', 'Link weg'),
+    'stat_e_routing_link_up': ('Link auf', 'Link up', 'Link op'),
+    'stat_e_routing_rtt_timeout': ('Laufzeit-Timeout', 'Round trip timeout', 'Looptijd-time-out'),
+}
+for _i, _label in enumerate(('< 0,1 s', '< 0,2 s', '< 0,5 s', '< 1 s', '< 2 s', '< 5 s', '< 10 s', '>= 10 s')):
+    _ROUTING[f'stat_c_routing_class_{_i}'] = (_label, _label.replace(',', '.'), _label)
+for _key, (_de, _en, _nl) in _ROUTING.items():
+    _DE_EN[_key] = (_de, _en)
+    _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():

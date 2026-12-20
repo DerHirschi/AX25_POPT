@@ -34,6 +34,7 @@ from core.statistics.types import Query
 DEFAULT_PROVIDERS = (
     'core.statistics.port_provider:make',
     'ax25.ax25_ports.mcast.stat_provider:make',
+    'core.routing.stat_provider:make',
 )
 CACHE_MAX_AGE = 30.0
 CACHE_MAX_KEYS = 200
