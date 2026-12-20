@@ -84,17 +84,55 @@ def clear_selection(tree, on_clear=None):
         on_clear()
 
 
+DESELECT_DELAY_MS = 550     # longer than Tk's double click time (500 ms): a double click wins
+
+
 def bind_deselect(tree, on_clear=None):
     """Same way to deselect in every table: click on the selected row, click below the rows, or Esc.
-    A double click on a row still reaches its own <Double-1> binding (Tk takes the more specific one)."""
+
+    GUI-56: the click only plans the deselect (DESELECT_DELAY_MS); a double click cancels it, so the
+    <Double-1> handlers of the tables (edit, add) still see their row selected. The bindings sit in a
+    bindtag of their own right after the widget's tag: a later tree.bind() of a table cannot replace
+    them, and the table's own <Double-1> runs first."""
+    state = {'after': None}
+    tag = f'PoPTDeselect{id(tree)}'
+
+    def cancel():
+        if state['after'] is not None:
+            try:
+                tree.after_cancel(state['after'])
+            except Exception:
+                pass
+            state['after'] = None
+
+    def fire():
+        state['after'] = None
+        clear_selection(tree, on_clear)
+
     def press(event):
+        cancel()
         sel = tree.selection()
         if not deselect_on_click(tree.identify_region(event.x, event.y), tree.identify_row(event.y),
                                  sel, int(getattr(event, 'state', 0) or 0)):
             return None
         tree.focus_set()                # Esc works afterwards as well
-        clear_selection(tree, on_clear)
+        state['after'] = tree.after(DESELECT_DELAY_MS, fire)
         return 'break'                  # the class binding would select the row again
 
-    tree.bind('<Button-1>', press, add='+')
-    tree.bind('<Escape>', lambda _e: clear_selection(tree, on_clear), add='+')
+    def double(_event):
+        cancel()                        # it was a double click: keep the row selected
+        return None
+
+    def escape(_event):
+        cancel()
+        clear_selection(tree, on_clear)
+
+    tags = list(tree.bindtags())
+    if tag not in tags:
+        tags.insert(1, tag)
+        tree.bindtags(tuple(tags))
+    tree.bind_class(tag, '<Button-1>', press)
+    tree.bind_class(tag, '<Double-1>', double)
+    tree.bind_class(tag, '<Escape>', escape)
+    tree.bind('<Destroy>', lambda _e: cancel(), add='+')
+    return tag

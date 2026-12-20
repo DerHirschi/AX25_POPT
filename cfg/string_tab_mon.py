@@ -85,7 +85,7 @@ _DE_EN = {
     'sy_none': ('keine', 'none'),
     'sy_select_hint': ('Verbindung in der Liste wählen oder Kasten/Leitung anklicken. Abwählen: Zeile nochmal anklicken oder Esc.', 'Choose a connection in the list or click a box/line. Deselect: click the row again or Esc.'),
     'sy_monitor_btn': ('Monitor: nur diese Station', 'Monitor: only this station'),
-    'sy_monitor_set': ('Monitor-Filter gesetzt. Abwählen der Verbindung stellt den alten Filter wieder her.', 'Monitor filter set. Deselecting the connection restores the previous filter.'),
+    'sy_monitor_set': ('Monitor-Filter gesetzt. Abwählen stellt den alten wieder her, solange du ihn nicht änderst.', 'Monitor filter set. Deselecting restores the previous one unless you change it.'),
     'sy_monitor_reset': ('Auswahl aufgehoben, Monitor-Filter wie vorher.', 'Selection cleared, monitor filter as before.'),
     'sy_demo': ('Testschalter: nur simulierte Daten. Werkzeuge → Gesamtsystem zeigt die echten.',
                 'Test switch: simulated data only. Tools → Overall system shows the real ones.'),
@@ -330,10 +330,83 @@ _TR_MON = {
 }
 
 
+# NL for the system schema (KOORDINATION>GUI-56); the other eight languages fall back to English for now.
+_NL_SY = {
+    'sy_title': 'PoPT · Totaalsysteem',
+    'sy_host': 'HOST',
+    'sy_router': 'ROUTER',
+    'sy_digi': 'DIGI',
+    'sy_security': 'SECURITY',
+    'sy_local': 'LOKALE LINK',
+    'sy_bbs': 'BBS / FWD',
+    'sy_cli': 'CLI / NODE',
+    'sy_aprs': 'APRS',
+    'sy_ports': 'Poorten',
+    'sy_no_data': 'geen gegevens',
+    'sy_off': 'uit',
+    'sy_on': 'aan',
+    'sy_running': 'actief',
+    'sy_stopped': 'gestopt',
+    'sy_uptime': 'Looptijd',
+    'sy_links': 'Links',
+    'sy_nodes': 'Knooppunten',
+    'sy_circuits': 'Circuits',
+    'sy_stations': 'Stations',
+    'sy_open': 'open',
+    'sy_fwd_active': 'Fwd',
+    'sy_queue': 'Wachtrij',
+    'sy_beacon': 'Baken',
+    'sy_members': 'Leden',
+    'sy_channels': 'Kanalen',
+    'sy_igate_off': 'uit',
+    'sy_igate_connecting': 'verbindt',
+    'sy_igate_up': 'verbonden',
+    'sy_not_watched': 'niet bewaakt',
+    'sy_sec_lines': 'Lijnen',
+    'sy_sec_full': 'blokkerend',
+    'sy_sec_alerts': 'Alarmen 1 u',
+    'sy_users': 'Gebruikers',
+    'sy_menu': 'Totaalsysteem',
+    'sy_decimal': ',',
+    'sy_no_ports': 'geen poorten',
+    'sy_demo_mark': 'DEMO – gesimuleerde gegevens',
+    'sy_locked': 'vergrendeld',
+    'sy_outgoing': 'TCP uitgaand',
+    'sy_lg_active': 'actief',
+    'sy_lg_warn': 'waarschuwing',
+    'sy_lg_fault': 'storing',
+    'sy_lg_path': 'gekozen route',
+    'sy_conns': 'Verbindingen',
+    'sy_col_call': 'Roepnaam',
+    'sy_col_kind': 'Soort',
+    'sy_col_time': 'Duur',
+    'sy_path': 'Route',
+    'sy_since': 'sinds',
+    'sy_warnings': 'Waarschuwingen',
+    'sy_none': 'geen',
+    'sy_select_hint': 'Kies een verbinding in de lijst of klik op een vak/lijn. Deselecteren: rij nogmaals aanklikken of Esc.',
+    'sy_monitor_btn': 'Monitor: alleen dit station',
+    'sy_monitor_set': 'Monitorfilter ingesteld. Deselecteren zet het oude terug, zolang je het niet wijzigt.',
+    'sy_monitor_reset': 'Selectie opgeheven, monitorfilter zoals voorheen.',
+    'sy_demo': 'Testschakelaar: alleen gesimuleerde gegevens. Gereedschap → Totaalsysteem toont de echte.',
+    'sy_demo_short': 'demo',
+    'sy_theme_follow': 'Thema volgen',
+    'sy_state_ok': 'Toestand: ok',
+    'sy_state_active': 'Toestand: actief',
+    'sy_state_warn': 'Toestand: waarschuwing',
+    'sy_state_fault': 'Toestand: storing',
+    'sy_state_off': 'Toestand: uit',
+    'sy_state_nodata': 'Toestand: geen gegevens',
+}
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
-        table[key] = (de, en) + tuple(_TR_MON.get(key, (en,) * 9))
+        if key in _TR_MON:
+            table[key] = (de, en) + tuple(_TR_MON[key])
+        else:
+            table[key] = (de, en, _NL_SY.get(key, en)) + (en,) * 8
     return table
 
 

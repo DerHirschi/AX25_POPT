@@ -2,12 +2,14 @@
 import unittest
 from types import SimpleNamespace as NS
 
-from gui.gui_classes.guiCL_tables import bind_deselect, clear_selection, deselect_on_click
+from gui.gui_classes.guiCL_tables import DESELECT_DELAY_MS, bind_deselect, clear_selection, deselect_on_click
 
 
 class FakeTree:
     def __init__(self, sel=(), region='cell', row='a'):
         self.sel, self.region, self.row, self.binds, self.focused = tuple(sel), region, row, {}, False
+        self.tags = ('.t', 'Treeview', '.', 'all')
+        self.planned, self.cancelled = {}, []
 
     def selection(self):
         return self.sel
@@ -24,8 +26,29 @@ class FakeTree:
     def focus_set(self):
         self.focused = True
 
-    def bind(self, seq, fnc, add=None):
+    def bindtags(self, tags=None):
+        if tags is None:
+            return self.tags
+        self.tags = tuple(tags)
+
+    def bind_class(self, _tag, seq, fnc):
         self.binds[seq] = fnc
+
+    def bind(self, seq, fnc, add=None):
+        self.binds['widget' + seq] = fnc
+
+    def after(self, ms, fnc):
+        ident = f'after#{len(self.planned)}'
+        self.planned[ident] = (ms, fnc)
+        return ident
+
+    def after_cancel(self, ident):
+        self.cancelled.append(ident)
+        self.planned.pop(ident, None)
+
+    def run_planned(self):
+        for ident in list(self.planned):
+            self.planned.pop(ident)[1]()
 
 
 class TestDecision(unittest.TestCase):
@@ -49,23 +72,54 @@ class TestDecision(unittest.TestCase):
 
 
 class TestBinding(unittest.TestCase):
-    def test_press_on_selected_row_clears_and_breaks(self):
+    def test_own_bindtag_after_the_widget(self):
+        tree = FakeTree()
+        tag = bind_deselect(tree)
+        self.assertEqual(tree.tags[:3], ('.t', tag, 'Treeview'))       # table <Double-1> runs first
+        bind_deselect(tree)
+        self.assertEqual(tree.tags.count(tag), 1)
+
+    def test_click_on_selected_row_deselects_after_the_delay(self):
         tree, cleared = FakeTree(sel=('a',)), []
         bind_deselect(tree, on_clear=lambda: cleared.append(1))
         self.assertEqual(tree.binds['<Button-1>'](NS(x=1, y=1, state=0)), 'break')
+        self.assertEqual(tree.sel, ('a',))                               # not yet
+        self.assertEqual([ms for ms, _f in tree.planned.values()], [DESELECT_DELAY_MS])
+        self.assertGreater(DESELECT_DELAY_MS, 500)                       # Tk double click time
+        tree.run_planned()
         self.assertEqual((tree.sel, cleared, tree.focused), ((), [1], True))
+
+    def test_double_click_on_selected_row_keeps_it(self):
+        """GUI-56: tab_heard/tab_config <Double-1> handlers need the selected row."""
+        tree = FakeTree(sel=('a',))
+        bind_deselect(tree)
+        seen = []
+        tree.binds['<Button-1>'](NS(x=1, y=1, state=0))                  # first press of the double click
+        seen.append(tree.selection())                                    # the table's own <Double-1>
+        tree.binds['<Double-1>'](NS(x=1, y=1, state=0))
+        tree.run_planned()
+        self.assertEqual(seen, [('a',)])
+        self.assertEqual(tree.sel, ('a',))
+        self.assertEqual(len(tree.cancelled), 1)
 
     def test_press_on_other_row_is_left_to_tk(self):
         tree = FakeTree(sel=('a',), row='b')
         bind_deselect(tree)
         self.assertIsNone(tree.binds['<Button-1>'](NS(x=1, y=1, state=0)))
-        self.assertEqual(tree.sel, ('a',))
+        self.assertEqual((tree.sel, tree.planned), (('a',), {}))
 
-    def test_escape(self):
+    def test_escape_at_once(self):
         tree = FakeTree(sel=('a',))
         bind_deselect(tree)
         tree.binds['<Escape>'](NS())
         self.assertEqual(tree.sel, ())
+
+    def test_destroy_cancels_a_planned_deselect(self):
+        tree = FakeTree(sel=('a',))
+        bind_deselect(tree)
+        tree.binds['<Button-1>'](NS(x=1, y=1, state=0))
+        tree.binds['widget<Destroy>'](NS())
+        self.assertEqual(tree.planned, {})
 
     def test_clear_without_selection(self):
         tree, cleared = FakeTree(), []
@@ -74,11 +128,11 @@ class TestBinding(unittest.TestCase):
 
 
 class TestSchemaFrame(unittest.TestCase):
-    def _fake(self, prev=None):
+    def _fake(self, prev=None, current=None, own=None):
         calls = {'filter': [], 'show': []}
         root = NS(set_mon_filter=lambda cfg: calls['filter'].append(cfg),
-                  mon_filter=NS(to_config=lambda: {'calls': ['OLD']}))
-        fake = NS(_mon_prev=prev, _gui_root=root, _view='view', _tr=lambda k: k,
+                  mon_filter=NS(to_config=lambda: current))
+        fake = NS(_mon_prev=prev, _mon_set=own, _gui_root=root, _view='view', _tr=lambda k: k,
                   _mon_btn=NS(configure=lambda **kw: calls.setdefault('btn', kw)),
                   _detail_var=NS(set=lambda v: calls.setdefault('detail', v)),
                   _hint_var=NS(set=lambda v: calls.setdefault('hint', v)),
@@ -87,13 +141,35 @@ class TestSchemaFrame(unittest.TestCase):
 
     def test_cleared_resets_path_and_restores_filter(self):
         from gui.schema.frame import SystemSchemaFrame
-        fake, calls = self._fake(prev={'calls': ['OLD']})
+        fake, calls = self._fake(prev={'calls': ['OLD']}, current={'calls': ['MD2XYZ']}, own={'calls': ['MD2XYZ']})
         SystemSchemaFrame._selection_cleared(fake)
         self.assertEqual(calls['show'], [None])
         self.assertEqual(calls['filter'], [{'calls': ['OLD']}])
         self.assertEqual((calls['detail'], calls['hint'], calls['btn']),
                          ('sy_select_hint', 'sy_monitor_reset', {'state': 'disabled'}))
         self.assertIsNone(fake._mon_prev)
+
+    def test_filter_changed_by_the_user_stays(self):
+        """GUI-56: the user edited the filter after 'monitor: only this station' - deselect keeps it."""
+        from gui.schema.frame import SystemSchemaFrame
+        fake, calls = self._fake(prev={'calls': ['OLD']}, current={'calls': ['MD3ABC']}, own={'calls': ['MD2XYZ']})
+        SystemSchemaFrame._selection_cleared(fake)
+        self.assertEqual(calls['filter'], [])
+        self.assertEqual(calls['hint'], '')
+        self.assertIsNone(fake._mon_prev)
+        self.assertIsNone(fake._mon_set)
+
+    def test_monitor_only_remembers_both_filters(self):
+        from gui.schema.frame import SystemSchemaFrame
+        state = {'cfg': {'enabled': False, 'calls': ''}}
+        root = NS(mon_filter=NS(to_config=lambda: dict(state['cfg'])),
+                  set_mon_filter=lambda cfg: state.update(cfg=cfg))
+        fake = NS(_mon_prev=None, _mon_set=None, _gui_root=root, _demo=False, _tr=lambda k: k,
+                  _conn=lambda: NS(call='MD2XYZ'), _hint_var=NS(set=lambda v: None))
+        SystemSchemaFrame._monitor_only(fake)
+        self.assertEqual(fake._mon_prev, {'enabled': False, 'calls': ''})
+        self.assertEqual(fake._mon_set, state['cfg'])
+        self.assertNotEqual(fake._mon_set, fake._mon_prev)
 
     def test_cleared_without_own_filter_leaves_the_monitor(self):
         from gui.schema.frame import SystemSchemaFrame

@@ -92,6 +92,7 @@ class SystemSchemaFrame(ttk.Frame):
         self._demo_t0 = time.time()
         self._selected = ''          # uid of the chosen connection
         self._mon_prev = None        # monitor filter before 'monitor: only this station' (GUI-50)
+        self._mon_set = None         # the filter the schema set; restored only while it is still this one
         self._conn_sig = None
         self._style_var = tk.BooleanVar(self, value=(style != 'dark'))
         tr = self._tr
@@ -241,10 +242,16 @@ class SystemSchemaFrame(ttk.Frame):
         if self._view is not None:
             self.canvas.show(self._view, None)
         prev, self._mon_prev = self._mon_prev, None
+        own, self._mon_set = self._mon_set, None
         root = self._gui_root
-        if prev is not None and hasattr(root, 'set_mon_filter'):
-            root.set_mon_filter(prev)
-            self._hint_var.set(self._tr('sy_monitor_reset'))
+        if prev is None or not hasattr(root, 'set_mon_filter'):
+            return
+        current = getattr(getattr(root, 'mon_filter', None), 'to_config', lambda: None)()
+        if current != own:              # the user changed the filter meanwhile: it is theirs now (GUI-56)
+            self._hint_var.set('')
+            return
+        root.set_mon_filter(prev)
+        self._hint_var.set(self._tr('sy_monitor_reset'))
 
     def _on_pick(self, kind: str, ident: str):
         if self._view is None:
@@ -270,4 +277,5 @@ class SystemSchemaFrame(ttk.Frame):
         if self._mon_prev is None:                # the filter of the user, before the first station filter
             self._mon_prev = root.mon_filter.to_config()
         root.set_mon_filter(only_call_config(root.mon_filter.to_config(), conn.call))
+        self._mon_set = root.mon_filter.to_config()
         self._hint_var.set(self._tr('sy_monitor_set'))
