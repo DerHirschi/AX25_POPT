@@ -9,7 +9,7 @@ form['mesh'] is a plain dict of what the widgets hold (strings and bools):
 """
 from ax25.ax25_ports.mesh.config import (
     MESH_LIMITS, DEFAULT_TCP_PORT, CONN_TCP, CONN_SERIAL, FIXED_PORT_PARAMS, PORT_TYPE,
-    MESHCORE_PORT_TYPE, MESHCORE_CFG_KEY, MESHCORE_TCP_PORT,
+    MESHCORE_PORT_TYPE, MESHCORE_CFG_KEY, MESHCORE_TCP_PORT, MESHCORE_FIXED_PORT_PARAMS,
     normalize_mesh_cfg, normalize_meshcore_cfg, validate_mesh_cfg, FLOAT_KEYS,
 )
 
@@ -22,6 +22,7 @@ TYPE_OF_KIND = {KIND: PORT_TYPE, KIND_MESHCORE: MESHCORE_PORT_TYPE}
 CFG_KEYS = {KIND: CFG_KEY, KIND_MESHCORE: MESHCORE_CFG_KEY}
 DEFAULT_PORTS = {KIND: DEFAULT_TCP_PORT, KIND_MESHCORE: MESHCORE_TCP_PORT}
 NORMALIZE = {KIND: normalize_mesh_cfg, KIND_MESHCORE: normalize_meshcore_cfg}
+FIXED_BY_KIND = {KIND: FIXED_PORT_PARAMS, KIND_MESHCORE: MESHCORE_FIXED_PORT_PARAMS}
 # keys a MeshCore port does not use (hidden in the view)
 MESHCORE_HIDDEN = ('ax25_portnum', 'hop_limit', 'bridge_converse', 'converse_channel', 'bridge_idle_logout')
 GROUPS = {'conn', 'param2', 'mesh', 'stations', 'colors'}
@@ -141,12 +142,13 @@ def apply_to_cfg(new: dict, form: dict, errors: list, kind: str = KIND) -> dict:
     errors[:] = [e for e in errors if e[0] != 'param2'] + mesh_errors
     new[CFG_KEYS.get(kind, CFG_KEY)] = mesh_cfg
     new['parm_PortParm'] = port_parm
-    new.update(FIXED_PORT_PARAMS)
+    new.update(FIXED_BY_KIND.get(kind, FIXED_PORT_PARAMS))
     return new
 
 
-def fixed_hint() -> str:
-    return ', '.join(f"{key.replace('parm_', '')} {FIXED_PORT_PARAMS[key]}" for key in ('parm_PacLen', 'parm_MaxFrame'))
+def fixed_hint(kind: str = KIND) -> str:
+    fixed = FIXED_BY_KIND.get(kind, FIXED_PORT_PARAMS)
+    return ', '.join(f"{key.replace('parm_', '')} {fixed[key]}" for key in ('parm_PacLen', 'parm_MaxFrame'))
 
 
 def status_values(port) -> tuple:

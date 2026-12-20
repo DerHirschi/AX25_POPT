@@ -1,13 +1,14 @@
 """
-Envelope of PoPT data in a mesh packet (backend neutral: Meshtastic, later MeshCore).
+Envelope of PoPT data in a mesh packet (backend neutral: Meshtastic and MeshCore).
 
     byte 0      MAGIC 0xF5 – never valid in UTF-8, so phone chat text is never taken for PoPT data
     byte 1      high nibble: version (1), low nibble: type
     byte 2..    body; for TYPE_AX25 the raw AX.25 frame (address, control, PID, info) without FCS
 
 The mesh has its own CRC; no X.25 FCS is added. Types 2..4 are reserved for the datagram transport
-(phase 3). A frame that does not fit into one mesh packet is refused (no fragmentation in phase 1):
-the port derives PacLen per frame from the digi count so that this does not happen for own frames.
+(phase 3). A frame that does not fit into one mesh packet is refused (no fragmentation in phase 1),
+counted and logged (throttled warning). PacLen of each backend is max_info_len(0, payload) or less, so own
+frames without digis always fit (config.FIXED_PORT_PARAMS, MESHCORE_FIXED_PORT_PARAMS).
 """
 MAGIC = 0xF5
 VERSION = 1

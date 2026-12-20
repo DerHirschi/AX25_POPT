@@ -116,7 +116,7 @@ class MeshSettingsView:
         frame.columnconfigure(0, weight=1)
         ttk.Label(frame, text=self._get('mesh_hint_legal'), wraplength=520, justify='left'
                   ).grid(row=0, column=0, sticky='w')
-        ttk.Label(frame, text=self._get('mesh_fixed_hint').format(mesh_model.fixed_hint()), wraplength=520,
+        ttk.Label(frame, text=self._get('mesh_fixed_hint').format(mesh_model.fixed_hint(self._tab._kind())), wraplength=520,
                   justify='left').grid(row=1, column=0, sticky='w', pady=(2, 0))
         row = 2
         ok, _reason = library_available() if not self._hidden else (True, '')

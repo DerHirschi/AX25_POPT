@@ -9,6 +9,8 @@ Nothing is hard coded: no host, device path or node id has a default. normalize_
 and clamps to the allowed ranges; validate_mesh_cfg() reports out-of-range values for the GUI.
 Channel keys (PSKs) are never stored in PoPT: the device holds them.
 """
+from ax25.ax25_ports.mesh.codec import max_info_len
+
 PORT_TYPE = 'MESHTASTIC'
 DEFAULT_TCP_PORT = 4403         # meshtastic API port of a WiFi/ethernet node
 
@@ -16,6 +18,7 @@ DEFAULT_TCP_PORT = 4403         # meshtastic API port of a WiFi/ethernet node
 MESHCORE_PORT_TYPE = 'MESHCORE'
 MESHCORE_CFG_KEY = 'parm_meshcore'
 MESHCORE_TCP_PORT = 5000
+MESHCORE_MAX_PAYLOAD = 165 - 1  # CMD_SEND_CHANNEL_DATA payload minus 1 sequence byte (see meshcore_driver.py)
 
 # placeholder of a sender without node id (MeshCore channel datagrams, anonymous channel text):
 # never mapped to a callsign, never in bridge_nodes
@@ -40,8 +43,9 @@ BROADCAST_NUM = 0xFFFFFFFF
 MODE_UI = 'ui'                  # phase 1: UI/unproto only, connected frames are refused
 MODES = (MODE_UI,)
 
-# AX.25 parameters of a mesh port (no KISS, one frame per mesh packet). PacLen is the upper limit of the
-# info field; the codec derives the real limit per frame from the digi count.
+# AX.25 parameters of a mesh port (no KISS, one frame per mesh packet). PacLen is the info field that fits
+# one mesh packet without digis (codec.max_info_len); a longer frame (or one with digis) is refused at TX
+# with a warning and counted (tx_too_long). Meshtastic: 233 byte payload -> 215, PacLen 180 keeps headroom.
 FIXED_PORT_PARAMS = dict(
     parm_PacLen=180,
     parm_MaxFrame=1,
@@ -52,6 +56,8 @@ FIXED_PORT_PARAMS = dict(
     parm_axip_Multicast=False,
     parm_kiss_multi_master=-1,
 )
+# MeshCore: 164 byte envelope -> 146 byte info without digis (R18 S4)
+MESHCORE_FIXED_PORT_PARAMS = dict(FIXED_PORT_PARAMS, parm_PacLen=max_info_len(0, MESHCORE_MAX_PAYLOAD))
 
 # key: (default, min, max)
 MESH_LIMITS = dict(

@@ -84,6 +84,8 @@ class TestMeshModel(unittest.TestCase):
         self.assertEqual(new['parm_PortParm'], ('192.0.2.12', 5000))
         self.assertEqual(new['parm_meshcore']['channel_index'], 2)
         self.assertFalse(new['parm_meshcore']['bridge_converse'])
+        self.assertEqual(new['parm_PacLen'], 146)                             # R18 S4
+        self.assertEqual(mesh_model.fixed_hint('meshcore'), 'PacLen 146, MaxFrame 1')
         self.assertEqual(new['parm_meshtastic'], cfg['parm_meshtastic'])   # other backend untouched
         again = model.form_from_cfg(new, 'linux', STATIONS)['mesh']
         self.assertEqual(again['channel_index'], '2')

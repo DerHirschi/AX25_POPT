@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.mesh import codec, meshcore_proto as mp
-from ax25.ax25_ports.mesh.config import FIXED_PORT_PARAMS
+from ax25.ax25_ports.mesh.config import MESHCORE_FIXED_PORT_PARAMS, MESHCORE_MAX_PAYLOAD
 from ax25.ax25_ports.mesh.meshcore_driver import MeshCoreDriver, UNKNOWN_NODE, node_of_name
 from ax25.ax25_ports.mesh.text_bridge import MeshChatLog
 from cfg.popt_config import POPT_CFG
@@ -74,8 +74,9 @@ class TestMeshCorePort(MeshCorePortCase):
         status = port.mesh_status()
         self.assertEqual((status['backend'], status['my_id']), ('MeshCore', node_of_name('MD1ABC node')))
         cfg = POPT_CFG.get_port_CFG_fm_id(PORT_ID)
-        for key, value in FIXED_PORT_PARAMS.items():
+        for key, value in MESHCORE_FIXED_PORT_PARAMS.items():
             self.assertEqual(cfg[key], value)
+        self.assertEqual(cfg['parm_PacLen'], 146)
 
     def test_serial_target(self):
         self.make_port(mesh=dict(conn='serial'), parm=('/dev/ttyFAKE0', 0))
@@ -99,6 +100,20 @@ class TestMeshCorePort(MeshCorePortCase):
         frame = AX25Frame()
         frame.decode_ax25frame(codec.classify(data[1:])[2])
         self.assertEqual(frame.from_call.call_str, OWN)
+
+    def test_paclen_fits_one_packet(self):
+        """ R18 S4 / N4: a UI frame with PacLen info bytes fits one MeshCore datagram, one more does not. """
+        self.assertEqual(MESHCORE_MAX_PAYLOAD, mp.MAX_CHANNEL_DATA - 1)
+        port = self.connected_port()
+        paclen = MESHCORE_FIXED_PORT_PARAMS['parm_PacLen']
+        self.assertTrue(port.send_UI_frame(OWN, 'BEACON', b'x' * paclen))
+        port._tx_handler()
+        self.assertTrue(wait_for(lambda: self.fake.sent))
+        self.assertEqual(len(self.fake.sent[0][3]), mp.MAX_CHANNEL_DATA)
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertTrue(port.send_UI_frame(OWN, 'BEACON', b'x' * (paclen + 1)))
+            port._tx_handler()
+        self.assertEqual(port.mesh_status()['tx_too_long'], 1)
 
     def test_too_long_refused(self):
         port = self.connected_port()

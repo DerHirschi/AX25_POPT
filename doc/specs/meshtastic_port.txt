@@ -74,8 +74,11 @@ Dateien
   bridge_idle_logout 1800 s    60..86400     Converse-Abmeldung bei Leerlauf
   bridge_nodes       {}                      {'!0000abcd': 'MD1ABC'}, max. 256
 
-  Feste AX.25-Werte (in POPT_CFG erzwungen): PacLen 180, MaxFrame 1,
-  KISS aus. Nichts ist hart kodiert (kein Host, kein Gerätepfad, keine
+  Feste AX.25-Werte (in POPT_CFG erzwungen): PacLen 180 (Meshtastic) bzw.
+  146 (MeshCore), MaxFrame 1, KISS aus. PacLen ist höchstens die Info-Länge,
+  die ohne Digis in ein Mesh-Paket passt (codec.max_info_len). Längere Frames
+  oder solche mit Digis, die nicht passen, werden beim Senden abgewiesen,
+  gezählt (tx_too_long) und gedrosselt gewarnt; nie zerlegt. Nichts ist hart kodiert (kein Host, kein Gerätepfad, keine
   Node-ID). Kanal-Schlüssel (PSK) speichert PoPT nie; das Gerät hält sie.
 
 
@@ -195,8 +198,10 @@ Dateien
   AX.25        Kanal-Datagramm (0x3E/0x1B) auf 'channel_index',
                data_type 0xFF50, 1 Folgebyte vor der Hülle (die Firmware
                verwirft gleiche Pakete). Nutzlast max. 165 B, also Hülle
-               max. 164 B. Datagramme haben keinen Absender: Knoten
-               '!00000000', der Absender steht im AX.25-Frame.
+               max. 164 B, PacLen 146. Datagramme haben keinen Absender:
+               Knoten '!00000000'. Er wird nie einem Rufzeichen
+               zugeordnet (auch nicht für die Textbrücke); der Absender
+               steht nur im AX.25-Frame.
   Text         Kanal-Text (0x03 / 0x08, 0x11) auf 'channel_index'. Die
                Firmware setzt "<Knotenname>: " davor und kürzt auf 160 B;
                PoPT sendet daher Stücke zu max. 126 B. Empfangene Absender-

@@ -13,14 +13,13 @@ Mapping:
 """
 from ax25.ax25_ports.ax25Port_Mesh import MeshPortBase
 from ax25.ax25_ports.mesh import meshcore_proto
-from ax25.ax25_ports.mesh.codec import HEADER_LEN
 from ax25.ax25_ports.mesh.config import (
-    FIXED_PORT_PARAMS, PORTNUM_PRIVATE, PORTNUM_TEXT, MESHCORE_PORT_TYPE as PORT_TYPE, MESHCORE_CFG_KEY as CFG_KEY,
-    MESHCORE_TCP_PORT as DEFAULT_TCP_PORT, normalize_meshcore_cfg, link_target,
+    MESHCORE_FIXED_PORT_PARAMS, PORTNUM_PRIVATE, PORTNUM_TEXT, MESHCORE_PORT_TYPE as PORT_TYPE,
+    MESHCORE_CFG_KEY as CFG_KEY, MESHCORE_MAX_PAYLOAD as MAX_PAYLOAD, MESHCORE_TCP_PORT as DEFAULT_TCP_PORT,
+    normalize_meshcore_cfg, link_target,
 )
 from ax25.ax25_ports.mesh.meshcore_driver import MeshCoreDriver
 
-MAX_PAYLOAD = meshcore_proto.MAX_CHANNEL_DATA - 1          # 1 byte sequence number
 # whole channel text is 160 bytes incl. the firmware's "<node name>: " prefix (name up to 32 bytes)
 TEXT_CHUNK = meshcore_proto.MAX_CHANNEL_TEXT - meshcore_proto.MAX_NAME - 2
 
@@ -31,7 +30,7 @@ class MeshCorePort(MeshPortBase):
     cfg_key = CFG_KEY
     max_payload = MAX_PAYLOAD
     text_chunk = TEXT_CHUNK
-    fixed_port_params = FIXED_PORT_PARAMS
+    fixed_port_params = MESHCORE_FIXED_PORT_PARAMS
 
     def _normalize_cfg(self, cfg) -> dict:
         return normalize_meshcore_cfg(cfg)
@@ -57,5 +56,3 @@ class MeshCorePort(MeshPortBase):
     def _text_portnum(self) -> int:
         return PORTNUM_TEXT
 
-
-assert MAX_PAYLOAD > HEADER_LEN + 2 * 7 + 2
