@@ -352,6 +352,10 @@ Fixes:
   Pakete, die schon durch das APRS-IS gelaufen sind (q-Konstrukt wie qAR/qAO/qAC im Pfad), gehen nicht noch
   einmal ins IS; die Erkennung schlug bisher immer fehl. Dasselbe Paket direkt und über einen Digi gehört
   zählt als ein Paket (Duplikat-Prüfung ohne Pfad) und geht nur einmal ins IS.
+- Statistikfenster: Absturz behoben, wenn ein gestapeltes Diagramm nur Nullen zeigen sollte (ValueError in
+  panels.py). Auch fehlende, ungültige (NaN/unendlich) oder unpassende Werte bringen kein Diagramm, keine
+  Kachel und keine Tabelle mehr zum Absturz; ein Diagramm, das trotzdem scheitert, bleibt leer, das Fenster
+  läuft weiter.
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
