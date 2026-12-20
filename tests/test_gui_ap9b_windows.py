@@ -10,6 +10,9 @@ from gui.guiMain import guiMain_ToplevelManager as tlm
 from gui.guiToplevelBase import PoPTToplevel
 
 
+MAX_FRAME = (8, 48)      # GUI-81: left border, border + title bar of a window manager frame
+
+
 def _tk_root():
     try:
         root = tk.Tk()
@@ -34,6 +37,15 @@ class _Case(unittest.TestCase):
         size, x, y = win.geometry().split('+')[0], *win.geometry().split('+')[1:]
         return size, int(x), int(y)
 
+    def assert_offset(self, x, y, offset):
+        """ Position of the window relative to the main window. GUI-81: under labwc/Xwayland (Raspberry Pi OS
+        Trixie) the compositor puts the frame at the requested place, but Tk reads back the client area,
+        i.e. one border + title bar further (seen: +1, +27). So a shift of at most a frame is allowed;
+        the size stays exact. Nothing is stored from it (main window: size only), so it cannot creep. """
+        dx, dy = x - self.tk_root.winfo_x() - offset[0], y - self.tk_root.winfo_y() - offset[1]
+        self.assertTrue(0 <= dx <= MAX_FRAME[0] and 0 <= dy <= MAX_FRAME[1],
+                        f'offset {offset} +({dx}, {dy}) more than a window frame')
+
     def check_slot(self, key, cls, size, offset):
         self.tm.open_settings_window(key)
         win = self.tm.settings_win
@@ -42,7 +54,7 @@ class _Case(unittest.TestCase):
         self.assertEqual(win.resizable(), (False, False))
         got_size, x, y = self.geometry(win)
         self.assertEqual(got_size, size)
-        self.assertEqual((x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), offset)
+        self.assert_offset(x, y, offset)
         self.tm.open_settings_window(key)                       # second open: same window
         self.assertIs(self.tm.settings_win, win)
         win.destroy_win()
@@ -84,7 +96,8 @@ class TestGroupC(_Case):
         self.assertIsInstance(win, DualPort_Monitor)
         self.assertIsInstance(win, PoPTToplevel)
         size, x, y = self.geometry(win)
-        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('1250x700', 0, 0))
+        self.assertEqual(size, '1250x700')
+        self.assert_offset(x, y, (0, 0))
         self.tm.open_window('dualPort_monitor')                   # second open: same window
         self.assertIs(self.tm.dualPortMon_win, win)
         win._close()                                              # old close name still works
@@ -127,7 +140,8 @@ class TestGroupE(_Case):
         self.assertIsInstance(win, NewConnWin)
         self.assertIsInstance(win, PoPTToplevel)
         size, x, y = self.geometry(win)
-        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('640x220', 0, 0))
+        self.assertEqual(size, '640x220')
+        self.assert_offset(x, y, (0, 0))
         self.assertEqual(win.resizable(), (True, True))
         self.assertIs(self.open(), win)                            # second open: same window
         for close in (lambda w: w._destroy_new_conn_win(),          # cancel button / Escape
