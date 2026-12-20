@@ -165,10 +165,10 @@ class TestLogFileEncoding(unittest.TestCase):
             path = os.path.join(tmp, 'bbs_test.log')
             h = logging.FileHandler(path, mode='a', encoding=lc.fileHandler_bbs.encoding)
             h.setFormatter(logging.Formatter('%(message)s'))
-            h.emit(_record(msg='Тема: привет DL1ABC'))
+            h.emit(_record(msg='Тема: привет MD1ABC'))
             h.close()
             with open(path, encoding='utf-8') as f:
-                self.assertEqual(f.read().strip(), 'Тема: привет DL1ABC')
+                self.assertEqual(f.read().strip(), 'Тема: привет MD1ABC')
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
