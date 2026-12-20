@@ -10,6 +10,14 @@ Neu:
   Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
   Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
 Fixes:
+- AX.25 L2: Nach einem REJ (z. B. weil die Gegenstelle ein Frame doppelt geschickt hat) hielt PoPT eigene neue
+  Daten bis zum Ablauf von T1 zurück (Poll, Warten auf Final). Jetzt gehen sie wie bei TNN sofort raus.
+  Im NET/ROM-Live-Test kam das L3RTT-Echo dadurch 9-13 s zu spät. Betrifft alle Ports, auch Funk.
+- AX.25 L2: Daten blieben liegen, wenn vom letzten Wiederholungsversuch noch ein Zähler übrig war, obwohl nichts
+  unbestätigt ausstand. Sie gingen erst nach dem nächsten RR/Poll der Gegenstelle raus.
+- AXIP: T1 ist jetzt mindestens 1,5 s und folgt der gemessenen Laufzeit, wenn diese länger ist. Das automatische
+  T2 ist auf 0,2 s begrenzt. Vorher konnte T1 auf 150 ms fallen, und jedes Frame ging bis zu 6-mal raus. Mit der
+  Vorgabe 1200 Bd wartete jede Quittung 1-1,6 s. Ein manuell gesetztes T2 bleibt. Funkports bleiben unverändert.
 - KISS-TCP/KISS seriell/AGWPE: Kamen zwei Frames in einem TCP-Paket an, wurden sie zu einem
   verschmolzen; ein auf zwei Pakete verteiltes Frame ging verloren. Der Datenstrom wird jetzt
   sauber in Frames zerlegt. KISS seriell liest nicht mehr Byte für Byte.
