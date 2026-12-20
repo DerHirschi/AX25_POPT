@@ -47,6 +47,13 @@ Neu:
   Historie nur die letzten 500 Einträge aus popt_cfg.popt.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
+- Konfiguration: Grundlage, um große Laufzeitdaten (APRS-Knoten, Verbindungs-Historie) aus
+  popt_cfg.popt in eigene Dateien auszulagern (Autosave V2, Schritt 1). Noch zieht nichts um;
+  beim Umzug wird vorher ein Backup angelegt, alte Konfigurationen laden weiter.
+- Konfiguration: Datenbank-Art und Zugangsdaten stehen jetzt in der Konfiguration (Schlüssel
+  db_cfg) statt fest im Code. Beim ersten Start werden die bisherigen Werte übernommen, PoPT
+  startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
+  für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
 Fixes:
 - Datenschutz: Maskierte Adressen (host-…) in Logs, Statistik und Routing-Debug-Paket nutzen jetzt einen
   geheimen Schlüssel je Installation (data/host_mask.key, wird beim ersten Start angelegt). Die alte Maske

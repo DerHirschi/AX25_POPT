@@ -3,9 +3,10 @@ Tk-free model of the settings tab "1-Wire" (K7, gui/settings/gui1WireSettings.py
 
 1wire_cfg = {'sensor_cfg': {'$1wire-<n>': {'device_path', 'device_value', 'StringVar'}},
              'loop_timer': seconds}
-The text variables $1wire-<n> are used in texts (cli/StringVARS.py); fnc/one_wire_fnc.oneWire_task
-writes the measured value into device_value at runtime (in place). This tab only changes which
-sensor belongs to which variable and the read interval.
+The text variables $1wire-<n> are used in texts (cli/StringVARS.py); the measured values are
+kept in memory by fnc/one_wire_fnc (W1, DEV-Plan-Automation), not in the config. device_value
+stays in the config only for old files. This tab only changes which sensor belongs to which
+variable and the read interval; the readings are shown, not stored.
 
     readings = {device path: value str or None}     # read in a worker thread, no Tk
     sensors = merge_sensors(sensor_cfg, readings, max_sensors)
@@ -53,9 +54,6 @@ def merge_sensors(sensor_cfg: dict, readings: dict, max_sensors: int = 0) -> dic
         cfg['StringVar'] = var
         sensors[var] = cfg
         known.add(path)
-    for var, cfg in sensors.items():
-        if cfg.get('device_path') in readings and readings[cfg['device_path']] is not None:
-            cfg['device_value'] = readings[cfg['device_path']]
     return dict(sorted(sensors.items(), key=lambda item: (_var_number(item[0]), item[0])))
 
 
