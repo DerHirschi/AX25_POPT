@@ -169,10 +169,17 @@ Neu:
 - Statistikfenster: neuer Bereich „Mesh (Meshtastic)“ für Meshtastic- und MeshCore-Ports: Zähler seit Start je
   Port (Textnachrichten, AX.25 empfangen/gesendet, verworfen, abgelehnt) und die gehörten Knoten. Den Verlauf je
   Stunde (Nachrichten, verschiedene Knoten) gibt es, sobald der Mesh-Port Stundenzähler führt.
+- Statistikfenster: neuer Bereich „Dateiübertragung“: Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP,
+  DIDADIT …) und Richtung, fertig/abgebrochen/Fehler, Bytes, je Stunde und seit Start, dazu die Gründe für
+  Abbrüche und Ablehnungen. Keine Dateinamen. Zählt, sobald die Dateiübertragung ihr Ende meldet.
+- Statistikfenster: neuer Bereich „TNC-Emulator“ für TNC2-EMU-Ports: Client verbunden, Modus, belegte Kanäle,
+  Frames und Bytes zum/vom Client, verworfene und abgewiesene. Verlauf je Stunde, sobald der Port Stundenzähler
+  führt. Nichts vom Client selbst (keine Adresse).
 - Statistikfenster: neuer Bereich „Portgruppen“. „Ports der Gruppe“ zeigt je Port, wie viel er empfangen hat,
   was er zuerst hatte, Doppel, Echos und was nur dieser Port gehört hat (lohnt sich die Antenne?). „Gehört auf“
   zeigt je Station, auf welchem Port sie wie oft und wann zuletzt gehört wurde und über welchen Port PoPT ihr
-  sendet. Nur Stand jetzt (seit Start bzw. 24 h), kein Verlauf. Summenzeilen der Tabellen sind übersetzt.
+  sendet. Die Ansicht „Verlauf je Port“ zeigt je Stunde (48 h), wie viel jeder Port empfangen, zuerst und
+  allein gehört hat. Summenzeilen der Tabellen sind übersetzt.
 - Statistik-Hub (für Entwickler): hub.lookup() liefert wie cached() das letzte Ergebnis und dazu, ob noch ein
   Rückruf kommt; Fenster brauchen dann keine Fristen für ausstehende Aufträge.
 - Die übrigen Diagrammfenster (alter APRS-Wetterplot, Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
