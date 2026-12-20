@@ -131,8 +131,9 @@ class Main_CFG:
             # -- Beacon
             'beacon_tasks': [],
             ##########################
-            # -- Dual Port
+            # -- Dual Port (old key, kept for older versions) / port group (DEV-AX25, N35)
             'dualPort_cfg': {},
+            'portGroup_cfg': {},
             ##########################
             # -- DIGI
             'digi_cfg': {},
@@ -860,6 +861,24 @@ class Main_CFG:
         self._config['dualPort_cfg'] = dict(cfg)
 
     #################################################
+    # Port group (before: Dual-Port)
+    def get_portGroup_CFG(self):
+        return copy.deepcopy(dict(self._config.get('portGroup_cfg', {})))
+
+    @_locked
+    def set_portGroup_CFG(self, cfg: dict):
+        """ Also writes the old 'dualPort_cfg' from it, so an older PoPT version runs the same groups """
+        from ax25.ax25_ports.port_group import dualport_cfg_from_portgroup, normalize_group_cfg
+        groups = {}
+        for prim, conf in dict(cfg).items():
+            try:
+                groups[int(prim)] = normalize_group_cfg(conf)
+            except (TypeError, ValueError) as ex:
+                logger.warning(f"Main CFG: port group {prim!r} skipped: {ex!r}")
+        self._config['portGroup_cfg'] = groups
+        self._config['dualPort_cfg'] = dualport_cfg_from_portgroup(groups)
+
+    #################################################
     # DIGI
     def get_digi_CFG(self):
         return dict(self._config.get('digi_cfg', {}))
@@ -1034,6 +1053,10 @@ class Main_CFG:
         if port_id not in self._config.get('port_cfgs', {}):
             return False
         del self._config['port_cfgs'][port_id]
+        if self._config.get('portGroup_cfg'):
+            # the port leaves its port group (review R16 M2)
+            from ax25.ax25_ports.port_group import remove_port_from_groups
+            self.set_portGroup_CFG(remove_port_from_groups(self._config['portGroup_cfg'], port_id))
         return True
 
     ###########################################

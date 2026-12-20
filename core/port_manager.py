@@ -4,6 +4,8 @@ import time
 
 from ax25.ax25Error import AX25DeviceFAIL
 from ax25.ax25_ports import AX25DeviceTAB
+# port groups are set from the GUI thread, the reinit threads, closing ports and the start: one at a time
+from ax25.ax25_ports.port_group import GROUP_CHANGE_LOCK as _PORT_GROUP_LOCK
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
@@ -99,6 +101,8 @@ class PortManager:
         if hasattr(self._popt_handler, 'api'):
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_init', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Port {port_id} Typ: {new_cfg.get('parm_PortTyp', '')} erfolgreich initialisiert.")
+        # port group: the new port object joins its group again (review R16 M1)
+        self._regroup()
         return True
 
     def reinit_port(self, port_id: int):
@@ -179,11 +183,14 @@ class PortManager:
             if port_id in list(self.ax25_ports.keys()):
                 del self.ax25_ports[port_id]
             # del port
+            # port group: the others go on as a group without this port (review R16 M1)
+            self._regroup()
         # self.sysmsg_to_gui(get_strTab('port_closed', POPT_CFG.get_guiCFG_language()).format(port_id))
         #self.sysmsg_to_gui('Info: Port {} erfolgreich geschlossen.'.format(port_id))
         logger.info(f'PortManager: port {port_id} closed ({round(time.monotonic() - t_start, 1)} s)')
 
     def close_all_ports(self):
+        self._port_groups_ready = False     # shutdown: no regrouping while the ports close
         for k in list(self.ax25_ports.keys()):
             self._popt_handler.api.sysmsg_to_gui(f"Closing Port {k}")
             self.close_port(k)
@@ -283,34 +290,90 @@ class PortManager:
     # =================================
     # Dual Port
     def set_dualPort_fm_cfg(self):
-        dualPort_cfg = POPT_CFG.get_dualPort_CFG()
-        # print(f"dualPort CFG: {dualPort_cfg}")
-        for port_id in self.ax25_ports.keys():
-            self.ax25_ports[port_id].reset_dualPort()
-        for k in dualPort_cfg.keys():
-            cfg = dualPort_cfg.get(k, {})
-            if cfg:
-                prim_port_id = cfg.get('primary_port_id', -1)
-                sec_port_id = cfg.get('secondary_port_id', -1)
-                if not any((
-                    bool(prim_port_id == -1),
-                    bool(sec_port_id == -1),
-                    bool(sec_port_id == prim_port_id),
-                    bool(prim_port_id not in self.ax25_ports.keys()),
-                    bool(sec_port_id not in self.ax25_ports.keys()),
-                )):
-                    self._set_dualPort_PH(cfg)
+        """ Old name (settings window): port groups from the config """
+        return self.set_portGroup_fm_cfg()
 
-    def _set_dualPort_PH(self, conf: dict):
-        if not conf:
-            return False
-        primary_port = self.ax25_ports.get(conf.get('primary_port_id', -1), None)
-        secondary_port = self.ax25_ports.get(conf.get('secondary_port_id', -1), None)
-        if not hasattr(secondary_port, 'set_dualPort'):
-            return False
-        if hasattr(primary_port, 'set_dualPort'):
-            return primary_port.set_dualPort(conf, secondary_port)
-        return False
+    def set_portGroup_fm_cfg(self):
+        """
+        Port groups (before: Dual-Port, DEV-AX25 D1, N35) from POPT_CFG 'portGroup_cfg'. Checked here in
+        the core: only running radio ports, each port in one group only, >= 2 members. An invalid group
+        is logged and its ports work alone; a member that does not run is left out, the others stay a
+        group with the TX lock (review R16 M2). Called again after a port init/close (M1). A group that
+        is already active keeps its PortGroup: TX lock state and statistics stay (S1).
+        Never raises: the start must not stop here (S7).
+        """
+        try:
+            with _PORT_GROUP_LOCK:
+                groups = self._set_port_groups()
+        except Exception as ex:
+            logger.error(f"PortManager: port groups not set: {ex!r}", exc_info=True)
+            return {}
+        self._port_groups_ready = True
+        return groups
+
+    def _set_port_groups(self) -> dict:
+        from ax25.ax25_ports.port_group import PortGroup, validate_groups
+        all_ports = dict(self.ax25_ports)
+        running = {port_id: port for port_id, port in all_ports.items()
+                   if port and (not hasattr(port, '_group_port_running') or port._group_port_running())}
+        port_types = {port_id: getattr(port, 'port_typ', '') for port_id, port in running.items()}
+        warnings = []
+        groups, errors = validate_groups(POPT_CFG.get_portGroup_CFG(), port_types, warnings)
+        for warning in warnings:
+            logger.warning(f"PortManager: {warning}")
+        for error in errors:
+            logger.warning(f"PortManager: {error} - group not active, its ports work alone")
+        in_use = {}
+        for port in all_ports.values():
+            group = getattr(port, 'port_group', None)
+            if group is not None:
+                in_use.setdefault(getattr(group, 'cfg_primary', group.primary), group)
+        active, grouped = {}, set()
+        for key, cfg in groups.items():
+            ports = {port_id: running[port_id] for port_id in cfg['members']}
+            group = in_use.get(key)
+            if group is not None and group.primary != cfg['primary'] and group.primary in ports:
+                stand_in = ports[group.primary]
+                links = len(getattr(stand_in, 'connections', {}) or {}) + \
+                    len(getattr(stand_in, '_digi_connections', {}) or {})
+                if links:
+                    # the configured primary is back, but links run on the stand-in: they would get a
+                    # DM from the new primary. The stand-in stays primary and hands back when it has
+                    # no links any more (AX25Port._group_hand_back, review R17 S-B)
+                    cfg = dict(cfg, primary=group.primary,
+                               members=[group.primary] + [p for p in cfg['members'] if p != group.primary])
+                    logger.info(f"PortManager: port group {key}: port {cfg['cfg_primary']} is back, port "
+                                f"{group.primary} stays primary while it has {links} link(s)")
+            primary = ports[cfg['primary']]
+            if group is None:
+                group = PortGroup(cfg)
+            else:
+                group.update_cfg(cfg)
+            if not hasattr(primary, 'set_portGroup') or not primary.set_portGroup(group, ports):
+                logger.warning(f"PortManager: port group {key} could not be set")
+                continue
+            grouped.update(ports)
+            active[key] = cfg
+            logger.info(f"PortManager: port group {key} active, ports {cfg['members']}, "
+                        f"primary {cfg['primary']}, TX {cfg['tx_mode']}")
+        for port_id, port in all_ports.items():
+            if port_id not in grouped and getattr(port, 'port_group', None) is not None:
+                port._leave_group()
+        return active
+
+    def _regroup(self):
+        """ After a port init/close at runtime: groups again from the running ports (review R16 M1) """
+        if getattr(self, '_port_groups_ready', False):
+            self.set_portGroup_fm_cfg()
+
+    def get_port_groups(self) -> dict:
+        """ {primary port id: PortGroup} of the active port groups (read: snapshot(), station_rows()) """
+        ret = {}
+        for port_id, port in dict(self.ax25_ports).items():
+            group = getattr(port, 'port_group', None)
+            if group is not None and group.primary == port_id:
+                ret[port_id] = group
+        return ret
 
     def get_all_dualPorts_primary(self):
         # Get all Primary Dual Ports
@@ -334,7 +397,16 @@ class PortManager:
     def rx_echo_input(self, ax_frame, receiving_port_id):
         """Opt by Grok3-AI"""
         from_call = ax_frame.from_call.call_str
+        group = getattr(getattr(self, 'ax25_ports', {}).get(receiving_port_id), 'port_group', None)
+        same_group = set(group.members) if group is not None else set()
         for target_port_id in self.rx_echo.keys():
+            if target_port_id in same_group:
+                # one channel: the group would send its own frames again (§2.7, review R16 S8)
+                if receiving_port_id in self.rx_echo[target_port_id].rx_ports:
+                    log_throttled(logger, logging.WARNING, ('rx_echo_group', receiving_port_id, target_port_id),
+                                  f"PortManager: RX-Echo {receiving_port_id} -> {target_port_id} is off: "
+                                  f"both ports are in one port group")
+                continue
             if target_port_id != receiving_port_id:
                 rx_echo_var = self.rx_echo[target_port_id]
                 if receiving_port_id in rx_echo_var.rx_ports:

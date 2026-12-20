@@ -15,6 +15,16 @@ Neu:
   Starts und beendet sich; PoPT vorher stoppen.
 - Ohne GUI (--nogui): alle 15 Minuten eine Statuszeile im Log (Laufzeit, Ports laufend/eingerichtet,
   Verbindungen, Threads, Speicher). Abstand mit --heartbeat MIN, 0 = aus.
+- Portgruppe: Auswahl des Sendeports je Station. Eine Verbindung wechselt den Sendeport nicht mehr mitten in
+  einer Übertragung (erst wenn nichts mehr offen ist und 10 s nichts gesendet wurde). „Last-RX“ wechselt erst,
+  wenn ein anderer Port die Station zweimal hintereinander zuerst hörte. Maßgeblich ist bei Digi-Pfaden der
+  nächste Digi, nicht das Ziel. Ein Port, der nur empfangen darf (z. B. SDR), sendet nie. Neu vorbereitet
+  (Fenster folgt): Modus „am häufigsten gehört“ und fester Sendeport je Station.
+- Portgruppe (bisher Dual-Port): Es sendet immer nur ein Port der Gruppe. Will ein anderer Port der Gruppe
+  senden, während einer auf Sendung ist, wartet er die geschätzte Sendezeit (TXD, Länge, Baud, Tail) plus
+  150 ms ab; seine Frames gehen danach in der richtigen Reihenfolge raus. Die Sperre ist fest eingebaut.
+  Die Einstellungen werden beim ersten Start einmal übernommen (neuer Konfig-Schlüssel, alte Versionen
+  lesen die Datei weiter). Gruppen mit mehr als zwei Ports und das neue Fenster folgen.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
@@ -88,6 +98,27 @@ Fixes:
   den letzten Zustand.
 - GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
   beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
+- Portgruppe: Fielen zwei Ports einer Gruppe gleichzeitig aus (z. B. derselbe TNC-Rechner), konnten beide
+  Port-Threads für immer hängen bleiben. Das Speichern der Gruppen wartet nicht mehr auf einen Port, dessen
+  Senden hängt. Kommt der eigentliche Primärport zurück, während über den Ersatz-Port noch Verbindungen laufen,
+  übernimmt er erst, wenn diese beendet sind (vorher brach er sie mit DM ab).
+- Portgruppe: Das alte Dual-Port-Fenster überschreibt beim Speichern keine Gruppe mehr, die es nicht darstellen
+  kann (mehr als 2 Ports, nur Empfang, feste Sendeports je Station). RX-Echo leitet doppelt gehörte und eigene
+  Frames nicht mehr weiter, und eine RX-Echo-Regel zwischen Ports derselben Gruppe ist abgeschaltet (Warnung im
+  Log). Grenze der Sendesperre: Sie rechnet mit der geschätzten Sendezeit (Baudrate, TXD, Tail). Ein TNC, der
+  wegen Kanalbelegung später tastet, ist nur durch die Schutzzeit (Vorgabe 150 ms, bis 2 s) abgedeckt.
+- Portgruppe: Nach dem Neustart oder Schließen eines Mitgliedsports (z. B. beim Speichern der Port-Einstellungen)
+  zerfiel die Gruppe, und die Ports konnten gleichzeitig senden. Jetzt bleiben die übrigen Ports eine Gruppe,
+  der neu gestartete Port kommt wieder dazu, und die Sendesperre bleibt dabei erhalten. Läuft ein Mitglied
+  nicht, arbeiten die anderen als Gruppe weiter; fehlt der Primärport, übernimmt der nächste sendefähige
+  Port. Eine kaputte Gruppen-Einstellung hält den Start nicht mehr an. Ein gelöschter Port wird aus seiner
+  Gruppe entfernt.
+- Portgruppe (bisher Dual-Port): Hörten beide Ports dasselbe Frame, zählte die MH-Liste Pakete und Bytes doppelt
+  und zeigte als Port den, der es SPÄTER brachte (Auto-TX „Last-RX“ wählte so den langsameren Empfänger).
+  Die zweite Kopie zählt jetzt nur noch in der Port-Statistik.
+- Portgruppe (bisher Dual-Port): Frames, die nur ein anderer Port der Gruppe empfing, wurden im Thread dieses
+  Ports verarbeitet, gleichzeitig mit dem Primärport an derselben Verbindung. Jetzt verarbeitet nur noch der
+  Primärport (seltene Zählerfehler/REJ bei gleichzeitigem Empfang auf beiden Ports).
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
