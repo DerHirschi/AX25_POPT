@@ -7,6 +7,7 @@ from cfg import constant
 from cfg.constant import MYSQL, SQL_TIME_FORMAT
 from fnc.sql_fnc import search_sql_injections
 from fnc.str_fnc import convert_str_to_datetime
+from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
 from sql_db.db_conn_hist import ConnHistDBMixin
@@ -47,7 +48,7 @@ def db_settings() -> dict:
     }
 
 
-class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
+class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin, AprsWxDBMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -1715,10 +1716,10 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "locator, "
                  "latitude, "
                  "longitude, "
-                 "rx_time "
+                 "rx_time, "
                  "distance, "
                  "port_id "
-                 "FROM APRSwx WHERE `from_call`=%s;")
+                 "FROM APRSwx WHERE `from_call`=%s ORDER BY rx_time, ID;")
         ret = self._send_query_bin(query, (call,))
         if not ret:
             return []
