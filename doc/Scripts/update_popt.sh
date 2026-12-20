@@ -104,7 +104,9 @@ main() {
     # 2. backup of the user data ---------------------------------------------------------------------
     local ts backup
     ts="$(date +%Y%m%d_%H%M%S)"
-    umask 077          # the backup holds passwords (UserDB, configuration)
+    local old_umask
+    old_umask="$(umask)"
+    umask 077          # the backup holds passwords (UserDB, configuration); only for the backup
     mkdir -p backups
     backup="backups/popt_data_${ts}.tgz"
     if [ -d data ]; then
@@ -114,6 +116,7 @@ main() {
         # keep the last 5
         ls -1t backups/popt_data_*.tgz 2>/dev/null | tail -n +6 | while read -r old; do rm -f -- "$old"; done
     fi
+    umask "$old_umask"
 
     # 3. git -----------------------------------------------------------------------------------------
     t "⬇️ Fetching $branch ..." "⬇️ Hole $branch ..."

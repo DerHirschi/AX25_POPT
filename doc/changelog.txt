@@ -368,6 +368,9 @@ Optimierung/Änderungen:
 - update_popt.sh bricht ab, wenn PoPT oder der Dienst läuft; Datensicherungen nur für den Besitzer lesbar.
   Installer warnt, wenn die PoPT-Version noch kein update_popt.sh hat; awthemes-Archive mit Links werden
   abgelehnt. exportUserDBtoCSV.py schützt vor Formeln in Tabellenkalkulationen.
+- Dienst-Installation: Setup-Schritt läuft ganz als Dienstbenutzer (/opt/popt ist 750); update_popt.sh setzt die
+  umask nach der Sicherung zurück; popt-tun.service räumt ein altes TUN-Gerät vorher weg; fail2ban-Jail nennt den
+  Log-Pfad für den Dienst.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
