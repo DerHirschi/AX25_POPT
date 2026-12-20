@@ -39,11 +39,30 @@ from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
 REAPER_INTERVAL = 0.2
+SECURITY_CHECK_INTERVAL = 5.0     # seconds between two checks of security.enabled
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+
+
+def _accepts_gzip(value) -> bool:
+    """ Accept-Encoding allows gzip (q=0 means NO, RFC 9110 12.5.3). """
+    for part in str(value or '').lower().split(','):
+        name, _, params = part.strip().partition(';')
+        if name.strip() not in ('gzip', '*'):
+            continue
+        q = 1.0
+        for param in params.split(';'):
+            key, _, val = param.strip().partition('=')
+            if key.strip() == 'q':
+                try:
+                    q = float(val)
+                except ValueError:
+                    q = 0.0
+        return q > 0
+    return False
 
 
 class ConnState:
@@ -93,9 +112,15 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     # ------------------------------------------------------------------ connection limits
     def verify_request(self, request, client_address) -> bool:
         peer = _norm_ip(client_address[0])
+        if not self.listener.security_on:
+            return False                    # security switched off at run time: no service (R18 S4)
         if not self.listener.security.admit(peer):
             return False
         cfg = self.listener.cfg
+        if cfg['behind_proxy'] and not self.listener.security.is_trusted_proxy(peer):
+            # behind a proxy only the proxy may connect - nobody past it in clear text (R18 S6)
+            self.listener.security.bad_request(peer, 'not_proxy')
+            return False
         with self._conn_lock:
             if len(self._conns) >= cfg['max_conn']:
                 return False
@@ -438,6 +463,8 @@ class WebListener:
         self._threads = []
         self._running = threading.Event()
         self._allowed_hosts = set()
+        self.security_on = False            # real security system with enabled = True (R18 S4)
+        self._security_checked = 0.0
         self.security_headers = [
             f'Content-Security-Policy: {CSP}',
             'X-Content-Type-Options: nosniff',
@@ -445,6 +472,7 @@ class WebListener:
             'X-Frame-Options: DENY',
             'Cross-Origin-Opener-Policy: same-origin',
             'Cross-Origin-Resource-Policy: same-origin',
+            'Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
         ]
         if uses_tls(self.cfg):
             self.security_headers.append('Strict-Transport-Security: max-age=31536000')
@@ -490,6 +518,8 @@ class WebListener:
                                f'passwords and cookies go over the net in clear text')
         self._allowed_hosts = self._make_allowed_hosts(port)
         self.security.register((host, port))
+        self.security_on = True             # start() checked security.active above
+        self._security_checked = time.monotonic()
         self._running.set()
         for name, target in ((f'web_{self.area}', self._serve), (f'web_{self.area}_reaper', self._reaper)):
             th = threading.Thread(target=target, name=name, daemon=True)
@@ -522,8 +552,23 @@ class WebListener:
             server = self.server
             if server is None:
                 break
-            server.reap(time.monotonic())
+            now = time.monotonic()
+            server.reap(now)
+            if now - self._security_checked >= SECURITY_CHECK_INTERVAL:
+                self._security_checked = now
+                self.check_security()
             time.sleep(REAPER_INTERVAL)
+
+    def check_security(self):
+        """ Security switched off (or back on) at run time: refuse new connections while it is off. """
+        on = self.security.active
+        if on != self.security_on:
+            self.security_on = on
+            if on:
+                logger.info(f'Web {self.security.service}: security system active again, accepting connections')
+            else:
+                logger.warning(f'Web {self.security.service}: security system switched OFF - '
+                               f'new connections are refused until it is on again')
 
     # ------------------------------------------------------------------ checks
     def _make_allowed_hosts(self, port: int) -> set:
@@ -587,11 +632,13 @@ class WebListener:
 
     def _static(self, req: Request) -> Response:
         item = self.static[req.path]
-        headers = [('ETag', item.etag), ('Vary', 'Accept-Encoding')]
-        if req.headers.get('If-None-Match', '') == item.etag:
+        use_gz = item.gz is not None and _accepts_gzip(req.headers.get('Accept-Encoding', ''))
+        etag = item.etag[:-1] + '-gz"' if use_gz else item.etag      # own ETag per representation
+        headers = [('ETag', etag), ('Vary', 'Accept-Encoding')]
+        if req.headers.get('If-None-Match', '') == etag:
             return Response(304, b'', item.ctype, headers, cache='no-cache')
         body = item.body
-        if item.gz is not None and 'gzip' in (req.headers.get('Accept-Encoding', '') or ''):
+        if use_gz:
             body = item.gz
             headers.append(('Content-Encoding', 'gzip'))
         return Response(200, body, item.ctype, headers, cache='no-cache')
@@ -604,7 +651,7 @@ class WebListener:
         """ CSRF token for the page; creates an anonymous session (login CSRF needs one too). """
         if req.session is not None:
             return json_response({'csrf': req.session.csrf, 'user': req.session.user})
-        token, sess = self.sessions.create()
+        token, sess = self.sessions.create(ip=req.ip)
         return json_response({'csrf': sess.csrf, 'user': ''}, headers=[self.cookie_header(token)])
 
     # ------------------------------------------------------------------ access log

@@ -272,6 +272,15 @@ class TestLoginBackoff(unittest.TestCase):
             b.fail(f'MD{n}AB')
         self.assertLessEqual(len(b._fails), 10)
 
+    def test_flood_of_calls_keeps_waiting_victim(self):
+        b = LoginBackoff(max_entries=10, clock=Clock())
+        for _ in range(6):
+            b.fail('MD1VIC')
+        self.assertGreater(b.wait('MD1VIC'), 0)
+        for n in range(100):                            # one failure each: no running wait
+            b.fail(f'MD{n}XY')
+        self.assertGreater(b.wait('MD1VIC'), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

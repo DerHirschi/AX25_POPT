@@ -138,6 +138,15 @@ class TestSessions(unittest.TestCase):
         self.assertIsNone(self.store.get(users[0]))
         self.assertEqual(len(self.store), 6)
 
+    def test_anonymous_per_ip(self):
+        store = SessionStore(60, 600, clock=self.clock, max_anon=100, max_anon_ip=2)
+        victim = store.create(ip='198.51.100.7')[0]
+        for _ in range(20):                             # one IP floods
+            self.clock.now += 0.1
+            store.create(ip='203.0.113.9')
+        self.assertIsNotNone(store.get(victim))
+        self.assertEqual(len(store), 3)
+
     def test_drop_user_and_csrf(self):
         t1, s1 = self.store.create('MD1ABC', 'bbs_user')
         self.store.create('MD2XYZ', 'bbs_user')
@@ -238,6 +247,22 @@ class TestSecurityHookCapabilities(unittest.TestCase):
                            client_ip=lambda svc, peer, xff: '198.51.100.7', fail_kinds=())
         self.assertEqual(hook.client_ip('192.0.2.1', '198.51.100.7'), '198.51.100.7')
         self.assertTrue(hook.proxy_support)
+
+    def test_audit_text_is_plain(self):
+        seen = []
+
+        class Sec:
+            def audit(self, service, action, call='', ip='', **detail):
+                seen.append((service, action, call, ip))
+        hook = WebSecurity('bbs', get_security=lambda: Sec(), probe=lambda d, e: '', fail_kinds=())
+        hook.audit('login\nFAKE line', 'MD1ABC\r\nX', '192.0.2.1')
+        self.assertEqual(seen, [('web_bbs', 'loginFAKE line', 'MD1ABCX', '192.0.2.1')])
+
+    def test_accepts_gzip(self):
+        from web.server import _accepts_gzip
+        for value, want in (('gzip', True), ('gzip, deflate', True), ('gzip;q=0', False), ('br', False),
+                            ('*', True), ('*;q=0', False), ('', False), ('gzip;q=0.5', True), ('gzip;q=x', False)):
+            self.assertEqual(_accepts_gzip(value), want, value)
 
 
 if __name__ == '__main__':

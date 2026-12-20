@@ -131,11 +131,24 @@ class LoginBackoff:
             rec = self._get(key, now)
             if rec is None:
                 rec = self._fails[key] = [0, now]
-                while len(self._fails) > self.max_entries:
-                    self._fails.pop(next(iter(self._fails)))
+                if len(self._fails) > self.max_entries:
+                    self._evict(now, key)
             rec[0] += 1
             rec[1] = now
             return rec[0]
+
+    def _evict(self, now: float, keep):
+        """ Full: drop entries without a running wait first, so trying many calls cannot reset the
+        wait of a victim (R18 NIT); only if all wait, the oldest goes. """
+        for k in list(self._fails):
+            if len(self._fails) <= self.max_entries:
+                return
+            rec = self._fails[k]
+            if k != keep and rec[1] + self._delay(rec[0]) <= now:
+                del self._fails[k]
+        while len(self._fails) > self.max_entries:
+            oldest = next(k for k in self._fails if k != keep)
+            del self._fails[oldest]
 
     def ok(self, key):
         with self._lock:

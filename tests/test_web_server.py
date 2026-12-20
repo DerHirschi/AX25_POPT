@@ -30,7 +30,8 @@ class FakeSec:
 
     def __init__(self):
         self.trusted_proxies = {}
-        self.admin = SimpleNamespace(get_cfg=lambda: {'trusted_proxies': self.trusted_proxies})
+        self.enabled = True
+        self.admin = SimpleNamespace(get_cfg=lambda: {'enabled': self.enabled, 'trusted_proxies': self.trusted_proxies})
         self.calls = []
         self.deny_accept = set()
         self.deny_allow = set()
@@ -66,6 +67,9 @@ class FakeSec:
 
     def report(self, service, ip, kind, port_id=-1, **detail):
         self._rec('report', service, ip, kind, **detail)
+
+    def is_trusted_proxy(self, service, ip):
+        return any(n['net'] == ip for n in self.trusted_proxies.get(service, []))
 
     def audit(self, service, action, call='', ip='', **detail):
         self._rec('audit', service, action, call=call, ip=ip, **detail)
@@ -174,6 +178,35 @@ class TestBasics(WebEnv):
         if r.getheader('Content-Encoding') == 'gzip':
             data = gzip.decompress(data)
         self.assertIn(b'color-scheme', data)
+        self.assertIn('camera=()', r.getheader('Permissions-Policy'))
+
+    def test_etag_per_encoding(self):
+        c = self.conn()
+        c.request('GET', '/app.css', headers={'Host': self.host(), 'Accept-Encoding': 'gzip'})
+        r = c.getresponse()
+        r.read()
+        self.assertEqual(r.getheader('Content-Encoding'), 'gzip')
+        gz_tag = r.getheader('ETag')
+        c.request('GET', '/app.css', headers={'Host': self.host(), 'Accept-Encoding': 'gzip;q=0'})
+        r = c.getresponse()
+        r.read()
+        self.assertIsNone(r.getheader('Content-Encoding'))
+        self.assertNotEqual(r.getheader('ETag'), gz_tag)
+        # the gzip ETag does not validate the plain representation
+        c.request('GET', '/app.css', headers={'Host': self.host(), 'If-None-Match': gz_tag})
+        self.assertEqual(c.getresponse().status, 200)
+
+    def test_security_switched_off_at_run_time(self):
+        self.sec.enabled = False
+        self.listener.check_security()
+        self.assertFalse(self.listener.security_on)
+        s = self.raw(b'GET /api/health HTTP/1.1\r\nHost: ' + self.host().encode() + b'\r\n\r\n')
+        self.assertEqual(self.read_all(s), b'')
+        self.sec.enabled = True
+        self.listener.check_security()
+        c = self.conn()
+        c.request('GET', '/api/health', headers={'Host': self.host()})
+        self.assertEqual(c.getresponse().status, 200)
 
     def test_keep_alive_and_api_no_store(self):
         c = self.conn()
@@ -438,6 +471,14 @@ class TestSecurityDecisions(WebEnv):
         self.assertEqual(seen, [('web_bbs', LOCAL, ['203.0.113.9, 198.51.100.7'])])
         self.assertIn(('allow', ('web_bbs', '198.51.100.7'), {}), self.sec.calls)
 
+    def test_direct_connection_past_proxy_refused(self):
+        self.sec.trusted_proxies = {'web_bbs': [{'net': '192.0.2.1', 'note': ''}]}
+        listener = self.make_listener({'behind_proxy': True}, hook=make_hook('bbs', self.sec, client_ip=lambda s, p, x: p))
+        s = self.raw(b'GET /api/health HTTP/1.1\r\nHost: ' + self.host(listener).encode() + b'\r\n\r\n',
+                     listener=listener)
+        self.assertEqual(self.read_all(s), b'')
+        self.assertEqual(self.sec.reports('http_bad')[-1][2]['reason'], 'not_proxy')
+
     def test_requests_per_client_behind_proxy(self):
         self.sec.trusted_proxies = {'web_bbs': [{'net': LOCAL, 'note': ''}]}
         listener = self.make_listener({'behind_proxy': True, 'max_conn_ip': 1},
@@ -500,6 +541,12 @@ class TestStartRefused(unittest.TestCase):
                                                     probe=lambda d, e: '', fail_kinds=()))
         self.assertEqual(listener.start(), 'security system not running')
         self.assertIsNone(listener.server)
+
+    def test_security_disabled_refused(self):
+        sec = FakeSec()
+        sec.enabled = False
+        listener = WebListener('bbs', {'enabled': True, 'host': LOCAL}, security=make_hook('bbs', sec))
+        self.assertEqual(listener.start(), 'security system not running')
 
     def test_proxy_without_trusted_entry_refused(self):
         listener = WebListener('bbs', {'enabled': True, 'host': LOCAL, 'behind_proxy': True},

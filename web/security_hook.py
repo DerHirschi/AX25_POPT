@@ -56,6 +56,11 @@ def _load_fail_kinds():
         return frozenset()
 
 
+def _plain(value, limit: int) -> str:
+    """ Printable text only (the audit channel writes to the log: no line breaks, R18 NIT). """
+    return ''.join(ch for ch in str(value or '') if ch.isprintable())[:limit]
+
+
 def is_tls_hello(data: bytes) -> bool:
     data = bytes(data[:3])
     return len(data) == 3 and data[0] == 0x16 and data[1] == 0x03 and data[2] <= 0x04
@@ -90,9 +95,23 @@ class WebSecurity:
 
     @property
     def active(self) -> bool:
-        """ The real security system runs (NullSecurity has active = False). """
+        """ The real security system runs (NullSecurity has active = False) AND its master switch is on:
+        with security.enabled = False the engine allows everything and records nothing (R18 S4). """
         sec = self._sec()
-        return sec is not None and getattr(sec, 'active', False) is True
+        if sec is None or getattr(sec, 'active', False) is not True:
+            return False
+        admin = getattr(sec, 'admin', None)
+        if admin is None:
+            return False
+        try:
+            return (admin.get_cfg() or {}).get('enabled') is True
+        except Exception as ex:
+            logger.warning(f'Web security ({self.service}): enabled: {ex}')
+            return False
+
+    def is_trusted_proxy(self, peer_ip: str) -> bool:
+        """ Is the socket peer a configured reverse proxy of this service (A4)? """
+        return self._call('is_trusted_proxy', self.service, peer_ip, fail=False) is True
 
     @property
     def proxy_ready(self) -> bool:
@@ -142,17 +161,17 @@ class WebSecurity:
         """ Right after accept(); reports tcp_connect / not_whitelisted itself. """
         if self._get_security is None:
             return False
-        return self._call('accept', self.service, peer_ip, port_id=self.port_id, fail=False) is not False
+        return self._call('accept', self.service, peer_ip, port_id=self.port_id, fail=False) is True
 
     def allow(self, ip: str) -> bool:
         if self._get_security is None:
             return False
-        return self._call('allow', self.service, ip, fail=False) is not False
+        return self._call('allow', self.service, ip, fail=False) is True
 
     def allow_tx(self, ip: str) -> bool:
         if self._get_security is None:
             return False
-        return self._call('allow_tx', self.service, ip, fail=False) is not False
+        return self._call('allow_tx', self.service, ip, fail=False) is True
 
     def check_first(self, peer_ip: str, data: bytes, tls: bool = False) -> bool:
         """ First bytes of a connection (decrypted ones on a TLS listener). False = close.
@@ -165,7 +184,7 @@ class WebSecurity:
             # anything that is no HTTP request line is refused by the server with 400
             return True
         return self._call('check_data', self.service, peer_ip, bytes(data[:256]), expect='http',
-                          port_id=self.port_id, fail=True) is not False
+                          port_id=self.port_id, fail=False) is True
 
     def client_ip(self, peer_ip: str, xff=None) -> str:
         """ Real client IP. Only core.security decides about X-Forwarded-For (A4); without it the
@@ -197,7 +216,7 @@ class WebSecurity:
     def audit(self, action: str, call: str = '', ip: str = '', **detail):
         """ DEV-Security A5: who did what (login, password set/changed, sessions ended, sysop actions).
         Missing on older security states and a no-op in the NullSecurity - never fails the request. """
-        self._call('audit', self.service, str(action)[:32], call=str(call or '')[:12], ip=str(ip or ''), **detail)
+        self._call('audit', self.service, _plain(action, 32), call=_plain(call, 12), ip=_plain(ip, 64), **detail)
 
     def login_ok(self, ip: str, call: str):
         self._call('report', self.service, ip, 'login_ok', port_id=self.port_id, call=str(call or '')[:12])

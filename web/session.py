@@ -20,6 +20,7 @@ import time
 
 MAX_SESSIONS = 1000
 MAX_ANON = 256
+MAX_ANON_IP = 8         # anonymous sessions of one IP: a flood only pushes out its own (R18 S5)
 
 
 def _digest(token: str) -> str:
@@ -27,10 +28,11 @@ def _digest(token: str) -> str:
 
 
 class Session:
-    __slots__ = ('sid_hash', 'csrf', 'user', 'role', 'created', 'last_seen', 'data')
+    __slots__ = ('sid_hash', 'csrf', 'user', 'role', 'created', 'last_seen', 'data', 'ip')
 
-    def __init__(self, sid_hash: str, now: float, user: str = '', role: str = ''):
+    def __init__(self, sid_hash: str, now: float, user: str = '', role: str = '', ip: str = ''):
         self.sid_hash = sid_hash
+        self.ip = ip
         self.csrf = secrets.token_urlsafe(32)
         self.user = user
         self.role = role
@@ -46,11 +48,12 @@ class Session:
 
 class SessionStore:
     def __init__(self, idle_seconds: float, abs_seconds: float, max_sessions: int = MAX_SESSIONS,
-                 clock=time.monotonic, max_anon: int = MAX_ANON):
+                 clock=time.monotonic, max_anon: int = MAX_ANON, max_anon_ip: int = MAX_ANON_IP):
         self.idle_seconds = float(idle_seconds)
         self.abs_seconds = float(abs_seconds)
         self.max_sessions = int(max_sessions)
         self.max_anon = int(max_anon)
+        self.max_anon_ip = int(max_anon_ip)
         self._clock = clock
         self._lock = threading.Lock()
         self._sessions = {}         # sid_hash -> Session
@@ -62,9 +65,13 @@ class SessionStore:
     def _expired(self, sess: Session, now: float) -> bool:
         return now - sess.last_seen > self.idle_seconds or now - sess.created > self.abs_seconds
 
-    def _make_room(self, now: float, logged_in: bool):
+    def _make_room(self, now: float, logged_in: bool, ip: str = ''):
         for key in [k for k, s in self._sessions.items() if self._expired(s, now)]:
             del self._sessions[key]
+        if not logged_in and ip:
+            own = sorted((s for s in self._sessions.values() if not s.user and s.ip == ip), key=lambda s: s.last_seen)
+            for sess in own[:max(0, len(own) - self.max_anon_ip + 1)]:
+                del self._sessions[sess.sid_hash]
         limit = self.max_sessions if logged_in else self.max_anon
         same = [s for s in self._sessions.values() if bool(s.user) == logged_in]
         if len(same) >= limit:
@@ -72,13 +79,13 @@ class SessionStore:
             for sess in same[:len(same) - limit + 1]:
                 del self._sessions[sess.sid_hash]
 
-    def create(self, user: str = '', role: str = ''):
-        """ -> (token for the cookie, Session) """
+    def create(self, user: str = '', role: str = '', ip: str = ''):
+        """ -> (token for the cookie, Session). ip: client address (limit of anonymous sessions per IP). """
         token = secrets.token_urlsafe(32)
         now = self._clock()
-        sess = Session(_digest(token), now, user, role)
+        sess = Session(_digest(token), now, user, role, ip)
         with self._lock:
-            self._make_room(now, bool(user))
+            self._make_room(now, bool(user), ip)
             self._sessions[sess.sid_hash] = sess
         return token, sess
 
