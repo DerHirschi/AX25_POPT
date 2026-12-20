@@ -62,6 +62,20 @@ class TestLogoImage(_Root):
             self.assertIsNone(lg.logo_image(self.root, 48))
 
 
+class TestWindowIcon(_Root):
+    def test_icon_from_the_cache(self):
+        from gui.guiToplevelBase import set_popt_icon
+        calls = []
+        with mock.patch.object(tk.PhotoImage, '__init__', side_effect=AssertionError('decoded anew')), \
+                mock.patch.object(lg, 'logo_image', side_effect=lambda w, s: calls.append(s) or 'icon'):
+            win = tk.Toplevel(self.root)
+            with mock.patch.object(win, 'iconbitmap', side_effect=tk.TclError('no ico')), \
+                    mock.patch.object(win, 'iconphoto') as photo:
+                set_popt_icon(win)
+        self.assertEqual(calls, [lg.ICON_SIZE])
+        photo.assert_called_once_with(False, 'icon')
+
+
 class TestStartSplashLogo(_Root):
     def labels_with_image(self, win):
         out, todo = [], [win]
