@@ -205,6 +205,7 @@ class TextBridge:
         if self._security_getter is None:
             return
         try:
+            detail = {key: str(value)[:12] for key, value in detail.items()}     # short details only (Security)
             self._security_getter().report(SERVICE, '', kind, port_id=self.port_id, **detail)
         except Exception as ex:
             logger.debug(f'Port {self.port_id}: mesh text bridge: security report: {ex!r}')

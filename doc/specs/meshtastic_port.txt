@@ -26,15 +26,20 @@ Dateien
 1. Abhängigkeit
 ══════════════════════════════════════════════════════════════════════════
 
-  Python-Paket „meshtastic“ (zieht „pypubsub“ nach) – OPTIONAL. In
-  requirements.txt nur als Kommentar (die Install-Skripte installieren
-  sonst alles); der Nutzer installiert es bei Bedarf selbst.
+  Python-Paket „meshtastic“ (zieht „pypubsub“ nach) – OPTIONAL, nur für
+  MESHTASTIC. In requirements.txt nur als Kommentar (die Install-Skripte
+  installieren sonst alles); eigene Datei requirements-meshtastic.txt,
+  Anleitung für Nutzer: doc/meshtastic_install.txt (venv, Raspberry Pi OS,
+  nach Update erneut). Die Fehlerzeile beim Port-Start und die
+  Port-Einstellungen nennen den pip-Befehl für den laufenden Python.
+  Entscheidung Nutzer 2026-12-20: Lib optional nur mit Anleitung und
+  einfacher Installation; mittelfristig möglichst eigener Code.
   • Wird nur von mesh/link.py (LibDriver) und erst beim Port-Start
     importiert. Ohne Paket startet PoPT unverändert; ein MESHTASTIC-Port
     meldet beim Start genau eine Fehlerzeile, die Port-Einstellungen
     zeigen einen Hinweis.
-  • Lizenz von „meshtastic“: GPL-3.0 (vor Freigabe prüfen). Nie in
-    Binär-Builds mitbündeln.
+  • Lizenz von „meshtastic“: GPL-3.0. Nie in Binär-Builds mitbündeln.
+  • 868 MHz (ISM) ohne Ham-Modus ist die Annahme (vom Nutzer bestätigt).
 
 
 2. Konfiguration

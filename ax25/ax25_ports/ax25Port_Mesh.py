@@ -90,6 +90,10 @@ class MeshPortBase(AX25Port):
     def _make_driver(self):
         raise NotImplementedError
 
+    def _install_hint(self) -> str:
+        """ How to get the missing optional package (one line, for the start error). """
+        return ''
+
     def _link_target(self) -> dict:
         raise NotImplementedError
 
@@ -133,7 +137,7 @@ class MeshPortBase(AX25Port):
         if self._driver is None:
             ok, reason = self._library_available()
             if not ok:
-                self._fail_reason = f'{self.backend_name}: {reason} (optional, see requirements.txt)'
+                self._fail_reason = f'{self.backend_name}: {reason}. {self._install_hint()}'
                 raise AX25DeviceFAIL
             self._driver = self._make_driver()
         target = self._link_target()

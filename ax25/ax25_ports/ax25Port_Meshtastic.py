@@ -11,7 +11,7 @@ from ax25.ax25_ports.mesh import codec
 from ax25.ax25_ports.mesh.config import (
     PORT_TYPE, FIXED_PORT_PARAMS, AX25_PORTNUM, PORTNUM_PRIVATE, PORTNUM_TEXT, normalize_mesh_cfg, link_target,
 )
-from ax25.ax25_ports.mesh.link import LibDriver, library_available
+from ax25.ax25_ports.mesh.link import INSTALL_GUIDE, LibDriver, install_command, library_available
 
 CFG_KEY = 'parm_meshtastic'
 
@@ -31,6 +31,9 @@ class MeshtasticPort(MeshPortBase):
 
     def _make_driver(self):
         return LibDriver()
+
+    def _install_hint(self) -> str:
+        return f'Optional package, install it with: {install_command()}  (guide: {INSTALL_GUIDE})'
 
     def _link_target(self) -> dict:
         return link_target(self.mesh_cfg, self._port_param)

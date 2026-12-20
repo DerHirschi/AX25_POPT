@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ax25.ax25_ports.mesh.config import MESH_LIMITS, CONN_TCP, CONN_SERIAL
-from ax25.ax25_ports.mesh.link import library_available
+from ax25.ax25_ports.mesh.link import INSTALL_GUIDE, install_command, library_available
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings.common import show_state, text_colors
 
@@ -123,7 +123,7 @@ class MeshSettingsView:
         if not ok:
             hint = ttk.Label(frame, wraplength=520, justify='left')
             hint.grid(row=row, column=0, sticky='w', pady=(4, 0))
-            show_state(hint, 'down', self._get('mesh_no_library'))
+            show_state(hint, 'down', self._get('mesh_no_library').format(install_command(), INSTALL_GUIDE))
             row += 1
         self._status = ttk.Label(frame, wraplength=520, justify='left')
         self._status.grid(row=row, column=0, sticky='w', pady=(4, 0))

@@ -53,10 +53,12 @@ _DE_EN = {
                         'Phase 1: UI frames only (beacons, unproto chat). Connections, digipeating, NODES and IP '
                         'never go into the mesh. Channel keys stay in the device, PoPT stores none. '
                         'On 868 MHz no amateur radio rules apply; ham mode only on amateur radio frequencies.'),
-    'mesh_no_library': ("Python-Paket 'meshtastic' ist nicht installiert (optional, siehe requirements.txt). "
-                        'Der Port startet erst nach der Installation.',
-                        "Python package 'meshtastic' is not installed (optional, see requirements.txt). "
-                        'The port starts only after it is installed.'),
+    'mesh_no_library': ("Python-Paket 'meshtastic' ist nicht installiert (optional, GPL-3.0, nicht mitgeliefert). "
+                        'Der Port startet erst nach der Installation. Installieren (PoPT danach neu starten):\n{}\n'
+                        'Anleitung: {}',
+                        "Python package 'meshtastic' is not installed (optional, GPL-3.0, not bundled). "
+                        'The port starts only after it is installed. Install it (then restart PoPT):\n{}\n'
+                        'Guide: {}'),
     'mesh_status': ('Zustand: {}  ·  Knoten: {}  ·  RX {} / TX {}  ·  verworfen RX {} / TX {}',
                     'State: {}  ·  node: {}  ·  RX {} / TX {}  ·  dropped RX {} / TX {}'),
     'mesh_status_off': ('Port läuft nicht.', 'Port is not running.'),

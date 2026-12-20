@@ -20,6 +20,7 @@ import importlib.util
 import inspect
 import logging
 import queue
+import sys
 import threading
 import time
 
@@ -37,6 +38,15 @@ BACKOFF = 'backoff'
 
 TX_POLL_SEC = 0.2
 STOP_JOIN_SEC = 3.0
+
+
+LIB_REQUIREMENT = 'meshtastic>=2.3'
+INSTALL_GUIDE = 'doc/meshtastic_install.txt'
+
+
+def install_command() -> str:
+    """ The pip command for the Python that runs PoPT (venv or system), e.g. for the error line. """
+    return f'"{sys.executable or "python3"}" -m pip install "{LIB_REQUIREMENT}"'
 
 
 def library_available() -> tuple:
