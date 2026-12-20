@@ -20,6 +20,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'routing',          # node, links, L3/L4 rights (L17)
     'stat_cfgs',        # own calls, CLI type, texts, passwords (L17)
     'ft_cfg',           # file transfer: reception rule, rx_dir, shared file area (KOORDINATION>CONFIG-32)
+    'notify',           # notification targets and bot tokens: no remote redirect of alerts (B-0224)
 ))
 
 
