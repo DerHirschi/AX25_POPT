@@ -866,6 +866,16 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Abhängigkeiten: requirements.txt enthält nur noch, was PoPT wirklich braucht. numpy, gTTS und
+  playsound3 sind keine Pflicht mehr; gTTS (Google-Stimme), playsound3 (Rückfall-Abspieler), MySQL und
+  MQTT stehen im Abschnitt „optional“ und lassen sich dort einzeln einschalten.
+- Sprachausgabe: Ab Werk spricht PoPT mit der lokalen Systemstimme (Linux: espeak-ng/espeak/spd-say,
+  macOS: say, Windows: SAPI) – offline, es verlässt kein Text den Rechner. Die Google-Stimme (gTTS,
+  online) gibt es nur noch, wenn sie ausdrücklich gewählt wird (gui_cfg_sprech_engine = 'gtts').
+  Ukrainisch nutzt jetzt den richtigen Sprachcode.
+- Sound: PoPT spielt Klänge jetzt selbst ab (Windows: winsound, macOS: afplay, Linux: pw-play/paplay/
+  aplay, MP3 zusätzlich mpg123/ffplay/mpv); playsound3 wird nur noch genutzt, wenn nichts davon da ist.
+  Ansagen bekommen je eine eigene temporäre Datei, die nach dem Abspielen gelöscht wird.
 - Python: PoPT braucht jetzt Python 3.10 oder neuer (requirements.txt). Python 3.8/3.9 werden
   nicht mehr unterstützt (kann laufen, wird nicht getestet).
 - Sound: Ohne Audiogerät oder Abspieler gibt es keine Fehler mehr (eine Warnung im Log, dann still).

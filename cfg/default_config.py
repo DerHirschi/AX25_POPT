@@ -371,6 +371,7 @@ def getNew_maniGUI_parm():
         # gui_cfg_pacman_fix          = True,
         gui_cfg_sound               = False,
         gui_cfg_sprech              = False,
+        gui_cfg_sprech_engine       = 'local',     # 'local' (system voice) | 'gtts' (Google, online); PRIO 26 U3
         gui_cfg_beacon              = True,
         gui_cfg_rx_echo             = False,
         gui_cfg_tracer              = False,
