@@ -4,6 +4,7 @@ from collections import deque
 from ax25.ax25_util.ax25Statistics import get_dx_tx_alarm_his_pack
 from ax25aprs.aprs_dec import get_last_digi_fm_path, parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_TRACER_COMMENT
+from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import decimal_degrees_to_aprs
@@ -16,9 +17,9 @@ class APRSTracer:
         self._port_handler  = port_handler
 
         self._ais_cfg   = POPT_CFG.get_CFG_aprs_ais()
-        # Packet Pool
-        self._be_tracer_traced_packets  = self._ais_cfg.get('be_tracer_traced_packets', {})
-        self.be_tracer_alarm_hist       = self._ais_cfg.get('be_tracer_alarm_hist', {})
+        # Packet Pool (runtime data: data/aprs_runtime.popt)
+        self._be_tracer_traced_packets  = get_runtime('be_tracer_traced_packets', {}) or {}
+        self.be_tracer_alarm_hist       = get_runtime('be_tracer_alarm_hist', {}) or {}
         # Control vars
         # self._be_tracer_is_alarm = False
         self._be_tracer_tx_trace_packet = ''
@@ -45,10 +46,14 @@ class APRSTracer:
         logger.info("APRS-Tracer: Save Conf")
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         ais_cfg['be_tracer_active']         = bool(self.be_tracer_active)
-        ais_cfg['be_tracer_traced_packets'] = dict(self._be_tracer_traced_packets)
-        ais_cfg['be_tracer_alarm_hist']     = dict(self.be_tracer_alarm_hist)
         ais_cfg['be_auto_tracer_duration']  = int(self._ais_cfg['be_auto_tracer_duration'])
         POPT_CFG.set_CFG_aprs_ais(ais_cfg)
+        self.save_runtime()
+
+    def save_runtime(self):
+        """ Traced packets and alarm history into the APRS runtime store (only if changed) """
+        return put_if_changed(be_tracer_traced_packets=dict(self._be_tracer_traced_packets),
+                              be_tracer_alarm_hist=dict(self.be_tracer_alarm_hist))
 
     # ==========
     def aprs_tracer_tasker(self):

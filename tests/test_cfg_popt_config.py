@@ -11,11 +11,13 @@ Every test builds its own Main_CFG in a temporary working directory (paths are r
 import os
 import pickle
 import unittest
+from unittest import mock
 
 from cfg.cfg_fnc import save_all_port_cfg_to_file
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, file_schema, migrate_main_cfg
 from cfg.constant import CFG_MAIN_data_file, MAX_PORTS
-from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_maniGUI_parm
+from cfg import popt_config
+from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_maniGUI_parm, getNew_APRS_ais_cfg
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 
@@ -147,10 +149,14 @@ class MigrationTest(TmpDataDirMixin, unittest.TestCase):
     def test_nested_records_merged_recursively(self):
         data = self._base()
         ais = dict(data['aprs_ais'])
-        ais['aprs_msg_pool'] = {'message': [('m', 1)], 'newer_pool': [1]}
+        ais['nested_rec'] = {'message': [('m', 1)], 'newer_pool': [1]}
         data['aprs_ais'] = ais
         write_main_file(data)
-        pool = Main_CFG().get_CFG_aprs_ais()['aprs_msg_pool']
+        # aprs_msg_pool (the nested record used here before) is runtime data since Autosave V2 S2
+        # (data/aprs_runtime.popt); a nested default of the same shape stands in for it
+        default = lambda: dict(getNew_APRS_ais_cfg(), nested_rec={'message': [], 'bulletin': []})
+        with mock.patch.object(popt_config, 'getNew_APRS_ais_cfg', default):
+            pool = Main_CFG().get_CFG_aprs_ais()['nested_rec']
         self.assertEqual(pool, {'message': [('m', 1)], 'newer_pool': [1], 'bulletin': []})
 
     def test_maps_are_not_filled_with_default_entries(self):
@@ -364,8 +370,8 @@ class DeepCopyGetterTest(TmpDataDirMixin, unittest.TestCase):
     def test_aprs_ais_nested_copy(self):
         cfg = Main_CFG()
         ais = cfg.get_CFG_aprs_ais()
-        ais['aprs_msg_pool']['__test__'] = 1
-        self.assertNotIn('__test__', cfg.get_CFG_aprs_ais()['aprs_msg_pool'])
+        ais['aprs_beacons']['__test__'] = 1               # aprs_msg_pool: runtime file since S2
+        self.assertNotIn('__test__', cfg.get_CFG_aprs_ais()['aprs_beacons'])
 
 
 class SmallFixesTest(TmpDataDirMixin, unittest.TestCase):
@@ -396,9 +402,9 @@ class SmallFixesTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_plain_defaults_are_copies(self):
         cfg = Main_CFG()
-        cfg._config['aprs_node_tab']['X'] = 1
+        cfg._config['bbs_fwd_statistics']['X'] = 1         # aprs_node_tab: runtime file since S2
         cfg._config['conn_history'].append(1)
-        self.assertEqual(cfg.get_default_CFG_by_key('aprs_node_tab'), {})
+        self.assertEqual(cfg.get_default_CFG_by_key('bbs_fwd_statistics'), {})
         self.assertEqual(cfg.get_default_CFG_by_key('conn_history'), [])
         self.assertIsNot(cfg.get_default_CFG_by_key('beacon_tasks'), cfg.get_default_CFG_by_key('beacon_tasks'))
 

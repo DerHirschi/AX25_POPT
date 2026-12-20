@@ -110,9 +110,7 @@ class Main_CFG:
             # -- MH
             'mh_cfg': getNew_MH_cfg,
             ##########################
-            # -- APRS
-            'aprs_node_tab':  {},
-            'aprs_IGate_tab': {},
+            # -- APRS (node/IGate tables, tracer, message pool: data/aprs_runtime.popt, Autosave V2 S2)
             'aprs_ais':   getNew_APRS_ais_cfg,
             'aprs_igate': getNew_APRS_IGate_cfg,
             'aprs_digi':  getNew_APRS_DIGI_cfg,
@@ -642,20 +640,6 @@ class Main_CFG:
     @_locked
     def set_CFG_aprs_ais(self, data: dict):
         self._config['aprs_ais'] = copy.deepcopy(data)
-
-    def get_APRS_node_tab(self):
-        return self._config['aprs_node_tab']
-
-    @_locked
-    def set_APRS_node_tab(self, node_tab: dict):
-        self._config['aprs_node_tab'] = node_tab
-
-    def get_APRS_igate_tab(self):
-        return self._config['aprs_IGate_tab']
-
-    @_locked
-    def set_APRS_igate_tab(self, igate_tab: dict):
-        self._config['aprs_IGate_tab'] = igate_tab
 
     def get_APRS_beacon_cfg(self):
         return copy.deepcopy(self._config.get('aprs_ais', getNew_APRS_ais_cfg()).get('aprs_beacons', {}))

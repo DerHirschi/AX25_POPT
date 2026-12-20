@@ -3,8 +3,8 @@ from copy import deepcopy
 
 from ax25aprs.aprs_dec import get_aprs_software
 from cfg.constant import APRS_MAX_OBJ_TAB
+from ax25aprs.aprs_runtime import aprs_store, purge_runtime
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
 
 
 class APRSnodeTab:
@@ -13,8 +13,16 @@ class APRSnodeTab:
         self._aprs_main    = aprs_main
         self._port_handler = port_handler
 
-        self._node_tab   = OrderedDict(POPT_CFG.get_APRS_node_tab())
-        self._igates_tab = OrderedDict(POPT_CFG.get_APRS_igate_tab())  # I-Gates Status Frames
+        # Node and IGate tables live in data/aprs_runtime.popt (Autosave V2 S2): access only under
+        # the store's lock, the autosave pickles them under the same lock in the writer thread.
+        self._store = aprs_store()
+        with self._store.locked() as data:
+            for key in ('aprs_node_tab', 'aprs_IGate_tab'):
+                if not isinstance(data.get(key), OrderedDict):
+                    data[key] = OrderedDict(data.get(key) or {})
+            self._node_tab   = data['aprs_node_tab']
+            self._igates_tab = data['aprs_IGate_tab']  # I-Gates Status Frames
+        purge_runtime()
         """
         _igates_tab = {
         'CALLSIGN': {
@@ -28,9 +36,8 @@ class APRSnodeTab:
 
     # =======================
     def aprs_node_tab_save(self):
-        logger.info("APRS-NodeTab: Save")
-        POPT_CFG.set_APRS_node_tab(self._node_tab)
-        POPT_CFG.set_APRS_igate_tab(self._igates_tab)
+        """ The tables are in the runtime store already; only the retention runs before the save """
+        purge_runtime()
 
     # =======================
     def node_tab_process_rx(self, aprs_pack: dict):
@@ -67,6 +74,18 @@ class APRSnodeTab:
         node_id = a_from
         if not node_id:
             return
+        with self._store.locked():
+            node_ent, aprs_object = self._update_node(node_id, aprs_pack, is_object, locator, distance, pos,
+                                                      symbol, m_capable, rx_time, port, path, via, software)
+            self._store.mark_changed()
+        ais_mon_gui = self._get_ais_mon_gui()
+        if hasattr(ais_mon_gui, 'update_node_tab'):
+            ais_mon_gui.update_node_tab(node_ent, aprs_object)
+
+    def _update_node(self, node_id, aprs_pack, is_object, locator, distance, pos, symbol, m_capable, rx_time,
+                     port, path, via, software):
+        """ Under the store lock. Returns copies of the node entry and the object entry ({}). """
+        a_from  = node_id
         old_ent = self._node_tab.get(node_id, {})
         ent = {
             'node_id': node_id,
@@ -128,9 +147,7 @@ class APRSnodeTab:
             aprs_object = deepcopy(self._object_tab[object_id])
 
         self._node_tab.move_to_end(node_id, last=False)
-        ais_mon_gui = self._get_ais_mon_gui()
-        if hasattr(ais_mon_gui, 'update_node_tab'):
-            ais_mon_gui.update_node_tab(deepcopy(self._node_tab[node_id]), aprs_object)
+        return deepcopy(self._node_tab[node_id]), aprs_object
 
     # == IGate Tab =====================
     def _process_igate_status(self, aprs_pack: dict):
@@ -169,25 +186,27 @@ class APRSnodeTab:
             'data': data
         }
 
-        if a_from not in self._igates_tab:
-            self._igates_tab[a_from] = {
-                'software': software,
-                'last': entry,
-                'history': [entry]
-            }
-        else:
-            ig = self._igates_tab[a_from]
+        with self._store.locked():
+            if a_from not in self._igates_tab:
+                self._igates_tab[a_from] = {
+                    'software': software,
+                    'last': entry,
+                    'history': [entry]
+                }
+            else:
+                ig = self._igates_tab[a_from]
 
-            ig['software'] = software  # ggf. updaten
-            ig['last']     = entry
-            ig['history'].append(entry)
+                ig['software'] = software  # ggf. updaten
+                ig['last']     = entry
+                ig['history'].append(entry)
 
-            # Optional: History begrenzen
-            if len(ig['history']) > 100:
-                ig['history'].pop(0)
+                # Optional: History begrenzen
+                if len(ig['history']) > 100:
+                    ig['history'].pop(0)
 
-        # Optional: nach vorne sortieren (wie node_tab)
-        self._igates_tab.move_to_end(a_from, last=False)
+            # Optional: nach vorne sortieren (wie node_tab)
+            self._igates_tab.move_to_end(a_from, last=False)
+            self._store.mark_changed()
 
         ais_mon_gui = self._get_ais_mon_gui()
         if hasattr(ais_mon_gui, 'update_igate_tab'):
@@ -195,10 +214,18 @@ class APRSnodeTab:
 
     # =======================
     def get_node_tab(self):
-        return self._node_tab
+        """ Snapshot (shallow copy, newest first) for displays; never the live table """
+        with self._store.locked():
+            return OrderedDict(self._node_tab)
+
+    def get_node(self, node_id: str) -> dict:
+        """ Copy of one node entry ({} if unknown) """
+        with self._store.locked():
+            return dict(self._node_tab.get(node_id, {}))
 
     def get_symbol_fm_node_tab(self, node_id: str):
-        return self._node_tab.get(node_id, {}).get('symbol', ('', ''))
+        with self._store.locked():
+            return self._node_tab.get(node_id, {}).get('symbol', ('', ''))
 
     """
     def get_pos_fm_node_tab(self, node_id: str):
@@ -209,7 +236,9 @@ class APRSnodeTab:
         return self._object_tab
 
     def get_igate_tab(self):
-        return self._igates_tab
+        """ Snapshot (shallow copy) for displays """
+        with self._store.locked():
+            return OrderedDict(self._igates_tab)
 
     def _get_ais_mon_gui(self):
         gui = self._port_handler.get_gui()

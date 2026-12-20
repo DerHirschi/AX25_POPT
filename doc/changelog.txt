@@ -226,6 +226,10 @@ Fixes:
   Baken, Digi, I-Gate je Richtung mit Zählern der letzten 10 Minuten).
 - APRS: aprs_state() zeigt geänderte Baken auch ohne Neuinitialisierung (spätestens nach 10 s);
   ein Verbindungsabbruch beim Senden an APRS-IS kann keinen AttributeError in anderen Threads mehr auslösen.
+- APRS: Laufzeitdaten (Stationsliste, I-Gate-Liste, Tracer, Nachrichten) liegen jetzt in
+  data/aprs_runtime.popt statt in popt_cfg.popt; der Autosave schreibt sie im Hintergrund und nur bei Änderung.
+  Beim ersten Start werden sie einmalig übernommen (mit Sicherung). Stationen, die 30 Tage nicht gehört
+  wurden, werden entfernt (Einstellung aprs_node_keep_days, 0 = nie).
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

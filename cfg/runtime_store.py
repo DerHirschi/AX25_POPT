@@ -28,13 +28,24 @@ from collections import namedtuple
 
 from cfg.cfg_fnc import write_file_atomic
 from cfg.constant import CFG_data_path
+from cfg.default_config import getNew_aprs_runtime
 from cfg.logger_config import logger
 
 # name -> RuntimeSpec. Filled by the steps that move data (S2: 'aprs'). Empty in S1: nothing moves.
 #   filename: in data/;  factory(): default content (dict);
 #   keys: paths in the main config, ('key',) or ('section', 'key'); stored under the last element
 RuntimeSpec = namedtuple('RuntimeSpec', 'filename factory keys')
-RUNTIME_FILES = {}
+RUNTIME_FILES = {
+    # S2, DEV-APRS: APRS node/IGate tables, tracer and message pool (ax25aprs/aprs_runtime.py)
+    'aprs': RuntimeSpec('aprs_runtime.popt', getNew_aprs_runtime, (
+        ('aprs_node_tab',),
+        ('aprs_IGate_tab',),
+        ('aprs_ais', 'be_tracer_traced_packets'),
+        ('aprs_ais', 'be_tracer_alarm_hist'),
+        ('aprs_ais', 'aprs_msg_pool'),
+        ('aprs_ais', 'aprs_msg_ack_c'),
+    )),
+}
 
 
 class RuntimeFile:
