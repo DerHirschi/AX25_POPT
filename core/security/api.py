@@ -18,6 +18,7 @@ Service side (port and server threads – all calls are non-blocking):
     sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
                                           # notice for the sysop, stays until acknowledged (C2)
     sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
+    sec.state() / sec.is_active()         # cheap state for status icons: level off|ok|warn|alarm|none
 
 Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
@@ -87,6 +88,13 @@ class NullSecurity:
     def snapshot(self) -> dict:
         return {}
 
+    def state(self) -> dict:
+        from core.security.engine import NULL_STATE
+        return dict(NULL_STATE)
+
+    def is_active(self) -> bool:
+        return False
+
     def ban(self, *args, **kwargs):
         return None, 'security not running'
 
@@ -120,6 +128,8 @@ class SecurityAPI:
         self.audit = engine.audit
         self.notice = engine.notice
         self.register_check = engine.register_check
+        self.state = engine.state
+        self.is_active = engine.is_active
         self.login_wait = engine.login_wait
         self.is_whitelisted = engine.is_whitelisted
         self.accept = engine.accept

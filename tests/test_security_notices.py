@@ -94,6 +94,32 @@ class TestEngine(unittest.TestCase):
         self.assertEqual((rec['service'], rec['action'], rec['call']), ('cli', 'notice_seen', 'MD8TES'))
         self.assertEqual(NullSecurity().notice('bbs', 'x'), 0)
 
+    def test_keep_days_configurable(self):
+        self.assertEqual(self.eng.notices.keep_days, 30)
+        self.admin.update(save=False, notice_keep_days=7)
+        self.assertEqual(self.eng.notices.keep_days, 7)
+        self.assertTrue(self.admin.update(save=False, notice_keep_days=0))   # out of range: refused
+        self.assertEqual(self.eng.notices.keep_days, 7)
+
+    def test_state_for_status_icon(self):
+        st = self.api.state()
+        self.assertEqual((st['level'], st['notices_open']), ('ok', 0))
+        self.assertTrue(self.api.is_active())
+        gen = st['generation']
+        self.api.notice('bbs', 'x', text='t', severity='warn')
+        self.assertEqual(self.api.state()['level'], 'warn')
+        nid = self.api.notice('bbs', 'y', text='t', severity='alarm')
+        st = self.api.state()
+        self.assertEqual((st['level'], st['notices_alarm'], st['notices_open']), ('alarm', 1, 2))
+        self.assertGreater(st['generation'], gen)
+        self.admin.notice_state([nid], 'done')
+        self.assertEqual(self.api.state()['level'], 'warn')
+        self.admin.update(save=False, enabled=False)
+        self.assertEqual(self.api.state()['level'], 'off')
+        self.assertFalse(self.api.is_active())
+        self.assertEqual(NullSecurity().state()['level'], 'none')
+        self.assertFalse(NullSecurity().is_active())
+
     def test_notice_never_raises(self):
         self.assertEqual(self.api.notice('x', 'y', args=object()), 0)
 

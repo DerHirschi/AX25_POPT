@@ -49,6 +49,7 @@ SNAPSHOT_EVENTS = 300
 SNAPSHOT_AUDIT = 100
 SNAPSHOT_NOTICES = 200
 NOTICE_PRUNE_SEC = 3600
+NULL_STATE = {'enabled': False, 'level': 'none', 'notices_open': 0, 'notices_alarm': 0, 'bans': 0, 'generation': 0}
 SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
 SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
 LIVE_AUDIT = 500
@@ -103,7 +104,7 @@ class SecurityEngine:
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
-        self.notices = Notices(clock)            # notices with acknowledgement (Security Center C2)
+        self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
         self._notice_pruned = 0.0
         self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
         self._checked = None                     # time of the last setup check
@@ -148,6 +149,8 @@ class SecurityEngine:
         self.bans.set_params(cfg)
         self.rules = build_rules(cfg['rules'])
         self.store.retention_days = cfg['retention_days']
+        if hasattr(self, 'notices'):
+            self.notices.keep_days = cfg['notice_keep_days']
         self.f2b.set_enabled(cfg['f2b_log'])
         whitelists = {}
         for service, ent in cfg['whitelist'].items():
@@ -271,6 +274,30 @@ class SecurityEngine:
             self.errors += 1
             logger.error(f'Security: notice failed: {ex!r}')
             return 0
+
+    def state(self) -> dict:
+        """ Cheap state for status icons (DEV-GUI PRIO 36): any thread, no list copies, never raises.
+            level: 'off' (switched off), 'alarm' (open alarm notice), 'warn' (other open notice), 'ok'.
+            generation changes with every notice change: poll it, redraw only when it changed. """
+        try:
+            open_n, alarm_n = self.notices.open_counts()
+            if not self._cfg['enabled']:
+                level = 'off'
+            elif alarm_n:
+                level = 'alarm'
+            elif open_n:
+                level = 'warn'
+            else:
+                level = 'ok'
+            return {'enabled': bool(self._cfg['enabled']), 'level': level, 'notices_open': open_n,
+                    'notices_alarm': alarm_n, 'bans': len(self.bans), 'generation': self.notices.generation}
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: state failed: {ex!r}')
+            return dict(NULL_STATE)
+
+    def is_active(self) -> bool:
+        return bool(self._cfg['enabled'])
 
     # ------------------------------------------------------------------ setup check (C3)
     def register_check(self, name: str, fnc):

@@ -151,6 +151,16 @@ class Notices:
         with self._lock:
             return sum(1 for e in self._items.values() if e['state'] == state)
 
+    def open_counts(self) -> tuple:
+        """ (open, open with severity alarm) in one pass. """
+        with self._lock:
+            open_n = alarm_n = 0
+            for e in self._items.values():
+                if e['state'] == 'open':
+                    open_n += 1
+                    alarm_n += e['severity'] == 'alarm'
+        return open_n, alarm_n
+
     def __len__(self):
         return len(self._items)
 

@@ -191,6 +191,14 @@ Grundregeln
       admin.notice_state(ids, 'seen'|'done'|'open', who=…) (mit Audit),
       GUI-Reiter Meldungen, CLI SEC NOTICES / SEC ACK <id>|ALL.
 
+  sec.state() -> dict / sec.is_active() -> bool        (Status-Icon, DEV-GUI)
+      Günstig, aus jedem Thread, wirft nie. {'enabled', 'level', 'notices_open',
+      'notices_alarm', 'bans', 'generation'}; level 'off' (ausgeschaltet),
+      'alarm' (offene Alarm-Meldung), 'warn' (andere offene Meldung), 'ok',
+      'none' (NullSecurity). generation ändert sich mit jeder Meldung: z. B.
+      jede Sekunde abfragen, nur bei Änderung neu zeichnen. Aufbewahrung
+      quittierter Meldungen: Konfig notice_keep_days (Vorgabe 30, 1…3650).
+
   sec.register_check(name, fnc)                          (Security Center C3)
       Einrichtungsprüfung: einmal je Stunde im Worker (die erste eine Minute
       nach dem Start) und auf Knopfdruck (admin.run_checks). Eigene Prüfungen:
