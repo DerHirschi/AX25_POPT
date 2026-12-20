@@ -189,11 +189,12 @@ class LibDriver:
 
 
 class MeshLink:
-    """ Connection to one Meshtastic device, owned by one port. """
+    """ Connection to one mesh device (Meshtastic library or MeshCore driver), owned by one port. """
 
     def __init__(self, port_id: int, target: dict, cfg: dict, driver=None, clock=time.monotonic,
-                 want_portnums=(PORTNUM_PRIVATE, PORTNUM_TEXT)):
+                 want_portnums=(PORTNUM_PRIVATE, PORTNUM_TEXT), label: str = 'Meshtastic'):
         self.port_id = port_id
+        self._label = label                 # backend name in log lines
         self._target = dict(target or {})
         self._driver = driver if driver is not None else LibDriver()
         self._clock = clock
@@ -240,7 +241,7 @@ class MeshLink:
             thread.join(timeout)
             if thread.is_alive():
                 # a library call hangs (e.g. connect to a dead host): the daemon thread ends with it
-                logger.warning(f'Port {self.port_id}: Meshtastic: link thread did not stop within {timeout:.0f} s')
+                logger.warning(f'Port {self.port_id}: {self._label}: link thread did not stop within {timeout:.0f} s')
         self._set_state(STOPPED)
 
     @property
@@ -275,7 +276,7 @@ class MeshLink:
         except queue.Full:
             self._count('tx_drop')
             log_throttled(logger, logging.WARNING, ('mesh_tx_full', self.port_id),
-                          f'Port {self.port_id}: Meshtastic: TX queue full, packet dropped')
+                          f'Port {self.port_id}: {self._label}: TX queue full, packet dropped')
             return False
         return True
 
@@ -303,7 +304,7 @@ class MeshLink:
         except queue.Full:
             self._count('rx_drop')
             log_throttled(logger, logging.WARNING, ('mesh_rx_full', self.port_id),
-                          f'Port {self.port_id}: Meshtastic: RX queue full, packet dropped')
+                          f'Port {self.port_id}: {self._label}: RX queue full, packet dropped')
 
     def on_lost(self, interface=None):
         if interface is not None and interface is not self._iface:
@@ -328,7 +329,7 @@ class MeshLink:
             self._close_iface()
             if stop_evt.is_set():
                 break
-            logger.warning(f'Port {self.port_id}: Meshtastic: connection lost, reconnect in {backoff:.0f} s')
+            logger.warning(f'Port {self.port_id}: {self._label}: connection lost, reconnect in {backoff:.0f} s')
             self._set_state(BACKOFF)
             self._drain_tx()
             self._next_try = self._clock() + backoff
@@ -345,9 +346,9 @@ class MeshLink:
                 self._stats['connect_fail'] += 1
                 self._last_error = f'{type(ex).__name__}: {ex}'
             log_throttled(logger, logging.WARNING, ('mesh_connect', self.port_id),
-                          f'Port {self.port_id}: Meshtastic: cannot connect to {self._target_text()}: '
+                          f'Port {self.port_id}: {self._label}: cannot connect to {self._target_text()}: '
                           f'{type(ex).__name__}')
-            logger.debug(f'Port {self.port_id}: Meshtastic: connect error {ex!r}')
+            logger.debug(f'Port {self.port_id}: {self._label}: connect error {ex!r}')
             return None
         if stop_evt.is_set():
             self._safe_close(iface)
@@ -358,7 +359,7 @@ class MeshLink:
             self._driver.subscribe(self.on_receive, self.on_lost)
             my_id = self._driver.my_node_id(iface)
         except Exception as ex:
-            logger.error(f'Port {self.port_id}: Meshtastic: setup after connect failed: {ex!r}', exc_info=True)
+            logger.error(f'Port {self.port_id}: {self._label}: setup after connect failed: {ex!r}', exc_info=True)
             self._close_iface()
             return None
         with self._lock:
@@ -366,7 +367,7 @@ class MeshLink:
             self._stats['connects'] += 1
             self._last_error = ''
         self._set_state(CONNECTED)
-        logger.info(f'Port {self.port_id}: Meshtastic: connected to {self._target_text()}, node {my_id or "?"}')
+        logger.info(f'Port {self.port_id}: {self._label}: connected to {self._target_text()}, node {my_id or "?"}')
         return iface
 
     def _serve(self, stop_evt: threading.Event):
@@ -387,8 +388,8 @@ class MeshLink:
                 self._driver.send(iface, payload, portnum, dest, channel, hop_limit, want_ack)
             except Exception as ex:
                 self._count('tx_error')
-                logger.warning(f'Port {self.port_id}: Meshtastic: send failed ({type(ex).__name__}), reconnect')
-                logger.debug(f'Port {self.port_id}: Meshtastic: send error {ex!r}')
+                logger.warning(f'Port {self.port_id}: {self._label}: send failed ({type(ex).__name__}), reconnect')
+                logger.debug(f'Port {self.port_id}: {self._label}: send error {ex!r}')
                 return
             self._last_tx = self._clock()
             self._count('tx')
@@ -420,14 +421,14 @@ class MeshLink:
         try:
             self._driver.unsubscribe()
         except Exception as ex:
-            logger.debug(f'Port {self.port_id}: Meshtastic: unsubscribe: {ex!r}')
+            logger.debug(f'Port {self.port_id}: {self._label}: unsubscribe: {ex!r}')
         self._safe_close(iface)
 
     def _safe_close(self, iface):
         try:
             self._driver.close(iface)
         except Exception as ex:
-            logger.debug(f'Port {self.port_id}: Meshtastic: close: {ex!r}')
+            logger.debug(f'Port {self.port_id}: {self._label}: close: {ex!r}')
 
     # ------------------------------------------------------------------ helpers
     def _set_state(self, state: str):
