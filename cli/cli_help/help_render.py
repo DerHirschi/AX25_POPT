@@ -113,6 +113,13 @@ def access_line(access: str) -> str:
     return 'Access: sysop (SYS login)' if access == ACCESS_SYSOP else 'Access: by user level'
 
 
+def visible_subs(page, is_sysop=False) -> list:
+    """ Sub topics with text for this reader (a sub with only @sysop lines is hidden for users) """
+    if page is None:
+        return []
+    return sorted(s for s, sec in page.subs.items() if sec.body or (is_sysop and sec.sysop))
+
+
 def detail_page(name: str, min_len: int, short: str, page=None, sub: str = '', is_sysop=False,
                 access='') -> str:
     """ Detail page of a command; page = HelpPage or None (only the one-liner then). """
@@ -133,8 +140,9 @@ def detail_page(name: str, min_len: int, short: str, page=None, sub: str = '', i
             lines.append(short)
         if page is not None and is_sysop:
             lines += page.main.sysop
-        if page is not None and page.subs:
-            lines.append('More: ' + ', '.join(f'HELP {name} {s}' for s in sorted(page.subs)))
+        subs = visible_subs(page, is_sysop)
+        if subs:
+            lines.append('More: ' + ', '.join(f'HELP {name} {s}' for s in subs))
         foot = access_line(access)
         if page is not None and page.see:
             foot = f'{foot:27}See also: ' + ', '.join(page.see)

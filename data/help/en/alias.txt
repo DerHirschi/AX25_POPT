@@ -8,7 +8,10 @@ command: BBS = the line set for BBS, or C BBS for a local station.
 A local station is linked inside the host, nothing goes on the air.
 Leave it with B or QUIT: '*** Reconnected to ...'. At most 3 local hops.
 Commands always win over aliases (whole word, no abbreviation).
-In the BBS there is no C: only aliases of the sysop lead out of it.
+In the BBS there is no C: only aliases of the sysop lead out of it. Not
+while writing a mail, registering or forwarding ('# Not possible now'),
+and not for forward partners or BBS/node stations ('# Not for BBS').
+Back in the BBS you are told once if new personal mail came in meanwhile.
 @sysop
 ALIAS + <alias> <command line>   set an alias of this CLI type
 ALIAS - <alias>                  remove it

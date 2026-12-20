@@ -353,7 +353,9 @@ class NetworkTab(ttk.Frame):
 
     def _select(self, call: str):
         if not call:
-            return
+            if self._list.selected() or not self._selected:
+                return
+            call = ''                   # list deselected (GUI-50): detail hint, no highlighted node
         self._selected = call
         self._show_detail()
         if self._visible_view() == 1:

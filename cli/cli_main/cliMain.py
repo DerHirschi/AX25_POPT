@@ -4,6 +4,7 @@ from UserDB.rights_manager import PRPRightsManager
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
+from cli.cli_commands.cli_cmd_conv import CliCmdConv
 from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
 from cli.cli_commands.cli_cmd_monitor import CliCmdMonitor
@@ -34,6 +35,18 @@ from cfg.logger_config import logger
 from prp.prp_const import PRP_OPT_ESC_CLI
 
 
+def split_cmd_line(data: bytes):
+    """ (first non-empty line, rest): the line ends at CR, LF or CRLF; the rest stays byte by byte """
+    data = bytes(data).lstrip(b'\r\n')
+    for i, ch in enumerate(data):
+        if ch in (13, 10):
+            end = i + 1
+            if ch == 13 and data[end:end + 1] == b'\n':
+                end += 1
+            return data[:i], data[end:]
+    return data, b''
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -55,7 +68,11 @@ class DefaultCLI(object):
                deny=('BOX', 'MCAST')),
         CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
                deny=('BOX', 'MCAST')),
-        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',)),
+        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',),
+               subs=('C', 'H', 'R', 'S')),
+        # TNN sends 'convers' on a converse host link (DEV-Converse V2b): hidden, only from CONVE on
+        CliCmd('CONVERS', 5, '_cmd_conv',              short='Converse (TNN host link)', area='conv',
+               hidden=True, help_key='conv', deny=('MCAST',)),
     )
     CMDS_CHANNEL = (
         CliCmd('CH',  2, '_cmd_ch',  short_key='cmd_help_ch', area='node', log_args='none'),
@@ -146,6 +163,7 @@ class DefaultCLI(object):
 
         self._input             = b''
         self._raw_input         = b''
+        self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
         self._last_line         = b''
         self.new_last_line      = b''   # TODO ???????????????????????
@@ -271,6 +289,24 @@ class DefaultCLI(object):
     @property
     def command_set(self):
         return self._command_set
+
+    CONV_CMDS = ('CONV', 'CONVERS')
+
+    def _is_conv_line(self, line: bytes) -> bool:
+        """ True if the first word of the line is an allowed CONV/CONVERS (split_cmd_line case) """
+        word = line.split(b' ')[0].replace(b'//', b'').upper().decode('ASCII', 'ignore')
+        if not word:
+            return False
+        try:
+            hits = self.resolve(word, self.get_allowed_cmds())
+        except Exception:
+            return False
+        return len(hits) == 1 and hits[0] in self.CONV_CMDS
+
+    def resolve(self, inp: str, cmds) -> list:
+        """ Commands matching the input (registry.resolve_cmd, hidden commands only in full). """
+        return resolve_cmd(inp, cmds, lambda c: self._command_set[c][0],
+                           lambda c: bool(getattr(self._cmd_meta.get(c), 'hidden', False)))
 
     @property
     def cmd_meta(self):
@@ -478,13 +514,20 @@ class DefaultCLI(object):
         if not self.prefix:
             # Handle case where there is no prefix
             self._parameter = []
-            cmd_parts = self._input.split(b' ')
+            # CONV/CONVERS: the command is the first line only; the rest of the frame (the /..HOST line
+            # a TNN partner sends right after 'convers') is kept unchanged for the converse CLI.
+            # Every other command: input as before (split at blanks only), nothing changes.
+            line, self._cmd_rest = split_cmd_line(self._input)
+            if not self._is_conv_line(line):
+                line, self._cmd_rest = self._input, b''
+            cmd_parts = line.split(b' ')
             self._input = cmd_parts[1:] if len(cmd_parts) > 1 else b''
             self._parameter = [x.strip() for x in cmd_parts[1:]]
             self._cmd = cmd_parts[0].upper().replace(b'\r', b'').replace(b'//', b'')
             return False
 
-            # Remove newlines and split by '\r'
+        self._cmd_rest = b''
+        # Remove newlines and split by '\r'
         lines = self._input.replace(b'\n', b'\r').split(b'\r')
 
         # Find the first non-empty line
@@ -671,7 +714,7 @@ class DefaultCLI(object):
             inp_cmd = str(self._cmd.decode(self._encoding[0], 'ignore'))
             inp_cmd = inp_cmd.replace(' ', '')
             cmds    = self.get_allowed_cmds()
-            treffer = resolve_cmd(inp_cmd, cmds, lambda c: self._command_set[c][0])
+            treffer = self.resolve(inp_cmd, cmds)
 
             self._cmd = b''
 
@@ -682,7 +725,7 @@ class DefaultCLI(object):
                 if ret is not None:
                     return ret
                 # command log: 'denied' = exists but not allowed (the user still sees 'unknown')
-                known = resolve_cmd(inp_cmd, list(self._command_set), lambda c: self._command_set[c][0])
+                known = self.resolve(inp_cmd, list(self._command_set))
                 if len(known) == 1:
                     self._log_cmd(known[0], cmd_log.RES_DENIED)
                 else:
@@ -982,12 +1025,26 @@ class DefaultCLI(object):
         return f'\r # {self._getTabStr_CLI("cmd_bell_again")}\r'
 
     def _cmd_conv(self):
+        # CONV C/H/R/S: sysop commands of the converse host links (cli_cmd_conv.py)
+        conv_cmds = getattr(self, '_conv_cmds', None)
+        if conv_cmds is None:
+            conv_cmds = self._conv_cmds = CliCmdConv(self)
+        args = conv_cmds._args()
+        sub = conv_cmds.sub_of(args)
+        if sub:
+            return conv_cmds.cmd_sub(sub, args)
         self.cli_conn_cleanup()
         self.skip_prompt = True
+        rest, self._cmd_rest = self._cmd_rest, b''
         if self._connection.enter_converse_cli() is False:
             # e.g. NET/ROM L4 sessions: no converse there (yet) - say so instead of silence
             self.skip_prompt = False
             return '\r # Converse is not available on this connection\r'
+        # rest of the frame (TNN host link: '/\xff\x80HOST ...' right after 'convers'): unchanged to
+        # the new CLI (ConverseLinkCLI / ConverseCLI), nothing lost, no echo
+        new_cli = getattr(self._connection, 'cli', None)
+        if rest and new_cli is not None and new_cli is not self:
+            new_cli.cli_exec(rest)
         return ''
 
     # RTT CMD

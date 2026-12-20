@@ -321,6 +321,44 @@ class TestTree(unittest.TestCase):
         self.net.pump()
         self.a.out(), self.c.out()
 
+    def _side_link(self, name='md5nod'):
+        """ A second, unconfigured-peer link into A, handshaken as host 'name' """
+        out, closed = [], []
+        self.assertTrue(self.A.link_open('side', out.append, closed.append, peer='', outgoing=False))
+        self.A.link_input('side', f'/\xff\x80HOST {name} 9.9 Admpun'.encode('latin-1'))
+        self.assertEqual([l['state'] for l in self.A.link_items()], ['host', 'host'])
+        return out, closed
+
+    def test_mode_minus_o_sends_no_oper(self):
+        """ Review V2a (a): OPER only for '+o' """
+        self.c.say('/j 5')
+        self.net.pump()
+        self.net.wire.clear()
+        self.B.link_input('from-md1nod', b'/\xff\x80MODE 5 -o md3ccc')
+        self.net.pump()
+        self.assertNotIn('OPER', self.net.wire_text())
+        self.B.link_input('from-md1nod', b'/\xff\x80MODE 5 +o md3ccc')
+        self.net.pump()
+        self.assertIn('/\xff\x80OPER md1nod 5 md3ccc\r', self.net.wire_text())
+
+    def test_configured_peer_must_announce_its_name(self):
+        """ Review V2a (b) """
+        closed = []
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod', outgoing=False))
+        self.A.link_input('x', b'/\xff\x80HOST md9xyz 9.9 Admpun')
+        self.assertEqual(closed, ['wrong host'])
+        self.assertNotIn('md9xyz', [d['name'] for d in self.A.dest_items()])
+
+    def test_away_only_from_the_link_of_the_user(self):
+        """ Review V2a (c): a user is changed only by the link it came from """
+        self._side_link()
+        when = int(self.clock()) + 5
+        self.A.link_input('side', f'/\xff\x80AWAY md3ccc md3nod {when} gone fishing'.encode('latin-1'))
+        self.net.pump()
+        self.assertEqual(self.a.out(), '')
+        ru = self.A._remote_find('md3ccc', 'md3nod')
+        self.assertEqual(ru.away, '')
+
     def test_destinations_through_the_middle(self):
         self.assertEqual(sorted(d['name'] for d in self.A.dest_items()), ['md2nod', 'md3nod'])
         self.assertEqual(sorted(d['name'] for d in self.C.dest_items()), ['md1nod', 'md2nod'])

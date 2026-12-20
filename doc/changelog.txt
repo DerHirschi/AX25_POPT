@@ -14,6 +14,15 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- AX.25 L2: Nach einem REJ (z. B. weil die Gegenstelle ein Frame doppelt geschickt hat) hielt PoPT eigene neue
+  Daten bis zum Ablauf von T1 zurück (Poll, Warten auf Final). Jetzt gehen sie wie bei TNN sofort raus.
+  Im NET/ROM-Live-Test kam das L3RTT-Echo dadurch 9-13 s zu spät. Betrifft alle Ports, auch Funk.
+- AX.25 L2: Daten blieben liegen, wenn vom letzten Wiederholungsversuch noch ein Zähler übrig war, obwohl nichts
+  unbestätigt ausstand. Sie gingen erst nach dem nächsten RR/Poll der Gegenstelle raus.
+- AXIP: T1 ist jetzt mindestens 1,5 s und folgt der gemessenen Laufzeit, wenn diese länger ist (höchstens 30 s;
+  wiederholte Frames zählen nicht als Messwert). Das automatische
+  T2 ist auf 0,2 s begrenzt. Vorher konnte T1 auf 150 ms fallen, und jedes Frame ging bis zu 6-mal raus. Mit der
+  Vorgabe 1200 Bd wartete jede Quittung 1-1,6 s. Ein manuell gesetztes T2 bleibt. Funkports bleiben unverändert.
 - KISS-TCP/KISS seriell/AGWPE: Kamen zwei Frames in einem TCP-Paket an, wurden sie zu einem
   verschmolzen; ein auf zwei Pakete verteiltes Frame ging verloren. Der Datenstrom wird jetzt
   sauber in Frames zerlegt. KISS seriell liest nicht mehr Byte für Byte.
@@ -100,6 +109,8 @@ Fixes:
   fragt das Fenster keine Daten ab und holt die Aktualisierung beim Wiederherstellen nach.
 - Statistik-Fenster: Kennzahl-Panels innerhalb einer Ansicht (z. B. Multicast › Übersicht) erscheinen
   als Kacheln mit den Kennzahlen dieser Ansicht statt als leerer Graph.
+- Statistik-Fenster: Der Hinweis, warum ein Bereich nicht verfügbar ist, bleibt in der Statuszeile stehen
+  und wird nicht mehr von später eintreffenden Daten überschrieben.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
@@ -182,6 +193,8 @@ Fixes:
   bei Überlauf werden die ältesten Aktualisierungen verworfen (Warnung im Log, höchstens einmal pro Minute).
 - APRS: Zustandsabfrage aprs_state() für das Systemschema (APRS-IS-Verbindung, Pakete pro Minute,
   Baken, Digi, I-Gate je Richtung mit Zählern der letzten 10 Minuten).
+- APRS: aprs_state() zeigt geänderte Baken auch ohne Neuinitialisierung (spätestens nach 10 s);
+  ein Verbindungsabbruch beim Senden an APRS-IS kann keinen AttributeError in anderen Threads mehr auslösen.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

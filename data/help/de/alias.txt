@@ -10,6 +10,10 @@ geht über Funk. Zurück mit B oder QUIT: '*** Reconnected to ...'.
 Höchstens 3 lokale Sprünge. Befehle haben immer Vorrang vor Aliassen
 (ganzes Wort, keine Abkürzung).
 In der BBS gibt es kein C: nur Aliase des Sysops führen hinaus.
+Gesperrt beim Schreiben einer Mail, der Registrierung oder im Forward
+('# Not possible now') und für Forward-Partner und BBS-/Node-Stationen
+('# Not for BBS'). Zurück in der BBS kommt einmal ein Hinweis, wenn
+inzwischen neue persönliche Mail eingegangen ist.
 @sysop
 ALIAS + <alias> <befehlszeile>   Alias für diesen CLI-Typ setzen
 ALIAS - <alias>                  Alias löschen

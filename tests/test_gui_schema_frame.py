@@ -58,6 +58,17 @@ class TestSecurityClick(unittest.TestCase):
         self.assertIn('AXIP Port 3', shown[0])
 
 
+class TestStrings(unittest.TestCase):
+    def test_every_schema_key_has_dutch(self):
+        """GUI-56: NL for all sy_* keys; a key added later without NL fails here."""
+        from cfg import string_tab_mon as st
+        keys = [k for k in st._DE_EN if k.startswith('sy_')]
+        self.assertEqual([k for k in keys if k not in st._NL_SY and k not in st._TR_MON], [])
+        for k in keys:
+            de, en, nl = st.STR_TABLE_MON[k][:3]
+            self.assertEqual(de.count('{}'), nl.count('{}'), k)
+
+
 class TestTabLoop(unittest.TestCase):
     """GUI-47: the tab loop is planned again after any error and cancelled with the frame."""
     def _fake(self, tasker):

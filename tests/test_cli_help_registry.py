@@ -36,6 +36,21 @@ class TestResolve(unittest.TestCase):
         self.assertEqual(self.r('CHI'), ['CHIST'])
         self.assertEqual(self.r('CON'), ['CONV'])
 
+    def test_hidden_only_from_priority_length(self):
+        # CONVERS (TNN host link, hidden) must not make CO/CON/CONV ambiguous or change them
+        tab = dict(self.TAB, CONVERS=5)
+        hid = {'CONVERS'}.__contains__
+
+        def r(text):
+            return resolve_cmd(text, list(tab), tab.get, hid)
+        self.assertEqual(r('CO'), ['CONNECT', 'CONV'])          # not in the ambiguity list
+        self.assertEqual(r('CON'), ['CONV'])
+        self.assertEqual(r('CONV'), ['CONV'])
+        self.assertEqual(r('CONVE'), ['CONVERS'])
+        self.assertEqual(r('CONVERS'), ['CONVERS'])
+        self.assertEqual(r('CONVERSX'), [])
+        self.assertEqual(resolve_cmd('CONVE', ['CONVERS'], lambda c: 0, hid), [])    # 0 = whole name
+
     def test_prefix_and_ambiguous(self):
         self.assertEqual(self.r('CO'), ['CONNECT', 'CONV'])     # like today: ambiguous
         self.assertEqual(self.r('M'), ['MH', 'MONITOR'])
