@@ -16,7 +16,8 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
     host.tx_info() -> dict(name, size, md5 (hex), time, payload (bytes to send), gz (bytes or None))
   RX:
     host.rx_open(info: dict, compressed: bool) -> (reason, offset, part_md5)
-                                        reason '' = open; offset > 0 = continued (part_md5: hex of those bytes)
+                                        reason '' = open; offset > 0 = continued (part_md5: hex of those bytes);
+                                        None = the operator is asked (ft_ask): state ASK, tick opens again
     host.rx_write_at(offset, data) -> bool
     host.rx_finish(info: dict, compressed: bool) -> str      '' = stored, else error text (MD5, unpack);
                                         None = still checking (worker thread): state CHECK, the engine asks
@@ -284,6 +285,7 @@ class DidaditEngine:
         self._rounds = 0                # REQ/FIN rounds (both sides), at most MAX_REQ_ROUNDS
         self._ranges = None             # RX: received ranges
         self._md5_warned = False
+        self._pending_info = None       # RX: INFO tags while the operator is asked (state ASK)
 
     # -- helpers
     def _tag(self) -> str:
@@ -409,6 +411,10 @@ class DidaditEngine:
             self._touch()
         if self.tx and self.state == 'SEND':
             self._send_data()
+            return
+        if self.tx is False and self.state == 'ASK' and self._pending_info is not None:
+            self._touch()               # we decide, not the peer: no timeout
+            self._on_info(self._pending_info)
             return
         if self.tx is False and self.state == 'CHECK':
             self._touch()               # we are busy (MD5/unpack), not the peer: no timeout
@@ -560,6 +566,10 @@ class DidaditEngine:
     # -- receiver
     def _rx_block(self, typ, md5, data):
         st = self.state
+        if st == 'ASK':
+            if typ != INFO:             # INFO repeated by the sender while the operator decides: ignored
+                self._unexpected(typ)
+            return
         if st == 'WAIT_INFO':
             if typ != INFO:
                 self._unexpected(typ)
@@ -606,6 +616,12 @@ class DidaditEngine:
         self.md5 = bytes.fromhex(md5)
         self.peer_chat = 'CHAT' in tags.get('FEATURES', '').upper()
         reason, offset, part_md5 = self.host.rx_open(self.info, self.compressed)
+        if reason is None:
+            # accept question open (ft_ask): no '#OK#'/START yet, tick opens again (state ASK)
+            self._pending_info = tags
+            self.state = 'ASK'
+            return
+        self._pending_info = None
         if reason:
             self.refused = reason
             self.host.send(ABORT_LINE)      # spec 33.4: '#ABORT#' instead of '#OK#'

@@ -15,10 +15,10 @@ from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr
 from ax25.ax25_ft.ft_didadit import DidaditEngine
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
-from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH, \
-    REASON_STORE
+from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
+    REASON_BATCH, REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
-from ax25.ax25_ft import share_upload
+from ax25.ax25_ft import share_upload, ft_ask, ft_history
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
 from cfg.ft_cfg import base_call
 from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
@@ -198,6 +198,8 @@ class FileTransport(object):
         self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
         self.rx_start = b''         # RX: bytes of the header frame the protocol reads first
         self.rx_frame = None        # RX: the header frame (ft_rx replaces it by rx_start)
+        self.ask_req = None         # RX: open accept question (ft_ask, rx_policy "ask")
+        self.history = True         # ft_end writes an entry into ft_history (not for a YAPP RI answer)
         self.ri_spec = None         # YAPP RI: the requested filespec; the object only answers it (_serve_ri)
         self.e = False
         self.done = False
@@ -518,8 +520,12 @@ class FileTransport(object):
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         self._release_rnr()
         share_upload.done_grant(getattr(self, 'upload_grant', None))
+        ft_ask.close(getattr(self, 'ask_req', None))    # the transfer ended while the question was open
+        self.ask_req = None
         if not self.done:
             trace_end(self, self._trace_result())
+            if self.history:
+                ft_history.record(self)
         self.done = True
 
     def _trace_result(self) -> str:
@@ -537,6 +543,7 @@ class FileTransport(object):
     def _serve_ri(self):
         """ YAPP RI: queue the requested file as YAPP TX (it starts with SI), or answer NR; then this ends """
         spec, self.ri_spec = self.ri_spec, None
+        self.history = False            # only the answer; the YAPP TX that follows gets its own entry
         conn = self.connection
         try:
             from cli.cli_commands.cli_cmd_share import serve_yapp_ri
@@ -933,9 +940,11 @@ class DefaultMODE(object):
         else:
             logger.warning(f"{tag} {what} from {who} refused: {reason}")
 
-    def accept_rx(self, size=None, cfg=None):
+    def accept_rx(self, size=None, cfg=None, ask=True):
         """
         RX policy for the peer (and the announced size). False: self.reject_reason is set.
+        None: rx_policy 'ask', the operator has not answered yet (ft_ask); the protocol waits and calls again.
+        ask=False (YAPP SI, nothing known yet): an open question counts as yes, it is asked with the header.
         An upload granted by the file area (share_upload, S5b) replaces the policy by the grant.
         """
         cfg = load_ft_cfg() if cfg is None else cfg
@@ -950,10 +959,42 @@ class DefaultMODE(object):
             return True
         trusted, calls = peer_calls(self.ft_root.connection)
         accept, reason = decide_rx(cfg, trusted, size, calls)
+        if accept is None:
+            if not ask:
+                return True
+            accept, reason = self._ask(cfg, size, trusted)
+            if accept is None:
+                return None
         if not accept:
             self.reject_reason = reason
             self._log_refused(size, reason)
         return accept
+
+    def _ask(self, cfg, size, trusted):
+        """ rx_policy 'ask': (None, '') while open, else (accept, reason); a timeout is rx_policy_headless """
+        root = self.ft_root
+        req = getattr(root, 'ask_req', None)
+        if req is None:
+            conn = root.connection
+            req = ft_ask.request(call=getattr(conn, 'to_call_str', '') or trusted, direct=bool(trusted),
+                                 name=root.param_filename or getattr(self, 'filename', ''), size=size, proto=root.param_protocol,
+                                 ch_index=getattr(conn, 'ch_index', 0), port_id=getattr(conn, 'port_id', -1),
+                                 timeout_s=cfg.get('rx_ask_timeout_s', ft_ask.DEFAULT_TIMEOUT_S))
+            if req is None:
+                return headless_decision('ask', base_call(trusted), cfg)
+            root.ask_req = req
+        if req.decision is None and not req.expired():
+            root._activity()            # waiting for the operator is no stall
+            return None, ''
+        ft_ask.close(req)
+        root.ask_req = None
+        if req.decision is None:
+            logger.info(f"{root.log_prefix()} no answer to the accept question in {req.timeout_s} s, "
+                        f"rx_policy_headless decides")
+            return headless_decision('ask', base_call(trusted), cfg)
+        if req.decision:
+            return True, ''
+        return False, REASON_DENIED
 
     def _batch_ok(self, cfg, size) -> bool:
         """ limits per transfer: number of files and announced bytes (YAPP batch) """
@@ -981,7 +1022,11 @@ class DefaultMODE(object):
         grant = share_upload.take_grant(self.ft_root)
         if grant is not None:
             return self.accept_rx(size, cfg) and self._open_upload(cfg, size, grant)
-        if not self.accept_rx(size, cfg) or not self._batch_ok(cfg, size):
+        accept = self.accept_rx(size, cfg)
+        if accept is None:
+            self.e = False
+            return None                 # asking the operator: the protocol waits and opens again
+        if not accept or not self._batch_ok(cfg, size):
             return False
         trusted, _calls = peer_calls(self.ft_root.connection)
         if resumable and cfg.get('rx_resume') and trusted:
@@ -1065,6 +1110,8 @@ class DefaultMODE(object):
         """ complete: '<name>.part' -> '<name>' (never overwrites) """
         if self.file is not None:
             final = self.file.finalize()
+            if final:
+                self.final_path = final     # history (ft_history): 'show file'
             if final and self.ft_root.rx_file_mtime:
                 try:
                     os.utime(final, (time.time(), self.ft_root.rx_file_mtime))     # date from the header
@@ -1252,7 +1299,10 @@ class AutoBinMODE(DefaultMODE):
             return
         if check_autobin(header):
             self.start = True
-            if not self.open_file(resumable=self.ft_root.rx_peer_resume):
+            opened = self.open_file(resumable=self.ft_root.rx_peer_resume)
+            if opened is None:
+                return                  # accept question open: no #OK# yet, this state runs again
+            if not opened:
                 self.reject_rx()
                 return
             self.state = 1
@@ -1450,7 +1500,10 @@ class BinMODE(DefaultMODE):
             return
         if check_autobin(header):
             self.start = True
-            if not self.open_file():
+            opened = self.open_file()
+            if opened is None:
+                return                  # accept question open: no #OK# yet, this state runs again
+            if not opened:
                 self.reject_rx()
                 return
             self.state = 1
@@ -1652,7 +1705,7 @@ class YappMODE(DefaultMODE):
         return True
 
     def rx_accept(self) -> str:
-        return '' if self.accept_rx(None) else (self.reject_reason or REASON_DENIED)
+        return '' if self.accept_rx(None, ask=False) else (self.reject_reason or REASON_DENIED)
 
     def rx_open(self, name: str, size: int, date, resume: bool):
         root = self.ft_root
@@ -1662,7 +1715,10 @@ class YappMODE(DefaultMODE):
         root.rx_header_date = date
         root.rx_header_crc = None
         root.rx_file_mtime = dos_ftime_decode(date) if date else None
-        if not self.open_file(resumable=resume, resume_back=RESUME_BACK):
+        opened = self.open_file(resumable=resume, resume_back=RESUME_BACK)
+        if opened is None:
+            return None, 0                  # accept question open: the engine waits (state RA)
+        if not opened:
             self.e = False                  # the engine ends the transfer after NR
             return self.reject_reason or REASON_STORE, 0
         return '', root.rx_count
@@ -1859,7 +1915,10 @@ class DidaditMODE(DefaultMODE):
         root.rx_header_crc = info['md5'] + ('/gzip' if compressed else '')
         ftime = info['time']
         root.rx_file_mtime = ftime if 0 < ftime < time.time() + 86400 else None
-        if not self.open_file(resumable=True):
+        opened = self.open_file(resumable=True)
+        if opened is None:
+            return None, 0, ''              # accept question open: the engine waits (state ASK)
+        if not opened:
             self.e = False                  # the engine ends the transfer after '#ABORT#'
             return self.reject_reason or REASON_STORE, 0, ''
         offset = root.rx_count

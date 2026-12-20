@@ -7,9 +7,12 @@ Tk-free, no imports from ax25/.
 
 rx_enabled          detect incoming transfers (#BIN#, YAPP SI) at all; off: the data stays QSO text
 rx_policy           'always' | 'ask' | 'known' | 'never'
-                    'ask' needs an accept handler (GUI, later step S6); without one
+                    'ask' needs an accept handler (GUI, ft_ask, S6); without one
                     rx_policy_headless applies
-rx_policy_headless  policy when 'ask' cannot be asked: 'always' | 'known' | 'never'
+rx_policy_headless  policy when 'ask' cannot be asked or nobody answers in time: 'always' | 'known' | 'never'
+rx_ask_timeout_s    'ask': the operator has this long to answer (10..600 s), then rx_policy_headless decides
+history_max         transfers kept in the history (data/ft_history.json), 10..5000
+history_days        history entries older than this are dropped, 1..365
 rx_allow_calls      calls (without SSID) accepted by 'known' (and by 'ask' without a handler
                     if rx_policy_headless is 'known'); at most MAX_CALLS. Checked against the L2
                     call of the connection; via a node the peer is 'unknown'. A convenience filter,
@@ -73,6 +76,9 @@ def getNew_ft_cfg() -> dict:
         rx_enabled=True,
         rx_policy='ask',
         rx_policy_headless='known',
+        rx_ask_timeout_s=60,
+        history_max=200,
+        history_days=30,
         rx_allow_calls=[],
         rx_deny_calls=[],
         rx_max_size_kb=1024,
@@ -147,6 +153,9 @@ def normalize_ft_cfg(raw) -> dict:
     ret['rx_policy'] = pol if pol in RX_POLICIES else default['rx_policy']
     pol = raw.get('rx_policy_headless')
     ret['rx_policy_headless'] = pol if pol in RX_POLICIES_HEADLESS else default['rx_policy_headless']
+    ret['rx_ask_timeout_s'] = _int(raw.get('rx_ask_timeout_s'), default['rx_ask_timeout_s'], 10, 600)
+    ret['history_max'] = _int(raw.get('history_max'), default['history_max'], 10, 5000)
+    ret['history_days'] = _int(raw.get('history_days'), default['history_days'], 1, 365)
     ret['rx_allow_calls'] = _calls(raw.get('rx_allow_calls'))
     ret['rx_deny_calls'] = _calls(raw.get('rx_deny_calls'))
     ret['rx_max_size_kb'] = _int(raw.get('rx_max_size_kb'), default['rx_max_size_kb'], 0, MAX_SIZE_KB)
