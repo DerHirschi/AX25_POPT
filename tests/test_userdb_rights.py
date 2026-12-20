@@ -1,0 +1,203 @@
+"""DEV-UserDB R1: rights manager (UserDB/rights_manager.py) - findings U8, U17, review R17 M2.
+
+All calls are invented (MD<n>xxx); no file access, the user DB is a small fake.
+"""
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from UserDB.rights_manager import PRPRightsManager
+
+LEVELS = {'guest': {'no_login': ['QUIT'], 'with_login': []},
+          'basic': {'no_login': ['QUIT', 'NODES'], 'with_login': ['all']},
+          'admin': {'no_login': ['all'], 'with_login': ['all']}}
+
+
+class _FakeDB:
+    """ get_entry like UserDB: exact key, else base call, else None. """
+    def __init__(self, entries):
+        self.db = entries
+
+    def get_entry(self, call_str, add_new=True, with_ssid=False):
+        call_str = str(call_str).upper()
+        if call_str in self.db:
+            return self.db[call_str]
+        return self.db.get(call_str.split('-')[0])
+
+
+def _entry(**kw):
+    base = dict(rights=None, blocked=False, auth_password=None, sys_pw='')
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def _manager(entries, levels=None, glb=None):
+    rm = PRPRightsManager.__new__(PRPRightsManager)
+    rm._prp_root = None
+    rm._user_db = _FakeDB(entries)
+    rm._predefined_levels = dict(LEVELS if levels is None else levels)
+    rm._global_rights = dict(glb or {'default_level': 'basic', 'remote_access_allowed': True, 'block_list': []})
+    return rm
+
+
+class RightsLevelFallbackTest(unittest.TestCase):
+    """ U17: deleting/renaming 'guest' in the editor made every rights check fail with KeyError. """
+
+    def _cfg(self, levels):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        cfg = p.start()
+        self.addCleanup(p.stop)
+        cfg.right_level_tab = levels
+        return cfg
+
+    def test_unknown_level_falls_back_to_guest(self):
+        self._cfg(LEVELS)
+        rm = _manager({'MD1ABC': _entry(rights='gone')})
+        self.assertFalse(rm.is_cli_right('MD1ABC', 'NODES', False))
+        self.assertTrue(rm.is_cli_right('MD1ABC', 'QUIT', False))
+
+    def test_no_guest_level_means_no_rights_not_keyerror(self):
+        levels = {k: v for k, v in LEVELS.items() if k != 'guest'}
+        self._cfg(levels)
+        rm = _manager({'MD1ABC': _entry(rights='gone')}, levels=levels)
+        self.assertFalse(rm.is_cli_right('MD1ABC', 'QUIT', True))
+        self.assertEqual(rm.get_allowed_cli_commands('MD1ABC', 'NODE', True), [])
+        # known levels keep working without 'guest'
+        rm2 = _manager({'MD2ABC': _entry(rights='admin')}, levels=levels)
+        self.assertTrue(rm2.is_cli_right('MD2ABC', 'NODES', False))
+
+    def test_custom_rights_without_guest(self):
+        levels = {k: v for k, v in LEVELS.items() if k != 'guest'}
+        self._cfg(levels)
+        rm = _manager({'MD1ABC': _entry(rights={'no_login': ['NODES'], 'cli_rights': 2})}, levels=levels)
+        self.assertIn('NODES', rm.get_allowed_cli_commands('MD1ABC', 'NODE', False))
+
+    def test_missing_level_warns_once(self):
+        from cfg.logger_config import logger
+        levels = {'basic': LEVELS['basic']}
+        self._cfg(levels)
+        rm = _manager({'MD1ABC': _entry(rights='gone')}, levels=levels)
+        with self.assertLogs(logger, level='WARNING') as logs:
+            rm.is_cli_right('MD1ABC', 'QUIT', False)
+            rm.is_cli_right('MD1ABC', 'QUIT', False)
+        self.assertEqual(len([r for r in logs.output if 'gone' in r]), 1)
+
+
+class RightsBaseCallTest(unittest.TestCase):
+    """ U8 / F6: rights, blocking and login password belong to the base call. Before, a station heard once
+    with an SSID kept the default level and no block on that SSID after the sysop restricted the base call. """
+
+    def setUp(self):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        cfg = p.start()
+        self.addCleanup(p.stop)
+        cfg.right_level_tab = LEVELS
+
+    def test_block_of_base_call_covers_existing_ssid_entry(self):
+        rm = _manager({'MD1ABC': _entry(blocked=True), 'MD1ABC-7': _entry()})
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-3'))
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC'))
+
+    def test_block_on_ssid_entry_still_blocks_that_ssid(self):
+        rm = _manager({'MD1ABC': _entry(), 'MD1ABC-7': _entry(blocked=True)})
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
+        self.assertTrue(rm.is_remote_access_allowed('MD1ABC'))
+
+    def test_global_block_list_covers_ssids(self):
+        rm = _manager({}, glb={'default_level': 'basic', 'block_list': ['md1abc']})
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
+        self.assertTrue(rm.is_remote_access_allowed('MD1ABD-7'))
+
+    def test_ssid_without_own_rights_gets_base_call_rights(self):
+        # the U8 bug: MD1ABC-7 heard once before the sysop restricted MD1ABC kept the default level
+        rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry()})
+        self.assertFalse(rm.is_cli_right('MD1ABC-7', 'NODES', False))
+        rm = _manager({'MD1ABC': _entry(rights='admin'), 'MD1ABC-7': _entry(rights='')})
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        custom = {'no_login': ['XYZ'], 'with_login': [], 'cli_rights': 2}
+        rm = _manager({'MD1ABC': _entry(rights=custom), 'MD1ABC-7': _entry()})
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        rm = _manager({'MD1ABC': _entry(rights='guest')})          # no SSID entry at all
+        self.assertFalse(rm.is_cli_right('MD1ABC-3', 'NODES', False))
+
+    def test_existing_ssid_restriction_is_kept(self):
+        # R17 M2: base admin (or a saved default level), SSID restricted to guest (bot, digi) - stays guest
+        for base_level in ('admin', 'basic'):
+            rm = _manager({'MD1ABC': _entry(rights=base_level), 'MD1ABC-7': _entry(rights='guest')})
+            self.assertFalse(rm.is_cli_right('MD1ABC-7', 'NODES', False), base_level)
+            self.assertTrue(rm.is_cli_right('MD1ABC', 'NODES', False), base_level)
+
+    def test_existing_ssid_rights_above_base_are_kept(self):
+        # R17 M2: no silent change in the other direction either (sysop's own SSID with admin)
+        rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry(rights='admin')})
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        self.assertFalse(rm.is_cli_right('MD1ABC', 'NODES', False))
+
+    def test_block_of_base_call_wins_over_ssid_rights(self):
+        rm = _manager({'MD1ABC': _entry(blocked=True), 'MD1ABC-7': _entry(rights='admin')})
+        self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
+        self.assertFalse(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+
+    def test_ssid_rights_used_while_base_has_none(self):
+        rm = _manager({'MD1ABC': _entry(), 'MD1ABC-7': _entry(rights='admin')})
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'NODES', False))
+
+    def test_set_auth_password_goes_to_base_call(self):
+        base, ssid = _entry(), _entry()
+        rm = _manager({'MD1ABC': base, 'MD1ABC-7': ssid})
+        rm._user_db.save_data = lambda: None
+        rm.set_auth_password('MD1ABC-7', 'pw-new')
+        self.assertEqual((base.auth_password, ssid.auth_password), ('pw-new', None))
+        self.assertEqual(rm.get_auth_password('MD1ABC-7'), 'pw-new')
+
+    def test_unknown_call_gets_default_level(self):
+        rm = _manager({})
+        self.assertTrue(rm.is_cli_right('MD9NEW-2', 'NODES', False))      # 'basic'
+
+    def test_auth_password_from_base_call(self):
+        rm = _manager({'MD1ABC': _entry(auth_password='pw-base'), 'MD1ABC-7': _entry()})
+        self.assertEqual(rm.get_auth_password('MD1ABC-7'), 'pw-base')
+        rm = _manager({'MD1ABC': _entry(), 'MD1ABC-7': _entry(auth_password='pw-old')})
+        self.assertEqual(rm.get_auth_password('MD1ABC-7'), 'pw-old')
+        self.assertIsNone(_manager({}).get_auth_password('MD1ABC'))
+
+    def test_sys_password_stays_per_entry(self):
+        rm = _manager({'MD1ABC': _entry(sys_pw='base'), 'MD1ABC-7': _entry(sys_pw='node')})
+        self.assertEqual(rm.get_sys_password('MD1ABC-7'), 'node')
+
+
+class RightsTabStoreTest(unittest.TestCase):
+    """ R17 M2: the rights tab stores 'not set' for the level an entry inherits anyway, so a saved default
+    level no longer overrides the base call (for an SSID) or a later change of the default level. """
+
+    def setUp(self):
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        cfg = p.start()
+        self.addCleanup(p.stop)
+        cfg.global_rights = {'default_level': 'basic'}
+
+    def test_inherited_rights(self):
+        from UserDB.rights_manager import inherited_rights
+        custom = {'no_login': ['XYZ']}
+        db = _FakeDB({'MD1ABC': _entry(rights='admin'), 'MD2ABC': _entry(rights=custom), 'MD3ABC': _entry()})
+        self.assertEqual(inherited_rights(db, 'MD1ABC-7'), ('admin', None))
+        self.assertEqual(inherited_rights(db, 'MD1ABC'), ('basic', None))      # base call: default level
+        self.assertEqual(inherited_rights(db, 'MD2ABC-1'), ('custom', custom))
+        self.assertEqual(inherited_rights(db, 'MD3ABC-1'), ('basic', None))
+        self.assertEqual(inherited_rights(db, 'MD9NEW-1'), ('basic', None))
+
+    def test_rights_to_store(self):
+        from UserDB.rights_manager import rights_to_store
+        db = _FakeDB({'MD1ABC': _entry(rights='admin'), 'MD2ABC': _entry(rights={'no_login': ['XYZ']})})
+        self.assertIsNone(rights_to_store(db, 'MD1ABC', 'basic'))           # default level -> not set
+        self.assertEqual(rights_to_store(db, 'MD1ABC', 'admin'), 'admin')
+        self.assertIsNone(rights_to_store(db, 'MD1ABC-7', 'admin'))         # same as the base call
+        self.assertEqual(rights_to_store(db, 'MD1ABC-7', 'basic'), 'basic')  # restriction stays explicit
+        self.assertEqual(rights_to_store(db, 'MD2ABC-1', 'basic'), 'basic')
+        custom = {'no_login': ['QUIT']}
+        self.assertIs(rights_to_store(db, 'MD1ABC', custom), custom)
+
+
+if __name__ == '__main__':
+    unittest.main()
