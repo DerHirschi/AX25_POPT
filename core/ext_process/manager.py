@@ -191,6 +191,12 @@ class ExtProcessSpec:
          self.restart_window, self.stop_timeout) = check_restart_params(restart_backoff, restart_max,
                                                                         restart_window, stop_timeout)
 
+    def key(self) -> tuple:
+        """ Everything that matters for the running program (compare old/new config) """
+        return (self.name, tuple(self.argv), self.profile, self.cwd, self.ready_host, self.ready_port,
+                self.ready_timeout, self.autostart, self.restart, tuple(sorted((self.env or {}).items())),
+                self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout)
+
 
 class ExtProcessInstance:
     """ One managed program. All public methods are thread safe. """
@@ -667,6 +673,22 @@ class ExtProcessManager:
         inst.stop(timeout=timeout)
         with self._lock:
             self._instances.pop(name, None)
+        return True
+
+    def replace_instance(self, spec: ExtProcessSpec) -> bool:
+        """ New config for an instance: if it differs, an own running program is stopped
+            (blocking, up to stop_timeout) and the instance replaced. True if replaced/added. """
+        old = self.get_instance(spec.name)
+        if old is not None and old.spec.key() == spec.key():
+            return False
+        if old is not None:
+            logger.info(f"ExtProc {spec.name}: config changed, instance replaced")
+            old.stop()
+            with self._lock:
+                self._instances.pop(spec.name, None)
+        self.add_instance(spec)
+        if self._supervisor is None and not self._supervisor_stop.is_set():
+            self.start_supervisor()
         return True
 
     def get_instance(self, name: str) -> Optional[ExtProcessInstance]:

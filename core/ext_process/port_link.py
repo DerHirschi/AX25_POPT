@@ -53,12 +53,35 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
     return ok
 
 
-def ensure_ready_safe(popt_handler, port_id: int, port_cfg: dict) -> bool:
+def sync_instance(manager, name: str, cfg_list) -> bool:
+    """ Take over a changed instance config (GUI save -> port reinit). True if replaced/added. """
+    from core.ext_process.profiles import check_cfg, PROFILES
+    for cfg in cfg_list or []:
+        if isinstance(cfg, dict) and cfg.get('name') == name:
+            errors, warnings, info = check_cfg(cfg)
+            if errors:
+                for err in errors:
+                    logger.error(f"ExtProc {name}: {err} - config not taken over")
+                return False
+            for warn in warnings:
+                logger.warning(f"ExtProc {name}: {warn}")
+            return manager.replace_instance(PROFILES[cfg['profile']].build_spec(cfg, info))
+    return False
+
+
+def ensure_ready_safe(popt_handler, port_id: int, port_cfg: dict, cfg_list=None) -> bool:
     """ Hook for port_manager.init_port: never raises. The port is opened in any case;
-        if the instance is not ready, the KISSTCP port fails as before and is logged. """
+        if the instance is not ready, the KISSTCP port fails as before and is logged.
+        A changed instance config (from the GUI) is taken over first. """
     try:
         get = getattr(popt_handler, 'get_ext_process', None)
         manager = get() if callable(get) else None
+        name = port_cfg.get('parm_ext_instance', '') if isinstance(port_cfg, dict) else ''
+        if manager is not None and name:
+            if cfg_list is None:
+                from cfg.popt_config import POPT_CFG
+                cfg_list = POPT_CFG.get_ext_process_cfg()
+            sync_instance(manager, name, cfg_list)
         return ensure_ready(manager, port_id, port_cfg)
     except Exception as ex:
         logger.error(f"Port {port_id}: managed instance check failed: {ex!r}", exc_info=True)

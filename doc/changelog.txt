@@ -22,7 +22,12 @@ Neu:
   10 min gibt PoPT auf. Belegt schon ein fremdes Programm den Port, wird nichts gestartet. Beim Beenden von
   PoPT werden nur selbst gestartete Programme beendet (nach den Ports). Die conf wird nur gelesen; PoPT
   warnt, wenn Dire Wolf selbst digipeatet, bakt oder igatet (doppelte Aussendungen). Export/Import-Bereich
-  "Externe Programme". Die Einstellungen in der Oberfläche folgen.
+  "Externe Programme".
+- Port-Einstellungen: neuer Typ "DIREWOLF" (gespeichert als KISSTCP + verwaltetes Programm). Felder für
+  Programm, direwolf.conf, Zusatz-Argumente, Autostart, Neustart-Wartezeiten/-Grenzen und Stoppfrist;
+  Hinweise aus der conf (KISS-Port, GPIO-PTT, eigene Baken/Digi); Zustand, PID, Laufzeit, Neustarts,
+  Starten/Stoppen/Neu starten und die Ausgabe von Dire Wolf. Geänderte Programm-Einstellungen gelten
+  nach dem Speichern, Port und Programm starten dann neu.
 Fixes:
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
