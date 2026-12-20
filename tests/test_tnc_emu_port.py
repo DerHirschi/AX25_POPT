@@ -95,7 +95,7 @@ class TestPort(unittest.TestCase):
         self.assertTrue(self.port.device_is_running)
         self.assertTrue(self.port.is_virtual_port)
         self.assertIn(self.port.adapter, core_adapter._registry[RADIO])
-        self.handler.add_monitor_listener.assert_called_once_with(self.port.monitor.on_frame)
+        self.handler.add_monitor_listener.assert_called_once_with(self.port._on_monitor_frame)
 
     def test_hostmode_over_tcp(self):
         self.connect()
