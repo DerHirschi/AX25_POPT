@@ -16,6 +16,11 @@ Neu:
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
+- Monitor/MH: Frames fremder EAX.25-Verbindungen (Modulo 128, erkennbar am gelöschten Bit 0x40 der
+  Absender-SSID) werden jetzt richtig angezeigt: zwei Steuer-Oktette, N(S)/N(R) 0..127, richtige PID und Nutzdaten
+  (vorher wurde das zweite Steuer-Oktett als PID gelesen). Kennzeichnung [EAX]; [EAX?], wenn das Bit gelöscht ist,
+  die Bytes aber nicht zu Modulo 128 passen. Frames eines DAMA-Masters (Bit 0x20 gelöscht) tragen [DAMA]. Die
+  MH-Liste zählt bei EAX-Frames die richtige Nutzdatenlänge. Eigene Verbindungen bleiben Modulo 8.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
