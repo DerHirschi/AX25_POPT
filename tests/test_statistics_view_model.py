@@ -28,7 +28,10 @@ class _Prov(StatProvider):
         return [ViewDef('traffic', 'v_traffic', [PanelDef('stacked', ['n_I', 'n_UI']),
                                                  PanelDef('pie', ['types']),
                                                  PanelDef('table', ['types'], {'top': 20})]),
-                ViewDef('profile', 'v_profile', [PanelDef('heatmap', ['frames'])])]
+                ViewDef('profile', 'v_profile', [PanelDef('heatmap', ['frames'])]),
+                ViewDef('rtt', 'v_rtt', [PanelDef('timeseries', ['frames'], {'by_entity': True,
+                                                                             'events': ['link_down']}),
+                                         PanelDef('histogram', ['types'])])]
 
 
 class _Off(StatProvider):
@@ -72,7 +75,7 @@ class TestNavigation(unittest.TestCase):
         vm, _, _ = _model()
         nav = vm.nav()
         self.assertEqual([n['id'] for n in nav], [OVERVIEW, 'ports', 'routing'])
-        self.assertEqual([v['id'] for v in nav[1]['views']], ['traffic', 'profile'])
+        self.assertEqual([v['id'] for v in nav[1]['views']], ['traffic', 'profile', 'rtt'])
         self.assertEqual((nav[2]['available'], nav[2]['reason'], nav[2]['views']),
                          (False, 'stat_no_routing', []))
 
@@ -195,7 +198,7 @@ class TestRequests(unittest.TestCase):
         vm.select('ports', 'profile')
         vm.set_resolution('day')
         vm.set_compare('year')
-        reqs = vm.requests()
+        reqs = [r for r in vm.requests() if r.kind == 'series']
         self.assertEqual(len(reqs), 1)
         self.assertEqual(reqs[0].args['query'].resolution, 'hour')
 
@@ -205,7 +208,22 @@ class TestRequests(unittest.TestCase):
         hub = vm._hub
         for req in vm.requests():
             StatisticsHub._cache_key(req.kind, req.provider_id, req.args)       # hashable args
-            self.assertIn(req.kind, ('series', 'table', 'kpis', 'events'))
+            self.assertIn(req.kind, ('series', 'table', 'kpis', 'events', 'entities'))
+
+    def test_entity_list_and_events_requested(self):
+        vm, _, _ = _model()
+        vm.select('ports', 'rtt')
+        vm.set_entities(['MD1AAA'])
+        vm.set_compare('prev')
+        reqs = vm.requests()
+        self.assertEqual([(r.panel, r.kind, r.compare) for r in reqs],
+                         [(m.ENTITY_PANEL, 'entities', False), (0, 'events', False), (0, 'series', False),
+                          (1, 'table', False), (0, 'series', True)])
+        self.assertEqual(reqs[0].args, {'entity_type': 'port', 'start': vm.start, 'end': vm.start + 86400})
+        self.assertEqual(reqs[1].args['kinds'], ['link_down'])
+        self.assertEqual(reqs[3].args['table_id'], 'types')                 # histogram reads a table
+        vm.select('ports', 'traffic')                                       # n_I/n_UI: no entity type
+        self.assertNotIn('entities', [r.kind for r in vm.requests()])
 
     def test_entities_reset_to_all(self):
         vm, _, changes = _model()
