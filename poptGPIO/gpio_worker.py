@@ -6,6 +6,9 @@ touch a snapshot: write() queues the command and returns at once, read() returns
 last known level. Measured on a Pi 4 (pinctrl): one write took 33 ms, one read 16 ms,
 both inside the core loop before S1.
 
+The worker lives as long as poptGPIO_main. A new pin configuration (reinit) is one
+queued step apply(), shutdown() sets the rest values for sure (review R18 S3).
+
 Levels are PHYSICAL levels, as in gpio_backend.
 """
 import logging
@@ -15,10 +18,11 @@ import time
 
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
+from poptGPIO.gpio_backend import CMD_TIMEOUT
 
 LOG_TAG = 'poptGPIO: '
 POLL_INTERVAL = 0.5         # s, read all pins (pinctrl: one call for all pins, ~3 ms)
-CALL_TIMEOUT = 2.0          # s, synchronous calls (pin setup from the GUI)
+CALL_TIMEOUT = 2.0          # s, synchronous calls (pin setup from the pin setup window)
 _STOP = object()
 
 
@@ -27,9 +31,10 @@ class GpioWorker:
         self.backend = backend
         self._poll_interval = poll_interval
         self._lock = threading.Lock()
-        self._pins = {}             # pin: dir_in
+        self._pins = {}             # pin: dir_in (the pins the core may use)
         self._snap = {}             # pin: (level or None, time of the reading)
         self._pending = {}          # pin: queued writes not done yet
+        self._rest_done = {}        # pin: True/False, rest value written by the thread
         self._q = queue.Queue()
         self._th = None
         self._throttle = Throttle()     # a broken line must not flood the log every poll
@@ -44,19 +49,59 @@ class GpioWorker:
     def is_running(self) -> bool:
         return self._th is not None and self._th.is_alive()
 
-    def stop(self, timeout=CALL_TIMEOUT) -> bool:
-        """ Does the queued commands, then ends the thread. True if it ended. """
+    def stop(self, timeout=None) -> bool:
+        """ Does the queued commands, then ends the thread. True if it ended.
+        Default timeout: every queued command may take CMD_TIMEOUT (+ the running one). """
         th = self._th
         if th is None:
             return True
+        if timeout is None:
+            timeout = CMD_TIMEOUT * (self._q.qsize() + 2) + 1.0
         self._q.put(_STOP)
         if th is not threading.current_thread():
             th.join(timeout)
         if th.is_alive():
-            logger.error(LOG_TAG + f"hardware thread did not end within {timeout} s")
+            logger.error(LOG_TAG + f"hardware thread did not end within {round(timeout, 1)} s")
             return False
         self._th = None
         return True
+
+    def shutdown(self, rest: dict) -> bool:
+        """ End of GPIO: every output in `rest` ({pin: level}) gets its rest value, for sure
+        (G5, review R18 S3). Writes still queued are dropped (the rest value wins), the rest
+        values go in front of the stop. If the thread hangs (e.g. pinctrl), the rest values
+        that it did not confirm are written directly. True if all rest values are set. """
+        with self._lock:
+            self._rest_done = {}
+        if self.is_running():
+            self._drop_queued()
+            for pin, level in rest.items():
+                self._q.put(('rest', pin, bool(level)))
+            self.stop()
+        with self._lock:
+            done = dict(self._rest_done)
+            self._pending = {}
+        ok = True
+        for pin, level in rest.items():
+            if done.get(pin):
+                continue
+            if not self.backend.write(pin, bool(level)):
+                logger.error(LOG_TAG + f"rest value pin {pin} = {int(bool(level))} not set ({self.backend.name})")
+                ok = False
+                continue
+            self._store(pin, bool(level))
+        return ok
+
+    def _drop_queued(self):
+        """ empties the queue: waiting calls get None, queued writes are forgotten """
+        while True:
+            try:
+                item = self._q.get_nowait()
+            except queue.Empty:
+                return
+            if isinstance(item, tuple) and item[0] == 'call':
+                item[4].set()       # cancel
+                item[3].set()       # the waiting caller gets None at once
 
     def _loop(self):
         next_poll = time.monotonic()
@@ -91,8 +136,19 @@ class GpioWorker:
                               LOG_TAG + f"write pin {pin} = {int(level)} failed ({self.backend.name})",
                               throttle=self._throttle)
                 self._store(pin, self.backend.read(pin))
+        elif kind == 'rest':
+            _kind, pin, level = item
+            ok = self.backend.write(pin, level)
+            with self._lock:
+                self._rest_done[pin] = bool(ok)
+            if ok:
+                self._store(pin, level)
+        elif kind == 'apply':
+            self._do_apply(item[1], item[2], item[3])
         elif kind == 'call':
-            _kind, fnc, args, done, box = item
+            _kind, fnc, args, done, cancel, box = item
+            if cancel.is_set():     # the caller gave up (timeout): do not run it any more
+                return
             try:
                 box.append(fnc(*args))
             finally:
@@ -132,12 +188,13 @@ class GpioWorker:
     # ------------------------------------------------------------------ commands
     def call(self, fnc, *args, timeout=CALL_TIMEOUT):
         """ Runs fnc in the hardware thread and waits for it (directly if the thread is not
-        running). None after a timeout. """
+        running). None after a timeout; then it is not run later either. """
         if not self.is_running() or threading.current_thread() is self._th:
             return fnc(*args)
-        done, box = threading.Event(), []
-        self._q.put(('call', fnc, args, done, box))
+        done, cancel, box = threading.Event(), threading.Event(), []
+        self._q.put(('call', fnc, args, done, cancel, box))
         if not done.wait(timeout):
+            cancel.set()
             logger.error(LOG_TAG + f"hardware call {getattr(fnc, '__name__', fnc)} timed out")
             return None
         return box[0] if box else None
@@ -151,6 +208,9 @@ class GpioWorker:
 
     def _setup_pin(self, pin, dir_in, level):
         if not self.backend.setup(pin, dir_in, level):
+            with self._lock:
+                self._pins.pop(pin, None)
+                self._snap.pop(pin, None)
             return False
         with self._lock:
             self._pins[pin] = bool(dir_in)
@@ -160,18 +220,49 @@ class GpioWorker:
             self._store(pin, self.backend.read(pin))
         return True
 
+    def apply(self, rest: dict, pins: dict):
+        """ New pin configuration in ONE step of the hardware thread (reinit, review R18 S4):
+        rest values {pin: level} for the old outputs, old pins that are gone are released,
+        then the new pins {pin: (dir_in, start level or None)} are set up.
+        Returns at once; the core may use the new pins right away (its writes queue behind).
+        A pin whose setup fails is logged and dropped from the snapshot. """
+        with self._lock:
+            old = set(self._pins) | set(rest)
+        if not self.is_running():
+            self._do_apply(rest, pins, old)
+            return
+        with self._lock:
+            self._pins = {pin: bool(dir_in) for pin, (dir_in, _level) in pins.items()}
+            for pin in list(self._snap):
+                if pin not in self._pins:
+                    del self._snap[pin]
+            for pin, (dir_in, level) in pins.items():
+                if not dir_in and level is not None:
+                    self._snap[pin] = (bool(level), time.time())
+        self._q.put(('apply', dict(rest), dict(pins), old))
+
+    def _do_apply(self, rest, pins, old):
+        for pin, level in rest.items():
+            if not self.backend.write(pin, bool(level)):
+                logger.error(LOG_TAG + f"reinit: rest value pin {pin} not set ({self.backend.name})")
+        for pin in set(old) - set(pins):
+            self.backend.release(pin)
+        for pin, (dir_in, level) in pins.items():
+            if not self._setup_pin(pin, dir_in, level):
+                logger.error(LOG_TAG + f"reinit: pin {pin} not set up ({self.backend.info()})")
+
     def write(self, pin: int, level: bool) -> bool:
         """ Queues the write and returns at once (False if the pin is no output). The snapshot
         shows the new level right away; a failed write puts the real level back. """
         level = bool(level)
-        if not self.backend.is_output(pin):
-            return False
         if not self.is_running():
             ok = self.backend.write(pin, level)
             if ok:
                 self._store(pin, level)
             return ok
         with self._lock:
+            if self._pins.get(pin, True):           # unknown pin or input
+                return False
             self._pending[pin] = self._pending.get(pin, 0) + 1
             self._snap[pin] = (level, time.time())
         self._q.put(('write', pin, level))

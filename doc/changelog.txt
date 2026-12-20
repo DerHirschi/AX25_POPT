@@ -36,6 +36,9 @@ Fixes:
   lief in der Hauptschleife. Jetzt läuft der Zugriff auf die Pins in einem eigenen Thread. Die Hauptschleife und
   die GPIO-Einstellungen lesen nur noch den zuletzt gelesenen Stand (alle 0,5 s, alle Pins mit einem Aufruf).
   Beim Start steht im Log, welches Verfahren benutzt wird (pinctrl oder /sys/class/gpio) und warum.
+- GPIO: Beim Beenden werden die Ruhewerte jetzt sicher gesetzt, auch wenn ein Schaltbefehl hängt. Vorher
+  konnte ein Alarm-Relais an bleiben. Übernehmen der GPIO-Einstellungen hält die Oberfläche nicht mehr an,
+  das Umstellen der Pins macht der GPIO-Thread.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
