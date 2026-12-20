@@ -24,7 +24,8 @@ FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port
 
 
 class Tnc2EmuView:
-    def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None):
+    def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None):
+        """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it. """
         self._form = form
         self._get = get_text
         self._on_change = on_change
@@ -34,6 +35,9 @@ class Tnc2EmuView:
         self.frame.columnconfigure(0, weight=1)
         self._build_client(self.frame).grid(row=0, column=0, sticky='we', pady=(0, 6))
         self._build_tnc(self.frame, radio_choices).grid(row=1, column=0, sticky='we')
+        if on_terminal is not None:
+            ttk.Button(self.frame, text=self._get('t2e_term_open'), command=on_terminal
+                       ).grid(row=2, column=0, sticky='w', pady=(6, 0))
         self._show_transport()
         self._show_kiss_hint()
 

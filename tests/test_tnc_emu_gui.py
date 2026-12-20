@@ -143,6 +143,27 @@ class TestView(unittest.TestCase):
         finally:
             root.destroy()
 
+    def test_terminal_button_only_with_callback(self):
+        """ PRIO 35: 'Open terminal' on the port page; no button for a new, unsaved port (no callback) """
+        import tkinter as tk
+        from tkinter import ttk
+        from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView
+        root = tk.Tk()
+        try:
+            texts = {k: v[1] for k, v in STR_TABLE_TNC2EMU.items()}
+
+            def buttons(view):
+                return [w for w in view.frame.winfo_children() if isinstance(w, ttk.Button)]
+            opened = []
+            view = Tnc2EmuView(root, good_form(), texts.get, ['1: VHF'], on_terminal=lambda: opened.append(1))
+            (button,) = buttons(view)
+            self.assertEqual(button.cget('text'), 'Open terminal')
+            button.invoke()
+            self.assertEqual(opened, [1])
+            self.assertEqual(buttons(Tnc2EmuView(root, good_form(), texts.get, ['1: VHF'])), [])
+        finally:
+            root.destroy()
+
 
 if __name__ == '__main__':
     unittest.main()
