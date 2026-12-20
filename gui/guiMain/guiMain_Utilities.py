@@ -76,6 +76,8 @@ class GuiUtilities:
                              underline=0)
         MenuEdit.add_command(label=self._getTabStr('clean_mon_win'), command=self._clear_monitor_data,
                              underline=0)
+        MenuEdit.add_command(label=self._getTabStr('monf_menu'),                       # GUI-71
+                             command=lambda: self._toplevelMng.open_window('mon_filter'))
 
         MenuEdit.add_separator()
         MenuEdit.add_command(label=self._getTabStr('clean_all_qso_win'), command=self._guiChannels.clear_all_Channel_vars,

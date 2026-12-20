@@ -99,7 +99,14 @@ Quellcode; jede Zeile sagt, wo (Modul:Zeile) und in welchem Kontext
   log_throttled(logger, level, key, msg)   Drosselung (60 s) mit Zusammenfassung
   Throttle(interval)                       Zähler dahinter
   fmt_hex(data, limit=64)                  Rohdaten 'c0 00 …(+n)'
-  mask_host(host)                          'host-<hash>' wie das Debug-Paket
+  mask_host(host)                          'host-<hmac>' wie das Debug-Paket:
+                                           HMAC-SHA256 mit dem Schlüssel dieser
+                                           Installation (data/host_mask.key, 0600,
+                                           beim ersten Gebrauch angelegt), 6 Hex.
+                                           GEHEIM: nie exportieren, committen oder
+                                           weitergeben – mit ihm lassen sich IPv4-
+                                           Masken zurückrechnen. Masken zweier
+                                           Installationen passen absichtlich nicht.
   safe_text(value, max_len=80)             Text aus dem Netz bereinigen
   log_ctx(port_id, port_name, ch, own, peer, service)   Kontext-Präfix
   fmt_logbook(ch, own, text, uid, port_id) eine Logbuch-Zeile je Ereignis

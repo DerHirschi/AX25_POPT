@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from collections import OrderedDict, deque
 
-from cfg import cfg_transfer as T
+from cfg import cfg_transfer as T, runtime_store
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg, getNew_BEACON_cfg
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
@@ -64,8 +64,11 @@ def filled_cfg() -> Main_CFG:
     cfg.set_Beacon_tasks([beacon])
     ais = cfg.get_CFG_aprs_ais()
     ais.update(ais_call='MD1ABC', ais_pass=SECRET, ais_host=('aprs.example.org', 14580))
-    ais['aprs_msg_pool']['message'].append(('runtime', 'msg'))
     cfg.set_CFG_aprs_ais(ais)
+    store = cfg.runtime_file('aprs')        # runtime data (Autosave V2 S2), never exported
+    with store.locked() as data:
+        data['aprs_msg_pool']['message'].append(('runtime', 'msg'))
+        store.mark_changed()
     mcast = cfg.get_MCast_CFG()
     mcast['mcast_axip_list'] = {'MD3MC': ('203.0.113.9', 10093)}
     cfg.set_MCast_CFG(mcast)
@@ -140,7 +143,11 @@ class SectionMapTest(TmpDataDirMixin, unittest.TestCase):
         exported = [key for keys in T.SECTIONS.values() for key in keys]
         self.assertEqual(len(exported), len(set(exported)), 'key in two sections')
         self.assertFalse(set(exported) & T.RUNTIME_KEYS)
-        self.assertEqual(set(exported) | T.RUNTIME_KEYS, set(cfg._default_cfg_tab))
+        # keys moved into runtime files (Autosave V2) are no config keys any more; RUNTIME_KEYS
+        # keeps them so that old configs/exports never carry them along
+        moved = {path[0] for spec in runtime_store.RUNTIME_FILES.values() for path in spec.keys
+                 if len(path) == 1}
+        self.assertEqual(set(exported) | (T.RUNTIME_KEYS - moved), set(cfg._default_cfg_tab))
 
 
 class ExportTest(TmpDataDirMixin, unittest.TestCase):
@@ -216,6 +223,23 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(os.listdir('out'), ['export.json'])
         doc = T.load_export('out/export.json')
         self.assertIn('ports', doc['sections'])
+
+    @unittest.skipIf(os.name != 'posix', 'file modes')
+    def test_export_owner_only_and_no_fixed_temp_name(self):
+        # R17 S1: an export may hold secrets -> 0600, also when the file existed with 0644;
+        # a symlink at the old fixed temp name <file>.tmp is not followed
+        os.makedirs('out')
+        with open('out/export.json', 'w') as file:
+            file.write('old')
+        os.chmod('out/export.json', 0o644)
+        with open('victim', 'w') as file:
+            file.write('keep')
+        os.symlink(os.path.abspath('victim'), 'out/export.json.tmp')
+        T.save_export('out/export.json', T.build_export(self.cfg, with_secrets=True))
+        self.assertEqual(os.stat('out/export.json').st_mode & 0o777, 0o600)
+        with open('victim') as file:
+            self.assertEqual(file.read(), 'keep')
+        self.assertIn('ports', T.load_export('out/export.json')['sections'])
 
 
 class ValidateTest(unittest.TestCase):
@@ -338,14 +362,23 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.dst.get_port_CFG_fm_id(0)['parm_PortName'], 'P0')
 
     def test_runtime_subkeys_stay_local(self):
-        ais = self.dst.get_CFG_aprs_ais()
-        ais['aprs_msg_pool']['bulletin'].append(('local', 'bln'))
-        self.dst.set_CFG_aprs_ais(ais)
+        # APRS runtime data is in data/aprs_runtime.popt since Autosave V2 S2: an import of the
+        # aprs section neither touches it nor brings runtime sub keys into aprs_ais
+        store = self.dst.runtime_file('aprs')
+        with store.locked() as data:
+            data['aprs_msg_pool']['bulletin'].append(('local', 'bln'))
         T.apply_import(self.dst, T.loads_export(self.text_full), modes={'aprs': T.MODE_REPLACE},
                        sections=['aprs'], backup=False)
-        pool = self.dst.get_CFG_aprs_ais()['aprs_msg_pool']
-        self.assertEqual(pool['bulletin'], [('local', 'bln')])
-        self.assertEqual(pool['message'], [])
+        self.assertNotIn('aprs_msg_pool', self.dst.get_CFG_aprs_ais())
+        with store.locked() as data:
+            self.assertEqual(data['aprs_msg_pool']['bulletin'], [('local', 'bln')])
+            self.assertEqual(data['aprs_msg_pool']['message'], [])
+
+    def test_old_runtime_subkeys_in_import_stay_out(self):
+        doc = T.loads_export(self.text_full)
+        doc['sections']['aprs']['aprs_ais']['aprs_msg_pool'] = {'message': [('old', 'msg')]}
+        T.apply_import(self.dst, doc, modes={'aprs': T.MODE_REPLACE}, sections=['aprs'], backup=False)
+        self.assertNotIn('aprs_msg_pool', self.dst.get_CFG_aprs_ais())
 
     def test_merge_and_replace(self):
         mcast = self.dst.get_MCast_CFG()

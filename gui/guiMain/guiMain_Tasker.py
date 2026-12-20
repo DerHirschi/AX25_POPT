@@ -6,6 +6,8 @@ from cfg.constant import GUI_TASKER_NOT_BURN_DELAY, GUI_TASKER_Q_RUNTIME, GUI_TA
     GUI_TASKER_BURN_DELAY
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
+from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
 from sound.popt_sound import SOUND
 
@@ -100,6 +102,9 @@ class GuiTasker:
         if th_name:
             log_throttled(logger, logging.INFO, 'gui_quit_wait',
                           self._logTag + f"closing, waiting for {len(th_name)} threads: {', '.join(th_name)}")
+            if hasattr(self._gui_root, 'splash_line'):              # GUI-71, never raises
+                self._gui_root.splash_line(
+                    get_strTab('splash_threads', POPT_CFG.get_guiCFG_language()).format(len(th_name)))
             return False
         self._gui_main_win.quit()
         try:

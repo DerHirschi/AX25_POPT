@@ -502,6 +502,10 @@ class MHList:
         if getattr(ent, 'first_seen_port', None) is None:
             ent.first_seen_port = org_port_id
         payload_len = ax25_frame.get('payload_len', 0)
+        eax_view = ax25_frame.get('eax')
+        if eax_view:
+            # modulo-128 frame of other stations: 2 control octets, the codec's modulo-8 reading is 1 byte off
+            payload_len = eax_view.get('payload_len', payload_len)
         ent.byte_n   += payload_len
         ent.h_byte_n += len(ax25_frame.get('ax25_raw', b'')) - payload_len
         if ax25_frame.get('ctl_flag', '') == 'REJ':

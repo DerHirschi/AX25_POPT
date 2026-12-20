@@ -74,7 +74,7 @@ class OneWireModelTest(unittest.TestCase):
         sensors = sensor_cfg(**{'$1wire-1': SENS_A, '$1wire-3': SENS_B})
         merged = ow.merge_sensors(sensors, {SENS_A: '21.5', SENS_C: '19.0'})
         self.assertEqual(ow.mapping(merged), {'$1wire-1': SENS_A, '$1wire-2': SENS_C, '$1wire-3': SENS_B})
-        self.assertEqual(merged['$1wire-1']['device_value'], '21.5')
+        self.assertIsNone(merged['$1wire-1']['device_value'])      # readings are not stored (W1)
         self.assertEqual(merged['$1wire-2']['StringVar'], '$1wire-2')
         self.assertIsNone(sensors['$1wire-1']['device_value'])     # input not changed
         self.assertEqual(ow.rows(merged, {SENS_A: '21.5', SENS_C: '19.0'})[2], ('$1wire-3', SENS_B, None, False))

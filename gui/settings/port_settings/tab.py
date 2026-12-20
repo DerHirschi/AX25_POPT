@@ -310,6 +310,9 @@ class PortSetTab:
                                    BG=('parm_mon_clr_bg', DEF_PORT_MON_BG_COL, self._get('bg_color')))[which]
         col = askcolor(self.port_setting.get(key, default), parent=self._main_cl, title=title)
         if col and col[1] is not None:
+            if col[1] != self.port_setting.get(key, default):
+                # set_vars_to_cfg() only sees form fields: mark the change, else save_config skips this port
+                self.set_need_reinit()
             self.port_setting[key] = col[1]
             self._show_colors()
 
