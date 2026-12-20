@@ -400,7 +400,11 @@ class CliCmdStatistics(CliModulBase):
         if not hasattr(mh, 'get_conn_hist'):
             return "\r # Error: Connection history not available !\r\r"
 
-        conn_hist = mh.get_conn_hist()
+        # Autosave V2: memory holds only the newest entries, the period comes from the database
+        if hasattr(mh, 'get_conn_hist_since'):
+            conn_hist = mh.get_conn_hist_since(start_date)
+        else:
+            conn_hist = mh.get_conn_hist()
 
         # Datenstruktur für die Statistik: days[date_obj][hour_int] = count
         days = defaultdict(lambda: defaultdict(int))
