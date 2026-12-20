@@ -127,8 +127,10 @@ class TrafficTab(ttk.Frame):
     def _view_from_table(self, table, kind: str):
         iid = table.selected()
         if not iid:
-            return
-        if kind == 'port':
+            if self.ports.selected() or self.peers.selected() or self._view == ('all', None):
+                return
+            self._view = ('all', None)  # nothing selected any more (GUI-50): back to all traffic
+        elif kind == 'port':
             self._view = ('port', int(iid)) if iid.lstrip('-').isdigit() else ('all', None)
         else:
             self._view = ('link', iid.split('|', 1)[0]) if iid.split('|', 1)[0] else ('all', None)
