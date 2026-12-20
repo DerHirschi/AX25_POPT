@@ -94,6 +94,13 @@ class TestFormatHelpers(unittest.TestCase):
                 self.assertNotIn(hashlib.sha1(host.encode()).hexdigest()[:6], first)   # not the old unkeyed one
                 log_helpers.set_host_key(b'k' * 32)               # other installation, other mask
                 self.assertNotEqual(mask_host(host), first)
+                open(path, 'wb').close()                          # empty file: new key, kept for the next start
+                with self.assertLogs('PoPT', 'WARNING'):
+                    log_helpers.set_host_key(path=path)
+                renewed = mask_host(host)
+                self.assertEqual(os.path.getsize(path), 32)
+                log_helpers.set_host_key(path=path)
+                self.assertEqual(mask_host(host), renewed)
                 log_helpers.set_host_key(path=os.path.join(tmp, 'missing', 'x.key'))   # unusable: key for this run
                 self.assertRegex(mask_host(host), r'^host-[0-9a-f]{6}$')
             finally:
