@@ -7,10 +7,12 @@ import http.client
 import json
 import shutil
 import socket
+import ssl
 import tempfile
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from core.security import install, uninstall
 from core.security.admin import SecurityAdmin
@@ -19,6 +21,7 @@ from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
 from web.app import App, json_response
 from web.security_hook import WebSecurity
+from web import server as web_server
 from web.server import AreaHTTPServer, ConnState, WebListener
 
 LOCAL = '127.0.0.1'
@@ -727,6 +730,67 @@ class TestReviewR20b(WebEnv):
         r.read()
         self.assertEqual(r.status, 401)
         self.assertIsNone(self.listener.sessions.get(token))
+
+
+class _NoHandshake:
+    """ Stands in for the SSLContext (no certificate in the tests). """
+    def __init__(self):
+        self.wrapped = 0
+
+    def wrap_socket(self, sock, server_side=True):
+        """ Like a handshake with a stalled client: read until the reaper closes the socket. """
+        self.wrapped += 1
+        try:
+            while sock.recv(64):
+                pass
+        except OSError:
+            pass
+        raise ssl.SSLError('test: no certificate')
+
+
+class TestReviewR21cTls(WebEnv):
+    """ R21c W-S2 on TLS: silent sockets get the first-byte deadline and count for SILENT_PER_IP,
+    the handshake gets head_timeout from the accept once a byte came. No certificate needed. """
+    extra_cfg = {'max_conn': 4, 'max_conn_ip': 4}
+
+    def setUp(self):
+        patcher = mock.patch.object(web_server, 'FIRST_BYTE_TIMEOUT', 0.3)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.ctx = self.listener.ssl_ctx = _NoHandshake()
+
+    def test_silent_tls_socket_first_byte_deadline(self):
+        start = time.monotonic()
+        s = self.raw()                                  # TLS port, not a single byte
+        self.assertEqual(self.read_all(s, 3), b'')
+        self.assertLess(time.monotonic() - start, 0.8)  # 0.3 s first byte, not head_timeout 1 s
+        time.sleep(0.3)
+        self.assertEqual(len(self.sec.reports('slow_client')), 1)
+        self.assertEqual(self.ctx.wrapped, 0)
+
+    def test_silent_tls_sockets_per_ip_limited(self):
+        a, b = self.raw(), self.raw()
+        time.sleep(0.1)
+        states = list(self.listener.server._conns.values())
+        self.assertEqual(sorted(st.phase for st in states), ['first', 'first'])
+        third = self.raw()                              # 3rd silent socket of the IP: refused at once
+        self.assertEqual(self.read_all(third, 0.2), b'')
+        self.assertEqual(self.listener.open_connections(), 2)
+
+    def test_handshake_byte_gets_head_timeout_from_accept(self):
+        s = self.raw()
+        time.sleep(0.15)
+        s.sendall(b'\x16')                             # ClientHello starts, then the client stalls
+        time.sleep(0.1)
+        states = list(self.listener.server._conns.values())
+        self.assertEqual([st.phase for st in states], ['head'])
+        start = time.monotonic()
+        self.assertEqual(self.read_all(s, 3), b'')
+        self.assertGreater(time.monotonic() - start, 0.4)   # past the 0.3 s first-byte deadline
+        self.assertLess(time.monotonic() - start, 1.3)      # head_timeout 1 s counted from the accept
+        time.sleep(0.3)
+        self.assertEqual(len(self.sec.reports('slow_client')), 1)
 
 
 class TestAcceptGzip(unittest.TestCase):

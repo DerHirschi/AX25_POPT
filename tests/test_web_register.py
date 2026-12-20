@@ -13,7 +13,8 @@ from web import register
 from web.api_bbs import install_bbs_api
 from web.auth import Account, STATE_FULL, STATE_LIMITED, STATE_OFF, UserDBAccounts, verify_web_password
 from web.register import (CODE_ALPHABET, CODE_LEN, CODE_TTL, CONF_EXPIRED, CONF_LOCKED, CONF_LOGIN, CONF_NO,
-                          CONF_OFF, CONF_OK, MAX_CODE_TRIES, REG_BAD_CALL, REG_OFF, REG_OK, REG_OWNER, REG_WAIT,
+                          CONF_OFF, CONF_OK, MAX_CODE_TRIES, REG_BAD_CALL, REG_OFF, REG_OK, REG_OWNER, REG_PENDING,
+                          REG_WAIT,
                           START_FREE, Registrations, box_text, box_web, clean_code, confirm_code)
 from web.server import WebListener
 from tests.test_web_server import FakeSec, LOCAL, make_hook
@@ -204,7 +205,26 @@ class TestRegistrations(unittest.TestCase):
         self.assertEqual(self.sec.fails[-1], ('192.0.2.20', 'MD1ABC', 'register_wait'))
         self.start('MD1ABC', ip='192.0.2.21')                       # other IP unaffected
         self.clock.t += 61
-        self.start('MD1ABC', ip='192.0.2.20')
+        self.start('MD1ABD', ip='192.0.2.20')
+
+    def test_open_code_not_replaced_from_other_ip(self):
+        code = self.start(ip='192.0.2.10')
+        self.assertEqual(self.reg.start('MD1ABC', PW2, True, '192.0.2.99')[0], REG_PENDING)
+        self.assertIn('web_register_pending', self.sec.actions())
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)        # the first code still works
+        self.assertTrue(verify_web_password(PW, self.acc.entries['MD1ABC']['web_pw_hash']))
+
+    def test_other_ip_after_expiry(self):
+        self.start(ip='192.0.2.10')
+        self.clock.t += CODE_TTL + 1
+        code = self.start(pw=PW2, ip='192.0.2.99')
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)
+
+    def test_pending_counts_for_the_ip(self):
+        self.start(ip='192.0.2.10')
+        for _ in range(START_FREE):
+            self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.99')[0], REG_PENDING)
+        self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.99')[0], REG_WAIT)
 
     def test_change_password(self):
         self.reg.confirm('MD1ABC', self.start())

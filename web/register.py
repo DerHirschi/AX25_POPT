@@ -51,6 +51,7 @@ REG_BAD_CALL = 'bad_call'
 REG_OWNER = 'owner'         # "I hold this call" not ticked
 REG_WAIT = 'wait'           # too many registrations from this IP
 REG_BUSY = 'busy'           # no free hash slot
+REG_PENDING = 'pending'     # an open registration of this call from another IP (R21c)
 # confirm() results (the BOX shows a text per key; never tells whether the call has an account)
 CONF_OK = 'ok'
 CONF_NO = 'no_code'         # no open registration for this call, or wrong code
@@ -129,6 +130,11 @@ class Registrations:
         if self.ip_limit.wait(ip) > 0:
             self.security.login_fail(ip, call, 'register_wait')
             return REG_WAIT, '', '', 0
+        if self._foreign_open(call, ip):
+            # someone else's code runs: no replacing from another IP until it expires (R21c, code DoS)
+            self.ip_limit.fail(ip)
+            self.security.audit('web_register_pending', call, ip)
+            return REG_PENDING, '', '', 0
         if not self._slots.acquire(timeout=self._wait_slot):
             return REG_BUSY, '', '', 0
         try:
@@ -140,12 +146,22 @@ class Registrations:
         now = self._clock()
         with self._lock:
             self._expire(now)
+            other = self._open.get(call)
+            if other is not None and other.ip != ip:
+                return REG_PENDING, '', '', 0     # opened from another IP while this start hashed
             self._open.pop(call, None)
             while len(self._open) >= MAX_OPEN:
                 self._open.pop(next(iter(self._open)))
             self._open[call] = _Open(call, pw_hash, code, now + CODE_TTL, ip)
         self.security.audit('web_register', call, ip)
         return REG_OK, '', code, int(CODE_TTL)
+
+    def _foreign_open(self, call: str, ip: str) -> bool:
+        now = self._clock()
+        with self._lock:
+            self._expire(now)
+            other = self._open.get(call)
+            return other is not None and other.ip != ip
 
     def cancel(self, call_raw) -> bool:
         with self._lock:

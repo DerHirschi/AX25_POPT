@@ -200,8 +200,8 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         sock = request
         ctx = self.listener.ssl_ctx
         if ctx is not None:
-            state.deadline = state.accepted + self.listener.cfg['head_timeout']
-            state.phase = 'head'
+            # until the first byte the socket stays 'first' with the accept deadline: silent TLS sockets
+            # get the same 5 s and count for SILENT_PER_IP like on a plain port (R21c W-S2)
             if not self._tls_first_bytes(request, state):
                 return
             try:
@@ -231,6 +231,12 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             return False
         if not first or state.timed_out:
             return False
+        with self._conn_lock:
+            if state.timed_out:
+                return False
+            # a byte came: the handshake (or the probe) gets head_timeout counted from the accept
+            state.phase = 'head'
+            state.deadline = (state.accepted or time.monotonic()) + self.listener.cfg['head_timeout']
         if first[0] == 0x16:
             return True
         try:

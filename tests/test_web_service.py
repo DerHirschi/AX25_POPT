@@ -13,9 +13,9 @@ from tests.test_web_server import FakeSec, LOCAL, make_hook
 
 
 def factory(area, area_cfg):
-    cfg = dict(area_cfg)
-    cfg['port'] = 0
-    return WebListener(area, cfg, security=make_hook(area, FakeSec()))
+    listener = WebListener(area, dict(area_cfg), security=make_hook(area, FakeSec()))
+    listener.cfg['port'] = 0        # after the config check (which takes 0 as missing): the OS picks one
+    return listener
 
 
 class Cfg:
@@ -128,6 +128,39 @@ class TestCoreHook(unittest.TestCase):
 
     def test_without_config_section(self):
         self.assertIsInstance(service._config_web_cfg(), dict)
+
+
+class TestNotifyHook(unittest.TestCase):
+    """ R21c: the owner PN goes to the BBS's web_notify once DEV-BBS has it; injected one wins. """
+    def setUp(self):
+        self.addCleanup(register.set_active, None)
+
+    def svc(self, popt_core=None, **kw):
+        svc = WebService(popt_core, get_cfg=Cfg(bbs={'enabled': True, 'host': LOCAL}),
+                         listener_factory=factory, accounts=MemAccounts(), **kw)
+        self.addCleanup(svc.stop)
+        self.assertEqual(svc.start()['bbs'], '')
+        return svc.apis['bbs'].registrations.notify
+
+    def test_bbs_web_notify_used(self):
+        sent = []
+        bbs = SimpleNamespace(web_notify=lambda call, event, info: sent.append((call, event)))
+        hook = self.svc(SimpleNamespace(get_bbs=lambda: bbs))
+        hook('MD1ABC', 'web_activated', {})
+        self.assertEqual(sent, [('MD1ABC', 'web_activated')])
+
+    def test_injected_notify_wins(self):
+        mine = lambda call, event, info: None       # noqa: E731
+        bbs = SimpleNamespace(web_notify=lambda *a: None)
+        self.assertIs(self.svc(SimpleNamespace(get_bbs=lambda: bbs), notify=mine), mine)
+
+    def test_without_bbs_hook_audit_only(self):
+        with self.assertLogs('PoPT', level='INFO') as logs:
+            self.assertIsNone(self.svc(SimpleNamespace(get_bbs=lambda: SimpleNamespace())))
+        self.assertTrue(any('web_notify missing' in line for line in logs.output))
+
+    def test_without_core_audit_only(self):
+        self.assertIsNone(self.svc(None))
 
 
 if __name__ == '__main__':

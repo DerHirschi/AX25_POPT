@@ -95,7 +95,8 @@
     web_pw_space: 'Das Passwort darf nicht mit Leerzeichen beginnen oder enden.',
     web_pw_chars: 'Das Passwort enthält ungültige Zeichen.',
     bad_call: 'Das ist kein gültiges Rufzeichen.',
-    owner: 'Bitte bestätige, dass du Inhaber des Rufzeichens bist.'
+    owner: 'Bitte bestätige, dass du Inhaber des Rufzeichens bist.',
+    pending: 'Für dieses Rufzeichen läuft schon ein Code (höchstens 30 Minuten). Bitte später erneut versuchen.'
   };
   function pwError(key) { return PW_TEXT[key] || 'Das Passwort ist nicht erlaubt (' + key + ').'; }
 

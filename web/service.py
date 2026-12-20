@@ -94,7 +94,23 @@ class WebService:
     def _install(self, area: str, listener):
         if area == 'bbs':
             from web.api_bbs import install_bbs_api
-            self.apis[area] = install_bbs_api(listener, self._accounts, self._facade_for_bbs(), self._notify)
+            self.apis[area] = install_bbs_api(listener, self._accounts, self._facade_for_bbs(), self._notify_hook())
+
+    def _notify_hook(self):
+        """ PN to the owner of a web account (R21c): injected, or the BBS's web_notify(call, event, info)
+        once DEV-BBS provides it. Without it account changes are audited only - logged once. """
+        if self._notify is not None:
+            return self._notify
+        get_bbs = getattr(self.popt_core, 'get_bbs', None)
+        try:
+            bbs = get_bbs() if callable(get_bbs) else None
+        except Exception:
+            bbs = None
+        hook = getattr(bbs, 'web_notify', None)
+        if callable(hook):
+            return hook
+        logger.info('Web: no owner PN for web account changes (BBS web_notify missing); audit only')
+        return None
 
     # ------------------------------------------------------------------ control
     def start(self) -> dict:

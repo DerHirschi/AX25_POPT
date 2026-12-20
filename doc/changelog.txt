@@ -268,6 +268,20 @@ Neu:
   ist alles aus und nur auf 127.0.0.1. "Ohne TLS erlauben" gibt es je Bereich, ist ab Werk aus und lässt
   sich nur lokal setzen: Ein Import übernimmt diesen Schalter nie, der Fernzugriff (PRP) ändert den
   Bereich nicht. Export-Bereich "Web-Oberfläche"; mit "Adressen weglassen" fehlen Adresse und Hostnamen.
+- Web-Oberfläche (BBS-Web), Vorbereitung: Der Webserver läuft im PoPT-Prozess (nur Python-Standardbibliothek)
+  und wird noch nicht gestartet; ab Werk ist alles aus und nur auf 127.0.0.1. Jede Verbindung und jede
+  Anfrage geht durch das Sicherheitssystem (Sperren, Flut-Grenze, Scanner-Erkennung, Fehllogins).
+  · Zugang zum BBS-Web per Funkbestätigung: Im Browser Rufzeichen und Passwort eingeben und bestätigen, dass
+    man Inhaber des Rufzeichens ist; man erhält einen Code (8 Zeichen, 30 Minuten gültig). Diesen Code gibt
+    man über Funk in der Mailbox mit „WEBCODE <code>“ ein (Kurzform WEBC). Erst dann gilt das Passwort.
+    Neue Zugänge dürfen nur lesen, bis der Sysop sie freigibt (abschaltbar). Gesperrte Rufzeichen und vom
+    Sysop abgeschaltete Zugänge werden nie bestätigt. Gibt ein anderes Rufzeichen den Code ein, verfällt er;
+    nach 5 falschen Codes ebenfalls. Solange ein Code läuft, kann ihn niemand von einer anderen Adresse aus
+    ersetzen. Passwort vergessen: derselbe Weg, der Freigabestand bleibt.
+  · Passwort ändern im Browser; danach enden alle anderen Sitzungen dieses Rufzeichens.
+  · Schutz gegen stumme oder langsame Verbindungen, auch auf TLS: Das erste Byte muss binnen 5 s kommen,
+    höchstens 2 solche Verbindungen je Adresse; ist der Server voll, weicht die älteste ruhende Verbindung.
+    Angemeldete Sitzungen enden, wenn der Sysop den Zugang sperrt oder abschaltet.
 - Direwolf-Port (Kern, Stufe 1): PoPT kann Dire Wolf (oder andere Hilfsprogramme) selbst starten, überwachen
   und beenden. Instanzen stehen im neuen Konfig-Schlüssel "ext_process" (Programm, eigene direwolf.conf, nur
   absolute lokale Pfade, nie per Fernzugriff). Ein KISSTCP-Port mit "parm_ext_instance" startet seine Instanz
