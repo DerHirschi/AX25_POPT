@@ -6,6 +6,8 @@ Switches to the converse mode of this PoPT. Commands there start with '/':
 /L channels, /U users in the channel, /H help, /Q back to the CLI.
 CONVERS (from CONVE on) does the same: a TNN partner sends it to open a
 converse host link. An alias CONVE, CONVER or CONVERS is hidden by it.
+CONV C, H, R and S (also LINKS, HOST, RESTART, STATUS) are sysop commands:
+without SYS login they answer 'Sysop login (SYS) required'.
 @sysop
 Host links to other converse hosts (TNN syntax):
 CONV C      partners            CONV H [name]   host name
