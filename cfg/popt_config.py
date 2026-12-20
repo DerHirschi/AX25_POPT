@@ -17,6 +17,7 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
+from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import getNew_web_cfg, normalize_web_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
@@ -99,6 +100,7 @@ class Main_CFG:
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
+            'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
             'db_maint_cfg': getNew_db_maint_cfg,   # nightly DB backup/check (core/db_nightjob.py)
             'cli_alias': {},    # CLI command aliases {CLI type: {ALIAS: command line}} (DEV-CLI CLI-22)
@@ -325,6 +327,16 @@ class Main_CFG:
     def set_converse_cfg(self, converse_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['converse'] = normalize_converse_cfg(converse_cfg)
+
+    # Managed external programs (DEV-Direwolf; cfg/ext_process_cfg.py). Local only, never set remotely.
+    def get_ext_process_cfg(self) -> list:
+        """ [{'name', 'profile', 'exe', 'conf', ...}], a normalized copy """
+        return normalize_ext_process_cfg(self._config.get('ext_process', []))
+
+    @_locked
+    def set_ext_process_cfg(self, ext_process_cfg: list):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['ext_process'] = normalize_ext_process_cfg(ext_process_cfg)
 
     # Database (PLAN_DATEN S1, cfg/db_cfg.py)
     def get_db_cfg(self) -> dict:

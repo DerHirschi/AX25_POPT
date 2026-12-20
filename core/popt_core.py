@@ -9,6 +9,7 @@ from core.routing.engine import RoutingEngine
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_old_logs
 from core.connection_manager import ConnectionManager
+from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
 from core.core_api import CoreAPI
 from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
@@ -114,11 +115,17 @@ class PoPTCore(object):
         install_security(self._security)
         self._security.start()
         #######################################################
+        # Managed programs (Direwolf ...) - before the ports: a KISSTCP port waits for its instance
+        logger.info("PH: External programs Init")
+        self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
+        #######################################################
         # Init Ports/Devices with Config and running as Thread
         logger.info(f"PH: Port Init Max-Ports {MAX_PORTS}")
         for port_id in range(MAX_PORTS):  # Max Ports
             self.port_manager.init_port(port_id=port_id)
         logger.info(f"PH: Port Init complete...")
+        # Direwolf-Ports: reinit a port when its instance comes back (after the port init)
+        self._ext_relink = start_port_relink(self._ext_process, self)
 
         #######################################################
         # Dual Port Init
@@ -208,6 +215,8 @@ class PoPTCore(object):
         self.pipe_manager.close_all_pipes()
         # Ports
         self.port_manager.close_all_ports()
+        # Managed programs after the ports (KISS ports end cleanly first); only own ones (P-15)
+        shutdown_ext_process(getattr(self, '_ext_process', None), relinker=getattr(self, '_ext_relink', None))
         # Security (after the ports: saves bans and statistics)
         logger.info("PH: Closing Security")
         self._security.stop()
@@ -542,6 +551,10 @@ class PoPTCore(object):
 
     def get_security(self):
         return self._security
+
+    def get_ext_process(self):
+        """ ExtProcessManager (core/ext_process): snapshot(), get_log(), start/stop/restart by name """
+        return getattr(self, '_ext_process', None)
 
     def get_routing_engine(self):
         return self._routing_engine

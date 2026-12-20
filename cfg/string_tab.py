@@ -26,6 +26,7 @@ from cfg.string_tab_config import STR_TABLE_CONFIG
 from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
+from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 
@@ -6882,6 +6883,8 @@ STR_TABLE.update(STR_TABLE_MON)
 STR_TABLE.update(STR_TABLE_STAT)
 # DEV-BBS (J3 forward stop texts): complete rows incl. ESP, see cfg/string_tab_bbs.py
 STR_TABLE.update(STR_TABLE_BBS)
+# DEV-Direwolf (Direwolf-Port in the port settings): complete rows incl. ESP, see cfg/string_tab_direwolf.py
+STR_TABLE.update(STR_TABLE_DIREWOLF)
 # DEV-Wizard (guided setup): complete rows incl. ESP, see cfg/string_tab_wizard.py
 STR_TABLE.update(STR_TABLE_WIZARD)
 # DEV-UserDB (R1 rights level editor): complete rows incl. ESP, see cfg/string_tab_userdb.py

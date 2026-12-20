@@ -160,6 +160,22 @@ Neu:
   ist alles aus und nur auf 127.0.0.1. "Ohne TLS erlauben" gibt es je Bereich, ist ab Werk aus und lässt
   sich nur lokal setzen: Ein Import übernimmt diesen Schalter nie, der Fernzugriff (PRP) ändert den
   Bereich nicht. Export-Bereich "Web-Oberfläche"; mit "Adressen weglassen" fehlen Adresse und Hostnamen.
+- Direwolf-Port (Kern, Stufe 1): PoPT kann Dire Wolf (oder andere Hilfsprogramme) selbst starten, überwachen
+  und beenden. Instanzen stehen im neuen Konfig-Schlüssel "ext_process" (Programm, eigene direwolf.conf, nur
+  absolute lokale Pfade, nie per Fernzugriff). Ein KISSTCP-Port mit "parm_ext_instance" startet seine Instanz
+  vorher (nur mit Autostart; sonst nach "Starten" von Hand) und wartet bis 10 s auf den KISS-Port.
+  Absturz: Neustart nach 5/10/30/60 s, nach 5 Neustarts in 10 min gibt PoPT auf. Belegt schon ein fremdes Programm den Port, wird nichts gestartet. Beim Beenden von
+  PoPT werden nur selbst gestartete Programme beendet (nach den Ports). Die conf wird nur gelesen; PoPT
+  warnt, wenn Dire Wolf selbst digipeatet, bakt oder igatet (doppelte Aussendungen). Export/Import-Bereich
+  "Externe Programme".
+- Port-Einstellungen: neuer Typ "DIREWOLF" (gespeichert als KISSTCP + verwaltetes Programm). Felder für
+  Programm, direwolf.conf, Zusatz-Argumente, Autostart, Neustart-Wartezeiten/-Grenzen und Stoppfrist;
+  Hinweise aus der conf (KISS-Port, GPIO-PTT, eigene Baken/Digi); Zustand, PID, Laufzeit, Neustarts,
+  Starten/Stoppen/Neu starten und die Ausgabe von Dire Wolf. Geänderte Programm-Einstellungen gelten
+  nach dem Speichern, Port und Programm starten dann neu.
+- Direwolf-Port: Läuft Dire Wolf nach einem Absturz oder einem Neustart von Hand wieder, werden die
+  zugehörigen Ports neu initialisiert (vorher blieb die KISS-Verbindung tot). Importierte externe Programme
+  starten nie von selbst (Autostart aus, Hinweis nach dem Import).
 Fixes:
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich

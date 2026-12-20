@@ -62,6 +62,7 @@ SECTIONS = OrderedDict([
     ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
+    ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
@@ -79,7 +80,7 @@ RUNTIME_SUBKEYS = {
     'gui_main_parm': ('gui_parm_connect_history',),
 }
 # Sections whose changes only take effect after a restart of PoPT.
-RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web'))
+RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
 # Station text files (data/userdata/<CALL>/<CALL><suffix>).
 STATION_TEXT_FILES = OrderedDict([
     ('stat_parm_ctext',  '.ctx'),
@@ -438,6 +439,20 @@ def _merge_list(old, new):
     return result
 
 
+def _merge_by_name(old, new):
+    """ Lists of dicts with a 'name': same name -> replaced by new, others kept/added in order. """
+    result = copy.deepcopy(old) if isinstance(old, list) else []
+    index = {item.get('name'): i for i, item in enumerate(result) if isinstance(item, dict)}
+    for item in new if isinstance(new, list) else []:
+        name = item.get('name') if isinstance(item, dict) else None
+        if name in index:
+            result[index[name]] = copy.deepcopy(item)
+        else:
+            index[name] = len(result)
+            result.append(copy.deepcopy(item))
+    return result
+
+
 def _with_defaults(default, value):
     """ Flat fill with default sub keys, like Main_CFG._update_old_CFGs on load. """
     if not isinstance(default, dict) or not isinstance(value, dict):
@@ -470,6 +485,25 @@ def _keep_local_allow_plain(old, new):
             continue
         old_area = old.get(area) if isinstance(old, dict) else None
         area_cfg['allow_plain'] = old_area.get('allow_plain') is True if isinstance(old_area, dict) else False
+
+
+def _ext_process_no_autostart(imported) -> list:
+    """ Copy of imported program instances with autostart switched off """
+    result = copy.deepcopy(imported) if isinstance(imported, list) else []
+    for item in result:
+        if isinstance(item, dict):
+            item['autostart'] = False
+    return result
+
+
+def _ext_process_review(doc, names) -> list:
+    """ Names of imported program instances the user has to check (and start by hand) """
+    if 'extproc' not in names:
+        return []
+    items = doc['sections'].get('extproc', {}).get('ext_process', [])
+    if not isinstance(items, list):
+        return []
+    return [item.get('name') for item in items if isinstance(item, dict) and isinstance(item.get('name'), str)]
 
 
 def _new_section(cfg, name, payload, mode, stripped_paths):
@@ -505,6 +539,11 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
             if mode == MODE_MERGE:
                 links = links_from_cfg(old[key]) + links
             new[key] = cfg_from_links(links)
+        elif key == 'ext_process':
+            # managed programs (DEV-Direwolf): merge by instance name, the file wins.
+            # Imported instances never start by themselves: paths from a foreign file are checked first.
+            imported = _ext_process_no_autostart(imported)
+            new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else imported
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):
@@ -606,6 +645,8 @@ def _write_section(cfg, name, new):
             cfg.set_converse_cfg(value)         # normalized (cfg/converse_cfg.py)
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
+        elif key == 'ext_process':
+            cfg.set_ext_process_cfg(value)      # normalized (cfg/ext_process_cfg.py)
         elif key == 'db_cfg':
             cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
         elif key == 'db_maint_cfg':
@@ -620,7 +661,8 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
-    not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool).
+    not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool,
+    review=[...]): review = imported program instances, autostart switched off, to be checked.
     """
     modes = _check_modes(modes)
     names = list(doc['sections'].keys()) if sections is None else list(sections)
@@ -643,4 +685,5 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
         cfg.save_MAIN_CFG_to_file()
         if any(name == 'ports' for name, _, _ in planned):
             cfg.save_PORT_CFG_to_file()
-    return dict(backup=backup_dir, sections=[n for n, _, _ in planned], restart=restart)
+    done = [n for n, _, _ in planned]
+    return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done))
