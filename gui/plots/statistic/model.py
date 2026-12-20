@@ -54,7 +54,7 @@ class StatViewModel:
         self.area = OVERVIEW
         self.view_id = ''
         self.compare = ''
-        self._entities = {}                 # provider id -> [entity ids] (missing: all)
+        self._entities = {}                 # (provider id, entity type) -> [entity ids] (missing: all)
         self._history = []                  # previous (period_name, start, end)
 
     # ---------------------------------------------------------------- listeners
@@ -133,20 +133,28 @@ class StatViewModel:
         return None
 
     # ---------------------------------------------------------------- entities
-    def entities(self, provider_id: str = None):
-        """ selected entity ids of a provider, None = all """
-        sel = self._entities.get(provider_id or self.area)
+    def _sel_key(self, provider_id: str = None, entity_type: str = None) -> tuple:
+        """ the selection is kept per (provider, entity type): one provider may offer several types
+        (sensors: 'sensor' and 'host_sensor'), a choice in one view must not reach the other """
+        pid = provider_id or self.area
+        if entity_type is None and pid == self.area:
+            entity_type = self.entity_type()
+        return pid, entity_type
+
+    def entities(self, provider_id: str = None, entity_type: str = None):
+        """ selected entity ids of a provider (of the open view's entity type), None = all """
+        sel = self._entities.get(self._sel_key(provider_id, entity_type))
         return list(sel) if sel is not None else None
 
-    def set_entities(self, ids, provider_id: str = None):
-        pid = provider_id or self.area
+    def set_entities(self, ids, provider_id: str = None, entity_type: str = None):
+        key = self._sel_key(provider_id, entity_type)
         new = None if ids is None else sorted({str(i) for i in ids})
-        if self._entities.get(pid) == new:
+        if self._entities.get(key) == new:
             return
         if new is None:
-            self._entities.pop(pid, None)
+            self._entities.pop(key, None)
         else:
-            self._entities[pid] = new
+            self._entities[key] = new
         self._changed('entities')
 
     # ---------------------------------------------------------------- period

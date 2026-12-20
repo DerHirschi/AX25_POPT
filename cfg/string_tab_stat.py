@@ -45,6 +45,9 @@ _DE_EN = {
     'stat_win_ev_area': ('Bereich', 'Area'),
     'stat_win_ev_text': ('Ereignis', 'Event'),
     'stat_win_zoom_hint': ('Im Graph ziehen: Zeitraum wählen', 'Drag in a chart: choose the period'),
+    # BW plot in the main window side frame (gui/guiMain/frames/guiMain_BwPlotFrame.py)
+    'stat_bw_now': ('jetzt', 'now'),
+    'stat_bw_tab': ('Last', 'Load'),
     # compact chart toolbar (gui/plots/compact_toolbar.py, also used by other windows)
     'stat_tb_home': ('Ganze Ansicht', 'Whole view'),
     'stat_tb_back': ('Zurück', 'Back'),

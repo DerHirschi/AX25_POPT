@@ -174,6 +174,10 @@ class MH(MHList):
     def get_bandwidth(self, port_id, baud=1200):
         return self.port_statistic.get_bandwidth(port_id, baud)
 
+    def get_bandwidth_all(self, bauds: dict) -> tuple:
+        """ (generation, {port_id: load % per 10 s, oldest first}), see PortStatistic.get_bandwidth_all """
+        return self.port_statistic.get_bandwidth_all(bauds)
+
     #########################
     # Connection History (Autosave V2, S3b; table ConnHistory: sql_db/db_conn_hist.py, DEV-DB)
     def _init_conn_hist_state(self, entries: list):
