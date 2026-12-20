@@ -64,10 +64,21 @@ def remote_view(key: str, value):
 _PROTECTED_PRP_PREFIX = 'admin_run_cmd'
 
 
+try:
+    # KOORDINATION>CONFIG-31 / CONFIG>PRP-5: the central list of local-only sections (DEV-Config)
+    from cfg.schema import LOCAL_ONLY_SECTIONS, remote_write_refused
+except ImportError:              # before the merge with feature/config: _PROTECTED_TOP_KEYS (same list)
+    LOCAL_ONLY_SECTIONS, remote_write_refused = None, None
+
+
 def protected_cfg_reason(key: str):
     """ -> None if a remote SET of key is allowed, else the reason """
     parts = str(key).split('.')
-    if parts[0] in _PROTECTED_TOP_KEYS:
+    if remote_write_refused is not None:
+        reason = remote_write_refused(key)
+        if reason:
+            return reason
+    if parts[0] in _PROTECTED_TOP_KEYS:          # also kept after the merge: second line
         return f"'{parts[0]}' is not writable remotely"
     if parts[0] == 'prp_cfg' and len(parts) > 1 and parts[1].startswith(_PROTECTED_PRP_PREFIX):
         return f"'{parts[1]}' is not writable remotely (RUN_COMMAND is enabled locally only)"

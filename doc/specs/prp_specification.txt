@@ -270,7 +270,7 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   Eintrag derselben Liste lokal schon hat, bleibt erlaubt (Einträge löschen/verschieben),
   ein neuer Eintrag mit nicht leerem Feld wird abgelehnt. Ganz gesperrt:
   ext_process, db_cfg, db_maint_cfg, security, web, routing, stat_cfgs (L17;
-  Stationstexte bleiben lesbar). block_list ist nach Login schreibbar, eigene Rufzeichen
+  Stationstexte bleiben lesbar; zentrale Liste: cfg/schema LOCAL_ONLY_SECTIONS). block_list ist nach Login schreibbar, eigene Rufzeichen
   (Stationen, Stations-Calls der Ports, Node-Call; ohne SSID) lassen sich darüber aber
   nicht sperren. Lesen von web nur enabled/port je
   Bereich (kein Host, keine TLS-Pfade, kein Proxy). stat_cfgs.<CALL>: CALL muss ein gültiges

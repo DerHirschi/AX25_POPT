@@ -140,6 +140,17 @@ class LocalListsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((stored['parm_PortName'], tuple(stored['parm_PortParm']), stored['parm_PortTyp']),
                          ('Neu', ('192.0.2.1', 10093), 'AXIP'))
 
+    # -- R19d (KOORDINATION>PRP-29, CONFIG>PRP-5): web and security wholly local -----------------
+    def test_web_and_security_local_only(self):
+        for key, value in (('security', {}), ('security.enabled', False), ('security.rules', {}),
+                           ('web', {}), ('web.sys.allow_plain', True), ('web.bbs.port', 8080)):
+            self.assertIn('not writable remotely', self._refused(key, value), key)
+
+    def test_same_list_as_the_central_one(self):
+        if prpAdminMod_config.LOCAL_ONLY_SECTIONS is None:
+            self.skipTest('cfg.schema (DEV-Config) not in this branch yet')
+        self.assertTrue(set(prpAdminMod_config.LOCAL_ONLY_SECTIONS) <= prpAdminMod_config._PROTECTED_TOP_KEYS)
+
     # -- block list -----------------------------------------------------------------------------
     def test_block_list_writable_but_not_against_own_calls(self):
         st = getNew_station_cfg()
