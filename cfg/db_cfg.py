@@ -14,8 +14,15 @@ password  a secret: not in a config export without its option (cfg_transfer SECR
 Takes effect after a restart (the database is opened at start, sql_db/db_main.py, DEV-DB B14).
 Migration: a config without 'db_cfg' gets the values of cfg/constant.py once (the default
 factory reads them), so an installation that changed the constants starts unchanged. After
-that only the config counts. Unknown keys are kept (settings of a newer PoPT).
+that only the config counts. The password of the constants is taken over only when MySQL is
+in use (review R17 G2): with SQLite it would only put the shipped default password into every
+config file and backup. Unknown keys are kept (settings of a newer PoPT).
+
+db_maint_cfg: nightly DB job of DEV-Core (core/db_nightjob.py), normalized here (G3).
 """
+import os
+import re
+
 from cfg import constant
 
 BACKENDS = ('sqlite', 'mysql')
@@ -31,7 +38,7 @@ def getNew_db_cfg() -> dict:
         port=int(getattr(constant, 'MYSQL_PORT', DEFAULT_MYSQL_PORT)),
         name=str(getattr(constant, 'MYSQL_DB', '')),
         user=str(getattr(constant, 'MYSQL_USER', '')),
-        password=str(getattr(constant, 'MYSQL_PASS', '')),
+        password=str(getattr(constant, 'MYSQL_PASS', '')) if getattr(constant, 'MYSQL', False) else '',
     )
 
 
@@ -47,6 +54,37 @@ def getNew_db_maint_cfg() -> dict:
         check_on=True,
         check_weekday=6,
     )
+
+
+MAINT_LIMITS = {
+    'keep_daily': (1, 365),
+    'keep_weekly': (1, 104),
+    'check_weekday': (0, 6),
+}
+_TIME_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
+
+
+def normalize_db_maint_cfg(raw) -> dict:
+    """ A valid copy (G3): invalid values fall back to the default of the key. backup_dir is
+    '' or an absolute path; unknown keys are kept. """
+    default = getNew_db_maint_cfg()
+    if not isinstance(raw, dict):
+        return default
+    cfg = dict(raw)
+    for key in ('backup_on', 'check_on'):
+        cfg[key] = cfg[key] if isinstance(cfg.get(key), bool) else default[key]
+    time = cfg.get('time')
+    cfg['time'] = time.strip() if isinstance(time, str) and _TIME_RE.match(time.strip()) else default['time']
+    backup_dir = cfg.get('backup_dir')
+    if isinstance(backup_dir, str) and (not backup_dir.strip() or os.path.isabs(backup_dir.strip())):
+        cfg['backup_dir'] = backup_dir.strip()
+    else:
+        cfg['backup_dir'] = default['backup_dir']
+    for key, (low, high) in MAINT_LIMITS.items():
+        value = cfg.get(key)
+        ok = isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+        cfg[key] = value if ok else default[key]
+    return cfg
 
 
 def normalize_db_cfg(raw) -> dict:

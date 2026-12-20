@@ -586,6 +586,8 @@ def _write_section(cfg, name, new):
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
         elif key == 'db_cfg':
             cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
+        elif key == 'db_maint_cfg':
+            cfg.set_db_maint_cfg(value)         # normalized (cfg/db_cfg.py)
         else:
             cfg.set_CFG_by_key(key, value)
 
