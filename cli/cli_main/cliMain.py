@@ -601,6 +601,8 @@ class DefaultCLI(object):
         # never get an answer to a challenge it chose (relay login / MD5 oracle).
         if getattr(self._connection, 'is_incoming_conn', True) is not False:
             return False
+        if not self._is_requested_call():
+            return False
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
             sys_pw=self._user_db_ent.sys_pw,
@@ -608,6 +610,15 @@ class DefaultCLI(object):
         self._sys_login.attempts = 1
         self.change_cli_state(6)
         return True
+
+    def _is_requested_call(self) -> bool:
+        """ The remote call is the target the user chose (conn.requested_call, DEV-AX25). A node on
+            the way can fake '*** connected to <call>' and switch to_call_str: then no auto login
+            for that call (SECURITY>CLI-5, KOORDINATION>CLI-52 d). Unknown target = no auto login. """
+        wanted = getattr(self._connection, 'requested_call', None)
+        if not isinstance(wanted, str) or not wanted.strip():
+            return False
+        return wanted.strip().upper() == str(self._to_call_str or '').strip().upper()
 
     # Software ID
     def _get_own_identy_str(self):

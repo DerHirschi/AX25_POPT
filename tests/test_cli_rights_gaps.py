@@ -13,10 +13,11 @@ class TestL2AutoLoginOnlyOutgoing(unittest.TestCase):
     """ L2: the BayCom auto login answers a challenge of the other station with characters of our
         sys_pw. Only on our own outgoing connection; an incoming one (faked call) never gets it. """
 
-    def _cli(self, typ, incoming):
+    def _cli(self, typ, incoming, requested='MD1USR'):
         c, sent = make_cli(typ)
         c._sys_login = None
         c._connection.is_incoming_conn = incoming
+        c._connection.requested_call = requested
         c._user_db_ent.sys_pw_autologin = True
         c._user_db_ent.sys_pw = 'abcdefghijklmnop'
         c._user_db_ent.sys_pw_parm = [5, 80, 'SYS']
@@ -39,6 +40,17 @@ class TestL2AutoLoginOnlyOutgoing(unittest.TestCase):
             c = self._cli(typ, False)
             self.assertTrue(c._baycom_auto_login(), typ)
             self.assertIsNotNone(c._sys_login)
+
+    def test_only_the_requested_call(self):
+        # KOORDINATION>CLI-52 (d): a node on the way fakes '*** connected to MD9BAD' -> to_call_str
+        # changes, but the user asked for MD1USR: no auto login (conn.requested_call, DEV-AX25)
+        for requested, ok in (('MD1USR', True), ('md1usr', True), (' MD1USR ', True), ('MD1USR-1', False),
+                              ('MD9BAD', False), ('', False), (None, False), (b'MD1USR', False)):
+            c = self._cli('SYSOP', False, requested)
+            self.assertEqual(c._baycom_auto_login(), ok, requested)
+        c = self._cli('SYSOP', False)
+        c._connection = SimpleNamespace(is_incoming_conn=False)      # older connection: no attribute
+        self.assertFalse(c._baycom_auto_login())
 
     def test_overrides_stay_off(self):
         for typ in ('NODE', 'BOX', 'MCAST'):
