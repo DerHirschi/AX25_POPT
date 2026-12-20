@@ -1,0 +1,150 @@
+"""
+ConnHistory in the SQL database (Autosave V2 S3, DB part): schema on both dialects, entry format unchanged,
+duplicates skipped, repeatable import in one transaction, paging and filters. All calls and values are invented.
+"""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import unittest
+from datetime import datetime, timedelta
+
+from cfg.default_config import getNew_ConnHistory_struc
+from sql_db import sql_str
+from sql_db.db_conn_hist import conn_hist_to_row
+from sql_db.sql_Error import SQLSyntaxError
+from db_fixtures import lock_is_free, make_memory_db, make_mysql_db
+
+T0 = datetime(2026, 12, 20, 10, 0, 0, 0)
+
+
+def entry(n=0, call='MD1ABC', port_id=1, disco=True, typ='USER', via=('MD2DIG',)):
+    """ Entry as connection_manager.update_conn_history builds it; n shifts the time by n seconds + n µs. """
+    return getNew_ConnHistory_struc(
+        ch_id=1 + n % 3, port_id=port_id, from_call=call, own_call='MD9OWN', via=list(via), locator='JO00aa',
+        distance=42, typ=typ, conn_incoming=bool(n % 2), time=T0 + timedelta(seconds=n, microseconds=n),
+        disco=disco, inter_connect=False, duration=timedelta(seconds=90) if disco else 0, tx_bytes_n=100 + n,
+        rx_bytes_n=200 + n, tx_pack_n=3, rx_pack_n=4, image_typ=typ + ('-DISCO' if disco else '-CONN') + '-IN')
+
+
+class TestConnHistSchema(unittest.TestCase):
+
+    def test_created_on_start_with_indexes(self):
+        db = make_memory_db(with_data=False)
+        db.db.conn.execute("DROP TABLE ConnHistory")
+        with self.assertLogs('PoPT', 'WARNING'):
+            db.check_tables_exists('conn_hist')
+        conn = db.db.conn
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE tbl_name='ConnHistory'")}
+        self.assertTrue({'ConnHistory', 'idx_connhist_call', 'idx_connhist_port'} <= names)
+        db.check_tables_exists('conn_hist')          # second start: no warning, no error
+        self.assertEqual(db.conn_hist_count(), 0)
+
+    def test_mysql_ddl(self):
+        ddl = sql_str.SQL_CREATE_CONN_HIST_TAB
+        self.assertIn('AUTO_INCREMENT', ddl)
+        self.assertIn('UNIQUE KEY uq_connhist (time, port_id, ch_id, from_call)', ddl)
+        self.assertIn('KEY idx_connhist_call (from_call, ID)', ddl)
+        self.assertEqual({mysql for _, _, _, mysql in sql_str.GROUP_INDEXES['conn_hist']}, {None})   # in the table
+        self.assertNotIn('AUTOINCREMENT', ddl)
+        self.assertNotIn('REAL', ddl)
+
+
+class TestConnHistData(unittest.TestCase):
+
+    def setUp(self):
+        self.db = make_memory_db(with_data=False)
+
+    def test_round_trip_keeps_format(self):
+        for ent in (entry(1), entry(2, disco=False)):
+            with self.subTest(disco=ent['disco']):
+                rid = self.db.conn_hist_insert(dict(ent))
+                self.assertIsInstance(rid, int)
+                got = dict(self.db.conn_hist_page(limit=1)[0][1])
+                self.assertEqual(got, ent)
+        self.assertFalse(self.db.db.conn.in_transaction)
+
+    def test_duplicate_is_skipped(self):
+        self.assertIsNotNone(self.db.conn_hist_insert(entry(1)))
+        self.assertIsNone(self.db.conn_hist_insert(entry(1)))
+        self.assertEqual(self.db.conn_hist_count(), 1)
+
+    def test_whole_seconds_and_text_time(self):
+        ent = dict(entry(0), time=datetime(2026, 12, 20, 10, 0, 0))
+        self.db.conn_hist_insert(ent)
+        self.assertEqual(self.db.conn_hist_page()[0][1]['time'], ent['time'])
+        self.db.conn_hist_insert(dict(entry(5), time='2026-12-20 11:00:00'))
+        self.assertEqual(self.db.conn_hist_page(limit=1)[0][1]['time'], datetime(2026, 12, 20, 11, 0, 0))
+
+    def test_long_values_cut_to_column(self):
+        long_via = ['MD%dDIGI-15' % i for i in range(12)]
+        row = conn_hist_to_row(dict(entry(0), via=long_via, typ='X' * 50, image_typ='Y' * 60))
+        self.assertEqual(len(row[5]), 100)
+        self.assertEqual((len(row[8]), len(row[9])), (30, 40))
+        self.db.conn_hist_insert(dict(entry(0), via=long_via))
+        self.assertEqual(self.db.conn_hist_count(), 1)
+
+    def test_import_is_repeatable(self):
+        entries = [entry(n) for n in range(120)][::-1]          # newest first, as in the pickle list
+        self.assertEqual(self.db.conn_hist_import(entries), 120)
+        self.assertEqual(self.db.conn_hist_import(entries), 0)
+        page = self.db.conn_hist_page(limit=500)
+        ids = [rid for rid, _ in page]
+        times = [e['time'] for _, e in page]
+        self.assertEqual(times, sorted(times, reverse=True))      # IDs follow the time
+        self.assertEqual(ids, sorted(ids, reverse=True))
+        # older version wrote 5 more entries to the pickle: merge adds only those
+        self.assertEqual(self.db.conn_hist_import(entries + [entry(n) for n in range(120, 125)]), 5)
+        self.assertEqual(self.db.conn_hist_count(), 125)
+        self.assertEqual(self.db.conn_hist_import([]), 0)
+
+    def test_import_all_or_nothing(self):
+        bad = [entry(n) for n in range(60)]
+        self.db.db.conn.execute("CREATE TRIGGER stop BEFORE INSERT ON ConnHistory WHEN NEW.ch_id = 3 "
+                                "BEGIN SELECT RAISE(ABORT, 'stop'); END")
+        with self.assertLogs('PoPT', 'ERROR'):
+            with self.assertRaises(SQLSyntaxError):
+                self.db.conn_hist_import(bad)
+        self.assertEqual(self.db.conn_hist_count(), 0)
+        self.assertTrue(lock_is_free(self.db))
+
+    def test_paging_and_filters(self):
+        self.db.conn_hist_import([entry(n, call='MD1AAA' if n % 2 else 'MD2BBB', port_id=n % 3,
+                                        typ='BOX' if n < 10 else 'USER') for n in range(30)])
+        first = self.db.conn_hist_page(limit=10)
+        self.assertEqual(len(first), 10)
+        nxt = self.db.conn_hist_page(before_id=first[-1][0], limit=10)
+        self.assertEqual(len(nxt), 10)
+        self.assertLess(nxt[0][0], first[-1][0])
+        self.assertEqual({e['from_call'] for _, e in self.db.conn_hist_page(call='MD1AAA')}, {'MD1AAA'})
+        self.assertEqual({e['port_id'] for _, e in self.db.conn_hist_page(port_id=2)}, {2})
+        self.assertEqual(len(self.db.conn_hist_page(typ_like='BO%')), 10)
+        self.assertEqual(self.db.conn_hist_page(call="X' OR '1'='1"), [])
+
+    def test_delete_all(self):
+        self.db.conn_hist_import([entry(n) for n in range(5)])
+        self.db.conn_hist_delete_all()
+        self.assertEqual(self.db.conn_hist_count(), 0)
+
+    def test_db_off(self):
+        self.db.db = None
+        self.assertIsNone(self.db.conn_hist_insert(entry(1)))
+        self.assertEqual(self.db.conn_hist_page(), [])
+        self.assertEqual(self.db.conn_hist_count(), 0)
+
+
+class TestConnHistMySql(unittest.TestCase):
+
+    def test_placeholders_and_dialect(self):
+        db, fake = make_mysql_db(self, result=[(0,)])
+        db.conn_hist_insert(entry(1))
+        db.conn_hist_import([entry(n) for n in range(60)])
+        fake.result = []
+        self.assertEqual(db.conn_hist_page(before_id=9, port_id=1, call='MD1ABC', typ_like='U%', limit=5), [])
+        inserts = [q for q, _ in fake.queries if 'INTO ConnHistory' in q]
+        self.assertEqual(len(inserts), 1 + 2)                     # 60 rows -> 2 statements of up to 50
+        self.assertTrue(all(q.startswith('INSERT IGNORE INTO') for q in inserts))
+        for query, data in fake.queries:
+            self.assertNotIn('MD1ABC', query)
+        self.assertEqual(fake.commits, 2)                         # insert + one import transaction
+
+
+if __name__ == '__main__':
+    unittest.main()

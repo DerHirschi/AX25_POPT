@@ -6,7 +6,7 @@ import sqlite3
 import threading
 
 from sql_db.db_main import SQL_Database
-from sql_db.sql_str import SQLITE_APRS_TABLES, SQLITE_BBS_TABLES, SQLITE_PORT_STATISTIK_TAB
+from sql_db.sql_str import SQLITE_APRS_TABLES, SQLITE_BBS_TABLES, SQLITE_CONN_HIST_TABLES, SQLITE_PORT_STATISTIK_TAB
 from sql_db.sqlite import SQL_DB
 
 OWN, OTHER = 'MD1ABC', 'MD2VIC'
@@ -35,7 +35,7 @@ def make_sqlite_backend(with_tables=True) -> SQL_DB:
     sql.conn = sqlite3.connect(':memory:', check_same_thread=False)
     if with_tables:
         for create in (list(SQLITE_BBS_TABLES.values()) + list(SQLITE_APRS_TABLES.values()) +
-                       list(SQLITE_PORT_STATISTIK_TAB.values())):
+                       list(SQLITE_PORT_STATISTIK_TAB.values()) + list(SQLITE_CONN_HIST_TABLES.values())):
             sql.conn.execute(create)
         sql.conn.commit()
     return sql
@@ -133,6 +133,10 @@ class FakeMySQL:
             self.case.assertEqual(query.count('%s'), len(data), query)
         self.queries.append((query, tuple(data)))
         return self.result
+
+    def execute_insert(self, query, data):
+        self.execute_query_bin(query, data)
+        return 1
 
     def commit_query(self):
         self.commits += 1

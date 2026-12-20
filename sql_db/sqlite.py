@@ -28,13 +28,19 @@ class SQL_DB:
             self.conn.close()
             self.conn = None
 
-    def _execute(self, query_str: str, data: tuple):
-        """ All sqlite3 errors leave as sql_Error classes (the caller in db_base logs them). """
+    def _execute(self, query_str: str, data: tuple, insert=False):
+        """
+        All sqlite3 errors leave as sql_Error classes (the caller in db_base logs them).
+        insert=True: returns the new row id, or None if no row was inserted (duplicate ignored).
+        """
         if not self.conn:
             raise SQLConnectionError("SQLITE: no connection")
         cursor = self.conn.cursor()
         try:
-            return cursor.execute(query_str, data).fetchall()
+            cursor.execute(query_str, data)
+            if insert:
+                return cursor.lastrowid if cursor.rowcount > 0 else None
+            return cursor.fetchall()
         except sqlite3.IntegrityError as e:
             raise SQLIntegrityError(e) from e
         except (sqlite3.DataError, sqlite3.InterfaceError) as e:
@@ -47,7 +53,8 @@ class SQL_DB:
     def execute_query(self, query_str: str):
         return self._execute(query_str, ())
 
-    def execute_query_bin(self, query_str: str, binary_data: tuple):
+    @staticmethod
+    def _bind(query_str: str, binary_data: tuple):
         query_str = query_str.replace('%s', '?').replace('%d', '?')
         new_data = []
         for el in tuple(binary_data):
@@ -55,7 +62,14 @@ class SQL_DB:
                 new_data.append(sqlite3.Binary(el))
             else:
                 new_data.append(el)
-        return self._execute(query_str, tuple(new_data))
+        return query_str, tuple(new_data)
+
+    def execute_query_bin(self, query_str: str, binary_data: tuple):
+        return self._execute(*self._bind(query_str, binary_data))
+
+    def execute_insert(self, query_str: str, binary_data: tuple):
+        """ INSERT with bound values: new row id, or None if nothing was inserted. """
+        return self._execute(*self._bind(query_str, binary_data), insert=True)
 
     def commit_query(self):
         if self.conn:
