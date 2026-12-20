@@ -206,6 +206,9 @@ class LocalConverse:
         return f"{base}-{self._host_ssid}" if base and self._host_ssid else base
 
     def is_host_partner(self, connection) -> bool:
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(connection):
+            return False        # L3: never for a telnet guest
         return self._host_enabled and \
             self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', ''))) is not None
 
@@ -214,6 +217,9 @@ class LocalConverse:
         (waits for /..HOST), anyone else is a user (False) """
         if not self._host_enabled:
             return False
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(connection):
+            return False        # L3: a telnet guest claiming a partner's call is a user
         with self._plock:
             p = self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', '')))
         if p is None:

@@ -382,6 +382,7 @@ class TestTelnetPort(unittest.TestCase):
         session = self.login(mode='guest')
         conn = self.port.connections[f'{USER}:{NODE}']
         self.assertTrue(self.port.is_guest_user(conn))
+        self.assertEqual(conn.fixed_rights_level, 'guest')         # TELNET-16: bound to the connection
         allowed = conn.cli.get_allowed_cmds()
         self.assertTrue(allowed)
         self.assertTrue(set(allowed) <= {'QUIT', 'BYE', 'HELP', '?', 'Q'}, allowed)
@@ -396,6 +397,7 @@ class TestTelnetPort(unittest.TestCase):
         self.login(mode='password')
         conn = self.port.connections[f'{USER}:{NODE}']
         self.assertFalse(self.port.is_guest_user(conn))
+        self.assertFalse(getattr(conn, 'fixed_rights_level', ''))
         self.assertIn('ROUTES', conn.cli.get_allowed_cmds())
         self.assertTrue(conn.cli.is_sysop_auth)
 

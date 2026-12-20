@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from UserDB.rights_manager import PRPRightsManager
+from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
@@ -419,16 +419,9 @@ class DefaultCLI(object):
 
     @property
     def _fixed_rights_level(self) -> str:
-        """ L3: a telnet guest gets guest rights, never the rights of the call it claims.
-        The port decides (TelnetPort.is_guest_user); other ports have no such method. """
-        check = getattr(self._own_port, 'is_guest_user', None)
-        if not callable(check):
-            return ''
-        try:
-            return 'guest' if check(self._connection) is True else ''
-        except Exception as ex:
-            logger.error(f'{self._logTag}guest check failed: {ex}')
-            return 'guest'
+        """ L3: a telnet guest gets guest rights, never the rights of the call it claims - also
+        behind a local link or a sysop alias (the level is bound to the connection). """
+        return fixed_rights_level(self._connection)
 
     ##################################
     # Rechte / CMD Update

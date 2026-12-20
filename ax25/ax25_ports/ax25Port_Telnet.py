@@ -307,6 +307,10 @@ class TelnetPort(AX25Port):
         if call not in self._stations:
             return True         # only our own virtual stations may connect
         ok = super()._rx_new_conn_handler(ax25_frame, digi_call)
+        if getattr(self._stations[call][1], 'mode', '') == 'guest':
+            for conn in list(self.connections.values()):
+                if getattr(conn, 'to_call_str', '') == call:
+                    conn.fixed_rights_level = 'guest'      # L3: travels over local links/aliases
         if ok and getattr(self, '_block_incoming_conn', 0):
             LOG_BOOK.info(f'*** Telnet login of {call} while port {self.port_id} is blocked')
         return ok
