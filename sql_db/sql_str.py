@@ -448,11 +448,15 @@ SQLITE_CONN_HIST_TABLES = {
 # Indexes per table group: (table, index name, DDL for SQLite, DDL for MySQL or None = part of CREATE TABLE).
 # check_tables_exists creates an index only if it is missing, with a log line before and after (may take a
 # while on a big existing table).
+_PMSIN_TYP_TO_IDX = "CREATE INDEX idx_pmsin_typ_to ON pms_in_msg(typ, to_call, MSGID, flag);"
+_PMSIN_TYP_ID_IDX = "CREATE INDEX idx_pmsin_typ_id ON pms_in_msg(typ, MSGID, flag);"
 GROUP_INDEXES = {
     'bbs': (
-        # BBS-Web pages by type and rubric/recipient, newest first (WEB>DB-1); same DDL on both backends
-        ('pms_in_msg', 'idx_pmsin_typ_to', "CREATE INDEX idx_pmsin_typ_to ON pms_in_msg(typ, to_call, MSGID);",
-         "CREATE INDEX idx_pmsin_typ_to ON pms_in_msg(typ, to_call, MSGID);"),
+        # BBS-Web pages newest first (WEB>DB-1), by type and rubric/recipient or by type only; flag inside, so the
+        # COUNT and the hidden-flag filter never read the rows (flag is stored after the mail text).
+        # Same DDL on both backends.
+        ('pms_in_msg', 'idx_pmsin_typ_to', _PMSIN_TYP_TO_IDX, _PMSIN_TYP_TO_IDX),
+        ('pms_in_msg', 'idx_pmsin_typ_id', _PMSIN_TYP_ID_IDX, _PMSIN_TYP_ID_IDX),
     ),
     'port_stat': (
         ('PortStatistic', 'idx_portstat_port_time', PORT_STATISTIK_IDX, PORT_STATISTIK_IDX),

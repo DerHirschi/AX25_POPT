@@ -154,9 +154,15 @@ class TestWebPages(unittest.TestCase):
         with mock.patch.object(self.db, '_send_query_bin', side_effect=lambda q, d: sent.append((q, d)) or real(q, d)):
             self.db.bbs_web_in_page('B', to_call='ALLE', exclude_flags=HIDDEN, before_id=500)
             self.db.bbs_web_in_count('B', to_call='ALLE', exclude_flags=HIDDEN)
-        for query, data in sent:
-            plan = str(self.db.db.conn.execute("EXPLAIN QUERY PLAN " + query.replace('%s', '?'), data).fetchall())
-            self.assertIn('idx_pmsin_typ_to', plan)
+            self.db.bbs_web_in_page('B', exclude_flags=HIDDEN)
+            self.db.bbs_web_in_count('B', exclude_flags=HIDDEN)
+        plans = [str(self.db.db.conn.execute("EXPLAIN QUERY PLAN " + q.replace('%s', '?'), d).fetchall())
+                 for q, d in sent]
+        for plan in plans:
+            self.assertIn('idx_pmsin_typ_', plan)
+            self.assertNotIn('TEMP B-TREE', plan)                       # no sort of the whole type
+        for plan in plans[1::2]:
+            self.assertIn('COVERING INDEX', plan)                       # COUNT never reads the rows
 
     def test_20000_bulletins_fast(self):
         """ WEB>DB-1 goal: 20 000 BL, page + COUNT < 50 ms on SQLite; asserted loosely (shared machine). """
@@ -189,9 +195,10 @@ class TestWebMySQL(unittest.TestCase):
 
     def test_index_ddl(self):
         from sql_db import sql_str
-        (table, name, sqlite_ddl, mysql_ddl), = sql_str.GROUP_INDEXES['bbs']
-        self.assertEqual(mysql_ddl, sqlite_ddl)
-        self.assertNotIn('IF NOT EXISTS', mysql_ddl)
+        self.assertEqual(len(sql_str.GROUP_INDEXES['bbs']), 2)
+        for table, name, sqlite_ddl, mysql_ddl in sql_str.GROUP_INDEXES['bbs']:
+            self.assertEqual(mysql_ddl, sqlite_ddl)
+            self.assertNotIn('IF NOT EXISTS', mysql_ddl)
 
 
 if __name__ == '__main__':
