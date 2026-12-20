@@ -71,7 +71,10 @@ class Field:
 
     def __init__(self, key: str, kind: str = KIND_TEXT, label_key: str = '', help_key: str = '',
                  default=None, choices=None, required: bool = False, check=None, visible=None,
-                 sends: bool = False, secret: bool = False, icon: str = '', width: int = 0):
+                 sends: bool = False, secret: bool = False, icon: str = '', width: int = 0,
+                 gui_only: bool = False):
+        """ text + choices: free input with suggestions (editable list in Tk).
+        gui_only: the console display leaves the field out (e.g. the theme). """
         if kind not in KINDS:
             kind = KIND_TEXT
         self.key = key
@@ -87,6 +90,7 @@ class Field:
         self.secret = secret or kind == KIND_PASSWORD
         self.icon = icon
         self.width = width
+        self.gui_only = gui_only
 
     def is_visible(self, state: dict) -> bool:
         return True if self.visible is None else bool(self.visible(state))

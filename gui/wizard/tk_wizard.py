@@ -1,0 +1,498 @@
+"""
+Generic Tk display of a wizard (DEV-Wizard S1, plan §4.5a).
+
+Builds the window from the description (core/wizard/model.py): step list with markers on the left,
+picture + title + help on top, the fields below, buttons at the bottom. Choice fields whose
+choices have icons are shown as big tiles (picture, text, one line of help) – easier for new users
+than a drop-down list. Errors are shown at the field, not in message boxes.
+
+The window only calls the run (next/back/cancel/finish, set/set_sends); it never writes the config.
+master=None: own tk.Tk (first start, before the main window exists) with its own mainloop.
+"""
+import threading
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from cfg.logger_config import logger
+from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_LIST, KIND_PASSWORD, PROBE_OK,
+                               PROBE_WARN)
+from fnc.str_fnc import get_strTab
+from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
+
+WIN_W, WIN_H = 820, 580
+SIDE_W = 230
+TEXT_W = 430      # wrap width of help/error lines in the body
+PIC = 84          # picture of the step
+TILE_PIC = 52     # picture of a choice tile
+
+
+class WizardWindow:
+
+    def __init__(self, run, master=None, lang_key='lang', lang=1, on_close=None, title_key='',
+                 theme_fnc=None, cancel_text_key='wz_cancel_ask', before_show=None):
+        """
+        run:      core.wizard.model.WizardRun
+        lang_key: state key of a language field (texts switch at once), '' = fixed lang
+        theme_fnc(name): applies a ttk theme live (preview only; saving is the wizard's job)
+        on_close(run): called once when the window closes (finished or cancelled)
+        before_show(window): called after the Tk window exists, before the content is built (theme)
+        """
+        self.run = run
+        self._lang_key = lang_key
+        self._lang = lang
+        self._on_close = on_close
+        self._theme_fnc = theme_fnc
+        self._cancel_text_key = cancel_text_key
+        self._closed = False
+        self._vars = {}
+        self._err_labels = {}
+        self._probe_labels = {}
+        self._probe_threads = {}
+        self._own_root = master is None
+        if self._own_root:
+            self.win = tk.Tk()
+        else:
+            self.win = tk.Toplevel(master)
+        if before_show is not None:
+            before_show(self)
+        self.win.title(self._t(title_key or run.wizard.title_key))
+        self._center()
+        self.win.protocol('WM_DELETE_WINDOW', self._ask_cancel)
+        self.win.bind('<Escape>', lambda e: self._ask_cancel())
+        self._set_icon()
+        self._build_frame()
+        self.render()
+        if self._own_root:
+            self.win.mainloop()
+
+    # ------------------------------------------------------------ helpers
+    def _t(self, key, *args):
+        if not key:
+            return ''
+        text = get_strTab(key, self._cur_lang(), warning=False)
+        if args:
+            try:
+                return text.format(*args)
+            except (IndexError, KeyError, ValueError):
+                return text
+        return text
+
+    def _cur_lang(self):
+        if self._lang_key:
+            try:
+                return int(self.run.get(self._lang_key, self._lang))
+            except (TypeError, ValueError):
+                pass
+        return self._lang
+
+    def _colors(self):
+        style = ttk.Style(self.win)
+        bg = style.lookup('TFrame', 'background') or self.win.cget('background')
+        fg = style.lookup('TLabel', 'foreground') or 'black'
+        return bg, fg
+
+    def _center(self):
+        try:
+            sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+            self.win.geometry(f'{WIN_W}x{WIN_H}+{max(0, (sw - WIN_W) // 2)}+{max(0, (sh - WIN_H) // 2)}')
+        except tk.TclError:
+            pass
+        self.win.minsize(700, 500)
+
+    def _set_icon(self):
+        try:
+            from gui.guiToplevelBase import set_popt_icon
+            set_popt_icon(self.win)
+        except Exception as ex:
+            logger.debug(f'Wizard: no window icon ({ex})')
+
+    def _canvas(self, parent, size):
+        bg, _fg = self._colors()
+        return tk.Canvas(parent, width=size, height=size, highlightthickness=0, borderwidth=0, background=bg)
+
+    def _icon(self, parent, name, size):
+        bg, fg = self._colors()
+        canvas = self._canvas(parent, size)
+        if name == 'logo' and self._logo(canvas, size):
+            return canvas
+        draw_icon(canvas, 'station' if name == 'logo' else name, 0, 0, size, fg=fg, accent=ACCENT)
+        return canvas
+
+    def _logo(self, canvas, size):
+        """ popt.png from the program folder (part of the repo), scaled; False if not there. """
+        try:
+            from fnc.gui_fnc import get_image
+            img = get_image('popt.png', (size, size))
+        except Exception:
+            img = None
+        if img is None:
+            return False
+        canvas.create_image(0, 0, anchor='nw', image=img)
+        canvas.image = img
+        return True
+
+    # ------------------------------------------------------------ layout
+    def _build_frame(self):
+        bg, _fg = self._colors()
+        try:
+            self.win.configure(background=bg)
+        except tk.TclError:
+            pass
+        outer = ttk.Frame(self.win)
+        outer.pack(fill='both', expand=True)
+        self._side = ttk.Frame(outer, width=SIDE_W)
+        self._side.pack(side='left', fill='y')
+        self._side.pack_propagate(False)
+        ttk.Separator(outer, orient='vertical').pack(side='left', fill='y')
+        right = ttk.Frame(outer)
+        right.pack(side='left', fill='both', expand=True)
+        self._head = ttk.Frame(right)
+        self._head.pack(fill='x', padx=18, pady=(16, 6))
+        ttk.Separator(right, orient='horizontal').pack(fill='x', padx=18)
+        self._body = ttk.Frame(right)
+        self._body.pack(fill='both', expand=True, padx=18, pady=10)
+        ttk.Separator(right, orient='horizontal').pack(fill='x')
+        self._buttons = ttk.Frame(right)
+        self._buttons.pack(fill='x', padx=12, pady=10)
+
+    def _clear(self, frame):
+        for child in frame.winfo_children():
+            child.destroy()
+
+    def render(self):
+        """ Rebuilds the window for the current step (also after a language change). """
+        if self._closed:
+            return
+        self.win.title(self._t(self.run.wizard.title_key))
+        self._render_side()
+        self._render_head()
+        self._render_body()
+        self._render_buttons()
+
+    def _render_side(self):
+        self._clear(self._side)
+        bg, fg = self._colors()
+        top = ttk.Frame(self._side)
+        top.pack(fill='x', pady=(16, 12), padx=12)
+        self._icon(top, 'logo', 56).pack(side='left')
+        ttk.Label(top, text=self._t(self.run.wizard.title_key), font=('TkDefaultFont', 11, 'bold'),
+                  wraplength=SIDE_W - 90).pack(side='left', padx=8)
+        steps = self.run.visible_steps()
+        current = self.run.current_step()
+        cur_i = steps.index(current) if current in steps else 0
+        for i, step in enumerate(steps):
+            state = 'done' if i < cur_i or self.run.finished else ('current' if i == cur_i else 'todo')
+            row = ttk.Frame(self._side)
+            row.pack(fill='x', padx=14, pady=3)
+            marker = self._canvas(row, 24)
+            step_marker(marker, state, 0, 0, 24, i + 1, fg, ACCENT)
+            marker.pack(side='left')
+            font = ('TkDefaultFont', 10, 'bold') if state == 'current' else ('TkDefaultFont', 10)
+            lbl = ttk.Label(row, text=self._t(step.title_key), font=font, wraplength=SIDE_W - 60)
+            lbl.pack(side='left', padx=8)
+            if state == 'done' and not self.run.finished:
+                for widget in (marker, lbl):
+                    widget.bind('<Button-1>', lambda e, sid=step.id: self._goto(sid))
+                    widget.configure(cursor='hand2')
+
+    def _render_head(self):
+        self._clear(self._head)
+        step = self.run.current_step()
+        pic = step.image or step.icon or ('preview' if self.run.is_preview() else '')
+        if self.run.is_done():
+            pic = 'done' if all(r.ok for r in self.run.results) else 'fail'
+        if pic:
+            self._icon(self._head, pic, PIC).pack(side='left', padx=(0, 14))
+        text = ttk.Frame(self._head)
+        text.pack(side='left', fill='x', expand=True)
+        num, total = self.run.position()
+        ttk.Label(text, text=self._t('wz_step_x_of_y', num, total)).pack(anchor='w')
+        ttk.Label(text, text=self._t(step.title_key), font=('TkDefaultFont', 15, 'bold')).pack(anchor='w')
+        if step.help_key:
+            ttk.Label(text, text=self._t(step.help_key), wraplength=WIN_W - SIDE_W - PIC - 80,
+                      justify='left').pack(anchor='w', pady=(4, 0))
+        if '' in self.run.errors:
+            key, args = self.run.errors['']
+            ttk.Label(text, text='✖ ' + self._t(key, *args), foreground=ERROR).pack(anchor='w', pady=(4, 0))
+
+    def _render_body(self):
+        self._clear(self._body)
+        self._vars = {}
+        self._err_labels = {}
+        self._probe_labels = {}
+        if self.run.is_preview():
+            self._render_preview()
+            return
+        if self.run.is_done():
+            self._render_done()
+            return
+        step = self.run.current_step()
+        grid = ttk.Frame(self._body)
+        grid.pack(fill='both', expand=True, anchor='n')
+        grid.columnconfigure(1, weight=1)
+        row = 0
+        first_entry = None
+        for field in step.fields:
+            if not field.is_visible(self.run.state):
+                continue
+            widget = self._field_widget(grid, field, row)
+            if first_entry is None and isinstance(widget, (ttk.Entry, ttk.Combobox)):
+                first_entry = widget
+            row += 2
+        for probe in step.probes:
+            self._probe_row(grid, probe, row)
+            row += 1
+        if first_entry is not None:
+            first_entry.focus_set()
+
+    def _field_widget(self, grid, field, row):
+        label = self._t(field.label_key)
+        err = ttk.Label(grid, text='', foreground=ERROR, wraplength=TEXT_W, justify='left')
+        if field.kind == KIND_INFO:
+            box = ttk.Frame(grid)
+            box.grid(row=row, column=0, columnspan=3, sticky='w', pady=(8, 2))
+            self._icon(box, 'info', 20).pack(side='left', padx=(0, 8))
+            ttk.Label(box, text=label, wraplength=TEXT_W, justify='left').pack(side='left')
+            return box
+        choices = field.get_choices(self.run.state)
+        if field.kind == KIND_CHOICE and choices and any(c.icon for c in choices):
+            widget = self._tiles(grid, field, choices, row)
+            err.grid(row=row + 1, column=0, columnspan=2, sticky='w')
+            self._err_labels[field.key] = err
+            self._show_error(field.key)
+            return widget
+        ttk.Label(grid, text=label + ':').grid(row=row, column=0, sticky='w', padx=(0, 12), pady=(8, 0))
+        value = self.run.get(field.key)
+        if field.kind == KIND_BOOL:
+            var = tk.BooleanVar(self.win, value=bool(value))
+            widget = ttk.Checkbutton(grid, variable=var,
+                                     command=lambda k=field.key, v=var: self._set(k, v.get()))
+        elif field.kind == KIND_CHOICE:
+            labels = [self._t(c.label_key) for c in choices]   # unknown key = plain text (language names)
+            values = [c.value for c in choices]
+            cur = labels[values.index(value)] if value in values else (labels[0] if labels else '')
+            var = tk.StringVar(self.win, value=cur)
+            widget = ttk.Combobox(grid, textvariable=var, values=labels, state='readonly',
+                                  width=max(field.width, 20))
+            widget.bind('<<ComboboxSelected>>',
+                        lambda e, k=field.key, v=var, ls=labels, vs=values: self._choice_set(k, vs[ls.index(v.get())]))
+        else:
+            var = tk.StringVar(self.win, value='' if value is None else str(value))
+            if choices and field.kind not in (KIND_PASSWORD, KIND_LIST):
+                widget = ttk.Combobox(grid, textvariable=var, values=[c.value for c in choices],
+                                      width=max(field.width, 12))
+            else:
+                widget = ttk.Entry(grid, textvariable=var, width=max(field.width, 12),
+                                   show='•' if field.kind == KIND_PASSWORD else '')
+            var.trace_add('write', lambda *a, k=field.key, v=var: self._set(k, v.get()))
+            widget.bind('<Return>', lambda e: self._next())
+        widget.grid(row=row, column=1, sticky='w', pady=(8, 0))
+        self._vars[field.key] = var
+        hint = self._t(field.help_key) if field.help_key else ''
+        if hint:
+            ttk.Label(grid, text=hint, foreground=self._muted(), wraplength=200,
+                      justify='left').grid(row=row, column=2, sticky='w', padx=10, pady=(8, 0))
+        err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
+        self._err_labels[field.key] = err
+        self._show_error(field.key)
+        return widget
+
+    @staticmethod
+    def _muted():
+        return '#888888'
+
+    def _tiles(self, grid, field, choices, row):
+        """ Big selectable tiles with picture for choice fields with icons. """
+        box = ttk.Frame(grid)
+        box.grid(row=row, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
+        bg, fg = self._colors()
+        cur = self.run.get(field.key)
+        cols = 2
+        for i, choice in enumerate(choices):
+            selected = choice.value == cur
+            tile = tk.Frame(box, background=bg, highlightthickness=2, cursor='hand2',
+                            highlightbackground=ACCENT if selected else self._muted(),
+                            highlightcolor=ACCENT)
+            tile.grid(row=i // cols, column=i % cols, sticky='nsew', padx=6, pady=6)
+            box.columnconfigure(i % cols, weight=1, uniform='tiles')
+            pic = self._canvas(tile, TILE_PIC)
+            draw_icon(pic, choice.icon, 0, 0, TILE_PIC, fg=fg, accent=ACCENT if selected else fg)
+            pic.grid(row=0, column=0, rowspan=2, padx=10, pady=10)
+            title = ttk.Label(tile, text=('● ' if selected else '○ ') + self._t(choice.label_key),
+                              font=('TkDefaultFont', 11, 'bold' if selected else 'normal'), wraplength=170)
+            title.grid(row=0, column=1, sticky='sw', padx=(0, 10), pady=(10, 0))
+            helptext = ttk.Label(tile, text=self._t(choice.help_key), wraplength=170, justify='left')
+            helptext.grid(row=1, column=1, sticky='nw', padx=(0, 10), pady=(0, 10))
+            for widget in (tile, pic, title, helptext):
+                widget.bind('<Button-1>', lambda e, k=field.key, v=choice.value: self._choice_set(k, v, rerender=True))
+                widget.bind('<Double-Button-1>', lambda e: self._next())
+        return box
+
+    def _probe_row(self, grid, probe, row):
+        box = ttk.Frame(grid)
+        box.grid(row=row, column=0, columnspan=3, sticky='w', pady=(12, 0))
+        ttk.Button(box, text=self._t(probe.label_key), command=lambda p=probe: self._start_probe(p)).pack(side='left')
+        lbl = ttk.Label(box, text='')
+        lbl.pack(side='left', padx=10)
+        self._probe_labels[probe.id] = lbl
+        res = self.run.probe_results.get(probe.id)
+        if res is not None:
+            self._show_probe(probe, res)
+
+    def _start_probe(self, probe):
+        if probe.sends and not messagebox.askyesno(self._t(probe.label_key), self._t('wz_probe_sends_ask'),
+                                                   parent=self.win, default='no'):
+            return
+        lbl = self._probe_labels.get(probe.id)
+        if lbl is not None:
+            lbl.configure(text=self._t('wz_probe_running'), foreground='')
+        result = {}
+
+        def work():
+            result['res'] = self.run.run_probe(probe)
+
+        th = threading.Thread(target=work, name=f'wizard-probe-{probe.id}', daemon=True)
+        th.start()
+        self._poll_probe(probe, th, result)
+
+    def _poll_probe(self, probe, th, result):
+        if self._closed:
+            return
+        if th.is_alive():
+            self.win.after(100, lambda: self._poll_probe(probe, th, result))
+            return
+        if 'res' in result:
+            self._show_probe(probe, result['res'])
+
+    def _show_probe(self, probe, res):
+        lbl = self._probe_labels.get(probe.id)
+        if lbl is None:
+            return
+        sign, col = {PROBE_OK: ('✔', ACCENT), PROBE_WARN: ('⚠', WARN)}.get(res.status, ('✖', ERROR))
+        lbl.configure(text=f'{sign} {self._t(res.text_key, *res.args)}', foreground=col)
+
+    def _render_preview(self):
+        changes = self.run.plan()
+        ttk.Label(self._body, text=self._t('wz_preview_intro'), font=('TkDefaultFont', 11, 'bold')).pack(anchor='w')
+        table = ttk.Frame(self._body)
+        table.pack(fill='x', anchor='w', pady=(6, 10))
+        last_area = None
+        row = 0
+        for change in changes:
+            if change.area != last_area:
+                ttk.Label(table, text=self._t(f'wz_area_{change.area}'),
+                          font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=0, sticky='w', pady=(6, 0))
+                last_area = change.area
+                row += 1
+            ttk.Label(table, text='  ' + self._t(change.text_key, *change.args)).grid(row=row, column=0, sticky='w')
+            new = change.shown_new()
+            if change.old not in ('', None):
+                new = f'{change.shown_old()}  →  {new}'
+            ttk.Label(table, text=new, font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=1, sticky='w',
+                                                                                padx=14)
+            row += 1
+        radio = ttk.Frame(self._body)
+        radio.pack(fill='x', anchor='w', pady=(8, 0))
+        sends = self.run.sends_fields()
+        self._icon(radio, 'warn' if sends else 'info', 22).pack(side='left', anchor='n', padx=(0, 8))
+        inner = ttk.Frame(radio)
+        inner.pack(side='left', fill='x')
+        if not sends:
+            ttk.Label(inner, text=self._t('wz_preview_no_radio')).pack(anchor='w')
+            return
+        ttk.Label(inner, text=self._t('wz_preview_radio')).pack(anchor='w')
+        for field in sends:
+            var = tk.BooleanVar(self.win, value=bool(self.run.get(field.key)))
+            ttk.Checkbutton(inner, text=self._t(field.label_key), variable=var,
+                            command=lambda k=field.key, v=var: self.run.set_sends(k, v.get())).pack(anchor='w')
+
+    def _render_done(self):
+        ok = all(r.ok for r in self.run.results)
+        ttk.Label(self._body, text=self._t('wz_done_ok' if ok else 'wz_done_fail'),
+                  font=('TkDefaultFont', 12, 'bold')).pack(anchor='w', pady=(0, 8))
+        for res in self.run.results:
+            line = ttk.Frame(self._body)
+            line.pack(anchor='w', pady=2)
+            self._icon(line, 'done' if res.ok else 'fail', 18).pack(side='left', padx=(0, 8))
+            ttk.Label(line, text=self._t(res.text_key, *res.args)).pack(side='left')
+        ttk.Label(self._body, text=self._t('wz_done_next'), wraplength=WIN_W - SIDE_W - 60,
+                  justify='left').pack(anchor='w', pady=(16, 0))
+
+    def _render_buttons(self):
+        self._clear(self._buttons)
+        if self.run.is_done():
+            ttk.Button(self._buttons, text=self._t('wz_btn_close'), command=self.close).pack(side='right')
+            return
+        back = ttk.Button(self._buttons, text=self._t('wz_btn_back'), command=self._back)
+        back.pack(side='left')
+        if not self.run.can_back():
+            back.state(['disabled'])
+        ttk.Button(self._buttons, text=self._t('wz_btn_cancel'), command=self._ask_cancel).pack(side='left', padx=8)
+        if self.run.is_preview():
+            ttk.Button(self._buttons, text=self._t('wz_btn_finish'), command=self._finish).pack(side='right')
+        else:
+            ttk.Button(self._buttons, text=self._t('wz_btn_next'), command=self._next).pack(side='right')
+
+    # ------------------------------------------------------------ actions
+    def _set(self, key, value):
+        self.run.set(key, value)
+        lbl = self._err_labels.get(key)
+        if lbl is not None:
+            lbl.configure(text='')
+
+    def _choice_set(self, key, value, rerender=False):
+        old_lang = self._cur_lang()
+        self.run.set(key, value)
+        if key == 'theme' and self._theme_fnc is not None:
+            try:
+                self._theme_fnc(value)
+            except Exception as ex:
+                logger.warning(f'Wizard: theme {value}: {ex}')
+            rerender = True
+        if rerender or self._cur_lang() != old_lang:
+            self.render()
+
+    def _show_error(self, key):
+        lbl = self._err_labels.get(key)
+        if lbl is not None and key in self.run.errors:
+            err_key, args = self.run.errors[key]
+            lbl.configure(text='✖ ' + self._t(err_key, *args))
+
+    def _next(self):
+        if not self.run.can_next():
+            return
+        self.run.next()
+        self.render()
+
+    def _back(self):
+        self.run.back()
+        self.render()
+
+    def _goto(self, step_id):
+        self.run.goto(step_id)
+        self.render()
+
+    def _finish(self):
+        self.run.finish()
+        self.render()
+
+    def _ask_cancel(self):
+        if self.run.finished:
+            self.close()
+            return
+        if messagebox.askyesno(self._t('wz_cancel_ask_title'), self._t(self._cancel_text_key),
+                               parent=self.win, default='no'):
+            self.run.cancel()
+            self.close()
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        cb, self._on_close = self._on_close, None
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+        if cb is not None:
+            cb(self.run)
