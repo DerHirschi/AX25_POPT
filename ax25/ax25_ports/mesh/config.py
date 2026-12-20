@@ -1,0 +1,162 @@
+"""
+Configuration of a Meshtastic port (port type 'MESHTASTIC'): port config key 'parm_meshtastic' (dict)
+next to the normal port keys.
+
+    parm_PortParm = (host, tcp port)      for conn='tcp'     (API port of the device, default 4403)
+    parm_PortParm = (serial device, 0)    for conn='serial'
+
+Nothing is hard coded: no host, device path or node id has a default. normalize_mesh_cfg() never raises
+and clamps to the allowed ranges; validate_mesh_cfg() reports out-of-range values for the GUI.
+Channel keys (PSKs) are never stored in PoPT: the device holds them.
+"""
+PORT_TYPE = 'MESHTASTIC'
+DEFAULT_TCP_PORT = 4403         # meshtastic API port of a WiFi/ethernet node
+
+CONN_TCP = 'tcp'
+CONN_SERIAL = 'serial'
+CONN_TYPES = (CONN_TCP, CONN_SERIAL)
+
+# Meshtastic port numbers (portnums.proto); ints, so nothing needs the optional library
+PORTNUM_TEXT = 1                # TEXT_MESSAGE_APP: chat of the phone apps (text bridge)
+PORTNUM_PRIVATE = 256           # PRIVATE_APP: AX.25 frames (default, keeps the chat clean)
+PORTNUM_NAMES = {
+    'TEXT_MESSAGE_APP': PORTNUM_TEXT,
+    'PRIVATE_APP': PORTNUM_PRIVATE,
+}
+AX25_PORTNUM = {'private': PORTNUM_PRIVATE, 'text': PORTNUM_TEXT}
+
+BROADCAST_ID = '^all'           # destinationId of a channel broadcast in the library
+BROADCAST_NUM = 0xFFFFFFFF
+
+MODE_UI = 'ui'                  # phase 1: UI/unproto only, connected frames are refused
+MODES = (MODE_UI,)
+
+# AX.25 parameters of a mesh port (no KISS, one frame per mesh packet). PacLen is the upper limit of the
+# info field; the codec derives the real limit per frame from the digi count.
+FIXED_PORT_PARAMS = dict(
+    parm_PacLen=180,
+    parm_MaxFrame=1,
+    parm_MaxFrameAuto=False,
+    parm_kiss_is_on=False,
+    parm_kiss_TXD=0,
+    parm_kiss_Tail=0,
+    parm_axip_Multicast=False,
+    parm_kiss_multi_master=-1,
+)
+
+# key: (default, min, max)
+MESH_LIMITS = dict(
+    channel_index=(0, 0, 7),            # mesh channel for AX.25 and the text bridge
+    hop_limit=(3, 1, 7),
+    tx_queue=(16, 1, 64),               # packets waiting for the device (firmware queue is ~16)
+    rx_queue=(64, 4, 1024),
+    tx_gap=(2.0, 0.0, 60.0),            # seconds between two packets to the device (airtime)
+    reconnect_min=(2.0, 1.0, 60.0),     # backoff of the link thread, seconds
+    reconnect_max=(60.0, 5.0, 3600.0),
+    connect_timeout=(30.0, 5.0, 300.0),
+    # text bridge (step M5)
+    bridge_rate_lines=(3, 1, 100),      # lines per sender ...
+    bridge_rate_window=(60, 5, 3600),   # ... in seconds
+    bridge_total_lines=(20, 1, 1000),   # lines of all senders in the same window
+    bridge_idle_logout=(1800, 60, 86400),
+    converse_channel=(0, 0, 32767),
+)
+_FLOAT_KEYS = ('tx_gap', 'reconnect_min', 'reconnect_max', 'connect_timeout')
+
+
+def getNew_mesh_cfg() -> dict:
+    cfg = {key: spec[0] for key, spec in MESH_LIMITS.items()}
+    cfg.update(dict(
+        conn=CONN_TCP,
+        mode=MODE_UI,
+        ax25_portnum='private',         # 'private' (PRIVATE_APP) or 'text' (TEXT_MESSAGE_APP with envelope)
+        show_monitor=True,              # AX.25 frames of this port in the monitor
+        bridge_console=False,           # text bridge to the local console (off by default)
+        bridge_converse=False,          # text bridge to a converse channel (off by default)
+    ))
+    return cfg
+
+
+def _num(value, default, low, high, as_float: bool):
+    try:
+        value = float(value) if as_float else int(value)
+    except (TypeError, ValueError):
+        return default
+    if as_float and value != value:      # NaN
+        return default
+    return max(low, min(high, value))
+
+
+def normalize_mesh_cfg(cfg) -> dict:
+    result = getNew_mesh_cfg()
+    if not isinstance(cfg, dict):
+        return result
+    for key, (default, low, high) in MESH_LIMITS.items():
+        result[key] = _num(cfg.get(key, default), default, low, high, key in _FLOAT_KEYS)
+    if result['reconnect_max'] < result['reconnect_min']:
+        result['reconnect_max'] = result['reconnect_min']
+    conn = str(cfg.get('conn', CONN_TCP) or '').lower()
+    result['conn'] = conn if conn in CONN_TYPES else CONN_TCP
+    mode = str(cfg.get('mode', MODE_UI) or '').lower()
+    result['mode'] = mode if mode in MODES else MODE_UI
+    portnum = str(cfg.get('ax25_portnum', 'private') or '').lower()
+    result['ax25_portnum'] = portnum if portnum in AX25_PORTNUM else 'private'
+    for key in ('show_monitor', 'bridge_console', 'bridge_converse'):
+        result[key] = bool(cfg.get(key, result[key]))
+    return result
+
+
+def validate_mesh_cfg(cfg: dict, port_parm=None) -> list:
+    """ [(key, error_key)] for the GUI; empty list = ok. """
+    errors = []
+    for key, (_default, low, high) in MESH_LIMITS.items():
+        try:
+            value = float(cfg.get(key)) if key in _FLOAT_KEYS else int(cfg.get(key))
+        except (TypeError, ValueError):
+            errors.append((key, 'mesh_err_number'))
+            continue
+        if not low <= value <= high:
+            errors.append((key, 'mesh_err_range'))
+    if cfg.get('conn') not in CONN_TYPES:
+        errors.append(('conn', 'mesh_err_conn'))
+    if port_parm is not None:
+        target = str((port_parm or ('',))[0] or '').strip()
+        if not target:
+            errors.append(('parm_PortParm', 'mesh_err_target'))
+        elif cfg.get('conn') == CONN_TCP:
+            try:
+                tcp_port = int(port_parm[1])
+            except (TypeError, ValueError, IndexError):
+                tcp_port = -1
+            if not 1 <= tcp_port <= 65535:
+                errors.append(('parm_PortParm', 'mesh_err_tcp_port'))
+    return errors
+
+
+def link_target(cfg: dict, port_parm) -> dict:
+    """ What the link opens: {'conn': 'tcp', 'host': .., 'port': ..} or {'conn': 'serial', 'device': ..}.
+    Empty dict if the port parameter is not usable. """
+    try:
+        first = str(port_parm[0] or '').strip()
+    except (TypeError, IndexError):
+        return {}
+    if not first:
+        return {}
+    if cfg.get('conn') == CONN_SERIAL:
+        return dict(conn=CONN_SERIAL, device=first)
+    try:
+        tcp_port = int(port_parm[1]) or DEFAULT_TCP_PORT
+    except (TypeError, ValueError, IndexError):
+        tcp_port = DEFAULT_TCP_PORT
+    return dict(conn=CONN_TCP, host=first, port=tcp_port)
+
+
+def portnum_of(value) -> int:
+    """ Port number of a library packet ('TEXT_MESSAGE_APP' or 1) -> int, -1 if unknown. """
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        if value.isdigit():
+            return int(value)
+        return PORTNUM_NAMES.get(value, -1)
+    return -1
