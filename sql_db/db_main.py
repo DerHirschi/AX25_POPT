@@ -694,7 +694,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
     def bbs_get_msg_fwd_check(self):
         query = ("SELECT * "
                  "FROM pms_in_msg "
-                 "WHERE flag='$';")
+                 "WHERE flag='$' ORDER BY MSGID;")
         # "WHERE flag='$' OR flag='S=';")
         res = self._commit_query_bin(query, ())
 
@@ -805,7 +805,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "FROM pms_in_msg "
                  f"WHERE NOT flag='DL' "
                  f"and NOT flag='H' "
-                 "and to_call=%s and typ='P';")
+                 "and to_call=%s and typ='P' ORDER BY MSGID;")
         res = self._commit_query_bin(query, (call,))
         return res
 
@@ -821,7 +821,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "new, "
                  "flag "
                  "FROM pms_in_msg "
-                 "WHERE NOT flag='DL' and typ='P';")
+                 "WHERE NOT flag='DL' and typ='P' ORDER BY MSGID;")
         res = self._commit_query(query)
         return res
 
@@ -840,7 +840,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "FROM pms_in_msg "
                  f"WHERE to_call IN {user_str} "
                  "AND NOT flag='DL' "
-                 "AND typ='P' ;")
+                 "AND typ='P' ORDER BY MSGID;")
         res = self._commit_query_bin(query, user_data)
         return res
 
@@ -954,7 +954,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "new, "
                  "flag "
                  "FROM pms_in_msg "
-                 "WHERE NOT flag='DL' and typ='B';")
+                 "WHERE NOT flag='DL' and typ='B' ORDER BY MSGID;")
         res = self._send_query(query)
         return res
 
@@ -971,7 +971,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' "
                  "and NOT flag='H' "
-                 "and typ='B';")
+                 "and typ='B' ORDER BY MSGID;")
         res = self._send_query(query)
         return res
 
@@ -1065,7 +1065,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "size, "
                  "flag "
                  "FROM pms_in_msg "
-                 "WHERE flag='H';")
+                 "WHERE flag='H' ORDER BY MSGID;")
 
         res = self._send_query(query)
         return res
@@ -1083,7 +1083,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "size, "
                  "flag "
                  "FROM pms_in_msg "
-                 "WHERE flag='DL';")
+                 "WHERE flag='DL' ORDER BY MSGID;")
 
         res = self._send_query(query)
         return res
@@ -1282,7 +1282,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
     def bbs_del_old_pn_msg_by_call(self, call: str):
         query = ("SELECT MSGID "
                  "FROM pms_in_msg "
-                 "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=0;")
+                 "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=0 ORDER BY MSGID;")
         res = self._send_query_bin(query, (call,))
         if not res:
             return []
@@ -1349,7 +1349,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  f"and typ='P' "
                  f"and NOT flag='DL' "
                  "and to_call=%s "
-                 ";")
+                 " ORDER BY MSGID;")
         ret = self._send_query_bin(query, id_data + (call,))
         query = ("UPDATE pms_in_msg SET flag='DL' "
                  f"WHERE MSGID in {id_str} "
