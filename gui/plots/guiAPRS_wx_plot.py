@@ -6,9 +6,9 @@ import matplotlib
 
 matplotlib.use('TkAgg')  # Ensure TkAgg backend for thread safety
 from matplotlib.figure import Figure
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from gui import plt as plt
-from gui.guiToplevelBase import theme_mpl_toolbar
+from gui.plots.compact_toolbar import CompactToolbar
 from ax25aprs.aprs_wx import wx_newest_row, wx_plot_series
 from cfg.logger_config import logger
 
@@ -71,10 +71,9 @@ class WXPlotWindow(tk.Toplevel):
         # Canvas and Toolbar
         self.canvas = FigureCanvasTkAgg(self.fig, master=self.plot_frame)
         self.canvas.draw()
-        toolbar = NavigationToolbar2Tk(self.canvas, self.plot_frame, pack_toolbar=False)
-        toolbar.update()
-        toolbar.pack(side=tk.TOP, fill=tk.X)
-        theme_mpl_toolbar(toolbar)      # GUI-64/66: theme colours, no light island under awdark
+        toolbar = CompactToolbar(self.canvas, self.plot_frame, buttons=('home', 'back', 'pan', 'zoom', 'save'),
+                                 save_name='wx')     # PRIO 24: small ttk toolbar, follows the theme
+        toolbar.pack(side=tk.TOP, anchor=tk.E)
         self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
         # Info Frame

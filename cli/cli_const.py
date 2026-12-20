@@ -18,6 +18,12 @@ CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3M
 CLI_IP_CMDS = ['IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT']
 # User right (User-DB / right levels): routing changes in the NODE CLI without SYS login
 CLI_RIGHT_ROUTING_SYSOP = 'routing_sysop'
+CLI_RIGHT_MESH_CONSOLE = 'mesh_console'   # MESH sysop command without SYS login (KOORDINATION, MESHTASTIC>CLI-1)
+# Sysop commands that are never in a right level: SYS login, or the named right ('' = SYS login only)
+CLI_SYSOP_ONLY_CMDS = {
+    'MESH':    CLI_RIGHT_MESH_CONSOLE,      # DEV-Meshtastic
+    'EXTPROC': '',                          # DEV-Direwolf, external programs (DIREWOLF>CLI-1)
+}
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
 # (right level 'basic': with_login), or with the user right 'security_sysop'
