@@ -218,7 +218,17 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   RUN_COMMAND-Freigabe (lokal, prp_cfg): admin_run_cmd an UND erstes Wort des
   Befehls steht exakt in admin_run_cmd_whitelist ("*" = alle; leere Liste = keiner,
   reason "RUN_COMMAND disabled …"). Keine Shell; ein Name ohne Pfad passt nur auf
-  einen Aufruf ohne Pfad, ein Pfad nur auf genau diesen Pfad.
+  einen Aufruf ohne Pfad, ein Pfad nur auf genau diesen Pfad. Die Argumente sind
+  frei; ein Eintrag mit Leerzeichen ("df -h") passt nur auf genau diese Befehlszeile.
+  .bat/.cmd werden abgelehnt. Höchstens ein Befehl je Verbindung (sonst reason
+  "busy …"), Ausgabe höchstens 64 KB gelesen, Antwort gekürzt; beim Timeout wird
+  die ganze Prozessgruppe beendet.
+  Schreibende Sub-OPs (ab derselben Version): 1 SET_CONFIG (set, reset) und
+  3 SET_USERDB nur nach Login, sonst reason "login required". Per Fernwartung nie
+  schreibbar: prp_cfg.admin_run_cmd* (auch nicht als ganzes prp_cfg; dort bleiben die
+  lokalen Werte), right_level_tab, global_rights; in der UserDB nur freigegebene
+  Felder (keine Passwörter/Geheimfelder, nicht rights, blocked, Call/SSID). Ein
+  nicht schreibbares Feld lehnt die ganze Anfrage ab (reason "not writable remotely: …").
 
 v2-Antwort, Daten:
 ┌───────┬──────────────────────────┬────────────────────┐

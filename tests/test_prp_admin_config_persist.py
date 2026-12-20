@@ -31,7 +31,7 @@ class PRPAdminConfigPersistTest(TmpDataDirMixin, unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         handler = SimpleNamespace(prp_root=SimpleNamespace(prp_rights=None), uid='TEST1:TEST2',
-                                  has_admin_access=True)
+                                  has_admin_access=True, remote_logged_in=True)   # P-M1: set needs login
         self.mod = AdminConfigModule(handler)
         self.cfg.set_stat_CFG_fm_conf(station('TEST1', stat_parm_Name='Alt'))
 

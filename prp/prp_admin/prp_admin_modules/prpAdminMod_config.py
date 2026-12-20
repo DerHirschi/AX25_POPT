@@ -31,6 +31,33 @@ _RESETTABLE_KEYS = frozenset({
     'MH_cfg',
 })
 
+# P-M1: never writable by remote admin (local settings / console only): enabling RUN_COMMAND
+# and its whitelist, and the rights tables. A whole 'prp_cfg' keeps the local admin_run_cmd* values.
+_PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'global_rights'})
+_PROTECTED_PRP_PREFIX = 'admin_run_cmd'
+
+
+def protected_cfg_reason(key: str):
+    """ -> None if a remote SET of key is allowed, else the reason """
+    parts = str(key).split('.')
+    if parts[0] in _PROTECTED_TOP_KEYS:
+        return f"'{parts[0]}' is not writable remotely"
+    if parts[0] == 'prp_cfg' and len(parts) > 1 and parts[1].startswith(_PROTECTED_PRP_PREFIX):
+        return f"'{parts[1]}' is not writable remotely (RUN_COMMAND is enabled locally only)"
+    return None
+
+
+def keep_local_prp_values(value, current):
+    """ whole 'prp_cfg' from remote: the admin_run_cmd* values stay as they are locally """
+    if not isinstance(value, dict):
+        return value
+    value = {k: v for k, v in value.items() if not str(k).startswith(_PROTECTED_PRP_PREFIX)}
+    for k, v in (current or {}).items():
+        if str(k).startswith(_PROTECTED_PRP_PREFIX):
+            value[k] = copy.deepcopy(v)
+    return value
+
+
 # Type-annotation keys used in JSON to preserve Python type info
 _TT = "__t__"
 _TV = "v"
@@ -144,7 +171,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 return self._handle_info(req)
 
             if op == 'reset':
-                return self._handle_reset(req)
+                return self.login_refusal() or self._handle_reset(req)
 
             key = req.get('key', '')
             if not key:
@@ -196,8 +223,19 @@ class AdminConfigModule(PRPAdminModuleBase):
                 return json.dumps({"status": "ok", "key": key, "value": _cfg_encode(value)}).encode('utf-8')
 
             elif op == 'set':
+                refusal = self.login_refusal()
+                if refusal:
+                    return refusal
+                reason = protected_cfg_reason(key)
+                if reason:
+                    logger.warning(f"AdminConfig: SET {key} refused: {reason}")
+                    return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
                 value = _cfg_decode(req.get('value'))
                 top_key = key.split('.')[0]
+                if key == 'prp_cfg':
+                    if not isinstance(value, dict):
+                        return json.dumps({"status": "error", "reason": "'prp_cfg' expects an object"}).encode('utf-8')
+                    value = keep_local_prp_values(value, POPT_CFG.get_CFG_by_key('prp_cfg'))
                 if top_key == 'stat_cfgs':
                     # Station configs live in their own files (data/userdata/<CALL>/stat<CALL>.popt);
                     # save_MAIN_CFG_to_file() does not write them, so every change goes through

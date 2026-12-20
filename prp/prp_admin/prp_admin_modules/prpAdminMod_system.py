@@ -2,7 +2,9 @@ import json
 import os
 import sys
 import platform
+import signal
 import subprocess
+import threading
 import time
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.constant import VER
@@ -23,6 +25,10 @@ class AdminSystemModule(PRPAdminModuleBase):
         15: 'PING',
         16: 'RUN_COMMAND',
     }
+
+    def __init__(self, admin_handler):
+        super().__init__(admin_handler)
+        self._run_lock = threading.Lock()       # P-S3: one RUN_COMMAND per connection
 
     def get_sub_op_id(self):
         return self.SUB_OP_ID
@@ -102,7 +108,6 @@ class AdminSystemModule(PRPAdminModuleBase):
         # Antwort kommt asynchron aus dem Prüf-Thread -> execute_sub_op darf nichts senden
         seq, sub_op_id = self._request_seq, self._sub_op_id
         self._response_sent = True
-        import threading
         threading.Thread(target=self._power_check_thread, args=(action, name, do_func, seq, sub_op_id),
                          name='PRP-Admin-PowerCheck', daemon=True).start()
         return b''
@@ -160,6 +165,9 @@ class AdminSystemModule(PRPAdminModuleBase):
             return f"sudo check timeout ({cls.POWER_CHECK_TIMEOUT}s)"
         except (OSError, ValueError) as e:
             return f"sudo check failed: {e}"
+        # P-N5: rc 0 bedeutet nicht sicher "ohne Passwort": bei sudo-Default listpw=any genügt irgendein
+        # NOPASSWD-Eintrag. Dann ist die Antwort "ok" und erst 'sudo -n reboot' scheitert (ERROR im Log).
+        # Unter popt.service mit NoNewPrivileges=yes scheitert sudo immer -> Fehlerantwort.
         if res.returncode != 0:
             err = res.stderr.decode('utf-8', errors='replace').strip().splitlines()
             detail = f" ({err[0][:120]})" if err else ''
@@ -193,12 +201,18 @@ class AdminSystemModule(PRPAdminModuleBase):
             logger.error(f"AdminSystem: Neustart (execl {sys.executable!r}) fehlgeschlagen: {e}")
 
     @classmethod
+    def _start_power_thread(cls, action):
+        # P-S5: reboot/poweroff können hängen (sudo) - nicht im Port-Thread warten
+        threading.Thread(target=cls._run_power_command, args=(action,),
+                         name='PRP-Admin-Power', daemon=True).start()
+
+    @classmethod
     def _do_reboot(cls):
-        cls._run_power_command('reboot')
+        cls._start_power_thread('reboot')
 
     @classmethod
     def _do_shutdown(cls):
-        cls._run_power_command('shutdown')
+        cls._start_power_thread('shutdown')
 
     def _handle_sysinfo(self, req):
         info = {
@@ -237,13 +251,18 @@ class AdminSystemModule(PRPAdminModuleBase):
     # == RUN_COMMAND (S1, N41)
     # Standardmäßig AUS. Freigabe nur lokal in den PRP-Einstellungen (prp_cfg):
     #   admin_run_cmd           = True/False
-    #   admin_run_cmd_whitelist = ['uptime', '/usr/bin/df', ...]  (erstes Wort des Befehls)
+    #   admin_run_cmd_whitelist = ['uptime', '/usr/bin/df', 'df -h', ...]
     # Leere Whitelist = nichts erlaubt; '*' = alles erlaubt (bewusste Entscheidung des Betreibers).
-    # Ein Name ohne Pfad gilt nur für einen Aufruf ohne Pfad, ein Eintrag mit Pfad nur für genau diesen Pfad.
-    # Nie über eine Shell (keine Pipes/Umleitungen/Verkettung), läuft in eigenem Thread,
-    # Ausgabe wird für die Funkstrecke gekürzt.
+    # Eintrag ohne Leerzeichen = Programm, Argumente frei. Ein Name ohne Pfad gilt nur für einen Aufruf
+    # ohne Pfad, ein Eintrag mit Pfad nur für genau diesen Pfad.
+    # Eintrag mit Leerzeichen ('df -h') = genau diese Befehlszeile, keine anderen Argumente (P-S4).
+    # Die Freigabe ist nur lokal änderbar: SET_CONFIG lehnt admin_run_cmd* ab (P-M1).
+    # Nie über eine Shell (keine Pipes/Umleitungen/Verkettung), .bat/.cmd abgelehnt (cmd.exe, P-N2).
+    # Eigener Thread, höchstens ein Befehl je Verbindung, Ausgabe beim Lesen begrenzt, beim Timeout wird
+    # die ganze Prozessgruppe beendet; Hintergrundprozesse, die die Ausgabe offen halten, ebenso.
     RUN_CMD_ALL        = '*'
-    # Stehen diese in der Whitelist, ist faktisch jeder Befehl erlaubt (Argumente sind frei)
+    # Stehen diese in der Whitelist, ist faktisch jeder Befehl erlaubt (Argumente sind frei).
+    # Nur ein Warnhinweis für die Einstellungen, nicht vollständig.
     RUN_CMD_RISKY      = frozenset({
         'sh', 'bash', 'dash', 'zsh', 'ksh', 'csh', 'tcsh', 'fish', 'busybox', 'cmd', 'cmd.exe',
         'powershell', 'powershell.exe', 'pwsh', 'python', 'python3', 'python2', 'perl', 'ruby', 'php',
@@ -251,9 +270,14 @@ class AdminSystemModule(PRPAdminModuleBase):
         'su', 'doas', 'nohup', 'timeout', 'nice', 'ionice', 'strace', 'gdb', 'vi', 'vim', 'less',
         'more', 'man', 'git', 'tar', 'zip', 'rsync', 'ssh', 'scp', 'curl', 'wget', 'nc', 'socat',
         'docker', 'systemctl', 'crontab', 'at', 'make', 'cp', 'mv', 'dd', 'tee', 'install', 'chmod',
+        'ld.so', 'setsid', 'stdbuf', 'chroot', 'nsenter', 'unshare', 'script', 'expect', 'watch',
+        'pkexec', 'runuser', 'openssl', 'rm', 'ln', 'kill', 'pkill', 'killall',
     })
+    RUN_CMD_REFUSED_EXT = ('.bat', '.cmd')      # Windows runs them via cmd.exe: arguments injectable
     RUN_CMD_TIMEOUT    = 30
-    RUN_CMD_MAX_OUTPUT = 2000   # Zeichen
+    RUN_CMD_MAX_OUTPUT = 2000   # Zeichen in der Antwort
+    RUN_CMD_READ_LIMIT = 64 * 1024              # Bytes, die höchstens gelesen werden (P-S1)
+    RUN_CMD_DRAIN_WAIT = 2                      # s: Ausgabe nach Prozessende noch offen -> Gruppe beenden
 
     @staticmethod
     def run_command_policy():
@@ -261,7 +285,12 @@ class AdminSystemModule(PRPAdminModuleBase):
         from cfg.popt_config import POPT_CFG
         cfg = POPT_CFG.prp_cfg or {}
         enabled   = bool(cfg.get('admin_run_cmd', False))
-        whitelist = [str(c).strip() for c in cfg.get('admin_run_cmd_whitelist', []) if str(c).strip()]
+        raw = cfg.get('admin_run_cmd_whitelist', [])
+        if not isinstance(raw, (list, tuple)):
+            # P-S6: a string would be iterated char by char
+            logger.warning(f"AdminSystem: admin_run_cmd_whitelist is not a list ({type(raw).__name__}), ignored")
+            raw = []
+        whitelist = [str(c).strip() for c in raw if str(c).strip()]
         return enabled, whitelist
 
     @staticmethod
@@ -286,23 +315,65 @@ class AdminSystemModule(PRPAdminModuleBase):
         if not whitelist:
             # Leer = nichts (N41). 'disabled' im Grund: der Client zeigt RUN_COMMAND als gesperrt an
             return None, "RUN_COMMAND disabled on remote station (empty whitelist)"
-        if cls.RUN_CMD_ALL not in whitelist and not cls.is_whitelisted(args[0], whitelist):
+        if str(args[0]).lower().endswith(cls.RUN_CMD_REFUSED_EXT):
+            return None, f"cmd '{os.path.basename(args[0])}' refused (.bat/.cmd)"
+        if cls.RUN_CMD_ALL not in whitelist and not cls.is_whitelisted(args, whitelist):
             return None, f"cmd '{os.path.basename(args[0])}' not in whitelist"
         return args, None
 
     @staticmethod
-    def is_whitelisted(prog: str, whitelist) -> bool:
+    def parse_whitelist_text(text: str) -> list:
+        """ Settings field -> list. Separated by spaces, "df -h" in double quotes = one entry
+        (exact command line). Backslashes stay (Windows paths). """
+        entries, cur, quoted, has = [], [], False, False
+        for c in str(text or ''):
+            if c == '"':
+                quoted, has = not quoted, True
+            elif c.isspace() and not quoted:
+                if has and ''.join(cur).strip():
+                    entries.append(' '.join(''.join(cur).split()))
+                cur, has = [], False
+            else:
+                cur.append(c)
+                has = True
+        if ''.join(cur).strip():
+            entries.append(' '.join(''.join(cur).split()))
+        return entries
+
+    @staticmethod
+    def format_whitelist_text(entries) -> str:
+        """ list -> settings field (entries with spaces in double quotes) """
+        return ' '.join(f'"{e}"' if any(c.isspace() for c in str(e)) else str(e) for e in entries or [])
+
+    @classmethod
+    def is_whitelisted(cls, args, whitelist) -> bool:
         """ Nur exakte Treffer (früher reichte der Dateiname: 'uptime' erlaubte auch /beliebig/uptime).
-        Ein Name ohne Pfad passt so nur auf einen Aufruf ohne Pfad, ein Pfad nur auf genau diesen Pfad. """
-        return prog in whitelist
+        Ein Name ohne Pfad passt so nur auf einen Aufruf ohne Pfad, ein Pfad nur auf genau diesen Pfad.
+        Ein Eintrag mit Leerzeichen passt nur auf genau diese Befehlszeile. args: Liste oder Programmname. """
+        if isinstance(args, str):
+            args = [args]
+        args = list(args)
+        for entry in whitelist:
+            if any(c.isspace() for c in entry):
+                try:
+                    if cls.split_command(entry) == args:
+                        return True
+                except ValueError:
+                    continue
+            elif args and entry == args[0]:
+                return True
+        return False
 
     @classmethod
     def risky_entries(cls, whitelist) -> list:
         """ Einträge, die faktisch alles freigeben ('*', Shells, Interpreter, Werkzeuge mit Befehlsausführung) """
         risky = []
         for w in whitelist:
-            name = os.path.basename(str(w).replace('\\', '/')).lower()
-            if w == cls.RUN_CMD_ALL or name in cls.RUN_CMD_RISKY or name.startswith('python'):
+            if any(c.isspace() for c in str(w)):
+                continue        # exakte Befehlszeile: gibt keine anderen Argumente frei
+            prog = os.path.basename(str(w).replace('\\', '/')).lower()
+            if w == cls.RUN_CMD_ALL or prog in cls.RUN_CMD_RISKY or prog.startswith(('python', 'ld-linux')) \
+                    or prog.endswith(cls.RUN_CMD_REFUSED_EXT):
                 risky.append(w)
         return risky
 
@@ -312,34 +383,107 @@ class AdminSystemModule(PRPAdminModuleBase):
         if args is None:
             logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND abgelehnt: {reason} ({cmd!r})")
             return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
+        # P-S3: höchstens ein laufender Befehl je Verbindung
+        if not self._run_lock.acquire(blocking=False):
+            logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND abgelehnt: busy ({cmd!r})")
+            return json.dumps({"status": "error", "reason": "busy (a command is still running)"}).encode('utf-8')
 
         logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND von {self._prp_admin_root.remote_key}: {args!r}")
         # Antwort kommt asynchron aus dem Thread -> execute_sub_op darf nichts senden
         seq, sub_op_id = self._request_seq, self._sub_op_id
         self._response_sent = True
-        import threading
-        threading.Thread(target=self._run_command_thread, args=(args, seq, sub_op_id),
-                         name='PRP-Admin-RunCmd', daemon=True).start()
+        try:
+            threading.Thread(target=self._run_command_thread, args=(args, seq, sub_op_id),
+                             name='PRP-Admin-RunCmd', daemon=True).start()
+        except RuntimeError as e:
+            self._run_lock.release()
+            self._response_sent = False
+            return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
         return b''
+
+    @staticmethod
+    def _kill_group(proc):
+        """ P-S2: Prozess samt Kindern beenden (POSIX: ganze Prozessgruppe) """
+        try:
+            if hasattr(os, 'killpg'):
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+    @classmethod
+    def execute_limited(cls, args):
+        """ -> (rc, output_bytes, truncated, timed_out). Liest stdout+stderr höchstens
+        RUN_CMD_READ_LIMIT Bytes (P-S1); Timeout und Rest-Prozesse: Gruppe beenden (P-S2). """
+        kw = {'start_new_session': True} if hasattr(os, 'killpg') else {}
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, shell=False, **kw)
+        buf = bytearray()
+        state = {'truncated': False}
+
+        def _reader():
+            try:
+                while True:
+                    chunk = proc.stdout.read1(4096) if hasattr(proc.stdout, 'read1') else proc.stdout.read(4096)
+                    if not chunk:
+                        return
+                    room = cls.RUN_CMD_READ_LIMIT - len(buf)
+                    buf.extend(chunk[:room])
+                    if len(chunk) >= room:
+                        state['truncated'] = True
+                        cls._kill_group(proc)
+                        return
+            except (OSError, ValueError):
+                return
+
+        reader = threading.Thread(target=_reader, name='PRP-Admin-RunCmd-Read', daemon=True)
+        reader.start()
+        timed_out = False
+        try:
+            proc.wait(timeout=cls.RUN_CMD_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            cls._kill_group(proc)
+            proc.wait()
+        reader.join(cls.RUN_CMD_DRAIN_WAIT)
+        if reader.is_alive():
+            # ein Hintergrundprozess hält die Ausgabe offen: Gruppe beenden
+            cls._kill_group(proc)
+            reader.join(cls.RUN_CMD_DRAIN_WAIT)
+        try:
+            proc.stdout.close()
+        except OSError:
+            pass
+        return proc.returncode, bytes(buf), state['truncated'], timed_out
 
     def _run_command_thread(self, args, seq, sub_op_id):
         try:
-            result = subprocess.run(args, capture_output=True, timeout=self.RUN_CMD_TIMEOUT, shell=False)
-            output = result.stdout.decode('utf-8', errors='replace')
-            if result.stderr:
-                output += '\nSTDERR:\n' + result.stderr.decode('utf-8', errors='replace')
-            truncated = len(output) > self.RUN_CMD_MAX_OUTPUT
-            resp = {"status": "ok", "output": output[:self.RUN_CMD_MAX_OUTPUT], "rc": result.returncode}
-            if truncated:
-                resp['truncated'] = True
-        except subprocess.TimeoutExpired:
-            resp = {"status": "error", "reason": f"Timeout ({self.RUN_CMD_TIMEOUT}s)"}
-        except (OSError, ValueError) as e:
-            resp = {"status": "error", "reason": str(e)}
-        try:
-            self._prp_admin_root.send_response(json.dumps(resp).encode('utf-8'), sub_op_id=sub_op_id, seq=seq)
-        except (AttributeError, TypeError, OSError) as e:
-            logger.error(f"AdminSystem [{self._uid}]: RUN_COMMAND Antwort fehlgeschlagen: {e}")
+            try:
+                rc, out, truncated, timed_out = self.execute_limited(args)
+            except (OSError, ValueError) as e:
+                logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND {args[0]!r} fehlgeschlagen: {e}")
+                resp = {"status": "error", "reason": str(e)}
+            else:
+                if timed_out:
+                    logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND {args[0]!r} Timeout "
+                                   f"({self.RUN_CMD_TIMEOUT}s), Prozessgruppe beendet")
+                    resp = {"status": "error", "reason": f"Timeout ({self.RUN_CMD_TIMEOUT}s)"}
+                else:
+                    output = out.decode('utf-8', errors='replace')
+                    truncated = truncated or len(output) > self.RUN_CMD_MAX_OUTPUT
+                    resp = {"status": "ok", "output": output[:self.RUN_CMD_MAX_OUTPUT], "rc": rc}
+                    if truncated:
+                        resp['truncated'] = True
+                    # P-N4: Ergebnis nachvollziehbar loggen
+                    logger.warning(f"AdminSystem [{self._uid}]: RUN_COMMAND {args[0]!r} rc={rc}, "
+                                   f"{len(out)} B gelesen{' (gekürzt)' if truncated else ''}")
+            try:
+                self._prp_admin_root.send_response(json.dumps(resp).encode('utf-8'), sub_op_id=sub_op_id, seq=seq)
+            except (AttributeError, TypeError, OSError) as e:
+                logger.error(f"AdminSystem [{self._uid}]: RUN_COMMAND Antwort fehlgeschlagen: {e}")
+        finally:
+            self._run_lock.release()
 
     @staticmethod
     def _get_uptime():

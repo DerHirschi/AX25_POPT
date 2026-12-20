@@ -14,6 +14,12 @@ _CLIENT_ATTRS = [
     'Alias', 'TYP',
 ]
 
+# P-M1: fields a remote admin may write. Never: secrets (auth_password, sys_pw*, telnet_*,
+# prp password), rights, blocked and the identity of the entry. Those only locally/console.
+_WRITABLE_ATTRS = frozenset(_CLIENT_ATTRS) - frozenset({
+    'rights', 'blocked', 'call_str', 'Call', 'SSID',
+})
+
 
 class AdminUserDBModule(PRPAdminModuleBase):
     SUB_OP_ID = 2  # GET_USERDB / SET_USERDB (Sub-OP 3 via op-Parameter)
@@ -37,7 +43,7 @@ class AdminUserDBModule(PRPAdminModuleBase):
             if op == 'get':
                 return self._handle_get(req)
             elif op == 'set':
-                return self._handle_set(req)
+                return self.login_refusal() or self._handle_set(req)
             else:
                 return json.dumps({"status": "error", "reason": f"unbekannte op: {op}"}).encode('utf-8')
 
@@ -75,12 +81,20 @@ class AdminUserDBModule(PRPAdminModuleBase):
         call = req.get('call', '').upper()
         if not call:
             return json.dumps({"status": "error", "reason": "call fehlt"}).encode('utf-8')
+        data = req.get('data', {})
+        if not isinstance(data, dict):
+            return json.dumps({"status": "error", "reason": "data must be an object"}).encode('utf-8')
+        refused = sorted(str(k) for k in data if k not in _WRITABLE_ATTRS)
+        if refused:
+            # all or nothing: a refused field stops the whole request
+            logger.warning(f"AdminUserDB: SET {call} refused, fields not writable remotely: {refused}")
+            return json.dumps({"status": "error", "reason": f"not writable remotely: {', '.join(refused)}",
+                               "call": call}).encode('utf-8')
 
         entry = USER_DB.get_entry(call, add_new=True)
         if not entry:
             return json.dumps({"status": "error", "reason": "user konnte nicht angelegt werden"}).encode('utf-8')
 
-        data = req.get('data', {})
         merge = req.get('merge', False)
 
         for key, val in data.items():

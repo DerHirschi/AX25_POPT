@@ -114,6 +114,30 @@ STR_TABLE_PRP = {
         '(desde PoPT 2.127.15). Un nombre sin ruta solo vale sin ruta, una ruta solo exactamente así. Shells, '
         'intérpretes y herramientas como python3, sh, env, find o awk permiten en la práctica cualquier comando.',
     ),
+    'prp_admin_run_cmd_args_hint': (
+        'Die Argumente sind frei. Ein Eintrag in Anführungszeichen wie "df -h" erlaubt nur genau diese Befehlszeile. '
+        'Die Freigabe lässt sich nur hier ändern, nicht per Fernwartung.',
+        'Arguments are free. An entry in double quotes such as "df -h" allows exactly this command line only. '
+        'This can only be changed here, not by remote admin.',
+        'Argumenten zijn vrij. Een item tussen aanhalingstekens zoals "df -h" staat alleen precies deze opdrachtregel toe. '
+        'Dit kan alleen hier worden gewijzigd, niet via beheer op afstand.',
+        'Les arguments sont libres. Une entrée entre guillemets comme "df -h" n\'autorise que cette ligne de commande exacte. '
+        'Modifiable uniquement ici, pas par administration à distance.',
+        'Argumenty jsou volné. Položka v uvozovkách jako "df -h" povolí jen přesně tento příkazový řádek. '
+        'Lze změnit jen zde, ne vzdálenou správou.',
+        'Argumenty są dowolne. Wpis w cudzysłowie, np. "df -h", zezwala tylko na dokładnie tę linię poleceń. '
+        'Można to zmienić tylko tutaj, nie zdalnie.',
+        'Os argumentos são livres. Uma entrada entre aspas como "df -h" permite apenas exatamente esta linha de comando. '
+        'Só pode ser alterado aqui, não por administração remota.',
+        'Gli argomenti sono liberi. Una voce tra virgolette come "df -h" consente solo esattamente questa riga di comando. '
+        'Modificabile solo qui, non da amministrazione remota.',
+        'Аргументы свободны. Запись в кавычках, например "df -h", разрешает только именно эту командную строку. '
+        'Изменить можно только здесь, не удалённо.',
+        'Аргументи довільні. Запис у лапках, наприклад "df -h", дозволяє лише саме цей командний рядок. '
+        'Змінити можна лише тут, не віддалено.',
+        'Los argumentos son libres. Una entrada entre comillas como "df -h" solo permite exactamente esta línea de comandos. '
+        'Solo se puede cambiar aquí, no por administración remota.',
+    ),
     'prp_admin_run_cmd_whitelist': (
         'Erlaubte Befehle (Leerzeichen-getrennt, leer = keiner, * = alle):',
         'Allowed commands (space separated, empty = none, * = all):',

@@ -24,6 +24,16 @@ class PRPAdminModuleBase(ABC):
     def has_admin_rights(self):
         return self._prp_admin_root.has_admin_access
 
+    def login_refusal(self):
+        """ P-M1: write access only after PRP login on this connection, whatever the rights level
+        allows without login (sender calls are not authenticated in AX.25).
+        -> None if logged in, else the error answer """
+        if getattr(self._prp_admin_root, 'remote_logged_in', False):
+            return None
+        import json
+        logger.warning(f"PRP Admin [{self._uid}]: write request without login refused ({type(self).__name__})")
+        return json.dumps({"status": "error", "reason": "login required"}).encode('utf-8')
+
     def send_response(self, data=b'', sub_op_id=None):
         if sub_op_id is None:
             sub_op_id = self._sub_op_id
