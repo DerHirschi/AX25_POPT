@@ -161,6 +161,12 @@ class TestIdentityAndRights(BridgeCase):
             self.assertTrue(call_blocked('MD1ABC-7', DB({'MD1ABC-7': Entry(True)}), {'block_list': []}))
             self.assertTrue(call_blocked('MD1ABC-7', DB({'MD1ABC': Entry()}), {'block_list': ['md1abc']}))
             self.assertTrue(call_blocked('MD1ABC', None, {'block_list': []}))      # error: fail closed
+            # R19 S-M1: the global switch remote_access_allowed works on the bridge too
+            self.assertTrue(call_blocked('MD1ABC', DB({'MD1ABC': Entry()}),
+                                         {'block_list': [], 'remote_access_allowed': False}))
+        with mock.patch('UserDB.rights_manager.blocked_reason', create=True, new=lambda call, **kw: ''):
+            self.assertTrue(call_blocked('MD1ABC', DB({}), {'remote_access_allowed': False}))
+            self.assertFalse(call_blocked('MD1ABC', DB({}), {'remote_access_allowed': True}))
         bridge = self.make()
         bridge._blocked_fn = lambda call, user_db: call == CALL
         bridge.on_text(text_pkt('x'))
@@ -306,11 +312,10 @@ class TestPortWithBridge(PortCase):
         self.assertIsNone(port.bridge)
         self.assertFalse(port.mesh_send_text('x'))
 
-    def test_sender_long_name_from_device_gives_no_rights(self):
-        """ L21: the device's long name of a node is no identity for the bridge. """
+    def test_text_without_table_entry_refused(self):
+        """ L21: a node outside bridge_nodes gets no callsign, whatever its name on the device. """
         port = self.connected_port(dict(bridge_console=True))
         port.bridge._user_db = FakeUserDB(['MD3XYZ'])
-        self.driver.node_names[PEER_ID] = 'MD3XYZ mobil'
         seen = []
         port.bridge.chat_log = MeshChatLog()
         port.bridge.chat_log.add_listener(seen.append)

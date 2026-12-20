@@ -35,7 +35,6 @@ SYNC_POLL_SEC = 30.0
 SYNC_MAX_ROUND = 32             # messages fetched per round (device queue holds 16)
 READ_TIMEOUT = 0.2
 SERIAL_BAUD = 115200
-MAX_NAMES = 256
 
 
 class MeshCoreError(Exception):
@@ -286,7 +285,6 @@ class MeshCoreDriver:
         self._on_receive = None
         self._on_lost = None
         self._seq = 0
-        self._names = {}                    # pseudo node id -> sender name (bounded)
         self._lock = threading.Lock()
         self.stats = dict(tx_refused=0, rx_other_type=0, tx_error=0)
 
@@ -332,10 +330,6 @@ class MeshCoreDriver:
     def my_node_id(iface) -> str:
         return node_of_name(iface.node_name)
 
-    def node_name(self, iface, node_id: str) -> str:
-        with self._lock:
-            return self._names.get(node_id, '')
-
     def device_status(self) -> dict:
         dev = self._dev
         result = dict(self.stats)
@@ -359,12 +353,6 @@ class MeshCoreDriver:
             packet.update(fromId=UNKNOWN_NODE, decoded=dict(portnum=PORTNUM_PRIVATE, payload=msg['payload'][1:]))
         else:
             node = node_of_name(msg['sender'])
-            if msg['sender']:
-                with self._lock:
-                    self._names.pop(node, None)
-                    self._names[node] = msg['sender'][:40]
-                    while len(self._names) > MAX_NAMES:
-                        self._names.pop(next(iter(self._names)))
             packet.update(fromId=node, decoded=dict(portnum=PORTNUM_TEXT, payload=msg['text'].encode('utf-8')))
         callback(packet, interface=dev)
 

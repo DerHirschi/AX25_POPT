@@ -143,7 +143,8 @@ Dateien
 ══════════════════════════════════════════════════════════════════════════
 
   Zugelassen: nur Knoten aus bridge_nodes (vom Sysop lokal eingetragen),
-  deren Rufzeichen in der UserDB steht und nicht gesperrt ist: Port-
+  deren Rufzeichen in der UserDB steht, nur wenn der globale Schalter
+  remote_access_allowed an ist (R19 S-M1) und nichts sperrt: Port-
   Blockliste, globale Blockliste (Call/Basis-Call) und 'blocked' am Basis-
   oder SSID-Eintrag (call_blocked, später rights_manager.blocked_reason;
   bei Fehlern gesperrt) (Rechte-

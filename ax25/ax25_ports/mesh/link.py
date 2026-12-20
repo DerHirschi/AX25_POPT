@@ -75,7 +75,7 @@ def node_id_of(value) -> str:
 class MeshPacket:
     """ One decoded mesh packet, reduced to what PoPT uses (no positions, no keys, no MAC). """
     __slots__ = ('portnum', 'payload', 'from_id', 'to_id', 'channel', 'hops', 'broadcast',
-                 'rx_snr', 'rx_rssi', 'packet_id', 'rx_time', 'sender_name')
+                 'rx_snr', 'rx_rssi', 'packet_id', 'rx_time')
 
     def __init__(self, portnum: int, payload: bytes, from_id: str, to_id: str, channel: int = 0, hops: int = -1,
                  broadcast: bool = True, rx_snr=None, rx_rssi=None, packet_id: int = 0, rx_time: float = 0.0):
@@ -90,7 +90,6 @@ class MeshPacket:
         self.rx_rssi = rx_rssi
         self.packet_id = packet_id
         self.rx_time = rx_time
-        self.sender_name = ''       # long name of the sender (text packets only, from the device's node DB)
 
     def __repr__(self):
         return (f'MeshPacket(portnum={self.portnum}, from={self.from_id}, to={self.to_id}, ch={self.channel}, '
@@ -179,16 +178,6 @@ class LibDriver:
         except Exception as ex:
             logger.debug(f'Meshtastic: getMyNodeInfo: {ex!r}')
         return node_id_of(getattr(getattr(iface, 'myInfo', None), 'my_node_num', None))
-
-    @staticmethod
-    def node_name(iface, node_id: str) -> str:
-        """ Long name of a node from the device's node DB ('' if unknown). Only the name is read. """
-        try:
-            node = (getattr(iface, 'nodes', None) or {}).get(node_id) or {}
-            return str((node.get('user') or {}).get('longName', '') or '')[:40]
-        except Exception as ex:
-            logger.debug(f'Meshtastic: node name: {ex!r}')
-            return ''
 
     @staticmethod
     def send(iface, payload: bytes, portnum: int, dest: str, channel: int, hop_limit: int, want_ack: bool):
@@ -317,8 +306,6 @@ class MeshLink:
         mesh_packet = normalize_packet(packet, rx_time=self._clock())
         if mesh_packet is None or mesh_packet.portnum not in self._want:
             return
-        if mesh_packet.portnum == PORTNUM_TEXT and hasattr(self._driver, 'node_name'):
-            mesh_packet.sender_name = self._driver.node_name(interface, mesh_packet.from_id)
         try:
             self._rx_q.put_nowait(mesh_packet)
             self._count('rx')
@@ -426,7 +413,7 @@ class MeshLink:
             payload, portnum, dest, channel, hop_limit, want_ack = item
             try:
                 self._driver.send(iface, payload, portnum, dest, channel, hop_limit, want_ack)
-            except Exception as ex:
+            except (Exception, SystemExit) as ex:      # older library versions call sys.exit() (R19 NIT)
                 self._count('tx_error')
                 logger.warning(f'Port {self.port_id}: {self._label}: send failed ({type(ex).__name__}), reconnect')
                 logger.debug(f'Port {self.port_id}: {self._label}: send error {ex!r}')

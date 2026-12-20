@@ -130,7 +130,6 @@ class TestMeshCorePort(MeshCorePortCase):
         conf = self.handler.update_monitor.call_args.kwargs['ax25frame_conf']
         self.assertEqual((conf['from_call_str'], conf['tx']), (PEER, False))
         self.assertEqual(port.node_of_call(PEER), '')      # no sender id: not learned (R18 S1)
-        self.assertEqual(port.call_of_node(UNKNOWN_NODE), '')
         self.fake.channel_data(codec.encode_ax25(frame_bytes()), channel=0)
         self.assertTrue(wait_for(lambda: port.link.status()['rx'] == 2))
         self.assertEqual(self.run_rx(wait=False), [])
