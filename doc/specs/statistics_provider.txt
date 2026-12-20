@@ -41,6 +41,7 @@ Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
       kind:  counter (Summe je Eimer) | gauge (min/mean/max) | peak (max)
              | ratio (ratio_of = [Zähler, Nenner])
       entity_type: None | port | link | node | station | service | bbs | sensor
+             | host_sensor  (das Fenster merkt die Auswahl je Anbieter und Typ)
       cli_label: höchstens 12 ASCII-Zeichen (CLI-Spaltenkopf)
   ColumnDef(id, title_key, unit, cli_label)
   TableDef(id, title_key, columns, default_sort, entity_type, public)
@@ -167,7 +168,7 @@ Eigentümer):
   security  core/security/stat_provider.py       DEV-Security order 70
             (doc/specs/security_api.txt)
   sensors   automation/stat_provider.py          DEV-Plan-Automation order 80
-            (in Arbeit; entity_type sensor)
+            (entity_type sensor, host_sensor)
 
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
