@@ -30,6 +30,7 @@ class DecisionLog:
         self._data = OrderedDict()          # raw -> [(epoch, code, detail), ...]
         self._max_packets = max(1, int(max_packets))
         self._per_packet = max(1, int(per_packet))
+        self.listener = None                # optional callable(code): monitor statistics (G5)
 
     def note(self, raw, code: str, detail: str = '', now=None):
         """ never raises: a display aid must not disturb the RX thread """
@@ -44,6 +45,9 @@ class DecisionLog:
                 self._data[raw] = items[-self._per_packet:]
                 while len(self._data) > self._max_packets:
                     self._data.popitem(last=False)
+            listener = self.listener
+            if listener is not None:
+                listener(entry[1])
         except Exception:   # noqa: BLE001 - see docstring
             pass
 

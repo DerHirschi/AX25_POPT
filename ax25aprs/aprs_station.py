@@ -9,6 +9,7 @@ from cfg.log_helpers import mask_host
 from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
+from ax25aprs.aprs_mon_stats import APRSmonStats
 from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
@@ -50,6 +51,10 @@ class APRSmain(object):
         self._i_gate            = APRSiGate(self, port_handler)
         """ DIGI """
         self._digi              = APRSDigiPeater(self)
+        """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
+        self.mon_stats          = APRSmonStats()
+        self._digi.decisions.listener   = lambda code: self.mon_stats.add_decision('digi', code)
+        self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
         self._tx_count          = RateCounter(max_window=60, bucket=5)
@@ -338,7 +343,10 @@ class APRSmain(object):
     # RX
     def aprs_ax25frame_rx(self, port_id, ax25frame_conf):
         """ RX fm AX25Frame (HF/AXIP) """
-        aprs_pack = parse_aprs_fm_ax25frame(ax25frame_conf)
+        aprs_pack = parse_aprs_fm_ax25frame(
+            ax25frame_conf,
+            on_error=lambda raw, err: self.mon_stats.add_parse_error(raw, err, port_id,
+                                                                     pid_hex=ax25frame_conf.get('pid_hex')))
         if not aprs_pack:
             return
         self._rx_count.add()
@@ -369,6 +377,7 @@ class APRSmain(object):
     def _aprs_process_rx(self, aprs_pack):
         if not aprs_pack:
             return False
+        self.mon_stats.add_packet(aprs_pack)
         aprs_pack['locator']  = self._get_loc(aprs_pack)
         aprs_pack['distance'] = self._get_loc_dist(aprs_pack.get('locator', ''))
         self.ais_rx_buff.append(aprs_pack)

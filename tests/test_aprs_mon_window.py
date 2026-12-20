@@ -247,6 +247,20 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.root.update()
         self.assertIn('MD3ABC>APDR16', detail.content())
 
+    def test_analysis_tab_refreshed_only_when_visible(self):
+        from ax25aprs.aprs_mon_stats import APRSmonStats
+        self.ais.mon_stats = APRSmonStats()
+        self.ais.mon_stats.add_packet(pk('MD6ANA'))
+        tab = self.mon._stats_tab
+        self.assertIn(str(tab), self.mon._right_tabs.tabs())
+        self.mon._1_sec_task_timer = 0.0
+        self.mon.tasker()
+        self.assertNotIn('MD6ANA', tab.text.get('1.0', 'end'))         # details tab in front: not refreshed
+        self.mon._right_tabs.select(tab)
+        self.mon._1_sec_task_timer = 0.0
+        self.mon.tasker()
+        self.assertIn('MD6ANA', tab.text.get('1.0', 'end'))
+
     def test_bad_regex_named_and_ignored(self):
         bar = self.mon._filter_bar
         bar.text_var.set('(a+)+')

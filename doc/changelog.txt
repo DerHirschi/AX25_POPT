@@ -111,6 +111,11 @@ Neu:
   und auf Wunsch alle zerlegten Felder. Dazu die Entscheidung des eigenen IGates und Digis mit Begründung,
   z. B. „nicht wiederholt: Duplikat“ oder „RF→IS: NOGATE im Pfad“. Das ist nur Anzeige, das Sende-
   verhalten ist unverändert.
+- APRS-Monitor: Neuer Tab „Analyse“ (rechts) für 10 min, 1 h oder seit Start: Pakete RF/IS mit Verlauf je
+  Minute, Anteile nach Typ, lauteste Stationen und Digis (RF), Duplikate (≤30 s), Parser-Fehler sowie die
+  Entscheidungen von IGate (RF→IS, IS→RF) und Digi nach Grund. Pakete, die der Parser nicht lesen kann,
+  verschwanden bisher still; die letzten 100 lassen sich jetzt mit RAW und Fehlertext anzeigen und kopieren.
+  Im Statistikfenster zeigt der Bereich APRS zusätzlich die Pakete der letzten 10 Minuten.
 Fixes:
 - APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
   Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
