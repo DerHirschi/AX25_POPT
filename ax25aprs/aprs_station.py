@@ -1,3 +1,4 @@
+import socket
 import time
 from collections import deque
 from types import MappingProxyType
@@ -293,15 +294,24 @@ class APRSmain(object):
 
     def ais_close(self):
         logger.info("APRS-IS: close")
-        if self._ais is not None:
+        ais = self._ais     # one read: other threads may set it to None meanwhile
+        if ais is not None:
             self._ais_closing = True
             self.loop_is_running = False
             try:
-                self._ais.sendall(" ")
-            except aprslib.ConnectionError:
+                ais.sendall(" ")
+            except Exception:       # aprslib.ConnectionError or a socket error: closing anyway
                 pass
-            self._ais.close()
-            #self.save_conf_to_file()
+            # The consumer thread (ais_rx_task) waits in aprslib's select() without a timeout;
+            # close() alone does not wake it on Linux (shutdown hang 30 s). shutdown() does:
+            # recv() returns b'', aprslib raises ConnectionDrop and the consumer returns.
+            sock = getattr(ais, 'sock', None)
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            ais.close()
 
     def callback(self, packet):
         """ RX fm APRS-Server"""
