@@ -164,7 +164,7 @@ Dateien
   Sysop                              → port.mesh_send_text(text, dest)
 
   Konsole: get_chat_log() – begrenzter Verlauf (300) mit Listenern, Tk-frei.
-  Eine Anzeige in GUI/CLI fehlt noch (Option im Dialog: „Anzeige folgt“).
+  Anzeige: Fenster Mesh-Chat (§7); CLI folgt.
   Grenzen: Gleitfenster je Absender und gesamt, auch für Sendungen.
   Security: Dienst 'meshtastic', ohne IP; Ereignisse 'not_allowed' und
   'rate_limit' (Details: node, call, reason, je max. 12 Zeichen);
@@ -181,6 +181,14 @@ Dateien
   port.mesh_nodes()  -> list           [{'call', 'node', 'hops', 'seen'}]
   port.mesh_send_text(text, dest='^all') -> bool
   text_bridge.get_chat_log()           .lines(port_id), .add_listener(fn)
+
+  Konsole (Tk-frei): mesh/chat_model.MeshChatModel – Listener auf den
+  Verlauf, begrenzter Eingang (500), take_new()/history() mit Filter (Port,
+  nur direkt), format_entry/format_line, send(port_id, text, call) mit
+  Ergebnis ok|empty|no_port|bridge_off|offline|unknown_dest|limit|failed.
+  Ziel-Knoten nur aus bridge_nodes. Fenster gui/mesh/guiMeshChat.py
+  ('mesh_chat', Menü Tools → Mesh-Chat) holt alle 250 ms im Tk-Thread ab.
+  Sysop-CLI-Befehl MESH (Recht mesh_console) folgt nach Abstimmung.
 
 
 8. Nicht in Phase 1
