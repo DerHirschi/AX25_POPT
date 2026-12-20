@@ -83,6 +83,21 @@ class TestAppEvents(unittest.TestCase):
             sim.a.tx_raw += b'hello'
             self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data) == b'hello', max_ticks=500))
 
+    def test_bound_after_the_link_is_up_no_connected(self):
+        """ review R20a: the emulator binds a link that is already up - later state changes (RNR, waiting
+        for final, our own link reset) must not report 'connected' again """
+        SimConn.app_bind = None
+        with Sim() as sim:
+            self._connect(sim)
+            sim.a.app_bind = self.rec
+            sim.a.change_l3_state(7)                # S7 waiting for final ...
+            sim.a.change_l3_state(5)                # ... and back
+            sim.a.change_l3_state(2)                # our link reset
+            sim.a.send_SABM()
+            sim.a.set_T1()
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5, max_ticks=500))
+        self.assertEqual([k for k, _i in self.rec.of('MD1AAA')], ['reset'])
+
     def test_without_binding_nothing(self):
         SimConn.app_bind = None
         with Sim() as sim:
