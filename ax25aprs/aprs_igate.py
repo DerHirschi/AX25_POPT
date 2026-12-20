@@ -2,6 +2,7 @@ from collections import deque
 
 from ax25aprs import aprs_constant
 from ax25aprs.aprs_constant import APRS_IGATE_RATE_LIMIT, APRS_INET_PORT_ID
+from ax25aprs.aprs_rate import RateCounter
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from datetime import datetime
@@ -38,6 +39,9 @@ class APRSiGate:
         # ====================
         # === Verlauf/Monitor
         self._monitor_buffer = deque([], maxlen=10000)
+        # === Counters for status displays (aprs_state)
+        self._rf_to_is_count = RateCounter()
+        self._is_to_rf_count = RateCounter()
         # ====================
         self._get_node_tab = lambda : self._aprs_ais.get_node_tab()
 
@@ -238,6 +242,7 @@ class APRSiGate:
 
     def gated_to_rf(self, aprs_pack: dict):
         """ IS -> RF: show the packet in the IGate monitor only after the port accepted the frame """
+        self._is_to_rf_count.add()
         self._monitor_buffer.append(aprs_pack)
         self._update_igate_mon_gui(aprs_pack)
 
@@ -336,7 +341,8 @@ class APRSiGate:
                 packet_str = f"{from_call}>{to_call},{q_flag},{self._igate_call}:{info}"
 
             # Senden
-            self._aprs_ais.ais_tx(packet_str)
+            if self._aprs_ais.ais_tx(packet_str):
+                self._rf_to_is_count.add()
 
             logger.info(f"IGate RF→IS: {from_call} via {clean_path or 'direct'} → IS")
             logger.debug(f"Sent to IS: {packet_str}")
@@ -349,6 +355,23 @@ class APRSiGate:
 
 
     ############################################################
+    def igate_state(self) -> dict:
+        """ Snapshot for status displays; plain values only, callable from any thread """
+        active   = bool(self._igate_active)
+        rf_to_is = active and bool(self._igate_rf_to_is)
+        is_to_rf = active and bool(self._igate_is_to_rf)
+        locked   = is_to_rf and not aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED
+        return {
+            'active':          active,
+            'rf_to_is':        rf_to_is,
+            'is_to_rf':        is_to_rf and not locked,
+            'is_to_rf_locked': locked,
+            'rf_to_is_pkts':   self._rf_to_is_count.total,
+            'is_to_rf_pkts':   self._is_to_rf_count.total,
+            'rf_to_is_10min':  self._rf_to_is_count.count(600),
+            'is_to_rf_10min':  self._is_to_rf_count.count(600),
+        }
+
     def get_igate_mon_buf(self):
         return self._monitor_buffer
 

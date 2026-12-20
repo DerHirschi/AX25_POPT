@@ -8,7 +8,7 @@ Ideas/TODO's :
   ✓ Call/Station ablehnen
   ✓ Call/Station ignorieren
   - MCast
-  - AXIP (IP-Filter)
+  ✓ AXIP (IP-Filter) – Sicherheitssystem: IP-Sperren für alle IP-Dienste, fail2ban-Log
 
 - ESC Befehle
 ✓ UmgebungVARS für C-Text/Bye-Text/Info-Text/LangInfo/News/Bake

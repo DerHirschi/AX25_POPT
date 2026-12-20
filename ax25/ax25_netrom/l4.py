@@ -90,6 +90,8 @@ class Circuit:
             unacked=self.unacked, txq=self.numtx, rx_os=len(self.rx_os), busy=self.busy,
             peer_busy=self.peer_busy, srtt=self.srtt, timeout=self.tranoa, created=self.created,
             session=str(getattr(self.session, 'uid', '') or ''),
+            # AX.25 connection linked with the session (node CLI uplink, L/L+ downlink, L2 bridge)
+            link=str(getattr(getattr(self.session, 'LINK_Connection', None), 'uid', '') or ''),
             ch=int(getattr(self.session, 'ch_index', 0) or 0), stats=dict(self.stats),
         )
 

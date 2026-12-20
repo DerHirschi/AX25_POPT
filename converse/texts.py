@@ -38,6 +38,18 @@ def duration(seconds: float) -> str:
     return ', '.join(parts)
 
 
+def duration_short(seconds: float) -> str:
+    """ TNN ts3(): '42s', '5m', '3h', '2d' """
+    seconds = int(seconds)
+    if seconds < 100:
+        return f"{seconds}s"
+    if seconds < 6000:
+        return f"{seconds // 60}m"
+    if seconds < 360000:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86400}d"
+
+
 def formline(prefix: str, text: str, width: int) -> str:
     """ TNN appendformline(): 'prefix text' wrapped at word boundaries to width-1 columns,
     continuation lines indented by the prefix length. Words longer than a line are split. """

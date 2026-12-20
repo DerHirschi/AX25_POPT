@@ -1,0 +1,433 @@
+"""Tests of the converse host links (Ping-Pong, TNN conversd protocol): two or three engines
+joined in memory, no transport, no network. Host names and callsigns are invented (MD<n>xxx)."""
+import unittest
+from collections import deque
+
+from converse.engine import ConverseEngine
+from converse import hostproto as hp
+
+TS = r'\*\*\* \([ \d]\d:\d\d\) '
+
+
+class Clock:
+    def __init__(self, t=1_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class User:
+    def __init__(self, engine, call, channel=0, sysop=False):
+        self.engine = engine
+        self.sent = []
+        self.ok = engine.login(self, call, self.sent.append, channel=channel, sysop=sysop)
+
+    def say(self, line: str) -> bool:
+        return self.engine.on_line(self, line.encode('UTF-8'))
+
+    def out(self, clear=True) -> str:
+        data = b''.join(self.sent).decode('UTF-8', 'replace')
+        if clear:
+            self.sent.clear()
+        return data
+
+
+class Net:
+    """ Links between engines in memory. Output is queued and pumped, so the order of
+    delivery is the one of a real link (no recursion between engines). """
+
+    def __init__(self):
+        self.q = deque()
+        self.closed = []        # (engine, link_id, reason) of engine-side disconnects
+        self.wire = []          # (from host, bytes) of everything sent on links
+
+    def link(self, a: ConverseEngine, b: ConverseEngine):
+        """ a connects to b """
+        id_a, id_b = f"to-{b.hostname}", f"from-{a.hostname}"
+
+        def sink_a(data, src=a):
+            self.wire.append((src.hostname, data))
+            self.q.append((b, id_b, data))
+
+        def sink_b(data, src=b):
+            self.wire.append((src.hostname, data))
+            self.q.append((a, id_a, data))
+
+        def closer_a(reason):
+            self.closed.append((a, id_a, reason))
+            self.q.append(('close', b, id_b))
+
+        def closer_b(reason):
+            self.closed.append((b, id_b, reason))
+            self.q.append(('close', a, id_a))
+
+        self.assert_true(b.link_open(id_b, sink_b, closer_b, peer=a.hostname, outgoing=False))
+        self.assert_true(a.link_open(id_a, sink_a, closer_a, peer=b.hostname, outgoing=True))
+        self.pump()
+        return id_a, id_b
+
+    @staticmethod
+    def assert_true(v):
+        if not v:
+            raise AssertionError('link_open refused')
+
+    def pump(self, limit=10000):
+        n = 0
+        while self.q and n < limit:
+            item = self.q.popleft()
+            n += 1
+            if item[0] == 'close':
+                item[1].link_close(item[2], 'peer closed')
+                continue
+            eng, link_id, data = item
+            for line in data.replace(b'\n', b'\r').split(b'\r'):
+                if line:
+                    eng.link_input(link_id, line)
+        if self.q:
+            raise AssertionError('link traffic does not settle')
+
+    def wire_text(self) -> str:
+        return b''.join(d for _h, d in self.wire).decode('latin-1')
+
+
+def engine(name, clock, **limits):
+    return ConverseEngine(hostname=name, version='9.9', clock=clock, limits=limits or None)
+
+
+class _Two(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.net = Net()
+        self.A = engine('md1nod', self.clock)
+        self.B = engine('md2nod', self.clock)
+
+
+class TestProto(unittest.TestCase):
+
+    def test_split_and_abbreviation(self):
+        self.assertEqual(hp.split_command('/\xff\x80USER a b'), ('user', 'a b'))
+        self.assertEqual(hp.split_command('/\xff\x80us a'), ('user', 'a'))       # first match
+        self.assertEqual(hp.split_command('/\xff\x80u x'), ('uadd', 'x'))
+        self.assertEqual(hp.split_command('/\xff\x80SYSI a'), (None, 'sysi'))
+
+    def test_args_keep_nick_case(self):
+        a = hp.Args('MD1AAA:Fritz  -1 7 rest of  text')
+        self.assertEqual(a.lc(), 'md1aaa:Fritz')
+        self.assertEqual(a.num(), -1)
+        self.assertEqual(a.num(), 7)
+        self.assertEqual(a.all(), 'rest of  text')
+
+    def test_host_ok(self):
+        self.assertTrue(hp.host_ok('md1nod'))
+        self.assertFalse(hp.host_ok('md1'))
+        self.assertFalse(hp.host_ok('1234'))
+        self.assertFalse(hp.host_ok('md1 nod'))
+
+    def test_fmt(self):
+        self.assertEqual(hp.fmt('ping'), '/\xff\x80PING\r')
+        self.assertEqual(hp.fmt('cmsg', 'md1aaa', 5, 'hi'), '/\xff\x80CMSG md1aaa 5 hi\r')
+
+
+class TestHandshake(_Two):
+
+    def test_host_lines_on_the_wire(self):
+        self.net.link(self.A, self.B)
+        wire = self.net.wire
+        self.assertEqual(wire[0], ('md1nod', b'/\xff\x80HOST md1nod PoPT-cv2 Admpun\r'))
+        self.assertTrue(wire[1][1].startswith(b'/\xff\x80HOST md2nod PoPT-cv2 Admpun\r'))
+        self.assertEqual([l['state'] for l in self.A.link_items()], ['host'])
+        self.assertEqual([l['host'] for l in self.B.link_items()], ['md1nod'])
+        self.assertEqual([(d['name'], d['rtt']) for d in self.A.dest_items()], [('md2nod', 1)])
+
+    def test_text_before_host_is_ignored(self):
+        self.B.link_open('x', lambda d: None, peer='md1nod')
+        self.B.link_input('x', b'md2nod:MD2NOD-1} Welcome to the node')
+        self.B.link_input('x', b'/who')
+        self.assertEqual(self.B.link_items()[0]['state'], 'unknown')
+
+    def test_dump_carries_existing_users_topic_and_modes(self):
+        a = User(self.A, 'MD1AAA', channel=7)
+        a.say('/topic Test topic')
+        a.say('/mode +t')
+        b = User(self.B, 'MD2BBB', channel=7)
+        self.net.link(self.A, self.B)
+        snap = self.B.snapshot()
+        self.assertEqual([(r['name'], r['host'], r['channels']) for r in snap['remote_users']],
+                         [('md1aaa', 'md1nod', [7])])
+        b.out()
+        b.say('/topic')
+        self.assertIn('Test topic', b.out())
+        self.assertEqual([c['flags'] for c in snap['channels'] if c['number'] == 7], ['t'])
+
+    def test_unknown_host_times_out(self):
+        closed = []
+        self.B.link_open('x', lambda d: None, closed.append, peer='md1nod')
+        self.clock.t += 61
+        self.B.tick()
+        self.assertEqual(closed, ['timeout'])
+        self.assertEqual(self.B.link_items(), [])
+
+    def test_link_table_full(self):
+        B = engine('md2nod', self.clock, links_max=1)
+        self.assertTrue(B.link_open('x', lambda d: None))
+        self.assertFalse(B.link_open('y', lambda d: None))
+
+
+class TestTraffic(_Two):
+
+    def setUp(self):
+        super().setUp()
+        self.net.link(self.A, self.B)
+        self.a = User(self.A, 'MD1AAA-3')
+        self.b = User(self.B, 'MD2BBB')
+        self.net.pump()
+        self.a.out(), self.b.out()
+
+    def test_join_notice_from_remote(self):
+        c = User(self.A, 'MD1CCC')
+        self.net.pump()
+        self.assertRegex(self.b.out(), TS + r'md1ccc@md1nod joined channel 0\r')
+        c.say('/q')
+        self.net.pump()
+        self.assertRegex(self.b.out(), TS + r'md1ccc@md1nod left channel 0 \(/quit\)\.\r')
+
+    def test_channel_message_both_ways(self):
+        self.a.say('hello there')
+        self.net.pump()
+        self.assertEqual(self.b.out(), '<md1aaa>: hello there\r')
+        self.b.say('hi back')
+        self.net.pump()
+        self.assertEqual(self.a.out(), '<md2bbb>: hi back\r')
+
+    def test_action(self):
+        self.a.say('/me waves')
+        self.net.pump()
+        self.assertEqual(self.b.out(), '*** md1aaa@md1nod waves\r')
+
+    def test_private_message(self):
+        self.a.say('/m md2bbb psst')
+        self.net.pump()
+        self.assertEqual(self.b.out(), '<*md1aaa*>: psst\r')
+        self.assertIn('/\xff\x80UMSG md1aaa md2bbb psst\r', self.net.wire_text())
+
+    def test_private_message_filtered(self):
+        self.b.say('/filter md1aaa')
+        self.b.out()
+        self.a.say('/m md2bbb psst')
+        self.net.pump()
+        self.assertEqual(self.b.out(), '')
+        self.assertRegex(self.a.out(), TS + r'Your messages are ignored by md2bbb\r')
+
+    def test_who_lists_remote_user(self):
+        self.b.say('/who')
+        out = self.b.out()
+        self.assertIn('md1aaa', out)
+        self.assertIn('md2bbb', out)
+
+    def test_local_channel_is_not_forwarded(self):
+        self.a.say('/channel 5')
+        self.b.say('/channel 5')
+        self.a.say('/mode +l')
+        self.net.pump()
+        self.b.out()
+        self.a.say('stays here')
+        self.net.pump()
+        self.assertEqual(self.b.out(), '')
+
+    def test_nick_goes_to_nick_hosts(self):
+        self.a.say('/nick Fritz')
+        self.net.pump()
+        self.assertEqual([r['nick'] for r in self.B.snapshot()['remote_users']], ['Fritz'])
+        self.a.say('moin')
+        self.net.pump()
+        self.assertEqual(self.b.out(), '<md1aaa:Fritz>: moin\r')
+
+    def test_topic_and_mode(self):
+        self.a.say('/topic Antennas')
+        self.net.pump()
+        self.assertRegex(self.b.out(), TS + r'md1aaa@md1nod set the topic of channel 0:\r    Antennas\r')
+        self.a.say('/channel 5')
+        self.b.say('/channel 5')
+        self.a.say('/mode 5 +m')
+        self.net.pump()
+        self.assertIn('/\xff\x80MODE 5 -sptiml+M\r', self.net.wire_text())
+        self.assertEqual([c['flags'] for c in self.B.snapshot()['channels'] if c['number'] == 5], ['m'])
+
+    def test_away(self):
+        self.a.say('/away lunch')
+        self.net.pump()
+        self.assertRegex(self.b.out(), TS + r'md1aaa@md1nod has gone away:\r    lunch\r')
+
+    def test_double_login_over_the_network(self):
+        sent = []
+        self.assertFalse(self.B.login(object(), 'MD1AAA-5', sent.append))
+        self.assertIn(b'call md1aaa is logged in at the host md1nod!', b''.join(sent))
+
+    def test_invite_remote(self):
+        self.a.say('/channel 9')
+        self.a.out()
+        self.a.say('/invite md2bbb 9')
+        self.net.pump()
+        self.assertIn('Please join convers channel 9.', self.b.out())
+
+    def test_link_loss_removes_users(self):
+        self.B.link_close('from-md1nod')
+        self.assertRegex(self.b.out(), TS + r'md1aaa@md1nod left channel 0 \(md2nod<>md1nod broken\)\.\r')
+        self.assertEqual(self.B.snapshot()['remote_users'], [])
+        self.assertEqual([(d['name'], d['rtt']) for d in self.B.dest_items()], [('md1nod', 0)])
+
+    def test_remote_oper_gives_no_local_rights(self):
+        self.B.link_input('from-md1nod', b'/\xff\x80OPER md1nod -1 md2bbb')
+        self.assertFalse(self.B.get_user(self.b).sysop)
+        self.B.link_input('from-md1nod', b'/\xff\x80OPER md1nod 0 md2bbb')
+        self.assertTrue(self.B.get_user(self.b).is_op(0))       # channel level is allowed
+
+    def test_control_characters_from_link_are_removed(self):
+        self.B.link_input('from-md1nod', b'/\xff\x80CMSG md1aaa 0 bad\x07\x1b[2Jtext')
+        self.assertEqual(self.b.out(), '<md1aaa>: bad[2Jtext\r')
+
+    def test_latin1_on_the_wire(self):
+        self.a.say('Grüße')
+        self.net.pump()
+        self.assertIn('CMSG md1aaa 0 Grüße\r', self.net.wire_text())
+        self.assertEqual(self.b.out(), '<md1aaa>: Grüße\r')
+        self.a.say('snow ☃')
+        self.net.pump()
+        self.assertEqual(self.b.out(), '<md1aaa>: snow ?\r')
+
+    def test_ping_pong(self):
+        self.clock.t += 61
+        self.A.tick()
+        self.clock.t += 2
+        self.net.pump()
+        link = self.A.link_items()[0]
+        self.assertEqual(link['txtime'], 2)
+        self.assertIn('/\xff\x80PING\r', self.net.wire_text())
+
+
+class TestTree(unittest.TestCase):
+
+    def setUp(self):
+        self.clock = Clock()
+        self.net = Net()
+        self.A = engine('md1nod', self.clock)
+        self.B = engine('md2nod', self.clock)
+        self.C = engine('md3nod', self.clock)
+        self.net.link(self.A, self.B)
+        self.net.link(self.B, self.C)
+        self.a = User(self.A, 'MD1AAA')
+        self.c = User(self.C, 'MD3CCC')
+        self.net.pump()
+        self.a.out(), self.c.out()
+
+    def test_destinations_through_the_middle(self):
+        self.assertEqual(sorted(d['name'] for d in self.A.dest_items()), ['md2nod', 'md3nod'])
+        self.assertEqual(sorted(d['name'] for d in self.C.dest_items()), ['md1nod', 'md2nod'])
+
+    def test_messages_over_two_links(self):
+        self.a.say('far away')
+        self.net.pump()
+        self.assertEqual(self.c.out(), '<md1aaa>: far away\r')
+        self.c.say('/m md1aaa direct')
+        self.net.pump()
+        self.assertEqual(self.a.out(), '<*md3ccc*>: direct\r')
+
+    def test_each_event_once(self):
+        b = User(self.B, 'MD2BBB')
+        self.net.pump()
+        self.a.out(), self.c.out(), b.out()
+        self.a.say('once')
+        self.net.pump()
+        self.assertEqual(b.out(), '<md1aaa>: once\r')
+        self.assertEqual(self.c.out(), '<md1aaa>: once\r')
+
+    def test_loop_is_dropped(self):
+        self.net.link(self.C, self.A)
+        reasons = [r for _e, _i, r in self.net.closed]
+        self.assertIn('loop detect', reasons)
+        # still a tree afterwards: traffic settles and arrives once
+        self.a.say('after loop')
+        self.net.pump()
+        self.assertEqual(self.c.out().count('<md1aaa>: after loop\r'), 1)
+
+    def test_middle_link_loss(self):
+        self.B.link_close('from-md1nod')
+        self.net.pump()
+        self.assertRegex(self.c.out(), TS + r'md1aaa@md1nod left channel 0 \(md2nod<>md1nod broken\)\.\r')
+        self.assertEqual([(d['name'], d['rtt']) for d in self.C.dest_items() if d['name'] == 'md1nod'],
+                         [('md1nod', 0)])
+
+    def test_unknown_command_is_passed_on(self):
+        self.B.link_input('from-md1nod', b'/\xff\x80SYSI md2bbb all')
+        self.net.pump()
+        # passed on unchanged (spec; TNN lower-cases the command word)
+        self.assertIn('/\xff\x80SYSI md2bbb all\r', self.net.wire_text())
+
+    def test_route(self):
+        self.B.link_input('from-md1nod', b'/\xff\x80ROUT md3nod md1aaa 99')
+        self.net.pump()
+        self.assertEqual(self.a.out(), '*** route: md2nod (0) md3nod -> md3nod\r')
+
+
+class TestLimits(_Two):
+
+    def test_link_flood_is_dropped(self):
+        B = engine('md2nod', self.clock, link_rate_lines=5)
+        self.net.link(self.A, B)
+        b = User(B, 'MD2BBB')
+        a = User(self.A, 'MD1AAA')
+        self.net.pump()
+        b.out()
+        self.clock.t += 11                                      # the handshake used the window
+        for i in range(10):
+            B.link_input('from-md1nod', f'/\xff\x80CMSG md1aaa 0 line {i}'.encode('latin-1'))
+        self.assertEqual(b.out().count('<md1aaa>'), 5)
+        self.assertTrue(a.ok)
+
+    def test_long_unknown_command_not_passed_on(self):
+        C = engine('md3nod', self.clock)
+        self.net.link(self.A, self.B)
+        self.net.link(self.B, C)
+        before = len(self.net.wire)
+        self.B.link_input('from-md1nod', b'/\xff\x80XXXX ' + b'a' * 300)
+        self.net.pump()
+        self.assertEqual(len(self.net.wire), before)
+
+    def test_queue_overflow_drops_the_link(self):
+        A = engine('md1nod', self.clock, link_queue=300)
+        for i in range(15):
+            User(A, f'MD1A{i:02d}')
+        self.net.link(A, self.B)
+        self.assertIn('queue overflow', [r for _e, _i, r in self.net.closed])
+        self.assertEqual(A.link_items(), [])
+
+    def test_remote_user_limit(self):
+        B = engine('md2nod', self.clock, remote_users_max=3)
+        for i in range(6):
+            User(self.A, f'MD1A{i:02d}')
+        self.net.link(self.A, B)
+        self.assertEqual(len(B.snapshot()['remote_users']), 3)
+
+
+class TestTrace(_Two):
+
+    def test_trace_off_by_default(self):
+        t = User(self.B, 'MD2TTT', channel=32767)
+        self.net.link(self.A, self.B)
+        t.out()
+        User(self.A, 'MD1AAA')
+        self.net.pump()
+        self.assertNotIn('RX md1nod', t.out())
+
+    def test_trace_on(self):
+        B = engine('md2nod', self.clock, trace=True)
+        t = User(B, 'MD2TTT', channel=32767)
+        self.net.link(self.A, B)
+        out = t.out()
+        self.assertIn('RX md1nod: /..HOST md1nod PoPT-cv2 Admpun', out)
+        self.assertIn('TX md1nod: /..HOST md2nod', out)
+
+
+if __name__ == '__main__':
+    unittest.main()
