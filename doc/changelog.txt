@@ -22,6 +22,15 @@ Neu:
   Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
+- Verbindungs-Historie (Connect-History) liegt jetzt in der Datenbank (Tabelle ConnHistory, SQLite und
+  MySQL) und wird über Jahre geführt. Beim ersten Start wird die bisherige Liste aus popt_cfg.popt
+  übernommen (doppelte Einträge werden übersprungen). Danach bleiben in popt_cfg.popt nur die letzten
+  500 Einträge (für ältere PoPT-Versionen) und alle, die noch nicht in der Datenbank sind. Der Autosave
+  wird dadurch bei großen Historien deutlich schneller (21 000 Einträge: ca. 0,1 s weniger).
+  Die Tabellen zeigen die neuesten 2000 bis 4000 Einträge; CHIST/CSTAT und die Historie im UserDB-Fenster
+  lesen ältere Einträge aus der Datenbank. Ohne Datenbank bleibt alles wie bisher.
+  Achtung: Wer die Datenbank wechselt (MySQL <-> SQLite) oder die DB-Datei löscht, behält von der
+  Historie nur die letzten 500 Einträge aus popt_cfg.popt.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:

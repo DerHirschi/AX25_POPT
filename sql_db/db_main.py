@@ -7,13 +7,14 @@ from cfg.constant import MYSQL, SQL_TIME_FORMAT, MYSQL_USER, MYSQL_PASS, MYSQL_H
 from fnc.sql_fnc import search_sql_injections
 from fnc.str_fnc import convert_str_to_datetime
 from sql_db.db_base import DBBase
-from sql_db.sql_Error import SQLConnectionError
+from sql_db.db_conn_hist import ConnHistDBMixin
+from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
     SQLITE_BBS_TABLES, USERDB_TABLES, SQLITE_USERDB_TABLES, APRS_TABLES, SQLITE_APRS_TABLES, PORT_STATISTIK_TAB, \
-    SQLITE_PORT_STATISTIK_TAB, PORT_STATISTIK_IDX, SQLITE_PORT_STATISTIK_IDX
+    SQLITE_PORT_STATISTIK_TAB, CONN_HIST_TABLES, SQLITE_CONN_HIST_TABLES, GROUP_INDEXES
 
 
-class SQL_Database(DBBase):
+class SQL_Database(DBBase, ConnHistDBMixin):
     def __init__(self, port_handler):
         self._logTag = "Database: "
         self._init_base()
@@ -83,6 +84,7 @@ class SQL_Database(DBBase):
             logger.info(self._logTag + 'geschlossen')
 
     def check_tables_exists(self, tables: str):
+        group = tables
         if not self.error:
             logger.info(self._logTag + f'überprüfe Tabellen: {tables}')
             ret = self._call_backend(lambda db: db.get_all_tables())
@@ -93,6 +95,7 @@ class SQL_Database(DBBase):
                         'user_db': USERDB_TABLES,
                         'aprs': APRS_TABLES,
                         'port_stat': PORT_STATISTIK_TAB,
+                        'conn_hist': CONN_HIST_TABLES,
                         # 'mh': MH_TABLES,
                     }.get(tables, {})
                 else:
@@ -101,19 +104,40 @@ class SQL_Database(DBBase):
                         'user_db': SQLITE_USERDB_TABLES,
                         'aprs': SQLITE_APRS_TABLES,
                         'port_stat': SQLITE_PORT_STATISTIK_TAB,
+                        'conn_hist': SQLITE_CONN_HIST_TABLES,
                         # 'mh': SQLITE_MH_TABLES,
                     }.get(tables, {})
                 for tab in tables.keys():
                     if tab not in ret:
                         logger.warning(self._logTag + f"Table {tab} not exists !! Creating new Table.")
                         self.create_db_tables(tables[tab])
-                if 'port_stat' in tables:
-                    idx_sql = PORT_STATISTIK_IDX if self.MYSQL else SQLITE_PORT_STATISTIK_IDX
-                    try:
-                        self._send_query(idx_sql)
-                    except Exception as ex:
-                        logger.warning(self._logTag + f"Konnte Index nicht erstellen (existiert evtl. schon)>{ex} ")
+                for table, name, sqlite_ddl, mysql_ddl in GROUP_INDEXES.get(group, ()):
+                    ddl = mysql_ddl if self.MYSQL else sqlite_ddl
+                    if ddl:
+                        self._ensure_index(table, name, ddl)
                 # self.create_db_var()
+
+    def _index_exists(self, table: str, name: str) -> bool:
+        if self.MYSQL:
+            ret = self._send_query_bin("SELECT COUNT(*) FROM information_schema.statistics "
+                                       "WHERE table_schema = DATABASE() AND table_name = %s AND index_name = %s;",
+                                       (table, name))
+        else:
+            ret = self._send_query_bin("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = %s "
+                                       "AND name = %s;", (table, name))
+        return bool(ret and ret[0][0])
+
+    def _ensure_index(self, table: str, name: str, ddl: str):
+        """ Creates the index if it is missing. A failure is logged; PoPT runs on without the index. """
+        try:
+            if self._index_exists(table, name):
+                return
+            logger.info(self._logTag + f"Index {name} on {table} missing, creating it (may take a while) ...")
+            start = time.monotonic()
+            self._commit_query(ddl)
+            logger.info(self._logTag + f"Index {name} on {table} created in {time.monotonic() - start:.1f} s")
+        except SQLSyntaxError as e:
+            logger.warning(self._logTag + f"Index {name} on {table} not created: {e}")
 
     def create_db_tables(self, query):
         if self.db:

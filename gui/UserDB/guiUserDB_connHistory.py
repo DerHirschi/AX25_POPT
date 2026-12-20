@@ -81,11 +81,15 @@ class GuiUserDbConnHistory(ttk.Frame):
         mh = self._popt_root.get_MH()
         if not hasattr(mh, 'get_conn_hist'):
             return
-        conn_history = mh.get_conn_hist()
         curr_ent     = self._guiUserDB_root.current_ent
         if not hasattr(curr_ent, 'call_str'):
             return
         curr_ent_call = curr_ent.call_str
+        # Autosave V2: memory holds only the newest entries, older ones come from the database
+        if hasattr(mh, 'get_conn_hist_by_call'):
+            conn_history = mh.get_conn_hist_by_call(curr_ent_call)
+        else:
+            conn_history = mh.get_conn_hist()
 
         n = 0
         for ent in conn_history:
