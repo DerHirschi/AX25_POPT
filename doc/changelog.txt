@@ -340,6 +340,8 @@ Fixes:
   Beim ersten Start werden sie einmalig übernommen (mit Sicherung). Stationen, die 30 Tage Betriebszeit lang nicht
   gehört wurden, werden entfernt (Einstellung aprs_node_keep_days, 0 = nie); Zeiten, in denen PoPT aus war,
   zählen nicht mit.
+- APRS: Sichere Werkseinstellungen für neue Einträge: Eine neu angelegte Bake ist zunächst aus, und das
+  I-Gate sendet ab Werk nichts vom APRS-IS auf Funk (IS→RF aus). Bestehende Einstellungen bleiben unverändert.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
