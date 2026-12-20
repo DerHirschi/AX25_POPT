@@ -34,7 +34,8 @@ Event kinds (reported by the IP services through SecurityAPI.report()):
 Values per service (A3): cfg['rules'][rule_id]['per_service'] = {service: {'mode', 'count', 'window'[, 'pps',
 'pps_window']}} overrides the rule for one service; a missing value is taken from the rule. A service with
 own values gets its own window (the events of other services do not count for it). Defaults come from
-RULE_DEFS[...]['per_service'] (user N47: login_fail on web_sys bans after 3 fails per hour).
+RULE_DEFS[...]['per_service'] (user N47: login_fail on web_sys bans after 3 fails per hour; PRP the same,
+coordination after the user rule 'adjustable parameters -> recommendation', 2026-12-20).
 """
 import copy
 
@@ -88,6 +89,7 @@ RULE_DEFS = {
         'per_service': {                     # A3, user N47 (F2); BBS: clubs and mobile share IPs (NAT)
             'web_bbs': {'count': 10, 'window': 900, 'mode': 'warn'},
             'web_sys': {'count': 3, 'window': 3600, 'mode': 'ban'},
+            'prp': {'count': 3, 'window': 3600, 'mode': 'ban'},     # admin access like web_sys (R18, L25)
         },
     },
     'login_fail_series': {                   # Baycom SYS (user decision 2026-12-19): one event per series

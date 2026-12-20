@@ -12,7 +12,7 @@ Neu:
   automatisch auf der Schutzliste. Proxy-Netze höchstens /16 (IPv4) bzw. /48 (IPv6); der Proxy muss die
   Client-Adresse anhängen (nginx: $proxy_add_x_forwarded_for), sonst steht eine Warnung im Log.
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
-  Ab Werk: Fehllogins im System-Web sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
+  Ab Werk: Fehllogins im System-Web und bei PRP über AXIP sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
 - Sicherheit: Steigende Wartezeit nach Fehllogins je Dienst und Rufzeichen, auch über Funk ohne IP (nach 5
   Fehlversuchen 30 s, bis 15 min). Der Sysop sieht wartende Rufzeichen und kann die Wartezeit aufheben.

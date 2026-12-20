@@ -210,6 +210,7 @@ Grundregeln
   (so lässt sich eine Vorgabe löschen); fehlt es, gelten die Vorgaben:
 
     login_fail   web_sys  3 / 3600 s (ban)   Nutzer N47 F2
+                 prp      3 / 3600 s (ban)   wie web_sys (Admin-Zugriff; nur mit IP)
                  web_bbs 10 / 900 s (warn)   NAT bei Klubs und Mobilfunk
     http_abuse   web_sys 10 / 60 s (warn)    Nutzer N47 F1
     flood        web_bbs  2 Anfragen/s über 60 s, web_sys 5/s über 60 s

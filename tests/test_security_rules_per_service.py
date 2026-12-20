@@ -31,6 +31,8 @@ class TestDefaults(unittest.TestCase):
         web_bbs = rules['login_fail'].at('web_bbs')
         self.assertEqual((web_bbs.mode, web_bbs.count, web_bbs.window), ('warn', 10, 900.0))
         self.assertIs(rules['login_fail'].at('telnet'), rules['login_fail'])     # no own values
+        prp = rules['login_fail'].at('prp')
+        self.assertEqual((prp.mode, prp.count, prp.window), ('ban', 3, 3600.0))
         abuse = rules['http_abuse'].at('web_sys')
         self.assertEqual((abuse.mode, abuse.count, abuse.window), ('warn', 10, 60.0))   # F1: warn only
         self.assertEqual(rules['http_abuse'].at('web_bbs').count, 30)
@@ -193,8 +195,8 @@ class TestViews(unittest.TestCase):
         rows = model.rule_rows(cfg, s)
         iids = [iid for iid, _v, _t in rows]
         idx = iids.index('login_fail')
-        self.assertEqual(iids[idx + 1:idx + 3], ['login_fail@web_bbs', 'login_fail@web_sys'])   # below the rule
-        self.assertEqual(len(iids), len(RULE_DEFS) + 5)
+        self.assertEqual(iids[idx + 1:idx + 4], ['login_fail@prp', 'login_fail@web_bbs', 'login_fail@web_sys'])   # below the rule
+        self.assertEqual(len(iids), len(RULE_DEFS) + 6)
         values = dict((iid, v) for iid, v, _t in rows)
         self.assertTrue(values['login_fail@web_sys'][1].endswith('sec_mode_ban'))
         self.assertEqual(dict(model.rules_of_service('web_sys', cfg))['login_fail'], 'ban')
