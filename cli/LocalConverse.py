@@ -71,6 +71,7 @@ class LocalConverse:
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()
         self._conn_peer    = {}     # transport connection -> PermLink (outgoing and incoming)
+        self._bridges      = {}     # handle of a text bridge (e.g. Meshtastic) -> name of the bridge
         self._opened       = set()  # outgoing connections whose link is open in the engine
         self._host_wait    = {}     # outgoing connection -> time 'convers' was sent (HOST not yet)
         self._close_reason = {}     # connection -> reason of an engine-side disconnect
@@ -103,6 +104,42 @@ class LocalConverse:
                                   channel=channel,
                                   sysop=sysop,
                                   host=str(getattr(connection, 'my_call_str', '') or ''))
+
+    # Text bridges (DEV-Meshtastic and others): a user that is no AX.25 connection.
+    def bridge_login(self, handle, call: str, sink, channel: int = 0, encoding: str = 'UTF-8',
+                     bridge: str = 'bridge') -> bool:
+        """ Logs a bridge user in as a local user, never as sysop. handle: any hashable object of
+        the bridge, unique per user. sink(bytes) gets the output in the given encoding; it is called
+        outside the converse locks, from the thread that caused the output. False: refused
+        (double login in the network, closed). """
+        self._ensure_hostname()
+        if handle is None or not callable(sink):
+            return False
+        ok = self._engine.login(handle, str(call), sink, encoding=encoding,
+                                channel=self._bridge_channel(channel), sysop=False)
+        if ok:
+            self._bridges[handle] = str(bridge or 'bridge')[:16]
+        return ok
+
+    @staticmethod
+    def _bridge_channel(channel) -> int:
+        if isinstance(channel, bool) or not isinstance(channel, int) or not 0 <= channel <= 32767:
+            return 0
+        return channel
+
+    def bridge_input(self, handle, line: bytes) -> bool:
+        """ One line of a bridge user (without CR). False: not logged in (any more) """
+        if handle not in self._bridges:
+            return False
+        if not self._engine.on_line(handle, bytes(line)):
+            self._bridges.pop(handle, None)
+            return False
+        return True
+
+    def bridge_logout(self, handle, reason: str = '/quit'):
+        """ Safe to call more than once """
+        self._bridges.pop(handle, None)
+        self._engine.logout(handle, reason)
 
     def online_text(self, sysop: bool = False, encoding: str = 'UTF-8') -> bytes:
         """ CONV O at the node prompt (DEV-CLI): who is in which channel, without logging in """
@@ -538,7 +575,12 @@ class LocalConverse:
     def user_rows(self) -> list:
         """ Read only (USER command, DEV-CLI): one row per local participant """
         rows = []
+        bridges = dict(self._bridges)
         for handle, user in self._engine.user_items():
+            if handle in bridges:
+                rows.append({'call': user['call'], 'channel': user['channel'], 'conn': None,
+                             'since': user['since'], 'via': bridges[handle]})
+                continue
             rows.append({'call': user['call'], 'channel': user['channel'], 'conn': handle,
                          'since': user['since'], 'via': 'local'})
         return rows
