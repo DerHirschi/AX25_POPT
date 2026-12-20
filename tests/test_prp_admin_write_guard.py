@@ -31,7 +31,7 @@ class _Cfg:
     def __init__(self):
         self.tab = {'prp_cfg': json.loads(json.dumps(LOCAL_PRP)),
                     'right_level_tab': {'guest': {'no_login': []}},
-                    'global_rights': {'default_level': 'basic'},
+                    'glb_rights': {'default_level': 'basic', 'remote_access_allowed': True},
                     'gui_parm': {'x': 1}}
         self.saved = 0
 
@@ -105,12 +105,22 @@ class TestLoggedInStillProtected(_Base):
     def test_run_cmd_keys_refused(self):
         for key, value in (('prp_cfg.admin_run_cmd', True), ('prp_cfg.admin_run_cmd_whitelist', ['*']),
                            ('prp_cfg.admin_run_cmd_whitelist.0', '*'),
-                           ('right_level_tab.guest.no_login', ['prp_admin']), ('global_rights', {})):
+                           ('right_level_tab.guest.no_login', ['prp_admin']), ('global_rights', {}),
+                           ('glb_rights', {}), ('glb_rights.default_level', 'sysop'),
+                           ('glb_rights.login_required_for_extended', False)):
             resp = self._req('SET_CONFIG', {'op': 'set', 'key': key, 'value': value})
             self.assertEqual(resp['status'], 'error', key)
             self.assertIn('not writable remotely', resp['reason'], key)
         self.assertEqual(self.cfg.tab['prp_cfg'], LOCAL_PRP)
+        self.assertEqual(self.cfg.tab['glb_rights'], {'default_level': 'basic', 'remote_access_allowed': True})
         self.assertEqual(self.cfg.saved, 0)
+
+    def test_protected_keys_are_real_config_keys(self):
+        # review R17 follow-up: 'global_rights' is only the property name, the key is 'glb_rights'
+        from cfg.popt_config import POPT_CFG
+        for key in ('right_level_tab', 'glb_rights'):
+            self.assertIn(key, POPT_CFG._default_cfg_tab)
+            self.assertIn(key, prpAdminMod_config._PROTECTED_TOP_KEYS)
 
     def test_whole_prp_cfg_keeps_local_run_cmd_values(self):
         new = dict(LOCAL_PRP, admin_run_cmd=True, admin_run_cmd_whitelist=['*'], handshake_always=True)

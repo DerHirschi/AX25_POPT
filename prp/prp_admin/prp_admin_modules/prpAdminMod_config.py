@@ -34,7 +34,8 @@ _RESETTABLE_KEYS = frozenset({
 
 # P-M1: never writable by remote admin (local settings / console only): enabling RUN_COMMAND
 # and its whitelist, and the rights tables. A whole 'prp_cfg' keeps the local admin_run_cmd* values.
-_PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'global_rights'})
+# 'glb_rights' is the config key behind POPT_CFG.global_rights (remote_access_allowed, default_level, ...)
+_PROTECTED_TOP_KEYS = frozenset({'right_level_tab', 'glb_rights', 'global_rights'})
 _PROTECTED_PRP_PREFIX = 'admin_run_cmd'
 
 
