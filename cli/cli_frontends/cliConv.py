@@ -74,16 +74,23 @@ class ConverseCLI(DefaultCLI):
     def _cmd_help(self):
         return self._engine_cmd(b'/help')
 
+    def _sysop_login(self) -> bool:
+        """ Converse operator rights only for a node sysop logged in with SYS (TNN issyso()).
+        is_sysop_auth is a property and also covers the routing right (DEV-CLI/DEV-Rechte):
+        not for the converse. is_sysop_login (DEV-CLI) when present, else the SYS login itself. """
+        try:
+            if hasattr(type(self), 'is_sysop_login'):
+                return self.is_sysop_login is True
+            return getattr(self._BaycomAuth_srv, 'is_auth', False) is True
+        except Exception:
+            return False
+
     def _add_to_converse(self):
         """ Login; refused (e.g. double login) -> back to the previous CLI """
-        try:
-            sysop = bool(self.is_sysop_auth())
-        except Exception:
-            sysop = False
         ok = self._converse.add_participant(self._connection,
                                             channel=self._login_ch,
                                             encoding=self.cli_encoding[0],
-                                            sysop=sysop)
+                                            sysop=self._sysop_login())
         if ok is False:
             self._leave_converse(logout=False)
 
