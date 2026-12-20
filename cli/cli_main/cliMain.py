@@ -21,7 +21,8 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, \
+    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
@@ -29,6 +30,7 @@ from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
+from cli import station_texts
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
@@ -156,9 +158,9 @@ class DefaultCLI(object):
         stat_cfg: dict              = connection.get_stat_cfg
         self._stat_cfg_index_call   = stat_cfg.get('stat_parm_Call', 'NOCALL')
 
-        self._c_text                = self.load_fm_file(self._stat_cfg_index_call + '.ctx')
         self._connection            = connection
         self._own_port              = connection.own_port
+        self._c_text                = self.load_station_text('ctx')
         self._port_handler          = connection.own_port.popt_handler
         # self.channel_index = self._connection.ch_index
         # self._gui                   = self._port_handler.get_gui()
@@ -489,6 +491,10 @@ class DefaultCLI(object):
             # GAME came after POKER: stored right tables only know POKER
             if 'POKER' in allowed and 'GAME' not in allowed:
                 allowed = list(allowed) + ['GAME']
+            # sysop commands (MESH, EXTPROC): never from a right level, only SYS login / own right
+            allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
+            allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
+                        if cmd in self._command_set and self._sysop_cmd_ok(right)]
             return [cmd for cmd in self._command_set if cmd in allowed]
 
         logger.error("CLI: PRP-Rechte Manager nicht gefunden. AttributeError")
@@ -615,6 +621,20 @@ class DefaultCLI(object):
         self._parameter = []
         self._cmd = b''
         return False
+
+    def load_station_text(self, kind: str) -> str:
+        """ C-/bye-/info-text of the own station ('ctx', 'btx', 'itx', 'litx', 'atx') with its
+            variants (cli/station_texts.py: state, schedule, port); without a variant configuration
+            exactly load_fm_file('<Call>.<kind>') as before. """
+        call = self._stat_cfg_index_call
+        try:
+            getter = getattr(POPT_CFG, 'get_station_text_cfg', None)
+            cfg = getter(call) if callable(getter) else {}
+            port_id = getattr(getattr(self, '_own_port', None), 'port_id', None)
+            return station_texts.pick_text(cfg, call, kind, self.load_fm_file, port_id=port_id)
+        except Exception as ex:      # never lose the text because of a variant configuration
+            logger.error(self._logTag + f"station text variant failed ({kind}): {ex!r}")
+            return self.load_fm_file(station_texts.file_name(call, kind))
 
     def load_fm_file(self, filename: str):
         file_n = CFG_data_path + \
@@ -1067,6 +1087,26 @@ class DefaultCLI(object):
             self._parameter = params
         return None
 
+    def _mesh_console_ok(self) -> bool:
+        """ MESH (sysop mesh chat): SYS login, or the right 'mesh_console' (checked by cli_cmd_mesh) """
+        return self._sysop_cmd_ok(CLI_RIGHT_MESH_CONSOLE)
+
+    def _sysop_cmd_ok(self, right: str = '') -> bool:
+        """ Sysop command (CLI_SYSOP_ONLY_CMDS): SYS login, or - if the command has one - its own right
+            of the call; never for a telnet guest (the call is only claimed). Errors: no access. """
+        if self.is_sysop_login:
+            return True
+        if not right or self.is_unproven_guest():
+            return False
+        check = getattr(self.rights_manager, 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            return check(self._connection.to_call_str, right, False) is True
+        except Exception as ex:
+            logger.error(f'{self._logTag}sysop right check failed ({right}): {ex}')
+            return False
+
     def is_unproven_guest(self) -> bool:
         """ Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never a connect over a port, it
             would send on air under the claimed call. Local stations (local_link) stay allowed.
@@ -1121,7 +1161,7 @@ class DefaultCLI(object):
         self.cli_conn_cleanup()
         conn_dauer = get_time_delta(self.time_start)
         ret = f"\r # {self._getTabStr_CLI('time_connected')}: {conn_dauer}\r\r"
-        ret += self.load_fm_file(self._stat_cfg_index_call + '.btx') + '\r'
+        ret += self.load_station_text('btx') + '\r'
         self.send_output(ret, env_vars=True)
         self._crone_state_index = 100  # Quit State
         return ''

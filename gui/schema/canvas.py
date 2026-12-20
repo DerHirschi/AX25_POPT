@@ -122,6 +122,29 @@ def _below_security(e, boxes, side: str) -> bool:
     return boxes[e.a][1] > sy + sh
 
 
+END_SHIFT = 7.0       # px: an outer line's end moved off the height of another line's stub (PRIO 31)
+
+
+def _free_outer_ends(items: list, boxes: Dict[str, tuple]):
+    """A port box and a stage box in the same row have the same height: an outer line that ends at the stage
+    on exactly the height where another line leaves a port would share that piece (e.g. port 0 with digi,
+    RX-Echo and host: 2/4 = 1/2 of the digi). Such an end moves up/down by END_SHIFT inside its box; ends
+    that are free stay where they are (no change to the other layouts)."""
+    stubs = [it['p1'][1] for it in items if it['outer']]
+    used: list = []
+    for it in sorted((it for it in items if it['outer'] and not it['detour']), key=lambda it: it['p2'][1]):
+        x2, y2 = it['p2']
+        _bx, by, _bw, bh = boxes[it['e'].b]
+        for shift in (0.0, END_SHIFT, -END_SHIFT, 2 * END_SHIFT, -2 * END_SHIFT):
+            y = y2 + shift
+            if not by + 3 <= y <= by + bh - 3:
+                continue
+            if all(abs(y - other) > 2.0 for other in stubs + used):
+                it['p2'] = (x2, y)
+                break
+        used.append(it['p2'][1])
+
+
 def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
     """Polyline of every edge (Tk-free): [(edge, pts, mid, side, k)] - k is the index of the line among the
     lines on that side of its first box (labels). GUI-61: no two lines share a segment. Lines that leave a
@@ -151,6 +174,7 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
         items.append({'e': e, 'side': sa, 'k': k, 'p1': p1, 'p2': p2,
                       'outer': e.a.startswith(OUTER_PREFIX) and sa in 'lr',
                       'detour': _below_security(e, boxes, sa)})
+    _free_outer_ends(items, boxes)
     # lanes of the outer lines: one per line and column side
     groups: Dict[tuple, list] = {}
     for it in items:
