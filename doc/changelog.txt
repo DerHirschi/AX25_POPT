@@ -46,6 +46,11 @@ Neu:
     die Datenbank-Zugangsdaten (db_cfg, db_maint_cfg), der Empfangsordner des Dateitransfers und die
     Einstellungen des Schutzsystems (security). Abgelehnte Admin-Befehle ohne Anmeldung erscheinen als
     Ereignis im Sicherheitsfenster.
+  * Logs und Benutzerdatenbank lesen per Fernwartung nur noch nach PRP-Anmeldung (Daten Dritter).
+  * Ports per Fernwartung: Gerät/Adresse, Port-Typ, Baudrate, KISS- und serielle Parameter, eigene
+    Rufzeichen, Telnet- und AXIP-Einstellungen nur noch lokal, bis der Schutz des Zugangsports mit
+    automatischem Rückfall fertig ist. Name, Farben, T2/T3/N2, PacLen, MaxFrame und TXD gehen weiter.
+    Ein Port-Abschnitt aus der Ferne überschreibt die KISS-Befehle nicht mehr mit verfälschten Bytes.
   * Stationstexte (ctext, btext ...) per Fernwartung nur für gültige Rufzeichen. Vorher ließ sich mit
     '..' im Rufzeichen eine beliebige .ctx-/.btx-Datei lesen und schreiben.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im

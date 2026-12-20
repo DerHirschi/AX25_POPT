@@ -140,6 +140,8 @@ def test_cached_get_answers_unchanged(monkeypatch):
 
 def _log_dir(tmp_path, monkeypatch, lines):
     monkeypatch.setattr(prpAdminMod_log, 'CFG_logging_path', str(tmp_path))
+    # GET_LOGS only after PRP login (decision on SECURITY>PRP-3 KANN 2)
+    monkeypatch.setattr(prpAdmin_handler.PRPAdminHandler, 'remote_logged_in', property(lambda s: True))
     path = tmp_path / 'popt_2026.log'
     path.write_text(''.join(lines))
     return path

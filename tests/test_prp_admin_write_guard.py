@@ -94,8 +94,11 @@ class TestChainWithoutLogin(_Base):
         self.assertEqual(self.cfg.tab['prp_cfg'], LOCAL_PRP)
         self.assertEqual(self.cfg.saved, 0)
 
-    def test_reading_stays_possible_without_login(self):
+    def test_reading_userdb_needs_login_too(self):
+        # decision DEV-Koordination (SECURITY>PRP-3 KANN 2): UserDB holds data of third parties
         resp = self._req('GET_USERDB', {'call': 'MD1ATK'}, logged_in=False)
+        self.assertEqual(resp, {'status': 'error', 'reason': 'login required'})
+        resp = self._req('GET_USERDB', {'call': 'MD1ATK'}, logged_in=True)
         self.assertEqual(resp['status'], 'ok')
         self.assertNotIn('auth_password', resp['user'])
 

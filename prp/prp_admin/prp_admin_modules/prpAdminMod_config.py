@@ -61,8 +61,20 @@ def protected_cfg_reason(key: str):
 _LOCAL_ONLY_FIELDS = {
     'pipe_cfgs': frozenset({'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_c_address'}),
     'ft_cfg':    frozenset({'rx_dir'}),
-    'port_cfgs': frozenset({'parm_ext_instance'}),     # binds a port to an external program
+    # port_cfgs: binding to an external program, and (decision DEV-Koordination on SECURITY>PRP-3 KANN 2)
+    # everything that names the device/address or decides whether the port works at all - remotely
+    # only with the access port protection and rollback (PRIO 17 P3), until then local only.
+    # 'name*' = every field starting with name. Still remote: name, colours, T2/T3/N2, PacLen, MaxFrame, TXD.
+    'port_cfgs': frozenset({'parm_ext_instance', 'parm_PortNr', 'parm_PortTyp', 'parm_PortParm', 'parm_baud',
+                            'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex',
+                            'parm_StationCalls', 'parm_telnet', 'parm_axip_*'}),
 }
+
+
+def _is_field(key, fields) -> bool:
+    if key in fields:
+        return True
+    return isinstance(key, str) and any(f.endswith('*') and key.startswith(f[:-1]) for f in fields)
 
 
 def _changed_fields(new, current, fields, found):
@@ -72,17 +84,52 @@ def _changed_fields(new, current, fields, found):
             ck = k
             if ck not in cur and isinstance(k, str) and k.lstrip('-').isdigit():
                 ck = int(k)                         # JSON keys are text, local ids may be int
-            if k in fields:
+            if _is_field(k, fields):
                 old = cur.get(ck)
-                if _norm(v) != _norm(old) and (v or old):     # empty stays empty (new entries)
+                if _plain(v) != _plain(old) and (v or old):   # empty stays empty (new entries)
                     found.append(k)
             else:
                 _changed_fields(v, cur.get(ck), fields, found)
     return found
 
 
-def _norm(value):
-    return list(value) if isinstance(value, tuple) else value
+def _plain(value):
+    """ compare as it travels: tuples as lists, bytes as the (lossy) text of _cfg_encode """
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, bytes):
+        return value.decode('utf-8', errors='replace')
+    return value
+
+
+def keep_local_only(key: str, value, current_section):
+    """ after local_only_reason() allowed it: local-only fields in value get the stored local value
+    back (the transfer is lossy for non UTF-8 bytes, e.g. KISS commands; never write that back) """
+    parts = str(key).split('.')
+    fields = _LOCAL_ONLY_FIELDS.get(parts[0])
+    if not fields:
+        return value
+    current = _nested_get(current_section, '.'.join(parts[1:])) if len(parts) > 1 else current_section
+    return _restore_fields(value, current, fields)
+
+
+def _restore_fields(new, current, fields):
+    if not isinstance(new, dict) or not isinstance(current, dict):
+        return new
+    out = dict(new)
+    for k, v in new.items():
+        ck = k
+        if ck not in current and isinstance(k, str) and k.lstrip('-').isdigit():
+            ck = int(k)
+        if ck not in current:
+            continue
+        if _is_field(k, fields):
+            out[k] = copy.deepcopy(current[ck])
+        else:
+            out[k] = _restore_fields(v, current[ck], fields)
+    return out
 
 
 def local_only_reason(key: str, value, current_section):
@@ -91,7 +138,7 @@ def local_only_reason(key: str, value, current_section):
     fields = _LOCAL_ONLY_FIELDS.get(parts[0])
     if not fields:
         return None
-    hit = [p for p in parts[1:] if p in fields]
+    hit = [p for p in parts[1:] if _is_field(p, fields)]
     if not hit:
         current = _nested_get(current_section, '.'.join(parts[1:])) if len(parts) > 1 else current_section
         hit = _changed_fields(value, current, fields, [])
@@ -332,6 +379,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         if reason:
             logger.warning(f"AdminConfig: SET {key} refused: {reason}")
             return self._error(reason)
+        value = keep_local_only(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
         return self._handle_set_checked(key, value)
 
     def _handle_set_checked(self, key: str, value) -> bytes:

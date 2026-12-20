@@ -114,9 +114,9 @@ SUB_OP_OPS = {
 # rights level says (no_login levels included). The modules keep their own checks as a second line.
 NO_LOGIN_OPS = frozenset({
     (0, 'get'), (0, 'list'), (0, 'info'),       # GET_CONFIG (secrets masked)
-    (2, 'get'), (2, 'list'),                    # GET_USERDB (no password fields)
     (4, 'get'), (4, 'list'),                    # GET_STATS
-    (6, 'get'),                                 # GET_LOGS
+    # not GET_USERDB / GET_LOGS: data of third parties (calls, locations, partly IPs), decision
+    # DEV-Koordination on SECURITY>PRP-3 KANN 2: only after login
     (14, 'sysinfo'),                            # SYS_INFO
     (15, 'ping'),                               # PING
 })

@@ -73,6 +73,13 @@ class TestLoginGate(unittest.TestCase):
         resp = self._req('GET_CONFIG', {'op': 'list'}, logged_in=False)
         self.assertNotEqual(resp.get('reason'), LOGIN_REQUIRED)
 
+    def test_logs_and_userdb_need_login(self):
+        # decision DEV-Koordination (SECURITY>PRP-3 KANN 2): data of third parties
+        for sub_op, payload in (('GET_LOGS', {'log': 'popt'}), ('GET_USERDB', {'op': 'list'}),
+                                ('GET_USERDB', {'call': 'MD1XXX'})):
+            resp = self._req(sub_op, payload, logged_in=False)
+            self.assertEqual(resp, {'status': 'error', 'reason': LOGIN_REQUIRED}, payload)
+
     def test_module_second_line(self):
         # the modules refuse on their own too (handler check bypassed)
         with mock.patch.object(prpAdmin_handler, 'needs_login', lambda *_a: False):
@@ -207,8 +214,36 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self._set('port_cfgs', {'0': dict(port, parm_ext_instance='dw1')})['status'], 'error')
         # unchanged (empty) instance: the rest of the port may be set
         self.assertEqual(self._set('port_cfgs.0', dict(port, parm_ext_instance='dw1'))['status'], 'error')
-        self.assertEqual(self._set('port_cfgs.0', dict(port, parm_PortName='P1'))['status'], 'ok')
+        stored = self.cfg.get_port_CFG_fm_id(0)
+        self.assertEqual(self._set('port_cfgs.0', dict(stored, parm_PortName='P1'))['status'], 'ok')
         self.assertFalse(self.cfg.get_port_CFG_fm_id(0).get('parm_ext_instance'))
+
+    def test_port_device_fields_local_only_until_p3(self):
+        port = getNew_port_cfg()
+        port.update(parm_PortNr=0, parm_PortName='P0', parm_PortTyp='KISSSER', parm_PortParm=('/dev/ttyUSB0', 9600))
+        self.cfg.set_port_CFG_fm_id(0, port)
+        for field, value in (('parm_PortParm', ['/dev/ttyS1', 9600]), ('parm_PortTyp', 'AXIP'),
+                             ('parm_baud', 9600), ('parm_kiss_TXD', 5), ('parm_set_kiss_param', False),
+                             ('parm_serial_rts', False), ('parm_StationCalls', ['MD9XXX']),
+                             ('parm_full_duplex', True), ('parm_telnet', {'x': 1}), ('parm_PortNr', 3)):
+            ret = self._set(f'port_cfgs.0.{field}', value)
+            self.assertEqual(ret['status'], 'error', field)
+            self.assertIn('locally only', ret['reason'], field)
+            self.assertEqual(self._set('port_cfgs.0', dict(port, **{field: value}))['status'], 'error', field)
+        self.assertEqual(self.cfg.get_port_CFG_fm_id(0)['parm_PortParm'], ('/dev/ttyUSB0', 9600))
+        # a new port with a device is refused too
+        new = dict(port, parm_PortNr=1)
+        self.assertEqual(self._set('port_cfgs.1', new)['status'], 'error')
+        # still remote: name, timers, PacLen ...
+        for field, value in (('parm_PortName', 'Neu'), ('parm_T2', 1500), ('parm_PacLen', 128),
+                             ('parm_MaxFrame', 2), ('parm_TXD', 300), ('parm_mon_clr_rx', 'blue')):
+            self.assertEqual(self._set(f'port_cfgs.0.{field}', value)['status'], 'ok', field)
+        self.assertEqual(self._set('port_cfgs.0', dict(self.cfg.get_port_CFG_fm_id(0), parm_N2=10))['status'],
+                         'ok')
+        # the round trip is lossy for non UTF-8 bytes (KISS commands): the local value is kept
+        stored = self.cfg.get_port_CFG_fm_id(0)
+        self.assertEqual(stored['parm_kiss_end_cmd'], port['parm_kiss_end_cmd'])
+        self.assertEqual(stored['parm_N2'], 10)
 
     def test_get_masks_db_password_and_aprs_passcode(self):
         self.cfg.set_CFG_by_key('db_cfg', {'host': 'db.example', 'user': 'popt', 'password': 'geheim123'})

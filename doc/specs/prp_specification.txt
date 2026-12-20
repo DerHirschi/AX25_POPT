@@ -231,13 +231,19 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   vorerst nicht; blocked ja). Ein unzulässiges Feld lehnt die ganze Anfrage ab
   (SET_CONFIG: reason "… not writable remotely", SET_USERDB: reason "fields not
   allowed", rejected [Felder]).
-  Grundsatz (R17b): Ohne Login nur diese (Sub-OP, op): 0 get/list/info, 2 get/list,
-  4 get/list, 6 get, 14 sysinfo, 15 ping (nur lesend). Alles andere, auch künftige
+  Grundsatz (R17b): Ohne Login nur diese (Sub-OP, op): 0 get/list/info, 4 get/list,
+  14 sysinfo, 15 ping (nur lesend). GET_USERDB und GET_LOGS (Daten Dritter) nur nach
+  Login. Alles andere, auch künftige
   Sub-OPs, verlangt Login auf dieser Verbindung, reason "login required"; die
   Absage geht als Sicherheitsereignis prp/cmd_denied (cmd=<SUB_OP>) an die Security.
   Per Fernwartung nie änderbar (auch nicht als ganzer Abschnitt, wenn der Wert vom
   lokalen abweicht): pipe_cfgs.*.pipe_parm_pipe_tx/_rx, pipe_parm_backend,
-  pipe_be_c_address; ft_cfg.rx_dir; port_cfgs.*.parm_ext_instance. Ganz gesperrt:
+  pipe_be_c_address; ft_cfg.rx_dir; port_cfgs.*.parm_ext_instance und bis zum
+  Zugangsport-Schutz (PRIO 17 P3) die Gerätefelder der Ports: parm_PortNr, parm_PortTyp,
+  parm_PortParm, parm_baud, parm_serial_*, parm_kiss_*, parm_set_kiss_param,
+  parm_full_duplex, parm_StationCalls, parm_telnet, parm_axip_*. Unveränderte
+  Werte dieser Felder in einem ganzen Abschnitt behalten den lokalen Wert (die
+  Übertragung von Bytes, die kein UTF-8 sind, ist verlustbehaftet). Ganz gesperrt:
   ext_process, db_cfg, db_maint_cfg, security. stat_cfgs.<CALL>: CALL muss ein gültiges
   AX.25-Rufzeichen sein (Pfad der Stationstexte).
   12 FILE_DOWNLOAD und 13 FILE_CHUNK_REQ (info, list, chunk) nur nach Login. Nie
