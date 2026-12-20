@@ -255,6 +255,12 @@ Fixes:
     (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
   - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
     ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
+- Protokoll-Log der Dateiübertragung (für die Fehlersuche mit anderen Programmen, z. B. OpenBCM): Ist es
+  eingeschaltet (Einstellung log_cfg ft_log, ab Werk aus), schreibt PoPT jede Übertragung in
+  data/logs/ft<jjmmtt>.log: Beginn (Port, Kanal, Rufzeichen, Protokoll, Datei, Größe), jedes gesendete und
+  empfangene Paket (Länge, die ersten 64 Bytes als Hex und Text) und das Ende mit Ergebnis, Bytes und Dauer.
+  Die Datei rotiert bei 5 MB (3 alte Dateien) und wird mit den anderen Logs nach der Aufbewahrungszeit
+  gelöscht. Fehler und Abbrüche stehen weiter als eine Zeile im Hauptlog.
 - Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
   - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
     Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht

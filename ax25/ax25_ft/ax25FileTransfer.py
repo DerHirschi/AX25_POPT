@@ -19,6 +19,7 @@ from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls,
     REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload
+from ax25.ax25_ft.ft_log import trace_frame, trace_end
 from cfg.ft_cfg import base_call
 from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
 from fnc.crc_fnc import get_crc
@@ -493,7 +494,21 @@ class FileTransport(object):
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         self._release_rnr()
         share_upload.done_grant(getattr(self, 'upload_grant', None))
+        if not self.done:
+            trace_end(self, self._trace_result())
         self.done = True
+
+    def _trace_result(self) -> str:
+        """ result for the FT protocol log: DONE / ABORT / ERROR (+ reason of a refusal) """
+        mode = self.class_protocol
+        if self.abort or getattr(mode, 'abort', False):
+            res = 'ABORT'
+        elif self.e or getattr(mode, 'e', False):
+            res = 'ERROR'
+        else:
+            res = 'DONE'
+        reason = getattr(mode, 'reject_reason', '')
+        return f"{res} ({reason})" if reason else res
 
     def ft_abort(self):
         """ To trigger from the outside (GUI) """
@@ -590,7 +605,9 @@ class FileTransport(object):
             self._chat_sent = False
             if not self.tx_chat:
                 return False
-        conn.send_data(self.tx_chat.popleft(), file_trans=True)
+        chat = self.tx_chat.popleft()
+        trace_frame(self, 'TX', chat)
+        conn.send_data(chat, file_trans=True)
         self._chat_sent = True
         return True
 
@@ -674,6 +691,7 @@ class FileTransport(object):
 
     def ft_rx(self, data: b''):
         """ a received frame; False: not for the transfer (QSO text, e.g. 'SP\\-' chat) """
+        trace_frame(self, 'RX', data)
         if self.rx_frame is not None:
             # first frame (the one with the header): only the bytes after the header line
             # (AutoBIN) or from SI on (YAPP); text before the header is not file data
@@ -753,6 +771,7 @@ class FileTransport(object):
         return 'qso'
 
     def ft_tx(self, data):
+        trace_frame(self, 'TX', data)
         self.connection.send_data(data, file_trans=True)
         self._activity()
 
