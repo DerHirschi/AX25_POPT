@@ -16,9 +16,11 @@ from cfg.logger_config import logger
 from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, base_call, MAX_HOST_LINKS
 from converse.permlinks import PermLinks, LOOP_REASON
+from converse.hostproto import PREFIX as _HOST_PREFIX
 from core.shutdown_steps import ShutdownStep
 
 # Settings of converse_cfg that go into the engine limits
+_HOST_PREFIX_BYTES = _HOST_PREFIX.encode('latin-1')
 _ENGINE_KEYS = ('rate_lines', 'rate_window', 'trace')
 _HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max')
 
@@ -64,6 +66,7 @@ class LocalConverse:
         self._fixed_host   = hostname
         self._engine = ConverseEngine(hostname=hostname, limits=limits, version=VER, clock=clock)
         self._permlinks    = PermLinks(clock)
+        self._engine.partner_rows = self.link_rows
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
         # Never held while the engine or a connection is called.
         self._plock        = threading.RLock()
@@ -100,6 +103,11 @@ class LocalConverse:
                                   channel=channel,
                                   sysop=sysop,
                                   host=str(getattr(connection, 'my_call_str', '') or ''))
+
+    def online_text(self, sysop: bool = False, encoding: str = 'UTF-8') -> bytes:
+        """ CONV O at the node prompt (DEV-CLI): who is in which channel, without logging in """
+        text = self._engine.online_text(sysop=sysop)
+        return text.encode(encoding or 'UTF-8', 'replace')
 
     def remove_participant(self, connection, reason: str = '/quit'):
         """ Safe to call more than once (conn_cleanup runs on every cron tick in L3 state 0) """
@@ -198,6 +206,9 @@ class LocalConverse:
         return f"{base}-{self._host_ssid}" if base and self._host_ssid else base
 
     def is_host_partner(self, connection) -> bool:
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(connection):
+            return False        # L3: never for a telnet guest
         return self._host_enabled and \
             self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', ''))) is not None
 
@@ -206,6 +217,9 @@ class LocalConverse:
         (waits for /..HOST), anyone else is a user (False) """
         if not self._host_enabled:
             return False
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(connection):
+            return False        # L3: a telnet guest claiming a partner's call is a user
         with self._plock:
             p = self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', '')))
         if p is None:
@@ -249,10 +263,14 @@ class LocalConverse:
             waiting = connection in self._host_wait
         if waiting:
             # before our /..HOST: node texts of the partner are ignored, TNN refuses a locked link
-            if line.strip() == b'Locked!':
+            if line.strip().endswith(b'Locked!'):
                 self._closer(connection)('locked by partner')
                 return False
             return True
+        cut = line.find(_HOST_PREFIX_BYTES)
+        if cut > 0 and self._engine.link_state(connection) == 'unknown':
+            # before the handshake: a node prompt of the partner (no CR) in front of /..HOST
+            line = line[cut:]
         return self._engine.link_input(connection, line)
 
     def link_lost(self, connection):
@@ -328,6 +346,10 @@ class LocalConverse:
                     conn.send_data(b'convers\r', use_prp=False)
                 elif self._tx_idle(conn) and now > sent_at:
                     self._ensure_hostname()
+                    # what came before our /..HOST is node text; its last line has no CR (prompt)
+                    reset = getattr(getattr(conn, 'cli', None), 'reset_input', None)
+                    if callable(reset):
+                        reset()
                     with self._plock:
                         self._host_wait.pop(conn, None)
                         self._opened.add(conn)
@@ -370,7 +392,7 @@ class LocalConverse:
                          'locked': p.locked, 'tries': p.tries,
                          'next_try': max(0.0, p.retrytime - now) if on and p.state == 'idle' and p.dials
                          else None,
-                         'loops': p.nlcks, 'reason': p.reason})
+                         'loops': p.nlcks, 'reason': p.reason, 'since': p.statetime})
         return rows
 
     def open_links(self, port_id=None) -> list:

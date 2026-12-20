@@ -134,6 +134,55 @@ def test_old_peers_stay_unsigned():
     assert _ok(_ping(cl))
 
 
+def test_no_downgrade_after_a_signed_request():
+    # L16: the client signed once; then an (injected) handshake claims an old version and unsigned
+    # requests follow - they stay refused until logout
+    cl, sv = _pair()
+    assert _ok(_ping(cl))
+    sv.prp_state_manager.identy = OLD                  # claimed older version
+    cl.prp_auth.admin_sig.set_tx_key(None)             # attacker cannot sign
+    got = _ping(cl)
+    assert got == [] or not _ok(got)
+
+
+def test_no_downgrade_when_capable_at_login():
+    # L16: could sign at login (version then) -> requirement fixed, no signed request needed before
+    cl, sv = _pair(keys=False)
+    sv.prp_auth.admin_sig.set_rx_key(derive_key(hashlib.sha256(b'geheim').digest(), os.urandom(16)))
+    sv.prp_auth.admin_sig.require_rx_sig()
+    sv.prp_state_manager.identy = OLD
+    got = _ping(cl)
+    assert got == [] or not _ok(got)
+    # logout clears it
+    sv.prp_auth.admin_sig.set_rx_key(None)
+    assert not sv.prp_auth.admin_sig.rx_sig_required
+
+
+def test_login_fixes_requirement_for_capable_station_only():
+    class R:
+        uid = 'U'
+        to_call_str = 'MD2SAW'
+
+        def __init__(self, identy):
+            self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
+                                                     add_pending=lambda *a: None,
+                                                     get_remote=lambda k: identy if k == 'stat_identy' else None)
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim')
+            self.tx = []
+
+        def prp_tx(self, opt_id, tx_flag, data, prio=False):
+            self.tx.append((opt_id, tx_flag, bytes(data)))
+    for identy, required in ((NEW, True), (OLD, False), (None, False)):
+        c, s = R(NEW), R(identy)
+        ca, sa = PRPAuthHandler(c), PRPAuthHandler(s)
+        ca.request_login('geheim')
+        sa.handle_login_req(True, b'')
+        ca.handle_login_req(False, s.tx[-1][2])
+        sa.handle_login_resp(True, c.tx[-1][2])
+        assert sa.admin_sig.has_rx_key
+        assert sa.admin_sig.rx_sig_required is required, identy
+
+
 def test_counter_lookahead_tolerates_gaps():
     k = os.urandom(32)
     a, b = AdminSigner(), AdminSigner()

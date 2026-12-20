@@ -43,8 +43,11 @@ class APRSbeaconTask:
                                         port_handler=self._port_handler,
                                         )
         self._text = self._text.replace('\n', '\r')[:APRS_POS_BEACON_COMMENT_MAX]
-        self._conf['be_text'] = str(self._text)
-        self._text = self._build_aprs_beacon(self._conf)
+        # T1: never write the replaced text back - self._conf is the scheduler's long-lived copy,
+        # the $Var placeholders ($time, sensor values ...) must stay for the next send
+        beacon_cfg = dict(self._conf)
+        beacon_cfg['be_text'] = str(self._text)
+        self._text = self._build_aprs_beacon(beacon_cfg)
         if not self._text:
             return
         via_str  = self._conf.get('be_via', '')

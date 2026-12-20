@@ -9,6 +9,7 @@ from cli.cli_const import CLI_DEF_CMD_ALL
 from fnc.str_fnc import get_strTab
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from prp.prp_const import PRP_FNC_TAB
+from UserDB.UserDBmain import USER_DB
 
 
 class GUI_PRP_Rights(ttk.Frame):
@@ -296,16 +297,28 @@ class GUI_PRP_Rights(ttk.Frame):
             return
 
         # Rechte aus DB laden (als dict mit 'no_login' / 'with_login')
+        self._shown_inherited = None        # R17b U-S1: what was shown for an entry without own rights
         prp_rights = getattr(self._current_entry, 'rights', None)
         if isinstance(prp_rights, dict) and 'no_login' in prp_rights:
             # Custom-Rechte
             self._set_cmd_vars(prp_rights)
             self._level_var.set("Custom")
-        else:
+        elif prp_rights:
             # Predefined Level
-            level = str(prp_rights) if prp_rights else POPT_CFG.global_rights.get('default_level', 'basic')
-            self._level_var.set(level)
+            self._level_var.set(str(prp_rights))
             self._apply_level()
+        else:
+            # R17 M2: no own rights - show what applies (base call's rights for an SSID, else default level)
+            from UserDB.rights_manager import inherited_rights
+            level, custom = inherited_rights(USER_DB, self._current_entry.call_str)
+            if custom is not None:
+                self._set_cmd_vars(custom)
+                self._level_var.set("Custom")
+                self._shown_inherited = self._collect_custom()
+            else:
+                self._level_var.set(level)
+                self._apply_level()
+                self._shown_inherited = level
 
         # Passwort
         auth_pw = getattr(self._current_entry, 'auth_password', None)
@@ -315,6 +328,15 @@ class GUI_PRP_Rights(ttk.Frame):
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
         self._telnet_frame.load(self._current_entry)
 
+    def _collect_custom(self) -> dict:
+        from UserDB.rights_manager import CUSTOM_CLI_RIGHTS
+        return {
+            'no_login':   sorted({func for func, var in self._vars_wo.items() if var[0].get()}),
+            'with_login': sorted({func for func, var in self._vars_w.items() if var[0].get()}),
+            # chosen by the sysop: the routing commands are not merged in again
+            'cli_rights': CUSTOM_CLI_RIGHTS,
+        }
+
     def save(self):
         if not self._current_entry:
             logger.warning("Kein User zum Speichern")
@@ -323,28 +345,13 @@ class GUI_PRP_Rights(ttk.Frame):
         level = self._level_var.get()
         if level == "Custom":
             # Rechte als Dict speichern
-            allowed_no_login   = []
-            allowed_with_login = []
-
-            for func, var in self._vars_wo.items():
-                if var[0].get():
-
-                    allowed_no_login.append(func)
-
-            for func, var in self._vars_w.items():
-                if var[0].get():
-                    allowed_with_login.append(func)
-
-            from UserDB.rights_manager import CUSTOM_CLI_RIGHTS
-            custom_rights = {
-                'no_login':   list(set(allowed_no_login)),
-                'with_login': list(set(allowed_with_login)),
-                # chosen by the sysop: the routing commands are not merged in again
-                'cli_rights': CUSTOM_CLI_RIGHTS,
-            }
-            setattr(self._current_entry, 'rights', custom_rights)
+            chosen = self._collect_custom()
         else:
-            setattr(self._current_entry, 'rights', level)
+            chosen = level
+        # R17 M2 / R17b U-S1: inherited rights saved unchanged stay 'not set' (follow the base call / default
+        # level); every choice of the sysop is stored explicitly
+        from UserDB.rights_manager import rights_to_store
+        setattr(self._current_entry, 'rights', rights_to_store(chosen, getattr(self, '_shown_inherited', None)))
 
         # Passwort
         pw = self._pw_var.get().strip()

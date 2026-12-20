@@ -8,10 +8,11 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP, CLI_TYP_D
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab
-from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, fetch_conn_hist, side_row, image_key
+from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
 from gui.gui_classes.table_models import traces_change_key
+from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
 from gui.routing.common import Tooltip
 from gui.prp.guiPRP_control import PRP_ControlFrame
@@ -103,6 +104,10 @@ class SideTabbedFrame:
         self._routing_status = RoutingStatusView(tab_routing, on_select=self._open_routing, height=12)
         self._routing_status.pack(fill='both', expand=True)
         self._routing_tab_index = self._tabControl.index(tab_routing)
+        # SY7: system schema, compact (boxes and states); a click opens the full window. Last tab as well.
+        self._schema = SystemSchemaFrame(self._tabControl, self._root_class, compact=True, theme='theme')
+        self._tabControl.add(self._schema, text=self._getTabStr('sy_side_tab'))
+        self._schema_tab_index = self._tabControl.index(self._schema)
 
         self._tabControl.pack(expand=1, fill="both")
         ################################################
@@ -363,6 +368,15 @@ class SideTabbedFrame:
                                      command=self._chk_sprech_on
                                      )
         sprech_btn.place(x=10, y=35)
+        # B-0195: Google voice (online); only with gTTS installed
+        gtts_btn = ttk.Checkbutton(tab4_settings,
+                                   text=self._getTabStr('sprech_gtts'),
+                                   variable=self._root_class.setting_sprech_gtts,
+                                   command=self._root_class.set_google_voice,
+                                   state='normal' if SOUND.is_gTTS() else 'disabled',
+                                   )
+        gtts_btn.place(x=150, y=35)
+        Tooltip(gtts_btn, self._getTabStr('sprech_gtts_hint' if SOUND.is_gTTS() else 'sprech_gtts_missing'))
         #if not is_linux():
         #sprech_btn.configure(state='disabled')
         # Global Bake
@@ -401,6 +415,17 @@ class SideTabbedFrame:
                         variable=self._root_class.setting_rx_echo,
                         command=self._set_rx_echo
                         ).place(x=10, y=160)
+        # GUI-79: channel status bars on/off (all channels, at once, saved)
+        ttk.Checkbutton(tab4_settings,
+                        text=self._getTabStr('sbar_top'),
+                        variable=self._root_class.setting_stat_bar_top,
+                        command=self._root_class.apply_status_bars,
+                        ).place(x=150, y=60)     # 2nd column: the tab is only ~210 px high
+        ttk.Checkbutton(tab4_settings,
+                        text=self._getTabStr('sbar_bottom'),
+                        variable=self._root_class.setting_stat_bar_bottom,
+                        command=self._root_class.apply_status_bars,
+                        ).place(x=150, y=85)
         ############
         # CH ECHO
         # self._chk_btn_default_clr = self._autotracer_chk_btn.cget('bg')
@@ -864,6 +889,8 @@ class SideTabbedFrame:
                 return self._prp_control.tasker()
             if ind == self._routing_tab_index:
                 return self._update_routing_status()
+            if ind == self._schema_tab_index:
+                return self._schema.tasker()
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
                 return True
@@ -1048,7 +1075,7 @@ class SideTabbedFrame:
                 self._connects_iid_map[ch_id] = iid
 
     def _update_conn_his(self):
-        rebuild, entries = self._conn_hist_feed.update(fetch_conn_hist(self._get_mh()))
+        rebuild, entries = self._conn_hist_feed.poll(self._get_mh())
         rows = feed_rows(entries, side_row, self._conn_typ_icon_tab, image_key)
         if rebuild:
             self._conn_his_rows.fill(rows)

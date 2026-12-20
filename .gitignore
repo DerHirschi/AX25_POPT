@@ -14,5 +14,18 @@ data/speech.mp3
 data/Network.png
 data/UserDB.json
 data/UserDB.popt
+data/popt.lock
+data/map_tiles/
 gui/prp/data/logs/
 .idea/
+# installer / update script (doc/Scripts/install_popt.sh)
+venv/
+venv.new/
+venv_backup_*/
+backups/
+/start_popt.sh
+/update_popt.sh
+.update_popt.*
+# runtime data
+data/bbs/
+data/popt_cfg.json

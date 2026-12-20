@@ -35,10 +35,13 @@ Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
   MetricDef(id, title_key, unit, kind, entity_type, resolutions, ratio_of,
             cli_label, public)
       unit:  count bytes bytes_s percent ms s distance temperature pressure
-             wind rain humidity text time
+             wind rain humidity text time number
+             (number: Dezimalzahl ohne Einheit, z. B. Systemlast; count
+             zeigt Tabellen ganzzahlig)
       kind:  counter (Summe je Eimer) | gauge (min/mean/max) | peak (max)
              | ratio (ratio_of = [Zähler, Nenner])
-      entity_type: None | port | link | node | station | service | bbs
+      entity_type: None | port | link | node | station | service | bbs | sensor
+             | host_sensor  (das Fenster merkt die Auswahl je Anbieter und Typ)
       cli_label: höchstens 12 ASCII-Zeichen (CLI-Spaltenkopf)
   ColumnDef(id, title_key, unit, cli_label)
   TableDef(id, title_key, columns, default_sort, entity_type, public)
@@ -159,9 +162,13 @@ Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
 Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
 Eigentümer):
   routing   core/routing/stat_provider.py        DEV-NetRom   order 30
+  aprs      ax25aprs/aprs_stat_provider.py       DEV-APRS     order 50
+            (public: WX-Daten senden die Stationen offen aus)
   mcast     ax25/ax25_ports/mcast/stat_provider.py DEV-Multicast order 60
   security  core/security/stat_provider.py       DEV-Security order 70
             (doc/specs/security_api.txt)
+  sensors   automation/stat_provider.py          DEV-Plan-Automation order 80
+            (entity_type sensor, host_sensor)
 
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
@@ -201,3 +208,12 @@ histogram
   refs[0] ist eine Tabellen-Id (wie pie). Spalte 0 = Text (Entität), die
   übrigen Spalten = Klassen mit Anzahlen; Achsenbeschriftung = cli_label der
   Spalte (sonst Text von title_key). Gruppierte Balken je Zeile.
+
+Werkzeugleiste der Diagramme (PRIO 24)
+  Jedes Diagramm-Panel hat oben rechts gui/plots/compact_toolbar.CompactToolbar
+  (Zurück, Verschieben, Vergrößern, Speichern). Anbieter müssen dafür nichts
+  liefern. Ein vom Nutzer vergrößerter Ausschnitt bleibt über das Aktualisieren
+  erhalten, solange Typ, Zahl und Abstand der Buckets gleich sind. Während
+  Vergrößern/Verschieben aktiv ist, ist die Zeitraumwahl durch Ziehen aus.
+  Der Baustein ist für andere Fenster gedacht (APRS-Wettergraphen): Nutzung
+  siehe Modultext.

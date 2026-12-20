@@ -21,12 +21,14 @@ from cfg.popt_config import POPT_CFG
 from fnc.os_fnc import is_linux, is_macos
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
-from gui.settings.port_settings import model
+from gui.settings.port_settings import model, mesh_model, direwolf_model
 from gui.settings.port_settings.common import show_state, text_colors
 
 FIELD_LABELS = dict(txd='pset_txd', baud='pset_baud_timer', t2='pset_t2', t3='pset_t3', n2='pset_n2',
                     paclen='pset_paclen', maxframe='pset_maxframe', station='tn_station')
 FIELD_LABELS.update({key: f'tn_lim_{key}' for key in TELNET_LIMITS})
+FIELD_LABELS.update(mesh_model.FIELD_LABELS)
+FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 
 
 def _platform() -> str:
@@ -52,6 +54,8 @@ class PortSetTab:
         self._vars = {}
         self._body = None
         self._telnet_views = []
+        self._mesh_view = None
+        self._dw_view = None
 
         port_nr = self.port_setting.get('parm_PortNr', -1)
         port_manager = self._popt_handler.port_manager
@@ -107,6 +111,8 @@ class PortSetTab:
             for view in self._telnet_views:
                 view.stop()
             self._telnet_views = []
+            self._stop_mesh_view()
+            self._stop_dw_view()
             self._body.destroy()
         self._vars = {}
         self._body = ttk.Frame(self.tab)
@@ -114,6 +120,10 @@ class PortSetTab:
         groups = model.groups_of(self._form['choice'])
         if 'telnet' in groups:
             self._build_telnet_body(self._body, groups)
+            return
+        if 'mesh' in groups:
+            from gui.settings.port_settings.mesh_views import MeshSettingsView
+            self._mesh_view = MeshSettingsView(self, self._body, groups)
             return
         self._body.columnconfigure(0, weight=3, uniform='col')
         self._body.columnconfigure(1, weight=2, uniform='col')
@@ -133,6 +143,9 @@ class PortSetTab:
             self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
         if 'colors' in groups:
             self._build_colors(right).grid(row=1, column=0, sticky='we')
+        if 'direwolf' in groups:
+            from gui.settings.port_settings.direwolf_views import DirewolfView
+            self._dw_view = DirewolfView(self, left, right, row + 1, self._form['direwolf'])
 
     def _var(self, name, cls, value):
         var = cls(self.tab, value=value)
@@ -310,6 +323,9 @@ class PortSetTab:
                                    BG=('parm_mon_clr_bg', DEF_PORT_MON_BG_COL, self._get('bg_color')))[which]
         col = askcolor(self.port_setting.get(key, default), parent=self._main_cl, title=title)
         if col and col[1] is not None:
+            if col[1] != self.port_setting.get(key, default):
+                # set_vars_to_cfg() only sees form fields: mark the change, else save_config skips this port
+                self.set_need_reinit()
             self.port_setting[key] = col[1]
             self._show_colors()
 
@@ -534,6 +550,10 @@ class PortSetTab:
             tn['guest_all'] = False
         if 'tn_station' in self._vars:
             tn['banner'] = self._banner_text.get('1.0', 'end-1c')
+        if self._mesh_view is not None:
+            self._mesh_view.sync(form['mesh'])
+        if self._dw_view is not None:
+            self._dw_view.sync(form['direwolf'])
 
     def _on_type_change(self, _event=None):
         self._sync_form()
@@ -578,6 +598,8 @@ class PortSetTab:
         if self.errors:
             return False
         self.port_setting.update(new_cfg)
+        if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form):
+            self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
@@ -637,3 +659,15 @@ class PortSetTab:
         for view in self._telnet_views:
             view.stop()
         self._telnet_views = []
+        self._stop_mesh_view()
+        self._stop_dw_view()
+
+    def _stop_mesh_view(self):
+        if self._mesh_view is not None:
+            self._mesh_view.stop()
+            self._mesh_view = None
+
+    def _stop_dw_view(self):
+        if self._dw_view is not None:
+            self._dw_view.stop()
+            self._dw_view = None
