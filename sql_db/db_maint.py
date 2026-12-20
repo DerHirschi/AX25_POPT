@@ -75,10 +75,16 @@ class MaintResult:
         return text
 
 
+def sqlite_db_file() -> str:
+    """ Name of the SQLite file in data/ (unchanged by the database settings: their 'name' is the MySQL one). """
+    from cfg import constant
+    return getattr(constant, 'MYSQL_DB', '') or 'popt_db'
+
+
 def default_db_path() -> str:
-    """ The SQLite file PoPT uses (data directory + database name of the configuration). """
-    from cfg.constant import CFG_data_path, MYSQL_DB
-    return os.path.join(CFG_data_path, MYSQL_DB)
+    """ The SQLite file PoPT uses (data directory + sqlite_db_file()). """
+    from cfg.constant import CFG_data_path
+    return os.path.join(CFG_data_path, sqlite_db_file())
 
 
 def _mb(n_bytes) -> float:

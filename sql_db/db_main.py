@@ -3,19 +3,52 @@ from datetime import datetime, timezone
 
 from bbs.bbs_constant import CR, LF
 from cfg.logger_config import logger, BBS_LOG
-from cfg.constant import MYSQL, SQL_TIME_FORMAT, MYSQL_USER, MYSQL_PASS, MYSQL_HOST, MYSQL_DB
+from cfg import constant
+from cfg.constant import MYSQL, SQL_TIME_FORMAT
 from fnc.sql_fnc import search_sql_injections
 from fnc.str_fnc import convert_str_to_datetime
 from sql_db.db_base import DBBase
 from sql_db.db_conn_hist import ConnHistDBMixin
+from sql_db.db_maint import sqlite_db_file
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
     SQLITE_BBS_TABLES, USERDB_TABLES, SQLITE_USERDB_TABLES, APRS_TABLES, SQLITE_APRS_TABLES, PORT_STATISTIK_TAB, \
     SQLITE_PORT_STATISTIK_TAB, CONN_HIST_TABLES, SQLITE_CONN_HIST_TABLES, GROUP_INDEXES
 
 
+DEFAULT_MYSQL_PORT = 3306
+SQLITE_DB_FILE = sqlite_db_file()          # keeps its name; 'name' of the database settings is the MySQL one
+
+
+def db_settings() -> dict:
+    """
+    Database settings, read once at start (B14, data plan S1): POPT_CFG.get_db_cfg() of DEV-Config when this
+    PoPT has it, else the constants of cfg/constant.py as before. Contains the password: never log it.
+    """
+    try:
+        from cfg.popt_config import POPT_CFG
+        getter = getattr(POPT_CFG, 'get_db_cfg', None)
+        if callable(getter):
+            settings = getter()
+            if isinstance(settings, dict) and settings.get('backend') in ('sqlite', 'mysql'):
+                return settings
+            logger.warning("Database: database settings of the config not usable, using cfg/constant.py")
+    except Exception as e:
+        logger.warning(f"Database: database settings of the config not readable ({type(e).__name__}), "
+                       f"using cfg/constant.py")
+    return {
+        'backend': 'mysql' if MYSQL else 'sqlite',
+        'host': getattr(constant, 'MYSQL_HOST', ''),
+        'port': int(getattr(constant, 'MYSQL_PORT', DEFAULT_MYSQL_PORT)),
+        'name': getattr(constant, 'MYSQL_DB', ''),
+        'user': getattr(constant, 'MYSQL_USER', ''),
+        'password': getattr(constant, 'MYSQL_PASS', ''),
+    }
+
+
 class SQL_Database(DBBase, ConnHistDBMixin):
-    def __init__(self, port_handler):
+    def __init__(self, port_handler, db_cfg: dict = None):
+        """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
         self._init_base()
         logger.info("Database: Init")
@@ -23,7 +56,8 @@ class SQL_Database(DBBase, ConnHistDBMixin):
         self.error = False
         self._port_handler = port_handler  # TODO delete when UserDB is SQL
         # self.cfg_mysql = True
-        self.MYSQL = bool(MYSQL)
+        settings = db_cfg if isinstance(db_cfg, dict) else db_settings()
+        self.MYSQL = settings.get('backend') == 'mysql'
         if self.MYSQL:
             logger.info("Database: set to MYSQL-Server")
             try:
@@ -38,13 +72,17 @@ class SQL_Database(DBBase, ConnHistDBMixin):
             logger.info("Database: set to SQLite")
             from sql_db.sqlite import SQL_DB
 
-        self._db_config = {  # TODO GUI and DB-TOOLs
-            'user': MYSQL_USER,
-            'password': MYSQL_PASS,  # OMG, my super secret password
-            'host': MYSQL_HOST,
-            'database': MYSQL_DB,
-            'raise_on_warnings': True
-        }
+        if self.MYSQL:
+            self._db_config = {
+                'user': settings.get('user', ''),
+                'password': settings.get('password', ''),       # never log _db_config
+                'host': settings.get('host', ''),
+                'port': int(settings.get('port') or DEFAULT_MYSQL_PORT),
+                'database': settings.get('name', ''),
+                'raise_on_warnings': True
+            }
+        else:
+            self._db_config = {'database': SQLITE_DB_FILE}
         self.db = None
         try:
             self.db = SQL_DB(self._db_config)
