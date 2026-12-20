@@ -242,6 +242,34 @@ class TestProvider(SnapshotBase):
         self.assertIn('ax25.ax25_ports.mcast.stat_provider:make', DEFAULT_PROVIDERS)
 
 
+class TestProviderTexts(unittest.TestCase):
+    """ every string key the provider uses exists in STR_TABLE (DE, EN, NL filled, all languages present) """
+
+    def _used_keys(self):
+        import re
+        with open(stat_provider.__file__, encoding='utf-8') as f:
+            src = f.read()
+        return set(re.findall(r"'(stat_[a-z0-9_]+)'", src))
+
+    def test_all_keys_exist(self):
+        from cfg.string_tab import STR_TABLE
+        keys = self._used_keys()
+        self.assertGreaterEqual(len(keys), 19)
+        prov = stat_provider.McastStatProvider(get_server=lambda: None)
+        desc = prov.describe()
+        keys |= {desc['title_key'], prov.available()[1]}
+        keys |= {v['title_key'] for v in desc['views']} | {t['title_key'] for t in desc['tables']}
+        keys |= {c['title_key'] for t in desc['tables'] for c in t['columns']}
+        keys |= {k.title_key for k in stat_provider.McastStatProvider._kpis({})}
+        lengths = {len(row) for row in STR_TABLE.values()}
+        for key in sorted(keys):
+            self.assertIn(key, STR_TABLE, key)
+            row = STR_TABLE[key]
+            self.assertIn(len(row), lengths, key)
+            for lang in (0, 1, 2):
+                self.assertTrue(row[lang], (key, lang))
+
+
 class TestTkFree(unittest.TestCase):
     def test_provider_import_without_tk(self):
         code = ('import sys; import ax25.ax25_ports.mcast.stat_provider; '
