@@ -19,6 +19,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'db_cfg', 'db_maint_cfg',   # database access and nightly job (CONFIG>PRP-2)
     'routing',          # node, links, L3/L4 rights (L17)
     'stat_cfgs',        # own calls, CLI type, texts, passwords (L17)
+    'ft_cfg',           # file transfer: reception rule, rx_dir, shared file area (KOORDINATION>CONFIG-32)
 ))
 
 

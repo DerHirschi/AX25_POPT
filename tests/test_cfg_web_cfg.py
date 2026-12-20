@@ -197,10 +197,11 @@ class WebSchemaTest(unittest.TestCase):
     def test_web_and_security_local_only(self):
         # KOORDINATION>CONFIG-31: the central list the remote admin (PRP SET_CONFIG) checks
         for path in ('web', 'web.sys.allow_plain', 'web.bbs.host', ' web.bbs.enabled', 'security',
-                     'security.enabled', 'security.trusted_proxies'):
+                     'security.enabled', 'security.trusted_proxies', 'ft_cfg', 'ft_cfg.rx_dir',
+                     'ft_cfg.rx_enabled'):
             with self.subTest(path=path):
                 self.assertTrue(remote_write_refused(path))
-        for path in ('mh_cfg', 'mcast_cfg.mcast_welcome_cooldown', 'webx', 'security_x.a', ''):
+        for path in ('mh_cfg', 'mcast_cfg.mcast_welcome_cooldown', 'webx', 'security_x.a', 'ft_cfgs', ''):
             with self.subTest(path=path):
                 self.assertEqual(remote_write_refused(path), '')
         for entry in ENTRIES:
