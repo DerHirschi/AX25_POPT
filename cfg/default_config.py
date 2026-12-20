@@ -147,6 +147,7 @@ def getNew_BBS_FWD_cfg():
         t_o_dead_conn   = 5,        # Timeout Minutes,
         t_o_next_conn   = 5,        # Timeout Minutes,
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
+        fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD

@@ -244,10 +244,23 @@ class TestBoxLogin(unittest.TestCase):
     def test_forward_partner_is_not_asked(self):
         c, sent = self.box(call='MD7BOX', entries={'MD7BOX': ent()})
         bbs = c._port_handler.get_bbs.return_value
-        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {'MD7BOX': {}}}
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST',
+                                        'fwd_bbs_cfg': {'MD7BOX': {'dest_call': 'MD7BOX', 'port_id': 0}}}
         bbs.features_flag = ['F', 'M', 'H']
+        c._connection.circuit = None
         c._s0()
         self.assertNotIn('MD1BBS>', self.out(sent))
+
+    def test_other_ssid_of_a_partner_is_asked(self):
+        """ Rights review L7: only the exact partner call skips the login. """
+        c, sent = self.box(call='MD7BOX-5', entries={'MD7BOX': ent()})
+        bbs = c._port_handler.get_bbs.return_value
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST',
+                                        'fwd_bbs_cfg': {'MD7BOX': {'dest_call': 'MD7BOX', 'port_id': 0}}}
+        c._connection.circuit = None
+        with self.assertLogs('PoPT', level='WARNING'):
+            c._s0()
+        self.assertEqual(c.state_index, 15)
 
 
 class TestAlterNotLogged(unittest.TestCase):
