@@ -413,6 +413,90 @@ _DE_EN_NL = {
     'wz_res_bw_off': ('Die Bake ist ausgeschaltet. Einschalten: Einstellungen › Baken.',
                       'The beacon is switched off. To switch it on: Settings › Beacons.',
                       'Het baken is uitgeschakeld. Inschakelen: Instellingen › Bakens.'),
+    # ------------------------------------------------------------ S9 setup check / assistants
+    'wz_sc_menu': ('Einrichtung & Assistenten …', 'Setup & assistants …', 'Instelling & assistenten …'),
+    'wz_sc_title': ('Einrichtung & Assistenten', 'Setup & assistants', 'Instelling & assistenten'),
+    'wz_sc_help': ('Hier startest du die Assistenten. Darunter prüft PoPT deine Einrichtung auf Lücken und Risiken – '
+                   'es wird nichts geändert und nichts gesendet.',
+                   'Start the assistants here. Below, PoPT checks your setup for gaps and risks – nothing is changed '
+                   'and nothing is sent.',
+                   'Hier start je de assistenten. Daaronder controleert PoPT je instelling op gaten en risico\'s – '
+                   'er wordt niets gewijzigd en niets verzonden.'),
+    'wz_sc_assistants': ('Assistenten', 'Assistants', 'Assistenten'),
+    'wz_sc_port_help': ('TNC, Soundkarten-Modem, AXIP, Telnet oder Linux-AX.25 anschließen',
+                        'Connect a TNC, sound card modem, AXIP, Telnet or Linux AX.25',
+                        'TNC, geluidskaartmodem, AXIP, Telnet of Linux-AX.25 aansluiten'),
+    'wz_sc_beacon_help': ('Eine Text-Bake anlegen (ausgeschaltet, bis du sie einschaltest)',
+                          'Create a text beacon (switched off until you switch it on)',
+                          'Een tekstbaken aanmaken (uit tot je het inschakelt)'),
+    'wz_sc_check': ('Prüfung der Einrichtung', 'Setup check', 'Controle van de instelling'),
+    'wz_sc_again': ('↻ Neu prüfen', '↻ Check again', '↻ Opnieuw controleren'),
+    'wz_sc_all_ok': ('Alles in Ordnung – nichts gefunden.', 'All fine – nothing found.', 'Alles in orde – niets gevonden.'),
+    'wz_sc_summary': ('{} Fehler, {} Warnungen, {} Hinweise', '{} errors, {} warnings, {} notes',
+                      '{} fouten, {} waarschuwingen, {} opmerkingen'),
+    'wz_sc_fix_port': ('Port-Assistent', 'Port assistant', 'Poort-assistent'),
+    'wz_sc_fix_beacon': ('Baken-Assistent', 'Beacon assistant', 'Baken-assistent'),
+    'wz_sc_fix_settings': ('Einstellungen', 'Settings', 'Instellingen'),
+    'wz_ck_no_station': ('Es gibt keine eigene Station (Rufzeichen). Ohne Station kann PoPT nicht verbinden.',
+                         'There is no own station (call). Without a station PoPT cannot connect.',
+                         'Er is geen eigen station (roepnaam). Zonder station kan PoPT niet verbinden.'),
+    'wz_ck_no_port': ('Es gibt keinen Port – PoPT hat keine Verbindung nach außen.',
+                      'There is no port – PoPT has no connection to the outside.',
+                      'Er is geen poort – PoPT heeft geen verbinding naar buiten.'),
+    'wz_ck_station_no_port': ('Station {} hängt an keinem Port und ist darum nicht erreichbar.',
+                              'Station {} is on no port and therefore cannot be reached.',
+                              'Station {} hangt aan geen enkele poort en is daarom niet bereikbaar.'),
+    'wz_ck_port_no_station': ('Port {} „{}“ hat keine Station – niemand kann über ihn verbinden.',
+                              'Port {} "{}" has no station – nobody can connect through it.',
+                              'Poort {} "{}" heeft geen station – niemand kan erover verbinden.'),
+    'wz_ck_port_unknown_call': ('Port {} „{}“ nennt Station {}, die es nicht (mehr) gibt.',
+                                'Port {} "{}" names station {}, which does not exist (any more).',
+                                'Poort {} "{}" noemt station {}, die niet (meer) bestaat.'),
+    'wz_ck_port_clash': ('Port {} und Port {} nutzen dasselbe Gerät bzw. denselben Netz-Port – einer von beiden '
+                         'startet nicht.',
+                         'Port {} and port {} use the same device or network port – one of them does not start.',
+                         'Poort {} en poort {} gebruiken hetzelfde apparaat of dezelfde netwerkpoort – een van beide '
+                         'start niet.'),
+    'wz_ck_telnet_no_node': ('Telnet-Port {} „{}“ hat keine Node-Station – Anmeldungen gehen ins Leere.',
+                             'Telnet port {} "{}" has no node station – logins go nowhere.',
+                             'Telnet-poort {} "{}" heeft geen node-station – aanmeldingen lopen nergens heen.'),
+    'wz_ck_telnet_open_guest': ('Telnet-Port {} „{}“ ist von anderen Rechnern erreichbar und lässt Gäste ohne '
+                                'Passwort herein.',
+                                'Telnet port {} "{}" can be reached from other computers and lets guests in '
+                                'without a password.',
+                                'Telnet-poort {} "{}" is bereikbaar vanaf andere computers en laat gasten zonder '
+                                'wachtwoord binnen.'),
+    'wz_ck_telnet_open': ('Telnet-Port {} „{}“ ist von anderen Rechnern erreichbar – vergib Passwörter in der '
+                          'Benutzer-Datenbank.',
+                          'Telnet port {} "{}" can be reached from other computers – set passwords in the user '
+                          'database.',
+                          'Telnet-poort {} "{}" is bereikbaar vanaf andere computers – stel wachtwoorden in in de '
+                          'gebruikersdatabase.'),
+    'wz_ck_beacon_call': ('Bake {} > {} (Port {}): der Absender ist keine eigene Station.',
+                          'Beacon {} > {} (port {}): the sender is not an own station.',
+                          'Baken {} > {} (poort {}): de afzender is geen eigen station.'),
+    'wz_ck_beacon_port': ('Bake {} > {}: Port {} gibt es nicht.', 'Beacon {} > {}: port {} does not exist.',
+                          'Baken {} > {}: poort {} bestaat niet.'),
+    'wz_ck_beacon_often': ('Bake {} > {} (Port {}) sendet alle {} Minuten – bitte nicht öfter als alle 10 Minuten.',
+                           'Beacon {} > {} (port {}) transmits every {} minutes – please not more often than every '
+                           '10 minutes.',
+                           'Baken {} > {} (poort {}) zendt elke {} minuten – graag niet vaker dan elke 10 minuten.'),
+    'wz_ck_beacon_empty': ('Bake {} > {} (Port {}) ist eingeschaltet, hat aber keinen Text.',
+                           'Beacon {} > {} (port {}) is switched on but has no text.',
+                           'Baken {} > {} (poort {}) is ingeschakeld maar heeft geen tekst.'),
+    'wz_ck_beacon_switch_off': ('Baken sind eingeschaltet, aber global abgeschaltet (Hauptfenster) – sie senden nicht.',
+                                'Beacons are switched on but switched off globally (main window) – they do not '
+                                'transmit.',
+                                'Bakens zijn ingeschakeld maar globaal uitgeschakeld (hoofdvenster) – ze zenden niet.'),
+    'wz_ck_no_locator': ('Kein Locator eingetragen – Entfernungen und Karte bleiben leer.',
+                         'No locator set – distances and the map stay empty.',
+                         'Geen locator ingesteld – afstanden en kaart blijven leeg.'),
+    'wz_ck_bad_locator': ('Locator „{}“ ist ungültig oder zu kurz (6 Zeichen, z. B. JO62QM).',
+                          'Locator "{}" is invalid or too short (6 characters, e.g. JO62QM).',
+                          'Locator "{}" is ongeldig of te kort (6 tekens, bijv. JO62QM).'),
+    'wz_ck_igate_rf': ('APRS-I-Gate sendet Pakete aus dem Internet auf Funk (IS→RF). Prüfe, ob du das willst.',
+                       'The APRS I-Gate sends packets from the internet on air (IS→RF). Check that you want this.',
+                       'De APRS-I-Gate zendt pakketten van internet via de radio (IS→RF). Controleer of je dat wilt.'),
 }
 
 

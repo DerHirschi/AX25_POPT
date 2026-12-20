@@ -230,7 +230,8 @@ class TestApply(unittest.TestCase):
     def test_texts_exist(self):
         from cfg.string_tab_wizard import STR_TABLE_WIZARD
         import re
-        src = open(beacon_wizard.__file__, encoding='utf-8').read()
+        with open(beacon_wizard.__file__, encoding='utf-8') as fh:
+            src = fh.read()
         for key in sorted(set(re.findall(r"'(wz_[a-z0-9_]+)'", src))):
             if key == 'wz_bw_min_':
                 continue

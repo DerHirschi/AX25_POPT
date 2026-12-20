@@ -42,6 +42,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Beacon wizard: {ex!r}', exc_info=True)
 
+    def _open_setup_center(self):
+        """ Settings > Setup & assistants (DEV-Wizard S9): assistants + setup check. """
+        try:
+            from gui.wizard.center_app import open_setup_center
+            open_setup_center(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Setup center: {ex!r}', exc_info=True)
+
     # ===================================
     # Main Menu Bar
     def init_menubar(self):
@@ -165,6 +173,9 @@ class GuiUtilities:
 
         MenuSettings.add_command(label=self._getTabStr('settings'),
                                  command=lambda: self._toplevelMng.open_settings_window('all_sett'),
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_sc_menu'),
+                                 command=self._open_setup_center,
                                  underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_pw_menu'),
                                  command=self._open_port_wizard,
