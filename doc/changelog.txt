@@ -473,6 +473,9 @@ Fixes:
     (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
   - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
     ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
+- DIDADIT-Empfang: Am Ende einer Übertragung laufen das Entpacken und die MD5-Prüfung jetzt im Hintergrund.
+  Große Dateien halten so den Funkverkehr auf dem Port nicht mehr an. Wird die Übertragung währenddessen
+  abgebrochen, stoppt die Prüfung sofort.
 - YAPP-Server: Ein YAPP-Terminal kann eine Datei aus dem Dateibereich direkt anfordern (YAPP „Receive Init“
   mit dem Pfad ab der Wurzel), ohne FS-Befehle. PoPT schickt die Datei per YAPP oder antwortet mit einer
   Absage samt Grund. Es gelten dieselben Regeln wie bei FS YGET: CLI-Recht FS (Gäste nicht), Größe, Dateien je

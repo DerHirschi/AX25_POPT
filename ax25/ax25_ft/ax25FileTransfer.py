@@ -1690,6 +1690,12 @@ class YappCMODE(YappMODE):
 
 
 _CHUNK = 64 * 1024
+CHECK_WAIT_S = 0.05     # DIDADIT RX: wait this long for the check in the port thread, then go on (CHECK state)
+CHECK_STOP_S = 5.0      # abort while checking: wait at most this long for the worker to stop
+
+
+class _CheckCancelled(Exception):
+    pass
 
 
 def _engine_stop(engine):
@@ -1885,11 +1891,73 @@ class DidaditMODE(DefaultMODE):
             else self.file.received
         return True
 
-    def rx_finish(self, info: dict, compressed: bool) -> str:
-        """ all bytes there: unpack (gzip), check the MD5 of the file, rename. In pieces: constant RAM. """
+    def rx_finish(self, info: dict, compressed: bool):
+        """
+        all bytes there: unpack (gzip) and check the MD5 in a worker thread (large files must not hold the
+        port thread), in pieces with constant RAM. '' = stored, text = error, None = still checking: the engine
+        calls rx_finish_poll() each tick. A small file is usually done within CHECK_WAIT_S.
+        """
+        if self.file is None:
+            return 'no file'
+        self._check_stop = threading.Event()
+        self._check_result = None
+        rx_file = self.file
+
+        def work():
+            try:
+                res = self._rx_check(rx_file, info, compressed)
+            except _CheckCancelled:
+                res = 'cancelled'
+            except Exception as ex:          # never let the worker die silently
+                logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: check of the file failed: {ex!r}",
+                               exc_info=True)
+                res = 'internal error'
+            self._check_result = res
+        self._check_thread = threading.Thread(target=work, name='ft-didadit-check', daemon=True)
+        self._check_thread.start()
+        self._check_thread.join(CHECK_WAIT_S)
+        return self.rx_finish_poll()
+
+    def rx_finish_poll(self):
+        """ result of the check (see rx_finish); the rename happens here, in the port thread """
+        thread = getattr(self, '_check_thread', None)
+        if thread is None:
+            return 'no check running'
+        if thread.is_alive():
+            self.ft_root._activity()        # checking is progress (activity timeout)
+            return None
+        self._check_thread = None
+        problem = self._check_result
         rx_file = self.file
         if rx_file is None:
             return 'no file'
+        if problem:
+            if hasattr(rx_file, 'forget'):
+                rx_file.forget()            # never continue a damaged partial file
+            return problem
+        self.finish_file()
+        return '' if rx_file.done else 'cannot store the file'
+
+    def _stop_check(self):
+        """ abort/close while the worker checks: stop it (between two pieces) before the file is touched """
+        thread = getattr(self, '_check_thread', None)
+        if thread is None:
+            return
+        self._check_stop.set()
+        thread.join(CHECK_STOP_S)
+        if thread.is_alive():
+            logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: check of the file does not stop")
+        self._check_thread = None
+        if self.file is not None and hasattr(self.file, 'forget'):
+            self.file.forget()              # half unpacked: never continue this partial file
+
+    def _check_point(self):
+        stop = getattr(self, '_check_stop', None)
+        if stop is not None and stop.is_set():
+            raise _CheckCancelled()
+
+    def _rx_check(self, rx_file, info: dict, compressed: bool) -> str:
+        """ worker thread: '' = the partial file holds the file (unpacked), else the problem """
         try:
             if compressed:
                 problem, md5 = self._gunzip_part(rx_file, info['size'])
@@ -1899,12 +1967,11 @@ class DidaditMODE(DefaultMODE):
             problem, md5 = f"cannot read the partial file: {e}", ''
         if not problem and md5 != info['md5']:
             problem = 'MD5 of the received file differs'
-        if problem:
-            if hasattr(rx_file, 'forget'):
-                rx_file.forget()        # never continue a damaged partial file
-            return problem
-        self.finish_file()
-        return '' if rx_file.done else 'cannot store the file'
+        return problem
+
+    def close_file(self):
+        self._stop_check()
+        super().close_file()
 
     def _open_part(self):
         """ the partial file for reading (our own file; no links) """
@@ -1916,6 +1983,7 @@ class DidaditMODE(DefaultMODE):
         md5 = hashlib.md5()
         with self._open_part() as fh:
             for chunk in iter(lambda: fh.read(_CHUNK), b''):
+                self._check_point()
                 md5.update(chunk)
         return md5.hexdigest()
 
@@ -1934,6 +2002,7 @@ class DidaditMODE(DefaultMODE):
                 tempfile.TemporaryFile(dir=os.path.dirname(rx_file.part_path)) as tmp:
             try:
                 for chunk in iter(lambda: src.read(_CHUNK), b''):
+                    self._check_point()
                     while chunk:
                         out = unpack.decompress(chunk, _CHUNK)
                         total += len(out)
@@ -1960,12 +2029,14 @@ class DidaditMODE(DefaultMODE):
             fh.seek(0)
             fh.truncate(0)
             for chunk in iter(lambda: tmp.read(_CHUNK), b''):
+                self._check_point()
                 fh.write(chunk)
             fh.flush()
             rx_file.received = total
         return '', md5.hexdigest()
 
     def rx_close(self, contiguous: int):
+        self._stop_check()
         if self.file is not None and hasattr(self.file, 'truncate_to'):
             self.file.truncate_to(contiguous)
         self.drop_unused_resume()

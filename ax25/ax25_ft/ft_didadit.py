@@ -18,7 +18,9 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
     host.rx_open(info: dict, compressed: bool) -> (reason, offset, part_md5)
                                         reason '' = open; offset > 0 = continued (part_md5: hex of those bytes)
     host.rx_write_at(offset, data) -> bool
-    host.rx_finish(info: dict, compressed: bool) -> str      '' = stored, else error text (MD5, unpack)
+    host.rx_finish(info: dict, compressed: bool) -> str      '' = stored, else error text (MD5, unpack);
+                                        None = still checking (worker thread): state CHECK, the engine asks
+    host.rx_finish_poll() -> str/None   once per tick until it is not None (same meaning as rx_finish)
     host.rx_close(contiguous: int)      stop: the partial file keeps its first <contiguous> bytes
 """
 import bisect
@@ -408,6 +410,12 @@ class DidaditEngine:
         if self.tx and self.state == 'SEND':
             self._send_data()
             return
+        if self.tx is False and self.state == 'CHECK':
+            self._touch()               # we are busy (MD5/unpack), not the peer: no timeout
+            problem = self.host.rx_finish_poll()
+            if problem is not None:
+                self._fin_result(problem)
+            return
         if self.timeout_s and self._idle > self.timeout_s:
             self._on_timeout()
 
@@ -561,6 +569,8 @@ class DidaditEngine:
             self._on_data(md5, data)
         elif st == 'RECV' and typ == FIN:
             self._on_fin()
+        elif st == 'CHECK' and typ in (FIN, DATA):
+            pass                        # FIN repeated by the sender while we check: FIN-ACK follows
         else:
             self._unexpected(typ)
 
@@ -653,6 +663,12 @@ class DidaditEngine:
             self._send_block(REQ, pack_req(missing[:MAX_REQ]), awaited=True)
             return
         problem = self.host.rx_finish(self.info, self.compressed)
+        if problem is None:
+            self.state = 'CHECK'        # MD5/unpack in a worker thread (not in the port thread)
+            return
+        self._fin_result(problem)
+
+    def _fin_result(self, problem: str):
         if problem:
             logger.warning(f"{self._tag()} DIDADIT: {problem}, file not stored")
             self._err(102, 'MD5 validation error')
