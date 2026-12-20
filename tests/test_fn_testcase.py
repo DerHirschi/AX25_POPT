@@ -35,7 +35,7 @@ class TestMonkeyPatch(unittest.TestCase):
 
     def test_string_target(self):
         mp = MonkeyPatch()
-        mp.setattr('tests.test_fn_testcase._C.x', 9)
+        mp.setattr(__name__ + '._C.x', 9)    # module name depends on how the suite is started
         self.assertEqual(_C.x, 9)
         mp.undo()
         self.assertEqual(_C.x, 1)
