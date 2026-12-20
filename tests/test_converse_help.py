@@ -110,6 +110,19 @@ class EngineTest(unittest.TestCase):
         lc.bridge_logout('h1')
         self.assertNotIn('h1', lc._langs)
 
+    def test_language_of_the_user_db(self):
+        from cli.LocalConverse import LocalConverse
+        from test_converse_local import make_conv_cli, text
+        lc = LocalConverse(None, hostname='md1nod')
+        de, _conn, sent_de = make_conv_cli(lc, 1, 'MD1AAA', lang=0)
+        en, _conn, sent_en = make_conv_cli(lc, 2, 'MD2BBB')            # no language: English
+        sent_de.clear()
+        sent_en.clear()
+        de.cli_exec(b'/help join\r')
+        en.cli_exec(b'/help join\r')
+        self.assertIn('Kanal betreten', text(sent_de))
+        self.assertIn('join or switch a channel', text(sent_en))
+
     def test_built_in_list_without_provider(self):
         engine = ConverseEngine(hostname='md1nod')
         got = self._login(engine, 'u', 'MD1AAA')

@@ -31,7 +31,7 @@ def make_conn(ch_index, call):
     return conn, sent
 
 
-def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None, sys_login=False):
+def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None, sys_login=False, lang=None):
     """ConverseCLI on a real LocalConverse. Returns (cli, conn, sent).
     sys_login: the station is logged in with SYS (BaycomLoginServer.is_auth)."""
     conn, sent = make_conn(ch_index, call)
@@ -39,6 +39,8 @@ def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None, sys_login=F
     handler.get_loConverse.return_value = lc
     handler.get_routing_engine.return_value = None
     handler.userDB.get_entry.return_value = SimpleNamespace(Name=user_name) if user_name else None
+    if lang is not None:
+        conn.user_db_ent.Language = lang         # language of the User-DB (cliMain.cli_lang)
     with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
             patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
                   new_callable=PropertyMock, return_value=sys_login):
