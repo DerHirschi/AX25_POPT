@@ -42,6 +42,7 @@ STATE_FULL = 'full'
 STATE_OFF = 'off'
 WEB_STATES = (STATE_PENDING, STATE_LIMITED, STATE_FULL, STATE_OFF)
 LOGIN_STATES = (STATE_LIMITED, STATE_FULL)
+WRITABLE_FIELDS = frozenset(('web_pw_hash', 'web_state', 'web_pw_set'))
 
 _DUMMY_SALT = b'PoPT-web-dummy-salt'
 _BASE_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$')
@@ -188,7 +189,7 @@ class Account:
 
 
 class UserDBAccounts:
-    """ Accounts from the user DB (read only here). Field names agreed with DEV-UserDB
+    """ Accounts from the user DB; writes only the web fields (W2, register.py). Field names agreed with DEV-UserDB
     (USERDB>WEB-1/-2: web_pw_hash, web_state, gui_role). Blocked: UserDB.rights_manager.is_blocked
     (feature/userdb@48044140); until that is merged the same check runs here. """
 
@@ -226,6 +227,69 @@ class UserDBAccounts:
                 return True
         return bool(getattr(entry, 'blocked', False))
 
+    def state(self, call: str):
+        """ -> (web_state as stored, blocked) or None if the call is not in the user DB. """
+        call = base_call(call)
+        if not call:
+            return None
+        try:
+            entry = self._db().get_entry(call, add_new=False)
+        except Exception:
+            return None
+        if not entry:
+            return None
+        return str(getattr(entry, 'web_state', '') or ''), self.is_blocked(call, entry)
+
+    def write(self, call: str, add_new: bool = False, **fields) -> bool:
+        """ Sets web fields of the user DB entry and saves (W2). Only the fields of the web account. """
+        call = base_call(call)
+        if not call or not fields or any(key not in WRITABLE_FIELDS for key in fields):
+            return False
+        db = self._db()
+        try:
+            lock = getattr(db, '_lock', None)
+            if lock is not None:
+                with lock:
+                    entry = db.get_entry(call, add_new=add_new)
+                    if not entry:
+                        return False
+                    for key, value in fields.items():
+                        setattr(entry, key, value)
+            else:
+                entry = db.get_entry(call, add_new=add_new)
+                if not entry:
+                    return False
+                for key, value in fields.items():
+                    setattr(entry, key, value)
+            db.save_data()
+        except Exception:
+            return False
+        return True
+
+    def list_accounts(self) -> list:
+        """ For the sysop (WEBUSER, GUI): every entry with a web account, sorted by call.
+        -> [{'call', 'state', 'pw_set', 'blocked'}]; never the hash. """
+        db = self._db()
+        lock = getattr(db, '_lock', None)
+        entries = getattr(db, 'db', None)
+        if not isinstance(entries, dict):
+            return []
+        if lock is not None:
+            with lock:
+                items = list(entries.items())
+        else:
+            items = list(entries.items())
+        ret = []
+        for key, entry in items:
+            state = str(getattr(entry, 'web_state', '') or '')
+            call = base_call(key)
+            if not state or not call or call != str(key).upper():
+                continue
+            ret.append({'call': call, 'state': state, 'pw_set': str(getattr(entry, 'web_pw_set', '') or ''),
+                        'blocked': self.is_blocked(call, entry)})
+        ret.sort(key=lambda x: x['call'])
+        return ret
+
     def lookup(self, call: str):
         call = base_call(call)
         if not call:
@@ -254,6 +318,7 @@ class WebAuth:
         self.security = security
         self.backoff = LoginBackoff(clock=clock)
         self._slots = threading.BoundedSemaphore(max_parallel)
+        self.slots = self._slots        # shared with the registration (register.py): one PBKDF2 budget
         self._wait_slot = float(wait_slot)
         self._attempts = {}
         self._lock = threading.Lock()

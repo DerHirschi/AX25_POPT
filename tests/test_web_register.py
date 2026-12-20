@@ -1,0 +1,430 @@
+""" DEV-Web W2a: BBS-Web account by radio confirmation (web/register.py), password change, HTTP routes. """
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+
+import http.client
+import json
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import web.auth
+from web import register
+from web.api_bbs import install_bbs_api
+from web.auth import Account, STATE_FULL, STATE_LIMITED, STATE_OFF, UserDBAccounts, verify_web_password
+from web.register import (CODE_ALPHABET, CODE_LEN, CODE_TTL, CONF_EXPIRED, CONF_LOCKED, CONF_LOGIN, CONF_NO,
+                          CONF_OFF, CONF_OK, MAX_CODE_TRIES, REG_BAD_CALL, REG_OFF, REG_OK, REG_OWNER, REG_WAIT,
+                          START_FREE, Registrations, box_text, box_web, clean_code, confirm_code)
+from web.server import WebListener
+from tests.test_web_server import FakeSec, LOCAL, make_hook
+
+PW = 'korrekt-pferd-42'
+PW2 = 'neues-pferd-4711'
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1800000000.0
+
+    def __call__(self):
+        return self.t
+
+
+class MemAccounts:
+    """ The user DB as far as the web account goes. """
+
+    def __init__(self, **entries):
+        self.entries = entries          # call -> dict(web_state, web_pw_hash, blocked)
+        self.writes = []
+
+    def lookup(self, call):
+        e = self.entries.get(call)
+        if e is None:
+            return None
+        return Account(call, e.get('web_pw_hash') or '', e.get('web_state') or STATE_OFF, e.get('blocked', False))
+
+    def state(self, call):
+        e = self.entries.get(call)
+        return None if e is None else (e.get('web_state', ''), e.get('blocked', False))
+
+    def write(self, call, add_new=False, **fields):
+        if call not in self.entries:
+            if not add_new:
+                return False
+            self.entries[call] = {}
+        self.entries[call].update(fields)
+        self.writes.append((call, fields))
+        return True
+
+
+class Sec:
+    def __init__(self):
+        self.audits = []
+        self.fails = []
+
+    def audit(self, action, call='', ip='', **detail):
+        self.audits.append((action, call, detail))
+
+    def login_fail(self, ip, call, reason='', attempt=0):
+        self.fails.append((ip, call, reason))
+
+    def actions(self):
+        return [a[0] for a in self.audits]
+
+
+def fast_hash():
+    """ PBKDF2 with few iterations: the tests check the flow, test_web_auth checks the cost. """
+    return mock.patch.object(web.auth, 'WEB_ITERATIONS', 1000)
+
+
+class TestCode(unittest.TestCase):
+    def test_alphabet(self):
+        for ch in '0O1IL2Z5S8B6GQ':
+            self.assertNotIn(ch, CODE_ALPHABET)
+        code = register.new_code()
+        self.assertEqual(len(code), CODE_LEN)
+        self.assertTrue(all(c in CODE_ALPHABET for c in code))
+
+    def test_clean_code(self):
+        self.assertEqual(clean_code(' acde-fhjk '), 'ACDEFHJK')
+        self.assertEqual(clean_code('ACDEFHJ0'), '')        # 0 never in a code
+        self.assertEqual(clean_code('ACDE'), '')
+        self.assertEqual(clean_code(None), '')
+        self.assertEqual(clean_code('A' * 100), '')
+
+
+class TestRegistrations(unittest.TestCase):
+    def setUp(self):
+        p = fast_hash()
+        p.start()
+        self.addCleanup(p.stop)
+        self.clock = Clock()
+        self.sec = Sec()
+        self.acc = MemAccounts(MD1ABC={'web_state': ''}, MD2XYZ={'web_state': STATE_FULL, 'web_pw_hash': 'x'},
+                               MD3BAD={'web_state': '', 'blocked': True}, MD4OFF={'web_state': STATE_OFF})
+        self.notes = []
+        self.changed = []
+        self.reg = Registrations(self.acc, self.sec, notify=lambda c, e, i: self.notes.append((c, e, i)),
+                                 on_change=self.changed.append, clock=self.clock)
+
+    def start(self, call='MD1ABC', pw=PW, ip='192.0.2.10'):
+        result, key, code, valid = self.reg.start(call, pw, True, ip)
+        self.assertEqual(result, REG_OK, key)
+        self.assertEqual(valid, int(CODE_TTL))
+        return code
+
+    def test_confirm_new_account_limited(self):
+        code = self.start()
+        self.assertTrue(self.reg.is_open('MD1ABC'))
+        self.assertEqual(self.acc.writes, [])                       # nothing in the user DB before the radio
+        self.assertEqual(self.reg.confirm('md1abc-7', code.lower(), channel='port 1'), CONF_OK)   # SSID, case
+        entry = self.acc.entries['MD1ABC']
+        self.assertEqual(entry['web_state'], STATE_LIMITED)
+        self.assertTrue(verify_web_password(PW, entry['web_pw_hash']))
+        self.assertNotIn(PW, json.dumps(self.acc.writes))
+        self.assertEqual(self.notes[0][:2], ('MD1ABC', 'web_activated'))
+        self.assertEqual(self.changed, ['MD1ABC'])
+        self.assertIn(('web_confirm', 'MD1ABC', {'new': True, 'state': STATE_LIMITED, 'via': 'port 1'}),
+                      self.sec.audits)
+        self.assertFalse(self.reg.is_open('MD1ABC'))
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)        # used once
+
+    def test_without_approval_full(self):
+        self.reg.approve = False
+        self.assertEqual(self.reg.confirm('MD1ABC', self.start()), CONF_OK)
+        self.assertEqual(self.acc.entries['MD1ABC']['web_state'], STATE_FULL)
+
+    def test_unknown_call_gets_entry(self):
+        self.assertEqual(self.reg.confirm('MD5NEW', self.start('MD5NEW')), CONF_OK)
+        self.assertEqual(self.acc.entries['MD5NEW']['web_state'], STATE_LIMITED)
+
+    def test_forgotten_password_keeps_state(self):
+        self.assertEqual(self.reg.confirm('MD2XYZ', self.start('MD2XYZ', PW2)), CONF_OK)
+        self.assertEqual(self.acc.entries['MD2XYZ']['web_state'], STATE_FULL)
+        self.assertTrue(verify_web_password(PW2, self.acc.entries['MD2XYZ']['web_pw_hash']))
+        self.assertEqual(self.notes[0][:2], ('MD2XYZ', 'web_pw_reset'))
+
+    def test_code_of_other_call_refused_and_dropped(self):
+        code = self.start('MD1ABC')
+        self.assertEqual(self.reg.confirm('MD2XYZ', code), CONF_NO)
+        self.assertFalse(self.reg.is_open('MD1ABC'))                # the code leaked: gone
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)
+        fail = [a for a in self.sec.audits if a[0] == 'web_confirm_fail'][0]
+        self.assertEqual(fail[2]['why'], 'code_of_other_call')
+        self.assertEqual(self.acc.writes, [])
+
+    def test_expired(self):
+        code = self.start()
+        self.clock.t += CODE_TTL + 1
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_EXPIRED)
+        self.assertEqual(self.acc.writes, [])
+
+    def test_wrong_codes_drop_registration(self):
+        code = self.start()
+        wrong = 'A' * CODE_LEN if code != 'A' * CODE_LEN else 'C' * CODE_LEN
+        for _ in range(MAX_CODE_TRIES):
+            self.assertEqual(self.reg.confirm('MD1ABC', wrong), CONF_NO)
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)
+        self.assertEqual(self.acc.writes, [])
+
+    def test_blocked_and_off_never_confirmed(self):
+        for call in ('MD3BAD', 'MD4OFF'):
+            self.assertEqual(self.reg.confirm(call, self.start(call)), CONF_LOCKED, call)
+        self.assertEqual(self.acc.writes, [])
+        self.assertEqual(self.notes, [])
+
+    def test_bbs_password_needs_login(self):
+        code = self.start()
+        self.assertEqual(self.reg.confirm('MD1ABC', code, login_required=True, logged_in=False), CONF_LOGIN)
+        self.assertEqual(self.reg.confirm('MD1ABC', code, login_required=True, logged_in=True), CONF_OK)
+
+    def test_new_registration_replaces_old(self):
+        old = self.start()
+        new = self.start(pw=PW2)
+        if old != new:
+            self.assertEqual(self.reg.confirm('MD1ABC', old), CONF_NO)
+        self.assertEqual(self.reg.confirm('MD1ABC', new), CONF_OK)
+        self.assertTrue(verify_web_password(PW2, self.acc.entries['MD1ABC']['web_pw_hash']))
+
+    def test_start_refusals(self):
+        self.assertEqual(self.reg.start('nocall', PW, True, '192.0.2.1')[0], REG_BAD_CALL)
+        self.assertEqual(self.reg.start('MD1ABC', PW, False, '192.0.2.1')[0], REG_OWNER)
+        self.assertEqual(self.reg.start('MD1ABC', PW, 'yes', '192.0.2.1')[0], REG_OWNER)
+        self.assertEqual(self.reg.start('MD1ABC', 'kurz', True, '192.0.2.1')[0], 'web_pw_short')
+        self.assertEqual(self.reg.start('MD1ABC', 'xx-md1abc-xx', True, '192.0.2.1')[0], 'web_pw_call')
+        self.assertFalse(self.reg.is_open('MD1ABC'))
+        self.reg.enabled = False
+        self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.1')[0], REG_OFF)
+        self.assertEqual(self.reg.confirm('MD1ABC', 'ACDEFHJK'), CONF_OFF)
+
+    def test_starts_per_ip_limited(self):
+        for i in range(START_FREE):
+            self.start('MD1AB%d' % i, ip='192.0.2.20')
+        self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.20')[0], REG_WAIT)
+        self.assertEqual(self.sec.fails[-1], ('192.0.2.20', 'MD1ABC', 'register_wait'))
+        self.start('MD1ABC', ip='192.0.2.21')                       # other IP unaffected
+        self.clock.t += 61
+        self.start('MD1ABC', ip='192.0.2.20')
+
+    def test_change_password(self):
+        self.reg.confirm('MD1ABC', self.start())
+        self.changed.clear()
+        self.assertEqual(self.reg.change_password('MD1ABC', 'falsch-falsch', PW2, '192.0.2.5'), 'web_pw_old')
+        self.assertEqual(self.sec.fails[-1], ('192.0.2.5', 'MD1ABC', 'pw_change_old'))
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, 'kurz', '192.0.2.5'), 'web_pw_short')
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5'), '')
+        self.assertTrue(verify_web_password(PW2, self.acc.entries['MD1ABC']['web_pw_hash']))
+        self.assertEqual(self.changed, ['MD1ABC'])
+        self.assertIn('web_pw_change', self.sec.actions())
+        self.assertEqual(self.notes[-1][:2], ('MD1ABC', 'web_pw_changed'))
+
+    def test_change_password_needs_login_state(self):
+        self.reg.confirm('MD1ABC', self.start())
+        self.acc.entries['MD1ABC']['web_state'] = STATE_OFF
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5'), 'web_pw_old')
+
+    def test_sysop_state_and_reset(self):
+        self.reg.confirm('MD1ABC', self.start())
+        self.changed.clear()
+        self.assertTrue(self.reg.sysop_set_state('MD1ABC', STATE_FULL, by='MD9SYS'))
+        self.assertEqual(self.acc.entries['MD1ABC']['web_state'], STATE_FULL)
+        self.assertEqual(self.changed, [])                         # approving keeps the sessions
+        self.assertTrue(self.reg.sysop_set_state('MD1ABC', STATE_OFF))
+        self.assertEqual(self.changed, ['MD1ABC'])
+        self.assertFalse(self.reg.sysop_set_state('MD1ABC', 'admin'))
+        self.assertFalse(self.reg.sysop_set_state('MD7NIX', STATE_FULL))
+        self.assertFalse(self.reg.sysop_set_state('MD3BAD', STATE_FULL))     # no web account
+        self.assertTrue(self.reg.sysop_reset('MD1ABC'))
+        self.assertEqual(self.acc.entries['MD1ABC']['web_state'], '')
+        self.assertIsNone(self.acc.entries['MD1ABC']['web_pw_hash'])
+        self.assertIn('web_sysop_reset', self.sec.actions())
+
+    def test_notify_failure_does_not_undo(self):
+        def broken(*_):
+            raise RuntimeError('BBS down')
+        self.reg.notify = broken
+        self.assertEqual(self.reg.confirm('MD1ABC', self.start()), CONF_OK)
+        self.assertEqual(self.acc.entries['MD1ABC']['web_state'], STATE_LIMITED)
+
+
+class TestBoxCommand(unittest.TestCase):
+    def setUp(self):
+        p = fast_hash()
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(register.set_active, None)
+
+    def test_box_web(self):
+        register.set_active(None)
+        self.assertEqual(box_web('MD1ABC', 'ACDEFHJK'), CONF_OFF)
+        self.assertEqual(box_web('MD1ABC', '  '), 'usage')
+        acc = MemAccounts(MD1ABC={'web_state': ''})
+        reg = Registrations(acc, Sec())
+        register.set_active(reg)
+        code = reg.start('MD1ABC', PW, True, '192.0.2.1')[2]
+        self.assertEqual(box_web('MD1ABC-3', ' ' + code + ' ', channel='port 0'), CONF_OK)
+
+    def test_confirm_code(self):
+        register.set_active(None)
+        self.assertEqual(confirm_code('MD1ABC', 'ACDEFHJK', lang='en'), (False, box_text(CONF_OFF, 'en')))
+        reg = Registrations(MemAccounts(MD1ABC={'web_state': ''}), Sec())
+        register.set_active(reg)
+        code = reg.start('MD1ABC', PW, True, '192.0.2.1')[2]
+        self.assertEqual(confirm_code('MD1ABC', code, login_required=True), (False, box_text(CONF_LOGIN)))
+        self.assertEqual(confirm_code('MD1ABC', code, login_required=True, logged_in=True), (True, box_text(CONF_OK)))
+        self.assertIn('WEBCODE', box_text('usage', 'de'))
+
+    def test_texts(self):
+        for lang in ('de', 'en', 'nl'):
+            for key in (CONF_OK, CONF_NO, CONF_EXPIRED, CONF_LOCKED, CONF_LOGIN, CONF_OFF, 'usage'):
+                self.assertTrue(box_text(key, lang))
+                box_text(key, lang).encode('ascii')         # goes over the radio: plain ASCII
+        self.assertEqual(box_text(CONF_OK, 'fr'), box_text(CONF_OK, 'en'))
+        self.assertEqual(box_text('???', 'de'), box_text(CONF_NO, 'de'))
+
+
+class FakeDB:
+    def __init__(self):
+        self._lock = threading.RLock()
+        self.entries = {'MD1ABC': SimpleNamespace(web_state='', web_pw_hash=None, gui_role='', Encoding='')}
+        self.saved = 0
+
+    def get_entry(self, call, add_new=True):
+        if call not in self.entries and add_new:
+            self.entries[call] = SimpleNamespace(web_state='', web_pw_hash=None, gui_role='', Encoding='')
+        return self.entries.get(call)
+
+    def save_data(self):
+        self.saved += 1
+
+
+class TestUserDBWrite(unittest.TestCase):
+    def test_write_only_web_fields(self):
+        db = FakeDB()
+        acc = UserDBAccounts(user_db=db, global_rights={'block_list': ['MD3BAD']})
+        self.assertEqual(acc.state('MD1ABC'), ('', False))
+        self.assertIsNone(acc.state('MD7NIX'))
+        self.assertTrue(acc.write('MD1ABC', web_state=STATE_LIMITED, web_pw_hash='h'))
+        self.assertEqual(db.entries['MD1ABC'].web_state, STATE_LIMITED)
+        self.assertEqual(db.saved, 1)
+        self.assertFalse(acc.write('MD1ABC', gui_role='admin'))         # never the role
+        self.assertFalse(acc.write('MD1ABC', web_state=STATE_FULL, rights='admin'))
+        self.assertEqual(db.entries['MD1ABC'].gui_role, '')
+        self.assertFalse(acc.write('MD7NIX', web_state=STATE_FULL))     # no new entry unless asked
+        self.assertTrue(acc.write('MD7NIX', add_new=True, web_state=STATE_LIMITED))
+        db.entries['MD3BAD'] = SimpleNamespace(web_state='')
+        self.assertEqual(acc.state('MD3BAD'), ('', True))
+
+
+class TestSysopLists(unittest.TestCase):
+    def test_list_accounts(self):
+        db = FakeDB()
+        db.db = db.entries
+        db.entries['MD1ABC'].web_state = STATE_LIMITED
+        db.entries['MD1ABC'].web_pw_set = '2026-12-20'
+        db.entries['MD1ABC'].web_pw_hash = 'secret-hash'
+        db.entries['MD2XYZ'] = SimpleNamespace(web_state='')
+        db.entries['MD3BAD'] = SimpleNamespace(web_state=STATE_FULL)
+        db.entries['MD1ABC-5'] = SimpleNamespace(web_state=STATE_FULL)      # SSID entries carry no account
+        acc = UserDBAccounts(user_db=db, global_rights={'block_list': ['MD3BAD']})
+        rows = acc.list_accounts()
+        self.assertEqual(rows, [{'call': 'MD1ABC', 'state': STATE_LIMITED, 'pw_set': '2026-12-20', 'blocked': False},
+                                {'call': 'MD3BAD', 'state': STATE_FULL, 'pw_set': '', 'blocked': True}])
+        self.assertNotIn('secret-hash', json.dumps(rows))
+
+    def test_list_open_without_code(self):
+        with fast_hash():
+            clock = Clock()
+            reg = Registrations(MemAccounts(), Sec(), clock=clock)
+            code = reg.start('MD1ABC', PW, True, '192.0.2.9')[2]
+            clock.t += 60 * 10
+            rows = reg.list_open()
+        self.assertEqual(rows, [{'call': 'MD1ABC', 'minutes': 20, 'ip': '192.0.2.9'}])
+        self.assertNotIn(code, json.dumps(rows))
+
+
+class TestRegisterHttp(unittest.TestCase):
+    def setUp(self):
+        p = fast_hash()
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(register.set_active, None)
+        self.sec = FakeSec()
+        self.acc = MemAccounts(MD1ABC={'web_state': ''})
+        self.listener = WebListener('bbs', {'enabled': True, 'host': LOCAL}, security=make_hook('bbs', self.sec))
+        self.listener.cfg['port'] = 0
+        self.notes = []
+        self.api = install_bbs_api(self.listener, self.acc, notify=lambda c, e, i: self.notes.append((c, e)))
+        self.assertEqual(self.listener.start(), '')
+        self.addCleanup(self.listener.stop)
+        self.host = f'127.0.0.1:{self.listener.address[1]}'
+        self.c = http.client.HTTPConnection(LOCAL, self.listener.address[1], timeout=5)
+        self.addCleanup(self.c.close)
+
+    def req(self, method, path, body=None, cookie='', csrf=''):
+        headers = {'Host': self.host}
+        if cookie:
+            headers['Cookie'] = cookie
+        if csrf:
+            headers['X-CSRF'] = csrf
+        self.c.request(method, path, body=json.dumps(body).encode() if body is not None else None, headers=headers)
+        r = self.c.getresponse()
+        raw = r.read()
+        return r.status, (json.loads(raw) if raw else None), r.getheader('Set-Cookie')
+
+    def anon(self):
+        _, data, set_cookie = self.req('GET', '/api/session')
+        return set_cookie.split(';')[0], data['csrf']
+
+    def login(self, pw=PW):
+        cookie, csrf = self.anon()
+        status, data, set_cookie = self.req('POST', '/api/login', {'call': 'MD1ABC', 'password': pw}, cookie, csrf)
+        return status, (set_cookie.split(';')[0] if set_cookie else ''), (data or {}).get('csrf', '')
+
+    def test_register_confirm_login(self):
+        cookie, csrf = self.anon()
+        self.assertEqual(self.req('POST', '/api/register', {'call': 'MD1ABC', 'password': PW, 'owner': True},
+                                  cookie)[0], 403)              # CSRF
+        status, data, _ = self.req('POST', '/api/register', {'call': 'MD1ABC', 'password': PW, 'owner': True},
+                                   cookie, csrf)
+        self.assertEqual(status, 200)
+        self.assertEqual(data['cmd'], 'WEBCODE ' + data['code'])
+        self.assertEqual(self.login()[0], 401)                  # not yet confirmed
+        self.assertEqual(box_web('MD1ABC', data['code']), CONF_OK)
+        status, user_cookie, _ = self.login()
+        self.assertEqual(status, 200)
+        self.assertEqual(self.req('GET', '/api/me', cookie=user_cookie)[1], {'user': 'MD1ABC', 'state': STATE_LIMITED})
+        self.assertEqual(self.notes, [('MD1ABC', 'web_activated')])
+
+    def test_register_errors(self):
+        cookie, csrf = self.anon()
+        status, data, _ = self.req('POST', '/api/register', {'call': 'MD1ABC', 'password': 'kurz', 'owner': True},
+                                   cookie, csrf)
+        self.assertEqual((status, data['key']), (400, 'web_pw_short'))
+        status, data, _ = self.req('POST', '/api/register', {'call': 'MD1ABC', 'password': PW}, cookie, csrf)
+        self.assertEqual((status, data['key']), (400, REG_OWNER))
+        self.api.registrations.enabled = False
+        self.assertEqual(self.req('POST', '/api/register', {'call': 'MD1ABC', 'password': PW, 'owner': True},
+                                  cookie, csrf)[0], 404)
+
+    def test_password_change_ends_other_sessions(self):
+        reg = self.api.registrations
+        box_web('MD1ABC', reg.start('MD1ABC', PW, True, '192.0.2.1')[2])
+        _, first, _ = self.login()
+        _, second, csrf2 = self.login()
+        status, data, set_cookie = self.req('POST', '/api/password', {'old': PW, 'new': PW2}, second, csrf2)
+        self.assertEqual(status, 200)
+        third = set_cookie.split(';')[0]
+        self.assertEqual(self.req('GET', '/api/me', cookie=first)[0], 401)     # other session ended
+        self.assertEqual(self.req('GET', '/api/me', cookie=second)[0], 401)    # old token replaced
+        self.assertEqual(self.req('GET', '/api/me', cookie=third)[0], 200)
+        self.assertEqual(self.login(PW)[0], 401)
+        self.assertEqual(self.login(PW2)[0], 200)
+
+    def test_password_change_needs_login(self):
+        cookie, csrf = self.anon()
+        self.assertEqual(self.req('POST', '/api/password', {'old': PW, 'new': PW2}, cookie, csrf)[0], 401)
+
+
+if __name__ == '__main__':
+    unittest.main()

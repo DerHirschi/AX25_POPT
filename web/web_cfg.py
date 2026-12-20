@@ -32,6 +32,9 @@ Per area:
     max_body        bytes of a request body
     idle_minutes    session idle timeout
     abs_hours       absolute session lifetime
+BBS-Web only (W2, PLAN_WEB §3.4):
+    reg_radio       accounts by radio confirmation (WEBCODE <code> in the BOX); off = only the sysop sets up accounts
+    reg_approve     new accounts stay 'limited' (read only) until the sysop approves them (Q5)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -41,7 +44,7 @@ import ipaddress
 AREAS = ('bbs', 'sys')
 
 _AREA_DEFAULTS = {
-    'bbs': dict(enabled=False, host='127.0.0.1', port=10081, idle_minutes=60),
+    'bbs': dict(enabled=False, host='127.0.0.1', port=10081, idle_minutes=60, reg_radio=True, reg_approve=True),
     'sys': dict(enabled=False, host='127.0.0.1', port=10082, idle_minutes=15),
 }
 
