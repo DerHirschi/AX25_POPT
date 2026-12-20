@@ -133,6 +133,20 @@ class TestBackup(_Case):
         self.assertGreaterEqual(sleep.call_count, n_pages // 16)
         self.assertEqual({c.args for c in sleep.call_args_list}, {(0.25,)})
 
+    def test_should_stop(self):
+        """ DEV-Core (CORE>DB-1): PoPT ends - the copy stops after the current step, no .part is left. """
+        calls = []
+
+        def stop():
+            calls.append(1)
+            return len(calls) >= 3
+        result = backup_online(self.path, self.bak, step_pages=4, pause=0, should_stop=stop)
+        self.assertFalse(result.ok)
+        self.assertEqual((result.reason, result.level), ('stopped', 'info'))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(os.listdir(self.bak), [])
+        self.assertTrue(backup_online(self.path, self.bak, should_stop=lambda: False).ok)
+
     def test_no_space_starts_nothing(self):
         with mock.patch.object(db_maint.shutil, 'disk_usage', return_value=_Usage(10 ** 9, 10 ** 9, 1000)):
             result = backup_online(self.path, self.bak)

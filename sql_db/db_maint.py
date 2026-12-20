@@ -45,7 +45,8 @@ VACUUM_MIN_FREE_RATIO = 0.2
 
 @dataclass
 class MaintResult:
-    """ Outcome of one action. reason when not ok: not_found, in_use, no_space, check_failed, not_needed, error. """
+    """ Outcome of one action. reason when not ok: not_found, in_use, no_space, check_failed, not_needed,
+    stopped, error. """
     ok: bool
     action: str
     reason: str = ''
@@ -56,7 +57,7 @@ class MaintResult:
     @property
     def level(self) -> str:
         """ For an event of the S4 job: info (ok, not needed), alarm (damage found), warn (anything else). """
-        if self.ok or self.reason == 'not_needed':
+        if self.ok or self.reason in ('not_needed', 'stopped'):
             return 'info'
         return 'alarm' if self.reason == 'check_failed' else 'warn'
 
@@ -233,6 +234,10 @@ class _BackupCheckError(Exception):
     pass
 
 
+class _Stopped(Exception):
+    pass
+
+
 def _fsync_path(path: str):
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -248,8 +253,9 @@ def _fsync_dir(path: str):
         pass                                        # not possible on every system (Windows)
 
 
-def _copy_paced(src: sqlite3.Connection, part: str, step_pages: int, pause: float):
-    """ src -> new file `part`, step by step with a pause, synced at the end (and every SYNC_EVERY_STEPS steps). """
+def _copy_paced(src: sqlite3.Connection, part: str, step_pages: int, pause: float, should_stop=None):
+    """ src -> new file `part`, step by step with a pause, synced at the end (and every SYNC_EVERY_STEPS steps).
+    should_stop() true after a step: _Stopped (raised in the progress callback, which ends Connection.backup). """
     dst = sqlite3.connect(part)
     steps = [0]
 
@@ -257,6 +263,8 @@ def _copy_paced(src: sqlite3.Connection, part: str, step_pages: int, pause: floa
         steps[0] += 1
         if SYNC_EVERY_STEPS and steps[0] % SYNC_EVERY_STEPS == 0:
             _fsync_path(part)
+        if should_stop is not None and should_stop():
+            raise _Stopped()
         if pause:
             time.sleep(pause)
     try:
@@ -270,13 +278,14 @@ def _copy_paced(src: sqlite3.Connection, part: str, step_pages: int, pause: floa
 
 def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: float = 0.05,
                   keep_daily: int = 3, keep_weekly: int = 2, verify_rows: bool = False,
-                  now: Optional[datetime] = None) -> MaintResult:
+                  now: Optional[datetime] = None, should_stop=None) -> MaintResult:
     """
     Consistent copy while PoPT runs, then quick_check of the copy and rotation.
     step_pages per step (1024 pages = 4 MB at 4 KB pages), pause seconds between the steps (IO of the SD card).
     Too little free space in target_dir (< database + WAL + 10 %): nothing is started.
     The copy is written as <name>.part and renamed only after the check; on any failure no file is left.
     verify_rows: also compare the row count of every table with the snapshot (slow on large tables; tests).
+    should_stop: callable, asked after every step; true -> abort, no file left, reason 'stopped' (PoPT ends).
     """
     start = time.monotonic()
     now = now or datetime.now()
@@ -303,7 +312,7 @@ def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: flo
             src.execute("BEGIN;")                   # one snapshot for all steps: no restart by writers
             src.execute("SELECT COUNT(*) FROM sqlite_master;").fetchone()
             counts = _row_counts(src) if verify_rows else None
-            _copy_paced(src, part, max(1, int(step_pages)), max(0.0, float(pause)))
+            _copy_paced(src, part, max(1, int(step_pages)), max(0.0, float(pause)), should_stop)
             src.execute("COMMIT;")
         finally:
             src.close()
@@ -322,11 +331,13 @@ def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: flo
         details['size_mb'] = _mb(_file_size(final))
         details['removed'] = rotate_backups(target_dir, keep_daily, keep_weekly)
         return MaintResult(True, 'backup', '', time.monotonic() - start, final, details)
-    except (sqlite3.Error, OSError, _BackupCheckError) as e:
+    except (sqlite3.Error, OSError, _BackupCheckError, _Stopped) as e:
         try:
             os.remove(part)
         except OSError:
             pass
+        if isinstance(e, _Stopped):
+            return MaintResult(False, 'backup', 'stopped', time.monotonic() - start)
         reason = 'check_failed' if isinstance(e, _BackupCheckError) else 'error'
         return MaintResult(False, 'backup', reason, time.monotonic() - start, '', {'error': str(e)})
 
@@ -476,8 +487,9 @@ class DbMaintJob:
             return False, False
         return self._due(now or datetime.now())
 
-    def run(self, now: Optional[datetime] = None) -> list:
-        """ Does what is due; [] if nothing is due or a run is going on. Never raises. """
+    def run(self, now: Optional[datetime] = None, should_stop=None) -> list:
+        """ Does what is due; [] if nothing is due or a run is going on. Never raises.
+        should_stop: see backup_online (PoPT is ending). """
         now = now or datetime.now()
         if not self._running.acquire(blocking=False):
             return []
@@ -487,7 +499,8 @@ class DbMaintJob:
             if backup:
                 self.last_backup_day = now.date()
                 results.append(self._safe('backup', lambda: backup_online(
-                    self.path, self.backup_dir, keep_daily=self.keep_daily, keep_weekly=self.keep_weekly, now=now)))
+                    self.path, self.backup_dir, keep_daily=self.keep_daily, keep_weekly=self.keep_weekly, now=now,
+                    should_stop=should_stop)))
             if check_:
                 self.last_check_week = now.isocalendar()[:2]
                 results.append(self._safe('quick_check', lambda: check(self.path)))

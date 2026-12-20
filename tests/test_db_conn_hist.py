@@ -4,6 +4,7 @@ duplicates skipped, repeatable import in one transaction, paging and filters. Al
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 from cfg.default_config import getNew_ConnHistory_struc
@@ -65,6 +66,15 @@ class TestConnHistData(unittest.TestCase):
         self.assertGreater(self.db.conn_hist_insert(entry(1)), 0)
         self.assertEqual(self.db.conn_hist_insert(entry(1)), 0)
         self.assertEqual(self.db.conn_hist_count(), 1)
+
+    def test_import_connection_lost(self):
+        """ Review R17 NIT: the connection drops during the import - 0, never a negative count. """
+        self.db.conn_hist_import([entry(n) for n in range(5)])
+        def drop(query, data):
+            self.db.db = None                   # as _run does after SQLConnectionError
+            return None
+        with mock.patch.object(self.db, '_commit_query_bin', side_effect=drop):
+            self.assertEqual(self.db.conn_hist_import([entry(n) for n in range(5, 10)]), 0)
 
     def test_conn_and_disco_at_same_time(self):
         """ Review S7: disco is part of the key, a DISCO with the time of its CONN is not dropped. """
