@@ -239,19 +239,46 @@ class TestDualPortLimits(TkCase):
         port = self._port(calls, ['b'])
         dp, first = self._tab(port, ['a'])
         dp.DP_MonitorTab.close_tab(first)
-        self.assertEqual(dp._HISTORY, {7: ['a']})
+        self.assertEqual(list(dp._HISTORY), [7])
         _dp, second = self._tab(port)
-        second._restore = dp._HISTORY.pop(7, [])
+        second._restore = dp.take_history(port)
         self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['a', 'b'])
         self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['b'])        # the history only once
         self.assertEqual(second._port_mon_buf, ['a', 'b', 'b'])
         dp._HISTORY.clear()
 
+    def test_history_not_for_a_new_port_with_the_same_number(self):
+        # review R17: a port created anew (reinit, new config) under the same number starts empty
+        calls = []
+        old_port = self._port(calls, [])
+        dp, tab = self._tab(old_port, ['a'])
+        dp.DP_MonitorTab.close_tab(tab)
+        new_port = self._port(calls, [])
+        self.assertEqual(dp.take_history(new_port), [])
+        self.assertEqual(dp._HISTORY, {})                     # dropped, not kept for later
+        dp.keep_history(old_port, ['a'])
+        self.assertEqual(dp.take_history(old_port), ['a'])
+        self.assertEqual(dp.take_history(old_port), [])       # once
+
+    def test_history_without_weak_references(self):
+        from gui import guiDualPortMon as dp
+
+        class Slotted:
+            __slots__ = ('port_id',)
+
+            def __init__(self):
+                self.port_id = 3
+        port = Slotted()
+        dp.keep_history(port, ['x'])
+        self.assertEqual(dp.take_history(Slotted()), [])
+        dp.keep_history(port, ['x'])
+        self.assertEqual(dp.take_history(port), ['x'])
+
     def test_clear_empties_port_and_history(self):
         calls = []
         port = self._port(calls, [])
         dp, fake = self._tab(port, ['x'])
-        dp._HISTORY[7] = ['old']
+        dp.keep_history(port, ['old'])
         fake._restore = ['old']
         dp.DP_MonitorTab.del_mon_buf(fake)
         self.assertEqual(calls, ['clear'])

@@ -119,6 +119,31 @@ class TestThemeBackground(unittest.TestCase):
             if child is not canvas:
                 self.assertEqual(top.winfo_rgb(child.cget('background')), top.winfo_rgb('#33393b'))
         self.assertEqual(canvas.cget('background'), 'white')       # drawing areas keep their colours
+
+    def test_coloured_tk_widgets_keep_their_colours(self):
+        from gui.guiToplevelBase import theme_tk_widgets
+        ttk.Style(self.root).theme_use('clam')
+        ttk.Style(self.root).configure('TFrame', background='#33393b')
+        ttk.Style(self.root).configure('TLabel', foreground='#eeeeee')
+        apply_theme_background(self.root)
+        top = tk.Toplevel(self.root)
+        bar = tk.Frame(top)
+        bar.pack()
+        plain = tk.Label(bar, text='plain')
+        status = tk.Label(bar, text='DOWN', background='red', foreground='white')
+        red_text = tk.Label(bar, text='warn', foreground='red')
+        cyan = tk.Frame(bar, background='#0ed8c3')
+        for w in (plain, status, red_text, cyan):
+            w.pack()
+        theme_tk_widgets(bar)
+        rgb = top.winfo_rgb
+        self.assertEqual(rgb(plain.cget('background')), rgb('#33393b'))
+        self.assertEqual(rgb(plain.cget('foreground')), rgb('#eeeeee'))
+        self.assertEqual((status.cget('background'), status.cget('foreground')), ('red', 'white'))
+        self.assertEqual(rgb(red_text.cget('background')), rgb('#33393b'))     # default background: themed
+        self.assertEqual(red_text.cget('foreground'), 'red')                   # chosen text colour stays
+        self.assertEqual(cyan.cget('background'), '#0ed8c3')
+        top.destroy()
         top.destroy()
 
 
