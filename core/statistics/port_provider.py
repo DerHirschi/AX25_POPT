@@ -178,7 +178,10 @@ class PortStatProvider(StatProvider):
                 values = []
                 for bucket in buckets:
                     acc = agg.get(bucket)
-                    values.append(self._value(metric_id, acc, bucket, res, baud))
+                    val = self._value(metric_id, acc, bucket, res, baud)
+                    if val is None and metric_id == 'busy_pct' and agg:
+                        val = 0.0       # port active in the period: a bucket without frames is idle, not unknown
+                    values.append(val)
                 result.series.append(Series(metric_id, values, entity_id=str(port_id)))
             for idx, bucket in enumerate(buckets):
                 acc = agg.get(bucket)

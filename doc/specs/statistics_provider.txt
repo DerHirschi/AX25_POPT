@@ -146,6 +146,9 @@ folgen mit S2b). Kennzahlen: frames, bytes (mit Header), payload, n_<Typ>,
 bytes_<Typ>, busy_pct (Bytes / (Baud/8 · Sekunden)), rej_ratio (REJ/I).
 Tabellen: types (Typ, Anzahl, Bytes, Anteil, Ø Größe), ports (Port, Frames,
 I, UI, Nutzdaten, Header, REJ, Belegung). Entitäten = Ports (Auswahlleiste);
+busy_pct: Eimer ohne Frames zählen als 0 %, sobald der Port im Zeitraum
+überhaupt Daten hat (Leerlauf, nicht „unbekannt“); über mehrere Ports
+zeigt das Fenster das Mittel je Port (nicht nach Baud gewichtet).
 Ansichten: Verkehr, Ports im Vergleich (Frames und Belegung je Port, Tabelle
 ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil
 (Summe der gewählten Ports). snapshot().state['ports'][id]:
