@@ -411,9 +411,16 @@ class TestTransport(unittest.TestCase):
 
     def test_l4_not_available_yet(self):
         s = station('md3nod', self.wire, self.clock,
-                    cfg(host_links=[link_cfg('md4nod', 'MD4NOD', mode='l4', port_id=-1)]), {})
+                    cfg(host_enabled=False, host_links=[link_cfg('md4nod', 'MD4NOD', mode='l4', port_id=-1),
+                                                        link_cfg('md5nod', 'MD5NOD', port_id=1)]), {})
+        self.assertFalse(s.lc.l4_available())
+        rows = s.lc.link_rows()
+        # shown before any dial and with the master switch off too (KOORDINATION>CONVERSE-16)
+        self.assertEqual([(r['no_l4'], r['reason']) for r in rows],
+                         [(True, 'NET/ROM not available'), (False, '')])
+        s.lc._host_enabled = True
         s.lc.tick()
-        self.assertEqual(s.dialed, [])
+        self.assertEqual([d[0] for d in s.dialed], ['MD5NOD'])
         self.assertEqual(s.lc.link_rows()[0]['reason'], 'NET/ROM not available')
 
     def _l4_station(self, **kw):
@@ -459,6 +466,8 @@ class TestTransport(unittest.TestCase):
             self.wire.pump()
         self.assertEqual(engine.calls, [('MD3NOD', 'MD2NOD-4')])
         self.assertEqual(a.dialed, [])                                  # no AX.25 connect
+        self.assertTrue(a.lc.l4_available())
+        self.assertEqual([r['no_l4'] for r in a.lc.link_rows()], [False])
         out = engine.handles[0].out
         self.assertEqual(out.frames[0], b'convers\r')
         self.assertTrue(out.frames[1].startswith(b'/\xff\x80HOST md3nod '))

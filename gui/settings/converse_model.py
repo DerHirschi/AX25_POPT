@@ -129,6 +129,8 @@ def state_key(row) -> str:
         return 'cv_state_new'
     if row.get('locked'):
         return 'cv_state_locked'
+    if row.get('no_l4'):
+        return 'cv_state_no_l4'
     return {'up': 'cv_state_up', 'connecting': 'cv_state_connecting',
             'off': 'cv_state_off'}.get(row.get('state'), 'cv_state_idle')
 

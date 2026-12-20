@@ -167,7 +167,8 @@ Neu:
   Neue Zeile "Zustand" (aus, verbunden, baut auf, Fehler mit Grund). Im Log stehen beim Start und
   nach jedem Speichern der Zustand der Host-Links (Hauptschalter, aktive Partner, Hostname,
   Node-Rufzeichen), dazu Aufbau, Erfolg und Fehler je Link; Wiederholungen gedrosselt.
-  Neue Partner sind im Tab ab Werk nicht aktiv.
+  Neue Partner sind im Tab ab Werk nicht aktiv. Fehlt der NET/ROM-Weg (noch), steht das bei Partnern
+  der Art NET/ROM in der Auswahl, im Zustand und in CONV C ("NET/ROM not available").
 - Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
   über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
   eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).

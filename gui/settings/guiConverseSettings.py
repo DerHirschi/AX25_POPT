@@ -37,6 +37,8 @@ class ConverseSettings(SettingsTab):
         self._port_ids = radio_cfg_ids(port_cfgs)
         self._port_texts = {pid: self._port_text(pid, port_cfgs.get(pid, {})) for pid in self._port_ids}
         self._mode_texts = {m: self._get('cv_mode_' + m) for m in _MODES}
+        if not self._l4_available():
+            self._mode_texts['l4'] = self._get('cv_mode_l4_na')     # never silent (CONVERSE-16)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
 
@@ -49,6 +51,16 @@ class ConverseSettings(SettingsTab):
         self.set_error_label(error_label)
         self._fill_list()
         self._refresh()
+
+    def _l4_available(self) -> bool:
+        """ NET/ROM service there? Without a running converse (no handler) the plain text is shown """
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        check = getattr(conv, 'l4_available', None)
+        try:
+            return bool(check()) if callable(check) else True
+        except Exception as ex:
+            logger.debug(f"Converse settings: NET/ROM state not readable: {ex}")
+            return True
 
     @staticmethod
     def _port_text(port_id, cfg) -> str:

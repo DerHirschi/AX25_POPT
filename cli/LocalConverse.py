@@ -23,6 +23,7 @@ from core.shutdown_steps import ShutdownStep
 # Settings of converse_cfg that go into the engine limits
 _HOST_PREFIX_BYTES = _HOST_PREFIX.encode('latin-1')
 _ENGINE_KEYS = ('rate_lines', 'rate_window', 'trace')
+NO_L4_REASON = 'NET/ROM not available'
 _HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max')
 
 
@@ -425,7 +426,7 @@ class LocalConverse:
                 logger.warning(f"Converse: host link {p.name} over NET/ROM is not available yet")
                 self._l4_warned.add(p.name)
             with self._plock:
-                self._permlinks.failed(p, 'NET/ROM not available')
+                self._permlinks.failed(p, NO_L4_REASON)
             return
         from cli.converse_l4 import L4HostLink
         link = L4HostLink(self, p.call)
@@ -537,12 +538,18 @@ class LocalConverse:
         except Exception:
             return True
 
+    def l4_available(self) -> bool:
+        """ Can host links be dialed over NET/ROM (engine.l4_service_connect of DEV-NetRom)? """
+        return self._l4_service() is not None
+
     def link_rows(self) -> list:
         """ Configured partners (GUI, DEV-CLI CONV C). state: idle | connecting | up | off (partner or
-        master switch off); 'enabled' is the stored switch of the partner """
+        master switch off); 'enabled' is the stored switch of the partner; 'no_l4': an 'l4' partner
+        while this PoPT has no NET/ROM service (never silent, KOORDINATION>CONVERSE-16) """
         now = self._engine._clock()
         with self._plock:
             items = self._permlinks.items()
+        no_l4 = any(p.mode == 'l4' for p in items) and not self.l4_available()
         rows = []
         for p in items:
             on = self._host_enabled and p.cfg['enabled']
@@ -552,7 +559,10 @@ class LocalConverse:
                          'locked': p.locked, 'tries': p.tries,
                          'next_try': max(0.0, p.retrytime - now) if on and p.state == 'idle' and p.dials
                          else None,
-                         'loops': p.nlcks, 'reason': p.reason, 'since': p.statetime})
+                         'loops': p.nlcks, 'reason': p.reason, 'since': p.statetime,
+                         'no_l4': no_l4 and p.mode == 'l4'})
+            if rows[-1]['no_l4'] and not p.reason:
+                rows[-1]['reason'] = NO_L4_REASON       # CONV C shows it in 'Note'
         return rows
 
     def open_links(self, port_id=None) -> list:

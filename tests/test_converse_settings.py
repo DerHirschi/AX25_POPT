@@ -97,6 +97,7 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(M.state_key({'state': 'idle', 'locked': True}), 'cv_state_locked')
         self.assertEqual(M.state_key({'state': 'off', 'locked': False}), 'cv_state_off')
         self.assertEqual(M.state_key({'state': 'idle', 'locked': False}), 'cv_state_idle')
+        self.assertEqual(M.state_key({'state': 'idle', 'locked': False, 'no_l4': True}), 'cv_state_no_l4')
 
     def test_master_off_and_summary(self):
         self.assertEqual(M.master_off_partners(False, [partner(), partner(enabled=False)]), 1)
@@ -267,6 +268,27 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         tab._host_enabled.set(False)
         tab._fill_list()
         self.assertTrue(tab._master_warn.cget('text'))
+        tab.destroy_win()
+
+    def test_l4_without_netrom_service_is_marked(self):
+        """ KOORDINATION>CONVERSE-16: 'l4' offered while the NET/ROM service is missing - say so """
+        self.conv.l4_available = lambda: False
+        tab = self._tab()
+        self.assertEqual(tab._mode_texts['l4'], STR_TABLE['cv_mode_l4_na'][tab._lang])
+        tab._host_enabled.set(True)
+        tab._e_call.set('md9nod')
+        tab._e_mode.set(tab._mode_texts['l4'])
+        tab._e_active.set(True)
+        tab.set_from_editor()
+        self.assertEqual(tab.errors, [])
+        self.assertEqual(tab._tree.set('md9nod', 'mode'), STR_TABLE['cv_mode_l4_na'][tab._lang])
+        self.conv.rows = [{'name': 'md9nod', 'state': 'idle', 'locked': False, 'no_l4': True}]
+        tab._refresh()
+        self.assertEqual(tab._tree.set('md9nod', 'state'), STR_TABLE['cv_state_no_l4'][tab._lang])
+        tab.destroy_win()
+        self.conv.l4_available = lambda: True
+        tab = self._tab()
+        self.assertEqual(tab._mode_texts['l4'], STR_TABLE['cv_mode_l4'][tab._lang])
         tab.destroy_win()
 
     def test_state_line(self):
