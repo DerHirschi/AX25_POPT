@@ -82,6 +82,11 @@ class Client(object):
     sys_pw                              = ''                # PW für Remote Station
     sys_pw_autologin                    = False
     sys_pw_parm                         = [5, 80, 'SYS']
+    sys_pw_type                         = 'BAYCOM'          # login at the remote station: BAYCOM/MD5
+    # BBS login of this user at our BOX (cli/cli_main/login_pw.py). Plain text: the BayCom position
+    # and the MD5 challenge procedure need the password itself on both sides (OpenBCM, TNN, FBB).
+    bbs_pw                              = ''
+    bbs_pw_type                         = 'OFF'             # OFF/BAYCOM/MD5
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # PW für Auth auf PoPT
     blocked                             = False             # Allow remote Access
@@ -130,6 +135,9 @@ class UserDB:
             'sys_pw',
             'sys_pw_parm',
             'sys_pw_autologin',
+            'sys_pw_type',
+            'bbs_pw',
+            'bbs_pw_type',
             'rights',
             'auth_password',
             'blocked',
@@ -438,6 +446,9 @@ class UserDB:
                     'Encoding',
                     'sys_pw',
                     'sys_pw_parm',
+                    'sys_pw_type',
+                    'bbs_pw',
+                    'bbs_pw_type',
                     'Distance',
                 ]:
                     setattr(self.db[to_key], att, getattr(self.db[fm_key], att))
