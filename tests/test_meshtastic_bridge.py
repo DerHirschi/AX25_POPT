@@ -1,6 +1,7 @@
 """DEV-Meshtastic M5: text bridge mesh <-> console / converse (fake send, real Tk-free converse engine)."""
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import MagicMock
 
 from ax25.ax25_ports.mesh.config import normalize_mesh_cfg, PORTNUM_TEXT
@@ -138,6 +139,33 @@ class TestIdentityAndRights(BridgeCase):
         self.assertEqual(self.engine.user_count(), 0)
         self.assertEqual(bridge.stats['rx_refused'], 2)
         self.assertEqual(bridge.resolve_call('!0000f006'), '')
+
+    def test_blocked_in_user_db_or_global_list(self):
+        """ L21: the bridge uses PoPT's block check (global block list, 'blocked' on base or SSID entry). """
+        from ax25.ax25_ports.mesh.text_bridge import call_blocked
+
+        class Entry:
+            def __init__(self, blocked=False):
+                self.blocked = blocked
+
+        class DB:
+            def __init__(self, table):
+                self.table = table
+
+            def get_entry(self, call, add_new=True):
+                return self.table.get(call)
+
+        with mock.patch('UserDB.rights_manager.blocked_reason', create=True, new=None):
+            self.assertFalse(call_blocked('MD1ABC-7', DB({'MD1ABC': Entry()}), {'block_list': []}))
+            self.assertTrue(call_blocked('MD1ABC-7', DB({'MD1ABC': Entry(True)}), {'block_list': []}))
+            self.assertTrue(call_blocked('MD1ABC-7', DB({'MD1ABC-7': Entry(True)}), {'block_list': []}))
+            self.assertTrue(call_blocked('MD1ABC-7', DB({'MD1ABC': Entry()}), {'block_list': ['md1abc']}))
+            self.assertTrue(call_blocked('MD1ABC', None, {'block_list': []}))      # error: fail closed
+        bridge = self.make()
+        bridge._blocked_fn = lambda call, user_db: call == CALL
+        bridge.on_text(text_pkt('x'))
+        self.assertEqual(self.log.lines(), [])
+        self.assertEqual(bridge.stats['rx_refused'], 1)
 
     def test_not_allowed_reported_once_per_window(self):
         """ R18 S7: a chatty stranger on a public channel gives one event per window, not one per line. """

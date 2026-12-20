@@ -144,10 +144,37 @@ class MeshConverseUser:
         return f'MeshConverseUser({self.call}, {self.node})'
 
 
+def _flag(entry) -> bool:
+    return entry is not None and bool(getattr(entry, 'blocked', False))
+
+
+def call_blocked(call: str, user_db, global_rights=None) -> bool:
+    """ The one block check of PoPT (rights list L21): global block list (call or base call) and 'blocked' on
+    the base or SSID entry of the user DB. Uses UserDB.rights_manager.blocked_reason() once it exists
+    (feature/userdb, board B-0140); until then the same rules here. Fails closed on errors. """
+    call = str(call or '').upper()
+    base = call.split('-')[0]
+    try:
+        from UserDB import rights_manager
+        reason_fn = getattr(rights_manager, 'blocked_reason', None)
+        if reason_fn is not None:
+            return bool(reason_fn(call, user_db=user_db, global_rights=global_rights))
+        if global_rights is None:
+            from cfg.popt_config import POPT_CFG
+            global_rights = POPT_CFG.global_rights
+        block_list = {str(c).upper() for c in (global_rights or {}).get('block_list', []) or []}
+        if call in block_list or base in block_list:
+            return True
+        return _flag(user_db.get_entry(base, add_new=False)) or _flag(user_db.get_entry(call, add_new=False))
+    except Exception as ex:
+        logger.error(f'Mesh text bridge: block check for a sender failed: {ex!r}')
+        return True
+
+
 class TextBridge:
     def __init__(self, port_id: int, cfg: dict, send_fn, user_db=None, converse_getter=None, security_getter=None,
                  block_getter=None, chat_log: MeshChatLog = None, clock=time.monotonic,
-                 chunk: int = CHUNK):
+                 chunk: int = CHUNK, blocked_fn=None):
         """
         send_fn(payload: bytes, dest: str) -> bool        queue one mesh text packet (never blocks)
         user_db                                            object with get_entry(call, add_new=False)
@@ -155,6 +182,7 @@ class TextBridge:
         security_getter() -> security API (core.security.get_security)
         block_getter() -> {call: state} of this port      (POPT_CFG block list)
         chunk                                              bytes per text packet of the backend
+        blocked_fn(call, user_db) -> bool                  PoPT block check (default call_blocked)
         """
         self.port_id = port_id
         self.cfg = dict(cfg)
@@ -163,6 +191,7 @@ class TextBridge:
         self._converse_getter = converse_getter or (lambda: None)
         self._security_getter = security_getter
         self._block_getter = block_getter or (lambda: {})
+        self._blocked_fn = blocked_fn or call_blocked
         self.chat_log = chat_log if chat_log is not None else get_chat_log()
         self._clock = clock
         self._chunk = max(16, int(chunk))
@@ -195,9 +224,11 @@ class TextBridge:
         except Exception as ex:
             logger.error(f'Port {self.port_id}: mesh text bridge: UserDB lookup failed: {ex!r}')
             return False
-        blocked = self._block_getter() or {}
+        blocked = self._block_getter() or {}           # block list of this port
         base = call.split('-')[0]
-        return not (blocked.get(call) or blocked.get(base))
+        if blocked.get(call) or blocked.get(base):
+            return False
+        return not self._blocked_fn(call, self._user_db)    # global block list, 'blocked' in the user DB
 
     def _first_in_window(self, node: str) -> bool:
         now = self._clock()

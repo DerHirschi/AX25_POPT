@@ -143,7 +143,10 @@ Dateien
 ══════════════════════════════════════════════════════════════════════════
 
   Zugelassen: nur Knoten aus bridge_nodes (vom Sysop lokal eingetragen),
-  deren Rufzeichen in der UserDB steht und nicht gesperrt ist (Rechte-
+  deren Rufzeichen in der UserDB steht und nicht gesperrt ist: Port-
+  Blockliste, globale Blockliste (Call/Basis-Call) und 'blocked' am Basis-
+  oder SSID-Eintrag (call_blocked, später rights_manager.blocked_reason;
+  bei Fehlern gesperrt) (Rechte-
   Bestand L21, Review R18 S1/S5). Namen der Mesh-Apps (Meshtastic-Langname,
   MeshCore „Name: “) und Rufzeichen aus AX.25-Frames geben KEINE Rechte –
   beides kann jeder frei setzen. Der Platzhalter '!00000000' bekommt nie ein
