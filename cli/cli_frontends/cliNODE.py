@@ -27,7 +27,7 @@ class NodeCLI(DefaultCLI):
 
     def get_allowed_cmds(self):
         allowed = super().get_allowed_cmds()
-        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_auth:
+        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_login:
             allowed.append('TNLOG')
         return allowed
 

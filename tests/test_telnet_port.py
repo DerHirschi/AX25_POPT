@@ -414,7 +414,7 @@ class TestTelnetPort(unittest.TestCase):
         self.port.submit_input(session, b'TNLOG S\r')
         self.run_port()
         self.assertNotIn(b'192.0.2.5', bytes(session.out))         # normal user: unknown command
-        with patch.object(NodeCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
+        with patch.object(NodeCLI, 'is_sysop_login', new_callable=PropertyMock, return_value=True):
             session.out.clear()
             self.port.submit_input(session, b'TNLOG S\r')
             self.run_port()

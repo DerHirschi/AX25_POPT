@@ -47,6 +47,15 @@ def split_cmd_line(data: bytes):
     return data, b''
 
 
+def _norm_call(call) -> str:
+    """ 'md2xyz-0 ' -> 'MD2XYZ' (SSID 0 is the same station in AX.25) """
+    call = str(call or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
+BLOCKED_TEXT = '\r # No access\r'     # L12: blocked station, before the disconnect
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -400,9 +409,17 @@ class DefaultCLI(object):
         self._user_db_ent.Language    = int(lang_id)
 
     @property
+    def is_sysop_login(self) -> bool:
+        """ The station sysop: logged in with SYS. Needed for every sysop function outside the
+            routing (alias, converse host links, TNLOG, User-DB sysop view, DX alarm): the right
+            'routing_sysop' does not give them (L13, DEV-Rechte). """
+        return bool(self._BaycomAuth_srv.is_auth)
+
+    @property
     def is_sysop_auth(self) -> bool:
-        """ Node sysop (TNN issyso()): logged in with SYS, or the user has the right
-        'routing_sysop' (User-DB custom rights / right level, 'all' included) """
+        """ Node sysop of the ROUTING (TNN issyso()): logged in with SYS, or the user has the right
+        'routing_sysop' (User-DB custom rights / right level, 'all' included). Only for the routing
+        and IP commands (DEV-NetRom); everything else uses is_sysop_login (L13). """
         if self._BaycomAuth_srv.is_auth:
             return True
         check = getattr(self.rights_manager, 'is_cli_right', None)
@@ -611,7 +628,7 @@ class DefaultCLI(object):
             return False
         # Only on our own outgoing connections (review R17b M3): a station with a faked call must
         # never get an answer to a challenge it chose (relay login / MD5 oracle).
-        if not self._is_outgoing():
+        if not self._auto_login_allowed():
             return False
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
@@ -622,6 +639,19 @@ class DefaultCLI(object):
         self._sys_login.attempts = 1
         self.change_cli_state(6)
         return True
+
+    def _auto_login_allowed(self) -> bool:
+        """ Auto login only on our own outgoing connection (r18 _is_outgoing) to the call the user
+            chose. A node on the way can fake '*** connected to <call>' and switch to_call_str:
+            conn.requested_call (DEV-AX25) must then be that call (SECURITY>CLI-5, KOORDINATION>CLI-52 d).
+            A connection without requested_call (e.g. NET/ROM L4 until DEV-NetRom has it) keeps the
+            r18 rule (review R19 MUSS 1). """
+        if not self._is_outgoing():
+            return False
+        wanted = getattr(self._connection, 'requested_call', None)
+        if not isinstance(wanted, str):
+            return True
+        return _norm_call(wanted) == _norm_call(self._to_call_str) != ''
 
     # Software ID
     def _get_own_identy_str(self):
@@ -967,6 +997,8 @@ class DefaultCLI(object):
         if expansion:
             words = expansion.split(' ')
             enc = self._encoding[0]
+            if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()) and self.is_blocked_incoming():
+                return '\r # No access\r'       # L12: never a way out for a blocked station
             if len(words) == 2 and 'CONNECT'.startswith(words[0].upper()):
                 params = self._parameter
                 self._parameter = [words[1].upper().encode(enc, 'ignore')]
@@ -996,6 +1028,28 @@ class DefaultCLI(object):
                 return ret
             self._parameter = params
         return None
+
+    def is_blocked_incoming(self) -> bool:
+        """ L12 (DEV-Rechte): an incoming connection of a blocked station (global block list or
+            User-DB 'blocked', base call and SSID) gets no CLI. Own outgoing connections are never
+            checked. rights_manager.is_blocked (DEV-UserDB 48044140) if there, else the same two
+            sources directly. Errors count as not blocked (logged): access as before. """
+        conn = self._connection
+        if getattr(conn, 'is_incoming_conn', False) is not True:
+            return False
+        call = str(getattr(conn, 'to_call_str', '') or '')
+        rights = self.rights_manager
+        try:
+            fnc = getattr(rights, 'is_blocked', None)
+            if callable(fnc):
+                return bool(fnc(call))
+            block_list = [str(c).upper() for c in (rights._global_rights.get('block_list', []) or [])]
+            if call.upper() in block_list or call.upper().split('-')[0] in block_list:
+                return True
+            return bool(rights._get_user_prop(call, 'blocked', False))
+        except Exception as ex:
+            logger.error(self._logTag + f"block check of {call} failed: {ex!r}")
+            return False
 
     def _cmd_connect_exclusive(self):
         return self._cmd_connect(exclusive=True)
@@ -1136,12 +1190,15 @@ class DefaultCLI(object):
         ret = self._get_own_identy_str() + '\r'
         ret += self._c_text
 
+        # ====== Blocked station (global block list or User-DB): no C-text, disconnect (L12).
+        # State 5 (nothing) first: until the send buffer is empty and the link is down, no input
+        # of the station runs (review R19 MUSS 2).
+        if self.is_blocked_incoming():
+            self.change_cli_state(5)
+            self.send_output(BLOCKED_TEXT, env_vars=False)
+            self._crone_state_index = 100  # Quit State
+            return ''
         self.change_cli_state(1)
-        # ====== No Remote Access = Disco ....
-        #if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
-        #    self.send_output(ret, env_vars=True)
-        #    self._crone_state_index = 100  # Quit State
-        #    return ''
 
         ret += self._aprs_chat_cmds.aprs_cText_noty()
         if self.cli_name != CLI_TYP_SYSOP:
@@ -1241,7 +1298,7 @@ class DefaultCLI(object):
 
     def _s6(self):
         """ Auto Sys Login """
-        if self._sys_login is not None and not self._is_outgoing():
+        if self._sys_login is not None and not self._auto_login_allowed():
             # Incoming connection (review R18 M3b): never answer, no MD5 oracle / relay login.
             # Normal start with C-text instead (state 0).
             self._sys_login = None
