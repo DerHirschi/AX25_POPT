@@ -156,6 +156,8 @@ class GuiUtilities:
                               underline=0)
         MenuTools.add_command(label=self._getTabStr('mesh_chat'),                     # mesh console (Meshtastic)
                               command=lambda: self._toplevelMng.open_window('mesh_chat'))
+        MenuTools.add_command(label=self._getTabStr('t2e_term_title'),                # TNC2-EMU terminal (DEV-TNC)
+                              command=lambda: self._toplevelMng.open_window('tnc_term'))
         MenuTools.add_separator()
         MenuTools.add_command(label=self._getTabStr('right_level_editor'),
                               command=lambda: self._toplevelMng.open_window('right_level_editor'),

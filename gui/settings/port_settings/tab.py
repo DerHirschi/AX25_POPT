@@ -143,7 +143,9 @@ class PortSetTab:
         if 'tnc2emu' in groups:
             choices = tnc2emu_model.radio_port_choices(POPT_CFG.get_port_CFGs(),
                                                        self.port_setting.get('parm_PortNr', -1))
-            self._tnc2emu_view = Tnc2EmuView(left, self._form['tnc2emu'], self._get, choices, self.set_need_reinit)
+            on_terminal = self._open_tnc_terminal if not self._is_new else None
+            self._tnc2emu_view = Tnc2EmuView(left, self._form['tnc2emu'], self._get, choices, self.set_need_reinit,
+                                             on_terminal=on_terminal)
             self._tnc2emu_view.frame.grid(row=row, column=0, sticky='we')
             row += 1
         if 'conn' in groups:
@@ -158,6 +160,13 @@ class PortSetTab:
         if 'direwolf' in groups:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             self._dw_view = DirewolfView(self, left, right, row + 1, self._form['direwolf'])
+
+    def _open_tnc_terminal(self):
+        """ TNC terminal window on this TNC2-EMU port (PRIO 35, DEV-TNC). """
+        get_root = getattr(getattr(self._main_cl, 'setting_win_root', None), 'get_root_gui', None)
+        if get_root is not None:
+            from gui.tnc_term.term_win import open_tnc_term
+            open_tnc_term(get_root(), self._port_id)
 
     def _var(self, name, cls, value):
         var = cls(self.tab, value=value)
