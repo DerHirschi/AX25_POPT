@@ -574,6 +574,7 @@ class DefaultCLI(object):
                         sys_pw=self._user_db_ent.sys_pw,
                         login_cmd=login_cmd,
                         pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
+                        expected_call=self._to_call_str,
                     )
                     self.send_output(self._sys_login.start(), env_vars=False)
                     self.change_cli_state(3)
@@ -587,10 +588,15 @@ class DefaultCLI(object):
             return False
         if not self._user_db_ent.sys_pw_autologin:
             return False
+        # Only on our own outgoing connections (review R17b M3): a station with a faked call must
+        # never get an answer to a challenge it chose (relay login / MD5 oracle).
+        if getattr(self._connection, 'is_incoming_conn', True) is not False:
+            return False
         self._sys_login = BaycomLogin(
             sys_pw_parm=self._user_db_ent.sys_pw_parm,
             sys_pw=self._user_db_ent.sys_pw,
             pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
+            expected_call=self._to_call_str,
         )
         self._sys_login.attempts = 1
         self.change_cli_state(6)
@@ -1222,7 +1228,7 @@ class DefaultCLI(object):
         res = self._sys_login.step(inp)
         if not res:
 
-            if self._sys_login.fail_counter > 20:
+            if self._sys_login.fail_counter >= BaycomLogin.MAX_WAIT_BLOCKS:
                 del self._sys_login
                 self._sys_login = None
                 # print("Priv: Failed !")

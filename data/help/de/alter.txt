@@ -15,7 +15,10 @@ A LO BAYCOM       nach dem Connect fragt die Box 5 Zeichen des Passworts ab,
 A LO MD5          die Box sendet 10 Ziffern, z. B. 'MD1BBS> [1234567890]'.
                   Antwort: MD5(Ziffern + Passwort) als 32 Hex-Ziffern.
 A LO OFF          keine Abfrage, das Passwort bleibt gespeichert.
-A allein zeigt die Einstellung. Die meisten Terminalprogramme antworten
-selbst. Eine falsche Antwort trennt die Verbindung; 5 falsche Antworten in
-einer Stunde sperren dein Rufzeichen für eine Stunde. Über Funk kann jeder
-A PW mitlesen: wenn möglich über Telnet setzen oder den Sysop fragen.
+Kurzform: A oder ALT (AL ist mehrdeutig). A allein zeigt die Einstellung;
+steht noch ungesendeter Text an, bricht A diesen ab. Ein Passwort 'OFF' ist
+nicht möglich, mehrere Leerzeichen werden zu einem. Die meisten
+Terminalprogramme antworten selbst. Eine falsche Antwort trennt die
+Verbindung; 5 falsche Antworten in einer Stunde sperren dein Rufzeichen über
+Funk für eine Stunde. Über Funk kann jeder A PW mitlesen: wenn möglich über
+Telnet setzen oder den Sysop fragen.

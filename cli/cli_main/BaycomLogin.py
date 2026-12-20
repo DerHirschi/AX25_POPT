@@ -37,7 +37,15 @@ def get_random_string(length: int):
 class BaycomLogin(object):
     """ Login at a remote station. pw_type BAYCOM (positions, fill and fake answers as set in
         sys_pw_parm) or MD5 (answer MD5(digits + password) to '[dddddddddd]', one answer only). """
-    def __init__(self, sys_pw: str, sys_pw_parm: str, login_cmd='', pw_type=lp.PW_TYPE_BAYCOM):
+    # Auto login: input blocks after the connect in which the prompt may come (review R17b M3)
+    MAX_WAIT_BLOCKS = 3
+
+    def __init__(self, sys_pw: str, sys_pw_parm: str, login_cmd='', pw_type=lp.PW_TYPE_BAYCOM,
+                 expected_call=None):
+        # expected_call: the station we connected to. Then only its own prompt line with nothing but
+        # the challenge is answered (no answers to other text: MD5 oracle / BayCom position leak).
+        # None: old behaviour, BayCom only (MD5 is never answered without the expected call).
+        self._expected_call = expected_call
         self.pw_type = lp.norm_pw_type(pw_type, lp.PW_TYPE_BAYCOM)
         if self.pw_type == lp.PW_TYPE_OFF:
             self.pw_type = lp.PW_TYPE_BAYCOM
@@ -70,7 +78,11 @@ class BaycomLogin(object):
         if self.pw_type == lp.PW_TYPE_MD5:
             return self._step_md5(inp)
 
-        res = get_baycom_pw(self._sys_pw, inp)
+        if self._expected_call is not None:
+            positions = lp.parse_login_prompt(inp, self._expected_call)['baycom']
+            res = lp.baycom_expected(self._sys_pw, positions) if positions else ''
+        else:
+            res = get_baycom_pw(self._sys_pw, inp)
         if not res:
             # print('not res')
             self.fail_counter += 1
@@ -98,7 +110,9 @@ class BaycomLogin(object):
         return ret
 
     def _step_md5(self, inp: str):
-        challenge = lp.parse_login_prompt(inp)['md5']
+        challenge = None
+        if self._expected_call is not None:
+            challenge = lp.parse_login_prompt(inp, self._expected_call)['md5']
         if not challenge or not self._sys_pw:
             self.fail_counter += 1
             return ''

@@ -48,5 +48,32 @@ class TestLoginFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((dst.bbs_pw, dst.bbs_pw_type), ('', 'OFF'))
 
 
+class TestGuiSaveBbsPw(unittest.TestCase):
+    """ Review R17b S4: the UserDB editor keeps the ALTER rules (BAYCOM >= 5 characters, max 39). """
+    def run_save(self, pw, typ):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from gui.UserDB import guiUserDB as mod
+        var = lambda value: SimpleNamespace(get=lambda: value, set=lambda v: None)
+        win = SimpleNamespace(_bbs_pw_var=var(pw), _bbs_pw_type_var=var(typ), _getTabStr=lambda k: k,
+                              current_ent=SimpleNamespace(bbs_pw='old', bbs_pw_type='MD5'))
+        with patch.object(mod, 'WarningMsg') as warn, patch.object(mod, 'InfoMsg') as info:
+            mod.UserDB._save_bbs_pw(win)
+        return win.current_ent, warn.called, info.called
+
+    def test_rules(self):
+        ent, warn, _ = self.run_save('a b c d', 'BAYCOM')
+        self.assertTrue(warn)
+        self.assertEqual((ent.bbs_pw, ent.bbs_pw_type), ('old', 'MD5'))          # unchanged
+        ent, warn, _ = self.run_save('abcde', 'BAYCOM')
+        self.assertEqual((ent.bbs_pw, ent.bbs_pw_type, warn), ('abcde', 'BAYCOM', False))
+        ent, warn, _ = self.run_save('ab', 'MD5')
+        self.assertEqual((ent.bbs_pw, ent.bbs_pw_type, warn), ('ab', 'MD5', False))
+        ent, _, info = self.run_save('x' * 50, 'MD5')
+        self.assertEqual((len(ent.bbs_pw), info), (39, True))
+        ent, warn, _ = self.run_save('', 'BAYCOM')
+        self.assertEqual((ent.bbs_pw, ent.bbs_pw_type, warn), ('', 'OFF', False))
+
+
 if __name__ == '__main__':
     unittest.main()

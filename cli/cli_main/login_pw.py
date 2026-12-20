@@ -59,7 +59,10 @@ def format_baycom_challenge(positions) -> str:
 
 
 def baycom_expected(password: str, positions) -> str:
-    """ The characters at the asked positions ('' if a position is outside the password). """
+    """ The characters at the asked positions ('' if a position is outside the password or none
+        were asked). """
+    if not password or not positions:
+        return ''
     res = ''
     for pos in positions:
         if not 0 < int(pos) <= len(password):
@@ -96,11 +99,13 @@ def md5_response(challenge: str, password: str) -> str:
 
 
 def md5_check(challenge: str, password: str, answer: str) -> bool:
+    """ Only the first 32 hex digit token of the answer counts (one guess per login). """
     if not password or len(challenge or '') != MD5_CHALLENGE_LEN:
         return False
-    expected = md5_response(challenge, password)
-    return any(secrets.compare_digest(token.lower(), expected)
-               for token in _RE_HEX32.findall(answer or ''))
+    match = _RE_HEX32.search(answer or '')
+    if not match:
+        return False
+    return secrets.compare_digest(match.group(0).lower(), md5_response(challenge, password))
 
 
 # ===========================================================================
@@ -110,11 +115,46 @@ def _last_line(text: str) -> str:
     return lines[-1] if lines else ''
 
 
-def parse_login_prompt(text: str) -> dict:
+# Old PoPT SYS servers ask 'Enter password chars> 2 5 1 4 3' (BayCom only, without call)
+LEGACY_POPT_PROMPT = 'ENTER PASSWORD CHARS>'
+
+
+def _prompt_rest(line: str, expected_call: str):
+    """ The text after the prompt of the expected station or None.
+        OpenBCM/FBB 'CALL[-SSID]> ', TNN 'ALIAS:CALL[-SSID]> ' or 'CALL[-SSID]:ALIAS> '. """
+    base = str(expected_call or '').upper().split('-')[0]
+    if not base:
+        return None
+    match = re.match(r'^\s*(?:[A-Z0-9#_]{1,9}:)?' + re.escape(base) +
+                     r'(?:-\d{1,2})?(?::[A-Z0-9#_]{1,9})?>\s*', line.upper())
+    if match:
+        return line[match.end():]
+    if line.upper().lstrip().startswith(LEGACY_POPT_PROMPT):
+        return '\x00' + line.upper().lstrip()[len(LEGACY_POPT_PROMPT):]      # mark: BayCom only
+    return None
+
+
+def parse_login_prompt(text: str, expected_call=None) -> dict:
     """ Looks at the last non-empty line only.
+        With expected_call (client side) the line must be the prompt of that station and contain
+        nothing but the challenge; old PoPT 'Enter password chars>' is taken for BayCom only.
         -> {'baycom': [5 positions] or None, 'md5': '10 digits' or None} """
     line = _last_line(text)
     ret = {'baycom': None, 'md5': None}
+    if expected_call is not None:
+        rest = _prompt_rest(line, expected_call)
+        if rest is None:
+            return ret
+        legacy = rest.startswith('\x00')
+        rest = rest.lstrip('\x00')
+        match = re.fullmatch(r'\s*(\d{1,3}(?:[ \t]+\d{1,3}){4})?[ \t]*(?:\[(\d{10})\])?[ \t]*', rest)
+        if not match:
+            return ret
+        if match.group(1):
+            ret['baycom'] = [int(num) for num in match.group(1).split()]
+        if match.group(2) and not legacy:
+            ret['md5'] = match.group(2)
+        return ret
     match = _RE_BAYCOM.search(line)
     if match:
         ret['baycom'] = [int(num) for num in match.group(1).split()]
@@ -124,12 +164,12 @@ def parse_login_prompt(text: str) -> dict:
     return ret
 
 
-def login_answer(pw_type: str, password: str, prompt: str):
-    """ Client answer to a login prompt without line end, or None if the prompt does not fit.
-        BayCom without fill characters (BaycomLogin adds fill/fake answers itself). """
+def login_answer(pw_type: str, password: str, prompt: str, expected_call: str):
+    """ Client answer to the login prompt of expected_call without line end, or None if the
+        prompt does not fit. BayCom without fill characters (BaycomLogin adds fill/fake answers). """
     if not password:
         return None
-    parsed = parse_login_prompt(prompt)
+    parsed = parse_login_prompt(prompt, expected_call)
     pw_type = norm_pw_type(pw_type, PW_TYPE_BAYCOM)
     if pw_type == PW_TYPE_MD5:
         if parsed['md5']:

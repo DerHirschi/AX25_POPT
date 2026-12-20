@@ -6,14 +6,14 @@ from UserDB.UserDBmain import Client
 from cfg.constant import ENCODINGS, STATION_TYPS, LANG_IND
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from cli.cli_main.login_pw import norm_pw_type, USER_PW_MAX
+from cli.cli_main.login_pw import norm_pw_type, BAYCOM_POSITIONS, USER_PW_MAX
 from fnc.str_fnc import conv_time_DE_str, get_strTab, lob_gen
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.UserDB.guiNewEntry import GUINewUserEntry
 from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
-from gui.guiMsgBoxes import AskMsg
+from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
 
 
@@ -876,6 +876,21 @@ class UserDB(tk.Toplevel):
             return
         self._set_var_to_ent()
 
+    def _save_bbs_pw(self):
+        """ BBS login of this user (A PW / A LO). Same rules as the BOX command ALTER: BAYCOM needs at
+            least 5 characters without blanks, else the old setting stays (review R17b S4). """
+        raw = str(self._bbs_pw_var.get()).strip('\r\n')
+        bbs_pw = raw[:USER_PW_MAX]
+        pw_type = norm_pw_type(self._bbs_pw_type_var.get()) if bbs_pw else 'OFF'
+        if pw_type == 'BAYCOM' and len(bbs_pw.replace(' ', '')) < BAYCOM_POSITIONS:
+            WarningMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_short'))
+            return
+        if len(raw) > USER_PW_MAX:
+            InfoMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_cut').format(USER_PW_MAX))
+            self._bbs_pw_var.set(bbs_pw)
+        self.current_ent.bbs_pw = bbs_pw
+        self.current_ent.bbs_pw_type = pw_type
+
     def _save_vars(self):
         if self.current_ent is None:
             return
@@ -906,9 +921,7 @@ class UserDB(tk.Toplevel):
         self.current_ent.sys_pw_type = norm_pw_type(self._sys_pw_type_var.get(), 'BAYCOM')
         if self.current_ent.sys_pw_type == 'OFF':
             self.current_ent.sys_pw_type = 'BAYCOM'
-        bbs_pw = str(self._bbs_pw_var.get()).strip('\r\n')[:USER_PW_MAX]
-        self.current_ent.bbs_pw = bbs_pw
-        self.current_ent.bbs_pw_type = norm_pw_type(self._bbs_pw_type_var.get()) if bbs_pw else 'OFF'
+        self._save_bbs_pw()
 
         self.current_ent.last_edit = conv_time_DE_str()
         self.current_ent.TYP = str(self._typ_var.get())

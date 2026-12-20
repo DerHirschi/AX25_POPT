@@ -185,15 +185,61 @@ class TestBoxLogin(unittest.TestCase):
         self.assertNotIn('MD1BBS>', self.out(sent))            # no question while locked
         self.assertEqual(c._crone_state_index, 100)
 
-    def test_own_station_is_never_asked(self):
+    def test_own_station_is_never_asked_on_the_local_way(self):
         c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
+        c._connection.is_local_link = lambda: True
         c._s0()
         self.assertIn('Welcome C-TEXT', self.out(sent))
         for _ in range(6):
             ul.note_fail('MD1NODE')
         c, sent = self.box(call='MD1NODE', entries={'MD1NODE': ent()})
+        c._connection.is_local_link = lambda: True
         c._s0()
         self.assertIn('Welcome C-TEXT', self.out(sent))       # never locked
+
+    def test_own_call_over_a_port_is_asked(self):
+        """ Review R17b S1: over radio the own call can be faked. """
+        c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
+        c._s0()
+        self.assertNotIn('Welcome', self.out(sent))
+        self.assertEqual(c.state_index, 15)
+
+    def test_station_type_does_not_skip_the_login(self):
+        """ Review R17b M1: TYP DIGI/NODE of an SSID entry (settable from outside) skips nothing. """
+        for typ in ('DIGI', 'NODE', 'BBS'):
+            ul.reset()
+            c, sent = self.box(call='MD3USR-9')
+            c._user_db_ent.TYP = typ
+            c._s0()
+            self.assertEqual(c.state_index, 15, typ)
+            self.assertNotIn('[PoPT', self.out(sent))
+            with patch.object(type(c), 'exec_cmd', return_value='CMD-OUT\r') as exe:
+                c.change_cli_state(1)                           # even if something switches to state 1
+                c._raw_input = b'ALTER PW OFF\r'
+                c._s1()
+            exe.assert_not_called()
+
+    def test_state1_without_ctext_asks_first(self):
+        """ Review R17b M1, second way: L4 auto login state 6 -> 1 without _s0. """
+        c, sent = self.box()
+        c.change_cli_state(1)
+        with patch.object(type(c), 'exec_cmd', return_value='CMD-OUT\r') as exe:
+            c._raw_input = b'A PW OFF\r'
+            c._s1()
+        exe.assert_not_called()
+        self.assertEqual(c.state_index, 15)
+        self.assertIsNotNone(lp.parse_login_prompt(self.out(sent))['baycom'])
+
+    def test_telnet_fails_do_not_lock_the_call(self):
+        """ Review R17b S2: over Telnet a faked call must not lock out the real user. """
+        for _ in range(6):
+            c, sent = self.box()
+            c._connection.own_port.port_kind = 'TELNET'
+            c._s0()
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.feed(c, 'wrong\r')
+        self.assertFalse(ul.is_locked('MD3USR'))
+        self.assertEqual(len(self.reports), 6)                  # the security system still counts
 
     def test_forward_partner_is_not_asked(self):
         c, sent = self.box(call='MD7BOX', entries={'MD7BOX': ent()})
@@ -202,6 +248,17 @@ class TestBoxLogin(unittest.TestCase):
         bbs.features_flag = ['F', 'M', 'H']
         c._s0()
         self.assertNotIn('MD1BBS>', self.out(sent))
+
+
+class TestAlterNotLogged(unittest.TestCase):
+    def test_password_never_in_command_log(self):
+        """ Review R17b M2: 'A PW <password>' must not reach the command log. """
+        from cli import cli_cmd_log
+        c, _ = make_cli('BOX')
+        self.assertEqual(c._cmd_meta['ALTER'].log_args, 'none')
+        event = cli_cmd_log.make_event(c._connection, 'BOX', 'ALTER', ['PW', 'Geheim123'], 'ok', False,
+                                       c._cmd_meta['ALTER'].log_args)
+        self.assertNotIn('Geheim123', repr(event))
 
 
 class FakeEntryDB(FakeUserDB):
@@ -296,7 +353,7 @@ class TestPoptToPopt(unittest.TestCase):
             for parm in ([1, 0, 'SYS'], [1, 40, 'SYS']):            # without and with fill characters
                 with self.subTest(pw_type=pw_type, parm=parm):
                     server = ul.UserLogin(pw_type, PW, 'MD1BBS')
-                    client = BaycomLogin(sys_pw=PW, sys_pw_parm=parm, pw_type=pw_type)
+                    client = BaycomLogin(sys_pw=PW, sys_pw_parm=parm, pw_type=pw_type, expected_call='MD1BBS')
                     answer = client.step('Connected\r' + server.challenge())
                     self.assertTrue(answer)
                     self.assertEqual(server.feed(answer), (True, ''))
@@ -305,7 +362,7 @@ class TestPoptToPopt(unittest.TestCase):
         from cli.cli_main.BaycomLogin import BaycomLogin
         for pw_type in ('BAYCOM', 'MD5'):
             server = ul.UserLogin(pw_type, PW, 'MD1BBS', rng=random.Random(5))
-            client = BaycomLogin(sys_pw='Q' * 13, sys_pw_parm=[1, 0, 'SYS'], pw_type=pw_type)
+            client = BaycomLogin(sys_pw='Q' * 13, sys_pw_parm=[1, 0, 'SYS'], pw_type=pw_type, expected_call='MD1BBS')
             self.assertEqual(server.feed(client.step(server.challenge())), (False, ''))
 
 
