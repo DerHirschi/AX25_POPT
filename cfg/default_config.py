@@ -168,6 +168,7 @@ def getNew_BBS_FWD_cfg():
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
         fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
         sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
+        fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD

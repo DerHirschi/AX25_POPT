@@ -401,13 +401,17 @@ class MainTest(unittest.TestCase):
         be = SlowBackend(delay=0.1)
         conf = gpio_conf(*[pin(n, task_name='conn_alarm', task_timer=0, blink=1) for n in (17, 22, 24, 27)])
         gpio = self.make_gpio(conf, be, PortHandlerStub(connections={1: object()}))
+        from automation.manager import AutomationManager
+        ph = PortHandlerStub(connections={1: object()})
+        mgr = AutomationManager(get_gpio=lambda: gpio, get_port_handler=lambda: ph)
+        gpio.gpio_tasker()
+        mgr.tick()                  # S4c: rules are set up (init values queued), not timed
         be.threads.clear()          # set up + start level at init run once in the caller (before the thread)
         t = time.monotonic()
         for _ in range(3):
             gpio.gpio_tasker()
-            while gpio.gpio_tasker_q():
-                pass
-        self.assertLess(time.monotonic() - t, 0.1)       # 12 tasks; before S1 each wrote to the hardware
+            mgr.tick()
+        self.assertLess(time.monotonic() - t, 0.1)       # 12 pin writes; before S1 each went to the hardware
         self.assertEqual(be.threads - {'poptGPIO_hw'}, set())
 
     def test_get_pin_val_from_snapshot(self):
