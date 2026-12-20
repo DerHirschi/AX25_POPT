@@ -480,7 +480,7 @@ class RoutingEngine:
         """Worker: CONREQ of a NET/ROM circuit (refused with a choked CONACK on False). A blocked
         station (global block list, user DB, base call too) gets no circuit: neither a session on
         an own station nor a downlink (review L9)."""
-        if not self.enabled or self._shutting_down:
+        if not self.enabled or getattr(self, '_shutting_down', False):     # test doubles: no flag
             return False
         try:
             from UserDB.rights_manager import is_blocked
@@ -967,7 +967,7 @@ class RoutingEngine:
         elif kind == 'l4_connect':
             session, dest, user_call = event[1:4]
             uplink_via = event[4] if len(event) > 4 else None
-            if self._shutting_down:             # PoPT ends: no new circuit (PRIO 34)
+            if getattr(self, '_shutting_down', False):            # PoPT ends: no new circuit (PRIO 34)
                 session.circuit = None
                 session.on_netrom_disconnect('failure')
                 return
