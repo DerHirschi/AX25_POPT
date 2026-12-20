@@ -112,6 +112,13 @@ Neu:
   run (PID n)" (Prüfung über PID, Startzeit und Programmname; nur Linux). PoPT nutzt ihn und beendet ihn nicht
   von selbst. In den Port-Einstellungen erscheint dann der Knopf "Alte Instanz beenden" (nur lokal, mit Rückfrage;
   PID, Startzeit und Programmname werden direkt davor erneut geprüft, dann SIGTERM an genau diese PID).
+- Direwolf-Port (Stufe 2): Unter "Konfiguration" wahlweise "Eigene direwolf.conf" (wie bisher, Standard) oder
+  "Von PoPT erzeugen". Dann schreibt PoPT data/ext_process/<Instanz>/direwolf.conf aus den Feldern Audiogerät
+  ("Geräte suchen" listet die Aufnahmegeräte über arecord -l), Abtastrate, Modem, PTT (Standard: keine/VOX;
+  serielle Leitung, GPIO, CM108), DCD-GPIO, TXDELAY/TXTAIL/SLOTTIME/PERSIST/DWAIT, Vollduplex, FX.25/IL2P.
+  MYCALL ist das erste Rufzeichen des Ports, KISSPORT dessen TCP-Port. Nichts Sendendes (kein Digipeater,
+  keine Baken, kein IGate). Eine Datei, die nicht von PoPT stammt, wird nie überschrieben. Vorschau vor dem
+  Speichern; geänderte Werte starten Dire Wolf und den Port nach dem Speichern neu. Ein Kanal je Instanz.
 Fixes:
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
   aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.
