@@ -406,6 +406,10 @@ class TncSession:
         limit = min(int(self.state.v['Y']), self.channel_count)
         return max(0, limit - self.table.active_count())
 
+    def monitor_wanted(self) -> bool:
+        """ Does the session show monitor frames at all now (client, not KISS, M not N)? """
+        return self._active() and any(c in self.state.mon_flags for c in 'IUS')
+
     def on_monitor(self, kind: str, calls, header: str, info=None):
         """
         One monitored frame (spec §9). kind: 'I', 'U' (UI) or 'S' (all other); calls: source,
