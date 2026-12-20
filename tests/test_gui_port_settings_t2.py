@@ -1,0 +1,89 @@
+"""DEV-Core T2: settings window restarts only ports that need it, never disconnects other ports."""
+import types
+import unittest
+from unittest import mock
+
+from gui.settings import guiPortSettings as gps
+
+
+class _Tab:
+    def __init__(self, changed=True):
+        self._changed = changed
+
+    def set_vars_to_cfg(self):
+        return True
+
+    def need_reinit(self):
+        return self._changed
+
+    def error_lines(self):
+        return []
+
+
+class _PM:
+    def __init__(self, answers, conns=None):
+        self.answers = answers
+        self.conns = conns or {}
+        self.reinit = []
+        self.unblocked = 0
+
+    def apply_port_cfg(self, port_id):
+        return self.answers[port_id]
+
+    def get_port_by_id(self, port_id):
+        return types.SimpleNamespace(connections=self.conns.get(port_id, {}))
+
+    def reinit_port(self, port_id):
+        self.reinit.append(port_id)
+
+    def unblock_all_ports(self):
+        self.unblocked += 1
+
+
+def _win(pm, tabs):
+    handler = types.SimpleNamespace(
+        port_manager=pm,
+        get_all_connections=lambda: {1: object()},
+        connection_manager=mock.Mock())
+    return types.SimpleNamespace(_tab_list=tabs, _popt_handler=handler, _need_GUI_reinit=False,
+                                 _lang=0), handler
+
+
+class TestSaveConfigT2(unittest.TestCase):
+
+    def test_live_and_none_no_restart(self):
+        pm = _PM({0: 'live', 1: 'none'})
+        win, handler = _win(pm, {0: _Tab(), 1: _Tab()})
+        with mock.patch.object(gps, 'messagebox') as box:
+            self.assertFalse(gps.PortSettingsWin.save_config(win))
+        self.assertEqual(pm.reinit, [])
+        box.showinfo.assert_not_called()
+        handler.connection_manager.disco_all_Conn.assert_not_called()
+
+    def test_restart_only_this_port(self):
+        pm = _PM({0: 'live', 1: 'reinit'}, conns={1: {'x': object()}})
+        win, handler = _win(pm, {0: _Tab(), 1: _Tab()})
+        with mock.patch.object(gps, 'messagebox') as box:
+            self.assertTrue(gps.PortSettingsWin.save_config(win))
+        self.assertEqual(pm.reinit, [1])
+        self.assertEqual(box.showinfo.call_count, 1)
+        handler.connection_manager.disco_all_Conn.assert_not_called()
+
+    def test_restart_without_connections_no_message(self):
+        pm = _PM({1: 'reinit'})
+        win, _h = _win(pm, {1: _Tab()})
+        with mock.patch.object(gps, 'messagebox') as box:
+            gps.PortSettingsWin.save_config(win)
+        box.showinfo.assert_not_called()
+        self.assertEqual(pm.reinit, [1])
+
+    def test_unchanged_tab_not_applied(self):
+        pm = _PM({})
+        win, _h = _win(pm, {1: _Tab(changed=False)})
+        with mock.patch.object(gps, 'messagebox'):
+            gps.PortSettingsWin.save_config(win)
+        self.assertEqual(pm.reinit, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

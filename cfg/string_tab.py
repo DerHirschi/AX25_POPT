@@ -830,6 +830,18 @@ STR_TABLE = {
         'Все станции отключаются',
         'Всі станції відключаються'),
 
+    'port_disco2': (
+        'Die Stationen auf Port {} werden getrennt, der Port startet neu',
+        'The stations on port {} are disconnected, the port restarts',
+        'De stations op poort {} worden losgekoppeld, de poort start opnieuw',
+        'Les stations du port {} sont déconnectées, le port redémarre',
+        'Stanice na portu {} se odpojují, port se restartuje',
+        'Stacje na porcie {} są rozłączane, port uruchamia się ponownie',
+        'As estações na porta {} estão a ser desligadas, a porta reinicia',
+        'Le stazioni sulla porta {} vengono disconnesse, la porta si riavvia',
+        'Станции на порту {} отключаются, порт перезапускается',
+        'Станції на порту {} відключаються, порт перезапускається'),
+
     'OK': (
         'OK',
         'OK',

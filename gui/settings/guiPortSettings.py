@@ -133,14 +133,18 @@ class PortSettingsWin(ttk.Frame):
                                 for line in self._tab_list[port_id].error_lines()]
                 continue
             if self._tab_list[port_id].need_reinit():
-                if self._popt_handler.get_all_connections():
-                    self._popt_handler.connection_manager.disco_all_Conn()
-                    # messagebox.showinfo('Stationen werden disconnected!', 'Es werden alle Stationen disconnected')
+                # T2: take over live what the running port can, restart only this port if needed
+                port_manager = self._popt_handler.port_manager
+                if port_manager.apply_port_cfg(port_id) != 'reinit':
+                    continue
+                port = port_manager.get_port_by_id(port_id)
+                if getattr(port, 'connections', None):
+                    # close_port() disconnects the stations of this port only (no other port)
                     messagebox.showinfo(get_strTab('all_disco1', self._lang),
-                                        get_strTab('all_disco2', self._lang),
+                                        get_strTab('port_disco2', self._lang).format(port_id),
                                         parent=self)
 
-                self._popt_handler.port_manager.reinit_port(port_id)
+                port_manager.reinit_port(port_id)
                 self._need_GUI_reinit = True
 
 
