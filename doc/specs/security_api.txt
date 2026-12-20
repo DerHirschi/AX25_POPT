@@ -175,6 +175,22 @@ Grundregeln
       kein Satz. Automatische Sperren der Regeln stehen weiter nur in actions.
       Wer fremde Dienste ändert (PRP-Admin, Web), gibt who mit.
 
+  sec.notice(area, kind, text='', text_key='', args=None, severity='warn',
+             ref='', key='') -> id                       (Security Center C2)
+      Meldung für den Sysop, die stehen bleibt, bis jemand sie quittiert.
+      area: Bereich ('bbs', 'cli', 'userdb' …), kind: Art. text: fertiger Text
+      (CLI zeigt nur ihn), text_key/args: übersetzter Text in der GUI (Schlüssel
+      aus den String-Tabellen, args als {name}). severity info|warn|alarm.
+      ref: Sprungziel 'ip:…', 'call:…', 'rule:…', 'service:…'. key: gleiche
+      Meldung (Vorgabe area|kind|text_key|ref) wird gezählt statt verdoppelt;
+      war sie gesehen/erledigt, ist sie wieder offen. Höchstens 500 Meldungen,
+      quittierte werden nach 30 Tagen vergessen. Datei data/security/notices.json.
+      Auch bei ausgeschaltetem System; wirft nie; NullSecurity: 0. Nie
+      Geheimnisse übergeben. Alarme der Regeln werden selbst zu Meldungen.
+      Sysop: snapshot()['notices'] (200, neueste zuerst), status notices_open,
+      admin.notice_state(ids, 'seen'|'done'|'open', who=…) (mit Audit),
+      GUI-Reiter Meldungen, CLI SEC NOTICES / SEC ACK <id>|ALL.
+
   Hilfen für AX.25-Verbindungen:
       from core.security import report_conn, conn_ip
       report_conn(conn, service, kind, **detail)

@@ -87,6 +87,18 @@ class TestSecCli(SecCliEnv):
         self.assertIn('has no login wait', self.run_sec(node, 'UNLOCK MD2PRP'))
         self.assertEqual(self.eng._audit[-1]['detail']['source'], 'CLI MD8TES')
 
+    def test_c2_notices_and_ack(self):
+        node = make_node_cli()
+        self.assertIn('No open notices', self.run_sec(node, 'NOTICES'))
+        nid = self.eng.notice('bbs', 'login_fail', text='Fehllogins MD1ABC', ref='call:MD1ABC')
+        out = self.run_sec(node, 'N')
+        self.assertIn('Fehllogins MD1ABC', out)
+        self.assertTrue(all(ord(ch) < 128 for ch in out))
+        self.assertIn('1 notice(s) marked', self.run_sec(node, f'ACK {nid}'))
+        self.assertEqual(self.eng.notices.get(nid)['state'], 'seen')
+        self.assertIn('No open notice', self.run_sec(node, 'ACK ALL'))
+        self.assertEqual(self.eng._audit[-1]['action'], 'notice_seen')
+
     def test_ban_unban_and_force(self):
         node = make_node_cli()
         out = self.run_sec(node, f'BAN {IP_A} 30 bot scanning')

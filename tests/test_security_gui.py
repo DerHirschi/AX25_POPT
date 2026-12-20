@@ -347,12 +347,26 @@ class TestWindow(unittest.TestCase):
         self.assertIs(self.win.visible_tab(), self.win.tabs['events'])
 
     def test_every_tab_fills(self):
-        for key in ('overview', 'bans', 'calls', 'events', 'stats', 'traffic', 'audit', 'rules'):
+        for key in ('overview', 'notices', 'bans', 'calls', 'events', 'stats', 'traffic', 'audit', 'rules'):
             self.win.show(key)
             self.assertTrue(self.wait(lambda: self.win.visible_tab() is self.win.tabs[key]), key)
         self.win.show('events')
         tab = self.win.tabs['events']
         self.assertTrue(self.wait(lambda: len(tab._tree.tree.get_children()) == 1))
+
+    def test_c2_notice_tab_acknowledge_and_cause(self):
+        nid = self.sec.notice('bbs', 'login_fail', text='3 failed logins of MD1ABC', ref='call:MD1ABC')
+        self.win.show('notices')
+        tab = self.win.tabs['notices']
+        self.assertTrue(self.wait(lambda: tab._tree.tree.exists(str(nid))))
+        self.assertIn('(1)', self.win._book.tab(tab, 'text'))
+        tab._tree.tree.selection_set(str(nid))
+        tab._set('seen')
+        self.assertTrue(self.wait(lambda: self.eng.notices.get(nid)['state'] == 'seen'))
+        self.assertTrue(self.wait(lambda: '(' not in self.win._book.tab(tab, 'text')))
+        tab._tree.tree.selection_set(str(nid))
+        tab._cause()
+        self.assertIs(self.win.visible_tab(), self.win.tabs['calls'])
 
     def test_c1_gui_changes_in_the_audit_tab(self):
         bans = self.win.tabs['bans']

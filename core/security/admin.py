@@ -206,6 +206,13 @@ class SecurityAdmin:
             self._audit('login_unlock', source, svc=service, target=str(call)[:12], source=source)
         return done
 
+    def notice_state(self, ids, state: str, who: str = '') -> list:
+        """ Acknowledge notices (C2): 'seen', 'done' or 'open' again. Audited. Returns changed ids. """
+        done = self._engine.notices.set_state(list(ids), state, who)
+        if done:
+            self._audit(f'notice_{state}', who, ids=','.join(str(i) for i in done[:40]), n=len(done))
+        return done
+
     def reset_history(self, target, who: str = '') -> bool:
         done = self._engine.bans.reset_history(target)
         if done:

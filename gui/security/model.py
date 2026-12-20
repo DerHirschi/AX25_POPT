@@ -124,6 +124,8 @@ def state_sentence(snap: dict, now=None, s=tr):
         parts.append(s('sec_state_last_ban').format(fmt_ago(last_ban, now, s)))
     if alerts_1h:
         parts.append(s('sec_state_alerts').format(alerts_1h))
+    if st.get('notices_open'):
+        parts.append(s('sec_state_notices').format(st['notices_open']))
     return s('sec_state_on') + ' ' + ', '.join(parts) + '.', 'busy' if busy else 'ok'
 
 
@@ -326,6 +328,59 @@ def call_detail(entry: dict, now=None, s=tr, bans=None) -> list:
 
 
 # ---------------------------------------------------------------------- events
+NOTICE_STATE_SYMBOL = {'open': '●', 'seen': '◐', 'done': '○'}       # colour is never the only signal
+NOTICE_SEVERITY_TAG = {'info': 'calls', 'warn': 'flood', 'alarm': 'login'}
+
+
+def notice_text(ntc: dict, s=tr) -> str:
+    """ Text of a notice: its translated text_key (with args) or the plain text. """
+    key = ntc.get('text_key') or ''
+    if key:
+        text = s(key)
+        if text != key:
+            try:
+                return text.format(**{k: v for k, v in (ntc.get('args') or {}).items()},
+                                   text=ntc.get('text', ''))
+            except (KeyError, IndexError, ValueError):
+                pass
+    return ntc.get('text') or key or ntc.get('kind', '')
+
+
+def notice_rows(notices: list, now=None, s=tr, with_done: bool = False) -> list:
+    """ [(iid=str(id), values, tags)] newest first; done ones only with with_done. """
+    now = now or time.time()
+    rows = []
+    for ntc in notices or []:
+        state = ntc.get('state', 'open')
+        if state == 'done' and not with_done:
+            continue
+        rows.append((str(ntc.get('id')), (
+            f"{NOTICE_STATE_SYMBOL.get(state, '?')} {s('sec_ntc_state_' + state)}",
+            s('sec_ntc_sev_' + ntc.get('severity', 'warn')),
+            fmt_clock(ntc.get('last'), now),
+            str(ntc.get('count', 1)),
+            ntc.get('area', ''),
+            notice_text(ntc, s),
+        ), (NOTICE_SEVERITY_TAG.get(ntc.get('severity'), 'flood') if state == 'open' else 'knock',)))
+    return rows
+
+
+def notice_target(ref: str):
+    """ 'ip:…' / 'call:…' / 'rule:…' / 'service:…' -> (tab, keyword args for window.show) or None. """
+    kind, _sep, val = str(ref or '').partition(':')
+    if not val:
+        return None
+    if kind == 'ip':
+        return 'events', {'search': val, 'service': ''}
+    if kind == 'call':
+        return 'calls', {'call': val}
+    if kind == 'rule':
+        return 'rules', {}
+    if kind == 'service':
+        return 'events', {'search': '', 'service': val}
+    return None
+
+
 def audit_detail(detail) -> str:
     """ 'key=value' pairs of an audit record; config changes (c1, c2 ...) as their text. """
     parts = []

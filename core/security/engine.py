@@ -31,6 +31,7 @@ from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE
 from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.login_guard import LoginGuard
+from core.security.notices import Notices
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
 from core.security.traffic import TrafficMonitor
@@ -45,6 +46,8 @@ HOURS_KEPT = 48             # hour statistics kept in memory (older ones: archiv
 SAVE_DELAY = 2.0            # debounce of bans.json / call_bans.json
 SNAPSHOT_EVENTS = 300
 SNAPSHOT_AUDIT = 100
+SNAPSHOT_NOTICES = 200
+NOTICE_PRUNE_SEC = 3600
 LIVE_AUDIT = 500
 AUDIT_MAX_DETAIL = 16           # detail keys per audit record
 AUDIT_MAX_VALUE = 200           # characters per detail value
@@ -97,6 +100,8 @@ class SecurityEngine:
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
+        self.notices = Notices(clock)            # notices with acknowledgement (Security Center C2)
+        self._notice_pruned = 0.0
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
         self._flood_last = {}               # (ip, service) -> ts of the last flood event
@@ -247,6 +252,19 @@ class SecurityEngine:
         except Exception as ex:          # never break the caller (web handler, CLI)
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
+
+    def notice(self, area: str, kind: str, text: str = '', text_key: str = '', args=None, severity: str = 'warn',
+               ref: str = '', key: str = '') -> int:
+        """ Notice for the sysop that stays until acknowledged (C2); also while the system is off.
+            Never pass secrets. Returns the id (0 on error). Never raises. """
+        try:
+            nid = self.notices.add(area, kind, text, text_key, args, severity, ref, key)
+            logger.info(f'Security notice: {area} {kind} ({severity})')
+            return nid
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: notice failed: {ex!r}')
+            return 0
 
     def login_wait(self, service: str, call: str) -> float:
         """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins
@@ -497,6 +515,9 @@ class SecurityEngine:
         self._hour['alerts'] += 1
         self._svc_count(service, port_id, ts, alert=True)
         self.store.put('actions', dict(alert, action='alert'))
+        self.notices.add('security', 'alert', text=reason, text_key='sec_ntc_alert',
+                         args={'rule': rule.rule_id, 'ip': ip, 'service': service, 'protected': protected},
+                         severity='warn', ref=f'ip:{ip}', key=f'alert|{rule.rule_id}|{ip}')
         logger.info(f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
         for fnc in list(self._alert_callbacks):
             try:
@@ -599,6 +620,18 @@ class SecurityEngine:
             if self.store.save_bans(self.bans.to_dict()):
                 self.bans.dirty = False
             self._last_save = now
+        if now - self._notice_pruned >= NOTICE_PRUNE_SEC:
+            self._notice_pruned = now
+            self.notices.prune()
+        if self.notices.dirty or force:
+            try:
+                os.makedirs(self.store.path, exist_ok=True)
+                write_json_atomic(os.path.join(self.store.path, 'notices.json'), self.notices.to_dict())
+                self.notices.dirty = False
+            except OSError as ex:
+                self.errors += 1
+                logger.error(f'Security: saving notices.json failed: {ex}')
+            self._last_save = now
         if self.calls.dirty or force:
             try:
                 os.makedirs(self.store.path, exist_ok=True)
@@ -611,6 +644,7 @@ class SecurityEngine:
     def _load(self):
         self.bans.load_dict(self.store.load_bans())
         self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
+        self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})
 
     # ================================================================== admin (any thread)
     def ban(self, target, duration=None, reason='', source='manual', note='', service=''):
@@ -684,6 +718,7 @@ class SecurityEngine:
                 'dropped': self.dropped_events + self.store.dropped,
                 'f2b_log': self.f2b.enabled,
                 'per_service': self._per_service(now, bans),
+                'notices_open': self.notices.count('open'),
             },
             'bans': bans[:SNAPSHOT_BANS],
             'calls': self.calls.list(),
@@ -692,6 +727,7 @@ class SecurityEngine:
             'actions': list(self._actions)[-100:],
             'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
             'login_waits': self.logins.waiting()[:100],
+            'notices': self.notices.list(limit=SNAPSHOT_NOTICES),
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],

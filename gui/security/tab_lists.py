@@ -567,3 +567,91 @@ class AuditTab(ttk.Frame):
         else:
             info = tr('sec_audit_archive').format(len(rows), len(self._archive))
         self._info.configure(text=info)
+
+
+# ============================================================================== notices (C2)
+class NoticesTab(ttk.Frame):
+    """ Notices that stay until a person has seen them: alerts, setup hints, other areas. """
+
+    def __init__(self, master, win):
+        super().__init__(master, padding=8)
+        self._win = win
+        self.pending_select = ''
+        self._notices = {}
+        self._open = -1
+        ttk.Label(self, text=tr('sec_ntc_intro'), wraplength=900, justify=tk.LEFT).pack(anchor='w', pady=(0, 4))
+        bar = ttk.Frame(self)
+        bar.pack(fill=tk.X, pady=(0, 6))
+        self._with_done = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(bar, text=tr('sec_ntc_with_done'), variable=self._with_done,
+                        command=self._redraw).pack(side=tk.LEFT)
+        ttk.Button(bar, text=tr('sec_btn_ntc_cause'), command=self._cause).pack(side=tk.RIGHT)
+        ttk.Button(bar, text=tr('sec_btn_ntc_all_seen'), command=self._all_seen).pack(side=tk.RIGHT, padx=(0, 6))
+        ttk.Button(bar, text=tr('sec_btn_ntc_done'), command=lambda: self._set('done')).pack(side=tk.RIGHT,
+                                                                                            padx=(0, 6))
+        ttk.Button(bar, text=tr('sec_btn_ntc_seen'), command=lambda: self._set('seen')).pack(side=tk.RIGHT,
+                                                                                            padx=(0, 6))
+        self._empty = ttk.Label(self, text=tr('sec_no_notices'), wraplength=700, justify=tk.LEFT)
+        self._tree = _tree(self, [
+            ('state', tr('sec_col_ntc_state'), 110), ('severity', tr('sec_col_ntc_severity'), 80),
+            ('last', tr('sec_col_last'), 90), ('n', tr('sec_col_n'), 40, tk.E),
+            ('area', tr('sec_col_origin'), 80), ('text', tr('sec_col_ntc_text'), 560),
+        ], height=18)
+        self._tree.pack(fill=tk.BOTH, expand=True)
+        self._tree.tree.configure(selectmode='extended')
+        self._tree.tree.bind('<Double-1>', lambda _e: self._cause())
+        self._snap = {}
+
+    def update_snapshot(self, snap: dict):
+        self._snap = snap
+        self._notices = {str(n.get('id')): n for n in snap.get('notices') or []}
+        self._redraw()
+        count = (snap.get('status') or {}).get('notices_open', 0)
+        if count != self._open:
+            self._open = count
+            self._win.set_tab_title(self, tr('sec_tab_notices') + (f' ({count})' if count else ''))
+
+    def select_item(self, key: str) -> bool:
+        if self._tree.tree.exists(key):
+            self._tree.tree.selection_set(key)
+            self._tree.tree.see(key)
+            return True
+        return False
+
+    def _redraw(self):
+        rows = model.notice_rows(self._snap.get('notices') or [], with_done=self._with_done.get())
+        self._tree.set_rows(rows)
+        if rows:
+            self._empty.pack_forget()
+        else:
+            self._empty.pack(anchor='w', pady=8, before=self._tree)
+
+    def _selected_ids(self):
+        return [iid for iid in self._tree.tree.selection() if iid in self._notices]
+
+    def _set(self, state: str):
+        ids = self._selected_ids()
+        if not ids:
+            self._win.set_status(tr('sec_select_notice'), 'knock')
+            return
+        self._win.submit(self._win.admin.notice_state, ids, state, who='GUI',
+                         done_text=tr(f'sec_done_ntc_{state}').format(len(ids)))
+
+    def _all_seen(self):
+        ids = [nid for nid, n in self._notices.items() if n.get('state') == 'open']
+        if ids:
+            self._win.submit(self._win.admin.notice_state, ids, 'seen', who='GUI',
+                             done_text=tr('sec_done_ntc_seen').format(len(ids)))
+
+    def _cause(self):
+        ids = self._selected_ids()
+        if not ids:
+            self._win.set_status(tr('sec_select_notice'), 'knock')
+            return
+        target = model.notice_target(self._notices[ids[0]].get('ref'))
+        if target is None:
+            self._win.set_status(tr('sec_ntc_no_cause'), 'knock')
+            return
+        tab, kwargs = target
+        self._win.show(tab, **kwargs)
+

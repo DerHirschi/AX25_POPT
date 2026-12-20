@@ -15,6 +15,8 @@ Service side (port and server threads – all calls are non-blocking):
     sec.count('axip', ip, rx=123, port_id=3)          # or tx=..., packets=n
     sec.audit('web_sys', 'cfg_set', call='MD1ABC', ip=ip, path='security.rules')   # audit channel (A5)
     sec.login_wait('prp', call) -> float   seconds before the next login attempt may be checked (L25)
+    sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
+                                          # notice for the sysop, stays until acknowledged (C2)
 
 Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
@@ -69,6 +71,9 @@ class NullSecurity:
     def audit(self, *args, **kwargs):
         pass
 
+    def notice(self, *args, **kwargs) -> int:
+        return 0
+
     def login_wait(self, service, call) -> float:
         return 0.0
 
@@ -109,6 +114,7 @@ class SecurityAPI:
         self.report = engine.report
         self.count = engine.count
         self.audit = engine.audit
+        self.notice = engine.notice
         self.login_wait = engine.login_wait
         self.is_whitelisted = engine.is_whitelisted
         self.accept = engine.accept
