@@ -288,5 +288,26 @@ class TestAlter(unittest.TestCase):
         self.assertEqual(resolve(c, 'A'), 'ALTER')
 
 
+class TestPoptToPopt(unittest.TestCase):
+    """ S7: PoPT client (BaycomLogin, auto login) against the PoPT BOX login, both procedures. """
+    def test_client_answers_server(self):
+        from cli.cli_main.BaycomLogin import BaycomLogin
+        for pw_type in ('BAYCOM', 'MD5'):
+            for parm in ([1, 0, 'SYS'], [1, 40, 'SYS']):            # without and with fill characters
+                with self.subTest(pw_type=pw_type, parm=parm):
+                    server = ul.UserLogin(pw_type, PW, 'MD1BBS')
+                    client = BaycomLogin(sys_pw=PW, sys_pw_parm=parm, pw_type=pw_type)
+                    answer = client.step('Connected\r' + server.challenge())
+                    self.assertTrue(answer)
+                    self.assertEqual(server.feed(answer), (True, ''))
+
+    def test_wrong_client_password_fails(self):
+        from cli.cli_main.BaycomLogin import BaycomLogin
+        for pw_type in ('BAYCOM', 'MD5'):
+            server = ul.UserLogin(pw_type, PW, 'MD1BBS', rng=random.Random(5))
+            client = BaycomLogin(sys_pw='Q' * 13, sys_pw_parm=[1, 0, 'SYS'], pw_type=pw_type)
+            self.assertEqual(server.feed(client.step(server.challenge())), (False, ''))
+
+
 if __name__ == '__main__':
     unittest.main()
