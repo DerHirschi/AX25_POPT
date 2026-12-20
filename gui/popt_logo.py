@@ -12,9 +12,9 @@ import tkinter as tk
 
 from cfg.logger_config import logger
 
-_GUI_DIR = os.path.dirname(os.path.abspath(__file__))
-LOGO_SMALL = os.path.join(_GUI_DIR, 'popt_logo_128.png')
-LOGO_FULL = os.path.join(os.path.dirname(_GUI_DIR), 'popt.png')
+# relative to the PoPT folder, like every other path of PoPT (it runs from there)
+LOGO_SMALL = os.path.join('gui', 'popt_logo_128.png')
+LOGO_FULL = 'popt.png'
 SMALL_SIZE = 128
 ICON_SIZE = 64
 SPLASH_SIZE = 96
