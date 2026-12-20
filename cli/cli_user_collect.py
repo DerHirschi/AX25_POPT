@@ -9,6 +9,7 @@ connection_manager.l4_sessions, circuit values from engine.user_rows()), convers
 telnet sessions (DEV-Telnet, sysop: IP).
 Deliberately NOT ConnectionManager.get_all_connections(): it renumbers channel indexes.
 """
+import threading
 from datetime import datetime
 
 from cfg.logger_config import logger
@@ -216,8 +217,13 @@ def collect(popt_handler, own_conn=None, telnet_ips=None, aliases=None, conv_cha
 
 
 def _l4_rows(popt_handler) -> dict:
-    """ id(session) -> row of engine.user_rows() (DEV-NetRom): L4 state, window, counters, RTT. """
+    """ id(session) -> row of engine.user_rows() (DEV-NetRom): L4 state, window, counters, RTT.
+        Not in the Tk main thread (GUI system schema): user_rows() waits for the routing db.lock,
+        which the routing worker holds for long -> the GUI froze (KOORDINATION>CLI-43, hotfix).
+        The rows then show L4 without these values. """
     out = {}
+    if threading.current_thread() is threading.main_thread():
+        return out
     try:
         engine = popt_handler.get_routing_engine()
         fnc = getattr(engine, 'user_rows', None)
