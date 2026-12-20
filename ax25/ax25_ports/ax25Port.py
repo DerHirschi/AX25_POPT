@@ -1004,12 +1004,13 @@ class AX25Port(object):
     # DualPort
     def dualPort_is_copy(self, frame_raw: bytes, port_id: int) -> bool:
         """
+        Filters use time.monotonic: a wall clock step back (NTP) must not keep entries forever.
         Called on the primary port by both port threads. A frame is a copy if the same raw bytes came
         from ANOTHER port of the group within the window (dualPort_cfg 'dedup_ms', default 1.5 s).
         The same frame again on the same port is a real repeat of the peer (T1) and is processed.
         Before: only the last frame was kept, without port and time (repeats lost, late copies passed).
         """
-        now = time.time()
+        now = time.monotonic()
         window = float(self.dualPort_cfg.get('dedup_ms', DUALPORT_DEDUP_MS)) / 1000
         with self.dualPort_lock:
             seen = self.dualPort_seen
@@ -1036,7 +1037,7 @@ class AX25Port(object):
 
     def dualPort_echo_add(self, frame_raw: bytes):
         """ Primary: remember an own TX frame for the echo filter (time window 'echo_ms', default 4 s) """
-        now = time.time()
+        now = time.monotonic()
         with self.dualPort_lock:
             self.dualPort_echo.pop(frame_raw, None)
             self.dualPort_echo[frame_raw] = now
@@ -1048,7 +1049,7 @@ class AX25Port(object):
         group. Before: the last 7 TX frames without time, kept on the port object tx() ran on (B3, B9).
         """
         with self.dualPort_lock:
-            self._dualPort_echo_prune(time.time())
+            self._dualPort_echo_prune(time.monotonic())
             return frame_raw in self.dualPort_echo
 
     def reset_dualPort(self):

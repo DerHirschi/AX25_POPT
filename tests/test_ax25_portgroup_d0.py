@@ -65,7 +65,8 @@ def frame(src, ctl='SABMcByte', info=b''):
 class GroupCase(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
-        patch = mock.patch.object(port_mod, 'time', SimpleNamespace(time=self.clock.time))
+        # filters use time.monotonic (review AX25-18), TXD time.time: both on the virtual clock
+        patch = mock.patch.object(port_mod, 'time', SimpleNamespace(time=self.clock.time, monotonic=self.clock.time))
         patch.start()
         self.addCleanup(patch.stop)
         self.prim, self.sec = make_port(1), make_port(2)
