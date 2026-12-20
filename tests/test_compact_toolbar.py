@@ -140,6 +140,35 @@ class TestCompactToolbar(_Base):
         bar.back()                              # home is the new full chart
         self.assertEqual(tuple(round(v) for v in ax2.get_xlim()), (0, 9))
 
+    def test_shared_time_axis_kept_and_home(self):
+        """ APRS weather graphs: several axes on one time axis, Home after a live redraw """
+        fig = Figure(figsize=(3, 3), dpi=72)
+        canvas = FigureCanvasTkAgg(fig, master=self.top)
+        bar = CompactToolbar(canvas, self.top, buttons=('home', 'back', 'pan', 'zoom', 'save'), tr=lambda k: k)
+        bar.pack()
+        canvas.get_tk_widget().pack()
+
+        def plot():
+            fig.clear()
+            axes = fig.subplots(2, 1, sharex=True)
+            for ax in axes:
+                ax.plot(range(10), range(10))
+            return axes
+        plot()
+        bar.reset(None)
+        self.assertIn('disabled', bar._buttons['home'].state())
+        axes = fig.get_axes()
+        axes[0].set_xlim(2, 4)                  # shared: the other axis follows
+        bar.push_current()
+        self.assertEqual(tuple(axes[1].get_xlim()), (2, 4))
+        views = bar.keep_view()
+        axes = plot()                           # live redraw with new data
+        bar.reset(views)
+        self.assertEqual([tuple(ax.get_xlim()) for ax in axes], [(2, 4), (2, 4)])
+        self.assertNotIn('disabled', bar._buttons['home'].state())
+        bar.home()
+        self.assertEqual([tuple(round(v) for v in ax.get_xlim()) for ax in axes], [(0, 9), (0, 9)])
+
     def test_reset_without_views_clears_history(self):
         _fig, ax, _canvas, bar = self._chart()
         bar.push_current()
