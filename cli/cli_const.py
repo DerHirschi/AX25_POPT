@@ -18,6 +18,7 @@ CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3M
 CLI_IP_CMDS = ['IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT']
 # User right (User-DB / right levels): routing changes in the NODE CLI without SYS login
 CLI_RIGHT_ROUTING_SYSOP = 'routing_sysop'
+CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
 # (right level 'basic': with_login), or with the user right 'security_sysop'
 CLI_RIGHT_SECURITY_SYSOP = 'security_sysop'
@@ -196,6 +197,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                               ## User Info
                               'BELL',
                               'FWDINFO',
+                              'ALTER',
                               'INFO',
                               'LINFO',
                               'NEWS',
@@ -319,4 +321,5 @@ CLI_RIGHTS_MIGRATION = (
     (1, 'no_login', ['ALIAS']),     # 5b22a59b, user decision N18
     (2, 'no_login', ['UDB']),       # cb92a36f, user decision N20
     (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
+    (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
 )

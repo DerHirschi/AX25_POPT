@@ -17,7 +17,7 @@ added by a later step, keep it idempotent (a downgrade + upgrade runs it twice).
 from cfg.cfg_backup import make_backup
 from cfg.logger_config import logger
 
-CFG_SCHEMA = 2
+CFG_SCHEMA = 3
 SCHEMA_KEY = 'cfg_schema'
 # Top keys that older PoPT versions used and that are dropped on load.
 # Every other key that this version does not know is kept (downgrade safety, B8).
@@ -68,10 +68,23 @@ def _step_2_port_groups(config: dict):
     return True
 
 
+def _step_3_keep_igate_is_to_rf(config: dict):
+    """ WZ4b (DEV-APRS): the factory value of 'igate_is_to_rf' became False. A file of an older
+    version that has no value yet keeps the old factory value True, so merge_defaults does not
+    change an existing config. A new config has the defaults already (set before the migration).
+    Idempotent: a value that is there stays. """
+    igate = config.get('aprs_igate')
+    if igate is None:
+        config['aprs_igate'] = {'igate_is_to_rf': True}     # merge_defaults adds the other keys
+    elif isinstance(igate, dict) and 'igate_is_to_rf' not in igate:
+        igate['igate_is_to_rf'] = True
+
+
 # schema reached after the step -> step
 _STEPS = (
     (1, _step_1_legacy_bbs),
     (2, _step_2_port_groups),
+    (3, _step_3_keep_igate_is_to_rf),
 )
 
 

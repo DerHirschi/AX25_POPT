@@ -30,6 +30,12 @@ Event kinds (reported by the IP services through SecurityAPI.report()):
     banned_hit                          a banned IP keeps trying (statistics only, never a rule)
     tx_blocked                          PoPT did not send to a banned IP (statistics only)
     manual                              manual ban / unban (statistics only)
+
+Values per service (A3): cfg['rules'][rule_id]['per_service'] = {service: {'mode', 'count', 'window'[, 'pps',
+'pps_window']}} overrides the rule for one service; a missing value is taken from the rule. A service with
+own values gets its own window (the events of other services do not count for it). Defaults come from
+RULE_DEFS[...]['per_service'] (user N47: login_fail on web_sys bans after 3 fails per hour; PRP the same,
+coordination after the user rule 'adjustable parameters -> recommendation', 2026-12-20).
 """
 import copy
 
@@ -38,12 +44,15 @@ ANY = '*'
 
 EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 'protocol_probe',
                'login_fail', 'login_ok', 'login_fail_series', 'mcast_new_member', 'mcast_notice_limit', 'ip_change',
-               'not_whitelisted',
+               'not_whitelisted', 'http_bad', 'slow_client',
                'call_blocked', 'cmd_unknown', 'cmd_denied', 'banned_hit', 'tx_blocked', 'manual')
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
-KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli')
-TCP_SERVICES = ('tnc_emu', 'pipe', 'telnet', 'smtp', 'pop3', 'nntp')
+KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli',
+                  'web_bbs', 'web_sys',      # web interface (DEV-Web): BBS area and system area, own listeners
+                  'bbs_login',               # BBS login in the BOX CLI (DEV-BBS), mostly radio: ip ''
+                  'meshtastic')              # Meshtastic text bridge (DEV-Meshtastic): node ids, no IPs
+TCP_SERVICES = ('tnc_emu', 'pipe', 'telnet', 'smtp', 'pop3', 'nntp', 'web_bbs', 'web_sys')
 
 # rule id -> definition. count/window/mode are the defaults (editable in the config).
 RULE_DEFS = {
@@ -57,6 +66,10 @@ RULE_DEFS = {
         'services': (ANY,),
         'count': 1, 'window': 60, 'mode': 'warn',
         'pps': 50, 'pps_window': 10,         # packets per second, averaged over pps_window seconds
+        'per_service': {                     # web: one 'packet' per request (Plan-Web)
+            'web_bbs': {'pps': 2, 'pps_window': 60},
+            'web_sys': {'pps': 5, 'pps_window': 60},
+        },
     },
     'protocol_probe': {
         'events': ('protocol_probe',),
@@ -72,7 +85,12 @@ RULE_DEFS = {
         'events': ('login_fail',),
         'services': (ANY,),
         'count': 5, 'window': 600, 'mode': 'warn',
-        'per_service': True,                 # PRP and telnet fails of one IP are counted apart
+        'split': True,                       # PRP and telnet fails of one IP are counted apart
+        'per_service': {                     # A3, user N47 (F2); BBS: clubs and mobile share IPs (NAT)
+            'web_bbs': {'count': 10, 'window': 900, 'mode': 'warn'},
+            'web_sys': {'count': 3, 'window': 3600, 'mode': 'ban'},
+            'prp': {'count': 3, 'window': 3600, 'mode': 'ban'},     # admin access like web_sys (R18, L25)
+        },
     },
     'login_fail_series': {                   # Baycom SYS (user decision 2026-12-19): one event per series
         'events': ('login_fail_series',),
@@ -89,6 +107,12 @@ RULE_DEFS = {
         'services': (ANY,),
         'count': 20, 'window': 600, 'mode': 'warn',
     },
+    'http_abuse': {                          # web (A6): malformed requests, wrong Host, CSRF/Origin, slow
+        'events': ('http_bad', 'slow_client'),  # head; user N47 (F1): warn, also for web_sys
+        'services': ('web_bbs', 'web_sys'),
+        'count': 30, 'window': 60, 'mode': 'warn',
+        'per_service': {'web_sys': {'count': 10, 'window': 60}},   # user N47 (F1): warn, lower limit
+    },
     'mcast_new_member': {                    # decision 6: optional, default off
         'events': ('mcast_new_member',),
         'services': ('axip', 'mcast'),
@@ -103,6 +127,10 @@ SYS_FAIL_SERIES = 20
 COUNT_RANGE = (1, 100000)
 WINDOW_RANGE = (1, 7 * 86400)
 PPS_RANGE = (1, 1000000)
+PPS_WINDOW_RANGE = (1, 3600)        # traffic keeps 60 s; a longer value is judged over 60 s
+MAX_RULE_SERVICES = 32              # service overrides per rule
+SERVICE_NAME_LEN = 32
+PARAMS = ('count', 'window', 'pps', 'pps_window')
 
 
 def default_rules_cfg() -> dict:
@@ -113,24 +141,46 @@ def default_rules_cfg() -> dict:
         if 'pps' in rule:
             ent['pps'] = rule['pps']
             ent['pps_window'] = rule['pps_window']
+        ent['per_service'] = copy.deepcopy(rule.get('per_service', {}))
         ret[rule_id] = ent
     return ret
 
 
-class Rule:
-    __slots__ = ('rule_id', 'events', 'services', 'count', 'window', 'mode', 'pps', 'pps_window', 'per_service')
+def rule_keys(rule_id: str) -> tuple:
+    """ Numeric parameters of a rule (beside mode). """
+    return PARAMS if 'pps' in RULE_DEFS[rule_id] else PARAMS[:2]
 
-    def __init__(self, rule_id: str, cfg: dict):
+
+class Rule:
+    """ One rule with the values of the config. at(service) gives the values for one service. """
+    __slots__ = ('rule_id', 'events', 'services', 'count', 'window', 'mode', 'pps', 'pps_window', 'split',
+                 'service', 'overrides')
+
+    def __init__(self, rule_id: str, cfg: dict, base_rule=None, service: str = ''):
         base = RULE_DEFS[rule_id]
+        if base_rule is not None:       # override of one service: missing values from the rule
+            base = {'mode': base_rule.mode, 'count': base_rule.count, 'window': base_rule.window,
+                    'pps': base_rule.pps, 'pps_window': base_rule.pps_window}
         self.rule_id = rule_id
-        self.events = frozenset(base['events'])
-        self.services = frozenset(base['services'])
+        self.events = frozenset(RULE_DEFS[rule_id]['events'])
+        self.services = frozenset(RULE_DEFS[rule_id]['services'])
         self.mode = cfg.get('mode', base['mode'])
         self.count = int(cfg.get('count', base['count']))
         self.window = float(cfg.get('window', base['window']))
         self.pps = int(cfg.get('pps', base.get('pps', 0)) or 0)
         self.pps_window = int(cfg.get('pps_window', base.get('pps_window', 0)) or 0)
-        self.per_service = bool(base.get('per_service', False))
+        # own window per service: by definition, or because this service has own values
+        self.split = bool(RULE_DEFS[rule_id].get('split', False)) or base_rule is not None
+        self.service = service
+        self.overrides = {}
+        if base_rule is None:
+            for svc, ent in (cfg.get('per_service', RULE_DEFS[rule_id].get('per_service', {})) or {}).items():
+                if isinstance(ent, dict):
+                    self.overrides[svc] = Rule(rule_id, ent, base_rule=self, service=svc)
+
+    def at(self, service: str):
+        """ The rule with the values for `service` (itself when the service has no own values). """
+        return self.overrides.get(service, self)
 
     def matches(self, service: str, kind: str) -> bool:
         return kind in self.events and (ANY in self.services or service in self.services)
@@ -143,7 +193,8 @@ def build_rules(rules_cfg: dict) -> dict:
 
 
 def rules_for(rules: dict, service: str, kind: str) -> list:
-    return [rule for rule in rules.values() if rule.matches(service, kind)]
+    """ The matching rules, each with the values for `service`. """
+    return [rule.at(service) for rule in rules.values() if rule.matches(service, kind)]
 
 
 def copy_rules_cfg(rules_cfg: dict) -> dict:

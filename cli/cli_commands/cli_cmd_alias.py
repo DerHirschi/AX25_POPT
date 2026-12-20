@@ -14,7 +14,7 @@ from cli.cli_modulBase import CliModulBase
 
 class CliCmdAlias(CliModulBase):
     CLI_CMDS = (
-        CliCmd('ALIAS', 3, 'cmd_alias', short='Command aliases / local stations', area='node', deny=('MCAST',)),
+        CliCmd('ALIAS', 2, 'cmd_alias', short='Command aliases / local stations', area='node', deny=('MCAST',)),
     )
     SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
 
@@ -33,7 +33,7 @@ class CliCmdAlias(CliModulBase):
         return out
 
     def _is_sysop(self) -> bool:
-        return bool(getattr(self._cliMain, 'is_sysop_auth', False))
+        return bool(getattr(self._cliMain, 'is_sysop_login', False))     # SYS only (L13)
 
     def cmd_alias(self):
         words = self._words()

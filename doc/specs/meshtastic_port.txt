@@ -1,0 +1,229 @@
+══════════════════════════════════════════════════════════════════════════
+          PoPT MESH-PORT – Port-Typen MESHTASTIC und MESHCORE (Phase 1)
+══════════════════════════════════════════════════════════════════════════
+                  Stand: 20. Dezember 2026 (DEV-Meshtastic)
+══════════════════════════════════════════════════════════════════════════
+
+Zweck: AX.25-UI-Frames (Baken, Unproto-Chat) und Chat-Text über ein
+LoRa-Mesh. Die Port-Basis ist backend-neutral; zwei Backends: Meshtastic
+(Port-Typ MESHTASTIC) und MeshCore (Port-Typ MESHCORE, Abschnitt 9).
+
+Dateien
+  ax25/ax25_ports/ax25Port_Mesh.py       MeshPortBase (gemeinsamer Teil)
+  ax25/ax25_ports/ax25Port_Meshtastic.py MeshtasticPort (Backend)
+  ax25/ax25_ports/ax25Port_MeshCore.py   MeshCorePort (Backend)
+  ax25/ax25_ports/mesh/meshcore_proto.py MeshCore-Companion-Protokoll (rein)
+  ax25/ax25_ports/mesh/meshcore_driver.py MeshCore-Treiber (Socket/pyserial)
+  ax25/ax25_ports/mesh/config.py         Konfiguration, Grenzen
+  ax25/ax25_ports/mesh/link.py           Verbindung zum Gerät (Thread, Queues)
+  ax25/ax25_ports/mesh/codec.py          Hülle der PoPT-Daten im Mesh-Paket
+  ax25/ax25_ports/mesh/text_bridge.py    Textbrücke Konsole / Converse
+  gui/settings/port_settings/mesh_*.py   Port-Einstellungen
+  tests/meshtastic_fake.py, meshtastic_sim.py   Attrappe und Netz-Simulator
+  tests/meshcore_fake.py                 Attrappe eines MeshCore-Geräts
+
+
+1. Abhängigkeit
+══════════════════════════════════════════════════════════════════════════
+
+  Python-Paket „meshtastic“ (zieht „pypubsub“ nach) – OPTIONAL, nur für
+  MESHTASTIC. In requirements.txt nur als Kommentar (die Install-Skripte
+  installieren sonst alles); eigene Datei requirements-meshtastic.txt,
+  Anleitung für Nutzer: doc/meshtastic_install.txt (venv, Raspberry Pi OS,
+  nach Update erneut). Die Fehlerzeile beim Port-Start und die
+  Port-Einstellungen nennen den pip-Befehl für den laufenden Python.
+  Entscheidung Nutzer 2026-12-20: Lib optional nur mit Anleitung und
+  einfacher Installation; mittelfristig möglichst eigener Code.
+  • Wird nur von mesh/link.py (LibDriver) und erst beim Port-Start
+    importiert. Ohne Paket startet PoPT unverändert; ein MESHTASTIC-Port
+    meldet beim Start genau eine Fehlerzeile, die Port-Einstellungen
+    zeigen einen Hinweis.
+  • Lizenz von „meshtastic“: GPL-3.0. Nie in Binär-Builds mitbündeln.
+  • 868 MHz (ISM) ohne Ham-Modus ist die Annahme (vom Nutzer bestätigt).
+
+
+2. Konfiguration
+══════════════════════════════════════════════════════════════════════════
+
+  parm_PortTyp   'MESHTASTIC'
+  parm_PortParm  (Host, TCP-Port)        conn = tcp     (API-Port, Standard 4403)
+                 (serielles Gerät, 0)    conn = serial
+  parm_meshtastic (dict, normalize_mesh_cfg):
+
+  Schlüssel          Standard  Grenzen       Bedeutung
+  conn               tcp       tcp|serial
+  mode               ui        ui            Phase 1: nur UI
+  ax25_portnum       private   private|text  PRIVATE_APP (256) oder TEXT_MESSAGE_APP (1)
+  channel_index      0         0..7          Mesh-Kanal für AX.25 und Brücke
+  hop_limit          3         1..7
+  tx_gap             2.0       1..60 s       Mindestabstand zweier Pakete (Untergrenze
+                                           1 s fest; kleinere gespeicherte Werte werden
+                                           angehoben, mit einer Warnung)
+  tx_budget_hour     120       1..3600       höchstens so viele Pakete je Stunde (gleitend);
+                                           darüber verworfen und gezählt (tx_budget)
+  tx_queue / rx_queue 16 / 64  1..64 / 4..1024  Puffer in Paketen
+  reconnect_min/max  2 / 60 s                Backoff des Link-Threads
+  connect_timeout    30 s      5..300
+  show_monitor       True                    AX.25-Frames im Monitor
+  bridge_console     False                   Mesh-Chat -> Konsole
+  bridge_converse    False                   Direktnachrichten -> Converse
+  converse_channel   0         0..32767
+  bridge_rate_lines  3         1..100        Zeilen je Absender ...
+  bridge_rate_window 60 s      5..3600       ... in diesem Zeitraum
+  bridge_total_lines 20        1..1000       alle Absender zusammen
+  bridge_idle_logout 1800 s    60..86400     Converse-Abmeldung bei Leerlauf
+  bridge_nodes       {}                      {'!0000abcd': 'MD1ABC'}, max. 256
+
+  Feste AX.25-Werte (in POPT_CFG erzwungen): PacLen 180 (Meshtastic) bzw.
+  146 (MeshCore), MaxFrame 1, KISS aus. PacLen ist höchstens die Info-Länge,
+  die ohne Digis in ein Mesh-Paket passt (codec.max_info_len). Längere Frames
+  oder solche mit Digis, die nicht passen, werden beim Senden abgewiesen,
+  gezählt (tx_too_long) und gedrosselt gewarnt; nie zerlegt. Nichts ist hart kodiert (kein Host, kein Gerätepfad, keine
+  Node-ID). Kanal-Schlüssel (PSK) speichert PoPT nie; das Gerät hält sie.
+
+
+3. Hülle (codec.py)
+══════════════════════════════════════════════════════════════════════════
+
+  Byte 0   0xF5 (Magic; in UTF-8 nie gültig → Handy-Chat wird nie als AX.25 gelesen)
+  Byte 1   Version (oberes Nibble, 1) | Typ (unteres Nibble)
+           1 = AX.25-Frame; 2..4 reserviert (Datagramm, ACK, Fragment – Phase 3)
+  Byte 2.. AX.25-Frame (Adressen, Control, PID, Info) ohne FCS
+
+  Höchstens 233 Byte je Meshtastic-Paket → Info ≤ 215 Byte ohne Digis,
+  ≤ 159 Byte mit 8 Digis. Längere Frames werden nicht gesendet (WARNING,
+  gezählt). Keine Fragmentierung in Phase 1.
+  Empfang: unbekannte Version/Typ → still ignoriert; fremde Binärdaten →
+  gezählt; gültiges UTF-8 auf TEXT_MESSAGE_APP → Textbrücke.
+  Empfang auf beiden Portnums (Nachbar mit anderer Einstellung).
+
+
+4. Verhalten (Phase 1, Modus UI)
+══════════════════════════════════════════════════════════════════════════
+
+  Senden: UI-Frames als Broadcast auf channel_index mit hop_limit, ohne
+  wantAck. Abgewiesen (nicht gesendet, nicht im Monitor): I/S/U-Frames
+  außer UI, PID 0xCF (NET/ROM), 0xCC/0xCD (IP/ARP), zu lange Frames.
+  Ausgehende Verbindungen: abgelehnt. Eingehende SABM: ignoriert (kein DM).
+  Kein Digipeating ins Mesh: auch Frames mit gesetztem H-Bit (z. B. vom
+  APRS-Digi) werden abgewiesen und gezählt (tx_refused_digi). Gesperrte PIDs:
+  NET/ROM, IP, ARP, FlexNet, Segmentierung. NODES/IP aus dem Mesh gehen nicht
+  ans Routing.
+  Empfang: Broadcasts nur auf channel_index, Direktnachrichten nur an die
+  eigene Node-ID. Gelernte Tabelle Rufzeichen -> Node-ID (nur im Speicher,
+  max. 512, port.mesh_nodes()).
+
+
+5. Threads und Puffer (link.py)
+══════════════════════════════════════════════════════════════════════════
+
+  tasker_port-<id>  Port-Schleife: nur send()/receive() auf Queues, blockiert nie
+  mesh_link-<id>    Verbinden, Neuverbinden (Backoff 2 s .. 60 s, verdoppelnd),
+                    jeder Bibliotheksaufruf, Sendeabstand tx_gap
+  Bibliothek        Reader + pubsub → MeshLink.on_receive (Queue)
+
+  • Jeder start() erzeugt ein NEUES Thread-Objekt; Neuverbinden läuft in
+    der Schleife des Link-Threads.
+  • pubsub ist global: Pakete anderer Interfaces werden verworfen.
+  • Verbindungsverlust (Ereignis der Bibliothek oder Sendefehler):
+    Interface schließen, Sendepuffer verwerfen (veraltet), neu verbinden.
+  • Der Backoff fällt nur nach einer stabilen Verbindung (>= 60 s) auf den
+    Anfangswert zurück. Trennt das Gerät gleich nach dem Annehmen (z. B. ein
+    WLAN-Knoten mit nur einem TCP-Client, die Handy-App ist verbunden),
+    wächst der Abstand weiter bis reconnect_max; die Warnung nennt dann die
+    Dauer und fragt nach einem anderen Client. Verbunden/getrennt werden
+    gedrosselt geloggt. mesh_status()['last_backoff'] zeigt den letzten
+    Abstand.
+  • Volle Puffer: Paket verworfen und gezählt, WARNING gedrosselt.
+  • Einzelne abgewiesene Pakete lösen nie AX25DeviceFAIL aus.
+  • Logs: Host und Gerät nur maskiert (mask_host).
+
+
+6. Textbrücke (text_bridge.py)
+══════════════════════════════════════════════════════════════════════════
+
+  Zugelassen: nur Knoten aus bridge_nodes (vom Sysop lokal eingetragen),
+  deren Rufzeichen in der UserDB steht, nur wenn der globale Schalter
+  remote_access_allowed an ist (R19 S-M1) und nichts sperrt: Port-
+  Blockliste, globale Blockliste (Call/Basis-Call) und 'blocked' am Basis-
+  oder SSID-Eintrag (call_blocked, später rights_manager.blocked_reason;
+  bei Fehlern gesperrt) (Rechte-
+  Bestand L21, Review R18 S1/S5). Namen der Mesh-Apps (Meshtastic-Langname,
+  MeshCore „Name: “) und Rufzeichen aus AX.25-Frames geben KEINE Rechte –
+  beides kann jeder frei setzen. Der Platzhalter '!00000000' bekommt nie ein
+  Rufzeichen. Bei MeshCore ist die Knoten-ID aus dem Namen abgeleitet: ein
+  Tabelleneintrag vertraut dort dem Namen (Hinweis im Dialog).
+
+  Mesh-Broadcast auf channel_index  → Konsole
+  Direktnachricht an unsere Node    → Konsole und Converse-Kanal (ein
+                                       Converse-Login je Absender, Leerlauf-
+                                       Abmeldung, Befehle nur /who /quit /help
+                                       /channel /join)
+  Converse-Ausgabe                   → Direktnachricht an den Absender,
+                                       UTF-8-Stücke ≤ 200 Byte
+  Sysop                              → port.mesh_send_text(text, dest)
+
+  Konsole: get_chat_log() – begrenzter Verlauf (300) mit Listenern, Tk-frei.
+  Eine Anzeige in GUI/CLI fehlt noch (Option im Dialog: „Anzeige folgt“).
+  Grenzen: Gleitfenster je Absender und gesamt, auch für Sendungen.
+  Security: Dienst 'meshtastic', ohne IP; Ereignisse 'not_allowed' und
+  'rate_limit' (Details: node, call, reason, je max. 12 Zeichen);
+  'not_allowed' höchstens einmal je Knoten und bridge_rate_window.
+  Bytezähler count('meshtastic', '', rx/tx, port_id) für jede durchgelassene
+  bzw. gesendete Zeile. Nachrichtentexte werden nie geloggt (Nutzerdaten).
+
+
+7. Schnittstelle für GUI/CLI
+══════════════════════════════════════════════════════════════════════════
+
+  port.is_mesh_port                    True
+  port.mesh_status() -> dict           state, my_id, rx, tx, Verwürfe, Zähler, bridge_*
+  port.mesh_nodes()  -> list           [{'call', 'node', 'hops', 'seen'}]
+  port.mesh_send_text(text, dest='^all') -> bool
+  text_bridge.get_chat_log()           .lines(port_id), .add_listener(fn)
+
+
+8. Nicht in Phase 1
+══════════════════════════════════════════════════════════════════════════
+
+  Verbundenes AX.25 (nur experimentell, später), eigener Datagramm-
+  Transport mit Fragmentierung und Sammel-ACK (Phase 3), BLE, persistente
+  Node-Tabelle, Aufzeichnung echter Pakete (nur beim Nutzer, anonymisiert),
+  MeshCore-Direktnachrichten (und damit Converse über MeshCore).
+
+
+9. Backend MeshCore (Port-Typ MESHCORE)
+══════════════════════════════════════════════════════════════════════════
+
+  Grundlage: planung/MESHTASTIC/ANALYSE_MESHCORE.md (mit Anhang A,
+  Byte-Layouts nach Companion-Firmware v1.19.0). Kein Zusatzpaket: das
+  Protokoll ist eigen implementiert (meshcore_py braucht Python >= 3.10),
+  seriell über pyserial (ohnehin Abhängigkeit), TCP über socket.
+
+  Gerät        Companion-Firmware, TCP (WLAN-Companion, Standard-Port 5000)
+               oder seriell (USB, 115200 Baud). Konfiguration 'parm_meshcore',
+               dieselben Schlüssel wie 'parm_meshtastic' (Abschnitt 2).
+  Ablauf       DEVICE_QUERY (Version 3) -> APP_START -> Nachrichten holen
+               (SYNC_NEXT_MESSAGE bis NO_MORE), danach bei jedem Push
+               MSG_WAITING und spätestens alle 30 s. Ein Befehl zur Zeit,
+               5 s Zeitlimit; ein Zeitlimit gilt als Verbindungsverlust
+               (Neuverbindung wie bei Meshtastic über MeshLink).
+  AX.25        Kanal-Datagramm (0x3E/0x1B) auf 'channel_index',
+               data_type 0xFF50, 1 Folgebyte vor der Hülle (die Firmware
+               verwirft gleiche Pakete). Nutzlast max. 165 B, also Hülle
+               max. 164 B, PacLen 146. Datagramme haben keinen Absender:
+               Knoten '!00000000'. Er wird nie einem Rufzeichen
+               zugeordnet (auch nicht für die Textbrücke); der Absender
+               steht nur im AX.25-Frame.
+  Text         Kanal-Text (0x03 / 0x08, 0x11) auf 'channel_index'. Die
+               Firmware setzt "<Knotenname>: " davor und kürzt auf 160 B;
+               PoPT sendet daher Stücke zu max. 126 B. Empfangene Absender-
+               namen sind frei wählbar und ungeprüft; die Knoten-ID wird als
+               '!' + crc32(Name) abgeleitet (für Ratenlimit und Tabelle).
+               Rechte nur über bridge_nodes, das vertraut hier dem Namen.
+  Nicht dabei  Direktnachrichten (gezählt, verworfen), daher keine
+               Converse-Brücke (bridge_converse wird erzwungen aus),
+               kein Hop-Limit, kein ACK, keine Kontakt- oder Schlüssel-
+               verwaltung. Gerätefehler (Kanal fehlt, Puffer voll) werden
+               gezählt und gedrosselt geloggt, sie trennen die Verbindung
+               nicht.

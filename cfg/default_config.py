@@ -147,6 +147,7 @@ def getNew_BBS_FWD_cfg():
         t_o_dead_conn   = 5,        # Timeout Minutes,
         t_o_next_conn   = 5,        # Timeout Minutes,
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
+        fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -280,7 +281,7 @@ def getNew_APRS_IGate_cfg():
     return dict(
         igate_active        = True,
         igate_rf_to_is      = True,
-        igate_is_to_rf      = True,
+        igate_is_to_rf      = False,    # WZ4b: new configs never send to RF; old files keep theirs (cfg_migrate step 3)
         igate_max_distance  = 80,       # km für IS→RF
         igate_local_time    = 60,       # Minuten, wie lange eine Station "lokal" gilt
         igate_ports         = [],       # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
@@ -350,7 +351,7 @@ def getNew_APRS_beacon_cfg():
         be_via              = '',
         be_wide             = 0,
         be_ports            = [],
-        be_enabled          = True,
+        be_enabled          = False,    # WZ4b: a new beacon is off until the user switches it on
     )
 
 #######################################
@@ -593,7 +594,7 @@ def getNew_RightLevelTab():
     from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL
     return {
             'guest': {
-                'no_login': CLI_DEF_CMD_BASIC,  # Minimale Basis
+                'no_login': list(CLI_DEF_CMD_BASIC),  # Minimale Basis (L22: own list, not the constant)
                 'with_login': []  # Nichts zusätzlich
             },
             'basic': {

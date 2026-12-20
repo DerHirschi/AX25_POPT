@@ -195,6 +195,33 @@ class TestUnits(unittest.TestCase):
             self.assertEqual(ca.set_password('MD2XYZ', 'prp', 'lang-genug', user_db=mock.Mock(_save_blocked=False)),
                              'prp: too short')
 
+    def test_sys_target(self):
+        """ N50: --for sys only through DEV-PRP's SYS setter, never into the shared PRP field """
+        from unittest import mock
+        import core.console_access as ca
+        _watch = mock.Mock()
+        _watch.return_value.not_written.return_value = []
+        for p in (mock.patch.object(ca, 'FileWatch', _watch), mock.patch.object(ca, 'check_writable', return_value='')):
+            p.start()
+            self.addCleanup(p.stop)
+        db = mock.Mock(_save_blocked=False)
+        old = mock.Mock(spec=['set_auth_password', 'set_prp_password', 'set_telnet_access'])    # before N50
+        with mock.patch.object(ca, '_rights_manager', return_value=old):
+            self.assertIn('use --for prp', ca.set_password('MD2XYZ', 'sys', 'lang-genug', user_db=db))
+        old.set_auth_password.assert_not_called()
+        old.set_prp_password.assert_not_called()
+        new = mock.Mock(spec=['set_auth_password', 'set_prp_password', ca.SYS_SETTER, 'set_telnet_access'])
+        getattr(new, ca.SYS_SETTER).return_value = ''
+        with mock.patch.object(ca, '_rights_manager', return_value=new):
+            self.assertEqual(ca.set_password('MD2XYZ-3', 'sys', 'sys-pw', user_db=db), '')
+            getattr(new, ca.SYS_SETTER).assert_called_once_with('MD2XYZ', 'sys-pw')
+            new.set_auth_password.assert_not_called()
+            new.set_prp_password.assert_not_called()
+            getattr(new, ca.SYS_SETTER).return_value = 'too short'
+            self.assertEqual(ca.set_password('MD2XYZ', 'sys', 'sys-pw', user_db=db), 'sys: too short')
+            self.assertEqual(ca.set_password('MD2XYZ', 'sys', 'a\x01b', user_db=db),
+                             'password contains control characters')
+
     def test_args(self):
         from PoPT import parse_args, has_console_tool
         self.assertFalse(has_console_tool(parse_args([])))
@@ -203,6 +230,7 @@ class TestUnits(unittest.TestCase):
         self.assertTrue(has_console_tool(args))
         args = parse_args(['--set-password', 'MD2XYZ', '--for', 'telnet'])
         self.assertEqual((args.set_password, args.pw_for), ('MD2XYZ', 'telnet'))
+        self.assertEqual(parse_args(['--set-password', 'MD2XYZ', '--for', 'sys']).pw_for, 'sys')
 
 
 if __name__ == '__main__':

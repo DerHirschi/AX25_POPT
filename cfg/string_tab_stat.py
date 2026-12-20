@@ -45,6 +45,13 @@ _DE_EN = {
     'stat_win_ev_area': ('Bereich', 'Area'),
     'stat_win_ev_text': ('Ereignis', 'Event'),
     'stat_win_zoom_hint': ('Im Graph ziehen: Zeitraum wählen', 'Drag in a chart: choose the period'),
+    # compact chart toolbar (gui/plots/compact_toolbar.py, also used by other windows)
+    'stat_tb_home': ('Ganze Ansicht', 'Whole view'),
+    'stat_tb_back': ('Zurück', 'Back'),
+    'stat_tb_forward': ('Vor', 'Forward'),
+    'stat_tb_pan': ('Verschieben (Maus ziehen)', 'Pan (drag with the mouse)'),
+    'stat_tb_zoom': ('Ausschnitt vergrößern (Rechteck ziehen)', 'Zoom (drag a rectangle)'),
+    'stat_tb_save': ('Als Bild speichern', 'Save as image'),
     # areas and reasons (hub/providers)
     'stat_area_overview': ('Übersicht', 'Overview'),
     'stat_area_ports': ('Ports', 'Ports'),
