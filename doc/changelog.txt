@@ -9,7 +9,20 @@ Neu:
   ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
   Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
   Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
+- AXIP-MCast-Server: Zustand für Systemschema und Statistik: Mitglieder (davon aktiv), gelernte
+  Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
+  Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
+  Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- AX.25 L2: Nach einem REJ (z. B. weil die Gegenstelle ein Frame doppelt geschickt hat) hielt PoPT eigene neue
+  Daten bis zum Ablauf von T1 zurück (Poll, Warten auf Final). Jetzt gehen sie wie bei TNN sofort raus.
+  Im NET/ROM-Live-Test kam das L3RTT-Echo dadurch 9-13 s zu spät. Betrifft alle Ports, auch Funk.
+- AX.25 L2: Daten blieben liegen, wenn vom letzten Wiederholungsversuch noch ein Zähler übrig war, obwohl nichts
+  unbestätigt ausstand. Sie gingen erst nach dem nächsten RR/Poll der Gegenstelle raus.
+- AXIP: T1 ist jetzt mindestens 1,5 s und folgt der gemessenen Laufzeit, wenn diese länger ist (höchstens 30 s;
+  wiederholte Frames zählen nicht als Messwert). Das automatische
+  T2 ist auf 0,2 s begrenzt. Vorher konnte T1 auf 150 ms fallen, und jedes Frame ging bis zu 6-mal raus. Mit der
+  Vorgabe 1200 Bd wartete jede Quittung 1-1,6 s. Ein manuell gesetztes T2 bleibt. Funkports bleiben unverändert.
 - KISS-TCP/KISS seriell/AGWPE: Kamen zwei Frames in einem TCP-Paket an, wurden sie zu einem
   verschmolzen; ein auf zwei Pakete verteiltes Frame ging verloren. Der Datenstrom wird jetzt
   sauber in Frames zerlegt. KISS seriell liest nicht mehr Byte für Byte.
@@ -80,6 +93,24 @@ Fixes:
   Die Graphen zeigen Bytes je Stunde statt eines Mittels nur über Minuten mit Verkehr.
 - Statistik-Fenster (in Arbeit): Ansichtsmodell für Zeitraum, Auflösung, Bereich/Ansicht,
   Auswahl, Vergleich und Zoom-Verlauf (noch ohne Fenster).
+- Statistik-Fenster (in Arbeit): Rahmen mit Zeitraum-Leiste (1 h bis Alles, früher/später,
+  zurück, Auflösung, Vergleich), Navigation nach Bereichen und Ansichten aus dem Statistik-Hub
+  (nicht verfügbare Bereiche grau mit Grund) und Statuszeile; Daten laden im Hintergrund.
+  Noch nicht im Menü, die Graphen folgen.
+- Statistik-Fenster (in Arbeit): Graphen und Tabellen. Übersicht mit Kennzahl-Kacheln (mit
+  Veränderung zum Vergleichszeitraum) und Ereignisliste; Ports mit Verkehr (gestapelt nach
+  Frametyp, Torte, Tabelle), Belegung, Fehler/Qualität und Tagesprofil (Wochentag × Stunde).
+  Vergleichszeitraum gestrichelt; im Graph ziehen wählt den Zeitraum; Hell/Dunkel wie die
+  übrigen Fenster; Werte in den eingestellten Einheiten.
+- Statistik-Hub: Fragten zwei Stellen dasselbe gleichzeitig ab, bekam nur die erste eine Antwort.
+- Das neue Statistik-Fenster ersetzt die bisherige Port-Statistik (Menü Tools › Statistik).
+  "Daten › Alles löschen" bleibt erhalten.
+- Statistik-Fenster: Beim Wechsel der Ansicht werden die Graphen sofort freigegeben; minimiert
+  fragt das Fenster keine Daten ab und holt die Aktualisierung beim Wiederherstellen nach.
+- Statistik-Fenster: Kennzahl-Panels innerhalb einer Ansicht (z. B. Multicast › Übersicht) erscheinen
+  als Kacheln mit den Kennzahlen dieser Ansicht statt als leerer Graph.
+- Statistik-Fenster: Der Hinweis, warum ein Bereich nicht verfügbar ist, bleibt in der Statuszeile stehen
+  und wird nicht mehr von später eintreffenden Daten überschrieben.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
@@ -141,6 +172,8 @@ Fixes:
 - AXIP-MCast-Server: neue Kanaloption "Own station/RX-Echo" (Standard aus): Frames, die die
   eigene Station oder das RX-Echo auf dem MCast-Port sendet, gehen an die Mitglieder dieses
   Kanals. Bisher kamen RX-Echo-Frames dort nie an (sie wurden im AXIP-Port verworfen).
+- AXIP-MCast-Server: Ein zweiter AXIP-Port mit Multicast-Schalter (nur einer ist möglich) gab
+  seine empfangenen und gesendeten Frames trotzdem an den MCast-Server weiter.
 - APRS-IGate: Der Speicher zur Erkennung doppelter Pakete wuchs ohne Grenze (bei IS→RF mit
   jedem Paket vom APRS-Server). Abgelaufene Einträge werden jetzt entfernt.
 - APRS: IGate-Statusmeldungen ("<IGATE,...") werden jetzt auch über Funk erkannt (bisher nur
@@ -158,6 +191,10 @@ Fixes:
   die Option eingeschaltet ist (Warnung im Log). Die Funktion wird standardkonform neu gebaut.
 - APRS-Monitor: Warteschlange begrenzt (auch bei ausgeblendetem Fenster wuchs sie bisher ohne Ende);
   bei Überlauf werden die ältesten Aktualisierungen verworfen (Warnung im Log, höchstens einmal pro Minute).
+- APRS: Zustandsabfrage aprs_state() für das Systemschema (APRS-IS-Verbindung, Pakete pro Minute,
+  Baken, Digi, I-Gate je Richtung mit Zählern der letzten 10 Minuten).
+- APRS: aprs_state() zeigt geänderte Baken auch ohne Neuinitialisierung (spätestens nach 10 s);
+  ein Verbindungsabbruch beim Senden an APRS-IS kann keinen AttributeError in anderen Threads mehr auslösen.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
@@ -277,6 +314,10 @@ Optimierung/Änderungen:
   gespeichert. Ein älterer Stand überschreibt dabei nie einen neueren.
 - Handbuch DE/EN/NL: Gliederung mit Kapitel-/Abschnittsüberschriften, Titelseite,
   Inhaltsverzeichnis und Lesezeichen im PDF.
+- Handbuch DE/EN/NL: Kapitel Dual Port sprachlich überarbeitet, Port-Paare und
+  Hinweis am Sekundärport ergänzt, neuer Abschnitt Dual-Port Monitor.
+- Handbuch DE/EN/NL: neue Kapitel Sicherheit (IP-Sperren), Gesamtsystem (Systemschema) und
+  Statistik; USER im Node-CLI. README: Sicherheit, Hilfeseiten und tests/cli_gen.py.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
@@ -394,6 +435,12 @@ Neue Implementierungen / Funktionen:
 - Sicherheit: neue Regel "cmd_probe" – unbekannte oder nicht erlaubte Konsolen-Befehle (aus dem
   Befehlslog, ohne Argumente) zählen als Ereignis des Dienstes "cli"; 20 in 10 Minuten = Meldung
   (ab Werk nur melden).
+- Sicherheit: Der MCast-Server meldet sich beim Sicherheitssystem an; das Systemschema zeigt seine
+  Schutzleitung auch ohne Ereignisse.
+- Sicherheit: Reiter "Schema" im Sicherheitsfenster (nach "Übersicht"): Systemschema mit den
+  Schutzkreisen je Leitung; ein Klick auf einen Kreis öffnet die Ereignisse dieses Dienstes.
+- Sicherheit: Beispiel-Filter und -Jail für fail2ban in doc/Scripts/fail2ban/ (übernimmt die
+  Sperren aus dem optionalen fail2ban-Log in die Firewall des Rechners).
 - Sicherheit: Fehl-Logins werden je Dienst gezählt; ein erfolgreicher Login setzt nur die
   Fehlversuche desselben Dienstes zurück. SYS-Login (Baycom): einzelne falsche Antworten bleiben
   absichtlich still (Tarnantworten), erst mehr als 20 am Stück je Rufzeichen (ohne Login

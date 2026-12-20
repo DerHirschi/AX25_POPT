@@ -4,15 +4,18 @@ Thread model: port threads, L4 sessions and Telnet call in concurrently. All sta
 changed under one RLock; output is only collected there and handed to the sinks after
 the lock is released (sinks may take connection locks of their own).
 
-Host links (V2) and IRC (V5) are not part of this module yet.
+Host links: converse/hostcmds.py (mixin). IRC (V5) is not part of this module yet.
 """
 import threading
 import time
 
 from cfg.logger_config import logger
+from converse import hostproto as hp
 from converse import texts
 from converse.channel import Channel
 from converse.commands import ConverseCommands
+from converse.hostcmds import ConverseHost, HOST_LIMITS, SenderView
+from converse.hostlink import HostLink, RemoteUser
 from converse.session import LocalUser
 
 # Defaults, overridable per engine (later from POPT_CFG['converse'], DEV-Config)
@@ -22,9 +25,10 @@ DEFAULT_LIMITS = {
     'rate_window':  10,     # ... in seconds (0 lines = off)
     'queue':        32768,  # max output bytes per user and delivery
 }
+DEFAULT_LIMITS.update(HOST_LIMITS)
 
 
-class ConverseEngine(ConverseCommands):
+class ConverseEngine(ConverseCommands, ConverseHost):
 
     def __init__(self, hostname: str = '', limits: dict = None, version: str = '', clock=time.time):
         self._lock      = threading.RLock()
@@ -38,7 +42,11 @@ class ConverseEngine(ConverseCommands):
         self._users     = {}    # handle -> LocalUser
         self._channels  = {}    # number -> Channel
         self._pers_store = {}   # name -> personal text (runtime only; UserDB field later, DEV-UserDB)
-        self._out       = []    # (user, str) collected under the lock
+        self._out       = []    # (user or HostLink, str) collected under the lock
+        self._closing   = []    # (closer, reason) of links the engine dropped, called after output
+        self._links     = {}    # link_id -> HostLink
+        self._remote    = {}    # (link_id, name, host) -> RemoteUser
+        self._dests     = {}    # host name -> Destination
         self._closed    = False
         self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0}
 
@@ -56,12 +64,17 @@ class ConverseEngine(ConverseCommands):
                 self.hostname = self.name_of(host) or name
             if handle in self._users:
                 self._logout(self._users[handle], '/quit')
+            remote = self._remote_find(name)
             if self.find_login(name) is not None:
                 # TNN: one login per name in the whole network (CONV_CHECK_USER).
                 # Login names only: a nick must never lock out a station
                 self.stats['rejected'] += 1
                 self._emit_raw(sink, encoding, '*** none login possible!\r'
                                                 f'*** {name} is already logged in.\r')
+            elif remote is not None:
+                self.stats['rejected'] += 1
+                self._emit_raw(sink, encoding, '*** none login possible!\r'
+                                                f'*** call {name} is logged in at the host {remote.host}!\r')
             else:
                 user = LocalUser(handle, name, str(call), self.hostname, sink, encoding, sysop, self._clock())
                 user.pers = self._pers_store.get(name, '')
@@ -124,18 +137,28 @@ class ConverseEngine(ConverseCommands):
         self._flush()
 
     def tick(self):
-        """ 1-s clock from the core (flood windows age on their own; links follow in V2) """
-        return
+        """ 1-s clock from the core: PING, timeouts of host links """
+        with self._lock:
+            if not self._links:
+                return
+            self._host_tick(self._clock())
+        self._flush()
 
     def shutdown(self, reason: str = 'shutdown'):
         """ Logs every user out; no new logins afterwards """
         with self._lock:
             self._closed = True
+            for link in list(self._links.values()):
+                self._link_drop(link, reason)
             for user in list(self._users.values()):
                 self._emit(user, f"{texts.timestamp(self._clock())}conversd is going down ({reason}).\r")
                 self._logout(user, reason)
         self._flush()
         logger.info("Converse: shut down")
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
 
     def reopen(self):
         with self._lock:
@@ -190,8 +213,15 @@ class ConverseEngine(ConverseCommands):
                 'channels': [{
                     'number': c.number, 'flags': texts.flags_str(c.flags),
                     'topic_set': bool(c.topic), 'topic_by': c.topic_by, 'topic_time': c.topic_time,
-                    'members': sum(1 for u in self._users.values() if c.number in u.channels),
+                    'members': self.count_users(c.number),
                 } for c in sorted(self._channels.values(), key=lambda ch: ch.number)],
+                'remote_users': [{
+                    'name': r.name, 'host': r.host, 'nick': r.nick, 'channels': sorted(r.channels),
+                    'ops': sorted(c for c, op in r.channels.items() if op), 'away': bool(r.away),
+                    'operator': r.operator, 'via': self._link_name(r.link_id),
+                } for r in self._remote.values()],
+                'links': self.link_items(),
+                'dests': self.dest_items(),
             }
 
     ##########################################################
@@ -210,7 +240,7 @@ class ConverseEngine(ConverseCommands):
         return None
 
     def find_user(self, name: str):
-        """ Local user by login name, else by nick (case-insensitive) """
+        """ Local user by login name, else by nick (case-insensitive); then remote users """
         user = self.find_login(name)
         if user is not None:
             return user
@@ -218,10 +248,20 @@ class ConverseEngine(ConverseCommands):
         for user in self._users.values():
             if user.nick and user.nick.lower() == name:
                 return user
+        user = self._remote_find(name)
+        if user is not None:
+            return user
+        for user in self._remote.values():
+            if user.nick and user.nick.lower() == name:
+                return user
         return None
 
+    def _members(self, number: int) -> list:
+        """ Local and remote users on a channel """
+        return [u for u in list(self._users.values()) + list(self._remote.values()) if number in u.channels]
+
     def count_users(self, number: int) -> int:
-        return sum(1 for u in self._users.values() if number in u.channels)
+        return len(self._members(number))
 
     def _get_channel(self, number: int, create=False):
         ch = self._channels.get(number)
@@ -259,7 +299,8 @@ class ConverseEngine(ConverseCommands):
         with self._send_lock:
             with self._lock:
                 out, self._out = self._out, []
-            if not out:
+                closing, self._closing = self._closing, []
+            if not out and not closing:
                 return
             # one delivery per user, bounded
             per_user = {}
@@ -269,17 +310,37 @@ class ConverseEngine(ConverseCommands):
                     per_user[id(user)] = [user, []]
                     order.append(id(user))
                 per_user[id(user)][1].append(text)
+            overflow = []
             for key in order:
                 user, parts = per_user[key]
                 data = ''.join(parts).encode(user.encoding, 'replace')
-                limit = int(self.limits['queue'])
-                if limit and len(data) > limit:
-                    data = data[:limit] + b'\r*** Output truncated.\r'
-                    self.stats['dropped'] += 1
+                if isinstance(user, HostLink):
+                    # a cut host line would be wrong protocol: drop the link instead
+                    limit = int(self.limits['link_queue'])
+                    if limit and len(data) > limit:
+                        overflow.append(user)
+                        continue
+                    user.bytes_tx += len(data)
+                else:
+                    limit = int(self.limits['queue'])
+                    if limit and len(data) > limit:
+                        data = data[:limit] + b'\r*** Output truncated.\r'
+                        self.stats['dropped'] += 1
                 try:
                     user.sink(data)
                 except Exception as ex:
                     logger.warning(f"Converse: output to {user.call} failed: {ex}")
+            for closer, reason in closing:
+                try:
+                    closer(reason)
+                except Exception as ex:
+                    logger.warning(f"Converse: closing a host link failed: {ex}")
+            if overflow:
+                with self._lock:
+                    for link in overflow:
+                        self.stats['dropped'] += 1
+                        self._link_drop(link, 'queue overflow')
+                self._flush()
 
     ##########################################################
     # Login / logout (TNN name_command, bye_command2)
@@ -312,6 +373,9 @@ class ConverseEngine(ConverseCommands):
         user.channels[channel] = op
         user.channel = channel
         self._user_change(user, -1, channel, user.pers)
+        if op:
+            self._lflood(hp.fmt('oper', 'conversd', channel, user.name))
+        self._links_nick(user)
         if user.pers:
             self._emit(user, f"*** Personal text and data set.\rHello, {user.pers}\r")
         else:
@@ -328,7 +392,7 @@ class ConverseEngine(ConverseCommands):
         logger.info(f"Converse: {user.call} logged out")
 
     def _has_op(self, number: int) -> bool:
-        return any(u.channels.get(number) for u in self._users.values())
+        return any(u.channels.get(number) for u in self._members(number))
 
     def _show_topic_short(self, user, ch):
         if ch.topic:
@@ -337,8 +401,12 @@ class ConverseEngine(ConverseCommands):
 
     ##########################################################
     # Distribution (TNN send_user_change_msg, send_msg_to_channel, send_msg_to_user)
-    def _user_change(self, user, old: int, new: int, pers: str):
-        """ join / leave / personal text notices to the other local users """
+    def _user_change(self, user, old: int, new: int, pers: str, when=None, src_link=None):
+        """ join / leave / personal text notices to the other local users, USER to the links.
+        user may be a RemoteUser (src_link: the link it came from). """
+        if when is None:
+            when = self._clock() if new < 0 else user.login_time
+        self._links_user(user, old, new, pers, when, src_link)
         ts   = self._ts()
         who  = f"{user.display_name()}@{user.host}"
         for p in self._users.values():
@@ -372,9 +440,10 @@ class ConverseEngine(ConverseCommands):
             if p is not exclude and number in p.channels:
                 self._emit(p, line)
 
-    def _send_to_channel(self, sender, number: int, text: str, exclude=None, conversd=False):
+    def _send_to_channel(self, sender, number: int, text: str, exclude=None, conversd=False, src_link=None):
         """ TNN send_msg_to_channel. conversd=True: text is a ready notice (e.g. /me) """
         self.stats['msgs'] += 1
+        self._links_channel(sender, number, text, conversd, src_link)
         # No user text in the log (user data), only who and how much
         logger.debug(f"Converse CH {number}: message from {getattr(sender, 'call', '?')}, len={len(text)}")
         for p in self._users.values():
@@ -390,10 +459,21 @@ class ConverseEngine(ConverseCommands):
             p.lines_tx += 1
 
     def _send_to_user(self, sender, target, text: str):
-        """ TNN send_msg_to_user """
+        """ TNN send_msg_to_user. sender may be a SenderView (from a link), target a RemoteUser """
         self.stats['privmsgs'] += 1
+        src_link = getattr(sender, 'link', None)
+        if isinstance(target, RemoteUser):
+            self._links_umsg(sender.display_name(), target, text, src_link)
+            return
         if sender.name in target.filter:
-            self._emit(sender, f"{self._ts()}Your messages are ignored by {target.name}\r")
+            note = f"{self._ts()}Your messages are ignored by {target.name}"
+            if isinstance(sender, SenderView):
+                self._reply_umsg(src_link, sender.name, note)
+            else:
+                self._emit(sender, note + '\r')
+            return
+        if isinstance(sender, SenderView) and sender.name == 'conversd':
+            self._emit(target, text + '\r')        # notice of a host (route, links, invite)
             return
         bell = '\a' if target.beep else ''
         self._emit(target, bell + texts.formline(f"<*{sender.display_name()}*>:", text, target.width))

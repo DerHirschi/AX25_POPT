@@ -18,14 +18,14 @@ import time
 
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
-from cli.cli_commands.cli_cmd_routing import CliCmdRouting
+from cli.cli_commands.cli_cmd_routing import CliCmdRouting, busy_safe
 from cli.cli_help.registry import CliCmd
 from core.routing.admin import AdminError
 from core.routing.constants import INP
 from core.routing.ip import ip_view
 from core.routing.ip.ip_codec import int2ip, ip2int, netmask
 from core.routing.ip.ip_kernel import setup_hint
-from core.routing.routing_db import user_port_filter
+from core.routing.routing_db import CLI_WAIT, read_lock, user_port_filter
 
 PING_WAIT = 60          # s: a ping answer is still delivered to the user
 
@@ -54,6 +54,7 @@ def parse_ip_bits(text: str, default_bits: int = 32):
     return value, int(bits)
 
 
+@busy_safe
 class CliCmdIp(CliCmdRouting):
     # Commands of this module (registry, cli/cli_help/registry.py), NODE CLI only
     CLI_CMDS = (
@@ -114,7 +115,7 @@ class CliCmdIp(CliCmdRouting):
                 if len(words) > 1 and words[1][0] in '+-':
                     msg = self._iproute_change(engine, host, bits, words[1:]) if sysop \
                         else self.SYSOP_REQUIRED
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             text = ip_view.show_routes(engine, self._port_name, sysop and not words, only)
         return '\r' + msg + text
 
@@ -169,7 +170,7 @@ class CliCmdIp(CliCmdRouting):
             host = parse_ip(words[0]) or 0
             if len(words) > 1 and words[1][0] in '+-':
                 msg = self.SYSOP_REQUIRED
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             text = ip_view.show_arp(engine, self._port_name, sysop and not words, host)
         return '\r' + msg + text
 
@@ -237,12 +238,12 @@ class CliCmdIp(CliCmdRouting):
             except AdminError as ex:
                 return f'\r{ex}\r'
             logger.info(f'{self._logTag}IPA {int2ip(address)}/{bits} by {self._to_call_str}')
-            with engine.db.lock:
+            with read_lock(engine.db, 'cli', CLI_WAIT):
                 notified = [p.call for p in engine.db.peers if p.typ == INP and p.is_up]
         return self._show_ipa(engine, notified)
 
     def _show_ipa(self, engine, notified=None) -> str:
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             return '\r' + ip_view.show_my_ip(engine, notified)
 
     # ---- PING -------------------------------------------------------------------
@@ -259,7 +260,7 @@ class CliCmdIp(CliCmdRouting):
             # port filter of the user's port (Telnet link_ports): the IP route may lead over any
             # port, so no PING (user decision 2026-12-19: never send on locked ports)
             return f'\r{prefix}PING: not allowed on this port\r'
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             have_ip = bool(engine.ip.my_ip)
         if not have_ip:
             return f'\r{prefix}No own IP address (IPA)\r'
@@ -299,17 +300,17 @@ class CliCmdIp(CliCmdRouting):
         if not self._is_sysop() and not (sub.startswith('STAT') or sub == 'HELP'):
             # TNN: KERNELIF is sysop only. PoPT: status and help (display) for everyone
             return f'\r{prefix}{self.SYSOP_REQUIRED.strip()}  (KERNELIF STATUS | HELP)\r'
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             kcfg = dict(engine.ip.cfg['kernel'])
             kernel = engine.ip.kernel
             active = kernel is not None and kernel.active
             my_ip = engine.ip.my_ip
         try:
             if sub.startswith('STAT'):
-                with engine.db.lock:
+                with read_lock(engine.db, 'cli', CLI_WAIT):
                     return '\r' + prefix + ip_view.show_kernel_status(engine)
             if sub.startswith('CLEAR'):
-                with engine.db.lock:
+                with read_lock(engine.db, 'cli', CLI_WAIT):
                     if engine.ip.kernel is not None:
                         k = engine.ip.kernel
                         k.bytes_rx = k.bytes_tx = k.frames_rx = k.frames_tx = k.dropped_tx = 0
@@ -327,7 +328,7 @@ class CliCmdIp(CliCmdRouting):
                 if active:
                     return f'\r{prefix}Interface is already UP !\r'
                 engine.admin.kernel_set(enabled=True)
-                with engine.db.lock:
+                with read_lock(engine.db, 'cli', CLI_WAIT):
                     kernel = engine.ip.kernel
                     ok = kernel is not None and kernel.active
                     error = kernel.error if kernel is not None else ''
@@ -373,7 +374,7 @@ class CliCmdIp(CliCmdRouting):
         if engine is None:
             return self._not_active()
         args = self._args()
-        with engine.db.lock:
+        with read_lock(engine.db, 'cli', CLI_WAIT):
             text = '\r' + ip_view.show_ip_stat(engine)
             if args.startswith('*'):
                 text += ip_view.show_ip_details(engine)

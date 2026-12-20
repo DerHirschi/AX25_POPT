@@ -2,13 +2,24 @@ import re
 from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
-    SOH, NUL, EOT, STX, MSG_XH_INFO, LF
+    SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
+from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
 from fnc.lzhuf import LZHUF_Comp
 from fnc.sql_fnc import convert_sql_list
 from fnc.str_fnc import find_eol
+
+
+class FBB_LZHUF(LZHUF_Comp):
+    """ LZHUF with the FBB ring buffer of 2048 bytes (F6FBB lzhuf.c: N 2048).
+        fnc.lzhuf uses 4096 (Okumura). FBB decodes positions modulo 2048, so a match further back
+        than 2047 bytes comes out wrong at the partner: binary mails > ~2 kB were damaged silently
+        (FBB test 2026-12-19). Output of this encoder is also read right by the 4096 decoder. """
+    N        = 2048
+    NODE_NIL = N
+    TB_SIZE  = N + LZHUF_Comp.F - 1
 
 
 def generate_sid(features=("F", "M", "H")):
@@ -23,6 +34,138 @@ def generate_sid(features=("F", "M", "H")):
     return sid
 
 
+def parse_fs_line(fs_line: str) -> list:
+    """
+    B0.7/F5: split the answers of an FS line into tokens. '!offset'/'Aoffset' is one token
+    ('!', offset); a char by char loop gave every digit its own BID before.
+    Returns [(code, offset), ...], offset only for '!'.
+    """
+    body = fs_line.strip()
+    if body[:2].upper() == 'FS':
+        body = body[2:]
+    ret = []
+    for m in re.finditer(r'([!A])(\d*)|([^\s])', body):
+        if m.group(1):
+            ret.append(('!', int(m.group(2) or 0)))
+        else:
+            ret.append((m.group(3), 0))
+    return ret
+
+
+def fs_answer(answers: str, b1: bool) -> str:
+    """
+    B5/O2: without negotiated B1 the FS line may only hold '+', '-', '='.
+    'H' (hold) is answered '+': the mail is received and held locally, the partner sees nothing.
+    'R' (reject) and 'E' (error) become '-'.
+    """
+    if b1:
+        return answers
+    return ''.join({'H': '+', 'R': '-', 'E': '-'}.get(c, c) for c in answers)
+
+
+def build_fwd_proposal(typ: str, from_call: str, to_bbs: str, to_bbs_call: str, to_call: str, bid: str, size) -> str:
+    """
+    Proposal body without the FA/FB prefix: 'P FROM @BBS TO BID SIZE'.
+    O1: '@BBS' is always the full (hierarchical) address as stored, like fbb does
+    ('P MD1ABC MD2BBS.#SAW.SAA.DEU.EU MD2XYZ 123_MD1BBS 456'); the bare call is only the fallback.
+    """
+    return f"{typ} {from_call} {(to_bbs or '').strip() or to_bbs_call} {to_call} {bid} {size}"
+
+
+def reply_subject(subject) -> str:
+    """ 'Re: <subject>' without stacking 'Re: Re: ...'. """
+    if isinstance(subject, (bytes, bytearray)):
+        subject = bytes(subject).decode('latin-1')
+    subject = str(subject or '').strip()
+    if subject[:3].upper() == 'RE:':
+        return subject
+    return f"Re: {subject}"
+
+
+def _is_head_line(line: bytes) -> bool:
+    """ RFC-822 like header line of a forwarded mail (From:, To  :, X-Info: ...). """
+    low = line.lower()
+    for head in MSG_HEADER_ALL:
+        if low.startswith(head.lower()):
+            return True
+    return low.startswith(b'x-') and b':' in low[:40] and b' ' not in low[:low.find(b':')]
+
+
+def split_fwd_message(msg: bytes, eol: bytes) -> dict:
+    """
+    F1: split a received mail line by line like fbb does (FBB-Referenz F.3), nothing is lost:
+      line 0           title
+      R: lines         blank lines between R: lines are skipped (LZH path of fbb)
+      head block       optional From:/To:/X-... lines after 0..1 blank lines (OpenBCM: direct, fbb: one blank)
+      text             after the blank line that ends the head block; without head block after the
+                       blank line that follows the R: lines; further leading blank lines are cut.
+    Returns subject, stamps, head_lines, header (everything before the text, without trailing
+    blank lines), body and
+    body_offset (byte offset of the text in msg). msg itself stays the raw text.
+    """
+    lines = msg.split(eol)
+    n     = len(lines)
+    i     = 1
+    stamps = []
+    while i < n:
+        line = lines[i]
+        if line.startswith(STAMP):
+            stamps.append(line)
+            i += 1
+            continue
+        if not line.strip():
+            j = i
+            while j < n and not lines[j].strip():
+                j += 1
+            if j < n and lines[j].startswith(STAMP):
+                i = j
+                continue
+        break
+
+    head_lines = []
+    j = i
+    if j < n and not lines[j].strip():
+        j += 1
+    if j < n and _is_head_line(lines[j]):
+        while j < n and _is_head_line(lines[j]):
+            head_lines.append(lines[j])
+            j += 1
+        body_start = j
+    else:
+        body_start = i
+    while body_start < n and not lines[body_start].strip():
+        body_start += 1
+    head_end = body_start
+    while head_end > 1 and not lines[head_end - 1].strip():
+        head_end -= 1
+    # no trailing blank lines: on forward the header is rebuilt as header + blank line + text
+    header      = eol.join(lines[:head_end])
+    body        = eol.join(lines[body_start:])
+    body_offset = len(msg) - len(body)
+    return dict(
+        subject     = lines[0] if lines else b'',
+        stamps      = stamps,
+        head_lines  = head_lines,
+        header      = header,
+        body        = body,
+        body_offset = body_offset,
+    )
+
+
+def prefer_head_value(head_value: str, proposal_value: str) -> str:
+    """
+    B0.13: From:/To: carry the full call/topic, OpenBCM cuts the proposal to 6 characters
+    (CALLINFO -> CALLIN). Use the head value if the proposal value is its prefix, else the proposal.
+    """
+    head_value     = (head_value or '').strip().upper().split('-')[0]
+    proposal_value = (proposal_value or '').strip().upper()
+    if not head_value:
+        return proposal_value
+    if not proposal_value or head_value.startswith(proposal_value):
+        return head_value
+    return proposal_value
+
+
 def parse_forward_header(header):
     # FB P MD2BBS MD2SAW MD2SAW 18243-MD2BBS 502
     # FB P MD2BBS MD2SAW MD2SAW 18245-MD2BBS 502
@@ -30,8 +173,12 @@ def parse_forward_header(header):
     # FB B DBO527 SAW    STATUS 4CWDBO527004 109836
     # FB B MD2SAW SAW    TEST   11139-MD2BBS 5
     # FA B DX0SAW EU     MH     61157_DX0SAW 8082 365 < WB / WinBOX
-    hdr = header.split(' ')
+    hdr = header.split()
     bin_mode = False
+    if len(hdr) < 7:
+        # B0.12/F9: a short line must give None, not an IndexError for the whole block
+        logger.error(f"Header len < 7: {header}")
+        return None
     if len(hdr) > 8:
         logger.error(f"Header len > 8: {header}")
         return None
@@ -122,7 +269,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str):
                   eol.join(header_lines[1:]))
     """
     if not old_header:
-        new_header = subject.encode('ASCII', 'ignore') + CR + LF
+        new_header = subject_to_bytes(subject) + CR + LF
         for line in old_path:
             if not line:
                 continue
@@ -213,18 +360,18 @@ def parse_path_line(path_line: bytes):
         bid = flagged_bid
 
     if bid != flagged_bid:
-        logger.warning(f"parse_path_line found two BIDs in Stamp. {path_line}")
-        logger.warning(f"flagged_bid != bid. {flagged_bid} != {bid}")
-        logger.warning(f"Using $:flagged_bid as bid: {flagged_bid}")
+        logger.debug(f"parse_path_line found two BIDs in Stamp. {path_line}")
+        logger.debug(f"flagged_bid != bid. {flagged_bid} != {bid}")
+        logger.debug(f"Using $:flagged_bid as bid: {flagged_bid}")
         bid = flagged_bid
     if not bid:
-        logger.warning(f"parse_path_line no BID found !. {path_line}")
-        logger.info(f"Try to Build BID fm MSG-ID and BBS-CALL. {mid}_{bbs_call}")
+        logger.debug(f"parse_path_line no BID found !. {path_line}")
         if not mid or not bbs_call:
-            logger.error(f"parse_path_line can't build BID !. {path_line}")
+            # BBS-22: valid without number and '$:' (OpenBCM, WinBox), the proposal carries the BID
+            logger.debug(f"parse_path_line can't build BID !. {path_line}")
         else:
             bid = MSG_ID(mid, bbs_call)
-            logger.info(f"Build BID: {bid}")
+            logger.debug(f"parse_path_line built BID fm MSG-ID and BBS-CALL: {bid}")
 
     return dict(
         path_str        = path_str,
@@ -526,7 +673,8 @@ def create_bin_mail_header(title, offset="0"):
     Erstellt den Bin-Mail-Header gemäß FBB-Spezifikation.
     """
     # Titel/Filename auf 80 Bytes begrenzen und in ASCII kodieren
-    title_bytes = title.encode('ascii')[:80]
+    # O18: title.encode('ascii') raised on umlauts, the mail was never sent
+    title_bytes = subject_to_bytes(title)[:SUBJECT_MAX_BIN]
     # title_bytes = title[:80]
     # Offset auf 6 Bytes begrenzen und in ASCII kodieren
     offset_bytes = str(offset).encode('ascii')[:6]
@@ -572,7 +720,7 @@ def encode_fa_header(mail_content, title, offset="0"):
     # mail_bytes = mail_content.encode('ascii', errors='ignore')
     #BBS_LOG.debug(logTag + "Komprimierung")
     # 2. Komprimierung mit LZHUF (Platzhalter)
-    lzhuf = LZHUF_Comp()
+    lzhuf = FBB_LZHUF()
     compressed_data = lzhuf.encode(mail_content)
     #BBS_LOG.debug(logTag + "Header erstellen")
     # 3. Header erstellen
