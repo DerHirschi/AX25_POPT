@@ -27,6 +27,10 @@ Neu:
   mit --with-secrets exportiert. Hinweis: Telegram sieht alle Bot-Nachrichten (keine Ende-zu-Ende-Verschlüsselung);
   deshalb gehen standardmäßig keine fremden Rufzeichen oder Texte hinaus. Nachrichten unbekannter Chats werden
   ignoriert.
+  - Neues Fenster TNC-Terminal (Menü Tools, oder Knopf in den Port-Einstellungen):
+    · Man bedient den TF-Terminalmodus eines TNC2-EMU-Ports direkt in PoPT, ohne externes Programm.
+    · Es gibt nur einen Client je Port, wer zuerst kommt, gewinnt. Das Fenster zeigt, wer den Port belegt.
+    · ESC JHOST1 und ESC @K lehnt das Fenster ab, damit es sich nicht selbst aussperrt.
 - ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
   Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
@@ -446,6 +450,8 @@ Fixes:
   jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
 - Routing-Alias auf eine TNC2-EMU-Station: Ein Connect auf den Alias wird jetzt mit DM abgelehnt (Logbuch-
   eintrag); bisher entstand eine Verbindung ohne Programm dahinter, die nichts beantwortete.
+- Multiport-TNC (mehrere TNC-Kanäle über ein KISS-Gerät): Frames auf den Kanälen der Slave-Ports wurden
+  verworfen, nur der Kanal des Master-Ports kam an. Jetzt gibt der Master sie an den Slave-Port des Kanals weiter.
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
 - BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.

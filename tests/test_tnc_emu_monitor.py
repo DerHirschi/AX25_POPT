@@ -74,6 +74,12 @@ class TestHeader(unittest.TestCase):
         self.assertTrue(tf_header(c).endswith('ctl ?AFv'))
 
 
+class TestEax(unittest.TestCase):
+    def test_sabme_named(self):
+        """ [PoPT] EAX.25 connect request: 'SABME' instead of TF's ?7F (KOORDINATION>TNC-9 test run) """
+        self.assertTrue(tf_header(conf('SABME', pf=True)).endswith('ctl SABME+'))
+
+
 class TestFeed(unittest.TestCase):
     def setUp(self):
         self.s = TncSession(FakeAdapter(), {'channels': 2, 'start_mode': MODE_HOST}, clock=lambda: FIXED_TS)

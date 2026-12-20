@@ -32,6 +32,17 @@ def refused_command(line: str):
     return ''
 
 
+def refused_line(line: str):
+    """ The whole line as it goes out (ESC prefix included). In TF terminal mode every ESC starts a command,
+    also one pasted into the middle of a text (review R21a/R22a SOLL-1): every part after an ESC is checked.
+    -> string tab key or ''. """
+    for part in str(line).split('\x1b')[1:]:
+        key = refused_command(part)
+        if key:
+            return key
+    return ''
+
+
 class TermDecoder:
     """ Bytes from the TNC -> text for the window: CR, LF and CR LF end a line, BEL is dropped, other control
     bytes are shown as ^x. Keeps the state of a CR at the end of a chunk. """
@@ -184,11 +195,10 @@ class TermModel:
     def send_line(self, text: str, command: bool = False) -> bool:
         """ One input line; command=True sends it as ESC line. Refused ESC lines keep the input (False). """
         text = str(text or '').replace('\r', '').replace('\n', '')
-        if command:
-            key = refused_command(text)
-            if key:
-                self.message = (key, ())
-                return False
+        key = refused_line(('\x1b' if command else '') + text)
+        if key:
+            self.message = (key, ())
+            return False
         data = (ESC if command else b'') + text.encode(ENCODING, 'replace') + b'\r'
         if not self._send(data):
             return False
@@ -211,7 +221,8 @@ class TermModel:
         if local.closed:
             port_id = self.port_id
             self._port = self._local = None
-            self.message = ('t2e_term_closed', (port_id,))
+            busy_with = getattr(local, 'busy_with', '')
+            self.message = ('t2e_term_busy', (port_id, busy_with)) if busy_with else ('t2e_term_closed', (port_id,))
         if text:
             parts = (self._partial + text).split('\n')
             self._partial = parts.pop()
