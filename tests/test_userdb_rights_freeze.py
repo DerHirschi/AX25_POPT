@@ -8,7 +8,7 @@ from unittest import mock
 
 from UserDB.rights_freeze import apply_n54_task
 
-TASK = dict(freeze_level='basic', guest_to_minimal=True, prp_users_keep_admin=True)
+TASK = dict(freeze_level='basic', guest_to_minimal=True, prp_users_keep_admin=True, old_default_level='basic')
 
 
 def entry(**kw):
@@ -50,18 +50,43 @@ class FreezeTest(unittest.TestCase):
         self.assertIsNone(db['MD1ABC'].rights)
 
     def test_prp_password_keeps_prp_admin(self):
+        """ R2a-1 with R-M1: only an effective level basic/extended (own, inherited or default) becomes admin """
         custom = {'no_login': ['MH'], 'with_login': []}
         db = {'MD1PRP': entry(auth_password='x'), 'MD2PRP': entry(rights='extended', auth_password='x'),
               'MD3PRP': entry(rights=custom, auth_password='x'), 'MD4PRP': entry(rights='admin', auth_password='x'),
-              'MD5PRP': entry(rights='guest', auth_password='x', blocked=True)}
+              'MD5PRP': entry(rights='guest', auth_password='x', blocked=True),
+              'MD6PRP': entry(rights='basic'), 'MD6PRP-2': entry(auth_password='x')}
         report = apply_n54_task(db, TASK)
         self.assertEqual(db['MD1PRP'].rights, 'admin')
         self.assertEqual(db['MD2PRP'].rights, 'admin')
-        self.assertEqual(custom['with_login'], ['prp_admin'])
+        self.assertEqual(custom, {'no_login': ['MH'], 'with_login': []})   # custom rights: unchanged
         self.assertEqual(db['MD4PRP'].rights, 'admin')
         self.assertEqual(db['MD5PRP'].rights, 'minimal')     # blocked: no PRP admin
-        self.assertEqual(report['prp_to_admin'], ['MD1PRP', 'MD2PRP'])
-        self.assertEqual(report['prp_custom'], ['MD3PRP'])
+        self.assertEqual(db['MD6PRP-2'].rights, 'admin')     # inherited 'basic' from its base entry
+        self.assertEqual(report['prp_to_admin'], ['MD1PRP', 'MD2PRP', 'MD6PRP-2'])
+        self.assertEqual(report['prp_dropped'], ['MD3PRP'])
+
+    def test_lower_levels_with_password_stay(self):
+        """ R-M1: levels the sysop set lower (and own levels) are not raised; the report lists them """
+        db = {'MD1G': entry(rights='guest', auth_password='x'), 'MD1M': entry(rights='minimal', auth_password='x'),
+              'MD1F': entry(rights='friends', auth_password='x'), 'MD1G-5': entry(auth_password='x')}
+        report = apply_n54_task(db, TASK)
+        self.assertEqual([db[c].rights for c in ('MD1G', 'MD1M', 'MD1F')], ['minimal', 'minimal', 'friends'])
+        self.assertIsNone(db['MD1G-5'].rights)               # inherits 'guest' (now 'minimal') from MD1G
+        self.assertEqual(report['prp_to_admin'], [])
+        self.assertEqual(report['prp_dropped'], ['MD1F', 'MD1G', 'MD1G-5', 'MD1M'])
+
+    def test_custom_rights_naming_prp_admin_are_not_reported(self):
+        db = {'MD1PRP': entry(rights={'no_login': ['MH'], 'with_login': ['prp_admin']}, auth_password='x')}
+        report = apply_n54_task(db, TASK)
+        self.assertEqual(report['prp_dropped'], [])
+
+    def test_old_default_level_counts_for_stations_without_rights(self):
+        task = dict(freeze_level='', guest_to_minimal=False, prp_users_keep_admin=True)
+        for default, expected in (('extended', 'admin'), ('guest', None), ('friends', None)):
+            db = {'MD1PRP': entry(auth_password='x')}
+            apply_n54_task(db, dict(task, old_default_level=default))
+            self.assertEqual(db['MD1PRP'].rights, expected, default)
 
     def test_switch_off(self):
         db = {'MD1PRP': entry(rights='extended', auth_password='x')}
@@ -72,7 +97,7 @@ class FreezeTest(unittest.TestCase):
         db = {'MD1ABC': entry(), 'MD1BOT': entry(rights='guest'), 'MD1PRP': entry(auth_password='x')}
         apply_n54_task(db, TASK)
         second = apply_n54_task(db, TASK)
-        self.assertEqual(second, dict(frozen=[], to_minimal=[], prp_to_admin=[], prp_custom=[]))
+        self.assertEqual(second, dict(frozen=[], to_minimal=[], prp_to_admin=[], prp_dropped=[]))
 
 
 class UserDBHookTest(unittest.TestCase):
@@ -112,7 +137,7 @@ class UserDBHookTest(unittest.TestCase):
         from UserDB import UserDBmain
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(UserDBmain, 'CFG_data_path', tmp):
             UserDBmain.UserDB._write_rights_report(TASK, dict(frozen=[], to_minimal=[], prp_to_admin=['MD1PRP'],
-                                                              prp_custom=[]))
+                                                              prp_dropped=[]))
             with open(os.path.join(tmp, 'rights_n54_report.txt'), encoding='utf-8') as f:
                 text = f.read()
         self.assertIn("level 'admin'", text)

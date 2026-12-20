@@ -138,7 +138,7 @@ def _step_4_rights_n54(config: dict):
     keep_prp = auto_grant_era
     if freeze or guest_replaced or keep_prp:
         glb[N54_USERDB_TASK] = dict(freeze_level=freeze, guest_to_minimal=guest_replaced,
-                                    prp_users_keep_admin=keep_prp)
+                                    prp_users_keep_admin=keep_prp, old_default_level=old_default)
     logger.info('Main CFG: N54 rights: default level {} -> {}, task for the user DB: {}'.format(
         old_default, glb.get('default_level'), glb.get(N54_USERDB_TASK)))
 

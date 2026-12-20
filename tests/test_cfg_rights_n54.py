@@ -48,7 +48,7 @@ class Step4Test(unittest.TestCase):
         self.assertEqual(levels['admin']['no_login'], ['all'])      # 'all' without login: rights_manager
         self.assertEqual(levels['basic']['with_login'], ['gui_rem_mon', 'SEC'])
         self.assertEqual(glb[N54_USERDB_TASK], dict(freeze_level='basic', guest_to_minimal=True,
-                                                    prp_users_keep_admin=True))
+                                                    prp_users_keep_admin=True, old_default_level='basic'))
 
     def test_idempotent(self):
         cfg = migrate(old_config())

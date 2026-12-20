@@ -287,8 +287,8 @@ class UserDB:
         titles = dict(
             frozen='Old default level written explicitly (known stations keep their rights)',
             to_minimal="Set to 'guest' by the sysop -> level 'minimal' (old guest commands)",
-            prp_to_admin="PRP password -> level 'admin' (keeps PRP admin, decision R2a-1; please check)",
-            prp_custom="PRP password, custom rights -> + 'prp_admin' (keeps PRP admin, decision R2a-1)",
+            prp_to_admin="PRP password, level basic/extended -> level 'admin' (keeps PRP admin, R2a-1; please check)",
+            prp_dropped="PRP password, other level or custom rights -> unchanged, PRP admin ends (R-M1)",
         )
         lines = [f"PoPT rights migration N54 - {conv_time_DE_str()}", f"task: {task}", '']
         for kind, calls in report.items():
