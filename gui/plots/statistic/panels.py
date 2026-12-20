@@ -10,12 +10,15 @@
     Theme like gui/routing/tab_stats._apply_theme (DEV-GUI): background, text, grid and series colours.
 """
 import tkinter as tk
+import warnings
 from datetime import datetime
 from tkinter import ttk
 
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from matplotlib.widgets import SpanSelector
 
+from cfg.logger_config import logger
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
@@ -26,6 +29,7 @@ PIE_TOP = 6
 SEVERITY_TAG = {'warn': ('wait',), 'alarm': ('down',)}     # palette tags of SortableTree
 BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this many lines are shown
 MARKS_WITH_LINES = 12       # more event marks in one chart: triangles only
+METRIC_STYLES = ('-', ':', '-.')   # by_entity with several metrics: colour = entity, line style = metric
 SERIES_COLORS = ('static', 'up', 'wait', 'down', 'own', 'hidden', 'probation', 'off')
 
 
@@ -33,16 +37,16 @@ def raw_cell(value, unit):
     """ table cell: plain numbers (the table sorts by the first number), units in the header """
     if value is None:
         return '–'
-    if unit in ('count', 'bytes'):
-        try:
-            return str(int(value))
-        except (TypeError, ValueError):
-            return str(value)
-    if unit in ('percent', 'ms', 's', 'humidity'):
-        return f'{float(value):.1f}'
-    if unit == 'text':
+    if unit == 'text' or isinstance(value, str):      # text, or '' / a label in a total row
         return str(value)
-    return fmt.fmt_value(value, unit)
+    try:
+        if unit in ('count', 'bytes'):
+            return str(int(value))
+        if unit in ('percent', 'ms', 's', 'humidity'):
+            return f'{float(value):.1f}'
+        return fmt.fmt_value(value, unit)
+    except (TypeError, ValueError, OverflowError):
+        return str(value)
 
 
 class _Themed:
@@ -174,6 +178,29 @@ class ChartPanel(ttk.Frame, _Themed):
         ptype = self.panel.get('type')
         result = self.result
         self._selector = None
+        try:
+            self._draw_type(ax, result, ptype)
+        except Exception as ex:             # odd data must never break the window (user crash 20.12.)
+            logger.warning(f'statistics window: panel {ptype} {self.panel.get("refs")} not drawn: {ex!r}')
+            self._tick_labels = None
+            self._selector = None
+            self.fig.clear()
+            ax = self.fig.add_subplot(111)
+            self._style(ax)
+            ax.set_title(self.title())
+            self._empty(ax, self._tr('stat_win_no_data'))
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', UserWarning)    # drawn before the panel has its size
+                self.fig.tight_layout()
+        except (ValueError, RuntimeError):
+            pass                                    # too small: keep the default layout
+        key, self._view_key = self._view_key, self._layout_key()
+        self.toolbar.reset(views if key == self._view_key else None)
+        self._toolbar_mode(self.toolbar.mode_name())
+        self.canvas.draw_idle()
+
+    def _draw_type(self, ax, result, ptype):
         if result is None:
             self._empty(ax, self._tr('stat_win_no_data'))
         elif ptype == 'pie':
@@ -186,14 +213,6 @@ class ChartPanel(ttk.Frame, _Themed):
             self._draw_time(ax, result, ptype)
         else:
             self._empty(ax, ptype or '?')
-        try:
-            self.fig.tight_layout()
-        except (ValueError, RuntimeError):
-            pass                                    # too small: keep the default layout
-        key, self._view_key = self._view_key, self._layout_key()
-        self.toolbar.reset(views if key == self._view_key else None)
-        self._toolbar_mode(self.toolbar.mode_name())
-        self.canvas.draw_idle()
 
     # ---------------------------------------------------------------- time charts
     def _draw_time(self, ax, result, ptype):
@@ -203,7 +222,7 @@ class ChartPanel(ttk.Frame, _Themed):
         data = fmt.combine_by_metric(result, refs, kinds)
         self._buckets = list(result.buckets)
         n = len(self._buckets)
-        if not n or not any(v is not None for row in data.values() for v in row):
+        if not n or not any(fmt.is_finite(v) for row in data.values() for v in row):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
         xs = list(range(n))
@@ -216,14 +235,20 @@ class ChartPanel(ttk.Frame, _Themed):
         if ptype == 'stacked':
             ys = [[v or 0.0 for v in row] for row in conv]
             keep = [i for i, row in enumerate(ys) if any(row)]          # colours by shown series: no repeats
-            ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep],
-                         colors=[self.colors[j % len(self.colors)] for j in range(len(keep))], alpha=0.85)
+            if keep:
+                ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep],
+                             colors=[self.colors[j % len(self.colors)] for j in range(len(keep))], alpha=0.85)
+            else:                           # only zeros: a zero line (stackplot without series raises)
+                ax.plot(xs, [0.0] * n, color=self.colors[0], linewidth=0.8)
         elif ptype == 'bar' and len(refs) > 1:
             tot = [fmt.totals(row) for row in conv]
             ax.bar(range(len(refs)), tot, color=[self.colors[i % len(self.colors)] for i in range(len(refs))])
             ax.set_xticks(range(len(refs)))
             ax.set_xticklabels(names, fontsize=7)
             self._buckets = []
+            return
+        elif ptype == 'bar' and self._opt('by_entity') and self._draw_bar_by_entity(ax, result, refs[0], unit, xs):
+            self._finish_time(ax, result, unit, xs, legend=True)
             return
         elif ptype == 'bar':
             ax.bar(xs, [v or 0.0 for v in conv[0]], width=0.85, color=self.colors[0])
@@ -248,18 +273,20 @@ class ChartPanel(ttk.Frame, _Themed):
         idx = 0
         rows = {ref: fmt.by_entity(self.result, ref, self.entity_order) for ref in refs}
         band = sum(len(r) for r in rows.values()) <= BAND_MAX_LINES       # more lines: bands only clutter
-        conv = lambda row: [float('nan') if v is None else fmt.to_display(v, unit, self._unit_cfg)  # noqa: E731
-                            for v in row[:len(xs)]]
-        for ref in refs:
+        def conv(row):
+            out = [fmt.to_display(v, unit, self._unit_cfg) for v in row[:len(xs)]]
+            return [float('nan') if v is None else v for v in out]
+        for ref_idx, ref in enumerate(refs):
             mname = self._tr(self._metrics.get(ref, {}).get('title_key', ref))
+            style = METRIC_STYLES[ref_idx % len(METRIC_STYLES)]       # '--' stays for the comparison
             for ent, values, vmin, vmax in rows[ref]:
-                color = self.colors[idx % len(self.colors)]
+                color = self.entity_color(ent, idx)
                 idx += 1
                 label = self.entity_labels.get(ent, ent or '')
                 if len(refs) > 1:
                     label = f'{label} {mname}'
                 ys = conv(values)
-                ax.plot(xs[:len(ys)], ys, label=label, color=color, linewidth=1.2)
+                ax.plot(xs[:len(ys)], ys, label=label, color=color, linewidth=1.2, linestyle=style)
                 if band and vmin and vmax:
                     lo, hi = conv(vmin), conv(vmax)
                     width = min(len(lo), len(hi))
@@ -267,6 +294,28 @@ class ChartPanel(ttk.Frame, _Themed):
                 if (ref, ent) in cmp_rows:
                     row = conv(cmp_rows[(ref, ent)])
                     ax.plot(range(len(row)), row, linestyle='--', linewidth=1.0, color=color, alpha=0.7)
+
+    def _draw_bar_by_entity(self, ax, result, ref, unit, xs) -> bool:
+        """ bar + by_entity: bars stacked by entity (refs[0]), colour per entity; False: no series per entity """
+        rows = fmt.by_entity(result, ref, self.entity_order)
+        if not rows:
+            return False
+        bottom = [0.0] * len(xs)
+        for idx, (ent, values, _vmin, _vmax) in enumerate(rows):
+            ys = [fmt.to_display(v, unit, self._unit_cfg) or 0.0 for v in values[:len(xs)]]
+            ys += [0.0] * (len(xs) - len(ys))
+            if not any(ys):
+                continue                    # an entity without any value: no empty legend entry
+            ax.bar(xs, ys, width=0.85, bottom=bottom, color=self.entity_color(ent, idx),
+                   label=self.entity_labels.get(ent, ent or ''))
+            bottom = [b + y for b, y in zip(bottom, ys)]
+        return True
+
+    def entity_color(self, entity_id, fallback_idx: int = 0) -> str:
+        """ one colour per entity in every chart of the view: by its place in the window's entity list """
+        order = list(self.entity_labels)
+        idx = order.index(entity_id) if entity_id in order else fallback_idx
+        return self.colors[idx % len(self.colors)]
 
     def _draw_events(self, ax):
         """ options events: vertical marks (alarm red, warn yellow) of the selected entities """
@@ -292,8 +341,12 @@ class ChartPanel(ttk.Frame, _Themed):
         lim = ax.dataLim
         if lim.y0 == 0 and lim.y1 == 0:
             ax.set_ylim(0, 1)               # only zeros: no axis around 0 with negative values
+        if unit == 'count':
+            ax.yaxis.set_major_locator(MaxNLocator(integer=True))     # counts: no 0.25 steps
         if self._opt('events'):
             self._draw_events(ax)
+            if self.marks:                  # triangles sit on the upper edge: title a bit higher
+                ax.set_title(ax.get_title(), pad=11, color=self.fg, fontsize=9)
         self._tick_labels = (ax, list(xs), fmt.bucket_labels(self._buckets, result.resolution))
         ax.set_xlim(-0.5, n - 0.5)
         self._place_ticks()
@@ -354,12 +407,12 @@ class ChartPanel(ttk.Frame, _Themed):
         data = fmt.combine_by_metric(result, refs[:1], kinds, entity_id=entity).get(refs[0] if refs else '', [])
         if entity is not None:
             ax.set_title(f'{self.title()} – {self.entity_labels.get(entity, entity)}')
+        unit = self._unit()
+        data = [fmt.to_display(v, unit, self._unit_cfg) for v in data]
         if not any(v is not None for v in data):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
         mean = kinds.get(refs[0], 'counter') != 'counter'
-        unit = self._unit()
-        data = [None if v is None else fmt.to_display(v, unit, self._unit_cfg) for v in data]
         matrix = fmt.weekday_hour_matrix(result.buckets, data, mean=mean)
         self.matrix = matrix
         if ptype == 'profile':
@@ -382,6 +435,10 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.grid(False)
         bar = self.fig.colorbar(image, ax=ax)
         bar.ax.tick_params(colors=self.fg, labelsize=7)
+        suffix = fmt.axis_unit(unit, self._unit_cfg)
+        name = self._tr(self._metrics.get(refs[0], {}).get('title_key', refs[0]))
+        how = self._tr('stat_win_hour_mean' if mean else 'stat_win_hour_sum')
+        bar.set_label(f'{name}{f" [{suffix}]" if suffix else ""}, {how}', color=self.fg, fontsize=7)
 
     # ---------------------------------------------------------------- histogram
     def _draw_histogram(self, ax, table):
@@ -391,12 +448,12 @@ class ChartPanel(ttk.Frame, _Themed):
         rows = [r for r in (table.rows or []) if len(r) > 1]
         if self.entity_order:
             rows = [r for r in rows if r[0] in self.entity_order] or rows
-        if not rows or not cols or not any(any(v for v in r[1:] if isinstance(v, (int, float))) for r in rows):
+        if not rows or not cols or not any(any(v for v in r[1:] if fmt.is_finite(v)) for r in rows):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
         width = 0.8 / len(rows)
         for i, row in enumerate(rows):
-            vals = [float(v) if isinstance(v, (int, float)) else 0.0 for v in row[1:1 + len(cols)]]
+            vals = [float(v) if fmt.is_finite(v) else 0.0 for v in row[1:1 + len(cols)]]
             ax.bar([c + (i - (len(rows) - 1) / 2) * width for c in range(len(vals))], vals, width=width,
                    color=self.colors[i % len(self.colors)], label=self.entity_labels.get(row[0], str(row[0])))
         ax.set_xticks(range(len(cols)))
@@ -409,7 +466,7 @@ class ChartPanel(ttk.Frame, _Themed):
 
     # ---------------------------------------------------------------- pie
     def _draw_pie(self, ax, table):
-        rows = [r for r in (table.rows or []) if len(r) > 1 and r[1]]
+        rows = [r for r in (table.rows or []) if len(r) > 1 and fmt.is_finite(r[1]) and r[1] > 0]   # wedges > 0
         if not rows:
             self._empty(ax, self._tr('stat_win_no_data'))
             return
@@ -439,21 +496,28 @@ class TablePanel(ttk.Frame):
             unit = fmt.axis_unit(c.get('unit', ''))
             title = tr(c['title_key']) + (f' [{unit}]' if unit and c.get('unit') != 'percent' else
                                           (' %' if c.get('unit') == 'percent' else ''))
-            anchor = tk.W if c.get('unit') == 'text' else tk.E
+            anchor = tk.W if c.get('unit') in ('text', 'key') else tk.E
             columns.append((c['id'], title, 110, anchor))
+        self._tr = tr
         ttk.Label(self, text=tr(table_def.get('title_key', ''))).pack(anchor=tk.W)
         self.tree = SortableTree(self, columns, height=height, translate=False)
         self.tree.pack(fill=tk.BOTH, expand=True)
         self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
 
+    def _cell(self, value, idx):
+        unit = self._units[idx] if idx < len(self._units) else 'count'
+        if unit == 'key' and value:
+            return self._tr(str(value))     # string table key of the provider (e.g. a reason code)
+        return raw_cell(value, unit)
+
     def set_data(self, table):
         rows = []
         for idx, row in enumerate((table.rows if table else []) or []):
-            cells = [raw_cell(v, self._units[i] if i < len(self._units) else 'count') for i, v in enumerate(row)]
-            rows.append((idx, cells, ()))
+            rows.append((idx, [self._cell(v, i) for i, v in enumerate(row)], ()))
         if table is not None and table.total:
-            cells = [raw_cell(v, self._units[i] if i < len(self._units) else 'count')
-                     for i, v in enumerate(table.total)]
+            cells = [self._cell(v, i) for i, v in enumerate(table.total)]
+            if cells and str(cells[0]).startswith('Total'):           # providers write 'Total' / 'Total 12'
+                cells[0] = self._tr('stat_win_total') + str(cells[0])[len('Total'):]
             rows.append(('total', cells, ('static',)))
         self.tree.set_rows(rows)
 

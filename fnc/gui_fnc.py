@@ -6,6 +6,7 @@ from tkinter import ttk, scrolledtext
 from cfg.constant import CFG_aprs_icon_path, PARAM_MAX_MON_WIDTH
 from cfg.logger_config import logger
 from fnc.str_fnc import find_eol_in_str, zeilenumbruch_lines
+from fnc.aprs_icon_draw import draw_overlay, draw_placeholder, icon_file_name, normalize_key, OVERLAY_CHARS
 
 
 def get_all_tags(text_wig):
@@ -105,9 +106,54 @@ def get_image(image_path: str, size=(16, 16)):
         logger.error(ex)
     return None
 
+class APRSIconTab(dict):
+    """
+    {(table, code): PhotoImage} as loaded from the icon files. get() also answers what has no file:
+    overlays (table 0-9 / A-Z) are drawn from the alternate base icon + the character, missing symbols get
+    a placeholder; both drawn once on first use (GUI thread) and cached. items() stays the file table
+    (symbol chooser). 'TC' strings are accepted as keys like (T, C).
+    """
+    def __init__(self, size, loaded):
+        super().__init__(loaded)
+        self._size = tuple(size)
+        self._drawn = {}
+
+    def get(self, key, default=None):
+        try:
+            image = dict.get(self, key)
+        except TypeError:                           # unhashable key
+            return default
+        if image is not None:
+            return image
+        norm = normalize_key(key)
+        if norm is None:
+            return default
+        image = dict.get(self, norm)
+        if image is not None:
+            return image
+        if norm not in self._drawn:
+            self._drawn[norm] = self._draw(*norm)
+        image = self._drawn[norm]
+        return default if image is None else image
+
+    def _draw(self, table, code):
+        try:
+            if table in OVERLAY_CHARS:
+                base = None
+                try:
+                    base = Image.open(f"{CFG_aprs_icon_path}/{icon_file_name(chr(92), code)}")
+                except OSError:
+                    pass
+                return ImageTk.PhotoImage(draw_overlay(base, table, self._size))
+            return ImageTk.PhotoImage(draw_placeholder(self._size))
+        except Exception as ex:      # noqa: BLE001 - an icon must never break a list or the map
+            logger.error(f"APRS icon {table}{code}: {ex}")
+            return None
+
+
 def build_aprs_icon_tab(size=(16, 16)):
     get_path = lambda f_name: f"{CFG_aprs_icon_path}/{f_name}.png"
-    return {
+    return APRSIconTab(size, {
         # Table 0 ( / )
         ("/", "!"): get_image(get_path("0-01"), size),
         ("/", '"'): get_image(get_path("0-02"), size),
@@ -331,7 +377,7 @@ def build_aprs_icon_tab(size=(16, 16)):
         ("D", "#"): get_image(get_path("2-11"), size),
         ("D", "a"): get_image(get_path("1-98"), size),
         ("R", "&"): get_image(get_path("2-12"), size),
-    }
+    })
 
 #################################
 # Tree

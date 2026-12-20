@@ -1,0 +1,7 @@
+# PoPT converse help (mode, en) - /help in the converse, lines <= 79 chars
+@short channel flags or channel operator
+@syntax /mode [channel] <+|-><flags> | +o <name>
+Channel operators only. Flags: s secret, p private (invitation only),
+t topic by operators only, i invisible, m moderated (only operators
+write), l local (not over host links).
++o <name> makes <name> a channel operator.

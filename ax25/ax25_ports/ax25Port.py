@@ -404,8 +404,8 @@ class AX25Port(object):
             if self._rx_conn_handler(ax25_frame=ax25_frame):
                 return True
             return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=node_call)
-        if ax25_frame.ctl_byte.flag != 'SABM':
-            return False
+        if ax25_frame.ctl_byte.flag not in ('SABM', 'SABME'):
+            return False                # SABME (EAX.25) opens a routed link like SABM (PLAN_PROTOKOLL P3f)
         try:
             route = engine.digi_route(next_call)
         except Exception as ex:
@@ -535,10 +535,31 @@ class AX25Port(object):
             uid = str(ax25_frame.addr_uid)
             if uid not in self.connections.keys():
                 if not self._block_incoming_conn:
+                    app_binder = None
+                    if not alias_of and self._is_tnc_station(ax25_frame.to_call.call_str):
+                        # TNC2-EMU (DEV-TNC): the emulator takes the link or it is refused at once
+                        from ax25.ax25_ports.tnc_emu.core_adapter import claim_incoming
+                        app_binder = claim_incoming(self.port_id, ax25_frame.to_call.call_str,
+                                                    ax25_frame.from_call.call_str,
+                                                    [c.call_str for c in ax25_frame.via_calls])
+                        if app_binder is None:
+                            LOG_BOOK.info(f"*** Connection rejected (TNC2-EMU busy)! Port: {self.port_id}, "
+                                          f"Call: {ax25_frame.from_call.call}")
+                            self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                            return True
                     try:
                         self.connections[uid] = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
                     except ConnectionError:
+                        if app_binder is not None:
+                            app_binder.attach_failed()      # slot and channel back (review R19f TNC-S2)
                         return False
+                    if app_binder is not None and not app_binder.attach(self.connections[uid]):
+                        # not bound (e.g. the constructor took an L3 link): the emulator gives the channel
+                        # back, the link ends - it must not run unbound under the CLI type TNC
+                        logger.warning(f"Port {self.port_id}: TNC2-EMU: link {ax25_frame.from_call.call_str} "
+                                       f"could not be bound, disconnecting")
+                        app_binder.attach_failed()
+                        self.connections[uid].conn_disco()
                     if digi_call:
                         # connect arrived via our node call (FlexNet): replies carry it as repeated
                         self.connections[uid].digi_call = digi_call
@@ -557,6 +578,12 @@ class AX25Port(object):
                     self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
                     return True
         return False
+
+    @staticmethod
+    def _is_tnc_station(call_str: str) -> bool:
+        from cfg.constant import CLI_TYP_TNC
+        stat_cfg = POPT_CFG.get_stat_CFG_fm_call(call_str) or {}
+        return stat_cfg.get('stat_parm_cli', '') == CLI_TYP_TNC
 
     def _report_call_blocked(self, ax25_frame, block_state: int):
         """ Call block list hit -> security statistics (core/security, PLAN_SECURITY 2.8) """
@@ -886,7 +913,8 @@ class AX25Port(object):
         group = getattr(self, 'port_group', None)
         if group is None or self.dualPort_primaryPort is None:
             return False
-        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame))
+        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame),
+                             airtime_s=self._group_airtime(ax25_frame))
         ax25_frame.group_rx = result
         if result not in (RX_NEW, RX_COPY):
             # own TX heard back (echo) or not a member
@@ -908,7 +936,10 @@ class AX25Port(object):
         self._mh_input(ax25frame_conf, tx=False)
         primary = self.dualPort_primaryPort
         if primary is self:
-            primary.rx_handler(ax25_frame)
+            # behind the frames other members heard before (their queue): L2 must see the order of the
+            # air, else a later frame heard here first overtakes an earlier one from a member -> REJ
+            primary._group_rx_queue.append(ax25_frame)
+            primary._group_rx_drain()
         else:
             # B4: connections, digi and pipes of the group live on the primary: no L2 work from
             # this member's thread, the primary takes the frame in its own loop (_task_Port)
@@ -1262,12 +1293,13 @@ class AX25Port(object):
 
     def get_dualPort_txPort(self, call=''):
         """ Member that sends to call (next hop): PortGroup.choose_tx (§2.5, D2) """
-        if not self.check_dualPort():
+        # read once: a member closing in another thread sets these to None/{} (review R17b TOCTOU)
+        group, ports, primary = self.port_group, self.portGroup_ports, self.dualPort_primaryPort
+        if group is None or primary is None:
             return self
-        port_id, _reason = self.port_group.choose_tx(call, busy=self._group_link_busy(call))
-        port = self.portGroup_ports.get(port_id)
+        port_id, _reason = group.choose_tx(call, busy=self._group_link_busy(call))
+        port = ports.get(port_id)
         if port is None or not port._group_port_running():
-            primary = self.dualPort_primaryPort
             # a closing primary is no target either: its hold queue would never be sent (R17 nit)
             return primary if primary is not None and primary._group_port_running() else self
         return port
@@ -1542,6 +1574,16 @@ class AX25Port(object):
             self._unProto_buf.buffer_write(frame)
             return True
 
+    def send_app_frame(self, frame) -> bool:
+        """ Ready frame of an application for this port (TNC2-EMU KISS bridge, DEV-TNC PRIO 29):
+        goes out on the TX path of the UI frames (port loop: CSMA, DAMA, port group, monitor).
+        frame: decoded AX25Frame with data_bytes; the caller has checked the sender.
+        Thread: any (ListBuffer is locked). False: port not running. """
+        if not self._loop_is_running or not self.device_is_running or not getattr(frame, 'data_bytes', b''):
+            return False
+        self._unProto_buf.buffer_write(frame)
+        return True
+
     def send_DM_frame(self, ax25_frame_cfg: dict):
         vias = list(ax25_frame_cfg.get('via_calls_str', []))
         vias.reverse()
@@ -1635,7 +1677,11 @@ class AX25Port(object):
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()
         if self.port_group is not None:
-            self._group_hand_back()
+            try:
+                self._group_hand_back()
+            except Exception as ex:
+                # the port loop goes on, the group stays on the stand-in (review R17b)
+                logger.error(f"Port {self.port_id}: port group hand back failed: {ex!r}", exc_info=True)
         self._task_connections()
         self._digi_task()
         """ Multi Channel TNC """

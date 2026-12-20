@@ -1,0 +1,6 @@
+# PoPT-Converse-Hilfe (dest, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short bekannte Converse-Hosts im Verbund (auch /dest)
+@syntax /hosts [# | host]
+/hosts        alle Hosts, die über Host-Links erreichbar sind
+/hosts #      dazu der Weg (über welchen Nachbarn)
+/hosts <host> fragt die Route zu diesem Host ab

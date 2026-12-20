@@ -1,0 +1,452 @@
+"""
+Rule core of the automation (DEV-Automation S4a): trigger -> (one condition) -> actions.
+Tk-free, stdlib only, no PoPT state: the engine gets the facts and the action executors from
+outside, so it is testable without hardware (plan PLAN_AUTOMATION.md §3.3).
+
+A rule is a JSON-ready dict:
+
+    {'id': 'door', 'name': 'Door', 'enabled': True,
+     'trigger':   {'type': 'gpio_edge', 'pin': 23, 'edge': 'rising', 'debounce_ms': 50},
+     'condition': {'type': 'window', 'from': '22:00', 'to': '06:00'},        # optional
+     'actions':   [{'type': 'var', 'name': 'door', 'on': 'open', 'off': 'closed'},
+                   {'type': 'beacon', 'beacon_id': 'b1'}],
+     'brake':     {'min_interval_s': 600, 'max_per_hour': 6},                # radio actions
+     'source':    'local'}                                                   # 'local' | 'remote'
+
+Triggers. A state trigger is active while it holds; an event trigger is active for one tick:
+    gpio_level  {pin, level}                      state
+    gpio_edge   {pin, edge rising|falling|both, debounce_ms}   event
+    alarm       {alarm dx|conn|pms|aprs|sysop|fwd}            state
+    window      {from 'HH:MM', to 'HH:MM', days [0..6]}       state (over midnight if from > to)
+    time        {at 'HH:MM', days [0..6]}                     event, once per day
+    sensor      {name, above|below, hysteresis}              state with hysteresis
+    cli / mqtt  {command} / {topic}                           event, from engine.fire()
+Condition (optional, one): window, gpio_level or sensor (same fields).
+Actions get 'on' when the rule becomes active, 'off' when it ends, and 'tick' every tick while
+there is a rule (only the types in TICK_ACTIONS, e.g. gpio_follow for blinking).
+
+Send brake (decided N51/F8, not switchable off). Every radio action (RADIO_ACTIONS) counts as one
+send (review R20c): each radio action of a rule keeps a minimum interval (600 s), a rule sends at
+most 6 times per hour, all rules together at most 20 times per hour. The GUI may set it lower,
+under 60 s only with a warning, but never below the hard limits (10 s, 60 per hour per rule);
+a rule from remote never below 60 s. Values out of range or not finite are clamped, so no
+configuration can switch the brake off.
+"""
+import logging
+import math
+import re
+import time
+from collections import deque
+from datetime import datetime
+
+from cfg.log_helpers import Throttle, log_throttled
+from cfg.logger_config import logger
+
+LOG_TAG = 'Automation: '
+
+STATE_TRIGGERS = ('gpio_level', 'alarm', 'window', 'sensor')
+EVENT_TRIGGERS = ('gpio_edge', 'time', 'cli', 'mqtt')
+TRIGGERS = STATE_TRIGGERS + EVENT_TRIGGERS
+CONDITIONS = ('window', 'gpio_level', 'sensor')
+ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')
+RADIO_ACTIONS = ('beacon', 'aprs_beacon', 'automail', 'connect_cmd')
+LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish')
+ACTIONS = LOCAL_ACTIONS + RADIO_ACTIONS
+TICK_ACTIONS = ('gpio_follow', 'gpio_pulse')
+
+# send brake (N51/F8)
+BRAKE_MIN_INTERVAL = 600.0
+BRAKE_PER_HOUR = 6
+BRAKE_GLOBAL_PER_HOUR = 20
+BRAKE_WARN_BELOW = 60.0         # GUI: lower only after a warning
+BRAKE_REMOTE_MIN = 60.0         # from remote: hard lower limit
+BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (review R20c)
+BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
+
+_HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
+
+
+# ---------------------------------------------------------------------------- helpers
+def parse_hhmm(text):
+    m = _HHMM.match(str(text or '').strip())
+    if not m:
+        return None
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def in_window(now: datetime, start: str, end: str, days=None) -> bool:
+    """ [start, end) in local time; start > end runs over midnight (the part after midnight
+    belongs to the day the window started) """
+    a, b = parse_hhmm(start), parse_hhmm(end)
+    if a is None or b is None:
+        return False
+    minute = now.hour * 60 + now.minute
+    weekday = now.weekday()
+    if a == b:
+        inside, start_day = True, weekday
+    elif a < b:
+        inside, start_day = a <= minute < b, weekday
+    else:
+        inside = minute >= a or minute < b
+        start_day = weekday if minute >= a else (weekday - 1) % 7
+    if not inside:
+        return False
+    return not days or start_day in days
+
+
+def brake_defaults() -> dict:
+    return {'min_interval_s': BRAKE_MIN_INTERVAL, 'max_per_hour': BRAKE_PER_HOUR}
+
+
+def new_rule(rule_id: str, trigger: dict, actions: list, condition=None, name='') -> dict:
+    return {'id': str(rule_id), 'name': name or str(rule_id), 'enabled': True, 'trigger': dict(trigger),
+            'condition': dict(condition) if condition else None, 'actions': [dict(a) for a in actions],
+            'brake': brake_defaults(), 'source': 'local'}
+
+
+def is_radio_rule(rule: dict) -> bool:
+    return any(a.get('type') in RADIO_ACTIONS for a in rule.get('actions') or [])
+
+
+# ---------------------------------------------------------------------------- validation
+def _check_part(part: dict, kinds, what: str) -> list:
+    errors = []
+    kind = part.get('type')
+    if kind not in kinds:
+        return [f"{what}: unknown type {kind!r}"]
+    if kind in ('gpio_level', 'gpio_edge'):
+        if not isinstance(part.get('pin'), int) or part.get('pin') < 0:
+            errors.append(f"{what}: pin missing")
+        if kind == 'gpio_edge' and part.get('edge', 'rising') not in ('rising', 'falling', 'both'):
+            errors.append(f"{what}: edge must be rising/falling/both")
+    if kind == 'window':
+        if parse_hhmm(part.get('from')) is None or parse_hhmm(part.get('to')) is None:
+            errors.append(f"{what}: from/to must be HH:MM")
+    if kind == 'time' and parse_hhmm(part.get('at')) is None:
+        errors.append(f"{what}: at must be HH:MM")
+    if kind in ('window', 'time'):
+        days = part.get('days')
+        if days and not all(isinstance(d, int) and 0 <= d <= 6 for d in days):
+            errors.append(f"{what}: days must be 0..6 (Monday = 0)")
+    if kind == 'alarm' and part.get('alarm') not in ALARMS:
+        errors.append(f"{what}: alarm must be one of {', '.join(ALARMS)}")
+    if kind == 'sensor':
+        if not part.get('name'):
+            errors.append(f"{what}: sensor name missing")
+        if ('above' in part) == ('below' in part):
+            errors.append(f"{what}: exactly one of above/below")
+    if kind == 'cli' and not re.match(r'^[A-Za-z][A-Za-z0-9]{0,11}$', str(part.get('command', ''))):
+        errors.append(f"{what}: command must be 1-12 letters/digits")
+    return errors
+
+
+def validate_rule(rule: dict) -> tuple:
+    """ (errors, warnings), both lists of text. errors -> do not save. """
+    errors, warnings = [], []
+    if not isinstance(rule, dict):
+        return ['rule is not a dict'], []
+    if not str(rule.get('id', '')).strip():
+        errors.append('id missing')
+    errors += _check_part(rule.get('trigger') or {}, TRIGGERS, 'trigger')
+    if rule.get('condition'):
+        errors += _check_part(rule['condition'], CONDITIONS, 'condition')
+    actions = rule.get('actions') or []
+    if not actions:
+        errors.append('no action')
+    for idx, act in enumerate(actions):
+        kind = act.get('type')
+        if kind not in ACTIONS:
+            errors.append(f"action {idx + 1}: unknown type {kind!r}")
+        elif kind.startswith('gpio_') and not isinstance(act.get('pin'), int):
+            errors.append(f"action {idx + 1}: pin missing")
+        elif kind == 'beacon' and not act.get('beacon_id'):
+            errors.append(f"action {idx + 1}: beacon_id missing")
+    trig = (rule.get('trigger') or {}).get('type')
+    if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
+        errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
+    brake = dict(brake_defaults(), **(rule.get('brake') or {}))
+    try:
+        interval = float(brake['min_interval_s'])
+        per_hour = float(brake['max_per_hour'])
+    except (TypeError, ValueError):
+        return errors + ['brake values must be numbers'], warnings
+    if not (math.isfinite(interval) and math.isfinite(per_hour)):
+        return errors + ['brake values must be finite numbers'], warnings
+    if interval < BRAKE_HARD_MIN or not 1 <= per_hour <= BRAKE_HARD_MAX_PER_HOUR:
+        errors.append(f'brake cannot be switched off (interval at least {int(BRAKE_HARD_MIN)} s, '
+                      f'1 to {BRAKE_HARD_MAX_PER_HOUR} per hour)')
+    if rule.get('source') == 'remote' and interval < BRAKE_REMOTE_MIN:
+        errors.append(f'from remote the brake interval is at least {int(BRAKE_REMOTE_MIN)} s')
+    elif interval < BRAKE_WARN_BELOW and is_radio_rule(rule):
+        warnings.append(f'brake interval under {int(BRAKE_WARN_BELOW)} s: risk of flooding the channel')
+    return errors, warnings
+
+
+# ---------------------------------------------------------------------------- send brake
+def _num(value, default, low, high):
+    """ float in [low, high]; not a number or not finite -> default """
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(value):
+        return default
+    return min(max(value, low), high)
+
+
+def brake_limits(rule: dict) -> tuple:
+    """ (interval s, sends per hour) of a rule, clamped to the hard limits """
+    brake = rule.get('brake') or {}
+    floor = BRAKE_REMOTE_MIN if rule.get('source') == 'remote' else BRAKE_HARD_MIN
+    interval = _num(brake.get('min_interval_s', BRAKE_MIN_INTERVAL), BRAKE_MIN_INTERVAL, floor, 7 * 86400.0)
+    per_hour = int(_num(brake.get('max_per_hour', BRAKE_PER_HOUR), BRAKE_PER_HOUR, 1, BRAKE_HARD_MAX_PER_HOUR))
+    return interval, per_hour
+
+
+class SendBrake:
+    """ every radio action is one send. Per (rule, action): minimum interval; per rule: sends per
+    hour; global: sends per hour (all rules). """
+
+    def __init__(self, global_per_hour=BRAKE_GLOBAL_PER_HOUR, clock=time.time):
+        self.global_per_hour = int(_num(global_per_hour, BRAKE_GLOBAL_PER_HOUR, 1, BRAKE_GLOBAL_PER_HOUR))
+        self._clock = clock
+        self._last = {}             # (rule id, action index): time of the last send
+        self._hist = {}             # rule id: deque of send times (last hour)
+        self._global = deque()
+        self.denied = 0
+
+    @staticmethod
+    def _trim(dq, now):
+        while dq and dq[0] <= now - 3600.0:
+            dq.popleft()
+
+    def allow(self, rule: dict, action_idx: int = 0) -> tuple:
+        """ one send of action action_idx of the rule: (True, '') and counts it, or (False, reason) """
+        now = self._clock()
+        rid = rule.get('id')
+        interval, per_hour = brake_limits(rule)
+        hist = self._hist.setdefault(rid, deque())
+        self._trim(hist, now)
+        self._trim(self._global, now)
+        last = self._last.get((rid, action_idx))
+        reason = ''
+        if last is not None and now - last < interval:
+            reason = f"interval {int(interval)} s"
+        elif len(hist) >= per_hour:
+            reason = f"{per_hour}/h for this rule"
+        elif len(self._global) >= self.global_per_hour:
+            reason = f"{self.global_per_hour}/h for all rules"
+        if reason:
+            self.denied += 1
+            return False, reason
+        self._last[(rid, action_idx)] = now
+        hist.append(now)
+        self._global.append(now)
+        return True, ''
+
+
+# ---------------------------------------------------------------------------- facts
+class Facts:
+    """ what the engine may read, given from outside (S4c: GPIO snapshot, core alarms, sensor
+    store). Everything optional; a missing value reads as None. """
+
+    def __init__(self, gpio=None, alarms=None, sensor=None, now=None):
+        self.gpio = gpio or (lambda pin: None)            # pin -> logical level or None
+        self.alarms = alarms or (lambda name: False)      # alarm name -> bool
+        self.sensor = sensor or (lambda name: None)       # sensor name -> value or None
+        self.now = now or datetime.now                    # -> local datetime
+
+
+# ---------------------------------------------------------------------------- engine
+class _RuleState:
+    __slots__ = ('active', 'trig', 'level', 'cand', 'cand_since', 'sensor_on', 'cond_sensor_on', 'time_done')
+
+    def __init__(self):
+        self.active = False         # rule result (trigger and condition) of the last tick
+        self.trig = False
+        self.level = None           # gpio_edge: debounced level
+        self.cand = None            # gpio_edge: level waiting for the debounce time
+        self.cand_since = 0.0
+        self.sensor_on = False      # hysteresis state of a sensor trigger
+        self.cond_sensor_on = False
+        self.time_done = None       # date of the last 'time' event
+
+
+class RuleEngine:
+    """ tick() evaluates all rules (core loop, e.g. every 0.5 s); fire() queues cli/mqtt events.
+    executors: {action type: fnc(action, event, rule)} with event 'on' | 'off' | 'tick'.
+    A missing executor or an exception is logged (throttled) and does not stop the other rules. """
+
+    def __init__(self, rules=None, facts: Facts = None, executors=None, clock=time.time, brake: SendBrake = None):
+        self._clock = clock
+        self.facts = facts or Facts()
+        self.executors = dict(executors or {})
+        self.brake = brake or SendBrake(clock=clock)
+        self._throttle = Throttle()
+        self._events = []
+        self._rules = []
+        self._state = {}
+        self.set_rules(rules or [])
+
+    # ---------------------------------------------------------------- rules
+    def set_rules(self, rules):
+        """ new rule list; rules that are no longer there (or changed) get their 'off' first """
+        keep = {}
+        for rule in rules:
+            if not isinstance(rule, dict):
+                continue
+            errors, _warn = validate_rule(rule)
+            if errors:
+                logger.error(LOG_TAG + f"rule {rule.get('id')!r} not loaded: {'; '.join(errors)}")
+                continue
+            if rule['id'] in keep:
+                logger.error(LOG_TAG + f"rule {rule['id']!r} not loaded: id twice")
+                continue
+            keep[rule['id']] = dict(rule)
+        old = {r['id']: r for r in self._rules}
+        for rid, rule in old.items():
+            st = self._state.get(rid)
+            if st is not None and st.active and keep.get(rid) != rule:
+                self._run(rule, 'off')
+        # unchanged rules keep their state (edge level, hysteresis, active), changed ones start new
+        self._state = {rid: st for rid, st in self._state.items() if rid in keep and keep[rid] == old.get(rid)}
+        self._rules = list(keep.values())
+
+    def rules(self) -> list:
+        return [dict(r) for r in self._rules]
+
+    def is_active(self, rule_id: str) -> bool:
+        st = self._state.get(rule_id)
+        return bool(st and st.active)
+
+    def fire(self, kind: str, key: str):
+        """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door') """
+        self._events.append((str(kind), str(key)))
+
+    # ---------------------------------------------------------------- evaluation
+    def _gpio(self, pin):
+        val = self.facts.gpio(pin)
+        return None if val is None else bool(val)
+
+    def _sensor_state(self, part, value, on):
+        if value is None:
+            return False
+        try:
+            value = float(value)
+            hyst = abs(float(part.get('hysteresis', 0) or 0))
+            if 'above' in part:         # on above the limit, off again only below limit - hysteresis
+                limit = float(part['above'])
+                return value > (limit - hyst if on else limit)
+            limit = float(part['below'])  # on below the limit, off again only above limit + hysteresis
+            return value < (limit + hyst if on else limit)
+        except (TypeError, ValueError):
+            return False
+
+    def _trigger(self, rule, st, now_dt, now, events) -> bool:
+        trig = rule['trigger']
+        kind = trig['type']
+        if kind == 'gpio_level':
+            return self._gpio(trig['pin']) == bool(trig.get('level', True))
+        if kind == 'alarm':
+            return bool(self.facts.alarms(trig['alarm']))
+        if kind == 'window':
+            return in_window(now_dt, trig['from'], trig['to'], trig.get('days'))
+        if kind == 'sensor':
+            st.sensor_on = self._sensor_state(trig, self.facts.sensor(trig['name']), st.sensor_on)
+            return st.sensor_on
+        if kind == 'gpio_edge':
+            return self._edge(trig, st, now)
+        if kind == 'time':
+            at = parse_hhmm(trig['at'])
+            days = trig.get('days')
+            today = now_dt.date()
+            minute = now_dt.hour * 60 + now_dt.minute
+            if minute >= at and st.time_done != today and (not days or now_dt.weekday() in days):
+                st.time_done = today
+                return minute < at + 2          # missed by more than 2 min (PoPT was off): skip
+            return False
+        if kind == 'cli':
+            return ('cli', str(trig['command']).upper()) in {(k, v.upper()) for k, v in events}
+        if kind == 'mqtt':
+            return ('mqtt', str(trig['topic'])) in events
+        return False
+
+    def _edge(self, trig, st, now) -> bool:
+        level = self._gpio(trig['pin'])
+        if level is None:
+            return False
+        if st.level is None:                     # first reading: no edge
+            st.level = level
+            return False
+        if level == st.level:
+            st.cand = None
+            return False
+        if st.cand != level:
+            st.cand, st.cand_since = level, now
+        if now - st.cand_since < float(trig.get('debounce_ms', 0) or 0) / 1000.0:
+            return False
+        st.level, st.cand = level, None
+        edge = trig.get('edge', 'rising')
+        return edge == 'both' or (edge == 'rising') == level
+
+    def _condition(self, rule, st, now_dt) -> bool:
+        cond = rule.get('condition')
+        if not cond:
+            return True
+        kind = cond['type']
+        if kind == 'window':
+            return in_window(now_dt, cond['from'], cond['to'], cond.get('days'))
+        if kind == 'gpio_level':
+            return self._gpio(cond['pin']) == bool(cond.get('level', True))
+        if kind == 'sensor':
+            st.cond_sensor_on = self._sensor_state(cond, self.facts.sensor(cond['name']), st.cond_sensor_on)
+            return st.cond_sensor_on
+        return False
+
+    def tick(self):
+        now = self._clock()
+        now_dt = self.facts.now()
+        events, self._events = self._events, []
+        for rule in self._rules:
+            if not rule.get('enabled', True):
+                continue
+            st = self._state.setdefault(rule['id'], _RuleState())
+            try:
+                trig = self._trigger(rule, st, now_dt, now, events)
+                active = bool(trig) and self._condition(rule, st, now_dt)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('rule_eval', rule['id']),
+                              LOG_TAG + f"rule {rule['id']!r}: {ex}", throttle=self._throttle)
+                continue
+            if active and not st.active:
+                self._run(rule, 'on')
+            elif st.active and not active:
+                self._run(rule, 'off')
+            st.active = active
+            self._run(rule, 'tick')
+
+    # ---------------------------------------------------------------- actions
+    def _run(self, rule, event):
+        for idx, act in enumerate(rule.get('actions') or []):
+            kind = act.get('type')
+            if event == 'tick' and kind not in TICK_ACTIONS:
+                continue
+            if kind in RADIO_ACTIONS:
+                if event != 'on':
+                    continue                        # radio actions only on 'on'
+                radio_ok, reason = self.brake.allow(rule, idx)     # every radio action is one send
+                if not radio_ok:
+                    log_throttled(logger, logging.WARNING, ('rule_brake', rule['id'], idx),
+                                  LOG_TAG + f"rule {rule['id']!r} action {idx + 1} ({kind}): send brake ({reason})",
+                                  throttle=self._throttle)
+                    continue
+            fnc = self.executors.get(kind)
+            if fnc is None:
+                log_throttled(logger, logging.WARNING, ('rule_noexec', kind),
+                              LOG_TAG + f"no executor for action {kind!r}", throttle=self._throttle)
+                continue
+            try:
+                fnc(act, event, rule)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('rule_exec', rule['id'], kind),
+                              LOG_TAG + f"rule {rule['id']!r} action {kind}: {ex}", throttle=self._throttle)

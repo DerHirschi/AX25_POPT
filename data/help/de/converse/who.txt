@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (who, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short wer ist in welchem Kanal (auch /users, /list)
+@syntax /who
+Zeigt jeden Kanal mit Thema und den Nutzern darin.

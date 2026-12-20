@@ -5,9 +5,12 @@ normalize_tnc2emu_cfg() never raises: unknown or bad values fall back to the def
 validate_tnc2emu_cfg() lists the problems for the GUI (no silent clamping there).
 """
 from .commands import TF_DEFAULTS
-from .transport import parse_ser_format, LOCAL_BINDS
+from .transport import parse_ser_format, LOCAL_BINDS, norm_bind
 
 PORT_TYPE = 'TNC2-EMU'
+# port types the emulator cannot use as its radio port: no AX.25 links behind them (virtual ports;
+# the mesh ports carry UI frames only) - review R20a SOLL-2
+NOT_RADIO_TYPES = ('TELNET', PORT_TYPE, 'MESHTASTIC', 'MESHCORE')
 TRANSPORTS = ('tcp', 'pty', 'serial')
 START_MODES = ('terminal', 'host', 'kiss')
 RADIO_PARAMS = ('virtual', 'port')
@@ -86,7 +89,7 @@ def normalize_tnc2emu_cfg(cfg) -> dict:
     if not isinstance(cfg, dict):
         return result
     result['transport'] = _choice(cfg.get('transport'), TRANSPORTS, 'tcp')
-    result['tcp_bind'] = str(cfg.get('tcp_bind', '') or '127.0.0.1').strip()
+    result['tcp_bind'] = norm_bind(cfg.get('tcp_bind'))
     result['tcp_port'] = _int(cfg.get('tcp_port'), 10093, 0, 65535)     # 0: any free port (tests)
     result['pty_link'] = str(cfg.get('pty_link', '') or '').strip()
     result['ser_dev'] = str(cfg.get('ser_dev', '') or '').strip()

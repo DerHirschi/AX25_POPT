@@ -7,12 +7,25 @@ from fnc.ax25_fnc import call_tuple_fm_call_str
 from cli.cli_const import CLI_DEF_CMD_SYSOP, CLI_DEF_CMD_NODE, CLI_DEF_CMD_BOX, CLI_DEF_CMD_MCAST, CLI_DEF_CMD_CONV, \
     CLI_DEF_CMD_BASIC
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVERSE, CLI_TYP_MCAST
+from core.rights import Right, RightsRegistry, Policy, default_registry, make_identity, with_login, CAPS
+from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
+from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
 #from prp.prp_const import PRP_NACK, PRP_OPT_STATE_UPDATE  # Für NACK-Responses
 PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
 PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
 CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
+# DEV-Rechte R4: the public checks of PRPRightsManager decide through core/rights (one decision for every
+# access path). False = the previous implementation (_legacy_*), kept until R13 for the comparison test.
+CORE_RIGHTS = True
+# User decision N60: the rights stay exactly as they are - no cap by access path (NO_CAPS). RIGHTS_CAPS = True
+# switches the caps of core/rights on (option, default off): without login at most 'user', the telnet guest
+# never gets air/monitor/mail commands even if the sysop adds them to its level.
+RIGHTS_CAPS = False
+_CAPS_OPTION = dict(CAPS)
+# the facade gives the telnet guest the rights of the level TELNET_GUEST_LEVEL (editable): no fixed role here
+_CAPS_OPTION[('telnet', 'claimed', '*')] = Cap('guest', deny_tags=TELNET_GUEST_DENY)
 # U17: levels the rights editor must not delete or rename (every fallback ends there)
 # R-M2: the anonymous telnet guest has a fixed level of its own (cliMain._fixed_rights_level)
 TELNET_GUEST_LEVEL = 'telnet_guest'
@@ -293,6 +306,121 @@ class PRPRightsManager:
         return bool(blocked_reason(call_str, self._user_db, self._global_rights))
 
     def is_function_allowed(self, call_str: str, function: str):
+        """ PRP function (e.g. 'gui_rem_mon', 'prp_admin', a PRP state key) for the station on the PRP link. """
+        if not CORE_RIGHTS:
+            return self._legacy_is_function_allowed(call_str, function)
+        if self._prp_root is None:
+            return False
+        if not self.is_remote_access_allowed(call_str):
+            return False
+        # L3: a telnet guest (also behind a local link) has guest rights and no PRP login
+        fixed = fixed_rights_level(getattr(self._prp_root, 'connection', None))
+        if fixed:
+            login = None
+        else:
+            login = 'prp' if self._prp_root.prp_auth.is_authenticated(call_str) else None
+        allowed = self._core_allowed(call_str, [function], 'prp', login, fixed) == [function]
+        if not allowed:
+            self._send_denied_response(f"Function <{function}> not allowed for your access level")
+        return allowed
+
+    def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool, level: str = ''):
+        """ CLI commands of this CLI type the station may use.
+        is_auth: SYS login of this connection. level: fixed rights level of the connection instead of the
+        call's (L3: telnet guest); then a PRP login of that call elsewhere does not count. """
+        if not CORE_RIGHTS:
+            return self._legacy_get_allowed_cli_commands(call_str, cli_type, is_auth, level)
+        self._predefined_levels = POPT_CFG.right_level_tab
+        if not self.is_remote_access_allowed(call_str):
+            return []
+        if is_auth:
+            login = 'sys'
+        elif not level and self._prp_root is not None and self._prp_root.prp_auth.is_authenticated(call_str):
+            login = 'prp'
+        else:
+            login = None
+        return self._core_allowed(call_str, list(self._get_base_cli_commands(cli_type)), 'ax25', login, level)
+
+    def is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
+        """ Function right for CLI commands (e.g. CLI_RIGHT_ROUTING_SYSOP), without PRP. is_auth: SYS login.
+        level: see get_allowed_cli_commands. """
+        if not CORE_RIGHTS:
+            return self._legacy_is_cli_right(call_str, right, is_auth, level)
+        if not self.is_remote_access_allowed(call_str):
+            return False
+        self._predefined_levels = POPT_CFG.right_level_tab
+        return self._core_allowed(call_str, [right], 'ax25', 'sys' if is_auth else None, level,
+                                  merge_base=False) == [right]
+
+    # == R4: the decision through core/rights ======================================================
+    def _core_registry(self) -> RightsRegistry:
+        reg = getattr(self, '_core_base_registry', None)
+        if reg is None:
+            reg = self._core_base_registry = default_registry()
+        return reg
+
+    def _core_allowed(self, call_str: str, items, path: str, login, fixed_level: str = '',
+                      merge_base: bool = True) -> list:
+        """ The legacy items (CLI commands, function names) of the list this station may use.
+        path: 'ax25' (CLI) or 'prp'; a fixed level TELNET_GUEST_LEVEL is the telnet guest (path telnet,
+        claimed); another fixed level replaces the call's rights. Blocking is checked by the caller.
+        Legacy items unknown to the registry (PRP state keys, own names in the levels) only come through the
+        lists or 'all' - like before. merge_base=False: custom rights without their base 'minimal' (is_cli_right
+        always worked so). Fail closed: an error gives nothing. """
+        try:
+            levels = self._predefined_levels if isinstance(self._predefined_levels, dict) else {}
+            if fixed_level:
+                level, custom = fixed_level, None
+            else:
+                level, custom = self._get_user_level(call_str)
+            if not custom:
+                self._level_rights(level)       # U17: warns once about a missing level
+            registry, role_tab = self._core_tables(items, levels, custom)
+            user = user_rights_from_legacy(custom if custom else level, levels, registry, merge_base)
+            policy = Policy(registry, caps=_CAPS_OPTION if RIGHTS_CAPS else NO_CAPS, lookup=lambda _identity: user,
+                            role_tab=role_tab)
+            if fixed_level == TELNET_GUEST_LEVEL:
+                identity = make_identity(call_str, 'telnet', 'in', 'claimed')
+            else:
+                identity = make_identity(call_str, path, 'in', 'link')
+            if login:
+                identity = with_login(identity, login)
+            allowed = set(policy.allowed(identity, [right_of(item) for item in items]))
+            return [item for item in items if right_of(item) in allowed]
+        except Exception as ex:
+            logger.error(f"PoPT Rights: check failed for {call_str}: {ex}")
+            return []
+
+    def _core_tables(self, items, levels: dict, custom):
+        """ (registry, role table) for the levels as they are now; cached by content (the rights editor
+        changes the level table in place - a changed table builds new ones). """
+        registry = self._core_registry_for(items, levels, custom)
+        key = (repr(levels), tuple(sorted(registry.names())) if registry is not self._core_registry() else ())
+        cached = getattr(self, '_core_cache', None)
+        if cached is not None and cached[0] == key:
+            return cached[1], cached[2]
+        role_tab = role_tab_from_levels(levels, registry)
+        self._core_cache = (key, registry, role_tab)
+        return registry, role_tab
+
+    def _core_registry_for(self, items, levels: dict, custom) -> RightsRegistry:
+        """ The registry plus every legacy name of the request, the levels and the custom rights it does not
+        know (min role 'restricted': they come only through the explicit lists or 'all'). """
+        base = self._core_registry()
+        names = set(items)
+        for rights in list(levels.values()) + [custom]:
+            if isinstance(rights, dict):
+                for key in ('no_login', 'with_login'):
+                    names.update(_as_list(rights.get(key)))
+        extra = [right_of(name) for name in names if name != 'all' and not base.known(right_of(name))]
+        if not extra:
+            return base
+        registry = RightsRegistry(base.rights())
+        for name in set(extra):
+            registry.register(Right(name, 'legacy', 'restricted'))
+        return registry
+
+    def _legacy_is_function_allowed(self, call_str: str, function: str):
         """Prüft eine spezifische Funktion (z. B. 'remote_monitor')"""
         if self._prp_root is None :
             return False
@@ -344,7 +472,7 @@ class PRPRightsManager:
         return PRP_ADMIN_FNC in items or 'all' in items
 
     # == CLI CMD's
-    def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool, level: str = ''):
+    def _legacy_get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool, level: str = ''):
         """Filtert CLI-Commands pro User/Level/CLI-Typ.
         level: fixed rights level instead of the call's (L3: telnet guest -> 'guest'); then a PRP
         login of that call elsewhere does not count, only is_auth of this connection."""
@@ -390,7 +518,7 @@ class PRPRightsManager:
 
         return [cmd for cmd in base_commands if cmd in allowed]
 
-    def is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
+    def _legacy_is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
         """Funktions-Recht für CLI-Befehle (z. B. CLI_RIGHT_ROUTING_SYSOP), ohne PRP:
         Level/Custom-Rechte des Users, 'all' gilt als erlaubt (N54: nur nach dem Login).
         level: see get_allowed_cli_commands."""

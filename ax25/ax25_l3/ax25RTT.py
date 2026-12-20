@@ -12,14 +12,18 @@ class RTT:
         self.rtt_average = float(self._conn.IRTT / 1000) / 2
         self.rtt_last = 0.0
         self.rtt_single_timer = 0.0
-        for i in range(8):
-            self.rtt_dict[i] = {
-                'timer': 0.0,
-                'paclen': int(self._act_paclen),
-                'rtt': self.rtt_average
-            }
+        for i in range(8):      # modulo 128 (EAX.25): further N(S) get their entry when first used
+            self._new_entry(i)
         # self.rtt_single_list = [float(self.rtt_average)]*4
         self.rtt_single_list = []
+
+    def _new_entry(self, vs: int):
+        self.rtt_dict[vs] = {
+            'timer': 0.0,
+            'paclen': int(self._act_paclen),
+            'rtt': self.rtt_average
+        }
+        return self.rtt_dict[vs]
 
     def get_rtt_avrg(self):
         self._calc_rtt_vars()
@@ -29,8 +33,9 @@ class RTT:
             return (self.rtt_average + self.rtt_best) / 2
 
     def set_rtt_timer(self, vs: int, paclen: int):
-        self.rtt_dict[vs]['timer'] = time.time()
-        self.rtt_dict[vs]['paclen'] = paclen
+        ent = self.rtt_dict.get(vs) or self._new_entry(vs)
+        ent['timer'] = time.time()
+        ent['paclen'] = paclen
         # print('set {}'.format(self.rtt_dict))
 
     def discard(self, vs: int):
@@ -54,10 +59,11 @@ class RTT:
 
     def rtt_rx(self, vs: int):
         # print('RX {}' .format(self.rtt_dict))
-        timer = float(self.rtt_dict[vs]['timer'])
+        ent = self.rtt_dict.get(vs) or self._new_entry(vs)
+        timer = float(ent['timer'])
         if timer:
-            self.rtt_dict[vs]['rtt'] = time.time() - timer
-        self.rtt_last = float(self.rtt_dict[vs]['rtt'])
+            ent['rtt'] = time.time() - timer
+        self.rtt_last = float(ent['rtt'])
         self._calc_rtt_vars()
         # print('RX rtt_last {}'.format(self.rtt_last))
         # print('RX rtt_best {}'.format(self.rtt_best))

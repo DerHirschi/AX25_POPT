@@ -1,0 +1,159 @@
+"""
+Port settings, TNC2 emulator (port type TNC2-EMU, DEV-TNC T8) - Tk part.
+
+Tnc2EmuView builds the two field groups (connection of the terminal program, TNC) into a parent frame and
+moves values between the widgets and the form dict of tnc2emu_model. The tab (tab.py) creates it when the
+port type is TNC2-EMU, calls sync() before it reads the form and set_errors() after collect.
+Only the fields of the chosen connection are shown; hints follow the choices at once.
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from ax25.ax25_ports.tnc_emu.config import TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, SER_BAUDS
+from gui.settings.port_settings import tnc2emu_model as m
+from gui.settings.port_settings.common import show_state
+
+TRANSPORT_KEYS = {'tcp': 't2e_tr_tcp', 'pty': 't2e_tr_pty', 'serial': 't2e_tr_serial'}
+START_KEYS = {'terminal': 't2e_mode_terminal', 'host': 't2e_mode_host', 'kiss': 't2e_mode_kiss'}
+RP_KEYS = {'virtual': 't2e_rp_virtual', 'port': 't2e_rp_port'}
+KISS_KEYS = {'bridge': 't2e_km_bridge', 'virtual': 't2e_km_virtual'}
+FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port='t2e_tcp_port',
+                    pty_link='t2e_pty_link', ser_dev='t2e_ser_dev', ser_baud='t2e_ser_baud',
+                    ser_format='t2e_ser_format', radio_port='t2e_radio_port', channels='t2e_channels',
+                    mycalls='t2e_mycalls', resync_timeout='t2e_resync')
+
+
+class Tnc2EmuView:
+    def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None):
+        """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it. """
+        self._form = form
+        self._get = get_text
+        self._on_change = on_change
+        self._vars = {}
+        self._choice_maps = {}
+        self.frame = ttk.Frame(parent)
+        self.frame.columnconfigure(0, weight=1)
+        self._build_client(self.frame).grid(row=0, column=0, sticky='we', pady=(0, 6))
+        self._build_tnc(self.frame, radio_choices).grid(row=1, column=0, sticky='we')
+        if on_terminal is not None:
+            ttk.Button(self.frame, text=self._get('t2e_term_open'), command=on_terminal
+                       ).grid(row=2, column=0, sticky='w', pady=(6, 0))
+        self._show_transport()
+        self._show_kiss_hint()
+
+    # ------------------------------------------------------------------ helpers
+    def _label(self, key: str) -> str:
+        text = self._get(key)
+        return text if text.endswith(':') else f'{text}:'
+
+    def _changed(self, *_args):
+        if self._on_change is not None:
+            self._on_change()
+
+    def _entry(self, parent, name, row, col, width):
+        var = tk.StringVar(parent, value=self._form.get(name, ''))
+        self._vars[name] = var
+        ttk.Label(parent, text=self._label(FIELD_LABELS[name])).grid(row=row, column=col, sticky='w', pady=3)
+        entry = ttk.Entry(parent, textvariable=var, width=width)
+        entry.grid(row=row, column=col + 1, sticky='w', padx=(6, 18), pady=3)
+        var.trace_add('write', self._changed)
+        return entry
+
+    def _combo(self, parent, name, values, keys, row, col, label_key, command=None):
+        """ Combobox with translated texts for fixed values; the form keeps the value. """
+        texts = [self._get(keys[value]) for value in values]
+        self._choice_maps[name] = dict(zip(texts, values))
+        var = tk.StringVar(parent, value=self._get(keys.get(self._form.get(name), keys[values[0]])))
+        self._vars[name] = var
+        ttk.Label(parent, text=self._label(label_key)).grid(row=row, column=col, sticky='w', pady=3)
+        box = ttk.Combobox(parent, textvariable=var, values=texts, state='readonly', width=24)
+        box.grid(row=row, column=col + 1, sticky='w', padx=(6, 18), pady=3)
+        box.bind('<<ComboboxSelected>>', lambda _e: (self._changed(), command and command()))
+        return box
+
+    def _value(self, name):
+        var = self._vars[name]
+        value = var.get()
+        mapping = self._choice_maps.get(name)
+        return mapping.get(value, value) if mapping else value
+
+    # ------------------------------------------------------------------ groups
+    def _build_client(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_client'), padding=(10, 4))
+        self._combo(frame, 'transport', TRANSPORTS, TRANSPORT_KEYS, 0, 0, 't2e_transport',
+                    command=self._show_transport)
+        self._tr_frames = {}
+        tcp = ttk.Frame(frame)
+        self._entry(tcp, 'tcp_bind', 0, 0, 18)
+        self._entry(tcp, 'tcp_port', 0, 2, 7)
+        self._vars['tcp_bind'].trace_add('write', lambda *_a: self._show_transport())
+        pty = ttk.Frame(frame)
+        self._entry(pty, 'pty_link', 0, 0, 30)
+        ser = ttk.Frame(frame)
+        self._entry(ser, 'ser_dev', 0, 0, 16)
+        var = tk.StringVar(ser, value=self._form.get('ser_baud', '9600'))
+        self._vars['ser_baud'] = var
+        ttk.Label(ser, text=self._label('t2e_ser_baud')).grid(row=0, column=2, sticky='w')
+        ttk.Combobox(ser, textvariable=var, values=[str(b) for b in SER_BAUDS], width=7, state='readonly'
+                     ).grid(row=0, column=3, sticky='w', padx=(6, 18))
+        self._entry(ser, 'ser_format', 1, 0, 5)
+        rtscts = tk.BooleanVar(ser, value=bool(self._form.get('ser_rtscts')))
+        self._vars['ser_rtscts'] = rtscts
+        ttk.Checkbutton(ser, text=self._get('t2e_ser_rtscts'), variable=rtscts).grid(row=1, column=2, sticky='w')
+        self._tr_frames = {'tcp': tcp, 'pty': pty, 'serial': ser}
+        self._transport_hint = ttk.Label(frame, wraplength=460, justify='left')
+        self._transport_hint.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 2))
+        return frame
+
+    def _build_tnc(self, parent, radio_choices):
+        frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_tnc'), padding=(10, 4))
+        var = tk.StringVar(frame, value=m.match_choice(self._form.get('radio_port', ''), radio_choices))
+        self._vars['radio_port'] = var
+        ttk.Label(frame, text=self._label('t2e_radio_port')).grid(row=0, column=0, sticky='w', pady=3)
+        box = ttk.Combobox(frame, textvariable=var, values=list(radio_choices), state='readonly', width=22)
+        box.grid(row=0, column=1, sticky='w', padx=(6, 18), pady=3)
+        box.bind('<<ComboboxSelected>>', self._changed)
+        self._entry(frame, 'channels', 0, 2, 4)
+        self._entry(frame, 'mycalls', 1, 0, 30)
+        ttk.Label(frame, text=self._get('t2e_mycalls_hint'), wraplength=460, justify='left'
+                  ).grid(row=2, column=0, columnspan=4, sticky='w')
+        self._combo(frame, 'start_mode', START_MODES, START_KEYS, 3, 0, 't2e_start_mode')
+        self._entry(frame, 'resync_timeout', 3, 2, 5)
+        self._combo(frame, 'radio_params', RADIO_PARAMS, RP_KEYS, 4, 0, 't2e_radio_params')
+        self._combo(frame, 'kiss_mode', KISS_MODES, KISS_KEYS, 5, 0, 't2e_kiss_mode', command=self._show_kiss_hint)
+        self._kiss_hint = ttk.Label(frame, wraplength=460, justify='left')
+        self._kiss_hint.grid(row=6, column=0, columnspan=4, sticky='w', pady=(2, 2))
+        self._error_label = ttk.Label(frame, wraplength=460, justify='left')
+        self._error_label.grid(row=7, column=0, columnspan=4, sticky='w', pady=(2, 0))
+        return frame
+
+    def _show_transport(self):
+        transport = self._value('transport')
+        for name, frame in self._tr_frames.items():
+            if name == transport:
+                frame.grid(row=1, column=0, columnspan=4, sticky='w')
+            else:
+                frame.grid_remove()
+        state, key = m.transport_hint({'transport': transport, 'tcp_bind': self._vars['tcp_bind'].get()})
+        show_state(self._transport_hint, state, self._get(key))
+
+    def _show_kiss_hint(self):
+        state, key = m.kiss_hint({'kiss_mode': self._value('kiss_mode')})
+        show_state(self._kiss_hint, state, self._get(key))
+
+    # ------------------------------------------------------------------ tab API
+    def sync(self) -> dict:
+        """ Widgets -> form (the dict given to __init__) """
+        for name in m.FORM_TEXT:
+            if name in self._vars:
+                self._form[name] = self._value(name)
+        for name in m.FORM_BOOL:
+            self._form[name] = bool(self._vars[name].get())
+        return self._form
+
+    def set_errors(self, errors):
+        """ errors: [(field, key, args)] of tnc2emu_model """
+        lines = [f"{self._get(FIELD_LABELS.get(field, 't2e_grp_tnc')).rstrip(':')}: {self._get(key).format(*args)}"
+                 for field, key, args in errors]
+        show_state(self._error_label, 'down' if lines else 'off', '  '.join(lines))
+        return lines
