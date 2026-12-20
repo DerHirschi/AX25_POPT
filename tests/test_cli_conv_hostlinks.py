@@ -70,6 +70,17 @@ class TestConvHostCommands(unittest.TestCase):
         self.assertEqual(CliCmdConv.sub_of(['5']), '')                  # channel
         self.assertEqual(CliCmdConv.sub_of(['O']), '')                  # online list: DEV-Converse
         self.assertEqual(CliCmdConv.sub_of([]), '')
+        for word in ('Hallo', 'Clara', 'Ruhe', 'Servus', 'CH', 'HOSTX', 'SS'):     # not a sub command
+            self.assertEqual(CliCmdConv.sub_of([word]), '', word)
+        for word, sub in (('links', 'C'), ('host', 'H'), ('restart', 'R'), ('status', 'S')):
+            self.assertEqual(CliCmdConv.sub_of([word]), sub)
+
+    def test_conv_word_enters_converse_for_users(self):
+        c = self._cli(sysop=False)
+        c._connection.enter_converse_cli.return_value = True
+        self.assertEqual(self.run_cmd(c, 'Hallo'), '')
+        self.assertEqual(c._connection.enter_converse_cli.call_count, 1)
+        self.assertEqual(self.conv.calls, [])
 
     def test_only_sysop(self):
         c = self._cli(sysop=False)

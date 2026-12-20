@@ -23,7 +23,11 @@ A missing method answers 'not available' (the CLI works before and after V2b).
 from cfg.logger_config import logger
 from cli.cli_modulBase import CliModulBase
 
-SUBS = ('C', 'H', 'R', 'S')
+# accepted words -> sub command: only these, so 'CONV Hallo' still enters the converse (KOORDINATION>CLI-45)
+SUB_WORDS = {'C': 'C', 'LINK': 'C', 'LINKS': 'C',
+             'H': 'H', 'HOST': 'H', 'HOSTNAME': 'H',           # CONV HOSTNAME: TNN long form
+             'R': 'R', 'RESTART': 'R',
+             'S': 'S', 'STATUS': 'S'}
 NOT_AVAILABLE = ' # Converse host links: not available\r'
 SYSOP_REQUIRED = ' # Sysop login (SYS) required\r'
 MODES = {'L4': 'l4', 'ACCEPT': 'accept'}
@@ -124,13 +128,11 @@ class CliCmdConv(CliModulBase):
 
     @staticmethod
     def sub_of(args) -> str:
-        """ 'C' / 'H' / 'R' / 'S' if the first word is a sysop sub command, else '' (channel, O, ...) """
+        """ 'C' / 'H' / 'R' / 'S' if the first word is a sysop sub command (SUB_WORDS), else ''
+            (channel, O, or any other word: CONV enters the converse as before) """
         if not args:
             return ''
-        word = args[0].upper()
-        if word[:1] in SUBS and word.isalpha():
-            return word[:1]
-        return ''
+        return SUB_WORDS.get(args[0].upper(), '')
 
     def cmd_sub(self, sub: str, args: list) -> str:
         if not self._sysop():
