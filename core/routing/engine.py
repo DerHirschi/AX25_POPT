@@ -48,12 +48,13 @@ from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
 from core.routing.history import RoutingHistory
+from core.routing.locks import LockSeen, build as build_locks
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
 
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
-              'traffic', 'check', 'auto')
+              'traffic', 'check', 'auto', 'locks')
 SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STOP_WAIT = 3.0           # s: stop() waits at most this long for db.lock
@@ -120,6 +121,7 @@ class RoutingEngine:
         self.nrr = NetRomNRR(self)
         self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
+        self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         # data/routing history (Phase 7): written only with a PoPT core (not in tests)
         self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
         self.db.change_hook = self.history.on_change
@@ -754,6 +756,7 @@ class RoutingEngine:
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
+            self.locks()                 # first-seen times of new locks (10 s resolution)
         if second % 60 == 0:
             if THENETMOD:
                 self.l3.broadcast_bake()
@@ -1256,9 +1259,16 @@ class RoutingEngine:
             snap['check'] = self.check.snapshot()
         if 'auto' in parts:
             snap['auto'] = self.auto.snapshot()
+        if 'locks' in parts:
+            snap['locks'] = self.locks()
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap
+
+    def locks(self) -> dict:
+        """Worker / caller holds db.lock: all export, transit and route locks with source and
+        time (core/routing/locks.py), plain data."""
+        return build_locks(self.db.peers, self.check, self.db, self.lock_seen)
 
     def want_snapshot(self, *parts):
         """Any thread (no lock): a reader needs these parts in the published snapshot."""
