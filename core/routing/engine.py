@@ -683,10 +683,11 @@ class RoutingEngine:
     # ================================================================ core thread
     def core_task(self):
         self.links.core_task()
-        for uid, service in list(self.services.items()):
+        services = getattr(self, 'services', None) or {}     # test doubles of the engine have none
+        for uid, service in list(services.items()):
             service.dispatch()              # owner callbacks: core thread, never under db.lock
             if service.ended:
-                self.services.pop(uid, None)
+                services.pop(uid, None)
         cm = getattr(self.popt, 'connection_manager', None)
         for session in list(getattr(cm, 'l4_sessions', {}).values()):
             if session.is_disco():
