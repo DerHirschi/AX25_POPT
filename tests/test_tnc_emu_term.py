@@ -180,6 +180,23 @@ class TestWindow(unittest.TestCase):
         self.assertLessEqual(int(win._text.index('end-1c').split('.')[0]), MAX_LINES + 1)
         win.destroy_win()
         self.assertIsNone(self.manager.tnc_term_win)
+
+    def test_no_widget_work_without_change(self):
+        """ review GUI>TNC-2 SOLL: polling does not rebuild the channel list while nothing changed """
+        from gui.tnc_term.term_win import open_tnc_term
+        win = open_tnc_term(self.root_win, PORT_ID)
+        self.pump(win, lambda: 'Channel' in win._text.get('1.0', 'end'))
+        calls = []
+        configure = win._ch_box.configure
+        win._ch_box.configure = lambda *a, **k: calls.append(k) or configure(*a, **k)
+        for _ in range(5):
+            win._poll()
+        self.assertEqual(calls, [])
+        win._model.select_channel(2)
+        self.pump(win, lambda: calls)
+        self.assertTrue(calls)                              # channel changed: shown again
+        self.assertEqual(win._ch_var.get(), '2')
+        win.destroy_win()
         end = time.monotonic() + 2
         while time.monotonic() < end and self.port.occupant():
             self.port._rx()

@@ -24,7 +24,7 @@ from test_db_characterization import FWD_MSG, ROW_SHAPES
 
 DB_NAME = 'popt_db'
 BID_COUNTER = 500
-NEW_TABLES = ['pms_in_mark']
+NEW_TABLES = ['pms_in_mark', 'popt_schema', 'PortStatHour', 'PortStatDay', 'StatUptime', 'StatStationDay']
 
 
 def build_old_db(path):

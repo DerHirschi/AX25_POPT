@@ -2,7 +2,8 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 """
 DEV-Automation S0: GPIO fixes without hardware (fake pinctrl/sysfs).
 
-G2  the GPIO task queue holds at most one task per pin
+G2  the GPIO task queue held at most one task per pin; since S4c there is no queue any more:
+    the alarm outputs are rules of the rule core (automation/manager.py), one tick per 0.5 s
 G3  an IOError of the pin access is logged (no TypeError from str + exception)
 G4  sysfs chip base != 0 (kernel >= 6.6) is detected
 G5  outputs go back to their rest value when the GPIO is closed
@@ -15,6 +16,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+from automation.manager import AutomationManager
 from cfg.default_config import getNew_gpio_pin_cfg
 from cfg.logger_config import logger
 from poptGPIO import gpio_fnc
@@ -66,49 +68,67 @@ class GpioTestBase(unittest.TestCase):
         self.assertTrue(gpio._worker.flush())
 
 
-class QueueBoundTest(GpioTestBase):
-    """ G2 """
+class RuleCoreAlarmTest(GpioTestBase):
+    """ G2 / S4c: the alarm outputs run as rules, ticked with the GPIO task (no queue) """
 
-    def test_queue_holds_one_task_per_pin(self):
-        conf = gpio_conf(*[pin(n, task_name='conn_alarm', task_timer=0) for n in (5, 6, 12, 13, 16)])
-        gpio = self.make_gpio(conf)
-        for _ in range(20):            # 10 s of 0.5 s ticks, nothing drained (overloaded core loop)
-            gpio.gpio_tasker()
-        self.assertEqual(len(gpio._gpio_task_q), 5)
-        self.assertEqual(sorted(name for name, _t in gpio._gpio_task_q),
-                         sorted(conf.keys()))
+    def manager(self, gpio, port_handler):
+        return AutomationManager(get_gpio=lambda: gpio, get_port_handler=lambda: port_handler)
 
-    def test_drain_and_refill(self):
-        conf = gpio_conf(pin(5, task_name='conn_alarm', task_timer=0), pin(6, task_name='conn_alarm', task_timer=0))
-        gpio = self.make_gpio(conf)
+    def tick(self, gpio, mgr):
+        """ what core_tasker._gpio_task does every 0.5 s """
         gpio.gpio_tasker()
-        self.assertTrue(gpio.gpio_tasker_q())
-        self.assertEqual(len(gpio._gpio_task_q), 1)
-        gpio.gpio_tasker()              # pin 5 queued again, pin 6 still pending
-        self.assertEqual(len(gpio._gpio_task_q), 2)
-        self.assertTrue(gpio.gpio_tasker_q())
-        self.assertTrue(gpio.gpio_tasker_q())
-        self.assertFalse(gpio.gpio_tasker_q())
+        mgr.tick()
+
+    def test_no_queue_one_rule_per_pin(self):
+        conf = gpio_conf(*[pin(n, task_name='conn_alarm', task_timer=0) for n in (5, 6, 12, 13, 16)])
+        ph = PortHandlerStub()
+        gpio = self.make_gpio(conf, ph)
+        mgr = self.manager(gpio, ph)
+        for _ in range(20):            # 10 s of 0.5 s ticks
+            self.tick(gpio, mgr)
+        self.assertFalse(hasattr(gpio, '_gpio_task_q'))
+        self.assertEqual(sorted(r['actions'][0]['pin'] for r in mgr.engine.rules()), [5, 6, 12, 13, 16])
 
     def test_task_still_runs(self):
-        """ the queued task still drives the pin: a connection switches the alarm output on """
+        """ a connection switches the alarm output on """
         conf = gpio_conf(pin(5, task_name='conn_alarm', task_timer=0, blink=0, hold_timer=None))
-        gpio = self.make_gpio(conf, PortHandlerStub(connections={1: object()}))
+        ph = PortHandlerStub(connections={1: object()})
+        gpio = self.make_gpio(conf, ph)
+        mgr = self.manager(gpio, ph)
         self.assertFalse(self.hw.level[5])
-        gpio.gpio_tasker()
-        gpio.gpio_tasker_q()
+        self.tick(gpio, mgr)
         self.flush(gpio)
         self.assertTrue(self.hw.level[5])
+        ph._conns = {}
+        self.tick(gpio, mgr)
+        self.flush(gpio)
+        self.assertFalse(self.hw.level[5])
 
-    def test_reinit_clears_queue(self):
+    def test_reinit_rebuilds_rules(self):
         conf = gpio_conf(pin(5, task_name='conn_alarm', task_timer=0))
-        gpio = self.make_gpio(conf)
-        gpio.gpio_tasker()
-        old_task = gpio._gpio_task_q[0][1]
+        ph = PortHandlerStub()
+        gpio = self.make_gpio(conf, ph)
+        mgr = self.manager(gpio, ph)
+        self.tick(gpio, mgr)
+        old_state = mgr._follow.state('gpio_alarm_conn_alarm_5', 5)
+        gen = gpio.cfg_generation
         gpio.reinit_gpio()              # since review R18 S4: applied by the next gpio_tasker()
-        gpio.gpio_tasker()
-        self.assertEqual(len(gpio._gpio_task_q), 1)
-        self.assertIsNot(gpio._gpio_task_q[0][1], old_task)
+        self.tick(gpio, mgr)
+        self.assertEqual(gpio.cfg_generation, gen + 1)
+        new_state = mgr._follow.state('gpio_alarm_conn_alarm_5', 5)
+        self.assertIsNotNone(new_state)
+        self.assertIsNot(new_state, old_state)
+
+    def test_dx_alarm(self):
+        conf = gpio_conf(pin(6, task_name='dx_alarm', task_timer=0, blink=0, hold_timer=None))
+        ph = PortHandlerStub()
+        gpio = self.make_gpio(conf, ph)
+        mgr = self.manager(gpio, ph)
+        self.tick(gpio, mgr)
+        ph.api.get_dxAlarm.return_value = True
+        self.tick(gpio, mgr)
+        self.flush(gpio)
+        self.assertTrue(self.hw.level[6])
 
 
 class LogErrorTest(unittest.TestCase):
@@ -186,12 +206,20 @@ class ResetOnCloseTest(GpioTestBase):
         self.assertEqual(pin(5)['value'], PIN_VALUE_DEFAULT)
 
     def test_close_stops_tasks(self):
-        conf = gpio_conf(pin(5, task_name='conn_alarm', task_timer=0))
-        gpio = self.make_gpio(conf, PortHandlerStub(connections={1: object()}))
+        """ after close no rule switches the pin on again, even if the core still ticks """
+        conf = gpio_conf(pin(5, task_name='conn_alarm', task_timer=0, blink=0, hold_timer=None))
+        ph = PortHandlerStub(connections={1: object()})
+        gpio = self.make_gpio(conf, ph)
+        mgr = AutomationManager(get_gpio=lambda: gpio, get_port_handler=lambda: ph)
         gpio.gpio_tasker()
+        mgr.tick()
         gpio.close_gpio_pins()
-        self.assertFalse(gpio.gpio_tasker_q())     # no alarm task switches the pin on again
         self.assertFalse(self.hw.level[5])
+        with self.assertLogs(logger, level='ERROR'):
+            mgr.tick()                              # GPIO closed: the write is refused
+        self.assertFalse(self.hw.level[5])
+        with self.assertRaises(IOError):
+            gpio.set_pin_val(5, True)
 
 
 class SysfsBaseTest(unittest.TestCase):

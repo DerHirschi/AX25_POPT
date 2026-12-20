@@ -26,7 +26,7 @@ CLI_TAGS = {
     TAG_AIR: ('CONNECT', 'C!', 'AXIP', 'SETAXIP', 'PING', 'ACHAT'),
     TAG_MONITOR: ('MONITOR',),
     TAG_MAIL: ('LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB', 'K', 'KM', 'MR', 'ALTER',
-               'PRMAIL', 'EMAIL'),
+               'PRMAIL', 'EMAIL', 'WEBCODE'),
     TAG_CONVERSE: ('CONV', 'CONVERS', 'L', 'H', 'U', 'CH', 'CHLIST', 'CHINFO', 'BELL'),
     TAG_PROFILE: ('LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP'),
     TAG_USERINFO: ('USER', 'UDB', 'PATH', 'CSTAT', 'CHIST', 'LCSTATUS', 'RTT', 'ATR', 'KERNELIF'),
