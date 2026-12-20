@@ -22,6 +22,7 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail, fmt_addr
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
+from ax25.ax25_ports.telnet.own_calls import own_call
 from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CLOSED
 from cfg.constant import CLI_TYP_NODE
 from cfg.logger_config import logger, LOG_BOOK
@@ -215,7 +216,7 @@ class TelnetPort(AX25Port):
     def _open(self, session):
         call = session.call
         node = self.node_station()
-        if not node or call in self._stations:
+        if not node or call in self._stations or own_call(call, node):     # L4: never our own call
             session.end('refused')
             self.release_call(call)
             return

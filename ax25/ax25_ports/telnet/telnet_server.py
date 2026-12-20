@@ -17,6 +17,7 @@ import threading
 import time
 
 from ax25.ax25_ports.telnet import telnet_auth
+from ax25.ax25_ports.telnet import own_calls
 from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CALL_LEN
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
@@ -149,7 +150,15 @@ class TelnetAuthenticator:
         return self._port.telnet_cfg
 
     def mode_of(self, call: str) -> str:
-        """ password | call | guest | off | blocked | call_blocked | unknown """
+        """ password | call | guest | off | blocked | call_blocked | reserved | unknown
+        reserved: one of our own calls (L4) - asked for a password and refused like an unknown call,
+        so a scanner learns nothing. """
+        node = ''
+        node_station = getattr(self._port, 'node_station', None)
+        if callable(node_station):
+            node = node_station()
+        if own_calls.own_call(call, node):
+            return 'reserved'
         if self._call_block_state is not None and self._call_block_state(call.split('-')[0]):
             return 'call_blocked'
         entry = self._entry(call)
