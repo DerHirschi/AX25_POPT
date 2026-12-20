@@ -7,7 +7,7 @@ once after loading (UserDBmain.UserDB._apply_rights_task) and removes it. Tk-fre
 task = dict(
     freeze_level        = 'basic' | 'minimal' | '',   # known stations without own rights keep what they had
     guest_to_minimal    = bool,     # entries the sysop set to 'guest' keep the old guest commands ('minimal')
-    prp_users_keep_admin= bool,     # R2a-1 switch: stations with a PRP password keep PRP admin
+    prp_users_keep_admin= bool,     # R2a-1 (user decision): stations with a PRP password keep PRP admin
 )
 """
 from fnc.ax25_fnc import call_tuple_fm_call_str

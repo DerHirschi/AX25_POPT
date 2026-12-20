@@ -17,7 +17,7 @@ from fnc.ax25_fnc import call_tuple_fm_call_str, validate_ax25Call, validate_apr
 from cfg.cfg_fnc import set_obj_att, cleanup_obj_dict, set_obj_att_fm_dict, write_file_atomic
 from fnc.loc_fnc import locator_to_coordinates, locator_distance, coordinates_to_locator, clean_locator
 from fnc.str_fnc import conv_time_for_sorting, conv_time_DE_str, str_to_datetime
-from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json
+from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json, CFG_data_path
 
 # Copy of UserDB.json as loaded at the last good start (report U1)
 CFG_user_db_json_bak = CFG_user_db_json + '.bak'
@@ -271,10 +271,31 @@ class UserDB:
             if calls:
                 logger.info(f"User-DB: N54 rights {kind}: {', '.join(calls)}")
         self.save_data()
+        self._write_rights_report(task, report)
         new_glb = dict(glb)
         new_glb.pop(N54_USERDB_TASK, None)
         POPT_CFG.set_global_rights(new_glb)
         POPT_CFG.save_MAIN_CFG_to_file()
+
+    @staticmethod
+    def _write_rights_report(task: dict, report: dict):
+        """ N54 / R2a-1: data/rights_n54_report.txt - which calls the rights pass changed (local file only). """
+        titles = dict(
+            frozen='Old default level written explicitly (known stations keep their rights)',
+            to_minimal="Set to 'guest' by the sysop -> level 'minimal' (old guest commands)",
+            prp_to_admin="PRP password -> level 'admin' (keeps PRP admin, decision R2a-1; please check)",
+            prp_custom="PRP password, custom rights -> + 'prp_admin' (keeps PRP admin, decision R2a-1)",
+        )
+        lines = [f"PoPT rights migration N54 - {conv_time_DE_str()}", f"task: {task}", '']
+        for kind, calls in report.items():
+            lines.append(f"{titles.get(kind, kind)}: {len(calls)}")
+            lines.extend(f"  {call}" for call in calls)
+            lines.append('')
+        try:
+            write_file_atomic(os.path.join(CFG_data_path, 'rights_n54_report.txt'),
+                              lambda f: f.write('\n'.join(lines)), binary=False)
+        except Exception as ex:
+            logger.error(f"User-DB: N54 rights report not written: {ex}")
 
     ##########################################
     # Load (report U1/U13): a broken UserDB.json must never lead to an empty DB that the next

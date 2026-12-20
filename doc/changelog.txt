@@ -12,7 +12,7 @@ Neu:
   Bekannte Stationen behalten ihre bisherigen Rechte: Beim ersten Start wird ihr bisheriges Standard-Level
   („basic“) fest eingetragen; vom Sysop auf „guest“ gesetzte Stationen kommen in die neue Stufe „minimal“
   (nur Beenden/Hilfe). Stationen mit hinterlegtem PRP-Passwort bekommen die Stufe „admin“, damit sie
-  PRP-Admin behalten (der Sysop kann sie danach herabstufen). Vorher werden Konfiguration und UserDB gesichert (data/backup/,
+  PRP-Admin behalten (Liste in data/rights_n54_report.txt; der Sysop kann sie danach herabstufen). Vorher werden Konfiguration und UserDB gesichert (data/backup/,
   data/UserDB.json.pre_n54), die geänderten Rufzeichen stehen im Log.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.

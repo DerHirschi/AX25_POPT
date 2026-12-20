@@ -4,7 +4,6 @@ Plain dicts, no files (backup=False).
 """
 import copy
 import unittest
-from unittest import mock
 
 from cfg import cfg_migrate
 from cfg.cfg_migrate import SCHEMA_KEY, migrate_main_cfg, N54_USERDB_TASK
@@ -86,11 +85,6 @@ class Step4Test(unittest.TestCase):
         cfg = migrate({'glb_rights': getNew_globalRights(), 'right_level_tab': getNew_RightLevelTab()})
         self.assertNotIn(N54_USERDB_TASK, cfg['glb_rights'])
         self.assertEqual(cfg['right_level_tab'], getNew_RightLevelTab())
-
-    def test_switch_r2a_1(self):
-        with mock.patch.object(cfg_migrate, 'N54_PRP_USERS_KEEP_ADMIN', False):
-            cfg = migrate(old_config())
-        self.assertFalse(cfg['glb_rights'][N54_USERDB_TASK]['prp_users_keep_admin'])
 
 
 if __name__ == '__main__':

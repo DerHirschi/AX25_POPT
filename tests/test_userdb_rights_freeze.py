@@ -86,6 +86,7 @@ class UserDBHookTest(unittest.TestCase):
         udb._save_blocked = save_blocked
         udb.db = {'MD1ABC': entry()}
         udb.save_data = mock.Mock()
+        udb._write_rights_report = mock.Mock()
         glb = {'default_level': 'guest', 'n54_userdb': task}
         cfg = mock.Mock(global_rights=glb)
         patches = [mock.patch.object(UserDBmain, 'POPT_CFG', cfg),
@@ -102,6 +103,20 @@ class UserDBHookTest(unittest.TestCase):
         udb.save_data.assert_called_once()
         cfg.set_global_rights.assert_called_once_with({'default_level': 'guest'})
         cfg.save_MAIN_CFG_to_file.assert_called_once()
+        task, report = udb._write_rights_report.call_args[0]
+        self.assertEqual(report['frozen'], ['MD1ABC'])
+
+    def test_report_file(self):
+        import os
+        import tempfile
+        from UserDB import UserDBmain
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(UserDBmain, 'CFG_data_path', tmp):
+            UserDBmain.UserDB._write_rights_report(TASK, dict(frozen=[], to_minimal=[], prp_to_admin=['MD1PRP'],
+                                                              prp_custom=[]))
+            with open(os.path.join(tmp, 'rights_n54_report.txt'), encoding='utf-8') as f:
+                text = f.read()
+        self.assertIn("level 'admin'", text)
+        self.assertIn('  MD1PRP', text)
 
     def test_unreadable_user_db_is_not_touched(self):
         udb, cfg = self._db(TASK, save_blocked=True)

@@ -81,11 +81,9 @@ def _step_3_keep_igate_is_to_rf(config: dict):
 
 
 # ---- Step 4: rights factory values N54 (DEV-Rechte) -------------------------------------------------
-# R2a-1 (open, decision of the user): stations with a PRP password had PRP admin after the PRP login whatever
-# their level (automatic grant, removed by N54). True: the UserDB pass keeps that for them (level entries ->
-# 'admin', custom rights -> + 'prp_admin', listed in the log). False: they lose PRP admin until the sysop
-# gives them the level 'admin'.
-N54_PRP_USERS_KEEP_ADMIN = True
+# R2a-1 (user decision): stations with a PRP password had PRP admin after the PRP login whatever their level
+# (automatic grant, removed by N54). The UserDB pass keeps that for them once: level entries -> 'admin',
+# custom rights -> + 'prp_admin'; the calls are listed in the log and in data/rights_n54_report.txt.
 # key in glb_rights: work for the UserDB, done once when the UserDB is loaded (UserDB/rights_freeze.py)
 N54_USERDB_TASK = 'n54_userdb'
 _OLD_GUEST = ['QUIT', 'BYE', 'HELP', '?', 'Q']        # factory 'guest' before N54 (= CLI_DEF_CMD_BASIC)
@@ -134,7 +132,7 @@ def _step_4_rights_n54(config: dict):
                     with_login.remove('prp_admin')
     else:
         auto_grant_era = True               # an old file without a rights table: the grant was active too
-    keep_prp = bool(N54_PRP_USERS_KEEP_ADMIN) and auto_grant_era
+    keep_prp = auto_grant_era
     if freeze or guest_replaced or keep_prp:
         glb[N54_USERDB_TASK] = dict(freeze_level=freeze, guest_to_minimal=guest_replaced,
                                     prp_users_keep_admin=keep_prp)
