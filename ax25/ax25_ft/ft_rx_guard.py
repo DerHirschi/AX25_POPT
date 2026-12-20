@@ -38,6 +38,8 @@ FREE_CHECK_STEP = 64 * 1024     # check the free space again after this many wri
 # sanitize_filename), so cleanup_parts never removes '.part' files of other programs in a
 # shared rx_dir (review R17b F-S1)
 PART_EXT = '.popt-part'
+STORE_DIR = '.popt_ft'      # resume store in rx_dir (ft_resume.py): <key>.popt-part + <key>.json
+META_EXT = '.json'
 _PART_LIKE = (PART_EXT, '.part')
 _BAD_CHARS = set('<>:"/\\|?*')
 # look like a slash/backslash in a listing, are no separators: shown as '_' (review R17 NIT-5)
@@ -211,18 +213,11 @@ def _inside(root: str, path: str) -> bool:
     return parent == root and os.path.basename(path) not in ('', '.', '..')
 
 
-def cleanup_parts(root: str, cfg: dict, now=None) -> int:
-    """
-    Removes PoPT's own partial files ('<name>.popt-part'; regular files only, no links, none
-    being written) older than rx_part_keep_days and, beyond rx_part_max, the oldest ones.
-    Other files in rx_dir (also '.part' of other programs) are never touched. Returns the number removed.
-    """
-    keep_days = int(cfg.get('rx_part_keep_days', 0) or 0)
-    max_parts = int(cfg.get('rx_part_max', 0) or 0)
-    now = time.time() if now is None else now
+def _old_parts(folder: str, keep_days: int, max_parts: int, now: float) -> list:
+    """ PoPT's own partial files in folder to remove: older than keep_days, beyond max_parts the oldest """
     parts = []
     try:
-        with os.scandir(root) as it:
+        with os.scandir(folder) as it:
             for entry in it:
                 if not entry.name.endswith(PART_EXT) or not entry.is_file(follow_symlinks=False):
                     continue
@@ -234,7 +229,7 @@ def cleanup_parts(root: str, cfg: dict, now=None) -> int:
                 except OSError:
                     continue
     except OSError:
-        return 0
+        return []
     parts.sort()
     remove = []
     if keep_days:
@@ -242,6 +237,37 @@ def cleanup_parts(root: str, cfg: dict, now=None) -> int:
     rest = [p for t, p in parts if p not in remove]
     if max_parts and len(rest) > max_parts:
         remove += rest[:len(rest) - max_parts]
+    return remove
+
+
+def _orphan_meta(store: str) -> list:
+    """ '<key>.json' of the resume store without its '<key>.popt-part' """
+    ret = []
+    try:
+        with os.scandir(store) as it:
+            for entry in it:
+                if entry.name.endswith(META_EXT) and entry.is_file(follow_symlinks=False) and \
+                        not os.path.lexists(os.path.join(store, entry.name[:-len(META_EXT)] + PART_EXT)):
+                    ret.append(entry.path)
+    except OSError:
+        pass
+    return ret
+
+
+def cleanup_parts(root: str, cfg: dict, now=None) -> int:
+    """
+    Removes PoPT's own partial files ('<name>.popt-part'; regular files only, no links, none
+    being written) older than rx_part_keep_days and, beyond rx_part_max, the oldest ones - in rx_dir
+    and in its resume store (STORE_DIR, with their '.json'). Other files in rx_dir (also '.part' of
+    other programs) are never touched. Returns the number of partial files removed.
+    """
+    keep_days = int(cfg.get('rx_part_keep_days', 0) or 0)
+    max_parts = int(cfg.get('rx_part_max', 0) or 0)
+    now = time.time() if now is None else now
+    remove = _old_parts(root, keep_days, max_parts, now)
+    store = os.path.join(root, STORE_DIR)
+    if os.path.isdir(store) and not os.path.islink(store):
+        remove += _old_parts(store, keep_days, max_parts, now)
     n = 0
     for path in remove:
         try:
@@ -249,6 +275,12 @@ def cleanup_parts(root: str, cfg: dict, now=None) -> int:
             n += 1
         except OSError:
             pass
+    if os.path.isdir(store) and not os.path.islink(store):
+        for path in _orphan_meta(store):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     if n:
         logger.info(f"FT-RX: removed {n} old '{PART_EXT}' file(s) in {root}")
     return n

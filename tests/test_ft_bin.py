@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from ax25.ax25_ft import ft_bin
+from ax25.ax25_ft import ft_rx_guard as guard
 from ax25.ax25_ft.ft_bin import parse_bin_header, parse_ok_answer, build_bin_header, \
     dos_ftime_encode, dos_ftime_decode
 from fnc.crc_fnc import get_crc
@@ -150,6 +151,7 @@ class TestSend(_Base):
         os.utime(self.src, (time.time(), time.mktime((2022, 7, 8, 9, 10, 12, 0, 0, -1))))
         lb = FtLoopback()
         _ft, header = self.start(lb)
+        self.assertTrue(header.startswith(b'\r#BIN#'), header)    # leading CR (spec '<CR>#BIN#')
         info = parse_bin_header(header)
         self.assertEqual(info['size'], len(DATA))
         self.assertEqual(info['crc'], get_crc(DATA))
@@ -203,6 +205,221 @@ class TestSend(_Base):
             sent = b''.join(f for c, f in lb.wire_log if c == 'MD1TX')
             self.assertEqual(b'BIN-TX OK' in sent, expect, (mode, typ))
             os.remove(os.path.join(self.dl, 'SRC.BIN'))
+
+
+
+class TestResume(_Base):
+    """ #BIN# resume (Anhang A1.3 (3)) over the common store (PLAN_DATEI §3.2) """
+    NAME = 'SRC.BIN'
+
+    def header(self, date=0x5A2B3C4D, resume=True, crc=None):
+        return build_bin_header(len(DATA), get_crc(DATA) if crc is None else crc, date, self.NAME, resume)
+
+    def store(self):
+        path = os.path.join(self.dl, guard.STORE_DIR)
+        return sorted(os.listdir(path)) if os.path.isdir(path) else []
+
+    def fragment(self, n=600, **kw):
+        """ first transfer, aborted by the sender after n bytes """
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            self.send_frames(lb, [self.header(**kw)] + self.frames(DATA[:n]) + [b'\r#ABORT#\r'])
+        return lb
+
+    def test_fragment_waits_in_store(self):
+        self.fragment()
+        self.assertEqual(os.listdir(self.dl), [guard.STORE_DIR])
+        files = self.store()
+        self.assertEqual(len(files), 2)
+        part = [f for f in files if f.endswith(guard.PART_EXT)][0]
+        self.assertEqual(os.path.getsize(os.path.join(self.dl, guard.STORE_DIR, part)), 600)
+
+    def test_rx_offers_resume_and_completes(self):
+        self.fragment()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            lb.inject_rx(self.header())
+            ans = self.pump_rx(lb)
+            self.assertEqual(ans, b'#OK#SRC.BIN#$600#%d\r' % get_crc(DATA[:600]))
+            self.send_frames(lb, self.frames(DATA[600:]))
+        with open(os.path.join(self.dl, self.NAME), 'rb') as fh:
+            self.assertEqual(fh.read(), DATA)
+        self.assertEqual(os.listdir(self.dl), [self.NAME])     # store emptied and removed
+
+    def test_no_resume_for_other_file_or_station(self):
+        for kw, peer in ((dict(date=0x5A2B3C4E), 'MD1TX'), ({}, 'MD3XYZ')):
+            shutil.rmtree(self.dl)
+            os.makedirs(self.dl)
+            self.fragment()
+            with ft_env(self.dl):
+                lb = FtLoopback()
+                lb.rx.to_call_str = lb.rx.to_call_str_add = peer
+                lb.inject_rx(self.header(**kw))
+                self.assertEqual(self.pump_rx(lb), b'#OK#\r', (kw, peer))
+                lb.rx.ft_obj.ft_abort()
+
+    def test_no_resume_without_question_mark(self):
+        self.fragment()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            self.assertEqual(self.send_frames(lb, [self.header(resume=False)] + self.frames(DATA)), b'#OK#\r')
+        self.assertIn(self.NAME, os.listdir(self.dl))
+
+    def test_switched_off(self):
+        self.fragment()
+        with ft_env(self.dl, rx_resume=False):
+            lb = FtLoopback()
+            lb.inject_rx(self.header())
+            self.assertEqual(self.pump_rx(lb), b'#OK#\r')
+            lb.rx.ft_obj.ft_abort()
+
+    def test_crc_mismatch_is_never_resumed(self):
+        bad = bytearray(DATA)
+        bad[5] ^= 0xFF
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.send_frames(lb, [self.header()] + self.frames(bytes(bad)))
+        self.assertFalse(any(f.endswith(guard.META_EXT) for f in self.store()))
+        self.assertNotIn(self.NAME, os.listdir(self.dl))
+
+    def test_refused_offer_is_not_repeated(self):
+        self.fragment()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            lb.inject_rx(self.header())
+            self.assertIn(b'#$600#', self.pump_rx(lb))
+            self.send_frames(lb, [b'\r#ABORT#\r'])        # sender: CRC does not match
+            lb = FtLoopback()
+            lb.inject_rx(self.header())
+            self.assertEqual(self.pump_rx(lb), b'#OK#\r')
+            lb.rx.ft_obj.ft_abort()
+
+    def test_tx_continues_after_crc_check(self):
+        lb = FtLoopback()
+        ft = lb.start_tx(self.src, 'AutoBin')
+        for _ in range(6):
+            lb.tx._ft_cron()
+        self.assertTrue(parse_bin_header(bytes(lb.tx.tx_wire))['resume'])
+        lb.tx.tx_wire = bytearray()
+        lb.tx.rx_frame(b'#OK#SRC.BIN#$1000#%d\r' % get_crc(DATA[:1000]))
+        for _ in range(20):
+            lb.tx._ft_cron()
+        sent = bytes(lb.tx.tx_wire).split(b'\rBIN-TX OK')[0]
+        self.assertEqual(sent, DATA[1000:])
+        self.assertTrue(ft.time_start)
+
+    def test_tx_refuses_wrong_offer(self):
+        for offer in (b'#OK#X#$100#1\r', b'#OK#X#$%d#0\r' % len(DATA), b'#OK#X#$99999#0\r'):
+            lb = FtLoopback()
+            ft = lb.start_tx(self.src, 'AutoBin')
+            for _ in range(6):
+                lb.tx._ft_cron()
+            lb.tx.tx_wire = bytearray()
+            lb.tx.rx_frame(offer)
+            with self.assertLogs('PoPT', level='WARNING'):
+                for _ in range(6):
+                    lb.tx._ft_cron()
+            self.assertIn(b'#ABORT#', bytes(lb.tx.tx_wire), offer)
+            self.assertNotIn(DATA[:100], bytes(lb.tx.tx_wire))
+
+    def test_loopback_resume_end_to_end(self):
+        mtime = time.mktime((2021, 3, 4, 5, 6, 8, 0, 0, -1))
+        os.utime(self.src, (mtime, mtime))
+        self.fragment(n=1000, date=dos_ftime_encode(mtime))
+        with ft_env(self.dl):
+            lb = FtLoopback(pac_len=64)
+            lb.start_tx(self.src, 'AutoBin')
+            self.assertTrue(lb.run())
+        sent = b''.join(f for c, f in lb.wire_log if c == 'MD1TX')
+        self.assertLess(len(sent), len(DATA))
+        with open(os.path.join(self.dl, self.NAME), 'rb') as fh:
+            self.assertEqual(fh.read(), DATA)
+        self.assertEqual(os.listdir(self.dl), [self.NAME])
+
+    def test_cleanup_store(self):
+        self.fragment()
+        store = os.path.join(self.dl, guard.STORE_DIR)
+        for f in os.listdir(store):
+            os.utime(os.path.join(store, f), (1, 1))
+        with open(os.path.join(store, 'orphan' + guard.META_EXT), 'w') as fh:
+            fh.write('{}')
+        with open(os.path.join(store, 'foreign.txt'), 'w') as fh:
+            fh.write('x')
+        self.assertEqual(guard.cleanup_parts(self.dl, dict(rx_part_keep_days=14)), 1)
+        self.assertEqual(os.listdir(store), ['foreign.txt'])
+
+    def test_store_is_no_link(self):
+        if not hasattr(os, 'symlink'):
+            self.skipTest('no symlinks')
+        outside = os.path.join(self.base, 'outside')
+        os.makedirs(outside)
+        os.symlink(outside, os.path.join(self.dl, guard.STORE_DIR))
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            lb.inject_rx(self.header())
+            with self.assertLogs('PoPT', level='WARNING'):
+                ans = self.pump_rx(lb)
+        self.assertTrue(ans.startswith(b'#NO#'), ans)
+        self.assertEqual(os.listdir(outside), [])
+
+
+
+class TestChatSend(_Base):
+    """ operator text while sending #BIN#: 'SP\\-' frames of their own (Anhang A1.4) """
+
+    def chat_frames(self, lb):
+        return [f for c, f in lb.wire_log if c == 'MD1TX' and f.startswith(b'SP\\-')]
+
+    def test_chat_between_data_in_step_mode(self):
+        with ft_env(self.dl):
+            lb = FtLoopback(pac_len=64, max_frame=2)
+            ft = lb.start_tx(self.src, 'AutoBin')
+            ft.param_wait = 0.0001          # step mode (send pause), without real waiting
+            for _ in range(12):
+                lb.step()
+            self.assertTrue(lb.tx.send_data(b'Gleich fertig\r'))
+            self.assertTrue(lb.run())
+        self.assertEqual(self.chat_frames(lb), [b'SP\\-Gleich fertig\r'])
+        data_frames = [f for c, f in lb.wire_log if c == 'MD1TX']
+        idx = data_frames.index(b'SP\\-Gleich fertig\r')
+        self.assertLess(idx, len(data_frames) - 2, 'chat went out between the file data')
+        self.assertIn(b'SP\\-Gleich fertig\r', lb.rx.qso_rx)
+        with open(os.path.join(self.dl, 'SRC.BIN'), 'rb') as fh:
+            self.assertEqual(fh.read(), DATA)
+        self.assertEqual(lb.tx.sent_blocked, b'')
+
+    def test_chat_after_bulk_data_is_not_lost(self):
+        with ft_env(self.dl):
+            lb = FtLoopback(pac_len=64, link_frames=1)
+            lb.start_tx(self.src, 'AutoBin')
+            for _ in range(8):
+                lb.step()
+            self.assertTrue(lb.tx.send_data(b'Hallo\r\nzweite Zeile'))
+            self.assertTrue(lb.run())
+        self.assertEqual(self.chat_frames(lb), [b'SP\\-Hallo\r', b'SP\\-zweite Zeile\r'])
+        with open(os.path.join(self.dl, 'SRC.BIN'), 'rb') as fh:
+            self.assertEqual(fh.read(), DATA)
+
+    def test_long_line_is_split(self):
+        lb = FtLoopback(pac_len=40)
+        ft = lb.start_tx(self.src, 'AutoBin')
+        self.assertTrue(ft.send_chat(b'x' * 100))
+        self.assertTrue(all(len(f) <= 40 and f.startswith(b'SP\\-') for f in ft.tx_chat))
+        self.assertEqual(b''.join(f[4:-1] for f in ft.tx_chat), b'x' * 100)
+        ft.ft_abort()
+
+    def test_no_chat_for_yapp_and_rx(self):
+        lb = FtLoopback()
+        ft = lb.start_tx(self.src, 'Yapp')
+        self.assertFalse(ft.send_chat(b'hi'))
+        ft.ft_abort()
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            lb.inject_rx(build_bin_header(len(DATA), get_crc(DATA), 0, 'R.BIN'))
+            self.pump_rx(lb)
+            self.assertFalse(lb.rx.ft_obj.send_chat(b'hi'))
+            lb.rx.ft_obj.ft_abort()
 
 
 if __name__ == '__main__':

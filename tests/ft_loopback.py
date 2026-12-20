@@ -40,6 +40,8 @@ class FakeFtConn:
     # -- TX side, as ax25Connection
     def send_data(self, data, file_trans=False):
         if self.ft_obj is not None and not file_trans:
+            if self.ft_obj.send_chat(data):     # as ax25Connection: #BIN# operator chat
+                return True
             self.sent_blocked += bytes(data)
             return False
         self.tx_wire += bytes(data)

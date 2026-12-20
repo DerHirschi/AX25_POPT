@@ -330,7 +330,8 @@ class AX25Conn:
         if self._await_disco:
             return False
         if self.ft_obj is not None and not file_trans:
-            return False
+            # #BIN# sender: operator text goes as 'SP\-' chat frames between the file data (ax25_ft)
+            return bool(data) and isinstance(data, (bytes, bytearray)) and self.ft_obj.send_chat(data)
         if not data:
             return False
         if not isinstance(data, (bytes, bytearray)):

@@ -163,6 +163,8 @@ Fixes:
   Rufzeichen. Protokollfehler der Gegenstation erscheinen als Warnung statt als Fehler.
 - AutoBIN/#BIN# (erweitertes Protokoll nach DK4NB/SP):
   - Alle Kopfvarianten werden erkannt, auch ein Name ohne Prüfsumme.
+  - Der gesendete Kopf beginnt mit einem Zeilenende. So erkennt die Gegenstelle ihn auch nach Text ohne
+    Zeilenende.
   - Das Datum der Datei wird gesendet und beim Empfang übernommen.
   - Antwortet die Gegenstelle mit „#OK#<name>“ statt „#OK#“, startet der Versand jetzt (vorher hing er).
   - „#ABORT#“ zählt nur als eigener Frame. Steht es mitten in den Dateidaten, sind das Daten.
@@ -171,6 +173,15 @@ Fixes:
     gehen.
   - Die Zeile „BIN-TX OK #<crc>“ am Ende ist schaltbar (ft_cfg bin_tx_ok_line). Ab Werk geht sie nicht an
     Stationen vom Typ BBS/Node, weil diese sie als ungültigen Befehl melden.
+  - Fortsetzen (Resume):
+    - Ein abgebrochener AutoBIN-Empfang wird beim nächsten Versuch fortgesetzt, statt von vorn zu beginnen.
+      Bedingungen: dieselbe Station, dieselbe Datei (Name, Größe, Datum, Prüfsumme), und der Sender kann
+      fortsetzen.
+    - Der Sender prüft die Prüfsumme der schon empfangenen Bytes, bevor er weitersendet.
+    - Teildateien warten im Unterordner „.popt_ft“ des Download-Ordners und werden nach 14 Tagen entfernt.
+    - Abschaltbar mit ft_cfg rx_resume.
+  - Während PoPT eine Datei per AutoBIN sendet, gehen getippte Zeilen als Chat („SP\-“) zur Gegenstelle. Bisher
+    wurden sie verworfen.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

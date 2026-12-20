@@ -23,6 +23,8 @@ rx_batch_max_files  files per transfer session (YAPP sends several files after o
 rx_batch_max_kb     KiB per transfer session, 0 = no limit besides rx_max_size_kb per file
 rx_part_keep_days   '.part' files of aborted transfers older than this are removed, 0 = keep
 rx_part_max         at most this many '.part' files are kept (oldest removed first), 0 = no limit
+rx_resume           continue an aborted transfer where it stopped (#BIN# with '?' of the sender; same station,
+                    name, size, date and CRC; the partial file waits in <rx_dir>/.popt_ft/)
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
@@ -64,6 +66,7 @@ def getNew_ft_cfg() -> dict:
         rx_dir='',
         activity_timeout_s=600,
         bin_tx_ok_line='auto',
+        rx_resume=True,
     )
 
 
@@ -124,6 +127,7 @@ def normalize_ft_cfg(raw) -> dict:
     ret['rx_part_max'] = _int(raw.get('rx_part_max'), default['rx_part_max'], 0, 10000)
     ret['bin_tx_ok_line'] = raw.get('bin_tx_ok_line') if raw.get('bin_tx_ok_line') in ('auto', 'on', 'off') \
         else default['bin_tx_ok_line']
+    ret['rx_resume'] = raw.get('rx_resume') if isinstance(raw.get('rx_resume'), bool) else default['rx_resume']
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']

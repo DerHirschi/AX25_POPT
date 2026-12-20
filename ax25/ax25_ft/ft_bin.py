@@ -17,6 +17,7 @@ import time
 
 ABORT_FRAME = b'\r#ABORT#\r'
 CHAT_PREFIX = b'SP\\-'
+CHAT_MAX_LEN = 80           # text bytes per chat frame (one line, Anhang A1.4)
 _MAX_SIZE_DIGITS = 15
 
 
@@ -27,6 +28,14 @@ def _digits(value: bytes, max_len: int):
     return int(value)
 
 
+def is_chat_frame(frame: bytes) -> bool:
+    """
+    RX: a 'SP\\-' chat frame of the sender (a text line ending with CR), not file data. A data frame that
+    happens to look like this is lost - the CRC then reports the damage (Anhang A1.4, risk).
+    """
+    return frame.startswith(CHAT_PREFIX) and frame.endswith(b'\r')
+
+
 def parse_bin_header(line):
     """
     A '#BIN#...' line (with or without CR) -> dict(size, crc, date, resume, name) or None.
@@ -34,7 +43,7 @@ def parse_bin_header(line):
     Unknown or broken optional fields make the header invalid (None): better QSO text than a
     wrongly read transfer.
     """
-    line = bytes(line).rstrip(b'\r\n')
+    line = bytes(line).strip(b'\r\n')
     if not line.startswith(b'#BIN#'):
         return None
     fields = line[5:].split(b'#')

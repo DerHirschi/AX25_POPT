@@ -9,8 +9,9 @@ import datetime
 from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
 from ax25.ax25_ft.Yapp import Yapp
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
-    dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX
+    dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH
+from ax25.ax25_ft.ft_resume import ResumableRxFile
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
 
@@ -79,6 +80,7 @@ def is_autobin(header):
     new_ft_obj.raw_data_len = info['size']
     new_ft_obj.raw_data_crc = info['crc'] or 0
     new_ft_obj.rx_header_crc = info['crc']              # None: the sender gave no CRC
+    new_ft_obj.rx_header_date = info['date']
     new_ft_obj.rx_file_mtime = dos_ftime_decode(info['date'])
     new_ft_obj.rx_peer_resume = info['resume']
     return new_ft_obj
@@ -151,9 +153,12 @@ class FileTransport(object):
         self.rx_batch_files = 0     # RX: files accepted in this transfer (YAPP sends several after one SI)
         self.rx_batch_bytes = 0     # RX: announced bytes of these files
         self.rx_header_crc = None   # RX #BIN#: CRC from the header, None = not given
+        self.rx_header_date = None  # RX #BIN#: DOS date field of the header (resume key)
         self.rx_file_mtime = None   # RX: file date from the header (timestamp), set on the finished file
         self.rx_peer_resume = False     # RX #BIN#: sender offers resume ('$...?')
         self.rx_peer_abort = False  # RX #BIN#: the peer sent '<CR>#ABORT#<CR>' as a frame of its own
+        self.tx_chat = collections.deque()  # TX #BIN#: 'SP\\-' chat frames of the operator, not sent yet
+        self._chat_sent = False     # TX: a chat frame is in the link buffer, no file data before it is packed
         self.ft_tx_buf = bytearray()    # TX: not yet sent; consumed with del (no O(n^2) copies)
         self.ft_rx_buf = b''
         self.rx_header = b''        # RX: header line that started the transfer (ft_rx_header_lookup)
@@ -384,6 +389,8 @@ class FileTransport(object):
         self.connection.clear_tx_buff()
 
     def ft_mode_wait_for_end(self):
+        if self.connection is not None and (self.tx_chat or self._chat_sent):
+            return                  # #BIN# chat of the operator still to go (_chat_tx)
         if self.ft_can_stop():
             self.ft_end()
 
@@ -458,8 +465,42 @@ class FileTransport(object):
             # Set RNR for RECV
             if self.dir != 'TX':
                 self.ft_rnr()
+            elif self._chat_tx():
+                return True         # a 'SP\\-' chat frame goes out alone, file data waits
             return self.class_protocol.crone_mode()
         return False
+
+    # -- #BIN# operator chat (Anhang A1.4)
+    def send_chat(self, data: bytes) -> bool:
+        """
+        TX #BIN#: text of the operator while the file is sent, as 'SP\\-' frames of their own between
+        the file data. False: no chat possible here (RX, YAPP, finished) - the caller drops the text as before.
+        """
+        if self.dir != 'TX' or self.param_protocol not in (FT_MODES[1], FT_MODES[2]) or self.done:
+            return False
+        max_len = max(1, min(CHAT_MAX_LEN, int(self.param_PacLen or CHAT_MAX_LEN) - len(CHAT_PREFIX) - 1))
+        for line in bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r'):
+            while line:
+                self.tx_chat.append(CHAT_PREFIX + line[:max_len] + b'\r')
+                line = line[max_len:]
+        return True
+
+    def _chat_tx(self) -> bool:
+        """ True: file data must wait this round (a chat frame is being packed into a frame of its own) """
+        conn = self.connection
+        if conn is None or (not self.tx_chat and not self._chat_sent):
+            return False
+        if self.class_protocol is None or self.class_protocol.state not in (3, 4, 5, 9):
+            return False            # not before the receiver's #OK# (it would not know the prefix yet)
+        if conn.get_tx_buff_len:
+            return self._chat_sent  # wait until the link packed what is there (chat must start a frame)
+        if self._chat_sent:
+            self._chat_sent = False
+            if not self.tx_chat:
+                return False
+        conn.send_data(self.tx_chat.popleft(), file_trans=True)
+        self._chat_sent = True
+        return True
 
     def _activity(self):
         if self._activity_at:
@@ -611,7 +652,7 @@ class FileTransport(object):
                 self.rx_peer_abort = True       # counts only as a frame of its own, never inside the data
                 self._activity()
                 return 'skip'
-            if frame.startswith(CHAT_PREFIX):
+            if is_chat_frame(frame):
                 return 'qso'                    # operator chat of the sender
             return 'data'
         # TX: the receiver's answers; any other text of the peer is QSO (text never aborts)
@@ -751,15 +792,24 @@ class DefaultMODE(object):
             return False
         return True
 
-    def open_file(self):
-        """ RX: policy, size and batch limits, safe name, '.part' file. False: self.reject_reason is set. """
+    def open_file(self, resumable=False):
+        """
+        RX: policy, size and batch limits, safe name, '.part' file. False: self.reject_reason is set.
+        resumable: the sender can continue (#BIN# '?'): the partial file goes to the resume store, an
+        earlier one of the same station and file is continued (self.file.resume_offset > 0).
+        """
         self.e = True
         self.close_file()
         cfg = load_ft_cfg()
         size = self.ft_root.raw_data_len        # announced by the header: exact (0 = empty file)
         if not self.accept_rx(size, cfg) or not self._batch_ok(cfg, size):
             return False
-        rx_file = RxFile(cfg, self.filename, size)
+        trusted, _calls = peer_calls(self.ft_root.connection)
+        if resumable and cfg.get('rx_resume') and trusted:
+            rx_file = ResumableRxFile(cfg, self.filename, size, trusted, self.ft_root.param_protocol,
+                                      self.ft_root.rx_header_date, self.ft_root.rx_header_crc)
+        else:
+            rx_file = RxFile(cfg, self.filename, size)
         reason = rx_file.open()
         if reason:
             self.reject_reason = reason
@@ -767,13 +817,14 @@ class DefaultMODE(object):
             return False
         self.file = rx_file
         self.filename = rx_file.name
-        self.ft_root.rx_count = 0
-        self.ft_root.rx_crc = 0
+        self.ft_root.rx_count = getattr(rx_file, 'resume_offset', 0)
+        self.ft_root.rx_crc = getattr(rx_file, 'resume_crc', 0)
         self.ft_root.rx_batch_files += 1
         self.ft_root.rx_batch_bytes += size
         self.e = False
         logger.info(f"{self.ft_root.log_prefix()} receiving {rx_file.name!r} ({size} bytes) "
-                    f"from {self.peer_call()}")
+                    f"from {self.peer_call()}"
+                    + (f", continued at byte {self.ft_root.rx_count}" if self.ft_root.rx_count else ''))
         return True
 
     def write_file(self, data: bytes) -> bool:
@@ -822,6 +873,13 @@ class DefaultMODE(object):
     def peer_abort(self):
         """ the peer aborted: stop, no '#ABORT#' back (it is gone already); RX keeps the partial file """
         self.ft_root.ft_flush_buff()
+        rx_file = self.file
+        if rx_file is not None and getattr(rx_file, 'resume_offset', 0) and rx_file.received == rx_file.resume_offset:
+            # aborted right after our resume offer: the sender does not accept our bytes (CRC) -
+            # offering them again would abort again and again (Anhang A1.3); next time from the start
+            logger.info(f"{self.ft_root.log_prefix()} file {self._name()}: resume refused by the peer, "
+                        f"the partial file will not be offered again")
+            rx_file.forget()
         self.close_file()
         logger.info(f"{self.ft_root.log_prefix()} file {self._name()}: transfer aborted by the peer")
         self.abort = True
@@ -943,8 +1001,10 @@ class AutoBinMODE(DefaultMODE):
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
-                                       self.ft_root.file_dos_date(), self.filename)
+        # '?': we can continue where the receiver stopped (#OK#name#$n#crc)
+        # leading CR: the header starts a line at the peer even after text without CR (spec: '<CR>#BIN#')
+        self.header = b'\r' + build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+                                               self.ft_root.file_dos_date(), self.filename, resume=True)
         self.state = 0
         self.e = False
         self.parm_can_pause = True
@@ -977,11 +1037,16 @@ class AutoBinMODE(DefaultMODE):
             return
         if check_autobin(header):
             self.start = True
-            if not self.open_file():
+            if not self.open_file(resumable=self.ft_root.rx_peer_resume):
                 self.reject_rx()
                 return
             self.state = 1
-            self.send_data(b'#OK#\r')
+            if self.ft_root.rx_count:
+                # resume (Anhang A1.3 (3)): we have n bytes with this CRC; the sender checks it
+                name = self.filename.encode('ASCII', 'replace')
+                self.send_data(b'#OK#%s#$%d#%d\r' % (name, self.ft_root.rx_count, self.ft_root.rx_crc))
+            else:
+                self.send_data(b'#OK#\r')
             self.start_ft()
         else:
             self.e = True
@@ -1009,6 +1074,8 @@ class AutoBinMODE(DefaultMODE):
                         part = os.path.basename(self.file.part_path) if self.file is not None else ''
                         logger.warning(f"{self.ft_root.log_prefix()} file {self._name()}: CRC mismatch "
                                        f"(header={self.ft_root.raw_data_crc} received={crc}), kept as {part!r}")
+                        if hasattr(self.file, 'forget'):
+                            self.file.forget()      # never continue a damaged partial file
                         self.close_file()
                     self.state = 9
                     self.ft_root.can_rnr = False
@@ -1033,11 +1100,7 @@ class AutoBinMODE(DefaultMODE):
                     self.abort = True
                     self.state = 9
                     return
-                if value:
-                    # resume offered although we did not send '?': the peer would expect data from
-                    # byte <value> on - we cannot continue there yet (resume: later in S2)
-                    logger.warning(f"{self.ft_root.log_prefix()} file {self._name()}: peer offers resume "
-                                   f"at byte {value} without being asked, transfer aborted")
+                if value and not self._tx_resume(value, crc):
                     self.exec_abort()
                     return
                 if self.ft_root.param_wait:
@@ -1046,6 +1109,21 @@ class AutoBinMODE(DefaultMODE):
                     self.state = 3
                 self.start_ft()
                 return
+
+    def _tx_resume(self, offset: int, crc) -> bool:
+        """
+        receiver offers resume (Anhang A1.3 (3)): it has <offset> bytes with CRC <crc>. True: continue
+        there; False: not our bytes (or nonsense) - abort, a broken fragment must not be completed.
+        """
+        root = self.ft_root
+        buf = root.ft_tx_buf
+        if not 0 < offset < len(buf) or len(buf) != root.raw_data_len or get_crc(bytes(buf[:offset])) != crc:
+            logger.warning(f"{root.log_prefix()} file {self._name()}: resume offer at byte {offset} does not "
+                           f"match our file (CRC), transfer aborted - the receiver should delete its fragment")
+            return False
+        del buf[:offset]
+        logger.info(f"{root.log_prefix()} file {self._name()}: continued at byte {offset} (resume)")
+        return True
 
     def mode_tx_data(self):
         if not self.check_abort():
@@ -1118,8 +1196,9 @@ class BinMODE(DefaultMODE):
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
-                                       self.ft_root.file_dos_date(), self.filename)
+        # leading CR: the header starts a line at the peer even after text without CR (spec: '<CR>#BIN#')
+        self.header = b'\r' + build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+                                               self.ft_root.file_dos_date(), self.filename)
         self.state = 0
         self.e = False
         self.parm_can_pause = True
