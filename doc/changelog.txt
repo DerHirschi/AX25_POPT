@@ -248,6 +248,10 @@ Neu:
   verschwanden bisher still; die letzten 100 lassen sich jetzt mit RAW und Fehlertext anzeigen und kopieren.
   Im Statistikfenster zeigt der Bereich APRS zusätzlich die Pakete der letzten 10 Minuten.
 Fixes:
+- Ports im Leerlauf sparsamer: Die Port-Schleife lief auch ohne Verkehr 1000-mal je Sekunde. Nach 50 leeren
+  Runden pausiert sie jetzt 10 ms statt 1 ms, bei Empfang oder Senden sofort wieder 1 ms. Ein AXIP-Port
+  ohne Verkehr braucht damit etwa 1 % statt 6 % CPU. Ein Frame aus der Ruhe heraus geht dadurch höchstens
+  10 ms später auf Sendung (TXD liegt meist bei einigen hundert ms).
 - Empfang schneller: Je empfangenem Frame wurde die Frame-Beschreibung komplett tief kopiert, in der
   Portgruppe sogar zweimal. Ein Frame kostet jetzt etwa die Hälfte der Rechenzeit, in der Portgruppe mit
   drei Mitgliedern weniger als die Hälfte (Messung S7: 550 → 240 µs je Frame mit 3 Empfängen).

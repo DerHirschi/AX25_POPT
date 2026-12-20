@@ -22,6 +22,9 @@ from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_
                                         HAND_BACK_CHECK_S)
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
+LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
+LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
+LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 
@@ -1642,12 +1645,15 @@ class AX25Port(object):
         self.ende = True
 
     def _port_loop(self):
+        idle = 0
         while self._loop_is_running:
             self._loop_watchdog = time.time()
+            active = False
             try:
                 buf: RxBuf = self._rx()
                 if buf and buf.raw_data:
                     self._process_rx_buf(buf)
+                    active = True
             except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                 # the exceptions do not log themselves any more: one line here; when the port is
                 # being closed (loop flag already off) the device error is expected -> DEBUG
@@ -1660,7 +1666,7 @@ class AX25Port(object):
             self._task_Port()
             if time.monotonic() > self._TXD:
                 try:
-                    self._tx_handler()
+                    active = bool(self._tx_handler()) or active
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                     if self._loop_is_running:
                         logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
@@ -1668,7 +1674,9 @@ class AX25Port(object):
                 except Exception as ex:
                     # before: the port thread ended without close() (review R16 S2)
                     logger.error(f"Port {self.port_id}: TX handler failed: {ex!r}", exc_info=True)
-            time.sleep(0.001)
+            # idle: a longer pause (TX from other threads waits at most LOOP_IDLE_SLEEP_S, << TXD)
+            idle = 0 if active else idle + 1
+            time.sleep(LOOP_SLEEP_S if idle < LOOP_IDLE_ROUNDS else LOOP_IDLE_SLEEP_S)
 
     ##########################################################
     # Port/Connection Tasker
