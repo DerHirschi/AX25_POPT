@@ -33,6 +33,7 @@ def make_port(pid, typ='KISSTCP', log=None):
     p.dualPort_primaryPort = p.dualPort_secondaryPort = None
     p.dualPort_cfg = {}
     p.dualPort_monitor_buf = []
+    p.dualPort_monitor_lock = __import__('threading').Lock()
     p.port_group = None
     p.portGroup_ports = {}
     p._group_hold = deque()
@@ -164,6 +165,54 @@ class TestOneL2Thread(GroupWiring):
         self.ports[3]._rx_dualPort_handler(frame('MD9DST'))
         self.ports[1].reset_dualPort()
         self.assertEqual(len(self.ports[1].handled), 1)
+
+
+class TestMonitorBuffer(GroupWiring):
+    """ B10: port group monitor buffer: bounded without a copy per frame, safe between threads """
+    def test_copy_joins_the_entry_of_the_other_member(self):
+        self.group()
+        a = frame('MD9DST')
+        self.ports[2]._rx_dualPort_handler(a)
+        self.clock.now += 0.2
+        self.ports[1]._rx_dualPort_handler(a)
+        entries = self.ports[1].dualPort_monitor_take()
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(entries[0][0] and entries[0][1])
+        self.assertEqual(self.ports[1].dualPort_monitor_take(), [])
+
+    def test_bounded(self):
+        self.group()
+        from ax25.ax25_ports.ax25Port import GROUP_MON_MAX, GROUP_MON_SLACK
+        data = dict(frame_rawData=b'x')
+        for _ in range(GROUP_MON_MAX + 3 * GROUP_MON_SLACK):
+            self.ports[2]._dualPort_monitor_insert(data)
+        self.assertLessEqual(len(self.ports[1].dualPort_monitor_buf), GROUP_MON_MAX + GROUP_MON_SLACK)
+
+    def test_threads_lose_nothing(self):
+        import threading
+        self.group()
+        data = dict(frame_rawData=b'x')
+        taken = []
+        stop = threading.Event()
+
+        def window():
+            while not stop.is_set():
+                taken.extend(self.ports[1].dualPort_monitor_take())
+
+        def member(port):
+            for _ in range(3000):
+                port._dualPort_monitor_insert(data)
+        reader = threading.Thread(target=window)
+        reader.start()
+        members = [threading.Thread(target=member, args=(self.ports[p],)) for p in (1, 2, 3)]
+        for th in members:
+            th.start()
+        for th in members:
+            th.join()
+        stop.set()
+        reader.join()
+        taken.extend(self.ports[1].dualPort_monitor_take())
+        self.assertEqual(len(taken), 9000)
 
 
 class TestTxThroughLock(GroupWiring):

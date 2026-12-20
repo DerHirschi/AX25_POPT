@@ -1,5 +1,6 @@
 import datetime
 import logging
+import threading
 import time
 from collections import deque
 
@@ -20,6 +21,8 @@ from core.security import get_security
 from ax25.ax25_ports.port_group import PortGroup, estimate_airtime, RX_NEW, RX_COPY
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
+GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
+GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 
 # TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
@@ -90,7 +93,8 @@ class AX25Port(object):
         self._group_hold            = deque()   # frames this member may not send yet (TX lock)
         # Primary: new frames received by other members; L2 work only in the primary's thread (B4)
         self._group_rx_queue        = deque(maxlen=GROUP_RX_QUEUE_MAX)
-        self.dualPort_monitor_buf   = []   # TODO: Threadlock
+        self.dualPort_monitor_buf   = []   # Prim: [[prim entry, other entry], ...]; under dualPort_monitor_lock
+        self.dualPort_monitor_lock  = threading.Lock()
         """ MCast Server """
         self._mcast_server          = None
         """ Block incoming Connections """
@@ -1135,34 +1139,43 @@ class AX25Port(object):
         self._dualPort_monitor_update(data)
 
     def _dualPort_monitor_update(self, data: dict):
-        if not self.dualPort_primaryPort.dualPort_monitor_buf:
-            self._dualPort_monitor_insert(data)
-            return
-        temp_data = self.dualPort_primaryPort.dualPort_monitor_buf[-1]
-        is_prim = self.is_dualPort_primary()
-        self_port_index = int(not is_prim)
-        sec_port_index = int(is_prim)
-        if temp_data[self_port_index]:
-            self._dualPort_monitor_insert(data)
-            return
-        if not temp_data[sec_port_index]:
-            self._dualPort_monitor_insert(data)
-            return
-        if temp_data[sec_port_index]['frame_rawData'] != data['frame_rawData']:
-            self._dualPort_monitor_insert(data)
-            return
-        temp_data[self_port_index] = data
+        primary = self.dualPort_primaryPort
+        with primary.dualPort_monitor_lock:
+            buf = primary.dualPort_monitor_buf
+            is_prim = self.is_dualPort_primary()
+            self_port_index = int(not is_prim)
+            sec_port_index = int(is_prim)
+            if buf:
+                temp_data = buf[-1]
+                if (not temp_data[self_port_index] and temp_data[sec_port_index]
+                        and temp_data[sec_port_index]['frame_rawData'] == data['frame_rawData']):
+                    temp_data[self_port_index] = data
+                    return
+            self._dualPort_monitor_append(primary, data)
 
     def _dualPort_monitor_insert(self, data: dict):
-        if self.is_dualPort_primary():
-            self.dualPort_primaryPort.dualPort_monitor_buf.append(
-                [data, {}]
-            )
-        else:
-            self.dualPort_primaryPort.dualPort_monitor_buf.append(
-                [{}, data]
-            )
-        self.dualPort_primaryPort.dualPort_monitor_buf = self.dualPort_primaryPort.dualPort_monitor_buf[-10000:]
+        primary = self.dualPort_primaryPort
+        with primary.dualPort_monitor_lock:
+            self._dualPort_monitor_append(primary, data)
+
+    def _dualPort_monitor_append(self, primary, data: dict):
+        """ under primary.dualPort_monitor_lock """
+        buf = primary.dualPort_monitor_buf
+        buf.append([data, {}] if self.is_dualPort_primary() else [{}, data])
+        if len(buf) > GROUP_MON_MAX + GROUP_MON_SLACK:
+            # in place and only every GROUP_MON_SLACK frames (before: a new list of 10000 per frame)
+            del buf[:-GROUP_MON_MAX]
+
+    def dualPort_monitor_take(self) -> list:
+        """ Primary, for the port group monitor window: all entries since the last call (thread-safe) """
+        with self.dualPort_monitor_lock:
+            entries = list(self.dualPort_monitor_buf)
+            del self.dualPort_monitor_buf[:]
+            return entries
+
+    def dualPort_monitor_clear(self):
+        with self.dualPort_monitor_lock:
+            del self.dualPort_monitor_buf[:]
 
     ############################################################
     # Pipe-Tool

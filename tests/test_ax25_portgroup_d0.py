@@ -29,6 +29,7 @@ def make_port(pid):
     p.dualPort_primaryPort = p.dualPort_secondaryPort = None
     p.dualPort_cfg = {}
     p.dualPort_monitor_buf = []
+    p.dualPort_monitor_lock = __import__('threading').Lock()
     p.port_group = None
     p.portGroup_ports = {}
     p._group_hold = deque()
