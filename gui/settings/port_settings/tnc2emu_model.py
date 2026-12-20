@@ -196,9 +196,11 @@ def kiss_hint(form: dict):
     return ('wait', 't2e_hint_bridge') if form.get('kiss_mode') == 'bridge' else ('up', 't2e_hint_virtual')
 
 
-def radio_hint(radio_choices) -> tuple:
+def radio_hint(radio_choices, selected='') -> tuple:
     """ (state, text key) under the radio port box (user report 21.12.: 'virtual' read as 'no radio port needed').
-        No port to choose: say so instead of an empty list. """
+        No port to choose: say so instead of an empty list. 'internal' chosen: say what saving creates. """
+    if parse_radio_choice(selected) == INTERN_RADIO:
+        return 'up', 't2e_hint_intern'
     if not real_radio_choices(radio_choices):
         return 'down', 't2e_hint_no_radio'
     return 'up', 't2e_hint_radio'

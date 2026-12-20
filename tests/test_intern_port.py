@@ -199,6 +199,7 @@ class TestEmulatorChoice(unittest.TestCase):
         only_intern = tm.radio_port_choices({}, 5, 'intern')
         self.assertEqual(tm.radio_hint(only_intern)[1], 't2e_hint_no_radio')
         self.assertEqual(tm.radio_hint(choices)[1], 't2e_hint_radio')
+        self.assertEqual(tm.radio_hint(only_intern, only_intern[-1]), ('up', 't2e_hint_intern'))
 
     def test_collect_intern_gives_default_call(self):
         tm = self.tm

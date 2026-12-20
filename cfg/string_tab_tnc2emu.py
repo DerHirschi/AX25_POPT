@@ -86,7 +86,11 @@ _DE_EN = {
     't2e_err_no_call': ('mindestens ein Rufzeichen nötig', 'at least one callsign needed'),
     't2e_err_call_used': ('{} ist schon eine PoPT-Station (CLI {})', '{} is a PoPT station already (CLI {})'),
     # T11: port type INTERN (port pair in memory)
-    't2e_radio_intern': ('intern (ohne Funk)', 'internal (no radio)'),
+    't2e_radio_intern': ('neu, ohne Funk', 'new, no radio'),
+    't2e_hint_intern': ('Beim Speichern legt PoPT zwei INTERN-Ports an (intern, ohne Funk): einen für den Emulator, '
+                        'einen für PoPT. Über den PoPT-Port connectest du das Client-Rufzeichen (Vorgabe TNC2).',
+                        'On saving PoPT creates two INTERN ports (internal, no radio): one for the emulator, '
+                        'one for PoPT. Over the PoPT port you connect the client call (default TNC2).'),
     't2e_err_no_free_port': ('für „intern“ fehlen zwei freie Port-Nummern', 'two free port numbers are needed for "internal"'),
     't2e_intern_name_a': ('TNC {} intern (PoPT)', 'TNC {} internal (PoPT)'),
     't2e_intern_name_b': ('TNC {} intern (TNC)', 'TNC {} internal (TNC)'),
