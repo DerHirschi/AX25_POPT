@@ -119,6 +119,20 @@ class TestRules(InternBase):
             base.assert_called_once()
         self.assertEqual(b.send_DM_frame.call_count, 2)
 
+    def test_emulator_client_call_is_accepted_on_the_popt_side(self):
+        """ R23d: the client calls of the emulator are stations (CLI TNC) -> accepted on A, also with SSID;
+        a call the program sets freely (hostmode I) and that is no station gets DM """
+        POPT_CFG._config['stat_cfgs'][TNC_CALL]['stat_parm_cli'] = 'TNC'
+        a = self.make(A)
+        a.send_DM_frame = mock.Mock()
+        with mock.patch('ax25.ax25_ports.ax25Port.AX25Port._rx_new_conn_handler', return_value=True) as base:
+            a._rx_new_conn_handler(frame(TNC_CALL, POPT_CALL))
+            a._rx_new_conn_handler(frame(TNC_CALL + '-3', POPT_CALL))
+            self.assertEqual(base.call_count, 2)
+            a._rx_new_conn_handler(frame('MD7FRE', POPT_CALL))
+            self.assertEqual(base.call_count, 2)
+        self.assertEqual(a.send_DM_frame.call_count, 1)
+
     def test_no_digi(self):
         b = self.make(B)
         f = frame(POPT_CALL, 'MD5ZZZ', via=[TNC_CALL])
@@ -180,6 +194,10 @@ class TestSettingsModel(unittest.TestCase):
         from ax25.ax25_ports.tnc_emu.config import NOT_RADIO_TYPES
         self.assertIn('INTERN', port_model.VIRTUAL_PORT_TYPES)
         self.assertIn('INTERN', radio_ports.VIRTUAL_PORT_TYPES)
+        from core.routing import config as routing_config
+        from core.wizard import netrom_wizard
+        self.assertIn('INTERN', routing_config.VIRTUAL_PORT_TYPES)
+        self.assertIn('INTERN', netrom_wizard.VIRTUAL_PORT_TYPES)
         self.assertNotIn('INTERN', NOT_RADIO_TYPES)          # the emulator may use B as its radio port
 
 
