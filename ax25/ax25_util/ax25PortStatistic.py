@@ -83,7 +83,8 @@ class PortStatistic:
             stat[f'n_{flag}'] += 1
         stat['N_pack'] += 1
         stat['DATA_W_HEADER'] += raw_len
-        stat['DATA'] += ax_frame.get('payload_len', 0)
+        view = ax_frame.get('eax')     # EAX frame of other stations: modulo-128 reading (P0); counts stay
+        stat['DATA'] += (view or ax_frame).get('payload_len', 0)
 
     def _add_to_bandwidth(self, port_id: int, ax_frame: dict):
         rx_time = ax_frame.get('rx_time') or datetime.now()

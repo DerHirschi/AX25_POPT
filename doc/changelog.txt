@@ -91,6 +91,8 @@ Neu:
   startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
   für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
 Fixes:
+- Port-Statistik: bei mitgehörten EAX.25-Verbindungen (Modulo 128) zählten die Nutzdaten je I-Frame ein
+  Byte zu viel.
 - Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
   aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.
 - Datenschutz: Maskierte Adressen (host-…) in Logs, Statistik und Routing-Debug-Paket nutzen jetzt einen
