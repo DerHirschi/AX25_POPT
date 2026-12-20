@@ -85,6 +85,10 @@ class _ProcHandle:
             self._proc.wait(1.0)
         except subprocess.TimeoutExpired:
             self._proc.kill()
+            try:
+                self._proc.wait(1.0)        # reap it, no zombie until PoPT ends
+            except subprocess.TimeoutExpired:
+                logger.debug("Sound: player did not end after kill")
 
 
 class _WinsoundHandle:

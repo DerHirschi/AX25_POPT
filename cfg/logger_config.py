@@ -246,7 +246,7 @@ dt_str  = datetime.now().strftime('%y%m%d')
 # Log Book # TODO LogBook FNC
 LOG_BOOK        = logging.getLogger('Logbook')
 formatter       = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
-fileHandler     = logging.FileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a')
+fileHandler     = logging.FileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler.setFormatter(formatter)
 LOG_BOOK.setLevel(logging.INFO)
 LOG_BOOK.addHandler(fileHandler)
@@ -259,7 +259,7 @@ if CONSOLE_LOG:
 # BBS Log #
 BBS_LOG         = logging.getLogger('BBS')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_bbs = logging.FileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a')
+fileHandler_bbs = logging.FileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler_bbs.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -277,7 +277,7 @@ if CONSOLE_LOG:
 # PRP-Admin Log #
 PRP_ADMIN_LOG         = logging.getLogger('PRP-Admin')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_prp_admin = logging.FileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a')
+fileHandler_prp_admin = logging.FileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler_prp_admin.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -308,7 +308,7 @@ if not NETROM_TRAFFIC_LOG.handlers:
     # delay=True: the file is only created when a line is written (no empty file per day; since NET/ROM
     # phase 2 nothing writes here - DEV-NetRom may add a raw traffic log again)
     fileHandler_netrom = logging.FileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
-                                             delay=True)
+                                             delay=True, encoding='utf-8')
     fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)
     NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)
