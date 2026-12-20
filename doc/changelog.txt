@@ -228,6 +228,9 @@ Neu:
   Bulletins und Pakete sortieren Entfernung als Zahl und Zeit als Zeitpunkt, Locator steht in eigener Spalte,
   Pakete zeigen den Typ. Kontextmenü: Zeilen kopieren, RAW kopieren, Filter auf diese Station.
 Fixes:
+- Empfang schneller: Je empfangenem Frame wurde die Frame-Beschreibung komplett tief kopiert, in der
+  Portgruppe sogar zweimal. Ein Frame kostet jetzt etwa die Hälfte der Rechenzeit, in der Portgruppe mit
+  drei Mitgliedern weniger als die Hälfte (Messung S7: 550 → 240 µs je Frame mit 3 Empfängen).
 - Portgruppe, Funkverhalten geändert: Die Sende-Sperre (nur ein Mitglied sendet) hält jetzt auch auf
   belegtem Kanal. Ein TNC hält Frames zurück, solange er einen Träger hört (DCD), oft weit länger als
   geschätzt; bisher lief die Sperre dann ab und ein zweites Mitglied sendete gleichzeitig (Simulation:

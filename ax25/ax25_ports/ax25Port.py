@@ -868,7 +868,7 @@ class AX25Port(object):
         ax25frame_conf['port_id']   = int(self.port_id)
         # self._update_routingTab(ax25frame_conf)
         ax25frame.group_rx = RX_NEW
-        if not self._rx_dualPort_handler(ax25_frame=ax25frame):
+        if not self._rx_dualPort_handler(ax25_frame=ax25frame, frame_conf=ax25frame_conf):
             self._update_monitor(ax25frame=ax25frame, tx=False)
             self._mh_input(ax25frame_conf, tx=False)
             if hasattr(self._mcast_server, 'mcast_update_member_ip'):
@@ -880,9 +880,10 @@ class AX25Port(object):
             # port group: a copy or our own echo is no new frame for RX-Echo (§2.7, review R16 S8)
             self._rx_echo(ax25_frame=ax25frame)
 
-    def _rx_dualPort_handler(self, ax25_frame):
+    def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the
-        primary processes it. True: handled here (also when dropped). """
+        primary processes it. True: handled here (also when dropped).
+        frame_conf: get_frame_conf() of the frame if the caller has it already (built once per frame) """
         group = getattr(self, 'port_group', None)
         if group is None or self.dualPort_primaryPort is None:
             return False
@@ -897,7 +898,7 @@ class AX25Port(object):
             self._dualPort_monitor_input(ax25frame=ax25_frame, tx=False, double=True)
             # Port statistic only: the copy was on this channel, but it is not a new frame for the
             # MH list (before: packets/bytes counted twice, ent.port = port of the LATER copy, B5)
-            ax25frame_conf = ax25_frame.get_frame_conf()
+            ax25frame_conf = frame_conf if frame_conf is not None else ax25_frame.get_frame_conf()
             self._mh_input(ax25frame_conf, tx=False, copy=True)
             return True
         # Monitor
@@ -905,7 +906,7 @@ class AX25Port(object):
         # DualPort Monitor
         self._dualPort_monitor_input(ax25frame=ax25_frame, tx=False)
         # MH / Port-Statistic
-        ax25frame_conf = ax25_frame.get_frame_conf()
+        ax25frame_conf = frame_conf if frame_conf is not None else ax25_frame.get_frame_conf()
         self._mh_input(ax25frame_conf, tx=False)
         primary = self.dualPort_primaryPort
         if primary is self:
