@@ -223,16 +223,6 @@ class MeshPortBase(AX25Port):
             entry = self._nodes.get(str(call or '').upper())
         return entry['node'] if entry else ''
 
-    def call_of_node(self, node: str) -> str:
-        """ Newest call learned from AX.25 frames of a mesh node ('' if none or no node id). """
-        if not node or node == UNKNOWN_NODE:
-            return ''
-        with self._nodes_lock:
-            for call, entry in reversed(self._nodes.items()):
-                if entry['node'] == node:
-                    return call
-        return ''
-
     # ------------------------------------------------------------------ port thread
     def _rx(self):
         link = self.link

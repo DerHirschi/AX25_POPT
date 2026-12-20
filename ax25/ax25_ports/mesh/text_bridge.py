@@ -2,11 +2,10 @@
 Text bridge of a mesh port: chat text of the mesh (phone apps) <-> local console and a converse channel.
 Tk free (B-0049): the console is a bounded chat log with listeners; a GUI or CLI view reads it.
 
-Who may use the bridge (user decision N46, analysis §4.4): only senders whose callsign is in the UserDB and not
-blocked on this port. The callsign of a mesh node comes from (first match wins)
-    1. the manual table 'bridge_nodes' of the port config   {'!0000abcd': 'MD1ABC'}
-    2. AX.25 frames this node sent over the port (learned node table)
-    3. the first word of the node's long name, if it looks like a callsign (ham mode sets it to the call)
+Who may use the bridge (user decision N46, rights list L21, reviews R18/R19): only nodes of the sysop's local
+table 'bridge_nodes' of the port config {'!0000abcd': 'MD1ABC'} whose callsign is in the UserDB, and only if
+remote access is allowed for it (global switch, global and port block list, 'blocked' in the UserDB, see
+call_blocked). Names from the mesh apps and calls seen in AX.25 frames are free to choose: they give no rights.
 This identifies, it does not authenticate (same trust level as an AX.25 source address).
 
 Limits: per sender and in total (lines per window, port config), over-long text is cut, converse output to the
@@ -149,19 +148,23 @@ def _flag(entry) -> bool:
 
 
 def call_blocked(call: str, user_db, global_rights=None) -> bool:
-    """ The one block check of PoPT (rights list L21): global block list (call or base call) and 'blocked' on
-    the base or SSID entry of the user DB. Uses UserDB.rights_manager.blocked_reason() once it exists
-    (feature/userdb, board B-0140); until then the same rules here. Fails closed on errors. """
+    """ Remote access check of PoPT for a mesh sender (rights list L21, review R19 S-M1), the same rules as
+    RightsManager.is_remote_access_allowed(): the global switch remote_access_allowed, the global block list
+    (call or base call) and 'blocked' on the base or SSID entry of the user DB. The block part uses
+    UserDB.rights_manager.blocked_reason() once it exists (feature/userdb, board B-0140); until then the same
+    rules here. Fails closed on errors. """
     call = str(call or '').upper()
     base = call.split('-')[0]
     try:
+        if global_rights is None:
+            from cfg.popt_config import POPT_CFG
+            global_rights = POPT_CFG.global_rights
+        if not (global_rights or {}).get('remote_access_allowed', True):
+            return True         # remote access switched off globally: no mesh sender either
         from UserDB import rights_manager
         reason_fn = getattr(rights_manager, 'blocked_reason', None)
         if reason_fn is not None:
             return bool(reason_fn(call, user_db=user_db, global_rights=global_rights))
-        if global_rights is None:
-            from cfg.popt_config import POPT_CFG
-            global_rights = POPT_CFG.global_rights
         block_list = {str(c).upper() for c in (global_rights or {}).get('block_list', []) or []}
         if call in block_list or base in block_list:
             return True

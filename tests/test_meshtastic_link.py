@@ -211,6 +211,17 @@ class TestMeshLink(LinkCase):
         self.assertTrue(wait_for(lambda: len(self.driver.opened) == 2 and link.is_connected))
         self.assertEqual(link.status()['tx_error'], 1)
 
+    def test_send_system_exit_reconnects(self):
+        """ R19 NIT: an older library calls sys.exit() on errors - the link thread must survive it. """
+        link = self.start_connected()
+
+        def exit_send(*_args):
+            raise SystemExit(1)
+        self.driver.send = exit_send
+        link.send(b'x', PORTNUM_PRIVATE)
+        self.assertTrue(wait_for(lambda: len(self.driver.opened) == 2 and link.is_connected))
+        self.assertEqual(link.status()['tx_error'], 1)
+
     def test_send_parameters(self):
         link = self.start_connected()
         self.assertTrue(link.send(b'\x01', PORTNUM_PRIVATE, dest=PEER_ID, channel=2, hop_limit=4))

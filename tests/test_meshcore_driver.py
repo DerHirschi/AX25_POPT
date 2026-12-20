@@ -95,8 +95,6 @@ class TestDriver(DriverCase):
                                  (UNKNOWN_NODE, b'plain text'),
                                  (node_of_name('MD3QQQ'), b'zwei')])
         self.assertEqual(self.received[0][0]['decoded']['portnum'], PORTNUM_TEXT)
-        self.assertEqual(self.driver.node_name(dev, node_of_name('MD2XYZ')), 'MD2XYZ')
-        self.assertEqual(self.driver.node_name(dev, UNKNOWN_NODE), '')
 
     def test_direct_messages_ignored(self):
         dev = self.open()
@@ -249,7 +247,7 @@ class TestWithMeshLink(unittest.TestCase):
         fakes[1].channel_text('MD2XYZ', 'wieder da')
         self.assertTrue(wait_for(lambda: link.status()['rx'] == 2))
         pkt = link.receive()
-        self.assertEqual((pkt.portnum, pkt.sender_name), (PORTNUM_TEXT, 'MD2XYZ'))
+        self.assertEqual((pkt.portnum, pkt.from_id), (PORTNUM_TEXT, node_of_name('MD2XYZ')))
         started = time.monotonic()
         link.stop()
         self.assertLess(time.monotonic() - started, 3.0)
