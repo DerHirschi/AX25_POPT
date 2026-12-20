@@ -134,10 +134,11 @@ def _prompt_rest(line: str, expected_call: str):
     return None
 
 
-def parse_login_prompt(text: str, expected_call=None) -> dict:
+def parse_login_prompt(text: str, expected_call=None, legacy_ok=True) -> dict:
     """ Looks at the last non-empty line only.
         With expected_call (client side) the line must be the prompt of that station and contain
-        nothing but the challenge; old PoPT 'Enter password chars>' is taken for BayCom only.
+        nothing but the challenge; old PoPT 'Enter password chars>' is taken for BayCom only and only
+        with legacy_ok (manual SYS login).
         -> {'baycom': [5 positions] or None, 'md5': '10 digits' or None} """
     line = _last_line(text)
     ret = {'baycom': None, 'md5': None}
@@ -146,6 +147,8 @@ def parse_login_prompt(text: str, expected_call=None) -> dict:
         if rest is None:
             return ret
         legacy = rest.startswith('\x00')
+        if legacy and not legacy_ok:
+            return ret
         rest = rest.lstrip('\x00')
         match = re.fullmatch(r'\s*(\d{1,3}(?:[ \t]+\d{1,3}){4})?[ \t]*(?:\[(\d{10})\])?[ \t]*', rest)
         if not match:

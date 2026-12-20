@@ -217,6 +217,16 @@ class TestClientLogin(unittest.TestCase):
         no_call = BaycomLogin(sys_pw=PW, sys_pw_parm=[1, 0, 'SYS'], pw_type='MD5')      # MD5 needs the call
         self.assertEqual(no_call.step('MD2BBS> [1234567890]\r'), '')
 
+    def test_old_popt_prompt_only_manual(self):
+        """ Review R18 S-b: 'Enter password chars>' has no call: only the manual SYS login answers it. """
+        from cli.cli_main.BaycomLogin import BaycomLogin
+        old = 'Enter password chars> 1 5 7 2 13\r'
+        auto = BaycomLogin(sys_pw=PW, sys_pw_parm=[1, 0, 'SYS'], expected_call='MD2BBS')
+        self.assertEqual(auto.step(old), '')
+        manual = BaycomLogin(sys_pw=PW, sys_pw_parm=[1, 0, 'SYS'], expected_call='MD2BBS', legacy_prompt=True)
+        self.assertEqual(manual.step(old), 'k9Z32\r')
+        self.assertEqual(lp.parse_login_prompt(old, 'MD2BBS', legacy_ok=False), {'baycom': None, 'md5': None})
+
     def test_auto_login_only_outgoing(self):
         from cli_fake import make_cli
         c, sent = make_cli('SYSOP', call='MD2BBS')

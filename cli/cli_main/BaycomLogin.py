@@ -41,7 +41,10 @@ class BaycomLogin(object):
     MAX_WAIT_BLOCKS = 3
 
     def __init__(self, sys_pw: str, sys_pw_parm: str, login_cmd='', pw_type=lp.PW_TYPE_BAYCOM,
-                 expected_call=None):
+                 expected_call=None, legacy_prompt=False):
+        # legacy_prompt: also answer the old PoPT prompt 'Enter password chars>' (has no call); only for
+        # the manual SYS login, never for the auto login (review R18 S-b).
+        self._legacy_prompt = bool(legacy_prompt)
         # expected_call: the station we connected to. Then only its own prompt line with nothing but
         # the challenge is answered (no answers to other text: MD5 oracle / BayCom position leak).
         # None: old behaviour, BayCom only (MD5 is never answered without the expected call).
@@ -79,7 +82,7 @@ class BaycomLogin(object):
             return self._step_md5(inp)
 
         if self._expected_call is not None:
-            positions = lp.parse_login_prompt(inp, self._expected_call)['baycom']
+            positions = lp.parse_login_prompt(inp, self._expected_call, self._legacy_prompt)['baycom']
             res = lp.baycom_expected(self._sys_pw, positions) if positions else ''
         else:
             res = get_baycom_pw(self._sys_pw, inp)
@@ -112,7 +115,7 @@ class BaycomLogin(object):
     def _step_md5(self, inp: str):
         challenge = None
         if self._expected_call is not None:
-            challenge = lp.parse_login_prompt(inp, self._expected_call)['md5']
+            challenge = lp.parse_login_prompt(inp, self._expected_call, self._legacy_prompt)['md5']
         if not challenge or not self._sys_pw:
             self.fail_counter += 1
             return ''

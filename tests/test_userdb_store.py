@@ -446,3 +446,5 @@ class UserDBCopySysopDataTest(TmpDataDirMixin, unittest.TestCase):
     def test_local_only_fields_are_client_fields(self):
         from UserDB.UserDBmain import LOCAL_ONLY_FIELDS, Client
         self.assertTrue(all(hasattr(Client, f) for f in LOCAL_ONLY_FIELDS))
+        for field in ('sys_pw_type', 'bbs_pw', 'bbs_pw_type'):          # BBS login (review R18 S-a)
+            self.assertIn(field, LOCAL_ONLY_FIELDS)
