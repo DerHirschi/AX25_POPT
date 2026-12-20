@@ -628,7 +628,7 @@ class PortSetTab:
         if self.errors:
             return False
         self.port_setting.update(new_cfg)
-        if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form):
+        if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, port_cfg=self.port_setting):
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
         if tnc2emu:

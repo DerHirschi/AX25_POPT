@@ -174,6 +174,7 @@ class ExtProcessSpec:
                  restart_max: int = RESTART_MAX,
                  restart_window: float = RESTART_WINDOW,
                  stop_timeout: float = STOP_TIMEOUT,
+                 conf_key: str = '',
                  ):
         if not name or not isinstance(name, str):
             raise ValueError("ExtProcessSpec: name missing")
@@ -189,6 +190,7 @@ class ExtProcessSpec:
         self.autostart     = bool(autostart)
         self.restart       = bool(restart)
         self.env           = dict(env) if env else None
+        self.conf_key      = str(conf_key or '')   # e.g. digest of a generated conf: change = restart
         (self.restart_backoff, self.restart_max,
          self.restart_window, self.stop_timeout) = check_restart_params(restart_backoff, restart_max,
                                                                         restart_window, stop_timeout)
@@ -197,7 +199,7 @@ class ExtProcessSpec:
         """ Everything that matters for the running program (compare old/new config) """
         return (self.name, tuple(self.argv), self.profile, self.cwd, self.ready_host, self.ready_port,
                 self.ready_timeout, self.autostart, self.restart, tuple(sorted((self.env or {}).items())),
-                self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout)
+                self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout, self.conf_key)
 
 
 class ExtProcessInstance:
