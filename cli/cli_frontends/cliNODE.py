@@ -2,7 +2,7 @@ from cfg.constant import CLI_TYP_NODE
 from cli.cli_commands.cli_cmd_ip import CliCmdIp
 from cli.cli_commands.cli_cmd_routing import CliCmdRouting
 from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
-from cli.cli_main.cliMain import DefaultCLI
+from cli.cli_main.cliMain import DefaultCLI, GUEST_NO_RADIO_TEXT
 
 
 class NodeCLI(DefaultCLI):
@@ -40,6 +40,8 @@ class NodeCLI(DefaultCLI):
             ret = self._connect_local()
             if ret is not None:
                 return ret
+            if self.is_unproven_guest():
+                return GUEST_NO_RADIO_TEXT      # no L4 circuit / routed connect either (CLI-55 (A))
             ret = self._routing_cmds.connect_routed(self._parameter)
             if ret:
                 return ret

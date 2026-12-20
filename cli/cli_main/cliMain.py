@@ -74,7 +74,8 @@ def _norm_call(call) -> str:
     return call[:-2] if call.endswith('-0') else call
 
 
-BLOCKED_TEXT = '\r # No access\r'     # L12: blocked station, before the disconnect
+BLOCKED_TEXT = '\r # No access\r'
+GUEST_NO_RADIO_TEXT = '\r # Guest: only local stations\r'   # CLI-55 (A): telnet guest, no C over a port     # L12: blocked station, before the disconnect
 
 
 class DefaultCLI(object):
@@ -886,6 +887,8 @@ class DefaultCLI(object):
             ret = self._connect_local()
             if ret is not None:
                 return ret
+        if self.is_unproven_guest():
+            return GUEST_NO_RADIO_TEXT
         self._decode_param()
         if not self._parameter:
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
@@ -1033,6 +1036,24 @@ class DefaultCLI(object):
                 return ret
             self._parameter = params
         return None
+
+    def is_unproven_guest(self) -> bool:
+        """ Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never a connect over a port, it
+            would send on air under the claimed call. Local stations (local_link) stay allowed.
+            TelnetPort sets conn.fixed_rights_level; a port that knows guests (is_guest_user) but
+            cannot answer counts as guest. Radio guests (N54) are not affected. """
+        conn = self._connection
+        level = getattr(conn, 'fixed_rights_level', '')
+        if isinstance(level, str) and level:
+            return True
+        check = getattr(getattr(conn, 'own_port', None), 'is_guest_user', None)
+        if not callable(check):
+            return False
+        try:
+            return check(conn) is True
+        except Exception as ex:
+            logger.error(f'{self._logTag}guest check failed: {ex}')
+            return True
 
     def is_blocked_incoming(self) -> bool:
         """ L12 (DEV-Rechte): an incoming connection of a blocked station (global block list or
