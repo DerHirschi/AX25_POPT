@@ -64,7 +64,7 @@ $ ./venv/bin/python -m pip install -r requirements.txt
 ```
 **Sound and speech:** PoPT plays sounds itself (Linux: `pw-play`, `paplay` or `aplay`; one of them is almost
 always there, otherwise install `alsa-utils`; MP3 also with `mpg123`, `ffplay` or `mpv`). Without a sound device
-PoPT stays silent and only notes it in the log. Speech output uses the local system voice, on Linux
+PoPT stays silent and only notes it in the log; without GUI (`--nogui`) PoPT does not load sound at all. Speech output uses the local system voice, on Linux
 `espeak-ng` (`sudo apt-get install espeak-ng`). The Google voice (online, sends the text to Google) is optional:
 `./venv/bin/python -m pip install gTTS` and set it in the config (`gui_cfg_sprech_engine = 'gtts'`).
 Further optional packages (MySQL, Meshtastic, …) are listed at the end of `requirements.txt`.
@@ -124,7 +124,8 @@ checks the download against a fixed checksum.
 - TNC-EMU-TCP-CLIENT (Pseudo TNC-Emulator Device to connect e.g. Amiberry (AMIGA-Emulator) (AmigaTNC))
 - TNC2-EMU (PoPT acts as a TNC2 with TheFirmware 2.7: WA8DED host mode, TF terminal mode, KISS; over TCP, PTY or serial)
 - DIREWOLF (KISS via TCP, PoPT starts and watches Dire Wolf itself)
-- MESHTASTIC / MESHCORE (AX.25 UI frames over a LoRa mesh; Meshtastic needs the optional package `meshtastic`)
+- MESHTASTIC / MESHCORE (AX.25 UI frames over a LoRa mesh; Meshtastic needs the optional package `meshtastic`;
+  mesh chat window and console command MESH)
 - TELNET (access to the node console over TCP/Telnet)
 - Multiport TNC (via KISS Devices)
 
@@ -135,8 +136,9 @@ checks the download against a fixed checksum.
   - Weather stations window with graphs, weather statistics
   - Beacon Tracer
   - Private Message System / Short Message System
-  - APRS Monitor
-  - APRS Decoder for Monitor
+  - APRS Monitor with filter bar, packet details (path hop by hop, IGate/digi decision) and analysis
+    (packets per minute, types, loudest stations, dupes, parser errors)
+  - APRS Decoder for Monitor, overlay symbols
   - I-Gate
   - Digipeater (WIDE/TRACE)
 - Port group, formerly Dual Port (two TNC's on the same frequency, e.g. a SDR on a different antenna; only one
@@ -160,7 +162,8 @@ checks the download against a fixed checksum.
     - Optional env-var replacement (e.g.: $uptime) 
 - UserDB
   - Priv Tool for Baycom login procedure
-- Comprehensive statistics for data traffic and AX-25network/BBS-network structures
+- Comprehensive statistics for data traffic and AX-25network/BBS-network structures; statistics window with
+  ports, routing, MCast, APRS, sensors and security (incl. audit of admin actions)
 - Security: IP bans, call block list, event log and system schema (Tools > Security)
 - NetRom decoder
 - Routing (NET/ROM, INP, FlexNet), IP over NET/ROM, Node/Digi Functions

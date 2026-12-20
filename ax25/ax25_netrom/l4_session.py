@@ -543,6 +543,12 @@ class NetRomL4Session:
                 self.cli.cli_conn_cleanup()
             except Exception:
                 pass
+        prp_close = getattr(getattr(self, '_prp_remote', None), 'close', None)
+        if callable(prp_close):
+            try:
+                prp_close()     # PRP log stream leaves the log hub (F3); _DummyPRP has none
+            except Exception as ex:
+                logger.error(f'NetRomL4Session: PRP close failed: {ex}', exc_info=True)
 
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()

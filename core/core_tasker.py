@@ -105,7 +105,6 @@ class PoPTCoreTasker:
     def _prio_task(self):
         """ 0.1 Sec (Mainloop Speed) """
         self._add_task_to_q(self._bbs().tasker)           # bbs.tasker-q
-        self._add_task_to_q(self._gpio_tasker_q)          # tasker-q
         self._add_task_to_q(self._sound().sound_tasker)   # tasker-q (Threads)
 
     def _05sec_task(self):
@@ -229,14 +228,10 @@ class PoPTCoreTasker:
         gpio = self._gpio()
         if hasattr(gpio, 'gpio_tasker'):
             gpio.gpio_tasker()
-            return
-        return
-
-    def _gpio_tasker_q(self):
-        gpio = self._gpio()
-        if hasattr(gpio, 'gpio_tasker_q'):
-            return gpio.gpio_tasker_q()
-        return False
+        # rule core (DEV-Automation S4c): after a GPIO reinit, so it sees the new configuration
+        automation = getattr(self._popt_handler, 'get_automation', lambda: None)()
+        if hasattr(automation, 'tick'):
+            automation.tick()
     ##############################################################
     def _converse_task(self):
         """ Converse: PING/timeouts and dialing of host links (DEV-Converse) """

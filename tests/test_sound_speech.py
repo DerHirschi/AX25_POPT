@@ -39,7 +39,7 @@ class TestLocalSpeech(unittest.TestCase):
     def _which(self, *available):
         return lambda prog: f'/bin/{prog}' if prog in available else None
 
-    def _speak(self, platform, available, text='Hallo DL1ABC', lang='de'):
+    def _speak(self, platform, available, text='Hallo MD1ABC', lang='de'):
         sp = LocalSpeech(platform=platform)
         with mock.patch.object(speech_mod.shutil, 'which', self._which(*available)), \
                 mock.patch.object(speech_mod.subprocess, 'Popen', self._popen):
@@ -63,7 +63,7 @@ class TestLocalSpeech(unittest.TestCase):
         self._speak('win32', ('powershell',))
         self.assertEqual(self.procs[1].argv[0], '/bin/powershell')
         self.assertIn('System.Speech', self.procs[1].argv[-1])
-        self.assertEqual(self.procs[1].stdin.data, b'Hallo DL1ABC')
+        self.assertEqual(self.procs[1].stdin.data, b'Hallo MD1ABC')
 
     def test_text_cleaned_and_capped(self):
         self._speak('linux', ('espeak-ng',), text='a\r\nb\t' + 'x' * 900, lang='d;e')
