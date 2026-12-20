@@ -44,6 +44,17 @@ def _log_start():
     logger.info(f"PoPT {VER}: starting ({os_name})")
 
 
+def _first_start_wizard():
+    """ New first start wizard; if it fails to open, the old one keeps PoPT usable. """
+    try:
+        from gui.wizard.first_start_app import run_first_start
+        run_first_start()
+    except Exception as ex:
+        logger.error(f"First start wizard failed ({ex!r}), using the old setup window", exc_info=True)
+        from setup_wizard.wguiSetup_app import SetupWizardAPP
+        SetupWizardAPP()
+
+
 def main(argv=None, nogui=None):
     """ Returns the exit code """
     args = parse_args(argv, nogui_default=nogui)
@@ -59,9 +70,8 @@ def main(argv=None, nogui=None):
     if gui:
         if need_setup:
             # ========================================
-            # SetupWizard
-            from setup_wizard.wguiSetup_app import SetupWizardAPP
-            SetupWizardAPP()
+            # First start wizard (DEV-Wizard W1). Cancel saves nothing, it is asked again next start.
+            _first_start_wizard()
     elif need_setup or args.setup:
         from core.console_setup import run_console_setup
         if not run_console_setup(args):

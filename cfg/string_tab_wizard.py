@@ -151,6 +151,8 @@ _DE_EN_NL = {
     'wz_res_port': ('Port {} „{}“ angelegt – er startet mit PoPT', 'Port {} "{}" created – it starts with PoPT',
                     'Poort {} "{}" aangemaakt – hij start met PoPT'),
     'wz_res_port_fail': ('Port {} nicht angelegt', 'Port {} not created', 'Poort {} niet aangemaakt'),
+    'wz_res_backup': ('Sicherung der bisherigen Einstellungen: {}', 'Backup of the previous settings: {}',
+                      'Back-up van de vorige instellingen: {}'),
     'wz_res_no_port_id': ('Kein freier Port-Platz', 'No free port slot', 'Geen vrije poortplaats'),
     'wz_done_next': ('Tipp: Weitere Ports, Baken und APRS findest du unter Einstellungen.',
                      'Tip: more ports, beacons and APRS are in the settings.',

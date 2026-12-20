@@ -194,10 +194,21 @@ def plan(state: dict) -> list:
     return changes
 
 
+def _backup_if_config() -> str:
+    """ Copy of an existing config (setup run again after a cancel or with old data), else ''. """
+    import os
+    from cfg.constant import CFG_data_path, CFG_MAIN_data_file
+    if not os.path.isfile(os.path.join(CFG_data_path, CFG_MAIN_data_file)):
+        return ''
+    from cfg.cfg_backup import make_backup
+    return make_backup(tag='wizard')
+
+
 def apply(state: dict, ctx=None) -> list:
     """
     ctx: optional dict for tests: cfg (POPT_CFG), save_setup (console_setup.save_setup),
-    new_port_cfg (getNew_port_cfg). Order: port into the config and its port file, then save_setup(),
+    new_port_cfg (getNew_port_cfg), backup (fnc() -> backup dir or '', None = no backup).
+    A backup of an existing config is made first (cfg/cfg_backup.py, DEV-Config CONFIG>PLAN-WIZARD-1). Order: port into the config and its port file, then save_setup(),
     which writes the station, sets 'first setup done' and saves the main config file.
     """
     ctx = ctx or {}
@@ -212,6 +223,11 @@ def apply(state: dict, ctx=None) -> list:
         from cfg.default_config import getNew_port_cfg as new_port_cfg
 
     results = []
+    backup = ctx.get('backup', _backup_if_config)
+    if backup is not None:
+        where = backup()
+        if where:
+            results.append(ApplyResult(True, 'wz_res_backup', (where,)))
     theme = state.get('theme')
     if theme and hasattr(cfg, 'set_guiCFG_style_name'):
         cfg.set_guiCFG_style_name(str(theme))

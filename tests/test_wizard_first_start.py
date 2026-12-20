@@ -51,7 +51,8 @@ class _Saver:
 
 
 def _ctx(cfg=None, saver=None):
-    return dict(cfg=cfg or _FakeCfg(), save_setup=saver or _Saver(), new_port_cfg=lambda: {'parm_TXD': 400})
+    return dict(cfg=cfg or _FakeCfg(), save_setup=saver or _Saver(), new_port_cfg=lambda: {'parm_TXD': 400},
+                backup=None)
 
 
 def _walk(state):
@@ -220,6 +221,44 @@ class TestRealSave(unittest.TestCase):
             self.assertIn("finish True ['wz_res_station', 'wz_res_port']", out)
             out = self._py(REAL_READ, tmp)
             self.assertIn("read True AXIP ('0.0.0.0', 10093) ['MD1ABC'] True JO62QM 0", out)
+            self.assertFalse(os.path.isdir(os.path.join(tmp, 'data', 'backup')))     # nothing to back up
+            # second run on the existing config: backup first, the new port gets the next free id
+            out = self._py(REAL_SAVE, tmp, json.dumps(dict(state, way='later')))
+            self.assertIn("finish True ['wz_res_station', 'wz_res_backup']", out)
+            backups = os.listdir(os.path.join(tmp, 'data', 'backup'))
+            self.assertEqual(len(backups), 1)
+            self.assertIn('port0.popt', os.listdir(os.path.join(tmp, 'data', 'backup', backups[0])))
+
+
+FALLBACK = r'''
+import sys, types
+sys.path.insert(0, sys.argv[1])
+calls = []
+new = types.ModuleType('gui.wizard.first_start_app')
+def boom():
+    calls.append('new')
+    raise RuntimeError('no display')
+new.run_first_start = boom
+old = types.ModuleType('setup_wizard.wguiSetup_app')
+old.SetupWizardAPP = lambda: calls.append('old')
+sys.modules['gui.wizard.first_start_app'] = new
+sys.modules['setup_wizard.wguiSetup_app'] = old
+import PoPT
+PoPT._first_start_wizard()
+print('calls', calls)
+'''
+
+
+class TestStartHook(unittest.TestCase):
+    """ PoPT.py: a failing new wizard falls back to the old setup window (PoPT stays usable). """
+
+    def test_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            env = dict(os.environ, POPT_LOG_LEVEL='CRITICAL', PYTHONDONTWRITEBYTECODE='1')
+            res = subprocess.run([sys.executable, '-c', FALLBACK, REPO], cwd=tmp, capture_output=True, text=True,
+                                 timeout=120, env=env)
+            self.assertIn("calls ['new', 'old']", res.stdout, res.stderr[-2000:])
 
 
 if __name__ == '__main__':
