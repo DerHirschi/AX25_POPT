@@ -182,6 +182,8 @@ Fixes:
   bei Überlauf werden die ältesten Aktualisierungen verworfen (Warnung im Log, höchstens einmal pro Minute).
 - APRS: Zustandsabfrage aprs_state() für das Systemschema (APRS-IS-Verbindung, Pakete pro Minute,
   Baken, Digi, I-Gate je Richtung mit Zählern der letzten 10 Minuten).
+- APRS: aprs_state() zeigt geänderte Baken auch ohne Neuinitialisierung (spätestens nach 10 s);
+  ein Verbindungsabbruch beim Senden an APRS-IS kann keinen AttributeError in anderen Threads mehr auslösen.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.

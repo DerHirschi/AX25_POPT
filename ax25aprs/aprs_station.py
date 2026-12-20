@@ -9,7 +9,7 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
 from cfg.constant import APRS_MAX_BUFFER
-from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID
+from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from .aprs_digi import APRSDigiPeater
@@ -50,7 +50,8 @@ class APRSmain(object):
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
         self._tx_count          = RateCounter(max_window=60, bucket=5)
-        self._beacons_enabled   = self._count_enabled_beacons()
+        self._beacons_enabled   = 0
+        self._beacons_count_time = 0.0     # next recount; beacons can change without reinit
         """ Loop Control """
         self.loop_is_running            = False
         self._ais_closing               = False     # own close(): socket errors that follow are expected
@@ -82,7 +83,7 @@ class APRSmain(object):
 
     def reinit(self):
         self._port_handler.reinit_aprs_beacon_task()
-        self._beacons_enabled = self._count_enabled_beacons()
+        self._beacons_count_time = 0.0
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self.ais_loc     = ais_cfg.get('ais_loc', '')
         if not self.ais_loc:
@@ -247,18 +248,18 @@ class APRSmain(object):
 
     def ais_tx(self, ais_pack):
         """ Returns True if the line was handed to the APRS-IS connection """
-        if self._ais is not None:
-            if ais_pack:
-                try:
-                    self._ais.sendall(ais_pack)
-                except aprslib.ConnectionError:
-                    self.loop_is_running = False
-                    del self._ais
-                    self._ais = None
-                    return False
-                self._tx_count.add()
-                return True
-        return False
+        ais = self._ais     # one read: other threads may set it to None meanwhile
+        if ais is None or not ais_pack:
+            return False
+        try:
+            ais.sendall(ais_pack)
+        except aprslib.ConnectionError:
+            self.loop_is_running = False
+            # no 'del': a concurrent reader (aprs_state, ais_rx_task) must always find the attribute
+            self._ais = None
+            return False
+        self._tx_count.add()
+        return True
 
     def _ais_log_filter(self, record):
         """ Filter on the aprslib logger: drops its socket errors while we close the connection. """
@@ -541,12 +542,12 @@ class APRSmain(object):
         """
         if not self._ais_active:
             ais = 'off'
-        elif self._ais is not None and self.loop_is_running:
+        elif getattr(self, '_ais', None) is not None and self.loop_is_running:
             ais = 'up'
         else:
             ais = 'connecting'
         igate = self._i_gate.igate_state()
-        beacons = self._beacons_enabled
+        beacons = self._get_beacons_enabled()
         return MappingProxyType({
             'igate':           ais,
             'igate_active':    igate['active'],
@@ -563,6 +564,14 @@ class APRSmain(object):
             'rx_per_min':      self._rx_count.count(60),
             'tx_per_min':      self._tx_count.count(60),
         })
+
+    def _get_beacons_enabled(self) -> int:
+        """ Number of enabled beacons, recounted at most every APRS_STATE_BEACON_RECOUNT s """
+        now = time.time()
+        if now >= self._beacons_count_time:
+            self._beacons_enabled = self._count_enabled_beacons()
+            self._beacons_count_time = now + APRS_STATE_BEACON_RECOUNT
+        return self._beacons_enabled
 
     @staticmethod
     def _count_enabled_beacons() -> int:
