@@ -10,6 +10,7 @@ All transports have the same small interface, used from the port thread only:
     on_client               callback(connected: bool, peer: str) on every change of 'connected'
 """
 import os
+import re
 import select
 import socket
 import time
@@ -23,6 +24,42 @@ LOCAL_BINDS = ('127.0.0.1', '::1', 'localhost')
 SER_REOPEN = 5.0                # seconds between tries to reopen a lost serial device
 SER_POLL = 0.05                 # read timeout of the serial device (poll() waits at most this)
 TCP_DEFAULT_PORT = 10093
+
+# Browser attack (review R19f 4.3): a web page can POST to 127.0.0.1:<port>; in terminal mode ESC lines of
+# the body would run as TF commands. The emulator decides HTTP itself, without the 256 byte cut of
+# core/security/detect.py: request line "METHOD /..." (origin form), "METHOD *" or "METHOD http(s):..."
+# (absolute form). The bytes are held back until that is decided. Methods are case-sensitive as in HTTP.
+HTTP_METHODS = (b'GET', b'POST', b'HEAD', b'PUT', b'OPTIONS', b'CONNECT', b'DELETE', b'PATCH', b'PROPFIND',
+                b'TRACE')
+_HTTP_TARGETS = (b'/', b'*', b'http:', b'https:')
+# second line of defence: typical request header lines in the first bytes of a session
+HTTP_HEADER_RE = re.compile(rb'(?:^|[\r\n])[ \t]*(?:host|origin|user-agent|referer|sec-fetch-[a-z]+)[ \t]*:',
+                            re.IGNORECASE)
+HTTP_SCAN_LEN = 4096            # bytes at the start of a session searched for header lines
+
+
+def http_verdict(head: bytes):
+    """ Start of a TCP session -> True (HTTP request line), False (no HTTP), None (more bytes needed). """
+    head = bytes(head)
+    for method in HTTP_METHODS:
+        start = method + b' '
+        if not (head.startswith(start) or start.startswith(head)):
+            continue
+        rest = head[len(start):]
+        if len(head) <= len(start):
+            return None
+        target = rest[:6].lower()
+        for mark in _HTTP_TARGETS:
+            if target.startswith(mark):
+                return True
+            if mark.startswith(target):
+                return None
+        return False
+    return False
+
+
+def http_header_seen(data: bytes) -> bool:
+    return HTTP_HEADER_RE.search(bytes(data)) is not None
 
 
 class TransportError(Exception):
@@ -104,8 +141,12 @@ class TcpTransport(BaseTransport):
         self.probe = probe              # callable(head) -> expect | None; default 'any'
         self.server = None
         self.client = None
-        self._head = None
+        self._head = None               # bytes held back until the HTTP check is decided; None: decided
+        self._scan = None               # first HTTP_SCAN_LEN bytes of the session (header lines); None: done
+        self._scanned = 0
+        self._probe_head = None         # first SEC_HEAD_LEN bytes for core security (check_data)
         self.refused = 0
+        self.http_refused = 0
 
     @property
     def sec(self):
@@ -145,7 +186,8 @@ class TcpTransport(BaseTransport):
             self.sec.unregister_service(SEC_SERVICE, port_id=self.port_id)
 
     def _drop_client(self):
-        client, self.client, self._head = self.client, None, None
+        client, self.client = self.client, None
+        self._head = self._scan = self._probe_head = None
         if client is not None:
             try:
                 client.close()
@@ -178,6 +220,9 @@ class TcpTransport(BaseTransport):
             pass
         self.client = conn
         self._head = b''
+        self._scan = b''
+        self._scanned = 0
+        self._probe_head = b''
         self._set_client(True, ip)
 
     def poll(self, timeout: float = 0.0) -> bytes:
@@ -209,17 +254,53 @@ class TcpTransport(BaseTransport):
         if data:
             self.rx_bytes += len(data)
             self.sec.count(SEC_SERVICE, self.peer, rx=len(data), port_id=self.port_id)
-            if not self._check_head(data):
+            data = self._check_http(data)
+            if data and not self._check_head(data):
                 return b''
         return data
 
+    def _http_refuse(self, head: bytes, why: str):
+        self.http_refused += 1
+        logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: {why} from {self.peer}, closing')
+        try:
+            self.sec.report(SEC_SERVICE, self.peer, 'protocol_probe', self.port_id, probe='http',
+                            detail=f'HTTP request on the TNC2 emulator ({why})', head=bytes(head[:32]).hex())
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: TNC2-EMU tcp: security report: {ex!r}')
+        self._drop_client()
+
+    def _check_http(self, data: bytes) -> bytes:
+        """ Holds the first bytes back until the request line check is decided; looks for HTTP header
+        lines in the first HTTP_SCAN_LEN bytes. Returns the bytes for the session (b'' if held or closed). """
+        if self._head is not None:
+            self._head += data
+            verdict = http_verdict(self._head)
+            if verdict is None:
+                return b''
+            data, self._head = self._head, None
+            if verdict:
+                self._http_refuse(data, 'HTTP request line')
+                return b''
+        if self._scan is not None:
+            if self._scan == b'' and data[:1] and data[0] < 0x20 and data[:1] != b'\x1b':
+                self._scan = None           # hostmode / KISS (binary start): no header lines to look for
+            else:
+                window = self._scan + data[:HTTP_SCAN_LEN - self._scanned]
+                if http_header_seen(window):
+                    self._http_refuse(window, 'HTTP header line')
+                    return b''
+                self._scanned += len(data)
+                # the tail keeps a header line that is split over two reads
+                self._scan = None if self._scanned >= HTTP_SCAN_LEN else window[-64:]
+        return data
+
     def _check_head(self, data: bytes) -> bool:
-        if self._head is None:
+        if self._probe_head is None:
             return True
-        self._head += data
-        if len(self._head) < SEC_HEAD_LEN:
+        self._probe_head += data
+        if len(self._probe_head) < SEC_HEAD_LEN:
             return True
-        head, self._head = self._head, None
+        head, self._probe_head = self._probe_head, None
         expect = self.probe(head) if self.probe else 'any'
         if expect is None or self.sec.check_data(SEC_SERVICE, self.peer, head, expect, self.port_id):
             return True

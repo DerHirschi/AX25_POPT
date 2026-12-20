@@ -518,8 +518,28 @@ oder Ergänzungen gegenüber TF.
             Manche Blöcke sehen aus wie SOCKS (04 01 …, 05 01 00 …). Beginnt
             die Sitzung mit einer gültigen Kanalnummer (oder 0xFF), wird
             darum nicht geprüft. Im KISS-Modus gilt 'kiss', sonst 'any'.
+          - [PoPT] Schutz gegen Webseiten (Review R19f): Ein Browser kann per
+            POST an 127.0.0.1:<port> senden. Im Terminalmodus würden ESC-
+            Zeilen im Body als Befehle laufen. Darum prüft der Emulator
+            selbst, unabhängig von der Security-Erkennung und ohne deren
+            Grenze von 256 Bytes:
+            · Beginnt die Sitzung mit einer HTTP-Methode (GET, POST, HEAD,
+              PUT, OPTIONS, CONNECT, DELETE, PATCH, PROPFIND, TRACE; groß
+              geschrieben) und einem Ziel '/', '*' oder 'http(s):', wird
+              getrennt. Die ersten Bytes werden zurückgehalten, bis das
+              entschieden ist (höchstens bis 'METHODE https:').
+            · Enthält eine Zeile in den ersten 4096 Bytes einen typischen
+              Header (Host:, Origin:, User-Agent:, Referer:, Sec-Fetch-…:),
+              wird ebenfalls getrennt. Das gilt nicht, wenn die Sitzung binär
+              beginnt (Hostmode, KISS).
+            · Gemeldet wird an Security als 'protocol_probe' (probe 'http').
+              Die Trennung erfolgt immer, auch wenn die Regel nur warnt.
           - Ein Client, der 2 s lang nichts liest, wird getrennt.
           - Kein Login: Der Hostmode kennt keinen.
+          - [PoPT] Hinweis (Review R19f): 127.0.0.1 erreicht jeder Benutzer
+            dieses Rechners. Auf Rechnern mit mehreren Benutzern darum pty
+            nehmen (nur der PoPT-Benutzer, 0600). Die Porteinstellungen in
+            der GUI zeigen diesen Hinweis bei tcp.
   pty     - Linux/macOS: os.openpty(), Raw-Modus.
           - Der Slave-Name kommt ins Logbuch; optional wird ein Symlink
             pty_link angelegt (wird beim Beenden entfernt).

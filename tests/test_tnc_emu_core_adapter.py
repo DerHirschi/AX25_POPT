@@ -281,6 +281,34 @@ class TestIncoming(unittest.TestCase):
         binder.attach(conn)
         self.assertEqual(conn.l3_state_id, 0)
 
+    def test_attach_failed_before_step(self):
+        """ review R19f TNC-S2: the port could not bind; no channel for a link that does not exist """
+        binder = claim_incoming(RADIO, 'MD1ABC', 'MD2XYZ')
+        binder.attach_failed()
+        self.r.step()
+        self.assertEqual(self.r.cmd(1, 'G'), (1, 0, b''))
+        self.assertEqual(self.r.session.free_links(), 2)
+
+    def test_attach_failed_after_step(self):
+        binder = claim_incoming(RADIO, 'MD1ABC', 'MD2XYZ')
+        self.r.step()                                           # channel 1 given to the link
+        binder.attach_failed()
+        self.r.step()
+        self.assertEqual(self.r.cmd(1, 'G'), (1, 3, b'(1) LINK FAILURE with MD2XYZ'))
+        self.assertEqual(self.r.session.free_links(), 2)
+
+    def test_rx_queue_full_cuts_link(self):
+        """ review R19f TNC-S3: RX data that cannot be queued is not dropped silently """
+        from ax25.ax25_ports.tnc_emu import core_adapter as mod
+        binder, conn = self.incoming()
+        for _ in range(mod.RX_QUEUE_MAX):
+            self.r.adapter._events.put_nowait(('noop',))
+        conn.rx(b'lost')
+        self.assertTrue(binder.overflow)
+        self.assertEqual(conn.l3_state_id, 0)                   # cut
+        conn.rx(b'more')                                        # no second disconnect, no queue entry
+        self.assertTrue(self.r.adapter.put(('event', binder, 'disconnected', {})))   # room for events
+
     def test_event_errors_do_not_escape(self):
         binder, conn = self.incoming()
         self.r.adapter.put(('event', binder, 'connected', {}))

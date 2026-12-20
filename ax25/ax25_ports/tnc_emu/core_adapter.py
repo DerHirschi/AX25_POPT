@@ -29,6 +29,9 @@ from .tf_text import (
 
 TX_LIMIT = 8192                 # bytes per channel waiting to be sent or acknowledged (spec §7.3)
 EVENT_QUEUE_MAX = 10000
+# review R19f TNC-S3: RX data may use the queue only up to here; the rest stays free for link events,
+# so the session still learns that a link it could not follow was cut
+RX_QUEUE_MAX = EVENT_QUEUE_MAX - 500
 
 # event kinds of the AX25Conn hook
 K_CONNECTED = 'connected'
@@ -99,6 +102,7 @@ class ChannelBinder:
         self.channel = channel
         self.conn = None
         self.rejected = False           # the session gave the link no channel after all
+        self.overflow = False           # RX data lost (queue full): the link was cut (TNC-S3)
 
     def attach(self, conn) -> bool:
         """ Bind to the connection; an incoming connection is already up (its event came too early). """
@@ -116,8 +120,25 @@ class ChannelBinder:
             logger.error(f'TNC2-EMU: attach failed: {ex!r}')
             return False
 
+    def attach_failed(self):
+        """ The radio port could not bind the connection (review R19f TNC-S2): the claimed slot and
+        the queued 'incoming' must not leave a channel for a link that does not exist. """
+        self.rejected = True
+        self.adapter.put(('gone', self))
+
     def on_rx(self, conn, data):
-        self.adapter.put(('rx', self, bytes(data)))
+        """ L2 thread. L2 has acknowledged the data already: if it cannot be queued, the stream is
+        broken - cut the link and say so instead of dropping silently (review R19f TNC-S3). """
+        if self.overflow:
+            return
+        if self.adapter.put(('rx', self, bytes(data)), limit=RX_QUEUE_MAX):
+            return
+        self.overflow = True
+        logger.error(f'TNC2-EMU port {self.adapter.radio_port}: RX queue full, link {self.own_call} - {self.call} '
+                     f'cut (client does not read)')
+        LOG_BOOK.info(f'TNC2-EMU port {self.adapter.radio_port}: link {self.own_call} - {self.call} cut, '
+                      f'RX data could not be passed on')
+        PoptCoreAdapter._hard_disco(conn)
 
     def on_event(self, conn, kind, info=None):
         self.adapter.put(('event', self, str(kind), info))
@@ -152,11 +173,17 @@ class PoptCoreAdapter(CoreAdapter):
         return str(call).upper() in self.mycalls
 
     # ------------------------------------------------------------------ L2 thread side
-    def put(self, item):
+    def put(self, item, limit: int = 0) -> bool:
+        """ limit: refuse above this queue size (RX data, keeps room for link events). """
+        if limit and self._events.qsize() >= limit:
+            self.dropped_events += 1
+            return False
         try:
             self._events.put_nowait(item)
         except queue.Full:
             self.dropped_events += 1
+            return False
+        return True
 
     def claim_incoming(self, own_call: str, from_call: str, digis=()):
         with self._slot_lock:
@@ -196,6 +223,8 @@ class PoptCoreAdapter(CoreAdapter):
             return
         if what == 'incoming':
             binder = item[1]
+            if binder.rejected:
+                return                  # attach failed before the session saw the link (TNC-S2)
             channel = session.incoming_connect(binder.own_call, binder.call, binder.digis)
             if not channel:
                 binder.rejected = True
@@ -210,6 +239,11 @@ class PoptCoreAdapter(CoreAdapter):
             return                      # channel already given up (D after link down, QRES)
         if what == 'rx':
             session.on_rx_data(channel, item[2])
+            return
+        if what == 'gone':
+            session.on_link_event(channel, EV_FAILURE, binder.call, binder.digis, b'')
+            self.binders.pop(channel, None)
+            binder.channel = 0
             return
         if what == 'event':
             _, _, kind, info = item

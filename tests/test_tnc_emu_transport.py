@@ -9,7 +9,7 @@ import unittest
 
 from ax25.ax25_ports.tnc_emu.transport import (
     TcpTransport, PtyTransport, SerialTransport, TransportError, make_transport, parse_ser_format,
-    probe_expect, whitelist_active,
+    probe_expect, whitelist_active, http_verdict, http_header_seen,
 )
 
 
@@ -54,6 +54,9 @@ class FakeSecurity:
 
     def count(self, *args, **kwargs):
         pass
+
+    def report(self, service, ip, kind, port_id=-1, **detail):
+        self.calls.append(('report', kind, detail.get('probe')))
 
 
 def poll_until(transport, cond, limit=2.0):
@@ -150,7 +153,7 @@ class TestTcp(unittest.TestCase):
         self.sec._probe_ok = False
         c = self.client()
         poll_until(self.t, lambda d: self.t.connected)
-        c.sendall(b'GET / HTTP/1.1\r\n\r\n')
+        c.sendall(b'SSH-2.0-OpenSSH_9.6\r\n')
         poll_until(self.t, lambda d: not self.t.connected)
         self.assertFalse(self.t.connected)
         self.assertEqual(self.sec.calls[-1][2], 'any')
@@ -162,6 +165,68 @@ class TestTcp(unittest.TestCase):
         poll_until(self.t, lambda d: self.t.connected)
         c.sendall(b'\x05\x01\x00G\x00\x01\x00G')
         self.assertEqual(len(poll_until(self.t, lambda d: len(d) >= 8)), 8)
+        self.assertTrue(self.t.connected)
+
+    def _http_closed(self, chunks):
+        c = self.client()
+        poll_until(self.t, lambda d: self.t.connected)
+        got = b''
+        for chunk in chunks:
+            c.sendall(chunk)
+            got += poll_until(self.t, lambda d: not self.t.connected, 0.2)
+        got += poll_until(self.t, lambda d: not self.t.connected)
+        return got
+
+    def test_browser_post_long_path_closes(self):
+        """ review R19f 4.3: path > 256 bytes, ESC lines in the body; nothing reaches the session """
+        request = (b'POST /' + b'a' * 300 + b' HTTP/1.1\r\nHost: 127.0.0.1:10093\r\nOrigin: null\r\n'
+                   b'Content-Type: text/plain\r\nContent-Length: 40\r\n\r\n'
+                   b'\r\x1bI MD1ABC\r\x1bS1\r\x1bC MD9XYZ\rhello\r')
+        got = self._http_closed([request])
+        self.assertEqual(got, b'')
+        self.assertFalse(self.t.connected)
+        self.assertEqual(self.t.http_refused, 1)
+        self.assertIn(('report', 'protocol_probe', 'http'), self.sec.calls)
+
+    def test_request_line_split_over_reads(self):
+        got = self._http_closed([b'P', b'OS', b'T ', b'/x'])
+        self.assertEqual(got, b'')
+        self.assertEqual(self.t.http_refused, 1)
+
+    def test_absolute_form_and_options(self):
+        self.assertTrue(http_verdict(b'GET http://127.0.0.1/ HTTP/1.1'))
+        self.assertTrue(http_verdict(b'OPTIONS * HTTP/1.1'))
+        self.assertIsNone(http_verdict(b'GET htt'))
+        self.assertIsNone(http_verdict(b'OPTI'))
+        self.assertFalse(http_verdict(b'GET file.txt'))         # TF terminal text, not a request line
+        self.assertFalse(http_verdict(b'get /x'))               # methods are case-sensitive
+        self.assertFalse(http_verdict(b'\x00\x01\x00G'))
+        self.assertFalse(http_verdict(b'\x1bI MD1ABC\r'))
+
+    def test_header_line_closes(self):
+        """ a request whose first line is not recognised still has its header lines """
+        got = self._http_closed([b'FOO /x HTTP/1.1\r\nUser-', b'Agent: Mozilla/5.0\r\n\r\n\x1bC MD9XYZ\r'])
+        self.assertNotIn(b'MD9XYZ', got)
+        self.assertFalse(self.t.connected)
+
+    def test_terminal_and_hostmode_pass(self):
+        c = self.client()
+        poll_until(self.t, lambda d: self.t.connected)
+        c.sendall(b'G')                                         # held: could become "GET /"
+        self.assertEqual(poll_until(self.t, lambda d: d, 0.2), b'')
+        c.sendall(b'ood morning\r\x1bI MD1ABC\r')
+        self.assertEqual(poll_until(self.t, lambda d: d.endswith(b'MD1ABC\r')),
+                         b'Good morning\r\x1bI MD1ABC\r')
+        self.assertTrue(self.t.connected)
+        self.assertTrue(http_header_seen(b'x\r\n origin : y'))
+        self.assertFalse(http_header_seen(b'Hostname MD1ABC'))
+        c.close()
+        poll_until(self.t, lambda d: not self.t.connected)
+        c = self.client()
+        poll_until(self.t, lambda d: self.t.connected)
+        block = b'\x01\x00\x0b\nHost: abc\r\n'                  # hostmode data, binary start: no scan
+        c.sendall(block)
+        self.assertEqual(poll_until(self.t, lambda d: len(d) >= len(block)), block)
         self.assertTrue(self.t.connected)
 
     def test_banned_client_dropped(self):
