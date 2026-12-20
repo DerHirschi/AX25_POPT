@@ -18,6 +18,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 from matplotlib.widgets import SpanSelector
 
+from cfg.logger_config import logger
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
@@ -177,6 +178,29 @@ class ChartPanel(ttk.Frame, _Themed):
         ptype = self.panel.get('type')
         result = self.result
         self._selector = None
+        try:
+            self._draw_type(ax, result, ptype)
+        except Exception as ex:             # odd data must never break the window (user crash 20.12.)
+            logger.warning(f'statistics window: panel {ptype} {self.panel.get("refs")} not drawn: {ex!r}')
+            self._tick_labels = None
+            self._selector = None
+            self.fig.clear()
+            ax = self.fig.add_subplot(111)
+            self._style(ax)
+            ax.set_title(self.title())
+            self._empty(ax, self._tr('stat_win_no_data'))
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', UserWarning)    # drawn before the panel has its size
+                self.fig.tight_layout()
+        except (ValueError, RuntimeError):
+            pass                                    # too small: keep the default layout
+        key, self._view_key = self._view_key, self._layout_key()
+        self.toolbar.reset(views if key == self._view_key else None)
+        self._toolbar_mode(self.toolbar.mode_name())
+        self.canvas.draw_idle()
+
+    def _draw_type(self, ax, result, ptype):
         if result is None:
             self._empty(ax, self._tr('stat_win_no_data'))
         elif ptype == 'pie':
@@ -189,16 +213,6 @@ class ChartPanel(ttk.Frame, _Themed):
             self._draw_time(ax, result, ptype)
         else:
             self._empty(ax, ptype or '?')
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter('ignore', UserWarning)    # drawn before the panel has its size
-                self.fig.tight_layout()
-        except (ValueError, RuntimeError):
-            pass                                    # too small: keep the default layout
-        key, self._view_key = self._view_key, self._layout_key()
-        self.toolbar.reset(views if key == self._view_key else None)
-        self._toolbar_mode(self.toolbar.mode_name())
-        self.canvas.draw_idle()
 
     # ---------------------------------------------------------------- time charts
     def _draw_time(self, ax, result, ptype):
@@ -208,7 +222,7 @@ class ChartPanel(ttk.Frame, _Themed):
         data = fmt.combine_by_metric(result, refs, kinds)
         self._buckets = list(result.buckets)
         n = len(self._buckets)
-        if not n or not any(v is not None for row in data.values() for v in row):
+        if not n or not any(fmt.is_finite(v) for row in data.values() for v in row):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
         xs = list(range(n))
@@ -221,8 +235,11 @@ class ChartPanel(ttk.Frame, _Themed):
         if ptype == 'stacked':
             ys = [[v or 0.0 for v in row] for row in conv]
             keep = [i for i, row in enumerate(ys) if any(row)]          # colours by shown series: no repeats
-            ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep],
-                         colors=[self.colors[j % len(self.colors)] for j in range(len(keep))], alpha=0.85)
+            if keep:
+                ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep],
+                             colors=[self.colors[j % len(self.colors)] for j in range(len(keep))], alpha=0.85)
+            else:                           # only zeros: a zero line (stackplot without series raises)
+                ax.plot(xs, [0.0] * n, color=self.colors[0], linewidth=0.8)
         elif ptype == 'bar' and len(refs) > 1:
             tot = [fmt.totals(row) for row in conv]
             ax.bar(range(len(refs)), tot, color=[self.colors[i % len(self.colors)] for i in range(len(refs))])
@@ -256,8 +273,9 @@ class ChartPanel(ttk.Frame, _Themed):
         idx = 0
         rows = {ref: fmt.by_entity(self.result, ref, self.entity_order) for ref in refs}
         band = sum(len(r) for r in rows.values()) <= BAND_MAX_LINES       # more lines: bands only clutter
-        conv = lambda row: [float('nan') if v is None else fmt.to_display(v, unit, self._unit_cfg)  # noqa: E731
-                            for v in row[:len(xs)]]
+        def conv(row):
+            out = [fmt.to_display(v, unit, self._unit_cfg) for v in row[:len(xs)]]
+            return [float('nan') if v is None else v for v in out]
         for ref_idx, ref in enumerate(refs):
             mname = self._tr(self._metrics.get(ref, {}).get('title_key', ref))
             style = METRIC_STYLES[ref_idx % len(METRIC_STYLES)]       # '--' stays for the comparison
@@ -389,12 +407,12 @@ class ChartPanel(ttk.Frame, _Themed):
         data = fmt.combine_by_metric(result, refs[:1], kinds, entity_id=entity).get(refs[0] if refs else '', [])
         if entity is not None:
             ax.set_title(f'{self.title()} – {self.entity_labels.get(entity, entity)}')
+        unit = self._unit()
+        data = [fmt.to_display(v, unit, self._unit_cfg) for v in data]
         if not any(v is not None for v in data):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
         mean = kinds.get(refs[0], 'counter') != 'counter'
-        unit = self._unit()
-        data = [None if v is None else fmt.to_display(v, unit, self._unit_cfg) for v in data]
         matrix = fmt.weekday_hour_matrix(result.buckets, data, mean=mean)
         self.matrix = matrix
         if ptype == 'profile':
@@ -430,12 +448,12 @@ class ChartPanel(ttk.Frame, _Themed):
         rows = [r for r in (table.rows or []) if len(r) > 1]
         if self.entity_order:
             rows = [r for r in rows if r[0] in self.entity_order] or rows
-        if not rows or not cols or not any(any(v for v in r[1:] if isinstance(v, (int, float))) for r in rows):
+        if not rows or not cols or not any(any(v for v in r[1:] if fmt.is_finite(v)) for r in rows):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
         width = 0.8 / len(rows)
         for i, row in enumerate(rows):
-            vals = [float(v) if isinstance(v, (int, float)) else 0.0 for v in row[1:1 + len(cols)]]
+            vals = [float(v) if fmt.is_finite(v) else 0.0 for v in row[1:1 + len(cols)]]
             ax.bar([c + (i - (len(rows) - 1) / 2) * width for c in range(len(vals))], vals, width=width,
                    color=self.colors[i % len(self.colors)], label=self.entity_labels.get(row[0], str(row[0])))
         ax.set_xticks(range(len(cols)))
@@ -448,7 +466,7 @@ class ChartPanel(ttk.Frame, _Themed):
 
     # ---------------------------------------------------------------- pie
     def _draw_pie(self, ax, table):
-        rows = [r for r in (table.rows or []) if len(r) > 1 and r[1]]
+        rows = [r for r in (table.rows or []) if len(r) > 1 and fmt.is_finite(r[1]) and r[1] > 0]   # wedges > 0
         if not rows:
             self._empty(ax, self._tr('stat_win_no_data'))
             return
