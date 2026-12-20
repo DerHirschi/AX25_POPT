@@ -418,6 +418,8 @@ class AX25Port(object):
         if self._block_incoming_conn:
             LOG_BOOK.info(f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
             return True
+        if self._routing_call_blocked(ax25_frame, 'DIGI', reject=False):
+            return True
         rest = [ca.call_str for ca in vias[index + 1:]]
         onward = [node_call] + list(route['digis'])
         if not last:
@@ -461,6 +463,8 @@ class AX25Port(object):
             return True
         if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
             return False
+        if self._routing_call_blocked(ax25_frame, 'Connection', reject=True):
+            return True
         uid = str(ax25_frame.addr_uid)
         try:
             conn = AX25Conn(ax25_frame, port=self, stat_cfg_fallback=node_call)
@@ -476,6 +480,34 @@ class AX25Port(object):
             conn.conn_disco()
             return True
         LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {node_call}")
+        return True
+
+    def _routing_call_blocked(self, ax25_frame, what: str, reject: bool) -> bool:
+        """ Routing digi and L2 -> NET/ROM bridge (review L9): no station CLI checks the caller there,
+        so the port block list (base call) and blocked stations (global block list, user DB) count
+        here. True = handled: ignored, or a DM when reject (block state 2 or a blocked station). """
+        call = ax25_frame.from_call.call
+        state = (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(call, 0)
+        if state in (1, 2):
+            self._report_call_blocked(ax25_frame, state)
+        else:
+            try:
+                from UserDB.rights_manager import is_blocked
+                blocked = is_blocked(ax25_frame.from_call.call_str)
+            except Exception as ex:
+                logger.error(self._logTag + f' Routing block check failed: {type(ex).__name__} {ex}', exc_info=True)
+                blocked = True          # fail closed: no routing for an unchecked caller
+            if not blocked:
+                return False
+            state = 2
+        if reject and state == 2:
+            LOG_BOOK.info(f"*** {what} rejected (Block List)! Port: {self.port_id}, Call: {call}")
+            self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+        else:
+            LOG_BOOK.info(f"*** {what} ignored (Block List)! Port: {self.port_id}, Call: {call}")
+        gui = self._popt_handler.get_gui()
+        if hasattr(gui, 'set_port_block_warning'):
+            gui.set_port_block_warning()
         return True
 
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
