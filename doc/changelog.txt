@@ -49,6 +49,16 @@ Neu:
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 Fixes:
+- PRP-Admin Konfiguration per Fernwartung: Eine Änderung wurde bisher nur gespeichert und wirkte meist erst
+  nach einem Neustart; bei MCast und MH-Alarmen ging sie sogar wieder verloren (das Programm schrieb beim
+  nächsten Autosave seinen alten Stand zurück). Jetzt übernimmt die Gegenstation die Änderung wie die lokalen
+  Einstellungen sofort (Baken, APRS, BBS, Converse, Routing, Security, GPIO, MCast, MH, RX-Echo, Log) und
+  meldet zurück, ob sie sofort wirkt, nur für neue Verbindungen gilt oder einen Neustart braucht. Das
+  Admin-Fenster zeigt das an. Ports und Portgruppen: vorerst "erst nach Neustart".
+  Außerdem: Ein Feld in einer Liste (z. B. einer Bake) ersetzte die ganze Bake; "Zurücksetzen" der Baken
+  löschte alle Baken (geht nicht mehr); ganze Port-Abschnitte ließen sich nicht speichern; Programmzustand
+  und Laufzeitdaten (Erst-Einrichtung, Schema-Version, Statistiken) sind nicht mehr schreibbar; ungültige
+  Security- und MH-Werte werden abgelehnt, statt gespeichert zu werden.
 - PRP-Admin Reboot/Herunterfahren: Die Gegenstelle bekam immer "ok", auch wenn der Befehl gar nicht
   ausgeführt werden durfte (sudo fragte nach einem Passwort und hing oder scheiterte still). Jetzt wird
   vorher geprüft, ob reboot bzw. poweroff ohne Passwort erlaubt ist (sudo -n -l). Wenn nicht, kommt eine

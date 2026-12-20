@@ -10,6 +10,7 @@ from cfg.constant import CFG_data_path, CFG_usertxt_path
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from .prpAdminMod_Base import PRPAdminModuleBase
+from .. import cfg_apply
 
 logger = PRP_ADMIN_LOG
 
@@ -20,17 +21,15 @@ _LARGE_NON_CFG_KEYS = frozenset({
     'bbs_fwd_statistics',
     'aprs_node_tab',
     'netplan',
-    'MH_cfg',
 })
 
-# Keys that are safe to reset to default (runtime data, not user config)
+# Keys that are safe to reset to default (runtime data, not user config). P2: 'beacon_tasks' is
+# config (a remote reset deleted every beacon) and 'MH_cfg' never matched the key 'mh_cfg'.
 _RESETTABLE_KEYS = frozenset({
     'conn_history',
     'bbs_fwd_statistics',
     'aprs_node_tab',
     'netplan',
-    'beacon_tasks',
-    'MH_cfg',
 })
 
 # P-M1: never writable by remote admin (local settings / console only): enabling RUN_COMMAND
@@ -220,23 +219,6 @@ def _nested_get(d, path):
     return d
 
 
-def _nested_set(d, path, value):
-    parts = path.split('.')
-    for part in parts[:-1]:
-        try:
-            key = int(part) if part.lstrip('-').isdigit() else part
-        except (ValueError, AttributeError):
-            key = part
-        if key not in d or not isinstance(d[key], dict):
-            d[key] = {}
-        d = d[key]
-    last = parts[-1]
-    try:
-        last = int(last) if last.lstrip('-').isdigit() else last
-    except (ValueError, AttributeError):
-        pass
-    d[last] = value
-
 
 def _valid_call(call) -> bool:
     """ R17b P3-S1: station calls become folder and file names: only real AX.25 calls """
@@ -332,45 +314,77 @@ class AdminConfigModule(PRPAdminModuleBase):
                 if reason:
                     logger.warning(f"AdminConfig: SET {key} refused: {reason}")
                     return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
-                value = _cfg_decode(req.get('value'))
-                reason = local_only_reason(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
-                if reason:
-                    logger.warning(f"AdminConfig: SET {key} refused: {reason}")
-                    return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
-                top_key = key.split('.')[0]
-                current = POPT_CFG.get_CFG_by_key(top_key)
-                if '.' in key and current is not None:
-                    current = _nested_get(current, '.'.join(key.split('.')[1:]))
-                value = unmask_secrets(value, current, key.split('.')[-1])
-                if key == 'prp_cfg':
-                    if not isinstance(value, dict):
-                        return json.dumps({"status": "error", "reason": "'prp_cfg' expects an object"}).encode('utf-8')
-                    value = keep_local_prp_values(value, POPT_CFG.get_CFG_by_key('prp_cfg'))
-                if top_key == 'stat_cfgs':
-                    # Station configs live in their own files (data/userdata/<CALL>/stat<CALL>.popt);
-                    # save_MAIN_CFG_to_file() does not write them, so every change goes through
-                    # POPT_CFG.set_stat_CFG_fm_conf() (memory + station file).
-                    return self._set_stat_cfg(key, value)
-                if '.' in key:
-                    parts = key.split('.')
-                    full_section = POPT_CFG.get_CFG_by_key(top_key)
-                    if full_section is None:
-                        return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
-                    _nested_set(full_section, '.'.join(parts[1:]), value)
-                    POPT_CFG.set_CFG_by_key(top_key, full_section)
-                else:
-                    POPT_CFG.set_CFG_by_key(key, value)
-                POPT_CFG.save_MAIN_CFG_to_file()
-                if top_key == 'port_cfgs':
-                    # port configs live in data/port<N>.popt, not in the main config file
-                    POPT_CFG.save_PORT_CFG_to_file()
-                return json.dumps({"status": "ok"}).encode('utf-8')
+                return self._handle_set(key, _cfg_decode(req.get('value')))
 
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"AdminConfig: Fehler: {e}")
             return json.dumps({"status": "error", "reason": str(e)}).encode('utf-8')
 
         return json.dumps({"status": "error", "reason": "invalid_op"}).encode('utf-8')
+
+    def _core(self):
+        return getattr(self._prp_root, 'port_handler', None)
+
+    def _handle_set(self, key: str, value) -> bytes:
+        reason = local_only_reason(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
+        if reason:
+            logger.warning(f"AdminConfig: SET {key} refused: {reason}")
+            return self._error(reason)
+        return self._handle_set_checked(key, value)
+
+    def _handle_set_checked(self, key: str, value) -> bytes:
+        """ P2: copy of the section -> change -> own setter -> save -> apply hook; the answer says
+        whether the change is live or needs a restart (prp/prp_admin/cfg_apply.py) """
+        parts = key.split('.')
+        top_key = parts[0]
+        reason = cfg_apply.refused_reason(top_key)
+        if reason:
+            logger.warning(f"AdminConfig: SET {key} refused: {reason}")
+            return self._error(reason)
+        current = POPT_CFG.get_CFG_by_key(top_key)
+        if current is None:
+            return self._error(f"key '{top_key}' nicht gefunden")
+        target = _nested_get(current, '.'.join(parts[1:])) if len(parts) > 1 else current
+        value = unmask_secrets(value, target, parts[-1])
+        if key == 'prp_cfg':
+            if not isinstance(value, dict):
+                return self._error("'prp_cfg' expects an object")
+            value = keep_local_prp_values(value, current)
+        if top_key == 'stat_cfgs':
+            # Station configs live in their own files (data/userdata/<CALL>/stat<CALL>.popt);
+            # save_MAIN_CFG_to_file() does not write them, so every change goes through
+            # POPT_CFG.set_stat_CFG_fm_conf() (memory + station file).
+            res = json.loads(self._set_stat_cfg(key, value))
+            if res.get('status') == 'ok':
+                res['apply'], res['note'] = cfg_apply.apply_section(self._core(), top_key, POPT_CFG)
+            return json.dumps(res).encode('utf-8')
+        # never change the live object: other threads read it
+        section = copy.deepcopy(current)
+        if len(parts) > 1:
+            try:
+                section = cfg_apply.set_path(section, parts[1:], value)
+            except (KeyError, ValueError, IndexError) as e:
+                return self._error(f"pfad '{key}': {e}")
+        else:
+            section = cfg_apply.restore_int_keys(value, current)
+        if type(section) is not type(current) and not (isinstance(section, dict) and isinstance(current, dict)):
+            return self._error(f"'{top_key}' expects {type(current).__name__}")
+        section = cfg_apply.keep_runtime_subkeys(top_key, section, current)
+        error = cfg_apply.check_section(self._core(), top_key, section)
+        if error:
+            logger.warning(f"AdminConfig: SET {key} refused: {error}")
+            return self._error(error)
+        cfg_apply.write_section(POPT_CFG, top_key, section)
+        POPT_CFG.save_MAIN_CFG_to_file()
+        if top_key == 'port_cfgs':
+            # port configs live in data/port<N>.popt, not in the main config file
+            POPT_CFG.save_PORT_CFG_to_file()
+        apply, note = cfg_apply.apply_section(self._core(), top_key, POPT_CFG)
+        logger.info(f"AdminConfig: SET {key} stored, apply: {apply}{(' (' + note + ')') if note else ''}")
+        resp = {"status": "ok", "apply": apply}
+        if note:
+            resp['note'] = note
+        return json.dumps(resp).encode('utf-8')
 
     _TEXT_FILE_KEYS = {
         'stat_parm_ctext': '.ctx',
@@ -426,7 +440,10 @@ class AdminConfigModule(PRPAdminModuleBase):
         stat_cfg = copy.deepcopy(POPT_CFG.get_stat_CFG_fm_call(call))
         if not stat_cfg:
             return self._error(f"Station '{call}' nicht gefunden")
-        _nested_set(stat_cfg, '.'.join(parts[2:]), value)
+        try:
+            stat_cfg = cfg_apply.set_path(stat_cfg, parts[2:], value)
+        except (KeyError, ValueError, IndexError) as e:
+            return self._error(f"pfad '{key}': {e}")
         if not POPT_CFG.set_stat_CFG_fm_conf(stat_cfg):
             return self._error(f"Station '{call}' nicht gespeichert")
         return json.dumps({"status": "ok"}).encode('utf-8')

@@ -243,6 +243,20 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   lesbar und nicht in der Liste (jeder Pfadteil, ohne Groß-/Kleinschreibung, auch
   Ziel eines Symlinks): userdb*, popt_cfg*, *.popt, *.key, *.pem, *.lock, *.bak,
   *backup*, *.tmp, security.
+  SET_CONFIG set (PRIO 17 P2): Antwort status ok mit "apply": "live" (wirkt sofort),
+  "new_connections" (gilt für neue Verbindungen), "restart" (wirkt nach Neustart der
+  Station), "gui_restart" (Teile erst nach Neustart der GUI), dazu optional "note"
+  (englischer Hinweis). Ältere Stationen senden kein "apply". Die Station ruft wie
+  die lokalen Einstellungen den Übernahme-Weg des Bereichs auf (Reinit/Reload), schreibt
+  über den Setter des Bereichs (Normalisierung) und ändert nie das laufende Objekt
+  direkt. Ein Pfad mit Zahl in einer Liste ändert nur dieses Element; ein Index
+  außerhalb ist ein Fehler. Ganze Abschnitte: Zahlenschlüssel (Ports, Kanäle, …) werden
+  wie lokal als Zahl gespeichert. Nie schreibbar: first_setup, cfg_schema, cli_rights
+  (Zustand) und Laufzeitdaten (conn_history, netplan, gui_pacman, gui_channel_vars,
+  aprs_node_tab, aprs_IGate_tab, bbs_fwd_statistics); Laufzeit-Unterschlüssel
+  (z. B. aprs_ais.aprs_msg_pool, mh_cfg.dx_alarm_hist) behalten den lokalen Wert.
+  Ungültige security- und mh_cfg-Werte werden abgelehnt (nichts gespeichert).
+  reset nur für conn_history, bbs_fwd_statistics, aprs_node_tab, netplan.
   GET_CONFIG maskiert Geheimnisse (Schlüssel wie *_pass, password, secret, token,
   api_key, *_pw, *_pwd; nicht leer) als "********". SET mit "********" an einer
   solchen Stelle behält den gespeicherten Wert.
