@@ -9,9 +9,8 @@ offenem Auftrag.
 """
 import os
 import time
+import unittest
 from types import SimpleNamespace
-
-import pytest
 
 import cli  # noqa: F401,E402  # Must be imported before UserDB/cfg to avoid circular imports.
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
@@ -19,20 +18,22 @@ from cli.cliStationIdent import get_station_id_obj
 from prp.prp_const import PRP_VER_ADM_SIG
 from tests.test_prp_netrom_l4 import _pair
 
-tk = pytest.importorskip('tkinter')
+try:
+    import tkinter as tk
+except ImportError:  # pragma: no cover
+    raise unittest.SkipTest('tkinter fehlt')
 
 SYSOP = '{PoPT-' + PRP_VER_ADM_SIG + '-4}'
 NODE = '{PoPTNode-' + PRP_VER_ADM_SIG + '-4}'
 
 
-@pytest.fixture
 def setup():
     if not os.environ.get('DISPLAY'):
-        pytest.skip('kein Display (xvfb-run benutzen)')
+        raise unittest.SkipTest('kein Display (xvfb-run benutzen)')
     try:
         root = tk.Tk()
     except tk.TclError:
-        pytest.skip('Tk nicht verfügbar')
+        raise unittest.SkipTest('Tk nicht verfügbar')
     root.withdraw()
     from gui.prp.admin.admin_window import PRPAdminWindow
     eng, a, b = _pair()                       # a: Sysop (steuert), b: Node (wird gesteuert)
@@ -175,3 +176,9 @@ def test_full_admin_flow(setup):
         b.cron()
         client.poll()
         s.root.update()
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals(), fixtures={'setup': setup})

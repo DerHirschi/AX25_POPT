@@ -14,6 +14,10 @@ import time
 from core.statistics.provider import StatProvider
 from core.statistics.types import ColumnDef, Kpi, PanelDef, Snapshot, Table, TableDef, ViewDef
 
+# the server only knows NOW: a period that ended longer ago than this gets no data (not current values),
+# a comparison period therefore shows 'no data' instead of a false '= 0 %' (STATISTIK>MULTICAST-2 b)
+NOW_SLACK = 120.0
+
 
 class McastStatProvider(StatProvider):
     id = 'mcast'
@@ -25,6 +29,9 @@ class McastStatProvider(StatProvider):
         """ get_server() -> ax25Multicast or None """
         self._get_server = get_server
         self._clock = clock
+
+    def _covers_now(self, end) -> bool:
+        return end is None or float(end) >= self._clock() - NOW_SLACK
 
     def _server(self):
         server = self._get_server()
@@ -88,9 +95,9 @@ class McastStatProvider(StatProvider):
                 for r in sorted(self._rows(server.mcast_member_rows), key=lambda r: r['call'])]
         return Table('members', rows=rows[:max(0, int(limit))])
 
-    def table(self, table_id, start=0.0, end=0.0, entity_ids=None, limit=200):
+    def table(self, table_id, start=None, end=None, entity_ids=None, limit=200):
         server = self._server()
-        if server is None:
+        if server is None or not self._covers_now(end):
             return None
         if table_id == 'channels':
             return self._channel_table(server)
@@ -109,10 +116,10 @@ class McastStatProvider(StatProvider):
             Kpi('learned', 'stat_k_mcast_learned', float(snap.get('learned', 0)), 'count', cli_label='Learned'),
         ]
 
-    def kpis(self, start=0.0, end=0.0):
-        """ state NOW (the server keeps no history), independent of the period """
+    def kpis(self, start=None, end=None):
+        """ state NOW (the server keeps no history): only for a period that reaches up to now """
         server = self._server()
-        if server is None:
+        if server is None or not self._covers_now(end):
             return []
         snap = server.mcast_snapshot()
         return self._kpis(snap) if isinstance(snap, dict) else []
