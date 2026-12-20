@@ -25,17 +25,16 @@ class AdminUserDBSetTest(unittest.TestCase):
         out = mod.AdminUserDBModule._handle_set({'op': 'set', 'call': 'md1abc', 'data': data, 'merge': merge})
         return json.loads(out.decode('utf-8'))
 
-    def test_public_fields_and_rights(self):
-        res = self.set({'Name': 'Max', 'QTH': 'Musterstadt', 'NODE': ['MD1NOD'], 'rights': 'basic',
-                        'blocked': True, 'Connects': 3})
+    def test_public_fields_and_blocked(self):
+        res = self.set({'Name': 'Max', 'QTH': 'Musterstadt', 'NODE': ['MD1NOD'], 'blocked': True, 'Connects': 3})
         self.assertEqual(res['status'], 'ok')
-        self.assertEqual((self.entry.Name, self.entry.QTH, self.entry.NODE, self.entry.rights, self.entry.blocked,
-                          self.entry.Connects), ('Max', 'Musterstadt', ['MD1NOD'], 'basic', True, 3))
+        self.assertEqual((self.entry.Name, self.entry.QTH, self.entry.NODE, self.entry.blocked,
+                          self.entry.Connects), ('Max', 'Musterstadt', ['MD1NOD'], True, 3))
         self.db.save_data.assert_called_once()
 
     def test_secrets_and_identity_are_rejected_all_or_nothing(self):
-        for field in ('auth_password', 'telnet_pw_hash', 'telnet_access', 'sys_pw', 'prp_auto_login', 'call_str',
-                      'Call', 'SSID', 'AXIP', 'no_such_field'):
+        for field in ('rights', 'auth_password', 'telnet_pw_hash', 'telnet_access', 'sys_pw', 'prp_auto_login',
+                      'call_str', 'Call', 'SSID', 'AXIP', 'no_such_field'):
             res = self.set({'Name': 'Max', field: 'x'})
             self.assertEqual((res['status'], res['rejected']), ('error', [field]), field)
         self.assertEqual(self.entry.Name, '')               # nothing applied
@@ -45,15 +44,18 @@ class AdminUserDBSetTest(unittest.TestCase):
 
     def test_wrong_types_are_rejected(self):
         for field, value in (('Name', 5), ('blocked', 'yes'), ('Connects', True), ('Connects', '3'),
-                             ('NODE', 'MD1NOD'), ('NODE', [1]), ('rights', 5)):
+                             ('NODE', 'MD1NOD'), ('NODE', [1])):
             res = self.set({field: value})
             self.assertEqual(res['status'], 'error', (field, value))
 
-    def test_merge_of_custom_rights(self):
+    def test_rights_not_remotely_settable(self):
+        # R17 M1 / decision KOORDINATION>USERDB-11: no remote rights until the hashed PRP password (N43 f)
         self.entry.rights = {'no_login': ['QUIT'], 'with_login': []}
-        res = self.set({'rights': {'with_login': ['NODES']}}, merge=True)
-        self.assertEqual(res['status'], 'ok')
-        self.assertEqual(self.entry.rights, {'no_login': ['QUIT'], 'with_login': ['NODES']})
+        for data in ({'rights': 'admin'}, {'rights': None}, {'rights': {'with_login': ['all']}}):
+            res = self.set(data, merge=True)
+            self.assertEqual((res['status'], res['rejected']), ('error', ['rights']), data)
+        self.assertEqual(self.entry.rights, {'no_login': ['QUIT'], 'with_login': []})
+        self.db.save_data.assert_not_called()
 
     def test_data_must_be_a_dict(self):
         res = self.set(['Name'])

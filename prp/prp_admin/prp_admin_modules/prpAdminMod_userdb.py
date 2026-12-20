@@ -23,7 +23,7 @@ _SET_FIELDS = {
     'HTTP': _STR, 'Info': _STR, 'Encoding': _STR, 'Software': _STR, 'Alias': _STR, 'TYP': _STR,
     'QRG1': _STR, 'QRG2': _STR, 'QRG3': _STR, 'QRG4': _STR, 'QRG5': _STR,
     'NODE': _LIST, 'BBS': _LIST, 'Other': _LIST,
-    'rights': (str, dict, type(None)),
+    # 'rights': (str, dict, type(None)),   R17 P-M1: not remotely until N43 f (decision DEV-Koordination)
     'blocked': _BOOL, 'bbs_newUser': _BOOL,
     'Connects': _INT, 'Language': _INT,
 }
