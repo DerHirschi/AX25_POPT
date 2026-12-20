@@ -92,6 +92,12 @@ OPT-ID | Richtung TX (CMD)         | Richtung RX (RESP/ACK)      | Payload
   login_fail/login_ok-Meldungen); ohne aktives Sicherheitssystem intern im selben Muster
   (nach 5 Fehlversuchen 30 s, je weiterem doppelt, höchstens 900 s, nach 3600 s ohne
   Fehlversuch vergessen). Absagen vor der Challenge sind keine login_fail-Meldung.
+  R19: Die Wartezeit wird auch vor der Prüfung einer Antwort geprüft (eine früher
+  geholte Challenge wird dann nicht geprüft und nicht gezählt). Interner Rückfall je
+  Basis-Rufzeichen (alle SSIDs); bei voller Tabelle fallen nur Einträge ohne laufende
+  Wartezeit weg. Offene Challenges: je Verbindung eine (eine neue ersetzt die alte),
+  höchstens 4 je Basis-Rufzeichen und 10 je Basis-Rufzeichen pro 60 s, 1024 insgesamt;
+  darüber Login-NACK ohne Challenge. Offene Challenges werden nie verdrängt.
  25    | Logout                    | ACK Logout                 | leer
  26    | State Update              | ACK State Update           | Binäres State-Update (siehe 5.1) / b'OK' oder b'FAIL'
  27    | PRP-Admin                 | ACK/NACK                   | Admin-spezifisch

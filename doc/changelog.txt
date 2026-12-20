@@ -80,6 +80,8 @@ Fixes:
   Anmeldungen bremsen: nach 5 Fehlversuchen wartet das Rufzeichen 30 s, jeder weitere verdoppelt die
   Wartezeit bis 15 min. Es zählt die Login-Wartezeit des Sicherheitssystems (anzeigen/aufheben dort);
   ist es aus, gilt dieselbe Wartezeit intern. Eine erfolgreiche Anmeldung setzt sie zurück.
+  Die Wartezeit gilt für alle SSIDs eines Rufzeichens und auch für Antworten auf vorher geholte
+  Challenges; eine Flut von Anmeldeanfragen wird begrenzt.
 - PRP-Admin-Signatur: Eine angemeldete Station, die signieren kann (Version bei der Anmeldung) oder schon
   signiert hat, muss bis zur Abmeldung signieren. Eine später behauptete ältere Version schaltet die
   Signaturpflicht nicht mehr ab.
