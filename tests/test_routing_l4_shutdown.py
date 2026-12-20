@@ -85,6 +85,41 @@ class TestForce(ShutdownBase):
         self.assertEqual(self.a.l4_shutdown_force(0), 1)
         self.assertTrue(self.a.accept_l4('AAA', 'MD9USR'))           # port reinit: new circuits still ok
 
+    def test_force_tells_the_session_outside_the_routing_lock(self):
+        """Review R22a: on_netrom_disconnect (conn_cleanup, end_connection, CLI) never runs under
+        db.lock. The callback needs the lock from another thread, like the core thread would."""
+        session, _cir = self.open_circuit()
+        got = []
+
+        def needs_lock(reason=''):
+            def other_thread():
+                ok = self.a.db.lock.acquire(timeout=1.0)
+                got.append(ok)
+                if ok:
+                    self.a.db.lock.release()
+            t = threading.Thread(target=other_thread)
+            t.start()
+            t.join(2.0)
+            session.state = 'disc:' + reason
+
+        session.on_netrom_disconnect = needs_lock
+        self.assertEqual(self.a.l4_shutdown_force(), 1)
+        self.assertEqual(got, [True])
+        self.assertEqual(session.state, 'disc:aborted')
+        self.assertEqual(self.a.l4.active(), [])
+
+    def test_force_survives_a_failing_session(self):
+        session, _cir = self.open_circuit()
+
+        def broken(reason=''):
+            raise RuntimeError('session broken')
+
+        session.on_netrom_disconnect = broken
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertEqual(self.a.l4_shutdown_force(), 1)
+        self.assertIn('L4 session disconnect failed', logs.output[0])
+        self.assertEqual(self.a.l4.active(), [])
+
     def test_force_without_begin_blocks_new_circuits(self):
         """Time limit 0 (DEV-Core): force(None) comes without begin."""
         self.assertEqual(self.a.l4_shutdown_force(), 0)

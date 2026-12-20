@@ -1346,11 +1346,19 @@ class RoutingEngine:
         try:
             with read_lock(self.db, 'l4_shutdown_force', CLI_WAIT):
                 circuits = self._shutdown_scope(port_id)
-                for cir in circuits:
-                    self.l4.abort(cir)
+                sessions = [self.l4.abort(cir) for cir in circuits]
         except RoutingBusy:
             logger.warning('Routing: shutdown, db lock busy - L4 circuits not closed')
             return -1
+        # the sessions are told outside the routing lock: on_netrom_disconnect runs conn_cleanup,
+        # end_connection and the CLI, which may take other locks (no lock inversion, R22a)
+        for session in sessions:
+            if session is None:
+                continue
+            try:
+                session.on_netrom_disconnect('aborted')
+            except Exception as ex:
+                logger.error(f'Routing: shutdown, L4 session disconnect failed: {ex}', exc_info=True)
         if circuits:
             logger.info(f'Routing: shutdown, {len(circuits)} L4 circuit(s) closed without DISACK')
         return len(circuits)
