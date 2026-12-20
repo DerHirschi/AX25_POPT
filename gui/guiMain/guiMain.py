@@ -286,10 +286,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._side_pw.add(tabbedF_lower_frame, weight=1)
         # ================================================
         # tabbed Frame
-        self.BwPlot             = BwPlotFrame(self, self.main_win)
-        self.Pacman             = LiveConnPath(self, self.main_win)
-        self.tabbed_sideFrame   = SideTabbedFrame(self, tabbedF_upper_frame, path_frame=self.Pacman)
-        self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame, plot_frame=self.BwPlot)
+        # B11 (PRIO 30): both plot frames are children of their side notebook, not of the main window
+        self.tabbed_sideFrame   = SideTabbedFrame(self, tabbedF_upper_frame,
+                                                  path_frame=lambda nb: LiveConnPath(self, nb))
+        self.Pacman             = self.tabbed_sideFrame.side_plot
+        self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame,
+                                                  plot_frame=lambda nb: BwPlotFrame(self, nb))
+        self.BwPlot             = self.tabbed_sideFrame2.side_plot
 
         ######################################################################
         # GUI Utility Stuff

@@ -21,7 +21,7 @@ from core.shutdown_steps import ShutdownCoordinator
 from core.thread_manager import ThreadManager
 from poptGPIO.poptGPIO_main import poptGPIO_main
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
-from sound.popt_sound import SOUND
+from sound.null_sound import NullSound
 from sql_db.db_main import SQL_Database
 from core.db_nightjob import DbNightJob
 from UserDB.UserDBmain import USER_DB
@@ -37,6 +37,22 @@ from core.notify import create_notify, install as install_notify, uninstall as u
 from core.statistics.hub import StatisticsHub
 from automation.sensors import SensorManager, default_sources
 from cfg.constant import CFG_data_path
+
+
+def _load_sound(gui_app: bool):
+    """
+    Sound module for the core (PRIO 26, S3): the real one only with GUI, loaded late.
+    Without GUI, or when loading fails, a silent NullSound - the core never depends on it.
+    """
+    if not gui_app:
+        logger.info("PH: Sound off (no GUI)")
+        return NullSound()
+    try:
+        from sound.popt_sound import SOUND
+    except Exception:
+        logger.warning("PH: Sound module not loaded, sound off", exc_info=True)
+        return NullSound()
+    return SOUND
 
 # Monitor buffers are only drained by a consumer (GUI, remote monitor):
 # limit them, so the core runs without GUI for a long time (newest frames are kept)
@@ -97,7 +113,7 @@ class PoPTCore(object):
         self._mh            = MH(self)
         self._mh.set_DB(self._db)
         #######################################################
-        self._sound             = SOUND
+        self._sound             = _load_sound(self._gui_app)
         self._thread_manager    = ThreadManager(self)   # Thread GC
         self.port_manager       = PortManager(self)
         # Central API: before the ports, they report through it (sysmsg_to_gui)

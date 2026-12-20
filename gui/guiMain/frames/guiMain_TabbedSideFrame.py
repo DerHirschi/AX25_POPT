@@ -23,6 +23,9 @@ from sound.popt_sound import SOUND
 
 class SideTabbedFrame:
     def __init__(self, main_cl, frame, plot_frame=None, path_frame=None):
+        """ plot_frame / path_frame: a frame, or a factory fnc(notebook) -> frame (B11: the plot frame is a
+        child of this notebook, not of the main window); the frame is in self.side_plot """
+        self.side_plot          = None
         self._root_class        = main_cl
         self._toplevelMng       = main_cl.toplevel_manager
         self.style              = self._root_class.style
@@ -94,10 +97,11 @@ class SideTabbedFrame:
         self._tabControl.add(tab7_tracer,   text='Tracer')
         self._tabControl.add(tab_prp,       text=self._getTabStr('prp_settings'))
         if plot_frame:
-            self._tabControl.add(plot_frame, text='BW-Plot')
+            self.side_plot = self._side_frame(plot_frame)
+            self._tabControl.add(self.side_plot, text=self._getTabStr('stat_bw_tab'))     # B10 (was 'BW-Plot')
         elif path_frame:
-            # self._path_plot = LiveConnPath(self._tabControl)
-            self._tabControl.add(path_frame, text='Pacman')
+            self.side_plot = self._side_frame(path_frame)
+            self._tabControl.add(self.side_plot, text='Pacman')
         # Routing status (ROADMAP 6.4 / 6.5.4), last tab: the indices above stay unchanged
         tab_routing = ttk.Frame(self._tabControl)
         self._tabControl.add(tab_routing, text=self._getTabStr('rt_side_tab'))
@@ -1173,6 +1177,11 @@ class SideTabbedFrame:
             self._trace_tree.delete(i)
         for ret_ent in self._trace_tree_data:
             self._trace_tree.insert('', 'end', values=ret_ent)
+
+    def _side_frame(self, frame_or_factory):
+        if isinstance(frame_or_factory, tk.Misc):
+            return frame_or_factory
+        return frame_or_factory(self._tabControl)
 
     def on_ch_stat_change(self, event=None):
         try:
