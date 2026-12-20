@@ -116,6 +116,55 @@ class SplashWin(tk.Toplevel):
         super().destroy()
 
 
+class StartSplash:
+    """Start of the GUI (GUI-71): the main window is withdrawn while it is built (about 2-6 s, mostly icons);
+    this small window says what happens. Built before the main loop runs, so it is drawn with
+    update_idletasks() only (no events are processed during the init)."""
+
+    def __init__(self, main_win, version: str = ''):
+        self._win = None
+        self._step_var = None
+        try:
+            win = tk.Toplevel(main_win)
+            win.title(_tr('splash_start_title'))
+            win.resizable(False, False)
+            body = ttk.Frame(win, padding=16)
+            body.pack(fill='both', expand=True)
+            ttk.Label(body, text=_tr('splash_start_title'), font=(None, 12, 'bold')).pack(anchor='w')
+            if version:
+                ttk.Label(body, text=version).pack(anchor='w')
+            self._step_var = tk.StringVar(win, value='')
+            ttk.Label(body, textvariable=self._step_var, width=40).pack(anchor='w', pady=(10, 0))
+            win.update_idletasks()
+            x = max(0, (win.winfo_screenwidth() - win.winfo_reqwidth()) // 2)
+            y = max(0, (win.winfo_screenheight() - win.winfo_reqheight()) // 3)
+            win.geometry(f'+{x}+{y}')
+            self._win = win
+            self._draw()
+        except tk.TclError as ex:
+            logger.debug(f"Splash: start window failed: {ex!r}")
+
+    def _draw(self):
+        try:
+            self._win.update_idletasks()
+        except (tk.TclError, AttributeError):
+            pass
+
+    def step(self, text_key: str):
+        if self._win is None:
+            return
+        self._step_var.set(_tr(text_key))
+        self._draw()
+
+    def close(self):
+        if self._win is not None:
+            try:
+                self._win.destroy()
+            except tk.TclError:
+                pass
+            self._win = None
+
+
 class SplashController:
     """One per main window: listener on the shutdown coordinator, exit window, reinit windows."""
 

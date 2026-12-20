@@ -154,5 +154,17 @@ class TestSplashWindows(unittest.TestCase):
         self.root = tk.Tk()                                  # for tearDown
 
 
+    def test_start_window_without_event_loop(self):
+        self.root.withdraw()
+        start = self.mod.StartSplash(self.root, 'Version 9.9.9')
+        start.step('splash_start_icons')
+        self.assertTrue(start._win.winfo_ismapped())                 # drawn by update_idletasks only
+        self.assertEqual(start._step_var.get(), self.mod._tr('splash_start_icons'))
+        start.close()
+        start.close()                                                # twice is fine
+        start.step('splash_start_win')                               # after close: nothing happens
+        self.root.deiconify()
+
+
 if __name__ == '__main__':
     unittest.main()

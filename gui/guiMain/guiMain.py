@@ -16,7 +16,7 @@ from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
-from gui.guiSplash import SplashController
+from gui.guiSplash import SplashController, StartSplash
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -79,6 +79,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         logger.info(self._logTag + f'Using style_name: {self.style_name}')
         apply_theme_background(self.main_win)     # GUI-64: no light borders around the ttk widgets
+        # GUI-71: the main window shows up when it is complete; until then a small start window
+        self.main_win.withdraw()
+        self._start_splash = StartSplash(self.main_win, f'Version {VER}')
         #################################################################
         self.main_win.title(f"P.ython o.ther P.acket T.erminal {VER}")
         guiCfg = POPT_CFG.load_guiPARM_main()
@@ -108,7 +111,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._root_dir  = self._root_dir.replace('/', '//')
         ###############################
         # Icons
+        self._start_splash.step('splash_start_icons')
         self.guiIcon    = GuiIcons()
+        self._start_splash.step('splash_start_win')
         #####################
         # Buffer
         self.connect_history        = POPT_CFG.load_guiPARM_main().get('gui_parm_connect_history', {})
@@ -301,6 +306,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.monFrame.monitor_start_msg()
         ############################
         self.Pacman.update_plot_f_ch()
+        ##########################################
+        # GUI-71: built - show the main window again before anything measures it (geometry, pane positions)
+        self._start_splash.close()
+        self.main_win.deiconify()
+        self.main_win.update_idletasks()
         ##########################################
         # Menubar fix if app starts in fullscreen
         geom = self.main_win.winfo_geometry()
