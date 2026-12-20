@@ -37,19 +37,24 @@ class TestFwdSettings(unittest.TestCase):
         vars_ = self.win._bbs_vars['MD7BOX']
         self.assertEqual(vars_['sf_pw_type_var'].get(), 'OFF')
         self.assertFalse(vars_['fwd_in_l4_var'].get())
+        self.assertEqual(vars_['fwd_mode_var'].get(), 'AUTO')
 
     def test_saved(self):
         vars_ = self.win._bbs_vars['MD7BOX']
         vars_['sf_pw_type_var'].set('MD5')
         vars_['fwd_in_l4_var'].set(True)
+        vars_['fwd_mode_var'].set('W0RLI')
         self.win.save_config()
         self.assertEqual(self.saved['MD7BOX']['sf_pw_type'], 'MD5')
         self.assertTrue(self.saved['MD7BOX']['fwd_in_l4'])
+        self.assertEqual(self.saved['MD7BOX']['fwd_mode'], 'W0RLI')
 
     def test_unknown_value_is_off(self):
         self.win._bbs_vars['MD7BOX']['sf_pw_type_var'].set('MD2')
+        self.win._bbs_vars['MD7BOX']['fwd_mode_var'].set('BATCH')
         self.win.save_config()
         self.assertEqual(self.saved['MD7BOX']['sf_pw_type'], 'OFF')
+        self.assertEqual(self.saved['MD7BOX']['fwd_mode'], 'AUTO')
 
 
 if __name__ == '__main__':

@@ -1479,8 +1479,8 @@ class BBS:
                 dead = True
             if not dead:
                 continue
-            BBS_LOG.warning(self._logTag + f'Removing dead forward session {bbs_conn.get_dest_bbs_call()}')
             try:
+                BBS_LOG.warning(self._logTag + f'Removing dead forward session {bbs_conn.get_dest_bbs_call()}')
                 bbs_conn.abandon()
             except Exception as ex:
                 logger.error(self._logTag + f'abandon forward session: {ex!r}')
@@ -2125,6 +2125,11 @@ class BBS:
             BBS_LOG.error(log_tag + f"{e}")
             BBS_LOG.error(log_tag + f"  ret:  {ret}")
             return b'', ret_bids
+
+    def get_fwd_q_msg(self, bbs_call: str, bid: str) -> dict:
+        """ Copy of a queue entry without the mail bytes (W0RLI forward builds its SEND line from it) """
+        msg2fwd = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_q', {}).get(bid, {})
+        return {k: val for k, val in msg2fwd.items() if k not in ('comp_msg', 'text_msg')}
 
     def bbs_get_msg2fwd_by_BID(self, bbs_call: str, bid: str):
         msg2fwd = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_q', {}).get(bid, {})
