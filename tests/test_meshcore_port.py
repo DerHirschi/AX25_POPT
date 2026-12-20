@@ -112,7 +112,8 @@ class TestMeshCorePort(MeshCorePortCase):
         self.assertEqual(len(bufs), 1)
         conf = self.handler.update_monitor.call_args.kwargs['ax25frame_conf']
         self.assertEqual((conf['from_call_str'], conf['tx']), (PEER, False))
-        self.assertEqual(port.node_of_call(PEER), UNKNOWN_NODE)
+        self.assertEqual(port.node_of_call(PEER), '')      # no sender id: not learned (R18 S1)
+        self.assertEqual(port.call_of_node(UNKNOWN_NODE), '')
         self.fake.channel_data(codec.encode_ax25(frame_bytes()), channel=0)
         self.assertTrue(wait_for(lambda: port.link.status()['rx'] == 2))
         self.assertEqual(self.run_rx(wait=False), [])
@@ -131,6 +132,23 @@ class TestMeshCorePort(MeshCorePortCase):
         chunks = [text for _kind, _chan, text in self.fake.sent]
         self.assertTrue(all(len(c.encode()) <= mp.MAX_CHANNEL_TEXT - mp.MAX_NAME - 2 for c in chunks))
         self.assertEqual(''.join(chunks), 'a' * 300)
+
+    def test_anonymous_text_gets_no_callsign(self):
+        """ R18 S1: channel text without 'Name: ' must not inherit the call of the last datagram sender. """
+        log = MeshChatLog()
+        with unittest.mock.patch('ax25.ax25_ports.mesh.text_bridge.get_chat_log', return_value=log):
+            port = self.connected_port(dict(bridge_console=True))
+        self.handler.userDB.get_entry.side_effect = lambda call, add_new=False: object() if call == PEER else None
+        self.fake.channel_data(codec.encode_ax25(frame_bytes(info=b'CQ')))
+        self.assertEqual(len(self.run_rx()), 1)
+        self.fake.channel_text('x', 'y', notify=False)
+        self.fake.offline[-1] = self.fake.offline[-1][:11] + b'anonymous text'
+        self.fake.channel_text(PEER, 'named text')
+        self.assertTrue(wait_for(lambda: port.link.status()['rx'] == 3))
+        self.run_rx(wait=False)
+        self.assertEqual(port.bridge.resolve_call(UNKNOWN_NODE), '')
+        self.assertEqual(port.bridge.stats['rx_refused'], 1)
+        self.assertEqual([(e['call'], e['text']) for e in log.lines()], [(PEER, 'named text')])
 
     def test_reconnect_after_loss(self):
         port = self.connected_port()

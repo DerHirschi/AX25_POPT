@@ -29,6 +29,10 @@ class TestMeshConfig(unittest.TestCase):
         self.assertFalse(cfg['bridge_console'] or cfg['bridge_converse'])
         self.assertNotIn('host', cfg)
 
+    def test_unknown_node_never_in_bridge_nodes(self):
+        cfg = normalize_mesh_cfg(dict(bridge_nodes={'!00000000': 'MD1AAA', '!0000abcd': 'MD2AAA'}))
+        self.assertEqual(cfg['bridge_nodes'], {'!0000abcd': 'MD2AAA'})
+
     def test_normalize_clamps_and_never_raises(self):
         cfg = normalize_mesh_cfg(dict(hop_limit=99, channel_index=-3, tx_gap='x', conn='BLE', mode='connected',
                                       ax25_portnum='raw', reconnect_min=30, reconnect_max=5))

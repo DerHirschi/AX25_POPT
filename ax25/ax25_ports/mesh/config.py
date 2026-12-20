@@ -17,6 +17,10 @@ MESHCORE_PORT_TYPE = 'MESHCORE'
 MESHCORE_CFG_KEY = 'parm_meshcore'
 MESHCORE_TCP_PORT = 5000
 
+# placeholder of a sender without node id (MeshCore channel datagrams, anonymous channel text):
+# never mapped to a callsign, never in bridge_nodes
+UNKNOWN_NODE = '!00000000'
+
 CONN_TCP = 'tcp'
 CONN_SERIAL = 'serial'
 CONN_TYPES = (CONN_TCP, CONN_SERIAL)
@@ -133,7 +137,7 @@ def _norm_nodes(value) -> dict:
     for node, call in value.items():
         node = str(node or '').strip().lower()
         call = str(call or '').strip().upper()
-        if len(node) != 9 or node[0] != '!' or not call or len(call) > 9:
+        if len(node) != 9 or node[0] != '!' or node == UNKNOWN_NODE or not call or len(call) > 9:
             continue
         try:
             int(node[1:], 16)

@@ -25,7 +25,7 @@ import time
 from collections import deque
 
 from ax25.ax25_ports.mesh.codec import split_utf8
-from ax25.ax25_ports.mesh.config import BROADCAST_ID
+from ax25.ax25_ports.mesh.config import BROADCAST_ID, UNKNOWN_NODE
 from cfg.logger_config import logger
 
 SERVICE = 'meshtastic'
@@ -179,6 +179,8 @@ class TextBridge:
 
     # ------------------------------------------------------------------ identity and rights
     def resolve_call(self, node: str, long_name: str = '') -> str:
+        if not node or node == UNKNOWN_NODE:
+            return ''           # anonymous sender: no callsign, no rights (review R18 S1)
         manual = (self.cfg.get('bridge_nodes') or {}).get(node, '')
         if manual:
             return manual

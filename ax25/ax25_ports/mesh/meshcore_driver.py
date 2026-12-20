@@ -25,7 +25,7 @@ import time
 import zlib
 
 from ax25.ax25_ports.mesh import meshcore_proto as mp
-from ax25.ax25_ports.mesh.config import BROADCAST_ID, CONN_SERIAL, PORTNUM_PRIVATE, PORTNUM_TEXT
+from ax25.ax25_ports.mesh.config import BROADCAST_ID, CONN_SERIAL, PORTNUM_PRIVATE, PORTNUM_TEXT, UNKNOWN_NODE
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 import logging
@@ -35,7 +35,6 @@ SYNC_POLL_SEC = 30.0
 SYNC_MAX_ROUND = 32             # messages fetched per round (device queue holds 16)
 READ_TIMEOUT = 0.2
 SERIAL_BAUD = 115200
-UNKNOWN_NODE = '!00000000'
 MAX_NAMES = 256
 
 

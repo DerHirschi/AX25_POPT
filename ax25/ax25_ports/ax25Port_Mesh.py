@@ -23,7 +23,7 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.mesh import codec
-from ax25.ax25_ports.mesh.config import BROADCAST_ID, MODE_UI
+from ax25.ax25_ports.mesh.config import BROADCAST_ID, MODE_UI, UNKNOWN_NODE
 from ax25.ax25_ports.mesh.link import MeshLink
 from ax25.ax25_ports.mesh.text_bridge import CHUNK as BRIDGE_CHUNK, TextBridge
 from cfg.log_helpers import log_throttled
@@ -210,7 +210,9 @@ class MeshPortBase(AX25Port):
         return entry['node'] if entry else ''
 
     def call_of_node(self, node: str) -> str:
-        """ Newest call learned from AX.25 frames of a mesh node ('' if none). """
+        """ Newest call learned from AX.25 frames of a mesh node ('' if none or no node id). """
+        if not node or node == UNKNOWN_NODE:
+            return ''
         with self._nodes_lock:
             for call, entry in reversed(self._nodes.items()):
                 if entry['node'] == node:
@@ -267,8 +269,8 @@ class MeshPortBase(AX25Port):
 
     def _learn_node(self, raw: bytes, pkt):
         call = ax25_source_call(raw)
-        if not call:
-            return
+        if not call or pkt.from_id == UNKNOWN_NODE:
+            return          # no sender id (MeshCore datagram): a node <-> call pair would be a guess
         with self._nodes_lock:
             self._nodes.pop(call, None)
             self._nodes[call] = dict(node=pkt.from_id, hops=pkt.hops, seen=time.time())
