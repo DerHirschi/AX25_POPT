@@ -552,6 +552,13 @@ def getNew_mcast_channel_cfg(channel_id: int):
         ch_rx_feed=False,               # feed own station/RX-Echo into the channel (DEV-Multicast M3)
     )
 #####################################################
+# Shutdown (DEV-Core PRIO 34, core/shutdown_disconnect.py reads it, clamps 0..120)
+def getNew_shutdown_cfg():
+    return dict(
+        disconnect_timeout=10,          # s: soft disconnect of all links, then hard; 0 = hard at once
+    )
+
+#####################################################
 # 1Wire
 def getNew_1wire_cfg():
     return dict(

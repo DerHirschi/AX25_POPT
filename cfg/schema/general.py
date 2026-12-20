@@ -13,6 +13,9 @@ GROUPS = {
     'general.units': ('Einheiten', 'Units'),
 }
 
+# = core/shutdown_disconnect.DISCONNECT_TIMEOUT_MAX (DEV-Core); not imported: cfg does not load core
+DISCONNECT_TIMEOUT_MAX = 120
+
 _OWNER = 'DEV-Config'
 _SYSTEM_NAMES = {METRIC: ('Metrisch (km, °C, hPa)', 'Metric (km, °C, hPa)'),
                  IMPERIAL: ('Imperial (mi, °F, inHg)', 'Imperial (mi, °F, inHg)')}
@@ -31,6 +34,10 @@ ENTRIES = [
     P('log_cfg.cmd_log', 'general.log', ('Befehls-Log', 'Command log'),
       ('Schreibt die Befehle der Benutzer in cmd<Datum>.log.', 'Writes the commands of the users to cmd<date>.log.'),
       'bool', owner='DEV-CLI'),
+    P('shutdown_cfg.disconnect_timeout', 'general', ('Beenden: Zeit zum Trennen', 'Shutdown: time to disconnect'),
+      ('Beim Beenden werden alle Verbindungen erst sauber getrennt, nach dieser Zeit hart. 0 = sofort hart.',
+       'At shutdown all links are first disconnected cleanly, after this time hard. 0 = hard at once.'),
+      'int', range=(0, DISCONNECT_TIMEOUT_MAX), unit='s', owner='DEV-Core'),
     P('unit_cfg.unit_system', 'general.units', ('Einheitensystem', 'Unit system'), None,
       'choice', choices=tuple((name, _SYSTEM_NAMES.get(name, (name, name))) for name in UNIT_SYSTEMS),
       owner=_OWNER),

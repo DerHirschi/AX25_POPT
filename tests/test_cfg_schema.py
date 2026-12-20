@@ -112,6 +112,20 @@ class SchemaEntriesTest(unittest.TestCase):
         self.assertEqual([c for c, _l in S.find('unit_cfg.unit_system')['choices']], list(UNIT_SYSTEMS))
         self.assertEqual([c for c, _l in S.find('unit_cfg.wind_unit')['choices']], list(WIND_UNITS))
 
+    def test_shutdown_limit_same_as_core(self):
+        # core/shutdown_disconnect.py comes with feature/core (PRIO 34); until then only the default is checked
+        import importlib.util
+        from cfg.default_config import getNew_shutdown_cfg
+        from cfg.schema import general
+        entry = S.find('shutdown_cfg.disconnect_timeout')
+        self.assertEqual(entry['range'], (0, general.DISCONNECT_TIMEOUT_MAX))
+        if importlib.util.find_spec('core.shutdown_disconnect') is None:
+            self.assertEqual(getNew_shutdown_cfg(), {'disconnect_timeout': 10})
+            return
+        from core import shutdown_disconnect as core_sd
+        self.assertEqual(general.DISCONNECT_TIMEOUT_MAX, core_sd.DISCONNECT_TIMEOUT_MAX)
+        self.assertEqual(getNew_shutdown_cfg(), {core_sd.DISCONNECT_TIMEOUT_KEY: core_sd.DISCONNECT_TIMEOUT_DEF})
+
     def test_db_ranges_from_db_cfg(self):
         from cfg.db_cfg import MAINT_LIMITS
         for key, (low, high) in MAINT_LIMITS.items():
