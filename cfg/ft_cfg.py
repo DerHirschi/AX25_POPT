@@ -64,11 +64,35 @@ import re
 
 RX_POLICIES = ('always', 'ask', 'known', 'never')
 RX_POLICIES_HEADLESS = ('always', 'known', 'never')
+BIN_TX_OK_LINE = ('auto', 'on', 'off')
 MAX_CALLS = 500
 MAX_SIZE_KB = 4 * 1024 * 1024       # 4 GiB
 MAX_FREE_MB = 1024 * 1024
 SHARE_MAX_KB = 8 * 1024             # file area: largest file ever sent (8 MiB, read into RAM)
 _CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
+
+
+# (min, max) of every number key; normalize_ft_cfg clamps to these, a value outside falls back to the
+# default. The settings tab and cfg/schema/ft.py (DEV-Config) read the limits from here.
+RANGES = {
+    'rx_ask_timeout_s': (10, 600),
+    'history_max': (10, 5000),
+    'history_days': (1, 365),
+    'rx_max_size_kb': (0, MAX_SIZE_KB),
+    'rx_min_free_mb': (0, MAX_FREE_MB),
+    'rx_batch_max_files': (1, 1000),
+    'rx_batch_max_kb': (0, MAX_SIZE_KB),
+    'rx_part_keep_days': (0, 3650),
+    'rx_part_max': (0, 10000),
+    'share_max_file_kb': (0, SHARE_MAX_KB),
+    'share_gets_per_hour': (1, 1000),
+    'didadit_timeout_s': (0, 3600),
+    'yapp_timeout_s': (0, 3600),
+    'activity_timeout_s': (0, 86400),
+    'share_upload_max_file_kb': (1, MAX_SIZE_KB),
+    'share_upload_call_kb': (1, MAX_SIZE_KB),
+    'share_upload_total_kb': (1, MAX_SIZE_KB),
+}
 
 
 def getNew_ft_cfg() -> dict:
@@ -153,18 +177,18 @@ def normalize_ft_cfg(raw) -> dict:
     ret['rx_policy'] = pol if pol in RX_POLICIES else default['rx_policy']
     pol = raw.get('rx_policy_headless')
     ret['rx_policy_headless'] = pol if pol in RX_POLICIES_HEADLESS else default['rx_policy_headless']
-    ret['rx_ask_timeout_s'] = _int(raw.get('rx_ask_timeout_s'), default['rx_ask_timeout_s'], 10, 600)
-    ret['history_max'] = _int(raw.get('history_max'), default['history_max'], 10, 5000)
-    ret['history_days'] = _int(raw.get('history_days'), default['history_days'], 1, 365)
+    ret['rx_ask_timeout_s'] = _int(raw.get('rx_ask_timeout_s'), default['rx_ask_timeout_s'], *RANGES['rx_ask_timeout_s'])
+    ret['history_max'] = _int(raw.get('history_max'), default['history_max'], *RANGES['history_max'])
+    ret['history_days'] = _int(raw.get('history_days'), default['history_days'], *RANGES['history_days'])
     ret['rx_allow_calls'] = _calls(raw.get('rx_allow_calls'))
     ret['rx_deny_calls'] = _calls(raw.get('rx_deny_calls'))
-    ret['rx_max_size_kb'] = _int(raw.get('rx_max_size_kb'), default['rx_max_size_kb'], 0, MAX_SIZE_KB)
-    ret['rx_min_free_mb'] = _int(raw.get('rx_min_free_mb'), default['rx_min_free_mb'], 0, MAX_FREE_MB)
-    ret['rx_batch_max_files'] = _int(raw.get('rx_batch_max_files'), default['rx_batch_max_files'], 1, 1000)
-    ret['rx_batch_max_kb'] = _int(raw.get('rx_batch_max_kb'), default['rx_batch_max_kb'], 0, MAX_SIZE_KB)
-    ret['rx_part_keep_days'] = _int(raw.get('rx_part_keep_days'), default['rx_part_keep_days'], 0, 3650)
-    ret['rx_part_max'] = _int(raw.get('rx_part_max'), default['rx_part_max'], 0, 10000)
-    ret['bin_tx_ok_line'] = raw.get('bin_tx_ok_line') if raw.get('bin_tx_ok_line') in ('auto', 'on', 'off') \
+    ret['rx_max_size_kb'] = _int(raw.get('rx_max_size_kb'), default['rx_max_size_kb'], *RANGES['rx_max_size_kb'])
+    ret['rx_min_free_mb'] = _int(raw.get('rx_min_free_mb'), default['rx_min_free_mb'], *RANGES['rx_min_free_mb'])
+    ret['rx_batch_max_files'] = _int(raw.get('rx_batch_max_files'), default['rx_batch_max_files'], *RANGES['rx_batch_max_files'])
+    ret['rx_batch_max_kb'] = _int(raw.get('rx_batch_max_kb'), default['rx_batch_max_kb'], *RANGES['rx_batch_max_kb'])
+    ret['rx_part_keep_days'] = _int(raw.get('rx_part_keep_days'), default['rx_part_keep_days'], *RANGES['rx_part_keep_days'])
+    ret['rx_part_max'] = _int(raw.get('rx_part_max'), default['rx_part_max'], *RANGES['rx_part_max'])
+    ret['bin_tx_ok_line'] = raw.get('bin_tx_ok_line') if raw.get('bin_tx_ok_line') in BIN_TX_OK_LINE \
         else default['bin_tx_ok_line']
     ret['rx_resume'] = raw.get('rx_resume') if isinstance(raw.get('rx_resume'), bool) else default['rx_resume']
     ret['yappc'] = raw.get('yappc') if isinstance(raw.get('yappc'), bool) else default['yappc']
@@ -172,18 +196,18 @@ def normalize_ft_cfg(raw) -> dict:
         else default['didadit_compress']
     ret['share_enabled'] = raw.get('share_enabled') if isinstance(raw.get('share_enabled'), bool) \
         else default['share_enabled']
-    ret['share_max_file_kb'] = _int(raw.get('share_max_file_kb'), default['share_max_file_kb'], 0, SHARE_MAX_KB) \
+    ret['share_max_file_kb'] = _int(raw.get('share_max_file_kb'), default['share_max_file_kb'], *RANGES['share_max_file_kb']) \
         or SHARE_MAX_KB             # 0 = the highest value, never 'no limit' (review R19e FT-S7)
-    ret['share_gets_per_hour'] = _int(raw.get('share_gets_per_hour'), default['share_gets_per_hour'], 1, 1000)
+    ret['share_gets_per_hour'] = _int(raw.get('share_gets_per_hour'), default['share_gets_per_hour'], *RANGES['share_gets_per_hour'])
     ret['share_yapp_ri'] = raw.get('share_yapp_ri') if isinstance(raw.get('share_yapp_ri'), bool) \
         else default['share_yapp_ri']
     ret['share_upload_enabled'] = raw.get('share_upload_enabled') \
         if isinstance(raw.get('share_upload_enabled'), bool) else default['share_upload_enabled']
     for key in ('share_upload_max_file_kb', 'share_upload_call_kb', 'share_upload_total_kb'):
-        ret[key] = _int(raw.get(key), default[key], 1, MAX_SIZE_KB)     # never 0 = unlimited
-    ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], 0, 3600)
-    ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], 0, 3600)
-    ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], 0, 86400)
+        ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
+    ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])
+    ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], *RANGES['yapp_timeout_s'])
+    ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], *RANGES['activity_timeout_s'])
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']
     return ret
