@@ -26,6 +26,10 @@ class LineAssembler:
             self._buf = b''
         return [self._edit(line) for line in parts if line]
 
+    def reset(self):
+        """ Drop an incomplete line (e.g. the node prompt of the partner, it has no CR) """
+        self._buf = b''
+
     @staticmethod
     def _edit(line: bytes) -> bytes:
         if b'\x08' not in line and b'\x1b' not in line:
@@ -49,6 +53,9 @@ class ConverseLinkCLI(NoneCLI):
         self._lines      = LineAssembler()
         self._connection = connection
         super().__init__(connection)
+
+    def reset_input(self):
+        self._lines.reset()
 
     def cli_exec(self, inp=b''):
         for line in self._lines.feed(inp):

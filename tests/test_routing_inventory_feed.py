@@ -87,6 +87,21 @@ class TestFeed(unittest.TestCase):
         self.assertEqual(len(feed.take()), F.BATCH_KEEP)
         self.assertEqual(feed.dropped, 3)
 
+    def test_dropped_entries_are_sent_again(self):
+        eng, _nbr = make_engine()
+        clock = _Clock()
+        feed = F.InventoryFeed(clock)
+        with eng.db.lock:
+            feed.update(eng)                                       # full batch, never taken
+            for i in range(F.BATCH_KEEP):
+                eng.db.nodes['MD4FAR'].alias = f'F{i}'
+                clock.t += 30                                      # stays below REFRESH
+                feed.update(eng)                                   # pushes the full batch out
+            clock.t += 30
+            again = feed.update(eng)
+        self.assertEqual(feed.dropped, 2)                          # the full one, then one alias batch
+        self.assertEqual(sorted(s['call'] for s in again['sights']), ['MD2NBR', 'MD6HRD'])
+
 
 class TestEngine(unittest.TestCase):
     def test_runs_only_while_taken(self):

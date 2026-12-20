@@ -20,7 +20,8 @@ from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, Pan
 
 NOW_MAX_AGE = 120.0         # s: state 'now' (active bans, traffic) only for periods ending about now
 COVERAGE_TTL = 3600.0       # s: oldest archive hour is looked up once an hour
-TOP_EVENTS_LIMIT = 200000   # archive event records read at most for the host table
+TOP_EVENTS_LIMIT = 50000    # archive event records read at most for the host table (newest first)
+TOP_EVENTS_SECONDS = 0.15   # s: and at most this long, the hub thread must not stall
 RES = ['hour', 'day']
 GROUP_METRICS = tuple(f'ev_{g}' for g in GROUP_IDS + ('other',))
 HOUR_COUNTERS = ('bans', 'unbans', 'alerts', 'banned_hits', 'tx_blocked')
@@ -145,7 +146,9 @@ class SecurityStatProvider(StatProvider):
                 PanelDef('table', ['traffic']),
             ]),
             ViewDef('bans', 'stat_v_sec_bans', [
-                PanelDef('timeseries', ['bans', 'unbans', 'alerts'], {'events': ['ban', 'alert']}),
+                # rare counters: bars per bucket (bans, with marks) and the period totals, not 0-1-0 lines
+                PanelDef('bar', ['bans'], {'events': ['ban', 'alert']}),
+                PanelDef('bar', ['bans', 'unbans', 'alerts']),
                 PanelDef('timeseries', ['banned_hits', 'tx_blocked']),
                 PanelDef('table', ['ban_rules']),
                 PanelDef('table', ['top_hosts']),
@@ -291,21 +294,27 @@ class SecurityStatProvider(StatProvider):
         sec = self._sec()
         if sec is None:
             return Table('top_hosts', [])
-        counts = {}
-        for rec in sec.load_archive('events', start, end, lambda r: r.get('kind') not in NOT_COUNTED,
-                                    TOP_EVENTS_LIMIT):
+        counts, read, cut = {}, 0, False
+        deadline = time.monotonic() + TOP_EVENTS_SECONDS
+        for rec in sec.iter_archive_newest('events', start, end, lambda r: r.get('kind') not in NOT_COUNTED):
+            read += 1
+            if read > TOP_EVENTS_LIMIT or (not read % 1000 and time.monotonic() > deadline):
+                cut = True
+                break
             ip = rec.get('ip')
             if not ip:
                 continue
             ent = counts.setdefault(ip, [0, set()])
             ent[0] += int(rec.get('n', 1))
             ent[1].add(rec.get('service') or '')
-        banned = {b.get('key') for b in self._snap().get('bans', [])} if self._is_now(end) else None
+        now = self._is_now(end)
         rows = []
         for ip, (num, services) in sorted(counts.items(), key=lambda kv: -kv[1][0])[:limit]:
-            state = '' if banned is None else ('yes' if ip in banned else 'no')
+            state = ('yes' if sec.is_banned(ip) else 'no') if now else ''     # all bans, also networks
             rows.append([mask_host(ip), num, ', '.join(_label(s) for s in sorted(services) if s), state])
-        return Table('top_hosts', rows, total=['Total', sum(r[1] for r in rows), '', ''])
+        # cut: only the newest records were counted, the total says so
+        total = ['Total' if not cut else f'Total (newest {read - 1} events)', sum(r[1] for r in rows), '', '']
+        return Table('top_hosts', rows, total=total)
 
     def kpis(self, start, end):
         hours = self._hours(start, end)
@@ -314,9 +323,11 @@ class SecurityStatProvider(StatProvider):
         alerts = sum(h.get('alerts', 0) or 0 for h in hours)
         out = []
         if self._is_now(end):
-            bans = self._snap().get('bans', [])
+            snap = self._snap()
+            bans = snap.get('bans', [])                         # cut to SNAPSHOT_BANS, permanent ones first
             permanent = any(not b.get('until') for b in bans)
-            out.append(Kpi('bans_active', 'stat_k_sec_bans_active', float(len(bans)), 'count',
+            count = (snap.get('status') or {}).get('bans', len(bans))
+            out.append(Kpi('bans_active', 'stat_k_sec_bans_active', float(count), 'count',
                            severity='warn' if permanent else 'ok', cli_label='Bans', public=False))
         out.append(Kpi('events', 'stat_k_sec_events', float(events), 'count', cli_label='Events', public=False))
         out.append(Kpi('alerts', 'stat_k_sec_alerts', float(alerts), 'count', severity='warn' if alerts else 'ok',
@@ -351,7 +362,7 @@ class SecurityStatProvider(StatProvider):
             oldest = min((h['t'] for h in self._snap().get('hours', [])), default=None)
         if oldest is not None:
             result = {'hour': float(oldest), 'day': float(oldest)}
-        self._coverage = (now, result)
+            self._coverage = (now, result)              # an empty result is looked up again next time
         return dict(result)
 
     def snapshot(self):
@@ -364,17 +375,17 @@ class SecurityStatProvider(StatProvider):
         last = [h for h in hours if h.get('t', 0) > now - 3600]
         per = (st.get('per_service') or {}).get('lines', {})
         lines = {f'{k[0]}:{k[1]}' if isinstance(k, (tuple, list)) else str(k): dict(v) for k, v in per.items()}
-        bans = snap.get('bans', [])
+        bans_active = st.get('bans', len(snap.get('bans', [])))
         state = {
             'running': bool(st.get('running', True)),
             'enabled': bool(st.get('enabled', True)),
-            'bans_active': len(bans),
+            'bans_active': bans_active,
             'events_1h': sum(n for h in last for k, n in (h.get('events') or {}).items()
                              if self._split(k)[1] not in NOT_COUNTED),
             'alerts_1h': sum(h.get('alerts', 0) or 0 for h in last),
             'per_service': lines,
         }
-        kpis = [Kpi('bans_active', 'stat_k_sec_bans_active', float(len(bans)), 'count', cli_label='Bans',
+        kpis = [Kpi('bans_active', 'stat_k_sec_bans_active', float(bans_active), 'count', cli_label='Bans',
                     public=False)]
         return Snapshot(ts=now, kpis=kpis, state={'security': state})
 

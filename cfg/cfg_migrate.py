@@ -17,7 +17,7 @@ added by a later step, keep it idempotent (a downgrade + upgrade runs it twice).
 from cfg.cfg_backup import make_backup
 from cfg.logger_config import logger
 
-CFG_SCHEMA = 1
+CFG_SCHEMA = 2
 SCHEMA_KEY = 'cfg_schema'
 # Top keys that older PoPT versions used and that are dropped on load.
 # Every other key that this version does not know is kept (downgrade safety, B8).
@@ -46,9 +46,32 @@ def _step_1_legacy_bbs(config: dict):
         bbs['fwd_bbs_cfg'] = fwd
 
 
+def _step_2_port_groups(config: dict):
+    """ Dual-Port -> port group (DEV-AX25, N35): 'dualPort_cfg' -> 'portGroup_cfg' once, if there is no
+    port group yet. 'dualPort_cfg' stays: an older PoPT version reads it (Main_CFG.set_portGroup_CFG
+    keeps it in step). Idempotent: a downgrade + upgrade finds 'portGroup_cfg' and changes nothing. """
+    if config.get('portGroup_cfg'):
+        return
+    dual = config.get('dualPort_cfg')
+    if not isinstance(dual, dict) or not dual:
+        return
+    try:
+        # a broken single entry is left out there (warning), the others are taken over
+        from ax25.ax25_ports.port_group import portgroup_cfg_from_dualport
+        config['portGroup_cfg'] = portgroup_cfg_from_dualport(dual)
+    except Exception as ex:
+        # never block the start: no port groups now; schema stays below 2, so the step runs
+        # again on the next start (review R16 S5)
+        logger.warning('Main CFG: Dual-Port -> port group takeover failed, ports work alone: {!r}'.format(ex))
+        config['portGroup_cfg'] = {}
+        return False
+    return True
+
+
 # schema reached after the step -> step
 _STEPS = (
     (1, _step_1_legacy_bbs),
+    (2, _step_2_port_groups),
 )
 
 
@@ -66,10 +89,12 @@ def migrate_main_cfg(config: dict, backup=True) -> dict:
     if old > CFG_SCHEMA:
         logger.warning('Main CFG: config file of a newer PoPT version (schema {} > {}); '
                        'unknown settings are kept'.format(old, CFG_SCHEMA))
+    reached = CFG_SCHEMA
     for schema, step in _STEPS:
-        if old < schema:
-            step(config)
-    config[SCHEMA_KEY] = CFG_SCHEMA
+        if old < schema and step(config) is False:
+            # step failed: the file keeps the schema before it, the step runs again next start
+            reached = min(reached, schema - 1)
+    config[SCHEMA_KEY] = reached
     return dict(old=old, backup=backup_dir)
 
 

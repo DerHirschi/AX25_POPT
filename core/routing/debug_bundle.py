@@ -25,7 +25,6 @@ Runs in the calling thread (never the Tk or routing worker thread: CLI and GUI s
 their own helper thread). The DB lock is only held while the snapshot is copied.
 """
 from __future__ import annotations
-import hashlib
 import json
 import os
 import platform
@@ -37,6 +36,7 @@ import traceback
 import zipfile
 
 from cfg.constant import VER, CFG_logging_path
+from cfg.log_helpers import mask_host
 from core.routing.debug_log import LOG, get as get_log
 
 LOCK_WAIT = 5.0             # s: wait for the routing DB lock (snapshot)
@@ -70,8 +70,7 @@ class HostMask:
     def __init__(self, hosts):
         self.names = {}
         for host in sorted({str(h).strip() for h in hosts if h and str(h).strip()}, key=len, reverse=True):
-            digest = hashlib.sha1(host.encode('utf-8', 'replace')).hexdigest()[:6]
-            self.names[host] = f'host-{digest}'
+            self.names[host] = mask_host(host)          # keyed per installation (cfg/log_helpers)
         self._re = re.compile('|'.join(
             r'(?<![\w.])' + re.escape(h) + r'(?![\w])' for h in self.names)) if self.names else None
 

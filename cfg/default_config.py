@@ -317,18 +317,28 @@ def getNew_APRS_ais_cfg():
         'be_tracer_alarm_active': False,
         'be_tracer_alarm_range': 50,
         'be_auto_tracer_duration': 60,
-        'be_tracer_traced_packets': {},
-        'be_tracer_alarm_hist': {},
         'be_tracer_active': False,
         'be_auto_tracer_active': False,
-        'aprs_msg_pool': {
-            "message": [],
-            "bulletin": [],
-        },
-        'aprs_msg_ack_c': 0,
         # Beacon
         'aprs_beacons'      : {},
+        # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
+        # stations not heard for n days are dropped; 0 = never
+        'aprs_node_keep_days': 30,
 
+    }
+
+
+def getNew_aprs_runtime():
+    """ Content of data/aprs_runtime.popt (cfg/runtime_store.py, Autosave V2 S2).
+    Runtime data only, no settings; owner: ax25aprs (access via ax25aprs/aprs_runtime.py). """
+    return {
+        'aprs_node_tab':            {},     # call -> last heard entry
+        'aprs_IGate_tab':           {},     # call -> IGate status frames
+        'be_tracer_traced_packets': {},
+        'be_tracer_alarm_hist':     {},
+        'aprs_msg_pool':            {'message': [], 'bulletin': []},
+        'aprs_msg_ack_c':           0,
+        'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
     }
 
 def getNew_APRS_beacon_cfg():

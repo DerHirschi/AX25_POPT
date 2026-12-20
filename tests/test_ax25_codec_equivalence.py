@@ -64,6 +64,10 @@ def _decode(module, raw):
         frame.decode_ax25frame(raw)
         conf = frame.get_frame_conf()
         conf.pop('rx_time')
+        # PLAN_PROTOKOLL P0: extra keys only when a reserved SSID bit is cleared (passive EAX/DAMA
+        # reading for the monitor); every key the legacy codec has must stay identical
+        conf.pop('eax', None)
+        conf.pop('dama', None)
         return conf
     return _outcome(run)
 
