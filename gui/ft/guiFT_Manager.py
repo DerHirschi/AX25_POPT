@@ -260,15 +260,18 @@ class FileTransferManager(tk.Toplevel):
 
     def _abort_btn_cmd(self, event=None):
         if self._selected_ft_obj is not None:
-            self._selected_ft_obj.ft_abort()
+            self._selected_ft_obj.request_abort()      # carried out in the port thread
 
     def _pause_btn_cmd(self, event=None):
         if self._selected_ft_obj is not None:
-            self._selected_ft_obj.ft_pause()
+            self._selected_ft_obj.request_pause()
 
     def _tx_wait_combox_cmd(self, event=None):
         if self._selected_ft_obj is not None:
-            self._selected_ft_obj.param_wait = int(self._tx_wait_var.get())
+            try:
+                self._selected_ft_obj.request_wait(int(self._tx_wait_var.get()))
+            except ValueError:
+                pass
 
     def _update_overview(self):
         # num_var = "#: --\n"

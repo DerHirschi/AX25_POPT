@@ -111,7 +111,8 @@ class FakeFtConn:
 class FtLoopback:
     """ tx (call MD1TX) <-> rx (call MD2RX); synchronous pump, no real time needed """
 
-    def __init__(self, pac_len=128, max_frame=3, frame_cut=None):
+    def __init__(self, pac_len=128, max_frame=3, frame_cut=None, link_frames=None):
+        """ link_frames: at most this many frames per direction and step (a slow link), None = all """
         self.tx = FakeFtConn('MD1TX', pac_len, max_frame)
         self.rx = FakeFtConn('MD2RX', pac_len, max_frame)
         self.tx.to_call_str, self.rx.to_call_str = 'MD2RX', 'MD1TX'
@@ -119,6 +120,7 @@ class FtLoopback:
         self.rx.is_incoming_conn = True     # MD1TX connected to us (MD2RX)
         self.tx.peer, self.rx.peer = self.rx, self.tx
         self.frame_cut = frame_cut or pac_len
+        self.link_frames = link_frames
         self.wire_log = []              # (from_call, frame)
 
     def start_tx(self, path: str, protocol: str, tx_wait=0):
@@ -134,7 +136,9 @@ class FtLoopback:
 
     def _move(self, src: FakeFtConn, dst: FakeFtConn):
         moved = False
-        while src.tx_wire:
+        n = 0
+        while src.tx_wire and (self.link_frames is None or n < self.link_frames):
+            n += 1
             frame = bytes(src.tx_wire[:self.frame_cut])
             del src.tx_wire[:self.frame_cut]
             self.wire_log.append((src.my_call_str, frame))

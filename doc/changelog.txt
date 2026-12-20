@@ -42,6 +42,10 @@ Fixes:
   Frames geht, wird erst mit ihrem <CR> erkannt (vorher konnte „#BIN#12“ aus „#BIN#123“ eine falsche Länge ergeben).
 - Dateiübertragung: Empfangene Dateien werden nicht mehr zusätzlich komplett im Arbeitsspeicher gehalten (CRC
   blockweise); beim Senden großer Dateien entfällt das wiederholte Umkopieren des Sendepuffers.
+- Dateiversand: Die Datei wird im Hintergrund gelesen und ihre Prüfsumme dort berechnet. Die Oberfläche hängt
+  beim Auswählen großer Dateien nicht mehr. Abbruch, Pause und Wartezeit im FT-Manager führt der Port-Thread
+  aus (vorher griff die Oberfläche direkt in die laufende Übertragung ein). Eine nicht lesbare Datei beendet
+  den Versand mit Log-Eintrag statt mit einer Ausnahme.
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

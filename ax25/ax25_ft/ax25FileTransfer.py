@@ -1,4 +1,6 @@
+import collections
 import os
+import threading
 import time
 from cfg.logger_config import logger
 import datetime
@@ -177,8 +179,15 @@ class FileTransport(object):
                  protocol: str = '',
                  connection=None,
                  tx_wait: int = 0,
-                 direction: str = 'TX'
+                 direction: str = 'TX',
+                 load_async: bool = False
                  ):
+        """
+        load_async (TX, GUI): read the file and its CRC in a worker thread instead of the caller's
+        thread; raw_data_len is the file size at once, the transfer starts when the file is loaded.
+        Calls from other threads (GUI): request_abort / request_pause / request_wait only, they are
+        carried out by ft_crone in the port thread.
+        """
         self.dir = direction
         self.param_filename = filename
         self.param_protocol = protocol
@@ -213,6 +222,10 @@ class FileTransport(object):
         self.last_tx = 0
         self.time_start = 0
         self.tmp_param_wait = 0
+        self._cmds = collections.deque()    # (command, value) from other threads, see request_*
+        self._loaded = threading.Event()    # TX: raw_data / raw_data_len / raw_data_crc are set
+        self._load_error = ''
+        self._init_pending = False          # TX: ft_init waits for the file (load_async)
         """ DEBUG """
         #self.debug_raw_data = b''
         #self.debug_last_frames = []
@@ -231,8 +244,11 @@ class FileTransport(object):
             self.class_protocol = self.prot_dict[self.param_protocol](self)
 
         if self.dir == 'TX':
-            self.process_file()
-            self.class_protocol.init_TX()
+            if load_async:
+                self._start_load()
+            else:
+                self.process_file()
+                self.class_protocol.init_TX()
         else:
             self.e = self.class_protocol.init_RX()
             # self.debug_process_file()
@@ -248,35 +264,118 @@ class FileTransport(object):
         self.debug_run = True
 
     """
-    def process_file(self):
+    @staticmethod
+    def _read_file(path: str):
+        """ (data, crc, error) - reads block-wise, the CRC runs along """
+        buf = bytearray()
+        crc = 0
         try:
-            with open(self.param_filename, 'rb') as file:
-                buf = file.read()
-                self.raw_data = buf
-                self.raw_data_len = len(buf)
-                self.raw_data_crc = get_crc(buf)
-        except PermissionError:
+            with open(path, 'rb') as file:
+                while True:
+                    block = file.read(64 * 1024)
+                    if not block:
+                        break
+                    buf += block
+                    crc = get_crc(block, crc)
+        except (OSError, ValueError) as e:
+            return b'', 0, str(e)
+        return bytes(buf), crc, ''
+
+    def process_file(self):
+        """ TX: read the file in this thread """
+        data, crc, error = self._read_file(self.param_filename)
+        self._set_loaded(data, crc, error)
+
+    def _set_loaded(self, data: bytes, crc: int, error: str):
+        self.raw_data = data
+        self.raw_data_len = len(data)
+        self.raw_data_crc = crc
+        self._load_error = error
+        if error:
+            logger.warning(f"FT-TX: cannot read {self.param_filename!r}: {error}")
+        if not data:
             self.e = True
-        if not self.raw_data:
-            self.e = True
+        self._loaded.set()
+
+    def _start_load(self):
+        """ TX: size now, content and CRC in a worker thread (no file IO in the Tk thread) """
+        try:
+            self.raw_data_len = os.path.getsize(self.param_filename)
+        except (OSError, ValueError) as e:
+            self._set_loaded(b'', 0, str(e))
+            return
+        if not self.raw_data_len:
+            self._set_loaded(b'', 0, 'empty file')
+            return
+        path = self.param_filename
+
+        def work():
+            data, crc, error = self._read_file(path)
+            if path != self.param_filename:     # another file was chosen meanwhile
+                return
+            self._set_loaded(data, crc, error)
+
+        threading.Thread(target=work, name='FT-TX-load', daemon=True).start()
+
+    @property
+    def is_loaded(self) -> bool:
+        return self._loaded.is_set()
+
+    def wait_loaded(self, timeout=None) -> bool:
+        return self._loaded.wait(timeout)
 
     def ft_init(self):
-        # print()
-        if not self.raw_data:
-            self.e = True
-            return False
+        """ TX: set up the protocol (GUI: on OK). With load_async the setup runs in ft_crone
+            when the file is loaded. """
         if self.connection is None:
             self.e = True
             return False
-        if self.param_protocol in self.prot_dict.keys():
-            self.param_PacLen = self.connection.parm_PacLen
-            self.param_MaxFrame = self.connection.parm_MaxFrame
-            self.class_protocol = self.prot_dict[self.param_protocol](self)
-            self.class_protocol.init_TX()
+        if self.param_protocol not in self.prot_dict.keys():
+            self.e = True
+            return False
+        if not self._loaded.is_set():
+            self._init_pending = True
             self.e = False
             return True
-        self.e = True
-        return False
+        return self._ft_init_now()
+
+    def _ft_init_now(self):
+        self._init_pending = False
+        if not self.raw_data:
+            self.e = True
+            return False
+        self.param_PacLen = self.connection.parm_PacLen
+        self.param_MaxFrame = self.connection.parm_MaxFrame
+        self.class_protocol = self.prot_dict[self.param_protocol](self)
+        self.class_protocol.init_TX()
+        self.e = False
+        return True
+
+    # -- commands from other threads (GUI): carried out in the port thread (ft_crone)
+    def request_abort(self):
+        self._cmds.append(('abort', None))
+
+    def request_pause(self):
+        """ pause / resume (toggle), as ft_pause """
+        self._cmds.append(('pause', None))
+
+    def request_wait(self, seconds):
+        self._cmds.append(('wait', max(0, int(seconds))))
+
+    def _run_cmds(self):
+        while self._cmds:
+            cmd, value = self._cmds.popleft()
+            if cmd == 'abort':
+                if not self.done:
+                    self.ft_abort()
+            elif cmd == 'pause':
+                if not self.done:
+                    self.ft_pause()
+            elif cmd == 'wait':
+                if self.pause and self.connection is not None and self.connection.is_RNR:
+                    self.tmp_param_wait = value     # paused: applies on resume (ft_switch_rnr)
+                else:
+                    self.param_wait = value
 
     def ft_init_rx(self):
         pass
@@ -358,6 +457,14 @@ class FileTransport(object):
         return False
 
     def ft_crone(self):
+        if self._cmds:
+            self._run_cmds()
+        if self._init_pending and not self.done:
+            if not self._loaded.is_set():
+                return True         # TX: file still loading (load_async)
+            if not self._ft_init_now():
+                logger.warning(f"FT-TX: {self.param_filename!r} not sent: {self._load_error or 'empty file'}")
+                self.ft_end()
         if self.done:
             if self.class_protocol is not None:
                 del self.class_protocol
