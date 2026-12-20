@@ -336,7 +336,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.toplevel_manager.destroy_win()
         """"""
         logger.info('GUI: Closing GUI: Save GUI Vars & Parameter.')
-        self.save_all_data()
+        self.save_all_data(save_cfg=False)      # close_popt() saves the config once
         logger.info('GUI: Closing GUI: Closing Ports.')
         self.monFrame.sysMsg_to_monitor_task('Closing Ports.')
         threading.Thread(target=self._popt_handler.close_popt).start()
@@ -377,7 +377,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         POPT_CFG.save_guiPARM_main(guiCfg)
 
-    def save_all_data(self):
+    def save_all_data(self, save_cfg=True):
+        """ GUI state into the config; save_cfg: then hand the main config to the background
+        writer. False at shutdown: close_popt() saves it once (CONFIG-24, no double pickling). """
         self.monFrame.sysMsg_to_monitor_task('Autosave')
         #self.Pacman.save_path_data()
         self._save_GUIvars()
@@ -386,12 +388,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #self._popt_handler.save_popt_data()
         # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
         # non-blocking, the writer keeps only the newest snapshot per file
-        POPT_CFG.request_save()
+        if save_cfg:
+            POPT_CFG.request_save()
 
-    def add_save_all_data_task(self):
+    def add_save_all_data_task(self) -> bool:
+        """ Autosave: queue the GUI part. True = save_all_data() requests the config save after the
+        GUI state, so the core does not pickle it a second time (CONFIG-24). """
         if self._quit:
-            return
+            return False
         self._GuiTasker.add_tasker_q(self.save_all_data, None, False)
+        return True
 
     ####################
     # Init Stuff

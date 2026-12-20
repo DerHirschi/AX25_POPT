@@ -20,8 +20,9 @@ OVERVIEW = 'overview'                       # dashboard area (hub: kpis + events
 PERIOD_NAMES = tuple(PERIODS) + ('all',)
 RESOLUTIONS = ('auto', 'minute', 'hour', 'day')
 COMPARE_MODES = ('', 'prev', 'year')        # off | period before | same period a year before
-TABLE_PANELS = ('table', 'pie')             # refs[0] is a table id
-SERIES_PANELS = ('timeseries', 'stacked', 'bar', 'heatmap', 'profile', 'histogram')
+TABLE_PANELS = ('table', 'pie', 'histogram')   # refs[0] is a table id
+SERIES_PANELS = ('timeseries', 'stacked', 'bar', 'heatmap', 'profile')
+ENTITY_PANEL = -2                           # PanelRequest.panel of the entity list (selection bar)
 HOUR_PANELS = ('heatmap', 'profile')        # need hour buckets whatever the resolution
 ALL_FALLBACK_DAYS = 5 * 365                 # 'all' without known oldest data
 HISTORY_MAX = 20
@@ -31,8 +32,8 @@ MIN_SPAN = 60.0
 @dataclass
 class PanelRequest:
     """ One hub request of a panel: hub.cached(kind, provider_id, callback, **args) """
-    panel: int                              # index in the view's panels (-1: overview parts)
-    kind: str                               # 'series' | 'table' | 'kpis' | 'events'
+    panel: int                              # index in the view's panels (-1: overview parts, -2: entities)
+    kind: str                               # 'series' | 'table' | 'kpis' | 'events' | 'entities'
     provider_id: str
     args: dict = field(default_factory=dict)
     compare: bool = False                   # comparison period (drawn dashed / as delta)
@@ -115,6 +116,19 @@ class StatViewModel:
             if view['id'] == self.view_id:
                 return list(view.get('panels', []))
         return []
+
+    def entity_type(self):
+        """ entity type of the open view (first metric or table of its panels that has one), None: no
+        selection """
+        desc = self.describe(self.area) if self.area != OVERVIEW else {}
+        defs = {m['id']: m for m in desc.get('metrics', [])}
+        defs.update({t['id']: t for t in desc.get('tables', [])})
+        for panel in self.panels():
+            for ref in panel.get('refs') or []:
+                etype = defs.get(ref, {}).get('entity_type')
+                if etype:
+                    return etype
+        return None
 
     # ---------------------------------------------------------------- entities
     def entities(self, provider_id: str = None):
@@ -243,6 +257,15 @@ class StatViewModel:
         if cmp_range:
             ranges.append((cmp_range, True))
         entity_ids = self.entities()
+        etype = self.entity_type()
+        if etype:
+            out.append(PanelRequest(ENTITY_PANEL, 'entities', self.area,
+                                    {'entity_type': etype, 'start': self.start, 'end': self.end}))
+        for idx, panel in enumerate(self.panels()):
+            kinds = (panel.get('options') or {}).get('events')
+            if kinds:
+                out.append(PanelRequest(idx, 'events', self.area,
+                                        {'start': self.start, 'end': self.end, 'kinds': list(kinds)}))
         for (start, end), is_cmp in ranges:
             for idx, panel in enumerate(self.panels()):
                 req = self._panel_request(idx, panel, start, end, entity_ids, is_cmp)

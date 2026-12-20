@@ -1,5 +1,6 @@
 import cli  # noqa: F401
 """DEV-Telnet GUI phase: user DB section "Telnet access" (T4.2) and the telnet string table."""
+import gc
 import glob
 import logging
 import os
@@ -110,6 +111,10 @@ class TestTelnetAccessFrame(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.root.destroy()
+        del cls.root
+        # Tk variables must die in the main thread: collected later in a port thread of another test,
+        # each one waits up to 1 s for the Tk main loop (slowed TestTelnetEndToEnd, round 13).
+        gc.collect()
 
     def setUp(self):
         from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
@@ -128,6 +133,8 @@ class TestTelnetAccessFrame(unittest.TestCase):
         logger.removeHandler(self.records)
         logging.getLogger().removeHandler(self.records)
         self.frame.destroy()
+        del self.frame
+        gc.collect()
 
     def test_no_entry_disables(self):
         self.frame.load(None)
