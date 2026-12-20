@@ -1,0 +1,192 @@
+"""
+Port group D1-3: AX25Port and port_manager run on PortGroup (ANALYSE_DUALPORT.md §2.3, user decision N35).
+Real AX25Port methods on port objects without device/thread (object.__new__), virtual clock for the group.
+TX only through the fixed TX lock: frames held back are not lost, keep their order, members never overlap.
+"""
+import unittest
+from collections import deque
+from types import SimpleNamespace
+from unittest import mock
+
+import cli  # noqa: import order (circular imports in PoPT)
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_ports import ax25Port as port_mod
+from ax25.ax25_ports.ax25Port import AX25Port
+from ax25.ax25_ports.port_group import estimate_airtime
+from core import port_manager as pm_mod
+from core.port_manager import PortManager
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def make_port(pid, typ='KISSTCP', log=None):
+    p = object.__new__(AX25Port)
+    p.port_id = pid
+    p.port_typ = typ
+    p._logTag = ''
+    p.dualPort_primaryPort = p.dualPort_secondaryPort = None
+    p.dualPort_cfg = {}
+    p.dualPort_monitor_buf = []
+    p.port_group = None
+    p.portGroup_ports = {}
+    p._group_hold = deque()
+    p.tnc_channel = 0
+    p.is_multi_ch_slave = lambda: False
+    p._port_cfg = {'parm_TXD': 400, 'parm_baud': 1200, 'parm_kiss_TXD': 30, 'parm_kiss_Tail': 15}
+    p._parm_digi_TXD = 1600
+    p._TXD = p._digi_TXD = 0.0
+    p.handled = []
+    p._mh_input = lambda conf, tx: None
+    p._update_monitor = lambda **kw: None
+    p.rx_handler = lambda frame, p=p: p.handled.append(bytes(frame.data_bytes))
+    p.sent = []
+    p.air_log = log if log is not None else []
+    return p
+
+
+def frame(dst, n=0):
+    f = AX25Frame()
+    f.from_call.call = 'MD1ABC'
+    f.to_call.call = dst
+    f.ctl_byte.cmd = True
+    f.ctl_byte.UIcByte()
+    f.payload = b'x' * n
+    f.encode_ax25frame()
+    out = AX25Frame()
+    out.decode_ax25frame(bytes(f.data_bytes))
+    return out
+
+
+def manager(ports: dict, groups: dict):
+    pm = object.__new__(PortManager)
+    pm.ax25_ports = ports
+    cfg = SimpleNamespace(get_portGroup_CFG=lambda: groups)
+    with mock.patch.object(pm_mod, 'POPT_CFG', cfg):
+        active = pm.set_portGroup_fm_cfg()
+    return pm, active
+
+
+class GroupWiring(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        patch = mock.patch.object(port_mod, 'time', SimpleNamespace(time=self.clock, monotonic=self.clock))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.log = []
+        self.ports = {p: make_port(p, log=self.log) for p in (1, 2, 3, 4)}
+        for port in self.ports.values():
+            port.tx_out = (lambda fr, ch=0, port=port:
+                           self._on_air(port, fr))
+
+    def _on_air(self, port, fr):
+        air = port._group_airtime(fr)
+        start = max([e for (m, _s, e, _r) in self.log if m == port.port_id] + [self.clock.now])
+        self.log.append((port.port_id, start, start + air, bytes(fr.data_bytes)))
+
+    def group(self, **cfg):
+        cfg = dict(dict(primary=1, members=[1, 2, 3]), **cfg)
+        _pm, active = manager(self.ports, {1: cfg})
+        self.assertEqual(list(active), [1])
+        self.ports[1].port_group._clock = self.clock
+        return self.ports[1].port_group
+
+    def tick(self, seconds=0.01):
+        self.clock.now += seconds
+        for port in self.ports.values():
+            port._group_drain_hold()
+
+
+class TestManager(GroupWiring):
+    def test_three_members_wired(self):
+        self.group()
+        for p in (1, 2, 3):
+            self.assertIs(self.ports[p].get_dualPort_primary(), self.ports[1])
+            self.assertTrue(self.ports[p].is_dualPort())
+        self.assertTrue(self.ports[1].is_dualPort_primary())
+        self.assertFalse(self.ports[4].is_dualPort())
+        self.assertEqual(self.ports[2].dualPort_cfg['primary_port_id'], 1)     # MH / monitor keys
+
+    def test_invalid_group_not_active(self):
+        self.ports[3].port_typ = 'TELNET'
+        with self.assertLogs(level='WARNING'):
+            _pm, active = manager(self.ports, {1: dict(primary=1, members=[1, 2, 3])})
+        self.assertEqual(active, {})
+        self.assertFalse(self.ports[1].is_dualPort())
+
+    def test_reload_resets_old_group(self):
+        self.group()
+        _pm, active = manager(self.ports, {2: dict(primary=2, members=[2, 4])})
+        self.assertFalse(self.ports[1].is_dualPort())
+        self.assertIs(self.ports[4].get_dualPort_primary(), self.ports[2])
+
+    def test_rx_copy_on_third_member_dropped(self):
+        self.group()
+        a = frame('MD9DST')
+        self.ports[2]._rx_dualPort_handler(a)
+        self.clock.now += 0.4
+        self.ports[3]._rx_dualPort_handler(a)
+        self.ports[1]._rx_dualPort_handler(a)
+        self.assertEqual(len(self.ports[1].handled), 1)
+
+
+class TestTxThroughLock(GroupWiring):
+    def test_tx_mode_fixed_and_rx_only(self):
+        self.group(tx_mode='fixed', tx_fixed=3)
+        self.ports[2].tx(frame('MD9DST'))
+        self.assertEqual([m for m, *_ in self.log], [3])
+        self.log.clear()
+        self.group(tx_mode='fixed', tx_fixed=3, rx_only=[3])        # rx_only can not be the fixed TX port
+        self.clock.now += 5
+        self.ports[2].tx(frame('MD9DST'))
+        self.assertEqual([m for m, *_ in self.log], [1])
+
+    def test_held_frames_kept_in_order_never_overlapping(self):
+        g = self.group(tx_mode='fixed', tx_fixed=2)
+        self.ports[1].port_group.cfg['tx_mode'] = 'primary'
+        # member 1 sends a burst, then member 2 gets frames while 1 is on air
+        sent = [frame('MD9DST', 40) for _ in range(3)]
+        for f in sent:
+            self.ports[1].tx(f)
+        g.cfg['tx_mode'] = 'fixed'
+        later = [frame('MD8DST', i) for i in range(4)]
+        for f in later:
+            self.ports[1].tx(f)
+        self.assertEqual(len(self.ports[2]._group_hold), 4)          # held, not lost
+        for _ in range(1000):
+            self.tick()
+        self.assertEqual(len(self.ports[2]._group_hold), 0)
+        on_2 = [raw for m, _s, _e, raw in self.log if m == 2]
+        self.assertEqual(on_2, [bytes(f.data_bytes) for f in later])  # order kept
+        air = sorted(self.log, key=lambda e: e[1])
+        for i, (m, s, e, _r) in enumerate(air):
+            for m2, s2, _e2, _r2 in air[i + 1:]:
+                if s2 >= e:
+                    break
+                self.assertEqual(m, m2, 'two members on air together')
+
+    def test_airtime_from_port_cfg(self):
+        f = frame('MD9DST', 100)
+        self.assertAlmostEqual(self.ports[1]._group_airtime(f),
+                               estimate_airtime(len(f.data_bytes), 1200, txd_ms=300, tail_ms=150))
+
+    def test_leaving_the_group_drops_held_frames_with_a_log_line(self):
+        g = self.group()
+        self.ports[1].tx(frame('MD9DST'))                  # member 1 on air
+        g.cfg.update(tx_mode='fixed', tx_fixed=2)
+        self.ports[1].tx(frame('MD9DST', 5))               # member 2 must wait
+        self.assertEqual(len(self.ports[2]._group_hold), 1)
+        with self.assertLogs(port_mod.logger, level='INFO') as logs:
+            self.ports[1].reset_dualPort()
+        self.assertIn('1 wartende Frames verworfen', ' '.join(logs.output))
+        self.assertFalse(self.ports[2].is_dualPort())
+        self.assertEqual(len(self.ports[2]._group_hold), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

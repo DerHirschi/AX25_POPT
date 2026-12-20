@@ -1,5 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, Menu
+from ax25.ax25_ports.port_group import portgroup_cfg_from_dualport
 from cfg.constant import DUALPORT_TX_MODE
 from cfg.default_config import getNew_dualPort_cfg
 from cfg.logger_config import logger
@@ -224,7 +225,8 @@ class DualPortSettingsWin(tk.Toplevel):
                         continue
                     new_cfg[prim_port_id] = cfg
 
-        POPT_CFG.set_dualPort_CFG(new_cfg)
+        # the ports run the port groups (portGroup_cfg); set_portGroup_CFG also keeps dualPort_cfg in step
+        POPT_CFG.set_portGroup_CFG(portgroup_cfg_from_dualport(new_cfg))
         self._popt_handler.port_manager.set_dualPort_fm_cfg()
 
     def _save_cfg(self):

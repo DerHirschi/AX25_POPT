@@ -3,9 +3,8 @@ Port group (Dual-Port), fix round D0 (DEV-AX25/berichte/ANALYSE_DUALPORT.md §1.
 Real AX25Port dual-port methods on port objects without device, thread or core (object.__new__);
 time is a virtual clock. Frames are encoded with the real codec. Calls are fictional (MD<n>xxx).
 """
-import threading
 import unittest
-from collections import OrderedDict
+from collections import deque
 from types import SimpleNamespace
 from unittest import mock
 
@@ -30,18 +29,16 @@ def make_port(pid):
     p.dualPort_primaryPort = p.dualPort_secondaryPort = None
     p.dualPort_cfg = {}
     p.dualPort_monitor_buf = []
-    p.dualPort_echoFilter = []              # old field (before D0)
-    p.dualPort_echo = OrderedDict()
+    p.port_group = None
+    p.portGroup_ports = {}
+    p._group_hold = deque()
     p.tnc_channel = 0
     p.sent = []
     p.tx_out = lambda fr, ch=0, p=p: p.sent.append(bytes(fr.data_bytes))
     p.is_multi_ch_slave = lambda: False
-    p._port_cfg = {'parm_TXD': 400 + 100 * pid}
+    p._port_cfg = {'parm_TXD': 400 + 100 * pid, 'parm_baud': 1200, 'parm_kiss_TXD': 30, 'parm_kiss_Tail': 15}
     p._parm_digi_TXD = 1600
     p._TXD = p._digi_TXD = 0.0
-    p.dualPort_lastRX = b''                 # old field (before D0), only for the comparison run
-    p.dualPort_seen = OrderedDict()
-    p.dualPort_lock = threading.Lock()
     p.mh = []
     p.handled = []
     p._mh_input = lambda conf, tx, p=p: p.mh.append(p.port_id)
@@ -71,6 +68,7 @@ class GroupCase(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.prim, self.sec = make_port(1), make_port(2)
         self.prim.set_dualPort({'primary_port_id': 1, 'secondary_port_id': 2}, self.sec)
+        self.prim.port_group._clock = self.clock.time       # D1: filters live in PortGroup
 
     def rx(self, port, fr, dt=0.0):
         self.clock.now += dt
@@ -111,7 +109,7 @@ class TestCopyFilter(GroupCase):
         self.assertEqual(len(self.handled), 2)
 
     def test_window_from_config(self):
-        self.prim.dualPort_cfg['dedup_ms'] = 3000
+        self.prim.port_group.cfg['dedup_ms'] = 3000
         a = frame('MD1ABC')
         self.rx(self.prim, a)
         self.rx(self.sec, a, 2.5)
@@ -131,11 +129,12 @@ class TestCopyFilter(GroupCase):
             self.rx(self.prim, frame('MD1ABC', 'SABMcByte') if i == 0 else frame(f'MD{i % 9 + 1}A{i:02d}'[:6]), 0.01)
         self.clock.now += 2
         self.rx(self.prim, frame('MD1QQQ'))
-        self.assertEqual(len(self.prim.dualPort_seen), 1)
-        with mock.patch.object(port_mod, 'DUALPORT_SEEN_MAX', 10):
+        self.assertEqual(len(self.prim.port_group._seen), 1)
+        from ax25.ax25_ports import port_group
+        with mock.patch.object(port_group, 'SEEN_MAX', 10):
             for i in range(50):
                 self.rx(self.prim, frame(f'MD{i % 9 + 1}B{i:02d}'[:6]))
-        self.assertLessEqual(len(self.prim.dualPort_seen), 10)
+        self.assertLessEqual(len(self.prim.port_group._seen), 10)
 
 
 
@@ -169,7 +168,7 @@ class TestEchoFilter(GroupCase):
     def test_echo_window_ends(self):
         a = frame('MD1ABC')
         self.tx(self.prim, a)
-        self.rx(self.sec, a, 4.5)
+        self.rx(self.sec, a, 5.5)        # 4 s after the estimated END of the TX (D1-1)
         self.assertEqual(len(self.handled), 1)
 
 

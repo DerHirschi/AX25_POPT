@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Portgruppe (bisher Dual-Port): Es sendet immer nur ein Port der Gruppe. Will ein anderer Port der Gruppe
+  senden, während einer auf Sendung ist, wartet er die geschätzte Sendezeit (TXD, Länge, Baud, Tail) plus
+  150 ms ab; seine Frames gehen danach in der richtigen Reihenfolge raus. Die Sperre ist fest eingebaut.
+  Die Einstellungen werden beim ersten Start einmal übernommen (neuer Konfig-Schlüssel, alte Versionen
+  lesen die Datei weiter). Gruppen mit mehr als zwei Ports und das neue Fenster folgen.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,

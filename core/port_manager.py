@@ -283,34 +283,31 @@ class PortManager:
     # =================================
     # Dual Port
     def set_dualPort_fm_cfg(self):
-        dualPort_cfg = POPT_CFG.get_dualPort_CFG()
-        # print(f"dualPort CFG: {dualPort_cfg}")
-        for port_id in self.ax25_ports.keys():
-            self.ax25_ports[port_id].reset_dualPort()
-        for k in dualPort_cfg.keys():
-            cfg = dualPort_cfg.get(k, {})
-            if cfg:
-                prim_port_id = cfg.get('primary_port_id', -1)
-                sec_port_id = cfg.get('secondary_port_id', -1)
-                if not any((
-                    bool(prim_port_id == -1),
-                    bool(sec_port_id == -1),
-                    bool(sec_port_id == prim_port_id),
-                    bool(prim_port_id not in self.ax25_ports.keys()),
-                    bool(sec_port_id not in self.ax25_ports.keys()),
-                )):
-                    self._set_dualPort_PH(cfg)
+        """ Old name (settings window): port groups from the config """
+        return self.set_portGroup_fm_cfg()
 
-    def _set_dualPort_PH(self, conf: dict):
-        if not conf:
-            return False
-        primary_port = self.ax25_ports.get(conf.get('primary_port_id', -1), None)
-        secondary_port = self.ax25_ports.get(conf.get('secondary_port_id', -1), None)
-        if not hasattr(secondary_port, 'set_dualPort'):
-            return False
-        if hasattr(primary_port, 'set_dualPort'):
-            return primary_port.set_dualPort(conf, secondary_port)
-        return False
+    def set_portGroup_fm_cfg(self):
+        """
+        Port groups (before: Dual-Port, DEV-AX25 D1, N35) from POPT_CFG 'portGroup_cfg'. Checked here in
+        the core: only running radio ports, each port in one group only, >= 2 members. An invalid group
+        is logged and its ports work alone.
+        """
+        from ax25.ax25_ports.port_group import PortGroup, validate_groups
+        for port in self.ax25_ports.values():
+            if hasattr(port, 'reset_dualPort'):
+                port.reset_dualPort()
+        port_types = {port_id: getattr(port, 'port_typ', '') for port_id, port in self.ax25_ports.items() if port}
+        groups, errors = validate_groups(POPT_CFG.get_portGroup_CFG(), port_types)
+        for error in errors:
+            logger.warning(f"PortManager: {error} - Gruppe nicht aktiv, Ports laufen einzeln")
+        for prim, cfg in groups.items():
+            ports = {port_id: self.ax25_ports[port_id] for port_id in cfg['members']}
+            primary = ports[prim]
+            if not hasattr(primary, 'set_portGroup') or not primary.set_portGroup(PortGroup(cfg), ports):
+                logger.warning(f"PortManager: Portgruppe {prim} konnte nicht gesetzt werden")
+                continue
+            logger.info(f"PortManager: Portgruppe {prim} aktiv, Ports {cfg['members']}, TX {cfg['tx_mode']}")
+        return groups
 
     def get_all_dualPorts_primary(self):
         # Get all Primary Dual Ports
