@@ -27,8 +27,10 @@ _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 # Never copied to other entries by update_var_fm_dbentry (U16): secrets, rights, access.
 # Meant for the later sync/export too (report §6.1) - not yet used there.
 LOCAL_ONLY_FIELDS = frozenset((
-    'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin',
+    'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
+    'bbs_pw', 'bbs_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
+    'gui_role', 'web_state', 'web_pw_hash', 'web_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
 ))
 
@@ -118,6 +120,11 @@ class Client(object):
     sys_pw                              = ''                # PW für Remote Station
     sys_pw_autologin                    = False
     sys_pw_parm                         = [5, 80, 'SYS']
+    sys_pw_type                         = 'BAYCOM'          # login at the remote station: BAYCOM/MD5
+    # BBS login of this user at our BOX (cli/cli_main/login_pw.py). Plain text: the BayCom position
+    # and the MD5 challenge procedure need the password itself on both sides (OpenBCM, TNN, FBB).
+    bbs_pw                              = ''
+    bbs_pw_type                         = 'OFF'             # OFF/BAYCOM/MD5
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # PW für Auth auf PoPT
     blocked                             = False             # Allow remote Access
@@ -128,6 +135,11 @@ class Client(object):
     telnet_access                       = ''                # '' = never set by the sysop (guest possible)
     telnet_pw_hash: str or None         = None
     telnet_pw_set                       = ''                # date the sysop set the password
+    # GUI/web login (DEV-Core §7.8, DEV-Web W1): local only, never synchronised, exported or copied
+    gui_role                            = ''                # '' = none | admin | operator | viewer
+    web_state                           = ''                # '' = no web account | pending/limited/full/off
+    web_pw_hash: str or None            = None              # PBKDF2 hash, format like telnet_pw_hash
+    web_pw_set                          = ''                # date the password was set
 
     def __init__(self):
         # U4: mutable class defaults were shared by all entries without an own value
@@ -166,12 +178,19 @@ class UserDB:
             'sys_pw',
             'sys_pw_parm',
             'sys_pw_autologin',
+            'sys_pw_type',
+            'bbs_pw',
+            'bbs_pw_type',
             'rights',
             'auth_password',
             'blocked',
             'telnet_access',
             'telnet_pw_hash',
             'telnet_pw_set',
+            'gui_role',
+            'web_state',
+            'web_pw_hash',
+            'web_pw_set',
             # !!!!!!!!!!!!!!!!!!!!!!!
 
             'boxopt_sidestop',
@@ -475,6 +494,9 @@ class UserDB:
                     'Encoding',
                     'sys_pw',
                     'sys_pw_parm',
+                    'sys_pw_type',
+                    'bbs_pw',
+                    'bbs_pw_type',
                     'Distance',
                 ]:
                     setattr(self.db[to_key], att, getattr(self.db[fm_key], att))

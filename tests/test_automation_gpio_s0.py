@@ -4,8 +4,11 @@ DEV-Automation S0: GPIO fixes without hardware (fake pinctrl/sysfs).
 
 G2  the GPIO task queue holds at most one task per pin
 G3  an IOError of the pin access is logged (no TypeError from str + exception)
-G4  sysfs chip base != 0 (kernel >= 6.6) is detected and logged
+G4  sysfs chip base != 0 (kernel >= 6.6) is detected
 G5  outputs go back to their rest value when the GPIO is closed
+
+Since S1 the hardware access goes through a backend in a hardware thread: these tests use
+gpio_backend.FakeBackend (S1 tests: tests/test_automation_gpio_s1.py).
 """
 import os
 import tempfile
@@ -16,28 +19,8 @@ from cfg.default_config import getNew_gpio_pin_cfg
 from cfg.logger_config import logger
 from poptGPIO import gpio_fnc
 from poptGPIO import poptGPIO_main as main_mod
+from poptGPIO.gpio_backend import FakeBackend
 from poptGPIO.poptGPIO_fnc import GPIO_ConnAlarmOUT
-
-
-class FakePins:
-    """ pinctrl stand-in: hardware levels per BCM pin, direction per pin """
-
-    def __init__(self):
-        self.level = {}
-        self.dir_in = {}
-
-    def set_dir(self, gpio, gpio_dir_in):
-        self.dir_in[gpio] = bool(gpio_dir_in)
-        return True
-
-    def set_val(self, gpio, value):
-        if self.dir_in.get(gpio, True):
-            return False
-        self.level[gpio] = bool(value)
-        return True
-
-    def get_val(self, gpio):
-        return self.level.get(gpio, False)
 
 
 def pin(n, **kw):
@@ -61,24 +44,26 @@ class PortHandlerStub:
 
 
 class GpioTestBase(unittest.TestCase):
-    """ poptGPIO_main on the pinctrl path, all hardware access goes to FakePins """
+    """ poptGPIO_main with the fake backend, hardware levels in self.hw.level """
 
     def make_gpio(self, conf, port_handler=None):
-        self.hw = FakePins()
+        self.hw = FakeBackend()
         cfg = MagicMock()
         cfg.get_gpio_cfg.return_value = conf
         patches = [
             patch.object(main_mod, 'POPT_CFG', cfg),
-            patch.object(main_mod, 'is_pinctrl_device', return_value=True),
-            patch.object(main_mod, 'is_gpio_device', return_value=False),
-            patch.object(main_mod, 'set_pinctrl_dir', side_effect=self.hw.set_dir),
-            patch.object(main_mod, 'set_pinctrl_val', side_effect=lambda gpio, value: self.hw.set_val(gpio, value)),
-            patch.object(main_mod, 'get_pinctrl_val', side_effect=self.hw.get_val),
+            patch.object(main_mod, 'select_backend', return_value=(self.hw, 'backend=fake')),
         ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
-        return main_mod.poptGPIO_main(port_handler or PortHandlerStub())
+        gpio = main_mod.poptGPIO_main(port_handler or PortHandlerStub())
+        self.addCleanup(gpio.close_gpio_pins)
+        return gpio
+
+    def flush(self, gpio):
+        """ wait for the hardware thread """
+        self.assertTrue(gpio._worker.flush())
 
 
 class QueueBoundTest(GpioTestBase):
@@ -112,6 +97,7 @@ class QueueBoundTest(GpioTestBase):
         self.assertFalse(self.hw.level[5])
         gpio.gpio_tasker()
         gpio.gpio_tasker_q()
+        self.flush(gpio)
         self.assertTrue(self.hw.level[5])
 
     def test_reinit_clears_queue(self):
@@ -168,6 +154,7 @@ class ResetOnCloseTest(GpioTestBase):
         for n in (5, 6, 13, 16):
             gpio.set_pin_val(n, True)
         gpio.set_pin_val(12, False)
+        self.flush(gpio)
         hw_before = dict(self.hw.level)
         self.assertTrue(gpio.close_gpio_pins())
         self.assertFalse(self.hw.level[5])
@@ -237,27 +224,6 @@ class SysfsBaseTest(unittest.TestCase):
     def test_no_sysfs(self):
         with patch.object(gpio_fnc, 'is_linux', return_value=False):
             self.assertEqual(gpio_fnc.get_sysfs_gpio_base(), 0)
-
-    def test_warning_on_sysfs_path(self):
-        cfg = MagicMock()
-        cfg.get_gpio_cfg.return_value = {}
-        with patch.object(main_mod, 'POPT_CFG', cfg), \
-                patch.object(main_mod, 'is_pinctrl_device', return_value=False), \
-                patch.object(main_mod, 'is_gpio_device', return_value=True), \
-                patch.object(main_mod, 'get_sysfs_gpio_base', return_value=512):
-            with self.assertLogs(logger, level='WARNING') as logs:
-                main_mod.poptGPIO_main(PortHandlerStub())
-        self.assertTrue(any('base is 512' in line for line in logs.output))
-
-    def test_no_warning_with_pinctrl(self):
-        cfg = MagicMock()
-        cfg.get_gpio_cfg.return_value = {}
-        base = MagicMock(return_value=512)
-        with patch.object(main_mod, 'POPT_CFG', cfg), \
-                patch.object(main_mod, 'is_pinctrl_device', return_value=True), \
-                patch.object(main_mod, 'get_sysfs_gpio_base', base):
-            main_mod.poptGPIO_main(PortHandlerStub())
-        base.assert_not_called()
 
 
 if __name__ == '__main__':

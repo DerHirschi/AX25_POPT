@@ -5,6 +5,7 @@ real SQLite database in a temporary data/ directory - migration, tasker writes, 
 Invented calls (MD<n>xxx).
 """
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
@@ -306,6 +307,49 @@ class TestWriteErrors(_MHCase):
         self.mh.save_conn_hist()
         self.assertIn(bad_time, [e['time'] for e in self.saved()])  # kept in popt_cfg.popt
         self.assertEqual(self.mh._conn_hist_fails, 0)
+
+    def test_single_mode_stops_after_failures_in_a_row(self):
+        for m in range(100, 120):
+            self.mh.add_conn_hist(ent(minutes=m))
+        self.mh._conn_hist_fails = ax25Statistics.CONN_HIST_SINGLE_AFTER       # entry by entry now
+        with patch.object(self.sql, 'conn_hist_insert', side_effect=RuntimeError('disk full')) as ins, \
+                patch.object(ax25Statistics, 'log_throttled'):
+            self.mh.conn_hist_task(force=True)
+        self.assertEqual(ins.call_count, ax25Statistics.CONN_HIST_SINGLE_GIVE_UP)  # not 20 ERROR lines
+        self.assertEqual(len(self.mh._conn_hist_pending), 20)                      # all kept
+        self.assertEqual(self.mh._conn_hist_unstorable, [])
+        self.mh.conn_hist_task(force=True)
+        self.assertEqual(self.rows(), 30)
+
+    def test_single_mode_failures_after_success_are_tried_again(self):
+        for m in range(100, 110):
+            self.mh.add_conn_hist(ent(minutes=m))
+        self.mh._conn_hist_fails = ax25Statistics.CONN_HIST_SINGLE_AFTER
+        real = self.sql.conn_hist_insert
+        calls = []
+
+        def insert(entry):                                  # database breaks after two entries
+            calls.append(entry)
+            if len(calls) > 2:
+                raise RuntimeError('disk full')
+            return real(entry)
+
+        with patch.object(self.sql, 'conn_hist_insert', side_effect=insert), \
+                patch.object(ax25Statistics, 'log_throttled'):
+            self.mh.conn_hist_task(force=True)
+        self.assertEqual(len(calls), 2 + ax25Statistics.CONN_HIST_SINGLE_GIVE_UP)
+        self.assertEqual(len(self.mh._conn_hist_pending), 8)
+        self.assertEqual(self.mh._conn_hist_unstorable, [])
+        self.mh.conn_hist_task(force=True)
+        self.assertEqual(self.rows(), 20)
+
+    def test_backoff_exponent_stays_small(self):
+        self.mh._conn_hist_fails = 10 ** 6
+        self.mh.add_conn_hist(ent(minutes=100))
+        with patch.object(self.sql, 'conn_hist_insert', side_effect=RuntimeError('locked')), \
+                patch.object(ax25Statistics, 'log_throttled'):
+            self.mh.conn_hist_task(force=True)
+        self.assertLessEqual(self.mh._conn_hist_retry_at - time.monotonic(), ax25Statistics.CONN_HIST_RETRY_MAX)
 
     def test_queue_full_goes_back_to_pickle_without_loss(self):
         with patch.object(ax25Statistics, 'CONN_HIST_PENDING_MAX', 50), \

@@ -1,7 +1,7 @@
 # PoPT CLI-Hilfe (sec, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Sicherheitssystem: Sperren, Rufzeichen-Blocks, Ereignisse
 @syntax SEC
-@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC
+@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES
 @syntax SEC BAN <ip|netz> [min|P] [grund]
 @syntax SEC UNBAN <ip|netz>
 @syntax SEC CALL <call> I|R [port|*] [min]
@@ -14,6 +14,7 @@ SEC BANS [ip]    aktive IP-Sperren oder Details einer Sperre
 SEC CALLS        Rufzeichen-Sperrliste
 SEC EV [n]       letzte n Ereignisse (Standard 20)
 SEC TRAFFIC      Verkehr je Dienst, häufigste IPs
+SEC RULES        Regeln, mit eigenen Werten je Dienst
 SEC BAN <ip|netz> [min|P] [grund]
                  Adresse oder Netz sperren (P = dauerhaft, ohne Minuten:
                  nächste Stufe der Sperrleiter)

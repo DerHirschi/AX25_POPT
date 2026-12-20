@@ -19,6 +19,8 @@ After=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# remove a leftover device first ('-' = an error is fine), so the unit also works after a stop/start
+ExecStartPre=-/usr/sbin/ip link delete popt0
 ExecStart=/usr/sbin/ip tuntap add dev popt0 mode tun user popt
 ExecStart=/usr/sbin/ip addr add 192.0.2.1/24 dev popt0
 ExecStart=/usr/sbin/ip link set popt0 mtu 236 up

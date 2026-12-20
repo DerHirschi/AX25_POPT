@@ -75,9 +75,17 @@ class GPIOSettings(SettingsTab):
             return
         texts = dict(**{'in': self._get('cfg_gpio_in'), 'out': self._get('cfg_gpio_out'),
                         'high': self._get('cfg_gpio_high'), 'low': self._get('cfg_gpio_low')})
-        for pin, direction, pol, init, value, blink, hold, fnc in model.rows(POPT_CFG.get_gpio_cfg(), self.read_pin):
+        for pin, direction, pol, init, value, blink, hold, fnc in model.rows(POPT_CFG.get_gpio_cfg(), self._read_value):
             self._tree.insert('', tk.END, values=(pin, texts[direction], texts[pol], init, value or '–', blink, hold,
                                                   fnc))
+
+    def _read_value(self, pin: int):
+        """ S1: the level from the snapshot of the GPIO hardware thread (BCM number, right on
+        every backend, no hardware access in the GUI); read_pin only without it """
+        level = getattr(self._gpio, 'get_pin_level', None)
+        if callable(level):
+            return level(pin)
+        return self.read_pin(pin)
 
     def update_gpio_tree_view(self):
         self._update_data_fm_cfg()
