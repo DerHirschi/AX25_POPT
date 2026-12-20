@@ -187,7 +187,11 @@ Auswahl der Entitäten
 
 PanelDef.options
   by_entity: True     timeseries: eine Linie je (Metrik, Entität) statt der
-                      Summe; Legende = Entity.label
+                      Summe; Legende = Entity.label. Farbe = Platz der
+                      Entität in der Auswahlliste, also in allen Diagrammen
+                      der Ansicht gleich; bei mehreren Metriken unterscheidet
+                      die Strichart (durchgezogen, gepunktet, Strich-Punkt) die
+                      Metrik (gestrichelt bleibt dem Vergleich)
   events: [kind, …]   senkrechte Marken der Ereignisse dieser Arten im
                       Zeitraum (hub.events des Anbieters, nur gewählte
                       Entitäten); severity alarm = rot, warn = gelb;
@@ -208,6 +212,14 @@ histogram
   refs[0] ist eine Tabellen-Id (wie pie). Spalte 0 = Text (Entität), die
   übrigen Spalten = Klassen mit Anzahlen; Achsenbeschriftung = cli_label der
   Spalte (sonst Text von title_key). Gruppierte Balken je Zeile.
+
+Anordnung (Fenster)
+  Kennzahlen und Tabellen über volle Breite, Diagramme zu zweit nebeneinander.
+  Passen die Panels nicht in die Höhe, rollt der Bereich (Mausrad, außer über
+  Tabellen); jedes Panel behält seine Mindesthöhe. Bei genug Platz wachsen
+  Diagramme doppelt so stark wie Tabellen. Achsen mit Einheit count zeigen nur
+  ganze Zahlen. heatmap: die Farbskala nennt Metrik, Einheit und ob je Stunde
+  summiert oder gemittelt wird.
 
 Werkzeugleiste der Diagramme (PRIO 24)
   Jedes Diagramm-Panel hat oben rechts gui/plots/compact_toolbar.CompactToolbar

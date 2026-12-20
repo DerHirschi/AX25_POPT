@@ -1,0 +1,128 @@
+"""Statistics window layout for views with many panels (found on the security views, PRIO 15): the panel area
+scrolls instead of squeezing the charts, one colour per entity in every chart, whole numbers on count axes,
+the title clear of the event marks, the heatmap colour bar says what it counts."""
+import time
+import tkinter as tk
+import unittest
+from types import SimpleNamespace
+
+from core.statistics.hub import StatisticsHub
+from core.statistics.types import PanelDef, ViewDef
+from test_statistics_link_views import LINKS, FakeLinkProvider
+
+
+class ManyPanelsProvider(FakeLinkProvider):
+    def views(self):
+        return super().views() + [
+            ViewDef('many', 'stat_v_many', [
+                PanelDef('timeseries', ['rtt_mean'], {'by_entity': True, 'events': ['link_down']}),
+                PanelDef('timeseries', ['rtt_timeouts'], {'by_entity': True}),
+                PanelDef('bar', ['rtt_timeouts']),
+                PanelDef('timeseries', ['rtt_mean', 'rtt_timeouts'], {'by_entity': True}),
+                PanelDef('histogram', ['rtt_hist']),
+                PanelDef('table', ['rtt_hist']),
+                PanelDef('table', ['rtt_hist'])])]
+
+
+class TestWindowLayout(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        self.prov = ManyPanelsProvider()
+        self.hub = StatisticsHub(None, factories=())
+        self.hub.register(self.prov)
+        core = SimpleNamespace(get_statistics=lambda: self.hub)
+        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
+                                   get_PH_mainGUI=lambda: core)
+        from gui.plots.statistic.window import StatWindow
+        self.win = StatWindow(root_win)
+
+    def tearDown(self):
+        if hasattr(self, 'win'):
+            self.win.destroy_win()
+            self.hub.stop(timeout=2.0)
+            self.root.destroy()
+
+    def pump(self, until, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.root.update()
+            if until():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def open(self, view, geometry):
+        self.win.geometry(geometry)
+        self.assertTrue(self.win.model.select('routing', view))
+        self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        self.root.update()
+        return self.win._widgets
+
+    def test_small_window_scrolls_charts_keep_their_height(self):
+        widgets = self.open('many', '1000x600+0+0')
+        area = self.win._scroll
+        self.assertTrue(area.needs_scroll())
+        self.assertTrue(area.bar.winfo_ismapped())
+        chart = widgets[0]
+        self.assertGreaterEqual(chart.winfo_height(), chart.canvas.get_tk_widget().winfo_reqheight() - 2)
+        first = area.canvas.yview()[0]
+        area._scrolled(SimpleNamespace(num=5, delta=0, widget=chart.canvas.get_tk_widget()))
+        self.root.update()
+        self.assertGreater(area.canvas.yview()[0], first)                 # wheel over a chart scrolls the area
+        self.assertIn(area._tag, chart.canvas.get_tk_widget().bindtags())
+        tree = widgets[5].tree.tree
+        self.assertNotIn(area._tag, tree.bindtags())                       # tables scroll themselves
+
+    def test_big_window_no_bar_panels_fill_it(self):
+        self.open('rtt', '1100x900+0+0')
+        area = self.win._scroll
+        self.assertFalse(area.needs_scroll())
+        self.assertFalse(area.bar.winfo_ismapped())
+        self.assertGreaterEqual(area.inner.winfo_height(), area.canvas.winfo_height() - 2)
+
+    def test_one_colour_per_entity_in_every_chart(self):
+        widgets = self.open('many', '1000x600+0+0')
+
+        def colours(chart):
+            return {ln.get_label().split()[0]: ln.get_color() for ln in chart.fig.axes[0].get_lines()
+                    if ln.get_label().split() and ln.get_label().split()[0] in LINKS}
+        first, second = colours(widgets[0]), colours(widgets[1])
+        self.assertTrue(first)
+        self.assertEqual(first, {k: v for k, v in second.items() if k in first})
+        self.win._ent_vars[LINKS[0]].set(False)                            # drop the first: colours stay
+        self.win._entities_toggled()
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        after = colours(self.win._widgets[0])
+        self.assertEqual(after[LINKS[1]], first[LINKS[1]])
+        styles = {ln.get_linestyle() for ln in self.win._widgets[3].fig.axes[0].get_lines()
+                  if ln.get_label().startswith(LINKS[1])}
+        self.assertEqual(styles, {'-', ':'})                               # two metrics: line style per metric
+
+    def test_count_axis_whole_numbers_and_title_above_marks(self):
+        widgets = self.open('many', '1000x600+0+0')
+        ticks = widgets[2].fig.axes[0].get_yticks()
+        self.assertTrue(all(float(t).is_integer() for t in ticks), ticks)
+        chart = widgets[0]
+        self.assertTrue(chart.marks)
+        pad = chart.fig.axes[0].titleOffsetTrans.get_matrix()[1, 2]       # title moved up (pad 11 pt)
+        self.assertGreater(pad, 6 * chart.fig.dpi / 72)
+
+    def test_heatmap_colour_bar_names_metric(self):
+        self.win.geometry('1000x700+0+0')
+        self.assertTrue(self.win.model.select('routing', 'profile'))
+        self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        fig = self.win._widgets[0].fig
+        self.assertEqual(len(fig.axes), 2)                                  # heatmap + colour bar
+        label = fig.axes[1].get_ylabel()
+        self.assertTrue(label.startswith(self.win._getTabStr('stat_m_rtt_mean')), label)
+        self.assertTrue(label.endswith(self.win._getTabStr('stat_win_hour_mean')), label)
+
+
+if __name__ == '__main__':
+    unittest.main()
