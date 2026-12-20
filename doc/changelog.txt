@@ -1,6 +1,21 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Assistenten (Einstellungen › Einrichtung & Assistenten): Schritt für Schritt mit Bildern und Erklärungen,
+  vor dem Speichern eine Vorschau aller Änderungen; vorher wird gesichert. Alles, was senden würde, bleibt
+  aus, bis man in der Vorschau den Haken setzt.
+  - Erststart: neuer Assistent ersetzt das alte Einrichtungsfenster (Sprache, Rufzeichen, Locator, erster Port).
+  - Port hinzufügen: TNC seriell (KISS), Soundkarten-Modem (KISS-TCP, z. B. Direwolf), Internet (AXIP),
+    Telnet u. a. Vor dem Speichern wird vor Ort geprüft, ohne zu senden (Gerät da, Modem erreichbar,
+    UDP/TCP-Port frei, Doppelbelegung mit vorhandenen Ports).
+  - Bake einrichten: Port, Absender, Ziel und Via, mehrzeiliger Text mit Bytezähler (höchstens 256 Byte,
+    $-Variablen wie $ver), Abstand 10–60 min. Neue Bake ist aus, außer der Haken ist gesetzt.
+  - NET/ROM-Link hinzufügen: Nachbar und Alias, Link-Art (N, N-, I, F) mit Erklärung, Port (ohne Telnet),
+    AXIP-Adresse, höchstens 2 Digipeater. Gespeichert wird wie im Link-Dialog (Prüfung, dann Neuladen des
+    Routings); Link und Routing bleiben aus, außer der Haken ist gesetzt.
+  - Fenster „Einrichtung & Assistenten“: Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
+    liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
+    Knopf, der den passenden Assistenten oder die Einstellungen öffnet.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
