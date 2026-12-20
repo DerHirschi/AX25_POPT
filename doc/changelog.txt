@@ -16,6 +16,10 @@ Neu:
     · Sie kennt den Porttyp nicht; der Port startet dann nicht.
     · Beim ersten Start entfernt sie die Einstellungen des Ports (parm_tnc2emu).
     · Nach einem erneuten Update müssen sie neu eingegeben werden.
+  - Neues Fenster TNC-Terminal (Menü Tools, oder Knopf in den Port-Einstellungen):
+    · Man bedient den TF-Terminalmodus eines TNC2-EMU-Ports direkt in PoPT, ohne externes Programm.
+    · Es gibt nur einen Client je Port, wer zuerst kommt, gewinnt. Das Fenster zeigt, wer den Port belegt.
+    · ESC JHOST1 und ESC @K lehnt das Fenster ab, damit es sich nicht selbst aussperrt.
 - ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
   Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
