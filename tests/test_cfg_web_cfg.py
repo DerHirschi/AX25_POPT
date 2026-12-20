@@ -31,6 +31,18 @@ class WebCfgTest(unittest.TestCase):
             self.assertEqual((cfg[area]['tls_cert'], cfg[area]['tls_key']), ('', ''))
         self.assertNotEqual(cfg['bbs']['port'], cfg['sys']['port'])
 
+    def test_registration_keys_only_bbs(self):
+        # B-0230 (DEV-Web W2): radio registration on, new accounts read only until approved
+        cfg = web_cfg.getNew_web_cfg()
+        self.assertIs(cfg['bbs']['reg_radio'], True)
+        self.assertIs(cfg['bbs']['reg_approve'], True)
+        self.assertNotIn('reg_radio', cfg['sys'])
+        self.assertNotIn('reg_approve', cfg['sys'])
+        bad = web_cfg.normalize_web_area_cfg('bbs', {'reg_radio': 'no', 'reg_approve': 0})
+        self.assertEqual((bad['reg_radio'], bad['reg_approve']), (True, True))
+        off = web_cfg.normalize_web_area_cfg('bbs', {'reg_radio': False, 'reg_approve': False})
+        self.assertEqual((off['reg_radio'], off['reg_approve']), (False, False))
+
     def test_defaults_are_fresh(self):
         one = web_cfg.getNew_web_cfg()
         one['bbs']['allowed_hosts'].append('x')
