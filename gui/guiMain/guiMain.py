@@ -36,6 +36,7 @@ from cfg.constant import VER, SERVICE_CH_START, COLOR_MAP, STYLES_AWTHEMES_PATH,
 from fnc.os_fnc import get_root_dir
 from fnc.gui_fnc import get_all_tags
 from sound.popt_sound import SOUND
+from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 
 
@@ -145,6 +146,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_dx_alarm       = tk.BooleanVar(self.main_win)
         self.setting_noty_bell      = tk.BooleanVar(self.main_win)
         self.setting_stat_bar_top   = tk.BooleanVar(self.main_win, value=True)     # GUI-79: AX25StatusFrame
+        self.setting_sprech_gtts    = tk.BooleanVar(self.main_win)     # B-0195: Google voice (online) instead of local
         self.setting_stat_bar_bottom = tk.BooleanVar(self.main_win, value=True)    # GUI-79: ConnStatusBar
         self.setting_mon_encoding   = tk.StringVar( self.main_win)
         ###################
@@ -392,6 +394,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_stat_bar_top']      = bool(self.setting_stat_bar_top.get())
         guiCfg['gui_cfg_stat_bar_bottom']   = bool(self.setting_stat_bar_bottom.get())
         guiCfg['gui_cfg_sprech']            = bool(self.setting_sprech.get())
+        if SOUND.is_gTTS():         # B-0195; without gTTS the stored choice stays (the sound falls back itself)
+            guiCfg['gui_cfg_sprech_engine'] = SOUND.get_speech_engine()
         guiCfg['gui_cfg_mon_encoding']      = str(self.setting_mon_encoding.get())
         guiCfg['gui_cfg_mon_scroll']        = bool(self.mon_scroll_var.get())
         guiCfg['gui_cfg_mon_dec_aprs']      = bool(self.mon_dec_aprs_var.get())
@@ -461,6 +465,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_auto_tracer.set(guiCfg.get('gui_cfg_auto_tracer', False))
         self.setting_dx_alarm.set(guiCfg.get('gui_cfg_dx_alarm', True))
         self.setting_noty_bell.set(guiCfg.get('gui_cfg_noty_bell', False))
+        self.setting_sprech_gtts.set(SOUND.get_speech_engine() == ENGINE_GTTS)     # B-0195
         self.setting_stat_bar_top.set(bool(guiCfg.get('gui_cfg_stat_bar_top', True)))
         self.setting_stat_bar_bottom.set(bool(guiCfg.get('gui_cfg_stat_bar_bottom', True)))
         self.apply_status_bars()
@@ -843,6 +848,17 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if hasattr(self, 'mon_tree_frame'):
             self.mon_tree_frame.rebuild()
         self._update_mon_filter_views()
+
+    def set_google_voice(self):
+        """ B-0195: quick settings 'Google voice (online)'. Switching on asks once (privacy: every spoken text
+        goes to Google); the checkbox shows the engine the sound really uses. """
+        want = bool(self.setting_sprech_gtts.get())
+        if want and not messagebox.askyesno(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_hint'),
+                                            default='no', parent=self.main_win):
+            self.setting_sprech_gtts.set(False)
+            return
+        engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
+        self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
 
     def apply_status_bars(self):
         """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.

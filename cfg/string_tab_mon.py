@@ -1,7 +1,7 @@
 """
 DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7), QSO export (G8) and row menus (RM), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, web_ (settings tab Web), sbar_ (status bars on/off), rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, web_ (settings tab Web), sbar_ (status bars on/off), sprech_gtts (Google voice), rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -176,6 +176,13 @@ _DE_EN = {
     # Settings tab "Web" (PRIO 21, B-0155); field labels and help come from cfg/schema/web.py
     'monf_fbar_open': ('Schnellfilter öffnen (Strg+Umschalt+F)', 'Open quick filter (Ctrl+Shift+F)'),
     'monf_fbar_close': ('Schließen (Esc, Strg+Umschalt+F)', 'Close (Esc, Ctrl+Shift+F)'),
+    'sprech_gtts': ('Google-Stimme (online)', 'Google voice (online)'),
+    'sprech_gtts_hint': ('Die Google-Stimme schickt jeden gesprochenen Text (Rufzeichen, Namen, Kanaltext) über das '
+                         'Internet an Google. Die lokale Stimme arbeitet offline.\n\nGoogle-Stimme einschalten?',
+                         'The Google voice sends every spoken text (calls, names, channel text) over the Internet to '
+                         'Google. The local voice works offline.\n\nSwitch on the Google voice?'),
+    'sprech_gtts_missing': ('Google-Stimme: gTTS ist nicht installiert (pip install gTTS)',
+                            'Google voice: gTTS is not installed (pip install gTTS)'),
     'sbar_top': ('Statusleiste oben', 'Status bar top'),
     'sbar_bottom': ('Statusleiste unten', 'Status bar bottom'),
     'web_settings': ('Web', 'Web'),
@@ -214,6 +221,37 @@ _TR_MON = {
     'monf_fbar_close': ('Sluiten (Esc, Ctrl+Shift+F)', 'Fermer (Échap, Ctrl+Maj+F)', 'Zavřít (Esc, Ctrl+Shift+F)',
                         'Zamknij (Esc, Ctrl+Shift+F)', 'Fechar (Esc, Ctrl+Shift+F)', 'Chiudi (Esc, Ctrl+Maiusc+F)',
                         'Закрыть (Esc, Ctrl+Shift+F)', 'Закрити (Esc, Ctrl+Shift+F)', 'Cerrar (Esc, Ctrl+Mayús+F)'),
+    'sprech_gtts': ('Google-stem (online)', 'Voix Google (en ligne)', 'Hlas Google (online)', 'Głos Google (online)',
+                    'Voz Google (online)', 'Voce Google (online)', 'Голос Google (онлайн)', 'Голос Google (онлайн)',
+                    'Voz de Google (en línea)'),
+    'sprech_gtts_hint': (
+        'De Google-stem stuurt elke uitgesproken tekst (roepnamen, namen, kanaaltekst) via internet naar Google. '
+        'De lokale stem werkt offline.\n\nGoogle-stem inschakelen?',
+        'La voix Google envoie chaque texte prononcé (indicatifs, noms, texte du canal) à Google via Internet. '
+        'La voix locale fonctionne hors ligne.\n\nActiver la voix Google ?',
+        'Hlas Google posílá každý vyslovený text (značky, jména, text kanálu) přes internet společnosti Google. '
+        'Místní hlas funguje offline.\n\nZapnout hlas Google?',
+        'Głos Google wysyła każdy wypowiadany tekst (znaki, imiona, tekst kanału) przez internet do Google. '
+        'Głos lokalny działa offline.\n\nWłączyć głos Google?',
+        'A voz Google envia cada texto falado (indicativos, nomes, texto do canal) pela Internet para a Google. '
+        'A voz local funciona offline.\n\nLigar a voz Google?',
+        'La voce Google invia ogni testo pronunciato (nominativi, nomi, testo del canale) a Google via Internet. '
+        'La voce locale funziona offline.\n\nAttivare la voce Google?',
+        'Голос Google отправляет каждый произносимый текст (позывные, имена, текст канала) через интернет в Google. '
+        'Локальный голос работает офлайн.\n\nВключить голос Google?',
+        'Голос Google надсилає кожен вимовлений текст (позивні, імена, текст каналу) через інтернет до Google. '
+        'Локальний голос працює офлайн.\n\nУвімкнути голос Google?',
+        'La voz de Google envía cada texto hablado (indicativos, nombres, texto del canal) por Internet a Google. '
+        'La voz local funciona sin conexión.\n\n¿Activar la voz de Google?'),
+    'sprech_gtts_missing': ('Google-stem: gTTS is niet geïnstalleerd (pip install gTTS)',
+                            'Voix Google : gTTS n’est pas installé (pip install gTTS)',
+                            'Hlas Google: gTTS není nainstalován (pip install gTTS)',
+                            'Głos Google: gTTS nie jest zainstalowany (pip install gTTS)',
+                            'Voz Google: gTTS não está instalado (pip install gTTS)',
+                            'Voce Google: gTTS non è installato (pip install gTTS)',
+                            'Голос Google: gTTS не установлен (pip install gTTS)',
+                            'Голос Google: gTTS не встановлено (pip install gTTS)',
+                            'Voz de Google: gTTS no está instalado (pip install gTTS)'),
     'sbar_top': ('Statusbalk boven', 'Barre d’état en haut', 'Stavový řádek nahoře', 'Pasek stanu u góry',
                  'Barra de estado em cima', 'Barra di stato in alto', 'Строка состояния сверху',
                  'Рядок стану зверху', 'Barra de estado arriba'),
