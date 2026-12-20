@@ -221,7 +221,8 @@ class TestDualPortStations(unittest.TestCase):
         primary, secondary, rx = self.ports()
         frame = self.frame(b'to MD1ABC')
         self.assertTrue(rx(frame))                              # handled, the secondary itself does nothing
-        primary.rx_handler.assert_called_once_with(frame)
+        # the primary processes it in its own thread (port group queue, DEV-AX25 D1-4)
+        primary._group_rx_queue.append.assert_called_once_with(frame)
         secondary.rx_handler.assert_not_called()
 
     def test_double_rx_and_echo_filtered(self):
@@ -231,6 +232,7 @@ class TestDualPortStations(unittest.TestCase):
         secondary.port_group.rx_in.return_value = 'echo'
         self.assertTrue(rx(self.frame(b'own tx')))              # RX echo of our own TX
         primary.rx_handler.assert_not_called()
+        primary._group_rx_queue.append.assert_not_called()
 
     def test_without_dual_config_the_port_works_alone(self):
         from ax25.ax25_ports.ax25Port import AX25Port

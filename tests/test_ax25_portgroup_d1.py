@@ -36,6 +36,7 @@ def make_port(pid, typ='KISSTCP', log=None):
     p.port_group = None
     p.portGroup_ports = {}
     p._group_hold = deque()
+    p._group_rx_queue = deque()
     p.tnc_channel = 0
     p.is_multi_ch_slave = lambda: False
     p._port_cfg = {'parm_TXD': 400, 'parm_baud': 1200, 'parm_kiss_TXD': 30, 'parm_kiss_Tail': 15}
@@ -132,6 +133,36 @@ class TestManager(GroupWiring):
         self.clock.now += 0.4
         self.ports[3]._rx_dualPort_handler(a)
         self.ports[1]._rx_dualPort_handler(a)
+        self.ports[1]._group_rx_drain()
+        self.assertEqual(len(self.ports[1].handled), 1)
+
+
+class TestOneL2Thread(GroupWiring):
+    """ B4: L2 work of the group only in the primary's thread """
+    def test_member_frames_processed_in_primary_thread(self):
+        import threading
+        self.group()
+        seen = []
+        self.ports[1].rx_handler = lambda fr: seen.append(threading.current_thread().name)
+        member = threading.Thread(target=self.ports[2]._rx_dualPort_handler, args=(frame('MD9DST'),), name='port-2')
+        member.start()
+        member.join()
+        self.assertEqual(seen, [])                                  # nothing in the member's thread
+        self.ports[1]._task_connections = lambda: None
+        self.ports[1]._digi_task = lambda: None
+        self.ports[1].multi_ch_tnc = SimpleNamespace(multi_ch_slave_tasks=lambda: None)
+        self.ports[1]._task_Port()                                  # primary loop
+        self.assertEqual(seen, [threading.current_thread().name])
+
+    def test_primary_own_frames_direct(self):
+        self.group()
+        self.ports[1]._rx_dualPort_handler(frame('MD9DST'))
+        self.assertEqual(len(self.ports[1].handled), 1)
+
+    def test_queue_drained_when_group_ends(self):
+        self.group()
+        self.ports[3]._rx_dualPort_handler(frame('MD9DST'))
+        self.ports[1].reset_dualPort()
         self.assertEqual(len(self.ports[1].handled), 1)
 
 

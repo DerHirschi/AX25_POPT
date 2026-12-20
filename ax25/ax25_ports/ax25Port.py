@@ -19,6 +19,8 @@ from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR
 from core.security import get_security
 from ax25.ax25_ports.port_group import PortGroup, estimate_airtime, RX_NEW, RX_COPY
 
+GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
+
 # TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
     1: 'DSC', 2: 'SET', 3: 'FMR', 4: 'DRQ', 5: 'IXF', 6: 'REJ', 7: 'WAK', 8: 'DBS',
@@ -86,6 +88,8 @@ class AX25Port(object):
         self.port_group             = None
         self.portGroup_ports        = {}   # {port_id: port} of all members, shared by the members
         self._group_hold            = deque()   # frames this member may not send yet (TX lock)
+        # Primary: new frames received by other members; L2 work only in the primary's thread (B4)
+        self._group_rx_queue        = deque(maxlen=GROUP_RX_QUEUE_MAX)
         self.dualPort_monitor_buf   = []   # TODO: Threadlock
         """ MCast Server """
         self._mcast_server          = None
@@ -854,8 +858,20 @@ class AX25Port(object):
         # MH / Port-Statistic
         ax25frame_conf = ax25_frame.get_frame_conf()
         self._mh_input(ax25frame_conf, tx=False)
-        self.dualPort_primaryPort.rx_handler(ax25_frame)
+        primary = self.dualPort_primaryPort
+        if primary is self:
+            primary.rx_handler(ax25_frame)
+        else:
+            # B4: connections, digi and pipes of the group live on the primary: no L2 work from
+            # this member's thread, the primary takes the frame in its own loop (_task_Port)
+            primary._group_rx_queue.append(ax25_frame)
         return True
+
+    def _group_rx_drain(self):
+        """ Primary: L2 processing of the frames other members received """
+        queue = self._group_rx_queue
+        while queue:
+            self.rx_handler(queue.popleft())
 
     ###################################################
     # TX Stuff
@@ -1035,6 +1051,7 @@ class AX25Port(object):
         self.dualPort_secondaryPort = None
         self.port_group = None
         self.portGroup_ports = {}
+        self._group_rx_drain()      # frames already accepted for this primary
         if self._group_hold:
             # group changed while frames waited for the TX lock: L2 repeats I frames after T1
             logger.info(f"Port {self.port_id}: Portgruppe aufgelöst, {len(self._group_hold)} wartende Frames verworfen")
@@ -1421,6 +1438,9 @@ class AX25Port(object):
     # Port/Connection Tasker
     def _task_Port(self):
         """ Execute Port related Cronjob like Beacon sending"""
+        if self._group_rx_queue:
+            """ Port group: frames received by the other members (B4) """
+            self._group_rx_drain()
         self._task_connections()
         self._digi_task()
         """ Multi Channel TNC """

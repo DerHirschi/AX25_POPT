@@ -19,6 +19,9 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- Portgruppe (bisher Dual-Port): Frames, die nur ein anderer Port der Gruppe empfing, wurden im Thread dieses
+  Ports verarbeitet, gleichzeitig mit dem Primärport an derselben Verbindung. Jetzt verarbeitet nur noch der
+  Primärport (seltene Zählerfehler/REJ bei gleichzeitigem Empfang auf beiden Ports).
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).

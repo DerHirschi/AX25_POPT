@@ -32,6 +32,7 @@ def make_port(pid):
     p.port_group = None
     p.portGroup_ports = {}
     p._group_hold = deque()
+    p._group_rx_queue = deque()
     p.tnc_channel = 0
     p.sent = []
     p.tx_out = lambda fr, ch=0, p=p: p.sent.append(bytes(fr.data_bytes))
@@ -76,6 +77,7 @@ class GroupCase(unittest.TestCase):
 
     @property
     def handled(self):
+        self.prim._group_rx_drain()          # D1-4: the primary processes frames of other members in its loop
         return self.prim.handled
 
 
