@@ -93,25 +93,59 @@ def main(argv=None, nogui=None):
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
-    from core.instance_lock import InstanceLock
+    from core.instance_lock import InstanceLock, START_WAIT_S
     instance_lock = InstanceLock()
-    if has_console_tool(args):
-        # console tools run instead of PoPT; never while a PoPT runs on the same data (it would write back)
-        if not instance_lock.acquire():
-            pid = instance_lock.holder_pid()
-            print(f"PoPT is running on this data directory{f' (PID {pid})' if pid else ''}: stop it first")
-            logger.error("PoPT: console tool refused, PoPT is running on this data directory")
-            return 2
-        try:
-            # with --setup the station is set up first (e.g. before --add-port)
-            if args.setup:
-                from core.console_setup import run_console_setup
-                if not run_console_setup(args):
-                    logger.error("PoPT: setup not done, stopping")
-                    return 2
-            return run_console_tools(args)
-        finally:
-            instance_lock.release()
+    tool = has_console_tool(args)
+    # One PoPT per data directory (N49): console tools never run next to a PoPT (it would
+    # write back), a second start stops before setup/core. The start waits a moment: a
+    # restart may overlap the old process shortly (Windows os.execl).
+    if not instance_lock.acquire(wait=0.0 if tool else START_WAIT_S):
+        _refuse_second_start(instance_lock.holder_pid(), tool=tool, gui=gui)
+        return 2
+    try:
+        return _run_locked(args, gui, tool, first_setup)
+    finally:
+        instance_lock.release()
+
+
+def _refuse_second_start(pid, tool=False, gui=False):
+    """ Clear message: on the console, in the log and (GUI start) in a message box """
+    where = f"PoPT is running on this data directory{f' (PID {pid})' if pid else ''}"
+    if tool:
+        print(f"{where}: stop it first")
+        logger.error("PoPT: console tool refused, PoPT is running on this data directory")
+        return
+    text = f"{where}: this second start stops. Use the running PoPT or stop it first."
+    print(text)
+    logger.error(f"PoPT: second start refused, {where}")
+    if gui:
+        _show_gui_error(text)
+
+
+def _show_gui_error(text):
+    """ Best effort: a GUI start from a desktop icon has no console to show the message """
+    try:
+        import tkinter
+        from tkinter import messagebox
+        root = tkinter.Tk()
+        root.withdraw()
+        messagebox.showerror('PoPT', text, parent=root)
+        root.destroy()
+    except Exception as ex:     # no display, no Tk: the console/log message stays
+        logger.debug(f"PoPT: no message box ({ex})")
+
+
+def _run_locked(args, gui, tool, first_setup):
+    """ main() with the instance lock held. Returns the exit code """
+    if tool:
+        # console tools run instead of PoPT
+        # with --setup the station is set up first (e.g. before --add-port)
+        if args.setup:
+            from core.console_setup import run_console_setup
+            if not run_console_setup(args):
+                logger.error("PoPT: setup not done, stopping")
+                return 2
+        return run_console_tools(args)
     need_setup  = first_setup or not POPT_CFG.get_first_setup()
     if gui:
         if need_setup:
@@ -127,10 +161,6 @@ def main(argv=None, nogui=None):
 
     # ========================================
     # Popt Core
-    if not instance_lock.acquire():
-        # only a warning: the start itself is not refused (behaviour unchanged)
-        pid = instance_lock.holder_pid()
-        logger.warning(f"PoPT: another PoPT seems to run on this data directory{f' (PID {pid})' if pid else ''}")
     from core.popt_core import PoPTCore
     shutdown = None
     if not gui:
@@ -159,7 +189,6 @@ def main(argv=None, nogui=None):
     # Popt Ende
     logger.info(f"PoPT {VER}: stopped")
     LOG_BOOK.info(f"PoPT_{VER} beendet.")
-    instance_lock.release()
     return 0
 
 
