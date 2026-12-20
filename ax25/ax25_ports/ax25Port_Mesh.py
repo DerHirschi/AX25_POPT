@@ -1,5 +1,5 @@
 """
-Common base of the mesh ports (LoRa mesh networks: Meshtastic, later MeshCore). A backend subclass sets
+Common base of the mesh ports (LoRa mesh networks: Meshtastic and MeshCore). A backend subclass sets
 the driver, the config key, the packet size and the port numbers; everything else lives here once.
 
 Phase 1 (user decision N46): UI/unproto only.
@@ -32,8 +32,9 @@ from cfg.popt_config import POPT_CFG
 
 MAX_PACKETS_PER_RX = 20         # mesh packets handled per _rx() call (the rest waits in the link queue)
 NODE_TABLE_MAX = 512            # learned call -> mesh node entries (runtime only)
-BLOCKED_PIDS = {0xCF: 'NET/ROM', 0xCC: 'IP', 0xCD: 'ARP'}
+BLOCKED_PIDS = {0xCF: 'NET/ROM', 0xCC: 'IP', 0xCD: 'ARP', 0xCE: 'FlexNet', 0x08: 'segmented'}
 BRIDGE_TICK_SEC = 1.0
+RX_WAIT_SEC = 0.02
 
 
 def ax25_source_call(raw: bytes) -> str:
@@ -72,10 +73,12 @@ class MeshPortBase(AX25Port):
         self.bridge = None
         self._next_bridge_tick = 0.0
         self._fail_reason = ''
+        self._tx_cache = None                   # (frame, payload) between tx() and _tx_device() (port thread)
         self._nodes = OrderedDict()             # call -> {'node': '!..', 'hops': n, 'seen': t}
         self._nodes_lock = threading.Lock()     # port thread writes, GUI/CLI read
         self.mesh_stats = dict(rx_ax25=0, rx_text=0, rx_foreign=0, rx_unknown=0, rx_other_channel=0,
-                               tx_ax25=0, tx_dropped=0, tx_refused_conn=0, tx_too_long=0, tx_blocked_pid=0)
+                               tx_ax25=0, tx_dropped=0, tx_refused_conn=0, tx_too_long=0, tx_blocked_pid=0,
+                               tx_refused_digi=0)
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -244,8 +247,9 @@ class MeshPortBase(AX25Port):
                 self._next_bridge_tick = now + BRIDGE_TICK_SEC
                 bridge.tick()
         rx_portnums, _tx_portnum = self._ax25_portnums()
-        for _ in range(MAX_PACKETS_PER_RX):
-            pkt = link.receive()
+        for number in range(MAX_PACKETS_PER_RX):
+            # the first call waits a little: an idle mesh port must not spin the port loop (review R18 N7)
+            pkt = link.receive(RX_WAIT_SEC if number == 0 else 0.0)
             if pkt is None:
                 return None
             if not self._for_us(pkt):
@@ -302,8 +306,10 @@ class MeshPortBase(AX25Port):
 
     def tx(self, frame):
         """ Checked before tx_out(): a refused frame never shows up as sent in the monitor or the MH. """
-        if self._tx_payload(frame) is None:
+        payload = self._tx_payload(frame)
+        if payload is None:
             return
+        self._tx_cache = (frame, payload)       # _tx_device() of the same frame does not encode again (N6)
         super().tx(frame)
 
     def _tx_payload(self, frame):
@@ -313,6 +319,12 @@ class MeshPortBase(AX25Port):
             self.mesh_stats['tx_refused_conn'] += 1
             log_throttled(logger, logging.INFO, ('mesh_tx_conn', self.port_id),
                           f'Port {self.port_id}: {self.backend_name}: only UI frames in mode UI, {flag} not sent')
+            return None
+        if any(getattr(via, 'c_bit', False) for via in getattr(frame, 'via_calls', None) or ()):
+            # digipeated frame (H bit set, e.g. from the APRS digi): never repeat into a flooding mesh (R18 S6)
+            self.mesh_stats['tx_refused_digi'] += 1
+            log_throttled(logger, logging.INFO, ('mesh_tx_digi', self.port_id),
+                          f'Port {self.port_id}: {self.backend_name}: digipeated frames are not sent over the mesh')
             return None
         pid = self._pid_of(frame)
         if pid in BLOCKED_PIDS:
@@ -330,7 +342,8 @@ class MeshPortBase(AX25Port):
             return None
 
     def _tx_device(self, frame, tnc_channel=0):
-        payload = self._tx_payload(frame)
+        cached, self._tx_cache = self._tx_cache, None
+        payload = cached[1] if cached is not None and cached[0] is frame else self._tx_payload(frame)
         if payload is None:
             return
         _rx_portnums, tx_portnum = self._ax25_portnums()

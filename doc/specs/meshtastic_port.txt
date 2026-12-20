@@ -105,7 +105,10 @@ Dateien
   wantAck. Abgewiesen (nicht gesendet, nicht im Monitor): I/S/U-Frames
   außer UI, PID 0xCF (NET/ROM), 0xCC/0xCD (IP/ARP), zu lange Frames.
   Ausgehende Verbindungen: abgelehnt. Eingehende SABM: ignoriert (kein DM).
-  Kein Digipeating ins Mesh. NODES/IP aus dem Mesh gehen nicht ans Routing.
+  Kein Digipeating ins Mesh: auch Frames mit gesetztem H-Bit (z. B. vom
+  APRS-Digi) werden abgewiesen und gezählt (tx_refused_digi). Gesperrte PIDs:
+  NET/ROM, IP, ARP, FlexNet, Segmentierung. NODES/IP aus dem Mesh gehen nicht
+  ans Routing.
   Empfang: Broadcasts nur auf channel_index, Direktnachrichten nur an die
   eigene Node-ID. Gelernte Tabelle Rufzeichen -> Node-ID (nur im Speicher,
   max. 512, port.mesh_nodes()).
@@ -141,8 +144,11 @@ Dateien
 
   Zugelassen: Absender, deren Rufzeichen in der UserDB steht und auf dem
   Port nicht gesperrt ist. Rufzeichen aus (1) bridge_nodes, (2) AX.25-Frames
-  des Knotens, (3) erstes Wort des Langnamens (Ham-Modus). Das identifiziert,
-  authentifiziert aber nicht (wie eine AX.25-Absenderadresse).
+  des Knotens, (3) nur mit bridge_trust_names (ab Werk aus): erstes Wort des
+  Namens (Meshtastic-Langname, MeshCore „Name: “) – frei wählbar, jeder kann
+  ein fremdes Rufzeichen eintragen. Der Converse-Kanal nimmt NUR Knoten aus
+  bridge_nodes an (Review R18 S5). Der Platzhalter '!00000000' bekommt nie
+  ein Rufzeichen (S1). Das identifiziert, authentifiziert aber nicht.
 
   Mesh-Broadcast auf channel_index  → Konsole
   Direktnachricht an unsere Node    → Konsole und Converse-Kanal (ein
@@ -154,10 +160,13 @@ Dateien
   Sysop                              → port.mesh_send_text(text, dest)
 
   Konsole: get_chat_log() – begrenzter Verlauf (300) mit Listenern, Tk-frei.
+  Eine Anzeige in GUI/CLI fehlt noch (Option im Dialog: „Anzeige folgt“).
   Grenzen: Gleitfenster je Absender und gesamt, auch für Sendungen.
   Security: Dienst 'meshtastic', ohne IP; Ereignisse 'not_allowed' und
-  'rate_limit' (Details: node, call, reason). Nachrichtentexte werden nie
-  geloggt (Nutzerdaten).
+  'rate_limit' (Details: node, call, reason, je max. 12 Zeichen);
+  'not_allowed' höchstens einmal je Knoten und bridge_rate_window.
+  Bytezähler count('meshtastic', '', rx/tx, port_id) für jede durchgelassene
+  bzw. gesendete Zeile. Nachrichtentexte werden nie geloggt (Nutzerdaten).
 
 
 7. Schnittstelle für GUI/CLI

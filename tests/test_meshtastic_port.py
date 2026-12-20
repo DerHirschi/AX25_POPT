@@ -182,6 +182,18 @@ class TestMeshtasticPortTx(PortCase):
         self.assertEqual(port.mesh_status()['tx_blocked_pid'], 2)
         self.assertEqual(self.driver.sent, [])
 
+    def test_digipeated_and_flexnet_refused(self):
+        """ R18 S6/N5: frames with H bit set (APRS digi) and FlexNet never go into the mesh. """
+        port = self.connected_port()
+        frame = AX25Frame()
+        frame.decode_ax25frame(frame_bytes(frm=OWN, to='APRS', digis=['MD9DIG']))
+        frame.via_calls[0].c_bit = True
+        port.tx(frame)
+        port.tx(tx_frame(pid=0xCE))
+        status = port.mesh_status()
+        self.assertEqual((status['tx_refused_digi'], status['tx_blocked_pid']), (1, 1))
+        self.assertEqual(self.driver.sent, [])
+
     def test_too_long_refused(self):
         port = self.connected_port()
         port.tx(tx_frame(info=b'x' * (codec.max_info_len(0) + 1)))

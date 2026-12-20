@@ -33,7 +33,10 @@ _DE_EN = {
     'mesh_reconnect_max': ('Neuverbindung bis (s)', 'Reconnect up to (s)'),
     'mesh_connect_timeout': ('Verbindungsaufbau max. (s)', 'Connect timeout (s)'),
     'mesh_grp_bridge': ('Textbrücke (Chat der Mesh-Apps)', 'Text bridge (chat of the mesh apps)'),
-    'mesh_bridge_console': ('Mesh-Chat in die lokale Konsole', 'Mesh chat to the local console'),
+    'mesh_bridge_console': ('Mesh-Chat in die lokale Konsole (Anzeige folgt)',
+                            'Mesh chat to the local console (display follows)'),
+    'mesh_bridge_trust_names': ('Namen der Mesh-Apps als Rufzeichen annehmen (nur Konsole, ungeprüft!)',
+                                'Take names of the mesh apps as callsign (console only, not verified!)'),
     'mesh_bridge_converse': ('Direktnachrichten in den Converse-Kanal', 'Direct messages to the converse channel'),
     'mesh_converse_channel': ('Converse-Kanal', 'Converse channel'),
     'mesh_bridge_rate_lines': ('Zeilen je Absender', 'Lines per sender'),
@@ -43,11 +46,13 @@ _DE_EN = {
     'mesh_bridge_nodes': ('Mesh-Knoten → Rufzeichen (je Zeile „!0000abcd MD1ABC“):',
                           'Mesh node → callsign (one per line "!0000abcd MD1ABC"):'),
     'mesh_bridge_hint': ('Nur Absender mit Rufzeichen in der User-DB (und nicht gesperrt) kommen durch. '
-                         'Ohne Eintrag hier gilt das Rufzeichen aus empfangenen AX.25-Frames des Knotens '
-                         'oder das erste Wort seines Langnamens.',
+                         'Converse nur für Knoten aus dieser Tabelle. Für die Konsole gilt ohne Eintrag das '
+                         'Rufzeichen aus AX.25-Frames des Knotens, mit der Option oben auch das erste Wort '
+                         'seines Namens – den kann jeder frei setzen.',
                          'Only senders whose callsign is in the user DB (and not blocked) get through. '
-                         'Without an entry here the callsign of AX.25 frames received from the node or the '
-                         'first word of its long name is used.'),
+                         'Converse only for nodes of this table. For the console, without an entry the callsign '
+                         'of AX.25 frames of the node is used, with the option above also the first word of '
+                         'its name - anyone can set that freely.'),
     'mesh_hint_legal': ('Phase 1: nur UI-Frames (Baken, Unproto-Chat). Verbindungen, Digipeater, NODES und IP '
                         'gehen nicht ins Mesh. Kanal-Schlüssel bleiben im Gerät, PoPT speichert keine. '
                         'Auf 868 MHz gelten keine Amateurfunk-Regeln; Ham-Modus nur auf Amateurfunkfrequenzen.',

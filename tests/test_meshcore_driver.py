@@ -16,6 +16,7 @@ from meshtastic_fake import wait_for
 
 TARGET = dict(conn=CONN_TCP, host='192.0.2.10', port=10093)
 ENVELOPE = b'\xf5\x11' + b'AX25-frame-bytes'
+CHANNEL_MSG = (bytes((mp.RESP_CHANNEL_MSG_V3, 0, 0, 0, 0, 1, 0)) + bytes(4) + b'MD2XYZ: unexpected')
 
 
 def make_driver(fake, **kwargs):
@@ -129,6 +130,22 @@ class TestDriver(DriverCase):
         dev = self.open()
         self.driver.send(dev, 'Hallo Mesh'.encode('utf-8'), PORTNUM_TEXT, BROADCAST_ID, 0, 3, False)
         self.assertEqual(self.fake.sent, [('text', 0, 'Hallo Mesh')])
+
+    def test_message_during_send_is_no_answer(self):
+        """ R18 N2: a message frame arriving while a send command waits is delivered, not taken as answer. """
+        dev = self.open()
+        self.assertTrue(wait_for(lambda: mp.CMD_SYNC_NEXT_MESSAGE in self.fake.commands))
+        original = self.fake._answer
+
+        def answer_with_message_first(body):
+            if body == bytes((mp.RESP_OK,)):
+                self.fake._out.put(b'>' + bytes((len(CHANNEL_MSG), 0)) + CHANNEL_MSG)
+            original(body)
+        self.fake._answer = answer_with_message_first
+        self.driver.send(dev, ENVELOPE, PORTNUM_PRIVATE, BROADCAST_ID, 0, 3, False)
+        self.assertEqual(self.driver.stats['tx_error'], 0)
+        self.assertTrue(wait_for(lambda: self.received))
+        self.assertEqual(self.received[0][0]['decoded']['payload'], b'unexpected')
 
     def test_direct_send_refused(self):
         dev = self.open()

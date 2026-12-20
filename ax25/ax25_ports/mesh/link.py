@@ -1,5 +1,6 @@
 """
-Meshtastic link layer: the only place that talks to the (optional) meshtastic library.
+Mesh link layer: the only place that talks to the device, through a driver (LibDriver: optional meshtastic
+library; meshcore_driver.MeshCoreDriver: own MeshCore code).
 
     port thread  ── send() ──▶ [TX queue, bounded] ──▶ link thread ──▶ device (sendData)
     port thread  ◀─ receive() ─ [RX queue, bounded] ◀── library reader thread (pubsub callback)
@@ -298,9 +299,11 @@ class MeshLink:
             return False
         return True
 
-    def receive(self):
-        """ Next received MeshPacket or None. """
+    def receive(self, timeout: float = 0.0):
+        """ Next received MeshPacket or None; waits up to timeout seconds (port thread: short, N7). """
         try:
+            if timeout > 0:
+                return self._rx_q.get(timeout=timeout)
             return self._rx_q.get_nowait()
         except queue.Empty:
             return None
@@ -370,7 +373,7 @@ class MeshLink:
         self._lost_evt.clear()
         try:
             iface = self._driver.open(self._target, self._connect_timeout)
-        except Exception as ex:
+        except (Exception, SystemExit) as ex:      # older library versions call sys.exit() on errors (N1)
             with self._lock:
                 self._stats['connect_fail'] += 1
                 self._last_error = f'{type(ex).__name__}: {ex}'
@@ -387,7 +390,7 @@ class MeshLink:
         try:
             self._driver.subscribe(self.on_receive, self.on_lost)
             my_id = self._driver.my_node_id(iface)
-        except Exception as ex:
+        except (Exception, SystemExit) as ex:
             logger.error(f'Port {self.port_id}: {self._label}: setup after connect failed: {ex!r}', exc_info=True)
             self._close_iface()
             return None

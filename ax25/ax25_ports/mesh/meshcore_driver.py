@@ -112,6 +112,7 @@ class MeshCoreDevice:
         self._answer = None
         self._answer_evt = threading.Event()
         self._waiting = False
+        self._waiting_code = -1
         self._wake = threading.Event()
         self._closed = threading.Event()
         self.lost = threading.Event()
@@ -161,6 +162,7 @@ class MeshCoreDevice:
                 self._answer = None
                 self._answer_evt.clear()
                 self._waiting = True
+                self._waiting_code = body[0]
             try:
                 self._transport.write(frame)
                 if not self._answer_evt.wait(self._timeout) or self._answer is None:
@@ -200,7 +202,9 @@ class MeshCoreDevice:
                 self._wake.set()
             return                              # 0x88 raw log etc.: not used
         with self._answer_lock:
-            if self._waiting and self._answer is None:
+            # a message (0x07/0x08/0x10/0x11/0x1B) answers only SYNC, never a send command (review R18 N2)
+            message_for_send = body[0] in mp.MESSAGE_CODES and self._waiting_code != mp.CMD_SYNC_NEXT_MESSAGE
+            if self._waiting and self._answer is None and not message_for_send:
                 self._answer = body
                 self._answer_evt.set()
                 return

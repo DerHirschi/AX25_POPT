@@ -22,7 +22,7 @@ Directions:
 import re
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 
 from ax25.ax25_ports.mesh.codec import split_utf8
 from ax25.ax25_ports.mesh.config import BROADCAST_ID, UNKNOWN_NODE
@@ -30,6 +30,7 @@ from cfg.logger_config import logger
 
 SERVICE = 'meshtastic'
 MAX_TEXT = 500                  # bytes of one received mesh text that are used
+REFUSED_SEEN_MAX = 256
 CHUNK = 200                     # bytes per mesh text packet sent by the bridge
 CHAT_LOG_MAX = 300
 CONVERSE_COMMANDS = ('who', 'w', 'quit', 'q', 'bye', 'help', 'h', 'channel', 'c', 'join', 'j')
@@ -175,18 +176,23 @@ class TextBridge:
         self._users = {}                 # node -> MeshConverseUser
         self._lock = threading.Lock()    # _users (converse output comes from other port threads)
         self.stats = dict(rx=0, rx_refused=0, rx_limited=0, to_console=0, to_converse=0, tx=0, tx_limited=0,
-                          tx_failed=0)
+                          tx_failed=0, converse_refused=0)
+        self._refused_seen = OrderedDict()      # node -> time of the last not_allowed event (bounded)
 
     # ------------------------------------------------------------------ identity and rights
-    def resolve_call(self, node: str, long_name: str = '') -> str:
+    def resolve_call(self, node: str, long_name: str = '', manual_only: bool = False) -> str:
+        """ Callsign of a mesh sender: bridge_nodes, else the call of its AX.25 frames, else (only with
+        bridge_trust_names) the first word of its free-text name. manual_only: bridge_nodes only (converse). """
         if not node or node == UNKNOWN_NODE:
             return ''           # anonymous sender: no callsign, no rights (review R18 S1)
         manual = (self.cfg.get('bridge_nodes') or {}).get(node, '')
-        if manual:
+        if manual or manual_only:
             return manual
         learned = self._node_call_getter(node)
         if learned:
             return learned
+        if not self.cfg.get('bridge_trust_names'):
+            return ''           # names are free text, anyone can claim a call (review R18 S5)
         first = str(long_name or '').strip().split(' ')[0].upper() if long_name else ''
         return first if looks_like_call(first) else ''
 
@@ -202,6 +208,25 @@ class TextBridge:
         blocked = self._block_getter() or {}
         base = call.split('-')[0]
         return not (blocked.get(call) or blocked.get(base))
+
+    def _first_in_window(self, node: str) -> bool:
+        now = self._clock()
+        window = self.cfg.get('bridge_rate_window', 60)
+        last = self._refused_seen.pop(node, None)
+        first = last is None or now - last >= window
+        self._refused_seen[node] = now if first else last
+        while len(self._refused_seen) > REFUSED_SEEN_MAX:
+            self._refused_seen.popitem(last=False)
+        return first
+
+    def _count(self, rx: int = 0, tx: int = 0):
+        """ Byte counter of the security statistics (service 'meshtastic', no IP). """
+        if self._security_getter is None:
+            return
+        try:
+            self._security_getter().count(SERVICE, '', rx=rx, tx=tx, port_id=self.port_id)
+        except Exception as ex:
+            logger.debug(f'Port {self.port_id}: mesh text bridge: security count: {ex!r}')
 
     def _report(self, kind: str, **detail):
         if self._security_getter is None:
@@ -221,19 +246,25 @@ class TextBridge:
         call = self.resolve_call(pkt.from_id, long_name)
         if not self.sender_allowed(call):
             self.stats['rx_refused'] += 1
-            self._report('not_allowed', node=pkt.from_id, call=call or '-')
+            if self._first_in_window(pkt.from_id):          # public channels: one event per node and window
+                self._report('not_allowed', node=pkt.from_id, call=call or '-')
             return
         limited = self._rx_limit.allow(pkt.from_id)
         if limited:
             self.stats['rx_limited'] += 1
             self._report('rate_limit', node=pkt.from_id, call=call, reason=limited)
             return
+        self._count(rx=len(pkt.payload))
         direct = not pkt.broadcast
         if self.cfg.get('bridge_console'):
             self.stats['to_console'] += 1
             self.chat_log.add(self.port_id, 'rx', pkt.from_id, call, text, direct)
         if direct and self.cfg.get('bridge_converse'):
-            self._to_converse(pkt.from_id, call, text)
+            converse_call = self.resolve_call(pkt.from_id, long_name, manual_only=True)
+            if converse_call and self.sender_allowed(converse_call):
+                self._to_converse(pkt.from_id, converse_call, text)
+            else:
+                self.stats['converse_refused'] += 1
 
     def _to_converse(self, node: str, call: str, text: str):
         converse = self._converse_getter()
@@ -287,6 +318,7 @@ class TextBridge:
                 return False
             if self._send(chunk, dest):
                 self.stats['tx'] += 1
+                self._count(tx=len(chunk))
             else:
                 self.stats['tx_failed'] += 1
                 ok = False

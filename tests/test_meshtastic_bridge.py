@@ -39,7 +39,7 @@ def text_pkt(text, node=PHONE, direct=False):
 
 class TestHelpers(unittest.TestCase):
     def test_looks_like_call(self):
-        for call in ('MD1ABC', 'md2xy-7', 'DL1AAA', 'K1AB', 'MD3XYZ-15'):
+        for call in ('MD1ABC', 'md2xy-7', 'MD1AAA', 'MD1AB', 'MD3XYZ-15'):
             self.assertTrue(looks_like_call(call), call)
         for text in ('Hallo', 'Node 1', '', 'MD1ABC-16', '12345', 'ABCDEF'):
             self.assertFalse(looks_like_call(text), text)
@@ -130,12 +130,46 @@ class TestIdentityAndRights(BridgeCase):
         self.assertEqual(self.log.lines(), [])
 
     def test_learned_and_long_name(self):
-        bridge = self.make(bridge_nodes={})
+        bridge = self.make(bridge_nodes={}, bridge_trust_names=True)
         self.learned['!0000e005'] = 'MD4LRN'
         bridge.on_text(text_pkt('a', node='!0000e005'))
         bridge.on_text(text_pkt('b', node='!0000f006'), long_name='MD3XYZ Portabel')
         bridge.on_text(text_pkt('c', node='!0000f007'), long_name='Hans im Garten')
         self.assertEqual([e['call'] for e in self.log.lines()], ['MD4LRN', 'MD3XYZ'])
+
+    def test_names_not_trusted_by_default(self):
+        """ R18 S5: a free-text name is no callsign unless bridge_trust_names is on. """
+        bridge = self.make(bridge_nodes={})
+        bridge.on_text(text_pkt('b', node='!0000f006'), long_name='MD3XYZ Portabel')
+        self.assertEqual(self.log.lines(), [])
+        self.assertEqual(bridge.stats['rx_refused'], 1)
+
+    def test_converse_only_with_manual_table(self):
+        """ R18 S5: a learned or named sender reaches the console (trusted names), never the converse. """
+        bridge = self.make(bridge_nodes={}, bridge_trust_names=True)
+        self.learned['!0000e005'] = 'MD4LRN'
+        bridge.on_text(text_pkt('a', node='!0000e005', direct=True))
+        bridge.on_text(text_pkt('b', node='!0000f006', direct=True), long_name='MD3XYZ')
+        self.assertEqual(self.engine.user_count(), 0)
+        self.assertEqual(bridge.stats['converse_refused'], 2)
+        self.assertEqual(len(self.log.lines()), 2)
+
+    def test_not_allowed_reported_once_per_window(self):
+        """ R18 S7: a chatty stranger on a public channel gives one event per window, not one per line. """
+        bridge = self.make(bridge_nodes={}, bridge_rate_window=60)
+        for _ in range(5):
+            bridge.on_text(text_pkt('spam', node='!0000dead'))
+        self.assertEqual(len(self.reports('not_allowed')), 1)
+        self.clock.now += 61
+        bridge.on_text(text_pkt('spam', node='!0000dead'))
+        self.assertEqual(len(self.reports('not_allowed')), 2)
+
+    def test_security_byte_counter(self):
+        bridge = self.make()
+        bridge.on_text(text_pkt('Hallo'))
+        bridge.send_text('73')
+        calls = [c.kwargs for c in self.security.count.call_args_list]
+        self.assertEqual(calls, [dict(rx=5, tx=0, port_id=5), dict(rx=0, tx=2, port_id=5)])
 
     def test_rate_limit_per_sender(self):
         bridge = self.make(bridge_rate_lines=2, bridge_rate_window=60)
@@ -211,7 +245,8 @@ class TestConverse(BridgeCase):
     def test_idle_logout_and_shutdown(self):
         bridge = self.make(bridge_idle_logout=60)
         bridge.on_text(text_pkt('hi', direct=True))
-        bridge.on_text(text_pkt('ho', node='!0000f006', direct=True), long_name='MD3XYZ')
+        self.bridge.cfg['bridge_nodes']['!0000f006'] = 'MD3XYZ'
+        bridge.on_text(text_pkt('ho', node='!0000f006', direct=True))
         self.assertEqual(self.engine.user_count(), 2)
         self.clock.now += 30
         bridge.on_text(text_pkt('still here', direct=True))
@@ -259,7 +294,7 @@ class TestPortWithBridge(PortCase):
         self.assertFalse(port.mesh_send_text('x'))
 
     def test_sender_long_name_from_device(self):
-        port = self.connected_port(dict(bridge_console=True))
+        port = self.connected_port(dict(bridge_console=True, bridge_trust_names=True))
         port.bridge._user_db = FakeUserDB(['MD3XYZ'])
         self.driver.node_names[PEER_ID] = 'MD3XYZ mobil'
         seen = []

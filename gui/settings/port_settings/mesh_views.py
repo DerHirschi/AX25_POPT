@@ -91,7 +91,8 @@ class MeshSettingsView:
     def _build_bridge(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('mesh_grp_bridge'), padding=(10, 4))
         frame.columnconfigure(1, weight=1)
-        flags = [key for key in ('bridge_console', 'bridge_converse') if key not in self._hidden]
+        flags = [key for key in ('bridge_console', 'bridge_trust_names', 'bridge_converse')
+                 if key not in self._hidden]
         for row, key in enumerate(flags):
             ttk.Checkbutton(frame, text=self._get(f'mesh_{key}'), variable=self._var(key, tk.BooleanVar),
                             command=self._tab.set_need_reinit).grid(row=row, column=0, columnspan=2, sticky='w')

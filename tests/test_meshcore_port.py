@@ -154,7 +154,7 @@ class TestMeshCorePort(MeshCorePortCase):
         """ R18 S1: channel text without 'Name: ' must not inherit the call of the last datagram sender. """
         log = MeshChatLog()
         with unittest.mock.patch('ax25.ax25_ports.mesh.text_bridge.get_chat_log', return_value=log):
-            port = self.connected_port(dict(bridge_console=True))
+            port = self.connected_port(dict(bridge_console=True, bridge_trust_names=True))
         self.handler.userDB.get_entry.side_effect = lambda call, add_new=False: object() if call == PEER else None
         self.fake.channel_data(codec.encode_ax25(frame_bytes(info=b'CQ')))
         self.assertEqual(len(self.run_rx()), 1)
