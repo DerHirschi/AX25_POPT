@@ -47,8 +47,10 @@ class MH(MHList):
 
     #########################
     # Frame input
-    def mh_input(self, ax25frame_conf, port_id: int, tx: bool, primary_port_id=-1):
-        """ Main Input from ax25Port.gui_monitor() (port threads) """
+    def mh_input(self, ax25frame_conf, port_id: int, tx: bool, primary_port_id=-1, copy: bool = False):
+        """ Main Input from ax25Port.gui_monitor() (port threads).
+        copy: second copy of a frame a port group already received on another port (DEV-AX25 D0/B5):
+        counted in the port statistic (it was on this channel), not in the MH """
         if tx:
             return
         try:
@@ -60,6 +62,7 @@ class MH(MHList):
             'port_id': int(port_id),
             'primary_port_id': int(primary_port_id),
             'tx': bool(tx),
+            'copy': bool(copy),
         })
 
     def mh_task(self):  # TASKER
@@ -76,6 +79,8 @@ class MH(MHList):
                 if el.get('tx', False):
                     continue
                 self.port_statistic.add_frame(el.get('port_id', 0), el['ax_frame'])
+                if el.get('copy'):
+                    continue                # port group copy: channel load only, no MH counts / last port
                 try:
                     self.process_frame(el)
                 except Exception:
