@@ -172,10 +172,12 @@ class APRSStatProvider(StatProvider):
     order = 50
     public = True               # APRS data is public (the stations send it to everyone)
 
-    def __init__(self, get_db, clock=time.time):
-        """ get_db() -> SQL DB object (sql_db/db_main) or None """
+    def __init__(self, get_db, clock=time.time, get_mon_stats=None):
+        """ get_db() -> SQL DB object (sql_db/db_main) or None;
+            get_mon_stats() -> APRSmonStats (monitor counters, G5) or None """
         self._get_db = get_db
         self._clock = clock
+        self._get_mon_stats = get_mon_stats
 
     # ---------------------------------------------------------------- DB access
     def _db(self):
@@ -303,11 +305,22 @@ class APRSStatProvider(StatProvider):
         return Table('wx_stations', rows)
 
     def kpis(self, start, end):
-        return [Kpi('wx_stations', 'stat_k_aprs_wx_stations', float(len(self.station_rows(start, end))),
-                    cli_label='WX stations')]
+        out = [Kpi('wx_stations', 'stat_k_aprs_wx_stations', float(len(self.station_rows(start, end))),
+                   cli_label='WX stations')]
+        stats = self._get_mon_stats() if self._get_mon_stats is not None else None
+        if stats is not None:
+            # live monitor counters (memory only): packets received in the last 10 minutes, trend per minute
+            snap = stats.snapshot('10m')
+            out.append(Kpi('rx_10m', 'stat_k_aprs_rx_10m', float(snap['total']), unit='count',
+                           trend=[float(a + b) for a, b in zip(snap['series_rf'], snap['series_is'])],
+                           cli_label='APRS 10 min'))
+        return out
 
 
 def make(popt_core):
     if popt_core is None or not hasattr(popt_core, 'get_database'):
         return None
-    return APRSStatProvider(get_db=popt_core.get_database)
+    def get_mon_stats():
+        ais = popt_core.get_aprs_ais() if hasattr(popt_core, 'get_aprs_ais') else None
+        return getattr(ais, 'mon_stats', None)
+    return APRSStatProvider(get_db=popt_core.get_database, get_mon_stats=get_mon_stats)

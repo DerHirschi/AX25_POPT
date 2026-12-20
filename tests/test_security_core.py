@@ -173,6 +173,15 @@ class TestDetect(unittest.TestCase):
         self.assertEqual(probe(b'\x05\x01\x00G'), '')
         self.assertEqual(probe(b'\x04\x01\x08C MD1ABC-1'), '')
 
+    def test_socks4_exact_request(self):
+        self.assertEqual(probe(b'\x04\x01\x00\x50\xc0\x00\x02\x01bot\x00'), 'socks4')
+        self.assertEqual(probe(b'\x04\x01\x01\xbb\x00\x00\x00\x01\x00example.net\x00'), 'socks4')   # SOCKS4a
+        # several WA8DED host mode blocks in one write (TNC>SECURITY-2)
+        self.assertEqual(probe(b'\x04\x01\x00G\x04\x01\x00G\x04\x01\x00G'), '')
+        self.assertEqual(probe(b'\x04\x01\x00G\x00\x01\x00G\x00\x01\x00G'), '')
+        self.assertEqual(probe(b'\x04\x01\x00\x50\xc0\x00\x02\x01\x00more'), '')          # bytes after the end
+        self.assertEqual(probe(b'\x04\x01\x01\xbb\x00\x00\x00\x01\x00\x00'), '')        # 4a without host
+
 
 class EngineBase(unittest.TestCase):
     def setUp(self):

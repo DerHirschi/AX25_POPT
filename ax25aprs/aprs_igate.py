@@ -1,6 +1,7 @@
 from collections import deque
 
 from ax25aprs import aprs_constant
+from ax25aprs.aprs_decisions import DecisionLog
 from ax25aprs.aprs_constant import APRS_IGATE_RATE_LIMIT, APRS_INET_PORT_ID
 from ax25aprs.aprs_rate import RateCounter
 from cfg.popt_config import POPT_CFG
@@ -39,6 +40,8 @@ class APRSiGate:
         # ====================
         # === Verlauf/Monitor
         self._monitor_buffer = deque([], maxlen=10000)
+        # G4: why a packet was (not) gated - display only, the decisions below are unchanged
+        self.decisions       = DecisionLog()
         # === Counters for status displays (aprs_state)
         self._rf_to_is_count = RateCounter()
         self._is_to_rf_count = RateCounter()
@@ -71,14 +74,22 @@ class APRSiGate:
             logger.warning("APRS-IGate: IS→RF ist eingeschaltet, aber bis zur Überarbeitung gesperrt. "
                            "Es wird nichts vom APRS-IS auf HF gesendet.")
 
+    def _why(self, raw, code, detail=''):
+        log = getattr(self, 'decisions', None)
+        if log is not None:
+            log.note(raw, code, detail)
+
     ##########################
     # I-Gate Helper
     def should_gate_to_is(self, aprs_pack: dict):
+        raw0 = aprs_pack.get('raw', '') if isinstance(aprs_pack, dict) else ''     # G4: as the monitor shows it
         if not (self._igate_active and self._igate_rf_to_is):
+            self._why(raw0, 'ig_is_off')
             return None
 
         port_id = aprs_pack.get('port_id', '')
         if str(port_id) not in map(str, self._igate_ports):
+            self._why(raw0, 'ig_port', str(port_id))
             return None
 
         packet_format = aprs_pack.get('format', '')
@@ -89,17 +100,26 @@ class APRSiGate:
         # 1. Internet Müll raus filtern
         # =========================
         if any(x in via.upper() for x in ['TCPIP', 'TCPXX', 'qAR', 'qAO', 'qAC']):
+            self._why(raw0, 'ig_internet', via)
             return None
 
-        if any(p.upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in path):
+        if any(p.rstrip('*').upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in path):   # N59: also 'TCPIP*'
+            self._why(raw0, 'ig_nogate')
             return None
 
         # =========================
         # 2. Thirdparty unwrap
         # =========================
         if packet_format == 'thirdparty':
+            # N59: the usual rule for third party packets - the inner path must not mark it as internet
+            # or 'not for the internet' either (before only the outer path was checked)
+            inner_path = (aprs_pack.get('subpacket') or {}).get('path') or []
+            if any(str(p).rstrip('*').upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in inner_path):
+                self._why(raw0, 'ig_nogate')
+                return None
             aprs_pack = self._unwrap_thirdparty(aprs_pack)
             if not aprs_pack:
+                self._why(raw0, 'ig_thirdparty_empty')
                 return None
 
             # OPTIONAL STRICT MODE:
@@ -113,15 +133,15 @@ class APRSiGate:
             # via = aprs_pack.get('via', '') or ''
 
         # =========================
-        # 3. Nur "echte RF Pakete"
+        # 3. (removed, user decision N59) packets heard directly - no used digi in the path - are gated
+        #    like every IGate does; internet packets are excluded by step 1 (TCPIP/TCPXX/q constructs)
         # =========================
-        if not any('*' in p for p in path):
-            return None
 
         # =========================
         # 4. Rate Limit
         # =========================
         if not self._allow_tx():
+            self._why(raw0, 'ig_rate')
             return None
 
         # =========================
@@ -129,12 +149,14 @@ class APRSiGate:
         # =========================
         raw = aprs_pack.get('raw', '')
         if self._is_duplicate(raw):
+            self._why(raw0, 'ig_dupe')
             return None
 
         # =========================
         # 6. Queries raus
         # =========================
         if packet_format == 'query' or aprs_pack.get('raw_message_text', '').startswith('?'):
+            self._why(raw0, 'ig_query')
             return None
 
         # =========================
@@ -142,6 +164,7 @@ class APRSiGate:
         # =========================
         from_call = aprs_pack.get('from', '').upper()
         if from_call.startswith(('WIDE', 'RELAY', 'TRACE', 'NOCALL', 'N0CALL')):
+            self._why(raw0, 'ig_bad_call', from_call)
             return None
 
         # =========================
@@ -158,6 +181,7 @@ class APRSiGate:
         # =========================
         # OK → darf ins IS
         # =========================
+        self._why(raw0, 'ig_is_ok')
         aprs_pack['dir'] = 'in'
         self._monitor_buffer.append(aprs_pack)
         self._update_igate_mon_gui(aprs_pack)
@@ -166,16 +190,20 @@ class APRSiGate:
     def should_gate_to_rf(self, aprs_pack: dict):
         """Entscheidet, ob ein Paket vom APRS-IS auf RF gesendet werden soll.
            Sehr restriktiv! Standard ist nur Messages + Positions von lokalen Stationen."""
+        raw0 = aprs_pack.get('raw', '') if isinstance(aprs_pack, dict) else ''
         if not (self._igate_active and self._igate_is_to_rf):
+            self._why(raw0, 'ig_rf_off')
             return None
         if not aprs_constant.APRS_IGATE_IS_TO_RF_ALLOWED:
             # locked until round A3 (user decision N8, question 5)
+            self._why(raw0, 'ig_rf_locked')
             return None
 
         packet_format = aprs_pack.get('format', '')
 
         raw = aprs_pack.get('raw', '')
         if self._is_duplicate(raw):
+            self._why(raw0, 'ig_rf_dupe')
             return None
         # 1. Nur Messages und Positions sind sinnvoll für IS→RF
         if packet_format not in ['message', 'position', 'object', 'item', 'wx']:
@@ -236,11 +264,13 @@ class APRSiGate:
                     aprs_pack['tx_port'] = node.get('port_id')
                     return aprs_pack
 
+        self._why(raw0, 'ig_rf_rule')
         return None
 
     def gated_to_rf(self, aprs_pack: dict):
         """ IS -> RF: show the packet in the IGate monitor only after the port accepted the frame """
         self._is_to_rf_count.add()
+        self._why(aprs_pack.get('raw', ''), 'ig_rf_ok')
         self._monitor_buffer.append(aprs_pack)
         self._update_igate_mon_gui(aprs_pack)
 
