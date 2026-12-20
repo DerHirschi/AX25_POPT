@@ -467,9 +467,40 @@ class AX25Conn:
 
     def k_max(self) -> int:
         """ frames in flight at most: the configured MaxFrame, clamped to the modulus (L5: a MaxFrame > 7
-            on a modulo-8 link would reuse N(S) values that are still unacknowledged) """
+            on a modulo-8 link would reuse N(S) values that are still unacknowledged). Modulo 128 on radio
+            also by air time (PLAN 3.1.3, P-4): a block of k frames takes at most parm_eax_burst_max_s. """
         cap = K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8
-        return max(1, min(int(self.parm_MaxFrame), cap))
+        k = max(1, min(int(self.parm_MaxFrame), cap))
+        if self._eax_on_air():
+            k = min(k, self._k_air())
+        return k
+
+    def _eax_on_air(self) -> bool:
+        """ modulo-128 link on a radio port (AXIP: air time means nothing, k_cfg rules) """
+        return self.modulo == 128 and not self._is_axip_link()
+
+    def _i_frame_bytes(self) -> int:
+        """ one full I frame at modulo 128: address 14 + 7 per digi, 2 control octets, PID, PacLen """
+        return 17 + 7 * len(self.via_calls) + int(self.parm_PacLen)
+
+    def _airtime(self, nbytes: int, txd: bool = False) -> float:
+        from ax25.ax25_ports.port_group import estimate_airtime     # lazy: the ax25_ports package imports us
+        if not txd:
+            return estimate_airtime(nbytes, self._parm_baud)
+        return estimate_airtime(nbytes, self._parm_baud, self._parm_Kiss_TXD * 10, self._parm_Kiss_Tail * 10)
+
+    def _k_air(self) -> int:
+        """ k_eff = floor(burst_max_s / air time of one full I frame), at least 1 (1200 Bd PacLen 160: 7) """
+        burst = self.eax_cfg()['parm_eax_burst_max_s']
+        return max(1, int(burst // self._airtime(self._i_frame_bytes())))
+
+    def _t1_block_s(self) -> float:
+        """ PLAN 3.1.3: T1 >= our block of unacknowledged frames + the answer (RR) + 2 TXD + reserve (T2 of
+            the peer, estimated with ours); otherwise T1 runs out in the middle of our own block """
+        frames = max(1, len(self.tx_buf_unACK))
+        return (self._airtime(frames * self._i_frame_bytes(), txd=True)
+                + self._airtime(17 + 7 * len(self.via_calls), txd=True)
+                + float(self._parm_T2))
 
     def _frame_for_modulo(self, ax25_frame):
         """ The port decodes every frame modulo 8 (it does not know the connection yet). On a modulo-128
@@ -1356,6 +1387,8 @@ class AX25Conn:
             self.t1 = float(((srtt * (n2 + 4))  / 1000) + time.time())
         else:
             self.t1 = float(((srtt * 3)         / 1000) + time.time())
+        if self.tx_buf_unACK and self._eax_on_air():
+            self.t1 = max(self.t1, time.time() + self._t1_block_s())
         """
         if self.t1 > 0:
             print('t1 > {}'.format(self.t1 - time.time()))
@@ -1496,7 +1529,11 @@ class AX25Conn:
     # Build AX25 Frames
     # ====== AX25 Max Pac
     def build_I_fm_raw_buf(self):
-        if self.tx_buf_unACK or not self._is_tx_buffer():
+        """ Modulo 8: new I frames only when everything is acknowledged (as before). Modulo 128: sliding window
+            (PLAN 3.1.3, P-7), refilled up to k_max() as soon as part of it is acknowledged. """
+        if not self._is_tx_buffer():
+            return
+        if self.tx_buf_unACK and self.modulo != 128:
             return
         while (len(self.tx_buf_unACK) < self.k_max() and
                self._is_tx_buffer()):

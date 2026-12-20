@@ -2,10 +2,12 @@
 EAX.25 in layer 2 (PLAN_PROTOKOLL P3): sequence numbers per connection modulo 8 or 128.
 Two real AX25Conn objects over the simulated channel of test_ax25_l2_two_station_sim. P3a only builds the
 modulus into the link (seq helpers, unACK, RTT, two-stage decoding, encoding of own frames; links set to
-128 by hand); P3c sets it up with SABME/UA, P3d calls with SABME and falls back to SABM (TestEaxSetup).
+128 by hand); P3c sets it up with SABME/UA, P3d calls with SABME and falls back to SABM (TestEaxSetup);
+P3e limits the window by air time, T1 by the block, sliding window (TestAirtimeWindow).
 """
 import unittest
 import unittest.mock
+from types import SimpleNamespace
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3.ax25Connection import K_MAX_MOD8, K_MAX_MOD128
@@ -24,7 +26,7 @@ def _set_mod128(sim):
 
 class TestSeqHelpers(unittest.TestCase):
     def conn(self, modulo, maxframe=3):
-        c = SimConn('MD1AAA', 'MD2BBB', incoming=False, maxframe=maxframe)
+        c = SimConn('MD1AAA', 'MD2BBB', incoming=False, maxframe=maxframe, baud=19200)   # P3e: air time no limit
         c.modulo = modulo
         return c
 
@@ -263,6 +265,83 @@ class TestEaxSetup(unittest.TestCase):
             back.decode_ax25frame(bytes(frame.data_bytes))
             sim.b.handle_rx(back)                                # link reset by the peer with SABM
             self.assertEqual((sim.b.modulo, sim.b.vr, sim.b.parm_MaxFrame), (8, 0, 3))
+
+
+class TestAirtimeWindow(unittest.TestCase):
+    """ P3e (PLAN 3.1.3): window by air time on modulo-128 radio links, T1 >= block, sliding window """
+
+    def setUp(self):
+        eax_peers_clear()
+        self.addCleanup(eax_peers_clear)
+
+    def conn(self, baud=1200, paclen=160, maxframe=3, modulo=128, axip=False):
+        c = SimConn('MD1AAA', 'MD2BBB', incoming=False, paclen=paclen, maxframe=maxframe, baud=baud)
+        if axip:
+            c.own_port = SimpleNamespace(port_id=0, port_typ='AXIP')
+        if modulo == 128:
+            c.set_modulo(128)
+        return c
+
+    def test_k_eff_table(self):
+        """ PLAN 3.1.3 table (burst_max_s 10, eax_maxframe 32) """
+        for baud, paclen, k in ((1200, 160, 7), (1200, 256, 4), (9600, 160, 32), (9600, 256, 32), (300, 256, 1)):
+            with self.subTest(baud=baud, paclen=paclen):
+                self.assertEqual(self.conn(baud, paclen).k_max(), k)
+        self.assertEqual(self.conn(1200, 256, axip=True).k_max(), 32)          # AXIP: k_cfg
+        c = self.conn(9600, 160)
+        c._port_cfg['parm_eax_burst_max_s'] = 2.0
+        self.assertEqual(c.k_max(), 12)
+
+    def test_mod8_unchanged(self):
+        self.assertEqual(self.conn(1200, 256, maxframe=7, modulo=8).k_max(), 7)
+
+    def test_t1_covers_block(self):
+        with Sim(with_b=False) as sim:
+            c = self.conn(1200, 160)
+            c.tx_buf_unACK = {i: None for i in range(7)}
+            c.set_T1()
+            self.assertGreater(c.t1 - sim.clock.time(), 7 * 181 * 8 * 1.1 / 1200)   # 7 frames alone ~ 9.3 s
+
+    def test_t1_mod8_unchanged(self):
+        with Sim(with_b=False):
+            c = self.conn(1200, 160, modulo=8)
+            c.tx_buf_unACK = {i: None for i in range(7)}
+            c.set_T1()
+            t8 = c.t1
+            c.modulo = 128
+            c.set_T1()
+            self.assertGreater(c.t1, t8)
+
+    def test_sliding_window(self):
+        for modulo, sent in ((8, 0), (128, 2)):
+            with self.subTest(modulo=modulo), Sim(with_b=False):
+                c = self.conn(9600, 128, modulo=modulo)
+                c.parm_MaxFrame = 3
+                c.tx_buf_unACK = {0: None}
+                c._is_tx_buffer = lambda: True
+                c._send_I = lambda pf_bit=False: c.tx_buf_unACK.__setitem__(len(c.tx_buf_unACK), None)
+                c.build_I_fm_raw_buf()
+                self.assertEqual(len(c.tx_buf_unACK) - 1, sent)
+
+    def test_transfer_1200_bd_blocks(self):
+        """ 1200 Bd, PacLen 256, eax_maxframe 32: at most k_eff 4 I frames in a row, data complete """
+        data = _data(256 * 30, 3)
+        with Sim(paclen=256, maxframe=7, baud=1200) as sim:
+            sim.a._port_cfg['parm_eax_mode'] = 'try'
+            _connect(self, sim)
+            self.assertEqual((sim.a.modulo, sim.a.k_max()), (128, 4))
+            sim.a.tx_raw += data
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK,
+                                          max_ticks=200000))
+            self.assertEqual(bytes(sim.b.rx_data), data)
+            run = longest = 0
+            for _t, src, mon, _d in sim.chan.log:
+                if src == 'A' and mon.startswith('I'):
+                    run += 1
+                    longest = max(longest, run)
+                elif src == 'B':
+                    run = 0
+            self.assertLessEqual(longest, 4)
 
 
 if __name__ == '__main__':

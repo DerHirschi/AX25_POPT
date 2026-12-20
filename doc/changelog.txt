@@ -48,7 +48,10 @@ Neu:
   beide Formen.
 - ACHTUNG, geändertes Verhalten auf Funk: PoPT nimmt EAX.25-Verbindungen (AX.25 2.2, Modulo 128) an. Auf ein SABME
   antwortet PoPT jetzt mit UA statt mit DM; die Verbindung läuft dann mit Folgenummern 0..127, zwei Steuer-Oktetten
-  und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). In allen Frames dieser
+  und einem Fenster von bis zu 32 Frames (Port-Wert parm_eax_maxframe, höchstens 63). Auf Funkports begrenzt
+  PoPT das Fenster zusätzlich nach Sendezeit: ein Block dauert höchstens parm_eax_burst_max_s (10 s), auf 1200 Bd
+  mit PacLen 256 sind das 4 Frames. T1 wartet mindestens so lange, wie der eigene Block plus Antwort dauert, und
+  quittierte Frames werden sofort nachgefüllt (gleitendes Fenster, nur Modulo 128). In allen Frames dieser
   Verbindung ist Bit 0x40 der Absender-SSID gelöscht (PE1CHL, damit Mitleser und TNN sie erkennen). Ein SABM setzt
   die Verbindung wieder auf Modulo 8. Abschalten je Port mit parm_eax_mode = 'off' (dann DM wie bisher); in den
   Port-Einstellungen folgt der Schalter. Gilt für SABME auch auf bestehenden Verbindungen (Neuaufbau der
