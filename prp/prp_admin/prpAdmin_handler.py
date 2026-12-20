@@ -766,7 +766,9 @@ class PRPAdminHandler:
         if not decoded['signed']:
             # Nur angemeldete Gegenstationen haben einen Schlüssel und müssen signieren. Ohne Login
             # (Rechtestufe mit no_login) bleibt es wie vor der Signatur: Rechte entscheiden allein.
-            if signer is not None and self._remote_signs and signer.has_rx_key:
+            # L16: the requirement is sticky (fixed at login / after the first signed request); a later
+            # claimed older version (handshake text) no longer lowers it
+            if signer is not None and signer.has_rx_key and (signer.rx_sig_required or self._remote_signs):
                 logger.warning(f"PRP-Admin [{self.uid}]: Unsignierte Anfrage von signierfähiger Station abgelehnt")
                 self.send_nack(seq=decoded['seq'], sub_op_id=decoded['sub_op_id'])
                 self._processor.consume(self.remote_key, decoded['seq'])   # Seq verbraucht, sonst blockiert die Folge

@@ -6,7 +6,7 @@ import threading
 import time
 import weakref
 
-from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key
+from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_sig
 from cfg.logger_config import logger
 from core.security import report_conn
 from prp.prp_const import (
@@ -307,6 +307,8 @@ class PRPAuthHandler:
             report_conn(self._sec_conn(), 'prp', 'login_ok')
             self._fails.succeeded(self._call)
             self.admin_sig.set_rx_key(derive_key(pw_hash, nonce))
+            if self._remote_signs_at_login():
+                self.admin_sig.require_rx_sig()           # L16: fixed now, not by later version claims
             self._state_manager.set_own('login_ok', True)
             self._send_login_ack(True)
         else:
@@ -319,6 +321,15 @@ class PRPAuthHandler:
             self.admin_sig.set_rx_key(None)
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
+
+    def _remote_signs_at_login(self) -> bool:
+        get_remote = getattr(self._state_manager, 'get_remote', None)
+        if not callable(get_remote):
+            return False
+        try:
+            return remote_supports_sig(get_remote('stat_identy'))
+        except (AttributeError, KeyError, TypeError):
+            return False
 
     def _send_login_ack(self, success: bool):
         """Server: Sendet ACK/NACK"""

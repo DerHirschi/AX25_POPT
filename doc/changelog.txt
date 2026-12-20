@@ -68,6 +68,9 @@ Fixes:
 - PRP-Anmeldung: nur nach abgeschlossenem PRP-Handshake und nicht für gesperrte Rufzeichen. Nach 5 falschen
   Antworten in 10 Minuten ist das Rufzeichen (alle SSIDs) 30 Minuten gesperrt; das erscheint als Ereignis
   im Sicherheitsfenster. Eine erfolgreiche Anmeldung setzt den Zähler zurück.
+- PRP-Admin-Signatur: Eine angemeldete Station, die signieren kann (Version bei der Anmeldung) oder schon
+  signiert hat, muss bis zur Abmeldung signieren. Eine später behauptete ältere Version schaltet die
+  Signaturpflicht nicht mehr ab.
 - PRP-Admin Konfiguration per Fernwartung: Eine Änderung wurde bisher nur gespeichert und wirkte meist erst
   nach einem Neustart; bei MCast und MH-Alarmen ging sie sogar wieder verloren (das Programm schrieb beim
   nächsten Autosave seinen alten Stand zurück). Jetzt übernimmt die Gegenstation die Änderung wie die lokalen
