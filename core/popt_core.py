@@ -1,4 +1,5 @@
 from datetime import datetime
+import os
 import threading
 import time
 
@@ -146,7 +147,9 @@ class PoPTCore(object):
         # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire
         # (review DEV-Core: an error here must not stop the core start; then no sensors)
         try:
-            self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path))
+            self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path),
+                                          history_path=os.path.join(CFG_data_path, 'automation',
+                                                                    'sensor_history.json'))
             self._sensors.start()
         except Exception as ex:
             logger.error(f"PH: Sensors Init: {ex}")
