@@ -1033,6 +1033,14 @@ Optimierung/Änderungen:
   User-DB-Feldern; „GPIO: Ausgänge beim Beenden“; Kapitel „Betrieb ohne GUI (Server, Raspberry Pi)“ mit
   --setup/--add-port/--export-cfg/--import-cfg/--set-password/--heartbeat. (Funktionen aus feature/ax25, protokoll,
   bbs-rework, automation, headless.)
+- Handbuch (DE/EN/NL), Stand 2.127.36: Rechte-Stufen und SYS-Login (guest, minimal, telnet_guest, Admin nur nach
+  Login); Sicherheit: Login-Wartezeit, Regeln je Dienst, Fernwartung (PRP-Admin) absichern, File-Baken aus data/beacon/;
+  GPIO-Zugriff und Bus-Pins, Sensoren und Sensor-Variablen; neue Kapitel „Weitere Port-Typen“ (TNC2-Emulator,
+  Meshtastic/MeshCore, Direwolf-Port), „Dateiübertragung“ (Annahme-Richtlinie, AutoBIN/YAPP/DIDADIT, Dateibereich FS)
+  und „APRS: Monitor und Wetterstationen“; Statistik: APRS, Sensoren, Diagramm-Werkzeugleiste, BW-Plot; MH-Spalte
+  EAX/DAMA.
+- Handbuch (DE/EN/NL): neue Kapitel „Converse“ (Befehle, Host-Links mit CONV C/H/R/S) und „Logdateien“ (Dateien,
+  Aufbau einer Zeile, Stufen, Datenschutz, Einstellungen); Abschnitt „Telnet-Port“ mit drei Bildern.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
