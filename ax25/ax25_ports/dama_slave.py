@@ -237,6 +237,7 @@ class DamaSlavePortMixin:
         self._dama_polled = {}          # conn uid -> time of the master's poll
         self._dama_any_poll = 0.0
         self._dama_held = 0
+        self._dama_access_on = False    # KISS persistence 255 / slot 0 sent (P7d)
 
     def _dama_rx(self, ax25_frame):
         dama = getattr(self, '_dama', None)
@@ -273,7 +274,30 @@ class DamaSlavePortMixin:
         dama = getattr(self, '_dama', None)
         if dama is None or self._dama_blocked():
             return None
-        return dama.master()
+        master = dama.master()
+        self._dama_access(master is not None)
+        return master
+
+    def _dama_access(self, active: bool):
+        """ P7d (8.4, named radio change): while a master is active the TNC sends at once when it may (KISS
+            persistence 255, slot time 0) - the master's poll is the channel access. Back to the port values
+            when the master is lost. Only on change; a port without KISS parameters (set_kiss_access missing or
+            parm_kiss_set_param off) is left as it is. """
+        if active == self._dama_access_on:
+            return
+        self._dama_access_on = active
+        setter = getattr(self, 'set_kiss_access', None)
+        if setter is None:
+            return
+        cfg = getattr(self, '_port_cfg', None) or {}
+        pers, slot = (255, 0) if active else (cfg.get('parm_kiss_Pers', 160), cfg.get('parm_kiss_Slot', 30))
+        try:
+            sent = setter(pers, slot)
+        except Exception as ex:
+            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA slave KISS access: {ex!r}")
+            sent = False
+        self._dama.events.append((self._dama._clock(), 'kiss', '', f'pers {pers} slot {slot}'
+                                  + ('' if sent else ' (not sent)')))
 
     def _dama_may_send(self, conn, frames) -> bool:
         """ True: the frames of this connection may go now. Held back: T1 rests (pushed on), nothing is lost. """

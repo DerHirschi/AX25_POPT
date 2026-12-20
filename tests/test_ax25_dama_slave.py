@@ -227,6 +227,48 @@ class TestPortHooks(unittest.TestCase):
         self.assertFalse(port._dama_others_may_send())
 
 
+class TestKissAccess(unittest.TestCase):
+    """ P7d: KISS persistence 255 / slot 0 while a master is active, the port values again afterwards """
+
+    def test_frames(self):
+        from ax25.ax25_l2.ax25Kiss import Kiss
+        self.assertEqual(Kiss({}).access_frames(255, 0), bytes.fromhex('C002FFC0C00300C0'))
+        self.assertEqual(Kiss({'parm_kiss_channel': 1}).access_frames(192, 30),
+                         bytes.fromhex('C012DBDCC0C0131EC0'))            # 0xC0 escaped, channel 1
+        self.assertEqual(Kiss({'parm_set_kiss_param': False}).access_frames(255, 0), b'')
+
+    def test_on_change_only_and_back(self):
+        clock = Clock()
+        port = FakePort(parm_dama_slave_mode='fixed', parm_dama_masters=['MD9DIG'], parm_kiss_Pers=64,
+                        parm_kiss_Slot=10)
+        port._dama._clock = clock
+        sent = []
+        port.set_kiss_access = lambda pers, slot: sent.append((pers, slot)) or True
+        port._dama_master()
+        self.assertEqual(sent, [])                              # no master: nothing sent
+        for ctl in (0x73, 0x01, 0x21):
+            clock.now += 1
+            port._dama_rx(_master_frame(ctl, cmd=False))
+        for _ in range(3):
+            port._dama_master()
+        self.assertEqual(sent, [(255, 0)])
+        clock.now += 200                                        # master lost
+        port._dama_master()
+        port._dama_master()
+        self.assertEqual(sent, [(255, 0), (64, 10)])
+        self.assertEqual([e[3] for e in port._dama.events if e[1] == 'kiss'], ['pers 255 slot 0', 'pers 64 slot 10'])
+
+    def test_setter_error_does_not_end_the_port(self):
+        port = FakePort(parm_dama_slave_mode='fixed', parm_dama_masters=['MD9DIG'])
+
+        def boom(pers, slot):
+            raise OSError('gone')
+        port.set_kiss_access = boom
+        with self.assertLogs('ax25.ax25_ports.dama_slave', 'WARNING'):
+            port._dama_access(True)
+        self.assertIn('(not sent)', port._dama.events[-1][3])
+
+
 class _TxFrame:
     def __init__(self, flag):
         self.ctl_byte = SimpleNamespace(flag=flag)
