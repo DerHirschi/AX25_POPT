@@ -33,6 +33,8 @@ from collections import OrderedDict, deque
 logger = logging.getLogger(__name__)
 
 PORTGROUP_RADIO_TYPES = ('KISSSER', 'KISSTCP', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
+# not '6PACK' yet (DEV-AX25, B-0218): its frames wait in the driver for the channel access (DCD), the TX lock
+# of the group is held from the hand-over for the estimated time only; first the lock until on_tx_done
 PORTGROUP_TX_MODES = ('primary', 'fixed', 'first_rx', 'last_rx', 'best', 'distance')
 DISTANCE_FALLBACK_MODES = ('last_rx', 'first_rx', 'best', 'primary')
 DIST_CACHE_S = 600            # distance per station: locators change seldom, no DB access per frame

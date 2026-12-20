@@ -38,6 +38,14 @@ Neu:
   DAMA-M = DAMA-Master (in den letzten 24 h), DAMA-S? = vermutlich DAMA-Nutzer (mindestens 5 Frames an einen
   bekannten Master). Grundlage sind die Kennbits in der Absender-SSID; Stationen, die beide Bits als 0 senden,
   bekommen keine Kennzeichnung. Sortierbar.
+- Neuer Porttyp „6PACK“ (serielle Leitung, z. B. TNC2 mit 6PACK-Firmware): Anders als bei KISS meldet der TNC
+  Träger (DCD) und das Ende jeder Aussendung; den Kanalzugriff (Persistenz/Slot) macht PoPT selbst mit
+  diesen Meldungen. Genutzt werden die KISS-Werte des Ports (TXD, Persistenz, Slot, Duplex, Kanal). Bei
+  Dauerbelegung warten höchstens 64 Frames je Kanal, ältere werden verworfen (Log). Noch nicht in den
+  Port-Einstellungen wählbar und nicht als Mitglied einer Portgruppe. Funkverhalten: Die Prüfsumme wird nach
+  der 6PACK-Spezifikation mit der Kanalnummer gebildet; Linux 6pack.c lässt sie weg. Auf Kanal 0 (ein TNC)
+  ist das gleich, bei einem TNC-Ring mit Kanal 1–7 gegen Linux-Gegenstellen weicht es ab. Empfangen werden
+  beide Formen.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer

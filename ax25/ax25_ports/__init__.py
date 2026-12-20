@@ -3,6 +3,7 @@ from .ax25Port_AGWPE_TCP import AGWPE_TCP
 from .ax25Port_AX25Kernel import AX25KernelDEV
 from .ax25Port_AXIP import AXIP
 from .ax25Port_KISS import KissTCP, KISSSerial
+from .ax25Port_6PACK import SixPackSerial
 from .ax25Port_TNC_EMU import TNC_EMU_TCP_SRV, TNC_EMU_TCP_CL
 from .ax25Port_Telnet import TelnetPort
 from .ax25Port_Meshtastic import MeshtasticPort
@@ -11,6 +12,7 @@ from .ax25Port_MeshCore import MeshCorePort
 AX25DeviceTAB = {
             'KISSTCP': KissTCP,
             'KISSSER': KISSSerial,
+            '6PACK': SixPackSerial,         # 6PACK TNC on a serial line (PLAN_PROTOKOLL P10)
             'AXIP': AXIP,
             'AX25KERNEL': AX25KernelDEV,
             'TNC-EMU-TCP-SRV': TNC_EMU_TCP_SRV,
