@@ -6,6 +6,7 @@ from cfg.default_config import getNew_gpio_pin_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from poptGPIO.pin_check import warning_text
 
 
 class GPIO_pinSetup(tk.Toplevel):
@@ -223,6 +224,8 @@ class GPIO_pinSetup(tk.Toplevel):
             self._pin_cfg = pin_name, dict(self._gpio_cfg[pin_name])
             self._update_lable_fm_cfg(self._pin_cfg[1])
             return
+        if not self._confirm_pin(pin_id):
+            return
         self._pin_cfg = getNew_gpio_pin_cfg(pin_id)
         self._setup_pin(self._pin_cfg[1])
         """
@@ -233,6 +236,19 @@ class GPIO_pinSetup(tk.Toplevel):
         setup_fnc = self._pin_fnc_opt[pin_fnc]
         ret = setup_fnc(pin_id=pin_id)
         """
+
+    def _confirm_pin(self, pin_id: int) -> bool:
+        """ A new pin on a bus (I²C/SPI/UART/HAT EEPROM), with an ALT function or held by
+        another user is only taken after a yes (DEV-Automation pin check). """
+        check = getattr(self._gpio, 'check_pin', None)
+        if not callable(check):
+            return True
+        warnings = check(pin_id)
+        if not warnings:
+            return True
+        return bool(messagebox.askyesno(self._getTabStr('gpio_pinwarn_title'),
+                                        warning_text(pin_id, warnings, self._getTabStr),
+                                        icon='warning', default='no', parent=self))
 
     def _setup_pin(self, pin_cfg: dict):
         if not pin_cfg:

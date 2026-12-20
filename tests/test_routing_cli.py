@@ -432,7 +432,9 @@ class TestNodeCliCommands(unittest.TestCase):
             rm._get_user_level = lambda call: ('custom', {'no_login': ['NODES', 'routing_sysop']})
             self.assertTrue(rm.is_cli_right('X', 'routing_sysop', False))
             rm._get_user_level = lambda call: ('admin', None)
-            self.assertTrue(rm.is_cli_right('X', 'routing_sysop', False))
+            # N54: admin rights ('all') only after the SYS login, without it like 'basic'
+            self.assertFalse(rm.is_cli_right('X', 'routing_sysop', False))
+            self.assertTrue(rm.is_cli_right('X', 'routing_sysop', True))
 
     def test_routes_l4para_for_thenet(self):
         eng = tnn_like_engine()

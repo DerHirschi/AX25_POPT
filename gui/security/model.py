@@ -46,6 +46,7 @@ MAX_EVENT_ROWS = 2000           # events table (live + archive)
 RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
           '180d': (180 * 86400, 86400)}           # range -> (span, bucket) in seconds
 WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
+PROXY_SERVICES = ('web_bbs', 'web_sys')     # services that can run behind a reverse proxy (A4)
 
 
 def tr(key: str) -> str:
@@ -76,6 +77,16 @@ def fmt_until(until, now, s=tr) -> str:
     if not until:
         return s('sec_permanent')
     return s('sec_until_left').format(fmt_clock(until, now), fmt_duration(max(until - now, 0)))
+
+
+def login_wait_rows(snap: dict, s=tr) -> list:
+    """ [(iid, values, tags)] of the calls that wait after failed logins (L25). iid 'service|call'. """
+    rows = []
+    for ent in (snap or {}).get('login_waits') or []:
+        service, call = ent.get('service', ''), ent.get('call', '')
+        rows.append((f'{service}|{call}', (call, service_label(service, s), str(ent.get('fails', 0)),
+                                           fmt_duration(ent.get('left', 0))), ('garbage',)))
+    return rows
 
 
 def kind_label(kind: str, s=tr) -> str:

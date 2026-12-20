@@ -149,6 +149,30 @@ class TestDetect(unittest.TestCase):
         self.assertEqual(probe(b'MD2SAW\rINFO\r', expect='text'), '')
         self.assertEqual(probe(b''), '')
 
+    def test_r19f_long_http_request_line(self):
+        long_post = b'POST /' + b'a' * 600 + b' HTTP/1.1\r\nHost: 127.0.0.1\r\n'
+        self.assertEqual(probe(long_post, 'any'), 'http')                 # marker after byte 256
+        self.assertEqual(probe(long_post, 'text'), 'http')
+        self.assertEqual(probe(long_post, 'http'), '')                    # web server: expected
+        cut = b'POST /' + b'a' * 400                                     # line not finished yet
+        self.assertEqual(probe(cut, 'any'), 'http')
+        self.assertEqual(probe(b'GET http://' + b'x' * 300, 'text'), 'http')
+        # packet radio text stays harmless: short lines, and long lines without a request target
+        self.assertEqual(probe(b'GET file.txt\r', 'text'), '')
+        self.assertEqual(probe(b'GET /help\r', 'text'), '')
+        self.assertEqual(probe(b'POST ' + b'hello ' * 60, 'text'), '')
+        self.assertEqual(probe(b'CONNECT ' + b'x' * 300, 'text'), '')
+
+    def test_r19f_socks(self):
+        self.assertEqual(probe(b'\x05\x01\x00'), 'socks5')
+        self.assertEqual(probe(b'\x05\x02\x00\x02'), 'socks5')              # 2 methods (was missed)
+        self.assertEqual(probe(b'\x05\x03\x00\x01\x02'), 'socks5')
+        self.assertEqual(probe(b'\x05\x01\x00\x05\x01\x00\x01\xc0\x00\x02\x01\x00\x50'), 'socks5')  # + request
+        self.assertEqual(probe(b'\x04\x01\x00\x50\xc0\x00\x02\x01\x00'), 'socks4')
+        # WA8DED host mode blocks (TNC>SECURITY-1): channel, info/cmd, length-1
+        self.assertEqual(probe(b'\x05\x01\x00G'), '')
+        self.assertEqual(probe(b'\x04\x01\x08C MD1ABC-1'), '')
+
 
 class EngineBase(unittest.TestCase):
     def setUp(self):

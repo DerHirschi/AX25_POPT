@@ -11,8 +11,8 @@ One backend does the hardware access for all pins. Levels here are PHYSICAL leve
     info() -> str                            for the log / GUI
 
 select_backend() picks the first available one (A2: the method depends on the OS):
-pinctrl (Raspberry Pi OS), then sysfs with the chip base (G4). gpiod and /dev/gpiochip
-(ioctl) follow in S2. Pin numbers are always BCM numbers.
+own ioctl on /dev/gpiochip (gpio_ioctl.py, S2), gpiod if installed (gpio_gpiod.py), pinctrl
+(Raspberry Pi OS), then sysfs with the chip base (G4). Pin numbers are always BCM numbers.
 """
 import os
 import re
@@ -22,6 +22,7 @@ import threading
 
 from cfg.constant import GPIO_PATH
 from cfg.logger_config import logger
+from poptGPIO.pin_check import pinctrl_alt
 
 LOG_TAG = 'poptGPIO: '
 CMD_TIMEOUT = 2.0           # s, one pinctrl call normally takes ~3 ms
@@ -35,6 +36,7 @@ class GpioBackend:
 
     def __init__(self):
         self._out = set()           # pins set up as output
+        self._held = set()          # every pin set up and not released (in or out)
         self._lock = threading.Lock()
 
     @classmethod
@@ -56,7 +58,24 @@ class GpioBackend:
     def release(self, pin: int) -> bool:
         with self._lock:
             self._out.discard(pin)
+            self._held.discard(pin)
         return True
+
+    def held_pins(self) -> set:
+        """ every pin this backend has set up and not released yet """
+        with self._lock:
+            return set(self._held)
+
+    def close_all(self) -> bool:
+        """ End: release every held pin (line FDs, sysfs exports), review R19 S-A1 """
+        ok = True
+        for pin in sorted(self.held_pins()):
+            try:
+                ok = bool(self.release(pin)) and ok
+            except Exception as ex:
+                logger.error(f"poptGPIO: release pin {pin} failed: {ex}")
+                ok = False
+        return ok
 
     def is_output(self, pin: int) -> bool:
         with self._lock:
@@ -64,6 +83,7 @@ class GpioBackend:
 
     def _mark(self, pin: int, dir_in: bool):
         with self._lock:
+            self._held.add(pin)
             if dir_in:
                 self._out.discard(pin)
             else:
@@ -71,6 +91,10 @@ class GpioBackend:
 
     def info(self) -> str:
         return self.name
+
+    def pin_state(self, pin: int) -> dict:
+        """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None} """
+        return dict(alt=pinctrl_alt(pin), used_by=None)
 
 
 # ---------------------------------------------------------------------------- pinctrl
@@ -253,6 +277,12 @@ class SysfsBackend(GpioBackend):
     def info(self) -> str:
         return f"sysfs base {self.base}" + (f" ({self.label})" if self.label else '')
 
+    def pin_state(self, pin: int) -> dict:
+        state = GpioBackend.pin_state(self, pin)
+        if os.path.isdir(self._line(pin)) and pin not in self._exported:
+            state['used_by'] = 'sysfs export'
+        return state
+
 
 # ---------------------------------------------------------------------------- fake (tests)
 class FakeBackend(GpioBackend):
@@ -298,21 +328,31 @@ class FakeBackend(GpioBackend):
 
 
 # ---------------------------------------------------------------------------- selection
-BACKENDS = (PinctrlBackend, SysfsBackend)
+BACKENDS = (PinctrlBackend, SysfsBackend)       # the old ways (shell tools / sysfs)
 
 
-def select_backend(backends=BACKENDS):
+def default_backends():
+    """ A2 + S2: own ioctl backend (uAPI v2) first, then gpiod (only if installed; the fallback
+    for kernels < 5.10), then pinctrl, then sysfs with chip base """
+    from poptGPIO.gpio_ioctl import IoctlBackend
+    from poptGPIO.gpio_gpiod import GpiodBackend
+    return (IoctlBackend, GpiodBackend) + BACKENDS
+
+
+def select_backend(backends=None):
     """ (backend or None, text for the log). The text names the chosen one and why the
     ones before it were not taken. """
-    skipped = ['gpiod/gpiochip: S2']
+    if backends is None:
+        backends = default_backends()
+    skipped = []
     for cls in backends:
         try:
-            ok = cls.available()
+            backend = cls() if cls.available() else None
         except Exception as e:      # a broken probe must not stop the start of PoPT
             logger.error(LOG_TAG + f"probe {cls.name}: {e}")
-            ok = False
-        if ok:
-            backend = cls()
-            return backend, f"backend={backend.info()} ({', '.join(skipped)})"
+            backend = None
+        if backend is not None:
+            why = f" ({', '.join(skipped)})" if skipped else ''
+            return backend, f"backend={backend.info()}{why}"
         skipped.append(f"{cls.name}: not available")
     return None, f"no backend ({', '.join(skipped)})"

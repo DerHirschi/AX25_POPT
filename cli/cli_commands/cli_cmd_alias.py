@@ -33,7 +33,7 @@ class CliCmdAlias(CliModulBase):
         return out
 
     def _is_sysop(self) -> bool:
-        return bool(getattr(self._cliMain, 'is_sysop_auth', False))
+        return bool(getattr(self._cliMain, 'is_sysop_login', False))     # SYS only (L13)
 
     def cmd_alias(self):
         words = self._words()

@@ -87,6 +87,23 @@ class TestMonitorTree(TkCase):
                                                          frame(port=0)])
         self.assertEqual(self.calls_in_tree(tree), ['MD2TES'])
 
+    def test_eax_frame_shows_the_modulo_128_reading(self):
+        fake, tree, _q = self.fake_tree_frame()
+        eax = frame(fm='MD2TES')
+        eax.update(ctl_flag='I', ctl_nr=2, ctl_ns=1, ctl_pf=False, payload=b'ab',
+                   eax=dict(mon_str='I', ctl_hex='0x0', nr=100, ns=99, pf=True, pid_hex='0xf0', pid_flag='Text',
+                            payload=b'abc', payload_len=3, netrom_cfg={}))
+        plain = frame(fm='MD1TES')
+        plain.update(ctl_flag='RR', ctl_nr=3, ctl_ns=-1)
+        MonitorTreeFrame.monitor_tree_update_task(fake, [plain, eax])
+        rows = {tree.item(i, 'values')[2]: tree.item(i, 'values') for i in tree.get_children()}
+        self.assertEqual(rows['MD2TES'][5], 'I [EAX]')
+        self.assertEqual(rows['MD2TES'][7], '100/99')
+        self.assertEqual(rows['MD2TES'][8][-1], '+')                 # P/F of the modulo-128 reading
+        self.assertEqual((rows['MD2TES'][9], rows['MD2TES'][10]), ('3', 'abc'))
+        self.assertEqual((rows['MD1TES'][5], rows['MD1TES'][7]), ('RR', '3/'))
+        self.assertEqual(eax['ctl_nr'], 2)                          # the frame itself is unchanged
+
     def test_m2_rebuild_skips_ports_switched_off(self):
         fake, tree, queued = self.fake_tree_frame(ports_on={0: True, 1: False})
         fake.mon_pack_buff = [frame(port=0), frame(port=1, fm='MD2TES'), frame(port=7, fm='MD3TES'),

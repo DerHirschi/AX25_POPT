@@ -143,9 +143,12 @@ class FileTransferManager(tk.Toplevel):
                                       from_=0,
                                       to=360,
                                       increment=5,
-                                      state='disabled')
+                                      state='disabled',
+                                      command=self._tx_wait_combox_cmd)    # arrows
         self._combobox.pack(padx=5)
-        self._combobox.bind("<<ComboboxSelected>>", self._tx_wait_combox_cmd)
+        # PRIO 28: a Spinbox never sends <<ComboboxSelected>> - the changed wait never reached the transfer
+        for seq in ('<Return>', '<KP_Enter>', '<FocusOut>'):
+            self._combobox.bind(seq, self._tx_wait_combox_cmd)
         tx_wait_frame.pack(pady=5)
 
         self._pause_button = ttk.Button(self.buttons_frame,
@@ -232,8 +235,11 @@ class FileTransferManager(tk.Toplevel):
                 )
         for i in self._treeview.get_children():
             self._treeview.delete(i)
-        for item in data:
-            self._treeview.insert("", tk.END, values=item)
+        for ft_obj, item in zip(self._ft_obj_list, data):
+            iid = self._treeview.insert("", tk.END, values=item)
+            if ft_obj is self._selected_ft_obj:     # PRIO 28: rebuilt every 3 s - keep the chosen transfer marked
+                self._treeview.selection_set(iid)
+                self._treeview.focus(iid)
 
         # Bind the selection event to update the overview frame
         # self.treeview.bind("<<TreeviewSelect>>", self.on_item_selected)
@@ -269,9 +275,9 @@ class FileTransferManager(tk.Toplevel):
     def _tx_wait_combox_cmd(self, event=None):
         if self._selected_ft_obj is not None:
             try:
-                self._selected_ft_obj.request_wait(int(self._tx_wait_var.get()))
-            except ValueError:
-                pass
+                self._selected_ft_obj.request_wait(int(self._tx_wait_var.get()))   # port thread applies it
+            except ValueError:          # PRIO 28: the box can be typed into
+                self._tx_wait_var.set(str(self._selected_ft_obj.param_wait))
 
     def _update_overview(self):
         # num_var = "#: --\n"
