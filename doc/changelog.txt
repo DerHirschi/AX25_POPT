@@ -573,6 +573,8 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- PRP-Fernwartung: Endet eine Verbindung (AX.25 oder NET/ROM), meldet sich ihr Log-Stream sofort ab. Bisher
+  sammelte er noch eine Weile Logzeilen für die beendete Sitzung.
 - Logs: Logbuch, BBS-, Admin- und NetRom-Verkehrslog werden jetzt als UTF-8 geschrieben. Bisher gingen unter
   Windows Zeilen mit Zeichen außerhalb der Systemcodepage (z. B. kyrillische Betreffs) verloren.
 - Sound: Abgebrochene Abspieler und Stimmen werden sauber beendet, es bleiben keine toten Prozesse zurück.
