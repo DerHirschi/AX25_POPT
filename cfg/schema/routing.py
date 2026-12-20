@@ -195,7 +195,7 @@ _DEBUG = [
     P('routing.debug.categories', 'routing.debug', ('Debug-Bereiche', 'Debug categories'), (),
       'list', item_type='choice', choices=tuple((c, (c, c)) for c in CATEGORIES), owner=_OWNER),
     P('routing.debug.frame_calls', 'routing.debug', ('Frames nur von', 'Frames only of'),
-      ('Leer = alle Rufzeichen.', 'Empty = all calls.'), 'list', item_type='str', owner=_OWNER),
+      ('Leer = alle Rufzeichen.', 'Empty = all calls.'), 'list', item_type='call', owner=_OWNER),
 ]
 
 ENTRIES = _NODE + _PARAMS + _AUTO + _CHECK + _BRIDGE + _IP + _DEBUG
